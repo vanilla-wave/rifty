@@ -3,14 +3,14 @@
  * bytes that differ from the lock, a lock outside the upstream, registry
  * 404/5xx at lane start, a registry too slow for the lane-start budget, native
  * binaries no consumer requests, refusals a test swallowed, the native
- * package-manager guard. The registry is a local HTTP server (network egress is the mocked
+ * package-manager guard, a request path that would leave the upstream. The registry is a local HTTP server (network egress is the mocked
  * boundary); route, lane start, reporter and real npm are the shipped ones.
  */
 import { execFile, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { type Server, createServer, get } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { type Server, createServer, get, request } from 'node:http';
+import { type AddressInfo, connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -760,3 +760,170 @@ async function packageTarball(): Promise<Uint8Array> {
   const [{ filename }] = JSON.parse(stdout) as [{ filename: string }];
   return new Uint8Array(readFileSync(join(pkgDir, filename)));
 }
+
+/** Request-target sent verbatim (fetch would normalize it); status and refusal header back. */
+function rawGet(base: string, path: string) {
+  const { hostname, port } = new URL(base);
+  return new Promise<{ status: number; refused: unknown; location: unknown }>((resolve, reject) => {
+    const req = request({ host: hostname, port, path }, (res) => {
+      res.resume();
+      res.on('end', () =>
+        resolve({
+          status: res.statusCode ?? 0,
+          refused: res.headers['x-rifty-registry'],
+          location: res.headers.location,
+        }),
+      );
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+/** A loopback host the route must never reach: counts TCP connections, not just requests (TLS too). */
+async function internalHost() {
+  const connections: string[] = [];
+  const server = createServer((_req, res) => res.end('internal'));
+  server.on('connection', () => connections.push('connection'));
+  const origin = await listen(server);
+  return { host: origin.slice('http://'.length), connections };
+}
+
+async function liveLane(upstreamPath = '/') {
+  const registry = await startRegistryServer(
+    {
+      RIFTY_REGISTRY: 'live',
+      RIFTY_REGISTRY_UPSTREAM: `${upstreamOrigin}${upstreamPath}`,
+      RIFTY_REGISTRY_REFUSALS: refusals(),
+    },
+    overrides(),
+  );
+  registries.push(registry);
+  return registry.url;
+}
+
+describe('the forwarded target never leaves the upstream (any mode)', () => {
+  const escapes = (host: string) => [
+    `/http://${host}/x.tgz`,
+    `/https://${host}/x.tgz`,
+    `/http://user:pw@${host}/x.tgz`,
+    `/\\\\${host}/x.tgz`,
+    `/\\/${host}/x.tgz`,
+    `///${host}/x.tgz`,
+    `/http://[::1]:${host.split(':')[1]}/x.tgz`,
+  ];
+
+  it.each(['/', '/base/registry/'])(
+    'live, upstream %s: an absolute, scheme-relative or backslash path is refused, logged, never connected',
+    async (upstreamPath) => {
+      const internal = await internalHost();
+      const url = await liveLane(upstreamPath);
+      for (const path of escapes(internal.host)) {
+        const answer = await rawGet(url, path);
+        expect.soft([path, answer.status, answer.refused]).toEqual([path, 410, 'refused-escape']);
+      }
+      expect(internal.connections).toEqual([]);
+      expect(hits).toEqual([]);
+      expect(events().map((e) => e.kind)).toEqual(escapes(internal.host).map(() => 'escape'));
+    },
+  );
+
+  it('live, upstream with a base path: a path or dot-segment that climbs out of it, or adds userinfo, is refused', async () => {
+    const url = await liveLane('/base/registry/');
+    const climbs = [
+      '//elsewhere/x.tgz',
+      '/../x.tgz',
+      '/%2e%2e/%2e%2e/x.tgz',
+      '/pkg/../../x.tgz',
+      // same origin and path, credentials the upstream was not given
+      `/http://user:pw@${upstreamOrigin.slice('http://'.length)}/base/registry/x.tgz`,
+    ];
+    for (const path of climbs) {
+      const answer = await rawGet(url, path);
+      expect.soft([path, answer.status, answer.refused]).toEqual([path, 410, 'refused-escape']);
+    }
+    expect(hits).toEqual([]);
+  });
+
+  it('a tab or newline the URL parser would strip never reaches another host', async () => {
+    const internal = await internalHost();
+    const url = await liveLane();
+    const { hostname, port } = new URL(url);
+    for (const path of [`/h\tttp://${internal.host}/x.tgz`, `/http:\t//${internal.host}/x.tgz`]) {
+      const status = await new Promise<string>((resolve) => {
+        const socket = connect(Number(port), hostname, () =>
+          socket.end(`GET ${path} HTTP/1.1\r\nHost: ${hostname}\r\nConnection: close\r\n\r\n`),
+        );
+        let text = '';
+        socket.on('data', (chunk) => {
+          text += chunk.toString('latin1');
+        });
+        socket.on('close', () => resolve(text.split('\r\n')[0] ?? ''));
+        socket.on('error', () => resolve('socket error'));
+      });
+      expect.soft(status, path).not.toMatch(/ 2\d\d /);
+    }
+    expect(internal.connections).toEqual([]);
+    expect(hits).toEqual([]);
+  });
+
+  it.each(['/', '/base/registry/'])(
+    'live, upstream %s: real names still pass, scoped and %%2f-encoded, byte for byte',
+    async (upstreamPath) => {
+      const base = upstreamPath.slice(0, -1);
+      answers.set(`${base}/@scope/pkg/-/pkg-1.0.0.tgz`, tarball);
+      answers.set(`${base}/@scope%2fpkg`, new TextEncoder().encode('{"name":"@scope/pkg"}'));
+      answers.set(`${base}/pkg/-/pkg-1.0.0.tgz`, tarball);
+      const url = await liveLane(upstreamPath);
+      for (const path of ['@scope/pkg/-/pkg-1.0.0.tgz', '@scope%2fpkg', 'pkg/-/pkg-1.0.0.tgz']) {
+        expect.soft((await fetch(`${url}${path}`)).status, path).toBe(200);
+      }
+      expect(hits).toEqual([
+        `GET ${base}/@scope/pkg/-/pkg-1.0.0.tgz`,
+        `GET ${base}/@scope%2fpkg`,
+        `GET ${base}/pkg/-/pkg-1.0.0.tgz`,
+      ]);
+    },
+  );
+
+  it('an upstream 3xx is passed to the client as is; the route itself never follows it', async () => {
+    const internal = await internalHost();
+    const redirecting = await listen(
+      createServer((_req, res) => {
+        res.writeHead(302, { location: `http://${internal.host}/x.tgz` }).end();
+      }),
+    );
+    const registry = await startRegistryServer(
+      { RIFTY_REGISTRY: 'live', RIFTY_REGISTRY_UPSTREAM: `${redirecting}/` },
+      overrides(),
+    );
+    registries.push(registry);
+    const answer = await rawGet(registry.url, '/pkg/-/pkg-1.0.0.tgz');
+    expect([answer.status, answer.location]).toEqual([302, `http://${internal.host}/x.tgz`]);
+    expect(internal.connections).toEqual([]);
+  });
+
+  it('lock: an allowlisted first segment cannot carry the target off the upstream either', async () => {
+    const internal = await internalHost();
+    const allowHttp = join(dir, 'allowlist-http.json');
+    writeFileSync(allowHttp, JSON.stringify({ packuments: { allowed: 'test', 'http:': 'test' } }));
+    const url = await lockLane({ allowlistPath: allowHttp });
+    const answer = await rawGet(url, `/http://${internal.host}/x.tgz`);
+    expect([answer.status, answer.refused]).toEqual([410, 'refused-escape']);
+    expect(internal.connections).toEqual([]);
+    expect(events()).toEqual([expect.objectContaining({ kind: 'escape' })]);
+  });
+
+  it('lane start: a lock entry whose path decodes to another host is refused before any fetch', async () => {
+    const internal = await internalHost();
+    writeLock('escape', {
+      pkg: {
+        resolved: `${upstreamOrigin}/http:%2f%2f${internal.host}/x.tgz`,
+        integrity: sri(tarball),
+      },
+    });
+    await expect(lockLane()).rejects.toThrow(/resolved outside the registry upstream/);
+    expect(internal.connections).toEqual([]);
+    expect(hits).toEqual([]);
+  });
+});

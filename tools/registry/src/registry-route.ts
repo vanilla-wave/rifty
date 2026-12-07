@@ -11,6 +11,7 @@ import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { type LockTarball, readCached } from './lock-tarballs.ts';
 import type { RegistryMode } from './registry-mode.ts';
+import { upstreamTarget } from './upstream-target.ts';
 
 export interface RouteOptions {
   readonly mode: RegistryMode;
@@ -26,7 +27,7 @@ export interface RouteOptions {
 }
 
 export type RouteEvent = {
-  readonly kind: 'metadata' | 'tarball' | 'method' | 'upstream';
+  readonly kind: 'metadata' | 'tarball' | 'method' | 'upstream' | 'escape';
   readonly key: string;
   readonly message: string;
 };
@@ -45,6 +46,9 @@ const HOP_BY_HOP = new Set(['host', 'connection', 'keep-alive', 'transfer-encodi
 
 export function createRegistryRoute(options: RouteOptions): RegistryRoute {
   const upstream = new URL(options.upstream);
+  if (!upstream.pathname.endsWith('/')) {
+    throw new TypeError(`registry upstream must end with '/': ${options.upstream}`);
+  }
   const log = (event: RouteEvent) => {
     console.error(`[rifty-registry] ${event.message}`);
     if (options.refusalLog !== undefined) {
@@ -59,9 +63,16 @@ export function createRegistryRoute(options: RouteOptions): RegistryRoute {
     res.end(`${event.message}\n`);
   };
 
-  /** Same bytes, status and headers as upstream (what Vite's proxy did, changeOrigin). */
+  /** Same bytes, status and headers as upstream (what Vite's proxy did, changeOrigin). A 3xx is passed on, never followed. */
   const forward = (req: IncomingMessage, res: ServerResponse, url: string, key: string) => {
-    const target = new URL(url.replace(/^\//, ''), upstream);
+    const target = upstreamTarget(url, upstream);
+    if (target === undefined) {
+      return refuse(res, {
+        kind: 'escape',
+        key,
+        message: `registry route: ${key} would leave the upstream ${upstream.href}; refused`,
+      });
+    }
     const headers: Record<string, string | string[]> = { host: target.host };
     for (const [name, value] of Object.entries(req.headers)) {
       if (value !== undefined && !HOP_BY_HOP.has(name)) headers[name] = value;

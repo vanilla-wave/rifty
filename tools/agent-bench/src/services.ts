@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { installedRegistry } from './installed-registry.ts';
 import type { Lane } from './lanes/types.ts';
+import { packedHostHandler } from './packed-host.ts';
 import {
   freePort,
   isHttpUp,
@@ -164,36 +165,7 @@ export async function services(lanes: Lane[], port: number, output: string) {
       );
       const publicRoot = await packedPage(root);
       await writeFile(join(output, 'packed-host.json'), JSON.stringify({ root, publicRoot }));
-      server = createServer(async (request, response) => {
-        try {
-          const path = new URL(request.url ?? '/', 'http://localhost').pathname;
-          if (path.startsWith('/npm-registry/')) {
-            const upstream = await fetch(new URL(request.url!, playgroundUrl));
-            response.writeHead(upstream.status, {
-              'Content-Type': upstream.headers.get('content-type') ?? 'application/octet-stream',
-            });
-            response.end(Buffer.from(await upstream.arrayBuffer()));
-            return;
-          }
-          const file = resolve(publicRoot, `.${path === '/' ? '/index.html' : path}`);
-          if (!file.startsWith(`${publicRoot}/`)) throw new Error('Invalid asset path');
-          const bytes = await readFile(file);
-          response.writeHead(200, {
-            'Content-Type': file.endsWith('.js')
-              ? 'text/javascript'
-              : file.endsWith('.wasm')
-                ? 'application/wasm'
-                : file.endsWith('.html')
-                  ? 'text/html'
-                  : 'application/octet-stream',
-            'Service-Worker-Allowed': '/',
-          });
-          response.end(bytes);
-        } catch (error) {
-          response.writeHead(500);
-          response.end(String(error));
-        }
-      });
+      server = createServer(packedHostHandler(publicRoot, playgroundUrl));
       const noCoiPort = await freePort();
       await new Promise<void>((resolve) => server!.listen(noCoiPort, '127.0.0.1', resolve));
       noCoiUrl = `http://127.0.0.1:${noCoiPort}/`;
