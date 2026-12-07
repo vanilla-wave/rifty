@@ -1,7 +1,7 @@
-import { execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { promisify } from 'node:util';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 
 // Drive the SAME two-graph checker that `pnpm check:arch` runs in CI.
@@ -30,29 +30,42 @@ interface CruiseResult {
 }
 
 // Async, so the row's timeout is a working hang guard (a sync child blocks the timer: rows ran
-// 3-53 s on EPYC 7763 against 5 s, green); a child left by a timed-out row is killed after it.
-const children = new Set<AbortController>();
+// 3-53 s on EPYC 7763 against 5 s, green). Own process group: check-arch runs depcruise via
+// spawnSync, so a timed-out row's whole tree (wrapper + depcruise) is killed after it.
+const groups = new Set<number>();
 afterEach(() => {
-  for (const child of children) child.abort();
-  children.clear();
+  for (const pid of groups) {
+    try {
+      process.kill(-pid, 'SIGKILL');
+    } catch {
+      // ESRCH: the group already exited
+    }
+  }
+  groups.clear();
 });
 
 async function runArch(paths: string[]): Promise<CruiseResult> {
-  const child = new AbortController();
-  children.add(child);
-  let stdout: string;
+  // spawn, not execFile: execFile drops `detached`.
+  const child = spawn(process.execPath, [ARCH_CHECK, '--output-type', 'json', ...paths], {
+    detached: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const pid = child.pid;
+  if (pid !== undefined) groups.add(pid);
+  let stdout = '';
+  let stderr = '';
+  child.stdout.setEncoding('utf8').on('data', (s: string) => {
+    stdout += s;
+  });
+  child.stderr.setEncoding('utf8').on('data', (s: string) => {
+    stderr += s;
+  });
   try {
-    ({ stdout } = await promisify(execFile)(
-      process.execPath,
-      [ARCH_CHECK, '--output-type', 'json', ...paths],
-      { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, signal: child.signal },
-    ));
-  } catch (e) {
+    const [code] = (await once(child, 'close')) as [number | null];
     // depcruise exits non-zero when violations exist; the JSON is still on stdout
-    stdout = (e as { stdout?: string }).stdout ?? '';
-    if (!stdout) throw e;
+    if (!stdout) throw new Error(`check-arch exited ${String(code)} with no output: ${stderr}`);
   } finally {
-    children.delete(child);
+    if (pid !== undefined) groups.delete(pid);
   }
   return JSON.parse(stdout);
 }

@@ -95,7 +95,8 @@ lands: `installer-sass-embedded-substitution…:1013` (fixed below) and `vite-li
   `playground-project-catalog` `:1552` (15.2 s → 5.6 s, 12 s).
 - **Sync child process** (`execFileSync`: the timer cannot run): `arch-boundaries` `:390`, `:284`,
   `:380`, `:218`, `:249` and every other row (each ≈ 3 s on 7763). Fix: the child runs async, so
-  the timeout fires (mutant: a hanging child → `Test timed out in 10000ms`, child killed);
+  the timeout fires, and the row's process group (check-arch + its `spawnSync` depcruise) is
+  killed after it (mutant: a hanging depcruise → `Test timed out in 10000ms`, no process left);
   budgets from 7763 maxima (3.0 → 10 s, 13.7 → 30 s, 19.1/19.8 → 40 s, 21.8 → 45 s, 52.6 → 110 s).
 - **The row's own work, inside 2× of 5 s**: `playground-legacy-catalog-migration.fault` `:2299`
   (5.8 s on 7763 → 12 s; the rows yield no macrotask turn: the budget guards a promise that never
