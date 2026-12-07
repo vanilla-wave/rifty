@@ -152,8 +152,8 @@ Product bugs load reveals (R5), owned in their areas → I2:
 - next-tick exit-listener races: `runtime-js/next-tick-order-as-node`,
   `distribution/no-coi-exit-listener-tick-crash`; with 14. #614 closed: in kernel children (COI
   Workbench, `node -e`) `exit()` never returns, so work queued before it does not run. Stays: no-COI,
-  isolate, `-p` with a promise value, fatals, and a kernel child that terminated or reaped a nested
-  Worker (it unwinds: ADR-0548) — `runtime-js/node-eval-work-queued-at-exit-runs`
+  isolate, `-p` with a promise value, fatals, and a kernel child that ever created a nested Worker
+  (it unwinds: ADR-0548) — `runtime-js/node-eval-work-queued-at-exit-runs`
 
 Clocks in guest programs (3 does not see code in strings) → I2:
 

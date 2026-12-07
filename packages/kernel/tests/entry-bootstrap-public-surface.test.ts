@@ -39,7 +39,7 @@ describe('kernel entry bootstrap public surface', () => {
       'getKernelPreEntryHook',
       'getKernelWorkerUrl',
       'globalProcessManager',
-      'hasTerminatedSpawnedWorker',
+      'hasSpawnedWorker',
       'isSabIpcSupported',
       'observeProcessTerminalOutcome',
       'publishKernelEntryBootstrap',

@@ -85,8 +85,8 @@ export interface KernelProcessSpec {
    * Set only by a Worker bootstrap whose parent terminates the Worker on `control:self-exit`
    * (process-manager `_settleAfterStdio` → `_finishTerminal`, no later child frame needed):
    * blocks this thread until then, so Node's `exit()` returns to nothing queued. Absent: an
-   * in-process host, the caller unwinds. Not called once `hasTerminatedSpawnedWorker()`: the
-   * caller unwinds (ADR-0548 notice drop would keep that Worker's thread).
+   * in-process host, the caller unwinds. Not called once `hasSpawnedWorker()`: the caller unwinds
+   * (a nested Worker's queued termination notice would be dropped, keeping its thread: ADR-0548).
    */
   readonly awaitTermination?: () => never;
 }
@@ -104,6 +104,7 @@ export const KERNEL_SYNC_CALL_KEY = '__riftyKernelSyncCall' as const;
 export const KERNEL_SYNC_BINARY_CALL_KEY = '__riftyKernelSyncBinaryCall' as const;
 export const KERNEL_PROCESS_SPEC_KEY = '__riftyProcessSpec__' as const;
 export const KERNEL_ENTRY_BOOTSTRAP_KEY = '__riftyKernelEntryBootstrap__' as const;
+export const KERNEL_SPAWNED_WORKER_KEY = '__riftySpawnedWorker__' as const;
 interface GlobalWithKernelHooks {
   [KERNEL_SYNC_CALL_KEY]?: KernelSyncCall;
   [KERNEL_SYNC_BINARY_CALL_KEY]?: KernelSyncBinaryCall;
@@ -224,4 +225,25 @@ export function publishKernelEntryBootstrap(bootstrap: KernelEntryBootstrapEnvel
 /** Read this entry's bootstrap envelope; `null` when absent or unpublished. */
 export function readKernelEntryBootstrap(): KernelEntryBootstrapEnvelope | null {
   return asGlobal()[KERNEL_ENTRY_BOOTSTRAP_KEY] ?? null;
+}
+
+/**
+ * One-way, realm-wide (every kernel bundle copy in this realm: the node-entry bundle spawns through
+ * its own copy, the kernel bundle's `process` reads it): this realm has created a Worker. Once it
+ * has, a termination notice from that Worker (terminated, reaped, or closed by itself) may be queued
+ * here; a parent that blocks and is then terminated drops it, keeping the thread (ADR-0548). No
+ * script-visible signal says a notice arrived, so nothing resets it (non-configurable).
+ */
+export function markWorkerSpawned(): void {
+  Reflect.defineProperty(globalThis, KERNEL_SPAWNED_WORKER_KEY, {
+    value: true,
+    writable: false,
+    configurable: false,
+    enumerable: false,
+  });
+}
+
+/** {@link markWorkerSpawned} happened: a blocking `exit()` (`awaitTermination`) is unsafe. */
+export function hasSpawnedWorker(): boolean {
+  return Reflect.get(globalThis, KERNEL_SPAWNED_WORKER_KEY) === true;
 }

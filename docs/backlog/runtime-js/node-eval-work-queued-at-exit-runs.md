@@ -83,18 +83,24 @@ the parent on the frame); the isolate (one thread; above), `-p` with a promise v
 (the print awaits a snapshot turn), and the fatal paths (an uncaught throw or rejection: not blocked here;
 `node-eval-queued-exit-overrides-pending-fatal`, node-file `fatal-with-queued-timer`).
 
-Also left (#614 review, 2026-12-07): a kernel child that has terminated or reaped a Worker it spawned
-(`worker.terminate()`, an ended `child_process` child, `execSync`) unwinds as before
-(`hasTerminatedSpawnedWorker()`, one-way): blocking it parks the realm with that child's termination notice
-possibly still queued, its owner terminates the busy realm and Chromium drops the notice, keeping the thread
-(ADR-0548). Measured (COI Workbench, Chromium, 6 runs, `page.workers()` 5 s later): `w.terminate(); exit(4)`
-left a Worker 6/6 with a blocking `exit()` for every realm, 0/6 on main and with the latch; `exit()` beside a
-live or starting thread, `exit()` inside the thread: 0/6 on all three heads. `execSync` then `exit(7)` with a
-queued microtask: exit 7, `child` as Node, its `late` 3 of 10 on main and 0 of 6 with the latch (the same
-unwind: a race, the declared difference; the browser row accepts both).
-No reset: no script-visible signal says the notice arrived. Kill conditions: Chromium delivers a child's
-notice queued before its parent's shutdown (ADR-0548's), or nested Workers are spawned by the owner-side realm
-instead of the guest realm. Row: browser-unit `nested-worker-retirement` «process.exit() beside nested Workers».
+Also left (#614 review, 2026-12-07): in a kernel child that has ever created a nested Worker (a
+`worker_threads` thread, an async `child_process` child; `execSync` does not count — the parent creates its
+child), `process.exit()` unwinds as before and work queued before it may still run (`hasSpawnedWorker()`:
+one-way, realm-wide `globalThis` key, set at `new Worker` in `spawnKernelWorker`). Blocking such a realm can
+park it with a nested Worker's termination notice queued (terminated, reaped, or self-closed); its owner
+terminates the busy realm and Chromium drops the notice, keeping the thread (ADR-0548). Measured on the way:
+a latch at `terminate()` only left `w.terminate(); exit(4)` clean in dev but missed a child that closed itself
+before its reap (`spawn` → `'close'` → `exit(8)`: prod, Workers left after 4 runs 1,1,2,3 vs main 0,0,0,1).
+With the latch at creation the latched path is main's code (for `node <file>` only the latch read differs;
+under `node -e` the flush resolves a few microtasks sooner, same task). Prod, 20 runs, fresh page each side:
+`terminate(); exit(4)` 20/20 runs left a Worker on both; `spawn` → `'close'` → `exit(8)` 11/20 vs main 9/20,
+queued `late` printed 10/20 vs 15/20 — the residual `kernel/nested-worker-notice-drop-residuals` owns. The
+thread's own realm creates no Worker, so `process.exit()` inside a `worker_threads` thread blocks: its queued
+work no longer runs (dev main printed it 3/6). No reset: no script-visible signal says a notice arrived. Kill
+conditions: Chromium delivers a child's notice queued before its parent's shutdown (ADR-0548's), or nested
+Workers are spawned by the owner-side realm instead of the guest realm. Rows: browser-unit
+`nested-worker-retirement` «process.exit() beside nested Workers», e2e-prod `worker-exit-shapes`, kernel
+`spawn-worker-latch.fault.test.ts`.
 
 ## Challenge
 

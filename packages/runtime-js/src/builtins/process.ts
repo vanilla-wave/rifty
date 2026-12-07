@@ -18,7 +18,7 @@ import {
   type KernelProcessSpec,
   decodeIpcFrame,
   globalProcessManager,
-  hasTerminatedSpawnedWorker,
+  hasSpawnedWorker,
 } from '@riftydev/kernel';
 import { NotImplementedError, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
 import { requireModuleEnabled } from '../internal/esm-loader.ts';
@@ -325,9 +325,9 @@ export class NodeProcess extends EventEmitter {
       this.stderr.write(text);
     },
     requestExit: (signal, explicit) => {
-      // A realm that terminated a Worker it spawned unwinds instead: blocking it would keep that
-      // Worker's thread (ADR-0548). Work queued before `exit()` then runs (compat ⚠️).
-      const park = explicit && !hasTerminatedSpawnedWorker() ? this.#awaitTermination : null;
+      // A realm that ever created a Worker unwinds instead: blocking it could drop that Worker's
+      // termination notice and keep its thread (ADR-0548). Queued work then runs (compat ⚠️).
+      const park = explicit && !hasSpawnedWorker() ? this.#awaitTermination : null;
       const evalLifecycleOwned = beginNodeEvalExplicitExit(
         signal,
         () => {

@@ -162,9 +162,11 @@ test('Workbench close over a live Vite run retires every kernel Worker', async (
   }
 });
 
-// #614: `exit()` in a kernel child blocks until the kernel ends it, unless the realm has terminated
-// a Worker it spawned (that notice could still be queued: blocking would drop it, ADR-0548). Node
-// v24.16.0, 5/5 each: the exit code and stdout below; nothing queued before `exit()` prints.
+// #614: `exit()` in a kernel child blocks until the kernel ends it, unless the realm has ever created
+// a Worker (a termination notice from it could be queued: blocking would drop it, ADR-0548); such a
+// realm unwinds as main, so work queued before `exit()` may print (declared, compat process.md «Work
+// already queued when `process.exit()` runs»). Node v24.16.0, 5/5 each: the exit code and stdout
+// below; nothing queued before `exit()` prints.
 const LATE = "Promise.resolve().then(() => process.stdout.write('late\\n'));";
 const THREAD = `import { parentPort } from 'node:worker_threads';
 parentPort.postMessage('up');
@@ -182,7 +184,7 @@ const EXIT_ROWS: readonly {
   readonly name: string;
   readonly source: string;
   readonly node: { readonly exit: number; readonly stdout: string };
-  /** Latched realm (it terminated a nested Worker): main's unwind, queued work may print. */
+  /** Latched realm (it created a Worker): main's unwind, queued work may print. */
   readonly latched?: string;
 }[] = [
   {
@@ -195,15 +197,18 @@ const EXIT_ROWS: readonly {
     name: 'exit-beside-live-thread',
     source: `${spawnThread('thread.mjs')}w.once('message', () => { ${LATE} process.exit(5); });\n`,
     node: { exit: 5, stdout: '' },
+    latched: 'late\n',
   },
   {
     name: 'exit-while-thread-starts',
     source: `${spawnThread('thread.mjs')}w.once('online', () => { ${LATE} process.exit(6); });\n`,
     node: { exit: 6, stdout: '' },
+    latched: 'late\n',
   },
   {
     name: 'exit-inside-thread',
     source: `${spawnThread('thread-exit.mjs')}w.once('exit', (code) => process.stdout.write('thread exit ' + code + '\\n'));\n`,
+    // The thread's own realm created no Worker: it blocks, its queued `w-late` never prints.
     node: { exit: 0, stdout: 'thread exit 3\n' },
   },
   {
@@ -213,7 +218,19 @@ process.stdout.write(execSync('node child.cjs').toString() + '\\n');
 ${LATE}
 process.exit(7);
 `,
+    // `execSync` does not count: the parent's dispatcher creates the grandchild, this realm waits.
     node: { exit: 7, stdout: 'child\n' },
+  },
+  {
+    name: 'spawn-then-exit',
+    source: `import { spawn } from 'node:child_process';
+const c = spawn('node', ['child.cjs'], { stdio: ['ignore', 'pipe', 'inherit'] });
+let out = '';
+c.stdout.on('data', (d) => { out += d; });
+c.once('close', () => { process.stdout.write(out + '\\n'); ${LATE} process.exit(8); });
+`,
+    // An async child is a Worker this realm created: latched, it unwinds as main.
+    node: { exit: 8, stdout: 'child\n' },
     latched: 'late\n',
   },
 ];

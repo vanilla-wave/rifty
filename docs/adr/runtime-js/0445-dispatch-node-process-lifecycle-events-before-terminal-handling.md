@@ -265,7 +265,7 @@ sample. Node v24.16.0 facts: evidence §O1–§O3.
   checkpoint, so work queued before `exit()` ran and its output/writes raced the
   teardown (a declared race grew a third outcome). Natural exits and fatals do not
   block: Node runs what an `'exit'` listener queues at a natural exit. Hosts with no
-  Worker to end (no-COI realm, isolate) keep the throw. Nor does a realm that has called
-  `terminate()` on a Worker it spawned (`hasTerminatedSpawnedWorker()`, one-way): blocked,
-  it would drop that child's queued termination notice (ADR-0548); no reset, since no
-  script-visible signal says the notice arrived.
+  Worker to end (no-COI realm, isolate) keep the throw. Nor does a realm that has ever created
+  a Worker (`hasSpawnedWorker()`, one-way, realm-wide): blocked, it could drop that Worker's
+  queued termination notice (ADR-0548); no reset, since no script-visible signal says a
+  notice arrived.
