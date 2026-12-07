@@ -496,6 +496,12 @@ export const CORPUS: readonly Row[] = [
     code: "setTimeout(() => { throw new Error('late') }, 1)",
     evalError: true,
   },
+  // A timer due in the throwing timer's turn never runs: its `exit(0)` cannot clear the fatal.
+  {
+    label: 'throw-in-timer-queued-exit-zero',
+    code: "setTimeout(() => { throw new Error('x') }); setTimeout(() => process.exit(0))",
+    evalError: true,
+  },
   {
     label: 'type-error',
     code: 'const o = undefined; o.x',

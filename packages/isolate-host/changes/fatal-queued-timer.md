@@ -1,0 +1,1 @@
+- A timer due beside a fatal or a `process.exit()` never runs, as Node: `setTimeout(() => { throw new Error('x') }); setTimeout(() => process.exit(0))` exits 1 with the report (was a clean 0), and a sandbox keeps no file such a timer writes (runtime-js). Corpus `throw-in-timer-queued-exit-zero`; sandbox `a timer due beside an exit() never runs`.

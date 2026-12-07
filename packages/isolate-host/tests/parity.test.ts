@@ -289,8 +289,8 @@ describe('timer delays Node clamps to 1 ms (2^31 and above, negative, NaN)', () 
 describe('declared: an exit() already queued overrides a pending fatal', () => {
   // `backlog/runtime-js/node-eval-queued-exit-overrides-pending-fatal`: Node
   // exits 1 with the report; a runtime fix turns these red until promoted.
+  // A timer's `exit(0)` no longer: corpus `throw-in-timer-queued-exit-zero`.
   for (const code of [
-    "setTimeout(() => { throw new Error('x') }); setTimeout(() => process.exit(0))",
     "setTimeout(() => { queueMicrotask(() => process.exit(0)); throw new Error('x') })",
     "Promise.reject(new Error('x')); setTimeout(() => process.exit(0))",
   ]) {
