@@ -16,11 +16,15 @@ const c: ParityCase = {
         exports.call = () => Function.call(null, ${imp('a-call')});
         exports.reflect = () => Reflect.construct(Function, [${imp('a-reflect')}]);
         exports.optional = () => Function?.(${imp('a-optional')});
+        exports.tag = () => Function\`return import('./x.mjs').then((m) => m.default) // a-tag\`;
+        exports.bindNow = () => Function.bind(null, ${imp('a-bind')})();
+        exports.newBind = () => new (Function.bind(null, ${imp('a-new-bind')}))();
       `,
       'a/mod.mjs': `
         export const top = new Function(${imp('am-top')});
         export const build = (src) => new Function(src);
         export const apply = () => Function.apply(null, [${imp('am-apply')}]);
+        export const tag = () => Function\`return import('./x.mjs').then((m) => m.default) // am-tag\`;
       `,
     },
   },
@@ -35,9 +39,12 @@ const c: ParityCase = {
     show('cjsCallInA', () => a.call()());
     show('cjsReflectInA', () => a.reflect()());
     show('cjsOptionalInA', () => a.optional()());
+    show('cjsTagInA', () => a.tag()());
+    show('cjsBindNowInA', () => a.bindNow()());
+    show('cjsNewBindInA', () => a.newBind()());
     show('own', () => new Function(src())());
     show('ownCall', () => Function.bind(null, src())()());
-    show('esm', () => import('./a/mod.mjs').then((m) => Promise.all([m.top(), m.build(src())(), m.apply()()])));
+    show('esm', () => import('./a/mod.mjs').then((m) => Promise.all([m.top(), m.build(src())(), m.apply()(), m.tag()()])));
     Promise.all(rows).then((r) => console.log(JSON.stringify(r)));
   `,
 };

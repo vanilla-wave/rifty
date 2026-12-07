@@ -15,6 +15,7 @@ const c: ParityCase = {
           made: new Function('a', 'return a + 1'),
           viaCall: Function.call(null, 'return 2'),
           viaReflect: Reflect.construct(Function, ['return 3']),
+          self: Function.valueOf(),
         };
       `,
       'b/check.cjs': `
@@ -35,6 +36,9 @@ const c: ParityCase = {
     out.push(['passedNoImport', new a.F('x', 'return x * 2')(4), a.F('return 5')()]);
     out.push(['shape', a.F.name, a.F.length, Object.getPrototypeOf(a.F) === Function.prototype]);
     out.push(['sibling', require('./b/check.cjs')]);
+    out.push(['member', a.self === Function, Function.valueOf() === Function]);
+    const message = (f) => { try { f(); } catch (e) { return e.message; } };
+    out.push(['message', message(() => Function.foo()), message(() => new Function.foo())]);
     console.log(JSON.stringify(out));
   `,
 };

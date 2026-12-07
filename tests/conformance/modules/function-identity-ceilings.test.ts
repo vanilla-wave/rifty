@@ -7,7 +7,8 @@ import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 
 // ADR-0171 §Corrections 2026-12-07: every module sees one `Function`; only an in-place
-// `new Function(…)`/`Function(…)`/`Function.call|apply|bind`/`Reflect.construct|apply(Function, …)`
+// `new Function(…)`/`Function(…)`/`` Function`…` ``/`Function.call|apply(…)`/`Function.bind(…)` called at once/
+// `Reflect.construct|apply(Function, …)`
 // carries its module's import() base. Declared gaps pinned against live Node (the oracle runs
 // the same files): a fix turns a row red. Equal rows: parity modules/function-identity-across-*,
 // modules/function-import-base-across-modules.
@@ -23,8 +24,14 @@ const FILES: Record<string, string> = {
     exports.alias = () => { const F = Function; return new F(${imp('a-alias')}); };
     exports.sequence = () => (0, Function)(${imp('a-sequence')});
     exports.made = function () {};
+    exports.bound = Function.bind(null);
+    exports.Callable = class extends Function { constructor(s) { super(s); } };
   `,
   'a/mod.mjs': 'export const F = Function;\n',
+  'a/eval.mjs': `
+    const body = ${imp('am-eval')};
+    export const viaEval = () => eval('new Function(' + JSON.stringify(body) + ')');
+  `,
   'reads-global.cjs': 'module.exports = Function === globalThis.Function;\n',
   'reads-global.mjs': 'export default Function === globalThis.Function;\n',
   'main.cjs': `
@@ -43,9 +50,14 @@ const FILES: Record<string, string> = {
         row('aliasInA', () => a.alias()()),
         row('sequenceInA', () => a.sequence()()),
         row('esmPassedHere', () => new m.F(src())()),
+        row('boundInA', () => a.bound(src())()),
+        row('subclassInA', () => new a.Callable(src())()),
+        row('esmDirectEvalInA', () => import('./a/eval.mjs').then((e) => e.viaEval()())),
         row('foreignConstructor', () => a.made.constructor === Function),
         row('ownConstructor', () => (function () {}).constructor === Function),
         row('protoConstructor', () => Function.prototype.constructor === Function),
+        row('bodyFunction', () => new Function('return Function')() === Function),
+        row('asyncProto', () => Object.getPrototypeOf(Object.getPrototypeOf(async () => {}).constructor) === Function),
         row('readsGlobalCjs', () => require('./reads-global.cjs')),
         row('readsGlobalEsm', () => import('./reads-global.mjs').then((r) => r.default)),
       ]);
@@ -91,9 +103,14 @@ describe('Function identity and import() base: declared gaps vs live Node', () =
       aliasInA: 'a-dir',
       sequenceInA: 'a-dir',
       esmPassedHere: 'main-dir',
+      boundInA: 'main-dir',
+      subclassInA: 'a-dir',
+      esmDirectEvalInA: 'a-dir',
       foreignConstructor: true,
       ownConstructor: true,
       protoConstructor: true,
+      bodyFunction: true,
+      asyncProto: true,
       readsGlobalCjs: true,
       readsGlobalEsm: true,
     });
@@ -105,10 +122,17 @@ describe('Function identity and import() base: declared gaps vs live Node', () =
       aliasInA: PASSED,
       sequenceInA: PASSED,
       esmPassedHere: PASSED,
+      // A stored `Function.bind(…)` answered `a-dir` before this row (silently wrong); the
+      // subclass and ESM direct-eval rows equalled Node before ADR-0171 §Corrections 2026-12-07.
+      boundInA: PASSED,
+      subclassInA: PASSED,
+      esmDirectEvalInA: PASSED,
       // backlog runtime-js/function-host-constructor-identity.
       foreignConstructor: false,
       ownConstructor: false,
       protoConstructor: false,
+      bodyFunction: false,
+      asyncProto: false,
       // backlog runtime-js/cjs-global-function-assignment.
       readsGlobalCjs: 'ERR module-loader.cjs-global-function-assignment',
       readsGlobalEsm: 'ERR module-loader.esm-global-function-assignment',

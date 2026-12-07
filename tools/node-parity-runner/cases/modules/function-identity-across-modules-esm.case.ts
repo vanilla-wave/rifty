@@ -22,6 +22,7 @@ const c: ParityCase = {
     out.push(['cjs', cjs.F === Function, cjs.F === F, cjs.list[0] === list[0]]);
     out.push(['instanceof', (() => 1) instanceof F, isFn(async () => 1), made instanceof cjs.F]);
     out.push(['passedNoImport', new F('return 7')(), new cjs.F('a', 'return a')(8)]);
+    try { Function.foo(); } catch (e) { out.push(['message', e.message]); }
     console.log(JSON.stringify(out));
   `,
 };
