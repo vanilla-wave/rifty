@@ -48,8 +48,8 @@ stream; other code in the realm calling it cold at the same moment can still swa
 the instance under a live stream (a throw or wrong bytes). Quality 11 on the
 existing Vite TAR: 27,831,808 B → 7,635,659 B, ~39 s on the decision's host; gzip
 9,770,964 B. Re-measured 2026-12-07 (i5-13600KF, Node 24) on the committed Vite TAR:
-7,634,849 B in 60–78 s, about 2.2–2.9 s/MiB; 128 MiB would take roughly 5–6 minutes
-at that rate (extrapolation, not a measured maximum-size run). No universal
+7,634,849 B in 60–78 s at load average 3–16, about 2.2–2.9 s/MiB; 128 MiB would take
+roughly 5–6 minutes at that rate under such load (extrapolation, not a measured maximum-size run). No universal
 compression ratio/performance claim. Measurements and executable proof:
 `docs/backlog/distribution/reference/brotli-snapshot-production-evidence.md`.
 

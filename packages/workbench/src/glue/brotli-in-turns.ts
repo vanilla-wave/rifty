@@ -13,21 +13,21 @@ type Codec = typeof import('brotli-compress');
 // brotli-compress@2.2.2 instantiates its WASM on first use with no single-flight: two cold callers
 // make two instances, the later replacing the exports under the first one's live stream (a Rust
 // borrow error or another caller's bytes: brotli-in-turns.concurrent.test.ts). One warm-up per
-// realm, every call awaits it. Other code in this realm calling brotli-compress cold at the same time
-// can still race it (ADR-0546 §Consequences).
+// realm, every call awaits it: a module-level memoised promise, the bring-up idiom of net's sqlite
+// engine. Other code in this realm calling brotli-compress cold at the same time can still race it
+// (ADR-0546 §Consequences).
 let codec: Promise<Codec> | undefined;
 function warmCodec(): Promise<Codec> {
   if (codec === undefined) {
-    codec = import('brotli-compress').then(
-      async (module) => {
+    codec = import('brotli-compress')
+      .then(async (module) => {
         await module.compress(new Uint8Array(0), { quality: 0 });
         return module;
-      },
-      (error: unknown) => {
-        codec = undefined;
+      })
+      .catch((error: unknown) => {
+        codec = undefined; // the next call warms again, as brotli-compress itself would
         throw error;
-      },
-    );
+      });
   }
   return codec;
 }
