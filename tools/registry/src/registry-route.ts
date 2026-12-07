@@ -64,15 +64,7 @@ export function createRegistryRoute(options: RouteOptions): RegistryRoute {
   };
 
   /** Same bytes, status and headers as upstream (what Vite's proxy did, changeOrigin). A 3xx is passed on, never followed. */
-  const forward = (req: IncomingMessage, res: ServerResponse, url: string, key: string) => {
-    const target = upstreamTarget(url, upstream);
-    if (target === undefined) {
-      return refuse(res, {
-        kind: 'escape',
-        key,
-        message: `registry route: ${key} would leave the upstream ${upstream.href}; refused`,
-      });
-    }
+  const forward = (req: IncomingMessage, res: ServerResponse, target: URL, key: string) => {
     const headers: Record<string, string | string[]> = { host: target.host };
     for (const [name, value] of Object.entries(req.headers)) {
       if (value !== undefined && !HOP_BY_HOP.has(name)) headers[name] = value;
@@ -111,7 +103,13 @@ export function createRegistryRoute(options: RouteOptions): RegistryRoute {
     req.pipe(outgoing);
   };
 
-  const serveLock = (req: IncomingMessage, res: ServerResponse, path: string, key: string) => {
+  const serveLock = (
+    req: IncomingMessage,
+    res: ServerResponse,
+    target: URL,
+    path: string,
+    key: string,
+  ) => {
     const name = packageOf(path);
     if (isTarball(path)) {
       const tarball = options.tarballs?.get(path);
@@ -137,15 +135,14 @@ export function createRegistryRoute(options: RouteOptions): RegistryRoute {
         res.setHeader('content-length', String(bytes.byteLength));
         return res.end(req.method === 'HEAD' ? undefined : bytes);
       }
-      if (name !== undefined && options.allowlist?.has(name))
-        return forward(req, res, req.url!, key);
+      if (name !== undefined && options.allowlist?.has(name)) return forward(req, res, target, key);
       return refuse(res, {
         kind: 'tarball',
         key,
         message: `registry lock lane: tarball ${key} is in no committed gate lock. Install from a lock (ADR-0586)`,
       });
     }
-    if (name !== undefined && options.allowlist?.has(name)) return forward(req, res, req.url!, key);
+    if (name !== undefined && options.allowlist?.has(name)) return forward(req, res, target, key);
     refuse(res, {
       kind: 'metadata',
       key,
@@ -156,9 +153,18 @@ export function createRegistryRoute(options: RouteOptions): RegistryRoute {
   return (req, res) => {
     const method = req.method ?? 'GET';
     const url = req.url ?? '/';
-    const path = decodeURIComponent(new URL(url, 'http://route.invalid').pathname);
+    // One parse decides and forwards: the lock-lane verdict reads the target that would be fetched.
+    const target = upstreamTarget(url, upstream);
+    if (target === undefined) {
+      return refuse(res, {
+        kind: 'escape',
+        key: `${method} ${url}`,
+        message: `registry route: ${method} ${url} would leave the upstream ${upstream.href}; refused`,
+      });
+    }
+    const path = decodeURIComponent(target.pathname.slice(upstream.pathname.length - 1));
     const key = `${method} ${path}`;
-    if (options.mode === 'live') return forward(req, res, url, key);
+    if (options.mode === 'live') return forward(req, res, target, key);
     if (method !== 'GET' && method !== 'HEAD') {
       return refuse(res, {
         kind: 'method',
@@ -166,6 +172,6 @@ export function createRegistryRoute(options: RouteOptions): RegistryRoute {
         message: `registry lock lane: ${key} is not a read; no gate lane depends on the registry write/audit API`,
       });
     }
-    serveLock(req, res, path, key);
+    serveLock(req, res, target, path, key);
   };
 }

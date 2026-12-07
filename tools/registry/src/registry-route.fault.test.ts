@@ -387,6 +387,22 @@ describe('lock lane: metadata is red unless allowlisted', () => {
     expect(hits).toEqual(['GET /allowed', 'GET /allowed/-/allowed-1.0.0.tgz']);
   });
 
+  it('a `//` request-target is judged by the path it would fetch: an allowlisted name under another package is refused', async () => {
+    const url = await lockLane();
+    for (const path of ['/@x/allowed', '/other/allowed', '/@x/allowed/-/allowed-1.0.0.tgz']) {
+      const res = await fetch(`${url}${path}`);
+      expect
+        .soft([res.status, res.headers.get('x-rifty-registry')], path)
+        .toEqual([410, path.includes('/-/') ? 'refused-tarball' : 'refused-metadata']);
+    }
+    expect(events().map((e) => e.key)).toEqual([
+      'GET /@x/allowed',
+      'GET /other/allowed',
+      'GET /@x/allowed/-/allowed-1.0.0.tgz',
+    ]);
+    expect(hits).toEqual([]);
+  });
+
   it('a tarball named by no committed lock is refused, not fetched', async () => {
     answers.set('/stray/-/stray-1.0.0.tgz', tarball);
     const url = await lockLane();
