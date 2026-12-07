@@ -13,9 +13,11 @@ code: [packages/isolate-guest/src/template-layer.ts, packages/isolate-guest/src/
 Finding (2026-12-07, i5-13600KF, Node v24.16.0, `smallArtifact({ ['d/'.repeat(N) + 'f']: 'x' })`):
 
 - Pack format (`packTemplate`): each record holds its whole path (UTF-16), so a chain of N levels
-  packs Σ path ≈ N² code units. N = 12 000: pack 276 MiB, budget 6.7 GiB (the snapshot codec charges
-  8 per path code unit, ADR-0567 §7), registering process RSS 914 MiB. N = 3 000: pack 17.4 MiB, budget
-  431 MiB. The pack goes to each worker and into each run's isolate.
+  packs Σ path ≈ N² code units. N = 12 000: pack 276 MiB, registering process RSS 914 MiB; N = 3 000:
+  pack 17.4 MiB. The pack goes to each worker and into each run's isolate.
+- Budget (the snapshot codec's charge, ADR-0567 §7; independent of the pack format): 80 per level of
+  depth and 8 per path code unit per entry, each Σ ≈ N². N = 12 000: 6.7 GiB (7 209 374 962 B: depth
+  ≈ 5.8 G, path ≈ 1.2 G, records ≈ 0.3 G); N = 3 000: 431 MiB.
 - README §API declares no ceiling for template depth or artifact size (`maxFsBytes` bounds only the
   sandbox's own files; the template's budget comes on top). 12 000 is a test row's own number
   (ADR-0572 R2: no recursion at 12 000 levels), not a limit.
@@ -33,7 +35,8 @@ Owner's choice, not designed here:
 
 - declare a ceiling (depth? pack bytes? budget?) with a named refusal before the decode, or
 - change the pack format so a record holds its name under its parent (linear in entries) — a
-  pack/state wire change across consumer and isolate (ADR-0572 §1), or
+  pack/state wire change across consumer and isolate (ADR-0572 §1); the budget stays N² (its depth
+  and path charges price each FS call's path resolution), or
 - keep it unbounded and declared as such (compat ⚠️ + README numbers).
 
 Which one also decides whether the event-loop block at registration needs any further work.

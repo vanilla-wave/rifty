@@ -375,6 +375,16 @@ describe('the writer never emits what the reader refuses (ADR-0567 §5, I3)', ()
       ['negative zero and sub-ms times', 'ok'],
     ]);
   });
+
+  it("a directory's child names are judged before its own charge: unrepresentable before too large", () => {
+    for (const name of ['a\0b', 'n'.repeat(16_384)]) {
+      const fs = createMemoryFs().fsSync;
+      fs.writeFileSync(`/${name}`, new Uint8Array(0));
+      expect(() => snapshotFs(fs, { template: null, maxBytes: 1 })).toThrow(
+        /^ERR_FS_SNAPSHOT_UNREPRESENTABLE: /,
+      );
+    }
+  });
 });
 
 describe('restore input (ADR-0567 §6)', () => {
