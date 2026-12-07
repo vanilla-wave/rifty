@@ -30,6 +30,23 @@ export interface Row {
  */
 export const GC_CHURN = 'for (let i = 0; i < 2e6; i++) globalThis.gcChurn = { i };';
 
+/** What the stdio sink path reads, each replaced by a throwing function: `[name, [owner expression, key expression]]`. */
+const SINK_READS: readonly (readonly [string, readonly [string, string]])[] = [
+  ['Buffer.from', ['Buffer', "'from'"]],
+  ['Buffer.concat', ['Buffer', "'concat'"]],
+  ['TextEncoder.prototype.encode', ['TextEncoder.prototype', "'encode'"]],
+  ['Uint8Array', ['globalThis', "'Uint8Array'"]],
+  ['%TypedArray%.prototype.set', ['Object.getPrototypeOf(Uint8Array.prototype)', "'set'"]],
+  ['Array.prototype.map', ['Array.prototype', "'map'"]],
+  ['Array.prototype[Symbol.iterator]', ['Array.prototype', 'Symbol.iterator']],
+  ['Object.assign', ['Object', "'assign'"]],
+  ['WeakMap.prototype.get', ['WeakMap.prototype', "'get'"]],
+  ['WeakMap.prototype.set', ['WeakMap.prototype', "'set'"]],
+];
+/** Replace `o[k]`, then print through every stdio path; `caught` holds what a write threw. */
+const POISON = ([o, k]: readonly [string, string]): string =>
+  `const buf = Buffer.from('buf\\n'); const o = ${o}; const k = ${k}; const saved = o[k]; o[k] = function () { throw new Error('replaced') }; const caught = []; const t = (f) => { try { f() } catch (e) { caught.push(e.message) } }; t(() => console.log('log')); t(() => process.stdout.write('str\\n')); t(() => process.stdout.write(buf)); t(() => process.stderr.write('err\\n')); t(() => console.error('cerr')); t(() => { process.stdout.cork(); process.stdout.write('c1\\n'); process.stdout.write('c2\\n'); process.stdout.uncork() });`;
+
 export const CORPUS: readonly Row[] = [
   {
     label: 'console-log-values',
@@ -564,6 +581,23 @@ console.log(JSON.stringify(errnos));`,
   {
     label: 'stdio-fs-write-after-end-epipe',
     code: "process.stdout.end('a\\n'); setTimeout(() => { try { require('fs').writeSync(1, 'c\\n') } catch (e) { console.error(e.code, e.syscall, e.errno, e.message) } }, 1)",
+  },
+  // The sink reads no intrinsic a guest replaces after start (`stdio-streams.ts`, `primordials-only.mjs`): Node prints all.
+  ...SINK_READS.map(
+    ([name, target]): Row => ({
+      label: `stdio-sink-replaced ${name}`,
+      code: `${POISON(target)} o[k] = saved; console.log('after', caught.join()); setTimeout(() => console.log('timer'), 1)`,
+    }),
+  ),
+  {
+    label: 'stdio-sink-replaced Buffer.from, fatal report',
+    code: `${POISON(['Buffer', "'from'"])} throw new Error('boom')`,
+    evalError: true,
+  },
+  // A core stream whose `_write` throws: the caller sees it, later writes queue behind it — Node's own core too.
+  {
+    label: 'stdio-core-write-throws',
+    code: "const { Writable } = require('stream'); let fail = true; const got = []; const w = new Writable({ write(c, e, cb) { if (fail) { fail = false; throw new Error('sink') } got.push(String(c)); cb() } }); let caught = ''; try { w.write('a') } catch (e) { caught = e.message } w.write('b'); setTimeout(() => console.log(JSON.stringify({ caught, got, writing: w._writableState.writing, length: w.writableLength })), 5)",
   },
   {
     label: 'uncaught-handler',

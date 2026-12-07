@@ -30,6 +30,7 @@
  * constructor as a property, so both `require('node:console').log` and
  * `const { Console } = require('node:console')` work.
  */
+import { primordials } from '@riftydev/io';
 import { inspect } from '../repl/inspect.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { format } from './util.ts';
@@ -59,7 +60,8 @@ const kColorInspectOptions = Symbol('kColorInspectOptions');
  */
 function formatLine(args: readonly unknown[]): string {
   if (args.length === 0) return '';
-  return format(args[0], ...args.slice(1));
+  // No spread: it reads the guest-replaceable array iterator (Node's console reads none).
+  return primordials.ReflectApply(format, undefined, args) as string;
 }
 
 /**
@@ -340,7 +342,11 @@ function formatDuration(ms: number): string {
  * `builtins/process.ts`), preserving existing stdout/stderr wiring.
  */
 // Same-realm children share this module, but each process owns its lazy console sinks.
-const defaultStreams = new WeakMap<object, Partial<Record<'stdout' | 'stderr', WritableLike>>>();
+// `SafeWeakMap`s: a guest's `WeakMap.prototype.get = …` loses no log (Node's console reads none).
+const defaultStreams = new primordials.SafeWeakMap<
+  object,
+  Partial<Record<'stdout' | 'stderr', WritableLike>>
+>();
 function writeDefault(stream: 'stdout' | 'stderr', chunk: string): unknown {
   const process = publicNodeProcess() as { stdout: WritableLike; stderr: WritableLike };
   let streams = defaultStreams.get(process);
@@ -362,7 +368,7 @@ interface CoreWritable {
 const noop = (): void => {};
 type WriteErrorHandler = (err: Error | null | undefined) => void;
 /** One per stream, as Node's per console: the core batches the after-write ticks of one callback. */
-const errorHandlers = new WeakMap<CoreWritable, WriteErrorHandler>();
+const errorHandlers = new primordials.SafeWeakMap<CoreWritable, WriteErrorHandler>();
 function errorHandlerOf(stream: CoreWritable): WriteErrorHandler {
   let handler = errorHandlers.get(stream);
   if (handler === undefined) {

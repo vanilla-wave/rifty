@@ -30,6 +30,8 @@ export const FILES = {
   'packages/io/src/builtin-registry.ts': [],
   'packages/runtime-js/src/builtins/process-bootstrap-identity.ts': [],
   'packages/runtime-js/src/builtins/process-public.ts': ['realm'],
+  // The isolate guest's stdout/stderr sink (PR #632 round 3).
+  'packages/isolate-guest/src/guest/stdio-streams.ts': ['bufferFrom', 'PROCESS_FDS'],
 };
 
 const ACCESSORS = new Set([

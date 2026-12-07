@@ -1,0 +1,1 @@
+- `Buffer.from(string)` (utf8) and `Buffer.byteLength` encode through a `TextEncoder.prototype.encode` captured at load: a guest's replacement no longer reaches them, as Node's reads none.

@@ -3,6 +3,8 @@
  * keep that file under the ADR-0024 line budget.
  */
 
+import { primordials } from './primordials/node-primordials.ts';
+
 /**
  * An encoding argument: `@types/node`'s `BufferEncoding` names, plus any other string — the
  * runtime takes every spelling `normalizeEncoding` maps (`'UTF8'`) and throws on the rest.
@@ -191,6 +193,10 @@ export function resolveEncoding(enc: unknown): CanonicalEncoding {
 // Do NOT use these for the streaming {stream:true} decoder (cross-chunk state).
 const UTF8_ENCODER = new TextEncoder();
 const UTF8_DECODER = new TextDecoder('utf-8', { ignoreBOM: true });
+/** Captured at load: Node's `Buffer.from(string)` reads no guest-replaceable `TextEncoder.prototype.encode`. */
+const textEncode = TextEncoder.prototype.encode;
+const utf8Encode = (s: string): Uint8Array =>
+  primordials.ReflectApply(textEncode, UTF8_ENCODER, [s]) as Uint8Array;
 
 // Batch code units through String.fromCharCode.apply in slices of this size to
 // avoid the O(n^2) per-char string concat, while staying under the engine
@@ -292,7 +298,7 @@ export function byteLengthOf(s: string, enc: CanonicalEncoding): number {
       return (n * 3) >>> 2;
     }
     default:
-      return UTF8_ENCODER.encode(s).length;
+      return utf8Encode(s).length;
   }
 }
 
@@ -300,7 +306,7 @@ export function byteLengthOf(s: string, enc: CanonicalEncoding): number {
 export function encode(s: string, enc: string): Uint8Array {
   switch (enc) {
     case 'utf8':
-      return UTF8_ENCODER.encode(s);
+      return utf8Encode(s);
     case 'utf16le': {
       // Node's `utf16le` is UTF-16 LE without BOM; surrogate pairs preserved as-is
       // (no normalisation). Two bytes per JS char-code unit.
