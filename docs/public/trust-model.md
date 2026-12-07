@@ -54,7 +54,9 @@ calls share a worker process.
   does not escape changes a neighbour's result only by delay (memory, hangs, floods tested next
   to neighbours); a lost worker's calls rerun once, each alone, where any exhaustion of the
   process — guest memory isolated-vm does not count (wasm, resizable buffers, ICU, timers)
-  included — is that call's own. The worker's shared resources and their bounds: ADR-0563 §7.
+  included — is that call's own. rifty's own wasm engines are such memory: `node:zlib`'s (ADR-0573)
+  and the guest `URL` parser's (ADR-0590; a huge input ends as Node's answer or `termination:
+  'memory'`, an allocation its wasm memory cannot serve ends the call as `'memory'`). The worker's shared resources and their bounds: ADR-0563 §7.
 - **Not protected: an isolate escape.** A V8 or isolated-vm bug can give the guest code execution
   as the worker's OS user, in a process that hosts other calls' guests, now and later: their
   code, data and output are reachable. Escaped code can read the consumer's `/proc/<ppid>/environ`,
@@ -84,7 +86,9 @@ calls share a worker process.
   concurrent run, at most 5 × its state + 16 MiB, and decodes each run's state on its event loop —
   cap the number of sandboxes, `maxFsBytes` and concurrent runs (README §Sandbox).
 - **Custom embedders (`@riftydev/isolate-guest`, ADR-0558).** The same guest in an isolate the
-  consumer creates. Its `createHostBridge` validates every guest argument. The limits, the kill,
+  consumer creates. Its `createHostBridge` validates every guest argument. Its `exhausted` host
+  function (ADR-0590) is the guest's report that its URL engine ran out of memory: the embedder ends
+  the run (the guest throws, and may run on until stopped). The limits, the kill,
   the process boundary and the escape posture above are then the embedder's to provide, not rifty's.
 
 ## Eddy fast-install resolver (mirror-grade)

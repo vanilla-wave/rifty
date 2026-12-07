@@ -38,6 +38,9 @@ async function fresh(memoryLimit = 128) {
   const { functions, timeOrigin, close } = createHostBridge({
     write: (fd, bytes) => out[fd].push(Buffer.from(bytes)),
     fire: (id) => guest.fire.apply(undefined, [id]),
+    exhausted: () => {
+      throw new Error('snapshot driver: guest memory exhausted');
+    },
   });
   const isolate = new ivm.Isolate({
     memoryLimit,

@@ -670,6 +670,21 @@ console.log(JSON.stringify(errnos));`,
     code: "const { Writable } = require('stream'); let fail = true; const got = []; const w = new Writable({ write(c, e, cb) { if (fail) { fail = false; throw new Error('sink') } got.push(String(c)); cb() } }); let caught = ''; try { w.write('a') } catch (e) { caught = e.message } w.write('b'); setTimeout(() => console.log(JSON.stringify({ caught, got, writing: w._writableState.writing, length: w.writableLength })), 5)",
   },
   {
+    // pdf.js 5.4.296's way to `@napi-rs/canvas` (its `DOMMatrix`), pdf-parse 2.4.5's next stop
+    // after ADR-0590 (isolate library probe `pdfparse-read`, 2026-12-07).
+    label: 'process-getBuiltinModule-createRequire',
+    code: "const m = process.getBuiltinModule('module'); console.log(typeof m.createRequire(process.cwd() + '/x.js')('node:fs').readFileSync, process.getBuiltinModule('fs') === require('fs'))",
+    evalError: true,
+    ceiling: 'process.getBuiltinModule absent (runtime-js/process-get-builtin-module)',
+  },
+  {
+    // Silent: rifty's deep equality compares own keys; Node: `false false false true`. The `URL`
+    // pair is reachable here since ADR-0590 (the guest's `URL` is Node's class).
+    label: 'deep-equal-internal-state',
+    code: "const u = require('util'); let threw = false; try { require('assert').deepStrictEqual(new URL('http://x/a'), new URL('http://x/b')) } catch { threw = true } console.log(u.isDeepStrictEqual(new URL('http://a/'), new URL('http://b/')), u.isDeepStrictEqual(new Error('a'), new Error('b')), u.isDeepStrictEqual(new Number(1), new Number(2)), threw)",
+    ceiling: 'deep equality compares own keys only (runtime-js/deep-equal-internal-state)',
+  },
+  {
     label: 'uncaught-handler',
     code: "process.on('uncaughtException', (e) => { console.log('caught', e.message); process.exitCode = 4 }); setTimeout(() => { throw new Error('handled') }, 1)",
   },
