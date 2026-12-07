@@ -1182,35 +1182,41 @@ describe('external review round 2 (manager 2026-11-23)', () => {
         memoryLimitMb: 64,
         maxOutputBytes: 1 << 20,
       };
-      // Every process this pool spawns (`ChildProcess#spawn`: untyped, Node's own).
+      // Every process this pool spawns (`ChildProcess#spawn`: untyped, Node's own), each with its
+      // 'close': the pool judges a worker's loss (and reruns) there.
       const spawned: ChildProcess[] = [];
+      const closed: Promise<unknown>[] = [];
       const proto = ChildProcess.prototype as ChildProcess & {
         spawn: (this: ChildProcess, ...a: unknown[]) => unknown;
       };
       const spawn = proto.spawn;
       proto.spawn = function (...a) {
         spawned.push(this);
+        closed.push(once(this, 'close'));
         return spawn.apply(this, a);
       };
-      await expect(
-        pool.run({
-          ...spec,
-          sandbox: { path: '/workspace/a.js', args: [], maxFsBytes: 8 << 20, state: () => bytes },
-        }),
-      )
-        .rejects.toThrow('piece unreadable')
-        .finally(() => {
-          Socket.prototype.write = write;
-          proto.spawn = spawn;
+      try {
+        await expect(
+          pool.run({
+            ...spec,
+            sandbox: { path: '/workspace/a.js', args: [], maxFsBytes: 8 << 20, state: () => bytes },
+          }),
+        )
+          .rejects.toThrow('piece unreadable')
+          .finally(() => {
+            Socket.prototype.write = write;
+          });
+        expect({ lines: linesAtThrow, first: written[0] }).toEqual({
+          lines: 1,
+          first: expect.stringContaining('{"type":"bytes"'),
         });
-      expect({ lines: linesAtThrow, first: written[0] }).toEqual({
-        lines: 1,
-        first: expect.stringContaining('{"type":"bytes"'),
-      });
-      // Its worker was killed (a bytes line without its bytes on its stdin): it ends, its end handled
-      // by the pool (its listeners first); no solo rerun was spawned.
+        // Its worker was killed (a bytes line without its bytes on its stdin): it closes, and the
+        // pool's 'close' handler (run within the same emit) spawned no solo rerun.
+        await closed[0];
+      } finally {
+        proto.spawn = spawn;
+      }
       const [worker] = spawned;
-      if (worker?.exitCode === null && worker.signalCode === null) await once(worker, 'exit');
       expect({ spawned: spawned.length, signal: worker?.signalCode }).toEqual({
         spawned: 1,
         signal: 'SIGKILL',
