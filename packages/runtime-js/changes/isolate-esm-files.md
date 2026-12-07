@@ -1,0 +1,3 @@
+- An imported binding that starts a statement after a line without `;` no longer continues that line as a call (nanoid 5's shape; parity `modules/esm-import-binding-asi`). Every host.
+- `module.register` / `module.registerHooks` (Node loader hooks) and `import` of a `.wasm` file are named gaps (`NotImplementedError('module.register' | 'module.registerHooks' | 'module-loader.wasm-import')`) on every host, with Node's function shape for the two helpers.
+- Removed the host fact "no ES module loader" (`declareNoEsmLoader`) and the `--no-require-module` mode of `require`: every host has Node 24's `require(esm)`.

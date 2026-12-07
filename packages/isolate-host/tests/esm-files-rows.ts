@@ -4,6 +4,11 @@
  * every row gave one answer in 20 plain runs and 20 beside a busy loop (2026-12-07).
  */
 
+import {
+  MODULE_REGISTER_FILES,
+  WASM_IMPORT_FILES,
+} from '../../../tools/node-parity-runner/cases/modules/loader-gap-programs.ts';
+
 /** What a row compares (`project`). */
 export type Compare =
   /** stdout, stderr and exit code, byte for byte. */
@@ -116,7 +121,7 @@ console.log(keys(rns), keys(es), esd, keys(me), keys(tr), tr.bar, tr.baz);
       'c.cjs': `exports.a = 1; module.exports.b = 2; Object.defineProperty(exports, 'c', { enumerable: true, get() { return 3; } }); exports['d'] = 4;`,
       're.cjs': `module.exports = { ...require('./c.cjs'), z: 1 };`,
       'es.cjs': `Object.defineProperty(exports, '__esModule', { value: true }); exports.default = 'dflt'; exports.x = 1;`,
-      'me.cjs': `const p = 1, q = 2; module.exports = { p, q };`,
+      'me.cjs': 'const p = 1, q = 2; module.exports = { p, q };',
       't.cjs': `"use strict"; Object.defineProperty(exports, "__esModule", { value: true }); exports.foo = void 0; var x_1 = require("./x.cjs"); Object.defineProperty(exports, "bar", { enumerable: true, get: function () { return x_1.bar; } }); __exportStar(require("./x.cjs"), exports); function __exportStar(m, e) { for (var p in m) if (p !== "default" && !Object.prototype.hasOwnProperty.call(e, p)) e[p] = m[p]; } exports.foo = 1;`,
       'x.cjs': 'exports.bar = 2; exports.baz = 3;',
     },
@@ -550,7 +555,10 @@ console.log(a, box.n)
   },
   {
     name: 'a syntax error in a dependency ends the run before any module runs',
-    files: { 'main.mjs': `console.log('never'); import './bad.mjs';`, 'bad.mjs': 'export const = ;' },
+    files: {
+      'main.mjs': `console.log('never'); import './bad.mjs';`,
+      'bad.mjs': 'export const = ;',
+    },
     entry: 'main.mjs',
     compare: 'fatal',
     pin: {
@@ -722,7 +730,8 @@ console.log(fs.readFileSync(fileURLToPath(new URL('r.txt', out)), 'utf8'), pathT
         exitCode: 0,
       },
       guest: {
-        stdout: 'Error: e|    at f (/workspace/main.mjs:6:23)|    at eval (/workspace/main.mjs:7:13)\n',
+        stdout:
+          'Error: e|    at f (/workspace/main.mjs:6:23)|    at eval (/workspace/main.mjs:7:13)\n',
         stderr: '',
         exitCode: 0,
       },
@@ -749,10 +758,7 @@ console.log(fs.readFileSync(fileURLToPath(new URL('r.txt', out)), 'utf8'), pathT
   },
   {
     name: 'import of a .wasm file (Node 24.16.0: a WebAssembly module, ExperimentalWarning)',
-    files: {
-      'main.mjs': `try { const m = await import('./a.wasm'); console.log(Object.keys(m).join()) } catch (e) { console.log(e.name, e.message.split(' (')[0]) }`,
-      'a.wasm': '\0asm\x01\0\0\0',
-    },
+    files: WASM_IMPORT_FILES,
     entry: 'main.mjs',
     compare: 'all',
     pin: {
@@ -772,10 +778,7 @@ console.log(fs.readFileSync(fileURLToPath(new URL('r.txt', out)), 'utf8'), pathT
   },
   {
     name: 'module.register (Node loader hooks)',
-    files: {
-      'main.mjs': `import { register } from 'node:module'; try { register('./h.mjs', import.meta.url); console.log('registered') } catch (e) { console.log(e.name, e.message.split(' (')[0]) }`,
-      'h.mjs': '',
-    },
+    files: MODULE_REGISTER_FILES,
     entry: 'main.mjs',
     compare: 'all',
     pin: {

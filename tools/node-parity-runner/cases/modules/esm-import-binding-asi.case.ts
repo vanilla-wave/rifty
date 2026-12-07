@@ -10,7 +10,8 @@ const c: ParityCase = {
   kind: 'esm',
   setup: {
     files: {
-      'lib.mjs': 'export const box = { n: 0, add(k) { this.n += k; return this.n } }; export default 7;',
+      'lib.mjs':
+        'export const box = { n: 0, add(k) { this.n += k; return this.n } }; export default 7;',
     },
   },
   code: `

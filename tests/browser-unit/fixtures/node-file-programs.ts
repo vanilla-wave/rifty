@@ -43,9 +43,14 @@ import writeArrayBufferViewKindsCase from '../../../tools/node-parity-runner/cas
 import writeReadBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-read-buffer-ownership.case.ts';
 import writeSharedArrayBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-shared-array-buffer-ownership.case.ts';
 import writeViewBytesIntrinsicsCase from '../../../tools/node-parity-runner/cases/fs/write-view-bytes-intrinsics.case.ts';
+import importBindingAsiCase from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-asi.case.ts';
 import functionIdentityCjsCase from '../../../tools/node-parity-runner/cases/modules/function-identity-across-modules-cjs.case.ts';
 import functionIdentityEsmCase from '../../../tools/node-parity-runner/cases/modules/function-identity-across-modules-esm.case.ts';
 import functionImportBaseCase from '../../../tools/node-parity-runner/cases/modules/function-import-base-across-modules.case.ts';
+import {
+  MODULE_REGISTER_FILES,
+  WASM_IMPORT_FILES,
+} from '../../../tools/node-parity-runner/cases/modules/loader-gap-programs.ts';
 import { fsIoTurnPrograms } from './fs-io-turn-programs.ts';
 import {
   nextTickCoiNodeFilePrograms,
@@ -278,6 +283,25 @@ console.log(JSON.stringify({
     name: 'function-import-base-across-modules',
     files: { 'main.js': functionImportBaseCase.code, ...functionImportBaseCase.setup?.files },
     argv: ['main.js'],
+  },
+  // Shared-loader rows of backlog runtime-js/isolate-esm-files: an imported binding after a line without `;`.
+  {
+    name: 'esm-import-binding-asi',
+    files: { 'main.mjs': importBindingAsiCase.code, ...importBindingAsiCase.setup?.files },
+    argv: ['main.mjs'],
+  },
+  // Pinned, named gaps (compat modules.md "WebAssembly module imports", "`node:module` helpers").
+  {
+    name: 'esm-wasm-import-gap',
+    files: WASM_IMPORT_FILES,
+    argv: ['main.mjs'],
+    nodeStdout: '\n',
+  },
+  {
+    name: 'module-register-gap',
+    files: MODULE_REGISTER_FILES,
+    argv: ['main.mjs'],
+    nodeStdout: 'registered\n',
   },
 ];
 

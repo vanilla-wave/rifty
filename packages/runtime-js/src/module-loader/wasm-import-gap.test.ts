@@ -9,7 +9,8 @@ import { describe, expect, it } from 'vitest';
 
 // The smallest module: magic + version.
 const WASM = '\0asm\x01\0\0\0';
-const GAP = /^Not implemented: module-loader\.wasm-import \(import of WebAssembly module \/w\/a\.wasm;/;
+const GAP =
+  /^Not implemented: module-loader\.wasm-import \(import of WebAssembly module \/w\/a\.wasm;/;
 
 function loader(files: Record<string, string>): ReturnType<typeof createModuleLoader> {
   const vfs = new MemoryFsSync();

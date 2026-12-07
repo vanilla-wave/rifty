@@ -102,23 +102,33 @@ module.exports = import('nanoid').then((ns) => [nanoid(5).length, ns.nanoid === 
 };
 
 describe('goal scenario: an .mjs entry importing an ESM-only package (nanoid 5) and a CommonJS module', () => {
-  it('stdout, stderr, exit code and the written file are Node’s', { timeout: 120_000 }, async () => {
-    const files = new Map(closureFiles('nanoid', pkg('nanoid')));
-    for (const [path, text] of Object.entries(SCENARIO))
-      files.set(path, new TextEncoder().encode(text));
-    const oracle = inNode(files, 'main.mjs', '');
-    const report = 'idLength=21\nidOk=true\nshort=true\n';
-    expect(oracle).toMatchObject({
-      exitCode: 0,
-      stderr: '',
-      stdout: expect.stringMatching(/^Report \/.*\/out\/report\.txt idLength=21\nidOk=true\nshort=true\n\n5 true string\n$/),
-    });
-    const guest = await inSandboxWritten(files, 'main.mjs', (p) => p === 'out' || p.startsWith('out/'));
-    expect({ stdout: guest.stdout, stderr: guest.stderr, exitCode: guest.exitCode }).toEqual({
-      stdout: `Report /workspace/out/report.txt ${report}\n5 true string\n`,
-      stderr: '',
-      exitCode: 0,
-    });
-    expect(new TextDecoder().decode(guest.written.get('out/report.txt'))).toBe(report);
-  });
+  it(
+    'stdout, stderr, exit code and the written file are Node’s',
+    { timeout: 120_000 },
+    async () => {
+      const files = new Map(closureFiles('nanoid', pkg('nanoid')));
+      for (const [path, text] of Object.entries(SCENARIO))
+        files.set(path, new TextEncoder().encode(text));
+      const oracle = inNode(files, 'main.mjs', '');
+      const report = 'idLength=21\nidOk=true\nshort=true\n';
+      expect(oracle).toMatchObject({
+        exitCode: 0,
+        stderr: '',
+        stdout: expect.stringMatching(
+          /^Report \/.*\/out\/report\.txt idLength=21\nidOk=true\nshort=true\n\n5 true string\n$/,
+        ),
+      });
+      const guest = await inSandboxWritten(
+        files,
+        'main.mjs',
+        (p) => p === 'out' || p.startsWith('out/'),
+      );
+      expect({ stdout: guest.stdout, stderr: guest.stderr, exitCode: guest.exitCode }).toEqual({
+        stdout: `Report /workspace/out/report.txt ${report}\n5 true string\n`,
+        stderr: '',
+        exitCode: 0,
+      });
+      expect(new TextDecoder().decode(guest.written.get('out/report.txt'))).toBe(report);
+    },
+  );
 });

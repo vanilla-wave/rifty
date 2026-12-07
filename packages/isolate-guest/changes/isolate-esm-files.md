@@ -1,0 +1,1 @@
+- The guest declares no "no ES module loader" gap any more: ES module file entries, `import()` and `require(esm)` run on runtime-js's loader as Node 24 (backlog `runtime-js/isolate-esm-files`).

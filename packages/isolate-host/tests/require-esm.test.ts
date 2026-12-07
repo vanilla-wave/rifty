@@ -213,7 +213,10 @@ describe('isolate require as Node 24 (require(esm) on)', () => {
     expectNodeWarnings(node.stderr, '/workspace');
     const guest = await inSandbox(files, 'probe.js', 'out/none');
     expect({ exitCode: guest.exitCode, stderr: guest.stderr }).toEqual({ exitCode: 0, stderr: '' });
-    compare(node.stdout.split('/workspace').join('<root>'), guest.stdout.split('/workspace').join('<root>'));
+    compare(
+      node.stdout.split('/workspace').join('<root>'),
+      guest.stdout.split('/workspace').join('<root>'),
+    );
   });
 });
 
@@ -224,13 +227,18 @@ describe('ES module entries and import() run as in Node', () => {
       const node = nodeFile(files, entry);
       expect(node.exitCode, node.stderr).toBe(0);
       const guest = await inSandbox(files, entry, 'out/none');
-      expect({ stdout: guest.stdout, stderr: guest.stderr, exitCode: guest.exitCode }).toEqual(node);
+      expect({ stdout: guest.stdout, stderr: guest.stderr, exitCode: guest.exitCode }).toEqual(
+        node,
+      );
     });
   }
 
-  it('import() from a file: ES modules, syntax-detected .js, CommonJS and builtins', { timeout: 60_000 }, async () => {
-    const files = fileMap({
-      'imp.js': `const rows = [];
+  it(
+    'import() from a file: ES modules, syntax-detected .js, CommonJS and builtins',
+    { timeout: 60_000 },
+    async () => {
+      const files = fileMap({
+        'imp.js': `const rows = [];
 (async () => {
   for (const f of ['./s.js', './b.js', './m.mjs', './tm/x.js', './c.cjs', 'node:path']) {
     // A builtin's namespace keys: backlog runtime-js/builtin-esm-namespace-key-order.
@@ -240,17 +248,23 @@ describe('ES module entries and import() run as in Node', () => {
   }
   console.log(JSON.stringify(rows));
 })();`,
-    });
-    const node = nodeFile(files, 'imp.js');
-    expect(node.exitCode, node.stderr).toBe(0);
-    expect(JSON.parse(node.stdout)).toContainEqual(['./tm/x.js', 'req ok']);
-    const guest = await inSandbox(files, 'imp.js', 'out/none');
-    expect({ stdout: guest.stdout, stderr: guest.stderr, exitCode: guest.exitCode }).toEqual(node);
-  });
+      });
+      const node = nodeFile(files, 'imp.js');
+      expect(node.exitCode, node.stderr).toBe(0);
+      expect(JSON.parse(node.stdout)).toContainEqual(['./tm/x.js', 'req ok']);
+      const guest = await inSandbox(files, 'imp.js', 'out/none');
+      expect({ stdout: guest.stdout, stderr: guest.stderr, exitCode: guest.exitCode }).toEqual(
+        node,
+      );
+    },
+  );
 
-  it('import() by file: URL string and URL object (ADR-0590), CommonJS and ES module', { timeout: 60_000 }, async () => {
-    const files = fileMap({
-      'imp-url.js': `const { pathToFileURL } = require('url');
+  it(
+    'import() by file: URL string and URL object (ADR-0590), CommonJS and ES module',
+    { timeout: 60_000 },
+    async () => {
+      const files = fileMap({
+        'imp-url.js': `const { pathToFileURL } = require('url');
 const rows = [];
 (async () => {
   for (const f of ['c.cjs', 'm.mjs']) {
@@ -261,17 +275,20 @@ const rows = [];
   }
   console.log(JSON.stringify(rows));
 })();`,
-    });
-    const node = nodeFile(files, 'imp-url.js');
-    expect(JSON.parse(node.stdout)).toEqual([
-      ['c.cjs', 'string', 'ok', 'default,module.exports'],
-      ['c.cjs', 'object', 'ok', 'default,module.exports'],
-      ['m.mjs', 'string', 'ok', 'a'],
-      ['m.mjs', 'object', 'ok', 'a'],
-    ]);
-    const guest = await inSandbox(files, 'imp-url.js', 'out/none');
-    expect({ stdout: guest.stdout, stderr: guest.stderr, exitCode: guest.exitCode }).toEqual(node);
-  });
+      });
+      const node = nodeFile(files, 'imp-url.js');
+      expect(JSON.parse(node.stdout)).toEqual([
+        ['c.cjs', 'string', 'ok', 'default,module.exports'],
+        ['c.cjs', 'object', 'ok', 'default,module.exports'],
+        ['m.mjs', 'string', 'ok', 'a'],
+        ['m.mjs', 'object', 'ok', 'a'],
+      ]);
+      const guest = await inSandbox(files, 'imp-url.js', 'out/none');
+      expect({ stdout: guest.stdout, stderr: guest.stderr, exitCode: guest.exitCode }).toEqual(
+        node,
+      );
+    },
+  );
 
   it('import() from -e stays the named gap (string-source ES modules: runtime-js/node-cli-esm-eval-context)', async () => {
     const guest = await runCode(`${writeFiles}\nimport('./m.mjs').then((m) => console.log(m.a));`);

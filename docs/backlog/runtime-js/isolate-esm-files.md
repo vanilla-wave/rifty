@@ -6,7 +6,7 @@ created: 2026-11-24
 why: the guest declares no ES module loader (`declareNoEsmLoader`, PR #440) because the loader needs `URL`; every `.mjs`, `"type": "module"` or typeless ESM `.js` is `NotImplementedError('isolate-host.esm')`, and `require` is Node's `--no-require-module`
 epic: isolate-guest-modern-code
 sources: [docs/backlog/epics/isolate-guest-web-api/reference/seam-esm/README.md, docs/backlog/distribution/reference/isolate-library-probe/README.md, docs/adr/distribution/0557-run-guest-code-in-a-disposable-child-process-holding-a-rifty-v8-isolate-isolated-vm.md]
-code: [packages/isolate-guest/src/guest/entry.ts, packages/runtime-js/src/internal/esm-loader.ts]
+code: [packages/isolate-guest/src/guest/entry.ts]
 ---
 
 ## Context

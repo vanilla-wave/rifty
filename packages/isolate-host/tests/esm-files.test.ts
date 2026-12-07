@@ -42,7 +42,10 @@ function nodeRun(row: EsmRow): Outcome {
       timeout: 60_000,
     });
     const at = (text: string): string =>
-      text.split(dir).join('/workspace').replace(/^\(node:\d+\)/gm, '(node:<pid>)');
+      text
+        .split(dir)
+        .join('/workspace')
+        .replace(/^\(node:\d+\)/gm, '(node:<pid>)');
     const out: Record<string, string> = {};
     const walk = (rel: string): void => {
       for (const e of readdirSync(join(dir, 'out', rel), { withFileTypes: true })) {
