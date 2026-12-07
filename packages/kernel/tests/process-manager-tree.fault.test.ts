@@ -1411,6 +1411,39 @@ describe('ProcessManager owner-root process tree (ADR-0326)', () => {
     await vi.waitFor(() => expect(child.exitCode).toBe(7));
     expect(chunks.join('')).toBe('late\n');
     expect(manager.snapshot()).toEqual([{ pid: 1, ppid: 0, command: 'rifty' }]);
+    // The child's `exit()` blocks after this frame (`awaitTermination`): the parent alone ends it.
+    expect(worker.terminate).toHaveBeenCalledTimes(1);
+  });
+
+  it('terminates a Worker whose control:self-exit is its last frame when the output cut fails', async () => {
+    const worker = new BoundaryWorker();
+    setWorkerFactoryForTests(() => worker);
+    const manager = new ProcessManager();
+    const child = manager.spawnWorker('node', workerSpec('broken-output'));
+    if (child.kind !== 'worker') throw new Error('expected worker handle');
+    // Output state word 0 (phase) out of range: the parent's cut throws, its protocol failure ends it.
+    new Int32Array(initOf(worker).spec.outputState)[0] = 9;
+    child.ports.ipc.dispatchEvent(
+      new MessageEvent('message', { data: { kind: 'control:self-exit', code: 7 } }),
+    );
+    await vi.waitFor(() => expect(worker.terminate).toHaveBeenCalledTimes(1));
+    expect(child.exitCode).toBe(1);
+    expect(manager.snapshot()).toEqual([{ pid: 1, ppid: 0, command: 'rifty' }]);
+  });
+
+  it('terminates once when control:self-exit follows an accepted signal', async () => {
+    const worker = new BoundaryWorker();
+    setWorkerFactoryForTests(() => worker);
+    const manager = new ProcessManager();
+    const child = manager.spawnWorker('node', workerSpec('signalled'));
+    if (child.kind !== 'worker') throw new Error('expected worker handle');
+    expect(child.kill('SIGTERM')).toBe(true);
+    child.ports.ipc.dispatchEvent(
+      new MessageEvent('message', { data: { kind: 'control:self-exit', code: 7 } }),
+    );
+    await vi.waitFor(() => expect(child.signalCode).toBe('SIGTERM'));
+    expect(worker.terminate).toHaveBeenCalledTimes(1);
+    expect(manager.snapshot()).toEqual([{ pid: 1, ppid: 0, command: 'rifty' }]);
   });
 
   it('keeps remote descendants published until a killed physical owner receives settle proof', async () => {

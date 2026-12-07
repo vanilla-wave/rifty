@@ -79,7 +79,12 @@ import type {
   RunInRiftyOptions,
 } from './run-in-rifty-options.ts';
 import { runInRiftyWorker, tapStdout, tapStdoutText } from './run-stdout.ts';
-import { type ParityCase, type ResolvedNodeCliEvalInvocation, caseCwd } from './types.ts';
+import {
+  type ParityCase,
+  type ResolvedNodeCliEvalInvocation,
+  caseCwd,
+  withStderr,
+} from './types.ts';
 
 export type {
   NodeCliEvalBootstrapFault,
@@ -208,7 +213,7 @@ interface SeededProcessMode {
   writeConsoleStdout(text: string): void;
   writeConsoleStderr(text: string): void;
   drainStdio(): Promise<void>;
-  stdoutText(): string;
+  outputText(stream: 'stdout' | 'stderr'): string;
   teardown(): void;
 }
 
@@ -223,18 +228,6 @@ function isStdioDrainFrame(value: unknown): value is StdioDrainFrame {
   if (typeof value !== 'object' || value === null) return false;
   const candidate = value as Partial<StdioDrainFrame>;
   return candidate.kind === STDIO_DRAIN_KIND && Number.isSafeInteger(candidate.id);
-}
-
-function concatBytes(chunks: readonly Uint8Array[]): Uint8Array {
-  let size = 0;
-  for (const chunk of chunks) size += chunk.byteLength;
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return bytes;
 }
 
 /** Own one stdio peer: collect bytes FIFO and prove the queue drained before close. */
@@ -302,9 +295,14 @@ class StdioPortCapture {
     });
   }
 
-  bytes(): Uint8Array {
+  text(): string {
     if (!this.#drained) throw new Error(`rifty parity ${this.#label} read before drain`);
-    return concatBytes(this.#chunks);
+    // Keep a leading BOM like the Node side's Buffer#toString capture.
+    const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
+    return (
+      this.#chunks.map((chunk) => decoder.decode(chunk, { stream: true })).join('') +
+      decoder.decode()
+    );
   }
 
   dispose(): void {
@@ -613,9 +611,8 @@ function installSeededProcessMode(
     async drainStdio(): Promise<void> {
       await Promise.all([stdoutCapture.drain(), stderrCapture.drain()]);
     },
-    stdoutText(): string {
-      // Keep a leading BOM like the Node side's Buffer#toString capture.
-      return new TextDecoder('utf-8', { ignoreBOM: true }).decode(stdoutCapture.bytes());
+    outputText(stream): string {
+      return (stream === 'stdout' ? stdoutCapture : stderrCapture).text();
     },
     teardown(): void {
       if (tornDown) return;
@@ -1932,7 +1929,8 @@ export async function runInRiftyInCurrentRealm(
       }
     }
     physicalWorkerMode?.assertExpected();
-    return seededProcess?.stdoutText() ?? captured.join('');
+    const stdout = seededProcess?.outputText('stdout') ?? captured.join('');
+    return withStderr(testCase, stdout, seededProcess?.outputText('stderr'));
   } catch (error) {
     failure = error;
     throw error;

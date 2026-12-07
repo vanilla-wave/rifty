@@ -5,15 +5,15 @@ title: WASI syscalls decode guest bytes to UTF-8 strings, dropping BOMs and inva
 created: 2026-11-17
 why: fd_write stdout/stderr and path args round-trip guest bytes through a default TextDecoder, so a leading BOM vanishes per call and non-UTF-8 bytes become U+FFFD; Node node:wasi passes the bytes through
 sources: [docs/adr/runtime-wasi/0038-wasiprocesshandle-kernel-adapter-for-wasi-guests.md, docs/backlog/toolchain-build/reference/browser-honest-coverage.md]
-code: [packages/runtime-wasi/src/syscalls/shared.ts, packages/runtime-wasi/src/syscalls/fd.ts, packages/runtime-wasi/src/wasi.ts, packages/runtime-wasi/src/worker-entry.ts]
+code: [packages/runtime-wasi/src/syscalls/shared.ts, packages/runtime-wasi/src/wasi.ts, packages/runtime-wasi/src/worker-entry.ts]
 ---
 
 ## Context
 
 REV-12 discovery of the UTF-8 BOM decode fix (2026-11-17), outside its scope.
-`shared.ts:179` `dec = new TextDecoder('utf-8')` (strips BOM, non-fatal,
-non-streaming) feeds `fd.ts:108-109` `fd_write`: each stdout/stderr iovec
-decoded alone → string callback `WasiOptions.stdout/stderr` (`wasi.ts:32-33`)
+`shared.ts` `dec = new TextDecoder('utf-8')` (strips BOM, non-fatal,
+non-streaming) feeds `wasi.ts` `textStdio`: each stdout/stderr iovec
+decoded alone → string callback `WasiOptions.stdout/stderr`
 → `worker-entry.ts:142-147` → `makeStdioWriter` (`:67-77`) re-encodes for the
 kernel port (takes bytes). Also `shared.ts:224` `resolveRel` (every path
 syscall, `path.ts:68,177,205,219,236,263-264`). So BOM dropped at the start of
@@ -30,9 +30,9 @@ iovec/bytes. Node stdout `| xxd -p`; rifty `stdout` callback re-encoded
 - `path_create_directory(3, 16, 4)`, @16 `ef bb bf 64` → Node dirent code
   points `feff 64`, rifty `64`.
 
-Compat: `docs/public/compat/wasi.md:42` `fd_write` ✅, `:43`
-`path_create_directory` ✅ (+ other `resolveRel` rows `:44`/`:47`/`:49`/`:50`/`:52`)
-claim no lossy-decode caveat: overclaim.
+Compat: `docs/public/compat/wasi.md` `fd_write` ⚠️ names the text-callback decode;
+`path_create_directory` ✅ (+ the other `resolveRel` rows) claim no lossy-decode
+caveat: overclaim.
 Fault: corrupt-input (lossy decode) at the guest-memory → host boundary.
 Dedup: git grep docs/backlog, traps.md, ADR §Declined for
 fd_write/onStdout/resolveRel/WasiOptions/TextDecoder/BOM: no match;
@@ -40,11 +40,13 @@ fd_write/onStdout/resolveRel/WasiOptions/TextDecoder/BOM: no match;
 hazard only. `node:wasi` stdio routing split out:
 `runtime-wasi/node-wasi-stdio-fd-routing`.
 
+Since ADR-0589 a byte carrier exists (`WasiOptions.stdio`, used by `node:wasi`); still
+lossy vs Node: the text callbacks — the kernel WASI runner (`worker-entry.ts` `stdout`/`stderr`)
+and `runWasi` — and every path syscall.
+
 ## Question
 
-Byte-exact stdout needs a byte channel, but exported `WasiOptions.stdout/stderr`
-(`index.ts:1`) is `(chunk: string) => void`: public API change (ADR) or another
-carrier? Paths: VFS keys are strings; how non-UTF-8 path bytes map is open (rifty
+Move `worker-entry` (and `runWasi`'s collected output) to `WasiOptions.stdio`? Paths: VFS keys are strings; how non-UTF-8 path bytes map is open (rifty
 vs Node on invalid path bytes not probed).
 
 ## Next

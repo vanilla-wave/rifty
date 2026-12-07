@@ -316,11 +316,13 @@ describe('lane start: only what a lane consumer can request', () => {
       plain: entry('plain', {}),
     });
     const lines: string[] = [];
-    const log = vi.spyOn(console, 'log').mockImplementation((line: string) => {
+    const log = vi.spyOn(console, 'error').mockImplementation((line: string) => {
       lines.push(line);
     });
     const url = await lockLane().finally(() => log.mockRestore());
-    expect(lines.join('\n')).toContain('4 prefetched, 2 skipped as native');
+    expect(lines.join('\n')).toContain(
+      'lock lane: 6 lock tarball(s): 4 prefetched, 2 skipped as native',
+    );
     expect(hits.sort()).toEqual([
       'GET /host/-/host-1.0.0.tgz',
       'GET /osonly/-/osonly-1.0.0.tgz',
@@ -640,22 +642,46 @@ describe('nightly selection', () => {
     for (const env of [
       { RIFTY_NIGHTLY: 'true', RIFTY_REGISTRY: 'live' }, // the tagged tests would drop
       { RIFTY_NIGHTLY: '1' }, // the lane's own `lock` would replay the gate's locks
+      { RIFTY_NIGHTLY: 'lock', RIFTY_REGISTRY: 'live' }, // would drop the ceiling tests, live
     ]) {
       expect(() => registryLaneEnv('lock', { GITHUB_WORKFLOW: 'nightly', ...env })).toThrow(
         /nightly workflow needs RIFTY_REGISTRY=live and RIFTY_NIGHTLY=1/,
       );
     }
   });
+
+  it('the nightly lock job replays the gate (live-subject tests out) minus the lock ceiling', () => {
+    const job = { GITHUB_WORKFLOW: 'nightly', RIFTY_NIGHTLY: 'lock', RIFTY_REGISTRY: 'lock' };
+    registryLaneEnv('live', job);
+    const invert = registryNightlyGrepInvert(job);
+    expect([
+      job.RIFTY_REGISTRY,
+      invert?.test('t @registry-nightly'),
+      invert?.test('t @registry-lock-ceiling'),
+      invert?.test('t @registry-cold'),
+    ]).toEqual(['lock', true, true, false]);
+    // the gate keeps the ceiling tests: they run live there
+    expect(registryNightlyGrepInvert({})?.test('t @registry-lock-ceiling')).toBe(false);
+  });
 });
 
 describe('live mode', () => {
   it('passes status, headers and conditional requests through unchanged', async () => {
     answers.set('/pkg', new TextEncoder().encode('{"name":"pkg"}'));
+    const lines: string[] = [];
+    const log = vi.spyOn(console, 'error').mockImplementation((line: string) => {
+      lines.push(line);
+    });
     const registry = await startRegistryServer(
       { RIFTY_REGISTRY: 'live', RIFTY_REGISTRY_UPSTREAM: `${upstreamOrigin}/` },
       overrides(),
-    );
+    ).finally(() => log.mockRestore());
     registries.push(registry);
+    // the job log, not the code, shows a live lane seeded nothing
+    expect(lines).toEqual([
+      '[rifty-registry] live lane: 0 lock tarballs prefetched; every request resolves upstream',
+    ]);
+    expect(hits).toEqual([]);
     const first = await fetch(`${registry.url}pkg`);
     expect([first.status, first.headers.get('etag'), await first.text()]).toEqual([
       200,

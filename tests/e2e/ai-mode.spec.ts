@@ -6,6 +6,7 @@ import type { AgentTrace } from '../../packages/agent/src/index.ts';
 import { agentModelServer } from './fixtures/agent-model-server.ts';
 import {
   openActiveProjectFromLauncher,
+  openPresetForLane,
   openShellTerminal,
   pickStarter,
   runTerminalLineSettled,
@@ -67,119 +68,126 @@ const userTexts = (messages: readonly Record<string, unknown>[] = []) =>
         : (content as { text?: string }[]).map((part) => part.text ?? '').join(''),
     );
 
-test('lazy +chat streams real React edits/build/preview into editor, SCM, Agent terminal and export', async ({
-  page,
-}) => {
-  test.setTimeout(420_000);
-  await page.setViewportSize({ width: 1440, height: 1000 });
-  const requests: string[] = [];
-  page.on('request', (request) => requests.push(request.url()));
-  const source = `document.body.insertAdjacentHTML('beforeend', '<output id="agent-proof" style="position:fixed;top:0;right:0;z-index:999;background:white;color:black">Agent changed this preview</output>');\n${MAIN_TSX}`;
-  const model = await agentModelServer([
-    [{ name: 'write_file', args: { path: 'src/main.tsx', content: source } }],
-    [{ name: 'shell', args: { command: 'npm run build && echo AGENT_UI_TERMINAL' } }],
-    [{ name: 'preview_fetch', args: { path: '/src/main.tsx' } }],
-    [{ name: 'preview_query', args: { selector: '#agent-proof' } }],
-    'Preview checked.',
-  ]);
-  model.holdFinal('Preview checked.');
-  try {
-    await page.goto('/');
-    await pickStarter(page, 'real-vite');
-    expect(
-      requests.filter((url) =>
-        /\/ai\/|\/packages\/agent\/|pi-agent-core|pi-ai|openai-completions/.test(url),
-      ),
-    ).toEqual([]);
-    await openChat(page);
-    await expect(
-      page.frameLocator('[data-testid="preview"] iframe').locator('#root'),
-    ).toContainText('Trackline', { timeout: 180_000 });
-    await settings(page, model.baseUrl);
-    await send(page, 'Add a visible status note to the React preview, build and inspect it.', true);
-    const panel = page.getByTestId('ai-panel');
-    await expect(panel).toContainText('Preview checked.', { timeout: 180_000 });
-    await expect(panel).toHaveAttribute('data-status', 'running');
-    await expect(panel.getByRole('button', { name: 'Reset', exact: true })).toBeDisabled();
-    const previewTool = panel.locator('[data-tool-name="preview_query"]');
-    await previewTool.locator('summary').click();
-    await expect(previewTool.getByTestId('ai-tool-result')).toContainText(
-      'Agent changed this preview',
-    );
-    model.releaseFinal();
-    await expect(panel).toHaveAttribute('data-status', 'done');
-    await expect(previewTool.locator('details')).toHaveAttribute('open', '');
-    await expect(previewTool.getByTestId('ai-tool-result')).toBeVisible();
-    await expect(panel.locator('[data-tool-name="write_file"]')).toContainText('src/main.tsx');
-    await expect(panel.locator('[data-tool-name="shell"]')).toContainText('npm run build');
-    await expect(page.getByRole('tab', { name: 'Agent', exact: true })).toBeVisible();
-    await expect.poll(() => terminalBuffer(page)).toMatch(/(?:^|\n)AGENT_UI_TERMINAL(?:\r?\n|$)/);
-    await expect(
-      page.frameLocator('[data-testid="preview"] iframe').locator('#agent-proof'),
-    ).toHaveText('Agent changed this preview');
-    await expect(
-      page.frameLocator('[data-testid="preview"] iframe').locator('#agent-proof'),
-    ).toBeInViewport();
-    const src = page.getByRole('treeitem', { name: 'src', exact: true });
-    if ((await src.getAttribute('aria-expanded')) === 'false') await src.click();
-    await page.getByRole('treeitem', { name: /^main\.tsx/ }).click();
-    await page
-      .waitForFunction(
-        () =>
-          [...document.querySelectorAll('[role="tab"][aria-selected="true"]')].some((tab) =>
-            tab.textContent?.includes('main.tsx'),
-          ) || document.querySelector('.rf-toast[data-tone="error"]'),
-        undefined,
-        { timeout: 5000 },
-      )
-      .catch(() => {});
-    const openFailure = await page.locator('.rf-toast[data-tone="error"]').allTextContents();
-    if (openFailure.length) throw new Error(`Editor open failed: ${openFailure.join('; ')}`);
-    await expect(page.locator('[data-testid="editor"] .view-lines').first()).toContainText(
-      'agent-proof',
-    );
-    await page.getByRole('tab', { name: 'GIT', exact: true }).click();
-    await expect(page.locator('.rf-sidebar')).toContainText('main.tsx');
-    const trace = await exported(page);
-    expect(trace.status).toBe('done');
-    expect(toolResults(trace).every((entry) => !entry.isError)).toBe(true);
-    expect(toolResults(trace).find((entry) => entry.toolName === 'preview_fetch')?.content).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ type: 'text', text: expect.stringContaining('agent-proof') }),
-      ]),
-    );
-    expect(trace.timings).toHaveLength(1);
-    expect(trace.usage.totalTokens).toBeGreaterThan(0);
-    expect(JSON.stringify(trace.finalDiff)).toContain('agent-proof');
-    expect(
-      trace.events.some(
-        ({ event }) => event.type === 'output' && event.chunk === 'AGENT_UI_TERMINAL\n',
-      ),
-    ).toBe(true);
-    expect(await page.evaluate(() => Reflect.has(globalThis, '__riftyAgentBench'))).toBe(false);
-    const geometry = await page.evaluate(() => {
-      const bounds = (selector: string) => {
-        const box = document.querySelector(selector)?.getBoundingClientRect();
-        if (!box) throw new Error(`Missing layout surface: ${selector}`);
-        return { x: box.x, right: box.right, width: box.width, height: box.height };
-      };
-      return {
-        chat: bounds('[data-testid="ai-panel"]'),
-        editor: bounds('[data-testid="editor"]'),
-        preview: bounds('[data-testid="preview"]'),
-        viewport: innerWidth,
-      };
-    });
-    expect(geometry.chat.width).toBeGreaterThanOrEqual(280);
-    expect(geometry.editor.width).toBeGreaterThan(100);
-    expect(geometry.preview.width).toBeGreaterThan(200);
-    expect(geometry.chat.x).toBeGreaterThanOrEqual(geometry.preview.right);
-    expect(geometry.chat.right).toBeLessThanOrEqual(geometry.viewport);
-    await page.screenshot({ path: '/tmp/pr333-ai-chat-desktop.png', fullPage: true });
-  } finally {
-    await model.close();
-  }
-});
+test(
+  'lazy +chat streams real React edits/build/preview into editor, SCM, Agent terminal and export',
+  { tag: '@registry-lock-ceiling' },
+  async ({ page }) => {
+    test.setTimeout(420_000);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const requests: string[] = [];
+    page.on('request', (request) => requests.push(request.url()));
+    const source = `document.body.insertAdjacentHTML('beforeend', '<output id="agent-proof" style="position:fixed;top:0;right:0;z-index:999;background:white;color:black">Agent changed this preview</output>');\n${MAIN_TSX}`;
+    const model = await agentModelServer([
+      [{ name: 'write_file', args: { path: 'src/main.tsx', content: source } }],
+      [{ name: 'shell', args: { command: 'npm run build && echo AGENT_UI_TERMINAL' } }],
+      [{ name: 'preview_fetch', args: { path: '/src/main.tsx' } }],
+      [{ name: 'preview_query', args: { selector: '#agent-proof' } }],
+      'Preview checked.',
+    ]);
+    model.holdFinal('Preview checked.');
+    try {
+      await openPresetForLane(page, 'real-vite');
+      expect(
+        requests.filter((url) =>
+          /\/ai\/|\/packages\/agent\/|pi-agent-core|pi-ai|openai-completions/.test(url),
+        ),
+      ).toEqual([]);
+      await openChat(page);
+      await expect(
+        page.frameLocator('[data-testid="preview"] iframe').locator('#root'),
+      ).toContainText('Trackline', { timeout: 180_000 });
+      await settings(page, model.baseUrl);
+      await send(
+        page,
+        'Add a visible status note to the React preview, build and inspect it.',
+        true,
+      );
+      const panel = page.getByTestId('ai-panel');
+      await expect(panel).toContainText('Preview checked.', { timeout: 180_000 });
+      await expect(panel).toHaveAttribute('data-status', 'running');
+      await expect(panel.getByRole('button', { name: 'Reset', exact: true })).toBeDisabled();
+      const previewTool = panel.locator('[data-tool-name="preview_query"]');
+      await previewTool.locator('summary').click();
+      await expect(previewTool.getByTestId('ai-tool-result')).toContainText(
+        'Agent changed this preview',
+      );
+      model.releaseFinal();
+      await expect(panel).toHaveAttribute('data-status', 'done');
+      await expect(previewTool.locator('details')).toHaveAttribute('open', '');
+      await expect(previewTool.getByTestId('ai-tool-result')).toBeVisible();
+      await expect(panel.locator('[data-tool-name="write_file"]')).toContainText('src/main.tsx');
+      await expect(panel.locator('[data-tool-name="shell"]')).toContainText('npm run build');
+      await expect(page.getByRole('tab', { name: 'Agent', exact: true })).toBeVisible();
+      await expect.poll(() => terminalBuffer(page)).toMatch(/(?:^|\n)AGENT_UI_TERMINAL(?:\r?\n|$)/);
+      await expect(
+        page.frameLocator('[data-testid="preview"] iframe').locator('#agent-proof'),
+      ).toHaveText('Agent changed this preview');
+      await expect(
+        page.frameLocator('[data-testid="preview"] iframe').locator('#agent-proof'),
+      ).toBeInViewport();
+      const src = page.getByRole('treeitem', { name: 'src', exact: true });
+      if ((await src.getAttribute('aria-expanded')) === 'false') await src.click();
+      await page.getByRole('treeitem', { name: /^main\.tsx/ }).click();
+      await page
+        .waitForFunction(
+          () =>
+            [...document.querySelectorAll('[role="tab"][aria-selected="true"]')].some((tab) =>
+              tab.textContent?.includes('main.tsx'),
+            ) || document.querySelector('.rf-toast[data-tone="error"]'),
+          undefined,
+          { timeout: 5000 },
+        )
+        .catch(() => {});
+      const openFailure = await page.locator('.rf-toast[data-tone="error"]').allTextContents();
+      if (openFailure.length) throw new Error(`Editor open failed: ${openFailure.join('; ')}`);
+      await expect(page.locator('[data-testid="editor"] .view-lines').first()).toContainText(
+        'agent-proof',
+      );
+      await page.getByRole('tab', { name: 'GIT', exact: true }).click();
+      await expect(page.locator('.rf-sidebar')).toContainText('main.tsx');
+      const trace = await exported(page);
+      expect(trace.status).toBe('done');
+      expect(toolResults(trace).every((entry) => !entry.isError)).toBe(true);
+      expect(
+        toolResults(trace).find((entry) => entry.toolName === 'preview_fetch')?.content,
+      ).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ type: 'text', text: expect.stringContaining('agent-proof') }),
+        ]),
+      );
+      expect(trace.timings).toHaveLength(1);
+      expect(trace.usage.totalTokens).toBeGreaterThan(0);
+      expect(JSON.stringify(trace.finalDiff)).toContain('agent-proof');
+      expect(
+        trace.events.some(
+          ({ event }) => event.type === 'output' && event.chunk === 'AGENT_UI_TERMINAL\n',
+        ),
+      ).toBe(true);
+      expect(await page.evaluate(() => Reflect.has(globalThis, '__riftyAgentBench'))).toBe(false);
+      const geometry = await page.evaluate(() => {
+        const bounds = (selector: string) => {
+          const box = document.querySelector(selector)?.getBoundingClientRect();
+          if (!box) throw new Error(`Missing layout surface: ${selector}`);
+          return { x: box.x, right: box.right, width: box.width, height: box.height };
+        };
+        return {
+          chat: bounds('[data-testid="ai-panel"]'),
+          editor: bounds('[data-testid="editor"]'),
+          preview: bounds('[data-testid="preview"]'),
+          viewport: innerWidth,
+        };
+      });
+      expect(geometry.chat.width).toBeGreaterThanOrEqual(280);
+      expect(geometry.editor.width).toBeGreaterThan(100);
+      expect(geometry.preview.width).toBeGreaterThan(200);
+      expect(geometry.chat.x).toBeGreaterThanOrEqual(geometry.preview.right);
+      expect(geometry.chat.right).toBeLessThanOrEqual(geometry.viewport);
+      await page.screenshot({ path: '/tmp/pr333-ai-chat-desktop.png', fullPage: true });
+    } finally {
+      await model.close();
+    }
+  },
+);
 
 test('settings keep the catalog; Reset retains files and reload clears key/conversation/limits', async ({
   page,
@@ -456,82 +464,83 @@ test('native failed tool result stays visibly failed after the model continues',
   }
 });
 
-test('agent leaf-component write reaches the live React preview before and after a build', async ({
-  page,
-}) => {
-  test.setTimeout(240_000);
-  const first = FILTER_BAR_TSX.replace(
-    '<div className="filter-bar">',
-    '<div className="filter-bar"><input aria-label="Agent first search" />',
-  );
-  const second = first.replace('Agent first search', 'Agent second search');
-  const model = await agentModelServer([
-    [{ name: 'write_file', args: { path: 'src/components/FilterBar.tsx', content: first } }],
-    'First edit.',
-    [{ name: 'write_file', args: { path: 'src/components/FilterBar.tsx', content: second } }],
-    [{ name: 'shell', args: { command: 'npm run build' } }],
-    'Second edit built.',
-  ]);
-  const messages: string[] = [];
-  const modules: { url: string; body: string }[] = [];
-  const pending: Promise<void>[] = [];
-  page.on('response', (response) => {
-    if (/FilterBar|@react-refresh/.test(response.url()))
-      pending.push(
-        response
-          .text()
-          .then((body) => {
-            modules.push({ url: response.url(), body });
-          })
-          .catch(() => {}),
-      );
-  });
-  page.on('console', (message) => {
-    if (/vite|hmr|refresh/i.test(message.text())) messages.push(message.text());
-  });
-  try {
-    await page.goto('/');
-    await pickStarter(page, 'real-vite');
-    const frame = page.frameLocator('[data-testid="preview"] iframe');
-    await expect(frame.locator('#root')).toContainText('Trackline', { timeout: 180_000 });
-    await frame.getByRole('link', { name: 'Issues', exact: true }).click();
-    await expect(frame.locator('.filter-bar')).toBeVisible();
-    await frame.locator('body').evaluate((element) => {
-      Reflect.set(element.ownerDocument.defaultView!, '__agentLeafDocument', 'same');
+test(
+  'agent leaf-component write reaches the live React preview before and after a build',
+  { tag: '@registry-lock-ceiling' },
+  async ({ page }) => {
+    test.setTimeout(240_000);
+    const first = FILTER_BAR_TSX.replace(
+      '<div className="filter-bar">',
+      '<div className="filter-bar"><input aria-label="Agent first search" />',
+    );
+    const second = first.replace('Agent first search', 'Agent second search');
+    const model = await agentModelServer([
+      [{ name: 'write_file', args: { path: 'src/components/FilterBar.tsx', content: first } }],
+      'First edit.',
+      [{ name: 'write_file', args: { path: 'src/components/FilterBar.tsx', content: second } }],
+      [{ name: 'shell', args: { command: 'npm run build' } }],
+      'Second edit built.',
+    ]);
+    const messages: string[] = [];
+    const modules: { url: string; body: string }[] = [];
+    const pending: Promise<void>[] = [];
+    page.on('response', (response) => {
+      if (/FilterBar|@react-refresh/.test(response.url()))
+        pending.push(
+          response
+            .text()
+            .then((body) => {
+              modules.push({ url: response.url(), body });
+            })
+            .catch(() => {}),
+        );
     });
-    await openChat(page);
-    await settings(page, model.baseUrl);
-    await send(page, 'Add a search input.');
-    await expect(page.getByTestId('ai-panel')).toHaveAttribute('data-status', 'done');
-    console.log('AGENT LEAF FIRST', JSON.stringify(messages));
-    await expect(frame.getByLabel('Agent first search')).toBeVisible({ timeout: 15_000 });
-    await send(page, 'Rename the search input and build.');
-    // Includes a real stock-WASM production build, not just one UI update.
-    await expect(page.getByTestId('ai-panel')).toHaveAttribute('data-status', 'done', {
-      timeout: 120_000,
+    page.on('console', (message) => {
+      if (/vite|hmr|refresh/i.test(message.text())) messages.push(message.text());
     });
-    await expect(frame.getByLabel('Agent second search')).toBeVisible({ timeout: 15_000 });
-    expect(
-      await frame
-        .locator('body')
-        .evaluate((element) =>
-          Reflect.get(element.ownerDocument.defaultView!, '__agentLeafDocument'),
+    try {
+      await openPresetForLane(page, 'real-vite');
+      const frame = page.frameLocator('[data-testid="preview"] iframe');
+      await expect(frame.locator('#root')).toContainText('Trackline', { timeout: 180_000 });
+      await frame.getByRole('link', { name: 'Issues', exact: true }).click();
+      await expect(frame.locator('.filter-bar')).toBeVisible();
+      await frame.locator('body').evaluate((element) => {
+        Reflect.set(element.ownerDocument.defaultView!, '__agentLeafDocument', 'same');
+      });
+      await openChat(page);
+      await settings(page, model.baseUrl);
+      await send(page, 'Add a search input.');
+      await expect(page.getByTestId('ai-panel')).toHaveAttribute('data-status', 'done');
+      console.log('AGENT LEAF FIRST', JSON.stringify(messages));
+      await expect(frame.getByLabel('Agent first search')).toBeVisible({ timeout: 15_000 });
+      await send(page, 'Rename the search input and build.');
+      // Includes a real stock-WASM production build, not just one UI update.
+      await expect(page.getByTestId('ai-panel')).toHaveAttribute('data-status', 'done', {
+        timeout: 120_000,
+      });
+      await expect(frame.getByLabel('Agent second search')).toBeVisible({ timeout: 15_000 });
+      expect(
+        await frame
+          .locator('body')
+          .evaluate((element) =>
+            Reflect.get(element.ownerDocument.defaultView!, '__agentLeafDocument'),
+          ),
+      ).toBe('same');
+      expect([
+        ...new Set(
+          modules
+            .filter((module) => module.url.includes('@react-refresh'))
+            .map((module) => module.url),
         ),
-    ).toBe('same');
-    expect([
-      ...new Set(
-        modules
-          .filter((module) => module.url.includes('@react-refresh'))
-          .map((module) => module.url),
-      ),
-    ]).toHaveLength(1);
-  } finally {
-    console.log('AGENT LEAF HMR', JSON.stringify(messages));
-    await Promise.all(pending);
-    await writeFile('/tmp/pr333-hmr-modules.json', JSON.stringify(modules, null, 2));
-    await model.close();
-  }
-});
+      ]).toHaveLength(1);
+    } finally {
+      console.log('AGENT LEAF HMR', JSON.stringify(messages));
+      await Promise.all(pending);
+      await writeFile('/tmp/pr333-hmr-modules.json', JSON.stringify(modules, null, 2));
+      await model.close();
+    }
+  },
+);
 
 for (const collapsed of [false, true]) {
   test(`Agent shell reveals its terminal from Problems with collapsed=${collapsed}`, async ({

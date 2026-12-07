@@ -135,6 +135,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0172 | Side-effect-free WASI runner subpath |
 | 0193 | runWasi accepts a precompiled WebAssembly.Module |
 | 0316 | Retire the vendored esbuild WASI consumer after registry cutover |
+| 0589 | Byte stdio option for WASI guests |
 
 ### net
 

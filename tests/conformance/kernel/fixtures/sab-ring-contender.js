@@ -15,6 +15,7 @@ const {
   attemptsSab,
   admissionGateSab,
   gatedMarker,
+  barrierGateSab,
   marker,
 } = workerData;
 const HEADER_BYTES = 20;
@@ -39,9 +40,22 @@ function recordAttempt() {
   Atomics.notify(attempts, 0);
 }
 
+/** Test seam (#624): park once between reading the attempt count and waiting on it. */
+function holdAfterCountRead() {
+  if (barrierGateSab === undefined) return;
+  const barrierGate = new Int32Array(barrierGateSab);
+  if (Atomics.load(barrierGate, 0) !== STATE_IDLE) return;
+  parentPort.postMessage({ type: 'barrier-held', role, marker });
+  while (Atomics.load(barrierGate, 0) === STATE_IDLE) {
+    Atomics.wait(barrierGate, 0, STATE_IDLE);
+  }
+}
+
+/** Parks on the count the loop checked: a re-read would sleep through a notify sent in between (#624). */
 function waitForBothAttempts() {
-  while (Atomics.load(attempts, 0) < 2) {
-    Atomics.wait(attempts, 0, Atomics.load(attempts, 0));
+  for (let seen = Atomics.load(attempts, 0); seen < 2; seen = Atomics.load(attempts, 0)) {
+    holdAfterCountRead();
+    Atomics.wait(attempts, 0, seen);
   }
 }
 
