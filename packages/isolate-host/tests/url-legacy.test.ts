@@ -1,9 +1,10 @@
 /**
  * ADR-0574 Acceptance 2–5 in the isolate guest: Node v24.16.0's own url/querystring test calls and
  * IdnaTestV2 hosts (`runtime-js/tests/fixtures/url-legacy`), each as `node program.cjs <in> <out>`
- * in a sandbox and in live Node over the same files. Equal on every row: the rows whose hostname
+ * in a sandbox and in live Node over the same files. Equal on every row, the rows whose hostname
  * reaches `toASCII` with a non-ASCII or `xn--` label (`idnaStep`) included, since the guest's `URL`
- * is Node's own ada (ADR-0590; before it, the named gap `url.toASCII`).
+ * is Node's own ada (ADR-0590; before it, the named gap `url.toASCII`) — but 36 host rows, all of
+ * the browser hosts' declared Chromium residual (rifty's `to-ascii.ts` over `URL`, ADR-0574).
  */
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
