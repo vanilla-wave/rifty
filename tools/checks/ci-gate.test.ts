@@ -312,10 +312,11 @@ describe('CI gate reducer', () => {
   });
 
   // Exhaustive: the gate is green only for the verdicts each event may rest on (ADR-0588).
-  // physical: ≈ 972 000 reducer calls, ≤ 7.1 s on EPYC 7763 (CI, 13 jobs since #631, 2026-12-07;
-  // 2.8 s locally), margin 2.1×. A macrotask turn per 243 lane rows: a sync loop never lets the
-  // row's timer fire (Vitest arms it after the body's sync prefix), so the bound guards the loop's
-  // total, not one hanging reducer call.
+  // physical: ≈ 972 000 reducer calls, ≤ 7.1 s on EPYC 7763 (CI, 14 jobs since #631, 2026-12-07;
+  // 2.8 s locally), but 9.0 s once on a loaded Xeon 8370C (run 47844410634): margin 2.2× of that
+  // sample max. A macrotask turn per 243 lane rows: a sync loop never lets the row's timer fire
+  // (Vitest arms it after the body's sync prefix), so the bound guards the loop's total, not one
+  // hanging reducer call.
   it("is green only for its event's full lane set, a docs-only scope or a proven push", async () => {
     const results = ['success', 'failure', 'cancelled', 'skipped', ''];
     // The reducer reads a lane by equality with 'success'/'skipped': 'failure' and '' are
@@ -371,7 +372,7 @@ describe('CI gate reducer', () => {
                 }
     // code true: PR, merge_group, push, unknown event + the proven push; code false: four events
     expect(greens).toBe(9);
-  }, 15_000);
+  }, 20_000);
 
   // Build job (ADR-0323 correction 2026-12-06b): heavy lanes do not wait on it; the deploy
   // lane consumes its playground-dist and does. Red, cancelled or absent build → red gate.
