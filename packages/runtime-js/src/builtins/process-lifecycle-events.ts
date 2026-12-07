@@ -106,8 +106,9 @@ export interface NodeProcessExitHost {
  *   It joins the pool itself: hosts that print the report never reach `#terminate`.
  *   The first fatal's stays: a second uncaught error finds Node's process gone (`dispatch*`).
  * - `forgetFatal`: a new entry on a reused process is another program; its fatal is its first.
- * - `callOffFatal`: a guest canceled the browser report of the error `beginFatal` began for
- *   (ADR-0340: a canceled global error ends nothing) — the end is off, the `'exit'` already ran.
+ * - `openReport`: the realm leaves an uncaught error's report to the browser, where a guest may
+ *   cancel it (ADR-0340: a canceled global error ends nothing). The begun fatal is called off once
+ *   its reports have all closed canceled and the first was its own error's — the `'exit'` already ran.
  * - `afterReport`: Node reads the status after its report, whose own guest code (a
  *   `prepareStackTrace` hook) may set it; what ran since the `'exit'` listeners may not.
  */
@@ -119,8 +120,13 @@ export class NodeProcessExit {
   #terminal: RiftyProcessExitSignal | null = null;
   /** `exitCode` as the fatal `'exit'` listeners left it; null before `beginFatal`. */
   #fatalExitCode: { readonly value: number | undefined } | null = null;
-  /** The error the begun fatal is for, and `exiting` before it (`callOffFatal`). */
-  #fatalFor: { readonly error: unknown; readonly exiting: boolean } | null = null;
+  /** The begun fatal's error, `exiting` before it, and its realm reports (`openReport`). */
+  #fatalFor: {
+    readonly error: unknown;
+    readonly exiting: boolean;
+    open: number;
+    stands: boolean | null;
+  } | null = null;
 
   constructor(host: NodeProcessExitHost) {
     this.#host = host;
@@ -196,7 +202,7 @@ export class NodeProcessExit {
   beginFatal(error: unknown): void {
     // The first one's: Node's process is gone before a second uncaught error.
     if (this.#fatalExitCode !== null || this.#terminal !== null) return;
-    this.#fatalFor = { error, exiting: this.#exiting };
+    this.#fatalFor = { error, exiting: this.#exiting, open: 0, stands: null };
     this.#exiting = true;
     let claimed = false;
     try {
@@ -235,15 +241,24 @@ export class NodeProcessExit {
 
   forgetFatal(): void {
     this.#fatalExitCode = null;
+    this.#fatalFor = null;
   }
 
-  callOffFatal(error: unknown): void {
-    const begun = this.#fatalFor;
-    if (begun === null || this.#fatalExitCode === null || this.#terminal !== null) return;
-    if (!primordials.ObjectIs(begun.error, error)) return;
-    this.#exiting = begun.exiting;
-    this.#fatalExitCode = null;
-    this.#fatalFor = null;
+  openReport(error: unknown): (canceled: boolean) => void {
+    const fatal = this.#fatalFor;
+    if (fatal === null) return () => {};
+    fatal.stands ??= !primordials.ObjectIs(fatal.error, error);
+    fatal.open++;
+    return (canceled) => {
+      fatal.open--;
+      if (!canceled) fatal.stands = true;
+      if (fatal.open > 0 || fatal.stands || this.#fatalFor !== fatal || this.#terminal !== null) {
+        return;
+      }
+      this.#exiting = fatal.exiting;
+      this.#fatalExitCode = null;
+      this.#fatalFor = null;
+    };
   }
 
   afterReport(report: () => void): number {
@@ -309,7 +324,7 @@ type NodeProcessExitLike = Pick<
   | 'fatalStatus'
   | 'afterReport'
   | 'forgetFatal'
-  | 'callOffFatal'
+  | 'openReport'
   | 'beginNatural'
   | 'terminateAsIs'
   | 'beginFatal'
@@ -425,9 +440,13 @@ export function readActiveProcessFatalStatus(): number {
   return typeof code === 'number' ? toUint8ExitCode(code) : 1;
 }
 
-/** A guest canceled `error`'s browser report (ADR-0340): the fatal begun for it ends nothing. */
-export function callOffNodeProcessFatal(error: unknown): void {
-  lifecycleTarget(undefined)?.exit.callOffFatal(error);
+/**
+ * `error`'s report is left to the browser: a guest listener after rifty's may cancel it (ADR-0340).
+ * Read once every listener ran, before the next task (a due timer, an immediate).
+ */
+export function leaveNodeProcessFatalReport(error: unknown, canceled: () => boolean): void {
+  const close = lifecycleTarget(undefined)?.exit.openReport(error);
+  if (close !== undefined) queueMicrotaskPrimordial(() => close(canceled()));
 }
 
 /** A new entry begins: a previous program's fatal is not this one's. */

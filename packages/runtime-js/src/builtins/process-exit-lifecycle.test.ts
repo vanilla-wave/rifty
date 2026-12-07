@@ -407,29 +407,64 @@ describe('a second uncaught error after a fatal began (PR #486 round 6)', () => 
 // ADR-0340 (#635 queue red; browser carrier `kernel-process-terminal-drain-real-worker.spec.ts`
 // "canceling a real Chromium Worker global error…"): rifty's realm trap begins the fatal before a
 // guest listener after it can cancel the report. A canceled report ends nothing: a timer due beside
-// the error still runs. Not canceled, or a later error canceled, the process is ending: it runs none.
+// the error still runs. Any report of that fatal left uncanceled ends it: the timer runs never — a
+// later report canceled (the same value thrown again too) revives nothing (#635 fix review).
 describe('a guest-canceled realm error report (ADR-0340)', () => {
   type Trapped = Parameters<typeof installUnhandledErrorTrap>[0];
-  function realmError(realm: EventTarget, error: Error): void {
-    realm.dispatchEvent(Object.assign(new Event('error', { cancelable: true }), { error }));
-  }
-
-  for (const cancel of ['first', 'none', 'second'] as const) {
-    it(`cancel ${cancel}: a timer due beside it ${cancel === 'first' ? 'runs' : 'never runs'}`, async () => {
+  const a = new Error('a');
+  const rows: readonly (readonly [string, readonly (readonly [unknown, boolean])[], boolean])[] = [
+    ['its report canceled', [[a, true]], true],
+    ['its report not canceled', [[a, false]], false],
+    [
+      'a later error canceled',
+      [
+        [a, false],
+        [new Error('b'), true],
+      ],
+      false,
+    ],
+    [
+      'canceled, a later error not',
+      [
+        [a, true],
+        [new Error('b'), false],
+      ],
+      false,
+    ],
+    [
+      'the same error again, canceled',
+      [
+        [a, false],
+        [a, true],
+      ],
+      false,
+    ],
+    [
+      'the same primitive again, canceled',
+      [
+        ['p', false],
+        ['p', true],
+      ],
+      false,
+    ],
+  ];
+  for (const [label, reports, runs] of rows) {
+    it(`${label}: a timer due beside it ${runs ? 'runs' : 'never runs'}`, async () => {
       processWithControl();
       const realm = new EventTarget();
       installUnhandledErrorTrap(realm as unknown as Trapped);
-      const first = new Error('first');
+      let seen = 0;
       realm.addEventListener('error', (event) => {
-        const own = (event as Event & { error?: unknown }).error === first;
-        if ((cancel === 'first') === own && cancel !== 'none') event.preventDefault();
+        if (reports[seen++]?.[1] === true) event.preventDefault();
       });
       const ran: string[] = [];
       riftySetTimeout(() => ran.push('timer'), 1);
-      realmError(realm, first);
-      if (cancel === 'second') realmError(realm, new Error('second'));
+      // One checkpoint: every report is dispatched before the first one's check runs.
+      for (const [error] of reports) {
+        realm.dispatchEvent(Object.assign(new Event('error', { cancelable: true }), { error }));
+      }
       await tick();
-      expect(ran).toEqual(cancel === 'first' ? ['timer'] : []);
+      expect(ran).toEqual(runs ? ['timer'] : []);
     });
   }
 });
