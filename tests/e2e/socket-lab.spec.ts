@@ -6,7 +6,7 @@
  * socket probes in the worker that owns the HTTP/WebSocket port registry.
  */
 import { type Page, expect, test } from '@playwright/test';
-import { expectTerminalContains, pickStarter, terminalBuffer } from './helpers/playground.ts';
+import { expectTerminalContains, openPresetForLane, terminalBuffer } from './helpers/playground.ts';
 
 const PORT = 3220;
 
@@ -45,67 +45,64 @@ const EXPECTED_SELF_TESTS: Record<string, string> = {
 };
 
 test.describe('Socket Lab preset — honest socket capability gate', () => {
-  test('boots and verifies supported socket paths plus hard ceilings', async ({ page }) => {
-    test.setTimeout(240_000);
-    page.on('pageerror', (err) => console.log('[pageerror]', err.message));
-    page.on('console', (msg) => {
-      if (msg.type() === 'error') console.log('[console.error]', msg.text());
-    });
-    await page.goto('/');
+  test(
+    'boots and verifies supported socket paths plus hard ceilings',
+    { tag: '@registry-cold' },
+    async ({ page }) => {
+      test.setTimeout(240_000);
+      page.on('pageerror', (err) => console.log('[pageerror]', err.message));
+      page.on('console', (msg) => {
+        if (msg.type() === 'error') console.log('[console.error]', msg.text());
+      });
+      // The process's own listening line below proves that boot proceeds.
+      await openPresetForLane(page, 'socket-lab');
+      await expectTerminalContains(page, 'socket lab listening on port 3220', 180_000);
+      expect(await terminalBuffer(page)).not.toContain('[nodemon]');
 
-    await page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, {
-      timeout: 15_000,
-    });
-    // ADR-0165 §9: the gallery lives in the launcher modal now — open the chip,
-    // pick the card. The launcher closes on pick and the process's own listening
-    // line below proves that boot proceeds.
-    await pickStarter(page, 'socket-lab');
-    await expectTerminalContains(page, 'socket lab listening on port 3220', 180_000);
-    expect(await terminalBuffer(page)).not.toContain('[nodemon]');
+      const matrix = await pollJson<{ rows: CapabilityRow[] }>(
+        page,
+        `/preview/${PORT}/api/capabilities`,
+        (value): value is { rows: CapabilityRow[] } => isRecord(value) && Array.isArray(value.rows),
+      );
+      const matrixById = new Map(matrix.rows.map((row) => [row.id, row]));
+      expect([...matrixById.keys()].sort()).toEqual(Object.keys(EXPECTED_MATRIX).sort());
+      for (const [id, expected] of Object.entries(EXPECTED_MATRIX)) {
+        expect(matrixById.get(id)).toMatchObject(expected);
+      }
 
-    const matrix = await pollJson<{ rows: CapabilityRow[] }>(
-      page,
-      `/preview/${PORT}/api/capabilities`,
-      (value): value is { rows: CapabilityRow[] } => isRecord(value) && Array.isArray(value.rows),
-    );
-    const matrixById = new Map(matrix.rows.map((row) => [row.id, row]));
-    expect([...matrixById.keys()].sort()).toEqual(Object.keys(EXPECTED_MATRIX).sort());
-    for (const [id, expected] of Object.entries(EXPECTED_MATRIX)) {
-      expect(matrixById.get(id)).toMatchObject(expected);
-    }
+      const self = await pollJson<{ results: ProbeResult[] }>(
+        page,
+        `/preview/${PORT}/api/self-test/all`,
+        (value): value is { results: ProbeResult[] } =>
+          isRecord(value) && Array.isArray(value.results),
+        180_000,
+      );
+      const resultsById = new Map(self.results.map((row) => [row.id, row]));
+      expect([...resultsById.keys()].sort()).toEqual(Object.keys(EXPECTED_SELF_TESTS).sort());
+      for (const [id, outcome] of Object.entries(EXPECTED_SELF_TESTS)) {
+        const row = resultsById.get(id);
+        expect(row, id).toBeDefined();
+        expect(row?.outcome, `${id}: ${row?.evidence ?? 'missing evidence'}`).toBe(outcome);
+        expect(row?.evidence.length).toBeGreaterThan(0);
+      }
 
-    const self = await pollJson<{ results: ProbeResult[] }>(
-      page,
-      `/preview/${PORT}/api/self-test/all`,
-      (value): value is { results: ProbeResult[] } =>
-        isRecord(value) && Array.isArray(value.results),
-      180_000,
-    );
-    const resultsById = new Map(self.results.map((row) => [row.id, row]));
-    expect([...resultsById.keys()].sort()).toEqual(Object.keys(EXPECTED_SELF_TESTS).sort());
-    for (const [id, outcome] of Object.entries(EXPECTED_SELF_TESTS)) {
-      const row = resultsById.get(id);
-      expect(row, id).toBeDefined();
-      expect(row?.outcome, `${id}: ${row?.evidence ?? 'missing evidence'}`).toBe(outcome);
-      expect(row?.evidence.length).toBeGreaterThan(0);
-    }
-
-    const frame = page.frameLocator(`iframe[title="Preview port ${PORT}"]`);
-    await expect(frame.locator('h1')).toHaveText('Socket capability matrix', { timeout: 60_000 });
-    await expect(frame.locator('.row')).toHaveCount(Object.keys(EXPECTED_MATRIX).length, {
-      timeout: 60_000,
-    });
-    await expect(frame.locator('.row[data-outcome="fail"]')).toHaveCount(0);
-    // ADR-0189: the browser-side probe must have genuinely round-tripped (a
-    // pending/unrun probe would still show 0 failures).
-    await expect(
-      frame
-        .locator('.row', { hasText: 'Plain preview page native WebSocket' })
-        .locator('.row__status'),
-    ).toHaveText('verified', { timeout: 30_000 });
-    await expect(frame.locator('.summary')).toContainText('failing');
-    await expect(frame.locator('.summary')).toContainText('0 failing');
-  });
+      const frame = page.frameLocator(`iframe[title="Preview port ${PORT}"]`);
+      await expect(frame.locator('h1')).toHaveText('Socket capability matrix', { timeout: 60_000 });
+      await expect(frame.locator('.row')).toHaveCount(Object.keys(EXPECTED_MATRIX).length, {
+        timeout: 60_000,
+      });
+      await expect(frame.locator('.row[data-outcome="fail"]')).toHaveCount(0);
+      // ADR-0189: the browser-side probe must have genuinely round-tripped (a
+      // pending/unrun probe would still show 0 failures).
+      await expect(
+        frame
+          .locator('.row', { hasText: 'Plain preview page native WebSocket' })
+          .locator('.row__status'),
+      ).toHaveText('verified', { timeout: 30_000 });
+      await expect(frame.locator('.summary')).toContainText('failing');
+      await expect(frame.locator('.summary')).toContainText('0 failing');
+    },
+  );
 });
 
 interface CapabilityRow {

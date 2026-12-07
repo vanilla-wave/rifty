@@ -1120,11 +1120,7 @@
       "exitCode": 0
     },
     "next-tick-args": "node",
-    "next-tick-exit-in-tick": {
-      "stdout": "t1\nexit\np\nwitness=before\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "next-tick-exit-in-tick": "node",
     "next-tick-review-map": {
       "stdout": "c0,c1,c2,c3,m1,c4,c5,c6,c7,m2,c8,c9,c10,c11,done1,2\n",
       "stderr": "",
@@ -1207,11 +1203,7 @@
       "stderr": "",
       "exitCode": 0
     },
-    "stack-realms": {
-      "stdout": "worker-desc\t[\"function\",\"ErrorPrepareStackTrace\",true,false,true]\nworker-late\t\"Error: late\"\nworker-posted\t\"Error: late\"\n",
-      "stderr": "Uncaught Error: late (<root>/worker.js:5)\n",
-      "exitCode": 0
-    },
+    "stack-realms": "node",
     "stack-vm-contexts": {
       "stdout": "typeof\t\"undefined\"\nlate\t\"    at E (eval.js:1:46)\"\nhook\t\"    at <eval> (eval.js:1:49)\\n\"\nread-in-main\t\"    at E (eval.js:1:46)\"\nmain-hook\t\"    at <eval> (eval.js:1:10)\\n\"\n",
       "stderr": "",
@@ -1367,7 +1359,18 @@
     "worker-error-preload": "node",
     "worker-error-terminate-race": "node",
     "worker-error-sibling-survives": "node",
-    "worker-error-parent-waits": "node"
+    "worker-error-parent-waits": "node",
+    "worker-threads-wait-on-starting-worker": {
+      "stdout": "woken=false\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "worker-threads-wait-while-worker-reads": {
+      "stdout": "value=0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "worker-threads-wait-while-worker-computes": "node"
   },
   "isolate": {
     "first-line-html-close": "node",

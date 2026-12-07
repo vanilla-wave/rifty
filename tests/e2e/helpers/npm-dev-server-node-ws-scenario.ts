@@ -126,7 +126,7 @@ export async function runNpmDevServerNodeWsScenario(page: Page): Promise<void> {
     if (message.type() === 'error') hostProblems.push(`[console.error] ${message.text()}`);
   });
 
-  await openPresetForLane(page, PRESET_ID);
+  await openPresetForLane(page, PRESET_ID, 'deep-link');
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, {
     timeout: 30_000,
   });

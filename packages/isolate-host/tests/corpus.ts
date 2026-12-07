@@ -5,6 +5,10 @@
  * except an uncaught-error row's stderr goes through the node-cli-eval
  * diagnostic projection.
  */
+import {
+  DROP_WASI_WARNING_JS,
+  WASI_GUEST_JS,
+} from '../../../tools/node-parity-runner/cases/wasi/guest.ts';
 import { canonicalNodeCliEvalOutcome } from '../../../tools/node-parity-runner/src/node-cli-eval.ts';
 
 export interface Row {
@@ -498,6 +502,19 @@ export const CORPUS: readonly Row[] = [
     evalError: true,
     ceiling:
       'node -e diagnostic header for a non-throw error (runtime-js/node-eval-non-throw-diagnostic-header)',
+  },
+  {
+    // No stdin here (Node: `stdio[0]` 'ignore'): a node:wasi guest's fd 0 read is EOF, and its
+    // fd 1/2 writes reach stdout/stderr as bytes.
+    label: 'wasi-guest-stdio-no-stdin',
+    code: `${DROP_WASI_WARNING_JS}${WASI_GUEST_JS}
+const text = (s) => [...new TextEncoder().encode(s)];
+const errnos = runGuest({}, [
+  { echo: [0, 1, 16] },
+  { write: 1, bytes: text('guest-out\\n') },
+  { write: 2, bytes: text('guest-err\\n') },
+]);
+console.log(JSON.stringify(errnos));`,
   },
   {
     label: 'uncaught-handler',

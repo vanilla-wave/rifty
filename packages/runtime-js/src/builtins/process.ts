@@ -18,6 +18,7 @@ import {
   type KernelProcessSpec,
   decodeIpcFrame,
   globalProcessManager,
+  hasSpawnedWorker,
 } from '@riftydev/kernel';
 import { NotImplementedError, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
 import { requireModuleEnabled } from '../internal/esm-loader.ts';
@@ -320,12 +321,21 @@ export class NodeProcess extends EventEmitter {
     writeStderr: (text) => {
       this.stderr.write(text);
     },
-    requestExit: (signal) => {
-      const evalLifecycleOwned = beginNodeEvalExplicitExit(signal, () => {
-        this.#requestSelfExit(signal.exitCode);
-        return signal;
-      });
+    requestExit: (signal, explicit) => {
+      // A realm that ever created a Worker unwinds instead: blocking it could drop that Worker's
+      // termination notice and keep its thread (ADR-0548). Queued work then runs (compat ⚠️).
+      const park = explicit && !hasSpawnedWorker() ? this.#awaitTermination : null;
+      const evalLifecycleOwned = beginNodeEvalExplicitExit(
+        signal,
+        () => {
+          this.#requestSelfExit(signal.exitCode);
+          return signal;
+        },
+        park !== null,
+      );
       if (!evalLifecycleOwned && this.#ipcPort !== null) this.#requestSelfExit(signal.exitCode);
+      // Node's `exit()` never returns: the kernel ends this Worker on the frame, nothing queued runs.
+      if (this.#selfExitRequested && park !== null) park();
     },
     hasExitControl: () => this.#ipcPort !== null,
     fatalToParent: () =>
@@ -361,6 +371,7 @@ export class NodeProcess extends EventEmitter {
   #ipcDisconnected = false;
   #controlClosed = false;
   #selfExitRequested = false;
+  #awaitTermination: (() => never) | null = null;
   #publicIpc = false;
   /** A fork program's `serialization`; `null` for a launch-less URL Worker's raw port. */
   #ipcSerialization: NodeIpcSerialization | null = null;
@@ -449,6 +460,7 @@ export class NodeProcess extends EventEmitter {
       // Readonly spec (the kernel threads spec.env by reference).
       this.env = { ...spec.env };
       currentCwd = spec.cwd;
+      this.#awaitTermination = spec.awaitTermination ?? null;
       const terminal = processTerminalBootstrap(launch);
       this.#stdoutIsFile = terminal.stdoutIsFile === true;
       const size = { cols: terminal.cols, rows: terminal.rows };

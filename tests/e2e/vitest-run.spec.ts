@@ -6,6 +6,7 @@ import {
   terminalBuffer,
   terminalHistoryExitCode,
 } from './helpers/playground.ts';
+import { seedRegistryScenario } from './helpers/registry-lock.ts';
 
 // Acceptance of goal vitest-run-in-browser; durable evidence below.
 // Expected lines/counts/exit codes = real-Node oracle (Node v24.16.0, npm 11.17.0) in
@@ -104,10 +105,21 @@ async function run(page: Page, line: string, timeout: number): Promise<CommandRe
   };
 }
 
-async function bootScenario(page: Page, manifest: object): Promise<void> {
+async function bootScenario(
+  page: Page,
+  manifest: object,
+  lockScenario?: string,
+  secondExpected?: number,
+): Promise<void> {
   await bootShell(page);
   await openShellTerminal(page);
-  expect(await exitOf(page, seedLine(manifest), 30_000)).toBe(0);
+  // Lock mode (ADR-0586): the install replays a committed npm lock of `manifest`, fetched
+  // while the starter tree still lets `node` run; the seed line drops that tree.
+  const locked =
+    lockScenario !== undefined &&
+    (await seedRegistryScenario(page, lockScenario, { 'package-lock.json': 'registry-lock.json' }));
+  expect(await exitOf(page, seedLine(manifest, secondExpected), 30_000)).toBe(0);
+  if (locked) expect(await exitOf(page, 'mv registry-lock.json package-lock.json', 30_000)).toBe(0);
 }
 
 async function install(page: Page): Promise<string> {
@@ -177,7 +189,7 @@ test.describe('vitest 4.1.11 on vite 8.0.16 in the browser shell', () => {
     test.skip(browserName !== 'chromium', 'workspace owner is COI/SAB-gated — chromium only');
     test.setTimeout(900_000);
 
-    await bootScenario(page, MANIFEST);
+    await bootScenario(page, MANIFEST, 'e2e-vitest-4.1.11');
     const installed = await install(page);
     expect(installed).toContain('lightningcss-wasm@1.32.0');
     expect(installed).toContain('substituted from shadow registry');
@@ -211,20 +223,29 @@ test.describe('vitest 4.1.11 on vite 8.0.16 in the browser shell', () => {
     expectPassingRun(once.output, false);
   });
 
+  // Manifest precondition: without the pin, vitest's `vite` edge resolves latest
+  // Vite, whose lightningcss range the shadow recipe refuses loudly. Fresh resolution
+  // of `latest` is the subject, so a lock cannot carry it (ADR-0586 §What leaves).
+  test(
+    'unpinned vite edge resolves latest Vite and is refused loudly',
+    { tag: '@registry-nightly' },
+    async ({ page, browserName }) => {
+      test.skip(browserName !== 'chromium', 'workspace owner is COI/SAB-gated — chromium only');
+      test.setTimeout(600_000);
+      const { overrides: _pin, ...organic } = MANIFEST;
+      await bootScenario(page, organic);
+      const unpinned = await run(page, 'npm install', 300_000);
+      expect(unpinned.exitCode, unpinned.output).toBe(1);
+      expect(unpinned.output).toContain('Not implemented: lightningcss.version');
+    },
+  );
+
   test('unclaimed modes fail loudly with a named ceiling, never a silent pass', async ({
     page,
     browserName,
   }) => {
     test.skip(browserName !== 'chromium', 'workspace owner is COI/SAB-gated — chromium only');
     test.setTimeout(900_000);
-
-    // Manifest precondition: without the pin, vitest's `vite` edge resolves latest
-    // Vite, whose lightningcss range the shadow recipe refuses loudly.
-    const { overrides: _pin, ...organic } = MANIFEST;
-    await bootScenario(page, organic);
-    const unpinned = await run(page, 'npm install', 300_000);
-    expect(unpinned.exitCode, unpinned.output).toBe(1);
-    expect(unpinned.output).toContain('Not implemented: lightningcss.version');
 
     const ceilingManifest = {
       ...MANIFEST,
@@ -238,7 +259,7 @@ test.describe('vitest 4.1.11 on vite 8.0.16 in the browser shell', () => {
       },
     };
     // Passing tests: exit 1 below can only come from the mode's ceiling.
-    expect(await exitOf(page, seedLine(ceilingManifest, 3), 30_000)).toBe(0);
+    await bootScenario(page, ceilingManifest, 'e2e-vitest-ceilings', 3);
     await install(page);
 
     async function expectCeiling(line: string, ...named: readonly (string | RegExp)[]) {

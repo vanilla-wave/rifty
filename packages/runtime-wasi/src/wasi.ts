@@ -10,9 +10,16 @@
 import { fdSyscalls } from './syscalls/fd.ts';
 import { pathSyscalls } from './syscalls/path.ts';
 import { procSyscalls } from './syscalls/proc.ts';
-import { type FileDescriptor, type WasiCtx, WasiExit } from './syscalls/shared.ts';
+import {
+  E_SUCCESS,
+  type FileDescriptor,
+  type WasiCtx,
+  WasiExit,
+  type WasiStdio,
+  dec,
+} from './syscalls/shared.ts';
 
-export { WasiExit };
+export { WasiExit, type WasiStdio };
 
 export interface WasiOptions {
   version?: 'preview1' | string;
@@ -29,9 +36,13 @@ export interface WasiOptions {
    * Resolves Q-2026-05-27-003 (Option A). See ADR-0049.
    */
   cwd?: string;
+  /** Text sinks: each fd_write iovec decoded alone (lossy: backlog `runtime-wasi/wasi-guest-bytes-decode`). */
   stdout?: (chunk: string) => void;
   stderr?: (chunk: string) => void;
+  /** Next stdin chunk, `null` at EOF (immediate EOF when absent). */
   stdin?: () => Uint8Array | null;
+  /** Byte-exact stdio; replaces `stdout`/`stderr`/`stdin`. `node:wasi` routes host fds through it. */
+  stdio?: WasiStdio;
 }
 
 export class Wasi {
@@ -48,9 +59,7 @@ export class Wasi {
     const args = opts.args ?? ['rifty-wasi'];
     const env = opts.env ?? {};
     const preopens = opts.preopens ?? {};
-    const onStdout = opts.stdout ?? ((c: string) => this.stdoutBuffer.push(c));
-    const onStderr = opts.stderr ?? ((c: string) => this.stderrBuffer.push(c));
-    const onStdin = opts.stdin ?? (() => null);
+    const stdio = opts.stdio ?? this.textStdio(opts);
 
     this.fds.set(0, { type: 'stdin' });
     this.fds.set(1, { type: 'stdout' });
@@ -85,9 +94,7 @@ export class Wasi {
       nextFd: this.nextFd,
       exited: this.exited,
       exitCode: this.exitCode,
-      onStdout,
-      onStderr,
-      onStdin,
+      stdio,
       view: () => this.memView(),
       bytes: () => this.memBytes(),
     };
@@ -140,6 +147,19 @@ export class Wasi {
   }
   collectedStderr(): string {
     return this.stderrBuffer.join('');
+  }
+
+  private textStdio(opts: WasiOptions): WasiStdio {
+    const onStdout = opts.stdout ?? ((c: string) => this.stdoutBuffer.push(c));
+    const onStderr = opts.stderr ?? ((c: string) => this.stderrBuffer.push(c));
+    const onStdin = opts.stdin ?? (() => null);
+    return {
+      write(fd, bytes) {
+        (fd === 1 ? onStdout : onStderr)(dec.decode(bytes));
+        return E_SUCCESS;
+      },
+      read: () => onStdin() ?? new Uint8Array(0),
+    };
   }
 
   private memView(): DataView {
