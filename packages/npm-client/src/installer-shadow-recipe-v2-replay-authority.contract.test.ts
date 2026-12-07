@@ -246,9 +246,7 @@ interface ReplayFixture {
   readonly expectedCacheGets: readonly string[];
 }
 
-type TreeEntry =
-  | Readonly<{ kind: 'directory' }>
-  | Readonly<{ kind: 'file'; bytes: readonly number[] }>;
+type TreeEntry = Readonly<{ kind: 'directory' }> | Readonly<{ kind: 'file'; bytes: Uint8Array }>;
 
 function cacheReadKey(entry: Pick<CachedTarball, 'integrity' | 'name' | 'version'>): string {
   return `${entry.name}\0${entry.version}\0${entry.integrity}`;
@@ -551,7 +549,7 @@ async function snapshotTree(vfs: MemoryVfs, root: string): Promise<Record<string
       } else {
         snapshot[childRelative] = {
           kind: 'file',
-          bytes: [...(await vfs.readFile(childPath))],
+          bytes: (await vfs.readFile(childPath)).slice(),
         };
       }
     }
@@ -1098,6 +1096,10 @@ describe('shadow recipe v2 replay authority', () => {
       expect(await snapshotTree(first.vfs, '/project/node_modules')).toEqual(freshTree);
       expect(await snapshotTree(second.vfs, '/project/node_modules')).toEqual(freshTree);
     },
+    // physical: one fresh install and two offline replays of a 13.9 MB wasm closure; observed
+    // 3.6 s under a local CPUQuota=50% scope (≈ EPYC 7763 CI); 66.2 s on EPYC 7763 in CI before
+    // the byte tester. Margin 2.2×.
+    8_000,
   );
 
   it.each(

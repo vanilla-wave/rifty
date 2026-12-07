@@ -22,6 +22,8 @@ export default defineWorkspace([
       ],
       exclude: [...configDefaults.exclude, 'packages/isolate-host/**', 'packages/isolate-guest/**'],
       environment: 'node',
+      // Byte arrays compared by bytes, not Vitest's per-element walk (the file says why).
+      setupFiles: ['tools/ci/vitest-byte-equality.ts'],
     },
   },
   {
@@ -42,6 +44,8 @@ export default defineWorkspace([
       name: 'conformance',
       include: ['tests/conformance/**/*.test.ts'],
       environment: 'node',
+      // Byte arrays compared by bytes, not Vitest's per-element walk (the file says why).
+      setupFiles: ['tools/ci/vitest-byte-equality.ts'],
     },
   },
   {
@@ -49,6 +53,22 @@ export default defineWorkspace([
       name: 'integration',
       include: ['tests/integration/**/*.test.ts'],
       environment: 'node',
+      // Byte arrays compared by bytes, not Vitest's per-element walk (the file says why).
+      setupFiles: ['tools/ci/vitest-byte-equality.ts'],
+      exclude: [...configDefaults.exclude, 'tests/integration/pr-check.test.ts'],
+    },
+  },
+  {
+    // Loads the whole host (real `git push`es, each a static stage of many lanes): CI runs it
+    // alone after the pool (`ci.yml` run shard 1), not beside timing-sensitive files. In the
+    // pool, the Rollup companion contract file beside it took 34.9–39.7 s on EPYC 7763 vs
+    // 27.3–28.7 s without (CI logs 2026-12-06/07, 13 + 9 jobs).
+    test: {
+      name: 'host-load',
+      include: ['tests/integration/pr-check.test.ts'],
+      environment: 'node',
+      // Byte arrays compared by bytes, not Vitest's per-element walk (the file says why).
+      setupFiles: ['tools/ci/vitest-byte-equality.ts'],
     },
   },
   {

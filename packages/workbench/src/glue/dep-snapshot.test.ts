@@ -395,6 +395,9 @@ describe('dep snapshot (ADR-0135)', () => {
       expect(target.existsSync(`${ROOT}/package-lock.json`)).toBe(false);
       expect(target.existsSync('/.rifty/tarball-cache')).toBe(false);
     },
+    // physical: the real 16 MB LightningCSS snapshot serialized, parsed and refused; observed
+    // 4.5 s on EPYC 7763 (CI, 26 jobs 2026-12-06/07), margin 2.2×
+    10_000,
   );
 
   it('never serializes top-level or nested install-stamp claims', () => {
