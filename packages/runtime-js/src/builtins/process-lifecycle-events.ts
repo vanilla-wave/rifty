@@ -66,6 +66,17 @@ export function isRiftyProcessExit(value: unknown): value is RiftyProcessExitSig
   }
 }
 
+/** `isRiftyProcessExit` on own data properties only: runs no guest getter or `get` trap. */
+function hasOwnExitBrand(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  try {
+    const own = (key: string): unknown => objectGetOwnPropertyDescriptor(value, key)?.value;
+    return own('code') === RIFTY_PROCESS_EXIT && typeof own('exitCode') === 'number';
+  } catch {
+    return false;
+  }
+}
+
 interface LifecycleEmitter {
   emit(event: string, ...args: unknown[]): boolean;
 }
@@ -177,8 +188,11 @@ export class NodeProcessExit {
         this.#host.process.emit('exit', this.#host.readExitCode() ?? 0);
       } catch (error) {
         // A throwing listener: Node never reaches `reallyExit`, the process lives on — unless the
-        // listener ended it otherwise (a nested `exit()`, a fatal it reported).
-        if (this.#terminal === null && this.#fatalExitCode === null) this.#exiting = wasExiting;
+        // listener ended it otherwise (a nested `exit()`, a fatal it reported, an exit-shaped
+        // value rifty takes for its exit signal: backlog/runtime-js/forgeable-process-exit-brand).
+        const ended =
+          this.#terminal !== null || this.#fatalExitCode !== null || hasOwnExitBrand(error);
+        if (!ended) this.#exiting = wasExiting;
         throw error;
       }
     }

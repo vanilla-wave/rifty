@@ -3180,142 +3180,6 @@
     },
     "main": "differs"
   },
-  "thrown:exitExplicit/nan:listeners [e]": {
-    "observed": {
-      "stdout": "UE number\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "thrown:exitExplicit/nan:listeners [file]": {
-    "observed": {
-      "stdout": "UE number\n",
-      "stderr": "",
-      "exitCode": 0,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "thrown:exitExplicit/minusZero:listeners [e]": {
-    "observed": {
-      "stdout": "UE number\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "thrown:exitExplicit/minusZero:listeners [file]": {
-    "observed": {
-      "stdout": "UE number\n",
-      "stderr": "",
-      "exitCode": 0,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "thrown:exitExplicit/undefined:listeners [e]": {
-    "observed": {
-      "stdout": "UE undefined\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "thrown:exitExplicit/undefined:listeners [file]": {
-    "observed": {
-      "stdout": "UE undefined\n",
-      "stderr": "",
-      "exitCode": 0,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "thrown:exitExplicit/null:listeners [e]": {
-    "observed": {
-      "stdout": "UE object\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "thrown:exitExplicit/null:listeners [file]": {
-    "observed": {
-      "stdout": "UE object\n",
-      "stderr": "",
-      "exitCode": 0,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "thrown:exitExplicit/empty:listeners [e]": {
-    "observed": {
-      "stdout": "UE string\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "thrown:exitExplicit/empty:listeners [file]": {
-    "observed": {
-      "stdout": "UE string\n",
-      "stderr": "",
-      "exitCode": 0,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "thrown:exitExplicit/bigint:listeners [e]": {
-    "observed": {
-      "stdout": "UE bigint\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "thrown:exitExplicit/bigint:listeners [file]": {
-    "observed": {
-      "stdout": "UE bigint\n",
-      "stderr": "",
-      "exitCode": 0,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "thrown:exitExplicit/symbol:listeners [e]": {
-    "observed": {
-      "stdout": "UE symbol\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "thrown:exitExplicit/symbol:listeners [file]": {
-    "observed": {
-      "stdout": "UE symbol\n",
-      "stderr": "",
-      "exitCode": 0,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "thrown:exitExplicit/plain:listeners [e]": {
-    "observed": {
-      "stdout": "UE object\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "thrown:exitExplicit/plain:listeners [file]": {
-    "observed": {
-      "stdout": "UE object\n",
-      "stderr": "",
-      "exitCode": 0,
-      "files": {}
-    },
-    "main": "same"
-  },
   "thrown:exitExplicit/forged:listeners [e]": {
     "observed": {
       "stdout": "",
@@ -3367,23 +3231,6 @@
     },
     "main": "differs"
   },
-  "thrown:exitExplicit/revoked:listeners [e]": {
-    "observed": {
-      "stdout": "UE object\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "differs"
-  },
-  "thrown:exitExplicit/revoked:listeners [file]": {
-    "observed": {
-      "stdout": "UE object\n",
-      "stderr": "",
-      "exitCode": 0,
-      "files": {}
-    },
-    "main": "differs"
-  },
   "thrown:exitExplicit/trapped:none [file]": {
     "observed": {
       "stdout": "trap\ntrap\ntrap\ntrap\n",
@@ -3393,107 +3240,14 @@
     },
     "main": "differs"
   },
-  "thrown:exitExplicit/trapped:listeners [e]": {
-    "observed": {
-      "stdout": "trap\nUE object\n",
-      "stderr": "",
-      "exitCode": 7
-    },
-    "main": "same"
-  },
   "thrown:exitExplicit/trapped:listeners [file]": {
     "observed": {
-      "stdout": "trap\nUE object\n",
+      "stdout": "trap\nUE object\nUE object\n",
       "stderr": "",
       "exitCode": 7,
       "files": {}
     },
-    "main": "same"
-  },
-  "thrown:exitExplicit/getter:listeners [e]": {
-    "observed": {
-      "stdout": "UE object\n",
-      "stderr": "",
-      "exitCode": 0
-    },
     "main": "differs"
-  },
-  "thrown:exitExplicit/getter:listeners [file]": {
-    "observed": {
-      "stdout": "UE object\n",
-      "stderr": "",
-      "exitCode": 0,
-      "files": {}
-    },
-    "main": "differs"
-  },
-  "thrown:exitExplicit/accessor:listeners [e]": {
-    "observed": {
-      "stdout": "UE object\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "thrown:exitExplicit/accessor:listeners [file]": {
-    "observed": {
-      "stdout": "UE object\n",
-      "stderr": "",
-      "exitCode": 0,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "thrown:exitExplicit/classGetter:listeners [e]": {
-    "observed": {
-      "stdout": "UE object\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "thrown:exitExplicit/classGetter:listeners [file]": {
-    "observed": {
-      "stdout": "UE object\n",
-      "stderr": "",
-      "exitCode": 0,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "thrown:exitExplicit/messageToString:listeners [e]": {
-    "observed": {
-      "stdout": "UE object\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "thrown:exitExplicit/messageToString:listeners [file]": {
-    "observed": {
-      "stdout": "UE object\n",
-      "stderr": "",
-      "exitCode": 0,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "thrown:exitExplicit/error:listeners [e]": {
-    "observed": {
-      "stdout": "UE object\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "thrown:exitExplicit/error:listeners [file]": {
-    "observed": {
-      "stdout": "UE object\n",
-      "stderr": "",
-      "exitCode": 0,
-      "files": {}
-    },
-    "main": "same"
   },
   "thrown:reject/symbol:none [e]": {
     "observed": {
