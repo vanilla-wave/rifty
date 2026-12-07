@@ -1,0 +1,1 @@
+- `produceDependencySnapshot({ encoding: 'br' })` encodes in 256 KiB steps with a macrotask turn between them (same bytes as before): the caller's thread is held for one encoder metablock at a time (about 6 s on the Vite fixture locally), not for the whole quality-11 encode (about a minute).

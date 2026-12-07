@@ -256,9 +256,10 @@ For Brotli, pass `encoding: 'br'` to the same call and save `archive` as
 snapshotId. The producer works in Node and Chromium; Brotli lazily loads its
 bundled WASM encoder (about 1.36 MB JS), with no codec/asset supplied by the
 caller. Quality 11 encoding measured about 1.5 s/MB of TAR in Node on the Vite
-fixture (host-dependent). It consumes CPU synchronously inside the async call
-and blocks a browser UI; run browser production in a Worker. Codec/registry
-failures reject.
+fixture (host-dependent). It runs on the caller's thread in steps with a turn
+between them: the longest hold is one encoder metablock, about 6 s on the Vite
+fixture (i5-13600KF, Node 24), not the whole encode. A browser UI still stutters
+that long; run browser production in a Worker. Codec/registry failures reject.
 
 Host Brotli as an **HTTP representation of TAR**, not an undecoded download:
 

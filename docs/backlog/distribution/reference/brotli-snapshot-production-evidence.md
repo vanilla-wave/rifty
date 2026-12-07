@@ -112,3 +112,23 @@ Boundary correction GREEN: isolated extraction suite 5/5; repeated
 `pnpm pr:check` all 28 PASS (related tests 29.4 s, full parity 158.5 s).
 The source-scanning extraction test is outside Vitest's static import graph;
 full CI exposed the missing criterion update. Product code remains unchanged.
+
+## Encoding in turns (2026-12-07)
+
+`brotliInTurns` (glue/brotli-in-turns.ts): `createCompressStream({ quality: 11 })`
+of the same pinned package, fed in input chunks with a macrotask turn after each.
+i5-13600KF, Node v24.16.0, local, load in brackets; one run each.
+
+| TAR | One-shot q11 | Streamed, same bytes | Longest single call by chunk size |
+|---|---|---|---|
+| Committed Vite, 26.5 MiB → 7.28 MiB | 70.7–78 s (load 7–11) | 64 KiB and 1 MiB: byte-equal; 256 KiB through `brotliInTurns`: sha-256 equal | 16 KiB 5.92 s · 64 KiB 6.45 s (load 11) · 256 KiB 5.88 s · 1 MiB 9.84 s (load 3–8) |
+| pdf-lib 1.17.1 (sandbox-template), 21.8 MiB → 1.49 MiB | 28.0–28.6 s | 64 KiB and 256 KiB: byte-equal | 64 KiB 2.12 s · 256 KiB 2.10 s |
+
+The encoder does a metablock's work in one call, so chunks under 256 KiB do not
+shorten the longest hold; 256 KiB takes the fewest turns at that bound. Total time
+is unchanged within load noise (Vite streamed 61.6 s at load 3–8). Peak RSS for
+the Vite TAR, whole process (`/usr/bin/time`): one-shot 437 MB, in turns 362 MB.
+Quality sizes on the same TARs, for the record (q11 stays, the user's choice):
+pdf-lib q9 1.71 MiB / 1.4 s, q6 3.30 / 0.7 s, q5 3.37 / 0.6 s; Vite q9 7.77 / 3.2 s,
+q6 8.82 / 1.2 s, q5 8.86 / 1.0 s. Probe script: the PR body of
+`t3/dep-snapshot-brotli-blocks`.

@@ -16,6 +16,7 @@ import {
 import { createMemoryFs } from '@riftydev/vfs/internal';
 import { finalizePackageInstallFiles } from '../workers/package-install-finalizer.ts';
 import { DEFAULT_ASSET_MAX_BYTES, drainByteStreamBounded } from './bounded-asset-fetch.ts';
+import { brotliInTurns } from './brotli-in-turns.ts';
 import {
   type DepSnapshot,
   buildDepSnapshot,
@@ -190,7 +191,7 @@ export async function produceDependencySnapshot(
     throw new Error(`Dependency snapshot exceeds ${DEFAULT_ASSET_MAX_BYTES} decoded bytes`);
   const archive =
     contentEncoding === 'br'
-      ? await (await import('brotli-compress')).compress(tar, { quality: 11 })
+      ? await brotliInTurns(tar, 11)
       : await drainByteStreamBounded(
           new Blob([tar]).stream().pipeThrough(new CompressionStream('gzip')),
           { label: 'dependency snapshot compression', maxBytes: DEFAULT_ASSET_MAX_BYTES },

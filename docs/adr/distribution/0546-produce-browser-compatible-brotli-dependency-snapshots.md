@@ -31,11 +31,16 @@ Node-only and CompressionStream-only cannot meet the selected result.
 - 2026-10-23: Use quality 11 instead of 6. One-time production CPU is secondary
   to download size; the Vite TAR is ~22% smaller than gzip (~5% at quality 6).
   Quality remains internal; no caller knob.
+- 2026-12-07: Encode through the same package's streaming API, 256 KiB of TAR a
+  call, a macrotask turn between calls: one-shot bytes (byte-equal on the Vite
+  and pdf-lib TARs), but the caller is no longer held for the whole encode.
 
 ## Consequences
 
 Inline module is 1,360,947 B, fetched/evaluated on Brotli demand in a splitting
-bundler. It uses synchronous WASM CPU inside the async producer; browser
+bundler. It runs WASM CPU on the caller's thread one metablock at a time: the longest
+hold is about 6 s on the Vite TAR, 2.1 s on the 21.8 MiB pdf-lib TAR (i5-13600KF,
+Node 24), not the whole encode; a page still stutters up to that long, so browser
 embedders should run production in a Worker. Quality 11 on the existing Vite TAR:
 27,831,808 B → 7,635,659 B, ~39 s on this host; gzip 9,770,964 B. This is about
 1.5 s/MB of TAR in Node; 128 MiB would take roughly 3 minutes at that rate
