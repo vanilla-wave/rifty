@@ -1,4 +1,4 @@
-// node verify.cjs <pptx|pdf|docx|xlsx> <file> → JSON verdict on stdout, in real Node. OOXML readers
+// node verify.cjs <pptx|pdf|docx|xlsx|any> <file> → JSON verdict on stdout, in real Node. OOXML readers
 // are not the generating library; a PDF is checked by pdf-lib itself (as the requirement names it),
 // so a valid PDF means pdf-lib parses it.
 // OOXML: a ZIP, the expected parts present, every XML part well-formed, then a reader:
@@ -36,12 +36,27 @@ const EXPECT = {
 };
 
 // `node verify.cjs diff <a> <b>`: node's output against the guest's, timestamps masked — the ZIP
-// entries that differ (a snippet around the first difference) or, for a PDF, the first difference.
+// entries that differ (a snippet around the first difference) or, for a PDF, the first difference;
+// any other file: bytes.
 const mask = (t) =>
   t
     .replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z/g, '<time>')
-    .replace(/D:\d{14}Z?(\d\d'\d\d'?)?/g, '<time>')
-    .replace(/\/ID \[ <[0-9A-F]+> <[0-9A-F]+> \]/g, '/ID <id>');
+    .replace(/D:\d{14}(?:Z(?:\d\d'\d\d'?)?|[+-]\d\d'\d\d'?)?/g, '<time>')
+    .replace(/\/ID \[ ?<[0-9A-Fa-f]+> ?<[0-9A-Fa-f]+> ?\]/g, '/ID <id>');
+// `diff-ids`: as `diff`, each random id (a GUID, docx's 21-character `rId…`) replaced by its order of
+// first appearance in its file, so two outputs that differ only in fresh ids compare equal while
+// the places that reference each id still must agree.
+const IDS =
+  /\{?[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}?|rId[A-Za-z0-9_-]{21}\b/g;
+let normalizeIds = false;
+const ids = (t) => {
+  if (!normalizeIds) return t;
+  const seen = new Map();
+  return t.replace(IDS, (m) => {
+    if (!seen.has(m)) seen.set(m, `<id${seen.size}>`);
+    return seen.get(m);
+  });
+};
 const first = (tx, ty) => {
   let i = 0;
   while (tx[i] === ty[i]) i++;
@@ -51,8 +66,15 @@ const first = (tx, ty) => {
   };
 };
 const diff = async (a, b) => diffBytes(readFileSync(a), readFileSync(b));
+const isPdf = (b) => b.subarray(0, 5).toString('latin1') === '%PDF-';
+const isZip = (b) => b.length >= 4 && b.readUInt32LE(0) === 0x04034b50;
 const diffBytes = async (x, y) => {
-  if (x.readUInt32LE(0) !== 0x04034b50) {
+  if (!isPdf(x) && !isZip(x)) {
+    // Anything else (CSV, text, an image): bytes.
+    if (x.equals(y)) return { equal: true };
+    return { equal: false, ...first(x.toString('latin1'), y.toString('latin1')) };
+  }
+  if (!isZip(x)) {
     // A PDF: its Flate streams inflated, so a difference shows as text.
     const { inflateSync } = require('node:zlib');
     // Timestamps change compressed lengths and offsets: those are masked after inflating.
@@ -68,7 +90,7 @@ const diffBytes = async (x, y) => {
       )
         .replace(/\/Length \d+/g, '/Length <n>')
         .replace(/startxref\s+\d+/g, 'startxref <n>');
-    const [tx, ty] = [text(x), text(y)];
+    const [tx, ty] = [ids(text(x)), ids(text(y))];
     return tx === ty ? { equal: true } : { equal: false, ...first(tx, ty) };
   }
   const [zx, zy] = await Promise.all([JSZip.loadAsync(x), JSZip.loadAsync(y)]);
@@ -91,15 +113,73 @@ const diffBytes = async (x, y) => {
         if (!bx.equals(by)) parts.push({ part: n, bytes: [bx.length, by.length] });
         continue;
       }
-      const [tx, ty] = (await Promise.all([px.async('string'), py.async('string')])).map(mask);
+      // Timestamps masked in docProps/core.xml only (created/modified); any other part as is.
+      const [tx, ty] = (await Promise.all([px.async('string'), py.async('string')])).map((t) =>
+        ids(n === 'docProps/core.xml' ? mask(t) : t),
+      );
       if (tx !== ty) parts.push({ part: n, ...first(tx, ty) });
     }
   }
   return { equal: parts.length === 0, parts };
 };
 
+// `any`: what a reader that is not the generator sees in a route's output (no expected content —
+// the route's equality with Node's output is the diff's); an empty or unreadable document fails.
+const any = async () => {
+  if (isPdf(bytes)) {
+    const { PDFDocument } = require('pdf-lib');
+    const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+    const pages = doc.getPageCount();
+    if (!pages) fail('no pages');
+    return { type: 'pdf', pages, encrypted: doc.isEncrypted };
+  }
+  if (!isZip(bytes)) {
+    if (!bytes.length) fail('empty');
+    return { type: 'bytes', length: bytes.length };
+  }
+  const zip = await JSZip.loadAsync(bytes, { checkCRC32: true });
+  const names = Object.keys(zip.files).filter((n) => !zip.files[n].dir);
+  for (const n of names.filter((n) => /\.(xml|rels)$/.test(n))) {
+    const v = XMLValidator.validate(await zip.file(n).async('string'));
+    if (v !== true) fail(`${n}: ${v.err.msg}`);
+  }
+  if (names.includes('xl/workbook.xml')) {
+    const wb = require('xlsx').read(bytes, { type: 'buffer', cellFormula: true });
+    const cells = wb.SheetNames.reduce(
+      (a, n) => a + Object.keys(wb.Sheets[n]).filter((k) => k[0] !== '!').length,
+      0,
+    );
+    if (!cells) fail('no cells');
+    return { type: 'xlsx', parts: names.length, sheets: wb.SheetNames, cells };
+  }
+  if (names.includes('word/document.xml')) {
+    const { value } = await require('mammoth').extractRawText({ buffer: bytes });
+    const media = names.filter((n) => n.startsWith('word/media/')).length;
+    if (!value.trim() && !media) fail('no text, no media');
+    return {
+      type: 'docx',
+      parts: names.length,
+      media,
+      textLength: value.length,
+      text: value.replace(/\s+/g, ' ').trim().slice(0, 80),
+    };
+  }
+  if (names.includes('ppt/presentation.xml')) {
+    const pres = await zip.file('ppt/presentation.xml').async('string');
+    const slides = (pres.match(/<p:sldId /g) || []).length;
+    if (!slides) fail('no slides');
+    return { type: 'pptx', parts: names.length, slides };
+  }
+  return { type: 'zip', parts: names.length };
+};
+
 (async () => {
   if (kind === 'diff') return diff(file, process.argv[4]);
+  if (kind === 'diff-ids') {
+    normalizeIds = true;
+    return diff(file, process.argv[4]);
+  }
+  if (kind === 'any') return any();
   if (kind === 'pdf') {
     const { PDFDocument } = require('pdf-lib');
     const doc = await PDFDocument.load(bytes);
@@ -108,7 +188,7 @@ const diffBytes = async (x, y) => {
     if (pages !== 2 || title !== 'Probe PDF') fail(`pages ${pages}, title ${title}`);
     return { pages, title };
   }
-  if (bytes.readUInt32LE(0) !== 0x04034b50) fail('not a ZIP (no local file header)');
+  if (!isZip(bytes)) fail('not a ZIP (no local file header)');
   const zip = await JSZip.loadAsync(bytes, { checkCRC32: true });
   const names = Object.keys(zip.files).filter((n) => !zip.files[n].dir);
   for (const want of EXPECT[kind]) {

@@ -4,7 +4,7 @@ status: draft
 title: Buffer.allocUnsafe and Buffer.from(string) share Node's 8 KiB pool slab
 created: 2026-11-26
 why: Node hands small allocUnsafe/from(string) Buffers as views into one 8 KiB pool ArrayBuffer (byteOffset > 0, shared `.buffer`); in the isolate rifty allocates each one alone, so code reading `.buffer`/`byteOffset` sees other values
-sources: [PR-469-external-review]
+sources: [PR-469-external-review, docs/backlog/distribution/reference/isolate-library-probe/README.md]
 code: [packages/io/src/buffer.ts]
 ---
 
@@ -24,7 +24,17 @@ drawing from a pool, the store keeps a slice of the pool slab, reachable by the 
 `.buffer` of any later pooled Buffer — the aliasing PR #469 fixed, back. Copy pooled string bytes
 there, and add a parity row (`fs.writeFileSync(p, 'abc'); Buffer.allocUnsafe(8).buffer` filled →
 file intact). Owner: io Buffer. Trigger: a package reading `.buffer`/`byteOffset` of a small Buffer, or a
-perf need for small allocations. No compat row yet.
+perf need for small allocations. Compat: `buffer.md` rows `Buffer.allocUnsafe(size)` and
+`Buffer.poolSize`.
+
+First measured consumer (isolate library probe, 2026-12-07, `5dbf7d077`, sandbox `exec` vs Node
+v24.16.0 linux-x64, `gen/pdf-jpg-pooled.cjs`): `fs.readFileSync` of two files under 4 KiB in a row
+(168 and 178 bytes) — Node `byteOffset` `0` then `168`, `.buffer.byteLength` `8192`; rifty `0`,
+`0`, `178`. pdf-lib 1.17.1 `embedJpg` reads `new DataView(bytes.buffer)` from offset 0
+(`JpegEmbedder.js:41-43`): Node refuses the second file (`SOI not found in JPEG`, the PDF written
+without the image), rifty embeds it — exit 0 both, a different PDF. Silent; a pdf-lib bug Node
+exposes and rifty hides, reached by a small file read after another small read (measured with
+168 and 178 bytes; the 4 KiB bound is Node's `poolSize >>> 1`, from Node's source, not measured).
 
 ## Challenge
 
