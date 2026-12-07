@@ -494,14 +494,15 @@ export function repoPaths(root = process.cwd()) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const root = process.cwd();
+  // The whole repository from any cwd: from a subdirectory `git ls-files` lists only its subtree.
+  const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
   const paths = repoPaths(root);
   const { violations, carriers } = checkLockfileRegistry(root, paths);
   const summary = `${carriers} lock carrier(s) scanned`;
-  // The tree has ≈ 350: none read (empty listing, wrong cwd) would leave ADR-0583 unchecked, green.
+  // The tree has ≈ 350: none read (an empty listing) would leave ADR-0583 unchecked, green.
   if (carriers === 0) {
     console.error(
-      `✗ lockfile-registry: ${summary} of ${paths.length} tracked path(s) — a scan that read no lock proves nothing; run it from the repository root`,
+      `✗ lockfile-registry: ${summary} of ${paths.length} tracked path(s) — a scan that read no lock proves nothing`,
     );
     process.exit(1);
   }

@@ -780,9 +780,15 @@ describe('the CLI', () => {
       execFileSync('git', ['init', '-q'], { cwd: clean });
       writeFileSync(join(clean, 'package-lock.json'), packageLock(NPM));
       execFileSync('git', ['add', '.'], { cwd: clean });
-      const green = run(clean);
-      expect(green.status).toBe(0);
-      expect(green.stdout).toBe('✓ lockfile-registry: 1 lock carrier(s) scanned\n');
+      mkdirSync(join(clean, 'sub'));
+      writeFileSync(join(clean, 'sub', 'README.md'), 'no lock here\n');
+      execFileSync('git', ['add', '.'], { cwd: clean });
+      // From a subdirectory too: the whole repository, not the subtree.
+      for (const cwd of [clean, join(clean, 'sub')]) {
+        const green = run(cwd);
+        expect(green.status).toBe(0);
+        expect(green.stdout).toBe('✓ lockfile-registry: 1 lock carrier(s) scanned\n');
+      }
     } finally {
       rmSync(clean, { recursive: true, force: true });
     }
@@ -797,7 +803,7 @@ describe('the CLI', () => {
       expect(none.status).toBe(1);
       expect(none.stdout).toBe('');
       expect(none.stderr).toBe(
-        '✗ lockfile-registry: 0 lock carrier(s) scanned of 1 tracked path(s) — a scan that read no lock proves nothing; run it from the repository root\n',
+        '✗ lockfile-registry: 0 lock carrier(s) scanned of 1 tracked path(s) — a scan that read no lock proves nothing\n',
       );
     } finally {
       rmSync(empty, { recursive: true, force: true });

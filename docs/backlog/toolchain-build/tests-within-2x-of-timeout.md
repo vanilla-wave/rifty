@@ -39,7 +39,7 @@ that never got an event-loop turn (sync or microtask-only work) or excess in hoo
 hang guard, a group of its own. #577 fixed the companion-producer file (`:108`, `:128`, `:140`);
 `t3/near-timeout-rest` fixed `vite-like-dev.test.ts:63` (#600: the first test to preload the
 compiler chunk paid vite-node's transform of it, 2.7–5.0 s in CI, EPYC 7763 4.5 / 5.01 s; the
-chunk now loads natively, `vitest.workspace.ts`); **24 tests left** then (5 now: §Left). Method,
+chunk now loads natively, `vitest.workspace.ts`); **24 tests left** then (3 now: §Left). Method,
 timeout resolution per lane and caveats: #577's PR body.
 
 Rule for a fix (manager, 2026-12-06): a row's budget is measured on samples that include the
@@ -59,9 +59,8 @@ code) — then its measured bound; a row whose subject is the in-process sync ca
 recorded with its numbers and this reason. Vitest ≥ 3.2 reds a row or hook that settles past its bound (#647); Playwright: `passed-past-own-timeout-detector`.
 
 ### Vitest — a row past its timeout, green
-| test (file:line) | row | CI s | timeout s | max/timeout |
-|---|---|---|---|---|
-| `tools/checks/lockfile-registry.test.ts:695` | passes with no exemption: corpus seeds on npmjs, recorded ev (2 rows) | 6.2, 5.9 | 5 | 1.24 |
+None left: `tools/checks/lockfile-registry.test.ts:695` (later `:770`, the tree scan; 6.2, 5.9 s of 5)
+was removed by #647 (below).
 
 ### Vitest — between ½× and 1× of the timeout
 | test (file:line) | row | CI s | timeout s | max/timeout |
@@ -85,7 +84,7 @@ listed row is removing its input (goal I5).
 Dedup: no match in `docs/backlog`, the epic map, `traps.md` or ADR §Declined concepts
 (grep `dep-snapshot-companion`, `timeout`, `durations`, 2026-12-06).
 
-## After `t3/near-timeout-rows-2` — 8 tests left (6 rows); after `t3/timeouts-that-can-fire` and #638 — 5 (3), beside recorded rows
+## After `t3/near-timeout-rows-2` — 8 tests left (6 rows); after `t3/timeouts-that-can-fire`, #638 and #647 — 3 (2), beside recorded rows
 
 The tables above hold only what is left (#577's numbers); today's numbers and the next step: §Left.
 
@@ -116,7 +115,7 @@ The tables above hold only what is left (#577's numbers); today's numbers and th
   static stage of `pnpm run` lanes) → own Vitest project `host-load`, run alone after the pool.
   Beside it the companion contract file took 34.9–39.7 s on 7763 (13 jobs) vs 27.3–28.7 s (9).
 
-### Fixed by `t3/timeouts-that-can-fire` (multi-run scan: 616 node jobs since #577, bound per row from its own commit)
+### Fixed or bounded by `t3/timeouts-that-can-fire` (multi-run scan: 616 node jobs since #577, bound per row from its own commit)
 7763 maxima: that scan, then 13–14 node `run` jobs since #631 (2026-12-07), the larger; lines as
 of the PR head. Each: RED first with a hanging or slowed mutant — before, green past its bound or failed only at
 a child's own limit; after, `Test timed out` at the bound, no process left.
@@ -154,8 +153,9 @@ a child's own limit; after, `Test timed out` at the bound, no process left.
   whole-tree scan (11.3 s of 5 on 7763; 5.5 s, 1.55 GB locally; sync) was `checkLockfileRegistry`
   over `repoPaths()`, the same function and tracked paths as `check:lockfile-registry`, which
   `pr:check`'s static stage runs on every event (whole input, docs-only too; merge_group
-  47808512534: `✓ check:lockfile-registry (30.0s)`) and `CI gate` requires. `:776` keeps the CLI's
-  green line (one clean lock in a temp repo) and its red half. Scan cost:
+  47808512534: `✓ check:lockfile-registry (30.0s)`) and `CI gate` requires. The CLI row
+  (`:776` on main) keeps its green line (one clean lock in a temp repo) and its red half, and adds
+  a red for 0 carriers scanned (the tree row's `carriers > 0` sanity, now in the CLI). Scan cost:
   `lockfile-registry-scan-cost`.
 
 ### Left
