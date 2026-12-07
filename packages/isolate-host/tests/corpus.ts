@@ -578,9 +578,10 @@ console.log(JSON.stringify(errnos));`,
     label: 'stdio-patched-write-sees-console',
     code: "const write = process.stdout.write; const seen = []; process.stdout.write = function (c, ...a) { seen.push(String(c)); return write.call(this, c, ...a) }; console.log('x', 1); console.info('y'); process.stdout.write = write; console.error(JSON.stringify(seen))",
   },
+  // Observed on events, never after a timer: when the shutdown completes against a short timer is load (PR #632, merge queue).
   {
     label: 'stdio-end-twice',
-    code: "process.stdout.end(); process.stdout.end(() => console.error('second end cb')); process.stdout.on('error', (e) => console.error('error', e.code)); setTimeout(() => console.error('writable', process.stdout.writable), 5)",
+    code: "const s = process.stdout; const log = (m) => process.stderr.write(m + ' ' + s.writable + '\\n'); s.on('error', (e) => log('error ' + e.code)); s.end(); s.end(() => log('second end cb')); log('sync'); s.on('finish', () => log('finish')); s.on('close', () => log('close'))",
   },
   {
     label: 'stdio-interleave-at-exit',
@@ -590,13 +591,39 @@ console.log(JSON.stringify(errnos));`,
     label: 'stdio-cork-uncork',
     code: "process.stdout.cork(); process.stdout.write('1'); process.stdout.write('2'); process.nextTick(() => { process.stdout.uncork(); console.log('3') })",
   },
+  // A write after `end()`: before the shutdown completes the stream refuses it (`write after end`) and the fd takes it;
+  // after it (`dummyDestroy` reset the stream) both fail `EPIPE`. Chained on events: a short timer races the shutdown.
   {
-    label: 'stdio-write-after-end-epipe',
-    code: "process.stdout.end('a\\n'); setTimeout(() => { process.stdout.on('error', (e) => console.error('error', e.code, e.syscall, e.errno, e.message)); process.stdout.write('c\\n', (e) => console.error('cb', e && e.code)) }, 1)",
+    label: 'stdio-write-after-end stream, the same turn',
+    code: "process.stdout.on('error', (e) => console.error('error', e.code, e.syscall, e.errno, e.message)); const w = (m) => process.stdout.write('c\\n', (e) => console.error(m, 'cb', e && e.code)); process.stdout.end('a\\n'); w('sync')",
   },
   {
-    label: 'stdio-fs-write-after-end-epipe',
-    code: "process.stdout.end('a\\n'); setTimeout(() => { try { require('fs').writeSync(1, 'c\\n') } catch (e) { console.error(e.code, e.syscall, e.errno, e.message) } }, 1)",
+    label: 'stdio-write-after-end stream, finish',
+    code: "process.stdout.on('error', (e) => console.error('error', e.code, e.syscall, e.errno, e.message)); const w = (m) => process.stdout.write('c\\n', (e) => console.error(m, 'cb', e && e.code)); process.stdout.end('a\\n'); process.stdout.once('finish', () => w('finish'))",
+  },
+  {
+    label: 'stdio-write-after-end stream, close',
+    code: "process.stdout.on('error', (e) => console.error('error', e.code, e.syscall, e.errno, e.message)); const w = (m) => process.stdout.write('c\\n', (e) => console.error(m, 'cb', e && e.code)); process.stdout.end('a\\n'); process.stdout.once('close', () => w('close'))",
+  },
+  {
+    label: 'stdio-write-after-end stream, an immediate after finish',
+    code: "process.stdout.on('error', (e) => console.error('error', e.code, e.syscall, e.errno, e.message)); const w = (m) => process.stdout.write('c\\n', (e) => console.error(m, 'cb', e && e.code)); process.stdout.end('a\\n'); process.stdout.once('finish', () => setImmediate(() => w('immediate')))",
+  },
+  {
+    label: 'stdio-write-after-end fs.writeSync(1), the same turn',
+    code: "process.stdout.on('error', (e) => console.error('error', e.code, e.syscall, e.errno, e.message)); const w = (m) => { try { require('fs').writeSync(1, 'c\\n'); console.error(m, 'written') } catch (e) { console.error(m, e.code, e.syscall, e.errno, e.message) } }; process.stdout.end('a\\n'); w('sync')",
+  },
+  {
+    label: 'stdio-write-after-end fs.writeSync(1), finish',
+    code: "process.stdout.on('error', (e) => console.error('error', e.code, e.syscall, e.errno, e.message)); const w = (m) => { try { require('fs').writeSync(1, 'c\\n'); console.error(m, 'written') } catch (e) { console.error(m, e.code, e.syscall, e.errno, e.message) } }; process.stdout.end('a\\n'); process.stdout.once('finish', () => w('finish'))",
+  },
+  {
+    label: 'stdio-write-after-end fs.writeSync(1), close',
+    code: "process.stdout.on('error', (e) => console.error('error', e.code, e.syscall, e.errno, e.message)); const w = (m) => { try { require('fs').writeSync(1, 'c\\n'); console.error(m, 'written') } catch (e) { console.error(m, e.code, e.syscall, e.errno, e.message) } }; process.stdout.end('a\\n'); process.stdout.once('close', () => w('close'))",
+  },
+  {
+    label: 'stdio-write-after-end fs.writeSync(1), an immediate after finish',
+    code: "process.stdout.on('error', (e) => console.error('error', e.code, e.syscall, e.errno, e.message)); const w = (m) => { try { require('fs').writeSync(1, 'c\\n'); console.error(m, 'written') } catch (e) { console.error(m, e.code, e.syscall, e.errno, e.message) } }; process.stdout.end('a\\n'); process.stdout.once('finish', () => setImmediate(() => w('immediate')))",
   },
   // The sink reads nothing a guest replaces after start: Node prints all of it. Samples, not the contract.
   ...REPLACED.map(
