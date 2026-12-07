@@ -10,14 +10,17 @@
  * equality, files + dirs, with the manifest walk + BYTE-EXACT reads of ALL
  * files, per fault-classes.md exact-bytes) on both variants.
  *
- * Exact count rows (#650) prove what no runner moves: native OPFS calls per
- * op equal with and without a flush per op (flush() does no I/O), the product
- * drain's calls equal what the manifest implies (no per-op I/O grew), peak in
- * flight 16 product / 1 faithful (parallel drain; serial baseline). The
- * pending-flush overhead projections are printed, not gated: wall-clock
- * (native OPFS stalls of 100–440 ms move it, traps.md opfs-native-stall) as
- * "about X"; rifty's own share (wall − native) asserted only under
- * RIFTY_NIGHTLY (nightly.yml) — a CPU-only per-flush cost no count sees.
+ * Exact count rows (#650) prove what no runner moves: calls of the observed
+ * native OPFS methods (fixtures/opfs-call-observer.ts) per op equal with and
+ * without a flush per op (flush() calls none of them), the product drain's
+ * calls equal what the manifest implies (no per-op I/O grew), peak in flight
+ * 16 product / 1 faithful (parallel drain; serial baseline). The pending-flush
+ * overhead projections are printed, not gated (native OPFS stalls of
+ * 100–440 ms move wall-clock, traps.md opfs-native-stall). Gate-blind: a
+ * pending-path flush() delay that calls no observed method (CPU, timer,
+ * unobserved API) — it inflates faithfulMs, so it RAISES speedupRaw and can
+ * hide a product regression of any size; RIFTY_NIGHTLY (nightly.yml) asserts
+ * the quietest round's wall projection and rifty's own share (wall − native).
  *
  * DESIGNED RED on main: enqueuePending chains every op behind pendingTail —
  * the drain is globally serial — so the deduped product drain lands at only
@@ -31,6 +34,7 @@ import type { PhaseCalls } from './fixtures/opfs-call-observer.ts';
 import {
   type TimedPendingProbeRound,
   pendingFlushJsOverheadMs,
+  pendingFlushOverheadMinMs,
   pendingFlushOverheadMs,
 } from './fixtures/opfs-drain-overhead.ts';
 
@@ -170,13 +174,16 @@ test('durability drain on a real 26k-file node_modules tree beats the same-run s
   const result = await runWorkerPhase<AcceptanceResult>(page, 'acceptance');
 
   // PR-record line FIRST, before any gate — wall-clock numbers must land in
-  // the log even while a gate is RED. The two pending-flush projections, % of
-  // faithfulMs: wall (about 1 % quiet, 20–43 % in a round an OPFS stall hits)
-  // and rifty's own share (0.4–1.1 % in 50/50 local rounds, #650).
-  const pendingOverheadPct = (100 * pendingFlushOverheadMs(result)) / result.faithfulMs;
-  const pendingJsOverheadPct = (100 * pendingFlushJsOverheadMs(result)) / result.faithfulMs;
+  // the log even while a gate is RED. The pending-flush projections, % of
+  // faithfulMs: wall median (about 1 % quiet, 20–43 % in a round an OPFS stall
+  // hits), wall of the quietest round (0.0–1.7 % on #650's 11 candidates) and
+  // rifty's own share (0.4–1.1 % in 50/50 local rounds, #650).
+  const pct = (ms: number): number => (100 * ms) / result.faithfulMs;
+  const pendingOverheadPct = pct(pendingFlushOverheadMs(result));
+  const pendingOverheadMinPct = pct(pendingFlushOverheadMinMs(result));
+  const pendingJsOverheadPct = pct(pendingFlushJsOverheadMs(result));
   console.log(
-    `PD256-ACCEPTANCE: ${JSON.stringify({ ...result, pendingOverheadPct, pendingJsOverheadPct })}`,
+    `PD256-ACCEPTANCE: ${JSON.stringify({ ...result, pendingOverheadPct, pendingOverheadMinPct, pendingJsOverheadPct })}`,
   );
   const calls = (phase: string): Record<string, number> => result.opfsCalls[phase]?.calls ?? {};
   const peak = (phase: string): number => result.opfsCalls[phase]?.peakInFlight ?? 0;
@@ -201,10 +208,10 @@ test('durability drain on a real 26k-file node_modules tree beats the same-run s
   expect(result.productTreeDirs).toBe(2_314);
   expect(result.dirCount).toBe(2_314);
   // Exact rows first: counts no runner moves judge before any clock reading.
-  // flush() does no native work of its own: an empty flush calls nothing,
-  // and an op awaited under its own flush calls exactly what the same op
-  // batched under one flush calls — writes and mkdirs (a flush()-does-I/O
-  // mutant reds here, on any runner).
+  // flush() calls no observed native method of its own: an empty flush calls
+  // nothing, and an op awaited under its own flush calls exactly what the
+  // same op batched under one flush calls — writes and mkdirs (a flush()-does-
+  // I/O mutant on an observed method reds here, on any runner).
   expect(calls('empty-flush')).toEqual({});
   expect(calls('probe-a')).toEqual(scaled(WRITE_CALLS, PROBE_OPS));
   expect(calls('probe-b')).toEqual(scaled(WRITE_CALLS, PROBE_OPS));
@@ -250,11 +257,15 @@ test('durability drain on a real 26k-file node_modules tree beats the same-run s
   // RAW unrounded ratio (`speedup` is log-only rounding), scaled by the
   // calibrated ceiling of the baseline's per-op-flush inflation.
   expect(result.speedupRaw).toBeGreaterThanOrEqual(2.5 * SERIAL_OVERHEAD_BOUND);
-  // Nightly only (nightly.yml sets RIFTY_NIGHTLY=1): rifty's own pending-flush
-  // share, projected over the faithful loop's flushes, within the 10 % budget
-  // — the CPU-only per-flush cost no count above sees. Watched, never a merge
-  // gate: still a clock reading.
+  // Nightly only (nightly.yml sets RIFTY_NIGHTLY=1): the pending-path flush()
+  // cost no count above sees, projected over the faithful loop's flushes,
+  // within the 10 % budget. Quietest-round wall: every form (CPU, timer,
+  // unobserved API), a stall only if all five rounds stall. rifty's own share:
+  // stall-immune, blind to JS overlapping an in-flight native call. Watched,
+  // never a merge gate: clock readings.
   if (process.env.RIFTY_NIGHTLY === '1') {
+    // physical: observed 1.7, margin 5.9× (#650: 11 CI candidates, quietest-round wall %)
+    expect(pendingOverheadMinPct).toBeLessThanOrEqual(10);
     // physical: observed 1.1, margin 9× (#650 probe: 50/50 local rounds, JS-only %)
     expect(pendingJsOverheadPct).toBeLessThanOrEqual(10);
   }

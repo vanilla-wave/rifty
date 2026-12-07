@@ -3,6 +3,7 @@ import {
   type PendingProbeRound,
   type TimedPendingProbeRound,
   pendingFlushJsOverheadMs,
+  pendingFlushOverheadMinMs,
   pendingFlushOverheadMs,
 } from '../../tests/browser-unit/fixtures/opfs-drain-overhead.ts';
 
@@ -219,4 +220,34 @@ it('a CPU-only per-flush cost (no native call) reds the JS-only projection', () 
     pendingProbeRounds: [costly, costly, costly, costly, costly],
   });
   expect(js).toBeGreaterThan(0.1 * 120125);
+});
+
+it('the quietest round survives four stalled rounds; a cost in every round stays', () => {
+  const rounds = [stalledWrite, stalledMkdir, quiet, stalledWrite, stalledMkdir];
+  const min = pendingFlushOverheadMinMs({ ...population, pendingProbeRounds: rounds });
+  expect(min).toBeCloseTo(
+    pendingFlushOverheadMs({ ...population, pendingProbeRounds: [quiet] }),
+    9,
+  );
+  const costly = { ...quiet, singlePendingFlushMeanMs: quiet.batchedPerOpMeanMs + 0.5 };
+  expect(
+    pendingFlushOverheadMinMs({ ...population, pendingProbeRounds: [costly, stalledWrite] }),
+  ).toBeGreaterThan(0.1 * 120125);
+});
+
+it('JS overlapping an in-flight native call: booked native, seen by the quietest-round wall', () => {
+  // +0.5 ms of rifty JS at flush() entry while the op's first native call runs:
+  // its settle waits, so wall and native grow together.
+  const overlapped = timed({ singlePendingFlushMeanMs: quiet.singlePendingFlushMeanMs + 0.5 }, [
+    1.503 + 0.5,
+    1.504,
+    0.47,
+    0.46,
+  ]);
+  const sample = { ...population, pendingProbeRounds: [overlapped, overlapped, overlapped] };
+  expect(pendingFlushJsOverheadMs(sample)).toBeCloseTo(
+    pendingFlushJsOverheadMs({ ...population, pendingProbeRounds: [quietTimed] }),
+    9,
+  );
+  expect(pendingFlushOverheadMinMs(sample)).toBeGreaterThan(0.1 * 120125);
 });

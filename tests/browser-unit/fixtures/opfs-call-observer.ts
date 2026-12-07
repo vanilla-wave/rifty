@@ -8,7 +8,9 @@
  * windows), never inside the timed faithful/product drains.
  */
 
-/** Every OPFS handle method rifty's drain, the probes and the tree proof call. */
+/** The promise-returning OPFS handle methods the drain and the probes call.
+ * Unobserved (no count row sees them): StorageManager.getDirectory, sync
+ * access handles, directory iteration, FileSystemHandle.* . */
 const OBSERVED = [
   ['FileSystemDirectoryHandle', 'getDirectoryHandle'],
   ['FileSystemDirectoryHandle', 'getFileHandle'],

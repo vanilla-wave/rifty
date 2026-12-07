@@ -128,8 +128,9 @@ const FILL_STRIDE = 251;
  * the SAME instance measure the SHIPPED per-flush overhead every run; the
  * spec gates emptyFlushMeanMs × faithfulOpCount ≤ 0.1 × faithfulMs. This
  * probe bounds the EMPTY shape ONLY — pending-only overhead is covered by the
- * SINGLE_PENDING_PROBE_K probes below (write + mkdir): their call counts in
- * the gate (I/O), rifty's own share under RIFTY_NIGHTLY (CPU). */
+ * SINGLE_PENDING_PROBE_K probes below (write + mkdir): their observed-method
+ * call counts in the gate, the rest (CPU, timers, unobserved APIs) under
+ * RIFTY_NIGHTLY only (spec header). */
 const EMPTY_FLUSH_PROBE_N = 2000;
 
 /** Same-directory serial probes isolate per-shape flush placement: K awaited

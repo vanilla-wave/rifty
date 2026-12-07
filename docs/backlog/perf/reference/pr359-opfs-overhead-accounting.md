@@ -42,8 +42,11 @@ calls stall 100–440 ms in clusters on every runner class (all four windows,
 batched ones too), one round in five projected to 20–43 %, ≈ 1 queue candidate
 in 17 red. The projection now prints, never gates (`pendingOverheadPct`);
 rifty's own share (wall − native await, 0.4–1.1 % in 50/50 local rounds) prints
-as `pendingJsOverheadPct` and is asserted ≤ 10 % only under `RIFTY_NIGHTLY`.
-The gate holds exact native call counts instead (spec header).
+as `pendingJsOverheadPct`, the quietest round's wall projection (0.0–1.7 % on
+#650's 11 candidates) as `pendingOverheadMinPct`; both asserted ≤ 10 % only
+under `RIFTY_NIGHTLY` — JS overlapping an in-flight native call is booked native,
+so only the latter sees it. The gate holds exact observed-method call counts
+instead; a pending-path cost with no observed call is gate-blind (spec header).
 
 Rejected hypothesis: native I/O parallelism in this probe. Actual64-write
 Chromium148 experiment (real bytes, with/without10ms native createWritable delay)
