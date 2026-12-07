@@ -3,10 +3,10 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { hostBuiltinAliases } from '../../tools/publishing/workbench-asset-builtins.mjs';
+import { killTypeChecks, typeCheckInChild } from './typescript-diagnostics.mjs';
 import { assertExactFirstPartyImports } from './workbench-packed-consumer-package-contract.mjs';
 import { installedPackagePackPlan } from './workbench-packed-consumer-package-manager.mjs';
 import { createResourceCleanup } from './workbench-packed-consumer-resource-cleanup.mjs';
-import { killTypeChecks, typeCheckInChild } from './typescript-diagnostics.mjs';
 
 const integrationRoot = dirname(fileURLToPath(import.meta.url));
 const fixtureRoot = resolve(integrationRoot, 'fixtures/workbench-vite-consumer');
