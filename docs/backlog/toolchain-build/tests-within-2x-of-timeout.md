@@ -117,21 +117,24 @@ The tables above hold only what is left (#577's numbers); today's numbers and th
   Beside it the companion contract file took 34.9–39.7 s on 7763 (13 jobs) vs 27.3–28.7 s (9).
 
 ### Fixed by `t3/timeouts-that-can-fire` (multi-run scan: 616 node jobs since #577, bound per row from its own commit)
-Each: RED first with a hanging or slowed mutant — before, green past its bound or failed only at
+7763 maxima: that scan, then 13–14 node `run` jobs since #631 (2026-12-07), the larger; lines as
+of the PR head. Each: RED first with a hanging or slowed mutant — before, green past its bound or failed only at
 a child's own limit; after, `Test timed out` at the bound, no process left.
 - **In-process sync compiles → child process** (`tests/integration/typescript-diagnostics.mjs`,
-  killed in `afterEach`): `public-snippets` `:48` (7763 max 7.6 s in-process, child +≈ 10 % →
-  20 s), `workbench-packed-consumer-contract` `:177` (28.7 s, 14.9 since #631's plan → 70 s).
+  killed in `afterEach`): `public-snippets` `:57` (7763 max 8.2 s in-process, child +≈ 10 % →
+  20 s), `workbench-packed-consumer-contract` `:183` (28.7 s, 20.1 since #631's plan → 70 s).
 - **Sync child**: `no-coi-project-command-retire` (all 9 rows `spawnSync(tsx)`) → async in its own
   process group; ≤ 1.8 s a row, the first ≤ 3.9 s → 10 s. The first row pays tsx's transform of
   the runtime-js/vfs graph: a fresh VM's tsx cache is cold (`TSX_DISABLE_CACHE=1` reproduces it:
   1.1 → 2.2 s locally a row) — not a defect of the row.
-- **Sync loops → a macrotask turn every N inputs in the test's loop**: `patch-differential` `:963`
-  (6.9 s, green past 5 → 15 s), `:976` (4.0 → 10 s), `ci-gate.test` exhaustive `:284` (≈ 972 000
-  reducer calls; 4.5 s since #631 → 10 s; 2.8 s locally, not "under a second"). The bound guards
+- **Sync loops → a macrotask turn every N inputs in the test's loop**: `patch-differential` `:970`
+  (6.9 s, green past 5 → 15 s), `:986` (3.9 → 10 s), `ci-gate.test` exhaustive `:319` (≈ 972 000
+  reducer calls; 7.1 s since #631 → 15 s; 2.8 s locally, not "under a second"). The bound guards
   the loop's total, not one hanging sync call.
-- **Own work, async** (its timer can fire): `run-in-rifty` `:151` — three disposable Worker boots
-  (`runInDisposableWorker`), each checking the options inside the Worker; 3.6 s → 10 s. Option,
+- **Own work, async** (its timer can fire): `run-in-rifty` `:153` — three disposable Worker boots
+  (`runInDisposableWorker`), each checking the options inside the Worker; 3.8 s → 10 s.
+  `dep-snapshot` `:202` (2.9 s → 10 s), `npm-shell-update-parity` `:18` (13 rows, ≤ 2.7 s a row →
+  10 s). Option,
   not taken (manager): check those options on the host before the boot (row → ms) — moves where
   the gold-standard runner throws, so not for a test's speed.
 - **Fixed by #638** (isolate-host author): `url-legacy` stack-edge-with-owner (61.1 s of 60 on
@@ -155,8 +158,6 @@ Recorded rows (no change) carry `—` as next step.
 | `tools/checks/lockfile-registry.test.ts:770`, `:776` | 11.3, 9.9 / 5 s (3 jobs; 12.6, 13.3 before) | tool slowness: the check's own sync whole-repo scan | `toolchain-build/lockfile-registry-scan-cost.md` (question; unassigned) |
 | `tests/integration/runtime-smoke-child.test.ts:100`, `:104` | 2.5 / 5 s (3) | the product's 2 s SIGTERM grace: 2.5 s on every class (wall time, not CPU); async, so its timeout guards | — (the product's grace) |
 | `packages/ts-language-service/src/` `service.test.ts:18`, `worker/host-fs-rpc.test.ts:108`, `config-diagnostics.test.ts:105`, `worker/service-endpoint.test.ts:69`, `:454` | 2.5, 2.9, 2.2, 2.1, 1.8 / 5 s (3–4; before #631 up to 3.1, 0.63) | sync in-process language-service work (the subject is the in-process API): a timer cannot fire inside it | — (manager: no worker boundary invented for a test) |
-| `packages/workbench/src/glue/dep-snapshot.test.ts:201` | 2.8 / 5 s (3), 0.56 | the row's own work | — |
-| `tests/integration/npm-shell-update-parity.test.ts:17` | 2.6 / 5 s (17), 0.52 | the row's own work | — |
 | `tests/integration/arch-boundaries.test.ts:441`, `:316` | 20.5 / 40, 22.5 / 45 s (3), 0.51 / 0.50 | at the edge of 2× after #631 (above) | — (watched, no new number) |
 | `owner-shell-prettier-eslint.spec.ts:19` (light 2) | 219.2 / 420 s (3), 0.52; 9V45 147–150 | one install + format + lint of real CLIs | e2e lane owner (#618's line): inside 2× on 7763 |
 

@@ -177,9 +177,9 @@ describe('packed Workbench consumer TypeScript contract', () => {
     expect(config.fileNames).toContain(fixtureMain);
   });
 
-  // physical: in-process ≤ 28.7 s on EPYC 7763 (CI, 32 jobs 2026-12-05/07; 14.9 s since #631's
-  // shard plan), the child adds ≈ 10 % (locally 10.4 → 11.5 s): ≈ 31.5 s, margin 2.2×. In a child
-  // process (typescript-diagnostics.mjs), so this bound can fire.
+  // physical: in-process ≤ 28.7 s on EPYC 7763 (CI, 32 jobs 2026-12-05/07; 20.1 s in 13 since
+  // #631's shard plan), the child adds ≈ 10 % (locally 10.4 → 11.5 s): ≈ 31.5 s, margin 2.2×. In a
+  // child process (typescript-diagnostics.mjs), so this bound can fire.
   it('reports a deliberate consumer source type error', async () => {
     const config = readFixtureTypeScriptConfig();
     const diagnostics = await typeCheckInChild({

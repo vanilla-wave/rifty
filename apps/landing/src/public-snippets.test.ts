@@ -51,9 +51,9 @@ function snippetPlugin(): Plugin {
 describe('landing public snippets', () => {
   afterEach(killTypeChecks);
 
-  // physical: in-process ≤ 7.6 s on EPYC 7763 (CI, 38 jobs 2026-12-05/07), the child adds ≈ 10 %
-  // (locally 4.5 → 4.8 s): ≈ 8.4 s, margin 2.4×. In a child process (typescript-diagnostics.mjs),
-  // so this bound can fire.
+  // physical: in-process ≤ 8.2 s on EPYC 7763 (CI 2026-12-05/07, two scans: 38, 14 jobs), the
+  // child adds ≈ 10 % (locally 4.5 → 4.8 s): ≈ 9.0 s, margin 2.2×. In a child process
+  // (typescript-diagnostics.mjs), so this bound can fire.
   test('type-check against the current public SDK contract', async () => {
     const options: ts.CompilerOptions = {
       target: ts.ScriptTarget.ES2022,
