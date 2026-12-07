@@ -63,13 +63,13 @@ import { createBlobClasses } from './node-blob/bindings.ts';
 import { asFileBacked } from './node-blob/byte-store.ts';
 import { bindEncodingRuntime } from './node-encoding.ts';
 import { createEventClasses } from './node-event-target/bindings.ts';
-import { Readable, Writable, createStreamCore, loadZlib } from './node-streams.ts';
+import { Duplex, Readable, createStreamCore, loadZlib } from './node-streams.ts';
 import { gatePlatformTasks } from './platform-tasks.ts';
 import { refuseStdinRead } from './stdin-fd.ts';
+import { installStdioStreams, writeToHost } from './stdio-streams.ts';
 import { defineStreamMembers } from './stream-members.ts';
 import {
   bindEventClasses,
-  bridge,
   fireTimer,
   installCeilingGlobals,
   onSettled,
@@ -214,12 +214,11 @@ const ESM_SYNTAX: readonly string[] = [
  * realm's `http.Agent`, `http.Server` its `net.Server`.
  */
 const EGRESS_MODULES = ['http', 'https', 'net'] as const;
+/** Built in `setUp`: `process.stdout` is a `net.Socket`. */
+let net: Record<string, unknown>;
 let egress: Record<(typeof EGRESS_MODULES)[number], Record<string, unknown>> | undefined;
 function egressModule(name: (typeof EGRESS_MODULES)[number]): Record<string, unknown> {
-  if (egress === undefined) {
-    const net = createNet();
-    egress = { net, ...createHttp(net.Server as Base) };
-  }
+  egress ??= { net, ...createHttp(net.Server as Base) };
   return egress[name];
 }
 /**
@@ -461,7 +460,7 @@ function setUp(): void {
   // Node writes nothing after exit(); work this realm already queued still runs
   // (backlog runtime-js/node-eval-work-queued-at-exit-runs), its output is dropped.
   setDefaultProcessOutputSink((fd, bytes) => {
-    if (readNodeProcessTerminal(riftyProcess) === null) bridge.write(fd, bytes);
+    writeToHost(riftyProcess, fd, bytes);
   });
   // Node's global console is `require('console')`: util.format over process.stdout/stderr.
   (globalThis as { console?: unknown }).console = nodeConsole;
@@ -515,7 +514,16 @@ function setUp(): void {
   registerBuiltin('stream/promises', () => streamPromises);
   // Node's lib/zlib.js on the core and the wasm engine (ADR-0573), evaluated at the first require.
   registerBuiltin('zlib', loadZlib);
-  defineStreamMembers(riftyProcess, { Readable, Writable });
+  net = createNet();
+  installStdioStreams(riftyProcess, {
+    Duplex,
+    Socket: net.Socket,
+    Buffer,
+    completion: (run) => {
+      queueIoCompletion(run);
+    },
+  });
+  defineStreamMembers(riftyProcess, { Readable });
   refuseStdinRead(riftyProcess);
 }
 

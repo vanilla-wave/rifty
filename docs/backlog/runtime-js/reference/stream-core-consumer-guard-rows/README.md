@@ -271,7 +271,7 @@ drain cap). The runner's bounds are not this unit's.
   the core's in the isolate guest gets members of Node's names there, read from its existing fields; what the core then concludes is
   proven by the lifecycle table, not assumed** (`isolate-host/tests/stream-lifecycle.test.ts`: each object × each state of its life × each
   operation, live Node; a false success, a success before the effect and a hang are tokens of their own). No state object, no method of the
-  object changed. The list: `process.stdout`/`stderr` (`writable`), `process.stdin` (`readable`); `isolate-guest/src/guest/stream-members.ts` (the file write stream had three until unit 9-i put Node's class there). Why: Node's core duck-types what it is given and asks for that member. Without it a
+  object changed. The list: `process.stdin` (`readable`; `process.stdout`/`stderr` carried `writable` until they became the core's own streams, `stdio-streams.ts`, 2026-12-07); `isolate-guest/src/guest/stream-members.ts` (the file write stream had three until unit 9-i put Node's class there). Why: Node's core duck-types what it is given and asks for that member. Without it a
   read of `compose(process.stdout)` or of `compose(process.stdin)` never settled where main threw (a hang is not declarable), and
   `Duplex.from({ readable, writable })` over `process.stdout`, which main takes as Node does, refused its writes
   and lost the file. It does not bend an object to a pin: Node's own have it, as an accessor of the class. Each field that moved is
@@ -290,7 +290,7 @@ drain cap). The runner's bounds are not this unit's.
   Proxy, a clone) read and set the object's state in Node, and lost writes or finished early here. Rows: every receiver shape × each
   object, set and delete at each depth, a core stream below it, each object as another's receiver, live Node (`isolate-host/tests/fixtures/stream-core/stdio-receivers.cjs`). The stdin loss above
   is 25 cells, not 20: five are main's `cb null` beside Node's `cb undefined`, one outcome. Owner and kill condition of this exception:
-  `runtime-js/process-stdio-core-stream-isolate` (stdout/stderr the core's own stream).
+  `runtime-js/process-stdin-no-input-never-ends` (stdin the core's own stream; stdout/stderr's part ended 2026-12-07).
 
 ## The mutation table (the gate)
 
