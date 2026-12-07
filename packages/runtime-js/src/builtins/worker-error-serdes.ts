@@ -3,6 +3,7 @@ import {
   type AdvancedIpcPayload,
   decodeAdvancedIpcMessage,
   encodeAdvancedIpcMessage,
+  isAdvancedIpcCeiling,
 } from '../internal/node-ipc-advanced.ts';
 import { inspect } from '../repl/inspect.ts';
 
@@ -10,7 +11,7 @@ import { inspect } from '../repl/inspect.ts';
  * Node v24 `internal/error_serdes` for a worker thread's fatal error crossing to its parent's
  * `'error'` event: the same branches in the same order, the advanced IPC codec (ADR-0448: Node's
  * v8-serializer table, a snapshot taken once) in place of `v8.serialize` (its refusal falls to
- * the next branch, as Node's throw does).
+ * the next branch, as Node's throw does; a codec ceiling — a value Node carries — is thrown).
  */
 export type WorkerErrorWire =
   | { readonly kind: 'error'; readonly payload: AdvancedIpcPayload }
@@ -50,7 +51,9 @@ const customInspect = Symbol.for('nodejs.util.inspect.custom');
 export function serializeWorkerFatal(error: unknown): WorkerErrorWire {
   try {
     return serializeWorkerError(error);
-  } catch {
+  } catch (failure) {
+    // A value Node carries but rifty's codec cannot: the parent gets that ceiling, never less.
+    if (isAdvancedIpcCeiling(failure)) return serializeWorkerFatal(failure);
     return { kind: 'unserializable' };
   }
 }
@@ -80,7 +83,8 @@ export function serializeWorkerError(error: unknown, seen: object[] = []): Worke
         current = ObjectGetPrototypeOf(current) as object | null;
       }
     }
-  } catch {
+  } catch (failure) {
+    if (isAdvancedIpcCeiling(failure)) throw failure;
     // Node: "Continue regardless of error."
   }
   try {
@@ -92,7 +96,8 @@ export function serializeWorkerError(error: unknown, seen: object[] = []): Worke
   }
   try {
     return { kind: 'value', payload: encodeAdvancedIpcMessage(error) };
-  } catch {
+  } catch (failure) {
+    if (isAdvancedIpcCeiling(failure)) throw failure;
     return { kind: 'inspected', text: inspect(error) };
   }
 }

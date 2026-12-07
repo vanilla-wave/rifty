@@ -43,6 +43,13 @@ const kinds = {
   },
   // v8.serialize refuses a SharedArrayBuffer: the props fall through to the plain Error.
   'sab-prop': () => { const e = new Error('with sab'); e.extra = new SharedArrayBuffer(1); throw e; },
+  // Node's serializer carries it; rifty's codec cannot (compat advanced IPC accessor-with-view ❌).
+  'accessor-with-view': () => {
+    const e = new Error('mixed');
+    e.code = 'E_PARSE';
+    e.extra = { bytes: Buffer.from('ab'), get n() { return 1; } };
+    throw e;
+  },
   'revoked-proxy': () => { const p = Proxy.revocable({}, {}); p.revoke(); throw p.proxy; },
   'revoked-proxy-timer': () => setTimeout(() => { const p = Proxy.revocable({}, {}); p.revoke(); throw p.proxy; }, 0),
   wasm: () => {
@@ -54,6 +61,12 @@ const kinds = {
   'next-tick': () => process.nextTick(() => { throw new Error('from nextTick'); }),
   reject: () => { Promise.reject(new Error('rejected')); },
   'reject-value': () => { Promise.reject(5); },
+  // Node: postMessage throws DataCloneError and the port stays open.
+  'post-uncloneable-caught': () => {
+    try { parentPort.postMessage({ f() {} }); } catch (e) { parentPort.postMessage('still open ' + e.name); }
+  },
+  'post-uncloneable': () => { parentPort.postMessage({ f() {} }); },
+  'url-prop': () => { const e = new Error('with url'); e.code = 'E_URL'; e.extra = new URL('http://h/'); throw e; },
   'post-then-throw': () => { parentPort.postMessage('before'); throw new Error('after post'); },
   'in-message-handler': () => parentPort.once('message', () => {
     parentPort.postMessage('got');
@@ -116,12 +129,25 @@ export const workerErrorPrograms: readonly NodeFileProgram[] = [
   row('worker-error-non-errors', ['string', 'number', 'null', 'object', 'symbol', 'function']),
   // Node's v8.serialize value table, a snapshot read once (ADR-0448 codec).
   row('worker-error-serializer', ['buffer-prop', 'getter-flip', 'sab-prop'], true),
-  // Pinned (compat isolate-host.md `util.inspect.custom` ❌): a thrown Buffer is no custom-inspected
-  // object (rifty's Buffer has no hook) but arrives as a Buffer; rifty's `util.inspect` throws on a
-  // revoked Proxy (Node: `<Revoked Proxy>`), so the parent gets Node's ERR_WORKER_UNSERIALIZABLE_ERROR
-  // — an 'error', never none.
-  row('worker-error-inspect-gaps', ['buffer-thrown', 'revoked-proxy', 'revoked-proxy-timer']),
-  row('worker-error-order', ['post-then-throw', 'in-message-handler']),
+  // Pinned, declared gaps — an 'error' always, never none: a thrown Buffer is no custom-inspected
+  // object (rifty's Buffer has no hook; compat isolate-host.md `util.inspect.custom` ❌) but arrives as
+  // a Buffer; rifty's `util.inspect` throws on a revoked Proxy (Node: `<Revoked Proxy>`), so the parent
+  // gets Node's ERR_WORKER_UNSERIALIZABLE_ERROR; a value the advanced IPC codec refuses where Node's
+  // serializer carries it (a nested accessor beside a view; a platform object: a URL property, the
+  // DOMException of an uncaught DataCloneError) arrives as that NotImplementedError (compat process.md).
+  row(
+    'worker-error-gaps',
+    [
+      'buffer-thrown',
+      'revoked-proxy',
+      'revoked-proxy-timer',
+      'accessor-with-view',
+      'url-prop',
+      'post-uncloneable',
+    ],
+    true,
+  ),
+  row('worker-error-order', ['post-then-throw', 'in-message-handler', 'post-uncloneable-caught']),
   row('worker-error-thread-listeners', [
     'exit-listener-code',
     'listener-throws',

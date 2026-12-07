@@ -642,7 +642,9 @@ export class NodeProcess extends EventEmitter {
     try {
       this.#ipcPort.postMessage({ kind: 'ipc:message', payload: message } satisfies IpcFrame);
       return true;
-    } catch {
+    } catch (error) {
+      // Node: a value the clone refuses throws DataCloneError; the port stays open.
+      if (error instanceof DOMException && error.name === 'DataCloneError') throw error;
       this.#closeControl();
       return false;
     }

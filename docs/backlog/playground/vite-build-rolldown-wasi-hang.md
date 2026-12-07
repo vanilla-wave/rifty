@@ -3,7 +3,7 @@ area: playground
 status: draft
 title: "`vite build` (Vite 8 + rolldown WASI) in a Workbench page sometimes never finishes"
 created: 2026-12-06
-why: 7 CI jobs (2026-11-26..12-07, main twice, one merge-queue ejection of #601) hung `vite build` to the 300 s test budget where it passes in 27.6–42.1 s; cause found 2026-12-07 — an upstream wasm trap in a rolldown WASI thread that rifty turned into a hang (no Worker `'error'`); the hang half is fixed, the trap is upstream
+why: 7 CI jobs (2026-11-26..12-07, main twice, one merge-queue ejection of #601) hung `vite build` to the 300 s test budget where it passes in 27.6–42.1 s; a probe (2026-12-07) showed a wasm trap in a rolldown WASI thread that rifty turned into a hang (no Worker `'error'`) — the hang half is fixed; the trap's cause (upstream or rifty) is open
 user_story: As a developer building a Vite 8 project in the Workbench, I want `vite build` to finish or fail, but today it sometimes never returns
 epic: ci-throughput-5x
 sources: [issue 565, CI jobs 139675035408 141246603543 141268850813 141613618291 142446833975 146193292355 146329038345, probe runs 47736570014 47741276485, Node oracle runs 47746266684 47749003063]
