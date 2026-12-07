@@ -4,8 +4,8 @@ status: draft
 title: A template's pack and budget grow with the square of its depth — no ceiling declared
 created: 2026-12-07
 why: a 391-byte artifact (a chain of 12 000 levels) registers as a 276 MiB pack, a 6.7 GiB budget and 914 MiB RSS, and holds the embedder's event loop ~3 s; nothing in README §API bounds depth or size, so the caller cannot know before registering.
-sources: [packages/isolate-host/README.md, docs/adr/distribution/0572-run-a-sandbox-over-an-immutable-template-layer-kept-out-of-the-sandbox-s-state.md, PR #660]
-code: [packages/isolate-guest/src/template-layer.ts, packages/isolate-guest/src/snapshot.ts, packages/isolate-host/src/template.ts, packages/isolate-host/scripts/measure-edges.mjs]
+sources: [packages/isolate-host/README.md, docs/adr/distribution/0572-run-a-sandbox-over-an-immutable-template-layer-kept-out-of-the-sandbox-s-state.md, "PR #660"]
+code: [packages/isolate-guest/src/template-layer.ts, packages/npm-client/src/dep-snapshot-envelope.ts, packages/isolate-guest/src/snapshot.ts, packages/isolate-host/src/template.ts, packages/isolate-host/scripts/measure-edges.mjs]
 ---
 
 ## Context
@@ -28,6 +28,10 @@ Finding (2026-12-07, i5-13600KF, Node v24.16.0, `smallArtifact({ ['d/'.repeat(N)
   every path back per code unit); the walks ~40 ms. Both remaining phases scale with the pack's
   bytes: the floor is the format's. Watched: `scripts/measure-edges.mjs` row `registerTemplate,
   12 000 levels` (about 3 s, tolerance 3).
+- The same chain as a tar with an entry per directory (an ordinary tar; rifty's producer writes none
+  outside `scratch-recovery`): npm-client `validateDepSnapshotEntries` looks up every ancestor of every
+  entry by a sliced path, O(N³) code units, before the decode. Gap (load 2.4): N = 1 000 0.74 s,
+  2 000 5.0 s (12 000 stopped past 9 min, PR #660 review); without directory entries 0.04 / 0.13 s.
 
 ## Question
 
