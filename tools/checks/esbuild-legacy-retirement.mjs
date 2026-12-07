@@ -72,6 +72,9 @@ export const ALLOWED_COORDINATION_SOURCES = Object.freeze([
   'packages/workbench/src/workbench/service-worker-control.ts',
   'tools/shadow-registry/src/runtime/generated/esbuild-runtime.js',
   'packages/workbench/src/workers/no-coi-toolchain-owner.ts',
+  // A MessageChannel per turn, posted and read in the same realm: a yield between Brotli steps
+  // (ADR-0546), carries no asset or message across realms.
+  'packages/workbench/src/glue/brotli-in-turns.ts',
 ]);
 
 const SELF = new Set([
