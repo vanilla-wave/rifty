@@ -62,15 +62,34 @@ export async function untraceLockfile(
   return { lockfile: { ...plain, packages }, triggers };
 }
 
-async function registryDist(name: string, version: string): Promise<RegistryDist> {
-  const response = await fetch(`${registryUpstream(process.env)}${name.replace('/', '%2f')}`);
-  if (!response.ok) throw new Error(`packument ${name}: ${response.status}`);
-  const packument = (await response.json()) as {
-    versions: Record<string, { dist: { tarball: string; integrity: string } }>;
+/** `trigger@version`'s registry `resolved`/`integrity`, read from `base` (D-004: the caller's upstream). */
+export const registryDist =
+  (base: string) =>
+  async (name: string, version: string): Promise<RegistryDist> => {
+    const response = await fetch(
+      `${base.endsWith('/') ? base : `${base}/`}${name.replace('/', '%2f')}`,
+    );
+    if (!response.ok) throw new Error(`packument ${name}: ${response.status}`);
+    const packument = (await response.json()) as {
+      versions: Record<string, { dist: { tarball: string; integrity: string } }>;
+    };
+    const found = packument.versions[version];
+    if (found === undefined) throw new Error(`${name}@${version} is not published`);
+    return { resolved: found.dist.tarball, integrity: found.dist.integrity };
   };
-  const found = packument.versions[version];
-  if (found === undefined) throw new Error(`${name}@${version} is not published`);
-  return { resolved: found.dist.tarball, integrity: found.dist.integrity };
+
+/** A lock's tree without its shadow trace, key order ignored: what an untraced replay must keep. */
+export function lockTree(lockfile: string): string {
+  const { rifty: _trace, packages, ...rest } = JSON.parse(lockfile) as TracedLock;
+  const entries = Object.entries(packages).map(([path, entry]) => {
+    const { riftyShadowRecipe: _marker, ...pin } = entry;
+    return [path, pin] as const;
+  });
+  return JSON.stringify({ ...rest, packages: Object.fromEntries(entries) }, (_key, value) =>
+    value !== null && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : value,
+  );
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -79,11 +98,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   for (const file of files) {
     const { lockfile, triggers } = await untraceLockfile(
       JSON.parse(readFileSync(file, 'utf8')) as TracedLock,
-      registryDist,
+      registryDist(registryUpstream(process.env)),
     );
     writeFileSync(file, `${JSON.stringify(lockfile, null, 2)}\n`);
     for (const t of triggers) {
-      console.log(`${file}\t${t.installPath}\t${t.name}@${t.version}\t${t.resolved}\t${t.integrity}`);
+      console.log(
+        `${file}\t${t.installPath}\t${t.name}@${t.version}\t${t.resolved}\t${t.integrity}`,
+      );
     }
   }
 }
