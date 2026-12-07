@@ -53,10 +53,11 @@ export const REGISTRY_REPORTER = './tools/registry/src/lane-reporter.ts';
 /**
  * Tests whose subject is live resolution (ADR-0586 §What leaves): tagged `@registry-nightly`,
  * out of the gate; the nightly (`RIFTY_NIGHTLY=1`) runs them. `@registry-cold` (one test per
- * from-scratch preset) stays in the gate on its lock; the nightly greps it for the cold install.
+ * from-scratch preset) stays in the gate (on its lock in a lock lane); the nightly greps it for
+ * the cold install.
  * `@registry-lock-ceiling`: cannot replay a lock yet (ADR-0586 §Presets, backlog
  * `npm-client/shadow-pin-replay-bytes-cold-cache` Q1); dropped only by the nightly lock job
- * (`RIFTY_NIGHTLY=lock`), which proves the converted e2e specs' lock path until the lane flips.
+ * (`RIFTY_NIGHTLY=lock`), which runs the e2e lane in lock until the lane flips.
  */
 export function registryNightlyGrepInvert(
   env: NodeJS.ProcessEnv = process.env,
