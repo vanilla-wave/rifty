@@ -3,9 +3,10 @@
  * after both. The Promise.prototype.then patch in `process.ts` enables this in
  * pure-JS environments.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
-  installProcessGlobals,
+  NodeProcess,
+  patchPromiseForNextTick,
   riftyProcess,
 } from '../../../packages/runtime-js/src/builtins/process.ts';
 import {
@@ -15,10 +16,19 @@ import {
 } from '../../../packages/runtime-js/src/builtins/timers.ts';
 
 const origThen = Promise.prototype.then;
+const riftyNextTick = new NodeProcess().nextTick;
 
+// The runner's `globalThis.process` stays Node's: Vitest's RPC swaps `globalThis.process.nextTick`
+// and restores it a host tick later onto whatever `globalThis.process` is then, so with
+// `riftyProcess` installed there a swap begun on Node's process wrote Node's nextTick onto
+// `riftyProcess` and later rows ran on the host's queue. Rows call `riftyProcess` directly.
 beforeAll(() => {
-  installProcessGlobals();
+  patchPromiseForNextTick();
   installTimerGlobals();
+});
+
+afterEach(() => {
+  expect(riftyProcess.nextTick).toBe(riftyNextTick);
 });
 
 afterAll(() => {
