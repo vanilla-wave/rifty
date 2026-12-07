@@ -31,7 +31,9 @@ interface ZipEntry {
   async(type: 'nodebuffer'): Promise<Buffer>;
 }
 // exceljs's own JSZip: the reader the library writes with, in real Node.
-const JSZip = createRequire(join(here, '../node_modules/exceljs/package.json'))('jszip') as {
+const JSZip = createRequire(realpathSync(join(here, '../node_modules/exceljs/package.json')))(
+  'jszip',
+) as {
   loadAsync(data: Uint8Array): Promise<{ readonly files: Readonly<Record<string, ZipEntry>> }>;
 };
 /** Part name → text (XML, `docProps/core.xml` timestamps masked) or base64 (binary). */
