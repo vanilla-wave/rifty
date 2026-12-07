@@ -1,11 +1,12 @@
 /**
  * ADR-0586: a slow registry fails lane start as a named LaneStartError within
  * LANE_START_BUDGET_MS, so every lock-capable lane's webServer must wait longer
- * than that budget — else the same outage reads as "webServer timed out".
+ * than that budget — else the same outage reads as "webServer timed out". Every gate lane is
+ * `lock` (#654).
  */
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { LANE_START_BUDGET_MS, REPO_ROOT } from './registry-mode.ts';
 
 /** Serves no `/npm-registry` route: the landing site is its own static app. */
@@ -38,6 +39,21 @@ describe('lock-capable Playwright lanes', () => {
         server.timeout ?? 0,
         `${file}: webServer timeout must exceed LANE_START_BUDGET_MS (${LANE_START_BUDGET_MS}) so a slow registry reads as LaneStartError; use laneServerTimeout(bootMs) from tools/registry/src/lane-env.ts`,
       ).toBeGreaterThan(LANE_START_BUDGET_MS);
+    }
+  });
+
+  // Gate lanes install from committed locks (#654: the e2e lane was `live`, a spec resolved fresh).
+  // The config's mode shows only when no env names one (`??=`); this worker's is the vitest lane's `live`.
+  it.each(configs)('%s: a gate lane installs from committed locks (`lock`)', async (file) => {
+    const saved = process.env.RIFTY_REGISTRY;
+    Reflect.deleteProperty(process.env, 'RIFTY_REGISTRY');
+    vi.resetModules();
+    try {
+      await import(join(REPO_ROOT, file));
+      expect(process.env.RIFTY_REGISTRY).toBe('lock');
+    } finally {
+      if (saved === undefined) Reflect.deleteProperty(process.env, 'RIFTY_REGISTRY');
+      else process.env.RIFTY_REGISTRY = saved;
     }
   });
 });
