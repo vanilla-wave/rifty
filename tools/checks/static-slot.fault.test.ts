@@ -8,7 +8,13 @@ import { describe, expect, it } from 'vitest';
 import { PARALLEL, runChecks } from './pr-check.mjs';
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-expect-error plain .mjs module without type declarations
-import { STAGE_PEAK_GIB, TSC_CONCURRENCY, acquireSlot, slotCount } from './static-slot.mjs';
+import {
+  SLOT_PREFIX,
+  STAGE_PEAK_GIB,
+  TSC_CONCURRENCY,
+  acquireSlot,
+  slotCount,
+} from './static-slot.mjs';
 
 type Slot = { release: () => void; bounded: boolean; waitedMs: number };
 const GIB = 2 ** 30;
@@ -42,6 +48,10 @@ describe('static-stage slots: K stages degrade to waiting', () => {
     expect(slotCount(64 * GIB, 96)).toBe(8);
     expect(slotCount(27.7 * GIB, 40)).toBe(2); // RESERVE_GIB 8 exactly: 6 would give 3
     expect(slotCount(4 * GIB, 2)).toBe(1); // never zero: a small machine still pushes, one at a time
+  });
+
+  it('every branch listens on one slot name: older branches and this one count together', () => {
+    expect(SLOT_PREFIX).toBe('rifty-pr-check-static');
   });
 
   it('the stage runs at the parallelism its measured peak holds for', () => {

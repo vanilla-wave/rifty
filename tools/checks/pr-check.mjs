@@ -401,7 +401,9 @@ async function main() {
     parallel: PARALLEL,
     hold: {
       static: async () => {
-        const { release } = await acquireSlot();
+        // Test fixtures only: their pushes must not queue with (or block) this machine's real ones.
+        const prefix = process.env.RIFTY_PR_CHECK_SLOT_PREFIX;
+        const { release } = await acquireSlot(prefix ? { prefix } : {});
         judge(' (checked again after taking a stage slot)');
         return release;
       },

@@ -37,6 +37,8 @@ export const STAGE_CORES = 12;
  * MemAvailable to 5.6 GiB and grew swap 0.45 GiB (2026-12-07), so 6 was too little: 8.
  */
 export const RESERVE_GIB = 8;
+/** Every branch's stages listen on this name: a change splits old and new branches' counts. */
+export const SLOT_PREFIX = 'rifty-pr-check-static';
 const POLL_MS = 1000;
 const NOTE_EVERY_MS = 30_000;
 
@@ -101,7 +103,7 @@ function holder(name) {
  * @returns {Promise<{ release: () => void, bounded: boolean, waitedMs: number }>}
  */
 export async function acquireSlot({
-  prefix = 'rifty-pr-check-static',
+  prefix = SLOT_PREFIX,
   count = slotCount(),
   pollMs = POLL_MS,
   platform = process.platform,
