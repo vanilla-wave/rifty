@@ -861,6 +861,46 @@ describe('the forwarded target never leaves the upstream (any mode)', () => {
     expect(hits).toEqual([]);
   });
 
+  it('lock, upstream with a base path: the verdict, the cache key and the fetched path read one target', async () => {
+    answers.set('/npm/@scope/pkg/-/pkg-1.0.0.tgz', tarball);
+    answers.set('/npm/allowed', new TextEncoder().encode('{"name":"allowed"}'));
+    writeLock('app', {
+      '@scope/pkg': {
+        resolved: `${upstreamOrigin}/npm/@scope/pkg/-/pkg-1.0.0.tgz`,
+        integrity: sri(tarball),
+      },
+    });
+    const registry = await startRegistryServer(
+      { ...lockEnv(), RIFTY_REGISTRY_UPSTREAM: `${upstreamOrigin}/npm/` },
+      overrides(),
+    );
+    registries.push(registry);
+    for (const path of ['@scope/pkg/-/pkg-1.0.0.tgz', '@scope%2fpkg/-/pkg-1.0.0.tgz']) {
+      const res = await fetch(`${registry.url}${path}`);
+      expect
+        .soft([path, res.status, new Uint8Array(await res.arrayBuffer())])
+        .toEqual([path, 200, tarball]);
+    }
+    expect(await (await fetch(`${registry.url}allowed`)).text()).toBe('{"name":"allowed"}');
+    const climbed = await rawGet(registry.url, '//@x/allowed');
+    // `/@x/allowed` from the root: outside `/npm/`
+    expect([climbed.status, climbed.refused]).toEqual([410, 'refused-escape']);
+    expect(hits).toEqual(['GET /npm/@scope/pkg/-/pkg-1.0.0.tgz', 'GET /npm/allowed']);
+  });
+
+  it.each(['live', 'lock'])(
+    '%s: a malformed percent-escape is refused and the server keeps answering',
+    async (mode) => {
+      answers.set('/allowed', new TextEncoder().encode('{"name":"allowed"}'));
+      const url = mode === 'live' ? await liveLane() : await lockLane();
+      const answer = await rawGet(url, '/allowed%zz');
+      expect([answer.status, answer.refused]).toEqual([410, 'refused-malformed']);
+      expect((await fetch(`${url}allowed`)).status).toBe(200);
+      expect(hits).toEqual(['GET /allowed']);
+      expect(events().map((e) => [e.kind, e.key])).toEqual([['malformed', 'GET /allowed%zz']]);
+    },
+  );
+
   it('a tab or newline the URL parser would strip never reaches another host', async () => {
     const internal = await internalHost();
     const url = await liveLane();

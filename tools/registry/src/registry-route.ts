@@ -27,7 +27,7 @@ export interface RouteOptions {
 }
 
 export type RouteEvent = {
-  readonly kind: 'metadata' | 'tarball' | 'method' | 'upstream' | 'escape';
+  readonly kind: 'metadata' | 'tarball' | 'method' | 'upstream' | 'escape' | 'malformed';
   readonly key: string;
   readonly message: string;
 };
@@ -162,7 +162,16 @@ export function createRegistryRoute(options: RouteOptions): RegistryRoute {
         message: `registry route: ${method} ${url} would leave the upstream ${upstream.href}; refused`,
       });
     }
-    const path = decodeURIComponent(target.pathname.slice(upstream.pathname.length - 1));
+    let path: string;
+    try {
+      path = decodeURIComponent(target.pathname.slice(upstream.pathname.length - 1));
+    } catch {
+      return refuse(res, {
+        kind: 'malformed',
+        key: `${method} ${url}`,
+        message: `registry route: ${method} ${url} has a malformed percent-escape; refused`,
+      });
+    }
     const key = `${method} ${path}`;
     if (options.mode === 'live') return forward(req, res, target, key);
     if (method !== 'GET' && method !== 'HEAD') {
