@@ -1,7 +1,7 @@
 ---
 area: runtime-js
 status: draft
-title: On the parity runner's in-process host a zlib.createGzip() pipeline with nothing else pending can lose its output — the run ends before the compressed bytes arrive (data loss)
+title: With nothing else pending, rifty's gzip (a zlib.createGzip() pipeline, zlib.gzip) can lose its output — the run ends before the compressed bytes arrive (data loss); seen in-process and in a kernel-Worker child
 created: 2026-11-29
 why: rifty's Gzip runs on a web CompressionStream whose promise chain holds no event-loop ref, so where a host ends the run on that accounting alone, a program whose only pending work is the gzip can exit early and its callback, and every byte after it, never comes; Node's zlib work holds the loop
 sources: [docs/backlog/runtime-js/reference/stream-core-consumer-guard-rows/README.md]
@@ -30,8 +30,9 @@ pipeline(Readable.from([Buffer.from('hello '), Buffer.from('world')]), zlib.crea
   child's only pending work, its `cb` never ran and the child exited 0 (`process/callback-throw-uncaught-child`
   once its 100 ms keepalive timer was removed, PR #626 CI run 47761792224, 2026-12-07; not reproduced
   in 3 local runs). That case now holds its loop until the throw is reported.
-- The in-process host is a test harness, not a shipped host. Whether a shipped host loses output here
-  is not known: on Workbench and the SDK the pipeline completed in every run made (its row is green
+- The in-process host is a test harness, not a shipped host. The `child-worker` kind is not: it runs the
+  product kernel Worker launch (`program`, `run-in-rifty.ts` `expectedLaunchKind`), the path a forked
+  child takes, here inside the Node harness. Whether Workbench or the SDK loses output here is not known: on Workbench and the SDK the pipeline completed in every run made (its row is green
   there), and why they keep the run alive long enough was not investigated. The isolate host has no
   `zlib` (loud, ADR-0557).
 
@@ -46,4 +47,5 @@ should carry the row.
 ## Next
 
 Owner: zlib unit 3 (`runtime-js/zlib-node-lib-port`), or a keepalive ref around `drainCompressed` if
-the class must live longer. RED first: an in-process run of the program whose outcome is fixed (today it races; unit 8b pins none).
+the class must live longer. RED first: a run whose outcome is fixed (today it races; unit 8b pins none)
+— in-process, or a `child-worker` child whose only pending work is `zlib.gzip`.

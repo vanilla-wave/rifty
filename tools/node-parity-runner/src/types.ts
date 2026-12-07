@@ -132,8 +132,8 @@ export interface NodeCliEvalInvocation {
   /**
    * Test-only causal output gates. After observing each exact marker on its
    * physical stream, both runners write the 1-based step token to stdin.
-   * Frames are the parent's read order of two pipes: a row that writes a stream
-   * again after switching away from it needs a gate there (#629).
+   * Frames are the parent's read order of two pipes, which keeps the write order
+   * only for stdout first, then only stderr; any other order needs a gate (#629).
    */
   readonly stdioHandshake?: readonly {
     readonly stream: 'stdout' | 'stderr';
