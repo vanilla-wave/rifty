@@ -20,8 +20,10 @@ row «finished(process.stdin)»: `finished(process.stdin, cb); process.stdin.res
 | Workbench (child spawned with stdin `ignore`) | `ignore` | `/dev/null`: `cb` `args=0` | no `cb`; without the row's `pause()` cleanup the program never exits (carrier cap, 120 s) |
 | SDK (`project().run`) | none | empty pipe: `cb` `args=0` | no `cb` (row `TIMEOUT`) |
 | in-process (seeded, empty stdin) | ended | — | `cb` (`args=1`: 8c) |
+| `child_process.spawn` child, stdin `'ignore'` (parity `child-worker`, PR #620 review) | `ignore` | `/dev/null`: `fs.readSync(0)` → `0`; a `node:wasi` guest's `fd_read(0)` → EOF | both never return (case timeout) |
 
-Fault: `provenance-lie` (a normal exit that skipped work) on the isolate and SDK; a hang on Workbench.
+Fault: `provenance-lie` (a normal exit that skipped work) on the isolate and SDK; a hang on Workbench
+and in a spawned child's synchronous reads (`fs.readSync(0)`, `node:wasi` guest stdin: compat `wasi.md` ⚠️ row).
 
 Dedup: compat `isolate-host.md` identity row (⚠️, values only); `node-stdin-program` (`node -` reads
 the program from stdin); `fs-read-stdin-turn` — none covers a stdin with no input.

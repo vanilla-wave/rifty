@@ -1,2 +1,2 @@
 - `WasiOptions.stdio` (`WasiStdio`): byte-exact guest stdio (ADR-0589) — `write(fd, bytes)` gets a copy of each stdout/stderr iovec and returns a WASI errno, `read(length)` feeds stdin (bytes, empty = EOF, or an errno). Replaces the `stdout`/`stderr`/`stdin` callbacks when given; those keep their contract.
-- `fd_read` on stdin pulls a new chunk only while nothing is read yet (POSIX `readv`: a multi-iovec read returns what is available).
+- `fd_read` on stdin pulls once, only while nothing is read yet, asking for all iovecs' capacity (POSIX `readv`: a multi-iovec read fills them from what is available).

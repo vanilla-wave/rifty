@@ -21,7 +21,7 @@ hand. Changing the string callbacks to bytes would break public `Wasi`/`runWasi`
 - `write(fd: 1 | 2, bytes)` gets a copy of guest memory (reused buffers, shared memory) and returns
   a WASI errno; a failing later iovec returns the count already written (POSIX `writev`).
 - `read(length)` may return more than `length` (kept as residual), empty = EOF, or an errno;
-  `fd_read` pulls only while nothing is read yet (POSIX `readv`).
+  `fd_read` pulls once, only while nothing is read yet, for all iovecs' capacity (POSIX `readv`).
 - `node:wasi` maps its fd options onto it via `fs.readSync`/`fs.writeSync` on fds 0-2 of the
   WASI's realm; fs `EBADF` → guest errno 8, any other throw stays loud.
 

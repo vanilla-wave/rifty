@@ -107,6 +107,30 @@ describe('fd_read — stdin (ADR-0049)', () => {
     expect(new TextDecoder().decode(new Uint8Array(t.memory.buffer, 200, 2))).toBe('ef');
   });
 
+  it('asks once for the capacity of all iovecs and fills them (readv)', () => {
+    // Node v24: 'abcd' piped, two 2-byte iovecs → nread 4, 'ab' / 'cd'.
+    const asked: number[] = [];
+    const t = setupFdCtx({
+      stdio: {
+        read: (length) => {
+          asked.push(length);
+          return new TextEncoder().encode('abcd').subarray(0, length);
+        },
+      },
+    });
+    iovecs(t.memory, 0, [
+      [200, 0],
+      [200, 2],
+      [210, 2],
+    ]);
+    expect(t.ns.fd_read(0, 0, 3, 300)).toBe(E_SUCCESS);
+    expect(asked).toEqual([4]);
+    expect(new DataView(t.memory.buffer).getUint32(300, true)).toBe(4);
+    const text = (at: number): string =>
+      new TextDecoder().decode(new Uint8Array(t.memory.buffer, at, 2));
+    expect([text(200), text(210)]).toEqual(['ab', 'cd']);
+  });
+
   it('does not pull again once bytes are in hand (readv returns what is available)', () => {
     let reads = 0;
     const read = (): Uint8Array => {

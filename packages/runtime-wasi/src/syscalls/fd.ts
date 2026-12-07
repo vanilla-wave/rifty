@@ -134,21 +134,25 @@ export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       if (!fdEntry) return E_BADF;
       // Stdin from `ctx.stdio.read`. Residual buffer on the fd entry delivers a chunk
       // larger than the guest's iovec across reads; an empty chunk = EOF. Pull only
-      // while nothing is read yet: POSIX readv returns what is available, and a
-      // blocking source must not wait for more once bytes are in hand.
+      // while nothing is read yet, for all iovecs at once: POSIX readv fills them
+      // from what is available, and a blocking source must not wait for more once
+      // bytes are in hand.
       if (fdEntry.type === 'stdin') {
         const view = ctx.view();
         const bytes = ctx.bytes();
         let residual = fdEntry.data ?? new Uint8Array(0);
         let cursor = fdEntry.cursor ?? 0;
         let readTotal = 0;
+        let capacity = 0;
+        for (let i = 0; i < iovsLen; i++) capacity += view.getUint32(iovs + i * 8 + 4, true);
         for (let i = 0; i < iovsLen; i++) {
           const ptr = view.getUint32(iovs + i * 8, true);
           const len = view.getUint32(iovs + i * 8 + 4, true);
           if (len === 0) continue;
           if (cursor >= residual.length) {
             if (readTotal > 0) break;
-            const next = ctx.stdio.read(len);
+            // Nothing read yet: every earlier iovec was empty, so this is the whole capacity.
+            const next = ctx.stdio.read(capacity);
             if (typeof next === 'number') return next;
             if (next.length === 0) break; // EOF
             residual = next;
