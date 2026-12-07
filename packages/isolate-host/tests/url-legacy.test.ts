@@ -167,8 +167,8 @@ const GUEST_ROWS = requireFixture('./guest-rows.cjs') as Record<
   { hosts: string[]; files: Record<string, string> }
 >;
 
-// physical: stack-edge-with-owner (oracle + guest) observed ≤ 61.2 s on EPYC 7763 (CI, 10 jobs
-// 2026-12-06/07), margin 2.04×: its guest recurses to the isolate thread's stack, 8.3× Node's depth
+// physical: stack-edge-with-owner (oracle + guest) observed ≤ 61.7 s on EPYC 7763 (CI, 10 jobs
+// 2026-12-06/07 + #577's list), margin 2.03×: its guest recurses to the isolate thread's stack, 8.3× Node's depth
 // (backlog distribution/isolate-host-guest-stack-depth-not-nodes), so 8.3× its calls at the edge.
 const GUEST_ROW_MS: Readonly<Record<string, number>> = { 'stack-edge-with-owner': 125_000 };
 

@@ -625,8 +625,11 @@ describe('the idle retire line, 256 MiB (README §API: B > 256 MiB ⇒ retired)'
 
   // On the real reading: call 1 runs and leaves; idle, the worker holds a request still arriving
   // (JSON whitespace, held as read), which raises its read to `mib` MiB; one watchdog read, then
-  // the request's end: call 2's frames come after any retire that read sent. 192 and 384 MiB: between the line and half or twice it,
-  // so a line moved to either reds a row (`pool-faults` reads ~620 MiB, past both).
+  // the request's end: call 2's output comes after any retire that read sent. What follows it is
+  // not the read's: parsing that line leaves garbage, so call 2's end may retire (settle path).
+  // 192 and 384 MiB: between the line and half or twice it, so a line moved to either reds a row
+  // (`pool-faults` reads ~620 MiB, past both). Not reached on a real read: a line moved within
+  // ~70 MiB of 256, and `>` → `>=` — the exact row above only.
   const idleAt = async (mib: number): Promise<{ read: number | undefined; order: string[] }> => {
     const wire = osWorker();
     wire.run(1, 'console.log(1)', 16);
@@ -641,10 +644,15 @@ describe('the idle retire line, 256 MiB (README §API: B > 256 MiB ⇒ retired)'
     return { read, order: order(wire) };
   };
 
-  it('on the real reading: idle under it, the worker stays', async () => {
+  it('on the real reading: idle under it, the worker stays for the call on its way', async () => {
     const { read, order } = await idleAt(192);
     expect(read).toBeLessThan(line);
-    expect(order).toEqual(['output:1', 'exit:1', 'gone:1', 'output:2', 'exit:2', 'gone:2']);
+    expect(order.slice(0, order.indexOf('output:2') + 1)).toEqual([
+      'output:1',
+      'exit:1',
+      'gone:1',
+      'output:2',
+    ]);
   }, 60_000);
 
   it('on the real reading: idle over it, the worker retires', async () => {
