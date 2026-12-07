@@ -157,8 +157,13 @@ export function presetLockQuery(id: string): string {
  * e2e): the launcher click and the cold install the user gets — the one carrier of
  * a from-scratch launcher pick once the lanes are lock. Error toast → throw.
  */
-export async function openPresetForLane(page: Page, id: string): Promise<void> {
-  if (process.env.RIFTY_REGISTRY !== 'lock') {
+export async function openPresetForLane(
+  page: Page,
+  id: string,
+  // a hidden preset (no launcher row) is reached only by deep link
+  entry: 'launcher' | 'deep-link' = 'launcher',
+): Promise<void> {
+  if (process.env.RIFTY_REGISTRY !== 'lock' && entry === 'launcher') {
     await page.goto('/');
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, {
       timeout: 20_000,
