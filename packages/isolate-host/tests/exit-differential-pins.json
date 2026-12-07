@@ -857,40 +857,6 @@
     },
     "main": "differs"
   },
-  "swapTop:WeakMapGet/exit [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: swapped get",
-      "exitCode": 8
-    },
-    "main": "differs"
-  },
-  "swapTop:WeakMapGet/exit [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: swapped get",
-      "exitCode": 8,
-      "files": {}
-    },
-    "main": "differs"
-  },
-  "swapTop:WeakMapSet/exit [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: swapped set",
-      "exitCode": 8
-    },
-    "main": "differs"
-  },
-  "swapTop:WeakMapSet/exit [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: swapped set",
-      "exitCode": 8,
-      "files": {}
-    },
-    "main": "differs"
-  },
   "beforeExit/task:randomBytes:set [e]": {
     "observed": {
       "stdout": "exit#1 0\n",

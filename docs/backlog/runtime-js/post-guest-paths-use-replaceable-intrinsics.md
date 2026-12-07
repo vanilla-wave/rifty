@@ -77,8 +77,8 @@ PR #486 round 5 (2026-11-30): on the isolate host the exit signal, the exit code
 slot and `nextTick` read captured primordials; a fatal's status is Node's under every replacement measured
 (`distribution/reference/isolate-host-exit-differential.md`, `poison:*`). Left: the fatal report's text (a replaced
 `Array.prototype.push` / iterator, `Object.defineProperty`, `Function.prototype.call`, `Set` iterator names its own throw,
-or — the array iterator inside a timer — the run times out; `main` the same), the emitter, `exit()` under a replaced
-`Map` / `WeakMap` method.
+or — the array iterator inside a timer — the run times out; `main` the same), the emitter (`exit()` under a replaced
+`Map` / `WeakMap` method: Node's since PR #632, `console`'s own maps; its pins dropped).
 
 Sandbox (ADR-0568): a member of the lifecycle class, compat ⚠️ (row "A run's lifecycle and exit status", measured in `reference/isolate-host-sandbox-lifecycle-class.md`). Owner: runtime-js. Trigger: primordials for the runtime's post-guest paths, or a guest found breaking its own status this way.
 
