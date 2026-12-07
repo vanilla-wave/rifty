@@ -34,7 +34,7 @@ import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
 import { createMemoryFs } from '@riftydev/vfs/internal';
 import ts from 'typescript';
-import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import type { CodeAction, FormattingOptions, Position, Range, TextEdit } from './lsp-types.ts';
 import {
   fileTextChangesToWorkspaceEdit,
@@ -143,11 +143,6 @@ function tsLibDir(): string {
 }
 
 const tmpRoots: string[] = [];
-// Both language services are sync (≤ 3.1 s a row on Xeon 8573C), and Vitest gives no macrotask turn
-// between sync rows: the file held its worker's event loop 33 s; Vitest 3.2 fails a run at 60 s of
-// that (trap vitest-worker-blocked-60s). One turn after each row bounds it at the longest row.
-afterEach(() => new Promise<void>((resolve) => setImmediate(resolve)));
-
 afterAll(() => {
   for (const r of tmpRoots) rmSync(r, { recursive: true, force: true });
 });

@@ -2,3 +2,4 @@
 - Vitest projects move from the deprecated `vitest.workspace.ts` into the root `vitest.config.ts` `test.projects` (same files per project; `maxWorkers` and the duration sequencer stay root options).
 - The node lanes' `test-ids-*` artifacts record each suite's `beforeAll`/`afterAll` seconds (`hooks`), since vitest 3.2 fails a hook that settles past its bound.
 - Every vitest project records its test file's longest event-loop gap (`tools/ci/vitest-loop-gap.ts`, a 50 ms tick) into the `test-ids-*` artifacts (`loopGaps`, plus the shard's `cpu`); `CI gate` prints a notice for a file over 40 s. Vitest 3.2 fails a run whose worker blocks ≥ 60 s with an error naming no file (trap `vitest-worker-blocked-60s`).
+- Every vitest row gets one macrotask turn before and after it (`tools/ci/vitest-loop-gap.ts`): Vitest gives none between sync rows, so a file's back-to-back sync rows were one block against the worker's 60 s RPC timer.
