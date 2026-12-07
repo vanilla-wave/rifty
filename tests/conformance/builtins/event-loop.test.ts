@@ -18,10 +18,9 @@ import {
 const origThen = Promise.prototype.then;
 const riftyNextTick = new NodeProcess().nextTick;
 
-// The runner's `globalThis.process` stays Node's: Vitest's RPC swaps `globalThis.process.nextTick`
-// and restores it a host tick later onto whatever `globalThis.process` is then, so with
-// `riftyProcess` installed there a swap begun on Node's process wrote Node's nextTick onto
-// `riftyProcess` and later rows ran on the host's queue. Rows call `riftyProcess` directly.
+// The runner's `globalThis.process` stays Node's and rows call `riftyProcess` directly; the
+// afterEach pins rifty's nextTick (trap vitest-process-stand-in-nexttick: unpatched Vitest wrote
+// Node's nextTick onto an installed `riftyProcess` and later rows ran on the host's queue).
 beforeAll(() => {
   patchPromiseForNextTick();
   installTimerGlobals();
