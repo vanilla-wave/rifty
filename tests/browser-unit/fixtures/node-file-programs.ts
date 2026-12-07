@@ -43,6 +43,9 @@ import writeArrayBufferViewKindsCase from '../../../tools/node-parity-runner/cas
 import writeReadBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-read-buffer-ownership.case.ts';
 import writeSharedArrayBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-shared-array-buffer-ownership.case.ts';
 import writeViewBytesIntrinsicsCase from '../../../tools/node-parity-runner/cases/fs/write-view-bytes-intrinsics.case.ts';
+import functionIdentityCjsCase from '../../../tools/node-parity-runner/cases/modules/function-identity-across-modules-cjs.case.ts';
+import functionIdentityEsmCase from '../../../tools/node-parity-runner/cases/modules/function-identity-across-modules-esm.case.ts';
+import functionImportBaseCase from '../../../tools/node-parity-runner/cases/modules/function-import-base-across-modules.case.ts';
 import { fsIoTurnPrograms } from './fs-io-turn-programs.ts';
 import {
   nextTickCoiNodeFilePrograms,
@@ -258,6 +261,22 @@ console.log(JSON.stringify({
         'module.exports = { main: String(require.main), parent: String(module.parent) };\n',
     },
     argv: ['main.mjs'],
+  },
+  // ADR-0171 §Corrections 2026-12-07: one `Function` across modules; import() base of Function-built code.
+  {
+    name: 'function-identity-across-modules-cjs',
+    files: { 'main.js': functionIdentityCjsCase.code, ...functionIdentityCjsCase.setup?.files },
+    argv: ['main.js'],
+  },
+  {
+    name: 'function-identity-across-modules-esm',
+    files: { 'main.mjs': functionIdentityEsmCase.code, ...functionIdentityEsmCase.setup?.files },
+    argv: ['main.mjs'],
+  },
+  {
+    name: 'function-import-base-across-modules',
+    files: { 'main.js': functionImportBaseCase.code, ...functionImportBaseCase.setup?.files },
+    argv: ['main.js'],
   },
 ];
 

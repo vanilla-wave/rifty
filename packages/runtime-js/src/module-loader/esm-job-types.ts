@@ -47,6 +47,7 @@ export type EsmFactory = (
   metaMain: boolean,
   assetPath: (s: string) => string,
   metaResolve: (s: string, ...parent: unknown[]) => string,
+  routedFunction: FunctionConstructor,
   Function: FunctionConstructor,
   globalKeyCheck: (key: unknown) => unknown,
 ) => EsmEvaluationIterator;

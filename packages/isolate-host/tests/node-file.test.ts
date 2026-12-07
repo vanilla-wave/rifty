@@ -32,10 +32,12 @@ const RIFTY_VERSION = 'v24.0.0';
 
 /**
  * Rows whose program shape `node -e require(...)` can carry (CJS file
- * entries); of the entry rows only the one that does not read its entry facts.
+ * entries); of the entry rows only those that do not read their entry facts or load ES modules.
  */
 const programs = [
-  ...entryPrograms.filter((program) => program.name === 'first-line-html-close'),
+  ...entryPrograms.filter((program) =>
+    ['first-line-html-close', 'function-identity-across-modules-cjs'].includes(program.name),
+  ),
   ...[
     ...stackHookPrograms,
     ...fatalPrograms,
