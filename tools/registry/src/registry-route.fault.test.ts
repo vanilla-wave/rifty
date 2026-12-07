@@ -503,14 +503,21 @@ describe('lane reporter', () => {
   const test = (title: string, project = 'chromium') => ({
     titlePath: () => ['', project, 'a.spec.ts', title],
   });
-  const withLog = <T>(run: () => T): T => {
-    const previous = process.env.RIFTY_REGISTRY_REFUSALS;
+  /** The reporter as a lane of `mode` constructs it (the vitest lane itself is `live`). */
+  const withLog = <T>(run: () => T, mode = 'lock'): T => {
+    const previous = {
+      RIFTY_REGISTRY_REFUSALS: process.env.RIFTY_REGISTRY_REFUSALS,
+      RIFTY_REGISTRY: process.env.RIFTY_REGISTRY,
+    };
     process.env.RIFTY_REGISTRY_REFUSALS = refusals();
+    process.env.RIFTY_REGISTRY = mode;
     try {
       return run();
     } finally {
-      if (previous === undefined) Reflect.deleteProperty(process.env, 'RIFTY_REGISTRY_REFUSALS');
-      else process.env.RIFTY_REGISTRY_REFUSALS = previous;
+      for (const [key, value] of Object.entries(previous)) {
+        if (value === undefined) Reflect.deleteProperty(process.env, key);
+        else process.env[key] = value;
+      }
     }
   };
 
@@ -546,10 +553,16 @@ describe('lane reporter', () => {
       );
       return path;
     };
-    const run = async (title: string, read: boolean, status = 'passed', project = 'chromium') => {
+    const run = async (
+      title: string,
+      read: boolean,
+      status = 'passed',
+      project = 'chromium',
+      mode = 'lock',
+    ) => {
       const allowlistPath = subjectAllowlist();
       const url = await lockLane({ allowlistPath });
-      const reporter = withLog(() => new RegistryLaneReporter({ allowlistPath }));
+      const reporter = withLog(() => new RegistryLaneReporter({ allowlistPath }), mode);
       reporter.onTestBegin(test(title, project));
       if (read) await (await fetch(`${url}allowed`)).arrayBuffer();
       reporter.onTestEnd(test(title, project), { status });
@@ -578,7 +591,7 @@ describe('lane reporter', () => {
       );
     });
 
-    it('read by any other test: a 5th key is red, naming the read and the test', async () => {
+    it('a known key read by a test outside its subjects is red, naming the read and the test', async () => {
       const { verdict, printed } = await run('installs from a rifty lock', true);
       expect(verdict).toEqual({ status: 'failed' });
       expect(printed).toContain("allowlisted read(s) outside the entry's subjects");
@@ -596,6 +609,18 @@ describe('lane reporter', () => {
 
     it('a subject that failed is not asked to have read it (its own red says why)', async () => {
       expect((await run('replays the npm lock', false, 'failed')).verdict).toBeUndefined();
+    });
+
+    it('a live lane (nightly) logs no allowlisted read: a subject that passed without one stays green', async () => {
+      const { verdict, printed } = await run(
+        'replays the npm lock',
+        false,
+        'passed',
+        'chromium',
+        'live',
+      );
+      expect(verdict).toBeUndefined();
+      expect(printed).toBe('');
     });
   });
 

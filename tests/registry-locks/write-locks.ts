@@ -28,7 +28,8 @@ for (const scenario of scenarios) {
   // A committed lock is replayed, as `npm install` keeps it: its tree stays, rifty adds its facts.
   // Delete it to resolve afresh.
   const target = new URL('package-lock.json', dir);
-  if (existsSync(target)) await vfs.writeFile(`${ROOT}/package-lock.json`, readFileSync(target, 'utf8'));
+  if (existsSync(target))
+    await vfs.writeFile(`${ROOT}/package-lock.json`, readFileSync(target, 'utf8'));
   const registry = new RegistryClient({
     baseUrl: registryBaseUrl,
     fetch: (input, init) => fetch(input, init),

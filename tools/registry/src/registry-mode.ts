@@ -58,7 +58,6 @@ export function registryUpstream(env: Env): string {
   return value.endsWith('/') ? value : `${value}/`;
 }
 
-/** Package names whose packuments pass live in lock mode, with why (ADR-0586 §Allowlist). */
 /** One allowlist entry: why its packument passes live, and the only tests whose install reads it. */
 export interface AllowlistEntry {
   readonly why: string;

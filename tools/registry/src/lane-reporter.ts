@@ -3,8 +3,9 @@
  * upstream failure is attributed to the tests running when it was logged, and
  * the run fails on any refusal, also one a test caught and survived. An upstream
  * failure is printed as an outage (in live: transport, 5xx, 429), never fails the run.
- * An allowlisted live read is held to its entry's subjects (§Allowlist): read while no
- * subject ran, or a subject that passed without reading it, fails the run.
+ * In a lock lane an allowlisted live read is held to its entry's subjects (§Allowlist): read
+ * while no subject ran, or a subject that passed without reading it, fails the run. A live
+ * lane (nightly) forwards everything and logs no read: no subject is held there.
  */
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { type AllowlistEntry, readAllowlistEntries } from './registry-mode.ts';
@@ -46,7 +47,10 @@ export default class RegistryLaneReporter {
   private readonly unread: string[] = [];
 
   constructor(options: { readonly allowlistPath?: string } = {}) {
-    this.allowlist = readAllowlistEntries(options.allowlistPath);
+    this.allowlist =
+      process.env.RIFTY_REGISTRY === 'lock'
+        ? readAllowlistEntries(options.allowlistPath)
+        : new Map<string, AllowlistEntry>();
   }
 
   private collect(): void {
