@@ -109,6 +109,7 @@
     {
       "schema": 2,
       "id": "rifty.shadow-substitution.lightningcss.v2",
+      "runtimeTier": "no-coi",
       "trigger": {
         "name": "lightningcss",
         "version": "1.32.0"
@@ -159,7 +160,67 @@
           }
         ]
       },
-      "digest": "1800acdcf6efc1eb97de67a1fa4bb27d7f0c77c583b270644e258543be0dcfc4"
+      "digest": "9f3d8c181450367e4d188101a47872e910ff70fe4a66d6595e6e42770dd2d626"
+    },
+    {
+      "schema": 2,
+      "id": "rifty.shadow-substitution.lightningcss.wasm.v1",
+      "runtimeTier": "coi",
+      "trigger": {
+        "name": "lightningcss",
+        "version": "$version"
+      },
+      "admission": {
+        "kind": "requested-range",
+        "unsupportedFeature": "lightningcss.version"
+      },
+      "acquisition": {
+        "kind": "registry",
+        "name": "lightningcss-wasm",
+        "version": "$version",
+        "dependencyProjection": {
+          "dependencies": {
+            "napi-wasm": "^1.0.1"
+          },
+          "optionalDependencies": {},
+          "omittedOptionalDependencies": {},
+          "peerDependencies": {},
+          "bundledDependencies": [
+            "napi-wasm"
+          ],
+          "nodeEntry": [
+            "import",
+            "require"
+          ],
+          "unsupportedFeature": "lightningcss.acquisition"
+        }
+      },
+      "materialization": {
+        "name": "lightningcss",
+        "version": "$version",
+        "bin": {},
+        "files": [
+          {
+            "path": "index.cjs",
+            "content": "module.exports = require('lightningcss-wasm');\n",
+            "sha256": "e862f01641a1b33713b5c205474ffb23379b4e66affdf08680fe4c00faf56e20",
+            "bytes": 47
+          },
+          {
+            "path": "index.mjs",
+            "content": "export {\n  Features,\n  browserslistToTargets,\n  bundle,\n  bundleAsync,\n  composeVisitors,\n  transform,\n  transformStyleAttribute,\n} from 'lightningcss-wasm';\n\nimport * as lightningcss from 'lightningcss-wasm';\nexport default lightningcss;\n",
+            "sha256": "1be16085d6c090f58b459e45b2531616bff8836c3f3d95e363fc36c7ebfdb9cd",
+            "bytes": 239
+          },
+          {
+            "path": "package.json",
+            "content": "{\n  \"name\": \"lightningcss\",\n  \"version\": \"$version\",\n  \"main\": \"./index.cjs\",\n  \"module\": \"./index.mjs\",\n  \"type\": \"module\",\n  \"exports\": {\n    \".\": {\n      \"import\": \"./index.mjs\",\n      \"require\": \"./index.cjs\",\n      \"default\": \"./index.mjs\"\n    }\n  }\n}",
+            "sha256": "3b194af9b7764dc9551d9c60521a944848d2b1104d0a4bccf055a051a45b4918",
+            "bytes": 256
+          }
+        ]
+      },
+      "digest": "648db6a4a02994221ac9c4947d1df637cf909d9d3a5adebdd40129d6529eb032"
     },
     {
       "schema": 2,
@@ -227,5 +288,5 @@
       "digest": "eb0ca99df87e4df12d1fc3ec5b7fe8eb563cf68fe9527d7997c7e650fca95712"
     }
   ],
-  "digest": "3e068704b4d20ccee89d0471843ccb54e682687ee3b63a651e69beab6a43b7e8"
+  "digest": "0786a14a6387cdafbd57a64299e8926abd5853be251b32eaf1e6f5df8388c5af"
 }

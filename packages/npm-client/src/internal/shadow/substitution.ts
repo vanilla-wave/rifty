@@ -136,6 +136,67 @@ export function assertRegistryShadowProjection(
   );
 }
 
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The `node`-condition target for one load kind (Node's conditional exports order, one level of nesting). */
+function nodeEntryTarget(exportsField: unknown, kind: 'import' | 'require'): string | undefined {
+  const root =
+    isRecord(exportsField) && Object.keys(exportsField).some((key) => key.startsWith('.'))
+      ? exportsField['.']
+      : exportsField;
+  const pick = (value: unknown, depth: number): string | undefined => {
+    if (typeof value === 'string') return value;
+    if (!isRecord(value) || depth > 2) return undefined;
+    for (const [condition, target] of Object.entries(value)) {
+      if (condition === kind || condition === 'default') return pick(target, depth + 1);
+    }
+    return undefined;
+  };
+  return isRecord(root) ? pick(root.node, 0) : undefined;
+}
+
+/**
+ * The facade loads the twin through the twin's tarball `package.json` — the authority that cannot
+ * differ from what runs (a packument can; replay reads none). Every load kind the recipe's facade
+ * uses must get a file from the `node` condition of `exports['.']`, and a `require` target must be
+ * CommonJS (an ESM-only node entry cannot be required). Checked on the extracted tarball, before
+ * any tree write, on fresh, npm-lock and traced installs alike.
+ */
+export function assertRegistryShadowNodeEntry(
+  pin: ResolvedPin,
+  files: Readonly<Record<string, Uint8Array>>,
+): void {
+  if (pin.shadow?.acquisition.kind !== 'registry') return;
+  const { recipe } = pin.shadow;
+  const kinds =
+    recipe.acquisition.kind === 'registry'
+      ? recipe.acquisition.dependencyProjection?.nodeEntry
+      : undefined;
+  if (kinds === undefined) return;
+  let manifest: Record<string, unknown> | undefined;
+  try {
+    const value = JSON.parse(new TextDecoder().decode(files['package.json'])) as unknown;
+    if (isRecord(value)) manifest = value as Record<string, unknown>;
+  } catch {
+    // An unreadable manifest has no node entry; refused below by name.
+  }
+  const commonJs = (target: string) =>
+    target.endsWith('.cjs') || (target.endsWith('.js') && manifest?.type !== 'module');
+  const missing = kinds.filter((kind) => {
+    const target = nodeEntryTarget(manifest?.exports, kind);
+    if (target === undefined || !target.startsWith('./')) return true;
+    if (files[target.slice(2)] === undefined) return true;
+    return kind === 'require' && !commonJs(target);
+  });
+  if (missing.length === 0) return;
+  const twin = `${pin.registryName ?? pin.name}@${pin.version}`;
+  throw new NotImplementedError(
+    `${recipe.trigger.name}.node-entry`,
+    `${twin} has no node entry the ${recipe.trigger.name} facade can ${missing.join(' and ')} (exports['.'].node in its package.json)`,
+  );
+}
+
 export function syntheticResolvedIdentity(recipe: BuiltinShadowSubstitutionRecipe): string {
   return `rifty:shadow-substitution/${recipe.id}@${recipe.digest}`;
 }
@@ -385,6 +446,7 @@ export function assertRegistryShadowEmbeddedManifests(
   installPath: string,
 ): readonly RegistryShadowEmbeddedDependency[] {
   if (pin.shadow?.acquisition.kind !== 'registry') return [];
+  assertRegistryShadowNodeEntry(pin, files);
   const acquisition = pin.shadow.recipe.acquisition;
   if (acquisition.kind !== 'registry') {
     throw new TypeError(`shadow recipe ${pin.shadow.recipe.id} has no registry acquisition`);

@@ -1,0 +1,15 @@
+{
+  "source": "npm pack lightningcss-wasm@1.21.0 (registry.npmjs.org, 2026-12-08): package/package.json verbatim + tarball file list",
+  "packageJson": "{\n  \"name\": \"lightningcss-wasm\",\n  \"version\": \"1.21.0\",\n  \"license\": \"MPL-2.0\",\n  \"description\": \"A CSS parser, transformer, and minifier written in Rust\",\n  \"main\": \"index.mjs\",\n  \"types\": \"index.d.ts\",\n  \"browserslist\": \"last 2 versions, not dead\",\n  \"publishConfig\": {\n    \"access\": \"public\"\n  },\n  \"funding\": {\n    \"type\": \"opencollective\",\n    \"url\": \"https://opencollective.com/parcel\"\n  },\n  \"repository\": {\n    \"type\": \"git\",\n    \"url\": \"https://github.com/parcel-bundler/lightningcss.git\"\n  },\n  \"engines\": {\n    \"node\": \">= 12.0.0\"\n  },\n  \"files\": [\n    \"*.js\",\n    \"*.mjs\",\n    \"*.d.ts\",\n    \"*.flow\",\n    \"*.wasm\"\n  ],\n  \"dependencies\": {\n    \"napi-wasm\": \"^1.0.1\"\n  },\n  \"resolutions\": {\n    \"lightningcss\": \"link:.\"\n  },\n  \"type\": \"module\",\n  \"module\": \"index.mjs\",\n  \"sideEffects\": false\n}\n",
+  "files": [
+    "README.md",
+    "ast.d.ts",
+    "browserslistToTargets.js",
+    "flags.js",
+    "index.d.ts",
+    "index.mjs",
+    "lightningcss_node.wasm",
+    "package.json",
+    "targets.d.ts"
+  ]
+}

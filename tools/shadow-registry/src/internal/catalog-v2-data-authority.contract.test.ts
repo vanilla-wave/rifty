@@ -731,6 +731,28 @@ const DATA_MUTATIONS: readonly MutationCase[] = [
       Reflect.set(catalog.recipes[0]!, 'digest', '0'.repeat(64));
     },
   ),
+  mutation(
+    'node entry with an unknown load kind',
+    'catalog.recipes[1].acquisition.dependencyProjection.nodeEntry[1]',
+    'must be import or require',
+    (catalog) => {
+      setAt(
+        catalog,
+        ['recipes', 1, 'acquisition', 'dependencyProjection', 'nodeEntry'],
+        ['import', 'default'],
+      );
+      resign(catalog);
+    },
+  ),
+  mutation(
+    'node entry naming no load kind',
+    'catalog.recipes[1].acquisition.dependencyProjection.nodeEntry',
+    'must name a load kind',
+    (catalog) => {
+      setAt(catalog, ['recipes', 1, 'acquisition', 'dependencyProjection', 'nodeEntry'], []);
+      resign(catalog);
+    },
+  ),
   mutation('catalog digest drift', 'catalog.digest', 'catalog digest mismatch', (catalog) => {
     Reflect.set(catalog, 'digest', '0'.repeat(64));
   }),
@@ -1006,10 +1028,16 @@ describe('shadow recipe v2 data authority', () => {
         schema: 2,
         admission: { kind: 'requested-range', unsupportedFeature: 'esbuild.version' },
       },
+      // No-COI keeps the exact 1.32.0 twin; COI resolves the requested range (ADR-0543 shape).
       {
         id: 'rifty.shadow-substitution.lightningcss.v2',
         schema: 2,
         admission: { kind: 'semver-admits', unsupportedFeature: 'lightningcss.version' },
+      },
+      {
+        id: 'rifty.shadow-substitution.lightningcss.wasm.v1',
+        schema: 2,
+        admission: { kind: 'requested-range', unsupportedFeature: 'lightningcss.version' },
       },
       {
         id: 'rifty.shadow-substitution.sass-embedded.v2',
