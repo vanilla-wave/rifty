@@ -9,6 +9,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stripVTControlCharacters } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 import { REPO_ROOT } from './registry-mode.ts';
 import { startRegistryServer } from './registry-server.ts';
@@ -42,7 +43,8 @@ function lane(runner: string, filter: string, dir = laneDir()) {
     encoding: 'utf8',
     env: { ...base, RIFTY_REGISTRY_REFUSALS: join(dir, 'refusals.jsonl') },
   });
-  return { status: r.status, out: `${r.stdout}\n${r.stderr}` };
+  // CI colours vitest's summary
+  return { status: r.status, out: stripVTControlCharacters(`${r.stdout}\n${r.stderr}`) };
 }
 
 describe.each(['run-vitest-shard', 'vitest run'])('%s', { timeout: 60_000 }, (runner) => {
