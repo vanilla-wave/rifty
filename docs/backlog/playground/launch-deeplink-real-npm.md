@@ -14,6 +14,8 @@ code: [apps/playground/src/presets.ts, apps/playground/src/main.tsx]
 
 `PRESETS` + `DEFAULT_PRESET = PROJECT_FILES_PRESET` live in `apps/playground/src/presets.ts:461-472`; the `real-vite` preset (`:385-397`, label "Real npm project", `from-scratch`) runs a visible `npm install` then boots Vite (`presetBootLines` `:486-497`). No URL query parsing exists today — only a `location.hash.includes('test=execsync')` e2e gate (`main.tsx:44`). The launch tactic "the demo IS the launch" is therefore not current behavior.
 
+Observed 2026-12-06 (ADR-0586 PR3): `?preset=<id>` now exists (`apps/playground/src/glue/preset-deep-link.ts`), but `autorun` is parsed and never consumed (`playground-app.tsx` reads only `presetId`/`lock`); a from-scratch preset boots on open with or without it. Open question: consume `autorun` (absent = materialize without boot) or drop it from the contract — absent-means-no-boot would change today's links.
+
 ## Acceptance
 
 - A `?preset=<id>` query param selects that preset on load; `&autorun=1` auto-starts its boot lines.

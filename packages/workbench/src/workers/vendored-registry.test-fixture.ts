@@ -11,8 +11,9 @@ const manifest = JSON.parse(readFileSync(new URL('manifest.json', root), 'utf8')
   entries: { name: string; version: string; manifest: string; tarball: string }[];
 };
 
-/** Only network is replaced; metadata and archives are genuine vendored packages. */
-export function vendoredRegistry(): RegistryClient {
+/** Only network is replaced; metadata and archives are genuine vendored packages.
+ *  `requests` (optional) records every fetched URL. */
+export function vendoredRegistry(requests?: string[]): RegistryClient {
   const packs = new Map<string, Packument>();
   const archives = new Map<string, string>();
   for (const entry of manifest.entries) {
@@ -30,6 +31,7 @@ export function vendoredRegistry(): RegistryClient {
   return new RegistryClient({
     baseUrl: 'packument:',
     fetch: async (url) => {
+      requests?.push(url);
       const archive = archives.get(url);
       if (archive) return new Response(new Uint8Array(readFileSync(new URL(archive, root))));
       const pack = packs.get(url.replace(/^packument:\/+/, ''));

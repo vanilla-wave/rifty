@@ -6,11 +6,11 @@ import { expect, test } from '@playwright/test';
 import {
   capturePageProblems,
   expectTerminalContains,
+  openPresetForLane,
   openShellTerminal,
   pickStarter,
   runTerminalLine,
   runTerminalLineSettled,
-  selectPreset,
   terminalBuffer,
 } from './helpers/playground.ts';
 
@@ -26,7 +26,7 @@ test.describe('Hono API template through the SW preview bridge', () => {
       timeout: 15_000,
     });
 
-    await selectPreset(page, 'hono-api');
+    await openPresetForLane(page, 'hono-api');
 
     await expectTerminalContains(page, 'npm: + hono@', 120_000);
     await expectTerminalContains(page, 'npm: + @hono/node-server@', 120_000);

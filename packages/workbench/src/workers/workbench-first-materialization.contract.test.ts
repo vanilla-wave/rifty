@@ -50,7 +50,10 @@ import {
 import { createViteProjectRuntime } from '../workbench/vite-project-runtime.ts';
 import { createNoShadowInstallResultFixture } from './install-result.test-fixture.ts';
 import { type OwnerPackageState, createOwnerPackageState } from './owner-package-state.ts';
-import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
+import {
+  type OwnerVfsAuthority,
+  createOwnerVfsAuthorityComposition,
+} from './owner-vfs-authority.ts';
 import type { AcquisitionProvenance, SnapshotFailure } from './package-acquisition-authority.ts';
 import { vendoredRegistry } from './vendored-registry.test-fixture.ts';
 import { workbenchPackageConfig } from './workbench-package-config.ts';
@@ -72,7 +75,7 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
 type FirstMaterialization =
-  | { readonly kind: 'install' }
+  | { readonly kind: 'install'; readonly lockfile?: string }
   | {
       readonly kind: 'snapshot';
       readonly snapshot: {
@@ -104,6 +107,10 @@ interface Timeline {
 interface OwnerHarnessOptions {
   readonly registry?: RegistryClient;
   readonly beforeInstallReturn?: (options: InstallOptions) => Promise<void>;
+  /** Wraps the real authority flush (persistence fault seam). */
+  readonly flush?: (
+    real: () => ReturnType<OwnerVfsAuthority['flush']>,
+  ) => ReturnType<OwnerVfsAuthority['flush']>;
 }
 
 async function installResult(name: string, version: string): Promise<InstallResult> {
@@ -964,7 +971,7 @@ function ownerHarness(options: OwnerHarnessOptions = {}): OwnerHarness {
     vfs: new SyncMirrorVfs(),
     fsSync: authority,
     installStampClaims,
-    flush: () => authority.flush(),
+    flush: () => options.flush?.(() => authority.flush()) ?? authority.flush(),
     nodeWorkerRuntimeEnv: NODE_WORKER_RUNTIME_ENV,
     log: (line) => timeline.events.push(`owner-log:${line}`),
     registry: new RegistryClient({
@@ -2034,4 +2041,183 @@ describe('Workbench companion first materialization Contract+RED', () => {
       expect(output).toBeGreaterThan(install);
     },
   );
+});
+
+// ADR-0586: a test-supplied lock is the first install's input; the boot line and
+// the install path stay the ordinary `npm install` lock replay.
+describe('first-install lockfile Contract+RED', () => {
+  function lockDefinition(firstMaterialization: FirstMaterialization): PlaygroundDefinition<void> {
+    return withPlaygroundMetadata(
+      inspectProjectDefinition(
+        defineNodeCliProject({
+          id: 'lock-supplied',
+          files: {
+            '/main.cjs': "console.log(require('ms')('2s'))",
+            '/package.json': JSON.stringify({
+              name: 'lock-owner',
+              version: '1.0.0',
+              dependencies: { ms: '2.0.0' },
+            }),
+          },
+          entryPath: '/main.cjs',
+        }),
+      ),
+      { starterId: 'lock-owner', templateId: 'lock-owner-v1', firstMaterialization },
+    );
+  }
+
+  /** The lock a real install of the definition's manifest writes. */
+  async function suppliedLock(): Promise<string> {
+    const baked = createMemoryFs();
+    await baked.vfs.mkdir('/bake', { recursive: true });
+    for (const [path, bytes] of Object.entries(lockDefinition({ kind: 'install' }).files))
+      await baked.vfs.writeFile(`/bake${path}`, bytes);
+    await installPackages({ vfs: baked.vfs, cwd: '/bake', registry: vendoredRegistry() });
+    return baked.vfs.readFileText('/bake/package-lock.json');
+  }
+
+  async function bootRun(h: OwnerHarness, materialized: MaterializedProject, at: number) {
+    const session = await h.session(lockDefinition({ kind: 'install' }), materialized);
+    const run = session.run();
+    (await waitForChild(h, at)).finish('2000\n');
+    await run.exited;
+    await run.close();
+    await session.close();
+  }
+
+  function treeLock(h: OwnerHarness, materialized: MaterializedProject): string | null {
+    const path = `${materialized.projectRoot}/package-lock.json`;
+    return h.authority.existsSync(path)
+      ? decoder.decode(h.authority.readFileBytesSync(path))
+      : null;
+  }
+
+  it('fresh scratch: the lock is in the tree before the boot install, which replays it without a packument', async () => {
+    const lockfile = await suppliedLock();
+    const requests: string[] = [];
+    const h = ownerHarness({ registry: vendoredRegistry(requests) });
+
+    const materialized = await h.open(lockDefinition({ kind: 'install', lockfile }));
+    const lockBeforeBoot = treeLock(h, materialized);
+    const installsBeforeBoot = h.timeline.installs.length;
+    await bootRun(h, materialized, 0);
+    await h.close();
+
+    expect.soft(isDeferredInstallPlan(materialized.acquisition)).toBe(true);
+    expect.soft(lockBeforeBoot).toBe(lockfile);
+    expect.soft(installsBeforeBoot).toBe(0);
+    eventIndex(h.timeline.events, 'exec:npm install && node ./main.cjs');
+    expect.soft(h.timeline.installs).toHaveLength(1);
+    expect.soft(requests.filter((url) => url.startsWith('packument:'))).toEqual([]);
+    expect.soft(requests).toEqual(['tarball:ms-2.0.0']);
+    expect
+      .soft(h.authority.existsSync(`${materialized.projectRoot}/node_modules/ms/package.json`))
+      .toBe(true);
+  });
+
+  it('control: the same scratch without a lock resolves through the packument', async () => {
+    const requests: string[] = [];
+    const h = ownerHarness({ registry: vendoredRegistry(requests) });
+
+    const materialized = await h.open(lockDefinition({ kind: 'install' }));
+    await bootRun(h, materialized, 0);
+    await h.close();
+
+    expect(requests.filter((url) => url.startsWith('packument:'))).not.toEqual([]);
+  });
+
+  it('reopen after install: no lockfile reuses the tree; a lockfile is refused loudly, not re-applied', async () => {
+    const lockfile = await suppliedLock();
+    const h = ownerHarness({ registry: vendoredRegistry() });
+    const first = await h.open(lockDefinition({ kind: 'install', lockfile }));
+    await bootRun(h, first, 0);
+    await h.packageState.quiesce();
+    const installedLock = treeLock(h, first);
+
+    const reopened = await h.open(lockDefinition({ kind: 'install' }));
+    const refused = h.open(lockDefinition({ kind: 'install', lockfile }));
+    await expect(refused).rejects.toThrow(
+      "The supplied lockfile applies only to a project's first install; this project is already installed",
+    );
+    const afterRefusal = await h.open(lockDefinition({ kind: 'install' }));
+    await h.close();
+
+    expect.soft(reopened.acquisition).toMatchObject({
+      kind: 'ready',
+      provenance: { outcome: 'existing' },
+    });
+    expect.soft(afterRefusal.acquisition).toMatchObject({
+      kind: 'ready',
+      provenance: { outcome: 'existing' },
+    });
+    expect.soft(h.timeline.installs).toHaveLength(1);
+    expect.soft(treeLock(h, first)).toBe(installedLock);
+  });
+
+  it('reopen between the lock write and the install: the lock stays and the deferred install replays the same bytes', async () => {
+    const lockfile = await suppliedLock();
+    const requests: string[] = [];
+    const h = ownerHarness({ registry: vendoredRegistry(requests) });
+
+    const first = await h.open(lockDefinition({ kind: 'install', lockfile }));
+    const withoutLock = await h.open(lockDefinition({ kind: 'install' }));
+    const lockAfterPlainReopen = treeLock(h, withoutLock);
+    const withLock = await h.open(lockDefinition({ kind: 'install', lockfile }));
+    const lockAfterLockedReopen = treeLock(h, withLock);
+    await bootRun(h, withLock, 0);
+    await h.close();
+
+    for (const materialized of [first, withoutLock, withLock])
+      expect.soft(isDeferredInstallPlan(materialized.acquisition)).toBe(true);
+    expect.soft(lockAfterPlainReopen).toBe(lockfile);
+    expect.soft(lockAfterLockedReopen).toBe(lockfile);
+    expect.soft(h.timeline.installs).toHaveLength(1);
+    expect.soft(requests.filter((url) => url.startsWith('packument:'))).toEqual([]);
+  });
+
+  it('a tree manifest the lock no longer satisfies refuses before writing', async () => {
+    const lockfile = await suppliedLock();
+    const h = ownerHarness({ registry: vendoredRegistry() });
+    const first = await h.open(lockDefinition({ kind: 'install' }));
+    h.authority.writeFileSync(
+      `${first.projectRoot}/package.json`,
+      encoder.encode('{"name":"lock-owner","version":"1.0.0","dependencies":{"ms":"2.1.3"}}\n'),
+    );
+
+    await expect(h.open(lockDefinition({ kind: 'install', lockfile }))).rejects.toThrow(
+      'dependencies.ms is "2.1.3" in package.json, "2.0.0" in the lock',
+    );
+    await h.close();
+
+    expect(treeLock(h, first)).toBeNull();
+    expect(h.timeline.installs).toHaveLength(0);
+  });
+
+  // Fault class: persistence. A reload must find the lock the plan promised.
+  it('a lock write that does not reach durable storage refuses the open', async () => {
+    const lockfile = await suppliedLock();
+    let failFlush = false;
+    const h = ownerHarness({
+      registry: vendoredRegistry(),
+      flush: async (real) => {
+        const report = await real();
+        if (!failFlush) return report;
+        return {
+          total: 1,
+          failures: [{ op: 'write', path: '/package-lock.json', message: 'quota exceeded' }],
+        } as unknown as Awaited<ReturnType<OwnerVfsAuthority['flush']>>;
+      },
+    });
+    const first = await h.open(lockDefinition({ kind: 'install' }));
+    failFlush = true;
+
+    await expect(h.open(lockDefinition({ kind: 'install', lockfile }))).rejects.toThrow(
+      /lockfile.*not durable.*quota exceeded/,
+    );
+    failFlush = false;
+    await h.close();
+
+    expect(h.timeline.installs).toHaveLength(0);
+    expect(first.projectRoot).toBe(projectRoot(lockDefinition({ kind: 'install' })));
+  });
 });

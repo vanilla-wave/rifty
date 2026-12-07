@@ -378,7 +378,8 @@ describe('@riftydev/workbench extraction boundary', () => {
     // ratcheted playground project authority.
     // ADR-0543: dependency snapshot projection selects the target runtime tier.
     // 176 → 175 (ADR-0135 correction 2026-11-17): stamp-miss restore's dev-boot predicate removed.
-    expect(packageProductionFiles).toHaveLength(175);
+    // 175 → 176 (ADR-0586 §Presets): first-install lockfile root check, shared by define and owner admission.
+    expect(packageProductionFiles).toHaveLength(176);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

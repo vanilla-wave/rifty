@@ -143,6 +143,33 @@ export async function pickStarter(page: Page, id = 'project-files'): Promise<voi
   await waitForWorkspaceOwner(page);
 }
 
+/**
+ * Open from-scratch preset `id` by deep link. Lock lane (`RIFTY_REGISTRY=lock`,
+ * ADR-0586): on its committed gate lock (`tests/e2e/fixtures/preset-locks/<id>/`),
+ * so its first install asks the registry for no packument. Live lane (nightly,
+ * default e2e): no `lock=` — the cold install the user gets. Error toast → throw.
+ */
+export async function openPresetForLane(page: Page, id: string): Promise<void> {
+  const lock =
+    process.env.RIFTY_REGISTRY === 'lock'
+      ? `&lock=/__e2e-fixtures/preset-locks/${id}/package-lock.json`
+      : '';
+  await page.goto(`/?preset=${id}${lock}`);
+  await page.waitForFunction(
+    () =>
+      document.querySelector('.rf-app[data-workspace-owner="workspace"]') !== null ||
+      document.querySelector('.rf-toast[data-tone="error"]') !== null,
+    undefined,
+    { timeout: 150_000 },
+  );
+  const errorToast = page.locator('.rf-toast[data-tone="error"]');
+  const transitionError = (await errorToast.count()) === 0 ? null : await errorToast.textContent();
+  if (transitionError !== null)
+    throw new Error(`Preset ${id} from lock failed: ${transitionError}`);
+  await expect(page.locator('[data-testid="launcher"]')).toHaveCount(0, { timeout: 90_000 });
+  await waitForWorkspaceOwner(page);
+}
+
 export async function openActiveProjectFromLauncher(page: Page): Promise<void> {
   const launcher = page.locator('[data-testid="launcher"]');
   await expect(launcher).toBeVisible({ timeout: 5_000 });

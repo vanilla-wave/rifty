@@ -33,7 +33,7 @@ export function normalizeProjectSnapshotApplication(value: unknown): ProjectSnap
 }
 
 export type ProjectFirstMaterialization =
-  | { readonly kind: 'install' }
+  | { readonly kind: 'install'; readonly lockfile?: string }
   | {
       readonly kind: 'snapshot';
       readonly application?: ProjectSnapshotApplication;

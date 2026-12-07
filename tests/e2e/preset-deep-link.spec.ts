@@ -62,3 +62,39 @@ test('?preset=real-vite&autorun=1 cold-boots real-vite and auto-installs', async
   await expect(packageJsonTab).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('.rf-toast[data-tone="error"]')).toHaveCount(0);
 });
+
+// `&lock=` (ADR-0586): every refusal is a visible error and the starter does not
+// open — never a cold install instead. Row 1 is what a user typing `lock=` on the
+// Netlify deploy gets: no `/__e2e-fixtures` route, the SPA fallback answers index.html.
+for (const [name, search, message] of [
+  [
+    'missing lock (index.html fallback)',
+    '?preset=hono-api&lock=/__e2e-fixtures/preset-locks/missing/package-lock.json',
+    /lock=\/__e2e-fixtures\/preset-locks\/missing\/package-lock\.json \(https?:\/\/[^/]+\/__e2e-fixtures\/preset-locks\/missing\/package-lock\.json\) is not an npm package-lock: not JSON/u,
+  ],
+  [
+    'cross-origin lock',
+    '?preset=hono-api&lock=//evil.test/package-lock.json',
+    /lock= must be a same-origin path starting with one "\/": "\/\/evil\.test\/package-lock\.json"/u,
+  ],
+  [
+    'lock of another preset',
+    '?preset=hono-api&lock=/__e2e-fixtures/preset-locks/koa-api/package-lock.json',
+    /does not satisfy the plan's package\.json: dependencies\.@hono\/node-server is "\^1\.13\.0" in package\.json, absent in the lock/u,
+  ],
+  [
+    'lock on an instant preset',
+    '?preset=project-files&lock=/__e2e-fixtures/preset-locks/hono-api/package-lock.json',
+    /a lockfile applies to from-scratch starters only; project-files opens a baked snapshot/u,
+  ],
+] as const) {
+  test(`?lock= refusal: ${name} is a visible error and opens nothing`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.goto(`/${search}`);
+    await expect(page.locator('.rf-toast[data-tone="error"]')).toContainText(message, {
+      timeout: 90_000,
+    });
+    await expect(page.locator('.rf-app')).toHaveAttribute('data-workspace-owner', 'chooser');
+    await expect(page.locator('[data-testid="launcher"]')).toBeVisible();
+  });
+}
