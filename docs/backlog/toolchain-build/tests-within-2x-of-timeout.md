@@ -51,13 +51,18 @@ a row over ≈ 1.7 s on a fast VM under the 5 s default is already inside 2×.
 | `tests/integration/workbench-packed-consumer-contract.test.ts:177` | reports a deliberate consumer source type error | 11.7 | 5 | 2.35 |
 | `tools/checks/lockfile-registry.test.ts:695` | passes with no exemption: corpus seeds on npmjs, recorded ev (2 rows) | 6.2, 5.9 | 5 | 1.24 |
 | `apps/landing/src/public-snippets.test.ts:48` | type-check against the current public SDK contract | 5.5 | 5 | 1.09 |
+| `packages/isolate-host/tests/url-legacy.test.ts` | stack-edge-with-owner | 61.7 | 60 | 1.03 |
 
 ### Vitest — between ½× and 1× of the timeout
 | test (file:line) | row | CI s | timeout s | max/timeout |
 |---|---|---|---|---|
 | `packages/npm-client/src/installer-sass-embedded-substitution.contract.test.ts:1013` | materializes the exact official closure at root and replays  (2 rows) | 36.8, 34.4 | 60 | 0.61 |
+| `packages/isolate-guest/tests/embedder.test.ts` | console-log-values | 34.7 | 60 | 0.58 |
 | `tests/integration/runtime-smoke-child.test.ts:104` | keeps timeout primary and waits for exit after a timeout-pha | 2.5 | 5 | 0.50 |
 | `tests/integration/runtime-smoke-child.test.ts:100` | uses SIGKILL after the child ignores SIGTERM and rejects onl | 2.5 | 5 | 0.50 |
+
+(`url-legacy` guest row 60 s declared; `embedder` `console-log-values` pays the memoized sync
+`runCorpus()` for its describe, under `execFileSync`'s own 180 s, so the 60 s timer cannot fire.)
 
 ### Playwright
 | test | lane | CI s | timeout s | max/timeout |
@@ -107,13 +112,10 @@ lands: `installer-sass-embedded-substitution…:1013` (fixed below) and `vite-li
 | `tools/checks/lockfile-registry.test.ts:770`, `:776` | 12.6, 13.3 / 5 s | tool slowness: the check's own whole-repo scan (sync; `check:lockfile-registry` static lane 20 s locally) — fix the scan, not the row |
 | `apps/landing/src/public-snippets.test.ts:48` | 7.6 / 5 s | sync in-process `ts.createProgram` (the subject): the timer cannot fire inside it; a guard needs the compile in a child process |
 | `tests/integration/workbench-packed-consumer-contract.test.ts:177` | 25.2 / 5 s | same: sync in-process type check of the packed consumer |
+| `packages/isolate-host/tests/url-legacy.test.ts` stack-edge-with-owner | 61.7 / 60 s | isolate-host tests: #621 open there |
+| `packages/isolate-guest/tests/embedder.test.ts` console-log-values | 34.7 / 60 s | pays the memoized sync `runCorpus()` (`execFileSync`, own 180 s); isolate project, after #621 |
 | `tests/integration/runtime-smoke-child.test.ts:100`, `:104` | 2.5 / 5 s | the subject is the product's 2 s SIGTERM grace: 2.5 s on every VM class incl. 7763 (26 jobs) — time, not CPU; margin 2.0× holds |
 | `owner-shell-prettier-eslint.spec.ts:19` (light 2) | 215 / 420 s (fast VM) | e2e lane, not re-measured since #618 (installs from committed locks) |
-
-`url-legacy` stack-edge-with-owner and `embedder` console-log-values: fixed by
-`t3/isolate-host-url-legacy-bound` — isolate tests' Node oracles async (`tests/support.ts`
-`childRun`), so a row's bound covers them; stack-edge bound 125 s on 7763's 61.2 s (its guest work:
-`distribution/isolate-host-guest-stack-depth-not-nodes`); console-log-values 39.0 s / 240 s.
 
 Found on the way, not in #577's list: `dep-snapshot.test.ts:201` (first row, pays the memoized
 LightningCSS bake: 2.6 s on 7763, 0.52).
