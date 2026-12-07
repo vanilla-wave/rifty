@@ -31,18 +31,30 @@ export class Wire {
   exit: { code: number | null; signal: string | null } | undefined;
   /** With `os`: every RSS read the worker took, in bytes, in order. */
   readonly reads: number[] = [];
+  /** With `stdout`: what the worker process printed (V8's traces). */
+  stdout = '';
   #supplied = 0;
   readonly #wake = new Set<() => void>();
-  constructor(flags: readonly string[] = [], { os = false } = {}) {
+  constructor(flags: readonly string[] = [], { os = false, stdout = false } = {}) {
     const preload = os ? ['--import', OS_RSS] : [];
     this.child = spawn(
       process.execPath,
       ['--no-node-snapshot', ...preload, ...flags, WORKER_ENTRY],
       {
         env: {},
-        stdio: ['pipe', 'ignore', 'ignore', 'pipe', ...(os ? (['pipe'] as const) : [])],
+        stdio: [
+          'pipe',
+          stdout ? 'pipe' : 'ignore',
+          'ignore',
+          'pipe',
+          ...(os ? (['pipe'] as const) : []),
+        ],
       },
     );
+    this.child.stdout?.setEncoding('utf8').on('data', (chunk: string) => {
+      this.stdout += chunk;
+      for (const wake of this.#wake) wake();
+    });
     if (os) {
       let text = '';
       (this.child.stdio[OS_FD] as Readable).setEncoding('utf8').on('data', (chunk: string) => {
@@ -102,6 +114,14 @@ export class Wire {
   /** The call's `gone` frame (it left the worker), or the worker's end. */
   left(call: number): Promise<void> {
     return this.until(KIND.gone, call);
+  }
+  /** With `stdout`: the worker printed `text`, or ended. */
+  printed(text: string): Promise<void> {
+    return this.#when(() => this.stdout.includes(text));
+  }
+  /** The worker ended (its stdio closed). */
+  ended(): Promise<void> {
+    return this.#when(() => false);
   }
   /** A frame of `kind` for `call`, or the worker's end. */
   until(kind: number, call: number): Promise<void> {
