@@ -587,31 +587,32 @@ test.describe('CLI report template through the worker lifecycle', () => {
     }
   });
 
-  test('preset exits cleanly and raw Node eval reaches physical Workbench identity/cache semantics', async ({
-    page,
-    browserName,
-  }) => {
-    test.skip(browserName !== 'chromium', 'physical supervised children require Chromium');
-    test.setTimeout(180_000);
-    const problems = capturePageProblems(page);
-    const fixture = createHostFixture();
-    try {
-      await bootCliReport(page);
+  test(
+    'preset exits cleanly and raw Node eval reaches physical Workbench identity/cache semantics',
+    { tag: '@registry-cold' },
+    async ({ page, browserName }) => {
+      test.skip(browserName !== 'chromium', 'physical supervised children require Chromium');
+      test.setTimeout(180_000);
+      const problems = capturePageProblems(page);
+      const fixture = createHostFixture();
+      try {
+        await bootCliReport(page);
 
-      const native = await runHostInvocation(fixture, identityInvocation);
-      expect({ code: native.code, signal: native.signal, stderr: native.stderr }).toEqual({
-        code: 0,
-        signal: null,
-        stderr: '',
-      });
-      const browser = await runWorkbenchInvocation(page, identityInvocation);
-      expect(browser.exitCode).toBe(native.code);
-      expect(browser.output).toBe(normalized(native.stdout));
-      problems.assertNoViteImportErrors();
-    } finally {
-      fixture.close();
-    }
-  });
+        const native = await runHostInvocation(fixture, identityInvocation);
+        expect({ code: native.code, signal: native.signal, stderr: native.stderr }).toEqual({
+          code: 0,
+          signal: null,
+          stderr: '',
+        });
+        const browser = await runWorkbenchInvocation(page, identityInvocation);
+        expect(browser.exitCode).toBe(native.code);
+        expect(browser.output).toBe(normalized(native.stdout));
+        problems.assertNoViteImportErrors();
+      } finally {
+        fixture.close();
+      }
+    },
+  );
 
   test('every separated eval spelling crosses source state with an immediate terminator in the physical Workbench', async ({
     page,

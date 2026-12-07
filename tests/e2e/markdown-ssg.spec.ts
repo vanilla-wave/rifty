@@ -15,49 +15,53 @@ import {
 const PORT = 3333;
 
 test.describe('Markdown SSG template through the SW preview bridge', () => {
-  test('preset builds markdown to dist and serves generated HTML', async ({ page }) => {
-    test.setTimeout(240_000);
-    const problems = capturePageProblems(page);
-    await openPresetForLane(page, 'markdown-ssg');
+  test(
+    'preset builds markdown to dist and serves generated HTML',
+    { tag: '@registry-cold' },
+    async ({ page }) => {
+      test.setTimeout(240_000);
+      const problems = capturePageProblems(page);
+      await openPresetForLane(page, 'markdown-ssg');
 
-    await expectTerminalContains(
-      page,
-      '[workbench/worker] starting server /home/project/src/main.js on port 3333',
-      150_000,
-    );
-    await expectTerminalContains(page, 'npm: + marked@', 120_000);
-    await expectTerminalContains(page, '[ssg] built intro.html from content/intro.md', 60_000);
-    await expectTerminalContains(page, 'markdown ssg listening on port 3333', 60_000);
-    expect(await terminalBuffer(page)).not.toContain('[nodemon]');
+      await expectTerminalContains(
+        page,
+        '[workbench/worker] starting server /home/project/src/main.js on port 3333',
+        150_000,
+      );
+      await expectTerminalContains(page, 'npm: + marked@', 120_000);
+      await expectTerminalContains(page, '[ssg] built intro.html from content/intro.md', 60_000);
+      await expectTerminalContains(page, 'markdown ssg listening on port 3333', 60_000);
+      expect(await terminalBuffer(page)).not.toContain('[nodemon]');
 
-    const home = await page.evaluate(async (port: number) => {
-      const r = await fetch(`/preview/${port}/`, { cache: 'no-store' });
-      return {
-        status: r.status,
-        contentType: r.headers.get('content-type') ?? '',
-        body: await r.text(),
-      };
-    }, PORT);
-    expect(home.status).toBe(200);
-    expect(home.contentType).toContain('text/html');
-    expect(home.body).toContain('Project docs');
-    expect(home.body).toContain('intro.html');
+      const home = await page.evaluate(async (port: number) => {
+        const r = await fetch(`/preview/${port}/`, { cache: 'no-store' });
+        return {
+          status: r.status,
+          contentType: r.headers.get('content-type') ?? '',
+          body: await r.text(),
+        };
+      }, PORT);
+      expect(home.status).toBe(200);
+      expect(home.contentType).toContain('text/html');
+      expect(home.body).toContain('Project docs');
+      expect(home.body).toContain('intro.html');
 
-    const intro = await page.evaluate(async (port: number) => {
-      const r = await fetch(`/preview/${port}/intro.html`, { cache: 'no-store' });
-      return { status: r.status, body: await r.text() };
-    }, PORT);
-    expect(intro.status).toBe(200);
-    expect(intro.body).toContain('Build inside the browser');
-    expect(intro.body).toContain('dist/*.html');
+      const intro = await page.evaluate(async (port: number) => {
+        const r = await fetch(`/preview/${port}/intro.html`, { cache: 'no-store' });
+        return { status: r.status, body: await r.text() };
+      }, PORT);
+      expect(intro.status).toBe(200);
+      expect(intro.body).toContain('Build inside the browser');
+      expect(intro.body).toContain('dist/*.html');
 
-    const frame = page.frameLocator(`iframe[title="Preview port ${PORT}"]`);
-    await expect(frame.getByRole('heading', { name: 'Project docs' })).toBeVisible({
-      timeout: 60_000,
-    });
-    await expect(frame.getByRole('link', { name: 'Build inside the browser' })).toBeVisible();
+      const frame = page.frameLocator(`iframe[title="Preview port ${PORT}"]`);
+      await expect(frame.getByRole('heading', { name: 'Project docs' })).toBeVisible({
+        timeout: 60_000,
+      });
+      await expect(frame.getByRole('link', { name: 'Build inside the browser' })).toBeVisible();
 
-    await expectTerminalContains(page, '[ssg] GET /intro.html -> dist/intro.html', 10_000);
-    problems.assertNoViteImportErrors();
-  });
+      await expectTerminalContains(page, '[ssg] GET /intro.html -> dist/intro.html', 10_000);
+      problems.assertNoViteImportErrors();
+    },
+  );
 });

@@ -116,7 +116,8 @@ jobs:
           name: playwright-report-no-coi-${{ matrix.shard }}
           path: playwright-report/no-coi
 
-  # e2e: only the `@registry-nightly` tests (resolution is their subject); both chromium lanes.
+  # e2e: the `@registry-nightly` tests (resolution is their subject) and `@registry-cold` (one per
+  # from-scratch preset: in the gate on its lock, here its cold install); both chromium lanes.
   # --retries=0: a drift that passes on a retry is a green job, and flake-sentry files only reds.
   e2e-chromium:
     runs-on: ubuntu-24.04
@@ -145,7 +146,10 @@ jobs:
           key: ${{ runner.os }}-${{ steps.pw-version.outputs.image }}-playwright-${{ steps.pw-version.outputs.version }}-chromium
       - if: steps.pw-cache.outputs.cache-hit != 'true'
         run: pnpm exec playwright install --with-deps chromium
-      - run: node tools/ci/run-shard.mjs e2e-registry-nightly 1/1 pnpm exec playwright test --project=chromium-heavy --project=chromium-light --workers=1 --retries=0 --grep @registry-nightly
+      - run: node tools/ci/run-shard.mjs e2e-registry-nightly 1/1 pnpm exec playwright test --project=chromium-heavy --project=chromium-light --workers=1 --retries=0 --grep '@registry-nightly|@registry-cold'
+      # npm-dev-server-node-ws exists only in the hosted lane (dev server over HTTPS, no build).
+      - if: ${{ !cancelled() }}
+        run: node tools/ci/run-shard.mjs e2e-hosted-registry-cold 1/1 pnpm exec playwright test --config playwright.hosted.config.ts --project=chromium-hosted --workers=1 --retries=0 --grep @registry-cold --output test-results/hosted
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

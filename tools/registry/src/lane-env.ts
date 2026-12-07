@@ -52,7 +52,8 @@ export const REGISTRY_REPORTER = './tools/registry/src/lane-reporter.ts';
 
 /**
  * Tests whose subject is live resolution (ADR-0586 §What leaves): tagged `@registry-nightly`,
- * out of the gate; the nightly (`RIFTY_NIGHTLY=1`) runs them.
+ * out of the gate; the nightly (`RIFTY_NIGHTLY=1`) runs them. `@registry-cold` (one test per
+ * from-scratch preset) stays in the gate on its lock; the nightly greps it for the cold install.
  */
 export function registryNightlyGrepInvert(
   env: NodeJS.ProcessEnv = process.env,
