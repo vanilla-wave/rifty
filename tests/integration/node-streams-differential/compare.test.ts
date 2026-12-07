@@ -134,6 +134,13 @@ describe('differential comparator', () => {
     expect(run(base, [pinned]).unpinnedEqual).toHaveLength(1);
   });
 
+  it("a pinned race: a rifty outcome outside Node's set is a difference, not a moved pin", () => {
+    const pinned: Race = { ...two, rifty: { outcome: 1, owner: 'o' } };
+    const v = run(obs(['r1 => z', 'finish => ok', 'close => ok', '']), [pinned]);
+    expect(v.differs).toContainEqual(expect.stringContaining('race two: no declared outcome'));
+    expect(v.unpinnedEqual).toEqual([]);
+  });
+
   it('stderr: only real stack frames and the loader excerpt go', () => {
     expect(stderrWithoutFrames('warn\n  at least 3 items\n')).not.toBe(
       stderrWithoutFrames('warn\n  at most 1 item\n'),
