@@ -73,7 +73,23 @@ export interface SnapshotFs {
   rmSync(path: string, options: { recursive?: boolean; force?: boolean }): void;
   /** Set the four times of an existing entry exactly. */
   restoreStatSync(path: string, stat: SnapshotStat): void;
+  /** Every entry, pre-order, siblings in code-unit order, no path resolved (`MemoryFsSync#describe`). */
+  describe(visit: (node: SnapshotNode, depth: number) => void): void;
 }
+/** An entry as {@link SnapshotFs.describe} gives it: a directory names its children. */
+export type SnapshotNode =
+  | {
+      readonly kind: 'dir';
+      readonly path: string;
+      readonly times: SnapshotStat;
+      readonly names: readonly string[];
+    }
+  | {
+      readonly kind: 'file';
+      readonly path: string;
+      readonly times: SnapshotStat;
+      readonly bytes: Uint8Array;
+    };
 
 const MAGIC = [0x52, 0x49, 0x46, 0x54, 0x59, 0x46, 0x53, 0x00];
 const VERSION = 1;
@@ -200,15 +216,12 @@ export interface Entry {
 export const unrepresentable = (what: string): FsSnapshotError =>
   new FsSnapshotError('ERR_FS_SNAPSHOT_UNREPRESENTABLE', what);
 
-function timesOf(s: ReturnType<SnapshotFs['statSync']>): SnapshotStat {
-  const meta = s.metadata;
-  if (s.mtime === undefined || s.atime === undefined || meta === undefined)
-    throw new TypeError('snapshotFs: the FS does not report entry times');
+function timesOf(t: SnapshotStat): SnapshotStat {
   const stat = {
-    mtimeMs: s.mtime,
-    atimeMs: s.atime,
-    ctimeMs: meta.ctime,
-    birthtimeMs: meta.birthtime,
+    mtimeMs: t.mtimeMs,
+    atimeMs: t.atimeMs,
+    ctimeMs: t.ctimeMs,
+    birthtimeMs: t.birthtimeMs,
   };
   // What the reader refuses, the writer refuses first (ADR-0567 §5).
   for (const t of [stat.mtimeMs, stat.atimeMs, stat.ctimeMs, stat.birthtimeMs])
@@ -261,33 +274,26 @@ function walk(
       `the tree needs more than maxBytes ${maxBytes} (bytes + ${ENTRY_COST} per entry + ${PATH_COST} per path code unit + ${DEPTH_COST} per level of depth)`,
     );
   const entries: Entry[] = [];
-  // Pre-order, siblings in code-unit order; iterative (no recursion on depth).
-  // A pending child holds its parent's path (shared) and its own name.
-  const stack: { path: string; depth: number }[] = [{ path: '/', depth: 0 }];
-  while (stack.length > 0) {
-    const { path, depth } = stack.pop() as (typeof stack)[number];
-    const s = fs.statSync(path);
-    if (s.isDirectory) {
-      entries.push({ kind: DIR, path, stat: timesOf(s), data: null });
+  // Pre-order, siblings in code-unit order; iterative (no recursion on depth). A directory's
+  // names are judged before its own charge, as when it was listed by path.
+  fs.describe((node, depth) => {
+    const { path } = node;
+    if (node.kind === 'dir') {
+      entries.push({ kind: DIR, path, stat: timesOf(node.times), data: null });
       size += RECORD + 2 * path.length;
-      const names = fs.readdirSync(path).map((d) => d.name);
-      for (const child of names)
+      for (const child of node.names)
         if (!validName(child))
           throw unrepresentable(
             `a name that is empty, '.', '..', holds '/' or NUL, or exceeds ${MAX_NAME_UNITS} code units`,
           );
-      names.sort();
-      const prefix = path === '/' ? '/' : `${path}/`;
-      for (let i = names.length - 1; i >= 0; i--)
-        stack.push({ path: prefix + (names[i] as string), depth: depth + 1 });
     } else {
-      const data = fs.readFileBytesSync(path);
-      entries.push({ kind: FILE, path, stat: timesOf(s), data });
+      const data = node.bytes;
+      entries.push({ kind: FILE, path, stat: timesOf(node.times), data });
       size += RECORD + 2 * path.length + 8 + data.byteLength;
     }
     charges += entryCost(path.length, depth);
     if (size + charges > maxBytes) throw tooLarge();
-  }
+  });
   return { entries, size, charges };
 }
 

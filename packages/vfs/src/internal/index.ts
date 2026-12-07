@@ -24,6 +24,7 @@ export {
   installOpfsFs,
   createMemoryFs,
   MemoryFsSync,
+  type MemoryNode,
 } from '../sync-mirror.ts';
 export { MemoryBackend } from '../memory-backend.ts';
 export {

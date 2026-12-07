@@ -356,7 +356,14 @@ await sandbox.destroy();
 - **Intake.** `registerTemplate(bytes)` or `createSandbox({ template: bytes })` accepts gzip or br,
   profile `replay` or `frozen`, and decodes an artifact once per process, concurrent calls included
   (the same bytes again cost a sha256 of them); your buffer is read at the call. The artifact is
-  your CI's output, trusted input: no decompression bound beyond Node's own. br carries no
+  your CI's output, trusted input: no decompression bound beyond Node's own. The decode is
+  synchronous: your event loop waits for it — the four libraries: the row `registerTemplate`, first
+  (below); a template of 12 000 levels (one file under a chain, a tar without directory entries)
+  about 3 s (2026-12-07, i5-13600KF; watched daily by `scripts/measure-edges.mjs`); the same chain
+  with an entry per directory costs the cube of its depth at intake (2 000 levels: 5 s). A chain
+  costs the square of its depth: its pack holds each entry's whole path, its budget charges each
+  entry's depth and path (12 000 levels: a 276 MiB pack, a 6.7 GiB budget); no depth or size
+  ceiling is declared (backlog `distribution/isolate-host-template-pack-quadratic-in-depth`). br carries no
   checksum: a corrupted br artifact is refused or registers under another `version` — compare it
   with the producer's `snapshotId`. A registered template is kept for the process's life (there is no unregister;
   each distinct artifact holds ~1× its encoded state). A broken, truncated or unsupported artifact
