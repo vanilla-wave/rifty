@@ -43,6 +43,7 @@ interface ContenderMessage {
   readonly type:
     | 'ready'
     | 'admission-blocked'
+    | 'barrier-held'
     | 'attempted'
     | 'request-published'
     | 'lost'
@@ -57,22 +58,26 @@ interface ContenderMessage {
 function observeContender(worker: Worker): {
   readonly ready: Promise<void>;
   readonly admissionBlocked: Promise<ContenderMessage>;
+  readonly barrierHeld: Promise<ContenderMessage>;
   readonly attempted: Promise<ContenderMessage>;
   readonly published: Promise<ContenderMessage>;
   readonly result: Promise<ContenderMessage>;
 } {
   let readySettled = false;
   let admissionBlockedSettled = false;
+  let barrierHeldSettled = false;
   let attemptedSettled = false;
   let publishedSettled = false;
   let resultSettled = false;
   let resolveReady: (() => void) | undefined;
   let resolveAdmissionBlocked: ((message: ContenderMessage) => void) | undefined;
+  let resolveBarrierHeld: ((message: ContenderMessage) => void) | undefined;
   let resolveAttempted: ((message: ContenderMessage) => void) | undefined;
   let resolvePublished: ((message: ContenderMessage) => void) | undefined;
   let resolveResult: ((message: ContenderMessage) => void) | undefined;
   let rejectReady: ((error: Error) => void) | undefined;
   let rejectAdmissionBlocked: ((error: Error) => void) | undefined;
+  let rejectBarrierHeld: ((error: Error) => void) | undefined;
   let rejectAttempted: ((error: Error) => void) | undefined;
   let rejectPublished: ((error: Error) => void) | undefined;
   let rejectResult: ((error: Error) => void) | undefined;
@@ -87,6 +92,10 @@ function observeContender(worker: Worker): {
   const admissionBlocked = new Promise<ContenderMessage>((resolve, reject) => {
     resolveAdmissionBlocked = resolve;
     rejectAdmissionBlocked = reject;
+  });
+  const barrierHeld = new Promise<ContenderMessage>((resolve, reject) => {
+    resolveBarrierHeld = resolve;
+    rejectBarrierHeld = reject;
   });
   const attempted = new Promise<ContenderMessage>((resolve, reject) => {
     resolveAttempted = resolve;
@@ -103,6 +112,9 @@ function observeContender(worker: Worker): {
     } else if (message.type === 'admission-blocked') {
       admissionBlockedSettled = true;
       resolveAdmissionBlocked?.(message);
+    } else if (message.type === 'barrier-held') {
+      barrierHeldSettled = true;
+      resolveBarrierHeld?.(message);
     } else if (message.type === 'attempted') {
       attemptedSettled = true;
       resolveAttempted?.(message);
@@ -117,6 +129,7 @@ function observeContender(worker: Worker): {
   worker.once('error', (error) => {
     if (!readySettled) rejectReady?.(error);
     if (!admissionBlockedSettled) rejectAdmissionBlocked?.(error);
+    if (!barrierHeldSettled) rejectBarrierHeld?.(error);
     if (!attemptedSettled) rejectAttempted?.(error);
     if (!publishedSettled) rejectPublished?.(error);
     if (!resultSettled) rejectResult?.(error);
@@ -125,16 +138,18 @@ function observeContender(worker: Worker): {
     const error = new Error('SAB contender exited before every observed phase');
     if (!readySettled) rejectReady?.(error);
     if (!admissionBlockedSettled) rejectAdmissionBlocked?.(error);
+    if (!barrierHeldSettled) rejectBarrierHeld?.(error);
     if (!attemptedSettled) rejectAttempted?.(error);
     if (!publishedSettled) rejectPublished?.(error);
     if (!resultSettled) rejectResult?.(error);
   });
-  for (const promise of [ready, admissionBlocked, attempted, published, result]) {
+  for (const promise of [ready, admissionBlocked, barrierHeld, attempted, published, result]) {
     void promise.catch(() => undefined);
   }
   return {
     ready,
     admissionBlocked,
+    barrierHeld,
     attempted,
     published,
     result,
@@ -324,6 +339,81 @@ describe.skipIf(!hasSab)('SabRing — real Worker round-trip (ADR-0011 phase 1)'
           expect(loser?.state).toBe(STATE_WRITING);
         } finally {
           startContenders(startSab);
+        }
+      });
+    },
+    REAL_WORKER_TEST_TIMEOUT_MS,
+  );
+
+  it(
+    'a winner that read the attempt count before its rival recorded still publishes (#624)',
+    async () => {
+      // The rival records its attempt and notifies while the winner sits between
+      // reading the count and parking on it: the park must compare the count it
+      // read, or the notify is lost and the winner never publishes.
+      const payloadCapacity = 64;
+      const { sab, ring: responder } = createSabRing({ payloadCapacity });
+      const startSab = new SharedArrayBuffer(4);
+      const attemptsSab = new SharedArrayBuffer(4);
+      const admissionGateSab = new SharedArrayBuffer(4);
+      const barrierGateSab = new SharedArrayBuffer(4);
+      const open = (gateSab: SharedArrayBuffer): void => {
+        const gate = new Int32Array(gateSab);
+        Atomics.store(gate, 0, 1);
+        Atomics.notify(gate, 0);
+      };
+      await runRealWorkerLifecycle(async (scope) => {
+        watchCells(scope, sab, {
+          start: startSab,
+          attempts: attemptsSab,
+          admissionGate: admissionGateSab,
+          barrierGate: barrierGateSab,
+        });
+        const observed: ReturnType<typeof observeContender>[] = [];
+        try {
+          for (const marker of [11, 22]) {
+            const worker = scope.spawn(fileURLToPath(contenderFixtureUrl), {
+              workerData: {
+                role: 'caller',
+                sab,
+                payloadCapacity,
+                protocolVersion: SYNC_RPC_PROTOCOL_VERSION,
+                startSab,
+                attemptsSab,
+                admissionGateSab,
+                gatedMarker: 22,
+                barrierGateSab,
+                marker,
+              },
+            });
+            observed.push(observeContender(worker));
+          }
+          const [winner, rival] = observed;
+          if (winner === undefined || rival === undefined) throw new Error('two contenders');
+          await Promise.all(observed.map(({ ready }) => ready));
+          startContenders(startSab);
+
+          expect((await winner.barrierHeld).marker).toBe(11);
+          expect(Atomics.load(new Int32Array(attemptsSab), 0)).toBe(1);
+          expect((await rival.admissionBlocked).marker).toBe(22);
+          open(admissionGateSab);
+          const lost = await rival.result;
+          expect(lost.type).toBe('lost');
+          expect(lost.state).toBe(STATE_WRITING);
+          expect(Atomics.load(new Int32Array(attemptsSab), 0)).toBe(2);
+
+          open(barrierGateSab);
+          await winner.published;
+          const request = responder.readRequest();
+          expect(Array.from(request ?? [])).toEqual([11]);
+          responder.writeReply(new Uint8Array([11]));
+          const done = await winner.result;
+          expect(done.type).toBe('done');
+          expect(done.reply).toBe(11);
+        } finally {
+          startContenders(startSab);
+          open(admissionGateSab);
+          open(barrierGateSab);
         }
       });
     },
