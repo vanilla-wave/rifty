@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { transform } from 'esbuild';
+import { upstreamTarget } from '../../../tools/registry/src/upstream-target.ts';
 
 /** Browser-boundary faults prepended to the probe Worker, keyed by URL variant. */
 const workerFaults: Record<string, string> = {
@@ -37,7 +38,12 @@ addEventListener('message', (event) => {
 export async function startSupportHost(upstream: string, publishedAssets: string) {
   const server = createServer(async (request, response) => {
     try {
-      const url = new URL(request.url ?? '/', upstream);
+      const url = upstreamTarget(request.url ?? '/', new URL(upstream));
+      if (url === undefined) {
+        response.statusCode = 403;
+        response.end(`${request.url} would leave ${upstream}`);
+        return;
+      }
       const path = url.pathname;
       const coi = !path.startsWith('/non-coi/');
       if (coi) {
