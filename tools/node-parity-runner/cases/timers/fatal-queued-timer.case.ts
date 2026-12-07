@@ -37,6 +37,15 @@ const invocations: readonly NodeCliEvalInvocation[] = [
     'exit-listener-throws',
     `process.on('uncaughtException',e=>out('ue:'+e.message));let n=0;process.on('exit',c=>{out('exit:'+c);if(!n++)throw new Error('x')});setTimeout(()=>process.exit(0),1);${QUEUED}`,
   ),
+  // The same `exit()` caught by the caller; a thrown Proxy: Node reads no descriptor of it.
+  row(
+    'exit-listener-throws-caught',
+    `let n=0;process.on('exit',c=>{out('exit:'+c);if(!n++)throw new Error('x')});setTimeout(()=>{try{process.exit(0)}catch(e){out('caught:'+e.message)}},1);${QUEUED}`,
+  ),
+  row(
+    'exit-listener-throws-proxy',
+    `process.on('uncaughtException',()=>out('ue'));let n=0;process.on('exit',()=>{if(!n++)throw new Proxy({},{getOwnPropertyDescriptor(){out('descriptor')}})});setTimeout(()=>process.exit(0),1);${QUEUED}`,
+  ),
   row(
     'listener-exit',
     `process.on('uncaughtException',()=>{out('ue');process.exit(3)});${THROW}${QUEUED}`,

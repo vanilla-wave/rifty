@@ -24,6 +24,7 @@ import {
   nodeFatalReportInstalled,
   readActiveProcessFatalStatus,
   readNodeProcessTerminal,
+  takeNodeProcessExitSignal,
   takeUndispatchedRethrow,
   terminateFatal,
   terminateFatalToParent,
@@ -525,6 +526,7 @@ interface ErrorEventLike {
   readonly error?: unknown;
   readonly message?: unknown;
   readonly defaultPrevented?: boolean;
+  readonly eventPhase?: number;
   preventDefault?(): void;
 }
 interface ErrorTarget {
@@ -537,7 +539,7 @@ interface ErrorTarget {
  * `guestValue`: the host knows it is no exit signal, so its brand is not read (guest getters).
  */
 export function handleRealmUncaughtError(reason: unknown, guestValue = false): boolean {
-  if (!guestValue && isRiftyProcessExit(reason)) return true;
+  if (!guestValue && takeNodeProcessExitSignal(reason)) return true;
   if (!takeUndispatchedRethrow(reason)) {
     const { kind } = dispatchUncaughtException(reason, 'uncaughtException', undefined, guestValue);
     if (kind === 'handled' || kind === 'exited') return true;
@@ -590,7 +592,9 @@ export function installUnhandledErrorTrap(
           ? new Error(event.message)
           : new Error('Worker terminated by an uncaught error');
     if (handleRealmUncaughtError(reason)) return void event.preventDefault?.();
-    leaveNodeProcessFatalReport(reason, () => event.defaultPrevented === true);
+    leaveNodeProcessFatalReport(reason, () =>
+      event.eventPhase === 0 ? event.defaultPrevented === true : undefined,
+    );
   });
 }
 

@@ -407,8 +407,8 @@ describe('a second uncaught error after a fatal began (PR #486 round 6)', () => 
 // ADR-0340 (#635 queue red; browser carrier `kernel-process-terminal-drain-real-worker.spec.ts`
 // "canceling a real Chromium Worker global error…"): rifty's realm trap begins the fatal before a
 // guest listener after it can cancel the report. A canceled report ends nothing: a timer due beside
-// the error still runs. Any report of that fatal left uncanceled, or a later error a dead drain-only
-// process takes, ends it: the timer runs never (#635 fix review rounds 1–2).
+// the error still runs. Any report of that fatal left uncanceled ends it: the timer runs never; a
+// later error after a canceled one is a fatal of its own (#635 fix review rounds 1–3).
 describe('a guest-canceled realm error report (ADR-0340)', () => {
   type Trapped = Parameters<typeof installUnhandledErrorTrap>[0];
   const a = new Error('a');
@@ -430,6 +430,14 @@ describe('a guest-canceled realm error report (ADR-0340)', () => {
         [new Error('b'), false],
       ],
       false,
+    ],
+    [
+      'canceled, a later error canceled too',
+      [
+        [a, true],
+        [new Error('b'), true],
+      ],
+      true,
     ],
     [
       'the same error again, canceled',

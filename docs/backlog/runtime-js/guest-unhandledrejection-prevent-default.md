@@ -56,8 +56,9 @@ Worker global error…"): what the run does next, probed (COI kernel Worker, a f
 trap begins the fatal before the guest listener runs — the guest's listener sees `'exit'` 1 already emitted,
 `exitCode` 1, `_exiting` true. #635's ending-process timer gate then dropped the timer the program awaited
 (Worker never closed). Now the fatal is called off once every report of it closed canceled and the first was
-its own error's (`openReport`, read in a microtask: Chromium and Firefox run it after the dispatch, before
-the next task); a later error a dead drain-only process takes keeps it (`standFatal`). Later timers and
+its own error's (`openReport`; `settleReports` reads `defaultPrevented` once the dispatch is over — in a
+microtask, which Chromium and Firefox run after it, or at the next uncaught dispatch); a later error a dead
+drain-only process takes while a report still dispatches keeps it (`standFatal`). Later timers and
 immediates run; unit rows `process-exit-lifecycle.test.ts` "a guest-canceled realm error report". Left: the early `'exit'` 1,
 `exitCode` 1 and `_exiting` (a later `nextTick` dropped; a natural exit emits `'exit'` again).
 
