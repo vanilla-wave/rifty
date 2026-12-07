@@ -1,2 +1,3 @@
 - Vitest 2.1.9 → 3.2.7 (every workspace project; vite stays 5.4): from 3.2.0 the runner arms a row's or hook's timer before its body and fails it when it settles past its bound, so a sync body, sync prefix or turn-less tail no longer runs past its timeout green (trap `timeout-cannot-fire`).
 - Vitest projects move from the deprecated `vitest.workspace.ts` into the root `vitest.config.ts` `test.projects` (same files per project; `maxWorkers` and the duration sequencer stay root options).
+- The node lanes' `test-ids-*` artifacts record each suite's `beforeAll`/`afterAll` seconds (`hooks`), since vitest 3.2 fails a hook that settles past its bound.

@@ -13,7 +13,10 @@ code: [tools/ci/test-ids-reporter.mjs, tools/ci/run-shard.mjs]
 
 - Vitest: closed by #647 (2.1.9 → 3.2.7). From 3.2.0 `withTimeout` takes `startTime` before the
   body and, when a row or hook settles, reds it if `now() - startTime >= timeout` (vitest
-  #2920). A hung sync call still never settles (trap `timeout-cannot-fire`).
+  #2920). A hung sync call still never settles (trap `timeout-cannot-fire`). Its hooks are now
+  timed too: each suite's beforeAll/afterAll seconds (≥ 0.05 s) land in the node lanes'
+  `test-ids-*` artifacts as `hooks` (`tools/ci/vitest-ids-reporter.mjs`), the data a re-scan of
+  hooks against their bounds reads (#647's table: first runs).
 - Playwright 1.60.0 probe (#647, `timeout: 1000`): a sync 3 s body, an async body with a sync 3 s
   tail after `await`, and a sync 3 s `beforeAll` all pass green; only a tail that yields one more
   turn reds ("Test timeout of 1000ms exceeded").

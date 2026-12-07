@@ -20,6 +20,7 @@ type Report = {
   executed: string[];
   tests: number;
   durations: Record<string, number>;
+  hooks: Record<string, { suite: string; beforeAll: number; afterAll: number }[]>;
 };
 
 const dirs: string[] = [];
@@ -61,8 +62,22 @@ describe('run-vitest-shard over a real vitest lane', { timeout: 60_000 }, () => 
     expect(a.executed.length).toBeGreaterThan(0);
     expect(b.executed.length).toBeGreaterThan(0);
     expect([...a.executed, ...b.executed].sort()).toEqual(a.listed);
-    expect(a.tests + b.tests).toBe(5); // the skipped test is reported, not lost
+    expect(a.tests + b.tests).toBe(6); // the skipped test is reported, not lost
     expect(Object.keys({ ...a.durations, ...b.durations }).sort()).toEqual(a.listed);
+  });
+
+  it("records a suite's beforeAll / afterAll seconds by file (vitest 3.2 fails a hook past its bound)", () => {
+    const { status, report } = runShard('1/1');
+    expect(status).toBe(0);
+    const [unit, hooks] = Object.entries(report!.hooks).find(([u]) => u.endsWith('/a.check.ts'))!;
+    expect(Object.keys(report!.hooks)).toEqual([unit]);
+    expect(hooks).toEqual([
+      { suite: 'a hooks', beforeAll: expect.any(Number), afterAll: expect.any(Number) },
+    ]);
+    const [{ beforeAll, afterAll }] = hooks as [{ beforeAll: number; afterAll: number }];
+    expect(beforeAll).toBeGreaterThanOrEqual(0.29);
+    expect(afterAll).toBeGreaterThanOrEqual(0.14);
+    expect(afterAll).toBeLessThan(beforeAll);
   });
 
   it('reds a shard the plan leaves empty', () => {

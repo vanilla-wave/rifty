@@ -83,7 +83,7 @@ function main() {
     if (!existsSync(runOut)) {
       errors.push('test-ids reporter wrote nothing');
     } else {
-      /** @type {{ files: { file: string, project: string, tests: number, seconds: number }[] }} */
+      /** @type {{ files: { file: string, project: string, tests: number, seconds: number, hooks?: { suite: string, beforeAll: number, afterAll: number }[] }[] }} */
       const run = JSON.parse(readFileSync(runOut, 'utf8'));
       const ran = run.files.map((f) => vitestUnit(cwd, f.file, f.project));
       errors.push(...vitestShardErrors(mine, ran));
@@ -97,6 +97,9 @@ function main() {
           executed: [...new Set(ran)].sort(),
           tests: run.files.reduce((n, f) => n + f.tests, 0),
           durations: Object.fromEntries(run.files.map((f, i) => [ran[i], f.seconds])),
+          hooks: Object.fromEntries(
+            run.files.flatMap((f, i) => (f.hooks?.length ? [[ran[i], f.hooks]] : [])),
+          ),
         })}\n`,
       );
     }
