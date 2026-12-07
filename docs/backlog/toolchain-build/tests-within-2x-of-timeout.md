@@ -39,8 +39,8 @@ that never got an event-loop turn (sync or microtask-only work) or excess in hoo
 hang guard, a group of its own. #577 fixed the companion-producer file (`:108`, `:128`, `:140`);
 `t3/near-timeout-rest` fixed `vite-like-dev.test.ts:63` (#600: the first test to preload the
 compiler chunk paid vite-node's transform of it, 2.7–5.0 s in CI, EPYC 7763 4.5 / 5.01 s; the
-chunk now loads natively, `vitest.workspace.ts`); **24 tests left** then (9 now: §Left). Method, timeout
-resolution per lane and caveats: #577's PR body.
+chunk now loads natively, `vitest.workspace.ts`); **24 tests left** then (8 now: §Left). Method,
+timeout resolution per lane and caveats: #577's PR body.
 
 Rule for a fix (manager, 2026-12-06): a row's budget is measured on samples that include the
 slowest VM class (EPYC 7763; each test job prints its CPU model since #577); a row over ≈ 1.7 s
@@ -61,12 +61,11 @@ the slowest.
 ### Vitest — between ½× and 1× of the timeout
 | test (file:line) | row | CI s | timeout s | max/timeout |
 |---|---|---|---|---|
-| `packages/isolate-guest/tests/embedder.test.ts` | console-log-values | 34.7 | 60 | 0.58 |
 | `tests/integration/runtime-smoke-child.test.ts:104` | keeps timeout primary and waits for exit after a timeout-pha | 2.5 | 5 | 0.50 |
 | `tests/integration/runtime-smoke-child.test.ts:100` | uses SIGKILL after the child ignores SIGTERM and rejects onl | 2.5 | 5 | 0.50 |
 
-(`url-legacy` guest row 60 s declared; `embedder` `console-log-values` pays the memoized sync
-`runCorpus()` for its describe, under `execFileSync`'s own 180 s, so the 60 s timer cannot fire.)
+(`url-legacy` guest row 60 s declared. #577's list also had `embedder` `console-log-values` at
+34.7 / 60 s: wrong bound, the row declares 240 s (`}, 240_000`), so it was 0.14 — off the list.)
 
 ### Playwright
 | test | lane | CI s | timeout s | max/timeout |
@@ -81,7 +80,7 @@ listed row is removing its input (goal I5).
 Dedup: no match in `docs/backlog`, the epic map, `traps.md` or ADR §Declined concepts
 (grep `dep-snapshot-companion`, `timeout`, `durations`, 2026-12-06).
 
-## After `t3/near-timeout-rows-2` — 9 tests left (7 rows)
+## After `t3/near-timeout-rows-2` — 8 tests left (6 rows)
 
 The tables above hold only what is left (#577's numbers); today's numbers and the next step: §Left.
 
@@ -101,9 +100,10 @@ The tables above hold only what is left (#577's numbers); today's numbers and th
   the timeout fires, and the row's process group (check-arch + its `spawnSync` depcruise) is
   killed after it (mutant: a hanging depcruise → `Test timed out in 10000ms`, no process left);
   budgets from 7763 maxima (3.0 → 10 s, 13.7 → 30 s, 19.1/19.8 → 40 s, 21.8 → 45 s, 52.6 → 110 s).
-  On 7763 after the change (2 jobs: queue candidate of #631 47783963750, PR run 47795806260):
-  `:390` 48.9 s / 110 (0.44), `:284` 22.0 / 45 (0.49), `:249` 19.7 / 40 (0.49), `:380` 18.3 / 40
-  (0.46), `:218` 13.0 / 30 (0.43), every other row ≤ 2.9 / 10 (0.29): none inside 2×.
+  On 7763 after the change, max of 3 jobs (queue candidate of #631 47783963750, PR runs
+  47795806260, 47801571347; lines as of today): `:441` 20.5 s / 40 (0.51), `:316` 22.5 / 45
+  (0.50), `:250` 18.9 / 40 (0.47), `:451` 50.6 / 110 (0.46), `:281` 13.4 / 30 (0.45), every other
+  row ≤ 3.0 / 10 (0.30): `:441` and `:316` at the edge of 2× — watched, not re-budgeted.
 - **The row's own work, inside 2× of 5 s**: `playground-legacy-catalog-migration.fault` `:2299`
   (5.8 s on 7763 → 12 s; the rows yield no macrotask turn: the budget guards a promise that never
   settles), `dep-snapshot` `:362` (4.5 s → 10 s).
@@ -120,9 +120,8 @@ The tables above hold only what is left (#577's numbers); today's numbers and th
 | `apps/landing/src/public-snippets.test.ts:48` | 7.3 / 5 s (2) | sync in-process `ts.createProgram` (the subject): the timer cannot fire inside it | a near-timeout follow-up: the compile in a child process, so the row's timeout guards it (manager assigns) |
 | `tests/integration/workbench-packed-consumer-contract.test.ts:177` | 14.8 / 5 s (3) | same: sync in-process type check of the packed consumer | same follow-up as `public-snippets` |
 | `packages/isolate-host/tests/url-legacy.test.ts` stack-edge-with-owner | 61.1 / 60 s (1; 8573C 44.6, 9V74 39.7) | still past its timeout after #621 | isolate-host tests' owner (#621's line) |
-| `packages/isolate-guest/tests/embedder.test.ts` console-log-values | 39.0 / 60 s (1), 0.65 | memoized sync `runCorpus()` (`execFileSync`, own 180 s) | isolate-host tests' owner (#621's line) |
 | `tests/integration/runtime-smoke-child.test.ts:100`, `:104` | 2.5 / 5 s (3) | the product's 2 s SIGTERM grace: 2.5 s on every class (wall time, not CPU); async, so its timeout guards | none: no VM class moves it |
 | `owner-shell-prettier-eslint.spec.ts:19` (light 2) | 219.2 / 420 s (3), 0.52; 9V45 147–150 | one install + format + lint of real CLIs | e2e lane owner (#618's line): inside 2× on 7763 |
 
-Checked on the way, outside 2× on 7763: `dep-snapshot.test.ts:327` (own 30 s; 3.3–5.8 s, ≤ 0.19)
-and `:201` (2.4 s of 5, 0.48).
+Left the list: `embedder` console-log-values (39.0 s on 7763 of its 240 s, 0.16; see the note
+under the tables above).
