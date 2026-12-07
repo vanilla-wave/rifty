@@ -403,20 +403,23 @@ describe('a worker lost with no culprit (ADR-0563 §6)', () => {
 
 describe('bounded worker memory (ADR-0563 §5)', () => {
   carrier(
-    'a worker left holding a big call’s memory is recycled, never kept warm above 512 MiB',
+    'a worker left holding a big call’s memory is recycled: it retires on its read over 256 MiB and ends',
     async () => {
       const { value } = await consumer(`
+      ${PRINTED}
       await runCode('1');
       const warm = children();
       const big = await runCode("const a = []; for (let i = 0; i < 8e6; i++) a.push({ i, s: 'k' + i }); console.log(a.length)", { memoryLimitMb: 1536, timeoutMs: 60000 });
-      await sleep(1000);
-      const rssKb = (pid) => { try { return Number(execFileSync('ps', ['-o', 'rss=', '-p', String(pid)], { encoding: 'utf8' }).trim()) || null; } catch { return null; } };
-      out({ warm, big, idleRssMb: children().map((p) => (rssKb(p) ?? 0) / 1024), next: await runCode('console.log(6 * 7)') });`);
-      const v = value as { warm: number[]; big: unknown; idleRssMb: number[]; next: unknown };
-      expect(v.warm).toHaveLength(1);
-      expect(v.big).toEqual({ stdout: '8000000\n', stderr: '', exitCode: 0 });
-      for (const mb of v.idleRssMb) expect(mb).toBeLessThanOrEqual(512);
-      expect(v.next).toEqual(NEXT);
+      // It left ~620 MiB resident (linux-x64): the worker's own read after the call is over the line,
+      // it sends retire and, no call on it, ends. No worker is kept warm.
+      await until(() => (frames().includes('retire:0') && !children().includes(warm[0]) ? true : undefined));
+      out({ warm: warm.length, big, left: children(), next: await runCode('console.log(6 * 7)') });`);
+      expect(value).toEqual({
+        warm: 1,
+        big: { stdout: '8000000\n', stderr: '', exitCode: 0 },
+        left: [],
+        next: NEXT,
+      });
     },
     120_000,
   );
