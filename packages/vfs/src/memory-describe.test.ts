@@ -3,9 +3,11 @@
  * entry. Oracle: the same walk by path (`readdirSync` / `statSync` / `readFileBytesSync`).
  */
 import { describe, expect, it } from 'vitest';
+import { MemoryBackend } from './memory-backend.ts';
 import { type MemoryNode, createMemoryFs } from './sync-mirror.ts';
 
 type Fs = ReturnType<typeof createMemoryFs>['fsSync'];
+type Method = (...a: unknown[]) => unknown;
 
 function byPath(fs: Fs): [MemoryNode, number][] {
   const out: [MemoryNode, number][] = [];
@@ -55,6 +57,32 @@ describe('MemoryFsSync.describe', () => {
     const { fsSync: fs } = createMemoryFs();
     expect(described(fs)).toEqual(byPath(fs));
     expect(described(fs)).toHaveLength(1);
+  });
+
+  it('reaches each node from its parent: no path-addressed backend call', () => {
+    const { fsSync: fs } = createMemoryFs();
+    fs.mkdirSync('/a/b/c', { recursive: true });
+    fs.writeFileSync('/a/b/c/f', new Uint8Array([1]));
+    fs.writeFileSync('/a/g', new Uint8Array([2]));
+    // Every MemoryBackend method takes a path; passed through, only counted.
+    const proto = MemoryBackend.prototype as unknown as Record<string, Method>;
+    const names = Object.getOwnPropertyNames(proto).filter(
+      (k) => k !== 'constructor' && typeof proto[k] === 'function',
+    );
+    const calls: Record<string, number> = {};
+    const originals = names.map((k) => [k, proto[k]] as const);
+    for (const [k, original] of originals)
+      proto[k] = function (this: unknown, ...a: unknown[]) {
+        calls[k] = (calls[k] ?? 0) + 1;
+        return (original as Method).apply(this, a);
+      };
+    try {
+      expect(described(fs)).toHaveLength(6);
+    } finally {
+      for (const [k, original] of originals) proto[k] = original as Method;
+    }
+    expect(names).toContain('resolve');
+    expect(calls).toEqual({});
   });
 
   it('a chain of 20 000 levels: every level, its depth, no recursion', () => {
