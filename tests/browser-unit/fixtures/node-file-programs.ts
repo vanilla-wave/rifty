@@ -52,6 +52,7 @@ import {
   nextTickNodeFilePrograms,
 } from './next-tick-order-programs.ts';
 import { workerErrorPrograms } from './worker-error-programs.ts';
+import { workerDataPrograms } from './worker-data-programs.ts';
 import { workerPostMessagePrograms } from './worker-post-message-programs.ts';
 import { workerSyncWaitPrograms } from './worker-sync-wait-programs.ts';
 
@@ -530,6 +531,7 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   ...nextTickCoiNodeFilePrograms,
   ...workerErrorPrograms,
   ...workerPostMessagePrograms,
+  ...workerDataPrograms,
   ...workerSyncWaitPrograms,
   {
     name: 'fs-write-shared-array-buffer-ownership',

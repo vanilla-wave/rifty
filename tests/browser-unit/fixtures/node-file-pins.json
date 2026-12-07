@@ -1389,6 +1389,15 @@
       "stdout": "parent NotImplementedError Not implemented: worker_threads.Worker.postMessage.transferList.MessagePort (a MessagePort in a kernel worker_threads transferList is not carried)\nparent got thread got after\nparent got thread NotImplementedError Not implemented: worker_threads.parentPort.postMessage.transferList.MessagePort (a MessagePort in a kernel worker_threads transferList is not carried)\nexit 0\n",
       "stderr": "",
       "exitCode": 0
+    },
+    "worker-data-structured-clone": "node",
+    "worker-data-shared-array-buffer": "node",
+    "worker-data-refusals": "node",
+    "worker-data-wasm": "node",
+    "worker-data-transfer-list": {
+      "stdout": "empty list constructed \nempty list thread b 2\nbuffer listed NotImplementedError NotImplementedError  \"Not implemented: worker_threads.Worker.transferList.ArrayBuffer (a kernel worker_threads constructor transferList is not carried)\" sender byteLength 4\nbuffer only in list NotImplementedError NotImplementedError  \"Not implemented: worker_threads.Worker.transferList.ArrayBuffer (a kernel worker_threads constructor transferList is not carried)\" sender byteLength 4\nport listed NotImplementedError NotImplementedError  \"Not implemented: worker_threads.Worker.transferList.MessagePort (a kernel worker_threads constructor transferList is not carried)\" \n",
+      "stderr": "",
+      "exitCode": 0
     }
   },
   "isolate": {
