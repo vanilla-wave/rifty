@@ -157,3 +157,55 @@ jobs:
           path: |
             playwright-report
             test-results
+
+  # The converted e2e specs' lock path (ADR-0586 §Presets): the gate's e2e lane stays live until
+  # real-vite replays a lock, so their lock replay is proven here. Specs whose install a lock
+  # changes; `@registry-lock-ceiling` (real-vite) drops via RIFTY_NIGHTLY=lock. Kill condition:
+  # backlog npm-client/shadow-pin-replay-bytes-cold-cache Q1 built → the lane flips, this job goes.
+  e2e-lock-chromium:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45 # >=2x this job's measured run; a hang never burns 6 h
+    env:
+      RIFTY_REGISTRY: lock
+      RIFTY_NIGHTLY: lock
+    steps:
+      # VM class (EPYC 9V45 / 9V74 / 7763, ≈ ×1.45 apart): a budget or duration traces to it
+      - name: CPU model
+        run: lscpu | grep 'Model name' || true
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.16.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - id: pw-version
+        run: |
+          echo "version=$(node -e "console.log(require('@playwright/test/package.json').version)")" >> "$GITHUB_OUTPUT"
+          echo "image=$ImageOS" >> "$GITHUB_OUTPUT"
+      - id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-${{ steps.pw-version.outputs.image }}-playwright-${{ steps.pw-version.outputs.version }}-chromium
+      - if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install --with-deps chromium
+      - run: >-
+          node tools/ci/run-shard.mjs e2e-registry-lock 1/1 pnpm exec playwright test
+          --project=chromium-heavy --project=chromium-light --workers=1 --retries=0
+          tests/e2e/cli-report.spec.ts tests/e2e/fullstack-demo.spec.ts
+          tests/e2e/generic-dev-server-lifecycle.spec.ts tests/e2e/hono-api.spec.ts
+          tests/e2e/http-close-command-drain.spec.ts tests/e2e/koa-api.spec.ts
+          tests/e2e/markdown-ssg.spec.ts tests/e2e/npm-lock-replay.spec.ts
+          tests/e2e/owner-shell-prettier-eslint.spec.ts tests/e2e/owner-shell-responsive.spec.ts
+          tests/e2e/preset-deep-link.spec.ts tests/e2e/preview-websocket-bridge.spec.ts
+          tests/e2e/socket-lab.spec.ts tests/e2e/vitest-run.spec.ts tests/e2e/webpack-dev-server.spec.ts
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-e2e-registry-lock
+          path: |
+            playwright-report
+            test-results

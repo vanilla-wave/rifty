@@ -17,52 +17,56 @@ import {
 // so `npm install` in the terminal proves BOTH that the deep-link applied
 // real-vite AND that autorun fired — i.e. without the deep-link wiring this page
 // would boot the default and never print `npm install` (the RED state).
-test('?preset=real-vite&autorun=1 cold-boots real-vite and auto-installs', async ({ page }) => {
-  test.setTimeout(180_000);
-  await page.goto(`/?preset=real-vite&autorun=1${presetLockQuery('real-vite')}`);
-  await page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, {
-    timeout: 20_000,
-  });
-  await expectTerminalContains(page, /npm install/u, 90_000);
-  // The tile identity, not just "some from-scratch Vite": the installer's own
-  // per-package line for React 19 and the issue-tracker dashboard in the preview.
-  await expectTerminalContains(page, /npm: \+ react@19\./u, 120_000);
-  await expectViteDevServerReady(page, 5174, 120_000);
-  await expect(
-    page.locator('.rf-livepill[data-state="running"]', { hasText: 'LIVE :5174' }),
-  ).toBeVisible({ timeout: 30_000 });
-  await expect(
-    page
-      .frameLocator('iframe[title="Preview port 5174"]')
-      .locator('.stat-card--total .stat-card__value'),
-  ).toHaveText('25', { timeout: 60_000 });
+test(
+  '?preset=real-vite&autorun=1 cold-boots real-vite and auto-installs',
+  { tag: '@registry-lock-ceiling' },
+  async ({ page }) => {
+    test.setTimeout(180_000);
+    await page.goto(`/?preset=real-vite&autorun=1${presetLockQuery('real-vite')}`);
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, {
+      timeout: 20_000,
+    });
+    await expectTerminalContains(page, /npm install/u, 90_000);
+    // The tile identity, not just "some from-scratch Vite": the installer's own
+    // per-package line for React 19 and the issue-tracker dashboard in the preview.
+    await expectTerminalContains(page, /npm: \+ react@19\./u, 120_000);
+    await expectViteDevServerReady(page, 5174, 120_000);
+    await expect(
+      page.locator('.rf-livepill[data-state="running"]', { hasText: 'LIVE :5174' }),
+    ).toBeVisible({ timeout: 30_000 });
+    await expect(
+      page
+        .frameLocator('iframe[title="Preview port 5174"]')
+        .locator('.stat-card--total .stat-card__value'),
+    ).toHaveText('25', { timeout: 60_000 });
 
-  await openShellTerminal(page);
-  await runTerminalLineSettled(page, 'git status --porcelain && echo STATUS_DONE', 60_000);
-  const statusOutput = await terminalBuffer(page);
-  const statusBlock = statusOutput.slice(statusOutput.lastIndexOf('git status --porcelain'));
-  expect(statusBlock).toContain('STATUS_DONE');
-  expect(statusBlock).not.toContain('package-lock.json');
-  expect(statusBlock).not.toMatch(/^\?\?/mu);
+    await openShellTerminal(page);
+    await runTerminalLineSettled(page, 'git status --porcelain && echo STATUS_DONE', 60_000);
+    const statusOutput = await terminalBuffer(page);
+    const statusBlock = statusOutput.slice(statusOutput.lastIndexOf('git status --porcelain'));
+    expect(statusBlock).toContain('STATUS_DONE');
+    expect(statusBlock).not.toContain('package-lock.json');
+    expect(statusBlock).not.toMatch(/^\?\?/mu);
 
-  const gitTab = page.getByRole('tab', { name: 'GIT', exact: true });
-  await gitTab.click();
-  await expect(gitTab).toHaveAttribute('aria-selected', 'true', { timeout: 30_000 });
-  const filesTab = page.getByRole('tab', { name: 'Files', exact: true });
-  await filesTab.click();
-  await expect(filesTab).toHaveAttribute('aria-selected', 'true', { timeout: 30_000 });
-  const packageLockRow = page.getByRole('treeitem', { name: /^package-lock\.json/u });
-  await expect(packageLockRow).toBeVisible();
-  await expect.poll(() => packageLockRow.getAttribute('data-git')).toBeNull();
+    const gitTab = page.getByRole('tab', { name: 'GIT', exact: true });
+    await gitTab.click();
+    await expect(gitTab).toHaveAttribute('aria-selected', 'true', { timeout: 30_000 });
+    const filesTab = page.getByRole('tab', { name: 'Files', exact: true });
+    await filesTab.click();
+    await expect(filesTab).toHaveAttribute('aria-selected', 'true', { timeout: 30_000 });
+    const packageLockRow = page.getByRole('treeitem', { name: /^package-lock\.json/u });
+    await expect(packageLockRow).toBeVisible();
+    await expect.poll(() => packageLockRow.getAttribute('data-git')).toBeNull();
 
-  await page.getByRole('treeitem', { name: 'package.json', exact: true }).click();
-  const packageJsonTab = page
-    .locator('[role="tablist"][aria-label="Open editors"] [role="tab"]')
-    .filter({ hasText: /^package\.json/u });
-  await expect(packageJsonTab).toBeVisible();
-  await expect(packageJsonTab).toHaveAttribute('aria-selected', 'true');
-  await expect(page.locator('.rf-toast[data-tone="error"]')).toHaveCount(0);
-});
+    await page.getByRole('treeitem', { name: 'package.json', exact: true }).click();
+    const packageJsonTab = page
+      .locator('[role="tablist"][aria-label="Open editors"] [role="tab"]')
+      .filter({ hasText: /^package\.json/u });
+    await expect(packageJsonTab).toBeVisible();
+    await expect(packageJsonTab).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('.rf-toast[data-tone="error"]')).toHaveCount(0);
+  },
+);
 
 // `&lock=` (ADR-0586): every refusal is a visible error and the starter does not
 // open — never a cold install instead. Row 1 is what a user typing `lock=` on the

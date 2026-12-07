@@ -22,13 +22,13 @@ const GUARDED =
 
 export function registryLaneEnv(mode: RegistryMode, env: NodeJS.ProcessEnv = process.env): void {
   env.RIFTY_REGISTRY ??= mode;
-  // a nightly job that lost either would replay the gate's locks or drop the tagged tests, green
-  if (
-    env.GITHUB_WORKFLOW === 'nightly' &&
-    (env.RIFTY_REGISTRY !== 'live' || env.RIFTY_NIGHTLY !== '1')
-  ) {
+  // a nightly job that lost either would replay the gate's locks or drop the tagged tests, green;
+  // the one lock job (`RIFTY_NIGHTLY=lock`) names both on purpose
+  const nightlyLive = env.RIFTY_REGISTRY === 'live' && env.RIFTY_NIGHTLY === '1';
+  const nightlyLock = env.RIFTY_REGISTRY === 'lock' && env.RIFTY_NIGHTLY === 'lock';
+  if (env.GITHUB_WORKFLOW === 'nightly' && !nightlyLive && !nightlyLock) {
     throw new Error(
-      `nightly workflow needs RIFTY_REGISTRY=live and RIFTY_NIGHTLY=1, got ${JSON.stringify(env.RIFTY_REGISTRY)} / ${JSON.stringify(env.RIFTY_NIGHTLY)}`,
+      `nightly workflow needs RIFTY_REGISTRY=live and RIFTY_NIGHTLY=1 (or both \`lock\`), got ${JSON.stringify(env.RIFTY_REGISTRY)} / ${JSON.stringify(env.RIFTY_NIGHTLY)}`,
     );
   }
   env.RIFTY_REGISTRY_REFUSALS ??= join(
@@ -54,9 +54,15 @@ export const REGISTRY_REPORTER = './tools/registry/src/lane-reporter.ts';
  * Tests whose subject is live resolution (ADR-0586 §What leaves): tagged `@registry-nightly`,
  * out of the gate; the nightly (`RIFTY_NIGHTLY=1`) runs them. `@registry-cold` (one test per
  * from-scratch preset) stays in the gate on its lock; the nightly greps it for the cold install.
+ * `@registry-lock-ceiling`: cannot replay a lock yet (ADR-0586 §Presets, backlog
+ * `npm-client/shadow-pin-replay-bytes-cold-cache` Q1); dropped only by the nightly lock job
+ * (`RIFTY_NIGHTLY=lock`), which proves the converted e2e specs' lock path until the lane flips.
  */
 export function registryNightlyGrepInvert(
   env: NodeJS.ProcessEnv = process.env,
 ): RegExp | undefined {
-  return env.RIFTY_NIGHTLY === '1' ? undefined : /@registry-nightly/;
+  if (env.RIFTY_NIGHTLY === '1') return undefined;
+  return env.RIFTY_NIGHTLY === 'lock'
+    ? /@registry-nightly|@registry-lock-ceiling/
+    : /@registry-nightly/;
 }
