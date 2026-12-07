@@ -55,10 +55,10 @@ with per-host pins (`node-file-pins.json`) for no-COI, COI and isolate — the
 no-COI/COI outcome is unprobed — and an `-e` row in
 `packages/isolate-host/tests/parity.test.ts`.
 
-2026-12-07 (`t3/fatal-queued-timer`): a timer no longer — a fatal sets the process ending (`beginFatal`) and the
+2026-12-07 (#635): a timer no longer — a fatal sets the process ending (`beginFatal`) and the
 timer host callback runs nothing then (Node's `listOnTimeout`), so the first shape is Node's (corpus
 `throw-in-timer-queued-exit-zero`; node-file `fatal-with-queued-*` stdout Node's on every host; parity
-`timers/fatal-queued-timer`). Left: a microtask or `nextTick` queued at the fatal (shapes 2 and the review's), and
+`timers/fatal-queued-timer`). Left, seen again in #635: a microtask or `nextTick` queued at the fatal (shapes 2 and the review's), and
 a timer due before an unhandled rejection is reported (shape 3: the report comes on a later turn,
 `late-unhandled-rejection-drain`).
 
