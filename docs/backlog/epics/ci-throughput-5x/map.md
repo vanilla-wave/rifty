@@ -179,6 +179,13 @@ image is a lane input; drift = a non-PR class).
   user's 2026-12-06 answer bounds the re-run to an open incident; it does not name this case.
   What may such a PR do? — owner: user — the user's answer.
 - Goal I2 clause 2 counts as non-PR evidence a red of another branch carrying the same change (a recreated branch) or a second PR breaking the same test (a freshness check): flake-sentry files such a PR-caused red as `flake:` (rules step 1 still fixes it first). Narrow the clause? — owner: user — the user's answer.
+  Evidence (sentry-housekeeping triage, 2026-12-07; filing is per failing id, each on its own
+  red elsewhere): narrowed to "another PR branch's red is no evidence", the sentry would not
+  have filed #593, #606–#609 (#588 and #605 each broke the same `pr-check.test.ts` rows by their
+  own diff), #567 (probe branches with one `ci.yml` edit), #566 (one test id spans every no-COI
+  case: PRs' own pin changes count for each other) and probably #568 (its evidence run aged out);
+  it would have lost #547, a real flake (fixed by #524) red on four independent PR branches and
+  never on `main`.
 - Admission of added/changed test files (K× runs, unanimous) — owner: agent —
   needed only if new-test flake incidents persist 14 days after 3 + 12.
 - Account-wide pool: other repos of the account share S, unmeasured — owner: agent
