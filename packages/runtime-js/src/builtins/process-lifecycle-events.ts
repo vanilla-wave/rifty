@@ -106,6 +106,8 @@ export interface NodeProcessExitHost {
  *   It joins the pool itself: hosts that print the report never reach `#terminate`.
  *   The first fatal's stays: a second uncaught error finds Node's process gone (`dispatch*`).
  * - `forgetFatal`: a new entry on a reused process is another program; its fatal is its first.
+ * - `callOffFatal`: a guest canceled the browser report of the error `beginFatal` began for
+ *   (ADR-0340: a canceled global error ends nothing) — the end is off, the `'exit'` already ran.
  * - `afterReport`: Node reads the status after its report, whose own guest code (a
  *   `prepareStackTrace` hook) may set it; what ran since the `'exit'` listeners may not.
  */
@@ -117,6 +119,8 @@ export class NodeProcessExit {
   #terminal: RiftyProcessExitSignal | null = null;
   /** `exitCode` as the fatal `'exit'` listeners left it; null before `beginFatal`. */
   #fatalExitCode: { readonly value: number | undefined } | null = null;
+  /** The error the begun fatal is for, and `exiting` before it (`callOffFatal`). */
+  #fatalFor: { readonly error: unknown; readonly exiting: boolean } | null = null;
 
   constructor(host: NodeProcessExitHost) {
     this.#host = host;
@@ -157,11 +161,18 @@ export class NodeProcessExit {
   /** Node `per_thread.js` `exit()`: the status is read after the listeners. */
   exit(hasCode: boolean, code: unknown): never {
     if (hasCode) this.#host.writeExitCode(code);
+    const wasExiting = this.#exiting;
     this.#exiting = true;
     if (this.#claimNodeExiting()) {
       // Node's pool has finished what was submitted before its 'exit' listeners run.
       completeSubmittedIo();
-      this.#host.process.emit('exit', this.#host.readExitCode() ?? 0);
+      try {
+        this.#host.process.emit('exit', this.#host.readExitCode() ?? 0);
+      } catch (error) {
+        // A throwing listener: Node never reaches `reallyExit`, the process lives on.
+        if (this.#terminal === null) this.#exiting = wasExiting;
+        throw error;
+      }
     }
     return this.#terminate(toUint8ExitCode(this.#host.readExitCode() ?? 0), undefined, true, true);
   }
@@ -182,9 +193,10 @@ export class NodeProcessExit {
   }
 
   /** No listener: Node sets `exitCode = 1` and emits `'exit'` 1 behind `_exiting`. */
-  beginFatal(): void {
+  beginFatal(error: unknown): void {
     // The first one's: Node's process is gone before a second uncaught error.
     if (this.#fatalExitCode !== null || this.#terminal !== null) return;
+    this.#fatalFor = { error, exiting: this.#exiting };
     this.#exiting = true;
     let claimed = false;
     try {
@@ -225,6 +237,15 @@ export class NodeProcessExit {
     this.#fatalExitCode = null;
   }
 
+  callOffFatal(error: unknown): void {
+    const begun = this.#fatalFor;
+    if (begun === null || this.#fatalExitCode === null || this.#terminal !== null) return;
+    if (!primordials.ObjectIs(begun.error, error)) return;
+    this.#exiting = begun.exiting;
+    this.#fatalExitCode = null;
+    this.#fatalFor = null;
+  }
+
   afterReport(report: () => void): number {
     const begun = this.#fatalExitCode !== null;
     if (begun) this.#host.writeExitCode(this.#fatalExitCode?.value);
@@ -252,6 +273,7 @@ export class NodeProcessExit {
     this.#nodeExiting = false;
     this.#terminal = null;
     this.#fatalExitCode = null;
+    this.#fatalFor = null;
   }
 
   /**
@@ -287,6 +309,7 @@ type NodeProcessExitLike = Pick<
   | 'fatalStatus'
   | 'afterReport'
   | 'forgetFatal'
+  | 'callOffFatal'
   | 'beginNatural'
   | 'terminateAsIs'
   | 'beginFatal'
@@ -402,6 +425,11 @@ export function readActiveProcessFatalStatus(): number {
   return typeof code === 'number' ? toUint8ExitCode(code) : 1;
 }
 
+/** A guest canceled `error`'s browser report (ADR-0340): the fatal begun for it ends nothing. */
+export function callOffNodeProcessFatal(error: unknown): void {
+  lifecycleTarget(undefined)?.exit.callOffFatal(error);
+}
+
 /** A new entry begins: a previous program's fatal is not this one's. */
 export function forgetNodeProcessFatal(): void {
   lifecycleTarget(undefined)?.exit.forgetFatal();
@@ -476,7 +504,7 @@ export function dispatchUncaughtException(
       throw signal;
     }
   }
-  active.exit.beginFatal();
+  active.exit.beginFatal(error);
   return { kind: 'unhandled', error };
 }
 

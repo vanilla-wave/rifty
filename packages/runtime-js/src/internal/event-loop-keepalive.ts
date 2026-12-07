@@ -16,6 +16,7 @@
 import { setKernelDrainHook, setKernelFatalStatusHook } from '@riftydev/kernel';
 import { projectFatalEvalRejection } from '../builtins/fatal-report.ts';
 import {
+  callOffNodeProcessFatal,
   dispatchUncaughtException,
   dispatchUnhandledRejection,
   isDrainOnlyNodeProcess,
@@ -32,6 +33,7 @@ const PromiseConstructorPrimordial = Promise;
 const promiseResolvePrimordial = Promise.resolve;
 const promiseThenPrimordial = Promise.prototype.then;
 const reflectApplyPrimordial = Reflect.apply;
+const queueHostMicrotask = globalThis.queueMicrotask.bind(globalThis);
 
 interface KeepaliveState {
   refCount: number;
@@ -523,6 +525,7 @@ interface RejectionTarget {
 interface ErrorEventLike {
   readonly error?: unknown;
   readonly message?: unknown;
+  readonly defaultPrevented?: boolean;
   preventDefault?(): void;
 }
 interface ErrorTarget {
@@ -587,7 +590,12 @@ export function installUnhandledErrorTrap(
         : typeof event.message === 'string'
           ? new Error(event.message)
           : new Error('Worker terminated by an uncaught error');
-    if (handleRealmUncaughtError(reason)) event.preventDefault?.();
+    if (handleRealmUncaughtError(reason)) return void event.preventDefault?.();
+    // The browser report ends the process, unless a guest listener after this one cancels it
+    // (ADR-0340): read once every listener ran, before the next task (a due timer, an immediate).
+    queueHostMicrotask(() => {
+      if (event.defaultPrevented === true) callOffNodeProcessFatal(reason);
+    });
   });
 }
 

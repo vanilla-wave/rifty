@@ -31,6 +31,12 @@ const invocations: readonly NodeCliEvalInvocation[] = [
     true,
   ),
   row('listener', `process.on('uncaughtException',e=>out('ue:'+e.message));${THROW}${QUEUED}`),
+  // An `exit()` that does not happen (its `'exit'` listener throws, a listener takes the error):
+  // the process lives on, the queued timer runs and a natural exit emits `'exit'` again.
+  row(
+    'exit-listener-throws',
+    `process.on('uncaughtException',e=>out('ue:'+e.message));let n=0;process.on('exit',c=>{out('exit:'+c);if(!n++)throw new Error('x')});setTimeout(()=>process.exit(0),1);${QUEUED}`,
+  ),
   row(
     'listener-exit',
     `process.on('uncaughtException',()=>{out('ue');process.exit(3)});${THROW}${QUEUED}`,

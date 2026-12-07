@@ -7,6 +7,7 @@ import {
   awaitDrain,
   handleRealmUncaughtError,
   handleRealmUnhandledRejection,
+  installUnhandledErrorTrap,
   resetKeepalive,
   takeUnhandledRejection,
 } from '../internal/event-loop-keepalive.ts';
@@ -14,6 +15,7 @@ import { installNodeProcessShim } from '../ipc/install-process.ts';
 import { setActiveNodeProcessBootstrap } from './process-bootstrap-identity.ts';
 import { dispatchUncaughtException, forgetNodeProcessFatal } from './process-lifecycle-events.ts';
 import { NodeProcess, resetNodeProcessExit } from './process.ts';
+import { setTimeout as riftySetTimeout } from './timers.ts';
 
 // ADR-0445 fault rows (observable-order): `exit()` re-entered from an `'exit'`
 // listener, or called again by a timer that listener scheduled (vitest's
@@ -400,4 +402,34 @@ describe('a second uncaught error after a fatal began (PR #486 round 6)', () => 
       setActiveNodeProcessBootstrap(null);
     }
   });
+});
+
+// ADR-0340 (#635 queue red; browser carrier `kernel-process-terminal-drain-real-worker.spec.ts`
+// "canceling a real Chromium Worker global error…"): rifty's realm trap begins the fatal before a
+// guest listener after it can cancel the report. A canceled report ends nothing: a timer due beside
+// the error still runs. Not canceled, or a later error canceled, the process is ending: it runs none.
+describe('a guest-canceled realm error report (ADR-0340)', () => {
+  type Trapped = Parameters<typeof installUnhandledErrorTrap>[0];
+  function realmError(realm: EventTarget, error: Error): void {
+    realm.dispatchEvent(Object.assign(new Event('error', { cancelable: true }), { error }));
+  }
+
+  for (const cancel of ['first', 'none', 'second'] as const) {
+    it(`cancel ${cancel}: a timer due beside it ${cancel === 'first' ? 'runs' : 'never runs'}`, async () => {
+      processWithControl();
+      const realm = new EventTarget();
+      installUnhandledErrorTrap(realm as unknown as Trapped);
+      const first = new Error('first');
+      realm.addEventListener('error', (event) => {
+        const own = (event as Event & { error?: unknown }).error === first;
+        if ((cancel === 'first') === own && cancel !== 'none') event.preventDefault();
+      });
+      const ran: string[] = [];
+      riftySetTimeout(() => ran.push('timer'), 1);
+      realmError(realm, first);
+      if (cancel === 'second') realmError(realm, new Error('second'));
+      await tick();
+      expect(ran).toEqual(cancel === 'first' ? ['timer'] : []);
+    });
+  }
 });
