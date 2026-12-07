@@ -109,6 +109,7 @@ export interface NodeProcessExitHost {
  * - `openReport`: the realm leaves an uncaught error's report to the browser, where a guest may
  *   cancel it (ADR-0340: a canceled global error ends nothing). The begun fatal is called off once
  *   its reports have all closed canceled and the first was its own error's — the `'exit'` already ran.
+ *   `standFatal`: a later error the dead process takes (`alreadyDead`) keeps it.
  * - `afterReport`: Node reads the status after its report, whose own guest code (a
  *   `prepareStackTrace` hook) may set it; what ran since the `'exit'` listeners may not.
  */
@@ -175,8 +176,9 @@ export class NodeProcessExit {
       try {
         this.#host.process.emit('exit', this.#host.readExitCode() ?? 0);
       } catch (error) {
-        // A throwing listener: Node never reaches `reallyExit`, the process lives on.
-        if (this.#terminal === null) this.#exiting = wasExiting;
+        // A throwing listener: Node never reaches `reallyExit`, the process lives on — unless the
+        // listener ended it otherwise (a nested `exit()`, a fatal it reported).
+        if (this.#terminal === null && this.#fatalExitCode === null) this.#exiting = wasExiting;
         throw error;
       }
     }
@@ -242,6 +244,10 @@ export class NodeProcessExit {
   forgetFatal(): void {
     this.#fatalExitCode = null;
     this.#fatalFor = null;
+  }
+
+  standFatal(): void {
+    if (this.#fatalFor !== null) this.#fatalFor.stands = true;
   }
 
   openReport(error: unknown): (canceled: boolean) => void {
@@ -325,6 +331,7 @@ type NodeProcessExitLike = Pick<
   | 'afterReport'
   | 'forgetFatal'
   | 'openReport'
+  | 'standFatal'
   | 'beginNatural'
   | 'terminateAsIs'
   | 'beginFatal'
@@ -442,7 +449,8 @@ export function readActiveProcessFatalStatus(): number {
 
 /**
  * `error`'s report is left to the browser: a guest listener after rifty's may cancel it (ADR-0340).
- * Read once every listener ran, before the next task (a due timer, an immediate).
+ * Read in a microtask: Chromium and Firefox run it once the dispatch is over, before the next task
+ * (probe, #635: `eventPhase` 0, `defaultPrevented` final, before a due timer).
  */
 export function leaveNodeProcessFatalReport(error: unknown, canceled: () => boolean): void {
   const close = lifecycleTarget(undefined)?.exit.openReport(error);
@@ -490,10 +498,13 @@ function lifecycleTarget(
 /**
  * The first fatal has ended the process for Node, and a drain-only host ends it with its drain. One
  * with a control port ends it with a terminal alone, so a throw inside the first report (a throwing
- * `stack` getter) is delivered there.
+ * `stack` getter) is delivered there. A later error taken here makes the fatal stand: no cancel of
+ * its own report calls it off.
  */
 function alreadyDead(exit: NodeProcessExitLike): boolean {
-  return exit.fatalStatus !== null && !exit.hasExitControl;
+  if (exit.fatalStatus === null || exit.hasExitControl) return false;
+  exit.standFatal();
+  return true;
 }
 
 /**

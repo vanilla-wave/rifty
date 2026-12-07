@@ -55,9 +55,10 @@ Compat: no row names either path's guest-cancel behavior (`process.md`); add a
 Worker global error…"): what the run does next, probed (COI kernel Worker, a file-less source entry): rifty's
 trap begins the fatal before the guest listener runs — the guest's listener sees `'exit'` 1 already emitted,
 `exitCode` 1, `_exiting` true. #635's ending-process timer gate then dropped the timer the program awaited
-(Worker never closed). Now a canceled report calls off the fatal begun for that error (`callOffFatal`, read
-in a microtask after every listener, before the next task): later timers and immediates run; unit rows
-`process-exit-lifecycle.test.ts` "a guest-canceled realm error report". Left: the early `'exit'` 1,
+(Worker never closed). Now the fatal is called off once every report of it closed canceled and the first was
+its own error's (`openReport`, read in a microtask: Chromium and Firefox run it after the dispatch, before
+the next task); a later error a dead drain-only process takes keeps it (`standFatal`). Later timers and
+immediates run; unit rows `process-exit-lifecycle.test.ts` "a guest-canceled realm error report". Left: the early `'exit'` 1,
 `exitCode` 1 and `_exiting` (a later `nextTick` dropped; a natural exit emits `'exit'` again).
 
 ## Question

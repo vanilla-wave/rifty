@@ -407,8 +407,8 @@ describe('a second uncaught error after a fatal began (PR #486 round 6)', () => 
 // ADR-0340 (#635 queue red; browser carrier `kernel-process-terminal-drain-real-worker.spec.ts`
 // "canceling a real Chromium Worker global error…"): rifty's realm trap begins the fatal before a
 // guest listener after it can cancel the report. A canceled report ends nothing: a timer due beside
-// the error still runs. Any report of that fatal left uncanceled ends it: the timer runs never — a
-// later report canceled (the same value thrown again too) revives nothing (#635 fix review).
+// the error still runs. Any report of that fatal left uncanceled, or a later error a dead drain-only
+// process takes, ends it: the timer runs never (#635 fix review rounds 1–2).
 describe('a guest-canceled realm error report (ADR-0340)', () => {
   type Trapped = Parameters<typeof installUnhandledErrorTrap>[0];
   const a = new Error('a');
@@ -448,23 +448,55 @@ describe('a guest-canceled realm error report (ADR-0340)', () => {
       false,
     ],
   ];
-  for (const [label, reports, runs] of rows) {
-    it(`${label}: a timer due beside it ${runs ? 'runs' : 'never runs'}`, async () => {
-      processWithControl();
-      const realm = new EventTarget();
-      installUnhandledErrorTrap(realm as unknown as Trapped);
-      let seen = 0;
-      realm.addEventListener('error', (event) => {
-        if (reports[seen++]?.[1] === true) event.preventDefault();
-      });
-      const ran: string[] = [];
-      riftySetTimeout(() => ran.push('timer'), 1);
-      // One checkpoint: every report is dispatched before the first one's check runs.
-      for (const [error] of reports) {
-        realm.dispatchEvent(Object.assign(new Event('error', { cancelable: true }), { error }));
-      }
-      await tick();
-      expect(ran).toEqual(runs ? ['timer'] : []);
+  const fixtures = {
+    'control port': () => void processWithControl(),
+    'drain-only': () => setActiveNodeProcessBootstrap(new NodeProcess()),
+  };
+
+  afterEach(() => {
+    setActiveNodeProcessBootstrap(null);
+  });
+
+  function trappedRealm(cancels: readonly boolean[]): EventTarget {
+    const realm = new EventTarget();
+    installUnhandledErrorTrap(realm as unknown as Trapped);
+    let seen = 0;
+    realm.addEventListener('error', (event) => {
+      if (cancels[seen++] === true) event.preventDefault();
     });
+    return realm;
   }
+
+  function report(realm: EventTarget, error: unknown): void {
+    realm.dispatchEvent(Object.assign(new Event('error', { cancelable: true }), { error }));
+  }
+
+  for (const [host, setUp] of Object.entries(fixtures)) {
+    for (const [label, reports, runs] of rows) {
+      it(`${host}, ${label}: a timer due beside it ${runs ? 'runs' : 'never runs'}`, async () => {
+        setUp();
+        const realm = trappedRealm(reports.map(([, cancel]) => cancel));
+        const ran: string[] = [];
+        riftySetTimeout(() => ran.push('timer'), 1);
+        // One checkpoint: every report is dispatched before the first one's check runs.
+        for (const [error] of reports) report(realm, error);
+        await tick();
+        expect(ran).toEqual(runs ? ['timer'] : []);
+      });
+    }
+  }
+
+  it("an exit() whose 'exit' listener reported a fatal, then threw: the fatal stands", async () => {
+    const { process } = processWithControl();
+    const realm = trappedRealm([false]);
+    process.on('exit', () => {
+      report(realm, new Error('inner'));
+      throw new Error('outer');
+    });
+    const ran: string[] = [];
+    riftySetTimeout(() => ran.push('timer'), 1);
+    expect(() => process.exit(0)).toThrow('outer');
+    await tick();
+    expect(ran).toEqual([]);
+  });
 });
