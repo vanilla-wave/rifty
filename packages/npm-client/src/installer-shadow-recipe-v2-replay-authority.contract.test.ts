@@ -647,6 +647,7 @@ async function expectReplayFailureBeforePublication(
   label: string,
   expectedCacheGets: readonly string[],
   reason = 'shadow-trace-drift',
+  expectedTarballReads: readonly string[] = [],
 ): Promise<unknown> {
   const vfs = new MemoryVfs();
   const lockBefore = await seedProject(vfs, fixture, lock);
@@ -674,7 +675,7 @@ async function expectReplayFailureBeforePublication(
   const error = outcome.status === 'rejected' ? outcome.error : undefined;
   expect.soft(replayError(error), `${label}: rejection`).toEqual({ code: 'EBROKENLOCK', reason });
   expect.soft(registry.packumentReads, `${label}: packuments`).toEqual([]);
-  expect.soft(registry.tarballReads, `${label}: tarballs`).toEqual([]);
+  expect.soft(registry.tarballReads, `${label}: tarballs`).toEqual(expectedTarballReads);
   expect.soft(cache.gets, `${label}: cache gets`).toEqual(expectedCacheGets);
   expect.soft(cache.puts, `${label}: cache puts`).toEqual([]);
   expect.soft(reports, `${label}: reports`).toEqual([]);
@@ -1132,7 +1133,7 @@ describe('shadow recipe v2 replay authority', () => {
       (['missing', 'corrupt'] as const).map((fault) => ({ scope, fault })),
     ),
   )(
-    '[fault: poisoned-cache / observable-order] rejects $scope $fault pinned parent bytes without registry fallback',
+    '[fault: poisoned-cache / observable-order] rejects $scope $fault pinned parent bytes: no packument; missing bytes tried once at the lock `resolved`',
     async ({ scope, fault }) => {
       const fixture = await replayFixture(scope);
       expect(() =>
@@ -1155,13 +1156,15 @@ describe('shadow recipe v2 replay authority', () => {
         fixture.expectedCacheGets,
         // A cold cache is not lock drift: its own reason and a cause/exit text (ADR-0547).
         fault === 'missing' ? 'shadow-replay-cache-miss' : 'shadow-trace-drift',
+        // Cold: the recorded tarball is fetched (ADR-0547 2026-12-07); this registry refuses it.
+        fault === 'missing' ? [fixture.acquisition.resolved] : [],
       );
       if (fault === 'missing') {
         const substitute = `${fixture.acquisition.name}@${fixture.acquisition.version}`;
         expect((error as Error).message).toBe(
           [
             `EBROKENLOCK: package-lock.json installs lightningcss@1.32.0 from its substitute ${substitute} (shadow recipe ${LIGHTNING_RECIPE.id}), but the tarball cache holds no intact copy of it.`,
-            'Lockfile replay takes substitutes only from that cache and never downloads them, so this lockfile cannot be reinstalled exactly here.',
+            `Downloading it from ${fixture.acquisition.resolved} failed (offline replay read registry tarball ${fixture.acquisition.resolved}), so this lockfile cannot be reinstalled exactly here.`,
             'To install anyway, delete package-lock.json and run install again: it re-resolves through the registry, and installed versions may change.',
           ].join(' '),
         );

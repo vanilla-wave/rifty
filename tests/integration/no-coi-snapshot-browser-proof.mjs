@@ -186,7 +186,11 @@ export async function provePackedNoCoiSnapshots(
   });
 }
 
-/** Cold cache after frozen apply: the text each reader gets, and its exit run their way (ADR-0547). */
+/**
+ * Cold cache after frozen apply (ADR-0547 2026-12-07): install over the lock fetches exactly the
+ * substitute tarball the lock records, no metadata, lock unchanged. When the registry cannot serve
+ * it: the text each reader gets, and its exit run their way.
+ */
 async function proveColdFrozenInstall(context, boot, invoke, descriptor, registryOrigin, replay) {
   assert(registryOrigin, 'frozen cold-install proof needs the packed registry');
   const registryRequests = [];
@@ -201,13 +205,46 @@ async function proveColdFrozenInstall(context, boot, invoke, descriptor, registr
     await invoke(page, 'apply', descriptor);
     return page;
   };
-  let page = await fresh('packed-sdk-cold-install-frozen');
-  const lock = JSON.parse(await invoke(page, 'read', '/package-lock.json')).packages;
+  // Registry reachable: terminal and SDK each reinstall the lock exactly.
+  let page = await fresh('packed-sdk-cold-install-fetch-frozen');
+  const lockText = await invoke(page, 'read', '/package-lock.json');
+  const lock = JSON.parse(lockText).packages;
   const trigger = lock['node_modules/esbuild'];
-  const substitute = `esbuild-wasm@${lock['node_modules/esbuild-wasm'].version}`;
+  const substituteEntry = lock['node_modules/esbuild-wasm'];
+  const substitute = `esbuild-wasm@${substituteEntry.version}`;
+  const tarball = `/esbuild-wasm-${substituteEntry.version}.tgz`;
+  const installed = await invoke(page, 'terminal', 'npm install');
+  assert.equal(installed.exitCode, 0, installed.stderr);
+  assert.deepEqual(
+    substituteRequests().map((url) => url.endsWith(tarball)),
+    [true],
+    'exactly the recorded substitute tarball, no packument',
+  );
+  assert.equal(await invoke(page, 'read', '/package-lock.json'), lockText, 'lock unchanged');
+  await invoke(page, 'dispose');
+  await page.close();
+  registryRequests.length = 0;
+  page = await fresh('packed-sdk-cold-install-fetch-sdk-frozen');
+  assert.deepEqual(await invoke(page, 'install', registryOrigin), { ok: true });
+  assert.deepEqual(
+    substituteRequests().map((url) => url.endsWith(tarball)),
+    [true],
+  );
+  assert.equal(await invoke(page, 'read', '/package-lock.json'), lockText, 'lock unchanged');
+  await invoke(page, 'dispose');
+  await page.close();
+  // Registry cannot serve the substitute (seam: its next two tarball requests answer 404).
+  let refusals = 2;
+  await context.route(
+    (url) => url.href.startsWith(registryOrigin) && url.pathname.endsWith(tarball),
+    (route) =>
+      refusals-- > 0 ? route.fulfill({ status: 404, body: 'not found' }) : route.continue(),
+  );
+  registryRequests.length = 0;
+  page = await fresh('packed-sdk-cold-install-frozen');
   const text = [
     `EBROKENLOCK: package-lock.json installs esbuild@${trigger.version} from its substitute ${substitute} (shadow recipe ${trigger.riftyShadowRecipe}), but the tarball cache holds no intact copy of it.`,
-    'Lockfile replay takes substitutes only from that cache and never downloads them, so this lockfile cannot be reinstalled exactly here.',
+    `Downloading it from ${substituteEntry.resolved} failed (Failed to fetch tarball: 404), so this lockfile cannot be reinstalled exactly here.`,
     'To install anyway, delete package-lock.json and run install again: it re-resolves through the registry, and installed versions may change.',
   ].join(' ');
   const terminal = await invoke(page, 'terminal', 'npm install');
@@ -215,9 +252,10 @@ async function proveColdFrozenInstall(context, boot, invoke, descriptor, registr
   assert.equal(terminal.stderr, `npm: ${text}\n`);
   const sdk = await invoke(page, 'install', registryOrigin);
   assert.deepEqual(sdk, { ok: false, message: text });
-  assert.deepEqual(substituteRequests(), [], 'substitute bytes are never downloaded');
+  assert.equal(refusals, 0, 'both refusals came from the one recorded fetch each');
   // SDK exit, as the host runs it.
   await invoke(page, 'remove', '/package-lock.json');
+  registryRequests.length = 0;
   assert.deepEqual(await invoke(page, 'install', registryOrigin), { ok: true });
   assert(
     substituteRequests().length > 0,
@@ -239,14 +277,18 @@ async function proveColdFrozenInstall(context, boot, invoke, descriptor, registr
   // ADR-0547 §Consequences: on an unchanged project the replay-profile snapshot restores the exact install.
   registryRequests.length = 0;
   page = await fresh('packed-sdk-cold-install-replay-frozen');
-  const lockText = await invoke(page, 'read', '/package-lock.json');
   await invoke(page, 'apply', replay);
   assert.deepEqual(await invoke(page, 'install', registryOrigin), { ok: true });
   assert.equal(await invoke(page, 'read', '/package-lock.json'), lockText, 'exact reinstall');
   assert.deepEqual(substituteRequests(), [], 'exact reinstall reads the replay cache');
   await invoke(page, 'dispose');
   await page.close();
-  console.log(`Frozen cold-cache install, terminal stderr: ${terminal.stderr.trimEnd()}`);
+  console.log(
+    'Frozen cold-cache install, registry reachable: terminal and SDK reinstalled the lock, one substitute tarball each, lock unchanged',
+  );
+  console.log(
+    `Frozen cold-cache install, registry refusing: terminal stderr: ${terminal.stderr.trimEnd()}`,
+  );
   console.log(`Frozen cold-cache install, toolchain.install rejection: ${sdk.message}`);
   console.log(
     'Frozen cold-cache exits: SDK rm lock + toolchain.install and terminal rm lock + npm install re-resolved; unchanged project + replay snapshot exact',

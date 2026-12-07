@@ -1676,13 +1676,10 @@ describe('sass-embedded acquisition/cache failure publication', () => {
       cache.seed(target);
       cache.clearLedger();
       const result = await installFixture(seeded, vfs, registry, cache, reports);
+      // Missing bytes are fetched by the lock's `resolved`, the substitute too (ADR-0547 2026-12-07); this registry refuses.
       expect
         .soft(registry.reads)
-        .toEqual(
-          packageName === SASS_SOURCE || kind === 'corrupt'
-            ? []
-            : [`tarball:${target.manifest.dist.tarball}`],
-        );
+        .toEqual(kind === 'corrupt' ? [] : [`tarball:${target.manifest.dist.tarball}`]);
       await expectExactMaterialization(seeded, vfs, result, registry, cache, reports);
     },
   );
@@ -1809,4 +1806,287 @@ describe('sass-embedded facade/bin VFS fault publication', () => {
       await expectExactMaterialization(fixture, vfs, result, registry, cache, reports);
     },
   );
+});
+
+/** The lock bytes a seeded install wrote, laid into a fresh project (fresh browser storage). */
+async function lockedProject(seeded: SeededInstall, lockBytes = seeded.lockBytes) {
+  const vfs = await project();
+  await vfs.writeFile(`${ROOT}/package-lock.json`, lockBytes);
+  return vfs;
+}
+
+/** Seeded cache minus the substitute (`substitute`), or nothing at all (`empty`). */
+function coldCache(seeded: SeededInstall, cold: 'substitute' | 'empty'): LedgerTarballCache {
+  const cache = cold === 'empty' ? new LedgerTarballCache() : seeded.cache.clone();
+  cache.delete(officialSource(seeded.entries));
+  cache.clearLedger();
+  return cache;
+}
+
+const LOCK = `${ROOT}/package-lock.json`;
+const SASS_LOCKED = `${SASS_TRIGGER}@${SASS_TRIGGER_VERSION}`;
+const SASS_SUBSTITUTE = `${SASS_SOURCE}@${SASS_SOURCE_VERSION}`;
+const coldRefusal = (cause: string) =>
+  [
+    `EBROKENLOCK: package-lock.json installs ${SASS_LOCKED} from its substitute ${SASS_SUBSTITUTE} (shadow recipe ${SASS_RECIPE_ID}), but the tarball cache holds no intact copy of it.`,
+    `${cause}, so this lockfile cannot be reinstalled exactly here.`,
+    'To install anyway, delete package-lock.json and run install again: it re-resolves through the registry, and installed versions may change.',
+  ].join(' ');
+
+describe('sass-embedded lock replay on a cold cache fetches the recorded acquisition (ADR-0547 2026-12-07)', () => {
+  it.each(
+    (['root', 'nested'] as const).flatMap((scope) =>
+      (['substitute', 'empty'] as const).map((cold) => ({ scope, cold })),
+    ),
+  )(
+    '$scope, cache cold ($cold): installs exactly with 0 packuments, the lock tarballs only, lock byte-identical',
+    async ({ scope, cold }) => {
+      requireSassRecipe();
+      const seeded = await seed(scope);
+      const cache = coldCache(seeded, cold);
+      const registry = new SassFixtureRegistry(seeded.entries);
+      const vfs = await lockedProject(seeded);
+      const reports: string[] = [];
+      const result = await installFixture(seeded, vfs, registry, cache, reports);
+
+      expect.soft(registry.packumentReads, 'no metadata on replay').toEqual([]);
+      exactMultiset(
+        registry.tarballReads,
+        cold === 'substitute'
+          ? [SASS_SOURCE_URL]
+          : seeded.entries.map(({ manifest }) => manifest.dist.tarball),
+        'tarballs: exactly what the lock records',
+      );
+      expect.soft(cache.puts).toContain(cacheEvent(officialSource(seeded.entries)));
+      expect.soft(await vfs.readFile(LOCK), 'lock byte-identical').toEqual(seeded.lockBytes);
+      await expectExactMaterialization(seeded, vfs, result, registry, cache, reports);
+    },
+  );
+
+  it('a foreign `resolved` is fetched the same way for the substitute and for an ordinary pin (one origin rule for every lock pin)', async () => {
+    requireSassRecipe();
+    const seeded = await seed('root');
+    const mirror = (url: string) =>
+      url.replace('https://registry.npmjs.org/', 'https://mirror.invalid/');
+    const moved = new Set([SASS_SOURCE, 'immutable']);
+    const entries = seeded.entries.map((entry) =>
+      moved.has(entry.manifest.name)
+        ? {
+            ...entry,
+            manifest: {
+              ...entry.manifest,
+              dist: { ...entry.manifest.dist, tarball: mirror(entry.manifest.dist.tarball) },
+            },
+          }
+        : entry,
+    );
+    const lock = structuredClone(seeded.result.lockfile);
+    for (const name of moved) {
+      const entry = lock.packages[`node_modules/${name}`];
+      if (!entry?.resolved) throw new Error(`${name} lock entry has no resolved`);
+      entry.resolved = mirror(entry.resolved);
+    }
+    const acquisition = traceAcquisition(lock);
+    acquisition.resolved = mirror(acquisition.resolved as string);
+    const lockBytes = new TextEncoder().encode(`${JSON.stringify(lock, null, 2)}\n`);
+    const cache = coldCache(seeded, 'substitute');
+    cache.delete(requiredEntry(seeded.entries, 'immutable'));
+    const registry = new SassFixtureRegistry(entries);
+    const vfs = await lockedProject(seeded, lockBytes);
+    await installFixture(seeded, vfs, registry, cache, []);
+
+    expect.soft(registry.packumentReads).toEqual([]);
+    exactMultiset(
+      registry.tarballReads,
+      [
+        mirror(SASS_SOURCE_URL),
+        mirror(requiredEntry(seeded.entries, 'immutable').manifest.dist.tarball),
+      ],
+      'both pins fetched from the lock origin',
+    );
+    expect.soft(await vfs.readFile(LOCK)).toEqual(lockBytes);
+    await expectCompleteTree(seeded, vfs, 'foreign resolved');
+  });
+
+  it.each(['corrupt', 'partial'] as const)(
+    '[fault: corrupt-input / poisoned-cache] registry answers other bytes ($kind): EINTEGRITY naming pin and substitute, nothing cached or published, exact on retry',
+    async (kind) => {
+      requireSassRecipe();
+      const seeded = await seed('root');
+      const cache = coldCache(seeded, 'substitute');
+      const registry = new SassFixtureRegistry(seeded.entries, { kind, packageName: SASS_SOURCE });
+      const vfs = await lockedProject(seeded);
+      const reports: string[] = [];
+      const first = await settled(installFixture(seeded, vfs, registry, cache, reports));
+
+      expect.soft(first.kind).toBe('rejected');
+      const error = first.kind === 'rejected' ? first.error : undefined;
+      expect.soft(errorRecord(error)).toMatchObject({
+        code: 'EINTEGRITY',
+        packageName: SASS_SOURCE,
+        expected: SASS_SOURCE_INTEGRITY,
+      });
+      expect
+        .soft((error as Error | undefined)?.message)
+        .toContain(
+          `${SASS_SUBSTITUTE} (substitute of ${SASS_LOCKED}, shadow recipe ${SASS_RECIPE_ID})`,
+        );
+      expect.soft(cache.puts.filter((key) => key.startsWith(`${SASS_SUBSTITUTE} `))).toEqual([]);
+      await expectNoNewPublication(vfs, seeded, reports, seeded.lockBytes);
+
+      const result = await installFixture(seeded, vfs, registry, cache, reports);
+      await expectExactMaterialization(seeded, vfs, result, registry, cache, reports);
+    },
+  );
+
+  it('[fault: torn-state] the fetch fails midway: EBROKENLOCK names the pin, the url and the cause; nothing cached or published; exact on retry', async () => {
+    requireSassRecipe();
+    const seeded = await seed('root');
+    const cache = coldCache(seeded, 'substitute');
+    const failure = new Error('tarball stalled after 20000 ms');
+    const registry = new SassFixtureRegistry(seeded.entries, {
+      kind: 'throw',
+      packageName: SASS_SOURCE,
+      error: failure,
+    });
+    const vfs = await lockedProject(seeded);
+    const reports: string[] = [];
+    const first = await settled(installFixture(seeded, vfs, registry, cache, reports));
+
+    expect.soft(first.kind).toBe('rejected');
+    const error = first.kind === 'rejected' ? first.error : undefined;
+    expect.soft(errorRecord(error)).toMatchObject({
+      code: 'EBROKENLOCK',
+      reason: 'shadow-replay-cache-miss',
+      packageName: SASS_SOURCE,
+    });
+    expect.soft((error as Error | undefined)?.cause).toBe(failure);
+    expect
+      .soft((error as Error | undefined)?.message)
+      .toBe(coldRefusal(`Downloading it from ${SASS_SOURCE_URL} failed (${failure.message})`));
+    expect.soft(cache.puts.filter((key) => key.startsWith(`${SASS_SUBSTITUTE} `))).toEqual([]);
+    await expectNoNewPublication(vfs, seeded, reports, seeded.lockBytes);
+
+    const result = await installFixture(seeded, vfs, registry, cache, reports);
+    await expectExactMaterialization(seeded, vfs, result, registry, cache, reports);
+  });
+
+  it('[fault: observable-order] an abort during a parked substitute fetch leaves nothing cached or published', async () => {
+    requireSassRecipe();
+    const seeded = await seed('root');
+    const cache = coldCache(seeded, 'substitute');
+    const reached = deferred<void>();
+    const release = deferred<void>();
+    const registry = new SassFixtureRegistry(seeded.entries, {
+      kind: 'stall',
+      packageName: SASS_SOURCE,
+      reached: reached.resolve,
+      release: release.promise,
+    });
+    const vfs = await lockedProject(seeded);
+    const reports: string[] = [];
+    const controller = new AbortController();
+    const reason = new Error('abort the parked substitute fetch');
+    const installing = installFixture(seeded, vfs, registry, cache, reports, controller.signal);
+    await reached.promise;
+    controller.abort(reason);
+    release.resolve();
+    const aborted = await settled(installing);
+    expect.soft(aborted.kind === 'rejected' ? aborted.error : undefined).toBe(reason);
+    expect.soft(cache.puts.filter((key) => key.startsWith(`${SASS_SUBSTITUTE} `))).toEqual([]);
+    await expectNoNewPublication(vfs, seeded, reports, seeded.lockBytes);
+  });
+
+  it("no registry configured: today's refusal, its cause stated, its exit unchanged; nothing requested", async () => {
+    requireSassRecipe();
+    const seeded = await seed('root');
+    const cache = coldCache(seeded, 'substitute');
+    const vfs = await lockedProject(seeded);
+    const reports: string[] = [];
+    const outcome = await settled(
+      install(
+        'sass-contract',
+        '1.0.0',
+        { ...seeded.dependencies },
+        {
+          vfs,
+          cwd: ROOT,
+          tarballCache: cache,
+          onSubstitution: (line) => reports.push(line),
+        },
+      ),
+    );
+    const error = outcome.kind === 'rejected' ? outcome.error : undefined;
+    expect.soft(errorRecord(error)).toMatchObject({
+      code: 'EBROKENLOCK',
+      reason: 'shadow-replay-cache-miss',
+    });
+    expect
+      .soft((error as Error | undefined)?.message)
+      .toBe(coldRefusal('No registry is configured to download it from'));
+    expect.soft(cache.puts).toEqual([]);
+    await expectNoNewPublication(vfs, seeded, reports, seeded.lockBytes);
+  });
+
+  it('[fault: concurrency] two installs needing the same substitute at once both install exactly from one verified entry', async () => {
+    requireSassRecipe();
+    const seeded = await seed('root');
+    const cache = coldCache(seeded, 'substitute');
+    const both = deferred<void>();
+    let parked = 0;
+    class BarrierRegistry extends SassFixtureRegistry {
+      override async getTarball(url: string): Promise<Uint8Array> {
+        if (url === SASS_SOURCE_URL && ++parked === 2) both.resolve();
+        if (url === SASS_SOURCE_URL) await both.promise;
+        return await super.getTarball(url);
+      }
+    }
+    const registry = new BarrierRegistry(seeded.entries);
+    const runs = await Promise.all(
+      [0, 1].map(async () => {
+        const vfs = await lockedProject(seeded);
+        const result = await installFixture(seeded, vfs, registry, cache, []);
+        return { vfs, result };
+      }),
+    );
+    expect.soft(registry.tarballReads).toEqual([SASS_SOURCE_URL, SASS_SOURCE_URL]);
+    for (const { vfs } of runs) {
+      expect.soft(await vfs.readFile(LOCK)).toEqual(seeded.lockBytes);
+      await expectCompleteTree(seeded, vfs, 'concurrent install');
+    }
+    const source = officialSource(seeded.entries);
+    expect(await cache.get(SASS_SOURCE, SASS_SOURCE_VERSION, SASS_SOURCE_INTEGRITY)).toEqual(
+      source.tarball,
+    );
+  });
+
+  it('[fault: torn-state] an entry another writer puts between the cache check and the fetch: the fetch still verifies, the stored bytes are the verified ones', async () => {
+    requireSassRecipe();
+    const seeded = await seed('root');
+    const source = officialSource(seeded.entries);
+    class LateWriterCache extends LedgerTarballCache {
+      #raced = false;
+      override async get(name: string, version: string, integrity: string) {
+        const bytes = await super.get(name, version, integrity);
+        if (name === SASS_SOURCE && bytes === null && !this.#raced) {
+          this.#raced = true;
+          this.seed(source);
+        }
+        return bytes;
+      }
+    }
+    const cache = new LateWriterCache();
+    for (const entry of seeded.entries) {
+      if (entry !== source) cache.seed(entry);
+    }
+    const registry = new SassFixtureRegistry(seeded.entries);
+    const vfs = await lockedProject(seeded);
+    await installFixture(seeded, vfs, registry, cache, []);
+    expect.soft(registry.tarballReads).toEqual([SASS_SOURCE_URL]);
+    expect(await cache.get(SASS_SOURCE, SASS_SOURCE_VERSION, SASS_SOURCE_INTEGRITY)).toEqual(
+      source.tarball,
+    );
+    expect.soft(await vfs.readFile(LOCK)).toEqual(seeded.lockBytes);
+    await expectCompleteTree(seeded, vfs, 'late writer');
+  });
 });

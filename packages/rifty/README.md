@@ -199,11 +199,12 @@ await sandbox.toolchain.applySnapshot({
 The producer's `profile: 'frozen'` omits replay archives while retaining prepared
 Vite/esbuild dependencies: use the installed tree as is. Apply, saved open and explicit
 reapply use the same APIs; frozen neither writes nor purges the shared replay cache. Update
-the Workbench producer/copied Worker before using v5. Frozen promises no reinstall: on a
-cold shared cache with the lockfile kept, Vite 7.3.6's substituted `esbuild` makes
-`toolchain.install` reject with:
+the Workbench producer/copied Worker before using v5. Frozen promises no offline reinstall: on a
+cold shared cache with the lockfile kept, install fetches each substituted pin's tarball exactly as
+the lockfile records it (integrity checked, no metadata, lockfile unchanged). When the registry
+cannot serve it (here a 404), Vite 7.3.6's substituted `esbuild` makes `toolchain.install` reject with:
 
-> EBROKENLOCK: package-lock.json installs esbuild@0.28.0 from its substitute esbuild-wasm@0.28.0 (shadow recipe rifty.shadow-substitution.esbuild.v2), but the tarball cache holds no intact copy of it. Lockfile replay takes substitutes only from that cache and never downloads them, so this lockfile cannot be reinstalled exactly here. To install anyway, delete package-lock.json and run install again: it re-resolves through the registry, and installed versions may change.
+> EBROKENLOCK: package-lock.json installs esbuild@0.28.0 from its substitute esbuild-wasm@0.28.0 (shadow recipe rifty.shadow-substitution.esbuild.v2), but the tarball cache holds no intact copy of it. Downloading it from https://registry.npmjs.org/esbuild-wasm/-/esbuild-wasm-0.28.0.tgz failed (Failed to fetch tarball: 404), so this lockfile cannot be reinstalled exactly here. To install anyway, delete package-lock.json and run install again: it re-resolves through the registry, and installed versions may change.
 
 A project-command `npm install` prints the same text prefixed `npm: `. The exact-reinstall
 route: ADR-0547 §Consequences.

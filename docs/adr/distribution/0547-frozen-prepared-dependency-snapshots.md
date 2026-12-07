@@ -76,6 +76,21 @@ byte-exact from the replay cache (`no-coi-frozen-vite-install.contract.test.ts`,
 packed Chromium proof); a `package.json` edit or a whitespace-only lock change
 conflicts, and `force` reverts the `package.json` edit (the same vitest file).
 The refusal text names only the lockless exit.
+2026-12-07 — superseded for a reachable registry (§Decisions 2026-12-07): a lock-replayed
+substituted pin on a cold cache fetches the tarball its lock acquisition records. Rows, cold cache +
+live registry, before → after (carriers `no-coi-frozen-vite-install.contract.test.ts`,
+`no-coi-frozen-install.contract.test.ts`, packed Chromium `no-coi-snapshot-browser-proof.mjs`,
+`services/eddy/tests/client-roundtrip.test.ts`): Vite 7.3.6 install over the lock `EBROKENLOCK` →
+installs, 12 tarballs (11 + esbuild-wasm by its recorded `resolved`), 0 packuments, lock
+byte-identical; `npm install esbuild` → installs (one `esbuild-wasm` packument: the named root is
+a request, ADR-0361), one substitute tarball; adding `ms` → installs (`ms` packument + tarball);
+LightningCSS install over the lock → installs fetching only its recorded tarball; naming the
+substituted root, deleting the lock, replay snapshot / warm cache (0 substitute fetches) and the
+PR #426 host route: unchanged (#426 is no longer the only exact route). Eddy-staged lock whose cache
+lost the substitute → fetches it from the registry. The refusal remains when no registry is
+configured or the download fails (its cause sentence: `No registry is configured to download it
+from` / `Downloading it from <resolved> failed (<cause>)`, `cause` attached), same code, reason
+and exit; other bytes → `EINTEGRITY` naming pin and substitute, nothing cached.
 
 ## Decisions
 
@@ -108,3 +123,13 @@ The refusal text names only the lockless exit.
   invalid replay-cache integrity` texts (non-verifying caches, malformed lock
   integrity) are unchanged. Lock-preserving network route stays `owner: user`
   (`docs/backlog/npm-client/shadow-pin-replay-bytes-cold-cache.md`).
+- 2026-12-07 — Q1 of `backlog/npm-client/shadow-pin-replay-bytes-cold-cache` decided (b),
+  narrowly: the user delegated it to the program manager («если нет — выбери сам»). On a cold cache
+  a lock-replayed substituted pin may fetch exactly the tarball its lock acquisition records
+  (name, version, `resolved`, integrity checked before any cache/tree write) through the same
+  transport and origin handling as every lock pin — no metadata read, no re-resolution, no version
+  change, lock not rewritten. Real npm in the same state downloads by `resolved` and verifies
+  integrity (`docs/backlog/npm-client/reference/npm-11-cold-cache-lock-replay-probe-output.json`,
+  npm 11.21.3). Trade-off: replay is no longer offline for substituted pins on a cold cache; with no
+  registry configured the old refusal stands. No origin rule of its own: whoever writes the lock
+  already chooses the installed code, and an ordinary pin of the same lock reaches any origin.

@@ -13,7 +13,11 @@ import {
   builtinRecipeById,
   canReprojectShadowRecipe,
 } from '@riftydev/shadow-registry/internal';
-import type { FetchAndUnpackCtx, FetchAndUnpackResult } from '../../fetch-and-unpack.ts';
+import {
+  type FetchAndUnpackCtx,
+  type FetchAndUnpackResult,
+  verifyAndCache,
+} from '../../fetch-and-unpack.ts';
 import type { ResolvedPin } from '../../installer-walk.ts';
 import type { Lockfile, NormalizedResolvedPackage } from '../../linker.ts';
 import type { PackageBin } from '../../package-bin.ts';
@@ -234,13 +238,19 @@ interface ShadowReplayCacheMiss {
   readonly locked: string;
   readonly substitute: string;
   readonly recipeId: string;
+  /** Why the lock's recorded tarball could not be downloaded instead. */
+  readonly cause: string;
 }
 
 /** Facts of errors minted here, so the installer can restate them for an Eddy-staged lock. */
 const shadowReplayCacheMisses = new WeakMap<Error, ShadowReplayCacheMiss>();
 
-function shadowReplayCacheMissError(miss: ShadowReplayCacheMiss, message: string): Error {
-  const error = Object.assign(new Error(message), {
+function shadowReplayCacheMissError(
+  miss: ShadowReplayCacheMiss,
+  message: string,
+  cause: unknown,
+): Error {
+  const error = Object.assign(new Error(message, cause === undefined ? {} : { cause }), {
     code: 'EBROKENLOCK' as const,
     packageName: miss.packageName,
     reason: 'shadow-replay-cache-miss' as const,
@@ -249,28 +259,29 @@ function shadowReplayCacheMissError(miss: ShadowReplayCacheMiss, message: string
   return error;
 }
 
-const REPLAY_TAKES_CACHE_ONLY =
-  'Lockfile replay takes substitutes only from that cache and never downloads them';
-
-/** Cold cache, not a broken lock: names the pin, why it is not fetched, and the reader's exit. */
+/** Cold cache and no download: names the pin, why its recorded tarball was not fetched, and the reader's exit. */
 function missingShadowReplayBytes(
   pin: ResolvedPin,
   shadow: NonNullable<ResolvedPin['shadow']>,
   source: { readonly name: string; readonly version: string },
+  cause: string,
+  error?: unknown,
 ): Error {
   const miss = {
     packageName: pin.name,
     locked: `${shadow.trigger.name}@${shadow.trigger.version}`,
     substitute: `${source.name}@${source.version}`,
     recipeId: shadow.recipe.id,
+    cause,
   };
   return shadowReplayCacheMissError(
     miss,
     [
       `EBROKENLOCK: package-lock.json installs ${miss.locked} from its substitute ${miss.substitute} (shadow recipe ${miss.recipeId}), but the tarball cache holds no intact copy of it.`,
-      `${REPLAY_TAKES_CACHE_ONLY}, so this lockfile cannot be reinstalled exactly here.`,
+      `${cause}, so this lockfile cannot be reinstalled exactly here.`,
       'To install anyway, delete package-lock.json and run install again: it re-resolves through the registry, and installed versions may change.',
     ].join(' '),
+    error,
   );
 }
 
@@ -283,9 +294,60 @@ export function eddyShadowReplayCacheMiss(error: unknown): Error | null {
     miss,
     [
       `EBROKENLOCK: the lockfile Eddy resolved installs ${miss.locked} from its substitute ${miss.substitute} (shadow recipe ${miss.recipeId}), but the tarball cache lost its intact copy after Eddy seeded it.`,
-      `${REPLAY_TAKES_CACHE_ONLY}. No project file was written; run install again to seed the cache from Eddy again.`,
+      `${miss.cause}. No project file was written; run install again to seed the cache from Eddy again.`,
     ].join(' '),
+    error.cause,
   );
+}
+
+/**
+ * Cold cache: exactly the tarball the lock's acquisition records, through the
+ * transport every lock pin uses — no metadata, no re-resolution, integrity
+ * checked before anything is cached (ADR-0547 2026-12-07).
+ */
+async function fetchRecordedAcquisition(
+  pin: ResolvedPin,
+  shadow: NonNullable<ResolvedPin['shadow']>,
+  integrity: string,
+  fetchCtx: FetchAndUnpackCtx,
+): Promise<FetchAndUnpackResult> {
+  const acquisition = shadow.acquisition;
+  if (acquisition.kind !== 'registry') throw new TypeError('registry shadow acquisition expected');
+  if (fetchCtx.registryUnavailable === true) {
+    throw missingShadowReplayBytes(
+      pin,
+      shadow,
+      acquisition,
+      'No registry is configured to download it from',
+    );
+  }
+  let bytes: Uint8Array;
+  try {
+    bytes = await fetchCtx.getTarball(acquisition.resolved);
+  } catch (error) {
+    throwIfAborted(fetchCtx.signal);
+    const reason = error instanceof Error ? error.message : String(error);
+    throw missingShadowReplayBytes(
+      pin,
+      shadow,
+      acquisition,
+      `Downloading it from ${acquisition.resolved} failed (${reason})`,
+      error,
+    );
+  }
+  throwIfAborted(fetchCtx.signal);
+  try {
+    const { name, version, resolved } = acquisition;
+    return await verifyAndCache({ name, version, resolved, integrity }, bytes, fetchCtx);
+  } catch (error) {
+    if ((error as { code?: unknown }).code === 'EINTEGRITY' && error instanceof Error) {
+      error.message = error.message.replace(
+        `${acquisition.name}@${acquisition.version}`,
+        `${acquisition.name}@${acquisition.version} (substitute of ${shadow.trigger.name}@${shadow.trigger.version}, shadow recipe ${shadow.recipe.id})`,
+      );
+    }
+    throw error;
+  }
 }
 
 export async function readRegistryShadowReplayCache(
@@ -305,7 +367,7 @@ export async function readRegistryShadowReplayCache(
   }
   const bytes = await fetchCtx.cache.get(acquisition.name, acquisition.version, integrity);
   throwIfAborted(fetchCtx.signal);
-  if (bytes === null) throw missingShadowReplayBytes(pin, shadow, acquisition);
+  if (bytes === null) return await fetchRecordedAcquisition(pin, shadow, integrity, fetchCtx);
   const actual = await computeIntegrity(bytes, algorithm);
   throwIfAborted(fetchCtx.signal);
   if (actual !== integrity) {

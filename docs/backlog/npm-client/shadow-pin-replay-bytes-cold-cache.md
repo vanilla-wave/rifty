@@ -67,31 +67,28 @@ cannot use rifty-written locks for trees with registry shadow acquisitions,
 so they use npm-written locks and keep 4 packuments live
 (`tools/registry/metadata-allowlist.json`).
 
-## Question
+## Question 1 — decided 2026-12-07: (b), narrowly
 
-1. **owner: user** — should a lock-replayed shadow pin ever acquire its
-   source from a connected registry on a cold cache, keeping the lock's exact
-   pin? Today's registry routes (none preserve the lock for Vite 7): ADR-0547
-   §Consequences. This changes observable
-   install scope and the replay-integrity authority (ADR-0346/0361); it is the
-   user's call, not a direction this draft proposes.
-   Options, one decision:
-   (a) no — today's rule stands: lock provenance stays authoritative with
-   zero registry reads on replay (ADR-0361 «Lockfile provenance stays
-   authoritative… zero registry reads»; ADR-0346: a registry fallback
-   «overturns ADR-0335's provenance boundary»; offline replay kept, ADR-0543).
-   Cost: the plain-lock path above stays `EBROKENLOCK`; CI keeps npm-written
-   locks and the 4-name live allowlist.
-   (b) yes, narrowly — replay may fetch only the tarball the lock's acquisition
-   records (name, version, resolved, integrity checked), no metadata. Cost:
-   replay is no longer offline for substituted pins on a cold cache.
-   Inference, not measured: (b) would let CI use rifty-written locks and empty
-   the allowlist (seeded-cache replays ask 0 packuments).
+The user delegated it to the program manager («если нет — выбери сам»), who chose
+(b): on a cold cache a lock-replayed substituted pin fetches exactly the tarball its
+lock acquisition records — name, version, `resolved`, integrity checked before any
+cache/tree write — through the transport and origin handling every lock pin uses; no
+metadata read, no re-resolution, no version change, lock not rewritten. No registry
+configured or a failed download keeps `EBROKENLOCK` (`shadow-replay-cache-miss`) with
+its cause and the lockless exit. Real npm 11 in the same state: tarball by `resolved`,
+0 packuments, lock unchanged (`reference/npm-11-cold-cache-lock-replay-probe.mjs`).
+Built and carried: ADR-0547 §Decisions/§Consequences 2026-12-07 (amends ADR-0346/0361).
 
-Owner: npm-client. Trigger: a user scenario that installs after a frozen
-snapshot or on a cold cache with shadow pins (a committed rifty lock on fresh
-browser storage, inferred from the clean-VFS probe 2026-12-06) (agent adding a package in a
-frozen-prepared editor), or a support report of this error.
+## Remaining (CI-throughput PR 2)
+
+Not built here: CI lock lanes (ADR-0586) switch the trees with registry shadow
+acquisitions to rifty-written locks; lane start prefetches the substitute tarballs
+those locks record (their `rifty.shadowSubstitutions` acquisitions, not only
+`packages` entries); `tools/registry/metadata-allowlist.json` empties (its kill
+condition); `real-vite`'s rifty-written preset lock replays and the e2e lane flips
+to `lock`, releasing the five `@registry-lock-ceiling` tests (ADR-0586 §Presets).
+
+Owner: npm-client (decision), toolchain-build (PR 2).
 
 Observed 2026-12-07 (CI-throughput PR D, e2e lane): the `real-vite` preset's
 rifty-written gate lock (`tests/e2e/fixtures/preset-locks/real-vite/`) fails
