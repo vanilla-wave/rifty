@@ -27,8 +27,9 @@ Since #592 the lane installs from the committed lock `tests/registry-locks/bu-vi
 | 146193292355 | 12-06 | main push, shard 4 | teardown-fault build |
 | 146329038345 | 12-07 | merge-group candidate of #601, shard 6 (EPYC 9V45) | first expected-failure build |
 
-Rate on gating runs since the merge queue (2026-12-06 19:22Z): 1 (146329038345) in 26; 146193292355 is the
-main push run created 17:33Z, before it.
+Rate since the merge queue (2026-12-06 19:22Z): 1 (146329038345) in 16 completed `merge_group` runs
+to 2026-12-07 (push runs skip browser-unit); 146193292355 is the main push run created 17:33Z,
+before it.
 
 ## Where it stops (traces of the two newest jobs)
 
@@ -37,12 +38,13 @@ A build runs three kernel realms: the `vite` process and rolldown's two WASI thr
 been spawned, then that thread realm stopped mid-boot and the `vite` realm made no further module
 request or output (the traces carry no other signal from it):
 
-- 146193292355: the thread realm loaded its static graph and never requested the lazy QuickJS chunk
-  — it never got its init, which Chromium delivers to a starting nested Worker only through the
-  parent's thread.
-- 146329038345: the thread realm froze mid-graph of `node-entry-bootstrap` with 10 module requests
-  never answered (`-1`), then 297 s of silence — the shape a blocked or terminated Worker leaves
-  (standalone Chromium probe, 2026-12-07).
+- 146193292355: the thread realm's last requests are its runtime-wasi static graph; it never
+  requested the lazy QuickJS chunk the other two realms fetched ~170 ms after that point; 0 requests
+  pending. Fits a realm that never got its init (Chromium delivers it to a starting nested Worker
+  only through the parent's thread) and one that got it and blocked before the chunk.
+- 146329038345: the `node-entry-bootstrap` graph stops with 10 module requests never answered
+  (`-1`), then 297 s of silence. Fits a blocked or terminated Worker (standalone Chromium probe,
+  2026-12-07) and a dev server that stopped answering (the job log has no server output).
 
 The traces cannot tell apart: the `vite` realm's thread is blocked; it ended and the command never
 settled; it is alive, terminated the starting thread (a standalone probe of a live parent's
@@ -66,11 +68,12 @@ is not needed by `vite`, so this is not shown to be #565.
 
 ## Hypotheses, ranked
 
-0. Test harness, not product: Playwright auto-attaches every nested Worker paused
-   (`Target.setAutoAttach` `waitForDebuggerOnStart`, playwright-core 1.60) and resumes it over CDP;
-   both reds stop as a nested Worker starts. The route ruling above enabled interception on that same
-   attach path, so it does not clear it. Falsify: the hang shape on a page Playwright does not attach
-   to, or a snapshot showing the stuck Worker resumed and loading.
+0. Test harness, not product: Playwright attaches every nested Worker over CDP (paused start,
+   `Target.setAutoAttach` `waitForDebuggerOnStart`, plus a Network session; playwright-core 1.60),
+   or the Vite dev server stalls. Both traces show the stuck Worker resumed and loading modules, so a
+   Worker left paused does not fit; the per-Worker CDP session and a server stall are not excluded
+   (the route ruling above changed that same session). Falsify: the hang on a page Playwright does
+   not attach to, or a pending module URL that answers when fetched again.
 1. `vite`'s `process.exit(1)` while its second thread realm is starting: the exit/settle path does
    not complete (near `kernel/nested-worker-notice-drop-residuals`). After PR #614 an explicit
    `exit()` blocks in `Atomics.wait` until terminated, so a `vite` realm that called it does not
@@ -85,7 +88,9 @@ is not needed by `vite`, so this is not shown to be #565.
 The spec attaches `hang-snapshot-<build>-*.json` when a build is still running 60 s in
 (`tests/browser-unit/fixtures/hang-snapshot.ts`): Worker births/closes and requests in flight
 (`base`), then per realm two reads — `realm-<n>-alive` (no import: did a task run there) and
-`realm-<n>` (its process table, hidden threads, ending state; needs a dynamic `import()`). Reading:
+`realm-<n>` (its process table, hidden threads, ending state; needs a dynamic `import()`); the
+`owner-health` read adds the command in flight: its output so far and which of `exitCode`, `exited`,
+`close` settled (did `vite` print its error, did the exit reach the terminal). Reading:
 
 - No `-alive` file, or one carrying `evaluateError` "…closed" (the context closing at the 300 s
   timeout rejects the read): no task ran there — its thread is blocked, OR the Worker never finished
@@ -93,7 +98,9 @@ The spec attaches `hang-snapshot-<build>-*.json` when a build is still running 6
   match its URL in `base.pendingRequests`), OR it was terminated but is still listed
   (`docs/process/traps.md` nested-worker-notice-drop), OR (after #614) it called `exit()`.
 - `-alive` present, `realm-<n>` missing: the realm runs tasks; the `import()` did not finish.
-- The read is a task in the stuck realm and may release a lost wake: a `[hang-snapshot #565]` line
-  in a green job's log is an occurrence too — grep green runs for it.
+- The read is a task in the stuck realm and may release a lost wake, so a build that settles after
+  the snapshot fired prints `[hang-snapshot #565] <build> settled <ms>` and a GitHub `::warning::`,
+  and carries a `hang-snapshot-565` annotation: an occurrence even on a green row (or merely a
+  build slower than 60 s — the settle time tells which).
 
 Probe run 47736570014 (6 jobs, this spec repeated, once) is the first read.

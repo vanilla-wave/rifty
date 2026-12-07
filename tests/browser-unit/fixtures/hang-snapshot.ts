@@ -4,7 +4,7 @@ import { sealedWorkbenchFixtureUrl } from '../fixtures.ts';
 /**
  * #565 diagnostics: a command still running past `afterMs` gets one snapshot of the page's
  * kernel realms attached to the test. It captures, never judges: the row's verdict stays
- * with its own budget. Reads only what the dev-served realms already hold (no `src/` hook).
+ * with its own budget (a read may still release a lost wake: a late settle is reported). Reads only what the dev-served realms already hold (no `src/` hook).
  * Reading the files: `docs/backlog/playground/vite-build-rolldown-wasi-hang.md` §Observability.
  */
 
@@ -127,7 +127,10 @@ function readRealmsAsTheyAnswer(
       () =>
         page.evaluate(async (fixtureUrl) => {
           const fixture = await import(/* @vite-ignore */ fixtureUrl);
-          return { health: fixture.currentWorkbench().health.snapshot() };
+          return {
+            health: fixture.currentWorkbench().health.snapshot(),
+            lineInFlight: fixture.currentLineInFlight(),
+          };
         }, sealedWorkbenchFixtureUrl),
     ],
   ];
@@ -177,7 +180,8 @@ export function hangSnapshot(
 
 /**
  * Run `command`; if it is still running after `afterMs`, attach `hang-snapshot-<label>-base.json`
- * and `hang-snapshot-<label>-realm-<n>[-alive].json` per read as it settles (also printed). The
+ * and `hang-snapshot-<label>-realm-<n>[-alive].json` per read as it settles (also printed); a
+ * command settling after that is reported (stdout, GitHub `::warning::`, annotation). The
  * command's own outcome is returned unchanged.
  */
 export async function withHangSnapshot<T>(
@@ -196,14 +200,26 @@ export async function withHangSnapshot<T>(
       .attach(`hang-snapshot-${label}-${name}.json`, { body, contentType: 'application/json' })
       .catch(() => {});
   };
+  let fired = false;
   const watchdog = setTimeout(() => {
+    fired = true;
     const workers = page.workers();
     attach('base', hangSnapshot(activity, workers, label, startedAt));
     readRealmsAsTheyAnswer(page, workers, attach, startedAt);
   }, afterMs);
+  let outcome = 'threw';
   try {
-    return await command();
+    const result = await command();
+    outcome = 'returned';
+    return result;
   } finally {
     clearTimeout(watchdog);
+    if (fired) {
+      const settled = `${label} ${outcome} ${String(Date.now() - startedAt)} ms after start, snapshot at ${String(afterMs)} ms`;
+      process.stdout.write(
+        `[hang-snapshot #565] ${label} settled\n::warning title=#565 hang snapshot::${settled}\n`,
+      );
+      info.annotations.push({ type: 'hang-snapshot-565', description: settled });
+    }
   }
 }
