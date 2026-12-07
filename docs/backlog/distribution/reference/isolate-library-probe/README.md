@@ -109,8 +109,8 @@ route / of the empty file on the same state; Node max RSS MiB; files compared.
 | `pdf.cjs` pdf-lib@1.17.1 | canonical: standard font, text, rectangle, PNG, metadata | = Node | 785 / 120 | 60 / 55 | 66 | 1 |
 | `pdf-esm.mjs` pdf-lib@1.17.1 | canonical as `.mjs` | stop D1 | 570 / 110 | — / 55 | 68 | 1 |
 | `pdf-fonts.cjs` pdf-lib@1.17.1 | 14 standard fonts, Roboto TTF via fontkit (subset, full), widths, WinAnsi refusal | = Node | 1114 / 310 | 79 / 63 | 106 | 1 |
-| `pdf-forms.cjs` pdf-lib@1.17.1 | load a form, fill text/checkbox/dropdown, `updateFieldAppearances`, flatten; create radio/option list | stop U1 | 911 / 150 | — / 55 | 72 | 2 |
-| `pdf-forms-save.cjs` pdf-lib@1.17.1 | load a form, `setText`, `check()`, `save()` | stop U1 | 742 / 120 | — / 55 | 66 | 1 |
+| `pdf-forms.cjs` pdf-lib@1.17.1 | load a form, fill text/checkbox/dropdown, `updateFieldAppearances`, flatten; create radio/option list | = Node (fixed by PR #619, re-run; main run: stop U1) | 789 / 130 | 60 / 55 | 73 | 2 |
+| `pdf-forms-save.cjs` pdf-lib@1.17.1 | load a form, `setText`, `check()`, `save()` | = Node (fixed by PR #619, re-run; main run: stop U1) | 702 / 120 | 60 / 55 | 66 | 1 |
 | `pdf-images.cjs` pdf-lib@1.17.1 | `embedPng` (RGB, alpha), `embedJpg`, opacity, rotation, lines, ellipse, SVG path | = Node | 721 / 110 | 60 / 55 | 65 | 1 |
 | `pdf-jpg-pooled.cjs` pdf-lib@1.17.1 | `embedJpg(fs.readFileSync(f))` of a small JPEG read after another small file | **silent** S1 | 1032 / 100 | — / 55 | 62 | 1 |
 | `pdf-modify.cjs` pdf-lib@1.17.1 | load, draw on a page, insert/remove/rotate, `copyPages` merge, `embedPage`, attachment, metadata, no object streams, `saveAsBase64` | = Node | 751 / 150 | 60 / 55 | 71 | 2 |
@@ -147,8 +147,9 @@ route / of the empty file on the same state; Node max RSS MiB; files compared.
 | `sheetjs-read.cjs` xlsx@0.18.5 | `readFile` (dates, formulas), `sheet_to_json`/`_formulae`/`_csv`, merges | = Node | 586 / 130 | 54 / 37 | 79 | 1 |
 | `sheetjs-write.cjs` xlsx@0.18.5 | `writeFile` xlsx from AOA/JSON with a formula; `write` xls, ods, csv | = Node | 625 / 140 | 54 / 37 | 80 | 4 |
 
-Totals: 52 routes (5 `diag*` files apart) — 39 `= Node`, 1 silent, 0 hang, 12 loud stops (2
-undeclared, 10 declared). Every `= Node` route's main output passes `verify` on both sides (`xlsx-stream-read` writes no
+Totals: 52 routes (5 `diag*` files apart) — 41 `= Node`, 1 silent, 0 hang, 10 loud stops (all
+declared). Main run: 39 `= Node`, 12 loud (2 undeclared: U1, fixed by PR #619 since, its two routes
+re-run). Every `= Node` route's main output passes `verify` on both sides (`xlsx-stream-read` writes no
 file: stdout only). Comparison tightened after the main run (PR #617 cross-review: `diff-ids` had
 numbered ids per part, so a reference broken across parts compared equal; CRCs of secondary ZIPs
 and of nested packages were not checked; `equal` did not require step 7): the routes that change
@@ -183,22 +184,21 @@ colors a chart series past `chartColors` with `Math.random` — seeded in `pptx-
 
 **Hang / false success**: none.
 
-**Undeclared loud**
+**Undeclared loud** — U1, fixed by PR #619 after the main run
 
-- **U1** `pdf-forms`, `pdf-forms-save` — Repro (`gen/diag-function-identity.cjs`): `a.js`
-  `module.exports = [Function];`, `main.js` `console.log(require('./a')[0] === Function)`: Node
-  `true`, guest `false` (exit 0 — silent as a repro, loud through pdf-lib). pdf-lib 1.17.1 asserts appearance providers with `[Function]`
-  across modules (`PDFTextField.js:709` → `validators.js:102`): `TypeError: Right-hand side of
-  'instanceof' is not an object` on every form fill that saves (`setText` + `save()`) and on
-  `updateFieldAppearances` (both measured; `flatten`, which updates appearances first, read from
-  source); reading fields works; creating a field and saving throws too, `save({
-  updateFieldAppearances: false })` writes Node's PDF (both measured in the PR #617 cross-review).
-  Cause: each CJS module's `Function`
-  is its own import-routing proxy (`cjs.ts:1777`, `:1805`; `function-import-routing.ts:61`, ADR-0171);
-  stopped there (not checked: ESM modules, browser hosts — same loader by source). New:
-  `runtime-js/cjs-routed-function-identity-per-module`; compat `modules.md` row added (❌). Side
-  observation: `Function === globalThis.Function` as a module's only `Function` use throws
-  `module-loader.cjs-global-function-assignment` whose message says the module *assigns* it.
+- **U1** `pdf-forms`, `pdf-forms-save` — main run (`5dbf7d077`): stop. Repro
+  (`gen/diag-function-identity.cjs`): `a.js` `module.exports = [Function];`, `main.js`
+  `console.log(require('./a')[0] === Function)`: Node `true`, guest `false`; pdf-lib 1.17.1 asserts
+  appearance providers with `[Function]` across modules (`PDFTextField.js:709` → `validators.js:102`):
+  `TypeError: Right-hand side of 'instanceof' is not an object` on every form fill that saves. Cause:
+  each CJS module's `Function` was its own import-routing proxy (ADR-0171). PR #619 made one
+  `Function` per realm across modules (ADR-0171 §Corrections 2026-12-07). Re-run after merging main
+  `7b59d368b` (`results-routes.json`, states 16–17, `results[].note`): `pdf-forms`, `pdf-forms-save`
+  `= Node`; `diag-function-identity` differs from Node only in `read globalThis.Function`
+  (`NotImplementedError('module-loader.cjs-global-function-assignment')`, Node `true`) — the declared
+  ceiling, owner `runtime-js/function-host-constructor-identity` (with
+  `runtime-js/function-constructor-passed-import-base` and `runtime-js/function-routed-construct-new-target`
+  for #619's other declared ceilings; compat `modules.md` §Known limitations).
 
 **Declared loud**
 
@@ -220,10 +220,6 @@ colors a chart series past `chartColors` with `Math.random` — seeded in `pptx-
 - **D5** `xlsx-browser` — exceljs's browser bundle needs `crypto.subtle` at `require`. Compat
   ceiling row; unchanged since 2026-11-24.
 
-Tempting small fix, not here: the `cjs-global-function-assignment` message for a read of
-`globalThis.Function` (U1 side observation; recorded in `runtime-js/cjs-global-function-assignment`)
-— a separate PR.
-
 ### Costs
 
 - Wall time: guest `exec` 0.15–2.1 s per route against Node's 0.06–0.40 s (process start
@@ -237,29 +233,26 @@ Tempting small fix, not here: the `cjs-global-function-assignment` message for a
 - Streaming writer, 100 000 rows × 6 columns (`xlsx-stream-write`, = Node, 4.2 MB xlsx): guest
   6.0 s vs Node 2.5 s; `memoryLimitMb` 115 (state 95) vs Node max RSS 188 MiB.
 - States: 14 distinct closures in the main run (`diag-function-identity` and `pdfkit-latest`
-  re-run alone after it, same commit and tree:
+  re-run alone after it, same commit and tree; the U1 routes again after merging main for PR #619:
   `states[].note`), 1.8–85 MiB of files (gzip 0.5–26.7 MiB), `snapshotFs` 3–167 ms.
 
-### Ranked: three stops whose fix makes the most real programs equal to Node
+### Ranked: stops whose fix makes the most real programs equal to Node
 
 1. **ES modules in the guest, `require(esm)` included** (D1 + D2; `runtime-js/isolate-esm-files`,
    after `runtime-js/isolate-guest-url`). Programs: every agent program written as `.mjs` /
    `"type": "module"` / top-level `await` — the five libraries' canonical programs stop at line 1 —
    and every CommonJS program on pdfkit 0.21.0 (`npm i pdfkit` today; 20.9 M weekly) or pdfmake 0.3
    (5.6 M), through fontkit 3. Widest reach: the module format, not a library feature.
-2. **`Function` identity across CommonJS modules** (U1; `runtime-js/cjs-routed-function-identity-per-module`).
-   Programs: every pdf-lib form fill that saves (pdf-lib 37.5 M weekly; filling a form is its main
-   use besides generation); any package comparing `Function` across modules as a type tag, silent
-   where the comparison only branches.
-3. **`URL`/`URLSearchParams` globals** (D3; `runtime-js/isolate-guest-url`). Programs: pdf-parse 2
+2. **`URL`/`URLSearchParams` globals** (D3; `runtime-js/isolate-guest-url`). Programs: pdf-parse 2
    (13.5 M weekly), the pdf.js-based text extractors, and the prerequisite of 1.
 
-Not ranked: D4 (PR #612 in flight), D5 (a browser bundle Node users do not pick), S1 (reached only
+Ranked second in the main run, fixed since: U1 (`Function` across CommonJS modules; pdf-lib
+form fill, 37.5 M weekly), by PR #619 — its routes re-run `= Node` (above). Not ranked: D4 (PR #612 in flight), D5 (a browser bundle Node users do not pick), S1 (reached only
 through a pdf-lib bug on small files).
 
 ### Not verified (2026-12-07)
 
-- Browser hosts (U1 and S1 by source only); `--deps-artifact` and the python readers not re-run;
+- Browser hosts (S1 by source only; U1's fix has its own host rows, `modules.md`); `--deps-artifact` and the python readers not re-run;
   a consumer-side state build (template) for these closures.
 - pdf-lib encryption: 1.17.1 has none (`PDFDocument.load` of an encrypted file refuses without
   `ignoreEncryption`); not run.

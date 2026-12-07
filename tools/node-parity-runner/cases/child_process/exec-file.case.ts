@@ -19,7 +19,9 @@ const c: ParityCase = {
         process.exit(3);
       `,
       'project/overflow.js': `process.stdout.write('abcdef');`,
-      'project/slow.js': `setTimeout(() => process.stdout.write('late'), 1000);`,
+      // Never writes and never ends on its own: only the `timeout` kill ends it, so its empty
+      // stdout holds however late the kill lands (a 1 s 'late' write raced it).
+      'project/slow.js': 'setInterval(() => {}, 1000);',
     },
   },
   code: `

@@ -349,6 +349,7 @@ function forwardStdin(source: ReadableSource, target: WritableTarget, handle: St
 
 export function forwardWorkerStdio(handle: StdioHandle, plan: WorkerStdioPlan): void {
   if (plan.stdin) forwardStdin(plan.stdin, handle.stdin(), handle);
+  else if (!plan.expose[0]) handle.stdin().end?.(); // 'ignore': Node's /dev/null, EOF at once
   if (plan.stdout) forward(handle.stdout(), plan.stdout, handle, false);
   if (plan.stderr) forward(handle.stderr(), plan.stderr, handle, false);
 }

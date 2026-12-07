@@ -1,0 +1,1 @@
+- node-parity-runner: `ParityCase.stderr: true` compares stderr too (after a `--- stderr ---` line) for seeded-process kinds; new `cases/wasi/` (node:wasi stdio routing, option validation, stdin, a WASI guest in a worker_threads thread).

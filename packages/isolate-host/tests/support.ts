@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { NodeCliEvalRawOutcome } from '../../../tools/node-parity-runner/src/node-cli-eval.ts';
+import type { ExecResult } from '../src/index.ts';
 
 /** The live oracle: `node -e <code>` by this very Node executable, empty env, fresh cwd. */
 export function nodeEval(code: string, flags: readonly string[] = []): NodeCliEvalRawOutcome {
@@ -78,6 +79,46 @@ export function rssKb(pid: number): number | null {
 }
 
 const DIST_INDEX = new URL('../dist/index.js', import.meta.url).href;
+
+/**
+ * `consumer` body code: each worker channel's frames as `kind:call`, in order, as the pool has read
+ * them — `frames()` the first channel's, `framesOf(i)` the i-th's (in order of first data).
+ */
+export const FRAMES = `
+      const { Socket } = await import('node:net');
+      const NAMES = { 1: 'output', 2: 'exit', 3: 'memory', 4: 'error', 5: 'retire', 6: 'state', 7: 'refused', 8: 'gone' };
+      const channels = new Map();
+      const emit = Socket.prototype.emit;
+      Socket.prototype.emit = function (event, chunk, ...rest) {
+        const handled = emit.call(this, event, chunk, ...rest);
+        if (event === 'data' && Buffer.isBuffer(chunk)) {
+          // After the pool's own listener: a frame seen here is one the pool has read.
+          // Headers only; a payload is counted off, never copied (a state's is hundreds of MiB).
+          const c = channels.get(this) ?? { head: Buffer.alloc(0), skip: 0, name: '', frames: [] };
+          channels.set(this, c);
+          let b = chunk;
+          while (b.length > 0) {
+            if (c.skip > 0) {
+              const n = Math.min(c.skip, b.length);
+              c.skip -= n;
+              b = b.subarray(n);
+              if (c.skip === 0) c.frames.push(c.name);
+              continue;
+            }
+            const take = 9 - c.head.length;
+            c.head = Buffer.concat([c.head, b.subarray(0, take)]);
+            b = b.subarray(take);
+            if (c.head.length < 9) break;
+            c.name = NAMES[c.head[4]] + ':' + c.head.readUInt32BE(5);
+            c.skip = c.head.readUInt32BE(0);
+            c.head = Buffer.alloc(0);
+            if (c.skip === 0) c.frames.push(c.name);
+          }
+        }
+        return handled;
+      };
+      const framesOf = (i) => [...channels.values()][i]?.frames ?? [];
+      const frames = () => framesOf(0);`;
 
 /**
  * Run `body` (an async function body) in a fresh consumer process importing the
@@ -307,3 +348,24 @@ export const FAKE_WORKER_REQUESTS = `const onRequests = (handle) => {
     }
   });
 };`;
+
+type End = Pick<ExecResult, 'exitCode' | 'termination' | 'truncated' | 'stateRefused'>;
+/**
+ * How an isolate run ended, for a failure message: a killed run keeps only the output that had reached
+ * the host, so a timeout reads as missing lines unless its end is shown (#602).
+ */
+export const ended = (r: End): string =>
+  [
+    r.termination === undefined ? `exit ${r.exitCode}` : `termination ${r.termination}`,
+    ...(r.truncated === true ? ['output truncated'] : []),
+    ...(r.stateRefused === undefined ? [] : [`state refused ${r.stateRefused}`]),
+  ].join(', ');
+
+/** The run's stdout as JSON; stdout that is not names how the run ended. */
+export function stdoutJson<T>(r: End & Pick<ExecResult, 'stdout'>): T {
+  try {
+    return JSON.parse(r.stdout) as T;
+  } catch (error) {
+    throw new Error(`stdout is not JSON (${ended(r)}): ${(error as Error).message}`);
+  }
+}

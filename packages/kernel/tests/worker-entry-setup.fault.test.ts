@@ -8,6 +8,7 @@ import {
 import {
   type WorkerInitMessage,
   type WorkerSpawnSpec,
+  awaitWorkerTermination,
   installWorkerEntry,
   setKernelDrainHook,
   setKernelPreEntryHook,
@@ -191,7 +192,17 @@ describe('worker-entry setup transaction', () => {
       throw new Error('Expected production worker entry to publish a process spec');
     }
     const record = published as Record<PropertyKey, unknown>;
-    expect(Reflect.ownKeys(record).sort()).toEqual(['argv', 'cwd', 'env', 'pid', 'ppid', 'stdio']);
+    expect(Reflect.ownKeys(record).sort()).toEqual([
+      'argv',
+      'awaitTermination',
+      'cwd',
+      'env',
+      'pid',
+      'ppid',
+      'stdio',
+    ]);
+    // Node's `exit()` blocks on it; it holds no output capability (checked below with the rest).
+    expect(record.awaitTermination).toBe(awaitWorkerTermination);
     expect(Object.values(record).some((value) => value instanceof SharedArrayBuffer)).toBe(false);
     expect(Object.hasOwn(record, 'outputState')).toBe(false);
     const stdio = record.stdio;

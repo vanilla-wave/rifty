@@ -275,6 +275,40 @@
       "noopExecMs": 567,
       "minMemoryLimitMbNoop": 55,
       "note": "separate run after the main run (route added or probe fixed), same commit and tree"
+    },
+    {
+      "state": 16,
+      "packages": 5,
+      "files": 1652,
+      "bytes": 22008683,
+      "skippedLinks": 0,
+      "budget": 24816640,
+      "snapshotBytes": 22306918,
+      "snapshotGzipBytes": 5186546,
+      "snapshotMs": 40,
+      "maxFsBytes": 58720256,
+      "memoryLimitMb": 176,
+      "createMs": 49,
+      "noopExecMs": 501,
+      "minMemoryLimitMbNoop": 55,
+      "note": "separate run after merging main 7b59d368b (PR #619: one Function across CommonJS modules), U1 routes re-run"
+    },
+    {
+      "state": 17,
+      "packages": 209,
+      "files": 8010,
+      "bytes": 86809149,
+      "skippedLinks": 0,
+      "budget": 99566592,
+      "snapshotBytes": 88214323,
+      "snapshotGzipBytes": 19798671,
+      "snapshotMs": 166,
+      "maxFsBytes": 133169152,
+      "memoryLimitMb": 318,
+      "createMs": 212,
+      "noopExecMs": 1424,
+      "minMemoryLimitMbNoop": 186,
+      "note": "separate run after merging main 7b59d368b (PR #619: one Function across CommonJS modules), U1 routes re-run"
     }
   ],
   "results": [
@@ -408,14 +442,13 @@
     },
     {
       "lib": "diag-function-identity",
-      "state": 14,
+      "state": 17,
       "exitCode": 0,
       "nodeExitCode": 0,
       "differs": [
-        "cross-module Function === false",
         "read globalThis.Function NotImplementedError Not implemented: module-loader.cjs-global-function-assignment"
       ],
-      "nodeOnly": ["cross-module Function === true", "read globalThis.Function true"],
+      "nodeOnly": ["read globalThis.Function true"],
       "stderr": "",
       "trace": {
         "modules": {
@@ -424,7 +457,8 @@
         },
         "globals": {},
         "textDecoderLabels": []
-      }
+      },
+      "note": "re-run after merging main 7b59d368b (PR #619); main run: differs: [\"cross-module Function === false\",\"read globalThis.Function NotImplementedError Not implemented: module-loader.cjs-global-function-assignment\"]"
     },
     {
       "lib": "diag-outputs",
@@ -1742,28 +1776,33 @@
       "file": "pdf-forms.cjs",
       "pkg": "pdf-lib",
       "version": "1.17.1",
-      "state": 6,
-      "outcome": "guest-stops",
+      "state": 16,
+      "outcome": "equal",
       "same": {
-        "exitCode": false,
-        "stdout": false,
-        "stderr": false,
-        "files": false
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
       },
       "files": [
         {
           "file": "created.pdf",
-          "only": "node"
+          "bytes": [4467, 4467],
+          "ok": true,
+          "equal": true
         },
         {
           "file": "probe.pdf",
-          "only": "node"
+          "bytes": [3585, 3585],
+          "ok": true,
+          "equal": true
         }
       ],
       "node": {
         "exitCode": 0,
-        "ms": 150,
-        "maxRssMb": 72,
+        "ms": 130,
+        "maxRssMb": 73,
         "stdout": "PDFTextField:name PDFCheckBox:agree PDFDropdown:region\nvalues Ada Lovelace true [ 'South' ]\nafter flatten 0\ncreated 2\n",
         "stderr": "",
         "verdict": {
@@ -1783,33 +1822,42 @@
         }
       },
       "guest": {
-        "stdout": "PDFTextField:name PDFCheckBox:agree PDFDropdown:region\n",
-        "stderr": "TypeError: Right-hand side of 'instanceof' is not an object\n    at exports.isType (/workspace/node_modules/pdf-lib/cjs/utils/validators.js:102:18)\n    at exports.assertIs (/workspace/node_modules/pdf-lib/cjs/utils/validators.js:137:21)\n    at exports.assertOrUndefined (/workspace/node_modules/pdf-lib/cjs/utils/validators.js:143:13)\n    at PDFTextField.updateAppearances (/workspace/node_modules/pdf-lib/cjs/api/form/PDFTextField.js:709:17)\n    at PDFTextField.defaultUpdateAppearances (/workspace/node_modules/pdf-lib/cjs/api/form/PDFTextField.js:689:14)\n    at PDFForm.updateFieldAppearances (/workspace/node_modules/pdf-lib/cjs/api/form/PDFForm.js:542:23)\n    at /workspace/gen/pdf-forms.cjs:21:8\n\nNode.js v24.0.0\n",
-        "exitCode": 1,
+        "stdout": "PDFTextField:name PDFCheckBox:agree PDFDropdown:region\nvalues Ada Lovelace true [ 'South' ]\nafter flatten 0\ncreated 2\n",
+        "stderr": "",
+        "exitCode": 0,
         "memoryLimitMb": 176,
-        "execMs": 911,
+        "execMs": 789,
+        "outBytes": 3585,
         "verdict": {
-          "ok": false
-        }
-      }
+          "ok": true,
+          "type": "pdf",
+          "pages": 1,
+          "encrypted": false
+        },
+        "minMemoryLimitMb": 60
+      },
+      "note": "re-run after merging main 7b59d368b (PR #619); main run: guest-stops"
     },
     {
       "lib": "pdf-forms-save",
       "file": "pdf-forms-save.cjs",
       "pkg": "pdf-lib",
       "version": "1.17.1",
-      "state": 6,
-      "outcome": "guest-stops",
+      "state": 16,
+      "outcome": "equal",
       "same": {
-        "exitCode": false,
-        "stdout": false,
-        "stderr": false,
-        "files": false
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
       },
       "files": [
         {
           "file": "probe.pdf",
-          "only": "node"
+          "bytes": [3153, 3153],
+          "ok": true,
+          "equal": true
         }
       ],
       "node": {
@@ -1834,15 +1882,21 @@
         }
       },
       "guest": {
-        "stdout": "",
-        "stderr": "TypeError: Right-hand side of 'instanceof' is not an object\n    at exports.isType (/workspace/node_modules/pdf-lib/cjs/utils/validators.js:102:18)\n    at exports.assertIs (/workspace/node_modules/pdf-lib/cjs/utils/validators.js:137:21)\n    at exports.assertOrUndefined (/workspace/node_modules/pdf-lib/cjs/utils/validators.js:143:13)\n    at PDFTextField.updateAppearances (/workspace/node_modules/pdf-lib/cjs/api/form/PDFTextField.js:709:17)\n    at PDFTextField.defaultUpdateAppearances (/workspace/node_modules/pdf-lib/cjs/api/form/PDFTextField.js:689:14)\n    at PDFForm.updateFieldAppearances (/workspace/node_modules/pdf-lib/cjs/api/form/PDFForm.js:542:23)\n    at PDFDocument.<anonymous> (/workspace/node_modules/pdf-lib/cjs/api/PDFDocument.js:1258:38)\n    at step (/workspace/node_modules/tslib/tslib.js:141:27)\n    at Object.next (/workspace/node_modules/tslib/tslib.js:122:57)\n    at /workspace/node_modules/tslib/tslib.js:115:75\n\nNode.js v24.0.0\n",
-        "exitCode": 1,
+        "stdout": "wrote out/pdf-forms-save/probe.pdf\n",
+        "stderr": "",
+        "exitCode": 0,
         "memoryLimitMb": 176,
-        "execMs": 742,
+        "execMs": 702,
+        "outBytes": 3153,
         "verdict": {
-          "ok": false
-        }
-      }
+          "ok": true,
+          "type": "pdf",
+          "pages": 1,
+          "encrypted": false
+        },
+        "minMemoryLimitMb": 60
+      },
+      "note": "re-run after merging main 7b59d368b (PR #619); main run: guest-stops"
     },
     {
       "lib": "pdf-images",

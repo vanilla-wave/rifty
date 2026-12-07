@@ -6,6 +6,7 @@ import {
   terminalBuffer,
   terminalHistoryExitCode,
 } from './helpers/playground.ts';
+import { seedRegistryScenario } from './helpers/registry-lock.ts';
 
 async function runToolingLine(page: Page, line: string, timeout: number): Promise<string> {
   await runTerminalLineSettled(page, line, timeout);
@@ -38,6 +39,8 @@ test.describe('owner shell runs real Prettier and ESLint package tooling', () =>
     ].join(' && ');
     await runTerminalLineSettled(page, setupLine, 30_000);
     expect(await terminalHistoryExitCode(page, setupLine)).toBe(0);
+    // Lock mode (ADR-0586): the install below replays a committed lock of this package.json.
+    await seedRegistryScenario(page, 'e2e-prettier-eslint');
 
     const installOutput = await runToolingLine(page, 'npm install', 180_000);
     expect(installOutput).toMatch(/npm: installed \d+ package\(s\)/);

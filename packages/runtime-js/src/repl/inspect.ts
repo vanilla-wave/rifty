@@ -450,11 +450,17 @@ function formatNodeEvalRejectedReason(reason: unknown): string {
   return `${title}\n    at [eval]:${frame[1]}:${frame[2]}`;
 }
 
+const formatPrintPlain = (value: unknown): string =>
+  typeof value === 'string' ? value : inspect(value);
+
+/** `-p`'s line for a value read at once; null for a promise (its state needs a snapshot turn). */
+export function formatNodeEvalPrintValueNow(value: unknown): string | null {
+  return value instanceof PromiseConstructorPrimordial ? null : formatPrintPlain(value);
+}
+
 /** Node CLI `-p`'s deferred one-argument console formatting. */
 export async function formatNodeEvalPrintValue(value: unknown): Promise<string> {
-  if (!(value instanceof PromiseConstructorPrimordial)) {
-    return typeof value === 'string' ? value : inspect(value);
-  }
+  if (!(value instanceof PromiseConstructorPrimordial)) return formatPrintPlain(value);
   const snapshot = await snapshotPromise(value);
   if (snapshot.kind === 'pending') return 'Promise { <pending> }';
   if (snapshot.kind === 'fulfilled') return `Promise { ${inspect(snapshot.value)} }`;

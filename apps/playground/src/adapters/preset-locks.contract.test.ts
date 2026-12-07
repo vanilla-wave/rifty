@@ -37,14 +37,11 @@ function scratchPlan(id: string, lockfile?: string) {
 }
 
 describe('committed preset locks Contract (ADR-0586)', () => {
-  it('covers the presets the lock lanes open', () => {
-    expect(lockIds.sort()).toEqual([
-      'express-sqlite',
-      'hono-api',
-      'koa-api',
-      'npm-dev-server-node-ws',
-      'webpack-dev-server',
-    ]);
+  it('every from-scratch preset has one: a lock lane opens none cold', () => {
+    const fromScratch = PRESETS.filter((preset) => preset.setup === 'from-scratch').map(
+      (preset) => preset.id,
+    );
+    expect(lockIds.sort()).toEqual(fromScratch.sort());
   });
 
   it.each(lockIds)('%s: the Workbench accepts its plan with the committed lock', (id) => {

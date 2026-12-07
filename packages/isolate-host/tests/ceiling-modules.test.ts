@@ -8,7 +8,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createSandbox, runCode } from '../src/index.ts';
-import { nodeEval, nodeSequence } from './support.ts';
+import { ended, nodeEval, nodeSequence } from './support.ts';
 
 const fixture = (name: string): string =>
   readFileSync(new URL(`./fixtures/ceiling/${name}`, import.meta.url), 'utf8');
@@ -30,7 +30,7 @@ describe('module shape equals live node -e (Acceptance 1)', () => {
     expect(oracle.code, oracle.stderr).toBe(0);
     const result = await runCode(code);
     expect(result.stderr).toBe('');
-    expect(result.stdout).toBe(oracle.stdout.split('\n').map(declared).join('\n'));
+    expect(result.stdout, ended(result)).toBe(oracle.stdout.split('\n').map(declared).join('\n'));
     expect(result.exitCode).toBe(0);
   });
 });
@@ -42,7 +42,7 @@ describe('real members equal live node -e (Acceptance 2)', () => {
     expect(oracle.code, oracle.stderr).toBe(0);
     const result = await runCode(code);
     expect(result.stderr).toBe('');
-    expect(result.stdout).toBe(oracle.stdout);
+    expect(result.stdout, ended(result)).toBe(oracle.stdout);
     expect(result.exitCode).toBe(0);
   });
 });
@@ -147,7 +147,9 @@ describe('engine, process and worker use is a named gap; load, reads and subclas
       }
       console.log(out.join('\\n'));`);
     expect(result.stderr).toBe('');
-    expect(result.stdout).toBe(`${LOUD.map(([expr]) => `${expr} loud`).join('\n')}\n`);
+    expect(result.stdout, ended(result)).toBe(
+      `${LOUD.map(([expr]) => `${expr} loud`).join('\n')}\n`,
+    );
   });
 
   it("each async member returns a promise that rejects with its gap, as Node's errors reject", async () => {
@@ -169,7 +171,9 @@ describe('engine, process and worker use is a named gap; load, reads and subclas
         console.log(out.join('\\n'));
       })();`);
     expect(result.stderr).toBe('');
-    expect(result.stdout).toBe(`${LOUD_ASYNC.map(([expr]) => `${expr} rejects`).join('\n')}\n`);
+    expect(result.stdout, ended(result)).toBe(
+      `${LOUD_ASYNC.map(([expr]) => `${expr} rejects`).join('\n')}\n`,
+    );
   });
 
   it('an uncaught gap fails the run as Node fails on an uncaught error', async () => {

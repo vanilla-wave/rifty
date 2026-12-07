@@ -12,6 +12,11 @@ import {
 } from './cjs-source-rewrite.ts';
 import { rewriteDirectEvalImportCallArgument } from './direct-eval-import.ts';
 import { ModuleLoadError } from './errors.ts';
+import {
+  assertNoFunctionRoutingCeiling,
+  routeFunctionConstructSites,
+  sharedFunction,
+} from './function-construct-sites.ts';
 import { createFunctionImportRouting } from './function-import-routing.ts';
 import {
   createGlobalWriteKeyCheck,
@@ -150,6 +155,7 @@ interface FunctionRewriteCtx {
   readonly dynamicImportHelperName: string;
   readonly globalKeyHelperName: string;
   hasGlobalFunctionWrite: boolean;
+  hasGlobalFunctionRead: boolean;
   hasDynamicFunctionScope: boolean;
   hasWithDynamicFunctionScope: boolean;
   hasDerivedHostFunctionConstructor: boolean;
@@ -259,6 +265,7 @@ function rewriteCjsFunctionConstructorReferences(
     dynamicImportHelperName,
     globalKeyHelperName,
     hasGlobalFunctionWrite: false,
+    hasGlobalFunctionRead: false,
     hasDynamicFunctionScope: false,
     hasWithDynamicFunctionScope: false,
     hasDerivedHostFunctionConstructor: false,
@@ -268,28 +275,7 @@ function rewriteCjsFunctionConstructorReferences(
     hasEvalCall: false,
   };
   walkFunctionReferences(program as unknown as AnyNodeShape, ctx);
-  if (ctx.hasDerivedHostFunctionConstructor) {
-    throw new NotImplementedError(
-      'module-loader.function-constructor-derived-host',
-      `CJS module ${id} compiles import()-bearing source through a derived host Function constructor; rifty cannot route that constructor without mutating the host Function prototype, so this module is an explicit ceiling`,
-    );
-  }
-  if (
-    ctx.hasFunctionEvalText ||
-    (ctx.hasWithDynamicFunctionScope && ctx.hasRoutedFunctionReference) ||
-    (ctx.hasCalledGlobalRead && (ctx.hasWithDynamicFunctionScope || ctx.hasEvalCall))
-  ) {
-    throw new NotImplementedError(
-      'module-loader.cjs-dynamic-function-scope',
-      `CJS module ${id} contains literal eval Function/import text or combines routed Function or a called computed global read with with/eval dynamic scope; rifty cannot statically preserve Node's dynamic binding semantics, so this module is an explicit ceiling`,
-    );
-  }
-  if (ctx.hasGlobalFunctionWrite) {
-    throw new NotImplementedError(
-      'module-loader.cjs-global-function-assignment',
-      `CJS module ${id} assigns the global Function binding; rifty cannot emulate that without mutating the host constructor, so this module is an explicit ceiling`,
-    );
-  }
+  assertNoFunctionRoutingCeiling('CJS', id, ctx);
   if (ctx.edits.length === 0) return source;
   return applyEdits(source, ctx.edits);
 }
@@ -558,6 +544,12 @@ function walkFunctionReferences(node: unknown, ctx: FunctionRewriteCtx): void {
   if (!node || typeof node !== 'object') return;
   const n = node as AnyNodeShape;
   if (typeof n.type !== 'string') return;
+  routeFunctionConstructSites(
+    n,
+    (name) => isShadowed(ctx, name),
+    ctx.functionHelperName,
+    ctx.edits,
+  );
 
   switch (n.type) {
     case 'Program':
@@ -571,10 +563,7 @@ function walkFunctionReferences(node: unknown, ctx: FunctionRewriteCtx): void {
       if (name === 'eval' && !isShadowed(ctx, name)) {
         ctx.hasDynamicFunctionScope = true;
       }
-      if (name === 'Function' && !isShadowed(ctx, name)) {
-        ctx.hasRoutedFunctionReference = true;
-        ctx.edits.push({ start: n.start, end: n.end, text: ctx.functionHelperName });
-      }
+      if (name === 'Function' && !isShadowed(ctx, name)) ctx.hasRoutedFunctionReference = true;
       return;
     }
 
@@ -639,7 +628,7 @@ function walkFunctionReferences(node: unknown, ctx: FunctionRewriteCtx): void {
 
     case 'MemberExpression': {
       if (isGlobalFunctionReadMember(n, ctx)) {
-        ctx.hasGlobalFunctionWrite = true;
+        ctx.hasGlobalFunctionRead = true;
       }
       if (isGlobalEvalReadMember(n, ctx)) {
         ctx.hasDynamicFunctionScope = true;
@@ -658,13 +647,6 @@ function walkFunctionReferences(node: unknown, ctx: FunctionRewriteCtx): void {
         value?: AnyNodeShape;
       };
       if (p.computed) walkFunctionReferences(p.key, ctx);
-      if (p.shorthand && p.value?.type === 'Identifier') {
-        const name = (p.value as unknown as { name?: string }).name;
-        if (name === 'Function' && !isShadowed(ctx, name)) {
-          ctx.hasRoutedFunctionReference = true;
-          ctx.edits.push({ start: p.value.start, end: p.value.start, text: 'Function: ' });
-        }
-      }
       walkFunctionReferences(p.value, ctx);
       return;
     }
@@ -1797,7 +1779,7 @@ function compileCjsSource(
   let fn: CjsFactory;
   try {
     fn = compileCjsFactory(
-      [dynamicImportHelperName, functionHelperName, globalKeyHelperName],
+      [dynamicImportHelperName, functionHelperName, globalKeyHelperName, 'Function'],
       source,
       filename,
     )(
@@ -1807,6 +1789,7 @@ function compileCjsSource(
         'module-loader.cjs-global-function-assignment',
         `CJS module ${filename} writes, calls or constructs the global Function property through a runtime key; rifty cannot emulate that without mutating or handing out the host constructor`,
       ),
+      sharedFunction,
     ) as CjsFactory;
   } catch (error) {
     // `new Function` SyntaxError has no file context — surface a directed

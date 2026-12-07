@@ -11,6 +11,7 @@ import {
   sealedWorkbenchFixtureUrl,
 } from '../browser-unit/fixtures.ts';
 import type * as SealedFixture from '../browser-unit/fixtures/sealed-playground-workbench.ts';
+import { registryLock } from '../registry-locks/locks.ts';
 
 // Native Node oracles share a loopback port; retain independent retries.
 test.describe.configure({ mode: 'default' });
@@ -30,6 +31,11 @@ const server = app.listen(4381, '127.0.0.1', () => {
   }).on('error', (error) => { console.error(error); server.close(); process.exitCode = 1; });
 });
 `;
+
+const MANIFEST = '{"name":"http-close-drain","private":true,"dependencies":{"express":"4.21.2"}}';
+// Lock mode (ADR-0586): native `npm ci` (lane route) and rifty's `npm install` replay one
+// committed lock. Live (nightly): native resolves the named spec fresh.
+const lock = registryLock('e2e-express-drain');
 
 const close = "server.close(() => console.log('CLOSED'));";
 const cases = [
@@ -77,22 +83,37 @@ const cases = [
 ];
 
 for (const scenario of cases) {
-  test(`Express command drain: ${scenario.name}`, async ({ page }) => {
+  test(`Express command drain: ${scenario.name}`, async ({ page, baseURL }) => {
     test.setTimeout(120_000);
     const reference = mkdtempSync(join(tmpdir(), 'rifty-http-close-'));
     let expected: { exit: number; out: string };
     try {
+      if (lock !== undefined) {
+        writeFileSync(join(reference, 'package.json'), MANIFEST);
+        writeFileSync(join(reference, 'package-lock.json'), lock);
+      }
       const install = spawnSync(
         'npm',
-        [
-          'install',
-          '--prefix',
-          reference,
-          '--ignore-scripts',
-          '--no-audit',
-          '--no-fund',
-          'express@4.21.2',
-        ],
+        lock === undefined
+          ? [
+              'install',
+              '--prefix',
+              reference,
+              '--ignore-scripts',
+              '--no-audit',
+              '--no-fund',
+              'express@4.21.2',
+            ]
+          : [
+              'ci',
+              '--prefix',
+              reference,
+              '--ignore-scripts',
+              '--no-audit',
+              '--no-fund',
+              '--registry',
+              `${baseURL}/npm-registry/`,
+            ],
         { encoding: 'utf8', timeout: 60_000 },
       );
       expect(install.status, install.stderr).toBe(0);
@@ -121,8 +142,8 @@ for (const scenario of cases) {
         starterId: 'http-close-drain',
         templateId: 'http-close-drain-v1',
         files: {
-          '/package.json':
-            '{"name":"http-close-drain","private":true,"dependencies":{"express":"4.21.2"}}',
+          '/package.json': MANIFEST,
+          ...(lock === undefined ? {} : { '/package-lock.json': lock }),
           '/proof.cjs': scenario.source,
         },
         firstMaterialization: { kind: 'install' },

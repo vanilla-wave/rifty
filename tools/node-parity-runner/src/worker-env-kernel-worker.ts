@@ -18,6 +18,7 @@ import {
 import {
   type WorkerInitMessage,
   type WorkerSpawnSpec,
+  awaitWorkerTermination,
   runEntryLifecycle,
 } from '../../../packages/kernel/src/worker-entry.ts';
 import { workerInputReader } from '../../../packages/kernel/src/worker-stdin-rpc.ts';
@@ -431,6 +432,7 @@ async function runNodeWorker(spec: WorkerSpawnSpec): Promise<void> {
     vfs.startObservation('child-local');
   }
   publishKernelProcessSpec({
+    awaitTermination: awaitWorkerTermination,
     pid: spec.pid,
     ppid: spec.ppid,
     argv: spec.argv,

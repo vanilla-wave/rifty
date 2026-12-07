@@ -2,7 +2,10 @@
  * Duplex `_read`/`_write`/`_writev`/`_final` defined every Node way run as in
  * Node, with `this` = the Duplex (options too); a `_writev`-only Duplex
  * delivers every chunk. Pile-up batching instead of cork: Duplex cork is a
- * separate gap (`runtime-js/duplex-writable-surface-gaps`).
+ * separate gap (`runtime-js/duplex-writable-surface-gaps`). The pile-up's write
+ * callbacks are deferred a tick, not a 1 ms timer: each such timer armed the next
+ * write's after it fired, so a stalled loop let the prelude's 40 ms `done` report
+ * run between two of them.
  */
 import type { ParityCase } from '../../src/types.ts';
 import { WAYS_PRELUDE } from './stream-hook-ways.ts';
@@ -27,8 +30,8 @@ for (const way of WAYS) {
   scenario('Duplex ' + way + ' _writev batches a pile-up', (l) => {
     const d = make(Duplex, {
       _read() {},
-      _write(c, e, cb) { l.push('W' + c); setTimeout(cb, 1); },
-      _writev(chunks, cb) { l.push('V' + chunks.map((x) => x.chunk).join('|') + ':' + (this === d)); setTimeout(cb, 1); },
+      _write(c, e, cb) { l.push('W' + c); process.nextTick(cb); },
+      _writev(chunks, cb) { l.push('V' + chunks.map((x) => x.chunk).join('|') + ':' + (this === d)); process.nextTick(cb); },
     }, way);
     d.write('a');
     d.write('b');
