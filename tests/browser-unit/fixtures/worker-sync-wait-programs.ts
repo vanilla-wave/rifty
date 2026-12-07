@@ -28,14 +28,19 @@ process.exit(0);
 `;
 
 // cell[0] = result, cell[1] = "creator is in its waiting task". The Worker does `work` only after
-// cell[1] is set, so it runs while the creator's thread is blocked, whatever the task order.
+// cell[1] is set, so `work` needs no further task of the creator realm, whatever the task order.
+// No flag within the bound (the creator never got 'up') → 4: a loud mismatch, never Node's 2.
 const wakeAfterCreatorWaits = (
   work: string,
 ): string => `const { parentPort } = require('node:worker_threads');
 parentPort.once('message', (buffer) => {
   const cell = new Int32Array(buffer);
   parentPort.postMessage('up');
-  Atomics.wait(cell, 1, 0, ${String(WAIT_MS)});
+  if (Atomics.wait(cell, 1, 0, ${String(WAIT_MS)}) === 'timed-out') {
+    Atomics.store(cell, 0, 4);
+    Atomics.notify(cell, 0);
+    return;
+  }
 ${work}
   Atomics.store(cell, 0, done ? 2 : 3);
   Atomics.notify(cell, 0);

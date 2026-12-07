@@ -3,8 +3,8 @@ area: runtime-js
 status: draft
 title: A thread blocked in Atomics.wait on its own kernel worker_threads Worker is never woken
 created: 2026-07-15
-why: Node runs a Worker on its own thread, so a creator blocked in Atomics.wait (or a wasm futex) is woken; in rifty COI the Worker realm is nested in the blocked realm, which must run for the Worker to be created, start, get its first messages and do sync fs — the waiter is never woken
-user_story: As a dev running a library that posts shared memory to its own Worker and waits synchronously (sync-over-Worker, pthread-style WASI thread pools), I want the Worker to wake me like in Node instead of my command hanging.
+why: Node runs a Worker on its own thread, so a creator blocked in Atomics.wait (possibly also a wasm futex, not measured) is woken; in rifty COI the Worker realm is nested in the blocked realm, which must run for the Worker to be created, start, get its first messages and do sync fs — the waiter is never woken
+user_story: As a dev running a library that posts shared memory to its own Worker and waits synchronously (sync-over-Worker; possibly pthread-style WASI thread pools), I want the Worker to wake me like in Node instead of my command hanging.
 sources: [Node-v24-oracle, real-COI-rifty-reproduction, ADR-0270, docs/backlog/npm-client/reference/esbuild-upstream-twin-refine-evidence-2026-10-16.md, docs/backlog/runtime-js/reference/nested-worker-start-blocked-parent.mjs, docs/backlog/kernel/nested-worker-notice-drop-residuals.md]
 code: [packages/runtime-js/src/builtins/worker_threads.ts, packages/kernel/src/spawn-worker.ts, packages/kernel/src/process-manager.ts, packages/workbench/src/workers/node-entry-bootstrap.ts, packages/workbench/src/workers/node-entry-remote-fs.ts, tests/browser-unit/fixtures/worker-sync-wait-programs.ts]
 ---
@@ -38,8 +38,10 @@ Differential rows (node-file parity, COI, vs live Node v24; 2026-12-07):
 
 Both post-start rows do their work only after the creator's thread is in the
 task that waits, so order, not timing, decides them: without `fs` the running
-Worker completes while its creator is blocked; with sync `fs` it does not —
-the deadlock after start is the sync `fs` relay.
+Worker completes with no further task of the creator realm (the control does
+not show the creator was already blocked: its store may land before the wait);
+with sync `fs` it does not — the deadlock after start is the sync `fs` relay.
+A flag not seen within the bound gives `value=4`, a loud mismatch.
 
 Earlier repros of row 1: 2026-07-15 `Atomics.wait(…, 2000)` → rifty
 `timed-out`, Node `ok`; 2026-10-16 twin-refine evidence `WAIT timed-out 5010`.
