@@ -66,3 +66,5 @@ verified replay tarball cache remains the network-byte authority.
 - 2026-09-08 — ADR-0394 supersedes decision 4's whole-node_modules replacement for explicit snapshot application; verified cache-before-lock ordering remains.
 
 - 2026-10-23 — ADR-0547 adds explicit compact v5 without replay archives; ordinary v3/v4 retain exact closure/SRI and cache merge.
+
+- 2026-12-07 — Context «may not» fetch and «a registry fallback overturns ADR-0335's provenance boundary» no longer hold for a cold cache: replay fetches the lock-recorded acquisition tarball (no metadata, integrity before caching; ADR-0547 §Decisions 2026-12-07). Decisions 1–5 unchanged: snapshots still carry the closure, restore stays network-free, SRI before mutation, cache before lock; Consequence «offline» holds for a restored or warm cache only.

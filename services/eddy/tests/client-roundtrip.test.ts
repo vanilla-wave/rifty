@@ -27,6 +27,7 @@ import {
   LedgerVfs,
   SOURCE,
   SOURCE_INTEGRITY,
+  SOURCE_URL,
   SOURCE_VERSION,
   eddyBundleFor,
   freshScope,
@@ -147,11 +148,22 @@ function replayFaultCache(fault: 'none' | 'missing' | 'missing-once' | 'corrupt'
   };
 }
 
+const UNREACHABLE = 'registry unreachable for the substitute';
+
 /** What the reader of an Eddy-staged cold-cache refusal gets (no package-lock.json on disk yet). */
 const eddyRefusal = [
   `EBROKENLOCK: the lockfile Eddy resolved installs lightningcss@1.32.0 from its substitute ${SOURCE}@${SOURCE_VERSION} (shadow recipe rifty.shadow-substitution.lightningcss.v2), but the tarball cache lost its intact copy after Eddy seeded it.`,
-  'Lockfile replay takes substitutes only from that cache and never downloads them. No project file was written; run install again to seed the cache from Eddy again.',
+  `Downloading it from ${SOURCE_URL} failed (${UNREACHABLE}). No project file was written; run install again to seed the cache from Eddy again.`,
 ].join(' ');
+
+/** The registry cannot serve the substitute's tarball (seam: the one request that would carry it). */
+class SubstituteUnreachableRegistry extends LedgerRegistry {
+  override async getTarball(url: string): Promise<Uint8Array> {
+    if (url !== SOURCE_URL) return await super.getTarball(url);
+    this.tarballReads.push(url);
+    throw new Error(UNREACHABLE);
+  }
+}
 
 let eddy: EddyServer;
 let eddyUrl: string;
@@ -1155,7 +1167,7 @@ describe('eddy client opt-in — fast path + auto-fallback', () => {
     }
   });
 
-  it.each(['missing', 'corrupt'] as const)(
+  it.each(['unreachable', 'corrupt'] as const)(
     '[fault: poisoned-cache / false-fallback] adopted literal v2 replay rejects a %s parent with no effects',
     async (fault) => {
       const literal = await literalV2Fixture();
@@ -1167,8 +1179,12 @@ describe('eddy client opt-in — fast path + auto-fallback', () => {
         const vfs = new LedgerVfs();
         await writeProject(vfs, literal.dependencies);
         vfs.clearLedger();
-        const registry = new LedgerRegistry(literal.entries);
-        const replayCache = replayFaultCache(fault);
+        // unreachable: the cache lost the parent and the registry cannot serve its recorded tarball.
+        const registry =
+          fault === 'unreachable'
+            ? new SubstituteUnreachableRegistry(literal.entries)
+            : new LedgerRegistry(literal.entries);
+        const replayCache = replayFaultCache(fault === 'unreachable' ? 'missing' : fault);
         const reports: string[] = [];
         const outcome = await installFixture(
           vfs,
@@ -1191,12 +1207,12 @@ describe('eddy client opt-in — fast path + auto-fallback', () => {
           // A cold cache is not lock drift: its own reason (ADR-0547 2026-11-23).
           .toEqual({
             code: 'EBROKENLOCK',
-            reason: fault === 'missing' ? 'shadow-replay-cache-miss' : 'shadow-trace-drift',
+            reason: fault === 'unreachable' ? 'shadow-replay-cache-miss' : 'shadow-trace-drift',
           });
-        if (fault === 'missing')
+        if (fault === 'unreachable')
           expect.soft((error as Error | undefined)?.message).toBe(eddyRefusal);
         expect.soft(registry.packumentReads).toEqual([]);
-        expect.soft(registry.tarballReads).toEqual([]);
+        expect.soft(registry.tarballReads).toEqual(fault === 'unreachable' ? [SOURCE_URL] : []);
         const sourceKey = `${SOURCE}\0${SOURCE_VERSION}\0${SOURCE_INTEGRITY}`;
         expect.soft(replayCache.puts).toEqual([sourceKey]);
         expect.soft(replayCache.gets).toEqual([sourceKey, sourceKey]);
@@ -1210,7 +1226,7 @@ describe('eddy client opt-in — fast path + auto-fallback', () => {
     },
   );
 
-  it('[fault: poisoned-cache] the Eddy refusal exit holds: running install again after a one-time cache loss installs from Eddy', async () => {
+  it('[fault: poisoned-cache] an adopted Eddy lock whose cache lost the parent fetches exactly its recorded tarball (ADR-0547 2026-12-07)', async () => {
     const literal = await literalV2Fixture();
     const raw = await startRaw((_req, res) => {
       res.writeHead(200, { 'content-type': 'application/x-tar' });
@@ -1220,14 +1236,50 @@ describe('eddy client opt-in — fast path + auto-fallback', () => {
       const vfs = new LedgerVfs();
       await writeProject(vfs, literal.dependencies);
       const registry = new LedgerRegistry(literal.entries);
+      const replayCache = replayFaultCache('missing');
+      const result = await installFixture(
+        vfs,
+        registry,
+        literal.dependencies,
+        replayCache.cache,
+        [],
+        raw.url,
+      );
+      expect(result.source).toBe('eddy');
+      expect(registry.packumentReads).toEqual([]);
+      expect(registry.tarballReads).toEqual([SOURCE_URL]);
+      await expect(vfs.exists('/project/package-lock.json')).resolves.toBe(true);
+      await expect(vfs.exists('/project/node_modules/lightningcss/package.json')).resolves.toBe(
+        true,
+      );
+    } finally {
+      await closeServer(raw.server);
+    }
+  });
+
+  it('[fault: poisoned-cache] the Eddy refusal exit holds: after a one-time cache loss the registry cannot cover, running install again installs from Eddy', async () => {
+    const literal = await literalV2Fixture();
+    const raw = await startRaw((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/x-tar' });
+      res.end(Buffer.from(literal.bundle));
+    });
+    try {
+      const vfs = new LedgerVfs();
+      await writeProject(vfs, literal.dependencies);
+      const registry = new SubstituteUnreachableRegistry(literal.entries);
       const replayCache = replayFaultCache('missing-once');
       const run = () =>
         installFixture(vfs, registry, literal.dependencies, replayCache.cache, [], raw.url);
-      await expect(run()).rejects.toThrow(eddyRefusal);
+      const first = await run().then(
+        () => 'resolved',
+        (error: unknown) => (error as Error).message,
+      );
+      expect(first).toBe(eddyRefusal);
       await expect(vfs.exists('/project/package-lock.json')).resolves.toBe(false);
       const retried = await run();
       expect(retried.source).toBe('eddy');
-      expect(registry.packumentReads.length + registry.tarballReads.length).toBe(0);
+      expect(registry.packumentReads).toEqual([]);
+      expect(registry.tarballReads, 'only the failed recorded fetch').toEqual([SOURCE_URL]);
       await expect(vfs.exists('/project/package-lock.json')).resolves.toBe(true);
     } finally {
       await closeServer(raw.server);
