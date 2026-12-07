@@ -127,7 +127,7 @@ route / of the empty file on the same state; Node max RSS MiB; files compared.
 | `xlsx-features.cjs` exceljs@4.4.0 | styles, number formats, merges, rich text, validation, conditional formats, shared/array formulas, defined name, autofilter, freeze, notes, table, page setup | = Node (ids normalized) | 1550 / 220 | 105 / 95 | 85 | 1 |
 | `xlsx-images.cjs` exceljs@4.4.0 | `addImage` by filename (PNG, JPEG) and buffer, tl/ext anchor, image link, background | = Node | 1740 / 240 | 105 / 95 | 86 | 1 |
 | `xlsx-load.cjs` exceljs@4.4.0 | `xlsx.load(bytes)`, values back, modify, `writeFile`, `readFile` | = Node | 1688 / 280 | 105 / 95 | 84 | 1 |
-| `xlsx-protect.cjs` exceljs@4.4.0 | `worksheet.protect(password)` | stop D4 | 1656 / 220 | — / 95 | 85 | 1 |
+| `xlsx-protect.cjs` exceljs@4.4.0 | `worksheet.protect(password)` | fixed by PR #612, re-run: `silent` on the random salt only — `sheet1.xml` `hashValue`/`saltValue`, which two Node runs differ in too (`selfDiffers`); Node recomputes the guest's hash in `library-exceljs.test.ts` (main run: stop D4) | 1446 / 240 (re-run) | — / 95 | 85 | 1 |
 | `xlsx-stream-read.cjs` exceljs@4.4.0 | `stream.xlsx.WorkbookReader` (`for await` sheets and rows) | = Node | 1550 / 300 | 105 / 95 | 80 | 0 |
 | `xlsx-stream-write.cjs` exceljs@4.4.0 | `stream.xlsx.WorkbookWriter` to a file, 100 000 rows × 6 | = Node | 5992 / 2450 | 115 / 95 | 188 | 1 |
 | `xlsx-workbook.cjs` exceljs@4.4.0 | canonical over `exceljs/lib/doc/workbook` (2026-11-24 route) | = Node | 1233 / 120 | 99 / 95 | 70 | 1 |
@@ -149,7 +149,7 @@ route / of the empty file on the same state; Node max RSS MiB; files compared.
 
 Totals: 52 routes (5 `diag*` files apart) — 41 `= Node`, 1 silent, 0 hang, 10 loud stops (all
 declared). Main run: 39 `= Node`, 12 loud (2 undeclared: U1, fixed by PR #619 since, its two routes
-re-run). Every `= Node` route's main output passes `verify` on both sides (`xlsx-stream-read` writes no
+re-run; D4 fixed by PR #612 since, its route re-run: row). Every `= Node` route's main output passes `verify` on both sides (`xlsx-stream-read` writes no
 file: stdout only). Comparison tightened after the main run (PR #617 cross-review: `diff-ids` had
 numbered ids per part, so a reference broken across parts compared equal; CRCs of secondary ZIPs
 and of nested packages were not checked; `equal` did not require step 7): the routes that change
@@ -216,7 +216,7 @@ colors a chart series past `chartColors` with `Math.random` — seeded in `pptx-
   `new URLSearchParams('a=1')`. Compat `isolate-host.md` ceiling row (`URL`, `URLSearchParams`, …);
   owner `runtime-js/isolate-guest-url` (consumer added). Same as `../isolate-pdf-text-probe`.
 - **D4** `xlsx-protect` — `crypto.createHash('sha512')` absent (`diag-repro`): `Hash algorithm
-  'sha512' not supported!`. Owner `runtime-js/crypto-sync-subset-expansion`; in flight (PR #612).
+  'sha512' not supported!`. Owner `runtime-js/crypto-sync-subset-expansion`; fixed by PR #612 (row above).
 - **D5** `xlsx-browser` — exceljs's browser bundle needs `crypto.subtle` at `require`. Compat
   ceiling row; unchanged since 2026-11-24.
 
@@ -247,7 +247,7 @@ colors a chart series past `chartColors` with `Math.random` — seeded in `pptx-
    (13.5 M weekly), the pdf.js-based text extractors, and the prerequisite of 1.
 
 Ranked second in the main run, fixed since: U1 (`Function` across CommonJS modules; pdf-lib
-form fill, 37.5 M weekly), by PR #619 — its routes re-run `= Node` (above). Not ranked: D4 (PR #612 in flight), D5 (a browser bundle Node users do not pick), S1 (reached only
+form fill, 37.5 M weekly), by PR #619 — its routes re-run `= Node` (above). Not ranked: D4 (fixed by PR #612), D5 (a browser bundle Node users do not pick), S1 (reached only
 through a pdf-lib bug on small files).
 
 ### Not verified (2026-12-07)
@@ -272,7 +272,7 @@ consumer-side routes past a stop, no rifty change.
 | pdf-lib | 1.17.1 | ✅ valid PDF, = node's (masked) | — | — |
 | docx | 9.15.3 | ✅ valid docx, = node's (masked) | — | — (`Packer.toBlob` ❌ Blob) |
 | pptxgenjs | 4.0.1 | ❌ exit 1 (`writeFile`; `write()` too: `pptx-write`) | `import('node:https')` → `NotImplementedError('isolate-host.https')`, unhandled | ✅ `pptx-handled`: an `unhandledRejection` listener drops those rejections (one per slide); ✅ `pptx-notnode`: `process.release.name` ≠ `'node'` + `write({outputType:'nodebuffer'})` + `fs.writeFileSync`. Image by `path` still fails on the `pptx-handled` route (pass `data:`; not run on `pptx-notnode`). ❌ `pptx-bundle` (browser bundle): `navigator.userAgent`; after PR #436 (2026-11-24): `NotImplementedError: isolate-host.https` at `write()` (the bundle's own `require('https')`, row #2) |
-| exceljs | 4.4.0 | ❌ exit 1 at `require('exceljs')` | `node:zlib` → `NotImplementedError('isolate-host.zlib')` | ✅ `xlsx-workbook` / `xlsx-workbook-file`: `require('exceljs/lib/doc/workbook')` + `xlsx.writeBuffer()` / `xlsx.writeFile()`, both verified as files. ✅ read back with `xlsx.load(fs.readFileSync(f))` of a `writeFile` output (one cell checked, `diag-outputs`). ❌ on that route: `csv.writeBuffer` (#5), `xlsx.read(fs.createReadStream)`, `xlsx.readFile`, `csv.read` (#6, #7), `worksheet.protect` (#9). ❌ `xlsx-browser` (`dist/exceljs.min.js`): `navigator.userAgent`; after PR #436 (2026-11-24): `NotImplementedError: isolate-host.crypto.subtle` at `require` (`exceljs.min.js:22`, the bundled crypto-browserify pbkdf2 `default-encoding` module, declared ❌). Streaming `WorkbookWriter`/`WorkbookReader` not reachable (zlib) |
+| exceljs | 4.4.0 | ❌ exit 1 at `require('exceljs')` | `node:zlib` → `NotImplementedError('isolate-host.zlib')` | ✅ `xlsx-workbook` / `xlsx-workbook-file`: `require('exceljs/lib/doc/workbook')` + `xlsx.writeBuffer()` / `xlsx.writeFile()`, both verified as files. ✅ read back with `xlsx.load(fs.readFileSync(f))` of a `writeFile` output (one cell checked, `diag-outputs`). ❌ on that route: `csv.writeBuffer` (#5), `xlsx.read(fs.createReadStream)`, `xlsx.readFile`, `csv.read` (#6, #7), `worksheet.protect` (#9; fixed 2026-12-07). ❌ `xlsx-browser` (`dist/exceljs.min.js`): `navigator.userAgent`; after PR #436 (2026-11-24): `NotImplementedError: isolate-host.crypto.subtle` at `require` (`exceljs.min.js:22`, the bundled crypto-browserify pbkdf2 `default-encoding` module, declared ❌). Streaming `WorkbookWriter`/`WorkbookReader` not reachable (zlib) |
 
 Every ✅ guest output passes the same checks as the oracle's and equals it (`vsNode.equal`);
 python-pptx/python-docx/openpyxl read the ✅ OOXML outputs, guest and oracle
@@ -295,7 +295,7 @@ from the package source at the lock version, not traced.
 | 6 | web `ReadableStream`, under rifty's own `fs.createReadStream` | **undeclared** (isolate-host.md row "`fs.createReadStream` reads" added) | guest stack: `new ReadableStream < MemoryVfs.openReadable < FileReadStream.start` (`diag-fsread`); source: exceljs `xlsx.js:244-253` (`read`), `csv/csv.js:32-43` | every fs read stream in the guest: exceljs `xlsx.read(stream)`, `readFile`, `csv.read` — fixed by unit 9-i (2026-12-01, PR #516) |
 | 7 | `fs.ReadStream#close`/`WriteStream#close`, `ReadStream[Symbol.asyncIterator]` | **undeclared** (fs.md row now names them) | source: `exceljs/lib/xlsx/xlsx.js:56`, `:59` (its catch's `close()` masks #6), `:247` | `xlsx.readFile` — `runtime-js/fs-stream-close-method-missing` |
 | 8 | `process.umask` | fixed (PR #432: reads 0, another mask loud) | source: `fstream/lib/writer.js:8` at load (unzipper → exceljs main) | was exceljs main's stop after #1; fstream's next stop is graceful-fs `fs$WriteStream.apply` — `runtime-js/fs-stream-class-call-shape` |
-| 9 | `crypto.createHash('sha512')` / `getHashes()` | declared (`runtime-js/crypto-sync-subset-expansion`; consumer added there) | traced load: `exceljs/lib/utils/encryptor.js:3`; source: `:27-30` checks `getHashes()` | `worksheet.protect(password)` |
+| 9 | `crypto.createHash('sha512')` / `getHashes()` | fixed 2026-12-07: sha384/sha512 cores, `protect` writes Node's protection (`library-exceljs.test.ts`); was declared (`runtime-js/crypto-sync-subset-expansion`) | traced load: `exceljs/lib/utils/encryptor.js:3`; source: `:27-30` checks `getHashes()` | `worksheet.protect(password)` |
 | 10 | `require()` of a `"type": "module"` package | declared ❌ (`isolate-host.md` Sandbox row "ES modules" names `NotImplementedError('isolate-host.esm')`; the measured refusal was `TypeError: URLConstructor is not a constructor`; since 2026-11-24 Node's `ERR_REQUIRE_ESM`, as `node --no-require-module`, `isolate-host.md` row "`require()` of an ES module") | `nanoid` 6.0.2 (`diag`) | nothing measured: docx bundles its own copy |
 
 Touched but harmless (a `try` or `typeof` around them): `CustomEvent` (bluebird
