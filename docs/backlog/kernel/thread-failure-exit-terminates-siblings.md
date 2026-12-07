@@ -1,0 +1,28 @@
+---
+area: kernel
+status: draft
+title: A worker_threads record's `failure` exit SIGTERMs its parent's other threads and children
+created: 2026-12-07
+why: a thread shares its parent's pid, so the failure path's `terminateDescendants(pid)` walks the parent's tree; Node never touches siblings when a thread dies
+sources: [issue 565, probe run 47741276485, packages/kernel/src/process-manager.ts]
+code: [packages/kernel/src/process-manager.ts]
+---
+
+## Context
+
+A kernel `worker_threads` record is unpublished and carries its parent's pid
+(`treeParentPid` = that pid too). `_finishTerminal` (`process-manager.ts`, outcome
+`exit` + cause `failure`) calls `manager.terminateDescendants(pid, 'SIGTERM')`, which walks
+records whose `treeParentPid === pid`: every other thread and child of the parent.
+`killRecordTree` guards the same walk with `record.published`; this path does not.
+
+Observed in #565 before `'error'` delivery: thread 1's wasm trap reached the browser
+`'error'` (`_workerError` → `failure`) and SIGTERMed thread 2 mid-boot (probe 2 snapshot).
+Since PR `t3/worker-thread-error-event` a guest fatal leaves through `ipc:error` +
+`requestExit` (no `failure`); row `worker-error-sibling-survives` matches Node.
+
+Still reachable, no guest path found: `_failStdioProtocol` (stdio protocol fault),
+`_workerError` when the thread's control port is already closed (`fatalToParent` returns
+null), `record.fail`. Attempted: the node-file rows above; none reaches these.
+
+Compat: none — no guest-observable row today.

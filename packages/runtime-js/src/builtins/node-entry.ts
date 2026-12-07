@@ -40,6 +40,7 @@ import {
   forgetNodeProcessFatal,
   isRiftyProcessExit,
   nodeFatalReportInstalled,
+  terminateFatalToParent,
 } from './process-lifecycle-events.ts';
 
 const utf8 = new TextDecoder();
@@ -312,7 +313,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     const outcome = dispatchUncaughtException(printed, origin);
     if (outcome.kind === 'handled') return;
     if (outcome.kind === 'exited') throw outcome.signal;
-    throw printed;
+    throw terminateFatalToParent(printed) ?? printed;
   }
 }
 

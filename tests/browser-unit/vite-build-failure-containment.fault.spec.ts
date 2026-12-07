@@ -147,6 +147,8 @@ process.stdout.write(
 
     for (let attempt = 0; attempt < NORMAL_BUILD_ATTEMPTS; attempt += 1) {
       const build = await viteBuild(`build-${String(attempt)}`);
+      // emnapi's line for a trap in a rolldown thread (#565; Node vite 8.0.16: 4 in ~3196 CI builds, row worker-error-rethrown).
+      expect(build.out).not.toContain('sent an error!');
       expect(build.exitCode, build.out).toBe(nodeOracle.result.exitCode);
       expect(build.exit).toEqual({ code: nodeOracle.result.exitCode, signal: null });
       expect(build.closeExit).toEqual(build.exit);
@@ -165,6 +167,7 @@ process.stdout.write(
 
     await writeOwnerFile(page, '/scratch/vite.config.js', WORKER_TEARDOWN_FAULT_CONFIG);
     const faultBuild = await viteBuild('fault-build');
+    expect(faultBuild.out).not.toContain('sent an error!');
     expect(faultBuild.exitCode, faultBuild.out).toBe(nodeOracle.result.exitCode);
     expect(faultBuild.exit).toEqual({ code: nodeOracle.result.exitCode, signal: null });
     expect(faultBuild.closeExit).toEqual(faultBuild.exit);

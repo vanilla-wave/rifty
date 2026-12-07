@@ -168,6 +168,11 @@ const viteCommandMatrix = {
       'Chromium runs the installed CLI, executes a real hashed Rolldown bundle, and renders it through the routed production preview iframe. HMR remains disabled.',
     ],
     [
+      'Vite 8.0.16 build: rolldown WASI thread trap',
+      '⚠️',
+      'Upstream, in Node too: rarely a rolldown WASI thread traps and `vite build` exits 1 with `worker (tid = N) sent an error! <trap>` (Node 24.16.0 on CI runners, rolldown 1.0.3 binding: 4 in ~3196 builds; vite 8.4.1 / rolldown 1.3.4: 0 in 6000). rifty delivers it as Node does (exit 1, not a hang). Draft `backlog/playground/vite-build-rolldown-wasi-hang`',
+    ],
+    [
       'Vite 8.0.16 esbuild isolation',
       '⚠️',
       'A cold Chromium install has no esbuild package/asset request, no installed esbuild delegate, and no published esbuild runtime before the Vite 8 entry; Rolldown owns its path.',

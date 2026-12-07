@@ -70,6 +70,7 @@ import {
 import { wrappedUmask } from './process-umask.ts';
 import { type EmitWarning, installProcessWarnings } from './process-warnings.ts';
 import { captureProcessStdio } from './stdio-fd-source.ts';
+import { serializeWorkerError } from './worker-error-serdes.ts';
 
 const NODE_PROCESS_TERMINAL_BOOTSTRAP = Symbol.for(
   'rifty.runtime-js.process-terminal-bootstrap.v1',
@@ -331,6 +332,14 @@ export class NodeProcess extends EventEmitter {
       if (!evalLifecycleOwned && this.#ipcPort !== null) this.#requestSelfExit(signal.exitCode);
     },
     hasExitControl: () => this.#ipcPort !== null,
+    fatalToParent: () =>
+      this.#workerThread && !this.#controlClosed && this.#ipcPort !== null
+        ? (error) =>
+            this.#ipcPort?.postMessage({
+              kind: 'ipc:error',
+              payload: serializeWorkerError(error),
+            } satisfies IpcFrame)
+        : null,
   });
   #stdoutIsFile = false;
   stdout: NodeStdioWriter;
@@ -367,6 +376,7 @@ export class NodeProcess extends EventEmitter {
   };
   readonly #workerMessageListeners = new Set<(message: unknown) => void>();
   readonly #workerIpcBacklog: unknown[] = [];
+  #workerThread = false;
   #latestTtyControlSize: { readonly cols: number; readonly rows: number } | null = null;
   #descendantAuthority: NodeProcessDescendantAuthority | null = null;
   // Frames received before any `'message'` listener attaches (ADR-0045) — flushed
@@ -609,6 +619,7 @@ export class NodeProcess extends EventEmitter {
   /** Structured-clone worker_threads lane with no public process IPC surface. */
   #wireWorkerIpc(port: MessagePort): void {
     this.#ipcPort = port;
+    this.#workerThread = true;
     port.onmessage = (event: MessageEvent): void => {
       const frame = this.#receiveControlFrame(event.data);
       if (frame === null) return;

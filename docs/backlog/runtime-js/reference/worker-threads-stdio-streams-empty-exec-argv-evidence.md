@@ -265,7 +265,7 @@ worker exit 1
 
 - Without `--experimental-import-meta-resolve`, Node 24 ignores the second argument. With it, the argument (a string or a URL) is the parent; an unparsable parent is `TypeError` `ERR_UNSUPPORTED_RESOLVE_REQUEST`.
 - Worker operand errors: an absent operand, one starting with `-`, or an empty `=` value throws `ERR_WORKER_INVALID_EXEC_ARGV` `<flag> requires an argument` from the constructor.
-- A missing Worker preload gives `'error'` (`MODULE_NOT_FOUND`, `requireStack: ['internal/preload']`), then `'exit'` 1; a throwing one gives `'error'` (the thrown Error), then `'exit'` 1. rifty's kernel path emits no `'error'` for a worker-runtime throw (existing gap `runtime-js/worker-threads-kernel-error-event`), so only the exit code is claimed.
+- A missing Worker preload gives `'error'` (`MODULE_NOT_FOUND`, `requireStack: ['internal/preload']`), then `'exit'` 1; a throwing one gives `'error'` (the thrown Error), then `'exit'` 1. rifty's kernel path then emitted no `'error'` for a worker-runtime throw, so only the exit code was claimed (closed 2026-12-07, #565: row `worker-error-preload`).
 
 ## Startup options — Worker
 

@@ -1337,7 +1337,31 @@
       "stderr": "",
       "exitCode": 0
     },
-    "fs-fd-write-offset-forms": "node"
+    "fs-fd-write-offset-forms": "node",
+    "worker-error-paths": "node",
+    "worker-error-errors": {
+      "stdout": "type-error error TypeError true [object Error] \"TypeError\" \"bad type\"  - \"TypeError: bad type\"\ntype-error exit 1\ncustom error Error true [object Error] \"CustomName\" \"custom boom\" \"E_CUSTOM\" name|extra|code \"CustomName: custom boom\"\ncustom exit 1\nwasm error Error true [object Error] \"RuntimeError\" \"unreachable\"  - \"RuntimeError: unreachable\"\nwasm exit 1\nuncloneable-prop error Error true [object Error] \"Error\" \"with fn\"  - \"Error: with fn\"\nuncloneable-prop exit 1\ncause-cycle error Error true [object Error] \"Error\" \"cyclic\"  cause \"Error: cyclic\"\ncause-cycle cause {}\ncause-cycle exit 1\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "worker-error-non-errors": "node",
+    "worker-error-order": "node",
+    "worker-error-thread-listeners": "node",
+    "worker-error-error-listener-only": "node",
+    "worker-error-rethrown": {
+      "stdout": "parent exit 1\n",
+      "stderr": "worker (tid = 1) sent an error! unreachable\nUncaught RuntimeError: unreachable (<root>/main.js:5)\n",
+      "exitCode": 1
+    },
+    "worker-error-unlistened": {
+      "stdout": "parent exit 1\n",
+      "stderr": "Uncaught TypeError: bad type (<runtime>/packages/io/src/events/generated/node-events.js)\n",
+      "exitCode": 1
+    },
+    "worker-error-preload": "node",
+    "worker-error-terminate-race": "node",
+    "worker-error-sibling-survives": "node",
+    "worker-error-parent-waits": "node"
   },
   "isolate": {
     "first-line-html-close": "node",

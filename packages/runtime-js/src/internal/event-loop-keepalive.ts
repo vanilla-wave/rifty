@@ -25,6 +25,7 @@ import {
   readNodeProcessTerminal,
   takeUndispatchedRethrow,
   terminateFatal,
+  terminateFatalToParent,
 } from '../builtins/process-lifecycle-events.ts';
 
 const PromiseConstructorPrimordial = Promise;
@@ -511,6 +512,8 @@ export function handleRealmUncaughtError(reason: unknown, guestValue = false): b
     const { kind } = dispatchUncaughtException(reason, 'uncaughtException', undefined, guestValue);
     if (kind === 'handled' || kind === 'exited') return true;
   }
+  // A worker thread's goes to its parent's 'error' on the exit's port, ahead of the exit.
+  if (terminateFatalToParent(reason) !== null) return true;
   return beginNodeEvalUnhandled(reason, 'uncaught-error');
 }
 
