@@ -1,0 +1,160 @@
+import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-expect-error plain .mjs module without type declarations
+import { PARALLEL, runChecks } from './pr-check.mjs';
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-expect-error plain .mjs module without type declarations
+import { STAGE_PEAK_GIB, TSC_CONCURRENCY, acquireSlot, slotCount } from './static-slot.mjs';
+
+type Slot = { release: () => void; bounded: boolean; waitedMs: number };
+const GIB = 2 ** 30;
+const MODULE = fileURLToPath(new URL('./static-slot.mjs', import.meta.url));
+// One prefix per test: the slots are machine-wide, a real push must not meet these.
+const prefix = (name: string) => `rifty-static-slot-test-${process.pid}-${name}`;
+
+/** A log sink and a promise for its first line matching `re`. */
+function logWatch() {
+  const lines: string[] = [];
+  const waits: { re: RegExp; resolve: (l: string) => void }[] = [];
+  const log = (line: string) => {
+    lines.push(line);
+    for (const w of waits.filter((x) => x.re.test(line))) w.resolve(line);
+  };
+  const until = (re: RegExp) =>
+    new Promise<string>((resolve) => {
+      const hit = lines.find((l) => re.test(l));
+      if (hit) resolve(hit);
+      else waits.push({ re, resolve });
+    });
+  return { log, lines, until };
+}
+
+describe('static-stage slots: K stages degrade to waiting', () => {
+  it('sizes slots from what the reserve leaves: 16 GiB → 1, 28 GiB → 3, 64 GiB → 8', () => {
+    expect(slotCount(16 * GIB)).toBe(1);
+    expect(slotCount(28 * GIB)).toBe(3);
+    expect(slotCount(27.4 * GIB)).toBe(3); // this WSL machine's MemTotal
+    expect(slotCount(64 * GIB)).toBe(8);
+    expect(slotCount(4 * GIB)).toBe(1); // never zero: a small machine still pushes, one at a time
+  });
+
+  it('the stage runs at the parallelism its measured peak holds for', () => {
+    // STAGE_PEAK_GIB was measured at these caps; `pnpm -r --parallel` (19 tsc) peaked at 11.8 GiB.
+    const root = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+    const typecheck: string = root.scripts.typecheck;
+    expect(typecheck).not.toMatch(/--parallel\b/);
+    const n = Number(/--workspace-concurrency[= ](\d+)\b/.exec(typecheck)?.[1]);
+    expect(n).toBeGreaterThan(0);
+    expect(n).toBeLessThanOrEqual(TSC_CONCURRENCY);
+    expect(PARALLEL.static).toBeLessThanOrEqual(4);
+    expect(STAGE_PEAK_GIB).toBeGreaterThan(0);
+  });
+
+  it('count slots are taken; the next waits, names the holders, and takes a slot when one is released', async () => {
+    const p = prefix('count');
+    const a: Slot = await acquireSlot({ prefix: p, count: 2, log: () => {} });
+    const b: Slot = await acquireSlot({ prefix: p, count: 2, log: () => {} });
+    expect([a.bounded, b.bounded]).toEqual([true, true]);
+    const w = logWatch();
+    const third = acquireSlot({ prefix: p, count: 2, pollMs: 20, log: w.log }) as Promise<Slot>;
+    const note = await w.until(/all 2 static-stage slots/);
+    expect(note).toContain(`pid ${process.pid} in ${process.cwd()}`);
+    b.release();
+    const c = await third;
+    expect(c.bounded).toBe(true);
+    expect(await w.until(/took stage slot/)).toMatch(/slot 2\/2/);
+    a.release();
+    c.release();
+  });
+
+  it('a holder killed with SIGKILL frees its slot: the kernel closes it, no stale state', async () => {
+    const p = prefix('sigkill');
+    const child = spawn(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `const { acquireSlot } = await import(${JSON.stringify(MODULE)});
+         await acquireSlot({ prefix: ${JSON.stringify(p)}, count: 1, log: () => {} });
+         console.log('held');
+         setInterval(() => {}, 1 << 30);`,
+      ],
+      { stdio: ['ignore', 'pipe', 'inherit'] },
+    );
+    await new Promise<void>((resolve) =>
+      child.stdout.on('data', (d) => String(d).includes('held') && resolve()),
+    );
+    const w = logWatch();
+    const waiter = acquireSlot({ prefix: p, count: 1, pollMs: 20, log: w.log }) as Promise<Slot>;
+    expect(await w.until(/all 1 static-stage slots/)).toContain(`pid ${child.pid} in `);
+    child.kill('SIGKILL');
+    const slot = await waiter;
+    expect(slot.bounded).toBe(true);
+    slot.release();
+  });
+
+  it('without a bound mechanism the stage runs unbounded and says so; it never refuses', async () => {
+    const w = logWatch();
+    const slot: Slot = await acquireSlot({
+      prefix: prefix('darwin'),
+      platform: 'darwin',
+      log: w.log,
+    });
+    expect(slot.bounded).toBe(false);
+    expect(w.lines.join('\n')).toMatch(/no machine-wide stage bound .*darwin.*running unbounded/);
+    // listen failing other than EADDRINUSE (an abstract name over 107 bytes → EINVAL)
+    const w2 = logWatch();
+    const slot2: Slot = await acquireSlot({ prefix: 'x'.repeat(200), log: w2.log });
+    expect(slot2.bounded).toBe(false);
+    expect(w2.lines.join('\n')).toMatch(/listen: EINVAL.*running unbounded/);
+  });
+});
+
+describe('pr:check holds a slot for exactly the static stage', () => {
+  const ok = (name: string, stage: string) => ({
+    name,
+    stage,
+    command: process.execPath,
+    args: ['-e', ''],
+  });
+  const red = (name: string, stage: string) => ({
+    ...ok(name, stage),
+    args: ['-e', 'process.exit(1)'],
+  });
+
+  it('takes it before the first static lane, releases it before the build stage', async () => {
+    const events: string[] = [];
+    const { ok: green } = await runChecks(
+      [ok('s1', 'static'), ok('s2', 'static'), ok('b1', 'build')],
+      {
+        parallel: { static: 2 },
+        hold: {
+          static: async () => {
+            events.push('take');
+            return () => events.push('release');
+          },
+        },
+        onResult: (r: { name: string }) => events.push(r.name),
+      },
+    );
+    expect(green).toBe(true);
+    expect(events[0]).toBe('take');
+    expect(events.slice(1, 3).sort()).toEqual(['s1', 's2']);
+    expect(events.slice(3)).toEqual(['release', 'b1']);
+  });
+
+  it('a red static stage still releases its slot', async () => {
+    const events: string[] = [];
+    const { ok: green, notRun } = await runChecks([red('s1', 'static'), ok('b1', 'build')], {
+      hold: {
+        static: async () => () => events.push('release'),
+      },
+    });
+    expect(green).toBe(false);
+    expect(notRun).toEqual(['b1']);
+    expect(events).toEqual(['release']);
+  });
+});
