@@ -88,6 +88,26 @@ describe('real Worker lifecycle owner', () => {
   );
 
   it(
+    'names the failing Worker in its fatal error, a non-Error throw by its value (#628 review)',
+    async () => {
+      await expect(
+        runRealWorkerLifecycle(async (scope) => {
+          scope.spawn('void 0', { eval: true });
+          scope.spawn(`setImmediate(() => { throw 'plain'; });`, { eval: true });
+          await new Promise<never>(() => undefined);
+        }),
+      ).rejects.toThrow(/^worker#2 thread \d+ failed: plain$/);
+      await expect(
+        runRealWorkerLifecycle(async (scope) => {
+          scope.spawn('process.exit(3)', { eval: true });
+          await new Promise<never>(() => undefined);
+        }),
+      ).rejects.toThrow(/^worker#1 thread \d+ exited with code 3$/);
+    },
+    REAL_WORKER_TEST_TIMEOUT_MS,
+  );
+
+  it(
     'terminates an earlier Worker when a later constructor throws',
     async () => {
       let first: Worker | undefined;
@@ -235,6 +255,41 @@ describe('real Worker lifecycle owner', () => {
         );
         expect(message).toMatch(
           /worker#1 thread \d+: online, NOT EXITED — spawned@\d+ms online@\d+ms message:ready@\d+ms message:done@\d+ms\n/,
+        );
+      },
+      REAL_WORKER_TEST_TIMEOUT_MS,
+    );
+
+    it(
+      'a chatty Worker keeps spawned and its latest 32 events, the rest counted (#628 review)',
+      async () => {
+        const hold = new SharedArrayBuffer(8);
+        let sent: (() => void) | undefined;
+        const allSent = new Promise<void>((resolve) => {
+          sent = resolve;
+        });
+        const message = await deadlineReport(
+          async (scope) => {
+            const worker = scope.spawn(
+              `const { parentPort } = require('node:worker_threads');
+               for (let i = 0; i < 100; i++) parentPort.postMessage({ type: 'tick' });
+               parentPort.postMessage({ type: 'last' });
+               require(${JSON.stringify(holdPath)});`,
+              { eval: true, workerData: { hold } },
+            );
+            worker.on('message', (m: { type: string }) => {
+              if (m.type === 'last') sent?.();
+            });
+            await new Promise<never>(() => undefined);
+          },
+          async () => {
+            await allSent;
+            await reachedHold(hold);
+          },
+        );
+        // online + 101 messages = 102 events after spawned; 32 kept
+        expect(message).toMatch(
+          /worker#1 thread \d+: online, NOT EXITED — spawned@\d+ms \(70 earlier dropped\)( message:tick@\d+ms){31} message:last@\d+ms\n/,
         );
       },
       REAL_WORKER_TEST_TIMEOUT_MS,

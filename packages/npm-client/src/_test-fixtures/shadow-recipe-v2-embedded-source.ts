@@ -390,7 +390,11 @@ export async function snapshotTree(
         snapshot[childRelative] = { kind: 'directory' };
         await visit(childPath, childRelative);
       } else {
-        snapshot[childRelative] = { kind: 'file', bytes: (await vfs.readFile(childPath)).slice() };
+        // a copy (`Buffer#slice` would alias the VFS bytes), one class for the byte tester
+        snapshot[childRelative] = {
+          kind: 'file',
+          bytes: new Uint8Array(await vfs.readFile(childPath)),
+        };
       }
     }
   };
