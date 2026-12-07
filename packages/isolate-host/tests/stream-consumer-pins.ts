@@ -689,55 +689,22 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       outcome: {
         exitCode: 0,
         stdout:
-          "process.stdout chain: chain => Stream:false Readable:false Writable:false isReadable:null isWritable:true\nfinished(process.stdout): while open => 0 calls\nfinished(process.stdout): on 'finish' => cb args=0, 1 calls\ncompose(process.stdout): duplex => same=false Stream:true Readable:true Writable:true isReadable:false isWritable:true\nprocess.stderr chain: chain => Stream:false Readable:false Writable:false isReadable:null isWritable:true\nfinished(process.stderr): while open => 0 calls\nfinished(process.stderr): on 'finish' => cb args=0, 1 calls\ncompose(process.stderr): duplex => same=false Stream:true Readable:true Writable:true isReadable:false isWritable:true\nprocess.stdin chain: chain => Stream:false Readable:false Writable:false isReadable:true isWritable:null\npiped\nReadable.pipe(process.stdout): source => end data/end listeners 0/1\nReadable.pipe(process.stdout): stdout => writableEnded=undefined\nreadline over a Readable: lines => a, b, c, last, close\nreadline over a Readable: input => data/end/close listeners 0/0/0\nfinished(process.stdin): cb => (none)\nfinished(process.stdin): TIMEOUT => 10000 ms, no finished cb\nReadable.from(process.stdin): values => threw NotImplementedError process.stdin[Symbol.asyncIterator]\nprocess.stdin: read, pipe, readable, iterate: calls => read threw NotImplementedError process.stdin.read, pipe threw NotImplementedError process.stdin.pipe, on('readable') threw NotImplementedError process.stdin.readable, iterator threw NotImplementedError process.stdin[Symbol.asyncIterator]\ncompose(process.stdin): duplex => threw NotImplementedError process.stdin.readable\naddAbortSignal(process.stdin) then abort: events => uncaught TypeError:stream.destroy is not a function, destroyed=undefined writable=undefined\naddAbortSignal(process.stderr) then abort: events => uncaught TypeError:stream.destroy is not a function, destroyed=undefined writable=true\naddAbortSignal(process.stdout) then abort: events => uncaught TypeError:stream.destroy is not a function, destroyed=undefined writable=true\nuncaught: TypeError:stream.destroy is not a function => seen\nuncaught: TypeError:stream.destroy is not a function => seen\nuncaught: TypeError:stream.destroy is not a function => seen\ntail => done\n",
+          "process.stdout chain: chain => Stream:true Readable:true Writable:true isReadable:false isWritable:true\nfinished(process.stdout): while open => 0 calls\nfinished(process.stdout): on 'finish' => cb args=0, 1 calls\ncompose(process.stdout): duplex => same=true Stream:true Readable:true Writable:true isReadable:false isWritable:true\nprocess.stderr chain: chain => Stream:true Readable:true Writable:true isReadable:false isWritable:true\nfinished(process.stderr): while open => 0 calls\nfinished(process.stderr): on 'finish' => cb args=0, 1 calls\ncompose(process.stderr): duplex => same=true Stream:true Readable:true Writable:true isReadable:false isWritable:true\nprocess.stdin chain: chain => Stream:false Readable:false Writable:false isReadable:true isWritable:null\npiped\nReadable.pipe(process.stdout): source => end data/end listeners 0/1\nReadable.pipe(process.stdout): stdout => writableEnded=false\nreadline over a Readable: lines => a, b, c, last, close\nreadline over a Readable: input => data/end/close listeners 0/0/0\nfinished(process.stdin): cb => (none)\nfinished(process.stdin): TIMEOUT => 10000 ms, no finished cb\nReadable.from(process.stdin): values => threw NotImplementedError process.stdin[Symbol.asyncIterator]\nprocess.stdin: read, pipe, readable, iterate: calls => read threw NotImplementedError process.stdin.read, pipe threw NotImplementedError process.stdin.pipe, on('readable') threw NotImplementedError process.stdin.readable, iterator threw NotImplementedError process.stdin[Symbol.asyncIterator]\ncompose(process.stdin): duplex => threw NotImplementedError process.stdin.readable\naddAbortSignal(process.stdin) then abort: events => uncaught TypeError:stream.destroy is not a function, destroyed=undefined writable=undefined\naddAbortSignal(process.stderr) then abort: events => error ABORT_ERR, close, destroyed=false writable=true\naddAbortSignal(process.stdout) then abort: events => error ABORT_ERR, close, destroyed=false writable=true\nlate: compose(process.stderr): duplex => error ABORT_ERR\nlate: compose(process.stdout): duplex => error ABORT_ERR\nuncaught: TypeError:stream.destroy is not a function => seen\ntail => done\n",
         stderr: '',
         output: null,
       },
       rows: {
         'Readable.from(process.stdin): values': 'runtime-js/process-stdio-writable-end-surface',
-        // `writableEnded` is a member rifty's `process.stdout` lacks, not the core's (re-owned, 8c-i).
-        'Readable.pipe(process.stdout): stdout': 'runtime-js/process-stdio-writable-end-surface',
-        'addAbortSignal(process.stderr) then abort: events':
-          'runtime-js/process-stdio-writable-end-surface',
         'addAbortSignal(process.stdin) then abort: events':
           'runtime-js/process-stdio-writable-end-surface',
-        'addAbortSignal(process.stdout) then abort: events':
-          'runtime-js/process-stdio-writable-end-surface',
-        'compose(process.stderr): duplex': 'runtime-js/process-stdio-writable-end-surface',
         'compose(process.stdin): duplex': 'runtime-js/process-stdio-writable-end-surface',
-        'compose(process.stdout): duplex': 'runtime-js/process-stdio-writable-end-surface',
         'finished(process.stdin): TIMEOUT': 'runtime-js/process-stdin-no-input-never-ends',
         'finished(process.stdin): cb': 'runtime-js/process-stdin-no-input-never-ends',
-        'late: compose(process.stderr): duplex': 'runtime-js/process-stdio-writable-end-surface',
-        'late: compose(process.stdout): duplex': 'runtime-js/process-stdio-writable-end-surface',
         order: 'follows the owned row keys of this program (rows added, missing or moved)',
-        'process.stderr chain: chain': 'runtime-js/process-stdio-writable-end-surface',
         'process.stdin chain: chain': 'runtime-js/process-stdio-writable-end-surface',
         'process.stdin: read, pipe, readable, iterate: calls':
           'declared: process.stdin pull APIs (NotImplementedError; compat process.md «Flowing stdin»)',
-        'process.stdout chain: chain': 'runtime-js/process-stdio-writable-end-surface',
         'uncaught: TypeError:stream.destroy is not a function':
-          'runtime-js/process-stdio-writable-end-surface',
-        'uncaught: TypeError:stream.destroy is not a function #2':
-          'runtime-js/process-stdio-writable-end-surface',
-        'uncaught: TypeError:stream.destroy is not a function #3':
-          'runtime-js/process-stdio-writable-end-surface',
-      },
-    },
-    'g-process-stderr-pipeline': {
-      outcome: {
-        exitCode: 0,
-        stdout:
-          'pipeline(src, process.stderr): cb => (none)\npipeline(src, process.stderr): stderr => (none)\npipeline(src, process.stderr): uncaught => TypeError:dst.end is not a function\nuncaught: TypeError:dst.end is not a function => seen\ntail => done\n',
-        stderr: 'to stderr\n',
-        output: null,
-      },
-      rows: {
-        order: 'follows the owned row keys of this program (rows added, missing or moved)',
-        'pipeline(src, process.stderr): cb': 'runtime-js/process-stdio-writable-end-surface',
-        'pipeline(src, process.stderr): stderr': 'runtime-js/process-stdio-writable-end-surface',
-        'pipeline(src, process.stderr): uncaught': 'runtime-js/process-stdio-writable-end-surface',
-        'uncaught: TypeError:dst.end is not a function':
           'runtime-js/process-stdio-writable-end-surface',
       },
     },

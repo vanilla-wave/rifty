@@ -1,0 +1,1 @@
+- A guest's `process.stdout`/`stderr` are Node's core streams of a pipe: `pipeline(src, process.stdout)`, `doc.pipe(process.stdout)`, `finished`, `compose`, `Duplex.from` and `end()` over them behave as `node` with piped stdio; output bytes, order, caps and flush before exit unchanged.

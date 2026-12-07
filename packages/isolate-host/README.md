@@ -672,3 +672,7 @@ the bytes are Node's. An async write's work and its completion take two turns, a
 each: `gzip` one-shot 23 → 19–22 MB/s (Node 32), `gunzip` one-shot 54–59 → 37–46 (Node 132–140), the `createGzip` stream 19–21 → 18–19 (Node 30);
 `*Sync` unchanged. No thread pool: 500 concurrent `gzip` one-shots in an `exec` take about 0.5 s (Node 0.09), 1000 about 1.8 s, 3000 about 50 s
 (every state alive at once; compat `isolate-host.md`), watched by `scripts/measure-edges.mjs`.
+`process.stdout`/`stderr` as Node's core streams of a pipe (2026-12-07, linux-x64, approximate, base `3f40ac8f0` → this): `guest.js`
+7 898 606 → 7 902 306 B (+3.7 KB); floors ×20: `runCode` 9: 0, 10: 20; `exec` 11: 1, 12: 20 (unchanged); an empty `runCode`, median
+of 20: 36.3 → 36.2 ms; 1e6 × `process.stdout.write('')` 45.9 → 46.7 s, 1e6 one-byte writes 48.1 → 47.7 s, 1e5 `console.log` 4.9 → 5.1 s
+(one host call a write dominates).

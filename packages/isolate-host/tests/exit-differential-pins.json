@@ -891,40 +891,6 @@
     },
     "main": "differs"
   },
-  "swapTop:FunctionCall/exit [e]": {
-    "observed": {
-      "stdout": "exit#1 8\n",
-      "stderr": "",
-      "exitCode": 8
-    },
-    "main": "same"
-  },
-  "swapTop:FunctionCall/exit [file]": {
-    "observed": {
-      "stdout": "exit#1 8\n",
-      "stderr": "",
-      "exitCode": 8,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "swapTop:FunctionBind/exit [e]": {
-    "observed": {
-      "stdout": "exit#1 8\n",
-      "stderr": "",
-      "exitCode": 8
-    },
-    "main": "same"
-  },
-  "swapTop:FunctionBind/exit [file]": {
-    "observed": {
-      "stdout": "exit#1 8\n",
-      "stderr": "",
-      "exitCode": 8,
-      "files": {}
-    },
-    "main": "same"
-  },
   "beforeExit/task:randomBytes:set [e]": {
     "observed": {
       "stdout": "exit#1 0\n",

@@ -516,6 +516,55 @@ const errnos = runGuest({}, [
 ]);
 console.log(JSON.stringify(errnos));`,
   },
+  // `process.stdout`/`stderr` are Node's piped stdio: a `net.Socket`, writes complete in the call, `end()` shuts the pipe.
+  {
+    label: 'stdio-pipe-shape',
+    code: "const s = process.stdout; const net = require('net'); console.log([s instanceof net.Socket, s.constructor.name, s._type, s.fd, s._isStdio, s.isTTY, s.columns, s.readable, s.writable, s.writableHighWaterMark, s.destroySoon === s.destroy, s._destroy.name, process.stderr instanceof net.Socket, process.stderr.fd].join())",
+  },
+  {
+    label: 'stdio-end-then-console',
+    code: "process.stdout.end('a\\n'); console.log('b'); process.stdout.on('finish', () => process.stderr.write('finish ' + process.stdout.writableFinished + '\\n')); process.stdout.on('close', () => process.stderr.write('close ' + process.stdout.writableEnded + ' ' + process.stdout.writable + '\\n')); process.stderr.write('ended ' + process.stdout.writableEnded + '\\n')",
+  },
+  {
+    label: 'stdio-destroy-keeps-fd',
+    code: "process.stdout.destroy(); console.log('after destroy', process.stdout.destroyed, process.stdout.writable); setTimeout(() => console.log('later'), 1)",
+  },
+  {
+    label: 'stdio-pipeline-into-stdout',
+    code: "const { pipeline, Readable } = require('stream'); pipeline(Readable.from(['p\\n', 'q\\n']), process.stdout, (e) => process.stderr.write('cb ' + e + ' ' + process.stdout.writableEnded + '\\n'))",
+  },
+  {
+    label: 'stdio-write-callback-order',
+    code: "const order = []; process.stdout.write('x\\n', () => order.push('cb')); order.push('sync'); process.nextTick(() => order.push('tick')); Promise.resolve().then(() => order.push('micro')); setImmediate(() => console.log(order.join()))",
+  },
+  {
+    label: 'stdio-backpressure-drain',
+    code: "const ok = process.stdout.write('z'.repeat(70000)); process.stdout.once('drain', () => console.error('drain')); console.error('returned', ok, process.stdout.writableLength, process.stdout.writableNeedDrain)",
+  },
+  {
+    label: 'stdio-patched-write-sees-console',
+    code: "const write = process.stdout.write; const seen = []; process.stdout.write = function (c, ...a) { seen.push(String(c)); return write.call(this, c, ...a) }; console.log('x', 1); console.info('y'); process.stdout.write = write; console.error(JSON.stringify(seen))",
+  },
+  {
+    label: 'stdio-end-twice',
+    code: "process.stdout.end(); process.stdout.end(() => console.error('second end cb')); process.stdout.on('error', (e) => console.error('error', e.code)); setTimeout(() => console.error('writable', process.stdout.writable), 5)",
+  },
+  {
+    label: 'stdio-interleave-at-exit',
+    code: "console.log('a'); process.stderr.write('b\\n'); console.error('c'); process.stdout.write('d\\n'); process.nextTick(() => console.log('e')); queueMicrotask(() => process.stderr.write('f\\n')); process.on('exit', () => console.log('g')); setTimeout(() => { console.log('h'); process.exit(3); console.log('i') }, 1)",
+  },
+  {
+    label: 'stdio-cork-uncork',
+    code: "process.stdout.cork(); process.stdout.write('1'); process.stdout.write('2'); process.nextTick(() => { process.stdout.uncork(); console.log('3') })",
+  },
+  {
+    label: 'stdio-write-after-end-epipe',
+    code: "process.stdout.end('a\\n'); setTimeout(() => { process.stdout.on('error', (e) => console.error('error', e.code, e.syscall, e.errno, e.message)); process.stdout.write('c\\n', (e) => console.error('cb', e && e.code)) }, 1)",
+  },
+  {
+    label: 'stdio-fs-write-after-end-epipe',
+    code: "process.stdout.end('a\\n'); setTimeout(() => { try { require('fs').writeSync(1, 'c\\n') } catch (e) { console.error(e.code, e.syscall, e.errno, e.message) } }, 1)",
+  },
   {
     label: 'uncaught-handler',
     code: "process.on('uncaughtException', (e) => { console.log('caught', e.message); process.exitCode = 4 }); setTimeout(() => { throw new Error('handled') }, 1)",

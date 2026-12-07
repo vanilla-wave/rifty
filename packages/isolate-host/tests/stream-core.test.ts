@@ -36,7 +36,6 @@ const TICK = 'runtime-js/next-tick-order-as-node';
 const INSPECT = 'runtime-js/inspect-default-format-gaps';
 const IDENTITY = 'runtime-js/process-versions-node-honesty';
 const CEILING = 'ADR-0557: web streams are a loud ceiling in the isolate (compat isolate-host.md)';
-const STDIO_OWNER = 'runtime-js/process-stdio-writable-end-surface';
 const INTRINSICS = 'runtime-js/post-guest-paths-use-replaceable-intrinsics';
 const REPORT =
   "a thrown value's report (compat isolate-host.md): Node prints the throw's source line above it";
@@ -486,23 +485,7 @@ describe('the core in this realm', () => {
         'isWritable',
         'member',
         'prototype',
-      ].map((op) =>
-        one(`process.${name} under the core: ${op}`, STDIO, {
-          args: [op, name],
-          // Node's accessor is two classes up, as here; the guest's prototypes have no `constructor`.
-          pins:
-            op === 'prototype'
-              ? [
-                  row(
-                    STDIO_OWNER,
-                    `${op} ${name}`,
-                    'true,1,0,not own,true,false',
-                    'true,1,0,not own,false,false',
-                  ),
-                ]
-              : [],
-        }),
-      ),
+      ].map((op) => one(`process.${name} under the core: ${op}`, STDIO, { args: [op, name] })),
     ),
     // Every receiver a program makes of a stdio object, and each prototype of its chain (PR #516 review).
     ...(

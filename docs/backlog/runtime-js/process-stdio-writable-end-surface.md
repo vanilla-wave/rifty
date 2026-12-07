@@ -80,3 +80,7 @@ cases (end calls, cb args, post-pipeline writability, write-after-end error).
   answering undefined 25.
 - The SDK (no-COI): `process.stdout.write(chunk, cb)` never calls `cb` (`no-coi-project-command.ts` replaces `write` with one that takes the
   chunk alone), so a Duplex over it never completes a write (`g-duplex-from-writable`, pinned; Node, Workbench, in-process, isolate: the callback).
+
+2026-12-07: in the isolate guest `process.stdout`/`stderr` are Node's core streams of a pipe (`stdio-streams.ts`): `end`,
+`destroy`, `pipeline`/`compose`/`finished` over them are Node's (`stream-lifecycle`: 314 of 360 cells each equal live Node,
+the rest owned elsewhere); `g-process-stderr-pipeline` equals Node there. Browser hosts and stdin unchanged.

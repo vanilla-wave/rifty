@@ -349,7 +349,55 @@ function writeDefault(stream: 'stdout' | 'stderr', chunk: string): unknown {
     defaultStreams.set(process, streams);
   }
   streams[stream] ??= process[stream];
-  return streams[stream].write(chunk);
+  return writeToConsole(streams[stream], chunk);
+}
+
+interface CoreWritable {
+  readonly _writableState: { readonly errorEmitted: boolean };
+  write(chunk: string, cb: WriteErrorHandler): unknown;
+  listenerCount(name: 'error'): number;
+  once(name: 'error', listener: () => void): unknown;
+  removeListener(name: 'error', listener: () => void): unknown;
+}
+const noop = (): void => {};
+type WriteErrorHandler = (err: Error | null | undefined) => void;
+/** One per stream, as Node's per console: the core batches the after-write ticks of one callback. */
+const errorHandlers = new WeakMap<CoreWritable, WriteErrorHandler>();
+function errorHandlerOf(stream: CoreWritable): WriteErrorHandler {
+  let handler = errorHandlers.get(stream);
+  if (handler === undefined) {
+    handler = (err) => {
+      if (
+        err !== null &&
+        !stream._writableState.errorEmitted &&
+        stream.listenerCount('error') === 0
+      )
+        stream.once('error', noop);
+    };
+    errorHandlers.set(stream, handler);
+  }
+  return handler;
+}
+/**
+ * Node's console write to a core stream (`kWriteToConsole`, `ignoreErrors` its default): a write's error,
+ * thrown or emitted, is swallowed (`end()` then `console.log`: no uncaught `'error'`). A process stream that
+ * is not a core one (browser hosts): its `write`.
+ */
+function writeToConsole(stream: WritableLike, text: string): unknown {
+  const state = (stream as Partial<CoreWritable>)._writableState;
+  if (typeof state !== 'object' || state === null) return stream.write(text);
+  const core = stream as unknown as CoreWritable;
+  try {
+    if (core.listenerCount('error') === 0) core.once('error', noop);
+    core.write(text, errorHandlerOf(core));
+  } catch (error) {
+    // Node's `isStackOverflowError`: the one it rethrows.
+    if (error instanceof RangeError && error.message === 'Maximum call stack size exceeded')
+      throw error;
+  } finally {
+    core.removeListener('error', noop);
+  }
+  return undefined;
 }
 const defaultConsole = new Console(
   { write: (chunk) => writeDefault('stdout', chunk) },
