@@ -86,7 +86,7 @@ test.describe('production build — process.exit() beside nested Workers (#614)'
           .slice(before)
           .replaceAll('\r', '')
           .split('\n')
-          .filter((row) => /^TX\|\w+$/u.test(row));
+          .filter((row) => row.startsWith('TX|'));
         const node = [...shape.rows];
         const accepted = shape.latched ? [node, [...node, 'TX|late']] : [node];
         expect(accepted, line).toContainEqual(rows);

@@ -244,7 +244,7 @@ c.once('close', () => { process.stdout.write(out + '\\n'); ${LATE} process.exit(
 ];
 const EXIT_ROUNDS = 3;
 
-test('process.exit() beside nested Workers: Node exit code and output, no Worker left', async ({
+test('process.exit() beside nested Workers: Node exit code and output, no Worker left outside the residual shapes', async ({
   page,
 }) => {
   test.setTimeout(300_000);
