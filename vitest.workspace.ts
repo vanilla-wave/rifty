@@ -5,12 +5,20 @@ import { registryLaneEnv } from './tools/registry/src/lane-env.ts';
 // live until the Node lanes' native package-manager tests install from committed locks.
 registryLaneEnv('live');
 
+// The 3.6 MB generated compiler chunk (ADR-0381) is plain ESM: import it natively, as the browser
+// does (0.13 s locally), not through vite-node's transform (1.5 s locally, paid inside the first
+// test that preloads it: #600, 5 s timeout hit on a CI VM).
+const server = {
+  deps: { external: [/\/runtime-js\/src\/module-loader\/generated\/typescript-browser\.js$/] },
+};
+
 export default defineWorkspace([
   'apps/playground/vitest.config.ts',
   'apps/landing/vitest.config.ts',
   {
     test: {
       name: 'unit',
+      server,
       include: [
         'packages/*/src/**/*.test.ts',
         'packages/*/tests/**/*.test.ts',
@@ -22,6 +30,8 @@ export default defineWorkspace([
       ],
       exclude: [...configDefaults.exclude, 'packages/isolate-host/**', 'packages/isolate-guest/**'],
       environment: 'node',
+      // Byte arrays compared by bytes, not Vitest's per-element walk (the file says why).
+      setupFiles: ['tools/ci/vitest-byte-equality.ts'],
     },
   },
   {
@@ -40,15 +50,35 @@ export default defineWorkspace([
   {
     test: {
       name: 'conformance',
+      server,
       include: ['tests/conformance/**/*.test.ts'],
       environment: 'node',
+      // Byte arrays compared by bytes, not Vitest's per-element walk (the file says why).
+      setupFiles: ['tools/ci/vitest-byte-equality.ts'],
     },
   },
   {
     test: {
       name: 'integration',
+      server,
       include: ['tests/integration/**/*.test.ts'],
       environment: 'node',
+      // Byte arrays compared by bytes, not Vitest's per-element walk (the file says why).
+      setupFiles: ['tools/ci/vitest-byte-equality.ts'],
+      exclude: [...configDefaults.exclude, 'tests/integration/pr-check.test.ts'],
+    },
+  },
+  {
+    // Loads the whole host (real `git push`es, each a static stage of many lanes): CI runs it
+    // alone after the pool (`ci.yml` run shard 1), not beside timing-sensitive files. In the
+    // pool, the Rollup companion contract file beside it took 34.9–39.7 s on EPYC 7763 vs
+    // 27.3–28.7 s without (CI logs 2026-12-06/07, 13 + 9 jobs).
+    test: {
+      name: 'host-load',
+      include: ['tests/integration/pr-check.test.ts'],
+      environment: 'node',
+      // Byte arrays compared by bytes, not Vitest's per-element walk (the file says why).
+      setupFiles: ['tools/ci/vitest-byte-equality.ts'],
     },
   },
   {

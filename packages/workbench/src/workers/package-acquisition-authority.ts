@@ -12,6 +12,7 @@ import type {
   ProjectSaveIdentity,
   ProjectSaveRebindResult,
 } from '../glue/install-stamp-authority.ts';
+import { firstInstallLockfileProblem } from '../workbench/internal/first-install-lockfile.ts';
 import type {
   ProjectAcquisitionPlan,
   ProjectSnapshotAdmission,
@@ -189,9 +190,22 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
     project: PackageAcquisitionProject,
     packageJsonText: string,
     snapshotFailures: readonly SnapshotFailure[],
+    lockfile?: string,
   ): Promise<ProjectAcquisitionPlan> {
     if (this.#automaticFallback === 'snapshot-only')
       throw snapshotUnavailableError(project.projectId, snapshotFailures);
+    if (lockfile !== undefined) {
+      // ADR-0586: the ordinary boot `npm install` replays it; npm would re-resolve a stale one.
+      const problem = firstInstallLockfileProblem(lockfile, packageJsonText);
+      if (problem !== null)
+        throw new Error(
+          `Supplied lockfile does not fit ${project.root}/package.json: ${problem.detail}`,
+        );
+      const write = this.#adapter.writeFirstInstallLockfile;
+      if (write === undefined)
+        throw new NotImplementedError('package-acquisition.first-install-lockfile');
+      await write({ project, lockfile });
+    }
     this.#invalidatePackageTrees(project.root);
     await this.#publishEmptyPackageTree(project, packageJsonText);
     return Object.freeze({
@@ -708,10 +722,16 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
     const existing = manifestChanged
       ? null
       : await this.#trustedProvenance(command.to, command.packageJsonText);
+    const lockfile =
+      command.materialization.kind === 'install' ? command.materialization.lockfile : undefined;
+    if (existing !== null && lockfile !== undefined)
+      throw new Error(
+        `The supplied lockfile applies only to a project's first install; this project is already installed (${command.to.projectId})`,
+      );
     if (existing !== null)
       return Object.freeze({ kind: 'ready', provenance: Object.freeze(existing) });
     if (command.materialization.kind === 'install')
-      return this.#deferredInstallPlan(command.to, command.packageJsonText, []);
+      return this.#deferredInstallPlan(command.to, command.packageJsonText, [], lockfile);
     try {
       const provenance = await this.#ensure({
         type: 'ensure',

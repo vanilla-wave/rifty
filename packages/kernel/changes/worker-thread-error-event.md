@@ -1,0 +1,1 @@
+- Child control frame `ipc:error`: a child's fatal error for its parent's runtime, emitted as the process handle's `'ipc:error'` (worker_threads `'error'`, #565).

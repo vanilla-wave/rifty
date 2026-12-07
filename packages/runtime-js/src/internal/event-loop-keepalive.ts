@@ -25,6 +25,7 @@ import {
   readNodeProcessTerminal,
   takeUndispatchedRethrow,
   terminateFatal,
+  terminateFatalToParent,
 } from '../builtins/process-lifecycle-events.ts';
 
 const PromiseConstructorPrimordial = Promise;
@@ -171,15 +172,20 @@ export function registerNodeEvalDrainLifecycle(lifecycle: NodeEvalDrainLifecycle
 }
 
 function flushNodeEvalDrainLifecycle(record: NodeEvalLifecycleRecord): Promise<void> {
-  if (record.flush !== null) return record.flush;
+  startNodeEvalFlush(record);
+  return record.flush as Promise<void>;
+}
+
+/** Starts `record.flush` once; true = `beforeExit` returned at once with nothing left to flush. */
+function startNodeEvalFlush(record: NodeEvalLifecycleRecord): boolean {
+  if (record.flush !== null) return false;
   const state = keepaliveState();
   let resolveFlush!: () => void;
   let rejectFlush!: (reason: unknown) => void;
-  const flush = new PromiseConstructorPrimordial<void>((resolve, reject) => {
+  record.flush = new PromiseConstructorPrimordial<void>((resolve, reject) => {
     resolveFlush = resolve;
     rejectFlush = reject;
   });
-  record.flush = flush;
   const clear = (): void => {
     if (state.nodeEvalLifecycle === record) state.nodeEvalLifecycle = null;
   };
@@ -189,7 +195,12 @@ function flushNodeEvalDrainLifecycle(record: NodeEvalLifecycleRecord): Promise<v
   } catch (error) {
     clear();
     rejectFlush(error);
-    return flush;
+    return false;
+  }
+  if (beforeExit === undefined) {
+    clear();
+    resolveFlush();
+    return true;
   }
   let settled: Promise<void>;
   try {
@@ -199,7 +210,7 @@ function flushNodeEvalDrainLifecycle(record: NodeEvalLifecycleRecord): Promise<v
   } catch (error) {
     clear();
     rejectFlush(error);
-    return flush;
+    return false;
   }
   void reflectApplyPrimordial(promiseThenPrimordial, settled, [
     () => {
@@ -211,15 +222,20 @@ function flushNodeEvalDrainLifecycle(record: NodeEvalLifecycleRecord): Promise<v
       rejectFlush(error);
     },
   ]);
-  return flush;
+  return false;
 }
 
 /**
  * Own a post-evaluation `process.exit`: the active drain flushes + rejects with
  * the exit sentinel, while a served/no-drain eval flushes before its caller
- * sends the physical exit control.
+ * sends the physical exit control. `direct` (a Worker the kernel ends on that
+ * control): a flush done at once sends it now, inside `exit()`, as Node's.
  */
-export function beginNodeEvalExplicitExit(reason: unknown, onFlushed: () => unknown): boolean {
+export function beginNodeEvalExplicitExit(
+  reason: unknown,
+  onFlushed: () => unknown,
+  direct = false,
+): boolean {
   const state = keepaliveState();
   const record = state.nodeEvalLifecycle;
   if (record === null) return false;
@@ -228,6 +244,11 @@ export function beginNodeEvalExplicitExit(reason: unknown, onFlushed: () => unkn
   const pending = { kind: 'explicit-exit', reason, onFlushed } satisfies NodeEvalPendingTerminal;
   record.pendingTerminal = pending;
   state.rejection = { reason, origin: 'explicit-exit' };
+  if (direct && startNodeEvalFlush(record)) {
+    state.nodeEvalDirectTerminalPending = true;
+    settleNodeEvalExplicitExit(state, record, pending);
+    return true;
+  }
   if (state.nodeEvalDrainOwner !== null) return true;
   completeNodeEvalTerminalWithoutDrain(state, record, pending);
   return true;
@@ -246,21 +267,29 @@ function completeNodeEvalTerminalWithoutDrain(
   void reflectApplyPrimordial(promiseThenPrimordial, flush, [
     () => {
       if (pending.kind === 'explicit-exit') {
-        try {
-          const terminal = pending.onFlushed();
-          if (!isRiftyProcessExit(terminal)) {
-            throw new Error('node eval explicit exit callback did not terminate the process');
-          }
-          state.rejection = { reason: terminal, origin: 'explicit-exit' };
-        } catch (error) {
-          terminateNodeEvalWithoutDrain(state, record, error, 'lifecycle-failure');
-        }
+        settleNodeEvalExplicitExit(state, record, pending);
         return;
       }
       terminateNodeEvalWithoutDrain(state, record, pending.reason, pending.origin);
     },
     (error: unknown) => terminateNodeEvalWithoutDrain(state, record, error, 'lifecycle-failure'),
   ]);
+}
+
+function settleNodeEvalExplicitExit(
+  state: KeepaliveState,
+  record: NodeEvalLifecycleRecord,
+  pending: Extract<NodeEvalPendingTerminal, { readonly kind: 'explicit-exit' }>,
+): void {
+  try {
+    const terminal = pending.onFlushed();
+    if (!isRiftyProcessExit(terminal)) {
+      throw new Error('node eval explicit exit callback did not terminate the process');
+    }
+    state.rejection = { reason: terminal, origin: 'explicit-exit' };
+  } catch (error) {
+    terminateNodeEvalWithoutDrain(state, record, error, 'lifecycle-failure');
+  }
 }
 
 function throwOutsideLifecycle(error: unknown): void {
@@ -511,6 +540,8 @@ export function handleRealmUncaughtError(reason: unknown, guestValue = false): b
     const { kind } = dispatchUncaughtException(reason, 'uncaughtException', undefined, guestValue);
     if (kind === 'handled' || kind === 'exited') return true;
   }
+  // A worker thread's goes to its parent's 'error' on the exit's port, ahead of the exit.
+  if (terminateFatalToParent(reason) !== null) return true;
   return beginNodeEvalUnhandled(reason, 'uncaught-error');
 }
 

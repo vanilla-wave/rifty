@@ -48,6 +48,36 @@ const invocations: readonly NodeCliEvalInvocation[] = [
     'exiting-flag',
     "process.stdout.write(String(process._exiting)+'\\n');process.on('exit',()=>{process.stdout.write(String(process._exiting)+'\\n');process._exiting=0;process.stdout.write(String(process._exiting)+'\\n')})",
   ),
+  // `exit()` never returns (Node `reallyExit`): what was written before it arrives, nothing after it
+  // runs — no `finally`/`catch`, no queued microtask, `await` continuation or `-p` reorder.
+  // Its exit row writes stderr: frames are the parent's read order of two pipes, and a stdout write
+  // after the switch to stderr can be read with the first one (#629: Node read `o`, `exit 3 3`, `e`).
+  // Stdout first, then only stderr, is the order Node's parent reads unstalled and stalled.
+  {
+    label: 'exit-delivers',
+    nodeArgv: [
+      '-e',
+      "process.on('exit',c=>process.stderr.write('exit '+c+' '+process.exitCode+'\\n'));process.stdout.write('o\\n');process.stderr.write('e\\n');process.exit(3)",
+    ],
+  },
+  evalRow('exit-finally', "try{process.exit(4)}finally{process.stdout.write('finally\\n')}"),
+  evalRow(
+    'exit-catch',
+    "try{process.exit(5)}catch(e){process.stdout.write('caught\\n')}process.stdout.write('after\\n')",
+  ),
+  evalRow(
+    'exit-queued-microtasks',
+    "Promise.resolve().then(()=>process.stdout.write('p\\n'));queueMicrotask(()=>process.stdout.write('q\\n'));process.exit(0)",
+  ),
+  evalRow(
+    'exit-in-timer-await',
+    "setTimeout(()=>{(async()=>{await null;process.stdout.write('a\\n')})();process.exit(6)},0)",
+  ),
+  evalRow(
+    'print-exit-in-timer',
+    "setTimeout(()=>{Promise.resolve().then(()=>process.stdout.write('p\\n'));process.exit(0)},0);42",
+    '-p',
+  ),
   evalRow(
     'nexttick-non-function',
     "try{process.nextTick(5)}catch(e){process.stdout.write(e.code+' '+e.message+'\\n')}",

@@ -1,0 +1,1 @@
+- `check:test-oracles` pins: every sleep pin of `packages/isolate-host` (abort-event-target, lifecycle, pool-stdin-faults, retire-after-dispose, sandbox-abort, sandbox-abort-table, sandbox-destroy-table, sandbox-template-layer, support) left with its sleep; two readings of abort-table / destroy-table whose derivation changed carry `// physical:` margins instead.

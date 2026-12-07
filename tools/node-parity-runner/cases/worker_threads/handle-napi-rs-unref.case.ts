@@ -7,20 +7,20 @@ import type { ParityCase } from '../../src/types.ts';
 // @rolldown/binding-wasm32-wasi@1.0.3 rolldown-binding.wasi.cjs:64-90
 // (onCreateWorker); @emnapi/wasi-threads@1.2.1 wasi-threads.cjs.js:167-169
 // (preparePool), :183 (loadWasmModuleToAllWorkers), :287-297
-// (loadWasmModuleToWorker). In Node nothing holds the parent afterwards, so the
-// worker's late message and 'exit' never print.
+// (loadWasmModuleToWorker). In Node nothing holds the parent afterwards, so its
+// 'exit' and the listeners never print. The worker never posts and never ends on
+// its own (a 300 ms 'late' raced a stalled parent's exit): a host whose parent it
+// holds hangs, and the runner's case bound fails that loudly.
 const c: ParityCase = {
   setup: {
     files: {
-      'w-late.cjs':
-        "const { parentPort } = require('node:worker_threads');\n" +
-        "setTimeout(() => parentPort.postMessage('late'), 300);\n",
+      'w-idle.cjs': "require('node:worker_threads');\n" + 'setInterval(() => {}, 1000);\n',
     },
   },
   code: `
     const { Worker } = require('node:worker_threads');
     const { resolve } = require('node:path');
-    const worker = new Worker(resolve('w-late.cjs'));
+    const worker = new Worker(resolve('w-idle.cjs'));
     // rolldown-binding.wasi.cjs:73-90, verbatim
     {
       const kPublicPort = Object.getOwnPropertySymbols(worker).find(s =>

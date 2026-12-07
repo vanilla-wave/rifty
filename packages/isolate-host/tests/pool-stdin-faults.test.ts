@@ -9,7 +9,7 @@ import { constants } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import * as pkg from '../src/index.ts';
 import { type CallSpec, Pool } from '../src/pool.ts';
-import { childPids } from './support.ts';
+import { workers } from './support.ts';
 
 interface Sandbox {
   writeFile(path: string, data: Uint8Array | string): Promise<void>;
@@ -18,6 +18,7 @@ interface Sandbox {
 }
 const createSandbox = (): Promise<Sandbox> =>
   (pkg as unknown as { createSandbox: () => Promise<Sandbox> }).createSandbox();
+workers();
 
 const WRITES = [
   'writeUtf8String',
@@ -37,6 +38,8 @@ interface Spawned {
   readonly child: ChildProcess;
   /** What each `stdin.write` of the pool was given: `string` or `bytes`. */
   readonly chunks: string[];
+  /** Writes that reached its stdin's handle. */
+  handled(): number;
   /** From now on `after` more writes pass, then each is refused. */
   refuse(after?: number): void;
 }
@@ -54,11 +57,15 @@ function hookSpawns(
   proto.spawn = function (this: ChildProcess, ...args: unknown[]) {
     const r = real.apply(this, args);
     let left = accept(spawned.length);
+    let handled = 0;
     // Before the pool's first write: every write of this worker's stdin passes here.
     const handle = (this.stdin as unknown as { _handle: Handle })._handle;
     for (const name of WRITES) {
       const write = handle[name].bind(handle);
-      handle[name] = (...a) => (left-- > 0 ? write(...a) : -constants.errno[errno]);
+      handle[name] = (...a) => {
+        handled++;
+        return left-- > 0 ? write(...a) : -constants.errno[errno];
+      };
     }
     const chunks: string[] = [];
     const stdin = this.stdin as NodeJS.WritableStream;
@@ -70,6 +77,7 @@ function hookSpawns(
     spawned.push({
       child: this,
       chunks,
+      handled: () => handled,
       refuse: (after = 0) => {
         left = after;
       },
@@ -110,7 +118,12 @@ const spec: CallSpec = {
   memoryLimitMb: 128,
   maxOutputBytes: 1 << 20,
 };
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** The workers spawned since `from` (`workers().length` then), once the first has closed. */
+async function afterFirstClosed(from: number) {
+  const [first] = workers().slice(from);
+  await first?.closed;
+  return workers().slice(from);
+}
 
 /** A real sandbox state of ~7 MiB and its entry. */
 async function bigState(): Promise<{ state: Uint8Array; run: CallSpec }> {
@@ -204,13 +217,12 @@ describe("a write the worker's stdin refuses", () => {
   it('rejects the call it cut, by name: no silent rerun', async () => {
     const { run } = await bigState();
     const pool = new Pool();
-    const before = childPids();
+    const before = workers().length;
     // The state's bytes line is accepted; the bytes and the request's line are refused.
     const { started } = onNextWorker(() => pool.run(run), 1);
     await expect(started).rejects.toMatchObject(ENOBUFS);
-    // That worker ended (it can read no further request); no solo rerun was spawned.
-    await sleep(300);
-    expect(childPids().filter((p) => !before.includes(p))).toHaveLength(0);
+    // That worker ended (it can read no further request); past its close, no solo rerun spawned.
+    expect(await afterFirstClosed(before)).toHaveLength(1);
     await expect(pool.run(run)).resolves.toMatchObject(BIG_RUN);
   });
 
@@ -218,7 +230,7 @@ describe("a write the worker's stdin refuses", () => {
   async function failingAt(k: number, half = false) {
     const { run } = await bigState();
     const pool = new Pool();
-    const before = childPids();
+    const before = workers().length;
     let writes = 0;
     const real = proto.spawn;
     let first = true;
@@ -252,9 +264,8 @@ describe("a write the worker's stdin refuses", () => {
   it('rejects the call whose state it cut midway: part of the bytes on the worker, then a failure', async () => {
     const { pool, run, call, before } = await failingAt(2, true);
     await expect(call).rejects.toMatchObject(ENOBUFS);
-    await sleep(300);
-    // Its worker ended (half a request on its stdin); no solo rerun was spawned.
-    expect(childPids().filter((p) => !before.includes(p))).toHaveLength(0);
+    // Its worker ended (half a request on its stdin); past its close, no solo rerun spawned.
+    expect(await afterFirstClosed(before)).toHaveLength(1);
     await expect(pool.run(run)).resolves.toMatchObject(BIG_RUN);
   });
 
@@ -262,8 +273,7 @@ describe("a write the worker's stdin refuses", () => {
     const { pool, run, call, before, writes } = await failingAt(3);
     await expect(call).rejects.toMatchObject(ENOBUFS);
     expect(writes()).toBeGreaterThanOrEqual(3);
-    await sleep(300);
-    expect(childPids().filter((p) => !before.includes(p))).toHaveLength(0);
+    expect(await afterFirstClosed(before)).toHaveLength(1);
     await expect(pool.run(run)).resolves.toMatchObject(BIG_RUN);
   });
 
@@ -271,17 +281,24 @@ describe("a write the worker's stdin refuses", () => {
     const { pool, call, before } = await failingAt(1);
     await expect(call).resolves.toMatchObject(BIG_RUN);
     expect(pool.reruns).toBe(1);
-    await sleep(300);
-    expect(childPids().filter((p) => !before.includes(p)).length).toBeLessThanOrEqual(1);
+    // Its worker and the solo that ran it, nothing more; both end (the solo with its one call).
+    const spawned = await afterFirstClosed(before);
+    expect(spawned).toHaveLength(2);
+    await Promise.all(spawned.map((w) => w.closed));
   });
 
   it('only the call it cut rejects: one sent whole and one not sent at all rerun, each its own result once', async () => {
     const { run } = await bigState();
     const pool = new Pool();
-    const { started: sent, refuse } = onNextWorker(() =>
+    const {
+      started: sent,
+      refuse,
+      handled,
+    } = onNextWorker(() =>
       pool.run({ ...spec, code: "setTimeout(() => console.log('sent'), 500)" }),
     );
-    await sleep(100);
+    // Its request is whole on the handle already (a written stdin pipe takes it in the call).
+    expect(handled()).toBe(1);
     // The cut call's bytes line passes, the rest of it is refused; the next call's
     // request, queued behind them in the same tick, reaches nothing of the worker.
     refuse(1);

@@ -159,7 +159,11 @@ jobs:
       # Through pnpm as `pnpm test:run` was: tests that nest pnpm read its env
       # (pnpm_config_verify_deps_before_run; tests/integration/pr-check.test.ts).
       - if: matrix.suite == 'run'
-        run: pnpm exec node tools/ci/run-vitest-shard.mjs node-run ${{ matrix.shard }}/${{ matrix.shardTotal }} --exclude 'packages/isolate-host/**' --exclude 'packages/isolate-guest/**'
+        run: pnpm exec node tools/ci/run-vitest-shard.mjs node-run ${{ matrix.shard }}/${{ matrix.shardTotal }} --exclude 'packages/isolate-host/**' --exclude 'packages/isolate-guest/**' --exclude 'tests/integration/pr-check.test.ts'
+      # host-load project (vitest.workspace.ts): alone, after the pool, once per run; shard 1 is
+      # the shorter (median 468 vs 513 s, 23 runs each, 2026-12-07).
+      - if: ${{ !cancelled() && matrix.suite == 'run' && matrix.shard == 1 }}
+        run: pnpm test:run --project host-load
       - if: matrix.suite == 'isolate-host'
         run: pnpm test:run --project isolate-host
       - if: matrix.suite == 'parity'

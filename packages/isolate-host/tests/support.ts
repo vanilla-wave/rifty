@@ -1,4 +1,4 @@
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { ChildProcess, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import {
   mkdirSync,
@@ -12,6 +12,8 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { NodeCliEvalRawOutcome } from '../../../tools/node-parity-runner/src/node-cli-eval.ts';
+import type { ExecResult } from '../src/index.ts';
+import { FRAME_CHANNEL_FD, KIND } from '../src/protocol.ts';
 
 /** The live oracle: `node -e <code>` by this very Node executable, empty env, fresh cwd. */
 export function nodeEval(code: string, flags: readonly string[] = []): NodeCliEvalRawOutcome {
@@ -78,6 +80,46 @@ export function rssKb(pid: number): number | null {
 }
 
 const DIST_INDEX = new URL('../dist/index.js', import.meta.url).href;
+
+/**
+ * `consumer` body code: each worker channel's frames as `kind:call`, in order, as the pool has read
+ * them — `frames()` the first channel's, `framesOf(i)` the i-th's (in order of first data).
+ */
+export const FRAMES = `
+      const { Socket } = await import('node:net');
+      const NAMES = { 1: 'output', 2: 'exit', 3: 'memory', 4: 'error', 5: 'retire', 6: 'state', 7: 'refused', 8: 'gone' };
+      const channels = new Map();
+      const emit = Socket.prototype.emit;
+      Socket.prototype.emit = function (event, chunk, ...rest) {
+        const handled = emit.call(this, event, chunk, ...rest);
+        if (event === 'data' && Buffer.isBuffer(chunk)) {
+          // After the pool's own listener: a frame seen here is one the pool has read.
+          // Headers only; a payload is counted off, never copied (a state's is hundreds of MiB).
+          const c = channels.get(this) ?? { head: Buffer.alloc(0), skip: 0, name: '', frames: [] };
+          channels.set(this, c);
+          let b = chunk;
+          while (b.length > 0) {
+            if (c.skip > 0) {
+              const n = Math.min(c.skip, b.length);
+              c.skip -= n;
+              b = b.subarray(n);
+              if (c.skip === 0) c.frames.push(c.name);
+              continue;
+            }
+            const take = 9 - c.head.length;
+            c.head = Buffer.concat([c.head, b.subarray(0, take)]);
+            b = b.subarray(take);
+            if (c.head.length < 9) break;
+            c.name = NAMES[c.head[4]] + ':' + c.head.readUInt32BE(5);
+            c.skip = c.head.readUInt32BE(0);
+            c.head = Buffer.alloc(0);
+            if (c.skip === 0) c.frames.push(c.name);
+          }
+        }
+        return handled;
+      };
+      const framesOf = (i) => [...channels.values()][i]?.frames ?? [];
+      const frames = () => framesOf(0);`;
 
 /**
  * Run `body` (an async function body) in a fresh consumer process importing the
@@ -241,8 +283,10 @@ export function cpu(pid: number): number | undefined {
 }
 
 /**
- * The most CPU any worker of this process burns over `ms` from now (a worker that
- * dies inside the window keeps its last reading, never a free zero).
+ * The most CPU any worker of this process burns while this process spins `ms` of its own CPU (a
+ * window paced by progress, not by the clock: a runnable thread there burns about as much, however
+ * loaded the machine), yielding to its event loop between slices. A worker that dies inside the
+ * window keeps its last reading, never a free zero.
  */
 export async function burnedAfter(ms: number): Promise<number> {
   const first = new Map<number, number>();
@@ -253,14 +297,115 @@ export async function burnedAfter(ms: number): Promise<number> {
     first.set(pid, c);
     last.set(pid, c);
   }
-  for (const end = Date.now() + ms; Date.now() < end; ) {
-    await new Promise((r) => setTimeout(r, 25));
+  const start = process.cpuUsage();
+  const spent = (): number => {
+    const u = process.cpuUsage(start);
+    return (u.user + u.system) / 1000;
+  };
+  while (spent() < ms) {
+    for (const slice = spent() + 10; spent() < slice; );
+    await new Promise(setImmediate);
     for (const pid of first.keys()) {
       const c = cpu(pid);
       if (c !== undefined) last.set(pid, c);
     }
   }
   return Math.max(0, ...[...first].map(([pid, c]) => (last.get(pid) ?? c) - c));
+}
+
+const FRAME_NAMES = Object.fromEntries(Object.entries(KIND).map(([k, v]) => [v, k]));
+/** `child_process.spawn` creates the stdio pipes in this (untyped) method before it returns. */
+const proto = ChildProcess.prototype as ChildProcess & {
+  spawn: (this: ChildProcess, ...args: unknown[]) => unknown;
+};
+export interface Spawned {
+  readonly child: ChildProcess;
+  /**
+   * Its channel's frames as `kind:call`, in order, each once the pool's own listener ran on it
+   * (frames the pool drops after a call ended included).
+   */
+  readonly frames: string[];
+  /** Resolves at its 'close', after the pool's own handler (where it judges the loss and reruns). */
+  readonly closed: Promise<void>;
+}
+let spawned: Spawned[] | undefined;
+const waiters = new Set<() => void>();
+const wake = (): void => {
+  for (const w of [...waiters]) w();
+};
+/**
+ * Every worker this process spawns from the first call on (the hook stays for the test file's
+ * process): what its pool read of each, and its close.
+ */
+export function workers(): readonly Spawned[] {
+  if (spawned !== undefined) return spawned;
+  const list: Spawned[] = [];
+  spawned = list;
+  const real = proto.spawn;
+  proto.spawn = function (this: ChildProcess, ...args: unknown[]) {
+    const r = real.apply(this, args);
+    const frames: string[] = [];
+    const closed = new Promise<void>((resolve) =>
+      this.on('close', () => {
+        resolve();
+        wake();
+      }),
+    );
+    list.push({ child: this, frames, closed });
+    // The pool attaches its reader once spawn returns, in this tick: this one comes after it.
+    // Headers only; a payload is counted off, never copied (a state's is hundreds of MiB).
+    queueMicrotask(() => {
+      let head = Buffer.alloc(0);
+      let skip = 0;
+      let name = '';
+      this.stdio[FRAME_CHANNEL_FD]?.on('data', (chunk: Buffer) => {
+        let b = chunk;
+        while (b.length > 0) {
+          if (skip > 0) {
+            const n = Math.min(skip, b.length);
+            skip -= n;
+            b = b.subarray(n);
+            if (skip === 0) frames.push(name);
+            continue;
+          }
+          const take = 9 - head.length;
+          head = Buffer.concat([head, b.subarray(0, take)]);
+          b = b.subarray(take);
+          if (head.length < 9) break;
+          name = `${FRAME_NAMES[head[4] as number]}:${head.readUInt32BE(5)}`;
+          skip = head.readUInt32BE(0);
+          head = Buffer.alloc(0);
+          if (skip === 0) frames.push(name);
+        }
+        wake();
+      });
+    });
+    return r;
+  };
+  return list;
+}
+/** Resolves once `probe` holds over `workers()`, re-tested at each frame and close: no deadline. */
+export function untilWorkers(probe: (ws: readonly Spawned[]) => boolean): Promise<void> {
+  const ws = workers();
+  return new Promise((resolve) => {
+    const check = (): void => {
+      if (!probe(ws)) return;
+      waiters.delete(check);
+      resolve();
+    };
+    waiters.add(check);
+    check();
+  });
+}
+/** The worker of the next `kind` frame read from now on, by any worker. */
+export async function nextFrame(kind: keyof typeof KIND): Promise<Spawned> {
+  const from = new Map(workers().map((w) => [w, w.frames.length]));
+  let hit: Spawned | undefined;
+  await untilWorkers((ws) => {
+    hit = ws.find((w) => w.frames.slice(from.get(w) ?? 0).some((f) => f.startsWith(`${kind}:`)));
+    return hit !== undefined;
+  });
+  return hit as Spawned;
 }
 
 /** Kill whichever worker is computing, `times` times (each kill loses the run's worker). */
@@ -307,3 +452,24 @@ export const FAKE_WORKER_REQUESTS = `const onRequests = (handle) => {
     }
   });
 };`;
+
+type End = Pick<ExecResult, 'exitCode' | 'termination' | 'truncated' | 'stateRefused'>;
+/**
+ * How an isolate run ended, for a failure message: a killed run keeps only the output that had reached
+ * the host, so a timeout reads as missing lines unless its end is shown (#602).
+ */
+export const ended = (r: End): string =>
+  [
+    r.termination === undefined ? `exit ${r.exitCode}` : `termination ${r.termination}`,
+    ...(r.truncated === true ? ['output truncated'] : []),
+    ...(r.stateRefused === undefined ? [] : [`state refused ${r.stateRefused}`]),
+  ].join(', ');
+
+/** The run's stdout as JSON; stdout that is not names how the run ended. */
+export function stdoutJson<T>(r: End & Pick<ExecResult, 'stdout'>): T {
+  try {
+    return JSON.parse(r.stdout) as T;
+  } catch (error) {
+    throw new Error(`stdout is not JSON (${ended(r)}): ${(error as Error).message}`);
+  }
+}

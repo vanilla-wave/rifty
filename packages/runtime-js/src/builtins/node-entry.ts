@@ -29,7 +29,7 @@ import {
   prepareNodeEvalCompiler,
   projectNodeEvalError,
 } from '../module-loader/loader.ts';
-import { formatNodeEvalPrintValue } from '../repl/inspect.ts';
+import { formatNodeEvalPrintValue, formatNodeEvalPrintValueNow } from '../repl/inspect.ts';
 import { setFatalEvalRejection, setFatalEvalSource } from './fatal-report.ts';
 import { refreshRuntimeJsProcessBuiltin } from './index.ts';
 import { importNodeMain } from './node-entry-main.ts';
@@ -40,6 +40,7 @@ import {
   forgetNodeProcessFatal,
   isRiftyProcessExit,
   nodeFatalReportInstalled,
+  terminateFatalToParent,
 } from './process-lifecycle-events.ts';
 
 const utf8 = new TextDecoder();
@@ -123,6 +124,19 @@ function formatNodeModuleNotFound(err: ModuleLoadError): string {
   return `Error: ${err.message}\n{\n  code: '${err.code}',\n  requireStack: ${inspected}\n}`;
 }
 
+/** A guest value whose traps throw (a revoked Proxy) is no loader miss. */
+function isLoaderMiss(err: unknown): err is ModuleLoadError {
+  try {
+    return (
+      err instanceof ModuleLoadError &&
+      err.code === 'MODULE_NOT_FOUND' &&
+      err.requireStack !== undefined
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Surface an uncaught `MODULE_NOT_FOUND` as Node's CJS-loader Error. The kernel
  * worker-entry writes `err.stack` to the child stderr, so set it to the printed
@@ -139,11 +153,7 @@ function formatNodeModuleNotFound(err: ModuleLoadError): string {
  * `err.stack`). TODO(backlog: runtime-js/esm-import-miss-err-module-not-found)
  */
 function asNodePrintedError(err: unknown): unknown {
-  if (
-    err instanceof ModuleLoadError &&
-    err.code === 'MODULE_NOT_FOUND' &&
-    err.requireStack !== undefined
-  ) {
+  if (isLoaderMiss(err)) {
     const out = new Error(err.message) as Error & {
       code?: string;
       requireStack?: readonly string[];
@@ -239,10 +249,14 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
       printCompletion = false;
     }
     registerNodeEvalDrainLifecycle({
-      beforeExit: async () => {
+      // At once unless the value is a promise: an `exit()` then ends the Worker inside the call.
+      beforeExit: () => {
         if (!printCompletion) return;
-        const output = await formatNodeEvalPrintValue(completion);
-        terminalProcess.writeStdout(`${output}\n`);
+        const now = formatNodeEvalPrintValueNow(completion);
+        if (now !== null) return void terminalProcess.writeStdout(`${now}\n`);
+        return (async () => {
+          terminalProcess.writeStdout(`${await formatNodeEvalPrintValue(completion)}\n`);
+        })();
       },
       projectUnhandled: (reason, origin) =>
         projectNodeEvalError(
@@ -312,7 +326,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     const outcome = dispatchUncaughtException(printed, origin);
     if (outcome.kind === 'handled') return;
     if (outcome.kind === 'exited') throw outcome.signal;
-    throw printed;
+    throw terminateFatalToParent(printed) ?? printed;
   }
 }
 

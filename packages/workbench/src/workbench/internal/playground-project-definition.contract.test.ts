@@ -113,3 +113,135 @@ describe.skipIf(!supportsNpmDevServerPlan)(
     });
   },
 );
+
+// ADR-0586: a supplied lock is an input to the first install, not part of the definition.
+describe('first-install lockfile Contract+RED', () => {
+  const manifest = {
+    scripts: { dev: 'node server.js' },
+    dependencies: { hono: '^4.6.0' },
+    devDependencies: { typescript: '5.6.3' },
+  };
+  function lock(
+    root: Record<string, unknown> = {
+      dependencies: manifest.dependencies,
+      devDependencies: manifest.devDependencies,
+    },
+    lockfileVersion: unknown = 3,
+  ): string {
+    return JSON.stringify({
+      name: 'scratch',
+      lockfileVersion,
+      requires: true,
+      packages: { '': { name: 'scratch', ...root } },
+    });
+  }
+  function lockedPlan(lockfile?: string): NpmDevServerPlaygroundPlan {
+    return {
+      ...plan(),
+      files: { '/package.json': `${JSON.stringify(manifest)}\n` },
+      dependencies: manifest.dependencies,
+      firstMaterialization:
+        lockfile === undefined ? { kind: 'install' } : { kind: 'install', lockfile },
+    };
+  }
+
+  it('identity and baseline fingerprint are the same with and without a lockfile', () => {
+    const plain = inspectPlaygroundProjectDefinition(
+      definePlaygroundProject(lockedPlan(), URL_CONTEXT),
+      URL_CONTEXT,
+    );
+    const locked = inspectPlaygroundProjectDefinition(
+      definePlaygroundProject(lockedPlan(lock()), URL_CONTEXT),
+      URL_CONTEXT,
+    );
+
+    expect(locked.identity).toBe(plain.identity);
+    expect(locked.baselineFingerprint).toBe(plain.baselineFingerprint);
+    expect(locked.files).toEqual(plain.files);
+    expect(locked.firstMaterialization).toEqual({ kind: 'install', lockfile: lock() });
+  });
+
+  it('carries the lockfile across the owner wire', () => {
+    const definition = definePlaygroundProject(lockedPlan(lock()), URL_CONTEXT);
+    const owner = inspectPlaygroundProjectDefinitionWire(
+      structuredClone(playgroundProjectDefinitionWire(definition)),
+      URL_CONTEXT,
+    );
+
+    expect(owner.firstMaterialization).toEqual({ kind: 'install', lockfile: lock() });
+  });
+
+  it.each([
+    [
+      'stale range',
+      lock({ dependencies: { hono: '^4.5.0' }, devDependencies: manifest.devDependencies }),
+      'plan.firstMaterialization.lockfile does not satisfy the plan\'s package.json: dependencies.hono is "^4.6.0" in package.json, "^4.5.0" in the lock',
+    ],
+    [
+      'missing section',
+      lock({ dependencies: manifest.dependencies }),
+      'plan.firstMaterialization.lockfile does not satisfy the plan\'s package.json: devDependencies.typescript is "5.6.3" in package.json, absent in the lock',
+    ],
+    [
+      'extra lock entry',
+      lock({
+        dependencies: manifest.dependencies,
+        devDependencies: manifest.devDependencies,
+        optionalDependencies: { fsevents: '^2.3.3' },
+      }),
+      'plan.firstMaterialization.lockfile does not satisfy the plan\'s package.json: optionalDependencies.fsevents is absent in package.json, "^2.3.3" in the lock',
+    ],
+    [
+      'lockfileVersion 2 (rifty replays v3 only)',
+      lock(undefined, 2),
+      'plan.firstMaterialization.lockfile must be an npm package-lock (lockfileVersion 3 with a packages[""] root): lockfileVersion is 2',
+    ],
+    [
+      'lockfileVersion 1',
+      lock(undefined, 1),
+      'plan.firstMaterialization.lockfile must be an npm package-lock (lockfileVersion 3 with a packages[""] root): lockfileVersion is 1',
+    ],
+    [
+      'no root entry',
+      JSON.stringify({ lockfileVersion: 3, packages: {} }),
+      'plan.firstMaterialization.lockfile must be an npm package-lock (lockfileVersion 3 with a packages[""] root): packages[""] is absent',
+    ],
+    [
+      'not JSON',
+      '{"lockfileVersion":',
+      'plan.firstMaterialization.lockfile must be an npm package-lock (lockfileVersion 3 with a packages[""] root): not JSON',
+    ],
+  ])('rejects a %s lock at define time', (_name, lockfile, message) => {
+    expect(() => definePlaygroundProject(lockedPlan(lockfile), URL_CONTEXT)).toThrow(
+      new TypeError(message),
+    );
+  });
+
+  it('checks the normalized package.json, not only the plan maps', () => {
+    const vitePlan: PlaygroundProjectPlan = {
+      kind: 'vite',
+      id: 'scratch',
+      starterId: 'vite',
+      templateId: 'vite',
+      port: 5173,
+      files: { '/index.html': '<main></main>' },
+      viteVersion: '8.0.16',
+      firstMaterialization: { kind: 'install', lockfile: lock({}) },
+    };
+
+    expect(() => definePlaygroundProject(vitePlan, URL_CONTEXT)).toThrow(
+      'devDependencies.vite is "8.0.16" in package.json, absent in the lock',
+    );
+  });
+
+  it('rejects a non-string lockfile', () => {
+    const forged = {
+      ...lockedPlan(),
+      firstMaterialization: { kind: 'install', lockfile: { lockfileVersion: 3 } },
+    } as unknown as PlaygroundProjectPlan;
+
+    expect(() => ownPlaygroundProjectPlan(forged, URL_CONTEXT)).toThrow(
+      'plan.firstMaterialization.lockfile must be a non-empty NUL-free string',
+    );
+  });
+});

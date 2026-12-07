@@ -14,12 +14,13 @@ import type { ParityCase } from '../../src/types.ts';
  *    stream EMITS 'error';
  *  - chunkless end(cb) + destroy: callback-only, NO 'error';
  *  - fully flushed then destroy: clean close, cb ok.
+ * Each row prints on its stream's 'close' (the last event in every row), not
+ * after a sleep: the open and close are pool I/O a stalled host finishes late.
  */
 const c: ParityCase = {
   setup: { files: { 'seed.txt': 'x' } },
   code: `
     const fs = require('node:fs');
-    const { setTimeout: sleep } = require('node:timers/promises');
     const run = async (label, fn) => {
       const events = [];
       const file = label + '.log';
@@ -27,8 +28,9 @@ const c: ParityCase = {
       for (const ev of ['open', 'ready', 'error', 'close', 'finish']) {
         ws.on(ev, (a) => events.push(ev + (a && a.code ? ':' + a.code : '')));
       }
+      const closed = new Promise((resolve) => ws.on('close', resolve));
       await fn(ws, (tag) => (err) => events.push(tag + ':' + (err ? err.code : 'ok')));
-      await sleep(100);
+      await closed;
       console.log(label + ':', events.join(' | '),
         '|| file=' + JSON.stringify(fs.readFileSync(file, 'utf8')));
     };
@@ -61,8 +63,8 @@ const c: ParityCase = {
       });
       await run('destroy-after-flush', async (ws, cb) => {
         await new Promise((resolve) => ws.on('ready', resolve));
-        ws.write('data', cb('writecb'));
-        await sleep(50);
+        // Flushed = the write's own callback, not a wait.
+        await new Promise((resolve) => ws.write('data', (err) => { cb('writecb')(err); resolve(); }));
         ws.destroy();
       });
     };

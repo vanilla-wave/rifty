@@ -52,6 +52,7 @@ import { type NodeProcessContextSnapshot, snapshotNodeProcessContext } from './p
 import { isNodeProcessExiting } from './process-lifecycle-events.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { getProcessCwd, nodeProcessWorkerIpc } from './process.ts';
+import { type WorkerErrorWire, deserializeWorkerError } from './worker-error-serdes.ts';
 import { type WorkerLaunch, resolveWorkerLaunch, sameRealmStdio } from './worker_threads-launch.ts';
 import { WorkerStdio } from './worker_threads-stdio.ts';
 
@@ -253,6 +254,7 @@ export class Worker extends EventEmitter {
       if (handle.kind === 'worker') {
         this.stdio?.attach(handle.stdout(), handle.stderr());
         handle.on('message', (msg) => this.emitWorkerMessage(msg));
+        handle.on('ipc:error', (wire) => this.threadFailed(wire as WorkerErrorWire));
         this.flushKernelMessages(handle);
         // Node emits 'online' once the worker realm exists. Construction-start
         // is already deferred at the shared entry above.
@@ -265,11 +267,6 @@ export class Worker extends EventEmitter {
           deferTask(() => this.fail(outcome.error), this.ownerProcess);
           return;
         }
-        // TODO(backlog: runtime-js/worker-threads-kernel-error-event): a
-        // worker-runtime uncaught throw exits 1 here with the stack on stderr,
-        // but Node also emits 'error' (the real Error) first. Needs a child-side
-        // uncaught handler posting an IPC error frame; faking an Error from the
-        // exit code would lie. Same-realm path already emits 'error'.
         this.finish(typeof outcome.code === 'number' ? outcome.code : 1);
       });
     } catch (err) {
@@ -427,6 +424,14 @@ export class Worker extends EventEmitter {
         if (!isNodeProcessExiting(this.ownerProcess)) void this.terminate(1);
       }, this.ownerProcess);
     }
+  }
+
+  /** Node: the thread's fatal error ('exit' follows on the same port); none after terminate(). */
+  private threadFailed(wire: WorkerErrorWire): void {
+    const error = deserializeWorkerError(wire);
+    deferTask(() => {
+      if (!this.exited) this.emitToOwner('error', error);
+    }, this.ownerProcess);
   }
 
   private finish(code: number): void {

@@ -22,6 +22,7 @@ import { describe, expect, it } from 'vitest';
 import { createSandbox } from '../src/index.ts';
 import opsPins from './stream-object-ops.json' with { type: 'json' };
 import classes from './stream-objects.json' with { type: 'json' };
+import { ended, stdoutJson } from './support.ts';
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), 'fixtures/stream-core');
 const read = (name: string): string => readFileSync(join(FIXTURES, name), 'utf8');
@@ -95,8 +96,8 @@ describe('Node’s streams in the guest', () => {
     expect(entries.length).toBeGreaterThan(50);
     const r = await inIsolate(OBJECTS, ['classify', ...entries]);
     expect(r.stderr).toBe('');
-    const here = JSON.parse(r.stdout) as Record<string, string>;
-    expect(here).toEqual(classes);
+    const here = stdoutJson<Record<string, string>>(r);
+    expect(here, ended(r)).toEqual(classes);
     const others = Object.keys(here).filter((k) => here[k]?.startsWith('other '));
     expect(
       Object.values(OTHERS)

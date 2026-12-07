@@ -15,11 +15,14 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { setFlagsFromString } from 'node:v8';
 import * as exported from '../dist/index.js';
 
 const { NATURAL_EXIT, UNCOPYABLE_REJECTION, createHostBridge, exitStatus } = exported;
 
 const ivm = createRequire(import.meta.url)(join(process.argv[2], 'isolated-vm.js'));
+// As the README embedder: no wasm code GC (it can deadlock isolated-vm 7.0.2's teardown).
+setFlagsFromString('--no-wasm-code-gc');
 const bundle = readFileSync(new URL('../dist/guest.js', import.meta.url), 'utf8');
 const steps = JSON.parse(readFileSync(0, 'utf8'));
 

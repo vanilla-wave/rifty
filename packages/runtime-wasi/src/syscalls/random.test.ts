@@ -27,9 +27,7 @@ function setupCtx(memory: WebAssembly.Memory): { ns: RandomNs; memory: WebAssemb
     nextFd: { value: 3 },
     exited: { value: false },
     exitCode: { value: 0 },
-    onStdout: () => {},
-    onStderr: () => {},
-    onStdin: () => null,
+    stdio: { write: () => 0, read: () => new Uint8Array(0) },
     view: () => new DataView(memory.buffer),
     bytes: () => new Uint8Array(memory.buffer),
   };

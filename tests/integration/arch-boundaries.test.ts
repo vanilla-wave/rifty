@@ -1,7 +1,8 @@
-import { execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 
 // Drive the SAME two-graph checker that `pnpm check:arch` runs in CI.
 const ARCH_CHECK = 'tools/checks/check-arch.mjs';
@@ -28,84 +29,113 @@ interface CruiseResult {
   modules: { dependencies: { module: string; resolved: string; couldNotResolve: boolean }[] }[];
 }
 
-function runArch(paths: string[]): CruiseResult {
-  let stdout: string;
+// Async, so the row's timeout is a working hang guard (a sync child blocks the timer: rows ran
+// 3-53 s on EPYC 7763 against 5 s, green). Own process group: check-arch runs depcruise via
+// spawnSync, so a timed-out row's whole tree (wrapper + depcruise) is killed after it.
+const groups = new Set<number>();
+afterEach(() => {
+  for (const pid of groups) {
+    try {
+      process.kill(-pid, 'SIGKILL');
+    } catch {
+      // ESRCH: the group already exited
+    }
+  }
+  groups.clear();
+});
+
+async function runArch(paths: string[]): Promise<CruiseResult> {
+  // spawn, not execFile: execFile drops `detached`.
+  const child = spawn(process.execPath, [ARCH_CHECK, '--output-type', 'json', ...paths], {
+    detached: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const pid = child.pid;
+  if (pid !== undefined) groups.add(pid);
+  let stdout = '';
+  let stderr = '';
+  child.stdout.setEncoding('utf8').on('data', (s: string) => {
+    stdout += s;
+  });
+  child.stderr.setEncoding('utf8').on('data', (s: string) => {
+    stderr += s;
+  });
   try {
-    stdout = execFileSync(process.execPath, [ARCH_CHECK, '--output-type', 'json', ...paths], {
-      encoding: 'utf8',
-      maxBuffer: 64 * 1024 * 1024,
-    });
-  } catch (e) {
+    const [code] = (await once(child, 'close')) as [number | null];
     // depcruise exits non-zero when violations exist; the JSON is still on stdout
-    stdout = (e as { stdout?: Buffer | string }).stdout?.toString() ?? '';
-    if (!stdout) throw e;
+    if (!stdout) throw new Error(`check-arch exited ${String(code)} with no output: ${stderr}`);
+  } finally {
+    if (pid !== undefined) groups.delete(pid);
   }
   return JSON.parse(stdout);
 }
 
-const ruleNames = (paths: string[]) => runArch(paths).summary.violations.map((v) => v.rule.name);
+const ruleNames = async (paths: string[]) =>
+  (await runArch(paths)).summary.violations.map((v) => v.rule.name);
 
-describe('check:arch layer boundaries', () => {
-  it('flags a reverse import (low tier importing a higher tier)', () => {
+// physical: one fixture cruise (check-arch + 2 depcruise processes) observed ≤ 3.0 s on EPYC 7763
+// (CI, 22 jobs 2026-12-06/07), margin 3.3×; rows that cruise more carry their own.
+describe('check:arch layer boundaries', { timeout: 10_000 }, () => {
+  it('flags a reverse import (low tier importing a higher tier)', async () => {
     const root = fixture({
       'vfs/src/a.ts': "import '../../kernel/src/b';\nexport const a = 1;\n",
       'kernel/src/b.ts': 'export const b = 2;\n',
     });
-    expect(ruleNames([root])).toContain('no-reverse-import-vfs');
+    expect(await ruleNames([root])).toContain('no-reverse-import-vfs');
   });
 
-  it('allows a downward import (high tier importing a lower tier)', () => {
+  it('allows a downward import (high tier importing a lower tier)', async () => {
     const root = fixture({
       'kernel/src/a.ts': "import '../../vfs/src/b';\nexport const a = 1;\n",
       'vfs/src/b.ts': 'export const b = 2;\n',
     });
-    expect(ruleNames([root]).filter((n) => n.startsWith('no-reverse-import'))).toEqual([]);
+    expect((await ruleNames([root])).filter((n) => n.startsWith('no-reverse-import'))).toEqual([]);
   });
 
-  it('flags an import cycle', () => {
+  it('flags an import cycle', async () => {
     const root = fixture({
       'vfs/src/a.ts': "import '../../io/src/b';\nexport const a = 1;\n",
       'io/src/b.ts': "import '../../vfs/src/a';\nexport const b = 2;\n",
     });
-    expect(ruleNames([root])).toContain('no-circular');
+    expect(await ruleNames([root])).toContain('no-circular');
   });
 
-  it('does not treat a cycle closed only by an erased type edge as a runtime cycle', () => {
+  it('does not treat a cycle closed only by an erased type edge as a runtime cycle', async () => {
     const root = fixture({
       'vfs/src/a.ts':
         "import type { B } from './b';\nexport const a = 1;\nexport type UsesB = B;\n",
       'vfs/src/b.ts': "import { a } from './a';\nexport interface B { value: typeof a }\n",
     });
-    expect(ruleNames([root])).not.toContain('no-circular');
+    expect(await ruleNames([root])).not.toContain('no-circular');
   });
 
-  it('flags reaching into another package src/internal (deep, non-index)', () => {
+  it('flags reaching into another package src/internal (deep, non-index)', async () => {
     const root = fixture({
       'kernel/src/a.ts': "import '../../vfs/src/internal/secret';\nexport const a = 1;\n",
       'vfs/src/internal/secret.ts': 'export const s = 1;\n',
     });
-    expect(ruleNames([root])).toContain('no-foreign-internal');
+    expect(await ruleNames([root])).toContain('no-foreign-internal');
   });
 
-  it('allows another package internal via its declared ./internal index entry', () => {
+  it('allows another package internal via its declared ./internal index entry', async () => {
     const root = fixture({
       'kernel/src/a.ts': "import '../../vfs/src/internal/index';\nexport const a = 1;\n",
       'vfs/src/internal/index.ts': 'export const s = 1;\n',
     });
-    expect(ruleNames([root])).not.toContain('no-foreign-internal');
+    expect(await ruleNames([root])).not.toContain('no-foreign-internal');
   });
 
-  it('flags solid-js imported outside playground (D-002)', () => {
+  it('flags solid-js imported outside playground (D-002)', async () => {
     const root = fixture({ 'shell/src/a.ts': "import 'solid-js';\nexport const a = 1;\n" });
-    expect(ruleNames([root])).toContain('solid-only-in-playground');
+    expect(await ruleNames([root])).toContain('solid-only-in-playground');
   });
 
-  it('allows solid-js inside playground', () => {
+  it('allows solid-js inside playground', async () => {
     const root = fixture({ 'playground/src/a.ts': "import 'solid-js';\nexport const a = 1;\n" });
-    expect(ruleNames([root])).not.toContain('solid-only-in-playground');
+    expect(await ruleNames([root])).not.toContain('solid-only-in-playground');
   });
 
-  it('flags App extraction-boundary imports of Workbench implementation modules', () => {
+  it('flags App extraction-boundary imports of Workbench implementation modules', async () => {
     const root = fixture({
       'playground/src/adapters/host.ts':
         "import '../../../workbench/src/workbench/internal/owner';\nexport const host = 1;\n",
@@ -118,20 +148,22 @@ describe('check:arch layer boundaries', () => {
       'workbench/src/workbench/public.ts': 'export const legacyPublic = 1;\n',
     });
     expect(
-      ruleNames([root]).filter((name) => name === 'workbench-package-uses-sealed-entrypoints'),
+      (await ruleNames([root])).filter(
+        (name) => name === 'workbench-package-uses-sealed-entrypoints',
+      ),
     ).toHaveLength(3);
   });
 
-  it('flags type-only App imports of Workbench implementation modules', () => {
+  it('flags type-only App imports of Workbench implementation modules', async () => {
     const root = fixture({
       'playground/src/adapters/host.ts':
         "import type { Secret } from '../workbench/internal/owner';\nexport type Host = Secret;\n",
       'playground/src/workbench/internal/owner.ts': 'export interface Secret { value: string }\n',
     });
-    expect(ruleNames([root])).toContain('playground-app-uses-sealed-workbench-entrypoints');
+    expect(await ruleNames([root])).toContain('playground-app-uses-sealed-workbench-entrypoints');
   });
 
-  it('applies layer and internal dependency policy to type-only imports', () => {
+  it('applies layer and internal dependency policy to type-only imports', async () => {
     const root = fixture({
       'vfs/src/a.ts':
         "import type { Kernel } from '../../kernel/src/b';\nexport type Low = Kernel;\n",
@@ -140,12 +172,12 @@ describe('check:arch layer boundaries', () => {
         "import type { Secret } from '../../vfs/src/internal/secret';\nexport type High = Secret;\n",
       'vfs/src/internal/secret.ts': 'export interface Secret { value: string }\n',
     });
-    const names = ruleNames([root]);
+    const names = await ruleNames([root]);
     expect(names).toContain('no-reverse-import-vfs');
     expect(names).toContain('no-foreign-internal');
   });
 
-  it('allows App extraction-boundary imports through sealed Workbench entrypoints', () => {
+  it('allows App extraction-boundary imports through sealed Workbench entrypoints', async () => {
     const root = fixture({
       'playground/src/adapters/host.ts':
         "import '../../../workbench/src/index';\nimport '../../../workbench/src/workbench/playground';\nimport '../../../workbench/src/workers/workbench-owner-bootstrap';\nexport const host = 1;\n",
@@ -153,10 +185,10 @@ describe('check:arch layer boundaries', () => {
       'workbench/src/workbench/playground.ts': 'export const companion = 1;\n',
       'workbench/src/workers/workbench-owner-bootstrap.ts': 'export const owner = 1;\n',
     });
-    expect(ruleNames([root])).not.toContain('workbench-package-uses-sealed-entrypoints');
+    expect(await ruleNames([root])).not.toContain('workbench-package-uses-sealed-entrypoints');
   });
 
-  it('allows the artifact owners that prove package-owned Workbench recipes', () => {
+  it('allows the artifact owners that prove package-owned Workbench recipes', async () => {
     const root = fixture({
       'apps/playground/tools/bake-dep-snapshots.ts':
         "import '../../../packages/workbench/src/glue/private-serializer';\nexport const bake = 1;\n",
@@ -170,52 +202,52 @@ describe('check:arch layer boundaries', () => {
       'packages/workbench/src/workers/private-policy.ts': 'export const policy = 1;\n',
       'packages/workbench/src/workers/node-program-lifecycle.ts': 'export const lifecycle = 1;\n',
     });
-    expect(ruleNames([root])).not.toContain('workbench-package-uses-sealed-entrypoints');
+    expect(await ruleNames([root])).not.toContain('workbench-package-uses-sealed-entrypoints');
   });
 
-  it('flags Workbench implementation imports from unrelated repo tools', () => {
+  it('flags Workbench implementation imports from unrelated repo tools', async () => {
     const root = fixture({
       'tools/unrelated.ts':
         "import '../packages/workbench/src/glue/private-serializer';\nexport const unrelated = 1;\n",
       'packages/workbench/src/glue/private-serializer.ts': 'export const serialize = 1;\n',
     });
-    expect(ruleNames([root])).toContain('workbench-package-uses-sealed-entrypoints');
+    expect(await ruleNames([root])).toContain('workbench-package-uses-sealed-entrypoints');
   });
 
-  it('flags an eager monaco-editor import outside the lazy editor stack', () => {
+  it('flags an eager monaco-editor import outside the lazy editor stack', async () => {
     const root = fixture({
       'playground/src/glue/eager.ts': "import 'monaco-editor';\nexport const a = 1;\n",
     });
-    expect(ruleNames([root])).toContain('monaco-only-in-lazy-editor-stack');
+    expect(await ruleNames([root])).toContain('monaco-only-in-lazy-editor-stack');
   });
 
-  it('allows monaco-editor inside the lazy editor stack allowlist', () => {
+  it('allows monaco-editor inside the lazy editor stack allowlist', async () => {
     const root = fixture({
       'playground/src/components/editor-host-core.ts':
         "import 'monaco-editor';\nexport const a = 1;\n",
     });
-    expect(ruleNames([root])).not.toContain('monaco-only-in-lazy-editor-stack');
+    expect(await ruleNames([root])).not.toContain('monaco-only-in-lazy-editor-stack');
   });
 
-  it('flags a STATIC App.tsx import of the editor host (must stay a lazy chunk)', () => {
+  it('flags a STATIC App.tsx import of the editor host (must stay a lazy chunk)', async () => {
     const root = fixture({
       'playground/src/App.tsx':
         "import { EditorHost } from './components/EditorHost.tsx';\nexport const a = EditorHost;\n",
       'playground/src/components/EditorHost.tsx': 'export const EditorHost = 1;\n',
     });
-    expect(ruleNames([root])).toContain('editor-stack-loads-lazily');
+    expect(await ruleNames([root])).toContain('editor-stack-loads-lazily');
   });
 
-  it('allows App.tsx to reach the editor host via dynamic import', () => {
+  it('allows App.tsx to reach the editor host via dynamic import', async () => {
     const root = fixture({
       'playground/src/App.tsx':
         "void import('./components/EditorHost.tsx');\nexport const a = 1;\n",
       'playground/src/components/EditorHost.tsx': 'export const EditorHost = 1;\n',
     });
-    expect(ruleNames([root])).not.toContain('editor-stack-loads-lazily');
+    expect(await ruleNames([root])).not.toContain('editor-stack-loads-lazily');
   });
 
-  it('flags a production module reaching the Node stream core by computed import() or new URL (ADR-0575 unit 8a)', () => {
+  it('flags a production module reaching the Node stream core by computed import() or new URL (ADR-0575 unit 8a)', async () => {
     const core = { 'io/src/streams/node/bindings.ts': 'export const b = 1;\n' };
     for (const [file, src] of [
       [
@@ -240,13 +272,13 @@ describe('check:arch layer boundaries', () => {
       ['io/src/index.ts', "export * from './streams/node/bindings.ts';\n"],
     ] as const) {
       const root = fixture({ ...core, [file]: src });
-      expect(ruleNames([root]), `${file}: ${src}`).toContain(
+      expect(await ruleNames([root]), `${file}: ${src}`).toContain(
         'node-stream-core-has-no-production-importer',
       );
     }
-  });
+  }, 40_000); // physical: 7 cruises, observed 19.1 s on EPYC 7763 (CI), margin 2.1×
 
-  it('flags an importer of the selection module other than the guest entry (a re-export is a second way to the core)', () => {
+  it('flags an importer of the selection module other than the guest entry (a re-export is a second way to the core)', async () => {
     const selection = {
       'isolate-guest/src/guest/node-streams.ts': 'export const createStreamCore = 1;\n',
     };
@@ -269,7 +301,7 @@ describe('check:arch layer boundaries', () => {
       ],
     ] as const) {
       const root = fixture({ ...selection, [file]: src });
-      expect(ruleNames([root]), `${file}: ${src}`).toContain(
+      expect(await ruleNames([root]), `${file}: ${src}`).toContain(
         'node-stream-core-selection-has-one-importer',
       );
     }
@@ -278,10 +310,10 @@ describe('check:arch layer boundaries', () => {
       'isolate-guest/src/guest/entry.ts':
         "import { createStreamCore } from './node-streams.ts';\nexport const c = createStreamCore;\n",
     });
-    expect(ruleNames([root])).not.toContain('node-stream-core-selection-has-one-importer');
-  });
+    expect(await ruleNames([root])).not.toContain('node-stream-core-selection-has-one-importer');
+  }, 30_000); // physical: observed 13.7 s on EPYC 7763 (CI), margin 2.2×
 
-  it('flags a way to the core through its one importer, a tool or a test (PR #516 review)', () => {
+  it('flags a way to the core through its one importer, a tool or a test (PR #516 review)', async () => {
     const core = { 'io/src/streams/node/bindings.ts': 'export const b = 1;\n' };
     const entry = {
       'isolate-guest/src/guest/node-streams.ts':
@@ -348,7 +380,7 @@ describe('check:arch layer boundaries', () => {
       ],
     ] as const) {
       const root = fixture({ ...core, ...files });
-      expect(ruleNames([root]), JSON.stringify(files)).toContain(rule);
+      expect(await ruleNames([root]), JSON.stringify(files)).toContain(rule);
     }
     // A tool's own reach, and a product of `tools/` (the shadow registry), are not this rule's.
     const root = fixture({
@@ -360,10 +392,10 @@ describe('check:arch layer boundaries', () => {
       'isolate-host/src/pool.ts':
         "export const child = new URL('../dist/child.js', import.meta.url);\n",
     });
-    expect(ruleNames([root])).not.toContain('product-imports-no-tool-or-test');
-  });
+    expect(await ruleNames([root])).not.toContain('product-imports-no-tool-or-test');
+  }, 45_000); // physical: observed 21.8 s on EPYC 7763 (CI), margin 2.1×
 
-  it('allows computed import() / new URL elsewhere, the core reaching itself, and its tests', () => {
+  it('allows computed import() / new URL elsewhere, the core reaching itself, and its tests', async () => {
     const root = fixture({
       'io/src/a.ts':
         "const target = './other.ts';\nexport const load = () => import(target);\nexport const url = new URL('./streams/web.ts', import.meta.url);\n// see streams/node/bindings.ts\n",
@@ -374,28 +406,28 @@ describe('check:arch layer boundaries', () => {
       'isolate-guest/src/guest/node-streams.ts':
         "export * from '../../../io/src/streams/node/bindings.ts';\nexport const id = '@riftydev/io/streams/node';\n",
     });
-    expect(ruleNames([root])).not.toContain('node-stream-core-has-no-production-importer');
+    expect(await ruleNames([root])).not.toContain('node-stream-core-has-no-production-importer');
   });
 
-  it('flags a builtin module importing the zlib engine or handle (ADR-0573, until the browser half)', () => {
+  it('flags a builtin module importing the zlib engine or handle (ADR-0573, until the browser half)', async () => {
     const root = fixture({
       'runtime-js/src/builtins/zlib.ts': "import '../zlib-engine/handle';\nexport const a = 1;\n",
       'runtime-js/src/zlib-engine/handle.ts': "import './engine';\nexport const h = 1;\n",
       'runtime-js/src/zlib-engine/engine.ts': 'export const e = 1;\n',
     });
-    expect(ruleNames([root])).toContain('zlib-engine-reaches-the-isolate-guest-only');
+    expect(await ruleNames([root])).toContain('zlib-engine-reaches-the-isolate-guest-only');
   });
 
-  it('flags an isolate guest module other than node-streams.ts importing the zlib engine', () => {
+  it('flags an isolate guest module other than node-streams.ts importing the zlib engine', async () => {
     const root = fixture({
       'isolate-guest/src/guest/entry.ts':
         "import '../../../runtime-js/src/zlib-engine/engine';\nexport const a = 1;\n",
       'runtime-js/src/zlib-engine/engine.ts': 'export const e = 1;\n',
     });
-    expect(ruleNames([root])).toContain('zlib-engine-reaches-the-isolate-guest-only');
+    expect(await ruleNames([root])).toContain('zlib-engine-reaches-the-isolate-guest-only');
   });
 
-  it('allows the isolate guest stream core selection and the engine modules to import the engine', () => {
+  it('allows the isolate guest stream core selection and the engine modules to import the engine', async () => {
     const root = fixture({
       'isolate-guest/src/guest/node-streams.ts':
         "import '../../../runtime-js/src/zlib-engine/index';\nexport const a = 1;\n",
@@ -403,21 +435,21 @@ describe('check:arch layer boundaries', () => {
       'runtime-js/src/zlib-engine/handle.ts': "import './engine';\nexport const h = 1;\n",
       'runtime-js/src/zlib-engine/engine.ts': 'export const e = 1;\n',
     });
-    expect(ruleNames([root])).not.toContain('zlib-engine-reaches-the-isolate-guest-only');
+    expect(await ruleNames([root])).not.toContain('zlib-engine-reaches-the-isolate-guest-only');
   });
 
-  it('resolves cross-package subpath exports (madge blindspot regression)', () => {
-    const edges = runArch(['packages/runtime-js/src/worker-entry.ts']).modules.flatMap(
+  it('resolves cross-package subpath exports (madge blindspot regression)', async () => {
+    const edges = (await runArch(['packages/runtime-js/src/worker-entry.ts'])).modules.flatMap(
       (m) => m.dependencies,
     );
     const sub = edges.find((d) => d.module === '@riftydev/vfs/internal');
     expect(sub, '@riftydev/vfs/internal edge present').toBeDefined();
     expect(sub?.couldNotResolve).toBe(false);
     expect(sub?.resolved).toContain('vfs/src/internal');
-  });
+  }, 40_000); // physical: the real worker-entry graph, observed 19.8 s on EPYC 7763 (CI), margin 2.0×
 
-  it('the real codebase passes check:arch', () => {
-    const viol = runArch(['packages', 'apps', 'tools', 'services']).summary.violations;
+  it('the real codebase passes check:arch', async () => {
+    const viol = (await runArch(['packages', 'apps', 'tools', 'services'])).summary.violations;
     expect(viol.map((v) => `${v.rule.name} ${v.from}→${v.to}`)).toEqual([]);
-  });
+  }, 110_000); // physical: the whole repo, observed 52.6 s on EPYC 7763 (CI), margin 2.1×
 });

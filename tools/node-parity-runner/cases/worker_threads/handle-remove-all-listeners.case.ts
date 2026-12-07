@@ -4,13 +4,13 @@ import type { ParityCase } from '../../src/types.ts';
 // 'message' listener, so the Worker's referencing listener unrefs
 // Symbol(kPublicPort). With no argument it also drops that referencing
 // listener: a later 'message' listener references nothing. Both Workers end
-// unreferenced, so their late messages never print: the parent exits first.
+// unreferenced: the parent exits first. They never post and never end on their own
+// (a 300 ms 'late' raced a stalled parent's exit): a host whose parent they hold
+// hangs, and the runner's case bound fails that loudly.
 const c: ParityCase = {
   setup: {
     files: {
-      'w-late.cjs':
-        "const { parentPort } = require('node:worker_threads');\n" +
-        "setTimeout(() => parentPort.postMessage('late'), 300);\n",
+      'w-idle.cjs': "require('node:worker_threads');\n" + 'setInterval(() => {}, 1000);\n',
     },
   },
   code: `
@@ -21,14 +21,14 @@ const c: ParityCase = {
       const key = (name) => symbols.find((s) => s.toString().includes(name));
       return worker[key('kHandle')].hasRef() + ',' + worker[key('kPublicPort')].hasRef();
     };
-    const first = new Worker(resolve('w-late.cjs'));
+    const first = new Worker(resolve('w-idle.cjs'));
     first.unref();
     first.on('message', (message) => console.log('first message', message));
     first.on('message', (message) => console.log('first message again', message));
     console.log('first listeners', flags(first));
     first.removeAllListeners('message');
     console.log('first remove-all-message', flags(first));
-    const second = new Worker(resolve('w-late.cjs'));
+    const second = new Worker(resolve('w-idle.cjs'));
     second.on('message', (message) => console.log('second message', message));
     console.log('second listener', flags(second));
     second.removeAllListeners();

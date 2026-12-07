@@ -29,9 +29,6 @@ import { shadowSubstitutionPlanForInstallResult } from './internal/shadow/instal
 import type { Lockfile } from './linker.ts';
 import { computeIntegrity } from './tarball-cache.ts';
 
-// Full official-archive tree/retry rows reach 40 s under shared CI contention.
-vi.setConfig({ testTimeout: 60_000 });
-
 const ROOT = '/project';
 const SASS_ACQUISITION_FEATURE = 'sass-embedded.acquisition';
 const SASS_VERSION_FEATURE = 'sass-embedded.version';

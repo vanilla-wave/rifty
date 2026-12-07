@@ -37,7 +37,9 @@ override) in every lane.
 Playwright 1, parity 0); 29 rows (16 tests) ran past the timeout itself, yet green — a timer
 that never got an event-loop turn (sync or microtask-only work) or excess in hooks: no working
 hang guard, a group of its own. #577 fixed the companion-producer file (`:108`, `:128`, `:140`);
-**25 tests left**, below. Method, timeout resolution per lane and caveats: #577's PR body.
+`t3/near-timeout-rest` fixed `vite-like-dev.test.ts:63` (#600: the first test to preload the
+compiler chunk paid vite-node's transform of it, 2.7–5.0 s in CI, EPYC 7763 4.5 / 5.01 s; the
+chunk now loads natively, `vitest.workspace.ts`); **24 tests left**, below. Method, timeout resolution per lane and caveats: #577's PR body.
 
 Rule for a fix (manager, 2026-12-06): a row's budget is measured on samples that include the
 slowest VM class (EPYC 7763, ≈ ×1.45 a 9V45 job; each test job prints its CPU model since #577);
@@ -46,19 +48,7 @@ a row over ≈ 1.7 s on a fast VM under the 5 s default is already inside 2×.
 ### Vitest — a row past its timeout, green
 | test (file:line) | row | CI s | timeout s | max/timeout |
 |---|---|---|---|---|
-| `packages/npm-client/src/installer-shadow-shims.test.ts:766` | materializes a transitive registry-twin recipe on fresh AND  | 55.6 | 5 | 11.11 |
-| `packages/npm-client/src/installer-shadow-shims.test.ts:719` | materializes esbuild over its exact registry twin on fresh + | 49.9 | 5 | 9.97 |
-| `packages/npm-client/src/installer-shadow-recipe-v2-replay-authority.contract.test.ts:1044` | [fault: poisoned-cache / provenance-lie] replays the exact r (2 rows) | 40.8, 38.8 | 5 | 8.16 |
-| `tests/integration/arch-boundaries.test.ts:390` | the real codebase passes check:arch | 31.1 | 5 | 6.22 |
-| `packages/npm-client/src/internal/shadow/installer.contract.test.ts:610` | [fault: quota-perm-fail / torn-state] keeps a 'EACCES' 'bin' (6 rows) | 13.7, 13.2, 12.1, 11.8, 11.4, 10.5 | 5 | 2.74 |
-| `tests/integration/arch-boundaries.test.ts:284` | flags a way to the core through its one importer, a tool or  | 13.1 | 5 | 2.62 |
-| `packages/npm-client/src/installer-shadow-recipe-v2-embedded-source-authority.contract.test.ts:295` | [fault: poisoned-cache/provenance-lie] current-protocol nest (2 rows) | 12.5, 12.3 | 5 | 2.50 |
-| `packages/npm-client/src/installer-shadow-recipe-v2-embedded-source-authority.contract.test.ts:329` | [fault: sibling-drift/provenance-lie] generic Eddy root adop (2 rows) | 12.3, 12.1 | 5 | 2.46 |
-| `tests/integration/arch-boundaries.test.ts:380` | resolves cross-package subpath exports (madge blindspot regr | 12.2 | 5 | 2.43 |
-| `tests/integration/arch-boundaries.test.ts:218` | flags a production module reaching the Node stream core by c | 11.8 | 5 | 2.36 |
 | `tests/integration/workbench-packed-consumer-contract.test.ts:177` | reports a deliberate consumer source type error | 11.7 | 5 | 2.35 |
-| `packages/workbench/src/workers/playground-project-catalog.contract.test.ts:1552` | 'saveScratch trusted × quota-report' survives every 'quota-r (9 rows) | 8.8, 7.7, 5.5, 5.4, 5.0, 4.8 … | 5 | 1.76 |
-| `tests/integration/arch-boundaries.test.ts:249` | flags an importer of the selection module other than the gue | 8.5 | 5 | 1.70 |
 | `tools/checks/lockfile-registry.test.ts:695` | passes with no exemption: corpus seeds on npmjs, recorded ev (2 rows) | 6.2, 5.9 | 5 | 1.24 |
 | `apps/landing/src/public-snippets.test.ts:48` | type-check against the current public SDK contract | 5.5 | 5 | 1.09 |
 | `packages/isolate-host/tests/url-legacy.test.ts` | stack-edge-with-owner | 61.7 | 60 | 1.03 |
@@ -66,17 +56,12 @@ a row over ≈ 1.7 s on a fast VM under the 5 s default is already inside 2×.
 ### Vitest — between ½× and 1× of the timeout
 | test (file:line) | row | CI s | timeout s | max/timeout |
 |---|---|---|---|---|
-| `packages/workbench/src/workers/playground-legacy-catalog-migration.fault.test.ts:2299` | 'first ref covers journal/copy/promote…' (4 rows) | 3.6, 3.3, 3.1, 2.8 | 5 | 0.73 |
-| `packages/workbench/src/glue/dep-snapshot.test.ts:362` | [fault: poisoned-cache] rejects missing tar replay closure b (2 rows) | 3.2, 2.8 | 5 | 0.64 |
 | `packages/npm-client/src/installer-sass-embedded-substitution.contract.test.ts:1013` | materializes the exact official closure at root and replays  (2 rows) | 36.8, 34.4 | 60 | 0.61 |
-| `tests/integration/vite-like-dev.test.ts:63` | serves index.html with the HMR client injected | 2.9 | 5 | 0.58 |
 | `packages/isolate-guest/tests/embedder.test.ts` | console-log-values | 34.7 | 60 | 0.58 |
-| `packages/runtime-js/src/ipc/sync-rpc-fs-relay.test.ts:74` | a grandchild multi-chunk read costs exactly one owner reques | 2.6 | 5 | 0.51 |
 | `tests/integration/runtime-smoke-child.test.ts:104` | keeps timeout primary and waits for exit after a timeout-pha | 2.5 | 5 | 0.50 |
 | `tests/integration/runtime-smoke-child.test.ts:100` | uses SIGKILL after the child ignores SIGTERM and rejects onl | 2.5 | 5 | 0.50 |
 
-(`installer-sass-embedded-substitution`: file `vi.setConfig({ testTimeout: 60_000 })`;
-`url-legacy` guest row 60 s declared; `embedder` `console-log-values` pays the memoized sync
+(`url-legacy` guest row 60 s declared; `embedder` `console-log-values` pays the memoized sync
 `runCorpus()` for its describe, under `execFileSync`'s own 180 s, so the 60 s timer cannot fire.)
 
 ### Playwright
@@ -91,3 +76,46 @@ listed row is removing its input (goal I5).
 
 Dedup: no match in `docs/backlog`, the epic map, `traps.md` or ADR §Declined concepts
 (grep `dep-snapshot-companion`, `timeout`, `durations`, 2026-12-06).
+
+## After `t3/near-timeout-rows-2` — 16 tests fixed, 8 left
+
+The tables above hold only what is left, plus two fixed lines kept beside #611's edit until it
+lands: `installer-sass-embedded-substitution…:1013` (fixed below) and `vite-like-dev.test.ts:63`
+(#611).
+
+### Fixed by `t3/near-timeout-rows-2` (CI: 172 `unit-and-conformance (run…)` jobs 2026-12-06/07)
+- **Byte arrays through Vitest's generic `toEqual` walk** — ~1.6 s per MiB, synchronous, so no
+  macrotask turn and no timeout can fire (probe: shims row, install 0.7 s, then 41 s of
+  assertions with 0 ticks of a 50 ms interval). Fix: `tools/ci/vitest-byte-equality.ts` (setupFiles)
+  compares same-class byte arrays by bytes; tree snapshots keep `Uint8Array`, not number arrays.
+  `installer-shadow-shims` `:719`/`:766` (7763 max 81.8 s → whole file 4.2 s locally),
+  `installer.contract` `:610` (20.5 s → file 5.9 s), `embedded-source-authority` `:295`/`:329`
+  (21.7 s → file 3.7 s), `sync-rpc-fs-relay` `:74` (5.2 s → < 0.5 s), `installer-sass-embedded`
+  `:1013` (54.6 s of 60 s → < 0.5 s; its 60 s file budget removed). Left with work of their own,
+  budgets measured (≥ 2×): `replay-authority` `:1044` (66.2 s → 3.6 s at CPUQuota=50%, 8 s),
+  `playground-project-catalog` `:1552` (15.2 s → 5.6 s, 12 s).
+- **Sync child process** (`execFileSync`: the timer cannot run): `arch-boundaries` `:390`, `:284`,
+  `:380`, `:218`, `:249` and every other row (each ≈ 3 s on 7763). Fix: the child runs async, so
+  the timeout fires, and the row's process group (check-arch + its `spawnSync` depcruise) is
+  killed after it (mutant: a hanging depcruise → `Test timed out in 10000ms`, no process left);
+  budgets from 7763 maxima (3.0 → 10 s, 13.7 → 30 s, 19.1/19.8 → 40 s, 21.8 → 45 s, 52.6 → 110 s).
+- **The row's own work, inside 2× of 5 s**: `playground-legacy-catalog-migration.fault` `:2299`
+  (5.8 s on 7763 → 12 s; the rows yield no macrotask turn: the budget guards a promise that never
+  settles), `dep-snapshot` `:362` (4.5 s → 10 s).
+- **Load generator in the pool**: `tests/integration/pr-check.test.ts` (real `git push`es, each a
+  static stage of `pnpm run` lanes) → own Vitest project `host-load`, run alone after the pool.
+  Beside it the companion contract file took 34.9–39.7 s on 7763 (13 jobs) vs 27.3–28.7 s (9).
+
+### Left
+| test (file:line) | 7763 CI max / timeout | why it stays |
+|---|---|---|
+| `tools/checks/lockfile-registry.test.ts:770`, `:776` | 12.6, 13.3 / 5 s | tool slowness: the check's own whole-repo scan (sync; `check:lockfile-registry` static lane 20 s locally) — fix the scan, not the row |
+| `apps/landing/src/public-snippets.test.ts:48` | 7.6 / 5 s | sync in-process `ts.createProgram` (the subject): the timer cannot fire inside it; a guard needs the compile in a child process |
+| `tests/integration/workbench-packed-consumer-contract.test.ts:177` | 25.2 / 5 s | same: sync in-process type check of the packed consumer |
+| `packages/isolate-host/tests/url-legacy.test.ts` stack-edge-with-owner | 61.7 / 60 s | isolate-host tests: #621 open there |
+| `packages/isolate-guest/tests/embedder.test.ts` console-log-values | 34.7 / 60 s | pays the memoized sync `runCorpus()` (`execFileSync`, own 180 s); isolate project, after #621 |
+| `tests/integration/runtime-smoke-child.test.ts:100`, `:104` | 2.5 / 5 s | the subject is the product's 2 s SIGTERM grace: 2.5 s on every VM class incl. 7763 (26 jobs) — time, not CPU; margin 2.0× holds |
+| `owner-shell-prettier-eslint.spec.ts:19` (light 2) | 215 / 420 s (fast VM) | e2e lane, not re-measured since #618 (installs from committed locks) |
+
+Found on the way, not in #577's list: `dep-snapshot.test.ts:201` (first row, pays the memoized
+LightningCSS bake: 2.6 s on 7763, 0.52).

@@ -243,7 +243,8 @@ describe('lifecycle', () => {
         'const ac = new AbortController(); for (let i = 0; i < 1000; i++) { AbortSignal.any([ac.signal, AbortSignal.timeout(2e9)]).onabort = () => {}; new EventTarget().addEventListener("x", () => {}, { signal: ac.signal }); } setInterval(() => {}, 1000);';
       const r = await inSandbox('t.cjs', code, { timeoutMs: 1_000 });
       expect(r).toMatchObject({ termination: 'timeout' });
-      expect(await burnedAfter(300)).toBeLessThan(50);
+      // CPU seconds over the window, after destroy() saw its call leave: a live isolate burns it through.
+      expect(await burnedAfter(300)).toBeLessThan(0.1);
     },
   );
 });

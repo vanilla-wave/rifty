@@ -26,6 +26,7 @@ It gives you:
 
 ```js
 import { readFileSync } from 'node:fs';
+import { setFlagsFromString } from 'node:v8';
 import ivm from 'isolated-vm';
 import {
   IMPORT_GAP,
@@ -40,6 +41,9 @@ const ivmVersion = JSON.parse(
   readFileSync(new URL(import.meta.resolve('isolated-vm/package.json')), 'utf8'),
 ).version;
 if (Number(ivmVersion.split('.')[0]) < 7) throw new Error(`isolated-vm ${ivmVersion}: need >= 7`);
+// Before the first isolate: V8's wasm code GC can deadlock an isolated-vm 7.0.2 process
+// (§isolated-vm versions and other embedders).
+setFlagsFromString('--no-wasm-code-gc');
 
 const bundle = readFileSync(
   new URL(import.meta.resolve('@riftydev/isolate-guest/guest.js')),
@@ -347,6 +351,15 @@ it happen; rifty's own host sets `v8.setFlagsFromString('--no-minor-gc-task')` b
 its first isolate, which removes the GC V8 posts itself (a rejection made in V8's async
 WebAssembly task was lost in up to 29 % of runs without it; an allocation's GC still may); guest code avoids it by handling every promise
 (`docs/public/compat/isolate-host.md`).
+
+Every guest compiles WebAssembly. With V8's wasm code GC on, a background compile thread
+posts a task to every isolate of the process while holding the wasm engine's lock;
+isolated-vm 7.0.2's task runner can make that thread the last owner of a disposed isolate,
+whose teardown takes the same lock: the process deadlocks, its isolates never answer again.
+Hence `setFlagsFromString('--no-wasm-code-gc')` in the example, before any isolate
+(rifty's host does the same). Cost: Liftoff code replaced by optimized code stays until its
+module is freed; how much memory that is has not been measured yet
+(`backlog/distribution/isolate-host-worker-deadlock-isolate-teardown`).
 
 isolated-vm 6.2.0 has neither `onUnhandledRejection` nor
 `importModuleDynamically`. Measured on Node v24.16.0, a guest loses two

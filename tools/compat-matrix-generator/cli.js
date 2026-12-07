@@ -125,7 +125,7 @@ const viteCommandMatrix = {
   title: 'Compatibility matrix — installed Vite command',
   intro:
     'COI runs the installed Vite CLI without a version gate (ADR-0543). Verified: Vite 7.3.6 and 8.0.16. Every other Vite version: ⚠️ not verified; Vite 6.4.4 npm install/npx build is tested only for reaching its own CLI. No-COI behavior and exact 0.28.0 esbuild admission remain unchanged. ' +
-    'Vite 8.0.16 needs the `@napi-rs/wasm-runtime@1.1.6` override that the Vite project definition adds (a hand-written manifest must declare it); other 8.x run unclaimed, and ≥ 8.2 fails `npm install` on `lightningcss ^1.33.0`.',
+    "Vite 8.0.16 needs the `@napi-rs/wasm-runtime@1.1.6` override that the Vite project definition adds (a hand-written manifest must declare it); other 8.x run unclaimed, and ≥ 8.2 fails `npm install` on `lightningcss ^1.33.0` (`NotImplementedError('lightningcss.version')`). Past that (lightningcss overridden to 1.32.0), 8.4.1 `vite --version` did not return within ≈5 min (1 run, measured 2026-12-07; 8.2+ inferred: a fresh install resolves a rolldown WASI binding that does the same). Measured on `require` of that binding (1.3.4): it passes SharedArrayBuffer `workerData` to its thread Worker, the kernel Worker refuses it (`worker_threads.workerData.structuredClone`, printed as a stack) and the require hangs. Real Node with a refused Worker spawn also hangs and prints a Rolldown panic; rifty prints none, and where rifty then hangs is not yet explained (backlog `runtime-js/worker-threads-kernel-workerdata-structured-clone`).",
   rows: [
     [
       'Installed `.bin/vite` dispatch',
@@ -166,6 +166,11 @@ const viteCommandMatrix = {
       'Vite 8.0.16 build and preview',
       '⚠️',
       'Chromium runs the installed CLI, executes a real hashed Rolldown bundle, and renders it through the routed production preview iframe. HMR remains disabled.',
+    ],
+    [
+      'Vite 8.0.16 build: rolldown WASI thread trap',
+      '⚠️',
+      'Rarely a rolldown WASI thread traps; `vite build` then exits 1 with `worker (tid = N) sent an error! <trap>`, as Node does with a trap (was: a hang). Cause open: the one trap captured in rifty is `unreachable` (a Rust panic, its line lost); Node 24.16.0 on the same lock traps too, with another signature (`memory access out of bounds`, 4 in ~3196 builds on CI runners; vite 8.4.1 / rolldown 1.3.4: 0 in 6000). Draft `backlog/playground/vite-build-rolldown-wasi-hang`',
     ],
     [
       'Vite 8.0.16 esbuild isolation',

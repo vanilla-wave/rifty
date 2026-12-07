@@ -97,6 +97,5 @@ Dedup: landed `runtime-js/reference/process-lifecycle-events-exit-code-evidence.
 already delivered and names this case Out of scope;
 `invocation-scoped-unhandled-rejection` scopes a recorded rejection to one
 no-COI invocation; `same-realm-child-async-throw-ownership` concerns fallback
-callback exceptions; `worker-threads-kernel-error-event` concerns the parent
-`'error'` after a loud exit. None owns callback order against Chromium's
+callback exceptions. None owns callback order against Chromium's
 rejection task.

@@ -182,8 +182,11 @@ test.describe('generic dev-server lifecycle — dual-server preset switch', () =
 
     // Switch presets while BOTH servers are live. The switch stops the vite dev
     // SESSION; the node server keeps the derived status 'running' — the stop
-    // wait must settle on ownership moving, not on a global 'stopped'.
-    await selectPreset(page, 'hono-api');
-    await expect(page.locator('.rf-livepill')).toContainText(':3321', { timeout: 150_000 });
+    // wait must settle on ownership moving, not on a global 'stopped'. Target:
+    // instant vite8 (no install; ADR-0586 — a from-scratch target is a cold
+    // install, the nightly's). Same port 5174 as project-files' Vite 7, so the
+    // proof is the new session's own Vite 8 ready line, not the port.
+    await selectPreset(page, 'vite8');
+    await expectTerminalContains(page, /VITE v8\.\d+\.\d+\s+ready/u, 150_000);
   });
 });

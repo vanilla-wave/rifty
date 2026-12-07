@@ -31,18 +31,32 @@ export class Wire {
   exit: { code: number | null; signal: string | null } | undefined;
   /** With `os`: every RSS read the worker took, in bytes, in order. */
   readonly reads: number[] = [];
+  /** With `stdout`: what the worker process printed (V8's traces). */
+  stdout = '';
   #supplied = 0;
+  /** With `os`: per watchdog sample signalled, the index in `reads` of its read (its first after it). */
+  readonly #samples: number[] = [];
   readonly #wake = new Set<() => void>();
-  constructor(flags: readonly string[] = [], { os = false } = {}) {
+  constructor(flags: readonly string[] = [], { os = false, stdout = false } = {}) {
     const preload = os ? ['--import', OS_RSS] : [];
     this.child = spawn(
       process.execPath,
       ['--no-node-snapshot', ...preload, ...flags, WORKER_ENTRY],
       {
         env: {},
-        stdio: ['pipe', 'ignore', 'ignore', 'pipe', ...(os ? (['pipe'] as const) : [])],
+        stdio: [
+          'pipe',
+          stdout ? 'pipe' : 'ignore',
+          'ignore',
+          'pipe',
+          ...(os ? (['pipe'] as const) : []),
+        ],
       },
     );
+    this.child.stdout?.setEncoding('utf8').on('data', (chunk: string) => {
+      this.stdout += chunk;
+      for (const wake of this.#wake) wake();
+    });
     if (os) {
       let text = '';
       (this.child.stdio[OS_FD] as Readable).setEncoding('utf8').on('data', (chunk: string) => {
@@ -52,6 +66,7 @@ export class Wire {
         for (const line of lines) {
           const [what, n] = line.split(' ');
           if (what === 'rss') this.reads.push(Number(n));
+          else if (what === 'sample') this.#samples.push(this.reads.length);
           else this.#supplied++;
         }
         for (const wake of this.#wake) wake();
@@ -103,6 +118,14 @@ export class Wire {
   left(call: number): Promise<void> {
     return this.until(KIND.gone, call);
   }
+  /** With `stdout`: the worker printed `text`, or ended. */
+  printed(text: string): Promise<void> {
+    return this.#when(() => this.stdout.includes(text));
+  }
+  /** The worker ended (its stdio closed). */
+  ended(): Promise<void> {
+    return this.#when(() => false);
+  }
   /** A frame of `kind` for `call`, or the worker's end. */
   until(kind: number, call: number): Promise<void> {
     return this.#when(() => this.frames.some((f) => f.kind === kind && f.call === call));
@@ -127,14 +150,19 @@ export class Wire {
     return this.#when(() => this.#supplied > before);
   }
   /**
-   * With `os` and `MANUAL_CLOCK`: one watchdog sample (SIGUSR2) — its RSS read, or `undefined` if
-   * the worker ended first. Taken at a quiet moment, that read is the sample's.
+   * With `os` and `MANUAL_CLOCK`: one watchdog sample (SIGUSR2) — its RSS read (the first after
+   * its `sample` mark, never an earlier read still in flight), or `undefined` if the worker ended first.
    */
   async sample(): Promise<number | undefined> {
-    const n = this.reads.length;
+    const k = this.#samples.length;
     process.kill(this.child.pid as number, 'SIGUSR2');
-    await this.#when(() => this.reads.length > n);
-    return this.reads[n];
+    const at = (): number | undefined => this.#samples[k];
+    await this.#when(() => {
+      const i = at();
+      return i !== undefined && this.reads.length > i;
+    });
+    const i = at();
+    return i === undefined ? undefined : this.reads[i];
   }
   /** With `os`: the worker has taken at least `n` RSS reads, or ended. */
   read(n: number): Promise<void> {

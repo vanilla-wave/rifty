@@ -101,6 +101,18 @@ function unsupported(
   return new NotImplementedError(`child_process.serialization.advanced.${kind}`, hint);
 }
 
+// `detached-array-buffer` is no ceiling: Node's serializer refuses it too.
+const CEILINGS = new Set(
+  ['host-object', 'accessor-with-view', 'constructor-accessor'].map(
+    (kind) => `child_process.serialization.advanced.${kind}`,
+  ),
+);
+
+/** A refusal where Node's v8 serializer succeeds: rifty's ceiling, never Node's own throw. */
+export function isAdvancedIpcCeiling(error: unknown): error is NotImplementedError {
+  return error instanceof NotImplementedError && CEILINGS.has(error.feature);
+}
+
 const hostObject = (): NotImplementedError =>
   unsupported('host-object', "Node's serializer writes platform objects its own way");
 const brandUnknowable = (): NotImplementedError =>

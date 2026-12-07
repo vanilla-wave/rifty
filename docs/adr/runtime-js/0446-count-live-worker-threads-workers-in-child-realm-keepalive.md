@@ -113,8 +113,8 @@ Each gap is a named row in `docs/public/compat/process.md`:
   port (after `unref()`), whether Node delivers `'exit'` depends on its loop
   timing (evidence §Unref'd port hold). Rifty holds until the worker exits and
   always delivers it.
-- **Kernel-path `'error'` for a worker-runtime throw** is still only `'exit'` 1
-  (draft `runtime-js/worker-threads-kernel-error-event`).
+- **Kernel-path `'error'` for a worker-runtime throw**: was only `'exit'` 1; since
+  2026-12-07 (#565) `'error'` then `'exit'` as Node (compat process.md).
 - Node's listener cleanup at exit is unchanged: it removes the `'message'`
   listeners before `'exit'` and every listener after.
 - **No-COI in-process project command.** Not a node-entry owner: its natural
