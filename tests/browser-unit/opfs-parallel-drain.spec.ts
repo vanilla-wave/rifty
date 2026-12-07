@@ -178,8 +178,7 @@ test('durability drain on a real 26k-file node_modules tree beats the same-run s
   // the log even while a gate is RED. The pending-flush projections, % of
   // faithfulMs: wall median (about 1 % quiet, 20–43 % in a round an OPFS stall
   // hits), wall of each window kind's quietest round (0.35–1.46 % on #650's 11
-  // candidates) and
-  // rifty's own share (0.4–1.1 % in 50/50 local rounds, #650).
+  // candidates) and rifty's own share (0.4–1.1 % in 50/50 local rounds, #650).
   const pct = (ms: number): number => (100 * ms) / result.faithfulMs;
   const pendingOverheadPct = pct(pendingFlushOverheadMs(result));
   const pendingOverheadMinPct = pct(pendingFlushOverheadMinMs(result));
@@ -262,9 +261,9 @@ test('durability drain on a real 26k-file node_modules tree beats the same-run s
   // Nightly only (nightly.yml sets RIFTY_NIGHTLY=1): the pending-path flush()
   // cost no count above sees, projected over the faithful loop's flushes,
   // within the 10 % budget. Quietest-window wall: every form (CPU, timer,
-  // unobserved API), a stall only if all five windows of one kind stall. rifty's own share:
-  // stall-immune, blind to JS overlapping an in-flight native call. Watched,
-  // never a merge gate: clock readings.
+  // unobserved API); a large stall shift needs all five windows of one kind
+  // stalled. rifty's own share: stall-immune, blind to JS overlapping an
+  // in-flight native call. Watched, never a merge gate: clock readings.
   if (process.env.RIFTY_NIGHTLY === '1') {
     // physical: observed 1.46, margin 6.8× (#650: 11 CI candidates, quietest-window wall %)
     expect(pendingOverheadMinPct).toBeLessThanOrEqual(10);

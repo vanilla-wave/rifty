@@ -36,7 +36,6 @@ function projectMs(sample: FlushOverheadSample<PendingProbeRound>, shapes: Shape
   );
 }
 
-/** Per-round projections, ascending. */
 /** Median over rounds of the per-round projection. Even counts take the upper
  * middle — the stricter side. */
 function medianProjectionMs<Round extends PendingProbeRound>(
@@ -67,9 +66,10 @@ export function pendingFlushOverheadMs(sample: FlushOverheadSample): number {
 }
 
 /** Wall-clock projection of each window kind's quietest round (min single −
- * min batched, per shape). A stall only lengthens a window, so it moves this
- * only when all five windows of one kind stall — single: false red, batched:
- * false green (a per-round min would let ONE batched stall zero the delta). A
+ * min batched, per shape). A stall only lengthens a window: one stall at most
+ * lifts a kind's min to its next-quietest window; a large shift needs all five
+ * windows of one kind stalled — single: false red, batched: false green (a
+ * per-round min would let ONE batched stall zero the delta). A
  * pending-path cost present in every single window stays. Covers what
  * wall − native books as native: rifty JS running while a native call is in
  * flight (flush() is entered with the op's first call already started),

@@ -136,8 +136,9 @@ const EMPTY_FLUSH_PROBE_N = 2000;
 /** Same-directory serial probes isolate per-shape flush placement: K awaited
  * single-op flushes versus one batched flush, for writes and mkdirs separately.
  * Both shapes retain the scheduler's sibling order. The spec gates their
- * observed-method call counts (equal ⇒ flush() calls none of them); their positive per-call
- * deltas, weighted by the faithful-loop populations and summed, are printed —
+ * observed-method call counts (equal ⇒ flush() calls none of them); their
+ * positive per-call deltas, weighted by the faithful-loop populations and
+ * summed, are printed —
  * wall-clock and rifty's own share (wall − native); empty-flush overhead has
  * its separate guard above. */
 const SINGLE_PENDING_PROBE_K = 200;
