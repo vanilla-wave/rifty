@@ -63,6 +63,20 @@ function fakeTarget(): {
   return { postMessage: vi.fn(), close: vi.fn() };
 }
 
+/** The control port's last frame is the attested seal, posted before the exit message (#649). */
+function expectControlSealBeforeExit(
+  spec: WorkerSpawnSpec,
+  target: ReturnType<typeof fakeTarget>,
+): void {
+  const ipcPost = spec.stdio.ipc.postMessage as ReturnType<typeof vi.fn>;
+  expect(ipcPost.mock.calls).toEqual([
+    [{ kind: 'control:sealed', attestation: workerOutputAttestation(spec.outputState) }],
+  ]);
+  expect(ipcPost.mock.invocationCallOrder[0]).toBeLessThan(
+    target.postMessage.mock.invocationCallOrder[0] ?? 0,
+  );
+}
+
 describe('finalizeWorkerEntry (ADR-0144 kernel server-process model)', () => {
   it('attests an abrupt realm close on the exact control port before physical close', () => {
     const events: string[] = [];
@@ -109,7 +123,7 @@ describe('finalizeWorkerEntry (ADR-0144 kernel server-process model)', () => {
       code: 0,
       attestation: workerOutputAttestation(spec.outputState),
     });
-    expect(spec.stdio.ipc.postMessage).not.toHaveBeenCalled();
+    expectControlSealBeforeExit(spec, target);
     expect(target.close).toHaveBeenCalledTimes(1);
     expect(ports.stdout).toHaveBeenCalledTimes(1);
     expect(ports.stderr).toHaveBeenCalledTimes(1);
@@ -131,7 +145,7 @@ describe('finalizeWorkerEntry (ADR-0144 kernel server-process model)', () => {
       code: 1,
       attestation: workerOutputAttestation(spec.outputState),
     });
-    expect(spec.stdio.ipc.postMessage).not.toHaveBeenCalled();
+    expectControlSealBeforeExit(spec, target);
     expect(target.close).toHaveBeenCalledTimes(1);
   });
 

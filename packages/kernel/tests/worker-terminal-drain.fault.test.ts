@@ -19,7 +19,9 @@ import {
   bindWorkerStdioOutput,
   createWorkerOutputState,
   cutWorkerOutput,
+  sealWorkerControl,
   sealWorkerOutput,
+  watchWorkerControlClose,
   workerOutputAttestation,
 } from '../src/worker-stdio-drain.ts';
 import { attestedExit } from './attested-exit.ts';
@@ -32,10 +34,12 @@ type WorkerOutputName = 'stdout' | 'stderr';
 interface DesiredWorkerOutputTargets {
   readonly stdout: number;
   readonly stderr: number;
+  readonly controlSealed?: boolean;
 }
 
 interface DesiredWorkerOutputReceiver {
   acceptOrderFrame(frame: unknown): void;
+  acceptControlSeal(frame: unknown): void;
   cut(targets: DesiredWorkerOutputTargets): void;
   abandon(): void;
 }
@@ -512,6 +516,127 @@ describe('Worker terminal drain fault matrix', () => {
       'exit:1/null',
       'close:1/null',
     ]);
+  });
+
+  // #649: the Worker's exit message and the control port race; the boundary fires the exit at once,
+  // before the port delivers a frame (no timer). Node: a thread's messages and its 'error' come
+  // before 'exit'.
+  it('delivers control frames the child posted before its exit message, which arrives first', async () => {
+    const subject = spawnSubject(new BoundaryWorker(), false);
+    const observed = observeTerminal(subject.handle);
+    subject.handle.on('message', (message) => observed.events.push(`message:${String(message)}`));
+    subject.handle.on('ipc:error', (wire) => observed.events.push(`ipc:error:${String(wire)}`));
+    const ipc = subject.init.spec.stdio.ipc;
+    ipc.postMessage({ kind: 'ipc:message', payload: 'before-exit' });
+    ipc.postMessage({ kind: 'ipc:error', payload: 'error-before-exit' });
+
+    finalizeWorkerEntry(
+      { postMessage: (message) => subject.worker.fire('message', message), close() {} },
+      subject.init.spec,
+      { threw: false, code: 0 },
+    );
+    await observed.closed;
+
+    expect(observed.events).toEqual([
+      'message:before-exit',
+      'ipc:error:error-before-exit',
+      'exit:0/null',
+      'close:0/null',
+    ]);
+  });
+
+  // #649 seal: a port the parent closed delivers nothing more (an uncloneable send closes it:
+  // backlog runtime-js/worker-threads-kernel-postmessage-dataclone-error), so its drain cannot wait
+  // for the child's seal.
+  it('settles a natural exit whose control port the parent closed before the seal', async () => {
+    const subject = spawnSubject(new BoundaryWorker(), false);
+    const observed = observeTerminal(subject.handle);
+    expect(subject.handle.send(() => {})).toBe(false);
+
+    finalizeWorkerEntry(
+      { postMessage: (message) => subject.worker.fire('message', message), close() {} },
+      subject.init.spec,
+      { threw: false, code: 0 },
+    );
+
+    await observed.closed;
+    expect(observed.events).toEqual(['exit:0/null', 'close:0/null']);
+  });
+
+  // #649 seal: the wait ends once the child recorded it — the seal is already queued then.
+  it('drains to the seal when SIGTERM lands after the child recorded it', async () => {
+    const subject = spawnSubject(new BoundaryWorker(), false);
+    const observed = observeTerminal(subject.handle);
+    subject.handle.on('message', (message) => observed.events.push(`message:${String(message)}`));
+    subject.init.spec.stdio.ipc.postMessage({ kind: 'ipc:message', payload: 'before-exit' });
+
+    // The exit message is still in flight when the parent's SIGTERM lands.
+    finalizeWorkerEntry(
+      { postMessage: () => void subject.handle.kill('SIGTERM'), close() {} },
+      subject.init.spec,
+      { threw: false, code: 0 },
+    );
+    await observed.closed;
+
+    expect(observed.events).toEqual([
+      'message:before-exit',
+      'exit:null/SIGTERM',
+      'close:null/SIGTERM',
+    ]);
+  });
+
+  it('drains to the seal when the Worker crashes after the child recorded it', async () => {
+    const subject = spawnSubject(new BoundaryWorker(), false);
+    const observed = observeTerminal(subject.handle);
+    subject.handle.on('message', (message) => observed.events.push(`message:${String(message)}`));
+    subject.init.spec.stdio.ipc.postMessage({ kind: 'ipc:message', payload: 'before-exit' });
+
+    finalizeWorkerEntry(
+      { postMessage: () => subject.worker.fireError('crash after the seal'), close() {} },
+      subject.init.spec,
+      { threw: false, code: 0 },
+    );
+    await observed.closed;
+
+    expect(observed.events).toEqual(['message:before-exit', 'exit:1/null', 'close:1/null']);
+  });
+
+  it('posts one seal across a second finalize', async () => {
+    const subject = spawnSubject(new BoundaryWorker(), false);
+    const observed = observeTerminal(subject.handle);
+    let stderr = '';
+    subject.handle.stderr().on('data', (chunk: unknown) => {
+      stderr += decodeOutputChunk(chunk);
+    });
+    // The bootstrap's own wrap (`publishProcessSpec`).
+    watchWorkerControlClose(subject.init.spec.stdio.ipc);
+    const target = {
+      postMessage: (message: unknown) => subject.worker.fire('message', message),
+      close() {},
+    };
+
+    finalizeWorkerEntry(target, subject.init.spec, { threw: false, code: 0 });
+    finalizeWorkerEntry(target, subject.init.spec, { threw: false, code: 0 });
+    await observed.closed;
+
+    expect(observed.events).toEqual(['exit:0/null', 'close:0/null']);
+    expect(stderr).toBe('');
+  });
+
+  // A guest reaches the raw control port (`__riftyProcessSpec__`), not the attestation.
+  it('fails a guest seal without the attestation as a protocol error', async () => {
+    const subject = spawnSubject(new BoundaryWorker(), false);
+    const observed = observeTerminal(subject.handle);
+    let stderr = '';
+    subject.handle.stderr().on('data', (chunk: unknown) => {
+      stderr += decodeOutputChunk(chunk);
+    });
+
+    subject.init.spec.stdio.ipc.postMessage({ kind: 'control:sealed', attestation: 'forged' });
+    await observed.closed;
+
+    expect(observed.events).toEqual(['exit:1/null', 'close:1/null']);
+    expect(stderr).toBe('Worker control seal has invalid provenance\n');
   });
 
   it('settles the parent when posting the sealed exit frame fails', async () => {
@@ -1268,5 +1393,51 @@ describe('Worker ordered-output receiver fault matrix', () => {
     expect(subject.chunks).toEqual(['stdout:prefix']);
     expect(subject.drained.count).toBe(0);
     expect(subject.errors).toEqual([]);
+  });
+
+  // #649: the child's control seal, the drain's last condition when the cut records it.
+  it('drains a control-sealed cut only at the attested seal', () => {
+    const subject = orderedReceiverSubject();
+    subject.receiver.cut({ stdout: 0, stderr: 0, controlSealed: true });
+    expect(subject.drained.count).toBe(0);
+
+    subject.receiver.acceptControlSeal({
+      kind: 'control:sealed',
+      attestation: workerOutputAttestation(subject.state),
+    });
+
+    expect(subject.drained.count).toBe(1);
+    expect(subject.errors).toEqual([]);
+  });
+
+  it('rejects a control seal of another state, and a second one', () => {
+    const forged = orderedReceiverSubject();
+    forged.receiver.cut({ stdout: 0, stderr: 0, controlSealed: true });
+    forged.receiver.acceptControlSeal({
+      kind: 'control:sealed',
+      attestation: workerOutputAttestation(createWorkerOutputState()),
+    });
+    expectReceiverProtocolFailure(forged, []);
+
+    const twice = orderedReceiverSubject();
+    const seal = { kind: 'control:sealed', attestation: workerOutputAttestation(twice.state) };
+    twice.receiver.acceptControlSeal(seal);
+    twice.receiver.acceptControlSeal(seal);
+    expect(twice.errors).toHaveLength(1);
+  });
+
+  it('records a control seal once posted, none on a port the child closed', () => {
+    const open = new MessageChannel();
+    const sealed = createWorkerOutputState();
+    sealWorkerControl(sealed, open.port2);
+    expect(cutWorkerOutput(sealed)).toEqual({ stdout: 0, stderr: 0, controlSealed: true });
+
+    const closed = new MessageChannel();
+    const unsealed = createWorkerOutputState();
+    watchWorkerControlClose(closed.port2);
+    closed.port2.close();
+    sealWorkerControl(unsealed, closed.port2);
+    expect(cutWorkerOutput(unsealed)).toEqual({ stdout: 0, stderr: 0 });
+    open.port1.close();
   });
 });
