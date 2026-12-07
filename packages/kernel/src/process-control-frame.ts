@@ -8,6 +8,8 @@ import { decodeWorkerStdioOrderFrame } from './worker-stdio-drain.ts';
  */
 export type IpcFrame =
   | { readonly kind: 'ipc:message'; readonly payload: unknown }
+  /** The child's fatal error for its parent's runtime (worker_threads `'error'`); opaque here. */
+  | { readonly kind: 'ipc:error'; readonly payload: unknown }
   | { readonly kind: 'ipc:tty-resize'; readonly cols: number; readonly rows: number }
   | { readonly kind: 'ipc:disconnect' }
   | { readonly kind: 'control:signal'; readonly signal: string }
@@ -102,7 +104,8 @@ export function decodeIpcFrame(value: unknown): IpcFrame {
   const fields = (names: readonly string[]): Record<string, unknown> =>
     rpcRecord(value, ['kind', ...names], 'process control frame');
   switch (kind) {
-    case 'ipc:message': {
+    case 'ipc:message':
+    case 'ipc:error': {
       const record = fields(['payload']);
       return { kind, payload: record.payload };
     }

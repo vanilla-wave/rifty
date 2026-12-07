@@ -754,6 +754,8 @@ export class ProcessManager {
           } else if (frame.kind === 'ipc:message') {
             if (this.#ipcDisconnected) return;
             this.emit('message', frame.payload);
+          } else if (frame.kind === 'ipc:error') {
+            this.emit('ipc:error', frame.payload);
           } else if (frame.kind === 'ipc:disconnect') {
             this._disconnectIpc();
           } else if (frame.kind === 'control:listening') {

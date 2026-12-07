@@ -58,6 +58,7 @@ import {
   attachNodeProcessExit,
   dispatchUncaughtException,
   isActiveProcessNodeExiting,
+  isRiftyProcessExit,
   rethrowUndispatched,
 } from './process-lifecycle-events.ts';
 import { defineNodeProcessBrand, defineNodeProcessRelease } from './process-own-identity.ts';
@@ -71,6 +72,7 @@ import {
 import { wrappedUmask } from './process-umask.ts';
 import { type EmitWarning, installProcessWarnings } from './process-warnings.ts';
 import { captureProcessStdio } from './stdio-fd-source.ts';
+import { serializeWorkerFatal } from './worker-error-serdes.ts';
 
 const NODE_PROCESS_TERMINAL_BOOTSTRAP = Symbol.for(
   'rifty.runtime-js.process-terminal-bootstrap.v1',
@@ -83,7 +85,6 @@ const NODE_PROCESS_DESCENDANT_AUTHORITY = Symbol.for(
 const NODE_PROCESS_BOOTSTRAP_IDENTITY = Symbol.for(
   'rifty.runtime-js.process-bootstrap-identity.v1',
 );
-const RIFTY_PROCESS_EXIT = 'RIFTY_PROCESS_EXIT';
 let processExitErrorTrapInstalled = false;
 const nextTickQueue: Array<{ fn: (...args: unknown[]) => void; args: unknown[] }> = [];
 // Head cursor instead of shift()-per-item: O(n) drain, not O(n^2) (#27, perf-audit
@@ -114,12 +115,8 @@ function installProcessExitErrorTrap(): void {
   processExitErrorTrapInstalled = true;
   target.addEventListener('error', (event) => {
     if (typeof event !== 'object' || event === null) return;
-    const error = (event as { error?: unknown }).error;
-    if (
-      typeof error === 'object' &&
-      error !== null &&
-      (error as { code?: unknown }).code === RIFTY_PROCESS_EXIT
-    ) {
+    // Never a throw of its own: a guest value's traps (a revoked Proxy) would report a second error.
+    if (isRiftyProcessExit((event as { error?: unknown }).error)) {
       (event as { preventDefault?: () => void }).preventDefault?.();
     }
   });
@@ -341,6 +338,14 @@ export class NodeProcess extends EventEmitter {
       if (this.#selfExitRequested && park !== null) park();
     },
     hasExitControl: () => this.#ipcPort !== null,
+    fatalToParent: () =>
+      this.#workerThread && !this.#controlClosed && this.#ipcPort !== null
+        ? (error) =>
+            this.#ipcPort?.postMessage({
+              kind: 'ipc:error',
+              payload: serializeWorkerFatal(error),
+            } satisfies IpcFrame)
+        : null,
   });
   #stdoutIsFile = false;
   stdout: NodeStdioWriter;
@@ -378,6 +383,7 @@ export class NodeProcess extends EventEmitter {
   };
   readonly #workerMessageListeners = new Set<(message: unknown) => void>();
   readonly #workerIpcBacklog: unknown[] = [];
+  #workerThread = false;
   #latestTtyControlSize: { readonly cols: number; readonly rows: number } | null = null;
   #descendantAuthority: NodeProcessDescendantAuthority | null = null;
   // Frames received before any `'message'` listener attaches (ADR-0045) — flushed
@@ -577,15 +583,10 @@ export class NodeProcess extends EventEmitter {
       const serialization = this.#ipcSerialization;
       const payload =
         serialization === null ? message : encodeNodeIpcMessage(message, serialization);
-      try {
-        const frame: IpcFrame = { kind: 'ipc:message', payload };
-        port.postMessage(frame);
-        return true;
-      } catch {
-        // Port may have been detached by the parent — treat as disconnect.
-        this.#closeControl();
-        return false;
-      }
+      // HTML: postMessage throws only while cloning (a refused value, a guest getter, depth) and
+      // a closed port drops the message — so the throw is the guest's, as Node's, port open.
+      port.postMessage({ kind: 'ipc:message', payload } satisfies IpcFrame);
+      return true;
     };
 
     this.disconnect = (): void => {
@@ -621,6 +622,7 @@ export class NodeProcess extends EventEmitter {
   /** Structured-clone worker_threads lane with no public process IPC surface. */
   #wireWorkerIpc(port: MessagePort): void {
     this.#ipcPort = port;
+    this.#workerThread = true;
     port.onmessage = (event: MessageEvent): void => {
       const frame = this.#receiveControlFrame(event.data);
       if (frame === null) return;
@@ -644,13 +646,9 @@ export class NodeProcess extends EventEmitter {
 
   #sendWorkerMessage(message: unknown): boolean {
     if (this.#controlClosed || this.#ipcPort === null) return false;
-    try {
-      this.#ipcPort.postMessage({ kind: 'ipc:message', payload: message } satisfies IpcFrame);
-      return true;
-    } catch {
-      this.#closeControl();
-      return false;
-    }
+    // A throw is the clone's (DataCloneError, a guest getter, depth), as Node's; the port stays open.
+    this.#ipcPort.postMessage({ kind: 'ipc:message', payload: message } satisfies IpcFrame);
+    return true;
   }
 
   #receiveSignal(signal: string): void {

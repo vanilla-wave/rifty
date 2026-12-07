@@ -299,10 +299,9 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
     'g-worker-stdio': {
       outcome: {
         stdout:
-          'wout\ndefault: worker stdout piped into process.stdout: worker => exit 0\nstdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): stdout => pipeline cb args=1 null body="wout\\n" chunks Buffer\nstdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): stderr => finished args=1 null body="werr\\n" chunks Buffer\nstdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): worker => exit 0\nworker.stdout.destroy() mid-run: stdout => data Buffer "first\\n", destroyed=true, close\nworker.stdout.destroy() mid-run: worker => exit 1\na worker that throws: stdout => end body="before\\n" chunks Buffer\na worker that throws: worker => exit 1\ntail => done\n',
+          'wout\ndefault: worker stdout piped into process.stdout: worker => exit 0\nstdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): stdout => pipeline cb args=1 null body="wout\\n" chunks Buffer\nstdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): stderr => finished args=1 null body="werr\\n" chunks Buffer\nstdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): worker => exit 0\nworker.stdout.destroy() mid-run: stdout => data Buffer "first\\n", destroyed=true, close\nworker.stdout.destroy() mid-run: worker => exit 1\na worker that throws: stdout => end body="before\\n" chunks Buffer\na worker that throws: worker => error Error:wboom, exit 1\ntail => done\n',
       },
       rows: {
-        'a worker that throws: worker': 'runtime-js/worker-threads-kernel-error-event',
         'stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): stderr':
           "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
         'stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): stdout':
@@ -1047,20 +1046,12 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       outcome: {
         exitCode: 0,
         stdout:
-          'wout\ndefault: worker stdout piped into process.stdout: worker => exit 0\nstdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): stdout => pipeline cb args=1 null body="wout\\n" chunks Buffer\nstdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): stderr => finished args=1 null body="werr\\n" chunks Buffer\nstdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): worker => exit 0\nworker.stdout.destroy() mid-run: stdout => data Buffer "first\\n", destroyed=true, close\nworker.stdout.destroy() mid-run: worker => exit 1\na worker that throws: stdout => end body="before\\n" chunks Buffer\na worker that throws: worker => exit 1\ntail => done\n',
-        stderr:
-          'werr\nError: wboom\n    at Object.<anonymous> (/tmp/sg-worker-stdio/w-throw.cjs:2:7)\n    at <rifty frames>\n',
+          'wout\ndefault: worker stdout piped into process.stdout: worker => exit 0\nstdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): stdout => pipeline cb args=1 null body="wout\\n" chunks Buffer\nstdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): stderr => finished args=1 null body="werr\\n" chunks Buffer\nstdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): worker => exit 0\nworker.stdout.destroy() mid-run: stdout => data Buffer "first\\n", destroyed=true, close\nworker.stdout.destroy() mid-run: worker => exit 1\na worker that throws: stdout => end body="before\\n" chunks Buffer\na worker that throws: worker => error Error:wboom, exit 1\ntail => done\n',
+        stderr: 'werr\n',
         output:
           'w-out.cjs sha256 cc3f8ba4813c1e278bdf3073d0005226b976c5e2d193435ea4b744c72c0de631\nw-slow.cjs sha256 99ab8a9624e22e443460d0bb298ba6ea119b14c040c09fec3ef364d9fc3b2090\nw-throw.cjs sha256 df600595050d13d02d3c0357e8f108afa4af53198c9823cdfe00f03a3b8d5d53\n',
       },
       rows: {
-        'a worker that throws: worker': 'runtime-js/worker-threads-kernel-error-event',
-        'stderr: order':
-          'follows the owned row keys of this program (rows added, missing or moved)',
-        'stderr: raw:     at <rifty frames>': 'runtime-js/worker-threads-kernel-error-event',
-        'stderr: raw:     at Object.<anonymous> (/tmp/sg-worker-stdio/w-throw.cjs:2:7)':
-          'runtime-js/worker-threads-kernel-error-event',
-        'stderr: raw: Error: wboom': 'runtime-js/worker-threads-kernel-error-event',
         'stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): stderr':
           "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
         'stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): stdout':
