@@ -147,6 +147,17 @@ export interface FileDescriptor {
 export const AT_FDCWD = -1;
 export const AT_FDCWD_U32 = 0xffffffff;
 
+/** Byte-exact guest stdio (`WasiOptions.stdio`); errors are WASI errnos, not throws. */
+export interface WasiStdio {
+  /** Guest bytes for stdout (1) / stderr (2), a copy. Returns a WASI errno, 0 = all written. */
+  write(fd: 1 | 2, bytes: Uint8Array): number;
+  /**
+   * Guest stdin: up to `length` bytes (a longer chunk is kept for later reads), an empty
+   * chunk at EOF, or a WASI errno. esbuild's `transform` (vite's TS/JSX path) feeds source here.
+   */
+  read(length: number): Uint8Array | number;
+}
+
 export interface WasiCtx {
   readonly args: string[];
   readonly env: Record<string, string>;
@@ -162,14 +173,8 @@ export interface WasiCtx {
   /** True once `proc_exit` was called. */
   exited: { value: boolean };
   exitCode: { value: number };
-  readonly onStdout: (chunk: string) => void;
-  readonly onStderr: (chunk: string) => void;
-  /**
-   * Pull the next stdin chunk, or `null` at EOF (immediate EOF when no `stdin`
-   * option was passed). esbuild's `transform` surface (vite's TS/JSX path)
-   * feeds source bytes here instead of via a file preopen.
-   */
-  readonly onStdin: () => Uint8Array | null;
+  /** Guest stdio bytes: `WasiOptions.stdio`, or the text callbacks adapted (`wasi.ts`). */
+  readonly stdio: WasiStdio;
   /** Lazy memory accessors — memory is bound after instantiation. */
   view(): DataView;
   bytes(): Uint8Array;
