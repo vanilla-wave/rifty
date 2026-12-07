@@ -1,0 +1,1 @@
+- `patch-differential.test.ts`: both rows over the 40 000 generated inputs yield a macrotask turn every 500 inputs, so their bound fires (15 s / 10 s from EPYC 7763; the 40 000-input row ran 6.9 s green past its 5 s before). The bound guards the loop's total, not one hanging sync call.

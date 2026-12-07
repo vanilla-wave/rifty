@@ -959,23 +959,34 @@ const inputs = SEEDS.flatMap((seed) => {
   return Array.from({ length: COUNT }, () => generate(rand));
 });
 
+// A macrotask turn every TURN_EVERY inputs: a sync loop never lets the row's timer fire (Vitest
+// arms it after the body's sync prefix), so the bound below guards the loop's total, not one
+// hanging sync call. The rows stay one pass over the same fixed inputs.
+const TURN_EVERY = 500;
+const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+
 describe('patch engine against main (differential)', () => {
-  it(`seeds ${SEEDS[0]}–${SEEDS.at(-1)}, ${COUNT} inputs each: main's results outside the classes`, () => {
-    for (const [k, input] of inputs.entries())
+  // physical: ≤ 6.9 s on EPYC 7763 (CI, 30 jobs 2026-12-05/07), margin 2.2×.
+  it(`seeds ${SEEDS[0]}–${SEEDS.at(-1)}, ${COUNT} inputs each: main's results outside the classes`, async () => {
+    for (const [k, input] of inputs.entries()) {
+      if (k % TURN_EVERY === 0) await turn();
       check(input, `seed ${Math.floor(k / COUNT) + 1} #${k % COUNT}`);
+    }
     expect(failures.slice(0, 6)).toEqual([]);
     const names = [...Object.keys(REASONS), ...CLASSES.map((entry) => entry.name)];
     expect(names.filter((name) => !claims.has(name))).toEqual([]);
     console.log('differential claims per class:', Object.fromEntries(claims));
-  });
+  }, 15_000);
 
   // Independent of zones: every `@@` line of an accepted patch is a hunk header whose body took
   // exactly its counts; the lines after that body that read as body (space, `-`, `+`, `\`, empty)
   // hold no `-`/`+` line and are not followed by `@@` (a file header or a format-patch signature
   // ends them).
-  it('every @@ line is a hunk that took its counts; its body-like tail holds no edit or hunk', () => {
+  // physical: ≤ 4.0 s on EPYC 7763 (CI, 30 jobs 2026-12-05/07), margin 2.5×.
+  it('every @@ line is a hunk that took its counts; its body-like tail holds no edit or hunk', async () => {
     let accepted = 0;
-    for (const input of inputs) {
+    for (const [k, input] of inputs.entries()) {
+      if (k % TURN_EVERY === 0) await turn();
       if ('text' in run(planUnifiedPatch, input)) continue;
       accepted += 1;
       const roles = patchLineRoles(input.patch);
@@ -1017,5 +1028,5 @@ describe('patch engine against main (differential)', () => {
       }
     }
     expect(accepted).toBeGreaterThan(COUNT);
-  });
+  }, 10_000);
 });
