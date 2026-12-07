@@ -514,6 +514,33 @@ describe('Worker terminal drain fault matrix', () => {
     ]);
   });
 
+  // #649: the Worker's exit message and the control port race; the boundary fires the exit at once,
+  // before the port delivers a frame (no timer). Node: a thread's messages and its 'error' come
+  // before 'exit'.
+  it('delivers control frames the child posted before its exit message, which arrives first', async () => {
+    const subject = spawnSubject(new BoundaryWorker(), false);
+    const observed = observeTerminal(subject.handle);
+    subject.handle.on('message', (message) => observed.events.push(`message:${String(message)}`));
+    subject.handle.on('ipc:error', (wire) => observed.events.push(`ipc:error:${String(wire)}`));
+    const ipc = subject.init.spec.stdio.ipc;
+    ipc.postMessage({ kind: 'ipc:message', payload: 'before-exit' });
+    ipc.postMessage({ kind: 'ipc:error', payload: 'error-before-exit' });
+
+    finalizeWorkerEntry(
+      { postMessage: (message) => subject.worker.fire('message', message), close() {} },
+      subject.init.spec,
+      { threw: false, code: 0 },
+    );
+    await observed.closed;
+
+    expect(observed.events).toEqual([
+      'message:before-exit',
+      'ipc:error:error-before-exit',
+      'exit:0/null',
+      'close:0/null',
+    ]);
+  });
+
   it('settles the parent when posting the sealed exit frame fails', async () => {
     const subject = spawnSubject(new BoundaryWorker(), false);
     const observed = observeTerminal(subject.handle);
