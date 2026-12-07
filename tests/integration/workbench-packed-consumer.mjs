@@ -1305,12 +1305,18 @@ async function main() {
   if (failure !== undefined) throw failure;
 }
 
+// An AggregateError's stack omits its errors, and run() holds child output inside them.
+function printError(error) {
+  console.error(error instanceof Error ? error.stack : error);
+  if (error instanceof AggregateError) for (const inner of error.errors) printError(inner);
+}
+
 const removeSignalHandlers = resources.installSignalHandlers(process);
 void main().then(
   () => removeSignalHandlers(),
   (error) => {
     removeSignalHandlers();
-    console.error(error instanceof Error ? error.stack : error);
+    printError(error);
     process.exitCode = 1;
   },
 );

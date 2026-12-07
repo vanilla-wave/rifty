@@ -266,7 +266,8 @@ jobs:
       # Both packed proofs from one build + pack (`--with-budgets`): toolchain surface + client
       # bundle budgets, then the Workbench consumer journey. Each installs its own fixture from
       # its own closure's registry (the bytes it measured alone) and keeps its own verdict: one
-      # red still runs the other. Bound ≥2× the step on EPYC 7763 (~820 s).
+      # throwing still runs the other; a hang in either trips the one step bound, ≥2× the step on
+      # EPYC 7763 (~820 s).
       - name: Packed consumer + client bundle budgets
         if: matrix.lane == 'packed'
         timeout-minutes: 28

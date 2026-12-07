@@ -103,7 +103,8 @@ In flight (one PR each):
     979 s on 7763, whose budgets step rebuilt + repacked (124 s) what the consumer step had built.
     Fix: lint checkout `blob:none` (test-oracles fetches a base blob on demand); one build + pack
     for both packed proofs, each its own install and verdict; durations recorded from that
-    candidate, `CI gate` notes shrink (< ½, 60 s) as it notes growth; gate download bounded 5 min
+    candidate, `CI gate` notes shrink (about 0.7: between 0.78 class spread and 0.64 streams-scenario)
+    and growth (about ×1.43: between 1.28 and 1.56), both 60 s; gate download bounded 5 min
     (`toolchain-build/ci-test-jobs-no-timeout`). Est. 7763 ≈ 1217 → ~1005 s; next last:
     browser-unit (streams-scenario 772 s, one file). → I3
 
