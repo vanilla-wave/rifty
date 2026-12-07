@@ -128,7 +128,7 @@ jobs:
     # project lands in `run` by default. `run` (test step 19–20 min after the isolate-host
     # split) and isolate-host are each sharded across 2 machines by recorded file durations (LPT,
     # tools/ci/run-vitest-shard.mjs); `CI gate` checks each lane's shards ran its full file list
-    # once. isolate-host: one file (exit-differential, ~722 s on EPYC 7763) is the job's floor;
+    # once. isolate-host: exit-differential (~722 s on EPYC 7763) runs as 4 files by cell family;
     # inside a shard its files start longest first (tools/ci/vitest-duration-sequencer.ts).
     strategy:
       fail-fast: false
@@ -165,6 +165,7 @@ jobs:
         run: pnpm exec node tools/ci/run-vitest-shard.mjs node-run ${{ matrix.shard }}/${{ matrix.shardTotal }} --exclude 'packages/isolate-host/**' --exclude 'packages/isolate-guest/**' --exclude 'tests/integration/pr-check.test.ts'
       # host-load project (vitest.workspace.ts): alone, after the pool, once per run, on shard 1;
       # as its own lane (`CI gate` checks its ids). 35–47 s in CI (16 jobs, 2026-12-07).
+      # Shard 1: the shorter when #631 placed it (median 468 vs 513 s); the plan omits these ≈ 40 s.
       - if: ${{ !cancelled() && matrix.suite == 'run' && matrix.shard == 1 }}
         timeout-minutes: 10
         run: pnpm exec node tools/ci/run-vitest-shard.mjs node-host-load 1/1 --project host-load

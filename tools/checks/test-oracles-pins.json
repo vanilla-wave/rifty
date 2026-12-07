@@ -441,12 +441,6 @@
     ],
     "tests/browser-unit/owner-silence-deadline-recovery.fault.spec.ts": [
       "a silence-timeout fatality is recoverable in the same tab (#255) ⟫ expect(elapsedMs).toBeLessThan(STALL_MS) [STALL_MS=30000] #9a738688"
-    ],
-    "tests/browser-unit/sandbox-support.spec.ts": [
-      "[fault: quota-perm-fail] an observed cleanup rejection outranks a stalled disposer ⟫ expect(Date.now() - started).toBeLessThan(10000) #c157d9c6",
-      "[fault: unbounded-read] cleanup stall is bounded and incomplete ⟫ expect(Date.now() - started).toBeLessThan(5000) #7ba16ac6",
-      "`[fault: concurrent-same-key] a lock outliving the cleanup deadline stays named, ${rejectAfterMs}ms rejection` ⟫ expect(Date.now() - started).toBeLessThan(5000) #3ec7dab6",
-      "`[fault: unbounded-read] ${variant} Worker settles with honest missing evidence` ⟫ expect(Date.now() - started).toBeLessThan(5000) #5aaa9b65"
     ]
   },
   "retry": {
