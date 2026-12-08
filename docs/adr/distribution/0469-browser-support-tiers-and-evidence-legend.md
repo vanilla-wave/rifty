@@ -39,3 +39,7 @@ Evidence, 2026-09 (`docs/backlog/distribution/reference/browsers-compat-matrix-e
 - "Which devices run it" is answered by a dated table, not an argument; a stale cell is visible by its date.
 - Cross-engine reds from a dispatched run become recorded findings — bounded triage load (record-only); nothing runs on a schedule.
 - Delivered: `docs/public/compat/browsers.md`; closure/evidence: `docs/backlog/distribution/reference/browser-support-floor-closure.md`.
+
+## Corrections
+
+- 2026-12-08 — §Decision «verified — Firefox: cross-engine lanes run by manual dispatch»: the lane is not run (user 2026-12-08; backlog `toolchain-build/no-coi-firefox-lane-unread-since-2026-09-27`). The tier rests on its last reading, 2026-09-27: no-COI 109/110 (run 36356372850); `ci-cross-browser.yml` stays as is.

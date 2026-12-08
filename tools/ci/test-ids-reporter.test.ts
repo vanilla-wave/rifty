@@ -18,43 +18,62 @@ const ID = '[] › past-timeout.spec.ts › ';
 
 type Attempt = { id: string; status: string; timed: number | null; timeout: number };
 
+type Lane = { status: number | null; stdout: string; attempts: Attempt[] };
+
+/** One run-shard lane over the fixture's spec files matching `files`, in `cwd`. */
+async function lane(cwd: string, name: string, files: string): Promise<Lane> {
+  const child = spawn(
+    process.execPath,
+    [RUN_SHARD, name, '1/1', process.execPath, PLAYWRIGHT, 'test', '--config', CONFIG, files],
+    {
+      cwd,
+      env: { ...process.env, FIXTURE_OUTPUT_DIR: join(cwd, `out-${name}`) },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  );
+  let stdout = '';
+  child.stdout.setEncoding('utf8').on('data', (d: string) => {
+    stdout += d;
+  });
+  child.stderr.resume();
+  const status = await new Promise<number | null>((resolve, reject) => {
+    child.on('error', reject);
+    child.on('close', resolve);
+  });
+  const run = join(cwd, 'test-ids', 'work', `${name}-1.run.json`);
+  return { status, stdout, attempts: JSON.parse(readFileSync(run, 'utf8')).tests };
+}
+
+const noticesIn = (stdout: string) =>
+  stdout
+    .split('\n')
+    .filter((l) => l.startsWith('::notice title=passed past its own timeout::'))
+    .map((l) => l.replace(/ passed in [\d.]+ s,/u, ' passed in N s,'));
+
 describe('passed past its own timeout', () => {
   let cwd = '';
   let status: number | null = null;
   let stdout = '';
   let attempts: Attempt[] = [];
+  let failing: Lane = { status: null, stdout: '', attempts: [] };
   beforeAll(async () => {
     cwd = mkdtempSync(join(tmpdir(), 'past-timeout-'));
-    const child = spawn(
-      process.execPath,
-      [RUN_SHARD, 'past-timeout', '1/1', process.execPath, PLAYWRIGHT, 'test', '--config', CONFIG],
-      {
-        cwd,
-        env: { ...process.env, FIXTURE_OUTPUT_DIR: join(cwd, 'out') },
-        stdio: ['ignore', 'pipe', 'pipe'],
-      },
-    );
-    child.stdout.setEncoding('utf8').on('data', (d: string) => {
-      stdout += d;
-    });
-    child.stderr.resume();
-    status = await new Promise<number | null>((resolve, reject) => {
-      child.on('error', reject);
-      child.on('close', resolve);
-    });
-    const run = join(cwd, 'test-ids', 'work', 'past-timeout-1.run.json');
-    attempts = JSON.parse(readFileSync(run, 'utf8')).tests;
-    // 12.2 s of holds + Playwright's start: ≈ 16 s locally (load 6–24); correct from a 7763 draw.
+    ({ status, stdout, attempts } = await lane(cwd, 'past-timeout', 'past-timeout.spec.ts'));
+    failing = await lane(cwd, 'past-timeout-failing', 'failing.spec.ts');
+    // 12.1 s of holds + two Playwright starts: ≈ 18 s locally (load 6–24); correct from a 7763 draw.
   }, 60_000);
   afterAll(() => rmSync(cwd, { recursive: true, force: true }));
 
   const of = (title: string) => attempts.filter((a) => a.id === `${ID}${title}`);
 
-  it('a notice never reds the lane: red only for the test that failed', () => {
-    expect(status).toBe(1);
-    expect(attempts.filter((a) => a.status !== 'passed' && a.status !== 'skipped')).toEqual([
-      expect.objectContaining({ id: `${ID}fails past the timeout`, status: 'failed' }),
+  it('a notice never reds the lane', () => expect(status).toBe(0));
+
+  it('a test failing past its timeout is `failed` (not `timedOut`), reds its lane, no notice', () => {
+    expect(failing.status).toBe(1);
+    expect(failing.attempts.map((a) => [a.id, a.status, (a.timed ?? 0) > a.timeout])).toEqual([
+      ['[] › failing.spec.ts › fails past the timeout', 'failed', true],
     ]);
+    expect(noticesIn(failing.stdout)).toEqual([]);
   });
 
   it("records each attempt's own timeout: the project's, test.setTimeout's, test.slow()'s", () => {
@@ -71,11 +90,7 @@ describe('passed past its own timeout', () => {
   });
 
   it('one notice per passed attempt longer than its own timeout, nothing else', () => {
-    const notices = stdout
-      .split('\n')
-      .filter((l) => l.startsWith('::notice title=passed past its own timeout::'))
-      .map((l) => l.replace(/ passed in [\d.]+ s,/u, ' passed in N s,'));
-    expect(notices.sort()).toEqual(
+    expect(noticesIn(stdout).sort()).toEqual(
       [
         `${ID}a sync body past the project timeout passed in N s, its timeout 1.000 s`,
         `${ID}test.setTimeout lowers its own timeout under the hold passed in N s, its timeout 0.400 s`,
@@ -95,10 +110,7 @@ describe('passed past its own timeout', () => {
     expect(passed.filter((a) => a.timed === null).map((a) => a.id)).toEqual([]);
   });
 
-  it('a test failing past its timeout is `failed` (not `timedOut`) and no notice', () => {
-    expect(of('fails past the timeout').map((a) => [a.status, (a.timed ?? 0) > a.timeout])).toEqual(
-      [['failed', true]],
-    );
+  it('a skipped test is recorded, no notice', () => {
     expect(of('skipped').map((a) => a.status)).toEqual(['skipped']);
   });
 });

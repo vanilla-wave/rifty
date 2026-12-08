@@ -1351,9 +1351,12 @@ describe('the pin list cannot be laundered', () => {
 
   it("the base's own detectors run from git on this tree", async () => {
     const api = await baseApi(process.cwd(), 'HEAD');
-    const tree = withBody('  await new Promise((r) => setTimeout(r, 300));');
+    const tree = {
+      ...withBody('  await new Promise((r) => setTimeout(r, 300));'),
+      'playwright.config.ts': 'export default {\n  retries: 1,\n};\n',
+    };
     const seen = api.measure(ROOT, Object.keys(tree), (p: string) => tree[p]).findings;
-    expect(seen.map((f: Finding) => f.rule)).toEqual(['sleep']);
+    expect(seen.map((f: Finding) => f.rule)).toEqual(['sleep', 'retry']);
   });
 
   it('a detector change cannot pin new code: the base detectors still see it', () => {

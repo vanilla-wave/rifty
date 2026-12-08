@@ -52,6 +52,10 @@ Reds:
 
 Related: `playground/firefox-coi-playground-boot-stall.md` (COI lane), `distribution/webkit-support-probe-opfs-clone.md`, `vfs/webkit-opfs-contention-error.md`.
 
+## Decision
+
+- 2026-12-08 — user: the lane is not run («не гоняем»). No reading cadence and no classifier of reds between readings; do not re-ask. The last Firefox reading stays 2026-09-27 (no-COI 109/110, run 36356372850); the open forks below stay open: no CI reading will settle them.
+
 ## Question
 
 **owner: user** (lane cadence is the ADR-0469 decision).

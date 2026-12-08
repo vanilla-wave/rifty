@@ -126,7 +126,7 @@ Next, in order (each its own item when started):
     whose new test flakes, < 72 h old, unfixed in 24 h, is reverted; MTTR ≤ 2 h);
     rewrites the rerun advice in `traps.md` ci-cancelled-vs-timeout and
     ci-draft-light-run (and the latter's stale "ruleset disabled"). → I2, I5
-13. `t3/playwright-gate-retries-zero` (#672) — e2e `retries` 2 → 0 (prod 1 → 0, gate and nightly) after the counting week (30 candidates, 0 passed only on retry); `trace: retain-on-failure`; `check:test-oracles` refuses runner retries (the I5 audit's rule). Unreachable since, kept: one test id twice in a shard's attempts (`run-shard.mjs` `executed` dedupe, reporter comment) — only `--repeat-each`, which no lane uses. → I5
+13. `t3/playwright-gate-retries-zero` (#672) — e2e `retries` 2 → 0 (prod 1 → 0, gate and nightly) after the counting week (30 candidates, 0 passed only on retry); `trace: retain-on-failure` (local: ≈ +10–20% e2e test time, n=2; watched: the first queue candidates' e2e shard times vs `test-durations.json`); `check:test-oracles` refuses runner retries (the I5 audit's rule). Unreachable since, kept: one test id twice in a shard's attempts (`run-shard.mjs` `executed` dedupe, reporter comment; `shard-plan.mjs` «summed, retries included» sums one) — only `--repeat-each`, which no lane uses. → I5
 14. Declared-race rows → Node invariant with parity reference, or a product fix; from 3's pin
     list. → I5 Today: the detector finds 14, plus 2 it does not see. #614 took 2 off the list
     (mechanism: work queued at `exit()`): node-file COI `next-tick-exit-in-tick`, parity row 18
