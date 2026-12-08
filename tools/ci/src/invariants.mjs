@@ -22,6 +22,10 @@ import { FETCH_LIMIT, mapLimit } from './model.mjs';
 /** Goal I1: 5 × the peak day's merged PRs (19, 2026-11-29). */
 export const PEAK_PACE = 95;
 export const U_MAX = 0.7;
+/** Goal I1's S as the goal records it: measured 2026-12-05/06, before the repo moved to the org. */
+export const GOAL_SLOTS = 20;
+export const GOAL_SLOTS_SOURCE =
+  "the goal's recorded measurement (Decisions 2026-12-06), taken before the repo moved to the org rifty-labs";
 export const I2_MAX = 0.03;
 export const I3_MAX_MIN = 25;
 
@@ -160,9 +164,10 @@ export async function classifyReds(reds, anc, pulls) {
  * @param {{ merged: Pull[], off: Pull[] }} prs merged into main in the window / merged elsewhere
  * @param {Map<number, boolean | null>} docsOnly PR number → docs-only (null = files unknown)
  * @param {number} slots S
+ * @param {string} slotsSource where S comes from
  * @returns {Invariant}
  */
-export function i1(model, { merged, off }, docsOnly, slots) {
+export function i1(model, { merged, off }, docsOnly, slots, slotsSource) {
   const all = sum(model.runs.flatMap((r) => r.jobs).map((j) => j.hours));
   const ci = sum(
     model.runs
@@ -170,7 +175,9 @@ export function i1(model, { merged, off }, docsOnly, slots) {
       .flatMap((r) => r.jobs)
       .map((j) => j.hours),
   );
-  const budget = (U_MAX * 24 * slots) / PEAK_PACE;
+  const bound = (/** @type {number} */ s) => (U_MAX * 24 * s) / PEAK_PACE;
+  const budget = bound(slots);
+  const peak = model.peakRunning;
   const n = merged.length;
   const perPr = n > 0 ? all / n : Number.POSITIVE_INFINITY;
   const docs = merged.filter((p) => docsOnly.get(p.number) === true).length;
@@ -181,10 +188,17 @@ export function i1(model, { merged, off }, docsOnly, slots) {
     title: 'runner-hours per merged PR × 95 ≤ 0.7 × 24 × S',
     value: `${perPr.toFixed(2)} h/PR (${all.toFixed(1)} h / ${n} merged PRs); CI workflow only ${(n ? ci / n : 0).toFixed(2)}`,
     threshold: `≤ ${budget.toFixed(2)} h/PR at S = ${slots}`,
-    // S is assumed until the saturation probe measures it: a pass at an assumed S is not a pass
+    // the verdict is judged at the goal's S (its meaning is the user's); the org's cap is unmeasured,
+    // so a pass is not a pass
     verdict: perPr <= budget ? 'not computed' : 'red',
     caveats: [
-      `S = ${slots} assumed: no saturation probe yet (next PR) — within budget reads not computed, over it red. Observed peak of jobs holding a runner: ${model.peakRunning} (a lower bound).`,
+      `S = ${slots}: ${slotsSource}. The cap of the account running these jobs is unmeasured: no saturation probe, no record of it read. Within the bound reads not computed, over it red.`,
+      `Observed peak of jobs holding a runner at once: ${peak} (a lower bound on the cap)${peak > slots ? `, above S = ${slots}` : ''}.`,
+      ...(peak > slots
+        ? [
+            `Information, not a verdict: at S = ${peak} (observed peak, a lower bound on the cap) the bound would be ${bound(peak).toFixed(2)} h/PR — this window's ${perPr.toFixed(2)} would ${perPr <= bound(peak) ? 'pass' : 'not pass'}.`,
+          ]
+        : []),
       'Extrapolation: h/PR measured at the window pace, U modelled; queue wait at 5× is not observed.',
       `Merged PR = merged into main, its merge commit on main's first-parent chain; not counted: ${off.length ? off.map((p) => `#${p.number}`).join(' ') : 'none'} (stacked or merged elsewhere).`,
       `Unit of work = merged PR (map Open questions): ${docs} of ${n} docs-only${unknown.length ? ` (${unknown.length} unknown: ${unknown.join(' ')})` : ''}; per code PR ${(code ? all / code : 0).toFixed(2)} h.`,
@@ -243,15 +257,18 @@ export function i2(model, verdicts) {
 export function i3(model) {
   /** @type {number[]} */
   const walls = [];
+  /** @type {number[]} green heavy PR runs: full runs before the queue, never a candidate's */
+  const prWalls = [];
   for (const r of model.runs) {
-    // the candidate's run: the merge queue's (ADR-0588), before it a PR's ready run; main pushes
-    // are not candidates
+    // the candidate's run is the merge queue's (ADR-0588); a PR run is not one, nor a main push
     if (!r.gating || !r.heavy || (r.event !== 'pull_request' && r.event !== 'merge_group'))
       continue;
     // the run's verdict is its latest in-window attempt's gate: none (cancelled) or red is not green
     const gate = r.attempts.at(-1)?.jobs.find((j) => j.name === GATE_JOB);
     if (gate?.conclusion === 'success' && gate.completed_at)
-      walls.push((ms(/** @type {string} */ (gate.completed_at)) - ms(r.created_at)) / 60_000);
+      (r.event === 'merge_group' ? walls : prWalls).push(
+        (ms(/** @type {string} */ (gate.completed_at)) - ms(r.created_at)) / 60_000,
+      );
   }
   const p50 = quantile(walls, 0.5);
   return {
@@ -261,8 +278,8 @@ export function i3(model) {
     threshold: `p50 ≤ ${I3_MAX_MIN} min`,
     verdict: walls.length === 0 ? 'not computed' : p50 <= I3_MAX_MIN ? 'green' : 'red',
     caveats: [
-      "Full run = `merge_group` (merge queue) or `pull_request` gating run where a browser test job ran and its latest `CI gate` concluded success; a re-attempt's wall starts at the run's creation; a queue run's wall excludes its wait in the queue.",
-      'Every green heavy PR run counts: the candidate-only rule (map unit 11) is not in ci.yml yet.',
+      "Full run = the candidate's: a `merge_group` (merge queue, ADR-0588) gating run where a browser test job ran and its latest `CI gate` concluded success; a re-attempt's wall starts at the run's creation; a queue run's wall excludes its wait in the queue.",
+      `Not candidates, not counted: green heavy \`pull_request\` runs ${prWalls.length}${prWalls.length ? ` (p50 ${quantile(prWalls, 0.5).toFixed(0)} min, p90 ${quantile(prWalls, 0.9).toFixed(0)} min)` : ''}.`,
     ],
     details: [],
     missing: [],

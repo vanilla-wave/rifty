@@ -9,9 +9,11 @@ import { marks } from './rerun.mjs';
  * @typedef {{
  *   id: number, workflow: string, event: string, head_sha: string, head_branch: string,
  *   created_at: string, run_attempt: number, run_started_at: string, status: string,
- *   conclusion: string | null, head_repo: string | null,
- * }} Run head_repo: `owner/name` the head commit lives in (a fork PR's is the fork)
- * @typedef {Omit<Run, 'workflow' | 'head_repo'> & { name: string, head_repository?: { full_name: string } | null }} ApiRun
+ *   conclusion: string | null, head_repo: string | null, updated_at?: string, read_at?: string | null,
+ * }} Run workflow: the workflow's own `name:` (a run's `name` is its `run-name:`, per run for
+ *   flake-sentry); head_repo: `owner/name` the head commit lives in (a fork PR's is the fork);
+ *   read_at: when GitHub served this record (null: a snapshot kept before that was recorded)
+ * @typedef {Omit<Run, 'workflow' | 'head_repo' | 'read_at'> & { name: string, workflow_id: number, head_repository?: { full_name: string } | null }} ApiRun
  * @typedef {{
  *   id: number, name: string, run_attempt: number, status: string, conclusion: string | null,
  *   created_at: string, started_at: string | null, completed_at: string | null, runner_name: string | null,
@@ -47,10 +49,14 @@ import { marks } from './rerun.mjs';
 
 const RUNS_CAP = 1000; // the runs list API serves at most 1000 results per filter
 
-/** @param {ApiRun} r @returns {Run} */
-const toRun = (r) => ({
+/**
+ * @param {Map<number, string>} names workflow id → its `name:`
+ * @param {string | null} readAt
+ */
+const toRun = (names, readAt) => (/** @type {ApiRun} */ r) => ({
   id: r.id,
-  workflow: r.name,
+  // a workflow GitHub no longer lists: its run's name (the workflow's unless it sets run-name)
+  workflow: names.get(r.workflow_id) ?? r.name,
   event: r.event,
   head_sha: r.head_sha,
   head_branch: r.head_branch,
@@ -60,6 +66,8 @@ const toRun = (r) => ({
   status: r.status,
   conclusion: r.conclusion,
   head_repo: r.head_repository?.full_name ?? null,
+  updated_at: r.updated_at,
+  read_at: readAt,
 });
 
 /** @param {ApiCommit} c @returns {Commit} */
@@ -96,6 +104,16 @@ export function githubSource(client, repo, opts = {}) {
     ? opts.workflows.map((w) => `${base}/actions/workflows/${encodeURIComponent(w)}/runs`)
     : [`${base}/actions/runs`];
 
+  /** @type {Promise<Map<number, string>> | null} */
+  let names = null;
+  /** The repo's workflows by id → `name:`, read once. */
+  const workflowNames = () => {
+    names ??= client
+      .list(`${base}/actions/workflows`, 'workflows', VOLATILE)
+      .then((ws) => new Map(ws.map((w) => [Number(w.id), String(w.name)])));
+    return names;
+  };
+
   /** @param {string} runsPath @param {string} from @param {string} to @returns {Promise<Run[]>} */
   async function runsOf(runsPath, from, to) {
     const q = `${runsPath}?created=${encodeURIComponent(`${from}..${to}`)}`;
@@ -110,9 +128,10 @@ export function githubSource(client, repo, opts = {}) {
       const b = await runsOf(runsPath, mid, to);
       return [...new Map([...a, ...b].map((r) => [r.id, r])).values()];
     }
-    return /** @type {ApiRun[]} */ (
-      /** @type {unknown} */ (await client.list(q, 'workflow_runs', VOLATILE))
-    ).map(toRun);
+    const { items, served } = await client.listServed(q, 'workflow_runs', VOLATILE);
+    return /** @type {ApiRun[]} */ (/** @type {unknown} */ (items)).map(
+      toRun(await workflowNames(), served),
+    );
   }
 
   return {
@@ -256,12 +275,14 @@ export function githubSource(client, repo, opts = {}) {
       return raw.flatMap((c) => marks(String(c.body)));
     },
     async runsForSha(sha) {
-      const raw = await client.list(
+      const { items, served } = await client.listServed(
         `${base}/actions/runs?head_sha=${sha}`,
         'workflow_runs',
         VOLATILE,
       );
-      return /** @type {ApiRun[]} */ (/** @type {unknown} */ (raw)).map(toRun);
+      return /** @type {ApiRun[]} */ (/** @type {unknown} */ (items)).map(
+        toRun(await workflowNames(), served),
+      );
     },
     // every file path at a commit; a truncated tree is missing data, not a smaller repo
     tree: (ref) =>

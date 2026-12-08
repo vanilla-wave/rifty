@@ -128,8 +128,8 @@ export function pullOf(pulls, run) {
 
 /**
  * A PR's next gating run after its red run, when the diff since that red changes none of the
- * PR's own files: a re-roll by push. flake-sentry (map unit 12) is not shipped, so no main
- * commit closes a flake-sentry issue and its exception never applies.
+ * PR's own files: a re-roll by push. Not read: flake-sentry's issues (map unit 12), so the
+ * exception for a run bringing the `main` commits that closed them never applies.
  * @param {Model} model
  * @param {Source} source
  * @param {Pull[]} pulls

@@ -1,0 +1,7 @@
+- CI: `pnpm ci:report` says what its data shows.
+  - It no longer stops on a quota it does not lack. A reply from a quota hour already over never lowers the new hour's count; on 2026-12-08 such a reply stopped a run at «1000 ≤ floor» with 3776 calls left.
+  - Records GitHub never finishes no longer hold a window INCOMPLETE forever. A job still `in_progress` that carries its conclusion and end is over. A run `queued` with no job, its record unchanged for a day before GitHub served it, never started (0 h). Each such record is printed under «Read as final» with its evidence. The served time is the reply's `date`, now kept in the snapshot.
+  - I3 counts the candidate's run only (`merge_group`, ADR-0588). Green heavy PR runs from before the queue are counted apart: they had made the 14-day p50 43 min against 20 on candidates.
+  - I1 prints where S comes from (the goal's recorded 20, measured before the org move) and that the org's cap is unmeasured. It also prints the observed peak of jobs at once and, when the peak is above S, the bound at it, as information. The verdict is unchanged.
+  - Runs are named by their workflow's `name:`, not their `run-name:`. The by-lane and by-cause listings no longer show each flake-sentry run as its own workflow.
+  - Caveats no longer call flake-sentry or the candidate-only I3 rule unshipped.

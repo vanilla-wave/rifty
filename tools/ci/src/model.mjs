@@ -13,7 +13,8 @@ import { GATE_JOB, RED, gatingLane, isTestLane, reportLane } from './lanes.mjs';
  *   gating: boolean, attempts: Attempt[], jobs: JobX[], heavy: boolean, nodeOnly: boolean,
  *   redTestJobs: JobX[], concludedTestJob: boolean,
  * }} RunX
- * @typedef {{ from: string, to: string, runs: RunX[], gatingWorkflows: string[], incomplete: string[], peakRunning: number }} Model
+ * @typedef {{ from: string, to: string, runs: RunX[], gatingWorkflows: string[], incomplete: string[], final: string[], peakRunning: number }} Model
+ *   final: records GitHub left unfinished that their own fields show are final, each with that evidence
  */
 
 const ms = (/** @type {string} */ s) => Date.parse(s);
@@ -43,6 +44,26 @@ export async function mapLimit(items, limit, fn) {
 export const GATING_EVENTS = new Set(['pull_request', 'merge_group', 'push']);
 /** Final run conclusions that never get jobs: invalid workflow, fork run awaiting approval. */
 const NO_JOBS = new Set(['cancelled', 'skipped', 'startup_failure', 'action_required']);
+
+/**
+ * A run GitHub never started: `queued`, no job, its record unchanged for this long before GitHub
+ * served it. A run waiting for a runner lists its jobs (queued) from creation; a day is GitHub's
+ * own bound on a job's queue wait (self-hosted; hosted runners start in minutes). Seen: 3 runs
+ * created 2026-12-07 19:16–19:26Z, still so a day later.
+ */
+export const NEVER_STARTED_MS = 24 * 3600e3;
+
+/** @param {Run} run @param {Job[]} jobs */
+const neverStarted = (run, jobs) =>
+  run.status === 'queued' &&
+  jobs.length === 0 &&
+  typeof run.updated_at === 'string' &&
+  typeof run.read_at === 'string' &&
+  ms(run.read_at) - ms(run.updated_at) >= NEVER_STARTED_MS;
+
+/** A job whose record carries its conclusion and end is over, whatever its `status` still says. */
+const concluded = (/** @type {Job} */ j) =>
+  j.status === 'completed' || (j.conclusion !== null && j.completed_at !== null);
 
 /** GitHub copies a re-run's untouched jobs into the new attempt with the same times. */
 export const copyKey = (/** @type {Job} */ j) => `${j.name}|${j.started_at}|${j.completed_at}`;
@@ -83,6 +104,8 @@ export function attemptsOf(all) {
 export async function loadModel(source, from, to) {
   /** @type {string[]} */
   const incomplete = [];
+  /** @type {string[]} */
+  const final = [];
   const listed = (await source.runs(from, to)).filter(
     (r) => r.created_at >= from && r.created_at < to,
   );
@@ -93,10 +116,17 @@ export async function loadModel(source, from, to) {
   for (const [i, run] of listed.entries()) {
     // a re-run started after `to` is outside the window: its attempt is dropped below
     const laterRerun = run.run_attempt > 1 && run.run_started_at >= to;
+    const jobs = fetched[i];
+    if (jobs !== null && neverStarted(run, jobs)) {
+      final.push(
+        `run ${run.id} (${run.workflow}, ${run.created_at}): queued, no job, unchanged since ${run.updated_at} when served ${run.read_at} — never started, 0 h`,
+      );
+      jobsOf.set(run.id, jobs);
+      continue;
+    }
     // a fork run awaiting approval has not run: 0 h, nothing to wait for in this window
     if (run.status !== 'completed' && run.status !== 'action_required' && !laterRerun)
       incomplete.push(`run ${run.id} (${run.workflow}) is ${run.status}`);
-    const jobs = fetched[i];
     if (jobs === null) {
       incomplete.push(
         `run ${run.id} (${run.workflow}, ${run.created_at}): jobs gone (deleted or expired)`,
@@ -140,8 +170,12 @@ export async function loadModel(source, from, to) {
       /** @type {JobX[]} */
       const xs = [];
       for (const j of jobs) {
-        if (j.status !== 'completed')
+        if (!concluded(j))
           incomplete.push(`job ${j.id} (${j.name}) of run ${run.id} is ${j.status}`);
+        else if (j.status !== 'completed')
+          final.push(
+            `job ${j.id} (${j.name}) of run ${run.id}: ${j.status}, yet concluded ${j.conclusion} at ${j.completed_at} — over`,
+          );
         const lane = gatingLane(j.name);
         if (gatingWorkflow && lane === null) {
           incomplete.push(
@@ -149,7 +183,7 @@ export async function loadModel(source, from, to) {
           );
         }
         const ran = j.runner_name !== null && j.started_at !== null && j.completed_at !== null;
-        if (j.status === 'completed' && j.runner_name !== null && !ran)
+        if (concluded(j) && j.runner_name !== null && !ran)
           incomplete.push(
             `job ${j.id} (${j.name}) of run ${run.id}: ran on a runner, no start/end time`,
           );
@@ -195,7 +229,7 @@ export async function loadModel(source, from, to) {
       concludedTestJob: tests.some((j) => j.red || j.conclusion === 'success'),
     });
   }
-  return { from, to, runs, gatingWorkflows, incomplete, peakRunning: peakRunning(runs) };
+  return { from, to, runs, gatingWorkflows, incomplete, final, peakRunning: peakRunning(runs) };
 }
 
 /** Most jobs holding a runner at once (all workflows): a lower bound for the slot cap S. */
