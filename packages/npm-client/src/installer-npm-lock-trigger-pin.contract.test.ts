@@ -5,7 +5,8 @@
  * `^0.28.0`, `0.25.12`, `lightningcss ^1.32.0`, and no dependencies.
  * Oracle, same toolchain: `npm ci` of `esbuild-0.28.0-under-caret` installs esbuild 0.28.0 although
  * 0.28.2 is in range; `npm install` of the stale `esbuild-0.25.12-exact` lock under `^0.28.0`
- * re-resolves to the newest in range (`npm ci` refuses it: EUSAGE, out of sync).
+ * re-resolves to the newest in range (`npm ci` refuses it: EUSAGE, out of sync) — output recorded in
+ * `esbuild-0.25.12-exact/npm-oracle.json`, which the stale-pin row reads.
  * Registry: esbuild-wasm 0.25.12 / 0.28.0 / 0.28.2 upstream tarballs, latest 0.28.2;
  * lightningcss-wasm 1.32.0 / 1.33.0 upstream tarballs.
  */
@@ -13,13 +14,15 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { ShadowRuntimeTier } from '@riftydev/shadow-registry/internal';
 import { MemoryVfs } from '@riftydev/vfs';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { closureHashOf } from './closure-hash.ts';
+import { EDDY_BUNDLE_FORMAT, packEddyBundle } from './eddy-bundle.ts';
 import { install } from './installer.ts';
 import { RegistryClient, type VersionManifest } from './registry.ts';
 import { extractTarGz } from './unpacker.ts';
 
 const root = '/project';
-const tarballs: Record<string, string> = {
+const tarballFiles: Record<string, string> = {
   '0.25.12':
     '../../../tests/integration/fixtures/registry/esbuild-upstream/esbuild-wasm-0.25.12.tgz',
   '0.28.0':
@@ -29,7 +32,7 @@ const tarballs: Record<string, string> = {
 
 async function upstream(unpublished: readonly string[] = []) {
   const entries = await Promise.all(
-    Object.entries(tarballs)
+    Object.entries(tarballFiles)
       .filter(([version]) => !unpublished.includes(version))
       .map(async ([version, location]) => {
         const bytes = readFileSync(new URL(location, import.meta.url));
@@ -124,6 +127,7 @@ async function replay(
   runtimeTier: ShadowRuntimeTier,
   unpublished: readonly string[] = [],
   updateNames?: readonly string[],
+  resolverUrl?: string,
 ) {
   const vfs = new MemoryVfs();
   await vfs.mkdir(root, { recursive: true });
@@ -138,7 +142,14 @@ async function replay(
   );
   if (lock !== null) await vfs.writeFile(`${root}/package-lock.json`, lock);
   const { registry, requests } = await upstream(unpublished);
-  const result = await install({ vfs, cwd: root, registry, runtimeTier, updateNames });
+  const result = await install({
+    vfs,
+    cwd: root,
+    registry,
+    runtimeTier,
+    updateNames,
+    resolverUrl,
+  });
   const version = async (name: string) =>
     (
       JSON.parse(
@@ -158,6 +169,47 @@ async function replay(
 }
 
 const both = (version: string) => ({ esbuild: version, 'esbuild-wasm': version });
+
+/** A resolver bundle for the fresh `^0.28.0` resolution (0.28.2), as an Eddy resolver answers it. */
+async function freshEddyBundle(): Promise<Uint8Array> {
+  const { lockfile } = (await replay(null, '^0.28.0', 'coi')).result;
+  const members = Object.values(lockfile.packages).flatMap((entry) => {
+    const version = Object.keys(tarballFiles).find(
+      (v) => entry.resolved === `https://upstream-fixture.test/esbuild-wasm-${v}.tgz`,
+    );
+    if (version === undefined || !entry.integrity) return [];
+    return [
+      {
+        entry: {
+          file: `tarballs/esbuild-wasm-${version}.tgz`,
+          name: 'esbuild-wasm',
+          version,
+          integrity: entry.integrity,
+        },
+        bytes: new Uint8Array(readFileSync(new URL(tarballFiles[version]!, import.meta.url))),
+      },
+    ];
+  });
+  const unique = [...new Map(members.map((t) => [t.entry.file, t])).values()];
+  return packEddyBundle({
+    manifest: {
+      format: EDDY_BUNDLE_FORMAT,
+      npmClientVersion: '0.1.0-contract',
+      asOf: {
+        resolvedAt: '2026-12-08T00:00:00.000Z',
+        registry: 'https://upstream-fixture.test',
+        closureHash: await closureHashOf(lockfile),
+      },
+      tarballs: unique.map(({ entry }) => entry),
+    },
+    lockfileText: JSON.stringify(lockfile),
+    tarballs: unique,
+  });
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe('COI: an npm lock replays its esbuild pin through the range twin', () => {
   it('pin below the range maximum (0.28.0 under ^0.28.0, 0.28.2 published) installs 0.28.0, as npm ci does', async () => {
@@ -182,9 +234,24 @@ describe('COI: an npm lock replays its esbuild pin through the range twin', () =
   });
 
   it('a stale pin outside the edge range re-resolves the edge, as npm install does (unchanged)', async () => {
+    // rifty `install()` is npm install (lock kept where in sync, re-resolved where stale), not npm ci.
+    const oracle = JSON.parse(
+      readFileSync(
+        new URL(
+          './internal/shadow/fixtures/npm-11-trigger-pin/esbuild-0.25.12-exact/npm-oracle.json',
+          import.meta.url,
+        ),
+        'utf8',
+      ),
+    ) as {
+      'npm ci --ignore-scripts': { stderr: string[] };
+      'npm install --ignore-scripts': { installed: string; locked: string };
+    };
+    expect(oracle['npm ci --ignore-scripts'].stderr[0]).toBe('npm error code EUSAGE');
+    const npmInstall = oracle['npm install --ignore-scripts'];
     const run = await replay(npmLock('esbuild-0.25.12-exact'), '^0.28.0', 'coi');
-    expect(run.installed).toEqual(both('0.28.2'));
-    expect(run.locked).toEqual(both('0.28.2'));
+    expect(run.installed).toEqual(both(npmInstall.installed));
+    expect(run.locked).toEqual(both(npmInstall.locked));
   });
 
   it('`npm update esbuild` re-resolves past the pin (unchanged)', async () => {
@@ -201,6 +268,25 @@ describe('COI: an npm lock replays its esbuild pin through the range twin', () =
   it('a lock without the trigger resolves the edge fresh (unchanged)', async () => {
     const run = await replay(npmLock('no-dependencies'), '^0.28.0', 'coi');
     expect(run.installed).toEqual(both('0.28.2'));
+  });
+
+  it('with an Eddy resolver configured, the pin still wins: the lock preempts the fresh bundle', async () => {
+    const bundle = await freshEddyBundle();
+    const resolver = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => new Response(bundle as unknown as BodyInit));
+    const run = await replay(
+      npmLock('esbuild-0.28.0-under-caret'),
+      '^0.28.0',
+      'coi',
+      [],
+      undefined,
+      'https://eddy.test/resolve',
+    );
+    expect(run.installed).toEqual(both('0.28.0'));
+    expect(run.locked).toEqual(both('0.28.0'));
+    expect(run.result.source).toBe('standard');
+    expect(resolver).not.toHaveBeenCalled();
   });
 
   it("rifty's own lock of that replay replays with no packument read (unchanged)", async () => {

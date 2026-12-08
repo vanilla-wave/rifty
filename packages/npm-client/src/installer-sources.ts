@@ -337,14 +337,15 @@ function createLockfileSource(
  * ADR-0361: the lock's pin is the version authority. A range twin an npm lock does not record is
  * acquired at the lock's own trigger pin while that pin satisfies the edge (a stale pin re-resolves,
  * as npm install does; `npm update` re-resolves). Only the version is taken: the twin's
- * `resolved`/`integrity` come from its own packument.
+ * `resolved`/`integrity` come from its own packument. Eddy's analysis asks the same question, so a
+ * pinned lock preempts a fresh bundle.
  */
-function lockedTriggerPin(
+export function lockedTriggerPin(
   lockfile: Lockfile,
   name: string,
   range: string | null,
   ctx: ResolveContext,
-  opts: InstallOptions,
+  opts: Pick<InstallOptions, 'overrides' | 'runtimeTier' | 'updateNames'>,
 ): string | undefined {
   if (ctx.parentOrigin === 'root' && opts.updateNames?.includes(name)) return undefined;
   const recipe = builtinRecipeForRequest(
