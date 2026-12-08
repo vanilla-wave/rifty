@@ -42,12 +42,12 @@ work. Nothing is built yet.
 
 ## Order rule
 
-Met 2026-12-08: kernel `workerData` crosses by structured clone (SharedArrayBuffer
-shared); past the install (lightningcss overridden to 1.32.0) vite 8.4.1
-`vite --version` returns in ≈3–4 s, COI Workbench, 3 of 3 runs (Node ≈0.2 s).
-Before that the install refusal must not have been lifted, or a loud refusal
-became a silent hang (the rolldown WASI binding's SharedArrayBuffer `workerData`
-was refused inside the wasm `thread-spawn` import, where emnapi swallows the
-throw). Lifting it also changes `vitest-run`'s
+The install refusal must not be lifted before
+`runtime-js/worker-threads-kernel-workerdata-structured-clone` is closed, or a
+loud refusal becomes a silent hang. Past the install (lightningcss overridden
+to 1.32.0), vite 8.4.1 `vite --version` did not return: its rolldown WASI
+binding passes SharedArrayBuffer `workerData`, and rifty refuses that inside
+the wasm `thread-spawn` import, where emnapi swallows the throw (measured; see
+that item's 2026-12-07 section). Lifting it also changes `vitest-run`'s
 deliberate live step, which expects the latest Vite to fail with
 `lightningcss.version` (`toolchain-build/e2e-installs-resolve-ranges-in-live-registry`).
