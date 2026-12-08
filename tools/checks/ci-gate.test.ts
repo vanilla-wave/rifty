@@ -358,29 +358,36 @@ describe('CI gate reducer', () => {
   });
 
   // Exhaustive: the gate is green only for the verdicts each event may rest on (ADR-0588).
-  // physical: 972 000 reducer calls (before static-queue) ≤ 7.1 s on EPYC 7763 (CI, 14 jobs since
-  // #631 with and without the yield; 2.8 s locally); Xeon 8370C 4.2 s and 9.0 s (run 47844410634,
-  // the sample max). Now 466 560 calls (≈ 0.48×): margin ≥ 4.6× on that max. A macrotask turn per
-  // 243 lane rows: a sync loop never lets the row's timer fire (Vitest arms it after the body's
-  // sync prefix), so the bound guards the loop's total, not one hanging reducer call.
-  it("is green only for its event's full lane set, a docs-only scope or a proven push", async () => {
-    const results = ['success', 'failure', 'cancelled', 'skipped', ''];
-    // The reducer reads a lane by equality with 'success'/'skipped': 'failure' and '' are
-    // 'cancelled''s class there (3^5 lane rows, not 5^5).
-    const laneResults = ['success', 'cancelled', 'skipped'];
-    // change-scope and build are read by equality with 'success' only: two classes. The static
-    // pair is read against 'success' and 'skipped': lint keeps every result, static-queue its classes.
-    const scopeOrBuild = ['success', 'cancelled'];
-    const testIds = complete();
-    const lanes = ['unit', 'e2e', 'deploy', 'browserUnit', 'noCoi'] as const;
-    let greens = 0;
-    for (const event of ['pull_request', 'merge_group', 'push', ''])
-      for (const proof of ['', '7'])
-        for (const code of ['true', 'false', '', 'maybe'])
-          for (const changeScope of scopeOrBuild)
-            for (const lint of results)
+  // physical: 972 000 reducer calls (one row before static-queue) ≤ 7.1 s on EPYC 7763 (CI, 14 jobs
+  // since #631 with and without the yield; 2.8 s locally); Xeon 8370C 4.2 s and 9.0 s (run
+  // 47844410634, the sample max). Now one row per event × lint result, 145 800 calls each; a
+  // merge_group row checks the full test-id list wherever lint is not green (its lanes do not
+  // wait), so it costs ≈ 5× an other event's. A macrotask turn per 243 lane rows: a sync loop never
+  // lets the row's timer fire (Vitest arms it after the body's sync prefix), so the bound guards
+  // the loop's total, not one hanging reducer call.
+  const results = ['success', 'failure', 'cancelled', 'skipped', ''];
+  // Greens — code true: the event's lane set (+ the proven push); code false: docs-only; only
+  // with the event's static pair: lint green (static-queue skipped), on merge_group the reverse.
+  for (const [event, greensOn] of [
+    ['pull_request', 2],
+    ['merge_group', 2],
+    ['push', 3],
+    ['', 2],
+  ] as const)
+    for (const lint of results)
+      it(`is green only for its event's full lane set, a docs-only scope or a proven push: '${event}', lint '${lint}'`, async () => {
+        const want = lint === (event === 'merge_group' ? 'skipped' : 'success') ? greensOn : 0;
+        // The reducer reads a lane, and static-queue, by equality with 'success'/'skipped':
+        // 'failure' and '' are 'cancelled''s class there (3^5 lane rows, not 5^5).
+        const laneResults = ['success', 'cancelled', 'skipped'];
+        const testIds = complete();
+        const lanes = ['unit', 'e2e', 'deploy', 'browserUnit', 'noCoi'] as const;
+        let greens = 0;
+        for (const proof of ['', '7'])
+          for (const code of ['true', 'false', '', 'maybe'])
+            for (const changeScope of results)
               for (const staticQueue of laneResults)
-                for (const build of scopeOrBuild)
+                for (const build of results)
                   for (let n = 0; n < laneResults.length ** lanes.length; n++) {
                     if (n === 0) await new Promise<void>((resolve) => setImmediate(resolve));
                     const heavy = lanes.map(
@@ -423,9 +430,8 @@ describe('CI gate reducer', () => {
                     }
                     if (green) greens++;
                   }
-    // code true: PR, merge_group, push, unknown event + the proven push; code false: four events
-    expect(greens).toBe(9);
-  }, 20_000);
+        expect(greens).toBe(want);
+      }, 20_000);
 
   // Build job (ADR-0323 correction 2026-12-06b): heavy lanes do not wait on it; the deploy
   // lane consumes its playground-dist and does. Red, cancelled or absent build → red gate.
