@@ -1,0 +1,1 @@
+- Compat `process.md`: kernel `worker_threads.Worker` `workerData` ✅ (structured clone, shared SAB), constructor `transferList` ❌; `esbuild-js-api.md` Sync route names `worker_threads.Worker.transferList.MessagePort`.

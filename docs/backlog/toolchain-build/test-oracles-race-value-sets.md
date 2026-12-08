@@ -35,7 +35,7 @@ enumeration of valid values is the same syntax").
 
 Not seen at all (no row; this branch names it in the header's "Not seen"): outcome tables held in
 data and compared by a harness. Examples are `node-streams-differential.test.ts` `RACES`, `nodeRaces`
-(removed on this branch) and `nodeFileRacy` (removed by #635, open) in
+(removed on this branch) and `nodeFileRacy` (removed by #635) in
 `tests/browser-unit/fixtures/node-file-programs.ts`. The program's count of rows it misses (manager,
 2026-12-07): 7. On this branch the data tables that remain are `RACES` `write-close`, `read-vs-timer` and
 `win-4`, and `NODE_RACE_ROWS` in `packages/isolate-host/tests/streams-scenario.ts`, which holds

@@ -18,6 +18,18 @@ export interface Fs {
   /** Over a template: a run boundary, what was only read is not held. */
   forgetReads?(): void;
 }
+/** A `MemoryFsSync`: the snapshot codec walks it through `describe`. */
+export interface MemoryFs extends Fs {
+  /** Every entry, pre-order, siblings in code-unit order, no path resolved. */
+  describe(
+    visit: (
+      node:
+        | { kind: 'dir'; path: string; times: EntryTimes; names: readonly string[] }
+        | { kind: 'file'; path: string; times: EntryTimes; bytes: Uint8Array },
+      depth: number,
+    ) => void,
+  ): void;
+}
 export interface EntryTimes {
   readonly mtimeMs: number;
   readonly atimeMs: number;
@@ -38,7 +50,7 @@ export interface PackEntry {
   readonly times: EntryTimes;
 }
 export interface Codec {
-  MemoryFsSync: new () => Fs;
+  MemoryFsSync: new () => MemoryFs;
   LayeredFsSync: new (index: TemplateIndex) => Fs;
   packTemplate(entries: readonly PackEntry[]): Uint8Array;
   templateIndex(pack: Uint8Array): TemplateIndex;

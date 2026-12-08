@@ -186,3 +186,19 @@ bin, and replay authorities above stand.
 - 2026-10-20 — ADR-0543 adds COI requested-range acquisition and exact-pin replay/projection. Integrity, strict traces, offline replay, collisions and user overrides remain. Acquisition-bin suppression remains: the materialized esbuild facade owns its bin and delegates the stock twin executable.
 
 - 2026-10-22 — Refusal hints include requested name/range, trigger version and admission kind for every restricted recipe. Stable feature ids, request matching and replay authority unchanged.
+- 2026-12-07 — «Matching replay regenerates exact files and bins with zero registry reads» now
+  reads: zero METADATA reads; a substituted pin whose acquisition bytes the cache lacks is fetched
+  once by the lock's recorded `resolved`, integrity checked before caching (ADR-0547 §Decisions
+  2026-12-07). Lock provenance stays the authority: same pin, same bytes, lock unchanged; trace
+  validation, admission and the 2026-10-20 «offline replay» of a warm cache unchanged.
+- 2026-12-08 — «the version authority is the PIN» was not applied to an npm-written lock under a
+  requested-range recipe. That lock records no twin, so the twin resolved by the edge range: npm pin
+  esbuild 0.27.0 under `^0.27.0` installed 0.27.7 in COI. Now the twin is acquired at the lock's own
+  trigger pin while the pin satisfies the edge. A stale pin and `npm update` re-resolve, as npm
+  install does. A pin whose twin version is not published fails by name. Only the version comes from
+  the lock; `resolved` and `integrity` come from the twin's packument
+  (`installer-npm-lock-trigger-pin.contract.test.ts`, npm 11.17.0 oracle). Eddy's lock analysis asks
+  the same question: a lock whose only uncovered edges are trigger pins preempts a fresh bundle
+  (a lock with another uncovered edge still goes to Eddy and loses its pins:
+  `npm-client/eddy-drops-existing-lock-pins`). Fixed (exact) recipes
+  still install their one version: a declared ceiling, `npm-client/no-coi-fixed-twin-replaces-lock-pin`.

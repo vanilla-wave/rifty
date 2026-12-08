@@ -20,6 +20,11 @@ export const lightningcssMatrix = {
       "Throws `NotImplementedError('lightningcss.version')` under `semver-admits`; for example `^1.33.0` cannot use the pinned twin.",
     ],
     [
+      'npm-written lock pinning another version',
+      '⚠️',
+      "An npm lock pinning another version in range (npm pins 1.33.0 for Vite 8.0.16's `^1.32.0`) is installed as 1.32.0 in both tiers: the substitution line is printed and the rewritten lock pins 1.32.0 (declared ceiling, `docs/backlog/npm-client/no-coi-fixed-twin-replaces-lock-pin.md`).",
+    ],
+    [
       'Acquisition dependency projection drift',
       '❌',
       "Throws `NotImplementedError('lightningcss.acquisition')` when the acquired twin's dependency projection differs from the recipe; the exact archive retains bundled `napi-wasm`.",
@@ -40,6 +45,7 @@ export const lightningcssMatrix = {
     '`packages/npm-client/src/installer-shadow-shims.test.ts`',
     '`packages/npm-client/src/internal/shadow/admission.contract.test.ts`',
     '`packages/npm-client/src/installer-shadow-recipe-v2-acquisition-replay-authority.contract.test.ts`',
+    '`packages/npm-client/src/installer-npm-lock-trigger-pin.contract.test.ts`',
   ],
   limitations: [
     'The exact 1.32.0 twin is a substitution ceiling; native bindings, other twin versions, and full lightningcss API parity are not claimed.',

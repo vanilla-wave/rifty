@@ -16,6 +16,12 @@ export interface HostFunctions {
   now(): number;
   /** `byteLength` (0..65536) random bytes. */
   random(byteLength: number): Uint8Array;
+  /**
+   * The run ran out of memory outside its isolate heap (the URL engine's wasm space, or its module
+   * could not be built, ADR-0590): end it as out of memory. The guest then throws; it may run on
+   * until the embedder stops the isolate.
+   */
+  exhausted(): void;
 }
 
 /** `globalThis.__riftyIsolateHost`, set by the embedder before the bundle runs. */

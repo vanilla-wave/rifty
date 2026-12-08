@@ -1,6 +1,6 @@
 /**
  * Gate-lane registry wiring (ADR-0586), applied once per lane process before
- * any child (Playwright configs, the bench, `vitest.workspace.ts`): the lane's
+ * any child (Playwright configs, the bench, the root `vitest.config.ts`): the lane's
  * mode, one refusal log the lane reporter reads, and in lock mode the native
  * package-manager guard. Config modules re-evaluate in workers; `??=` keeps
  * the main process's values.
@@ -20,15 +20,24 @@ export const UNSET_NATIVE_REGISTRY =
 const GUARDED =
   /^p?npm_config_(registry|fetch[-_]retr(ies|y[-_]mintimeout|y[-_]maxtimeout)|update[-_]notifier)$/i;
 
-export function registryLaneEnv(mode: RegistryMode, env: NodeJS.ProcessEnv = process.env): void {
+/** The runtime tier a lane's guests run in: the tier its rifty-written locks must be written in. */
+export type LaneTier = 'coi' | 'no-coi';
+
+export function registryLaneEnv(
+  mode: RegistryMode,
+  { tier, env = process.env }: { readonly tier?: LaneTier; readonly env?: NodeJS.ProcessEnv } = {},
+): void {
   env.RIFTY_REGISTRY ??= mode;
-  // a nightly job that lost either would replay the gate's locks or drop the tagged tests, green;
-  // the one lock job (`RIFTY_NIGHTLY=lock`) names both on purpose
+  // `registryLock` holds a seeded rifty lock to it: a lock of another tier is rewritten on replay.
+  if (tier !== undefined) env.RIFTY_LANE_TIER ??= tier;
+  if (env.RIFTY_REGISTRY === 'lock' && env.RIFTY_LANE_TIER === undefined) {
+    throw new Error('a lock lane names its runtime tier: registryLaneEnv(mode, { tier })');
+  }
+  // a nightly job that lost either would replay the gate's locks or drop the tagged tests, green
   const nightlyLive = env.RIFTY_REGISTRY === 'live' && env.RIFTY_NIGHTLY === '1';
-  const nightlyLock = env.RIFTY_REGISTRY === 'lock' && env.RIFTY_NIGHTLY === 'lock';
-  if (env.GITHUB_WORKFLOW === 'nightly' && !nightlyLive && !nightlyLock) {
+  if (env.GITHUB_WORKFLOW === 'nightly' && !nightlyLive) {
     throw new Error(
-      `nightly workflow needs RIFTY_REGISTRY=live and RIFTY_NIGHTLY=1 (or both \`lock\`), got ${JSON.stringify(env.RIFTY_REGISTRY)} / ${JSON.stringify(env.RIFTY_NIGHTLY)}`,
+      `nightly workflow needs RIFTY_REGISTRY=live and RIFTY_NIGHTLY=1, got ${JSON.stringify(env.RIFTY_REGISTRY)} / ${JSON.stringify(env.RIFTY_NIGHTLY)}`,
     );
   }
   env.RIFTY_REGISTRY_REFUSALS ??= join(
@@ -53,17 +62,11 @@ export const REGISTRY_REPORTER = './tools/registry/src/lane-reporter.ts';
 /**
  * Tests whose subject is live resolution (ADR-0586 §What leaves): tagged `@registry-nightly`,
  * out of the gate; the nightly (`RIFTY_NIGHTLY=1`) runs them. `@registry-cold` (one test per
- * from-scratch preset) stays in the gate (on its lock in a lock lane); the nightly greps it for
- * the cold install.
- * `@registry-lock-ceiling`: cannot replay a lock yet (ADR-0586 §Presets, backlog
- * `npm-client/shadow-pin-replay-bytes-cold-cache` Q1); dropped only by the nightly lock job
- * (`RIFTY_NIGHTLY=lock`), which runs the e2e lane in lock until the lane flips.
+ * from-scratch preset) stays in the gate (on its lock in a lock lane); the nightly runs it live
+ * for the cold install.
  */
 export function registryNightlyGrepInvert(
   env: NodeJS.ProcessEnv = process.env,
 ): RegExp | undefined {
-  if (env.RIFTY_NIGHTLY === '1') return undefined;
-  return env.RIFTY_NIGHTLY === 'lock'
-    ? /@registry-nightly|@registry-lock-ceiling/
-    : /@registry-nightly/;
+  return env.RIFTY_NIGHTLY === '1' ? undefined : /@registry-nightly/;
 }

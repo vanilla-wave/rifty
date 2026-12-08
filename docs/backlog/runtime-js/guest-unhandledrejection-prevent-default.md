@@ -51,6 +51,19 @@ Across commands of one no-COI sandbox the same listeners persist:
 Compat: no row names either path's guest-cancel behavior (`process.md`); add a
 ⚠️ row linking this draft with the fix or the decision.
 
+2026-12-07 (#635 queue red, `kernel-process-terminal-drain-real-worker.spec.ts` "canceling a real Chromium
+Worker global error…"): what the run does next, probed (COI kernel Worker, a file-less source entry): rifty's
+trap begins the fatal before the guest listener runs — the guest's listener sees `'exit'` 1 already emitted,
+`exitCode` 1, `_exiting` true. #635's ending-process timer gate then dropped the timer the program awaited
+(Worker never closed). Now the fatal is called off once every report of it closed canceled and the first was
+its own error's (`openReport`; `settleReports` reads `defaultPrevented` once the dispatch is over — in a
+microtask, which Chromium and Firefox run after it, or at the next uncaught dispatch). Chromium dispatches no
+nested report (`reportError` or a throw in an `error` listener reaches only the Worker's `onerror`, probe); a
+guest's own nested `dispatchEvent` reads the outer report as it stands then. Not decided after the dispatch
+instead: Node's fatal `'exit'` precedes every job queued before the throw (round 4, Node ×3). Later timers and
+immediates run; unit rows `process-exit-lifecycle.test.ts` "a guest-canceled realm error report". Left: the early `'exit'` 1,
+`exitCode` 1 and `_exiting` (a later `nextTick` dropped; a natural exit emits `'exit'` again).
+
 ## Question
 
 Which single answer do both paths give a guest cancel?

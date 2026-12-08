@@ -30,6 +30,39 @@ export interface Row {
  */
 export const GC_CHURN = 'for (let i = 0; i < 2e6; i++) globalThis.gcChurn = { i };';
 
+/**
+ * Samples of intrinsics a guest replaces, against the sink's contract (`stdio-streams.ts`: every line from `_write` to
+ * the host is under `primordials-only.mjs`, `primordials-only.test.ts`): `[name, owner expression, key expression]`.
+ */
+const REPLACED: readonly (readonly [string, string, string])[] = [
+  ['Buffer.from', 'Buffer', "'from'"],
+  ['Buffer.concat', 'Buffer', "'concat'"],
+  ['TextEncoder.prototype.encode', 'TextEncoder.prototype', "'encode'"],
+  ['Uint8Array', 'globalThis', "'Uint8Array'"],
+  ['%TypedArray%.prototype.set', 'Object.getPrototypeOf(Uint8Array.prototype)', "'set'"],
+  ['String.prototype.charCodeAt', 'String.prototype', "'charCodeAt'"],
+  ['Array.prototype.map', 'Array.prototype', "'map'"],
+  ['Array.prototype[Symbol.iterator]', 'Array.prototype', 'Symbol.iterator'],
+  ['Object.assign', 'Object', "'assign'"],
+  ['WeakMap.prototype.get', 'WeakMap.prototype', "'get'"],
+  ['WeakMap.prototype.set', 'WeakMap.prototype', "'set'"],
+];
+/** Accessors a guest redefines to throw: read inside captured functions (a species, a length), not by syntax. */
+const REDEFINED: readonly (readonly [string, string, string])[] = [
+  ['%TypedArray%.prototype.length', 'Object.getPrototypeOf(Uint8Array.prototype)', "'length'"],
+  ['Uint8Array[Symbol.species]', 'Uint8Array', 'Symbol.species'],
+  ['Uint8Array.prototype.constructor', 'Uint8Array.prototype', "'constructor'"],
+  ['ArrayBuffer[Symbol.species]', 'ArrayBuffer', 'Symbol.species'],
+];
+/** Every stdio path, each write's throw kept in `caught`; `buf` made before the replacement. */
+const PRINTS =
+  "const caught = []; const t = (f) => { try { f() } catch (e) { caught.push(e.message) } }; t(() => console.log('log')); t(() => process.stdout.write('str\\n')); t(() => process.stdout.write(buf)); t(() => process.stdout.write('l\\u00e9\\n', 'latin1')); t(() => process.stdout.write('a\\n', 'ascii')); t(() => process.stdout.write('u\\n', 'utf16le')); t(() => process.stderr.write('err\\n')); t(() => console.error('cerr')); t(() => { process.stdout.cork(); process.stdout.write('c1\\n'); process.stdout.write('c2\\n', 'latin1'); process.stdout.uncork() });";
+const AFTER = "console.log('after', caught.join()); setTimeout(() => console.log('timer'), 1)";
+const replace = (o: string, k: string): string =>
+  `const buf = Buffer.from('buf\\n'); const o = ${o}; const k = ${k}; const saved = o[k]; o[k] = function () { throw new Error('replaced') }; ${PRINTS}`;
+const redefine = (o: string, k: string): string =>
+  `const buf = Buffer.from('buf\\n'); const o = ${o}; const k = ${k}; const d = Object.getOwnPropertyDescriptor(o, k); Object.defineProperty(o, k, { get() { throw new Error('redefined') }, configurable: true }); ${PRINTS} if (d) Object.defineProperty(o, k, d); else delete o[k];`;
+
 export const CORPUS: readonly Row[] = [
   {
     label: 'console-log-values',
@@ -496,6 +529,12 @@ export const CORPUS: readonly Row[] = [
     code: "setTimeout(() => { throw new Error('late') }, 1)",
     evalError: true,
   },
+  // A timer due in the throwing timer's turn never runs: its `exit(0)` cannot clear the fatal.
+  {
+    label: 'throw-in-timer-queued-exit-zero',
+    code: "setTimeout(() => { throw new Error('x') }); setTimeout(() => process.exit(0))",
+    evalError: true,
+  },
   {
     label: 'type-error',
     code: 'const o = undefined; o.x',
@@ -515,6 +554,147 @@ const errnos = runGuest({}, [
   { write: 2, bytes: text('guest-err\\n') },
 ]);
 console.log(JSON.stringify(errnos));`,
+  },
+  // `process.stdout`/`stderr` are Node's piped stdio: a `net.Socket`, writes complete in the call, `end()` shuts the pipe.
+  {
+    label: 'stdio-pipe-shape',
+    code: "const s = process.stdout; const net = require('net'); console.log([s instanceof net.Socket, s.constructor.name, s._type, s.fd, s._isStdio, s.isTTY, s.columns, s.readable, s.writable, s.writableHighWaterMark, s.destroySoon === s.destroy, s._destroy.name, process.stderr instanceof net.Socket, process.stderr.fd].join())",
+  },
+  {
+    label: 'stdio-end-then-console',
+    code: "process.stdout.end('a\\n'); console.log('b'); process.stdout.on('finish', () => process.stderr.write('finish ' + process.stdout.writableFinished + '\\n')); process.stdout.on('close', () => process.stderr.write('close ' + process.stdout.writableEnded + ' ' + process.stdout.writable + '\\n')); process.stderr.write('ended ' + process.stdout.writableEnded + '\\n')",
+  },
+  {
+    label: 'stdio-destroy-keeps-fd',
+    code: "process.stdout.destroy(); console.log('after destroy', process.stdout.destroyed, process.stdout.writable); setTimeout(() => console.log('later'), 1)",
+  },
+  {
+    label: 'stdio-pipeline-into-stdout',
+    code: "const { pipeline, Readable } = require('stream'); pipeline(Readable.from(['p\\n', 'q\\n']), process.stdout, (e) => process.stderr.write('cb ' + e + ' ' + process.stdout.writableEnded + '\\n'))",
+  },
+  {
+    label: 'stdio-write-callback-order',
+    code: "const order = []; process.stdout.write('x\\n', () => order.push('cb')); order.push('sync'); process.nextTick(() => order.push('tick')); Promise.resolve().then(() => order.push('micro')); setImmediate(() => console.log(order.join()))",
+  },
+  {
+    label: 'stdio-backpressure-drain',
+    code: "const ok = process.stdout.write('z'.repeat(70000)); process.stdout.once('drain', () => console.error('drain')); console.error('returned', ok, process.stdout.writableLength, process.stdout.writableNeedDrain)",
+  },
+  {
+    label: 'stdio-patched-write-sees-console',
+    code: "const write = process.stdout.write; const seen = []; process.stdout.write = function (c, ...a) { seen.push(String(c)); return write.call(this, c, ...a) }; console.log('x', 1); console.info('y'); process.stdout.write = write; console.error(JSON.stringify(seen))",
+  },
+  // Observed on events, never after a timer: whether the shutdown completes before a short timer depends on load (PR #632, merge queue).
+  {
+    label: 'stdio-end-twice',
+    code: "const s = process.stdout; const log = (m) => process.stderr.write(m + ' ' + s.writable + '\\n'); s.on('error', (e) => log('error ' + e.code)); s.end(); s.end(() => log('second end cb')); log('sync'); s.on('finish', () => log('finish')); s.on('close', () => log('close'))",
+  },
+  {
+    label: 'stdio-interleave-at-exit',
+    code: "console.log('a'); process.stderr.write('b\\n'); console.error('c'); process.stdout.write('d\\n'); process.nextTick(() => console.log('e')); queueMicrotask(() => process.stderr.write('f\\n')); process.on('exit', () => console.log('g')); setTimeout(() => { console.log('h'); process.exit(3); console.log('i') }, 1)",
+  },
+  {
+    label: 'stdio-cork-uncork',
+    code: "process.stdout.cork(); process.stdout.write('1'); process.stdout.write('2'); process.nextTick(() => { process.stdout.uncork(); console.log('3') })",
+  },
+  // A write after `end()`, three phases: before the shutdown completes the stream refuses it (`write after end`), the fd
+  // takes it; at 'finish' (shutdown done) the stream `write after end`, the fd `EPIPE`; after 'close' (`dummyDestroy`
+  // reset the stream) both `EPIPE`. Chained on events: a short timer races the shutdown.
+  {
+    label: 'stdio-write-after-end stream, the same turn',
+    code: "process.stdout.on('error', (e) => console.error('error', e.code, e.syscall, e.errno, e.message)); const w = (m) => process.stdout.write('c\\n', (e) => console.error(m, 'cb', e && e.code)); process.stdout.end('a\\n'); w('sync')",
+  },
+  {
+    label: 'stdio-write-after-end stream, finish',
+    code: "process.stdout.on('error', (e) => console.error('error', e.code, e.syscall, e.errno, e.message)); const w = (m) => process.stdout.write('c\\n', (e) => console.error(m, 'cb', e && e.code)); process.stdout.end('a\\n'); process.stdout.once('finish', () => w('finish'))",
+  },
+  {
+    label: 'stdio-write-after-end stream, close',
+    code: "process.stdout.on('error', (e) => console.error('error', e.code, e.syscall, e.errno, e.message)); const w = (m) => process.stdout.write('c\\n', (e) => console.error(m, 'cb', e && e.code)); process.stdout.end('a\\n'); process.stdout.once('close', () => w('close'))",
+  },
+  {
+    label: 'stdio-write-after-end stream, an immediate after finish',
+    code: "process.stdout.on('error', (e) => console.error('error', e.code, e.syscall, e.errno, e.message)); const w = (m) => process.stdout.write('c\\n', (e) => console.error(m, 'cb', e && e.code)); process.stdout.end('a\\n'); process.stdout.once('finish', () => setImmediate(() => w('immediate')))",
+  },
+  {
+    label: 'stdio-write-after-end fs.writeSync(1), the same turn',
+    code: "process.stdout.on('error', (e) => console.error('error', e.code, e.syscall, e.errno, e.message)); const w = (m) => { try { require('fs').writeSync(1, 'c\\n'); console.error(m, 'written') } catch (e) { console.error(m, e.code, e.syscall, e.errno, e.message) } }; process.stdout.end('a\\n'); w('sync')",
+  },
+  // The fd a tick and a microtask after the shutdown's request (`_final`, inside `end()`), before its completion: written.
+  {
+    label: 'stdio-write-after-end fs.writeSync(1), shutdown requested, not done',
+    code: "const fs = require('fs'); process.stdout.end('a\\n'); process.nextTick(() => fs.writeSync(1, 'c\\n')); queueMicrotask(() => process.nextTick(() => fs.writeSync(1, 'c\\n')))",
+  },
+  {
+    label: 'stdio-write-after-end fs.writeSync(1), finish',
+    code: "process.stdout.on('error', (e) => console.error('error', e.code, e.syscall, e.errno, e.message)); const w = (m) => { try { require('fs').writeSync(1, 'c\\n'); console.error(m, 'written') } catch (e) { console.error(m, e.code, e.syscall, e.errno, e.message) } }; process.stdout.end('a\\n'); process.stdout.once('finish', () => w('finish'))",
+  },
+  {
+    label: 'stdio-write-after-end fs.writeSync(1), close',
+    code: "process.stdout.on('error', (e) => console.error('error', e.code, e.syscall, e.errno, e.message)); const w = (m) => { try { require('fs').writeSync(1, 'c\\n'); console.error(m, 'written') } catch (e) { console.error(m, e.code, e.syscall, e.errno, e.message) } }; process.stdout.end('a\\n'); process.stdout.once('close', () => w('close'))",
+  },
+  {
+    label: 'stdio-write-after-end fs.writeSync(1), an immediate after finish',
+    code: "process.stdout.on('error', (e) => console.error('error', e.code, e.syscall, e.errno, e.message)); const w = (m) => { try { require('fs').writeSync(1, 'c\\n'); console.error(m, 'written') } catch (e) { console.error(m, e.code, e.syscall, e.errno, e.message) } }; process.stdout.end('a\\n'); process.stdout.once('finish', () => setImmediate(() => w('immediate')))",
+  },
+  // The sink reads nothing a guest replaces after start: Node prints all of it. Samples, not the contract.
+  ...REPLACED.map(
+    ([name, o, k]): Row => ({
+      label: `stdio-sink-replaced ${name}`,
+      code: `${replace(o, k)} o[k] = saved; ${AFTER}`,
+    }),
+  ),
+  ...REDEFINED.map(
+    ([name, o, k]): Row => ({
+      label: `stdio-sink-redefined ${name}`,
+      code: `${redefine(o, k)} ${AFTER}`,
+    }),
+  ),
+  {
+    label: 'stdio-sink-replaced Buffer.from, fatal report',
+    code: `${replace('Buffer', "'from'")} throw new Error('boom')`,
+    evalError: true,
+  },
+  // Node's `handleWriteReq` sends a non-native spelling through the live `Buffer.from`: replaced, Node's stdout sticks too.
+  {
+    label: 'stdio-sink-replaced Buffer.from, a hex write',
+    code: "const saved = Buffer.from; Buffer.from = () => { throw new Error('replaced') }; let caught = ''; try { process.stdout.write('6869', 'hex') } catch (e) { caught = e.message } Buffer.from = saved; process.stdout.write('later\\n'); require('fs').writeSync(2, `caught ${caught} writing ${process.stdout._writableState.writing} ${process.stdout.writableLength}\\n`)",
+  },
+  // Node's `writev` parses an encoding in any case and encodes it natively: a corked `'UTF8'` meets no `Buffer.from`.
+  {
+    label: 'stdio-sink-replaced Buffer.from, a corked UTF8 and LATIN1',
+    code: "const saved = Buffer.from; Buffer.from = () => { throw new Error('replaced') }; let caught = ''; process.stdout.cork(); process.stdout.write('abc', 'UTF8'); process.stdout.write('\\u00e9', 'LATIN1'); process.stdout.write('u', 'UTF16LE'); process.stdout.write('|\\n'); try { process.stdout.uncork() } catch (e) { caught = e.message } Buffer.from = saved; process.stdout.write('later\\n'); require('fs').writeSync(2, `caught ${caught} writing ${process.stdout._writableState.writing} ${process.stdout.writableLength}\\n`)",
+  },
+  // Off the sink: a non-native spelling's `Buffer.from` is io's codec, which reads the live intrinsics (Node's: C++).
+  {
+    label: 'stdio-sink-replaced String.prototype.charCodeAt, a hex write',
+    code: "const saved = String.prototype.charCodeAt; String.prototype.charCodeAt = function () { throw new Error('replaced') }; try { process.stdout.write('6869\\n', 'hex') } catch {} String.prototype.charCodeAt = saved; console.log('later')",
+    ceiling: 'runtime-js/post-guest-paths-use-replaceable-intrinsics (io Buffer codec)',
+  },
+  // Encodes against Node's native writes.
+  {
+    label: 'stdio-encode utf8, latin1, ascii, utf16le edges',
+    code: "const w = (s, e) => process.stdout.write(s, e); w('a\\u{1F600}b\\uD800c\\uDC00d\\uDBFF\\n'); w(''); w(Buffer.alloc(0)); w('\\u00e9\\u0100\\u20ac\\uD83D\\n', 'latin1'); w('\\u00e9\\u0100\\u20ac\\n', 'ascii'); w('h\\uD83D\\uDE00\\uD800\\n', 'utf16le'); w('x\\n', 'binary'); w('y\\n', 'utf-16le'); w('z\\n', 'UTF8'); w('\\u00c3\\u00a9 \\u0100\\u00c3\\u00a9\\n', 'latin1'); w('\\u00c3\\u00a9\\n', 'ascii'); w('\\ua9c3\\u0a0a', 'utf16le'); process.stdout.cork(); w('\\u00ff', 'latin1'); w('\\u{1F600}'); w('q', 'ucs2'); process.stdout.uncork(); console.log('\\u{1F600}\\uD800')",
+  },
+  // A core stream whose `_write` throws: the caller sees it, later writes queue behind it — Node's own core too.
+  {
+    label: 'stdio-core-write-throws',
+    code: "const { Writable } = require('stream'); let fail = true; const got = []; const w = new Writable({ write(c, e, cb) { if (fail) { fail = false; throw new Error('sink') } got.push(String(c)); cb() } }); let caught = ''; try { w.write('a') } catch (e) { caught = e.message } w.write('b'); setTimeout(() => console.log(JSON.stringify({ caught, got, writing: w._writableState.writing, length: w.writableLength })), 5)",
+  },
+  {
+    // pdf.js 5.4.296's way to `@napi-rs/canvas` (its `DOMMatrix`), pdf-parse 2.4.5's next stop
+    // after ADR-0590 (isolate library probe `pdfparse-read`, 2026-12-07).
+    label: 'process-getBuiltinModule-createRequire',
+    code: "const m = process.getBuiltinModule('module'); console.log(typeof m.createRequire(process.cwd() + '/x.js')('node:fs').readFileSync, process.getBuiltinModule('fs') === require('fs'))",
+    evalError: true,
+    ceiling: 'process.getBuiltinModule absent (runtime-js/process-get-builtin-module)',
+  },
+  {
+    // Silent: rifty's deep equality compares own keys; Node: `false false false true`. The `URL`
+    // pair is reachable here since ADR-0590 (the guest's `URL` is Node's class).
+    label: 'deep-equal-internal-state',
+    code: "const u = require('util'); let threw = false; try { require('assert').deepStrictEqual(new URL('http://x/a'), new URL('http://x/b')) } catch { threw = true } console.log(u.isDeepStrictEqual(new URL('http://a/'), new URL('http://b/')), u.isDeepStrictEqual(new Error('a'), new Error('b')), u.isDeepStrictEqual(new Number(1), new Number(2)), threw)",
+    ceiling: 'deep equality compares own keys only (runtime-js/deep-equal-internal-state)',
   },
   {
     label: 'uncaught-handler',

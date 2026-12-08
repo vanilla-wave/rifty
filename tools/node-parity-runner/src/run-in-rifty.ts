@@ -22,10 +22,8 @@ import {
 } from '@riftydev/runtime-js/builtins/process';
 import { installTimerGlobals } from '@riftydev/runtime-js/builtins/timers';
 import { createModuleLoader } from '@riftydev/runtime-js/loader';
-import type { TransformSourceHook } from '@riftydev/runtime-js/loader';
 import { asyncVfs, syncMirror } from '@riftydev/vfs';
 import { MemoryFsSync, setSyncMirror } from '@riftydev/vfs/internal';
-import { transform as transformWithHostEsbuild } from 'esbuild';
 import type {
   WorkerEntryDescriptor,
   WorkerProcessHandle,
@@ -52,6 +50,7 @@ import {
   type PhysicalWorkerProgress,
   isPhysicalWorkerProgress,
 } from './case-bounds.ts';
+import { kernelWorkerBundle, kernelWorkerEnv } from './kernel-worker-bundle.ts';
 import {
   NODE_CLI_EVAL_CHILD_LOCAL_VFS_AUDIT,
   NODE_CLI_EVAL_TRANSIENT_SOURCE_PATH,
@@ -79,6 +78,7 @@ import type {
   RunInRiftyOptions,
 } from './run-in-rifty-options.ts';
 import { runInRiftyWorker, tapStdout, tapStdoutText } from './run-stdout.ts';
+import { buildTsTransform } from './ts-esm-transform.ts';
 import {
   type ParityCase,
   type ResolvedNodeCliEvalInvocation,
@@ -743,6 +743,7 @@ function nodeCliEvalPreviewExpectations(
 
 async function installPhysicalWorkerMode(
   testCase: ParityCase,
+  kernelWorkerUrl: string,
   onProgress: (progress: PhysicalWorkerProgress) => void,
   nodeCliEvalVfsFault?: NodeCliEvalVfsFault,
   nodeCliEvalBootstrapFault?: NodeCliEvalBootstrapFault,
@@ -863,8 +864,10 @@ async function installPhysicalWorkerMode(
     constructor() {
       nativeWorkerConstructions++;
       clock.constructed();
-      this.#worker = new Worker(new URL('./worker-env-kernel-worker.ts', import.meta.url), {
-        execArgv: ['--import', 'tsx'],
+      // The bundle, no preload: execArgv (inherited otherwise: tsx) and NODE_OPTIONS (#665).
+      this.#worker = new Worker(new URL(kernelWorkerUrl), {
+        execArgv: [],
+        env: kernelWorkerEnv(),
         workerData: {
           // Eval must adopt the owner-backed remote VFS. Keeping setup bytes in
           // the child-local mirror would let a broken fallback pass on identical
@@ -1537,28 +1540,12 @@ async function installExecSyncMode(): Promise<() => void> {
   }
 }
 
-/**
- * Build the `transformSource` hook for `kind: 'ts-esm'`. The loader is the
- * parity target; the Node-only harness injects workspace esbuild as its real
- * transform boundary. Product runtime activation is proved separately through
- * the registry-owned browser adapter.
- */
-function buildTsTransform(): TransformSourceHook {
-  return ({ source, loader }) =>
-    transformWithHostEsbuild(source, {
-      loader,
-      format: 'esm',
-      sourcemap: 'inline',
-      supported: { decorators: false },
-      jsx: loader !== 'ts' ? 'automatic' : undefined,
-    }).then((r) => r.code);
-}
-
 /** Worker-entry seam. Public callers use {@link runInRifty}. */
 export async function runInRiftyInCurrentRealm(
   testCase: ParityCase,
   options: RunInRiftyOptions = {},
   onPhysicalWorkerProgress: (progress: PhysicalWorkerProgress) => void = () => {},
+  kernelWorkerUrl?: string,
 ): Promise<string> {
   if (options.nodeCliEvalVfsProbe !== undefined && testCase.kind !== 'node-cli-eval') {
     throw new TypeError('RunInRiftyOptions.nodeCliEvalVfsProbe requires kind node-cli-eval');
@@ -1779,8 +1766,14 @@ export async function runInRiftyInCurrentRealm(
     // bootstrap metadata stays outside exact inherited/replacement guest env.
     let physicalWorkerMode: PhysicalWorkerMode | undefined;
     if (isPhysicalWorkerCase(testCase)) {
+      if (kernelWorkerUrl === undefined) {
+        throw new TypeError(
+          'a physical Worker case runs in the case Worker, given the kernel bundle',
+        );
+      }
       physicalWorkerMode = await installPhysicalWorkerMode(
         testCase,
+        kernelWorkerUrl,
         onPhysicalWorkerProgress,
         options.nodeCliEvalVfsProbe?.fault,
         options.nodeCliEvalBootstrapFault,
@@ -1951,7 +1944,7 @@ function workerError(serialized: SerializedWorkerError): Error {
  * realm boundary can stop that guest physically; promise races leave callbacks
  * alive against the next case's process-global harness state (ADR-0255).
  */
-function runInDisposableWorker(
+async function runInDisposableWorker(
   testCase: ParityCase,
   stdinTimeoutMs: number,
   caseTimeoutMs: number,
@@ -1961,9 +1954,13 @@ function runInDisposableWorker(
   nodeCliEvalPreEntryFault?: NodeCliEvalPreEntryFault,
   physicalStdioDeliveryFault?: PhysicalStdioDeliveryFault,
 ): Promise<string> {
+  const kernelWorkerUrl = isPhysicalWorkerCase(testCase)
+    ? (await kernelWorkerBundle()).href
+    : undefined;
   return new Promise<string>((resolve, reject) => {
     const worker = runInRiftyWorker(new URL('./run-in-rifty-worker.ts', import.meta.url), {
       workerData: {
+        kernelWorkerUrl,
         testCase,
         stdinTimeoutMs,
         nodeCliEvalVfsProbe,

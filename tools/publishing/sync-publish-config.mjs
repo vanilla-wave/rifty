@@ -136,7 +136,9 @@ const SPEC = {
   '@riftydev/isolate-guest': {
     dir: 'packages/isolate-guest',
     build: 'tsup && node scripts/build-guest.mjs',
-    sideEffects: false,
+    // The guest bundle's build (esbuild, from src): Node's URL installed at load (ADR-0590), an
+    // import for its effect only, dropped under `false`. The published `guest.js` is built already.
+    sideEffects: ['./src/guest/node-url/install.ts'],
     assetExports: { './guest.js': './dist/guest.js' },
     keywords: ['isolate', 'isolated-vm', 'sandbox', 'node-compatible'],
   },

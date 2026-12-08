@@ -1,0 +1,25 @@
+{
+  "toolchain": {
+    "npm": "11.17.0",
+    "node": "v24.16.0",
+    "date": "2026-12-08"
+  },
+  "packageJson": {
+    "dependencies": {
+      "esbuild": "^0.28.0"
+    }
+  },
+  "lock": "package-lock.json (npm-written, esbuild 0.25.12)",
+  "npm ci --ignore-scripts": {
+    "exitCode": 1,
+    "stderr": [
+      "npm error code EUSAGE",
+      "npm error `npm ci` can only install packages when your package.json and package-lock.json or npm-shrinkwrap.json are in sync. Please update your lock file with `npm install` before continuing.",
+      "npm error Invalid: lock file's esbuild@0.25.12 does not satisfy esbuild@0.28.2"
+    ]
+  },
+  "npm install --ignore-scripts": {
+    "installed": "0.28.2",
+    "locked": "0.28.2"
+  }
+}

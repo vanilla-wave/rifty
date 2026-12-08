@@ -92,6 +92,21 @@ In flight (one PR each):
     (root sequencer, the lane's recorded durations) and 2 LPT shards, with `CI gate` requiring both
     (est. 7763 job ≈ 1420 → 845 s). The floor is still exit-differential, which runs its Node oracle
     and rifty serially per row: `t3/exit-differential-concurrent`. → I3
+    `t3/exit-differential-concurrent`: exit-differential split into 4 files by cell family (7763 jobs
+    601/619 s, was 803); notices judge growth only (a record past 2× low, e.g. the parts' 1.2–1.3× or
+    sandbox-template-layer's bimodal 39/136 s, says nothing); stale durations are `CI gate` notices, never red (one sample per VM class;
+    they only balance; membership is checkTestIds') — units without a record, records no shard ran,
+    units past 2× and 60 s.
+
+22. `t3/candidate-critical-path` — candidate 47851003515 (main 5ae0ee6b5): 1217 s, lanes waited
+    for `lint-and-typecheck` (+226 s, its full-blob checkout 91 s); last job `e2e-chromium (packed)`
+    979 s on 7763, whose budgets step rebuilt + repacked (124 s) what the consumer step had built.
+    Fix: lint checkout `blob:none` (test-oracles fetches a base blob on demand); one build + pack
+    for both packed proofs, each its own install and verdict; durations recorded from that
+    candidate, `CI gate` notes shrink (about 0.7: between 0.78 class spread and 0.64 streams-scenario)
+    and growth (about ×1.43: between 1.28 and 1.56), both 60 s; gate download bounded 5 min
+    (`toolchain-build/ci-test-jobs-no-timeout`). Est. 7763 ≈ 1217 → ~1005 s; next last:
+    browser-unit (streams-scenario 772 s, one file). → I3
 
 Next, in order (each its own item when started):
 
@@ -123,12 +138,15 @@ Next, in order (each its own item when started):
     ci-draft-light-run (and the latter's stale "ruleset disabled"). → I2, I5
 13. e2e `retries` 2 → 0 after the counting week; `trace: retain-on-failure`. → I5
 14. Declared-race rows → Node invariant with parity reference, or a product fix; from 3's pin
-    list. → I5 Today: the detector finds 14, plus 2 it does not see. #614 took 2 off the list
-    (mechanism: work queued at `exit()`): node-file COI `next-tick-exit-in-tick`, parity row 18
-    under `node -e`. Left: 4 with a different rifty mechanism (`nodeFileRacy.fatal-with-queued-timer`,
-    isolate pool-faults timeout|memory, git read-failure A|B, workbench install-stamp
-    absent|pending), 2 where Node itself varies (`nodeRaces` in file-signal-too-late). The other 10
-    are static value lists, not races.
+    list. → I5 Done before: #614 (work queued at `exit()`: node-file COI `next-tick-exit-in-tick`,
+    parity row 18 under `node -e`), `t3/fatal-queued-timer` (`nodeFileRacy.fatal-with-queued-timer`,
+    product fix: a dying process runs no due timer), #635 (`nodeFileRacy` gone). #637: git
+    read-failure and workbench install-stamp assert the determined value; file-signal-too-late
+    `sibling-*` and COI `worker-error-terminate-race`/`-thread-listeners` assert Node's invariant on
+    live Node and rifty, rifty pinned; stream `RACES` keep Node's variance, rifty pinned
+    (`write-close`/`win-4` by call order, `read-vs-timer` by its loop-phase gap); `destroy-timers`
+    gone (FIFO timers). Today the detector finds 11: isolate pool-faults timeout|memory (#633), the
+    one race left, and 10 static value lists, not races (`toolchain-build/test-oracles-race-value-sets`).
 15. Count-based perf rows proven by mutation (#397 O(N²) relay must red); only then
     wall-clock thresholds (`opfs-parallel-drain`, `child-fs`) leave the blocking
     gate for a trend lane (PB-6, `perf/reference/speed-benchmarks.md`). → I2
@@ -153,7 +171,9 @@ Product bugs load reveals (R5), owned in their areas → I2:
 - `playground/vite-build-rolldown-wasi-hang` (C4, 5 jobs; new)
 - ~~`runtime-js/captured-rejection-push-row-timing-flake`~~ (node-events-rows, 4 jobs): fixed, #553 — the row's
   print timer raced the late `unhandledRejection`; the class's other rows: `runtime-js/node-eval-unhandled-rejection-timing`
-- `runtime-js/worker-natural-exit-message-lost` (C7)
+- ~~`runtime-js/worker-natural-exit-message-lost`~~ (C7): fixed, #649 (`t3/worker-error-before-exit`) — the Worker's
+  exit message beat the control port and the terminal closed it with frames queued; the thread's `'error'` was
+  lost the same way
 - `distribution/isolate-host-unhandled-rejection-lost-to-gc` (async-wasm `.then(throw)` rows; isolated-vm#589,
   declared; user 2026-12-06: split the tests, no fork, no upstream PR — `t3/rejection-rows-hold-promise`)
 - next-tick exit-listener races: `runtime-js/next-tick-order-as-node`,
@@ -188,10 +208,6 @@ image is a lane input; drift = a non-PR class).
   every lane, not one job)? A re-run of the candidate's red job merges nothing — the PR is
   already out of the queue — so `ci:rerun` refuses a `merge_group` run. Until answered, none:
   the PR holds on its incident. — owner: user — the user's answer.
-- Recorded durations go stale unchecked (all LPT lanes, `isolate-host` included): a renamed or
-  split heavy file weighs the mean in the plan, a file grown costly keeps its old weight; the
-  shards unbalance and wall time regresses green. What check, and does it red or report? —
-  owner: agent — before `t3/exit-differential-concurrent` changes exit-differential's cost.
 - Agent-session RAM at 5×: out of scope by the user 2026-12-06; separate tasks.
 - A non-PR red with no removable input and no failing test id (runner lost, OOM, GitHub
   outage: `unclassified`, e.g. #569–#571) — `ci:rerun` refuses it (M7), a hand re-run or an

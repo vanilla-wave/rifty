@@ -60,6 +60,8 @@ callbacks, 0 immediates; main `c2250727d` 2000 callbacks (the chain on microtask
 exit `null` 3/3; PR #468 0, 0, exit 1 (5/5 each). A one-turn completion (tried in PR #468, dropped)
 gave 1 callback.
 
+2026-12-07, seen again in #635: a timer due beside a fatal rejection still runs on every host (node-file `rejection-with-queued-work` pins rifty's `queued`); #635's ending-process timer gate does not reach it — the rejection's fatal begins on a later turn.
+
 ## Options
 
 - **Rejection fence** (the only order-true route found): run each Node
@@ -100,7 +102,9 @@ no-COI invocation; `same-realm-child-async-throw-ownership` concerns fallback
 callback exceptions. None owns callback order against Chromium's
 rejection task.
 
-2026-12-07, the #635 review (parity runner, one process, in-process kernel `node -e` vs live Node v24.16.0, merge-base `1f4e313a7`): no parity row holds a rejection inside a timer.
+2026-12-07, the #635 review (parity runner, one process, in-process kernel `node -e` vs live Node v24.16.0, merge-base `1f4e313a7`):
 `setTimeout(() => { Promise.reject(new Error('r')) }, 1); setTimeout(() => out('queued'), 1)` → Node: the
-report, no stdout, exit 1; rifty: `queued`, then the report, exit 1. Named here: the order such a row
-would pin is the one this item owns.
+report, no stdout, exit 1; rifty: `queued`, then the report, exit 1. Re-measured at #637's merge of #635
+(ee06b95b6): rifty equals Node (no `queued`, exit 1). Parity `process/node-eval-context`
+`late-rejection-prints-before-error` holds a rejection inside a timer; no row orders it against
+another queued timer.

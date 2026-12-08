@@ -507,7 +507,7 @@ describe('the core is created after the host installed its globals', () => {
     expect(await created('  installCeilingGlobals();')).toContain(
       'node-streams: this realm has no AbortController when the core is created',
     );
-    expect(await created('  const { webidl } = installBlobGlobals();')).toContain(
+    expect(await created('  const { webidl, blob } = installBlobGlobals();')).toContain(
       'node-streams: this realm has no AbortController when the core is created',
     );
   });

@@ -14,10 +14,12 @@ import { join } from 'node:path';
 // run-vitest-shard.mjs) must together execute its full list, each test once.
 import { fileURLToPath } from 'node:url';
 
-/** Lanes whose shards upload `test-ids-<lane>-<i>` (ci.yml); a report of any other lane is red. */
+/** The node job's lanes (ci.yml `unit-and-conformance`): a PR run reports them too. */
+export const NODE_TEST_ID_LANES = ['node-run', 'node-host-load', 'isolate-host'];
+
+/** Lanes whose shards report test ids (ci.yml artifacts `test-ids-*`); any other lane is red. */
 export const TEST_ID_LANES = [
-  'node-run',
-  'isolate-host',
+  ...NODE_TEST_ID_LANES,
   'browser-unit',
   'no-coi',
   'e2e-heavy',
@@ -26,8 +28,6 @@ export const TEST_ID_LANES = [
   'e2e-hosted',
   'landing',
 ];
-/** The node lanes' sharded jobs: every run with heavy lanes, a PR's included. */
-export const NODE_TEST_ID_LANES = ['node-run', 'isolate-host'];
 
 const sample = (ids) =>
   `${ids.slice(0, 5).join('; ')}${ids.length > 5 ? ` (+${ids.length - 5} more)` : ''}`;
@@ -84,6 +84,88 @@ export function checkTestIds(reports, lanes = TEST_ID_LANES) {
       errors.push(`${lane}: ${lost.length} listed tests executed in no shard: ${sample(lost)}`);
   }
   return errors;
+}
+
+/**
+ * Recorded durations (tools/ci/test-durations.json) against what each lane's shards ran: printed as
+ * notices, never red. Durations only balance shards; membership is checkTestIds'. A duration is one
+ * sample on one VM class (≈ ×1.45 apart), so a threshold on it would be a flaky gate, and a
+ * browser lane's stale record would surface only on the queue candidate (an ejection for a
+ * weight line). Per lane: units with no record (they weigh the mean), records no shard ran
+ * (renamed, split, deleted or moved out of the lane; judged only for a lane whose reports are
+ * complete) and units off their record by a ratio past SHRINK and by 60 s (either way misweighs
+ * the plan). A record or report it cannot read is one more notice, never a throw. Seen as
+ * `::notice::` annotations of the `CI gate` job, run summary page.
+ */
+// About 0.7: between 0.78 (runner-class spread ≈ ×1.28) and 0.64 (no-coi streams-scenario, recorded
+// 428 s, ran 274 s). Growth mirrors it, about ×1.43: between 1.28 and 1/0.64 ≈ 1.56. The 3-class
+// extreme (≈ ×1.45, map 19) can still note a class change. Watched, moved by data.
+const SHRINK = 0.7;
+
+export function durationNotes(reports, readRecord) {
+  try {
+    return judgeDurations(reports, JSON.parse(readRecord()));
+  } catch (error) {
+    return [`recorded durations not judged: ${error instanceof Error ? error.message : error}`];
+  }
+}
+
+function judgeDurations(reports, recorded) {
+  const notes = [];
+  for (const lane of [...new Set(reports.map((r) => r.lane))].sort()) {
+    const rec = recorded[lane];
+    if (!rec) continue;
+    const seconds = Object.assign(
+      {},
+      ...reports.filter((r) => r.lane === lane).map((r) => r.durations ?? {}),
+    );
+    const missing = Object.keys(seconds).filter((u) => !(u in rec));
+    const gone =
+      checkTestIds(reports, [lane]).length > 0
+        ? []
+        : Object.keys(rec).filter((u) => !(u in seconds));
+    const off = (past) =>
+      Object.entries(seconds)
+        .filter(([u, s]) => u in rec && past(s, rec[u]) && Math.abs(s - rec[u]) > 60)
+        .map(([u, s]) => `${u} ${Math.round(s)} s (recorded ${rec[u]})`);
+    const grown = off((s, r) => s > r / SHRINK);
+    const shrunk = off((s, r) => s < r * SHRINK);
+    if (missing.length > 0)
+      notes.push(
+        `${lane}: ${missing.length} units without a recorded duration: ${sample(missing)}`,
+      );
+    if (gone.length > 0)
+      notes.push(`${lane}: ${gone.length} recorded units no shard ran: ${sample(gone)}`);
+    if (grown.length > 0)
+      notes.push(`${lane}: ${grown.length} units past about ×1.43 their record: ${sample(grown)}`);
+    if (shrunk.length > 0)
+      notes.push(
+        `${lane}: ${shrunk.length} units under about 0.7 of their record: ${sample(shrunk)}`,
+      );
+  }
+  if (notes.length > 0)
+    notes.push('refresh: node tools/ci/shard-plan.mjs record <downloaded test-ids-* dir>');
+  return notes;
+}
+
+/** A worker's event loop blocked this long sits within ×1.5 of Vitest 3.2's fixed 60 s RPC timer. */
+export const LOOP_GAP_NOTICE_SECONDS = 40;
+
+/**
+ * Vitest files whose worker's event loop stood still over LOOP_GAP_NOTICE_SECONDS (report
+ * `loopGaps`, tools/ci/vitest-loop-gap.ts), with the shard's CPU: notices, never red. Past 60 s
+ * Vitest itself fails the run with `Timeout calling "onTaskUpdate"` and names no file (trap
+ * vitest-worker-blocked-60s); this names it before then.
+ */
+export function loopGapNotes(reports) {
+  return reports.flatMap((r) =>
+    Object.entries(r.loopGaps ?? {})
+      .filter(([, s]) => s > LOOP_GAP_NOTICE_SECONDS)
+      .map(
+        ([u, s]) =>
+          `${r.lane} ${r.shard}/${r.total}: ${u} blocked its worker's event loop ${s} s (CPU ${r.cpu || 'unknown'}); Vitest's worker RPC fails the run at 60 s (trap vitest-worker-blocked-60s)`,
+      ),
+  );
 }
 
 /**
@@ -180,7 +262,7 @@ export function evaluateGate({
   require('e2e-deploy', deploy, deployExpected);
   require('browser-unit-chromium', browserUnit, browserExpected);
   require('no-coi-chromium', noCoi, browserExpected);
-  // every lane that had to run ran its full list: a PR's node shards, or every lane
+  // every lane that had to run ran its full list: a PR's node lanes, or every lane
   if (heavyExpected === 'success')
     errors.push(
       ...checkTestIds(testIds, browserExpected === 'success' ? TEST_ID_LANES : NODE_TEST_ID_LANES),
@@ -199,6 +281,9 @@ function main() {
   const event = process.env.EVENT ?? '';
   const proof = process.env.PROOF ?? '';
   process.stdout.write(`${expectation(event, proof, process.env.CODE ?? '')}\n`);
+  const testIds = readTestIds(process.env.TEST_IDS_DIR ?? 'test-ids');
+  const readRecord = () =>
+    readFileSync(new URL('../ci/test-durations.json', import.meta.url), 'utf8');
   const errors = evaluateGate({
     event,
     code: process.env.CODE ?? '',
@@ -211,8 +296,10 @@ function main() {
     browserUnit: process.env.BROWSER_UNIT_RESULT ?? '',
     noCoi: process.env.NO_COI_RESULT ?? '',
     proof,
-    testIds: readTestIds(process.env.TEST_IDS_DIR ?? 'test-ids'),
+    testIds,
   });
+  for (const note of [...loopGapNotes(testIds), ...durationNotes(testIds, readRecord)])
+    process.stdout.write(`::notice::${note}\n`);
   for (const error of errors) process.stdout.write(`::error::${error}\n`);
   if (errors.length > 0) process.exit(1);
 }

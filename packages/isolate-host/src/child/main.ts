@@ -366,6 +366,11 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
       },
       // Settles once the guest ran the callback: an interval re-arms only then (ADR-0558).
       fire: (timer) => guestFire.ref?.apply(undefined, [timer]),
+      // Its own memory outside the heap (ADR-0590): a certain culprit, as its heap limit is.
+      exhausted: () => {
+        if (state.stateWork === undefined) state.report(KIND.memory, new Uint8Array(0));
+        else state.refuse(state.stateWork);
+      },
     });
     closeBridge = bridge.close;
     if (state.reported) closeBridge();

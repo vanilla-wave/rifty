@@ -1,0 +1,2 @@
+- `URL`/`URLSearchParams` are Node v24.16.0's `internal/url` over a wasm build of Node's `deps/ada` (ADR-0590), installed before the runtime loads: Node's parsing, IDNA, setters, errors; `require('url').URL === URL`. The engine starts at the first parse (its module raw-deflated, inflated by the guest's zlib.wasm). `URL.createObjectURL` throws `NotImplementedError`.
+- New host function `exhausted()` (`HostFunctions`, `createHostBridge`): the URL engine's wasm memory ran out (or its module could not be built); an embedder ends the run as out of memory.

@@ -23,6 +23,8 @@ class Custom extends Error {
 }
 const kinds = {
   'top-level': () => { throw new Error('boom'); },
+  'post-then-exit': () => { parentPort.postMessage('m1'); parentPort.postMessage('m2'); process.exit(3); },
+  'post-then-end': () => { parentPort.postMessage('m1'); },
   'type-error': () => { throw new TypeError('bad type'); },
   custom: () => { throw new Custom('custom boom'); },
   string: () => { throw 'just a string'; },
@@ -177,6 +179,35 @@ const row = (name: string, kinds: readonly string[], extra = false) => ({
 
 export const workerErrorPrograms: readonly NodeFileProgram[] = [
   row('worker-error-paths', ['top-level', 'timer', 'next-tick', 'reject', 'reject-value']),
+  // A thread's messages reach its parent before 'exit', its exit() too (#649: the kernel closed the
+  // control port on the Worker's exit message, frames still queued).
+  row('worker-messages-before-exit', ['post-then-exit', 'post-then-end']),
+  // The same kernel handle carries a forked child's IPC: its sends reach the parent before 'exit'
+  // (Node v24.16.0: 40 of 40 per mode, #649).
+  {
+    name: 'child-messages-before-exit',
+    files: {
+      'main.js': `const { fork } = require('node:child_process');
+const path = require('node:path');
+const modes = ['exit', 'disconnect', 'end'];
+const run = (i) => {
+  const mode = modes[i];
+  if (mode === undefined) return;
+  const child = fork(path.join(__dirname, 'child.js'), [mode], { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+  child.on('message', (m) => console.log(mode, 'message', m));
+  child.on('exit', (code) => console.log(mode, 'exit', code));
+  child.on('close', () => run(i + 1));
+};
+run(0);
+`,
+      'child.js': `process.send('m1');
+process.send('m2');
+if (process.argv[2] === 'exit') process.exit(3);
+if (process.argv[2] === 'disconnect') process.disconnect();
+`,
+    },
+    argv: ['main.js'],
+  },
   // Pinned: the cyclic cause arrives as Node's (a null-prototype object with `[inspect.custom]`),
   // but rifty's `util.inspect` reads no custom hook — `{}` (compat isolate-host.md `util.inspect.custom` ❌).
   row('worker-error-errors', ['type-error', 'custom', 'wasm', 'uncloneable-prop', 'cause-cycle']),

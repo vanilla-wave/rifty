@@ -96,6 +96,9 @@ async function isolate(memoryLimit) {
   const { functions, timeOrigin, close } = createHostBridge({
     write: () => {},
     fire: (id) => guest.fire.apply(undefined, [id]),
+    exhausted: () => {
+      throw new Error('measure-snapshot: guest memory exhausted');
+    },
   });
   const iso = new ivm.Isolate({ memoryLimit });
   const context = await iso.createContext();

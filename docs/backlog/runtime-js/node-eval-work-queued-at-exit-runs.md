@@ -83,6 +83,12 @@ the parent on the frame); the isolate (one thread; above), `-p` with a promise v
 (the print awaits a snapshot turn), and the fatal paths (an uncaught throw or rejection: not blocked here;
 `node-eval-queued-exit-overrides-pending-fatal`, node-file `fatal-with-queued-timer`).
 
+2026-12-07 (`t3/fatal-queued-timer`): rifty's timer dispatchers are closed. `setTimeout`/`setInterval`'s host
+callback runs nothing once the process is ending (`isActiveProcessExiting()`: `exit()`, a fatal; Node's
+`listOnTimeout`), so a timer due beside `exit()` or armed by an `'exit'` listener runs nothing on every host:
+no-COI rows `ripe-timer`/`exit-listener-timer` = Node, isolate corpus `throw-in-timer-queued-exit-zero`, sandbox
+`a timer due beside an exit() never runs`. Left here: V8 microtasks (above) and `fs-streams.ts`'s `queueMicrotask`.
+
 Also left (#614 review, 2026-12-07): in a kernel child that has ever created a nested Worker (a
 `worker_threads` thread, an async `child_process` child; `execSync` does not count — the parent creates its
 child), `process.exit()` unwinds as before and work queued before it may still run (`hasSpawnedWorker()`:

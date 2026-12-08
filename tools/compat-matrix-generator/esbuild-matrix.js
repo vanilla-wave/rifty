@@ -14,7 +14,7 @@ function buildEsbuildMatrix(verified) {
       [
         'COI upstream source / range admission',
         '✅',
-        'Complete upstream tarball bytes retained; one thin name/types/bin facade, selected version unchanged. Other resolved versions are admitted without a verified-version allowlist.',
+        'Complete upstream tarball bytes retained; one thin name/types/bin facade, selected version unchanged. Other resolved versions are admitted without a verified-version allowlist. An npm-written lock replays its own esbuild pin, as `npm ci` does (ADR-0361); a pin whose esbuild-wasm version is not published fails by name.',
       ],
       [
         'COI async API and lifecycle',
@@ -29,16 +29,17 @@ function buildEsbuildMatrix(verified) {
       [
         'COI Sync family',
         '⚠️',
-        'Named NotImplementedError on both upstream routes: worker_threads.workerData.structuredClone or child_process.execFileSync. Stock startup can hit this capability gap before option validation; real Sync execution is not implemented.',
+        'Named NotImplementedError on both upstream routes: worker_threads.Worker.transferList.MessagePort (esbuild lists its port in the Worker transferList; until 2026-12-08 worker_threads.workerData.structuredClone) or child_process.execFileSync. Stock startup can hit this capability gap before option validation; real Sync execution is not implemented.',
       ],
       [
         'No-COI upstream Node client',
         '⚠️',
-        'Transform/build and fresh invocation parity are browser-proven at 0.28.0. Ranges admitting 0.28.0 retain that version; incompatible requests or pins fail by name with no-COI, never silently downpin. The generated client and its former D4 gates are absent from this execution path.',
+        'Transform/build and fresh invocation parity are browser-proven at 0.28.0. Ranges admitting 0.28.0 install that version. Requests not admitting 0.28.0, and rifty-written COI locks pinning another version, fail by name with no-COI. An npm-written lock pinning another version in range is installed as 0.28.0: the substitution line is printed and the rewritten lock pins 0.28.0 (declared ceiling, `docs/backlog/npm-client/no-coi-fixed-twin-replaces-lock-pin.md`). The generated client and its former D4 gates are absent from this execution path.',
       ],
     ],
     tests: [
       '`tests/integration/esbuild-declarations.test.ts`',
+      '`packages/npm-client/src/installer-npm-lock-trigger-pin.contract.test.ts`',
       '`tests/browser-unit/esbuild-upstream-twin.spec.ts`',
       '`tests/browser-unit/esbuild-upstream-host.spec.ts`',
       '`tests/browser-unit/esbuild-vite-contract.spec.ts`',

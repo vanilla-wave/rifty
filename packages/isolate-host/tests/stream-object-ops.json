@@ -1,75 +1,11 @@
 {
-  "predicates process.stdout": {
-    "node": "false,true,false,false",
-    "here": ",true,false,false"
-  },
-  "pipelineInto process.stdout": {
-    "node": "",
-    "here": "throws uncaught, unsettled [uncaught TypeError]"
-  },
-  "pipeFrom process.stdout": {
-    "node": "sink finished",
-    "here": "threw TypeError"
-  },
-  "addAbortSignal process.stdout": {
-    "node": "same=true [error ABORT_ERR; close]",
-    "here": "same=true [uncaught TypeError]"
-  },
   "writableToWeb process.stdout": {
     "node": "[object WritableStream]",
     "here": "threw NotImplementedError isolate-host.WritableStream"
   },
   "readableToWeb process.stdout": {
     "node": "[object ReadableStream]",
-    "here": "threw ERR_INVALID_ARG_TYPE"
-  },
-  "compose process.stdout": {
-    "node": "same=true readable=false writable=true true/false",
-    "here": "same=false readable=false writable=true true/false"
-  },
-  "composeEnd process.stdout": {
-    "node": "same",
-    "here": "cb TypeError [error TypeError]"
-  },
-  "from process.stdout": {
-    "node": "same=true readable=false writable=true true/false",
-    "here": "same=false readable=false writable=true true/false"
-  },
-  "composeIntoEnd process.stdout": {
-    "node": "",
-    "here": "throws uncaught, unsettled [uncaught TypeError]"
-  },
-  "fromEnd process.stdout": {
-    "node": "same",
-    "here": "cb TypeError [error TypeError]"
-  },
-  "pairRead process.stdout": {
-    "node": "ended \"\" [uncaught ABORT_ERR; error ABORT_ERR]",
-    "here": "ended \"\" [error ABORT_ERR; uncaught ABORT_ERR]"
-  },
-  "forAwait process.stdout": {
-    "node": "ended \"\" [error ABORT_ERR]",
-    "here": "threw TypeError"
-  },
-  "readableFrom process.stdout": {
-    "node": "ended \"\"",
-    "here": "threw ERR_INVALID_ARG_TYPE"
-  },
-  "predicates process.stderr": {
-    "node": "false,true,false,false",
-    "here": ",true,false,false"
-  },
-  "pipelineInto process.stderr": {
-    "node": "cb undefined",
-    "here": "throws uncaught, unsettled [uncaught TypeError]"
-  },
-  "pipeFrom process.stderr": {
-    "node": "sink finished",
-    "here": "threw TypeError"
-  },
-  "addAbortSignal process.stderr": {
-    "node": "same=true [error ABORT_ERR; close]",
-    "here": "same=true [uncaught TypeError]"
+    "here": "threw NotImplementedError isolate-host.ReadableStream"
   },
   "writableToWeb process.stderr": {
     "node": "[object WritableStream]",
@@ -77,39 +13,7 @@
   },
   "readableToWeb process.stderr": {
     "node": "[object ReadableStream]",
-    "here": "threw ERR_INVALID_ARG_TYPE"
-  },
-  "compose process.stderr": {
-    "node": "same=true readable=false writable=true true/false",
-    "here": "same=false readable=false writable=true true/false"
-  },
-  "composeEnd process.stderr": {
-    "node": "same",
-    "here": "cb TypeError [error TypeError]"
-  },
-  "from process.stderr": {
-    "node": "same=true readable=false writable=true true/false",
-    "here": "same=false readable=false writable=true true/false"
-  },
-  "composeIntoEnd process.stderr": {
-    "node": "cb null",
-    "here": "throws uncaught, unsettled [uncaught TypeError]"
-  },
-  "fromEnd process.stderr": {
-    "node": "same",
-    "here": "cb TypeError [error TypeError]"
-  },
-  "pairRead process.stderr": {
-    "node": "ended \"\" [uncaught ABORT_ERR; error ABORT_ERR]",
-    "here": "ended \"\" [error ABORT_ERR; uncaught ABORT_ERR]"
-  },
-  "forAwait process.stderr": {
-    "node": "ended \"\" [error ABORT_ERR]",
-    "here": "threw TypeError"
-  },
-  "readableFrom process.stderr": {
-    "node": "ended \"\"",
-    "here": "threw ERR_INVALID_ARG_TYPE"
+    "here": "threw NotImplementedError isolate-host.ReadableStream"
   },
   "predicates process.stdin": {
     "node": "true,false,false,false",

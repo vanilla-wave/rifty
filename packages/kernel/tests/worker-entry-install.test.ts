@@ -4,6 +4,10 @@ import { installWorkerEntry } from '../src/worker-entry.ts';
 class StubWorkerTarget {
   readonly listeners: EventListener[] = [];
 
+  postMessage(): void {}
+
+  close(): void {}
+
   addEventListener(type: string, listener: EventListener): void {
     if (type === 'message') this.listeners.push(listener);
   }

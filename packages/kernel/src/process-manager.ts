@@ -27,6 +27,7 @@ import { type SpawnWorkerSpec, spawnKernelWorker } from './spawn-worker.ts';
 import type { WorkerStdioPorts } from './worker-entry.ts';
 import { bindPortAsWritable } from './worker-stdin-writer.ts';
 import {
+  type WorkerOutputTargets,
   type WorkerStdioOutputReceiver,
   abandonWorkerOutput,
   bindWorkerStdioOutputReceiver,
@@ -115,9 +116,8 @@ export interface WorkerProcessHandle extends ProcessHandleBase {
   /**
    * Send an IPC message to the worker child (ADR-0045). Returns `false`
    * after `disconnect()` or worker exit (matches Node's `subprocess.send`
-   * behaviour); `true` when the message is posted. Structured-clone
-   * failures surface asynchronously as `'messageerror'` on the handle —
-   * they do NOT downgrade the return value to `false`.
+   * behaviour); `true` when the message is posted. A clone failure (a
+   * `DataCloneError`, a guest getter's throw) throws here, the port open.
    */
   send(message: unknown): boolean;
   /** Deliver a live terminal grid update over the physical control plane. */
@@ -751,6 +751,8 @@ export class ProcessManager {
           }
           if (frame.kind === 'control:stdio-order') {
             this.#outputReceiver.acceptOrderFrame(frame);
+          } else if (frame.kind === 'control:sealed') {
+            this.#outputReceiver.acceptControlSeal(frame);
           } else if (frame.kind === 'ipc:message') {
             if (this.#ipcDisconnected) return;
             this.emit('message', frame.payload);
@@ -827,55 +829,37 @@ export class ProcessManager {
       }
       send(message: unknown): boolean {
         // Node's `subprocess.send` returns `false` once the channel is closed.
-        // Structured-clone failures bubble out as 'messageerror' on the worker
-        // side, not via this return value.
         if (this.#ipcDisconnected || this.exitCode !== null || this.signalCode !== null) {
           return false;
         }
-        try {
-          const frame: IpcFrame = { kind: 'ipc:message', payload: message };
-          ports.ipc.postMessage(frame);
-          return true;
-        } catch {
-          // postMessage throws synchronously if the port was disentangled
-          // (peer closed it). Treat as disconnect, return a stable `false`.
-          this._closeControl();
-          return false;
-        }
+        // HTML: postMessage throws only while cloning (DataCloneError, a guest getter); a closed
+        // peer drops the message. The throw is the caller's, the port stays open (Node).
+        ports.ipc.postMessage({ kind: 'ipc:message', payload: message } satisfies IpcFrame);
+        return true;
       }
       resize(cols: number, rows: number): boolean {
         if (this.#controlClosed || this.exitCode !== null || this.signalCode !== null) {
           return false;
         }
-        const frame: IpcFrame = {
+        // Kernel-built frames clone; a closed peer drops them (HTML), so no throw to handle.
+        ports.ipc.postMessage({
           kind: 'ipc:tty-resize',
           cols: ttyDimension(cols, 'cols'),
           rows: ttyDimension(rows, 'rows'),
-        };
-        try {
-          ports.ipc.postMessage(frame);
-          return true;
-        } catch {
-          this._closeControl();
-          return false;
-        }
+        } satisfies IpcFrame);
+        return true;
       }
       controlKill(targetPid: number, signal: string, cascade: boolean): boolean {
         if (this.#controlClosed || this.exitCode !== null || this.signalCode !== null) {
           return false;
         }
-        try {
-          ports.ipc.postMessage({
-            kind: 'control:kill-tree',
-            pid: targetPid,
-            signal,
-            cascade,
-          } satisfies IpcFrame);
-          return true;
-        } catch {
-          this._closeControl();
-          return false;
-        }
+        ports.ipc.postMessage({
+          kind: 'control:kill-tree',
+          pid: targetPid,
+          signal,
+          cascade,
+        } satisfies IpcFrame);
+        return true;
       }
       onListeningControl(listener: (control: ProcessListeningControl) => void): () => void {
         this.on('control:listening', listener as (...args: unknown[]) => void);
@@ -883,23 +867,14 @@ export class ProcessManager {
       }
       disconnect(): void {
         if (this.#ipcDisconnected) return;
-        try {
-          const frame: IpcFrame = { kind: 'ipc:disconnect' };
-          ports.ipc.postMessage(frame);
-        } catch {
-          /* peer may have closed already */
-        }
+        ports.ipc.postMessage({ kind: 'ipc:disconnect' } satisfies IpcFrame);
         this._disconnectIpc();
       }
       kill(signal = 'SIGTERM'): boolean {
         if (signal === 'SIGUSR2') {
           if (!manager.isLive(record)) return false;
-          try {
-            ports.ipc.postMessage({ kind: 'control:signal', signal } satisfies IpcFrame);
-            return true;
-          } catch {
-            return manager.killRecordTree(record, signal);
-          }
+          ports.ipc.postMessage({ kind: 'control:signal', signal } satisfies IpcFrame);
+          return true;
         }
         return manager.killRecordTree(record, signal);
       }
@@ -1036,12 +1011,12 @@ export class ProcessManager {
           return;
         }
         if (!(cut instanceof Promise)) {
-          this._applyOutputTargets(cut.stdout, cut.stderr);
+          this._applyOutputTargets(cut);
           return;
         }
         void cut.then(
-          ({ stdout, stderr }) => {
-            this._applyOutputTargets(stdout, stderr);
+          (targets) => {
+            this._applyOutputTargets(targets);
           },
           (error: unknown) => {
             const failure = error instanceof Error ? error : new Error(String(error));
@@ -1049,11 +1024,11 @@ export class ProcessManager {
           },
         );
       }
-      _applyOutputTargets(stdout: number, stderr: number): void {
+      _applyOutputTargets(targets: WorkerOutputTargets): void {
         if (!manager.isLive(record) || this.#terminalFinishing || this.#terminalAbandoned) {
           return;
         }
-        this.#outputReceiver.cut({ stdout, stderr });
+        this.#outputReceiver.cut(targets);
       }
       _abandonTerminal(): void {
         if (!manager.isLive(record) || this.#terminalFinishing) {

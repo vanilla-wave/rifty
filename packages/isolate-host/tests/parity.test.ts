@@ -64,7 +64,6 @@ describe('declared gaps and their workarounds (compat ⚠️)', () => {
  * the isolate host fails loudly with an error the model can act on.
  */
 const CEILINGS: readonly { readonly api: string; readonly code: string }[] = [
-  { api: 'URL', code: "console.log(new URL('https://a.b/c?d=1').searchParams.get('d'))" },
   { api: 'structuredClone', code: 'console.log(structuredClone({ a: [1] }))' },
 ];
 
@@ -97,8 +96,6 @@ describe('declared ceilings fail loudly (I1 ceilings, scenario step 4)', () => {
 
   it('every global and member of the closed ceiling list (ADR-0557 §5) throws its named gap', async () => {
     const globals = [
-      'URL',
-      'URLSearchParams',
       'structuredClone',
       'ReadableStream',
       'WritableStream',
@@ -289,8 +286,8 @@ describe('timer delays Node clamps to 1 ms (2^31 and above, negative, NaN)', () 
 describe('declared: an exit() already queued overrides a pending fatal', () => {
   // `backlog/runtime-js/node-eval-queued-exit-overrides-pending-fatal`: Node
   // exits 1 with the report; a runtime fix turns these red until promoted.
+  // A timer's `exit(0)` no longer: corpus `throw-in-timer-queued-exit-zero`.
   for (const code of [
-    "setTimeout(() => { throw new Error('x') }); setTimeout(() => process.exit(0))",
     "setTimeout(() => { queueMicrotask(() => process.exit(0)); throw new Error('x') })",
     "Promise.reject(new Error('x')); setTimeout(() => process.exit(0))",
   ]) {

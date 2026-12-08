@@ -5,11 +5,20 @@ import {
   NODE_TEST_ID_LANES,
   TEST_ID_LANES,
   checkTestIds,
+  durationNotes,
   evaluateGate,
   expectation,
+  loopGapNotes,
 } from './ci-gate.mjs';
 
-type Report = { lane: string; shard: number; total: number; listed: string[]; executed: string[] };
+type Report = {
+  lane: string;
+  shard: number;
+  total: number;
+  listed: string[];
+  executed: string[];
+  durations?: Record<string, number>;
+};
 
 /** Every lane in two shards over [a, b, c]: a+b in shard 1, c in shard 2. */
 function complete(): Report[] {
@@ -132,7 +141,7 @@ describe('CI gate reducer', () => {
     browserUnit: 'skipped',
     noCoi: 'skipped',
   };
-  // a PR run's node shards (`run`, isolate-host) report; browser lanes upload none
+  // a PR run's node lanes report (`run`, isolate-host, host-load); browser lanes upload none
   const prIds = complete().filter((r) => (NODE_TEST_ID_LANES as string[]).includes(r.lane));
   const pr = { event: 'pull_request', ...browserSkipped, testIds: prIds };
 
@@ -158,6 +167,13 @@ describe('CI gate reducer', () => {
     const errors = gate({ ...pr, testIds: lost });
     expect(errors.some((e: string) => e.startsWith('node-run:'))).toBe(true);
     expect(errors.some((e: string) => /^(e2e|browser-unit|no-coi|landing)/u.test(e))).toBe(false);
+  });
+
+  it('fails a PR run whose host-load step did not report (skipped, crashed or ran zero files)', () => {
+    const errors = gate({ ...pr, testIds: prIds.filter((r) => r.lane !== 'node-host-load') });
+    expect(errors).toEqual([
+      'node-host-load: no test-ids report — a shard never ran or did not upload',
+    ]);
   });
 
   it('fails a PR run whose isolate-host shard is missing, empty or lost a file', () => {
@@ -305,10 +321,15 @@ describe('CI gate reducer', () => {
   });
 
   // Exhaustive: the gate is green only for the verdicts each event may rest on (ADR-0588).
-  it("is green only for its event's full lane set, a docs-only scope or a proven push", () => {
+  // physical: ≈ 972 000 reducer calls, ≤ 7.1 s on EPYC 7763 (CI, 14 jobs since #631 with and
+  // without the yield; 2.8 s locally); Xeon 8370C 4.2 s and 9.0 s (run 47844410634, the sample
+  // max): margin 2.2×. A macrotask turn per 243 lane rows: a sync loop never lets the row's timer fire
+  // (Vitest arms it after the body's sync prefix), so the bound guards the loop's total, not one
+  // hanging reducer call.
+  it("is green only for its event's full lane set, a docs-only scope or a proven push", async () => {
     const results = ['success', 'failure', 'cancelled', 'skipped', ''];
     // The reducer reads a lane by equality with 'success'/'skipped': 'failure' and '' are
-    // 'cancelled''s class there (3^5 lane rows, not 5^5: the run stays under a second).
+    // 'cancelled''s class there (3^5 lane rows, not 5^5).
     const laneResults = ['success', 'cancelled', 'skipped'];
     const testIds = complete();
     const lanes = ['unit', 'e2e', 'deploy', 'browserUnit', 'noCoi'] as const;
@@ -320,6 +341,7 @@ describe('CI gate reducer', () => {
             for (const lint of results)
               for (const build of results)
                 for (let n = 0; n < laneResults.length ** lanes.length; n++) {
+                  if (n === 0) await new Promise<void>((resolve) => setImmediate(resolve));
                   const heavy = lanes.map(
                     (_, i) =>
                       laneResults[Math.floor(n / laneResults.length ** i) % laneResults.length],
@@ -359,7 +381,7 @@ describe('CI gate reducer', () => {
                 }
     // code true: PR, merge_group, push, unknown event + the proven push; code false: four events
     expect(greens).toBe(9);
-  });
+  }, 20_000);
 
   // Build job (ADR-0323 correction 2026-12-06b): heavy lanes do not wait on it; the deploy
   // lane consumes its playground-dist and does. Red, cancelled or absent build → red gate.
@@ -448,5 +470,143 @@ describe('CI gate reducer', () => {
     expect(gate({ testIds: [] }).length).toBeGreaterThan(0);
     // classifier died: heavy lanes fail open and run — completeness still binds.
     expect(gate({ code: '', changeScope: 'failure', testIds: [] }).length).toBeGreaterThan(1);
+  });
+});
+
+describe('recorded durations against the units a lane ran (notices, never red)', () => {
+  /** One lane in two shards over units a, b (each with its measured seconds). */
+  const lane = (seconds: Record<string, number>): Report[] => {
+    const listed = ['a', 'b'];
+    return [
+      {
+        lane: 'isolate-host',
+        shard: 1,
+        total: 2,
+        listed,
+        executed: ['a'],
+        durations: { a: seconds.a ?? 0 },
+      },
+      {
+        lane: 'isolate-host',
+        shard: 2,
+        total: 2,
+        listed,
+        executed: ['b'],
+        durations: { b: seconds.b ?? 0 },
+      },
+    ];
+  };
+  const REFRESH = 'refresh: node tools/ci/shard-plan.mjs record <downloaded test-ids-* dir>';
+
+  it('notes nothing when the record matches what ran; a lane without a record is not judged', () => {
+    expect(
+      durationNotes(lane({ a: 1, b: 2 }), () => JSON.stringify({ 'isolate-host': { a: 1, b: 2 } })),
+    ).toEqual([]);
+    expect(durationNotes(lane({ a: 1, b: 2 }), () => JSON.stringify({}))).toEqual([]);
+  });
+
+  it('notes units without a record, records no shard ran, and units past about ×1.43 and 60 s', () => {
+    expect(
+      durationNotes(lane({ a: 1, b: 200 }), () =>
+        JSON.stringify({ 'isolate-host': { b: 90, gone: 700 } }),
+      ),
+    ).toEqual([
+      'isolate-host: 1 units without a recorded duration: a',
+      'isolate-host: 1 recorded units no shard ran: gone',
+      'isolate-host: 1 units past about ×1.43 their record: b 200 s (recorded 90)',
+      REFRESH,
+    ]);
+    const growth = (b: number, recorded: number) =>
+      durationNotes(lane({ a: 1, b }), () =>
+        JSON.stringify({ 'isolate-host': { a: 1, b: recorded } }),
+      );
+    // ratio: 1428 s is under 1000 / 0.7 (1428.6), 1429 s past it
+    expect(growth(1428, 1000)).toEqual([]);
+    expect(growth(1429, 1000)).toEqual([
+      'isolate-host: 1 units past about ×1.43 their record: b 1429 s (recorded 1000)',
+      REFRESH,
+    ]);
+    // 60 s floor: 160 s is past 100 / 0.7 but exactly 60 s off, 161 s is 61 s off
+    expect(growth(160, 100)).toEqual([]);
+    expect(growth(161, 100)).toEqual([
+      'isolate-host: 1 units past about ×1.43 their record: b 161 s (recorded 100)',
+      REFRESH,
+    ]);
+  });
+
+  it('notes units under about 0.7 of their record and 60 s below it', () => {
+    const shrink = (b: number, recorded: number) =>
+      durationNotes(lane({ a: 1, b }), () =>
+        JSON.stringify({ 'isolate-host': { a: 1, b: recorded } }),
+      );
+    // the motivating case: streams-scenario recorded 428 s, ran 274 s (0.64)
+    expect(shrink(274, 428)).toEqual([
+      'isolate-host: 1 units under about 0.7 of their record: b 274 s (recorded 428)',
+      REFRESH,
+    ]);
+    // ratio: exactly 0.7 is not under it
+    expect(shrink(700, 1000)).toEqual([]);
+    expect(shrink(699, 1000)).toEqual([
+      'isolate-host: 1 units under about 0.7 of their record: b 699 s (recorded 1000)',
+      REFRESH,
+    ]);
+    // 60 s floor: 90 s is under 0.7 × 150 but exactly 60 s off, 89 s is 61 s off
+    expect(shrink(90, 150)).toEqual([]);
+    expect(shrink(89, 150)).toEqual([
+      'isolate-host: 1 units under about 0.7 of their record: b 89 s (recorded 150)',
+      REFRESH,
+    ]);
+  });
+
+  it('judges no record "not run" for a lane with a missing shard (checkTestIds reds that)', () => {
+    const one = lane({ a: 1, b: 2 }).slice(0, 1);
+    expect(durationNotes(one, () => JSON.stringify({ 'isolate-host': { a: 1, b: 2 } }))).toEqual(
+      [],
+    );
+    expect(checkTestIds(one, ['isolate-host']).length).toBeGreaterThan(0);
+  });
+
+  it("a record it cannot read is one notice, not a throw (the gate stays the reducer's)", () => {
+    const ran = lane({ a: 1, b: 2 });
+    expect(durationNotes(ran, () => '{')).toEqual([
+      expect.stringMatching(/^recorded durations not judged: /),
+    ]);
+    expect(durationNotes(ran, () => JSON.stringify({ 'isolate-host': true }))).toEqual([
+      expect.stringMatching(/^recorded durations not judged: /),
+    ]);
+    const absent = () => {
+      throw new Error('ENOENT: test-durations.json');
+    };
+    expect(durationNotes(ran, absent)).toEqual([
+      'recorded durations not judged: ENOENT: test-durations.json',
+    ]);
+  });
+});
+
+describe('loopGapNotes (vitest-loop-gap.ts: a worker blocked near the 60 s RPC timer)', () => {
+  const shard = (loopGaps: Record<string, number> | undefined, cpu?: string) => ({
+    lane: 'node-run',
+    shard: 1,
+    total: 2,
+    listed: [],
+    executed: [],
+    loopGaps,
+    cpu,
+  });
+
+  it('names each file over 40 s with its seconds and the shard CPU; none at or under', () => {
+    expect(
+      loopGapNotes([
+        shard(
+          { '[unit] › a.test.ts': 40, '[unit] › b.test.ts': 41.25 },
+          'AMD EPYC 7763 64-Core Processor',
+        ),
+        shard(undefined),
+        shard({ '[unit] › c.test.ts': 66 }),
+      ]),
+    ).toEqual([
+      "node-run 1/2: [unit] › b.test.ts blocked its worker's event loop 41.25 s (CPU AMD EPYC 7763 64-Core Processor); Vitest's worker RPC fails the run at 60 s (trap vitest-worker-blocked-60s)",
+      "node-run 1/2: [unit] › c.test.ts blocked its worker's event loop 66 s (CPU unknown); Vitest's worker RPC fails the run at 60 s (trap vitest-worker-blocked-60s)",
+    ]);
   });
 });

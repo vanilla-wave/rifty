@@ -47,3 +47,8 @@ the realm cannot tell that from stdin delivered only asynchronously — a no-COI
 `SameRealmStdinPipe`, a REPL worker's `pushStdin` — there the guest silently misses what the parent writes to
 `child.stdin`, as on main (Node reads it). An end-of-input signal (this item's fix) lets `wasi.ts` `NO_SYNC_STDIN` go: no stdin → EOF from
 the source, async-only stdin → the loud gap.
+
+2026-12-07 (isolate stdout/stderr made the core's own streams): this item owns what stays of the members exception
+(8b README §Decisions; `isolate-guest/src/guest/stream-members.ts`: stdin's `readable`) and its four `stream-lifecycle`
+hang pins (`owner`: the guest cleared `readable`, then read or finished a `compose`/`Duplex.from` over stdin). A stdin that
+is the core's `Readable` with an input source (empty in `exec`) deletes both.

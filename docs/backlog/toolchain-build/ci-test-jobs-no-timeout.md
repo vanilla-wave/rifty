@@ -28,7 +28,12 @@ Facts (2026-12-07, main + PR t3/isolate-host-url-legacy-bound):
   worker `wire.ts:46` among them; the product pool's workers, `src/pool.ts:219–220`) — lacks it and is not killed by that step. On `ubuntu-24.04` GitHub-hosted runners the VM is
   discarded after the job (GitHub docs), which ends it.
 
-Not measured: a hang observed in CI; the merge queue's own limit on a candidate's checks.
+Steps bounded so far (no job is): `CI gate` «Download executed test ids», 5 min — first bounded
+on a hang seen in CI (the action held 175 s after its download finished, job 146723191374; a trip
+is the artifact service, not the PR); `unit-and-conformance` host-load step, 10 min; `e2e-chromium`
+packed step, 28 min (≥2× its ~820 s on EPYC 7763).
+
+Not measured: a test-file hang observed in CI; the merge queue's own limit on a candidate's checks.
 
 ## Question
 
@@ -40,7 +45,7 @@ What bounds a CI test job today, end to end — and what should?
   `tools/ci/test-durations.json`, the slowest CPU class EPYC 7763), at what margin?
 - Does a self-hosted runner, if ever used, need children that keep `RUNNER_TRACKING_ID`?
 
-Not designed here. Another branch edits `ci.yml` (2026-12-07); this item changes nothing there.
+Not designed here: the rest stays open.
 
 Dedup: no match in `docs/backlog`, the `ci-throughput-5x` map, `traps.md`, ADR §Declined concepts
 (grep `timeout-minutes`, `RUNNER_TRACKING_ID`, `orphan`, 2026-12-07).

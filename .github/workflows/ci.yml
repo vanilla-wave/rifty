@@ -70,7 +70,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0 # check:test-oracles compares against the origin/main merge-base
+          # Git readers here: check:test-oracles (merge-base, ls-tree, diff --name-only; `git show`
+          # of base pins/modules — a blob HEAD lacks is fetched on demand), check:compat-drift
+          # (worktree vs index), internal-hosts/lockfile-registry (ls-files). Commits + trees
+          # suffice: blob:none, as the run lane.
+          fetch-depth: 0
+          filter: blob:none
       - uses: pnpm/action-setup@v4 # version from package.json `packageManager`
       - uses: actions/setup-node@v4
         with:
@@ -124,11 +129,11 @@ jobs:
     # isolate-host (ADR-0557: real child processes + isolated-vm) carries ~31 of the run's
     # ~66 file-minutes (CI 2026-12-04..06) and isolate-* branches 38.6% of runner-hours:
     # its own job takes it off the `run` critical path (27–30 min → about half each).
-    # `run` excludes exactly the isolate-host project's roots (vitest.workspace.ts); a new
+    # `run` excludes exactly the isolate-host project's roots (vitest.config.ts `projects`); a new
     # project lands in `run` by default. `run` (test step 19–20 min after the isolate-host
     # split) and isolate-host are each sharded across 2 machines by recorded file durations (LPT,
     # tools/ci/run-vitest-shard.mjs); `CI gate` checks each lane's shards ran its full file list
-    # once. isolate-host: one file (exit-differential, ~722 s on EPYC 7763) is the job's floor;
+    # once. isolate-host: exit-differential (~722 s on EPYC 7763) runs as 4 files by cell family;
     # inside a shard its files start longest first (tools/ci/vitest-duration-sequencer.ts).
     strategy:
       fail-fast: false
@@ -140,7 +145,7 @@ jobs:
           - { suite: isolate-host, shard: 2, shardTotal: 2 }
           - { suite: parity }
     steps:
-      # VM class (EPYC 9V45 / 9V74 / 7763, ≈ ×1.45 apart): a budget or duration traces to it
+      # VM class (EPYC 9V45/9V74/7763, Xeon 8573C/8370C/6973P; 7763 slowest): budgets trace to it
       - name: CPU model
         run: lscpu | grep 'Model name' || true
       - uses: actions/checkout@v4
@@ -163,10 +168,12 @@ jobs:
       # (pnpm_config_verify_deps_before_run; tests/integration/pr-check.test.ts).
       - if: matrix.suite == 'run'
         run: pnpm exec node tools/ci/run-vitest-shard.mjs node-run ${{ matrix.shard }}/${{ matrix.shardTotal }} --exclude 'packages/isolate-host/**' --exclude 'packages/isolate-guest/**' --exclude 'tests/integration/pr-check.test.ts'
-      # host-load project (vitest.workspace.ts): alone, after the pool, once per run; shard 1 is
-      # the shorter (median 468 vs 513 s, 23 runs each, 2026-12-07).
+      # host-load project (vitest.config.ts `projects`): alone, after the pool, once per run, on shard 1;
+      # as its own lane (`CI gate` checks its ids). 35–47 s in CI (16 jobs, 2026-12-07).
+      # Shard 1: the shorter when #631 placed it (median 468 vs 513 s); the plan omits these ≈ 40 s.
       - if: ${{ !cancelled() && matrix.suite == 'run' && matrix.shard == 1 }}
-        run: pnpm test:run --project host-load
+        timeout-minutes: 10
+        run: pnpm exec node tools/ci/run-vitest-shard.mjs node-host-load 1/1 --project host-load
       - if: matrix.suite == 'isolate-host'
         run: pnpm exec node tools/ci/run-vitest-shard.mjs isolate-host ${{ matrix.shard }}/${{ matrix.shardTotal }} --project isolate-host
       - if: matrix.suite == 'parity'
@@ -197,8 +204,7 @@ jobs:
     # --test-list; `CI gate` checks the shards executed the full --list, each test once.
     # Sizes from CI 2026-12-04..06: light 21.4 test-min → 4 shards ≈ 5.8 min max (8 shards
     # spent ~40% of their time on ~1.2 min setup each); heavy 15.0 → 2 ≈ 7.6. packed =
-    # the packed Workbench consumer (~9.5 min, was inside light shard 1) + the packed
-    # client budgets (~2.4, was in no-coi). The deploy lane is e2e-deploy: it waits on `build`.
+    # the packed Workbench consumer + the packed client budgets, one build + pack for both. The deploy lane is e2e-deploy: it waits on `build`.
     strategy:
       fail-fast: false
       matrix:
@@ -211,7 +217,7 @@ jobs:
           - { lane: light, shard: 4, shardTotal: 4 }
           - { lane: packed }
     steps:
-      # VM class (EPYC 9V45 / 9V74 / 7763, ≈ ×1.45 apart): a budget or duration traces to it
+      # VM class (EPYC 9V45/9V74/7763, Xeon 8573C/8370C/6973P; 7763 slowest): budgets trace to it
       - name: CPU model
         run: lscpu | grep 'Model name' || true
       - uses: actions/checkout@v4
@@ -258,12 +264,17 @@ jobs:
       - id: e2e
         if: matrix.lane == 'heavy' || matrix.lane == 'light'
         run: node tools/ci/run-shard.mjs e2e-${{ matrix.lane }} ${{ matrix.shard }}/${{ matrix.shardTotal }} pnpm test:e2e:${{ matrix.lane }} --workers=1
-      - name: Packed Workbench consumer
+      # Both packed proofs from one build + pack (`--with-budgets`): toolchain surface + client
+      # bundle budgets, then the Workbench consumer journey. Each installs its own fixture from
+      # its own closure's registry (the bytes it measured alone) and keeps its own verdict: one
+      # throwing still runs the other; a hang in either trips the one step bound, ≥2× the step on
+      # EPYC 7763 (~820 s).
+      - name: Packed consumer + client bundle budgets
         if: matrix.lane == 'packed'
-        run: pnpm test:packed-consumer
-      - name: Packed client bundle budgets
-        if: ${{ !cancelled() && matrix.lane == 'packed' }}
-        run: pnpm test:client-bundles
+        timeout-minutes: 28
+        env:
+          COREPACK_ENABLE_NETWORK: '0'
+        run: node tests/integration/workbench-packed-consumer.mjs --with-budgets
       # Counting week before e2e retries go to 0 (retries unchanged here):
       # heavy/light (retries 2) and prod (retries 1, e2e-deploy) write a JSON report;
       # hosted runs retries 0.
@@ -298,7 +309,7 @@ jobs:
     if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.build.result == 'success' && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}
     runs-on: ubuntu-24.04
     steps:
-      # VM class (EPYC 9V45 / 9V74 / 7763, ≈ ×1.45 apart): a budget or duration traces to it
+      # VM class (EPYC 9V45/9V74/7763, Xeon 8573C/8370C/6973P; 7763 slowest): budgets trace to it
       - name: CPU model
         run: lscpu | grep 'Model name' || true
       - uses: actions/checkout@v4
@@ -419,7 +430,7 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5, 6]
     steps:
-      # VM class (EPYC 9V45 / 9V74 / 7763, ≈ ×1.45 apart): a budget or duration traces to it
+      # VM class (EPYC 9V45/9V74/7763, Xeon 8573C/8370C/6973P; 7763 slowest): budgets trace to it
       - name: CPU model
         run: lscpu | grep 'Model name' || true
       - uses: actions/checkout@v4
@@ -468,7 +479,7 @@ jobs:
       matrix:
         shard: [1, 2]
     steps:
-      # VM class (EPYC 9V45 / 9V74 / 7763, ≈ ×1.45 apart): a budget or duration traces to it
+      # VM class (EPYC 9V45/9V74/7763, Xeon 8573C/8370C/6973P; 7763 slowest): budgets trace to it
       - name: CPU model
         run: lscpu | grep 'Model name' || true
       - uses: actions/checkout@v4
@@ -528,7 +539,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # Every shard's executed ids (tools/ci/run-shard.mjs, run-vitest-shard.mjs); none on a withheld run.
-      - uses: actions/download-artifact@v4
+      # Bound: the step takes 1–2 s (9 of 10 candidates, 2026-12-07); once the action hung 175 s
+      # after «Download artifact has finished successfully» (job 146723191374). A trip here is
+      # the artifact service, not the PR: the gate step below does not run, `CI gate` is red.
+      - name: Download executed test ids
+        uses: actions/download-artifact@v4
+        timeout-minutes: 5
         with:
           pattern: test-ids-*
           path: test-ids
