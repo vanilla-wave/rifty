@@ -53,7 +53,9 @@ import { workerInputReader } from './worker-stdin-rpc.ts';
 import {
   type WorkerOutputState,
   bindWorkerStdioOutput,
+  sealWorkerControl,
   sealWorkerOutput,
+  watchWorkerControlClose,
   workerOutputAttestation,
 } from './worker-stdio-drain.ts';
 
@@ -270,6 +272,7 @@ export function awaitWorkerTermination(): never {
 }
 
 function publishProcessSpec(spec: WorkerSpawnSpec): void {
+  watchWorkerControlClose(spec.stdio.ipc);
   const out: KernelProcessSpec = {
     awaitTermination: awaitWorkerTermination,
     pid: spec.pid,
@@ -450,7 +453,10 @@ export function finalizeWorkerEntry(
   let firstError: unknown;
   const childSealed = sealWorkerOutput(spec.outputState);
   try {
-    if (childSealed) target.postMessage(exitMessage);
+    if (childSealed) {
+      sealWorkerControl(spec.outputState, spec.stdio.ipc);
+      target.postMessage(exitMessage);
+    }
   } catch (error) {
     firstError ??= error;
     try {
@@ -523,6 +529,8 @@ export function installWorkerEntry(
 ): void {
   if (installedTargets.has(target)) return;
   installedTargets.add(target);
+  // Bound before guest code: a guest's replaced `postMessage` never sees the attested exit.
+  const postToParent = target.postMessage.bind(target);
 
   const onMessage = async (ev: MessageEvent): Promise<void> => {
     const msg = ev.data as WorkerInitMessage | undefined;
@@ -571,7 +579,7 @@ export function installWorkerEntry(
     // before the realm dies.)
     finalizeWorkerEntry(
       {
-        postMessage: (message) => target.postMessage(message),
+        postMessage: postToParent,
         close: closeAfterExit,
       },
       spec,

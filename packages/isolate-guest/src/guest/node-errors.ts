@@ -5,7 +5,6 @@
  * Kill condition: Node's own `errors.js` generated for the guest (stream core, ADR-0575).
  */
 import { kIsNodeError } from '@riftydev/io/errors';
-import { describeReceived, inspect } from '@riftydev/runtime-js/internal';
 import { hideStackFramesError } from './hide-stack-frames.ts';
 
 export { hideStackFrames } from './hide-stack-frames.ts';
@@ -33,12 +32,34 @@ const MathAbs = Math.abs;
 const StringCtor = String;
 const defineProperty = Object.defineProperty;
 const deleteProperty = Reflect.deleteProperty;
-type Message = (...args: never[]) => string;
+type Message = (this: Record<string, unknown>, ...args: never[]) => string;
 type ErrorBase = new (message?: string) => Error;
 
 /**
+ * The runtime's `inspect` and received-value text, bound once it has loaded (`bindErrorsRuntime`):
+ * Node's URL (`node-url/`) evaluates this module before any runtime module; texts are built only
+ * when an error is, after that.
+ */
+interface ErrorsRuntime {
+  readonly inspect: (value: unknown) => string;
+  readonly describeReceived: (value: unknown) => string;
+}
+let runtime: ErrorsRuntime | undefined;
+export function bindErrorsRuntime(bound: ErrorsRuntime): void {
+  runtime = bound;
+}
+function loaded(): ErrorsRuntime {
+  if (runtime === undefined) throw new Error('isolate-guest node-errors: used before runtime load');
+  return runtime;
+}
+const inspect = (value: unknown): string => loaded().inspect(value);
+const describeReceived = (value: unknown): string => loaded().describeReceived(value);
+const keys = Reflect.ownKeys;
+
+/**
  * `makeNodeErrorWithCode(Base, key)`: a `%s` text (`formatted`) is passed to `super` (own keys
- * `stack, message, code`), a function's text defined after it (`stack, code, message`).
+ * `stack, message, code`), a function's text defined after it (`stack, code, message`); what a
+ * function sets on `this` (`ERR_INVALID_URL`'s `input`) lands between `code` and `message`.
  */
 function nodeError(Base: ErrorBase, key: string, message: Message, formatted: boolean) {
   class NodeError extends Base {
@@ -47,10 +68,21 @@ function nodeError(Base: ErrorBase, key: string, message: Message, formatted: bo
       // The message goes to `super` either way (V8 without Node's callback keeps the
       // construction-time message in its own format, ADR-0581); a function's text is then
       // re-defined after `code`, Node's key order. The header comes from the realm stack hook.
-      const text = apply(message, undefined, args) as string;
+      const own: Record<string, unknown> = {};
+      const text = apply(message, own, args) as string;
       super(text);
       if (!formatted) {
         deleteProperty(this, 'message');
+        const set = keys(own);
+        for (let i = 0; i < set.length; i++) {
+          const k = set[i] as string;
+          defineProperty(this, k, {
+            value: own[k],
+            enumerable: true,
+            writable: true,
+            configurable: true,
+          });
+        }
         defineProperty(this, 'message', {
           value: text,
           enumerable: false,
@@ -126,6 +158,12 @@ const ASSERTION_SUFFIX =
   'Please open an issue with this stack trace at https://github.com/nodejs/node/issues\n';
 
 export const codes = {
+  ERR_ARG_NOT_ITERABLE: E(
+    'ERR_ARG_NOT_ITERABLE',
+    (name: string) => `${name} must be iterable`,
+    true,
+    TypeError,
+  ),
   ERR_BUFFER_TOO_LARGE: E(
     'ERR_BUFFER_TOO_LARGE',
     (max: number) => `Cannot create a Buffer larger than ${max} bytes`,
@@ -210,6 +248,21 @@ export const codes = {
     [RangeError],
     true,
   ),
+  ERR_INVALID_FILE_URL_HOST: E(
+    'ERR_INVALID_FILE_URL_HOST',
+    (platform: string) => `File URL host must be "localhost" or empty on ${platform}`,
+    true,
+    TypeError,
+  ),
+  ERR_INVALID_FILE_URL_PATH: E(
+    'ERR_INVALID_FILE_URL_PATH',
+    function (this: Record<string, unknown>, reason: string, input?: unknown) {
+      this.input = input;
+      return `File URL path ${reason}`;
+    },
+    false,
+    TypeError,
+  ),
   ERR_INVALID_STATE: E(
     'ERR_INVALID_STATE',
     (what: string) => `Invalid state: ${what}`,
@@ -224,6 +277,36 @@ export const codes = {
     TypeError,
     [],
     true,
+  ),
+  ERR_INVALID_TUPLE: E(
+    'ERR_INVALID_TUPLE',
+    (name: string, type: string) => `${name} must be an iterable ${type} tuple`,
+    true,
+    TypeError,
+  ),
+  ERR_INVALID_URI: E('ERR_INVALID_URI', () => 'URI malformed', true, URIError),
+  ERR_INVALID_URL: E(
+    'ERR_INVALID_URL',
+    function (this: Record<string, unknown>, input: unknown, base: unknown = null) {
+      this.input = input;
+      if (base != null) this.base = base;
+      // Node: «Don't include URL in message» (nodejs/node#38614).
+      return 'Invalid URL';
+    },
+    false,
+    TypeError,
+  ),
+  ERR_INVALID_URL_SCHEME: E(
+    'ERR_INVALID_URL_SCHEME',
+    (expected: string | string[]) => {
+      const list = isArray(expected) ? expected : [expected];
+      if (list.length > 2) throw new codes.ERR_INTERNAL_ASSERTION();
+      const res =
+        list.length === 2 ? `one of scheme ${list[0]} or ${list[1]}` : `of scheme ${list[0]}`;
+      return `The URL must be ${res}`;
+    },
+    false,
+    TypeError,
   ),
   ERR_MISSING_ARGS: E(
     'ERR_MISSING_ARGS',
@@ -242,6 +325,12 @@ export const codes = {
     },
     false,
     TypeError,
+  ),
+  ERR_NO_CRYPTO: E(
+    'ERR_NO_CRYPTO',
+    () => 'Node.js is not compiled with OpenSSL crypto support',
+    true,
+    Error,
   ),
   ERR_OUT_OF_RANGE: E(
     'ERR_OUT_OF_RANGE',

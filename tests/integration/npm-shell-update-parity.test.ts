@@ -13,6 +13,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await registry.close();
 });
+// physical: a row ≤ 2.7 s on EPYC 7763 (CI, 13 jobs 2026-12-07), margin 3.7×.
 for (const scenario of updateCases)
   test(scenario.name, async () => {
     registry.hold(
@@ -64,4 +65,4 @@ for (const scenario of updateCases)
     } finally {
       await shell.dispose();
     }
-  });
+  }, 10_000);

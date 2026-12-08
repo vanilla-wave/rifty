@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import {
   type Codec,
-  type Fs,
+  type MemoryFs,
   type PackEntry,
   type TemplateIndex,
   loadCodec,
@@ -118,25 +118,15 @@ function decode(c: Codec, artifact: Uint8Array): Template {
 }
 
 /** Every entry of `fs`, a directory before its children, with its times (the pack's input). */
-function packEntries(fs: Fs): PackEntry[] {
+function packEntries(fs: MemoryFs): PackEntry[] {
   const out: PackEntry[] = [];
-  const stack = ['/'];
-  for (let path = stack.pop(); path !== undefined; path = stack.pop()) {
-    const st = fs.statSync(path);
-    const times = {
-      mtimeMs: st.mtime as number,
-      atimeMs: st.atime as number,
-      ctimeMs: st.metadata?.ctime as number,
-      birthtimeMs: st.metadata?.birthtime as number,
-    };
-    if (!st.isDirectory) {
-      out.push({ path, dir: false, bytes: fs.readFileBytesSync(path), times });
-      continue;
-    }
-    out.push({ path, dir: true, times });
-    for (const d of fs.readdirSync(path))
-      stack.push(path === '/' ? `/${d.name}` : `${path}/${d.name}`);
-  }
+  fs.describe((node) =>
+    out.push(
+      node.kind === 'dir'
+        ? { path: node.path, dir: true, times: node.times }
+        : { path: node.path, dir: false, bytes: node.bytes, times: node.times },
+    ),
+  );
   return out;
 }
 

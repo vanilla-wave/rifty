@@ -291,6 +291,42 @@ describe('isolate ES modules stay named gaps, no URLConstructor', () => {
     },
   );
 
+  it(
+    'import() by file: URL (ADR-0590: Node URL before the runtime): CommonJS loads, an ES module rejects with the gap',
+    { timeout: 60_000 },
+    async () => {
+      const files = fileMap({
+        'imp-url.js': `const { pathToFileURL } = require('url');
+const rows = [];
+(async () => {
+  for (const f of ['c.cjs', 'm.mjs']) {
+    for (const spec of [pathToFileURL(require('path').resolve(f)).href, new URL(f, pathToFileURL(__filename))]) {
+      try { const m = await import(spec); rows.push([f, typeof spec, 'ok', typeof m.default]); }
+      catch (e) { rows.push([f, typeof spec, e.name, e.message.split(' (')[0]]); }
+    }
+  }
+  console.log(JSON.stringify(rows));
+})();`,
+      });
+      const node = inNode(files, 'imp-url.js', 'out/none', [FLAG]);
+      expect(JSON.parse(node.stdout)).toEqual([
+        ['c.cjs', 'string', 'ok', 'object'],
+        ['c.cjs', 'object', 'ok', 'object'],
+        ['m.mjs', 'string', 'ok', 'undefined'],
+        ['m.mjs', 'object', 'ok', 'undefined'],
+      ]);
+      const guest = await inSandbox(files, 'imp-url.js', 'out/none');
+      expect(guest.stderr).toBe('');
+      const gap = ['NotImplementedError', 'Not implemented: isolate-host.esm'];
+      expect(JSON.parse(guest.stdout)).toEqual([
+        ['c.cjs', 'string', 'ok', 'object'],
+        ['c.cjs', 'object', 'ok', 'object'],
+        ['m.mjs', 'string', ...gap],
+        ['m.mjs', 'object', ...gap],
+      ]);
+    },
+  );
+
   it('import() from -e', async () => {
     const guest = await runCode(`${writeFiles}\nimport('./m.mjs').then((m) => console.log(m.a));`);
     expect(guest.exitCode).toBe(1);

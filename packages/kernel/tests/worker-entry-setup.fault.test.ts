@@ -25,13 +25,18 @@ const ORIGINAL_DEFINE_PROPERTY = Object.defineProperty;
 function fakePort(): MessagePort & {
   readonly close: ReturnType<typeof vi.fn>;
   readonly postMessage: ReturnType<typeof vi.fn>;
+  /** `close` as created: the bootstrap wraps the control port's own (`watchWorkerControlClose`). */
+  readonly closeSpy: ReturnType<typeof vi.fn>;
 } {
+  const close = vi.fn();
   return {
-    close: vi.fn(),
+    close,
+    closeSpy: close,
     postMessage: vi.fn(),
   } as unknown as MessagePort & {
     readonly close: ReturnType<typeof vi.fn>;
     readonly postMessage: ReturnType<typeof vi.fn>;
+    readonly closeSpy: ReturnType<typeof vi.fn>;
   };
 }
 
@@ -106,11 +111,13 @@ function expectReaped(
     code: 1,
     attestation: workerOutputAttestation(outputState),
   });
-  expect(ports[3]?.postMessage.mock.calls.map(([frame]) => frame)).toStrictEqual(
-    expectedOrderFrames,
-  );
+  // The control port's last frame: the finalizer's seal (#649).
+  expect(ports[3]?.postMessage.mock.calls.map(([frame]) => frame)).toStrictEqual([
+    ...expectedOrderFrames,
+    { kind: 'control:sealed', attestation: workerOutputAttestation(outputState) },
+  ]);
   expect(target.nativeClose).toHaveBeenCalledTimes(1);
-  for (const port of ports) expect(port.close).toHaveBeenCalledTimes(1);
+  for (const port of ports) expect(port.closeSpy).toHaveBeenCalledTimes(1);
 }
 
 describe('worker-entry setup transaction', () => {
@@ -164,6 +171,34 @@ describe('worker-entry setup transaction', () => {
     expectReaped(target, fixture.ports.slice(0, 4), spec.outputState);
     const stderr = fixture.ports[1]?.postMessage.mock.calls[0]?.[0] as Uint8Array;
     expect(new TextDecoder().decode(stderr)).toContain(fault.message);
+  });
+
+  // #657 known limit: the seal and the exit message were posted through whatever `postMessage` the
+  // realm held at the end, so a guest that replaced it read the attestation or dropped the seal.
+  it("posts the seal and the exit through the bootstrap's postMessage, not a guest's later one", async () => {
+    const target = new DispatchableWorkerTarget();
+    const { spec, ports } = makeSpec();
+    const control = ports[3];
+    if (control === undefined) throw new Error('expected the control port');
+    const bootstrapExitPost = target.postMessage;
+    const bootstrapControlPost = control.postMessage;
+    const guestPosts: unknown[] = [];
+    setKernelPreEntryHook(() => {
+      Object.assign(target, { postMessage: (m: unknown) => guestPosts.push(m) });
+      Object.assign(control, { postMessage: (m: unknown) => guestPosts.push(m) });
+      throw new Error('guest replaced postMessage');
+    });
+    installWorkerEntry(target as unknown as DedicatedWorkerGlobalScope);
+
+    await target.init(spec);
+
+    expect(guestPosts).toEqual([]);
+    const attestation = workerOutputAttestation(spec.outputState);
+    expect(bootstrapExitPost).toHaveBeenCalledWith({ type: 'exit', code: 1, attestation });
+    expect(bootstrapControlPost.mock.calls.at(-1)?.[0]).toEqual({
+      kind: 'control:sealed',
+      attestation,
+    });
   });
 
   it('publishes only the exact public process spec before guest entry', async () => {

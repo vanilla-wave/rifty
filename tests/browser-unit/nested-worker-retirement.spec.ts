@@ -91,7 +91,7 @@ test('Workbench close over a live Vite run retires every kernel Worker', async (
     });
     const input = {
       id: `browser-unit-nested-worker-live-close-${round}`,
-      lockFile: registryLockFile('/package-lock.json', 'vite-7.3.6-dev'),
+      lockFile: registryLockFile('/package-lock.json', 'bu-vite-7.3.6-dev'),
     };
     const preview = await page.evaluate(async ({ id, lockFile }) => {
       type Run = { readonly ready: Promise<{ readonly url: string }> };

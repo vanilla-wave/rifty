@@ -158,7 +158,14 @@ test('natural Worker exit settles only after the final stdout byte reaches the c
     state: 'closed',
     code: 0,
     stdout: 'final-byte',
-    controlFrames: [result.state === 'closed' ? result.expectedOrderFrame : null],
+    // The control port's last frame: the finalizer's seal (#649).
+    controlFrames:
+      result.state === 'closed'
+        ? [
+            result.expectedOrderFrame,
+            { kind: 'control:sealed', attestation: result.expectedOrderFrame.attestation },
+          ]
+        : null,
     userMessages: [],
     expectedOrderFrame: result.state === 'closed' ? result.expectedOrderFrame : null,
   });

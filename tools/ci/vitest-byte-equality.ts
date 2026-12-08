@@ -1,4 +1,4 @@
-// Vitest setup (vitest.workspace.ts `setupFiles`): `toEqual`/`toStrictEqual` compare two byte
+// Vitest setup (root vitest.config.ts, projects' `setupFiles`): `toEqual`/`toStrictEqual` compare two byte
 // arrays of one class by their bytes. Vitest's generic walk costs ~1.6 s per MiB, synchronously
 // (no macrotask turn, so no test timeout can fire): a 13.9 MB esbuild.wasm compared twice held
 // one row 41 s locally, 92 s in CI, green past its 5 s timeout. Same verdict, other classes and

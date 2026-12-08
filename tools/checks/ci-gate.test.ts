@@ -8,6 +8,7 @@ import {
   durationNotes,
   evaluateGate,
   expectation,
+  loopGapNotes,
 } from './ci-gate.mjs';
 
 type Report = {
@@ -320,10 +321,15 @@ describe('CI gate reducer', () => {
   });
 
   // Exhaustive: the gate is green only for the verdicts each event may rest on (ADR-0588).
-  it("is green only for its event's full lane set, a docs-only scope or a proven push", () => {
+  // physical: ≈ 972 000 reducer calls, ≤ 7.1 s on EPYC 7763 (CI, 14 jobs since #631 with and
+  // without the yield; 2.8 s locally); Xeon 8370C 4.2 s and 9.0 s (run 47844410634, the sample
+  // max): margin 2.2×. A macrotask turn per 243 lane rows: a sync loop never lets the row's timer fire
+  // (Vitest arms it after the body's sync prefix), so the bound guards the loop's total, not one
+  // hanging reducer call.
+  it("is green only for its event's full lane set, a docs-only scope or a proven push", async () => {
     const results = ['success', 'failure', 'cancelled', 'skipped', ''];
     // The reducer reads a lane by equality with 'success'/'skipped': 'failure' and '' are
-    // 'cancelled''s class there (3^5 lane rows, not 5^5: the run stays under a second).
+    // 'cancelled''s class there (3^5 lane rows, not 5^5).
     const laneResults = ['success', 'cancelled', 'skipped'];
     const testIds = complete();
     const lanes = ['unit', 'e2e', 'deploy', 'browserUnit', 'noCoi'] as const;
@@ -335,6 +341,7 @@ describe('CI gate reducer', () => {
             for (const lint of results)
               for (const build of results)
                 for (let n = 0; n < laneResults.length ** lanes.length; n++) {
+                  if (n === 0) await new Promise<void>((resolve) => setImmediate(resolve));
                   const heavy = lanes.map(
                     (_, i) =>
                       laneResults[Math.floor(n / laneResults.length ** i) % laneResults.length],
@@ -374,7 +381,7 @@ describe('CI gate reducer', () => {
                 }
     // code true: PR, merge_group, push, unknown event + the proven push; code false: four events
     expect(greens).toBe(9);
-  });
+  }, 20_000);
 
   // Build job (ADR-0323 correction 2026-12-06b): heavy lanes do not wait on it; the deploy
   // lane consumes its playground-dist and does. Red, cancelled or absent build → red gate.
@@ -572,6 +579,34 @@ describe('recorded durations against the units a lane ran (notices, never red)',
     };
     expect(durationNotes(ran, absent)).toEqual([
       'recorded durations not judged: ENOENT: test-durations.json',
+    ]);
+  });
+});
+
+describe('loopGapNotes (vitest-loop-gap.ts: a worker blocked near the 60 s RPC timer)', () => {
+  const shard = (loopGaps: Record<string, number> | undefined, cpu?: string) => ({
+    lane: 'node-run',
+    shard: 1,
+    total: 2,
+    listed: [],
+    executed: [],
+    loopGaps,
+    cpu,
+  });
+
+  it('names each file over 40 s with its seconds and the shard CPU; none at or under', () => {
+    expect(
+      loopGapNotes([
+        shard(
+          { '[unit] › a.test.ts': 40, '[unit] › b.test.ts': 41.25 },
+          'AMD EPYC 7763 64-Core Processor',
+        ),
+        shard(undefined),
+        shard({ '[unit] › c.test.ts': 66 }),
+      ]),
+    ).toEqual([
+      "node-run 1/2: [unit] › b.test.ts blocked its worker's event loop 41.25 s (CPU AMD EPYC 7763 64-Core Processor); Vitest's worker RPC fails the run at 60 s (trap vitest-worker-blocked-60s)",
+      "node-run 1/2: [unit] › c.test.ts blocked its worker's event loop 66 s (CPU unknown); Vitest's worker RPC fails the run at 60 s (trap vitest-worker-blocked-60s)",
     ]);
   });
 });

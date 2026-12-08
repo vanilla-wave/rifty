@@ -25,7 +25,7 @@ const realProjectFiles: Readonly<Record<string, string>> = {
     type: 'module',
     devDependencies: { vite: '7.3.6' },
   }),
-  ...registryLockFile(`${projectRoot}/package-lock.json`, 'vite-7.3.6-dev'),
+  ...registryLockFile(`${projectRoot}/package-lock.json`, 'nocoi-vite-7.3.6-dev'),
   [`${projectRoot}/index.html`]:
     '<!doctype html><html><body><main id="app"></main><script type="module" src="/src/main.js"></script></body></html>',
   [`${projectRoot}/src/main.js`]: `import { marker } from './hmr-value.js';

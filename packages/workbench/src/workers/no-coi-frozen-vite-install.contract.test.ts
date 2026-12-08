@@ -79,9 +79,12 @@ async function registry() {
   });
   const requests: string[] = [];
   const assets = new Map<string, Uint8Array>();
+  /** Seam: urls answered 404 once (the registry briefly cannot serve them), then served. */
+  const missingOnce = new Set<string>();
   vi.stubGlobal('fetch', async (input: string | URL | Request) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     requests.push(url);
+    if (missingOnce.delete(url)) return new Response('not found', { status: 404 });
     const bytes = assets.get(url) ?? tarballs.get(url);
     if (bytes) return new Response(bytes.slice());
     const name = decodeURIComponent(url.slice(`${registryUrl}/`.length));
@@ -89,7 +92,7 @@ async function registry() {
     if (packument) return Response.json(packument);
     return new Response('not found', { status: 404 });
   });
-  return { requests, assets };
+  return { requests, assets, missingOnce };
 }
 
 type Network = Awaited<ReturnType<typeof registry>>;
@@ -157,16 +160,18 @@ function npm(...specs: string[]) {
   return { request: parsed.request, context };
 }
 
-/** Exact text every reader gets (terminals prefix `npm: `); its one exit is executed below each reader's way (ADR-0547). */
+/** The substitute's tarball as the lock records it. */
+const SUBSTITUTE_URL = `${registryUrl}/esbuild-wasm/-/esbuild-wasm-0.28.0.tgz`;
+
+/** Exact text every reader gets when the registry cannot serve it (terminals prefix `npm: `); its lockless exit is executed below each reader's way (ADR-0547). */
 const refusal = {
   code: 'EBROKENLOCK',
   reason: 'shadow-replay-cache-miss',
-  message:
-    'EBROKENLOCK: package-lock.json installs esbuild@0.28.0 from its substitute esbuild-wasm@0.28.0 ' +
-    '(shadow recipe rifty.shadow-substitution.esbuild.v2), but the tarball cache holds no intact copy of it. ' +
-    'Lockfile replay takes substitutes only from that cache and never downloads them, so this lockfile cannot be reinstalled exactly here. ' +
-    'To install anyway, delete package-lock.json and run install again: it re-resolves through the registry, and installed versions may change.',
+  message: `EBROKENLOCK: package-lock.json installs esbuild@0.28.0 from its substitute esbuild-wasm@0.28.0 (shadow recipe rifty.shadow-substitution.esbuild.v2), but the tarball cache holds no intact copy of it. Downloading it from ${SUBSTITUTE_URL} failed (Failed to fetch tarball ${SUBSTITUTE_URL}: 404). The lockfile is unchanged: run install again once that URL serves the tarball. If it no longer will, delete package-lock.json and run install again: it re-resolves through the registry, and installed versions may change.`,
 };
+
+const packuments = (requests: readonly string[]) =>
+  requests.filter((url) => url.startsWith(`${registryUrl}/`) && !url.endsWith('.tgz'));
 
 /** The toolchain owner's terminal hook minus its stamp claim (no-coi-toolchain-owner.ts). */
 async function noCoiTerminal(fs: MemoryFsSync, vfs: SyncMirrorVfs, command: string) {
@@ -226,43 +231,60 @@ const lockless = (requests: readonly string[]) => ({
   tarball: requests.some((url) => /\/esbuild-wasm-[^/]+\.tgz$/.test(url)),
 });
 
-describe('Vite 7.3.6 after a frozen snapshot on a cold cache: no npm reinstall route while the lock is kept (ADR-0547)', () => {
+describe('Vite 7.3.6 after a frozen snapshot on a cold cache, registry reachable: the lock reinstalls (ADR-0547 2026-12-07)', () => {
+  it('toolchain.install over the lock: 0 packuments, the lock tarballs only (substitute by its recorded `resolved`), lock byte-identical', async () => {
+    const { fs, vfs, requests } = await applied('frozen');
+    const lock = fs.readFileBytesSync('/project/package-lock.json');
+    const result = await installToolchainPackages({ cwd: '/project', registryUrl }, vfs);
+    expect(result.packages).toBe(12);
+    expect(packuments(requests), 'no metadata on replay').toEqual([]);
+    const fetched = requests.filter((url) => url.endsWith('.tgz'));
+    expect(fetched).toHaveLength(12);
+    expect(fetched.filter((url) => url.includes('esbuild'))).toEqual([SUBSTITUTE_URL]);
+    expect(fs.readFileBytesSync('/project/package-lock.json'), 'lock byte-identical').toEqual(lock);
+    expect(fs.existsSync('/project/node_modules/esbuild/package.json')).toBe(true);
+    expect(Object.keys(digestTree(snapshotExactFsTree(fs), `${TARBALL_CACHE_ROOT}/`))).toHaveLength(
+      12,
+    );
+  }, 60_000);
+
   it.each([
-    ['toolchain.install over the lock', [] as string[], 11],
-    ['npm install esbuild (the transitive shadow pin)', ['esbuild'], 11],
-    ['npm install ms (an unrelated package)', ['ms@2.0.0'], 12],
+    ['npm install esbuild (the transitive shadow pin)', ['esbuild']],
+    ['npm install ms (an unrelated package)', ['ms@2.0.0']],
   ] as const)(
-    '%s fails EBROKENLOCK on esbuild; ordinary tarballs reach the shared cache, project tree unchanged',
-    async (_label, specs, ordinary) => {
+    '%s installs; one substitute tarball, by its recorded `resolved`',
+    async (_label, specs) => {
       const { fs, vfs, requests } = await applied('frozen');
-      const before = digestTree(snapshotExactFsTree(fs), '/project/');
-      await expect(
-        installToolchainPackages(
-          { cwd: '/project', registryUrl },
-          vfs,
-          ...(specs.length === 0 ? [] : [npm(...specs)]),
-        ),
-      ).rejects.toMatchObject(refusal);
-      const fetched = requests.filter((url) => url.endsWith('.tgz'));
-      expect(fetched, 'ordinary lock/request tarballs fetched before the refusal').toHaveLength(
-        ordinary,
-      );
-      expect(
-        fetched.filter((url) => url.includes('esbuild')),
-        'shadow bytes never fetched',
-      ).toEqual([]);
-      expect(
-        Object.keys(digestTree(snapshotExactFsTree(fs), `${TARBALL_CACHE_ROOT}/`)),
-      ).toHaveLength(ordinary);
-      expect(digestTree(snapshotExactFsTree(fs), '/project/'), 'project tree unchanged').toEqual(
-        before,
-      );
+      await installToolchainPackages({ cwd: '/project', registryUrl }, vfs, npm(...specs));
+      expect(requests.filter((url) => url.endsWith('.tgz') && url.includes('esbuild'))).toEqual([
+        SUBSTITUTE_URL,
+      ]);
+      expect(fs.existsSync('/project/node_modules/esbuild/package.json')).toBe(true);
+      // The named package is a request (live admission, ADR-0361): its one packument; replay reads none.
+      expect(packuments(requests)).toEqual([
+        `${registryUrl}/${specs[0] === 'esbuild' ? 'esbuild-wasm' : 'ms'}`,
+      ]);
     },
     60_000,
   );
+});
+
+describe('Vite 7.3.6 after a frozen snapshot on a cold cache, registry cannot serve the substitute: no reinstall while the lock is kept (ADR-0547)', () => {
+  it('toolchain.install fails EBROKENLOCK naming the url and cause; project tree unchanged', async () => {
+    const { fs, vfs, network } = await applied('frozen');
+    network.missingOnce.add(SUBSTITUTE_URL);
+    const before = digestTree(snapshotExactFsTree(fs), '/project/');
+    await expect(
+      installToolchainPackages({ cwd: '/project', registryUrl }, vfs),
+    ).rejects.toMatchObject(refusal);
+    expect(digestTree(snapshotExactFsTree(fs), '/project/'), 'project tree unchanged').toEqual(
+      before,
+    );
+  }, 60_000);
 
   it('no-COI terminal: `npm install` prints the terminal text; `rm package-lock.json && npm install` then re-resolves', async () => {
-    const { fs, vfs, requests } = await applied('frozen');
+    const { fs, vfs, network, requests } = await applied('frozen');
+    network.missingOnce.add(SUBSTITUTE_URL);
     const refused = await noCoiTerminal(fs, vfs, 'npm install');
     expect({ ...refused, stdout: undefined }).toEqual({
       status: 'exited',
@@ -274,7 +296,7 @@ describe('Vite 7.3.6 after a frozen snapshot on a cold cache: no npm reinstall r
     expect(refused.stdout).toMatch(
       /^npm: installing all from package\.json…\n(?:npm: \+ \S+\n)+$/u,
     );
-    expect(requests.filter((url) => url.includes('esbuild'))).toEqual([]);
+    expect(requests.filter((url) => url.includes('esbuild'))).toEqual([SUBSTITUTE_URL]);
     const exit = await noCoiTerminal(fs, vfs, 'rm package-lock.json && npm install');
     expect({ status: exit.status, exitCode: exit.exitCode, stderr: exit.stderr }).toEqual({
       status: 'exited',
@@ -286,12 +308,13 @@ describe('Vite 7.3.6 after a frozen snapshot on a cold cache: no npm reinstall r
   }, 60_000);
 
   it('package-authority terminal: same text (not "lockfile is broken"); the same lockfile exit works', async () => {
-    const { fs, vfs, requests } = await applied('frozen');
+    const { fs, vfs, network, requests } = await applied('frozen');
+    network.missingOnce.add(SUBSTITUTE_URL);
     expect(await authorityTerminal(vfs, 'npm install')).toEqual({
       exitCode: 1,
       stderr: `npm: ${refusal.message}\n`,
     });
-    expect(requests.filter((url) => url.includes('esbuild'))).toEqual([]);
+    expect(requests.filter((url) => url.includes('esbuild'))).toEqual([SUBSTITUTE_URL]);
     expect(await authorityTerminal(vfs, 'rm package-lock.json && npm install')).toEqual({
       exitCode: 0,
       stderr: '',
@@ -309,10 +332,7 @@ describe('Vite 7.3.6 after a frozen snapshot on a cold cache: no npm reinstall r
   }, 60_000);
 
   it('ADR-0547 §Consequences: the replay-profile snapshot restores the exact install only on an unchanged project', async () => {
-    const { fs, vfs, network, requests } = await applied('frozen');
-    await expect(
-      installToolchainPackages({ cwd: '/project', registryUrl }, vfs),
-    ).rejects.toMatchObject(refusal);
+    const { fs, network } = await applied('frozen');
     const lock = fs.readFileBytesSync('/project/package-lock.json');
     const manifest = fs.readFileBytesSync('/project/package.json');
     // A host edit to package.json conflicts by default; force reverts the edit.
@@ -343,7 +363,6 @@ describe('Vite 7.3.6 after a frozen snapshot on a cold cache: no npm reinstall r
     expect(result.packages).toBe(12);
     expect(fresh.requests.filter((url) => url.includes('esbuild'))).toEqual([]);
     expect(fresh.fs.readFileBytesSync('/project/package-lock.json')).toEqual(lock);
-    expect(requests.filter((url) => url.includes('esbuild'))).toEqual([]);
   }, 60_000);
 
   it('replay control: the same lock install succeeds from the restored shadow bytes', async () => {

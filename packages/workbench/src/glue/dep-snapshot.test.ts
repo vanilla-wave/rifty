@@ -198,6 +198,7 @@ describe('dep snapshot (ADR-0135)', () => {
     expect(reparsed.installArtifactIdentity).toMatch(/^sha256:[0-9a-f]{64}$/);
   });
 
+  // physical: ≤ 2.9 s on EPYC 7763 (CI, 13 jobs 2026-12-07), margin 3.5×.
   it('[fault: lossy-aggregate / torn-state] restores lockfile replay bytes without replacing sibling cache entries', async () => {
     const snapshot = await lightningSnapshot();
     const reparsed = parseDepSnapshot(serializeDepSnapshot(snapshot));
@@ -217,7 +218,7 @@ describe('dep snapshot (ADR-0135)', () => {
     expect(dec.decode(target.readFileBytesSync(`${ROOT}/package-lock.json`))).toBe(
       snapshot.lockfile,
     );
-  });
+  }, 10_000);
 
   it('[fault: lossy-aggregate] refuses to restore a shadow-replay lockfile without its pinned bytes', async () => {
     const snapshot = await lightningSnapshot();

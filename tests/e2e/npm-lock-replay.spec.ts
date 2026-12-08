@@ -55,6 +55,9 @@ async function seedFixtureProject(
 }
 
 test.describe('npm-authored lockfile replay (epic faithful-npm-lock-replay)', () => {
+  // #254 is an allowlist subject (lightningcss-wasm): a read beside #261 in another worker has
+  // no owner and is red (lane reporter), so the file's tests run in order on one worker.
+  test.describe.configure({ mode: 'default' });
   test('#254/#247: Vite 8 lock builds and an unresolved import stays a command failure', async ({
     page,
     browserName,

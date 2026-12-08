@@ -24,3 +24,7 @@ allowBuilds:
   # @riftydev/isolate-host child process (ADR-0557); install picks a shipped prebuild.
   isolated-vm: true
   protobufjs: false
+# Vitest 5.0.2's worker-RPC nextTick fix, backported (trap vitest-process-stand-in-nexttick); drop on a
+# bump to >= 5.0.2 (backlog/toolchain-build/vitest-nexttick-patch-drop.md).
+patchedDependencies:
+  vitest@3.2.7: patches/vitest@3.2.7.patch

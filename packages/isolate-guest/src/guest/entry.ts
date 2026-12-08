@@ -4,10 +4,15 @@
  * `runNodeEntry({kind:'eval'})` → `awaitDrain` → natural exit (`'exit'`, then
  * `status`); a `RIFTY_PROCESS_EXIT` carries its code, any other throw is stderr + 1.
  */
+// First, after the injected shim and before every runtime module: Node's URL, which runtime
+// modules capture at their load (ADR-0590). Its own group: the formatter keeps it first.
+import './node-url/install.ts';
+
 import {
   NotImplementedError,
   bindNodeEventTarget,
   bindNodeEventTargetSymbols,
+  loadBuiltin,
   primordials,
 } from '@riftydev/io';
 import { awaitDrain, registerBuiltin } from '@riftydev/runtime-js';
@@ -27,6 +32,7 @@ import {
 import {
   beginNodeProcessNaturalExit,
   declareNoEsmLoader,
+  describeReceived,
   fatalReportText,
   fatalStatusAfterReport,
   handleRealmUncaughtError,
@@ -62,8 +68,10 @@ import { createBlobClasses } from './node-blob/bindings.ts';
 // Evaluated before every runtime module: the build injects it first (scripts/build-runtime.mjs).
 import { asFileBacked } from './node-blob/byte-store.ts';
 import { bindEncodingRuntime } from './node-encoding.ts';
+import { bindErrorsRuntime } from './node-errors.ts';
 import { createEventClasses } from './node-event-target/bindings.ts';
 import { Duplex, Readable, createStreamCore, loadZlib } from './node-streams.ts';
+import { bindUrlRuntime } from './node-url/bindings.ts';
 import { gatePlatformTasks } from './platform-tasks.ts';
 import { refuseStdinRead } from './stdin-fd.ts';
 import { installStdioStreams, writeToHost } from './stdio-streams.ts';
@@ -79,12 +87,14 @@ import {
 
 bindNotImplemented(NotImplementedError);
 bindEncodingRuntime({ inspect, invalidArgTypeMessage });
-// No ES module loader here (it needs `URL`, a ceiling): every ES module load throws this
-// gap, and `require` is Node's with `--no-require-module` until one exists.
+// Node's URL and its error texts load before the runtime (ADR-0590); these they read at use.
+bindErrorsRuntime({ inspect, describeReceived });
+// No ES module loader here: every ES module load throws this gap, and `require` is Node's
+// with `--no-require-module` until one exists.
 const esmGap = (): NotImplementedError =>
   new NotImplementedError(
     'isolate-host.esm',
-    'ES modules need URL, absent in the rifty isolate host; use CommonJS require(), ADR-0568',
+    'the rifty isolate host has no ES module loader; use CommonJS require(), ADR-0568',
   );
 declareNoEsmLoader(esmGap);
 
@@ -483,7 +493,12 @@ function setUp(): void {
   installWebAssemblyHold({ Function, WebAssembly }, () => isNodeProcessExiting(riftyProcess));
   gatePlatformTasks(riftyProcess);
   setFileBackedBlobScope(asFileBacked);
-  const { webidl } = installBlobGlobals();
+  const { webidl, blob } = installBlobGlobals();
+  bindUrlRuntime({
+    inspect,
+    querystring: () => loadBuiltin('querystring') as never,
+    blob,
+  });
   // Node's EventTarget/Event/CustomEvent/AbortController/AbortSignal (ADR-0579), over the same
   // `internal/webidl` as `Blob`, as in Node.
   const events = createEventClasses(webidl);
@@ -532,8 +547,8 @@ function setUp(): void {
  * timers and codec), globals before guest code; `buffer.Blob`/`buffer.File`, which `buffer.ts`
  * read at load (`undefined` here), bound to the same classes.
  */
-function installBlobGlobals(): { readonly webidl: unknown } {
-  const { Blob, File, webidl } = createBlobClasses();
+function installBlobGlobals(): Pick<ReturnType<typeof createBlobClasses>, 'webidl' | 'blob'> {
+  const { Blob, File, webidl, blob } = createBlobClasses();
   for (const [name, value] of [
     ['Blob', Blob],
     ['File', File],
@@ -546,7 +561,7 @@ function installBlobGlobals(): { readonly webidl: unknown } {
     });
     nodeBuffer[name] = value;
   }
-  return { webidl };
+  return { webidl, blob };
 }
 
 /** A rejection isolated-vm found unhandled after the microtask checkpoint (a copy of the reason). */

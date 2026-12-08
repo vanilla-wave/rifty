@@ -396,8 +396,8 @@ win-5.out sha256 2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a488
 win.txt sha256 0af6d7a00b4c067cea9f902fe29603150d22434d95c503525e2db5bb625e81d2
 `,
   },
-  // Its «fs.read callback vs a timer due now» row is a Node race (`NODE_RACE_ROWS`): main
-  // `timer,read cb,immediate`, `timer,immediate,read cb` since runtime-js/fs-callbacks-io-turn (PR #468).
+  // Its «fs.read callback vs a timer due now» and «fs.write then fs.close» rows are Node races (`NODE_RACE_ROWS`).
+  // The first: main `timer,read cb,immediate`, `timer,immediate,read cb` since runtime-js/fs-callbacks-io-turn (PR #468).
   'b1-bindings': {
     exitCode: 0,
     stdout: `Buffer.isEncoding per name => utf8:true UTF8:true utf-8:true UTF-8:true Utf8:true ucs2:true UCS2:true ucs-2:true utf16le:true UTF16LE:true utf-16le:true latin1:true LATIN1:true binary:true BINARY:true base64:true BASE64:true base64url:true hex:true HEX:true ascii:true ASCII:true nope:false '':false

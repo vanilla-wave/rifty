@@ -144,11 +144,13 @@ const dependencyPolicyRules = [
     name: 'zlib-engine-reaches-the-isolate-guest-only',
     severity: 'error',
     comment:
-      'ADR-0573 unit 3, isolate half: the zlib engine + handle reach one product module, the isolate guest’s stream core selection (node-streams.ts), and its bundle alone — else their tests; the browser hosts keep their CompressionStream zlib until the streams goal reaches them (zlib-node-lib-port, browser half), which removes this rule',
+      'ADR-0573 unit 3, isolate half: the zlib engine + handle reach the isolate guest’s stream core selection (node-streams.ts) and URL engine (node-url/ada.ts, ADR-0590), and its bundle alone — else their tests; the browser hosts keep their CompressionStream zlib until the streams goal reaches them (zlib-node-lib-port, browser half), which removes this rule',
     from: {
       pathNot: [
         '(?:^|/)runtime-js/src/zlib-engine/',
         '(?:^|/)isolate-guest/src/guest/node-streams\\.ts$',
+        // ADR-0590: the URL engine inflates ada.wasm with zlib.wasm's module.
+        '(?:^|/)isolate-guest/src/guest/node-url/ada\\.ts$',
       ],
     },
     to: { path: '(?:^|/)runtime-js/src/zlib-engine/' },

@@ -48,7 +48,7 @@ async function fetchPreviewText(page: Page, port: number, path: string): Promise
 test.describe('Real npm project (React + Vite issue tracker)', () => {
   test(
     'installs, boots LIVE, renders the dashboard, navigates, HMR-updates a component',
-    { tag: ['@registry-cold', '@registry-lock-ceiling'] },
+    { tag: '@registry-cold' },
     async ({ page, browserName }) => {
       test.skip(browserName !== 'chromium', 'workspace owner is COI/SAB-gated — chromium only');
       test.setTimeout(300_000);

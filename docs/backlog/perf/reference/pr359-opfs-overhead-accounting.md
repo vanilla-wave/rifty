@@ -37,6 +37,17 @@ four windows run 5 rounds and the gate takes the median projection
 39375394764 / 39888233973 (one stalled window each, vfs unchanged) are the
 recorded samples in `tools/checks/opfs-drain-overhead.test.ts`. The former
 draft `perf/opfs-parallel-drain-load-sensitive-threshold` is deleted.
+2026-12-07 (#650): the median diluted, did not remove the cause — native OPFS
+calls stall 100–440 ms in clusters on every runner class (all four windows,
+batched ones too), one round in five projected to 20–43 %, ≈ 1 queue candidate
+in 17 red. The projection now prints, never gates (`pendingOverheadPct`);
+rifty's own share (wall − native await, 0.4–1.1 % in 50/50 local rounds) prints
+as `pendingJsOverheadPct`, the wall projection of each window kind's quietest
+round (0.35–1.46 % on #650's 11 candidates) as `pendingOverheadMinPct` — a
+per-round min would let one batched-window stall zero a real delta; both asserted ≤ 10 % only
+under `RIFTY_NIGHTLY` — JS overlapping an in-flight native call is booked native,
+so only the latter sees it. The gate holds exact observed-method call counts
+instead; a pending-path cost with no observed call is gate-blind (spec header).
 
 Rejected hypothesis: native I/O parallelism in this probe. Actual64-write
 Chromium148 experiment (real bytes, with/without10ms native createWritable delay)

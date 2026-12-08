@@ -129,7 +129,7 @@ jobs:
     # isolate-host (ADR-0557: real child processes + isolated-vm) carries ~31 of the run's
     # ~66 file-minutes (CI 2026-12-04..06) and isolate-* branches 38.6% of runner-hours:
     # its own job takes it off the `run` critical path (27–30 min → about half each).
-    # `run` excludes exactly the isolate-host project's roots (vitest.workspace.ts); a new
+    # `run` excludes exactly the isolate-host project's roots (vitest.config.ts `projects`); a new
     # project lands in `run` by default. `run` (test step 19–20 min after the isolate-host
     # split) and isolate-host are each sharded across 2 machines by recorded file durations (LPT,
     # tools/ci/run-vitest-shard.mjs); `CI gate` checks each lane's shards ran its full file list
@@ -168,8 +168,9 @@ jobs:
       # (pnpm_config_verify_deps_before_run; tests/integration/pr-check.test.ts).
       - if: matrix.suite == 'run'
         run: pnpm exec node tools/ci/run-vitest-shard.mjs node-run ${{ matrix.shard }}/${{ matrix.shardTotal }} --exclude 'packages/isolate-host/**' --exclude 'packages/isolate-guest/**' --exclude 'tests/integration/pr-check.test.ts'
-      # host-load project (vitest.workspace.ts): alone, after the pool, once per run, on shard 1;
+      # host-load project (vitest.config.ts `projects`): alone, after the pool, once per run, on shard 1;
       # as its own lane (`CI gate` checks its ids). 35–47 s in CI (16 jobs, 2026-12-07).
+      # Shard 1: the shorter when #631 placed it (median 468 vs 513 s); the plan omits these ≈ 40 s.
       - if: ${{ !cancelled() && matrix.suite == 'run' && matrix.shard == 1 }}
         timeout-minutes: 10
         run: pnpm exec node tools/ci/run-vitest-shard.mjs node-host-load 1/1 --project host-load
