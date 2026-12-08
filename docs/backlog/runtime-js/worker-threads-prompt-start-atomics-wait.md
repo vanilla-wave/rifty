@@ -45,9 +45,12 @@ A flag not seen within the bound gives `value=4`, a loud mismatch.
 
 Earlier repros of row 1: 2026-07-15 `Atomics.wait(…, 2000)` → rifty
 `timed-out`, Node `ok`; 2026-10-16 twin-refine evidence `WAIT timed-out 5010`.
-esbuild-wasm `*Sync` has this shape, but today fails earlier: its
-`workerData` is refused synchronously in the constructor
-(`encodeWorkerData`, `worker_threads.ts:160-164`). Temporary browser-unit probe
+esbuild-wasm `*Sync` has this shape (post a SAB, `Atomics.wait` without a bound),
+but today fails earlier: its constructor `transferList` names a port, a declared
+ceiling (`NotImplementedError('worker_threads.Worker.transferList.MessagePort')`,
+compat process.md, 2026-12-08) held until this item and
+`worker-threads-receive-message-on-port` both close — moving that port would
+turn the refusal into this hang. Temporary browser-unit probe
 (2026-12-07, not committed): waits started 0–700 ms after `new Worker` never
 woken; without a wait bound the command hangs with no output, other terminals
 keep working, Ctrl-C ends it, the owner stays healthy.
