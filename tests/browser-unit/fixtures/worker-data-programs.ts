@@ -185,4 +185,49 @@ if (workerData.port) { workerData.port.postMessage('via the port'); workerData.p
     nodeStdout:
       'empty list constructed \nempty list thread b 2\nbuffer listed constructed sender byteLength 0\nbuffer listed thread b 4\nbuffer only in list constructed sender byteLength 0\nbuffer only in list thread b 2\nport listed constructed \nport listed thread b 2\nport1 got via the port\n',
   },
+  {
+    // Pinned, declared: a platform object Chromium refuses (Blink's `<Interface> object could not be
+    // cloned.`) Node clones as a plain object (AbortSignal, TextEncoder) or refuses in its own words
+    // (URL): rifty names the gap on all three clone surfaces. Compat process.md ❌.
+    name: 'worker-data-host-object',
+    files: {
+      'main.js': `const { Worker } = require('node:worker_threads');
+const path = require('node:path');
+const show = (e) => [e.constructor.name, e.name, e.code, JSON.stringify(e.message)].join(' ');
+const values = { url: () => new URL('http://a/'), signal: () => AbortSignal.abort(), encoder: () => new TextEncoder() };
+const run = (keys) => {
+  const key = keys.shift();
+  if (key === undefined) {
+    const w = new Worker(path.join(__dirname, 'thread.js'), { workerData: 'post' });
+    w.on('message', (m) => console.log('thread', m));
+    w.on('online', () => {
+      for (const [k, make] of Object.entries(values)) {
+        try { w.postMessage({ k, v: make() }); console.log('postMessage', k, 'sent'); } catch (e) { console.log('postMessage', k, show(e)); }
+      }
+      w.postMessage('done');
+    });
+    w.on('exit', (code) => console.log('exit', code));
+    return;
+  }
+  let w;
+  try { w = new Worker(path.join(__dirname, 'thread.js'), { workerData: { [key]: values[key]() } }); }
+  catch (e) { console.log('workerData', key, show(e)); run(keys); return; }
+  w.on('message', (m) => console.log('workerData', key, 'thread', m));
+  w.on('exit', () => run(keys));
+};
+run(Object.keys(values));
+`,
+      'thread.js': `const { workerData, parentPort } = require('node:worker_threads');
+const show = (e) => [e.constructor.name, e.name, e.code, JSON.stringify(e.message)].join(' ');
+if (workerData !== 'post') parentPort.postMessage(JSON.stringify(Object.values(workerData)[0]) + ' ' + Object.getPrototypeOf(Object.values(workerData)[0]).constructor.name);
+else {
+  try { parentPort.postMessage({ url: new URL('http://a/') }); } catch (e) { parentPort.postMessage('parentPort url ' + show(e)); }
+  parentPort.on('message', (m) => { if (m === 'done') parentPort.close(); else parentPort.postMessage('got ' + m.k + ' ' + JSON.stringify(m.v)); });
+}
+`,
+    },
+    argv: ['main.js'],
+    nodeStdout:
+      'workerData url DOMException DataCloneError 25 "Cannot clone object of unsupported type."\nworkerData signal thread {} Object\nworkerData encoder thread {} Object\npostMessage url DOMException DataCloneError 25 "Cannot clone object of unsupported type."\npostMessage signal sent\npostMessage encoder sent\nthread parentPort url DOMException DataCloneError 25 "Cannot clone object of unsupported type."\nthread got signal {}\nthread got encoder {}\nexit 0\n',
+  },
 ];

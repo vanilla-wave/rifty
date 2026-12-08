@@ -2,7 +2,9 @@
  * A native clone refusal (`postMessage`, `structuredClone`) as Node's `worker_threads` reports it.
  * Chromium prefixes `Failed to execute '<op>' on '<interface>': ` and words an untransferred
  * MessagePort its own way; V8's texts (`f() {} could not be cloned.`, a detached ArrayBuffer)
- * are Node's. Any other error (a guest getter's throw) passes unchanged.
+ * are Node's. A platform object Chromium refuses (`URL`, `TextEncoder`, `AbortSignal`, …) Node
+ * clones as a plain object or refuses as `Cannot clone object of unsupported type.`: a named gap.
+ * Any other error (a guest getter's throw) passes unchanged.
  */
 
 import { NotImplementedError } from '@riftydev/io';
@@ -14,6 +16,8 @@ const BLINK_PORT_NOT_TRANSFERRED =
   'A MessagePort could not be cloned because it was not transferred.';
 const NODE_PORT_NOT_LISTED =
   'Object that needs transfer was found in message but not listed in transferList';
+/** Blink's platform-object refusal; Node never words one so (ADR-0448's `host-object`). */
+const BLINK_HOST_OBJECT = /^[A-Za-z]\w* object could not be cloned\.$/u;
 
 /** Node's two list forms: an iterable, or `{ transfer }`. Read on the refusal path only. */
 function listsMessagePort(transferList: unknown): boolean {
@@ -48,6 +52,12 @@ export function nodeCloneError(error: unknown, transferList: unknown, surface: s
       );
     }
     return new DOMExceptionClass(NODE_PORT_NOT_LISTED, 'DataCloneError');
+  }
+  if (BLINK_HOST_OBJECT.test(text)) {
+    return new NotImplementedError(
+      `${surface}.host-object`,
+      'Node clones this platform object by its own rules',
+    );
   }
   return text === error.message ? error : new DOMExceptionClass(text, 'DataCloneError');
 }
