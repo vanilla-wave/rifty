@@ -17,7 +17,7 @@ Probe 2026-12-08 (rifty c64ac87a0, npm 11.17.0, Node v24.16.0):
 - It prints `npm: esbuild@^0.28.0 → esbuild-wasm@0.28.0 (substituted from shadow registry, ADR-0051)` and exits 0.
 - The lock it writes pins 0.28.0.
 
-lightningcss does the same on no-COI: in `tests/registry-locks/nocoi-vite8`, npm pinned 1.33.0 and the replay installed 1.32.0 (c8a452f3e → 6257edd37). Until the lightningcss COI range recipe (`rifty.shadow-substitution.lightningcss.wasm.v1`, 2026-12-08), COI did the same, because the only recipe was tierless: `bu-vite8` and `e2e-vitest-4.1.11` went from 1.33.0 to 1.32.0 in the same commits. They keep that recorded 1.32.0 pin, which the COI range recipe now replays.
+lightningcss does the same on no-COI: in `tests/registry-locks/nocoi-vite8`, npm pinned 1.33.0 and the replay installed 1.32.0 (c8a452f3e → 6257edd37). Until the lightningcss COI range recipe (`rifty.shadow-substitution.lightningcss.wasm.v1`, 2026-12-08), COI did the same, because the only recipe was tierless: `bu-vite8` and `e2e-vitest-4.1.11` went from 1.33.0 to 1.32.0 in the same commits. `e2e-vitest-4.1.11` keeps that recorded 1.32.0 pin, which the COI range recipe now replays (`bu-vite8` was retired the same day, #671).
 
 The two kinds of lock are treated differently. A rifty-written COI lock pinning esbuild 0.28.2 is refused by name in no-COI (`installer-esbuild-upstream.test.ts`, "a COI lock pinning 0.28.2 cannot silently run as 0.28.0 without COI"). An npm-written lock with the same pin is replaced as described above.
 
