@@ -5,7 +5,8 @@
  * `^0.28.0`, `0.25.12`, `lightningcss ^1.32.0`, and no dependencies.
  * Oracle, same toolchain: `npm ci` of `esbuild-0.28.0-under-caret` installs esbuild 0.28.0 although
  * 0.28.2 is in range; `npm install` of the stale `esbuild-0.25.12-exact` lock under `^0.28.0`
- * re-resolves to the newest in range (`npm ci` refuses it: EUSAGE, out of sync).
+ * re-resolves to the newest in range (`npm ci` refuses it: EUSAGE, out of sync) — output recorded in
+ * `esbuild-0.25.12-exact/npm-oracle.json`, which the stale-pin row reads.
  * Registry: esbuild-wasm 0.25.12 / 0.28.0 / 0.28.2 upstream tarballs, latest 0.28.2;
  * lightningcss-wasm 1.32.0 upstream tarball, 1.33.0 listed (its tarball is never served).
  */
@@ -225,9 +226,24 @@ describe('COI: an npm lock replays its esbuild pin through the range twin', () =
   });
 
   it('a stale pin outside the edge range re-resolves the edge, as npm install does (unchanged)', async () => {
+    // rifty `install()` is npm install (lock kept where in sync, re-resolved where stale), not npm ci.
+    const oracle = JSON.parse(
+      readFileSync(
+        new URL(
+          './internal/shadow/fixtures/npm-11-trigger-pin/esbuild-0.25.12-exact/npm-oracle.json',
+          import.meta.url,
+        ),
+        'utf8',
+      ),
+    ) as {
+      'npm ci --ignore-scripts': { stderr: string[] };
+      'npm install --ignore-scripts': { installed: string; locked: string };
+    };
+    expect(oracle['npm ci --ignore-scripts'].stderr[0]).toBe('npm error code EUSAGE');
+    const npmInstall = oracle['npm install --ignore-scripts'];
     const run = await replay(npmLock('esbuild-0.25.12-exact'), '^0.28.0', 'coi');
-    expect(run.installed).toEqual(both('0.28.2'));
-    expect(run.locked).toEqual(both('0.28.2'));
+    expect(run.installed).toEqual(both(npmInstall.installed));
+    expect(run.locked).toEqual(both(npmInstall.locked));
   });
 
   it('`npm update esbuild` re-resolves past the pin (unchanged)', async () => {

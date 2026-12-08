@@ -197,5 +197,8 @@ bin, and replay authorities above stand.
   trigger pin while the pin satisfies the edge. A stale pin and `npm update` re-resolve, as npm
   install does. A pin whose twin version is not published fails by name. Only the version comes from
   the lock; `resolved` and `integrity` come from the twin's packument
-  (`installer-npm-lock-trigger-pin.contract.test.ts`, npm 11.17.0 oracle). Fixed (exact) recipes
+  (`installer-npm-lock-trigger-pin.contract.test.ts`, npm 11.17.0 oracle). Eddy's lock analysis asks
+  the same question: a lock whose only uncovered edges are trigger pins preempts a fresh bundle
+  (a lock with another uncovered edge still goes to Eddy and loses its pins:
+  `npm-client/eddy-drops-existing-lock-pins`). Fixed (exact) recipes
   still install their one version: a declared ceiling, `npm-client/no-coi-fixed-twin-replaces-lock-pin`.
