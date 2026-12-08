@@ -75,17 +75,13 @@ candidate, so a red names its PR.
   `gh pr merge` and the T3 merge tool refuse here (auto-merge is off in the repo
   settings, traps automerge-no-required-checks).
 - Merged → settle the PR's threads.
-- Ejected → read the candidate's `merge_group` run (`gh run list --event merge_group`,
-  branch `gh-readonly-queue/main/pr-<N>-…`) and its flake-sentry summary, then by cause:
-  - **PR-caused** (a red the diff explains, flake-sentry `not filed: red only on trees
-    carrying this diff`, or a static/build red: a conflict with `main`): back to draft
-    (`gh pr ready --undo <N>`), send the review thread the run id; the fix is a review
-    round, the ready mark and your enqueue follow as before.
-  - **Non-PR** (a `flake:` issue records this red): the PR holds on its incident and is
-    enqueued again once the fix is on `main` (the candidate carries `main`: no catch-up
-    merge). A re-enqueue without that fix re-rolls every lane: whether `ci:rerun`'s one
-    re-run extends to it is the user's open question (map Open questions); until answered,
-    none. Unclassified: you name the cause first.
+- Ejected → find the candidate's `merge_group` run (`gh run list --event merge_group`,
+  branch `gh-readonly-queue/main/pr-<N>-…`), read its failed log yourself and route it by
+  `docs/process/rules/flake-incidents.md` §A queue red:
+  - **From the diff**: back to draft (`gh pr ready --undo <N>`), send the review thread the
+    run id; the fix is a review round, the ready mark and your enqueue follow as before.
+  - **Not the diff's**: enqueue again at once, same head; the record and the root fix
+    (§Incidents) go apart and gate nothing.
   - **No verdict** (the queue's 6 h timeout or a cancel: no `CI gate` concluded): a red
     test job in the run → the causes above. None → the run never got its runners:
     enqueue again (no verdict was rolled) and tell the user (⚠️ capacity).
@@ -95,11 +91,11 @@ candidate, so a red names its PR.
 ## Incidents
 
 - A red no diff explains is a flake-sentry issue
-  (`docs/process/rules/flake-incidents.md`). Briefs give a red one route: fix the diff,
-  or hold the PR on its incident and merge `main` once when the fix lands. Its one re-run goes
-  through `pnpm ci:rerun`, which checks the incident and journals on it. A signature it
-  refused (several red jobs, no failing id) comes to you: read that log yourself and decide;
-  never a hand re-run.
+  (`docs/process/rules/flake-incidents.md`). A queue red: §Merge queue. Briefs give a PR
+  run's red one route: fix the diff, or hold the PR on its incident and merge `main` once
+  when the fix lands. Its one re-run goes through `pnpm ci:rerun`, which checks the incident
+  and journals on it. A signature it refused (several red jobs, no failing id) comes to you:
+  read that log yourself and decide; never a hand re-run.
 - **fix first** on an issue: the next thread on that area is its fix. A PR the issue
   names (changed the test file in the 72 h before first seen) that brought the flaking
   test, with no fix on `main` 24 h after the issue opened: revert it. Named alone is no

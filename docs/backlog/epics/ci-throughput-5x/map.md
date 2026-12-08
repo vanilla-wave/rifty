@@ -32,7 +32,8 @@ Only choices the summary the user approved does not make (goal Decisions).
   queue (unit 10, ADR-0588) is the candidate route, no own train.
 - M3. The oracle ratchet blocks new violations from day one; existing ones pinned.
 - M4. The summary's «без догоняющих merge» gets one exception: a merge that brings
-  the `main` fix closing a non-PR red's flake-sentry issue (the PR waits for it) —
+  the `main` fix closing a non-PR red's flake-sentry issue (a PR run's red: the PR waits
+  for it; a queue red is enqueued again at once, flake-incidents §A queue red) —
   without it such a PR has no allowed path once `ci:rerun` refuses or its re-run reds.
 - M6. A `ci:rerun` attempt (attempt 2 re-running only the job its journal marker names) is
   the re-run the user allowed (goal Decisions), not an unjustified re-roll: `audit.mjs`
@@ -214,18 +215,26 @@ image is a lane input; drift = a non-PR class).
   candidate) saves a full run per extra PR but a red no longer names its PR — not
   built; flake-sentry's base for a candidate is `main`'s tip at its creation, right only
   at concurrency 1 (raise ⇒ use the candidate's first parent); a re-enqueue without a
-  change is no I5 signal yet (the report counts it apart).
-- Merge queue (ADR-0588): does `ci:rerun`'s one re-run (user 2026-12-06, goal Decisions)
-  extend to re-enqueueing a PR a non-PR red ejected, without the fix on `main` (it re-rolls
-  every lane, not one job)? A re-run of the candidate's red job merges nothing — the PR is
-  already out of the queue — so `ci:rerun` refuses a `merge_group` run. Until answered, none:
-  the PR holds on its incident. — owner: user — the user's answer.
+  change is no I5 signal (goal Decisions 2026-12-08; the report counts it apart).
+- Merge queue (ADR-0588): a PR a red not from its diff ejected — answered by the user
+  2026-12-08: «давай не устраивать бюрократии и сливать ПРы если красное не по их вине».
+  The agent that enqueued it reads the log first-hand, enqueues it again at once at the
+  same head, sees the red has a record (its flake-sentry issue, else one filed by hand) and
+  assigns the root fix apart; no hold (`docs/process/rules/flake-incidents.md` §A queue
+  red). `ci:rerun` still refuses a `merge_group` run: a re-run of the candidate's job merges
+  nothing.
+- Automatic route (in-job re-execution verdict, automatic re-enqueue, an owner thread per
+  incident, an alarm when flake-sentry fails) — not built, user 2026-12-08: «давай пока не
+  строить систему. Считаем у каждого теста есть агент … который ведет его до мержа. Поживем
+  так и посмотрим как оно. Опыт конечно подсказывает что надо будет строить более сложную
+  систему слежения за здоровьем теста.» Evidence of where the hand route fails: issue #674.
 - Agent-session RAM at 5×: out of scope by the user 2026-12-06; separate tasks.
 - A non-PR red with no removable input and no failing test id (runner lost, OOM, GitHub
   outage: `unclassified`, e.g. #569–#571) — `ci:rerun` refuses it (M7), a hand re-run or an
   empty push is an I5 signal, and no fix reaches `main` to end the hold: the PR waits. The
   user's 2026-12-06 answer bounds the re-run to an open incident; it does not name this case.
-  What may such a PR do? — owner: user — the user's answer.
+  A queue red of this kind: answered 2026-12-08 (above, enqueue again). A PR run's: what may
+  such a PR do? — owner: user — the user's answer.
 - Goal I2 clause 2 counts as non-PR evidence a red of another branch carrying the same change (a recreated branch) or a second PR breaking the same test (a freshness check): flake-sentry files such a PR-caused red as `flake:` (rules step 1 still fixes it first). Narrow the clause? — owner: user — the user's answer.
   Evidence (sentry-housekeeping triage, 2026-12-07; filing is per failing id, each on its own
   red elsewhere): narrowed to "another PR branch's red is no evidence", the sentry would not
