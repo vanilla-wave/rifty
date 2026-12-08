@@ -215,7 +215,7 @@ image is a lane input; drift = a non-PR class).
   candidate) saves a full run per extra PR but a red no longer names its PR — not
   built; flake-sentry's base for a candidate is `main`'s tip at its creation, right only
   at concurrency 1 (raise ⇒ use the candidate's first parent); a re-enqueue without a
-  change is no I5 signal yet (the report counts it apart).
+  change is no I5 signal (goal Decisions 2026-12-08; the report counts it apart).
 - Merge queue (ADR-0588): a PR a red not from its diff ejected — answered by the user
   2026-12-08: «давай не устраивать бюрократии и сливать ПРы если красное не по их вине».
   The agent that enqueued it reads the log first-hand, enqueues it again at once at the

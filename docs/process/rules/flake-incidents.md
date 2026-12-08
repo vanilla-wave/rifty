@@ -1,6 +1,6 @@
 # Flake incidents — a red your diff doesn't explain
 
-A gate verdict is a function of the tree (goal `docs/backlog/epics/ci-throughput-5x/goal.md` I2, I5). A red test the diff does not explain is an **incident**: it has an issue, an owner and a fix on `main`. The route to green is a fixed tree; the one bounded re-run below closes nothing.
+A gate verdict is a function of the tree (goal `docs/backlog/epics/ci-throughput-5x/goal.md` I2, I5). A red test the diff does not explain is an **incident**: it has an issue, an owner and a fix on `main`. The route to green is a fixed tree; the one bounded re-run below closes nothing; a queue red not from the diff is enqueued again (§A queue red).
 
 ## Your PR's run is red
 
@@ -12,16 +12,16 @@ Your PR's runs are its `pull_request` runs (static + build + node) and its merge
    - No completed flake-sentry run since your CI run lists your red, or its `Not filed` section names that signature → nothing filed it: the red is yours (step 1) until an issue exists; report the sentry run with it.
 3. An incident (`flake:`, or `unclassified` whose cause the manager placed outside your diff) on a PR run → report it (issue or run link) to whoever assigned the PR and hold the PR. A `flake:` red may first take its one re-run (§The one re-run); refused, or red again → hold. A `flake:` hold ends when its fix reaches `main`: merge `main` into the branch once and push — that run is the verdict (the one catch-up merge, map M4). An `unclassified` hold follows the manager's route. A closed `flake:` issue is no hold once your branch carries `main` from after the close: the red is yours (step 1); report the run and issue links to whoever assigned the PR, who reopens it if the cause is outside your diff.
 
-The test keeps running in its blocking lane and every attempt counts. A red turns green only through a fixed tree, or through the one re-run below. Every other path is a re-roll the throughput report audits (I5): a re-run of the job or run by any other means (`gh run rerun`, the Actions UI, the rerun API, a journal comment written by hand), a push with no change, a fresh run with no change (close/reopen), a retry, a skip/`fixme`/quarantine, a raised bound or a widened outcome list.
+The test keeps running in its blocking lane and every attempt counts. A red turns green only through a fixed tree, the one re-run below, or a queue red's re-enqueue (§A queue red). Every other path is a re-roll the throughput report audits (I5): a re-run of the job or run by any other means (`gh run rerun`, the Actions UI, the rerun API, a journal comment written by hand), a push with no change, a fresh run with no change (close/reopen), a retry, a skip/`fixme`/quarantine, a raised bound or a widened outcome list.
 
 ## A queue red
 
 User 2026-12-08: «давай не устраивать бюрократии и сливать ПРы если красное не по их вине». The agent that enqueued the PR:
 
 1. Reads the failed job's log first-hand (a red browser lane: its trace artifact `playwright-report-<lane>` too). flake-sentry's summary is one input, not the verdict: its `not filed: red only on trees carrying this diff` also covers a first sighting of an unstable test (`ai-mode.spec.ts:71` on #676's candidate, 2026-12-08: the PR never touched the chat).
-2. Red from the diff → back to draft and to the review thread (§Your PR's run is red, step 1).
+2. Red from the diff → back to draft and to the review thread (§Your PR's run is red, step 1). A static/build red counts only when the diff or its merge with `main` explains it (a conflict); an install or download fault there is not the diff's.
 3. Red not from the diff → enqueues the PR again at once, at the same head: no hold, no wait for a fix on `main`. This is the user's route, not a re-roll; `ci:report` counts it apart (map Open questions).
-4. Sees the red has a record: the open `flake:` issue, else an issue filed by hand (test id, run link, the cause as far as read); either way one line on it naming the PR and the run.
+4. Sees the red has a record: its flake-sentry issue (`flake: <test id>` or `unclassified red: …`; a closed one is reopened: fix incomplete), else one filed by hand titled `queue red: <test id or lane>` (run link, the cause as far as read) — flake-sentry and `ci:rerun` know only their own issues (a body marker), so once flake-sentry files that id, the hand one is closed as its duplicate. Either way one line on it naming the PR and the run.
 5. Assigns the root fix apart (its own thread and PR, §Incident rules); it gates nothing.
 
 The route is by hand, the same for every agent that leads a PR to merge (user 2026-12-08: no automatic verdict, re-enqueue or owner yet; map Open questions). Where it fails, the evidence goes to issue #674.
@@ -50,7 +50,7 @@ Refused because the run has more than one red job, or the red has no failing tes
 - **Fix = remove the input**: product fix, OS-boundary seam, recorded registry, event wait (I5). Its PR carries `Fixes #<issue>` and the failing test reproduced first (AGENTS.md §Fidelity).
 - **Revert.** The issue names the PRs that changed the test file on `main` in the 72 h before first seen. When one of them brought the flaking test and no fix is on `main` 24 h after the issue opened → revert that PR (a revert PR, normal review and gate); its work returns together with the fix. Target time to repair: 2 h.
 - **Unclassified** (`log gone`, `no failing test id`, ancestry undecidable) → the manager names the cause (crash, OOM, lost runner) and routes it to its area; once a test is known, the rules above apply.
-- **Closed issue.** A red on a push to `main` (or a scheduled nightly) created after the close reopens it (fix incomplete); any other red is recorded with a comment (a PR run may test a stale merge ref, or be PR-caused). Cost: a recurrence seen only on PR or queue runs lives in the closed issue's comments until the first red push to `main` — and a push the queue proved runs no test lane (ADR-0588), so the ejected PR's report (step 3) is what reopens it.
+- **Closed issue.** A red on a push to `main` (or a scheduled nightly) created after the close reopens it (fix incomplete); any other red is recorded with a comment (a PR run may test a stale merge ref, or be PR-caused). Cost: a recurrence seen only on PR or queue runs lives in the closed issue's comments until the first red push to `main` — and a push the queue proved runs no test lane (ADR-0588), so the ejected PR's agent (§A queue red, step 4) is what reopens it.
 
 ## How flake-sentry decides
 

@@ -76,19 +76,12 @@ candidate, so a red names its PR.
   settings, traps automerge-no-required-checks).
 - Merged → settle the PR's threads.
 - Ejected → find the candidate's `merge_group` run (`gh run list --event merge_group`,
-  branch `gh-readonly-queue/main/pr-<N>-…`) and read the failed job's log yourself (a red
-  browser lane: its trace artifact `playwright-report-<lane>` too). flake-sentry's summary
-  is one input, not the verdict: its `not filed: red only on trees carrying this diff` also
-  covers a first sighting of an unstable test (`ai-mode.spec.ts:71` on #676's candidate,
-  2026-12-08: the PR never touched the chat). Then by cause:
-  - **PR-caused** (a red the diff explains, or a static/build red: a conflict with `main`):
-    back to draft (`gh pr ready --undo <N>`), send the review thread the run id; the fix is a
-    review round, the ready mark and your enqueue follow as before.
-  - **Not the diff's** → enqueue again at once, same head; no wait for a fix on `main` (user
-    2026-12-08: «давай не устраивать бюрократии и сливать ПРы если красное не по их вине»).
-    The red keeps a record: its open `flake:` issue, else an issue you file (test id, run
-    link, the cause as far as read); either way one line on it naming the PR and run. Its
-    root fix gets its own thread and PR (§Incidents) and gates nothing.
+  branch `gh-readonly-queue/main/pr-<N>-…`), read its failed log yourself and route it by
+  `docs/process/rules/flake-incidents.md` §A queue red:
+  - **From the diff**: back to draft (`gh pr ready --undo <N>`), send the review thread the
+    run id; the fix is a review round, the ready mark and your enqueue follow as before.
+  - **Not the diff's**: enqueue again at once, same head; the record and the root fix
+    (§Incidents) go apart and gate nothing.
   - **No verdict** (the queue's 6 h timeout or a cancel: no `CI gate` concluded): a red
     test job in the run → the causes above. None → the run never got its runners:
     enqueue again (no verdict was rolled) and tell the user (⚠️ capacity).
@@ -108,10 +101,6 @@ candidate, so a red names its PR.
   test, with no fix on `main` 24 h after the issue opened: revert it. Named alone is no
   cause.
 - Unclassified issues are yours: name the cause and route it to its area.
-- A root fix removes the input: no bound raised without a named cause and a measurement, no
-  retry, no list of accepted outcomes.
-- The route is by hand: no automatic verdict, re-enqueue or owner (user 2026-12-08, map
-  Open questions); where it fails, the evidence goes to issue #674.
 
 ## Forks
 

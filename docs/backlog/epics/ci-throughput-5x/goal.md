@@ -140,8 +140,8 @@ green; the user reads it, nothing else.
   устраивать бюрократии и сливать ПРы если красное не по их вине». It is enqueued again at
   once, at the same head; the root fix is assigned separately and does not gate the PR. For
   I5 that re-enqueue is not an unjustified signal (the report counts it apart: map).
-- user 2026-12-08, the OPFS speed proof (a wall-clock measurement, documented as «примерно
-  3.2×», #676), on moving it to the nightly: «перенести не против». It runs in the nightly
+- user 2026-12-08, the OPFS speed proof (a wall-clock measurement, documented as about
+  3.2×, #676), on moving it to the nightly: «перенести не против». It runs in the nightly
   lane only; its `test.skip` outside the nightly is the user's decision. For I5 that skip is
   not an unjustified signal.
 - `tier: robust` — the gate is fail-closed: every reachable gate/lane/store fault
