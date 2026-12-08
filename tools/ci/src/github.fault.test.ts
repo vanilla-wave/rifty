@@ -271,10 +271,39 @@ describe('run records', () => {
     expect(undated[0].read_at).toBeNull();
   });
 
+  it("[fault: poisoned-cache] a run list read over pages carries its earliest page's date", async () => {
+    const dates = [
+      'Tue, 08 Dec 2026 22:30:52 GMT',
+      'Tue, 08 Dec 2026 22:30:51 GMT',
+      'Tue, 08 Dec 2026 22:30:53 GMT',
+    ];
+    const paged: Script = (p) => {
+      const n = page(p);
+      return (
+        WORKFLOWS(p) ?? {
+          status: 200,
+          body: {
+            total_count: 201,
+            workflow_runs: Array.from({ length: n < 3 ? 100 : 1 }, (_, i) =>
+              run((n - 1) * 100 + i + 1, 'CI', 1),
+            ),
+          },
+          headers: { date: dates[n - 1] },
+        }
+      );
+    };
+    const runs = await githubSource(github(paged).client(), 'o/r').runs(
+      '2026-12-07T00:00:00Z',
+      '2026-12-08T00:00:00Z',
+    );
+    expect(runs).toHaveLength(201);
+    expect(new Set(runs.map((r) => r.read_at))).toEqual(new Set(['2026-12-08T22:30:51.000Z']));
+  });
+
   it('[fault: poisoned-cache] a job list carries when GitHub served it: its earliest attempt list, null once one had no date', async () => {
     const dates: Record<string, string | undefined> = {
-      '/attempts/1/': 'Tue, 08 Dec 2026 22:30:53 GMT',
-      '/attempts/2/': 'Tue, 08 Dec 2026 22:30:51 GMT',
+      '/attempts/1/': 'Tue, 08 Dec 2026 22:30:51 GMT',
+      '/attempts/2/': 'Tue, 08 Dec 2026 22:30:53 GMT',
     };
     const lists =
       (two: boolean): Script =>
