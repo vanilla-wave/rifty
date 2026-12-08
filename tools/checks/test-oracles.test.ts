@@ -389,6 +389,43 @@ ${body}
     };
     expect(rules(tree)).toEqual(['retry', 'retry', 'retry', 'retry']);
   });
+
+  it('runner retries other than 0, each kind the I5 audit counts', () => {
+    const tree = {
+      // a Playwright config at any depth (fixture lanes included), a Vitest config's `retry:`
+      'playwright.config.ts': 'export default { retries: process.env.CI ? 2 : 0 };\n',
+      'tools/ci/fixtures/lane/playwright.config.ts': 'export default {\n  retries: 1,\n};\n',
+      'apps/x/vitest.config.ts': 'export default { test: { retry: 2 } };\n',
+      '.github/workflows/ci.yml':
+        '- run: playwright test --retries=1\n- run: playwright test --retries 2 --x\n',
+      'package.json': `{ "scripts": { "e2e": "playwright test --retries=3" } }\n`,
+      // 0 and commented-out settings are none
+      'playwright.no-coi.config.ts':
+        'export default {\n  // was retries: 2\n  retries: 0, workers: 1 };\n',
+      '.github/workflows/nightly.yml': '- run: playwright test --retries=0 # never --retries=2\n',
+    };
+    expect(scan(tree).map((f) => `${f.rule} ${f.file}:${f.line} ${f.text}`)).toEqual([
+      'retry playwright.config.ts:1 export default { retries: process.env.CI ? 2 : 0 };',
+      'retry tools/ci/fixtures/lane/playwright.config.ts:2 retries: 1,',
+      'retry apps/x/vitest.config.ts:1 export default { test: { retry: 2 } };',
+      'retry .github/workflows/ci.yml:1 - run: playwright test --retries=1',
+      'retry .github/workflows/ci.yml:2 - run: playwright test --retries 2 --x',
+      'retry package.json:1 { "scripts": { "e2e": "playwright test --retries=3" } }',
+    ]);
+  });
+
+  it('a config turning retries on is new: red against the pins, and unpinnable since the base', () => {
+    const lane = (retries: string): Tree => ({
+      ...CLEAN,
+      'playwright.config.ts': `export default {\n  retries: ${retries},\n};\n`,
+    });
+    expect(verdict(lane('0'), lane('1'))).toEqual([
+      'playwright.config.ts:2 new retry: runner retries: a flake passes unseen (the I5 audit counts it) — retries: 1,',
+    ]);
+    expect(growth(pinsOf(scan(lane('1'))), pinsOf(scan(lane('0'))))).toEqual([
+      'retry:  ⟫ retries: 1,',
+    ]);
+  });
 });
 
 describe('what is not a machine-dependent oracle stays green', () => {
@@ -1314,9 +1351,12 @@ describe('the pin list cannot be laundered', () => {
 
   it("the base's own detectors run from git on this tree", async () => {
     const api = await baseApi(process.cwd(), 'HEAD');
-    const tree = withBody('  await new Promise((r) => setTimeout(r, 300));');
+    const tree = {
+      ...withBody('  await new Promise((r) => setTimeout(r, 300));'),
+      'playwright.config.ts': 'export default {\n  retries: 1,\n};\n',
+    };
     const seen = api.measure(ROOT, Object.keys(tree), (p: string) => tree[p]).findings;
-    expect(seen.map((f: Finding) => f.rule)).toEqual(['sleep']);
+    expect(seen.map((f: Finding) => f.rule)).toEqual(['sleep', 'retry']);
   });
 
   it('a detector change cannot pin new code: the base detectors still see it', () => {

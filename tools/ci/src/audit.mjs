@@ -11,6 +11,29 @@ import { CONFIG_RE, RETRY_RE, code } from './diff-audit.mjs';
  */
 
 const CLI_RETRY_RE = /--retr(?:ies|y)[= ]([^\s"',;]+)/;
+const WORKFLOW_RE = /^\.github\/workflows\/[^/]+\.ya?ml$/;
+
+/** Files a retry setting lives in: every runner config, root package.json, workflow files. */
+export const isRetrySettingsFile = (/** @type {string} */ path) =>
+  CONFIG_RE.test(path) || path === 'package.json' || WORKFLOW_RE.test(path);
+
+/**
+ * Retry settings other than literal 0 in one such file (`retries:` / `retry:` in a config,
+ * `--retries` elsewhere); a commented-out setting is not one. Also `check:test-oracles`' rule.
+ * @param {string} path
+ * @param {string} text
+ * @returns {{ line: number, text: string }[]}
+ */
+export function retriesIn(path, text) {
+  const yaml = /\.ya?ml$/.test(path);
+  const out = [];
+  text.split('\n').forEach((line, i) => {
+    const src = yaml ? line.replace(/(^|\s)#.*$/, '') : code(line);
+    const m = (CONFIG_RE.test(path) ? RETRY_RE : CLI_RETRY_RE).exec(src);
+    if (m && m[1].trim().replace(/['"]/g, '') !== '0') out.push({ line: i + 1, text: line.trim() });
+  });
+  return out;
+}
 
 /**
  * Retry settings at a main commit: every Playwright/Vitest config in the tree (`retries:` /
@@ -32,7 +55,7 @@ export async function retrySettings(source, ref) {
   const paths = [
     ...tree.filter((p) => CONFIG_RE.test(p)),
     'package.json',
-    ...tree.filter((p) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(p)),
+    ...tree.filter((p) => WORKFLOW_RE.test(p)),
   ];
   for (const path of paths) {
     const text = await source.file(path, ref);
@@ -40,19 +63,8 @@ export async function retrySettings(source, ref) {
       unreadable.push(`${path}${at}: listed but not served`);
       continue;
     }
-    const yaml = /\.ya?ml$/.test(path);
-    text.split('\n').forEach((line, i) => {
-      // a commented-out setting is not one
-      const src = yaml ? line.replace(/(^|\s)#.*$/, '') : code(line);
-      const m = (CONFIG_RE.test(path) ? RETRY_RE : CLI_RETRY_RE).exec(src);
-      if (m && m[1].trim().replace(/['"]/g, '') !== '0') {
-        out.push({
-          kind: 'retries',
-          where: `${path}:${i + 1}${at}`,
-          text: line.trim(),
-        });
-      }
-    });
+    for (const r of retriesIn(path, text))
+      out.push({ kind: 'retries', where: `${path}:${r.line}${at}`, text: r.text });
   }
   return { signals: out, unreadable };
 }

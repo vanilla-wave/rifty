@@ -8,7 +8,8 @@ Legend: `N` computed minimum; `⚙N` prerequisite probe only; `✅N` named lane 
 on that build; `⚠N` lane with recorded product failures; `❌` unsupported with reason;
 `❓` not characterized. A Playwright WebKit build is not Safari.
 Chromium is supported/gating; Firefox verified and WebKit capability-verified are
-record-only (manual dispatch, no schedule, no release gate).
+record-only (manual dispatch, no schedule, no release gate). Firefox's last lane reading is
+2026-09-27 (no-COI 109/110, run 36356372850); the lane is not run (user 2026-12-08).
 
 ## Computed minimums
 
