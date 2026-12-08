@@ -1,0 +1,2 @@
+- Playwright lanes (`tools/ci/run-shard.mjs`): a test that passed after running longer than its own timeout prints a `::notice::` (id, duration, bound): the timeout could not fire. Notice only; the lane stays green (backlog `passed-past-own-timeout-detector`).
+- `tools/ci/test-durations.json` re-recorded from queue candidate 47947592442 (main de981c829, the first under Vitest 3.2.7).
