@@ -40,9 +40,16 @@ code: [tools/ci/test-ids-reporter.mjs, tools/ci/run-shard.mjs]
 
 ## Open
 
-Rollout (manager): browser lanes run only in the merge queue and no per-test timeout data exists
-for them, so a test already past its bound would eject the first candidate — notices first, then
-red, or red from day one.
+Rollout (manager): browser lanes run only in the merge queue, so a test already past its bound
+would eject the first candidate — notices first, then red.
+- Notices ship (`t3/playwright-past-timeout-detector`): `run-shard.mjs` prints one
+  `::notice title=passed past its own timeout::` per passed attempt whose `result.duration` exceeds
+  its `test.timeout` (> 0), read at the attempt's end (`test.setTimeout` / `test.slow()` in the
+  body counted; rows `tools/ci/test-ids-reporter.test.ts`). The lane stays green.
+- First reading, candidate 47947592442 (main de981c829), every browser job: 0 hits. Highest
+  ratio: e2e `owner-shell-prettier-eslint` 227.7 / 420 s (0.54; JSON report); browser-unit,
+  no-coi and landing from the list lines, hosted from the test-ids record; all ≤ ½ of their bound.
+- Open: the manager reads the notices on 10 queue candidates, then decides red.
 
 Related, not the same: `isolate-host-sync-node-oracles`; a test that hangs never passes, so it
 is `ci-test-jobs-no-timeout`'s.

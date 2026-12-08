@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { planShards, unitDurations, unitsOf } from './shard-plan.mjs';
+import { pastTimeoutNotices } from './test-ids-reporter.mjs';
 
 const REPORTER = fileURLToPath(new URL('./test-ids-reporter.mjs', import.meta.url));
 const DURATIONS = fileURLToPath(new URL('./test-durations.json', import.meta.url));
@@ -109,6 +110,7 @@ function main() {
     } else {
       const run = JSON.parse(readFileSync(runOut, 'utf8'));
       errors.push(...shardErrors(plannedIds, run));
+      for (const n of pastTimeoutNotices(lane, spec, run.tests)) process.stdout.write(`${n}\n`);
       if (existsSync(viteLog))
         errors.push(...depOptimizeErrors(readFileSync(viteLog, 'utf8'), run.tests));
       writeFileSync(
