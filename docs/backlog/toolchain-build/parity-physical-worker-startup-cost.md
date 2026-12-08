@@ -32,6 +32,9 @@ Owner: toolchain-build (parity runner). Trigger: lane-speed work on `test:parity
 drain-cap fix (`case-bounds.ts`) this time no longer reaches the drain cap; the case
 deadline is a 30 s wall-clock inactivity deadline, restarted by declared child constructions/exits.
 
-## Challenge
-
-challenge: 2026-11-29 — finding capture; no premise critic (README §Challenge)
+2026-12-08 (#665, PR `t3/parity-runner-host-abort`): the kernel Worker now runs as one bundle
+without tsx (`kernel-worker-bundle.ts`; the `--import tsx` launch above is gone), QuickJS/sql.js
+wasm located from their own files: boot to its listener ≈1 050 → 170 ms locally (WSL2, load
+1–3); the 20 `worker_threads` cases 54 → 30 s locally. With `ignoreAnnotations` (review r1: every
+module Node evaluates, 302 → 479) ≈250 ms (load ≈5). Left: ≈250 ms vs Node's ~25–40 ms per
+child. The parity lane's CI wall before/after is in that PR.
