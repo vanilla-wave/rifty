@@ -270,6 +270,25 @@ describe('run records', () => {
     const undated = await githubSource(github(list()).client(), 'o/r').runs(...W);
     expect(undated[0].read_at).toBeNull();
   });
+
+  it('[fault: poisoned-cache] a job list carries when GitHub served it: its earliest attempt list, null once one had no date', async () => {
+    const dates: Record<string, string | undefined> = {
+      '/attempts/1/': 'Tue, 08 Dec 2026 22:30:53 GMT',
+      '/attempts/2/': 'Tue, 08 Dec 2026 22:30:51 GMT',
+    };
+    const lists =
+      (two: boolean): Script =>
+      (p) => {
+        const at = Object.keys(dates).find((k) => p.includes(k)) as string;
+        const date = at === '/attempts/2/' && !two ? undefined : dates[at];
+        return { status: 200, body: { total_count: 0, jobs: [] }, headers: date ? { date } : {} };
+      };
+    const run = { id: 7, run_attempt: 2, status: 'queued' };
+    const both = await githubSource(github(lists(true)).client(), 'o/r').jobs(run);
+    expect(both.served).toBe('2026-12-08T22:30:51.000Z');
+    const one = await githubSource(github(lists(false)).client(), 'o/r').jobs(run);
+    expect(one.served).toBeNull();
+  });
 });
 
 describe('rate limits and server errors', () => {
@@ -442,6 +461,62 @@ describe('snapshot and the shared token', () => {
     await late;
     await c.get('/after');
     expect(sent).toEqual(['/late', '/new', '/after']);
+  });
+
+  /** A GitHub whose replies carry the given quota headers; `/late` is held until released. */
+  function quotaGitHub(
+    rateLimit: { remaining: number; reset: number },
+    reply: (path: string) => [left: number, reset: number],
+  ) {
+    const held: Array<() => void> = [];
+    const sent: string[] = [];
+    const answer = ([left, reset]: [number, number], body = '{}') => ({
+      status: 200,
+      headers: {
+        get: (k: string) =>
+          k === 'x-ratelimit-remaining'
+            ? String(left)
+            : k === 'x-ratelimit-reset'
+              ? String(reset)
+              : null,
+      },
+      text: async () => body,
+    });
+    const fetch = (url: string) => {
+      const path = url.replace('https://api.test', '');
+      if (path === '/rate_limit')
+        return Promise.resolve(answer([0, 0], JSON.stringify({ resources: { core: rateLimit } })));
+      sent.push(path);
+      const res = answer(reply(path));
+      if (path === '/late') return new Promise<typeof res>((r) => held.push(() => r(res)));
+      return Promise.resolve(res);
+    };
+    const c = github(() => ({ status: 200 })).client({ quotaFloor: 1000, fetch });
+    return { c, sent, release: () => held.shift()?.() };
+  }
+
+  it('[fault: quota-perm-fail] a reply from an hour already over gives back the reservation the new hour held for it', async () => {
+    // the new hour's 1001, less the old request still out, read 1000: one call short for good
+    const OLD = 1_796_706_555;
+    const g = quotaGitHub({ remaining: 1500, reset: OLD }, (p) =>
+      p === '/late' ? [990, OLD] : p === '/new' ? [1001, OLD + 3600] : [1000, OLD + 3600],
+    );
+    const late = g.c.get('/late');
+    await g.c.get('/new');
+    g.release();
+    await late;
+    await g.c.get('/after'); // GitHub has 1001 left: one call above the floor
+    expect(g.sent).toEqual(['/late', '/new', '/after']);
+    await expect(g.c.get('/more')).rejects.toThrow(/quota 1000 ≤ floor 1000/);
+  });
+
+  it('[fault: quota-perm-fail] a reply of the same hour whose reset reads 1 s off still lowers the count', async () => {
+    // seen 2026-12-08: replies said 06:09:14, /rate_limit 06:09:15 — one hour, not an older one
+    const R = 1_796_710_155;
+    const g = quotaGitHub({ remaining: 1500, reset: R }, () => [1000, R - 1]);
+    await g.c.get('/a'); // other agents on the token spent the rest: 1000 left
+    await expect(g.c.get('/b')).rejects.toThrow(/quota 1000 ≤ floor 1000/);
+    expect(g.sent).toEqual(['/a']);
   });
 
   it('a body that drops after the headers retries, then is incomplete data', async () => {

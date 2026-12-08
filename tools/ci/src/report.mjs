@@ -25,10 +25,10 @@ import { loadModel } from './model.mjs';
 
 /**
  * @param {import('./source.mjs').Source} source
- * @param {{ from: string, to: string, slots: number, slotsSource?: string }} opts
+ * @param {{ from: string, to: string, slots: number, slotsSource: string }} opts slotsSource: where S comes from
  * @returns {Promise<Report>}
  */
-export async function buildReport(source, { from, to, slots, slotsSource = 'given by --slots' }) {
+export async function buildReport(source, { from, to, slots, slotsSource }) {
   const model = await loadModel(source, from, to);
   const pulls = await source.pulls();
   const main = await loadMain(source, from);

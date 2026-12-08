@@ -204,7 +204,7 @@ function world() {
 }
 
 const report = (w: ReturnType<typeof world>, slots = 20) =>
-  buildReport(w.source, { from: FROM, to: TO, slots });
+  buildReport(w.source, { from: FROM, to: TO, slots, slotsSource: 'test' });
 const inv = (r: { invariants: Array<{ id: string }> }, id: string) =>
   r.invariants.find((i) => i.id === id) as { verdict: string; value: string; details: string[] };
 const FAIL = (id: string) => `  1 failed\n    ${id.replace(' > ', ':1:1 › ')} \n`;
@@ -1312,8 +1312,8 @@ describe('incomplete data is loud', () => {
     ]);
   });
 
-  it('[fault: corrupt-input] a run left queued with no job, unchanged a day before GitHub served it, is final: 0 h, named', async () => {
-    // GitHub, 2026-12-07 19:16–19:26Z: 3 runs created, never given a job, still `queued` a day on
+  it('[fault: corrupt-input] a run left queued with no job, its record and its job list each served a day after its last change, is read as not started: 0 h, named', async () => {
+    // GitHub, 2026-12-07 19:16–19:26Z: 3 runs created, never given a job, still `queued` 27 h on
     const ghost = (served: string | null) => ({
       status: 'queued',
       conclusion: null,
@@ -1321,29 +1321,38 @@ describe('incomplete data is loud', () => {
       updated_at: t(60),
       read_at: served,
     });
+    const none = (served: string | null) => Object.assign([] as Job[], { served });
+    const DAY = t(60 + 24 * 60);
     const w = world();
     w.add({}, ciJobs(10));
-    w.add(ghost(t(60 + 24 * 60)), []);
+    w.add(ghost(DAY), none(DAY));
     const r = await report(w);
     expect(r.incomplete).toEqual([]);
     expect(exitCode(r)).not.toBe(2);
     expect(r.hours.total * 60).toBeCloseTo(77, 5);
-    const text = render(r, { fingerprint: 'f' });
-    expect(text).toMatch(
-      /Read as final.*\n.*run 2 \(CI, 2026-12-01T01:00:00Z\): queued, no job, unchanged since 2026-12-01T01:00:00Z when served 2026-12-02T01:00:00Z — never started, 0 h/,
+    expect(render(r, { fingerprint: 'f' })).toMatch(
+      /Read as final.*\n.*run 2 \(CI, 2026-12-01T01:00:00Z\): queued, no job, unchanged since 2026-12-01T01:00:00Z; run served 2026-12-02T01:00:00Z, its jobs 2026-12-02T01:00:00Z — read as not started, 0 h/,
     );
-    // served under a day after its last change, or with no served time (a snapshot kept before it
-    // was recorded): could still start — incomplete, never final
-    for (const served of [t(60 + 24 * 60 - 1), null]) {
+    // either reply under a day after the last change, or with no served time (a snapshot kept
+    // before it was recorded): a snapshot of two moments, or one that could still start — incomplete
+    const SOON = t(60 + 24 * 60 - 1);
+    for (const [run, jobs] of [
+      [SOON, DAY],
+      [DAY, SOON], // a refreshed run beside a job list kept from an earlier read
+      [null, DAY],
+      [DAY, null],
+    ]) {
       const v = world();
-      v.add(ghost(served), []);
+      v.add(ghost(run), none(jobs));
       expect((await report(v)).incomplete.join('\n')).toMatch(/run 1 \(CI\) is queued/);
     }
     // queued with a job listed: waiting for a runner, incomplete
     const q = world();
-    q.add(ghost(t(60 + 48 * 60)), [
-      { ...job('Change scope', 60, 0, null, 1, false), status: 'queued' },
-    ]);
+    const listed = Object.assign(
+      [{ ...job('Change scope', 60, 0, null, 1, false), status: 'queued' }],
+      { served: t(60 + 48 * 60) },
+    );
+    q.add(ghost(t(60 + 48 * 60)), listed);
     expect(exitCode(await report(q))).toBe(2);
   });
 
@@ -1359,13 +1368,16 @@ describe('incomplete data is loud', () => {
     expect(render(r, { fingerprint: 'f' })).toMatch(
       /job \d+ \(Change scope\) of run 1: in_progress, yet concluded success at 2026-12-01T00:11:00Z — over/,
     );
-    const open = world();
-    const os = ciJobs(10);
-    os[0] = { ...os[0], status: 'in_progress', completed_at: null };
-    open.add({}, os);
-    expect((await report(open)).incomplete.join('\n')).toMatch(
-      /\(Change scope\) of run 1 is in_progress/,
-    );
+    // a record short of its runner, start or end: still unfinished, never 0 h
+    for (const lack of [{ completed_at: null }, { runner_name: null }, { started_at: null }]) {
+      const open = world();
+      const os = ciJobs(10);
+      os[0] = { ...os[0], status: 'in_progress', ...lack };
+      open.add({}, os);
+      expect((await report(open)).incomplete.join('\n')).toMatch(
+        /\(Change scope\) of run 1 is in_progress/,
+      );
+    }
   });
 
   it('a finished job that held a runner but has no end time is incomplete, never 0 h', async () => {

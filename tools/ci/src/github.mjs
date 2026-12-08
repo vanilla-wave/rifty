@@ -113,7 +113,8 @@ export function createClient(options) {
   /**
    * A response's count, less the other requests still reserved, only lowers the budget (a late
    * reply never returns any), unless it belongs to a newer quota hour; a reply from an hour
-   * already over (sent before the reset, answered after) is history and changes nothing.
+   * already over (sent before the reset, answered after) never lowers it, and gives back the
+   * reservation the new hour's budget held for it.
    * @param {FetchResponse} res
    */
   function noteQuota(res) {
@@ -127,6 +128,9 @@ export function createClient(options) {
       quota.remaining = budget;
       quota.reset = reset;
     }
+    // an hour already over: its call was charged there, yet the new hour's budget held it as
+    // reserved while it was out — give that back
+    else quota.remaining++;
   }
 
   const headers = () => ({

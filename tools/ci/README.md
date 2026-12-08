@@ -22,17 +22,20 @@ or not computed, 2 = the window's runs/jobs incomplete (no verdict at all), 3 = 
 - Shared token: a cold 14-day window costs ~2–3k calls. No request is sent while the token has
   ≤ `--quota-floor` (default 1000 of 5000/h) left: the report stops with exit 2 and the next run
   resumes from the snapshot. A reply from a quota hour already over (sent before the reset, answered
-  after; one hour's reset varies by ~1 s, hours are 3600 s apart) never lowers the new hour's count.
+  after; one hour's reset varies by ~1 s, hours are 3600 s apart) never lowers the new hour's count
+  and gives back the reservation that count held for it.
   Rate limits wait (`retry-after`, reset, secondary ≥ 1 min) up to
   `--max-wait`, then exit 2.
 - Loud: a main activity log with a gap (an update's `before` ≠ the older `after`), a rewrite
   (force push: a first-parent walk that never reaches `before`) or that stops short of the window, a page short of `total_count`, a run whose jobs are gone, a job with a runner but no
   times, a job of the gating workflow with no lane rule (`src/lanes.mjs` `GATING_LANES`), an
   in-progress run → exit 2. Except records GitHub left unfinished whose own fields show they are
-  over, printed under «Read as final»: a job whose record carries its `conclusion` and
-  `completed_at` while `status` still says otherwise; a run `queued` with no job whose
-  `updated_at` is ≥ 24 h before GitHub served it (the reply's `date`, kept in the snapshot; an
-  entry kept before dates were → incomplete until `--refresh`). A file/diff/run one invariant needs and the API does not serve (a
+  over, printed under «Read as final»: a job whose record carries its `conclusion`, runner,
+  `started_at` and `completed_at` while `status` still says otherwise; a run `queued` with no job
+  whose record and job list GitHub each served ≥ 24 h after its `updated_at`, read as not started
+  (0 h) — an inference: GitHub states no bound for a queued run without jobs (a run's is 35
+  days). Served = the reply's `date`, kept in the snapshot; an entry kept before dates were →
+  incomplete until `--refresh`. A file/diff/run one invariant needs and the API does not serve (a
   patch GitHub omits for a large file, an expired run) → that invariant reads not computed, never
   green, and lists it as `! missing`. Never a shorter list, never a zero.
 - A run is named by its workflow's `name:` (`GET /actions/workflows`), not its `run-name:`

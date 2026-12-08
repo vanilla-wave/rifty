@@ -46,24 +46,34 @@ export const GATING_EVENTS = new Set(['pull_request', 'merge_group', 'push']);
 const NO_JOBS = new Set(['cancelled', 'skipped', 'startup_failure', 'action_required']);
 
 /**
- * A run GitHub never started: `queued`, no job, its record unchanged for this long before GitHub
- * served it. A run waiting for a runner lists its jobs (queued) from creation; a day is GitHub's
- * own bound on a job's queue wait (self-hosted; hosted runners start in minutes). Seen: 3 runs
- * created 2026-12-07 19:16–19:26Z, still so a day later.
+ * Read as not started (0 h): a run `queued` with no job, its record and its empty job list each
+ * served by GitHub this long after the run's last change. An inference, not a documented state:
+ * GitHub bounds a run at 35 days and states no bound for a queued run without jobs. Seen: 3 runs
+ * created 2026-12-07 19:16–19:26Z, unchanged 27 h later.
  */
-export const NEVER_STARTED_MS = 24 * 3600e3;
+export const NOT_STARTED_MS = 24 * 3600e3;
 
-/** @param {Run} run @param {Job[]} jobs */
-const neverStarted = (run, jobs) =>
+/** @param {Run} run @param {import('./source.mjs').Jobs} jobs */
+const notStarted = (run, jobs) =>
   run.status === 'queued' &&
   jobs.length === 0 &&
   typeof run.updated_at === 'string' &&
-  typeof run.read_at === 'string' &&
-  ms(run.read_at) - ms(run.updated_at) >= NEVER_STARTED_MS;
+  [run.read_at, jobs.served].every(
+    (at) =>
+      typeof at === 'string' &&
+      ms(at) - ms(/** @type {string} */ (run.updated_at)) >= NOT_STARTED_MS,
+  );
 
-/** A job whose record carries its conclusion and end is over, whatever its `status` still says. */
+/**
+ * Over: `completed`, or a record that carries its conclusion, its runner and both its times while
+ * `status` lags (seen: `in_progress` a day after `completed_at`). Anything less stays unfinished.
+ */
 const concluded = (/** @type {Job} */ j) =>
-  j.status === 'completed' || (j.conclusion !== null && j.completed_at !== null);
+  j.status === 'completed' ||
+  (j.conclusion !== null &&
+    j.runner_name !== null &&
+    j.started_at !== null &&
+    j.completed_at !== null);
 
 /** GitHub copies a re-run's untouched jobs into the new attempt with the same times. */
 export const copyKey = (/** @type {Job} */ j) => `${j.name}|${j.started_at}|${j.completed_at}`;
@@ -117,9 +127,9 @@ export async function loadModel(source, from, to) {
     // a re-run started after `to` is outside the window: its attempt is dropped below
     const laterRerun = run.run_attempt > 1 && run.run_started_at >= to;
     const jobs = fetched[i];
-    if (jobs !== null && neverStarted(run, jobs)) {
+    if (jobs !== null && notStarted(run, jobs)) {
       final.push(
-        `run ${run.id} (${run.workflow}, ${run.created_at}): queued, no job, unchanged since ${run.updated_at} when served ${run.read_at} — never started, 0 h`,
+        `run ${run.id} (${run.workflow}, ${run.created_at}): queued, no job, unchanged since ${run.updated_at}; run served ${run.read_at}, its jobs ${jobs.served} — read as not started, 0 h`,
       );
       jobsOf.set(run.id, jobs);
       continue;

@@ -18,6 +18,7 @@ import { marks } from './rerun.mjs';
  *   id: number, name: string, run_attempt: number, status: string, conclusion: string | null,
  *   created_at: string, started_at: string | null, completed_at: string | null, runner_name: string | null,
  * }} Job
+ * @typedef {Job[] & { served?: string | null }} Jobs served: when GitHub served the list (null: unknown)
  * @typedef {{
  *   number: number, base_ref: string, head_ref: string, head_sha: string, created_at: string,
  *   closed_at: string | null, merged_at: string | null, merge_commit_sha: string | null,
@@ -30,7 +31,7 @@ import { marks } from './rerun.mjs';
  * @typedef {import('./rerun.mjs').Mark} RerunMark a `ci:rerun` journal marker
  * @typedef {{
  *   runs(from: string, to: string): Promise<Run[]>,
- *   jobs(run: { id: number, run_attempt: number, status: string }): Promise<Job[] | null>,
+ *   jobs(run: { id: number, run_attempt: number, status: string }): Promise<Jobs | null>,
  *   log(jobId: number): Promise<import('./log-reader.mjs').LogDigest | null>,
  *   pulls(): Promise<Pull[]>,
  *   pullFiles(pull: Pull): Promise<PullFile[] | null>,
@@ -145,16 +146,19 @@ export function githubSource(client, repo, opts = {}) {
     // 45769582066, 95 jobs, every try) while each attempt's list serves.
     jobs: (run) =>
       orMissing(async () => {
-        /** @type {Job[]} */
-        const out = [];
+        /** @type {Jobs} */
+        const out = Object.assign([], { served: /** @type {string | null} */ (null) });
         for (let n = 1; n <= run.run_attempt; n++) {
           // an earlier attempt, or the last one of a completed run, never changes
           const done = n < run.run_attempt || run.status === 'completed';
-          const jobs = await client.list(
+          const { items: jobs, served } = await client.listServed(
             `${base}/actions/runs/${run.id}/attempts/${n}/jobs`,
             'jobs',
             { volatile: !done },
           );
+          // the earliest attempt list's; unknown once one has none
+          if (n === 1 || served === null || (out.served !== null && served < out.served))
+            out.served = n === 1 || out.served !== null ? served : null;
           for (const j of jobs) {
             out.push({
               id: /** @type {number} */ (j.id),

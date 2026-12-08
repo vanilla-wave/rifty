@@ -194,7 +194,7 @@ export function i1(model, { merged, off }, docsOnly, slots, slotsSource) {
     caveats: [
       `S = ${slots}: ${slotsSource}. The cap of the account running these jobs is unmeasured: no saturation probe, no record of it read. Within the bound reads not computed, over it red.`,
       `Observed peak of jobs holding a runner at once: ${peak} (a lower bound on the cap)${peak > slots ? `, above S = ${slots}` : ''}.`,
-      ...(peak > slots
+      ...(peak > slots && n > 0
         ? [
             `Information, not a verdict: at S = ${peak} (observed peak, a lower bound on the cap) the bound would be ${bound(peak).toFixed(2)} h/PR — this window's ${perPr.toFixed(2)} would ${perPr <= bound(peak) ? 'pass' : 'not pass'}.`,
           ]
