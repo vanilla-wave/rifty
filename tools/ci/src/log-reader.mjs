@@ -7,9 +7,10 @@ const TS = /^\d{4}-\d\d-\d\dT[\d:.]+Z ?/;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: ANSI escapes in raw CI logs
 const ANSI = /\x1b\[[0-9;]*[A-Za-z]/g;
 // file-level failure: `FAIL file [ file ]`; a test title keeps its own trailing `[…]`
-// project: `|name|` (vitest 2, no colour) or a colour badge ` name ` (vitest 3), ANSI stripped
+// project: `|name|` (vitest 2, no colour) or a colour badge ` name ` (vitest 3), any characters,
+// ANSI stripped: whatever precedes the first test file
 const VITEST_FAIL =
-  /^\s*FAIL\s+(?:\|[^|]+\|\s+|[\w.-]+\s+)?(\S+\.(?:test|spec)\.[cm]?[jt]sx?)(?:\s+>\s+(.+?)|\s+\[[^\]]*\])?\s*$/;
+  /^\s*FAIL\s+(?:.*?\s)??(\S+\.(?:test|spec)\.[cm]?[jt]sx?)(?:\s+>\s+(.+?)|\s+\[[^\]]*\])?\s*$/;
 const PW_COUNT = /^\s+(\d+) (failed|flaky)$/;
 const PW_TEST =
   /^\s{3,}(?:\[[^\]]+\]\s+›\s+)?(\S+?\.(?:spec|test)\.[cm]?[jt]sx?):\d+(?::\d+)?\s+›\s+(.+?)\s*$/;

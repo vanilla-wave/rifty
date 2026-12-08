@@ -47,7 +47,7 @@ describe('parseTestLog', () => {
   });
 
   // vitest 3.2.7 (main since #647) prints the project as a colour badge, no `|…|`: jobs
-  // 146778742800 and 146842479614 (run 47879318661 / 47886203902), kept as served
+  // 146778742800 and 146842479614 (run 47861314856 / 47879318661), kept as served
   it('reads vitest 3 FAIL lines whose project is a badge, and the assertion under each', () => {
     const log = [
       '2026-12-07T16:13:07.6245046Z \x1b[41m\x1b[1m FAIL \x1b[22m\x1b[49m \x1b[30m\x1b[42m conformance \x1b[49m\x1b[39m tests/conformance/builtins/event-loop.test.ts\x1b[2m > \x1b[22mevent loop\x1b[2m > \x1b[22mthen-wrapper drains every pending nextTick before its callback (gate preserved)',
@@ -69,6 +69,21 @@ describe('parseTestLog', () => {
         [file, 'Error: Hook timed out in 30000ms.'],
       ]),
     );
+  });
+
+  it('reads a badge whatever the project name: spaces, scope, colon', () => {
+    const log = [
+      ' FAIL   browser (chromium)  a.test.ts > t',
+      ' FAIL   @rifty/vfs  b.test.ts > t',
+      ' FAIL   node:unit  c.test.ts [ c.test.ts ]',
+      ' FAIL  d.test.ts > mentions e.test.ts',
+    ].join('\n');
+    expect(parseTestLog(log).failed).toEqual([
+      'a.test.ts > t',
+      'b.test.ts > t',
+      'c.test.ts',
+      'd.test.ts > mentions e.test.ts',
+    ]);
   });
 
   it('keeps a test title ending in brackets: `[e]` and `[file]` stay two ids (exit-differential lanes)', () => {
