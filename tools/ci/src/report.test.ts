@@ -34,6 +34,8 @@ type Run = {
   run_started_at?: string;
   status: string;
   conclusion: string | null;
+  updated_at?: string;
+  read_at?: string | null;
 };
 
 let nextJob = 1000;
@@ -202,7 +204,7 @@ function world() {
 }
 
 const report = (w: ReturnType<typeof world>, slots = 20) =>
-  buildReport(w.source, { from: FROM, to: TO, slots });
+  buildReport(w.source, { from: FROM, to: TO, slots, slotsSource: 'test' });
 const inv = (r: { invariants: Array<{ id: string }> }, id: string) =>
   r.invariants.find((i) => i.id === id) as { verdict: string; value: string; details: string[] };
 const FAIL = (id: string) => `  1 failed\n    ${id.replace(' > ', ':1:1 › ')} \n`;
@@ -726,29 +728,32 @@ describe('merge queue (ADR-0588)', () => {
 });
 
 describe('gate wall (I3) and main (I4)', () => {
-  it('I3: created → CI gate completed over green heavy runs; a run whose later attempt went red is not one', async () => {
+  // the candidate's run: a merge queue run (ADR-0588)
+  const MG = { event: 'merge_group', head_branch: 'gh-readonly-queue/main/pr-9-m0' };
+
+  it('I3: created → CI gate completed over green heavy candidates; a run whose later attempt went red is not one', async () => {
     const w = world();
-    w.add({}, ciJobs(10));
-    w.add({ head_sha: 'p2' }, ciJobs(20));
-    w.add({ head_sha: 'p2', run_attempt: 2 }, [
+    w.add({ ...MG }, ciJobs(10));
+    w.add({ ...MG, head_sha: 'p2' }, ciJobs(20));
+    w.add({ ...MG, head_sha: 'p2', run_attempt: 2 }, [
       ...ciJobs(30),
       ...ciJobs(100, { 'browser-unit-chromium (suite)': 'failure', 'CI gate': 'failure' }, 2),
     ]);
     // green attempt 1, then attempt 2 cancelled before its gate existed: not a green run either
-    w.add({ head_sha: 'p2', run_attempt: 2 }, [
+    w.add({ ...MG, head_sha: 'p2', run_attempt: 2 }, [
       ...ciJobs(40),
       job('browser-unit-chromium (suite)', 120, 5, 'cancelled', 2),
     ]);
     // a main push run measures no candidate: out of I3
     w.add({ head_sha: 'm9', event: 'push', head_branch: 'main' }, ciJobs(10));
     // a docs-only run: test jobs skipped without a runner, gate green — not heavy, out of I3
-    w.add({ head_sha: 'p4' }, [
+    w.add({ ...MG, head_sha: 'p4' }, [
       job('Change scope', 0, 1, 'success'),
       job('browser-unit-chromium (suite)', 1, 0, 'skipped', 1, false),
       job('CI gate', 1, 1, 'success'),
     ]);
     // a heavy run cancelled with its gate (superseded): not green, out of I3
-    w.add({ head_sha: 'p3', conclusion: 'cancelled' }, [
+    w.add({ ...MG, head_sha: 'p3', conclusion: 'cancelled' }, [
       job('Change scope', 0, 1, 'success'),
       job('browser-unit-chromium (suite)', 1, 3, 'cancelled'),
       job('CI gate', 4, 1, 'cancelled'),
@@ -758,10 +763,27 @@ describe('gate wall (I3) and main (I4)', () => {
     expect(inv(r, 'I3').verdict).toBe('red');
   });
 
+  it("I3 counts only the candidate's run: a green heavy PR run (a full run before the queue) is named apart, never a wall", async () => {
+    // 2026-12-08, 14 days: 66 candidates p50 20 min; 244 heavy PR runs from before the queue made it 43
+    const w = world();
+    w.add({ ...MG }, ciJobs(10));
+    w.add({ head_sha: 'p2' }, [
+      job('Change scope', 0, 1, 'success'),
+      job('browser-unit-chromium (suite)', 1, 5, 'success'),
+      job('CI gate', 6, 94, 'success'),
+    ]);
+    const i3 = inv(await report(w), 'I3') as { value: string; verdict: string; caveats: string[] };
+    expect(i3.value).toBe('p50 42 min, p90 42 min (n = 1)');
+    expect(i3.verdict).toBe('red');
+    expect(i3.caveats.join('\n')).toMatch(
+      /Not candidates, not counted: green heavy `pull_request` runs 1 \(p50 100 min, p90 100 min\)/,
+    );
+  });
+
   it('I3 nearest-rank p50/p90 over mixed walls: the middle wall decides, not a lower one', async () => {
     const w = world();
     for (const [i, end] of [60, 10, 40, 20, 50].entries())
-      w.add({ head_sha: `q${i}` }, [
+      w.add({ ...MG, head_sha: `q${i}` }, [
         job('Change scope', 0, 1, 'success'),
         job('browser-unit-chromium (suite)', 1, 5, 'success'),
         job('CI gate', 6, end - 6, 'success'),
@@ -774,7 +796,7 @@ describe('gate wall (I3) and main (I4)', () => {
   it('verdicts at their thresholds: I3 25 min green, 26 red; I2 with no heavy run not computed; I1 over budget red', async () => {
     const at = (gateEnd: number) => {
       const w = world();
-      w.add({}, [
+      w.add({ ...MG }, [
         job('Change scope', 0, 1, 'success'),
         job('browser-unit-chromium (suite)', 1, 20, 'success'),
         job('CI gate', 21, gateEnd - 21, 'success'),
@@ -1136,6 +1158,47 @@ describe('gate wall (I3) and main (I4)', () => {
     expect(inv(await report(w), 'I4').value).toBe('0 of 1 main commits without one');
   });
 
+  it('I1 names where S comes from and the observed peak; a peak above S is information at that S, never the verdict', async () => {
+    // 2026-12-08: S = 20 from the goal, while the window itself held 41 jobs at once
+    const w = world();
+    w.pulls.push({
+      number: 1,
+      head_ref: 'b1',
+      head_sha: 'p1',
+      created_at: t(0),
+      closed_at: t(100),
+      merged_at: t(100),
+      merge_commit_sha: 'm1',
+    });
+    w.add({}, ciJobs(10)); // lint, node and browser hold runners at once: peak 3
+    const r = await buildReport(w.source, {
+      from: FROM,
+      to: TO,
+      slots: 1,
+      slotsSource: 'the goal',
+    });
+    const i1 = r.invariants.find((i: { id: string }) => i.id === 'I1') as {
+      verdict: string;
+      caveats: string[];
+    };
+    expect(i1.verdict).toBe('red');
+    const text = i1.caveats.join('\n');
+    expect(text).toMatch(
+      /^S = 1: the goal\. The cap of the account running these jobs is unmeasured/m,
+    );
+    expect(text).toMatch(
+      /Observed peak of jobs holding a runner at once: 3 \(a lower bound on the cap\), above S = 1\./,
+    );
+    expect(text).toMatch(
+      /Information, not a verdict: at S = 3 \(observed peak, a lower bound on the cap\) the bound would be 0\.53 h\/PR — this window's 1\.28 would not pass\./,
+    );
+    // at S ≥ the peak there is nothing to inform
+    const at3 = await buildReport(w.source, { from: FROM, to: TO, slots: 3, slotsSource: 'x' });
+    const c3 = (at3.invariants[0] as { caveats: string[] }).caveats.join('\n');
+    expect(c3).not.toMatch(/Information, not a verdict/);
+    expect(c3).not.toMatch(/above S/);
+  });
+
   it('I1 within budget at an assumed S is not computed, never green', async () => {
     const w = world();
     w.pulls.push({
@@ -1249,6 +1312,74 @@ describe('incomplete data is loud', () => {
     ]);
   });
 
+  it('[fault: corrupt-input] a run left queued with no job, its record and its job list each served a day after its last change, is read as not started: 0 h, named', async () => {
+    // GitHub, 2026-12-07 19:16–19:26Z: 3 runs created, never given a job, still `queued` 27 h on
+    const ghost = (served: string | null) => ({
+      status: 'queued',
+      conclusion: null,
+      created_at: t(60),
+      updated_at: t(60),
+      read_at: served,
+    });
+    const none = (served: string | null) => Object.assign([] as Job[], { served });
+    const DAY = t(60 + 24 * 60);
+    const w = world();
+    w.add({}, ciJobs(10));
+    w.add(ghost(DAY), none(DAY));
+    const r = await report(w);
+    expect(r.incomplete).toEqual([]);
+    expect(exitCode(r)).not.toBe(2);
+    expect(r.hours.total * 60).toBeCloseTo(77, 5);
+    expect(render(r, { fingerprint: 'f' })).toMatch(
+      /Read as final.*\n.*run 2 \(CI, 2026-12-01T01:00:00Z\): queued, no job, unchanged since 2026-12-01T01:00:00Z; run served 2026-12-02T01:00:00Z, its jobs 2026-12-02T01:00:00Z — read as not started, 0 h/,
+    );
+    // either reply under a day after the last change, or with no served time (a snapshot kept
+    // before it was recorded): a snapshot of two moments, or one that could still start — incomplete
+    const SOON = t(60 + 24 * 60 - 1);
+    for (const [run, jobs] of [
+      [SOON, DAY],
+      [DAY, SOON], // a refreshed run beside a job list kept from an earlier read
+      [null, DAY],
+      [DAY, null],
+    ]) {
+      const v = world();
+      v.add(ghost(run), none(jobs));
+      expect((await report(v)).incomplete.join('\n')).toMatch(/run 1 \(CI\) is queued/);
+    }
+    // queued with a job listed: waiting for a runner, incomplete
+    const q = world();
+    const listed = Object.assign(
+      [{ ...job('Change scope', 60, 0, null, 1, false), status: 'queued' }],
+      { served: t(60 + 48 * 60) },
+    );
+    q.add(ghost(t(60 + 48 * 60)), listed);
+    expect(exitCode(await report(q))).toBe(2);
+  });
+
+  it('[fault: corrupt-input] a job still `in_progress` whose record carries its conclusion and end is over: counted, named', async () => {
+    // GitHub, runs 2026-12-07 03:03Z and 21:16Z: `Change scope` in_progress a day after completed_at
+    const w = world();
+    const js = ciJobs(10);
+    js[0].status = 'in_progress';
+    w.add({}, js);
+    const r = await report(w);
+    expect(r.incomplete).toEqual([]);
+    expect(r.hours.total * 60).toBeCloseTo(77, 5);
+    expect(render(r, { fingerprint: 'f' })).toMatch(
+      /job \d+ \(Change scope\) of run 1: in_progress, yet concluded success at 2026-12-01T00:11:00Z — over/,
+    );
+    // a record short of its runner, start or end: still unfinished, never 0 h
+    for (const lack of [{ completed_at: null }, { runner_name: null }, { started_at: null }]) {
+      const open = world();
+      const os = ciJobs(10);
+      os[0] = { ...os[0], status: 'in_progress', ...lack };
+      open.add({}, os);
+      expect((await report(open)).incomplete.join('\n')).toMatch(
+        /\(Change scope\) of run 1 is in_progress/,
+      );
+    }
+  });
+
   it('a finished job that held a runner but has no end time is incomplete, never 0 h', async () => {
     const w = world();
     const js = ciJobs(10, { 'browser-unit-chromium (suite)': 'failure', 'CI gate': 'failure' });
@@ -1311,5 +1442,17 @@ describe('incomplete data is loud', () => {
     expect(inv(r, 'I5').value).toMatch(/not computed: the widened-accepted-outcome-list rule/);
     expect(exitCode(r)).toBe(1);
     expect(render(r, { fingerprint: 'f' })).toMatch(/^I5 NOT COMPUTED/m);
+  });
+
+  it('caveats say what is unbuilt, not what has shipped: flake-sentry files issues, the candidate is the queue run', async () => {
+    // 2026-12-08 output: «flake-sentry (map unit 12) not shipped», «the candidate-only rule (map
+    // unit 11) is not in ci.yml yet» — both had shipped
+    const w = world();
+    w.add({}, ciJobs(10));
+    const text = render(await report(w), { fingerprint: 'f' });
+    expect(text).not.toMatch(/not shipped|not in ci\.yml yet/);
+    expect(text).toMatch(
+      /Not built: the exception for a next run that brings the `main` commits closing its red's flake-sentry issues/,
+    );
   });
 });

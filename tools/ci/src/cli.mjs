@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { defaultCacheDir, instant } from './args.mjs';
 import { IncompleteDataError, QUOTA_FLOOR, createClient } from './github.mjs';
+import { GOAL_SLOTS, GOAL_SLOTS_SOURCE } from './invariants.mjs';
 import { buildReport, exitCode, render } from './report.mjs';
 import { githubSource } from './source.mjs';
 
@@ -42,7 +43,7 @@ async function main() {
       from: { type: 'string' },
       to: { type: 'string' },
       days: { type: 'string', default: '14' },
-      slots: { type: 'string', default: '20' },
+      slots: { type: 'string' }, // default: the goal's S
       cache: { type: 'string', default: defaultCacheDir(process.env) },
       refresh: { type: 'boolean', default: false },
       details: { type: 'string', default: '12' },
@@ -77,7 +78,9 @@ async function main() {
     const report = await buildReport(githubSource(client, repo), {
       from,
       to,
-      slots: count('slots', String(values.slots)),
+      ...(values.slots === undefined
+        ? { slots: GOAL_SLOTS, slotsSource: GOAL_SLOTS_SOURCE }
+        : { slots: count('slots', values.slots), slotsSource: 'given by --slots' }),
     });
     const maxDetails =
       values.details === 'all'

@@ -60,6 +60,21 @@ function github(script: Script, quota = { remaining: 5000 }) {
   return { client, calls, slept, quota };
 }
 
+/** The repo's workflows list (`GET /actions/workflows`): each run's workflow is named from it. */
+const WORKFLOWS = (p: string): Reply | null =>
+  /\/actions\/workflows\?/.test(p)
+    ? {
+        status: 200,
+        body: {
+          total_count: 2,
+          workflows: [
+            { id: 1, name: 'CI' },
+            { id: 2, name: 'flake-sentry' },
+          ],
+        },
+      }
+    : null;
+
 const items = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({ id: from + i }));
 const page = (p: string) => Number(/[?&]page=(\d+)/.exec(p)?.[1]);
 
@@ -146,6 +161,8 @@ describe('pagination', () => {
 
   it('runs: a filter at the API’s 1000-result cap is split until each half is under it', async () => {
     const g = github((p) => {
+      const listed = WORKFLOWS(p);
+      if (listed) return listed;
       const created = decodeURIComponent(/created=([^&]+)/.exec(p)?.[1] ?? '');
       const whole = created === '2026-11-01T00:00:00Z..2026-11-03T00:00:00Z';
       const total = whole ? 1000 : 2;
@@ -174,17 +191,132 @@ describe('pagination', () => {
   });
 
   it('runs: each listed workflow is read, none dropped (the sentry reads CI and nightly)', async () => {
-    const g = github((p) => ({
-      status: 200,
-      body: {
-        total_count: 1,
-        workflow_runs: [{ id: p.includes('/nightly.yml/') ? 2 : 1, name: 'x', event: 'push' }],
-      },
-    }));
+    const g = github(
+      (p) =>
+        WORKFLOWS(p) ?? {
+          status: 200,
+          body: {
+            total_count: 1,
+            workflow_runs: [{ id: p.includes('/nightly.yml/') ? 2 : 1, name: 'x', event: 'push' }],
+          },
+        },
+    );
     const runs = await githubSource(g.client(), 'o/r', {
       workflows: ['ci.yml', 'nightly.yml'],
     }).runs('2026-11-01T00:00:00Z', '2026-11-03T00:00:00Z');
     expect(runs.map((r: { id: number }) => r.id)).toEqual([1, 2]);
+  });
+});
+
+describe('run records', () => {
+  const run = (id: number, name: string, workflow_id: number) => ({
+    id,
+    name,
+    workflow_id,
+    event: 'workflow_run',
+    head_sha: 's',
+    head_branch: 'main',
+    created_at: '2026-12-07T19:16:51Z',
+    updated_at: '2026-12-07T19:16:51Z',
+    run_attempt: 1,
+    status: 'queued',
+    conclusion: null,
+  });
+
+  it('a run is named by its workflow, not its run-name: flake-sentry names each run after the CI run it reads', async () => {
+    const g = github(
+      (p) =>
+        WORKFLOWS(p) ?? {
+          status: 200,
+          body: {
+            total_count: 3,
+            workflow_runs: [
+              run(1, 'flake-sentry · CI run 47977871967', 2),
+              run(2, 'flake-sentry · CI run 47985938117', 2),
+              run(3, 'CI', 1),
+            ],
+          },
+        },
+    );
+    const runs = await githubSource(g.client(), 'o/r').runs(
+      '2026-12-07T00:00:00Z',
+      '2026-12-08T00:00:00Z',
+    );
+    expect(runs.map((r: { workflow: string }) => r.workflow)).toEqual([
+      'flake-sentry',
+      'flake-sentry',
+      'CI',
+    ]);
+  });
+
+  it('[fault: poisoned-cache] a run record carries when GitHub served it (its date header), null when the reply had none', async () => {
+    const list =
+      (date?: string): Script =>
+      (p) =>
+        WORKFLOWS(p) ?? {
+          status: 200,
+          body: { total_count: 1, workflow_runs: [run(1, 'CI', 1)] },
+          headers: date ? { date } : {},
+        };
+    const W = ['2026-12-07T00:00:00Z', '2026-12-08T00:00:00Z'] as const;
+    const dated = await githubSource(
+      github(list('Tue, 08 Dec 2026 22:30:53 GMT')).client(),
+      'o/r',
+    ).runs(...W);
+    expect(dated[0]).toMatchObject({
+      updated_at: '2026-12-07T19:16:51Z',
+      read_at: '2026-12-08T22:30:53.000Z',
+    });
+    const undated = await githubSource(github(list()).client(), 'o/r').runs(...W);
+    expect(undated[0].read_at).toBeNull();
+  });
+
+  it("[fault: poisoned-cache] a run list read over pages carries its earliest page's date", async () => {
+    const dates = [
+      'Tue, 08 Dec 2026 22:30:52 GMT',
+      'Tue, 08 Dec 2026 22:30:51 GMT',
+      'Tue, 08 Dec 2026 22:30:53 GMT',
+    ];
+    const paged: Script = (p) => {
+      const n = page(p);
+      return (
+        WORKFLOWS(p) ?? {
+          status: 200,
+          body: {
+            total_count: 201,
+            workflow_runs: Array.from({ length: n < 3 ? 100 : 1 }, (_, i) =>
+              run((n - 1) * 100 + i + 1, 'CI', 1),
+            ),
+          },
+          headers: { date: dates[n - 1] },
+        }
+      );
+    };
+    const runs = await githubSource(github(paged).client(), 'o/r').runs(
+      '2026-12-07T00:00:00Z',
+      '2026-12-08T00:00:00Z',
+    );
+    expect(runs).toHaveLength(201);
+    expect(new Set(runs.map((r) => r.read_at))).toEqual(new Set(['2026-12-08T22:30:51.000Z']));
+  });
+
+  it('[fault: poisoned-cache] a job list carries when GitHub served it: its earliest attempt list, null once one had no date', async () => {
+    const dates: Record<string, string | undefined> = {
+      '/attempts/1/': 'Tue, 08 Dec 2026 22:30:51 GMT',
+      '/attempts/2/': 'Tue, 08 Dec 2026 22:30:53 GMT',
+    };
+    const lists =
+      (two: boolean): Script =>
+      (p) => {
+        const at = Object.keys(dates).find((k) => p.includes(k)) as string;
+        const date = at === '/attempts/2/' && !two ? undefined : dates[at];
+        return { status: 200, body: { total_count: 0, jobs: [] }, headers: date ? { date } : {} };
+      };
+    const run = { id: 7, run_attempt: 2, status: 'queued' };
+    const both = await githubSource(github(lists(true)).client(), 'o/r').jobs(run);
+    expect(both.served).toBe('2026-12-08T22:30:51.000Z');
+    const one = await githubSource(github(lists(false)).client(), 'o/r').jobs(run);
+    expect(one.served).toBeNull();
   });
 });
 
@@ -296,7 +428,7 @@ describe('snapshot and the shared token', () => {
             k === 'x-ratelimit-remaining'
               ? String(remaining)
               : k === 'x-ratelimit-reset'
-                ? '2'
+                ? '3601' // the next hour: /rate_limit said 1
                 : null,
         },
         text: async () =>
@@ -316,6 +448,104 @@ describe('snapshot and the shared token', () => {
     expect(sent).toEqual(['/1', '/2', '/3']);
     for (const h of held) h();
     await Promise.all(out.slice(1));
+  });
+
+  it('[fault: quota-perm-fail] a reply from a quota hour already over never lowers the new hour’s count', async () => {
+    // 2026-12-08: a request sent before the hour turned, answered after a new-hour reply, set the
+    // count to the old hour's last figure; the run stopped at «1000 ≤ floor» with 3776 left.
+    // Resets as GitHub reports them: one hour's differs by 1 s between replies and /rate_limit.
+    const OLD = 1_796_706_555;
+    const NEW = OLD + 3600;
+    const held: Array<() => void> = [];
+    const sent: string[] = [];
+    const answer = (left: number, reset: number) => ({
+      status: 200,
+      headers: {
+        get: (k: string) =>
+          k === 'x-ratelimit-remaining'
+            ? String(left)
+            : k === 'x-ratelimit-reset'
+              ? String(reset)
+              : null,
+      },
+      text: async () => '{}',
+    });
+    const fetch = (url: string) => {
+      const path = url.replace('https://api.test', '');
+      if (path === '/rate_limit')
+        return Promise.resolve({
+          ...answer(0, 0),
+          text: async () =>
+            JSON.stringify({ resources: { core: { remaining: 1500, reset: OLD } } }),
+        });
+      sent.push(path);
+      if (path === '/late') return new Promise((r) => held.push(() => r(answer(990, OLD))));
+      if (path === '/new') return Promise.resolve(answer(4999, NEW - 1));
+      return Promise.resolve(answer(4990, NEW));
+    };
+    const c = github(() => ({ status: 200 })).client({ quotaFloor: 1000, fetch });
+    const late = c.get('/late'); // sent in the old hour, its reply held
+    await c.get('/new'); // the hour turned: 4999 left
+    held.shift()?.(); // the old hour's reply lands now: 990 left back then
+    await late;
+    await c.get('/after');
+    expect(sent).toEqual(['/late', '/new', '/after']);
+  });
+
+  /** A GitHub whose replies carry the given quota headers; `/late` is held until released. */
+  function quotaGitHub(
+    rateLimit: { remaining: number; reset: number },
+    reply: (path: string) => [left: number, reset: number],
+  ) {
+    const held: Array<() => void> = [];
+    const sent: string[] = [];
+    const answer = ([left, reset]: [number, number], body = '{}') => ({
+      status: 200,
+      headers: {
+        get: (k: string) =>
+          k === 'x-ratelimit-remaining'
+            ? String(left)
+            : k === 'x-ratelimit-reset'
+              ? String(reset)
+              : null,
+      },
+      text: async () => body,
+    });
+    const fetch = (url: string) => {
+      const path = url.replace('https://api.test', '');
+      if (path === '/rate_limit')
+        return Promise.resolve(answer([0, 0], JSON.stringify({ resources: { core: rateLimit } })));
+      sent.push(path);
+      const res = answer(reply(path));
+      if (path === '/late') return new Promise<typeof res>((r) => held.push(() => r(res)));
+      return Promise.resolve(res);
+    };
+    const c = github(() => ({ status: 200 })).client({ quotaFloor: 1000, fetch });
+    return { c, sent, release: () => held.shift()?.() };
+  }
+
+  it('[fault: quota-perm-fail] a reply from an hour already over gives back the reservation the new hour held for it', async () => {
+    // the new hour's 1001, less the old request still out, read 1000: one call short for good
+    const OLD = 1_796_706_555;
+    const g = quotaGitHub({ remaining: 1500, reset: OLD }, (p) =>
+      p === '/late' ? [990, OLD] : p === '/new' ? [1001, OLD + 3600] : [1000, OLD + 3600],
+    );
+    const late = g.c.get('/late');
+    await g.c.get('/new');
+    g.release();
+    await late;
+    await g.c.get('/after'); // GitHub has 1001 left: one call above the floor
+    expect(g.sent).toEqual(['/late', '/new', '/after']);
+    await expect(g.c.get('/more')).rejects.toThrow(/quota 1000 ≤ floor 1000/);
+  });
+
+  it('[fault: quota-perm-fail] a reply of the same hour whose reset reads 1 s off still lowers the count', async () => {
+    // seen 2026-12-08: replies said 06:09:14, /rate_limit 06:09:15 — one hour, not an older one
+    const R = 1_796_710_155;
+    const g = quotaGitHub({ remaining: 1500, reset: R }, () => [1000, R - 1]);
+    await g.c.get('/a'); // other agents on the token spent the rest: 1000 left
+    await expect(g.c.get('/b')).rejects.toThrow(/quota 1000 ≤ floor 1000/);
+    expect(g.sent).toEqual(['/a']);
   });
 
   it('a body that drops after the headers retries, then is incomplete data', async () => {
