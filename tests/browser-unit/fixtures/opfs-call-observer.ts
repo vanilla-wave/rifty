@@ -8,14 +8,20 @@
  * windows), never inside the timed faithful/product drains.
  */
 
-/** The promise-returning OPFS handle methods the drain and the probes call.
- * Unobserved (no count row sees them): StorageManager.getDirectory, sync
- * access handles, directory iteration, FileSystemHandle.* . */
+/** The promise-returning OPFS methods: what the drain, the probes and the
+ * tree proof call, plus the entry points a flush() could reach for (root,
+ * sync access handle, entry identity). Unobserved (no count row sees them):
+ * directory iteration, `resolve`, `move`/`remove`, permission queries,
+ * StorageManager `estimate`/`persisted`, the writable's `seek`/`truncate` and
+ * `getWriter()` writes, the sync access handle's own synchronous methods. */
 const OBSERVED = [
+  ['StorageManager', 'getDirectory'],
+  ['FileSystemHandle', 'isSameEntry'],
   ['FileSystemDirectoryHandle', 'getDirectoryHandle'],
   ['FileSystemDirectoryHandle', 'getFileHandle'],
   ['FileSystemDirectoryHandle', 'removeEntry'],
   ['FileSystemFileHandle', 'createWritable'],
+  ['FileSystemFileHandle', 'createSyncAccessHandle'],
   ['FileSystemFileHandle', 'getFile'],
   ['FileSystemWritableFileStream', 'write'],
   ['FileSystemWritableFileStream', 'close'],
