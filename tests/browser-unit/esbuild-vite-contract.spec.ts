@@ -1596,7 +1596,7 @@ for (const ordinary of [false, true]) {
       if (ordinary) {
         // 1.3.4 carries its own WASI runtime: no @napi-rs/wasm-runtime / @emnapi in the tree.
         expect(await installedPackageVersion(page, '@rolldown/binding-wasm32-wasi')).toBe('1.3.4');
-        for (const absent of ['@napi-rs/wasm-runtime', '@emnapi/core']) {
+        for (const absent of ['@napi-rs/wasm-runtime', '@emnapi/core', '@emnapi/runtime']) {
           const manifest = await readOwnerFile(
             page,
             `/scratch/node_modules/${absent}/package.json`,

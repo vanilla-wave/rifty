@@ -3,7 +3,7 @@ area: kernel
 status: draft
 title: After `vite build` on rolldown's WASI binding 1.3.4, a kernel worker can outlive the build
 created: 2026-12-08
-why: Node ends every thread at process exit; in rifty, after a Vite 8.4.1 build exits, one `quickjs-kernel-worker-host` worker stayed alive (≥ 60 s, JS thread unresponsive) in 3 of 15 local probe runs, 0 of 5 on binding 1.0.3 — it blocks moving #565's containment row to 8.4.1
+why: Node ends every thread at process exit; in rifty, after a Vite 8.4.1 build exits, one `quickjs-kernel-worker-host` worker stayed alive (20–60 s, JS thread unresponsive) in 3 of 15 local probe runs, 0 of 5 on binding 1.0.3 — it blocks moving #565's containment row to 8.4.1
 user_story: As a developer building a Vite 8.4.1 project in the Workbench, I want every thread of `vite build` gone when it exits, but today a kernel worker can stay alive in my page
 epic: ci-throughput-5x
 blocked_by: []
@@ -37,5 +37,5 @@ a stranded cut cannot be escalated (`kernel/sigkill-escalation-after-accepted-ou
 
 Dependent: moving `vite-build-failure-containment.fault` to `bu-vite-8.4.1` closes #565
 (`playground/vite-build-rolldown-wasi-hang`); Workbench lifecycle (it checks kernel workers leave) and
-the product default `DEFAULT_VITE8_VERSION` follow. Compat ⚠️: `vite-command.md` row "Vite ≥ 8.2 build:
-a kernel worker can outlive `vite build`".
+the product default `DEFAULT_VITE8_VERSION` follow. Compat ⚠️: `vite-command.md` row "Vite 8.4.1 build
+(binding 1.3.4): a kernel worker can outlive `vite build`".

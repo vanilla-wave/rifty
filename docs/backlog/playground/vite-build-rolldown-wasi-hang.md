@@ -3,7 +3,7 @@ area: playground
 status: draft
 title: "Why rifty makes rolldown's WASI threads park more often than Node does (binding ≤ 1.3.3 park panic, #565)"
 created: 2026-12-06
-why: 7 CI jobs (2026-11-26..12-07, main twice, one merge-queue ejection of #601) hung `vite build` to the 300 s test budget where it passes in 27.6–42.1 s; a probe (2026-12-07) showed a wasm trap in a rolldown WASI thread that rifty turned into a hang (no Worker `'error'`) — the hang half is fixed; the trap is the binding's wasm parker panicking on any park (≤ 1.3.3; gate moved to Vite 8.4.1, #671); open: why rifty reaches a park ~1 in 45 CI builds and Node 0 in ~3196
+why: 7 CI jobs (2026-11-26..12-07, main twice, one merge-queue ejection of #601) hung `vite build` to the 300 s test budget where it passes in 27.6–42.1 s; a probe (2026-12-07) showed a wasm trap in a rolldown WASI thread that rifty turned into a hang (no Worker `'error'`) — the hang half is fixed; the trap is the binding's wasm parker panicking on any park (≤ 1.3.3; fixed at 1.3.4, but the gate's move to Vite 8.4.1 is blocked by kernel/vite-build-kernel-worker-outlives-exit); open: why rifty reaches a park ~1 in 45 CI builds and Node 0 in ~3196
 user_story: As a developer building a Vite 8 project on rolldown's WASI binding ≤ 1.3.3 (the product default 8.0.16 included) in the Workbench, I want `vite build` to succeed as often as on Node, but rifty's threads park where Node's do not and the build fails
 epic: ci-throughput-5x
 sources: [issue 565, CI jobs 139675035408 141246603543 141268850813 141613618291 142446833975 146193292355 146329038345, probe runs 47736570014 47741276485, Node oracle runs 47746266684 47749003063]
