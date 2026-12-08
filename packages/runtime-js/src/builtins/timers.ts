@@ -158,8 +158,9 @@ export function setTimeout(
   const raw = hostSetTimeout(
     (...a: unknown[]) => {
       const handle = box.handle;
-      // Node's listOnTimeout: no `_onTimeout` → the timer is destroyed unrun.
-      if (!handle?.fireTimeout() || !handle._onTimeout) return;
+      // Node's listOnTimeout: no `_onTimeout` → the timer is destroyed unrun; a process an earlier
+      // callback ended (a fatal, `exit()`) runs no later timer (a host turn can precede its terminal).
+      if (!handle?.fireTimeout() || !handle._onTimeout || isActiveProcessExiting()) return;
       reflectApply(handle._onTimeout, handle, a);
     },
     ms,
@@ -217,8 +218,8 @@ export function setInterval(
     (...a: unknown[]) => {
       const handle = box.handle;
       if (!handle?.shouldRunInterval()) return;
-      // Node's listOnTimeout: no `_onTimeout` → the timer is destroyed unrun.
-      if (!handle._onTimeout) return handle.unenroll();
+      // Node's listOnTimeout: no `_onTimeout`, or a process already ending → destroyed unrun.
+      if (!handle._onTimeout || isActiveProcessExiting()) return handle.unenroll();
       reflectApply(handle._onTimeout, handle, a);
     },
     ms,

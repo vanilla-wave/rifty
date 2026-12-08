@@ -304,10 +304,11 @@ const queuedAtExit: readonly {
   readonly testCase: ProcessLifecycleCase;
   readonly extra: readonly string[];
 }[] = [
-  { testCase: evalCase('ripe-timer', microtaskExit(0)), extra: ['L|timer'] },
-  // An immediate or an fs request queued at exit() runs nothing, as in Node
-  // (runtime-js/fs-callbacks-io-turn: a dying process runs no queued immediate; the
-  // process end settles no fs request). Node v24.16.0: no output, exit 3.
+  // A timer, an immediate or an fs request queued at exit() runs nothing, as in Node
+  // (a dying process runs no queued timer, parity timers/fatal-queued-timer, or immediate,
+  // runtime-js/fs-callbacks-io-turn; the process end settles no fs request).
+  // Node v24.16.0: no output, exit 3.
+  { testCase: evalCase('ripe-timer', microtaskExit(0)), extra: [] },
   {
     testCase: evalCase('immediate', `setImmediate(()=>console.log('L|immediate'));${QUEUED_EXIT}`),
     extra: [],
@@ -324,7 +325,7 @@ const queuedAtExit: readonly {
       'exit-listener-timer',
       `process.on('exit',()=>setTimeout(()=>console.log('L|exit-timer'),0));${QUEUED_EXIT}`,
     ),
-    extra: ['L|exit-timer'],
+    extra: [],
   },
   {
     testCase: evalCase(

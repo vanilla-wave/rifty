@@ -1623,8 +1623,8 @@
     },
     "fatal-with-queued-exit-zero": {
       "stdout": "",
-      "stderr": "",
-      "exitCode": 0
+      "stderr": "Error: a\n    at Timeout._onTimeout (<root>/main.js:2:9)\n\nNode.js v24.0.0\n",
+      "exitCode": 1
     },
     "rejection-with-queued-work": {
       "stdout": "tick\nqueued\n",

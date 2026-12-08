@@ -140,9 +140,9 @@ Next, in order (each its own item when started):
 14. Declared-race rows → Node invariant with parity reference, or a product fix; from 3's pin
     list. → I5 Today: the detector finds 14, plus 2 it does not see. #614 took 2 off the list
     (mechanism: work queued at `exit()`): node-file COI `next-tick-exit-in-tick`, parity row 18
-    under `node -e`. Left: 4 with a different rifty mechanism (`nodeFileRacy.fatal-with-queued-timer`,
-    isolate pool-faults timeout|memory, git read-failure A|B, workbench install-stamp
-    absent|pending), 2 where Node itself varies (`nodeRaces` in file-signal-too-late). The other 10
+    under `node -e`. `t3/fatal-queued-timer` took `nodeFileRacy.fatal-with-queued-timer` off (product
+    fix: a dying process runs no due timer). Left: 3 with a different rifty mechanism (isolate
+    pool-faults timeout|memory, git read-failure A|B, workbench install-stamp absent|pending), 2 where Node itself varies (`nodeRaces` in file-signal-too-late). The other 10
     are static value lists, not races.
 15. Count-based perf rows proven by mutation (#397 O(N²) relay must red); only then
     wall-clock thresholds (`opfs-parallel-drain`, `child-fs`) leave the blocking
