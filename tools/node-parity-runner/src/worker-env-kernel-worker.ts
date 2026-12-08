@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import hostProcess from 'node:process';
 import { parentPort, workerData } from 'node:worker_threads';
 import { dispatchToPort, listPorts, onRegistryChange, serveCrossRealmPreview } from '@riftydev/net';
@@ -50,6 +51,17 @@ import type {
   NodeCliEvalVfsFault,
   PhysicalStdioDeliveryFault,
 } from './run-in-rifty.ts';
+
+// #665: this thread can be ended mid-load, and Node 24.14–24.18 abort when that interrupts a parse
+// of CommonJS imported from ESM. The bundle inlines all of its CommonJS, so Node has loaded none
+// here; any is a preload's. The runner gives none (no execArgv, no NODE_OPTIONS): this binds that
+// launch (put back on tsx, esbuild's CommonJS is here).
+const loadedCommonJs = Object.keys(createRequire(`${hostProcess.cwd()}/`).cache);
+if (loadedCommonJs.length > 0) {
+  throw new Error(
+    `kernel worker: CommonJS loaded before its top level (${loadedCommonJs.length}, first ${loadedCommonJs[0]}): a preload ran; the runner starts this entry as its bundle with none (kernel-worker-bundle.ts, #665)`,
+  );
+}
 
 interface WorkerEnvHarnessData {
   readonly files: Readonly<Record<string, string>>;

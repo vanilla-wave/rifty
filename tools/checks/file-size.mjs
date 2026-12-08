@@ -53,7 +53,7 @@ export const BASELINE = [
   { file: 'packages/runtime-js/src/module-loader/function-import-routing.ts', max: 2806 },
   { file: 'packages/kernel/src/process-manager.ts', max: 2365 },
   { file: 'packages/workbench/src/workers/playground-project-authority.ts', max: 2356 },
-  { file: 'tools/node-parity-runner/src/run-in-rifty.ts', max: 2069 },
+  { file: 'tools/node-parity-runner/src/run-in-rifty.ts', max: 2064 },
   { file: 'packages/runtime-js/src/builtins/vm/membrane.ts', max: 2058 },
   { file: 'packages/runtime-js/src/module-loader/cjs.ts', max: 2052 },
   { file: 'packages/terminal/src/terminal.ts', max: 2012 },

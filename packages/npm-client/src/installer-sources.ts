@@ -124,7 +124,8 @@ function createIncrementalSource(
       async resolve(name, range, ctx, onSelection): Promise<ResolvedPin> {
         if (useRegistry(name, range, ctx)) {
           metadataUsed = true;
-          return await registry.resolve(name, range, ctx, onSelection);
+          const pin = lockedTriggerPin(lockfile, name, range, ctx, opts);
+          return await registry.resolve(name, range, ctx, onSelection, pin);
         }
         return await locked.resolve(name, range, ctx, onSelection);
       },
@@ -333,6 +334,47 @@ function createLockfileSource(
 }
 
 /**
+ * ADR-0361: the lock's pin is the version authority. A range twin an npm lock does not record is
+ * acquired at the lock's own trigger pin while that pin satisfies the edge (a stale pin re-resolves,
+ * as npm install does; `npm update` re-resolves). Only the version is taken: the twin's
+ * `resolved`/`integrity` come from its own packument. Eddy's analysis asks the same question, so a
+ * pinned lock preempts a fresh bundle.
+ */
+export function lockedTriggerPin(
+  lockfile: Lockfile,
+  name: string,
+  range: string | null,
+  ctx: ResolveContext,
+  opts: Pick<InstallOptions, 'overrides' | 'runtimeTier' | 'updateNames'>,
+): string | undefined {
+  if (ctx.parentOrigin === 'root' && opts.updateNames?.includes(name)) return undefined;
+  const recipe = builtinRecipeForRequest(
+    name,
+    range,
+    ctx.parentName,
+    opts.overrides,
+    undefined,
+    opts.runtimeTier,
+  );
+  if (recipe?.acquisition.kind !== 'registry' || recipe.admission.kind !== 'requested-range')
+    return undefined;
+  const hit = pinnedEntryForParent(lockfile, name, ctx.parentLockfilePath);
+  if (hit === undefined || (hit.entry.name !== undefined && hit.entry.name !== name))
+    return undefined;
+  return matchesRange(hit.entry.version, range) ? hit.entry.version : undefined;
+}
+
+type RegistrySource = ResolutionSource & {
+  resolve(
+    name: string,
+    range: string | null,
+    ctx: ResolveContext,
+    onSelection?: (selected: Pick<ResolvedPin, 'name' | 'version'>) => void,
+    pin?: string,
+  ): Promise<ResolvedPin>;
+};
+
+/**
  * Live-resolve source: apply overrides, fetch packument (cached),
  * then choose a version. Bare/unconstrained requests prefer `dist-tags.latest`
  * (npm parity); explicit ranges stay semver-only and throw "No matching
@@ -343,7 +385,7 @@ function createLockfileSource(
 function createRegistrySource(
   opts: InstallOptions,
   substitutions: SubstitutionReporter,
-): ResolutionSource {
+): RegistrySource {
   const packumentCache = opts.packumentCache ?? new Map<string, Packument>();
   const PACKUMENT_CONCURRENCY = 8;
   const packumentSem = new Semaphore(PACKUMENT_CONCURRENCY);
@@ -411,7 +453,7 @@ function createRegistrySource(
       }
     },
 
-    async resolve(name, range, ctx, onSelection): Promise<ResolvedPin> {
+    async resolve(name, range, ctx, onSelection?, pin?: string): Promise<ResolvedPin> {
       const recipe = builtinRecipeForRequest(
         name,
         range,
@@ -468,7 +510,12 @@ function createRegistrySource(
       const latestTag = rangeIsUnconstrained(effectiveRange)
         ? packument['dist-tags']?.latest
         : undefined;
-      const pick = latestTag ?? pickBestVersion(versions, effectiveRange);
+      if (pin !== undefined && !packument.versions[pin])
+        throw new NotImplementedError(
+          recipe?.admission.unsupportedFeature ?? `${name}.version`,
+          `${name}@${pin} is pinned by package-lock.json; its twin ${effectiveName}@${pin} is not published`,
+        );
+      const pick = pin ?? latestTag ?? pickBestVersion(versions, effectiveRange);
       if (!pick) {
         // npm resolves a dist-tag and its lock replays that pin offline (Arborist dep-valid `tag`);
         // rifty's replay rechecks the spec as a range, so the tag stays a loud ceiling.
