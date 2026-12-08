@@ -1,7 +1,6 @@
 import { type Page, expect, test } from '@playwright/test';
 import { CONSUMER_PINS } from '../../packages/isolate-host/tests/stream-consumer-pins.ts';
 import {
-  CONSUMERS,
   differingRows,
   maskCounts,
   nodePin,
@@ -9,8 +8,6 @@ import {
 import {
   ARCHIVE,
   BROWSER_SKIPPED_ROWS,
-  CARRIER,
-  MATRICES,
   NODE_RACE_ROWS,
   type Program,
   WORKBENCH_SKIPPED,
@@ -39,6 +36,10 @@ import {
 } from './fixtures.ts';
 import { STEP_URL, UNPACK, serveSteps } from './fixtures/zlib-scenario.ts';
 
+// The rows, one spec file per family (`streams-scenario-{carrier,matrices,consumers}.spec.ts`: the
+// carrier `c-*`, the matrices `m*`/`w1`/`b1`, the consumers `g-*`); each declares its own tests (a
+// shard selects a test by its declaring file). One file ran ~770 s on EPYC 7763 and set the
+// browser-unit lane's floor.
 // node-streams goal carrier (backlog epics/node-streams-as-in-node/map.md item 0), COI Workbench
 // host (kernel child `node`, Chromium). Each case has its own page, owner and directory: the
 // program's files unpacked by a guest `node` to `/tmp/s<id>` (the zlib carrier's helpers; out of
@@ -506,43 +507,51 @@ async function inWorkbench(page: Page, p: Program, args: readonly string[]): Pro
   }
 }
 
-test.describe('node-streams goal scenario vs Node (COI Workbench)', () => {
-  for (const p of [...CARRIER, ...MATRICES]) {
+export const GOAL_ROWS = 'node-streams goal scenario vs Node (COI Workbench)';
+export const CONSUMER_ROWS = 'unit 8b consumer rows vs Node (COI Workbench)';
+
+/** A carrier or matrix program's row title. */
+export function goalTitle(p: Program): string {
+  const skipped = WORKBENCH_SKIPPED[p.id];
+  const rows = BROWSER_SKIPPED_ROWS[p.id] ?? [];
+  const title = [verdict(p), ...rows.map((r) => `row «${r.row}» skipped ${r.why}`)].join('; ');
+  return `${p.id} ${p.title} — ${skipped ?? title}`;
+}
+
+/** A carrier or matrix program's row: Workbench against live Node, or its pin. */
+export function goalRow(p: Program) {
+  return async ({ page }: { page: Page }) => {
     const skipped = WORKBENCH_SKIPPED[p.id];
     const rows = BROWSER_SKIPPED_ROWS[p.id] ?? [];
-    const title = [verdict(p), ...rows.map((r) => `row «${r.row}» skipped ${r.why}`)].join('; ');
-    test(`${p.id} ${p.title} — ${skipped ?? title}`, async ({ page }) => {
-      test.skip(skipped !== undefined, skipped);
-      test.setTimeout(300_000);
-      const args = skipArgs(rows);
-      const node = pinOf(await inNode(p, args));
-      const rifty = pinOf(await inWorkbench(page, p, args), browserMasks(root));
-      const pin = PINS[p.id];
-      expect(pin === undefined, 'a pin exactly when an owner is named').toBe(p.owners.length === 0);
-      expect(pin === undefined && p.id in NODE_RACE_ROWS, 'a Node-race row is pinned').toBe(false);
-      if (pin === undefined) return expect(rifty).toEqual(node);
-      expect(rifty).toEqual(pin);
-      expect(
-        withoutRaceRows(p.id, rifty),
-        'the pin is a gap against live Node (Node-race rows dropped)',
-      ).not.toEqual(withoutRaceRows(p.id, node, true));
-    });
-  }
-});
+    test.skip(skipped !== undefined, skipped);
+    test.setTimeout(300_000);
+    const args = skipArgs(rows);
+    const node = pinOf(await inNode(p, args));
+    const rifty = pinOf(await inWorkbench(page, p, args), browserMasks(root));
+    const pin = PINS[p.id];
+    expect(pin === undefined, 'a pin exactly when an owner is named').toBe(p.owners.length === 0);
+    expect(pin === undefined && p.id in NODE_RACE_ROWS, 'a Node-race row is pinned').toBe(false);
+    if (pin === undefined) return expect(rifty).toEqual(node);
+    expect(rifty).toEqual(pin);
+    expect(
+      withoutRaceRows(p.id, rifty),
+      'the pin is a gap against live Node (Node-race rows dropped)',
+    ).not.toEqual(withoutRaceRows(p.id, node, true));
+  };
+}
 
-test.describe('unit 8b consumer rows vs Node (COI Workbench)', () => {
-  for (const p of CONSUMERS) {
-    test(`${p.id} ${p.title}`, async ({ page }) => {
-      test.setTimeout(300_000);
-      // The runner spawns the program with stdin `ignore`: so does the oracle.
-      const node = maskCounts(pinOf(await inNode(p, [], 'ignore')));
-      const rifty = pinOf(await inWorkbench(page, p, []), browserMasks(root));
-      expect(node, "Node's side").toEqual(nodePin(p.id, 'ignore'));
-      const pin = CONSUMER_PINS.workbench[p.id];
-      expect(rifty).toEqual(pin?.outcome ?? node);
-      expect(differingRows(node, rifty), 'differing keys = the pin’s owned keys').toEqual(
-        Object.keys(pin?.rows ?? {}).sort(),
-      );
-    });
-  }
-});
+/** A unit 8b consumer program's row. */
+export function consumerRow(p: Program) {
+  return async ({ page }: { page: Page }) => {
+    test.setTimeout(300_000);
+    // The runner spawns the program with stdin `ignore`: so does the oracle.
+    const node = maskCounts(pinOf(await inNode(p, [], 'ignore')));
+    const rifty = pinOf(await inWorkbench(page, p, []), browserMasks(root));
+    expect(node, "Node's side").toEqual(nodePin(p.id, 'ignore'));
+    const pin = CONSUMER_PINS.workbench[p.id];
+    expect(rifty).toEqual(pin?.outcome ?? node);
+    expect(differingRows(node, rifty), 'differing keys = the pin’s owned keys').toEqual(
+      Object.keys(pin?.rows ?? {}).sort(),
+    );
+  };
+}

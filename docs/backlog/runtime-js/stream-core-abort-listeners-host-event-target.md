@@ -59,7 +59,7 @@ Facts that collapse the matrix:
   on every call (no signal too) under every host-signal variant; only D/Df (Node's `any`) avoid it
   (8c's floor otherwise). (B) falls back to the plain listener there, i.e. = (A).
 - The Workbench owner and the SDK sandbox were not booted for the variants. Their `today` pins
-  (`tests/browser-unit/streams-scenario.spec.ts`, `tests/no-coi/streams-scenario.spec.ts`) equal the
+  (`tests/browser-unit/streams-scenario-*.spec.ts`, `tests/no-coi/streams-scenario.spec.ts`) equal the
   probe's `today` on m9's first five rows and, by error class (`TypeError`), on `m10` row 1. The
   pins' `reduce` line reads `listeners=n/a` (no Node `getEventListeners` off Node), and the uncaught
   `cb is not a function` ends their run (Workbench exit 1; SDK worker replaced), while the probe

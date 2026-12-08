@@ -17,7 +17,7 @@ keep today's streams until AL's mechanism is chosen (8c-b).
 
 - **0** `runtime-js/node-streams-acceptance-carrier` — **done**: PR #467. The 10 `c-*` programs on the
   isolate host (`packages/isolate-host/tests/streams-scenario.test.ts`), and those plus `m1`–`m10`,
-  `w1`, `b1` on Workbench and SDK (`tests/{browser-unit,no-coi}/streams-scenario.spec.ts`), each
+  `w1`, `b1` on Workbench and SDK (`tests/browser-unit/streams-scenario-*.spec.ts`, `tests/no-coi/streams-scenario.spec.ts`), each
   pinning today's whole outcome against live Node and naming its owners. Programs' one source:
   `packages/isolate-host/tests/fixtures/streams-scenario/`. Declared skips, tied to 4c by markers:
   `c-transform-big` on Workbench, the `m5` 16 MiB WriteStream row on Workbench and SDK. Chromium

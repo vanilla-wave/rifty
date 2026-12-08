@@ -1,7 +1,7 @@
 # node-streams scenario programs
 
 The node-streams goal's scenario programs, run by the carrier (`../../streams-scenario.ts`, cases in
-`../../streams-scenario.test.ts`, `tests/browser-unit/streams-scenario.spec.ts`,
+`../../streams-scenario.test.ts`, `tests/browser-unit/streams-scenario-*.spec.ts`,
 `tests/no-coi/streams-scenario.spec.ts`) against live Node v24.16.0. This directory is their one
 source: the goal's probe (`docs/backlog/epics/node-streams-as-in-node/reference/run.mjs`) reads them
 here, and an edit here runs the carrier in CI.
