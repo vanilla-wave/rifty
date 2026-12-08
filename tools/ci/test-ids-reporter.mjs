@@ -23,21 +23,35 @@ export function testId(rootDir, test) {
  */
 export function pastTimeoutNotices(lane, spec, tests) {
   const s = (ms) => `${(ms / 1000).toFixed(3)} s`;
+  const head = `::notice title=passed past its own timeout::${lane} ${spec}:`;
   return tests
-    .filter((t) => t.status === 'passed' && t.timeout > 0 && t.timed > t.timeout)
-    .map(
-      (t) =>
-        `::notice title=passed past its own timeout::${lane} ${spec}: ${t.id} passed in ${s(t.timed)}, its timeout ${s(t.timeout)} — the timeout could not fire`,
-    );
+    .filter((t) => t.status === 'passed')
+    .flatMap((t) => {
+      if (t.timed === null)
+        return [
+          `${head} ${t.id} not judged — no "After Hooks" step to tell its teardown from the timed part`,
+        ];
+      if (t.timeout > 0 && t.timed > t.timeout)
+        return [
+          `${head} ${t.id} passed in ${s(t.timed)}, its timeout ${s(t.timeout)} — the timeout could not fire`,
+        ];
+      return [];
+    });
 }
 
 // The part `test.timeout` bounds: body, beforeEach, fixture setup. `result.duration` adds the
-// "After Hooks" step (afterEach, fixture teardown), which runs under its own bound (Playwright
-// 1.60 worker: defaultSlot + afterHooksSlot); the step also spans what follows them, so the
-// subtraction can only miss a hit, never invent one.
-function timed(result) {
+// afterHooks slot (afterEach, fixture teardown; its own bound): Playwright 1.60's worker,
+// duration = defaultSlot + afterHooksSlot. Subtracted: the "After Hooks" step less the afterAll
+// hooks it also spans (their own slot, not in duration). What else the step spans (a named
+// afterAll, wall-clock vs monotonic) only lowers `timed`: a miss, never a made-up hit beyond
+// ~1 ms. No such step (a renamed step, a later Playwright) → null: not judged, said aloud.
+export function timed(result) {
   const after = result.steps.find((s) => s.category === 'hook' && s.title === 'After Hooks');
-  return result.duration - (after?.duration ?? 0);
+  if (!after) return null;
+  const afterAll = after.steps
+    .filter((s) => s.category === 'hook' && s.title === 'afterAll hook')
+    .reduce((sum, s) => sum + s.duration, 0);
+  return result.duration - (after.duration - afterAll);
 }
 
 export default class TestIdsReporter {

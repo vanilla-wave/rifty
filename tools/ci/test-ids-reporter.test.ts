@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { pastTimeoutNotices, timed } from './test-ids-reporter.mjs';
 
 // Real Playwright runner (run-shard.mjs → test-ids-reporter.mjs) over a browserless lane whose
 // sync bodies hold the worker past a 1 s project timeout (fixtures/past-timeout).
@@ -15,7 +16,7 @@ const CONFIG = fileURLToPath(
 const PLAYWRIGHT = createRequire(import.meta.url).resolve('@playwright/test/cli');
 const ID = '[] › past-timeout.spec.ts › ';
 
-type Attempt = { id: string; status: string; timed: number; timeout: number };
+type Attempt = { id: string; status: string; timed: number | null; timeout: number };
 
 describe('passed past its own timeout', () => {
   let cwd = '';
@@ -43,7 +44,7 @@ describe('passed past its own timeout', () => {
     });
     const run = join(cwd, 'test-ids', 'work', 'past-timeout-1.run.json');
     attempts = JSON.parse(readFileSync(run, 'utf8')).tests;
-    // 11.3 s of holds + Playwright's start: 14 s locally (load 6–12); correct from a 7763 draw.
+    // 13.5 s of holds + Playwright's start: ≈ 16 s locally (load 6–24); correct from a 7763 draw.
   }, 60_000);
   afterAll(() => rmSync(cwd, { recursive: true, force: true }));
 
@@ -74,6 +75,7 @@ describe('passed past its own timeout', () => {
         `${ID}a sync body past the project timeout passed in N s, its timeout 1.000 s`,
         `${ID}test.setTimeout lowers its own timeout under the hold passed in N s, its timeout 0.400 s`,
         `${ID}fails its first attempt, passes its retry past the timeout passed in N s, its timeout 1.000 s`,
+        `${ID}the last test before an afterAll › a body past the timeout, then the afterAll passed in N s, its timeout 1.000 s`,
       ]
         .map(
           (n) =>
@@ -83,10 +85,29 @@ describe('passed past its own timeout', () => {
     );
   });
 
+  it('every passed attempt has its "After Hooks" step (Playwright 1.60): none left unjudged', () => {
+    const passed = attempts.filter((a) => a.status === 'passed');
+    expect(passed.length).toBeGreaterThan(0);
+    expect(passed.filter((a) => a.timed === null).map((a) => a.id)).toEqual([]);
+  });
+
   it('a retried test: both attempts recorded, the failed one is no notice', () => {
     expect(
       of('fails its first attempt, passes its retry past the timeout').map((a) => a.status),
     ).toEqual(['failed', 'passed']);
     expect(of('skipped').map((a) => a.status)).toEqual(['skipped']);
+  });
+});
+
+describe('a passed attempt with no "After Hooks" step', () => {
+  it('has no timed part: null, not its raw duration', () => {
+    expect(timed({ duration: 5000, steps: [] })).toBeNull();
+  });
+
+  it('is said aloud as not judged, never judged on its raw duration', () => {
+    const attempt = { id: '[p] › a.spec.ts › t', status: 'passed', timed: null, timeout: 1000 };
+    expect(pastTimeoutNotices('lane', '1/2', [attempt])).toEqual([
+      '::notice title=passed past its own timeout::lane 1/2: [p] › a.spec.ts › t not judged — no "After Hooks" step to tell its teardown from the timed part',
+    ]);
   });
 });

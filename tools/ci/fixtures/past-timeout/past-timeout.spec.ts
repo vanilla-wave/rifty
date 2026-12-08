@@ -39,8 +39,15 @@ test('just under its own timeout', () => {
 });
 
 test.describe('an afterEach under its own bound', () => {
-  test.afterEach(() => hold(900));
+  test.afterEach(() => hold(800));
   test('a body under the timeout, body + afterEach over it', () => hold(300));
+});
+
+// The "After Hooks" step of a group's last test spans the group's afterAll (its own slot, not in
+// the test's duration).
+test.describe('the last test before an afterAll', () => {
+  test.afterAll(() => hold(900));
+  test('a body past the timeout, then the afterAll', () => hold(1300));
 });
 
 test('skipped', () => {

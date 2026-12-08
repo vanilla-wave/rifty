@@ -46,13 +46,16 @@ Rollout (manager): browser lanes run only in the merge queue, so a test already 
 would eject the first candidate — notices first, then red.
 - Notices ship (`t3/playwright-past-timeout-detector`): `run-shard.mjs` prints one
   `::notice title=passed past its own timeout::` per passed attempt whose timed part
-  (`result.duration` minus its "After Hooks" step) exceeds its `test.timeout` (> 0), read at the
-  attempt's end (`test.setTimeout` / `test.slow()` in the
+  (`result.duration` minus its "After Hooks" step, less the afterAll hooks that step also spans)
+  exceeds its `test.timeout` (> 0), read at the attempt's end; no such step → a "not judged"
+  notice, never the raw duration (`test.setTimeout` / `test.slow()` in the
   body counted; rows `tools/ci/test-ids-reporter.test.ts`). The lane stays green.
 - First reading, candidate 47947592442 (main de981c829), every browser job: 0 hits. Highest
   ratio: e2e `owner-shell-prettier-eslint` 227.7 / 420 s (0.54; JSON report); browser-unit,
   no-coi and landing from the list lines, hosted from the test-ids record; all ≤ ½ of their bound.
 - Open: the manager reads the notices on 10 queue candidates, then decides red.
+- Known miss: a named `test.afterAll('name', …)` is not told from a named afterEach by its step,
+  so a group's last test loses that hook's time from its timed part (a miss, not a false hit).
 
 Related, not the same: `isolate-host-sync-node-oracles`; a test that hangs never passes, so it
 is `ci-test-jobs-no-timeout`'s.
