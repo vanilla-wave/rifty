@@ -11,23 +11,29 @@
  * calls nothing (flush() does no observed I/O); clean flush ledger and a
  * fresh-surface WHOLE-TREE durability proof (exact ENTRY equality, files +
  * dirs, BYTE-EXACT reads of ALL files, fault-classes.md exact-bytes).
+ * Gate-blind: wall-clock — a flush() cost with no observed call (CPU, timer,
+ * unobserved API), empty or pending, and the drain's speed; nightly rows only.
  *
  * Nightly only (RIFTY_NIGHTLY=1, nightly.yml; the user, 2026-12-08: the
  * wall-clock proof leaves the gate): on the full 26 811-file tree the drain is
  * about 3.2× (3.07–3.38 on 11 CI candidates, #650) the faithful serial
  * baseline measured in the SAME run — asserted ≥ 2.5 × 1.05 on the ratio NET
- * of the baseline's measured flush overhead, so a pending-path flush() cost
- * no count sees (CPU, timer, unobserved API — it inflates faithfulMs) cannot
- * manufacture speedup; plus the flush-overhead projections (native OPFS
- * stalls of 100–440 ms move wall-clock, traps.md opfs-native-stall). A red is
- * filed by flake-sentry as `nightly:<test id>`; the numbers print in the
- * PD256-ACCEPTANCE line of nightly's browser-unit-chromium log.
+ * of the baseline's measured per-flush cost, so a per-flush() cost no count
+ * sees (CPU, timer, unobserved API — it inflates faithfulMs) cannot
+ * manufacture speedup (a per-op cost the parallel drain hides can: a property
+ * of any ratio to a serial baseline); plus the flush-overhead projections
+ * (native OPFS stalls of 100–440 ms move wall-clock, traps.md
+ * opfs-native-stall). A red is filed by flake-sentry as `nightly:<test id>`;
+ * the numbers print in the PD256-ACCEPTANCE line of nightly's
+ * browser-unit-chromium log — a drop above the floor signals nothing yet
+ * (docs/backlog/perf/opfs-drain-nightly-observed-figures.md).
  */
 import { type Page, expect, test } from '@playwright/test';
 import { gotoHarness } from './fixtures.ts';
 import type { PhaseCalls } from './fixtures/opfs-call-observer.ts';
 import {
   type TimedPendingProbeRound,
+  pendingFlushCostMinMs,
   pendingFlushJsOverheadMs,
   pendingFlushOverheadMinMs,
   pendingFlushOverheadMs,
@@ -50,8 +56,9 @@ const manifestUrl = `/@fs${workspacePath}/tests/browser-unit/fixtures/real-tree-
  */
 const SERIAL_OVERHEAD_BOUND = 1.05;
 
-/** ADR-0358 lane ceiling (MAX_ACTIVE_PERSIST_LANES): the product drain on 26k
- * files fills every lane; a serial drain peaks at 1. */
+/** ADR-0358 lane ceiling (MAX_ACTIVE_PERSIST_LANES): the product drain fills
+ * every lane (the gate's 3 352-file slice and the full tree); a serial drain
+ * peaks at 1. */
 const DRAIN_LANES = 16;
 
 /** Native calls one tiny write persists with (OpfsVfs.writeFile from the
@@ -231,8 +238,11 @@ test('durability drain is parallel and flush() adds no native work — exact OPF
   const result = await runWorkerPhase<ParallelProofResult>(page, 'parallel');
   console.log(`PD256-PARALLEL: ${JSON.stringify(result)}`);
 
-  // The slice is the manifest's every 8th file; its tree is exactly that walk.
-  expect(result.files).toBeGreaterThanOrEqual(3_000);
+  // The slice is the manifest's every 8th file (counted from the manifest
+  // apart from the worker); its tree is exactly that walk.
+  expect(result.files).toBe(3_352);
+  expect(result.dirCount).toBe(1_400);
+  expect(result.totalBytes).toBe(38_100_973);
   expect(result.productReportTotal).toBe(0);
   expect(result.productTreeVerified, result.productTreeMismatch ?? 'tree clean').toBe(true);
   expect(result.productTreeFiles).toBe(result.files);
@@ -257,13 +267,15 @@ test('durability drain on a real 26k-file node_modules tree is about 3.2x the sa
   // median (about 1 % quiet, 20–43 % in a round an OPFS stall hits), wall of
   // each window kind's quietest round (0.35–1.46 % on #650's 11 candidates),
   // rifty's own share (0.4–1.1 % in 50/50 local rounds, #650). speedupNet
-  // takes the quietest-window projection off faithfulMs.
+  // takes the quietest windows' per-flush cost (× K/(K−1): a batched window
+  // still pays one flush) off faithfulMs.
   const pendingOverheadMinMs = pendingFlushOverheadMinMs(result);
   const pct = (ms: number): number => (100 * ms) / result.faithfulMs;
   const pendingOverheadPct = pct(pendingFlushOverheadMs(result));
   const pendingOverheadMinPct = pct(pendingOverheadMinMs);
   const pendingJsOverheadPct = pct(pendingFlushJsOverheadMs(result));
-  const speedupNet = (result.faithfulMs - pendingOverheadMinMs) / result.productMs;
+  const speedupNet =
+    (result.faithfulMs - pendingFlushCostMinMs(result, PROBE_K)) / result.productMs;
   console.log(
     `PD256-ACCEPTANCE: ${JSON.stringify({ ...result, speedupNet, pendingOverheadPct, pendingOverheadMinPct, pendingJsOverheadPct })}`,
   );
@@ -312,9 +324,10 @@ test('durability drain on a real 26k-file node_modules tree is about 3.2x the sa
   expect(pendingOverheadMinPct).toBeLessThanOrEqual(10);
   // physical: observed 1.1, margin 9× (#650 probe: 50/50 local rounds, JS-only %)
   expect(pendingJsOverheadPct).toBeLessThanOrEqual(10);
-  // THE I3 floor (the user's number, epic invariant I3: tested at exactly
-  // that value, never padded), net of the baseline's measured flush overhead,
-  // scaled by the calibrated ceiling of its per-op-flush inflation.
+  // THE I3 floor (the user's 2.5, epic invariant I3) on the ratio net of the
+  // baseline's measured per-flush cost, times the calibrated per-op-flush
+  // inflation bound kept from #659 — both take flush cost off, so the floor is
+  // stricter than I3, never looser; observed ≈ 3.2 raw (#650).
   expect(speedupNet).toBeGreaterThanOrEqual(2.5 * SERIAL_OVERHEAD_BOUND);
 });
 

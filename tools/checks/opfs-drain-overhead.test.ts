@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import {
   type PendingProbeRound,
   type TimedPendingProbeRound,
+  pendingFlushCostMinMs,
   pendingFlushJsOverheadMs,
   pendingFlushOverheadMinMs,
   pendingFlushOverheadMs,
@@ -262,4 +263,21 @@ it('JS overlapping an in-flight native call: booked native, seen by the quietest
     9,
   );
   expect(pendingFlushOverheadMinMs(sample)).toBeGreaterThan(0.1 * 120125);
+});
+
+it('per-flush cost for speedupNet: a constant pending-flush cost projects whole (#676)', () => {
+  // c ms on every pending flush(): a single window pays c per op, a batched
+  // window of k ops pays c/k per op — the plain delta keeps c/k × population
+  // inside faithfulMs, which a slower flush() would turn into speedup.
+  const k = 200;
+  const c = 0.1;
+  const costly: PendingProbeRound = {
+    singlePendingFlushMeanMs: quiet.batchedPerOpMeanMs + c,
+    batchedPerOpMeanMs: quiet.batchedPerOpMeanMs + c / k,
+    singlePendingMkdirFlushMeanMs: quiet.batchedMkdirPerOpMeanMs + c,
+    batchedMkdirPerOpMeanMs: quiet.batchedMkdirPerOpMeanMs + c / k,
+  };
+  const sample = { ...population, pendingProbeRounds: [costly, costly, costly, costly, costly] };
+  expect(pendingFlushOverheadMinMs(sample)).toBeLessThan(population.faithfulOpCount * c);
+  expect(pendingFlushCostMinMs(sample, k)).toBeCloseTo(population.faithfulOpCount * c, 6);
 });

@@ -3,9 +3,11 @@
  * Acceptance fixture for vfs/opfs-parallel-write-through-drain (issue #256,
  * epic project-open-drain-latency invariant I3, ADR-0358): on the REAL
  * gravity-ui node_modules manifest (26 811 files / 166.8 MB — paths+sizes
- * from a real npm install, bytes procedural) the product drain must complete
- * ≥2.5x faster than a faithful serial baseline measured in the SAME run on
- * the same machine. The baseline is serial BY CONSTRUCTION — per-op awaited
+ * from a real npm install, bytes procedural). Phase 'parallel' (the gate): the
+ * product drain on every 8th file, counted, no clock asserted. Phase
+ * 'acceptance' (nightly): the product drain must complete ≥2.5x faster than a
+ * faithful serial baseline measured in the SAME run on the same machine. The
+ * baseline is serial BY CONSTRUCTION — per-op awaited
  * flush ⇒ completion order == call order (the superseded FIFO contract)
  * whatever the drain internals — so it stays a valid same-run serial
  * baseline after parallelization; its per-op-flush inflation is bounded by
@@ -84,7 +86,8 @@ interface AcceptanceResult {
    * (mkdir before write). */
   readonly expectedProductDirWalks: number;
   readonly expectedFaithfulDirWalks: number;
-  /** RAW unrounded faithful/product ratio — the asserted I3 gate. */
+  /** RAW unrounded faithful/product ratio — printed; the nightly asserts the
+   * spec's speedupNet. */
   readonly speedupRaw: number;
   /** Log convenience only (2-decimal rounding of speedupRaw) — never asserted. */
   readonly speedup: number;
@@ -145,7 +148,8 @@ const FILL_STRIDE = 251;
  * would inflate faithfulMs (~2×files awaited flushes) and manufacture speedup.
  * After the faithful variant fully drains, N empty awaited flush() calls on
  * the SAME instance measure the SHIPPED per-flush overhead every run; the
- * spec gates emptyFlushMeanMs × faithfulOpCount ≤ 0.1 × faithfulMs. This
+ * nightly asserts emptyFlushMeanMs × faithfulOpCount ≤ 0.1 × faithfulMs (the
+ * gate: its observed-method calls are none). This
  * probe bounds the EMPTY shape ONLY — pending-only overhead is covered by the
  * SINGLE_PENDING_PROBE_K probes below (write + mkdir): their observed-method
  * call counts in the gate, the rest (CPU, timers, unobserved APIs) under
@@ -570,8 +574,9 @@ async function runAcceptance(manifestUrl: string): Promise<AcceptanceResult> {
     dirCount: sortedDirs.length,
     statsFiles: manifest.stats.files,
     statsTotalBytes: manifest.stats.totalBytes,
-    faithfulMs: Math.round(faithful.ms),
-    productMs: Math.round(product.ms),
+    // Raw: speedupNet divides these.
+    faithfulMs: faithful.ms,
+    productMs: product.ms,
     // Flushes actually awaited by the faithful loop: mkdir+write per file.
     faithfulOpCount: 2 * specs.length,
     emptyFlushMeanMs: faithful.emptyFlushMeanMs,

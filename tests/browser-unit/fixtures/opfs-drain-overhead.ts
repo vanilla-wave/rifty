@@ -82,6 +82,14 @@ export function pendingFlushOverheadMinMs(sample: FlushOverheadSample): number {
   return projectMs(sample, [quietest(0), quietest(1), quietest(2), quietest(3)]);
 }
 
+/** The faithful loop's per-flush cost, for speedupNet: the quietest-window
+ * projection scaled by k/(k−1) — a batched window of k ops still pays one
+ * flush, so single − batched sees c(1 − 1/k) of a per-flush cost c; scaled,
+ * a constant c projects to exactly population × c. */
+export function pendingFlushCostMinMs(sample: FlushOverheadSample, k: number): number {
+  return (pendingFlushOverheadMinMs(sample) * k) / (k - 1);
+}
+
 /** rifty's own per-op share (wall − native await) projected the same way: the
  * flush machinery line 179 always meant. Measured 0.4–1.1 % of faithfulMs in
  * 50 of 50 local rounds, stalled or quiet (#650 probe). Blind to rifty JS that

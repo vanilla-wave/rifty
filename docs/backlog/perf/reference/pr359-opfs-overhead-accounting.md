@@ -50,8 +50,10 @@ so only the latter sees it. The gate holds exact observed-method call counts
 instead; a pending-path cost with no observed call is gate-blind (spec header).
 2026-12-08 (the user: «перенести не против»): the ≥ 2.5× ratio leaves the gate
 too. Nightly only: the full 26 811-file run, about 3.2× (3.07–3.38), asserted on
-`speedupNet` = (faithfulMs − quietest-window projection) / productMs, so a
-gate-blind flush() cost cannot raise it; the empty-flush row joins it. Gate: a
+`speedupNet` = (faithfulMs − quietest-window projection × K/(K−1)) / productMs,
+so a gate-blind per-flush() cost cannot raise it (a per-op cost the parallel
+drain hides still can — any ratio to a serial baseline); the empty-flush row
+joins it, so a CPU flush() cost, empty or pending, is gate-blind. Gate: a
 3 352-file slice (every 8th file), product drain only — counts, peak 16, tree,
 ledger; ≈ 3.1 min → ≈ 15 s.
 

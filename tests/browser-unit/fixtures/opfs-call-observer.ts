@@ -11,8 +11,9 @@
 /** The promise-returning OPFS methods: what the drain, the probes and the
  * tree proof call, plus the entry points a flush() could reach for (root,
  * sync access handle, entry identity). Unobserved (no count row sees them):
- * directory iteration, permission queries, the sync access handle's own
- * synchronous methods. */
+ * directory iteration, `resolve`, `move`/`remove`, permission queries,
+ * StorageManager `estimate`/`persisted`, the writable's `seek`/`truncate` and
+ * `getWriter()` writes, the sync access handle's own synchronous methods. */
 const OBSERVED = [
   ['StorageManager', 'getDirectory'],
   ['FileSystemHandle', 'isSameEntry'],
