@@ -24,7 +24,7 @@ function buildLightningcssMatrix(verified) {
       [
         'Twins outside `^1.32.0`',
         '❌',
-        "COI refuses by name before writing the tree. The twins COI runs are the `lightningcss-wasm` internals shim's proven range: `NotImplementedError('shadow-registry.lightningcss@<version>')` outside it, unless an earlier check names its own feature (1.21.6 and older: `lightningcss.acquisition`, `napi-wasm` not bundled). Older twins are not proven; 1.21.7's node entry lacks `bundle`, `bundleAsync` and `composeVisitors`, which the facade re-exports. Behaviour change: an npm lock pinning such a twin (npm 11 pins 1.31.1 under `^1.30.0` when locked before 1.32.0) is refused the same way, where before the range recipe it was installed as 1.32.0; `npm update lightningcss` re-resolves the range. A newer 1.x twin whose tarball `package.json` gives the facade no node entry is refused with `NotImplementedError('lightningcss.node-entry')`; an ESM node entry is loaded as Node 24 does it (`require(esm)`).",
+        "COI refuses by name before writing the tree. The twins COI runs are the `lightningcss-wasm` internals shim's proven range: `NotImplementedError('shadow-registry.lightningcss@<version>')` outside it, unless an earlier check names its own feature (1.21.6 and older: `lightningcss.acquisition`, `napi-wasm` not bundled). Older twins are not proven; 1.21.7's node entry lacks `bundle`, `bundleAsync` and `composeVisitors`, which the facade re-exports. Behaviour change: an npm lock pinning such a twin (npm 11 pins 1.31.1 under `^1.30.0` when locked before 1.32.0) is refused the same way, where before the range recipe it was installed as 1.32.0. Exit: `npm install lightningcss` re-resolves the declared range (here 1.33.0, saved `^1.33.0`); a range that does not reach 1.32.0 must be widened first, e.g. `npm install lightningcss@^1.32.0`. A newer 1.x twin whose tarball `package.json` gives the facade no node entry is refused with `NotImplementedError('lightningcss.node-entry')`; an ESM node entry is loaded as Node 24 does it (`require(esm)`).",
       ],
       [
         'CJS / ESM facade',
@@ -74,6 +74,7 @@ function buildLightningcssMatrix(verified) {
       '`packages/npm-client/src/installer-shadow-recipe-v2-acquisition-replay-authority.contract.test.ts`',
       '`packages/npm-client/src/installer-npm-lock-trigger-pin.contract.test.ts`',
       '`packages/npm-client/src/internal/shadow/node-entry.contract.test.ts`',
+      '`packages/workbench/src/glue/npm-shell-lightningcss-lock-exit.contract.test.ts`',
       '`tests/browser-unit/lightningcss-twin-parity.spec.ts`',
       '`tests/browser-unit/vite-css-build.spec.ts`',
     ],

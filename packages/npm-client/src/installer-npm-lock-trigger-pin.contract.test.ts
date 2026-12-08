@@ -2,13 +2,14 @@
  * An npm-written lock's trigger pin (ADR-0361: at replay the version authority is the PIN).
  * Locks: real npm 11.17.0 / Node v24.16.0 output (`internal/shadow/fixtures/npm-11-trigger-pin/`,
  * 2026-12-08): `npm install --package-lock-only` of root `esbuild` `0.28.0` then `^0.28.0` (pin kept),
- * `^0.28.0`, `0.25.12`, `lightningcss ^1.32.0`, and no dependencies.
+ * `^0.28.0`, `0.25.12`, `lightningcss ^1.32.0`, `lightningcss` `1.31.1` then `^1.30.0` (pin kept), and
+ * no dependencies.
  * Oracle, same toolchain: `npm ci` of `esbuild-0.28.0-under-caret` installs esbuild 0.28.0 although
  * 0.28.2 is in range; `npm install` of the stale `esbuild-0.25.12-exact` lock under `^0.28.0`
  * re-resolves to the newest in range (`npm ci` refuses it: EUSAGE, out of sync) — output recorded in
  * `esbuild-0.25.12-exact/npm-oracle.json`, which the stale-pin row reads.
  * Registry: esbuild-wasm 0.25.12 / 0.28.0 / 0.28.2 upstream tarballs, latest 0.28.2;
- * lightningcss-wasm 1.32.0 / 1.33.0 upstream tarballs.
+ * lightningcss-wasm 1.32.0 / 1.33.0 upstream tarballs; 1.31.1 manifest-only where named (never fetched).
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -400,7 +401,7 @@ describe('COI: an npm lock pin outside the proven twin range ^1.32.0', () => {
     );
   });
 
-  it('the named exit, `npm update lightningcss`, re-resolves the range past the pin: 1.33.0', async () => {
+  it('naming the trigger (`npm install lightningcss` passes it as updateNames) re-resolves the range past the pin: 1.33.0', async () => {
     expect(
       await lightningcssReplay('lightningcss-1.31.1-under-caret', 'coi', '^1.30.0', [
         'lightningcss',
