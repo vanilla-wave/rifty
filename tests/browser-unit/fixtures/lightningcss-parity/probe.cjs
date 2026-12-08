@@ -13,6 +13,13 @@ const text = (bytes) => Buffer.from(bytes).toString('utf8');
     minify: true,
     targets,
   });
+  // relative filename, default `[hash]_[local]` pattern: the hash input native and wasm share
+  const modules = css.transform({
+    filename: 'src/base.module.css',
+    code: readFileSync('src/base.module.css'),
+    cssModules: true,
+    targets,
+  });
   const bundled = await css.bundleAsync({
     filename: 'src/entry.module.css',
     cssModules: true,
@@ -22,6 +29,12 @@ const text = (bytes) => Buffer.from(bytes).toString('utf8');
   });
   const result = {
     transform: { code: text(transformed.code), warnings: transformed.warnings },
+    transformCssModules: {
+      code: text(modules.code),
+      exports: modules.exports,
+      references: modules.references,
+      warnings: modules.warnings,
+    },
     bundleAsync: {
       code: text(bundled.code),
       exports: bundled.exports,

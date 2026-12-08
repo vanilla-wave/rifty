@@ -76,18 +76,19 @@ writeFileSync(join(probeDir, 'native-oracle.json'), `${JSON.stringify(oracle, nu
 
 // Vite 8.4.1 build with real CSS (`tests/browser-unit/vite-css-build.spec.ts`): npm resolves the
 // scenario's package.json fresh, every pin the committed rifty lock records must match (else the
-// oracle would describe another tree), then `vite build` on this Node; the dist files are recorded.
+// oracle would describe another tree), then `vite build` on this Node, once per config; the dist
+// files are recorded. `hashPrefix`: the CSS-module hash of `src/card.module.css` under the guest
+// project root, native (`projectRoot`-relative) and lightningcss-wasm (absolute path: it ignores
+// `projectRoot`), both at the scenario's lightningcss version.
 const scenario = 'bu-vite-8.4.1';
+const GUEST_ROOT = '/home/project'; // DEFAULT_PUBLIC_PROJECT_ROOT (ADR-0531)
 const viteDir = fileURLToPath(
   new URL('../../../tests/browser-unit/fixtures/vite-css-build/', import.meta.url),
 );
 const scenarioDir = fileURLToPath(
   new URL(`../../../tests/registry-locks/${scenario}/`, import.meta.url),
 );
-const viteRoot = mkdtempSync(join(tmpdir(), 'rifty-vite-css-oracle-'));
-try {
-  cpSync(viteDir, viteRoot, { recursive: true });
-  cpSync(join(scenarioDir, 'package.json'), join(viteRoot, 'package.json'));
+const npmInstall = (cwd: string, ...args: string[]) =>
   execFileSync(
     'npx',
     [
@@ -98,9 +99,20 @@ try {
       '--no-audit',
       '--no-fund',
       `--registry=${registryUpstream(process.env)}`,
+      ...args,
     ],
-    { cwd: viteRoot, stdio: 'ignore' },
+    { cwd, stdio: 'ignore' },
   );
+const hashPrefix = (root: string, packageName: string): string => {
+  const probe = `const l=require(${JSON.stringify(packageName)});const r=l.transform({filename:${JSON.stringify(`${GUEST_ROOT}/src/card.module.css`)},projectRoot:${JSON.stringify(GUEST_ROOT)},cssModules:true,code:Buffer.from('.card{color:red}')});process.stdout.write(r.exports.card.name.slice(0,-'card'.length))`;
+  return execFileSync(process.execPath, ['-e', probe], { cwd: root, encoding: 'utf8' });
+};
+const viteRoot = mkdtempSync(join(tmpdir(), 'rifty-vite-css-oracle-'));
+const wasmRoot = mkdtempSync(join(tmpdir(), 'rifty-vite-css-wasm-'));
+try {
+  cpSync(viteDir, viteRoot, { recursive: true });
+  cpSync(join(scenarioDir, 'package.json'), join(viteRoot, 'package.json'));
+  npmInstall(viteRoot);
   type Lock = { packages: Record<string, { version?: string; riftyShadowRecipe?: string }> };
   const npmLock = JSON.parse(readFileSync(join(viteRoot, 'package-lock.json'), 'utf8')) as Lock;
   const riftyLock = JSON.parse(
@@ -113,39 +125,50 @@ try {
         `${scenario}: npm pins ${path}@${npmLock.packages[path]?.version}, the lock ${entry.version}`,
       );
   }
-  const build = execFileSync('npx', ['vite', 'build'], {
-    cwd: viteRoot,
-    encoding: 'utf8',
-    env: { ...process.env, CI: '1', NO_COLOR: '1' },
-  });
-  const listing = (dir: string): string[] =>
-    readdirSync(join(viteRoot, dir), { withFileTypes: true }).flatMap((entry) =>
-      entry.isDirectory() ? listing(join(dir, entry.name)) : [join(dir, entry.name)],
-    );
   const version = (name: string) => npmLock.packages[`node_modules/${name}`]?.version;
-  writeFileSync(
-    join(viteDir, 'node-oracle.json'),
-    `${JSON.stringify(
-      {
-        environment: {
-          node: process.version,
-          npm: NPM,
-          vite: version('vite'),
-          rolldown: version('rolldown'),
-          lightningcss: version('lightningcss'),
-        },
-        command: 'CI=1 NO_COLOR=1 vite build',
-        dist: Object.fromEntries(
-          listing('dist')
-            .sort()
-            .map((path) => [path, readFileSync(join(viteRoot, path), 'utf8')]),
-        ),
-      },
-      null,
-      2,
-    )}\n`,
+  const build = (outDir: string, ...args: string[]) => {
+    execFileSync('npx', ['vite', 'build', '--outDir', outDir, ...args], {
+      cwd: viteRoot,
+      stdio: 'ignore',
+      env: { ...process.env, CI: '1', NO_COLOR: '1' },
+    });
+    const listing = (dir: string): string[] =>
+      readdirSync(join(viteRoot, dir), { withFileTypes: true }).flatMap((entry) =>
+        entry.isDirectory() ? listing(join(dir, entry.name)) : [join(dir, entry.name)],
+      );
+    return Object.fromEntries(
+      listing(outDir)
+        .sort()
+        .map((path) => [path, readFileSync(join(viteRoot, path), 'utf8')]),
+    );
+  };
+  writeFileSync(join(wasmRoot, 'package.json'), '{"private":true}\n');
+  npmInstall(wasmRoot, `lightningcss-wasm@${version('lightningcss')}`);
+  const oracle = {
+    environment: {
+      node: process.version,
+      npm: NPM,
+      vite: version('vite'),
+      rolldown: version('rolldown'),
+      lightningcss: version('lightningcss'),
+    },
+    commands: {
+      dist: 'CI=1 NO_COLOR=1 vite build --outDir dist',
+      hashDist: 'CI=1 NO_COLOR=1 vite build --outDir dist-hash --config vite.hash.config.js',
+    },
+    guestRoot: GUEST_ROOT,
+    hashPrefix: {
+      native: hashPrefix(viteRoot, 'lightningcss'),
+      wasm: hashPrefix(wasmRoot, 'lightningcss-wasm'),
+    },
+    dist: build('dist'),
+    hashDist: build('dist-hash', '--config', 'vite.hash.config.js'),
+  };
+  writeFileSync(join(viteDir, 'node-oracle.json'), `${JSON.stringify(oracle, null, 2)}\n`);
+  console.log(
+    `${scenario}: ${JSON.stringify(oracle.environment)} ${JSON.stringify(oracle.hashPrefix)}`,
   );
-  console.log(`${scenario}: ${build.trim().split('\n').at(-1)}`);
 } finally {
   rmSync(viteRoot, { recursive: true, force: true });
+  rmSync(wasmRoot, { recursive: true, force: true });
 }

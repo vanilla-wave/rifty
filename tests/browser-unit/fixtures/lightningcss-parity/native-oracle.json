@@ -11,6 +11,18 @@
         "code": ".card{color:#7d2329;color:color(display-p3 .451706 .165516 .1701);color:lab(29.2345% 39.3825 20.0664);-webkit-user-select:none;user-select:none;background:linear-gradient(90deg,#40b1b7,#ff000080);background:linear-gradient(90deg,color(display-p3 .381906 .685023 .710512),#ff000080);background:linear-gradient(90deg,lab(66.1711% -31.3595 -12.905),#ff000080);top:0;bottom:0;left:0;right:0}.card .title{font-weight:700;text-decoration-thickness:2px}.card:-webkit-any(:hover,:focus-visible){color:#609}.card:-moz-any(:hover,:focus-visible){color:#609}.card:is(:hover,:focus-visible){color:#609}@media (min-width:600px){.card{margin-inline-start:auto;margin-inline-end:auto}}",
         "warnings": []
       },
+      "transformCssModules": {
+        "code": ".HdEBoa_base {\n  -webkit-user-select: none;\n  user-select: none;\n  gap: 4px;\n  display: flex;\n}\n",
+        "exports": {
+          "base": {
+            "name": "HdEBoa_base",
+            "composes": [],
+            "isReferenced": false
+          }
+        },
+        "references": {},
+        "warnings": []
+      },
       "bundleAsync": {
         "code": ".lt1hxW_base {\n  -webkit-user-select: none;\n  user-select: none;\n  gap: 4px;\n  display: flex;\n}\n\n._3p-gZa_button {\n  color: #de3e2d;\n  color: color(display-p3 .804153 .29419 .219574);\n  color: lab(51.6908% 61.9679 48.0969);\n}\n\n._3p-gZa_button:hover {\n  color: #bf5700;\n  color: color(display-p3 .697658 .364962 .13231);\n  color: lab(50% 40 59.5);\n}\n\n._3p-gZa_wide {\n  left: 0;\n  right: 0;\n}\n\n@media (min-width: 40em) {\n  ._3p-gZa_wide {\n    padding-block-start: 1rem;\n    padding-block-end: 1rem;\n  }\n}\n",
         "exports": {
@@ -52,25 +64,37 @@
         "code": ".card{color:#7d2329;color:color(display-p3 .451706 .165516 .1701);color:lab(29.2345% 39.3825 20.0664);-webkit-user-select:none;user-select:none;background:linear-gradient(90deg,#40b1b7,#ff000080);background:linear-gradient(90deg,color(display-p3 .381906 .685023 .710512),#ff000080);background:linear-gradient(90deg,lab(66.1711% -31.3595 -12.905),#ff000080);top:0;bottom:0;left:0;right:0}.card .title{font-weight:700;text-decoration-thickness:2px}.card:-webkit-any(:hover,:focus-visible){color:#609}.card:-moz-any(:hover,:focus-visible){color:#609}.card:is(:hover,:focus-visible){color:#609}@media (min-width:600px){.card{margin-inline-start:auto;margin-inline-end:auto}}",
         "warnings": []
       },
+      "transformCssModules": {
+        "code": ".HdEBoa_base {\n  -webkit-user-select: none;\n  user-select: none;\n  gap: 4px;\n  display: flex;\n}\n",
+        "exports": {
+          "base": {
+            "name": "HdEBoa_base",
+            "composes": [],
+            "isReferenced": false
+          }
+        },
+        "references": {},
+        "warnings": []
+      },
       "bundleAsync": {
         "code": ".lt1hxW_base {\n  -webkit-user-select: none;\n  user-select: none;\n  gap: 4px;\n  display: flex;\n}\n\n._3p-gZa_button {\n  color: #de3e2d;\n  color: color(display-p3 .804153 .29419 .219574);\n  color: lab(51.6908% 61.9679 48.0969);\n}\n\n._3p-gZa_button:hover {\n  color: #bf5700;\n  color: color(display-p3 .697658 .364962 .13231);\n  color: lab(50% 40 59.5);\n}\n\n._3p-gZa_wide {\n  left: 0;\n  right: 0;\n}\n\n@media (min-width: 40em) {\n  ._3p-gZa_wide {\n    padding-block-start: 1rem;\n    padding-block-end: 1rem;\n  }\n}\n",
         "exports": {
-          "button": {
-            "name": "_3p-gZa_button",
-            "composes": [
-              {
-                "type": "local",
-                "name": "lt1hxW_base"
-              }
-            ],
-            "isReferenced": false
-          },
           "wide": {
             "name": "_3p-gZa_wide",
             "composes": [
               {
                 "type": "local",
                 "name": "_3p-gZa_button"
+              }
+            ],
+            "isReferenced": false
+          },
+          "button": {
+            "name": "_3p-gZa_button",
+            "composes": [
+              {
+                "type": "local",
+                "name": "lt1hxW_base"
               }
             ],
             "isReferenced": false
