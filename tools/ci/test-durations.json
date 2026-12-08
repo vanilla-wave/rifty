@@ -1234,7 +1234,7 @@
     "[unit] › tools/agent-bench/src/summaries-policy.test.ts": 13.3,
     "[unit] › tools/checks/backlog-check.test.ts": 0.6,
     "[unit] › tools/checks/ci-change-scope.test.ts": 1.2,
-    "[unit] › tools/checks/ci-gate.test.ts": 4.7,
+    "[unit] › tools/checks/ci-gate.test.ts": 25.8,
     "[unit] › tools/checks/client-bundle-budget.test.ts": 0.1,
     "[unit] › tools/checks/deferrals.test.ts": 0.1,
     "[unit] › tools/checks/dir-owner.test.ts": 0.1,
