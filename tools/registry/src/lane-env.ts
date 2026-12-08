@@ -1,6 +1,6 @@
 /**
  * Gate-lane registry wiring (ADR-0586), applied once per lane process before
- * any child (Playwright configs, the bench, `vitest.workspace.ts`): the lane's
+ * any child (Playwright configs, the bench, the root `vitest.config.ts`): the lane's
  * mode, one refusal log the lane reporter reads, and in lock mode the native
  * package-manager guard. Config modules re-evaluate in workers; `??=` keeps
  * the main process's values.

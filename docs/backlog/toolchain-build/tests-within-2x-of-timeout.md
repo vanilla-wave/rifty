@@ -39,7 +39,7 @@ that never got an event-loop turn (sync or microtask-only work) or excess in hoo
 hang guard, a group of its own. #577 fixed the companion-producer file (`:108`, `:128`, `:140`);
 `t3/near-timeout-rest` fixed `vite-like-dev.test.ts:63` (#600: the first test to preload the
 compiler chunk paid vite-node's transform of it, 2.7–5.0 s in CI, EPYC 7763 4.5 / 5.01 s; the
-chunk now loads natively, `vitest.workspace.ts`); **24 tests left** then (5 now: §Left). Method,
+chunk now loads natively, `vitest.workspace.ts`); **24 tests left** then (3 now: §Left). Method,
 timeout resolution per lane and caveats: #577's PR body.
 
 Rule for a fix (manager, 2026-12-06): a row's budget is measured on samples that include the
@@ -56,12 +56,11 @@ counted and sync/microtask-only work after an `await` gives the timer no turn (t
 `timeout-cannot-fire`). Such a row first gets a boundary — the sync work in a child process
 awaited async, or a macrotask turn every N inputs in the test's own loop (never in product
 code) — then its measured bound; a row whose subject is the in-process sync call stays,
-recorded with its numbers and this reason. Runtime detector: `passed-past-own-timeout-detector`.
+recorded with its numbers and this reason. Vitest ≥ 3.2 reds a row or hook that settles past its bound (#647); Playwright: `passed-past-own-timeout-detector`.
 
 ### Vitest — a row past its timeout, green
-| test (file:line) | row | CI s | timeout s | max/timeout |
-|---|---|---|---|---|
-| `tools/checks/lockfile-registry.test.ts:695` | passes with no exemption: corpus seeds on npmjs, recorded ev (2 rows) | 6.2, 5.9 | 5 | 1.24 |
+None left: `tools/checks/lockfile-registry.test.ts:695` (later `:770`, the tree scan; 6.2, 5.9 s of 5)
+was removed by #647 (below).
 
 ### Vitest — between ½× and 1× of the timeout
 | test (file:line) | row | CI s | timeout s | max/timeout |
@@ -85,7 +84,7 @@ listed row is removing its input (goal I5).
 Dedup: no match in `docs/backlog`, the epic map, `traps.md` or ADR §Declined concepts
 (grep `dep-snapshot-companion`, `timeout`, `durations`, 2026-12-06).
 
-## After `t3/near-timeout-rows-2` — 8 tests left (6 rows); after `t3/timeouts-that-can-fire` and #638 — 5 (3), beside recorded rows
+## After `t3/near-timeout-rows-2` — 8 tests left (6 rows); after `t3/timeouts-that-can-fire`, #638 and #647 — 3 (2), beside recorded rows
 
 The tables above hold only what is left (#577's numbers); today's numbers and the next step: §Left.
 
@@ -116,7 +115,7 @@ The tables above hold only what is left (#577's numbers); today's numbers and th
   static stage of `pnpm run` lanes) → own Vitest project `host-load`, run alone after the pool.
   Beside it the companion contract file took 34.9–39.7 s on 7763 (13 jobs) vs 27.3–28.7 s (9).
 
-### Fixed by `t3/timeouts-that-can-fire` (multi-run scan: 616 node jobs since #577, bound per row from its own commit)
+### Fixed or bounded by `t3/timeouts-that-can-fire` (multi-run scan: 616 node jobs since #577, bound per row from its own commit)
 7763 maxima: that scan, then 13–14 node `run` jobs since #631 (2026-12-07), the larger; lines as
 of the PR head. Each: RED first with a hanging or slowed mutant — before, green past its bound or failed only at
 a child's own limit; after, `Test timed out` at the bound, no process left.
@@ -137,10 +136,12 @@ a child's own limit; after, `Test timed out` at the bound, no process left.
   10 s). Option,
   not taken (manager): check those options on the host before the boot (row → ms) — moves where
   the gold-standard runner throws, so not for a test's speed.
-- **Fixed by #638** (isolate-host author): `url-legacy` stack-edge-with-owner (61.1 s of 60 on
-  7763) — its Node oracle runs async, bound 125 s (7763 61.2 s, 2.03×); the cause is filed as
-  `distribution/isolate-host-guest-stack-depth-not-nodes`; isolate oracles still sync:
-  `isolate-host-sync-node-oracles`.
+- **Bounded by #638, cause open** (isolate-host author): `url-legacy` stack-edge-with-owner (61.1 s
+  of 60 on 7763) — its Node oracle runs async (the timeout can fire), bound 125 s: 2.03× the 7763
+  maximum 61.7 s (oracle + guest; 10 jobs 2026-12-06/07 + #577's list, `url-legacy.test.ts`
+  `// physical:`). The time is the guest's: it recurses 8.3× Node's depth (isolate thread's stack),
+  so 8.3× its calls at the edge — filed as `distribution/isolate-host-guest-stack-depth-not-nodes`,
+  not fixed; isolate oracles still sync: `isolate-host-sync-node-oracles`.
 - **A repeat of the static stage, removed**: `internal-hosts.test.ts:77` — the whole-tree scan
   (43.5 s of 120 on 7763, 38 jobs; 23.8 s, 1.0 GB locally; sync, no working timer) was
   `checkInternalHosts` over `repoPaths()`, the same function and tracked paths as
@@ -148,6 +149,14 @@ a child's own limit; after, `Test timed out` at the bound, no process left.
   `if:`, `pr:check --stage static` whole input, no docs-only skip; merge_group 47808512534:
   `✓ check:internal-hosts (77.7s)`) and `CI gate` requires (`lint-and-typecheck` = success, every
   event). ADR-0583 stays held by that job; the list-shape row and the fixture rows stay.
+- **A repeat of the static stage, removed (#647)**: `lockfile-registry.test.ts:770` — the
+  whole-tree scan (11.3 s of 5 on 7763; 5.5 s, 1.55 GB locally; sync) was `checkLockfileRegistry`
+  over `repoPaths()`, the same function and tracked paths as `check:lockfile-registry`, which
+  `pr:check`'s static stage runs on every event (whole input, docs-only too; merge_group
+  47808512534: `✓ check:lockfile-registry (30.0s)`) and `CI gate` requires. The CLI row
+  (`:776` on main) keeps its green line (one clean lock in a temp repo) and its red half, and adds
+  a red for 0 carriers scanned (the tree row's `carriers > 0` sanity, now in the CLI). Scan cost:
+  `lockfile-registry-scan-cost`.
 
 ### Left
 7763 numbers after #631 (runs carrying it, 2026-12-07; `owner-shell`: queue candidates since #618).
@@ -155,7 +164,6 @@ Recorded rows (no change) carry `—` as next step.
 
 | test (file:line) | 7763 max / timeout | why it stays | next step (owner) |
 |---|---|---|---|
-| `tools/checks/lockfile-registry.test.ts:770`, `:776` | 11.3, 9.9 / 5 s (3 jobs; 12.6, 13.3 before) | tool slowness: the check's own sync whole-repo scan | `toolchain-build/lockfile-registry-scan-cost.md` (question; unassigned) |
 | `tests/integration/runtime-smoke-child.test.ts:100`, `:104` | 2.5 / 5 s (3) | the product's 2 s SIGTERM grace: 2.5 s on every class (wall time, not CPU); async, so its timeout guards | — (the product's grace) |
 | `packages/ts-language-service/src/` `service.test.ts:18`, `worker/host-fs-rpc.test.ts:108`, `config-diagnostics.test.ts:105`, `worker/service-endpoint.test.ts:69`, `:454` | 2.5, 2.9, 2.2, 2.1, 1.8 / 5 s (3–4; before #631 up to 3.1, 0.63) | sync in-process language-service work (the subject is the in-process API): a timer cannot fire inside it | — (manager: no worker boundary invented for a test) |
 | `tests/integration/arch-boundaries.test.ts:441`, `:316` | 20.5 / 40, 22.5 / 45 s (3), 0.51 / 0.50 | at the edge of 2× after #631 (above) | — (watched, no new number) |
