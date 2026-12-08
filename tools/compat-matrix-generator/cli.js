@@ -178,6 +178,11 @@ const viteCommandMatrix = {
       'A cold Chromium install has no esbuild package/asset request, no installed esbuild delegate, and no published esbuild runtime before the Vite 8 entry; Rolldown owns its path.',
     ],
     [
+      'Vite 8.4.1 COI build with lightningcss CSS',
+      '⚠️',
+      "`npm install` replays npm's own lock (lightningcss 1.33.0 → lightningcss-wasm 1.33.0); `vite build` with `css.transformer: 'lightningcss'`, a `.module.css` and lightningcss CSS minify gives a dist byte-equal to Node 24's when the CSS-module pattern has no `[hash]`. With the default `[hash]_[local]` pattern, class names and content-hashed asset names differ from a native build: lightningcss-wasm ignores `projectRoot` (declared ceiling, `lightningcss.md`). No-COI: not run (Vite 8's rolldown WASI binding fails at load).",
+    ],
+    [
       "Vite at project root `/` (`publicProjectRoot: '/'`)",
       '⚠️',
       "Installed Vite runs its upstream bytes at every root, so a `/`-rooted project takes upstream's own code paths, as real Node 24 + Vite 7.3.6 at `/`: every resolved id is served as `/@id//<path>` (the React Refresh preamble `/@react-refresh` and the component's `/@id//@react-refresh` are two module instances), and with the watcher on Vite restarts on `vite.config.js` and re-emits root files with no edit. `vite build`/`preview` work. Not repaired by rifty (ADR-0533); the default root `/home/project` has neither edge. Vite 8 at `/`: byte identity only.",
@@ -196,6 +201,7 @@ const viteCommandMatrix = {
     '`tests/browser-unit/owner-publish-and-persistence.spec.ts`',
     '`tests/browser-unit/esbuild-vite-contract.spec.ts`',
     '`tests/browser-unit/vite-at-root.spec.ts`',
+    '`tests/browser-unit/vite-css-build.spec.ts`',
     '`tests/e2e/vite-command-honesty.spec.ts`',
     '`tests/e2e/vite7-build-preview.spec.ts`',
     '`tests/e2e/m7-preview-sw.spec.ts`',

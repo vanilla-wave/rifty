@@ -4,10 +4,22 @@
  * `wasm-node.*`; the default entry throws before an async `init()`). The authority is the twin's
  * tarball `package.json` — real ones here (`tools/shadow-registry/src/fixtures/lightningcss-wasm-node-entry/`).
  */
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { builtinRecipeById } from '@riftydev/shadow-registry/internal';
+import { MemoryVfs } from '@riftydev/vfs';
 import { describe, expect, it } from 'vitest';
+import {
+  TAR_TRAILER,
+  buildHeader,
+  concat,
+  gzip,
+  padToBlock,
+} from '../../_test-fixtures/tar-builder.ts';
 import type { ResolvedPin } from '../../installer-walk.ts';
+import { install } from '../../installer.ts';
+import { RegistryClient } from '../../registry.ts';
+import { extractTarGz } from '../../unpacker.ts';
 import { assertRegistryShadowNodeEntry, assertRegistryShadowProjection } from './substitution.ts';
 
 interface Fixture {
@@ -101,5 +113,74 @@ describe('lightningcss twin node entry (tarball package.json)', () => {
     ).toThrow(
       'Not implemented: lightningcss.acquisition (shadow recipe rifty.shadow-substitution.lightningcss.wasm.v1 registry dependency projection drifted)',
     );
+  });
+});
+
+describe('install: the node-entry check runs on the extracted twin, before any tree write', () => {
+  it("real 1.33.0 tarball with 1.22.1's ESM-only node entry (doctored registry answer): refused by name, nothing written", async () => {
+    const files = await extractTarGz(
+      readFileSync(
+        new URL(
+          '../../../../../tools/shadow-registry/src/fixtures/lightningcss-wasm-1.33.0.tgz',
+          import.meta.url,
+        ),
+      ),
+    );
+    const manifest = JSON.parse(new TextDecoder().decode(files['package.json'])) as Record<
+      string,
+      unknown
+    >;
+    manifest.exports = (JSON.parse(fixture('1.22.1').packageJson) as { exports: unknown }).exports;
+    files['package.json'] = new TextEncoder().encode(JSON.stringify(manifest));
+    const bytes = await gzip(
+      concat(
+        ...Object.entries(files).flatMap(([name, data]) => [
+          buildHeader(`package/${name}`, data.length),
+          padToBlock(data),
+        ]),
+        TAR_TRAILER,
+      ),
+    );
+    const registry = new RegistryClient({
+      baseUrl: 'https://upstream-fixture.test',
+      fetch: async (input) => {
+        const path = new URL(input).pathname;
+        if (path === '/lightningcss-wasm-1.33.0.tgz') return new Response(bytes);
+        if (path !== '/lightningcss-wasm') throw new Error(`Unexpected registry request ${path}`);
+        return Response.json({
+          name: 'lightningcss-wasm',
+          'dist-tags': { latest: '1.33.0' },
+          versions: {
+            '1.33.0': {
+              ...manifest,
+              dist: {
+                tarball: 'https://upstream-fixture.test/lightningcss-wasm-1.33.0.tgz',
+                integrity: `sha512-${createHash('sha512').update(bytes).digest('base64')}`,
+              },
+            },
+          },
+        });
+      },
+    });
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/project', { recursive: true });
+    await vfs.writeFile(
+      '/project/package.json',
+      JSON.stringify({
+        name: 'node-entry',
+        private: true,
+        dependencies: { lightningcss: '1.33.0' },
+      }),
+    );
+    // the outcome as text: a resolved install result (wasm bytes) is too large for a diff
+    const outcome = await install({ vfs, cwd: '/project', registry, runtimeTier: 'coi' }).then(
+      () => 'installed',
+      (error: unknown) => (error instanceof Error ? error.message : String(error)),
+    );
+    expect(outcome).toBe(
+      "Not implemented: lightningcss.node-entry (lightningcss-wasm@1.33.0 has no node entry the lightningcss facade can require (exports['.'].node in its package.json))",
+    );
+    expect(await vfs.exists('/project/node_modules')).toBe(false);
+    expect(await vfs.exists('/project/package-lock.json')).toBe(false);
   });
 });

@@ -223,11 +223,12 @@ test.describe('vitest 4.1.11 on vite 8.0.16 in the browser shell', () => {
     expectPassingRun(once.output, false);
   });
 
-  // Manifest precondition: without the pin, vitest's `vite` edge resolves latest
-  // Vite, whose lightningcss range the shadow recipe refuses loudly. Fresh resolution
-  // of `latest` is the subject, so a lock cannot carry it (ADR-0586 §What leaves).
+  // Manifest precondition: without the pin, vitest's `vite` edge resolves latest Vite. Its
+  // lightningcss range installs through the COI range twin at the same version (ADR-0543); vitest
+  // on that Vite is not claimed. Fresh resolution of `latest` is the subject, so a lock cannot
+  // carry it (ADR-0586 §What leaves).
   test(
-    'unpinned vite edge resolves latest Vite and is refused loudly',
+    'unpinned vite edge resolves latest Vite and installs its lightningcss range twin',
     { tag: '@registry-nightly' },
     async ({ page, browserName }) => {
       test.skip(browserName !== 'chromium', 'workspace owner is COI/SAB-gated — chromium only');
@@ -235,8 +236,10 @@ test.describe('vitest 4.1.11 on vite 8.0.16 in the browser shell', () => {
       const { overrides: _pin, ...organic } = MANIFEST;
       await bootScenario(page, organic);
       const unpinned = await run(page, 'npm install', 300_000);
-      expect(unpinned.exitCode, unpinned.output).toBe(1);
-      expect(unpinned.output).toContain('Not implemented: lightningcss.version');
+      expect(unpinned.exitCode, unpinned.output).toBe(0);
+      expect(unpinned.output).toContain('substituted from shadow registry');
+      const sameVersion = `node -e 'const v=(n)=>require(n+"/package.json").version;process.exit(v("lightningcss")===v("lightningcss-wasm")?0:1)'`;
+      expect(await exitOf(page, sameVersion, 60_000)).toBe(0);
     },
   );
 

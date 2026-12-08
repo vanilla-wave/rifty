@@ -8,9 +8,10 @@ v24.16.0 / npm 11.17.0.
 **Manifest precondition.** Pin Vite with `"overrides": {"vite": "8.0.16"}` (npm spelling; the
 `"vite@8.0.16"` form also works) or install from an npm-authored `package-lock.json` that records
 `node_modules/vite` at 8.0.16. `devDependencies: {"vitest": "4.1.11"}` alone lets vitest's `vite`
-edge (`^6.0.0 || ^7.0.0 || ^8.0.0`) resolve the latest Vite, whose `lightningcss ^1.33.0` the shadow
-recipe refuses: `npm install` fails with `Not implemented: lightningcss.version`. Start from a tree
-without `node_modules/vite`; re-pinning over an installed Vite is not claimed.
+edge (`^6.0.0 || ^7.0.0 || ^8.0.0`) resolve the latest Vite: in COI `npm install` installs it, its
+`lightningcss ^1.33.0` through the lightningcss range twin, and vitest on it is not claimed; without
+COI that range is refused (`Not implemented: lightningcss.version`). Start from a tree without
+`node_modules/vite`; re-pinning over an installed Vite is not claimed.
 
 **Exact-version ceiling.** Every supported row is proven only at this pin (`AGENTS.md` §Fidelity), so it
 reads ⚠️; the Node process contracts row is parity-proven independent of the vitest version.
@@ -36,7 +37,7 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 | Browser mode (`@vitest/browser-playwright`) | ❌ | `Not implemented: node:https.Agent` when Playwright loads and constructs its `https.Agent` subclass (an `http.Agent` subclass throws `node:http.Agent`, ADR-0464); no browser is launched from inside the browser |
 | `--pool=vmThreads` / `--pool=vmForks` | ❌ | `Not implemented: worker_threads.Worker.execArgv` / `child_process.fork.execArgv` naming the pools' `--experimental-vm-modules` startup flag (ADR-0449; `vm.SourceTextModule` is absent). As on Node when a pool worker fails to start, vitest waits its 10 s teardown timeout; rifty then also prints `close timed out after 10000ms` and `… prevents Vite server from exiting` before exit 1 — `backlog/runtime-js/vitest-pool-start-ceiling-teardown-timeout` |
 | Watch mode (`vitest` without `run`, `--watch`) | ⚠️ | Not claimed. Shell children get a non-TTY stdin, so bare `vitest` runs once, as Node does with piped stdin (tested on the passing project: `vitest run`'s lines, exit 0); `vitest --watch` is untested and has no named ceiling on its path |
-| Other Vite / vitest versions | ⚠️ | Not claimed. Vite releases requiring `lightningcss ^1.33.0` (8.2.0 through 8.3.1, the latest on 2026-09-25) fail `npm install` with `Not implemented: lightningcss.version`; Vite 7.3.6 / 8.0.x / 8.1.x and vitest other than 4.1.11 are untested, install included |
+| Other Vite / vitest versions | ⚠️ | Not claimed. Vite releases requiring `lightningcss ^1.33.0` (8.2.0 and later) install in COI and fail `npm install` without COI with `Not implemented: lightningcss.version`; Vite 7.3.6 / 8.0.x / 8.1.x and vitest other than 4.1.11 are untested, install included |
 
 ## Test Sources
 

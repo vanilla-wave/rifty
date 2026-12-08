@@ -18,6 +18,8 @@ default `index.mjs` throws TypeError before init and transforms after init.
 Browser/Vite execution remains unverified; the older finding below must not
 be generalized to the node-conditioned entries.
 
+2026-12-08, COI: proven in the browser. `lightningcss-twin-parity.spec.ts` (1.32.0, 1.33.0) runs `transform`/`bundleAsync` through the facade, equal to native on Node 24. `vite-css-build.spec.ts` runs Vite 8.4.1 `vite build` with `css.transformer: 'lightningcss'` and the result equals Node, apart from the declared `projectRoot` hash ceiling. Still unverified: no-COI (1.32.0 under Vite 7).
+
 `SHIM_LIGHTNINGCSS_ESM` sets `export default lightningcss` = `import * as lightningcss`
 (namespace, non-callable) and re-exports named `transform`/`bundle`/etc from
 lightningcss-wasm WITHOUT awaiting `init()`. Native lightningcss `transform` is a

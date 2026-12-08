@@ -92,3 +92,8 @@ existing no-COI byte oracle and the Vite starter pin remain independent.
   are superseded; exact admission and pinned build-byte proof remain.
 
 - 2026-10-23 — ADR-0547 permits compact v5 tier projection after lock/payload validation without replay archives; ordinary replay validation remains mandatory.
+
+- 2026-12-08 — lightningcss takes the same COI shape. The COI recipe is `rifty.shadow-substitution.lightningcss.wasm.v1` (requested range, upstream lightningcss-wasm, thin facade); no-COI keeps exact 1.32.0 (`lightningcss.v2`, now tiered no-COI).
+  - Oracle: native lightningcss on Node 24, per verified version (`tools/shadow-registry/lightningcss-verified.json`). Differences of the upstream wasm build from native are declared, not patched: CSS-module hashes ignore `projectRoot` (compat `lightningcss.md`).
+  - Entry check: a requested-range twin is admitted only when its own tarball `package.json` gives a file under `exports['.'].node` for each way the facade loads it (`require` target CommonJS). Otherwise `NotImplementedError('<trigger>.node-entry')`, before any tree write, on fresh, npm-lock and traced installs alike. The packument is not consulted: replay reads none. lightningcss < 1.23.0 is refused this way.
+  - Drift remedy: "no migration" stands. A lock traced under an older catalog now fails `EBROKENLOCK`, naming the exit that works: nothing was installed; delete package-lock.json and install again; installed versions may change. Before, it was a bare `TypeError`. The repo's own traced locks are re-traced by repo tooling only (`tools/shadow-registry/tools/untrace-lockfile.ts`, unreachable from `packages/*`), which must keep every pin.

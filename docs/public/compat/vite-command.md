@@ -18,6 +18,7 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 | Vite 8.0.16 build and preview | ⚠️ | Chromium runs the installed CLI, executes a real hashed Rolldown bundle, and renders it through the routed production preview iframe. HMR remains disabled. |
 | Vite 8.0.16 build: rolldown WASI thread trap | ⚠️ | Rarely a rolldown WASI thread traps; `vite build` then exits 1 with `worker (tid = N) sent an error! <trap>`, as Node does with a trap (was: a hang). Cause open: the one trap captured in rifty is `unreachable` (a Rust panic, its line lost); Node 24.16.0 on the same lock traps too, with another signature (`memory access out of bounds`, 4 in ~3196 builds on CI runners; vite 8.4.1 / rolldown 1.3.4: 0 in 6000). Draft `backlog/playground/vite-build-rolldown-wasi-hang` |
 | Vite 8.0.16 esbuild isolation | ⚠️ | A cold Chromium install has no esbuild package/asset request, no installed esbuild delegate, and no published esbuild runtime before the Vite 8 entry; Rolldown owns its path. |
+| Vite 8.4.1 COI build with lightningcss CSS | ⚠️ | `npm install` replays npm's own lock (lightningcss 1.33.0 → lightningcss-wasm 1.33.0); `vite build` with `css.transformer: 'lightningcss'`, a `.module.css` and lightningcss CSS minify gives a dist byte-equal to Node 24's when the CSS-module pattern has no `[hash]`. With the default `[hash]_[local]` pattern, class names and content-hashed asset names differ from a native build: lightningcss-wasm ignores `projectRoot` (declared ceiling, `lightningcss.md`). No-COI: not run (Vite 8's rolldown WASI binding fails at load). |
 | Vite at project root `/` (`publicProjectRoot: '/'`) | ⚠️ | Installed Vite runs its upstream bytes at every root, so a `/`-rooted project takes upstream's own code paths, as real Node 24 + Vite 7.3.6 at `/`: every resolved id is served as `/@id//<path>` (the React Refresh preamble `/@react-refresh` and the component's `/@id//@react-refresh` are two module instances), and with the watcher on Vite restarts on `vite.config.js` and re-emits root files with no edit. `vite build`/`preview` work. Not repaired by rifty (ADR-0533); the default root `/home/project` has neither edge. Vite 8 at `/`: byte identity only. |
 | Server-capable non-Vite `.bin` commands | ✅ | The same generic child/port/preview lifecycle is browser-proven with a non-Vite server. |
 
@@ -30,6 +31,7 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 - `tests/browser-unit/owner-publish-and-persistence.spec.ts`
 - `tests/browser-unit/esbuild-vite-contract.spec.ts`
 - `tests/browser-unit/vite-at-root.spec.ts`
+- `tests/browser-unit/vite-css-build.spec.ts`
 - `tests/e2e/vite-command-honesty.spec.ts`
 - `tests/e2e/vite7-build-preview.spec.ts`
 - `tests/e2e/m7-preview-sw.spec.ts`

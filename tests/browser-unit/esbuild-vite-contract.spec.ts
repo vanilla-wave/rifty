@@ -1465,8 +1465,9 @@ test('committed Vite 8 instant snapshot replays its registry shadow from cache',
     const before = await readOwnerFile(page, '/scratch/package-lock.json');
     expect(before.ok, before.error).toBe(true);
     const lockfile = JSON.parse(before.text) as ProjectShadowLockEvidence;
+    // COI owner: the snapshot's lightningcss fact is the COI range recipe's, at the baked pin
     const lightning = lockfile.rifty?.shadowSubstitutions?.applied?.find(
-      ({ substitutionId }) => substitutionId === 'rifty.shadow-substitution.lightningcss.v2',
+      ({ substitutionId }) => substitutionId === 'rifty.shadow-substitution.lightningcss.wasm.v1',
     );
     expect(lightning?.acquisition).toMatchObject({
       kind: 'registry',

@@ -1,0 +1,1 @@
+- The COI owner reprojects a no-COI lightningcss snapshot fact to the COI range recipe at the baked pin, as it does for esbuild. Install-artifact identity regenerated for the new shadow catalog.
