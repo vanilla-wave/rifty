@@ -1,0 +1,14 @@
+.base {
+  display: flex;
+  gap: 4px;
+}
+.card {
+  composes: base;
+  color: oklch(60% 0.2 30);
+  & .title {
+    font-weight: 700;
+  }
+}
+.title {
+  text-decoration-thickness: 2px;
+}

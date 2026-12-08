@@ -14,22 +14,22 @@
       "bundleAsync": {
         "code": ".lt1hxW_base {\n  -webkit-user-select: none;\n  user-select: none;\n  gap: 4px;\n  display: flex;\n}\n\n._3p-gZa_button {\n  color: #de3e2d;\n  color: color(display-p3 .804153 .29419 .219574);\n  color: lab(51.6908% 61.9679 48.0969);\n}\n\n._3p-gZa_button:hover {\n  color: #bf5700;\n  color: color(display-p3 .697658 .364962 .13231);\n  color: lab(50% 40 59.5);\n}\n\n._3p-gZa_wide {\n  left: 0;\n  right: 0;\n}\n\n@media (min-width: 40em) {\n  ._3p-gZa_wide {\n    padding-block-start: 1rem;\n    padding-block-end: 1rem;\n  }\n}\n",
         "exports": {
-          "wide": {
-            "name": "_3p-gZa_wide",
-            "composes": [
-              {
-                "type": "local",
-                "name": "_3p-gZa_button"
-              }
-            ],
-            "isReferenced": false
-          },
           "button": {
             "name": "_3p-gZa_button",
             "composes": [
               {
                 "type": "local",
                 "name": "lt1hxW_base"
+              }
+            ],
+            "isReferenced": false
+          },
+          "wide": {
+            "name": "_3p-gZa_wide",
+            "composes": [
+              {
+                "type": "local",
+                "name": "_3p-gZa_button"
               }
             ],
             "isReferenced": false
