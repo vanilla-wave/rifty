@@ -38,6 +38,8 @@ describe('lightningcss public compatibility contract', () => {
     );
     expect(matrix).toContain('`publicProjectRoot`');
     expect(matrix).toContain("NotImplementedError('lightningcss.node-entry')");
+    expect(matrix).toContain('| Twins outside `^1.32.0` | ❌ |');
+    expect(matrix).toContain("NotImplementedError('shadow-registry.lightningcss@<version>')");
     expect(matrix).toContain('| Locks traced by an older catalog | ⚠️ |');
     expect(matrix).toContain('`tests/browser-unit/lightningcss-twin-parity.spec.ts`');
     expect(matrix).toContain('| CLI / bin | ❌ |');
