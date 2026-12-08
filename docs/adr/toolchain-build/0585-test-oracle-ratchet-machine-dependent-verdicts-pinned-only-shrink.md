@@ -34,3 +34,7 @@ Window 2026-11-14..12-05: 38 red attempts / 103 h were oracles reading time, RSS
 ## Note 2026-12-06: `race` reported, not gated
 
 Gating it (review rounds) turned main red within 17 min of merge: #516's membership checks over static lists (`fs-streams.test.ts:260,285`) are new `race` sites that cannot be pinned, and the annotation would claim a Node invariant where none is at stake. The widening that came back 3/3 was outcome branching, which this syntax does not see. So `race` prints counts + locations (map unit 14's scope), no pins, no red; the merge-base comparison keeps only the PR's `BLOCKING` rules (a base that still gated `race` admits it). A clock/RSS/heap quantity as an any-of value (`expect([10, 20]).toContain(elapsed)`) is a `reading` (an equality: no bound to carry a margin), so report-only `race` admits no reading.
+
+## Corrections
+
+- 2026-12-08 — Consequences «Not seen: … runner-level `retries` in `playwright*.config.ts`» withdrawn: the `retry` rule also refuses runner retries other than 0 — the goal-I5 audit's own rule (`retriesIn`, `tools/ci/src/audit.mjs`: any Playwright/Vitest config, root `package.json`, workflows), so the gate refuses what the audit counts (PR #672). e2e heavy/light ran `retries: CI ? 2 : 0`, prod `CI ? 1 : 0`; over 30 merge-queue candidates (runs 47821182352…47958670864, 450 browser jobs) no test passed only on a retry, one failed all 3 attempts (`owner-shell-prettier-eslint`, run 47874003112). Both went to 0, gate and nightly.

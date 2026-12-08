@@ -10,7 +10,6 @@
 import { NotImplementedError } from '@riftydev/io';
 
 const DOMExceptionClass = globalThis.DOMException;
-const MessagePortClass = globalThis.MessagePort;
 const BLINK_PREFIX = /^Failed to execute '[^']*' on '[^']*': /u;
 const BLINK_PORT_NOT_TRANSFERRED =
   'A MessagePort could not be cloned because it was not transferred.';
@@ -18,24 +17,12 @@ const NODE_PORT_NOT_LISTED =
   'Object that needs transfer was found in message but not listed in transferList';
 /** Blink's platform-object refusal; Node never words one so (ADR-0448's `host-object`). */
 const BLINK_HOST_OBJECT = /^[A-Za-z]\w* object could not be cloned\.$/u;
+/** A port this realm never recorded, moved earlier: only the native call knows (`isDetachedMessagePort`). */
+const BLINK_PORT_NEUTERED = /^Port at index \d+ is already neutered\.$/u;
+const NODE_PORT_DETACHED = 'MessagePort in transfer list is already detached';
 
-/** Node's two list forms: an iterable, or `{ transfer }`. Read on the refusal path only. */
-function listsMessagePort(transferList: unknown): boolean {
-  const list =
-    typeof transferList === 'object' && transferList !== null && !(Symbol.iterator in transferList)
-      ? (transferList as { transfer?: unknown }).transfer
-      : transferList;
-  if (typeof list !== 'object' || list === null || !(Symbol.iterator in list)) return false;
-  for (const item of list as Iterable<unknown>) if (item instanceof MessagePortClass) return true;
-  return false;
-}
-
-/**
- * `transferList` is the caller's; rifty drops it (`runtime-js/worker-threads-post-message-transfer-list`),
- * so a port the caller listed reaches the clone untransferred: that refusal is rifty's, never Node's.
- * A list naming no port leaves the message's port unlisted: Node's refusal.
- */
-export function nodeCloneError(error: unknown, transferList: unknown, surface: string): unknown {
+/** Node's text for a native clone or transfer refusal; any other error unchanged. */
+export function nodeCloneError(error: unknown, surface: string): unknown {
   if (
     !(error instanceof DOMExceptionClass) ||
     error.name !== 'DataCloneError' ||
@@ -44,15 +31,10 @@ export function nodeCloneError(error: unknown, transferList: unknown, surface: s
     return error;
   }
   const text = error.message.replace(BLINK_PREFIX, '');
-  if (text === BLINK_PORT_NOT_TRANSFERRED) {
-    if (listsMessagePort(transferList)) {
-      return new NotImplementedError(
-        `${surface}.transferList.MessagePort`,
-        'a MessagePort in a kernel worker_threads transferList is not carried',
-      );
-    }
+  if (text === BLINK_PORT_NOT_TRANSFERRED)
     return new DOMExceptionClass(NODE_PORT_NOT_LISTED, 'DataCloneError');
-  }
+  if (BLINK_PORT_NEUTERED.test(text))
+    return new DOMExceptionClass(NODE_PORT_DETACHED, 'DataCloneError');
   if (BLINK_HOST_OBJECT.test(text)) {
     return new NotImplementedError(
       `${surface}.host-object`,

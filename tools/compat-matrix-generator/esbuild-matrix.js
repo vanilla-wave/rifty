@@ -29,7 +29,7 @@ function buildEsbuildMatrix(verified) {
       [
         'COI Sync family',
         '⚠️',
-        'Named NotImplementedError on both upstream routes: worker_threads.Worker.transferList.MessagePort (esbuild lists its port in the Worker transferList; until 2026-12-08 worker_threads.workerData.structuredClone) or child_process.execFileSync. Stock startup can hit this capability gap before option validation; real Sync execution is not implemented.',
+        'Named NotImplementedError on both upstream routes: worker_threads.Worker.transferList.MessagePort (esbuild lists its port in the Worker transferList, a declared ceiling: compat process.md; until 2026-12-08 worker_threads.workerData.structuredClone) or child_process.execFileSync. Stock startup can hit this capability gap before option validation; real Sync execution is not implemented.',
       ],
       [
         'No-COI upstream Node client',

@@ -60,6 +60,8 @@ callbacks, 0 immediates; main `c2250727d` 2000 callbacks (the chain on microtask
 exit `null` 3/3; PR #468 0, 0, exit 1 (5/5 each). A one-turn completion (tried in PR #468, dropped)
 gave 1 callback.
 
+2026-12-07, seen again in #635: a timer due beside a fatal rejection still runs on every host (node-file `rejection-with-queued-work` pins rifty's `queued`); #635's ending-process timer gate does not reach it — the rejection's fatal begins on a later turn.
+
 ## Options
 
 - **Rejection fence** (the only order-true route found): run each Node

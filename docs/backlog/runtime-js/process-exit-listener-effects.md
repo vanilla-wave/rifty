@@ -29,6 +29,11 @@ child                                              node v24.16.0                
 
 PR #486 round 7 (isolate host, exit differential `thrown:exitExplicit/*:listeners`): a throw in an `'exit'` listener of `process.exit(0)`
 with an `'uncaughtException'` listener runs it twice in Node (`UE` `UE`, status 0), once here and on `main`.
+2026-12-07 (#635): twice here too — `exit()` whose `'exit'` emit throws, with no terminal, no fatal begun and no
+exit-shaped value, leaves `exiting` as before, so the natural exit emits `'exit'` again (Node never reaches
+`reallyExit`). Exit differential: 29 `thrown:exitExplicit/*:listeners` cells now Node's, pins dropped; `trapped [file]`
+re-pinned (`UE` twice, its trap read once more than Node); `forged*` as before. Parity `timers/fatal-queued-timer`
+`exit-listener-throws`.
 
 Isolate host (ADR-0557) @ 1d3fc3c43, `node -e` v24.16.0:
 `process.on('exit', () => { process.exitCode = 0 }); throw new Error('x')` →

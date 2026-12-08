@@ -1237,7 +1237,6 @@
     "[unit] › tools/checks/deferrals.test.ts": 0.1,
     "[unit] › tools/checks/dir-owner.test.ts": 0.1,
     "[unit] › tools/checks/e2e-coverage.test.ts": 0.1,
-    "[unit] › tools/checks/e2e-retry-summary.test.ts": 3.9,
     "[unit] › tools/checks/es-floor-float16.test.ts": 0.3,
     "[unit] › tools/checks/es-floor.test.ts": 0.4,
     "[unit] › tools/checks/esbuild-compat-matrix.test.ts": 0.1,

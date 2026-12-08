@@ -505,7 +505,7 @@ describe('recorded durations against the units a lane ran (notices, never red)',
     expect(durationNotes(lane({ a: 1, b: 2 }), () => JSON.stringify({}))).toEqual([]);
   });
 
-  it('notes units without a record, records no shard ran, and units past 2× and 60 s', () => {
+  it('notes units without a record, records no shard ran, and units past about ×1.43 and 60 s', () => {
     expect(
       durationNotes(lane({ a: 1, b: 200 }), () =>
         JSON.stringify({ 'isolate-host': { b: 90, gone: 700 } }),
@@ -513,15 +513,49 @@ describe('recorded durations against the units a lane ran (notices, never red)',
     ).toEqual([
       'isolate-host: 1 units without a recorded duration: a',
       'isolate-host: 1 recorded units no shard ran: gone',
-      'isolate-host: 1 units past 2× their record: b 200 s (recorded 90)',
+      'isolate-host: 1 units past about ×1.43 their record: b 200 s (recorded 90)',
       REFRESH,
     ]);
-    // 2× but under 60 s past: one sample's noise, not noted
-    expect(
-      durationNotes(lane({ a: 1, b: 50 }), () =>
-        JSON.stringify({ 'isolate-host': { a: 1, b: 20 } }),
-      ),
-    ).toEqual([]);
+    const growth = (b: number, recorded: number) =>
+      durationNotes(lane({ a: 1, b }), () =>
+        JSON.stringify({ 'isolate-host': { a: 1, b: recorded } }),
+      );
+    // ratio: 1428 s is under 1000 / 0.7 (1428.6), 1429 s past it
+    expect(growth(1428, 1000)).toEqual([]);
+    expect(growth(1429, 1000)).toEqual([
+      'isolate-host: 1 units past about ×1.43 their record: b 1429 s (recorded 1000)',
+      REFRESH,
+    ]);
+    // 60 s floor: 160 s is past 100 / 0.7 but exactly 60 s off, 161 s is 61 s off
+    expect(growth(160, 100)).toEqual([]);
+    expect(growth(161, 100)).toEqual([
+      'isolate-host: 1 units past about ×1.43 their record: b 161 s (recorded 100)',
+      REFRESH,
+    ]);
+  });
+
+  it('notes units under about 0.7 of their record and 60 s below it', () => {
+    const shrink = (b: number, recorded: number) =>
+      durationNotes(lane({ a: 1, b }), () =>
+        JSON.stringify({ 'isolate-host': { a: 1, b: recorded } }),
+      );
+    // the motivating case: streams-scenario recorded 428 s, ran 274 s (0.64)
+    expect(shrink(274, 428)).toEqual([
+      'isolate-host: 1 units under about 0.7 of their record: b 274 s (recorded 428)',
+      REFRESH,
+    ]);
+    // ratio: exactly 0.7 is not under it
+    expect(shrink(700, 1000)).toEqual([]);
+    expect(shrink(699, 1000)).toEqual([
+      'isolate-host: 1 units under about 0.7 of their record: b 699 s (recorded 1000)',
+      REFRESH,
+    ]);
+    // 60 s floor: 90 s is under 0.7 × 150 but exactly 60 s off, 89 s is 61 s off
+    expect(shrink(90, 150)).toEqual([]);
+    expect(shrink(89, 150)).toEqual([
+      'isolate-host: 1 units under about 0.7 of their record: b 89 s (recorded 150)',
+      REFRESH,
+    ]);
   });
 
   it('judges no record "not run" for a lane with a missing shard (checkTestIds reds that)', () => {

@@ -66,6 +66,8 @@ export interface SpawnWorkerSpec {
    * the real-vite preview owner). Defaults to run-to-completion.
    */
   readonly serve?: boolean;
+  /** Moved into the child with the init message: objects `entry`'s bootstrap holds (a port in `workerData`). */
+  readonly transfer?: readonly Transferable[];
 }
 
 let kernelWorkerUrl: string | URL | null = null;
@@ -420,6 +422,7 @@ export function spawnKernelWorker(
       childPorts.stderr,
       childPorts.stdin,
       childPorts.ipc,
+      ...(spec.transfer ?? []),
     ]);
 
     for (const [type, listener] of lifecycleListeners) {

@@ -55,6 +55,7 @@ import { workerDataPrograms } from './worker-data-programs.ts';
 import { workerErrorPrograms } from './worker-error-programs.ts';
 import { workerPostMessagePrograms } from './worker-post-message-programs.ts';
 import { workerSyncWaitPrograms } from './worker-sync-wait-programs.ts';
+import { workerTransferListPrograms } from './worker-transfer-list-programs.ts';
 
 // ADR-0571: `node <file>` programs run verbatim in live Node
 // (temp dir) and in rifty (`<root>` = the project root). Three surfaces: what
@@ -533,6 +534,7 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   ...workerPostMessagePrograms,
   ...workerDataPrograms,
   ...workerSyncWaitPrograms,
+  ...workerTransferListPrograms,
   {
     name: 'fs-write-shared-array-buffer-ownership',
     files: { 'main.js': writeSharedArrayBufferOwnershipCase.code },
@@ -1135,14 +1137,6 @@ export const nodeFilePins = JSON.parse(
 
 type NodeFilePin = NodeFileOutcome | 'node';
 
-/**
- * Rows whose rifty outcome races (declares rifty, not Node; two timers due in one host turn): the pin
- * holds without stdout, which is the pin's or the pin's plus this line. Node racing is `nodeRaces`.
- */
-export const nodeFileRacy: Readonly<Record<string, string>> = {
-  'fatal-with-queued-timer': 'queued\n',
-};
-
 interface Expectation {
   toEqual(expected: unknown): void;
   toContain(item: unknown): void;
@@ -1181,12 +1175,6 @@ export function nodeFileVerdict(
     if (row.program.nodeRaces !== undefined)
       throw new Error(`${label}: Node races, it cannot be pinned "node"`);
     assert(row.actual, `${label} vs Node`).toEqual(row.expected);
-    return;
-  }
-  const racy = nodeFileRacy[row.program.name];
-  if (racy !== undefined) {
-    assert({ ...row.actual, stdout: '' }, `${label} vs its pin`).toEqual({ ...pin, stdout: '' });
-    assert([pin.stdout, `${pin.stdout}${racy}`], label).toContain(row.actual.stdout);
     return;
   }
   assert(row.actual, `${label} vs its pin (a change: read the diff, then move the pin)`).toEqual(

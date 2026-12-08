@@ -18,6 +18,9 @@ esbuild-wasm `lib/main.js:2237` calls it after `Atomics.wait` on every
 needs a sync-capable channel (with prompt Worker start and port transfer in
 workerData — the two related items); the user kept real sync outside
 the closed `esbuild-upstream-twin` goal (ADR-0543) («Только «громко, не hang»», 2026-10-16).
+With `worker-threads-prompt-start-atomics-wait` it holds the constructor-port
+ceiling (compat process.md `new Worker(…, { transferList: [MessagePort] })`,
+2026-12-08): the port moves at construction once both close.
 
 ## Question
 

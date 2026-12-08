@@ -70,9 +70,8 @@ parentPort.on('message', (m) => {
     argv: ['main.js'],
   },
   {
-    // Pinned, declared: rifty drops a transferList, so a listed ArrayBuffer arrives as a copy and
-    // the sender's stays whole (Node detaches it: byteLength 0). Compat process.md
-    // `worker_threads` postMessage transferList ⚠️; backlog worker-threads-post-message-transfer-list.
+    // A listed ArrayBuffer moves, both directions: the sender's is detached (byteLength 0). Until
+    // 2026-12-08 rifty dropped the list and sent a copy.
     name: 'worker-post-transfer-buffer',
     files: {
       'main.js': `const { Worker } = require('node:worker_threads');
@@ -93,41 +92,40 @@ parentPort.once('message', (m) => {
 `,
     },
     argv: ['main.js'],
-    nodeStdout:
-      'parent sender byteLength 0\nparent got an ArrayBuffer of 8\nparent got thread got 4, its sender byteLength 0\nexit 0\n',
   },
   {
-    // Pinned, declared: a MessagePort in a transferList is a loud NotImplementedError, both
-    // directions (it closed the channel before: later messages lost, the parent waited forever).
-    // Compat process.md `worker_threads` postMessage transferList ❌.
+    // A port in the list moves, both directions; it closed the channel until 2026-12-07, then
+    // threw NotImplementedError until 2026-12-08. The thread waits for the parent's ack: an
+    // unacknowledged port message could race the thread's exit.
     name: 'worker-post-transfer-port',
     files: {
       'main.js': `const { Worker, MessageChannel } = require('node:worker_threads');
 const w = new Worker(require('node:path').join(__dirname, 'thread.js'));
 const { port1, port2 } = new MessageChannel();
-w.on('message', (m) => console.log('parent got', typeof m === 'string' ? m : 'a port ' + (m.port !== undefined)));
-w.on('exit', (code) => { console.log('exit', code); port1.close(); });
-try {
-  w.postMessage({ port: port2 }, [port2]);
-  console.log('parent posted a port');
-  port1.once('message', (m) => { console.log('port1 got', m); w.postMessage('after'); });
-} catch (e) {
-  console.log('parent', e.name, e.message);
-  w.postMessage('after');
-}
+port1.onmessage = (e) => { console.log('port1 got', e.data); port1.close(); w.postMessage('after'); };
+w.on('message', (m) => {
+  if (typeof m === 'string') { console.log('parent got', m); return; }
+  console.log('parent got a port', m.port.constructor.name);
+  m.port.onmessage = (e) => { console.log('returned port got', e.data); m.port.close(); w.postMessage('end'); };
+  m.port.postMessage('ping');
+});
+w.on('exit', (code) => console.log('exit', code));
+w.postMessage({ port: port2 }, [port2]);
+console.log('parent posted a port');
 `,
       'thread.js': `const { parentPort, MessageChannel } = require('node:worker_threads');
+let back;
 parentPort.on('message', (m) => {
-  if (m !== 'after') { m.port.postMessage('via the port'); m.port.close(); return; }
-  parentPort.postMessage('thread got after');
-  const { port1 } = new MessageChannel();
-  try { parentPort.postMessage({ port: port1 }, [port1]); } catch (e) { parentPort.postMessage('thread ' + e.name + ' ' + e.message); }
-  parentPort.close();
+  if (m === 'after') {
+    parentPort.postMessage('thread got after');
+    back = new MessageChannel();
+    back.port1.onmessage = (e) => { back.port1.postMessage('pong ' + e.data); };
+    parentPort.postMessage({ port: back.port2 }, [back.port2]);
+  } else if (m === 'end') { back.port1.close(); parentPort.close(); }
+  else { m.port.postMessage('via the port'); m.port.close(); }
 });
 `,
     },
     argv: ['main.js'],
-    nodeStdout:
-      'parent posted a port\nport1 got via the port\nparent got thread got after\nparent got a port true\nexit 0\n',
   },
 ];

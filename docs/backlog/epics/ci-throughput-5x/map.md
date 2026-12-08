@@ -98,6 +98,16 @@ In flight (one PR each):
     they only balance; membership is checkTestIds') — units without a record, records no shard ran,
     units past 2× and 60 s.
 
+22. `t3/candidate-critical-path` — candidate 47851003515 (main 5ae0ee6b5): 1217 s, lanes waited
+    for `lint-and-typecheck` (+226 s, its full-blob checkout 91 s); last job `e2e-chromium (packed)`
+    979 s on 7763, whose budgets step rebuilt + repacked (124 s) what the consumer step had built.
+    Fix: lint checkout `blob:none` (test-oracles fetches a base blob on demand); one build + pack
+    for both packed proofs, each its own install and verdict; durations recorded from that
+    candidate, `CI gate` notes shrink (about 0.7: between 0.78 class spread and 0.64 streams-scenario)
+    and growth (about ×1.43: between 1.28 and 1.56), both 60 s; gate download bounded 5 min
+    (`toolchain-build/ci-test-jobs-no-timeout`). Est. 7763 ≈ 1217 → ~1005 s; next last:
+    browser-unit (streams-scenario 772 s, one file). → I3
+
 Next, in order (each its own item when started):
 
 8. **Acceptance carrier** (README §FIT 5 first unit: precedes every unit not yet in
@@ -126,13 +136,13 @@ Next, in order (each its own item when started):
     whose new test flakes, < 72 h old, unfixed in 24 h, is reverted; MTTR ≤ 2 h);
     rewrites the rerun advice in `traps.md` ci-cancelled-vs-timeout and
     ci-draft-light-run (and the latter's stale "ruleset disabled"). → I2, I5
-13. e2e `retries` 2 → 0 after the counting week; `trace: retain-on-failure`. → I5
+13. `t3/playwright-gate-retries-zero` (#672) — e2e `retries` 2 → 0 (prod 1 → 0, gate and nightly) after the counting week (30 candidates, 0 passed only on retry); `trace: retain-on-failure` (local: ≈ +10–20% e2e test time, n=2; watched: the first queue candidates' e2e shard times vs `test-durations.json`); `check:test-oracles` refuses runner retries (the I5 audit's rule). Unreachable since, kept: one test id twice in a shard's attempts (`run-shard.mjs` `executed` dedupe, reporter comment; `shard-plan.mjs` «summed, retries included» sums one) — only `--repeat-each`, which no lane uses. → I5
 14. Declared-race rows → Node invariant with parity reference, or a product fix; from 3's pin
     list. → I5 Today: the detector finds 14, plus 2 it does not see. #614 took 2 off the list
     (mechanism: work queued at `exit()`): node-file COI `next-tick-exit-in-tick`, parity row 18
-    under `node -e`. Left: 4 with a different rifty mechanism (`nodeFileRacy.fatal-with-queued-timer`,
-    isolate pool-faults timeout|memory, git read-failure A|B, workbench install-stamp
-    absent|pending), 2 where Node itself varies (`nodeRaces` in file-signal-too-late). The other 10
+    under `node -e`. `t3/fatal-queued-timer` took `nodeFileRacy.fatal-with-queued-timer` off (product
+    fix: a dying process runs no due timer). Left: 3 with a different rifty mechanism (isolate
+    pool-faults timeout|memory, git read-failure A|B, workbench install-stamp absent|pending), 2 where Node itself varies (`nodeRaces` in file-signal-too-late). The other 10
     are static value lists, not races.
 15. Count-based perf rows proven by mutation (#397 O(N²) relay must red); only then
     wall-clock thresholds (`opfs-parallel-drain`, `child-fs`) leave the blocking

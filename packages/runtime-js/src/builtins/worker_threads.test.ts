@@ -814,7 +814,7 @@ globalThis.onmessage = ({ data }) => {
     expect(new Int32Array(carried.sab)[0]).toBe(5);
   });
 
-  it('refuses at new Worker, before any spawn: an uncloneable workerData, a listed buffer or port', () => {
+  it('refuses at new Worker, before any spawn: an uncloneable workerData, a bad list, a listed port', () => {
     vi.spyOn(globalProcessManager, 'spawnWorker').mockImplementation((_command, _spec) =>
       makeFakeWorkerHandle([]),
     );
@@ -835,16 +835,21 @@ globalThis.onmessage = ({ data }) => {
     );
     const buffer = new ArrayBuffer(2);
     expect(
-      () => new Worker('/workspace/w.mjs', { workerData: { buffer }, transferList: [buffer] }),
+      () => new Worker('/workspace/w.mjs', { workerData: { buffer }, transferList: [buffer, {}] }),
     ).toThrow(
       expect.objectContaining({
-        name: 'NotImplementedError',
-        feature: 'worker_threads.Worker.transferList.ArrayBuffer',
+        name: 'DataCloneError',
+        message: 'Found invalid value in transferList.',
       }),
     );
+    // Declared ceiling: a port moved at construction is the sync-bridge shape (esbuild *Sync).
     const { port1, port2 } = new MessageChannel();
     expect(
-      () => new Worker('/workspace/w.mjs', { workerData: { port: port2 }, transferList: [port2] }),
+      () =>
+        new Worker('/workspace/w.mjs', {
+          workerData: { port: port2, buffer },
+          transferList: [buffer, port2],
+        }),
     ).toThrow(
       expect.objectContaining({
         name: 'NotImplementedError',
@@ -854,6 +859,35 @@ globalThis.onmessage = ({ data }) => {
     port1.close();
     expect(buffer.byteLength).toBe(2);
     expect(globalProcessManager.spawnWorker).not.toHaveBeenCalled();
+  });
+
+  it('moves a buffer listed in the constructor transferList into the spawn', async () => {
+    vi.spyOn(globalProcessManager, 'spawnWorker').mockImplementation((_command, _spec) =>
+      makeFakeWorkerHandle([]),
+    );
+
+    (globalThis as Coi).crossOriginIsolated = true;
+    setKernelWorkerUrl('https://rifty.test/kernel-worker.js');
+    configureNodeEntryWorker('https://rifty.test/node-entry.js', {
+      RIFTY_KERNEL_WORKER_URL: 'https://rifty.test/kernel-worker.js',
+    });
+
+    const buffer = new Uint8Array([1, 2]).buffer;
+    await withProcessGlobal(new NodeProcess(), async () => {
+      const worker = new Worker('/workspace/w.mjs', {
+        workerData: { buffer },
+        transferList: [buffer],
+      });
+      expect(buffer.byteLength).toBe(0);
+      await new Promise<void>((resolve) => worker.once('online', () => resolve()));
+      await worker.terminate();
+    });
+    const spec = vi.mocked(globalProcessManager.spawnWorker).mock.calls[0]?.[1];
+    const entry = spec?.entry as { bootstrap: { payload: { launch: { workerData: unknown } } } };
+    const carried = entry.bootstrap.payload.launch.workerData as { buffer: ArrayBuffer };
+    expect([...new Uint8Array(carried.buffer)]).toEqual([1, 2]);
+    expect(spec?.transfer).toEqual([carried.buffer]);
+    expect(spec?.transfer?.[0]).toBe(carried.buffer);
   });
 
   it('exposes parentPort without exposing process IPC inside a kernel worker child', async () => {

@@ -11,7 +11,9 @@
  *   `expect`/`if … throw` without `// physical: observed <n>, margin <k>× (<ref>)`, k ≥ 2,
  *   checked against the constant bound;
  * - `retry`: a loop re-running a failed attempt, a function re-calling itself after a failure,
- *   `toPass`, a polled callback that acts, a per-test `retry`/`retries`;
+ *   `toPass`, a polled callback that acts, a per-test `retry`/`retries`; and runner retries
+ *   other than 0 — any Playwright/Vitest config, root `package.json`, workflows — by the goal-I5
+ *   audit's own rule (`retriesIn`, tools/ci/src/audit.mjs): gate refuses what the audit counts;
  * - `race`: an any-of outcome list without `// invariant: … parity: <test file>` — reported with
  *   locations, never red: a static enumeration of valid values is the same syntax.
  *
@@ -29,12 +31,14 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isRetrySettingsFile, retriesIn } from '../ci/src/audit.mjs';
 import { importsOf, parse, resolveImport } from './test-oracles-ast.mjs';
 import { BLOCKING, RULES, createAnalyzer } from './test-oracles-detect.mjs';
 
 export const PINS = 'tools/checks/test-oracles-pins.json';
-/** This check's own modules: the base's copies judge what is new. */
-const SELF_RE = /^tools\/checks\/test-oracles[^/]*\.mjs$/;
+/** This check's own modules (and the audit rule it shares): the base's copies judge what is new. */
+const SELF_RE = /^(?:tools\/checks\/test-oracles[^/]*|tools\/ci\/src\/(?:diff-)?audit)\.mjs$/;
+const SELF_DIRS = ['tools/checks/', 'tools/ci/src/'];
 export const TEST_RE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 /** Non-test modules a test imports that are test code themselves (helpers, fixtures). */
 export const SUPPORT_RE =
@@ -80,7 +84,24 @@ export function measure(root, paths, readFile) {
     readFile,
     parsed,
   });
-  return { files: files.length, findings: files.flatMap((f) => scanFile(f)) };
+  return {
+    files: files.length,
+    findings: [...files.flatMap((f) => scanFile(f)), ...runnerRetries(paths, readFile)],
+  };
+}
+
+/** Runner retries other than 0 — the I5 audit's own rule (`tools/ci/src/audit.mjs`). */
+function runnerRetries(paths, readFile) {
+  return paths.filter(isRetrySettingsFile).flatMap((file) =>
+    retriesIn(file, readFile(file) ?? '').map((r) => ({
+      rule: 'retry',
+      file,
+      line: r.line,
+      test: '',
+      text: r.text.replace(/\s+/g, ' '),
+      detail: 'runner retries: a flake passes unseen (the I5 audit counts it)',
+    })),
+  );
 }
 
 export const keyOf = (f) => `${f.test}${SEP}${f.text}`;
@@ -177,7 +198,7 @@ function git(root, ...args) {
 
 /** This check's modules at commit `sha`, loaded from git (beside the repo's node_modules). */
 export async function baseApi(root, sha) {
-  const files = git(root, 'ls-tree', '--name-only', sha, 'tools/checks/')
+  const files = git(root, 'ls-tree', '--name-only', sha, ...SELF_DIRS)
     .split('\n')
     .filter((f) => SELF_RE.test(f));
   const dir = join(root, 'node_modules/.cache/test-oracles-base', sha);
@@ -217,7 +238,7 @@ async function baseline(root) {
     .split('\n')
     .some((f) => SELF_RE.test(f));
   if (!own) return { sha, pins: null }; // the gate's own first PR: nothing to shrink from
-  const changed = git(root, 'diff', '--name-only', sha, '--', 'tools/checks/')
+  const changed = git(root, 'diff', '--name-only', sha, '--', ...SELF_DIRS)
     .split('\n')
     .some((f) => SELF_RE.test(f));
   const api = changed ? await baseApi(root, sha) : null;

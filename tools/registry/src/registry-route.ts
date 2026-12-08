@@ -39,7 +39,10 @@ export type RouteEvent = {
   readonly message: string;
   /** `allowlisted`: the allowlist entry the read passed under (the reporter checks its subjects). */
   readonly name?: string;
+  /** Epoch ms when logged: the vitest lane reporter attributes by it. */
+  readonly at: number;
 };
+type Logged = Omit<RouteEvent, 'at'>;
 
 export type RegistryRoute = (req: IncomingMessage, res: ServerResponse) => void;
 
@@ -58,13 +61,13 @@ export function createRegistryRoute(options: RouteOptions): RegistryRoute {
   if (!upstream.pathname.endsWith('/')) {
     throw new TypeError(`registry upstream must end with '/': ${options.upstream}`);
   }
-  const log = (event: RouteEvent) => {
+  const log = (event: Logged) => {
     console.error(`[rifty-registry] ${event.message}`);
     if (options.refusalLog !== undefined) {
-      appendFileSync(options.refusalLog, `${JSON.stringify(event)}\n`);
+      appendFileSync(options.refusalLog, `${JSON.stringify({ ...event, at: Date.now() })}\n`);
     }
   };
-  const refuse = (res: ServerResponse, event: RouteEvent) => {
+  const refuse = (res: ServerResponse, event: Logged) => {
     log(event);
     res.statusCode = 410;
     res.setHeader('content-type', 'text/plain; charset=utf-8');

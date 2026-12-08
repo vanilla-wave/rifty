@@ -33,6 +33,12 @@ isRiftyProcessExit (rifty-isolate-guest.js:…)` where Node prints no error text
 runtime, so only the runtime's own signal counts. Browser kernel children share
 the shape, so the same forgery should be probed there.
 
+2026-12-07 (#635 round 4): a forged value thrown by an `'exit'` listener inside `exit()` leaves the process
+running (`exit()` reads no guest value; `takeNodeProcessExitSignal` re-ends it only on the realm-uncaught and
+uncaught-dispatch entries). Taken elsewhere — an `uncaughtException` listener's `exit(0)`, an async
+function's rejection — it ends nothing and a due timer runs; Node: exit 7 / exit 1, no timer. The private
+brand above closes it.
+
 ## Challenge
 
 challenge: 2026-11-18 — finding capture; no premise critic (README §Challenge)
