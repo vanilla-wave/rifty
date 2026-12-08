@@ -43,7 +43,6 @@ test('production loads Monaco for the project and agent/Pi only for chat', async
     await expect(page.locator('[data-testid="editor"] .monaco-editor').first()).toBeVisible();
     expect(editorsFetched.length).toBeGreaterThan(0);
     expect(fetched).toEqual([]);
-    const clicked = Date.now();
     await page.getByRole('button', { name: '+chat', exact: true }).click();
     const panel = page.getByTestId('ai-panel');
     await expect(panel).toBeVisible();
@@ -52,11 +51,6 @@ test('production loads Monaco for the project and agent/Pi only for chat', async
       timeout: test.info().timeout,
     });
     await expect(panel).not.toHaveAttribute('data-status', 'load-failed');
-    // watched, not pinned
-    test.info().annotations.push({
-      type: 'chat-ready-ms',
-      description: String(Date.now() - clicked),
-    });
     expect(fetched.length).toBeGreaterThan(0);
     await panel.getByRole('button', { name: 'Settings', exact: true }).click();
     await panel.getByLabel('Base URL', { exact: true }).fill(model.baseUrl);

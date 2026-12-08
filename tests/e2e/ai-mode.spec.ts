@@ -1297,7 +1297,8 @@ test('[fault: slow chunk] +chat answers the click at once: a loading panel until
   await expect(panel).toHaveAttribute('data-status', 'loading');
   await expect(panel).toHaveAttribute('aria-busy', 'true');
   await expect(panel).toContainText('Loading chat…');
-  // closed while loading, opened again: the same pending load, one panel
+  // closed while loading, reopened: loading again under a fresh Suspense, one panel; release
+  // settles it
   await panel.getByRole('button', { name: 'Close chat', exact: true }).click();
   await expect(panel).toHaveCount(0);
   await toggle.click();
