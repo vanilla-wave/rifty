@@ -40,6 +40,36 @@ type Fault = 'corrupt-replay-cache' | 'missing-replay-cache' | 'incompatible-ins
 let valid: SavedSnapshotFixture;
 let cacheApplication: SavedSnapshotFixture;
 let frozenApplication: SavedSnapshotFixture;
+
+/** The COI owner's projection of the no-COI-produced lightningcss fact: same pins, COI recipe id. */
+function coiProjection(lockfile: string): unknown {
+  const lock = JSON.parse(lockfile) as {
+    packages: Record<string, Record<string, unknown>>;
+    rifty: { shadowSubstitutions: { applied: Record<string, unknown>[] } };
+  };
+  const coi = 'rifty.shadow-substitution.lightningcss.wasm.v1';
+  return {
+    ...lock,
+    packages: {
+      ...lock.packages,
+      'node_modules/lightningcss': {
+        ...lock.packages['node_modules/lightningcss'],
+        riftyShadowRecipe: coi,
+      },
+    },
+    rifty: {
+      ...lock.rifty,
+      shadowSubstitutions: {
+        ...lock.rifty.shadowSubstitutions,
+        applied: lock.rifty.shadowSubstitutions.applied.map((fact) => ({
+          ...fact,
+          substitutionId: coi,
+          recipeDigest: expect.any(String),
+        })),
+      },
+    },
+  };
+}
 let invalid: Readonly<Record<Fault, SavedSnapshotFixture>>;
 
 async function produceLightningSnapshot(
@@ -512,9 +542,9 @@ describe('I8 explicit snapshot apply validates the artifact before effects over 
       expect(h.network.requests, 'only the selected asset').toEqual([
         frozenApplication.descriptor.assetUrl,
       ]);
-      expect(decoder.decode(fs.readFileBytesSync(`${h.root}/package-lock.json`))).toBe(
-        frozenApplication.payload.lockfile,
-      );
+      expect(
+        JSON.parse(decoder.decode(fs.readFileBytesSync(`${h.root}/package-lock.json`))),
+      ).toEqual(coiProjection(frozenApplication.payload.lockfile));
       expectExactTree(cacheOnly(fs.durableSnapshot()), cacheBefore);
     } finally {
       await opened?.close();
@@ -552,9 +582,9 @@ describe('I8 explicit snapshot apply validates the artifact before effects over 
       expect(network.requests, 'only the selected asset').toEqual([
         frozenApplication.descriptor.assetUrl,
       ]);
-      expect(decoder.decode(fs.readFileBytesSync(`${opened.projectRoot}/package-lock.json`))).toBe(
-        frozenApplication.payload.lockfile,
-      );
+      expect(
+        JSON.parse(decoder.decode(fs.readFileBytesSync(`${opened.projectRoot}/package-lock.json`))),
+      ).toEqual(coiProjection(frozenApplication.payload.lockfile));
       expect(decoder.decode(fs.readFileBytesSync(`${cacheRoot}/unrelated`))).toBe('warm');
     } finally {
       await opened?.close();

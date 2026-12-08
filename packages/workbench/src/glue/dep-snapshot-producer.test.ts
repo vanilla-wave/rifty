@@ -354,6 +354,8 @@ describe('public caller-pinned dependency snapshot producer', () => {
     await registry(true);
     await expect(produce(options)).rejects.toThrow(/integrity/i);
   });
+  // The no-COI lightningcss recipe is tiered (as esbuild's): a twin pin it cannot run is refused by
+  // name at replay admission (ADR-0543), ahead of the caller-pin check (ordinary pins: rows above).
   it('rejects a retained acquisition pin drift before emitting an archive', async () => {
     const produce = producer();
     const { options, lock } = await inputs();
@@ -412,6 +414,9 @@ describe('public caller-pinned dependency snapshot producer', () => {
       () => 'emitted',
       (error: unknown) => String(error),
     );
-    expect(outcome).toMatch(/caller lockfile pin for node_modules\/lightningcss-wasm/);
+    expect(outcome).toBe(
+      'NotImplementedError: Not implemented: lightningcss.version (no-COI cannot run lock pin 0.0.0)',
+    );
+    expect(requests).toEqual([]);
   });
 });
