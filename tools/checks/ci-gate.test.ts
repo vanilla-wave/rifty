@@ -343,10 +343,14 @@ describe('CI gate reducer', () => {
     expect(gate({ lint: 'success' })).toEqual([
       "lint-and-typecheck concluded 'success'; expected 'skipped'",
     ]);
-    for (const event of ['pull_request', 'push']) {
-      const errors = gate({ event, staticQueue: 'success' });
-      expect(errors, event).toContain("static-queue concluded 'success'; expected 'skipped'");
-    }
+    // every result but `skipped`: the exhaustive rows hold static-queue at its 3 classes
+    for (const event of ['pull_request', 'push', ''])
+      for (const staticQueue of ['success', 'failure', 'cancelled', '']) {
+        const errors = gate({ event, staticQueue });
+        expect(errors, `${event} ${staticQueue}`).toContain(
+          `static-queue concluded '${staticQueue}'; expected 'skipped'`,
+        );
+      }
   });
 
   it('fails a PR whose static stage was skipped: its lanes are withheld, never a go', () => {
@@ -360,11 +364,11 @@ describe('CI gate reducer', () => {
   // Exhaustive: the gate is green only for the verdicts each event may rest on (ADR-0588).
   // physical: 972 000 reducer calls (one row before static-queue) ≤ 7.1 s on EPYC 7763 (CI, 14 jobs
   // since #631 with and without the yield; 2.8 s locally); Xeon 8370C 4.2 s and 9.0 s (run
-  // 47844410634, the sample max). Now one row per event × lint result, 145 800 calls each; a
-  // merge_group row checks the full test-id list wherever lint is not green (its lanes do not
-  // wait), so it costs ≈ 5× an other event's. A macrotask turn per 243 lane rows: a sync loop never
-  // lets the row's timer fire (Vitest arms it after the body's sync prefix), so the bound guards
-  // the loop's total, not one hanging reducer call.
+  // 47844410634, the sample max: CI ≤ 3.2× local). Now one row per event × lint result, 145 800
+  // calls each: ≤ 2.7 s locally (a merge_group row, or an other event's with lint green: the rows
+  // that check the full test-id list), ≈ 8.6 s at 3.2×, margin ≥ 2.3× under 20 s. A macrotask turn
+  // per 243 lane rows: a sync loop never lets the row's timer fire (Vitest arms it after the body's
+  // sync prefix), so the bound guards the loop's total, not one hanging reducer call.
   const results = ['success', 'failure', 'cancelled', 'skipped', ''];
   // Greens — code true: the event's lane set (+ the proven push); code false: docs-only; only
   // with the event's static pair: lint green (static-queue skipped), on merge_group the reverse.
