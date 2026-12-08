@@ -113,7 +113,9 @@ In flight (one PR each):
     `merge_group` the static steps run as `static-queue` beside the lanes (one anchor definition),
     `CI gate` requires the job its event runs; trade-off: a static red ejects at ≈ 14.6 min, not
     ≈ 2.5 — `pnpm ci:report` counts them, revisit at 2 a week (ADR-0323 2026-12-07). streams-scenario
-    split into 3 files by row family (same 37 ids). Est. 7763 ≈ 1005 → ≈ 877 s; last: packed. → I3
+    split into 3 files by row family (same 37 ids): after #644 it is 638–751 s on 9V74 vs
+    node-file-parity 606–632 s (5 candidates 47934397538…47947592442), so the browser-unit floor
+    moves to node-file-parity, a gain of ≈ 10–145 s there. Est. 7763 ≈ 1005 → ≈ 877 s; last: packed. → I3
 
 Next, in order (each its own item when started):
 
