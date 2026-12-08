@@ -46,17 +46,24 @@ const cjsFromEsm = (loads: readonly string[]): string[] =>
     .map((line) => line.split('\t')[2] ?? line);
 
 describe('kernel Worker bundle (#665)', () => {
-  it('the launched kernel entry imports no CommonJS from ESM; the tsx source entry imports esbuild', async () => {
-    const launch = kernelWorkerLaunch((await buildKernelWorkerBundle(join(dir, 'kernel'))).href);
-    const bundled = await bootLoads(launch.url, launch.execArgv, 'bundle');
-    expect(bundled).toContain(`module\timport\t${launch.url.href}`);
-    expect(cjsFromEsm(bundled)).toEqual([]);
+  // A full bundle build plus two Worker boots, one through tsx: 4.1 s locally at load 8.3.
+  it(
+    'the launched kernel entry imports no CommonJS from ESM; the tsx source entry imports esbuild',
+    {
+      timeout: 30_000,
+    },
+    async () => {
+      const launch = kernelWorkerLaunch((await buildKernelWorkerBundle(join(dir, 'kernel'))).href);
+      const bundled = await bootLoads(launch.url, launch.execArgv, 'bundle');
+      expect(bundled).toContain(`module\timport\t${launch.url.href}`);
+      expect(cjsFromEsm(bundled)).toEqual([]);
 
-    // The entry as launched before #665: its boot is where cjs_lexer ran.
-    const source = new URL('./worker-env-kernel-worker.ts', import.meta.url);
-    const viaTsx = cjsFromEsm(await bootLoads(source, ['--import', 'tsx'], 'tsx'));
-    expect(viaTsx.some((url) => url.endsWith('/node_modules/esbuild/lib/main.js'))).toBe(true);
-  });
+      // The entry as launched before #665: its boot is where cjs_lexer ran.
+      const source = new URL('./worker-env-kernel-worker.ts', import.meta.url);
+      const viaTsx = cjsFromEsm(await bootLoads(source, ['--import', 'tsx'], 'tsx'));
+      expect(viaTsx.some((url) => url.endsWith('/node_modules/esbuild/lib/main.js'))).toBe(true);
+    },
+  );
 
   it('a bundled thread refuses CommonJS imported from ESM, not CommonJS required', async () => {
     const out = join(dir, 'lazy-cjs.mjs');

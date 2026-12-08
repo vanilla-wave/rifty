@@ -26,3 +26,7 @@ Observed 2026-11-29 (PR #482 review round 1, nit 13): the isolate's fatal report
 and rifty's `process.version` is `v24.0.0` (ADR-0345); while the parity target is v24.16.0
 (ADR-0164) every report trailer differs from the oracle by this identity — a byte-for-byte fatal
 comparison must mask it or this item must settle the identity.
+
+2026-12-08 (#665, `toolchain-build/claimed-node-version-move`): the claimed Node may move past
+v24.16.0 (probe #666 on 24.23.0); whether `version`/`versions.node`/`versions.v8` follow it is
+recorded there as an open question for this item to settle.
