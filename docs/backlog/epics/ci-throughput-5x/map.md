@@ -219,7 +219,7 @@ image is a lane input; drift = a non-PR class).
 - Merge queue (ADR-0588): a PR a red not from its diff ejected — answered by the user
   2026-12-08: «давай не устраивать бюрократии и сливать ПРы если красное не по их вине».
   The agent that enqueued it reads the log first-hand, enqueues it again at once at the
-  same head, sees the red has a record (its `flake:` issue, else one filed by hand) and
+  same head, sees the red has a record (its flake-sentry issue, else one filed by hand) and
   assigns the root fix apart; no hold (`docs/process/rules/flake-incidents.md` §A queue
   red). `ci:rerun` still refuses a `merge_group` run: a re-run of the candidate's job merges
   nothing.
