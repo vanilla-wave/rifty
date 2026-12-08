@@ -59,6 +59,7 @@ import { WorkerStdio } from './worker_threads-stdio.ts';
 
 interface WorkerOptions {
   workerData?: unknown;
+  transferList?: unknown;
   env?: Record<string, string | undefined> | null;
   eval?: boolean;
   execArgv?: readonly string[] | null;
@@ -77,6 +78,8 @@ function snapshotWorkerEnvironment(
 
 // Captured at load: a guest may replace the global; one argument never transfers (ADR-0447).
 const nativeStructuredClone = globalThis.structuredClone;
+const ArrayBufferClass = globalThis.ArrayBuffer;
+const MessagePortClass = globalThis.MessagePort;
 
 type WorkerScript = string | URL;
 
@@ -134,7 +137,8 @@ export class Worker extends EventEmitter {
    * realm and `terminate` routes through it. */
   private workerHandle: ProcessHandle | null = null;
   private readonly references: WorkerReferences;
-  private readonly encodedWorkerData: string | undefined;
+  /** Kernel path: the structured clone taken at construction, carried to the thread as is. */
+  private readonly clonedWorkerData: unknown;
 
   constructor(script: WorkerScript, opts: WorkerOptions = {}) {
     super();
@@ -164,8 +168,8 @@ export class Worker extends EventEmitter {
       this.workerData = opts.workerData;
       // Fail before a caller can block in Atomics.wait; no async error can
       // reach that caller. Clone once at construction, as Node does.
-      this.encodedWorkerData = this.launch.kernelBacked
-        ? encodeWorkerData(this.workerData)
+      this.clonedWorkerData = this.launch.kernelBacked
+        ? cloneWorkerData(this.workerData, opts.transferList)
         : undefined;
     } catch (error) {
       this.stdio?.stdout.unpipe();
@@ -229,12 +233,13 @@ export class Worker extends EventEmitter {
         );
       }
       const env: Record<string, string> = { ...this.env };
-      const encodedWorkerData = this.encodedWorkerData;
+      const workerData = this.clonedWorkerData;
       const entry = buildConfiguredNodeEntryWorkerEntry({
         kind: 'worker-thread',
         remoteFs: true,
         threadId: this.threadId,
-        ...(encodedWorkerData === undefined ? {} : { workerDataJson: encodedWorkerData }),
+        // The spawn's init postMessage is its one hop: a SharedArrayBuffer stays shared.
+        ...(workerData === undefined ? {} : { workerData }),
         ...(this.launch.execArgv.length === 0 ? {} : { execArgv: this.launch.execArgv }),
       });
       if (this.processContext === null) {
@@ -663,7 +668,7 @@ function readProcessWorkerContext(): WorkerThreadContext | null {
   referenceParentPort(parentPort);
   const context: WorkerThreadContext = {
     parentPort,
-    workerData: decodeWorkerData(launch.workerDataJson),
+    workerData: launch.workerData,
     threadId: launch.threadId,
   };
   ipc.onMessage((msg) => {
@@ -677,67 +682,39 @@ function activeWorkerContext(): WorkerThreadContext | null {
   return activeSameRealmContext ?? readProcessWorkerContext();
 }
 
-function encodeWorkerData(value: unknown): string | undefined {
-  if (value === undefined) return undefined;
-  assertJsonCloneSafeWorkerData(value, new Set());
-  try {
-    return JSON.stringify(value);
-  } catch {
-    throw new NotImplementedError(
-      'worker_threads.workerData.structuredClone',
-      'kernel-backed Worker workerData must be JSON-serializable',
-    );
-  }
-}
-
-function assertJsonCloneSafeWorkerData(value: unknown, seen: Set<object>): void {
+/**
+ * Node's `workerData` at `new Worker`: one structured clone, its refusal Node's. The constructor's
+ * `transferList` is not carried (`runtime-js/worker-threads-post-message-transfer-list`): a buffer
+ * or port it names would be copied or refused where Node moves it, so it throws.
+ */
+function cloneWorkerData(value: unknown, transferList: unknown): unknown {
   if (
-    value === null ||
-    typeof value === 'string' ||
-    typeof value === 'boolean' ||
-    // -0 is loud-rejected, NOT accepted: JSON.stringify(-0) === '0' would
-    // SILENTLY drop the sign over the wire (Node's structuredClone preserves
-    // -0). Honest throw over silent corruption. NaN/Infinity already fall
-    // through to the throw below (Number.isFinite is false). Full structuredClone
-    // workerData is the tracked gap:
-    // TODO(backlog: runtime-js/worker-threads-kernel-workerdata-structured-clone).
-    (typeof value === 'number' && Number.isFinite(value) && !Object.is(value, -0))
+    typeof transferList === 'object' &&
+    transferList !== null &&
+    Symbol.iterator in transferList
   ) {
-    return;
-  }
-  if (typeof value !== 'object') {
-    throwUnsupportedWorkerData();
-  }
-  if (seen.has(value)) throwUnsupportedWorkerData();
-  seen.add(value);
-  if (Array.isArray(value)) {
-    if (value.length !== Object.keys(value).length) throwUnsupportedWorkerData();
-    for (const entry of value) {
-      if (entry === undefined) throwUnsupportedWorkerData();
-      assertJsonCloneSafeWorkerData(entry, seen);
+    for (const item of transferList as Iterable<unknown>) {
+      const kind =
+        item instanceof ArrayBufferClass
+          ? 'ArrayBuffer'
+          : item instanceof MessagePortClass
+            ? 'MessagePort'
+            : null;
+      if (kind !== null) {
+        throw new NotImplementedError(
+          `worker_threads.Worker.transferList.${kind}`,
+          'a kernel worker_threads constructor transferList is not carried',
+        );
+      }
     }
-    seen.delete(value);
-    return;
   }
-  const proto = Object.getPrototypeOf(value);
-  if (proto !== Object.prototype && proto !== null) throwUnsupportedWorkerData();
-  for (const entry of Object.values(value as Record<string, unknown>)) {
-    if (entry === undefined) throwUnsupportedWorkerData();
-    assertJsonCloneSafeWorkerData(entry, seen);
+  if (value === undefined) return undefined;
+  assertCloneable(value);
+  try {
+    return nativeStructuredClone(value);
+  } catch (error) {
+    throw nodeCloneError(error, undefined, 'worker_threads.Worker.workerData');
   }
-  seen.delete(value);
-}
-
-function throwUnsupportedWorkerData(): never {
-  throw new NotImplementedError(
-    'worker_threads.workerData.structuredClone',
-    'kernel-backed Worker workerData currently supports only JSON-safe plain data',
-  );
-}
-
-function decodeWorkerData(encoded: string | undefined): unknown {
-  if (encoded === undefined) return undefined;
-  return JSON.parse(encoded) as unknown;
 }
 
 const worker_threads: Record<string, unknown> = {
