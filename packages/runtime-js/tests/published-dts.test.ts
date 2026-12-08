@@ -7,11 +7,12 @@
  * Only diagnostics in the emitted files count; `@riftydev/*` siblings resolve
  * through the workspace like any consumer import.
  */
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import ts from 'typescript';
 import { expect, it } from 'vitest';
 
@@ -27,15 +28,16 @@ function dtsFiles(dir: string): string[] {
   });
 }
 
-it('every published d.ts type-checks without @types/node', () => {
+it('every published d.ts type-checks without @types/node', async () => {
   // Inside the package so bare `@riftydev/*` imports resolve via its node_modules.
   const cacheDir = join(pkgDir, 'node_modules/.cache');
   mkdirSync(cacheDir, { recursive: true });
   const outDir = mkdtempSync(join(cacheDir, 'published-dts-'));
   try {
-    execFileSync(process.execPath, [tsupCli, '--dts-only', '--out-dir', outDir], {
+    // Awaited, not execFileSync: tsup is ~90% of the row (66 s on EPYC 7763), and a Vitest 3.2
+    // worker blocked ≥ 60 s after an RPC send fails the run (trap `vitest-worker-blocked-60s`).
+    await promisify(execFile)(process.execPath, [tsupCli, '--dts-only', '--out-dir', outDir], {
       cwd: pkgDir,
-      stdio: 'pipe',
     });
     const files = dtsFiles(outDir);
     expect(files.map((f) => f.slice(outDir.length))).toContain('/builtins/fs.d.ts');

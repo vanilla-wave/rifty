@@ -15,7 +15,7 @@ Mechanism sweep (fault-classes §Class-kill): registry stand-ins today — `test
 
 ## Decision
 
-- **One switch** `RIFTY_REGISTRY=lock|live`. Each lane names its mode (`registryLaneEnv(mode)`: Playwright configs, `vitest.workspace.ts`; the bench and agent-bench say `live`). Unset off CI = `live` (a human's `pnpm dev`); unset on CI = the server refuses to start.
+- **One switch** `RIFTY_REGISTRY=lock|live`. Each lane names its mode (`registryLaneEnv(mode)`: Playwright configs, the root `vitest.config.ts`; the bench and agent-bench say `live`). Unset off CI = `live` (a human's `pnpm dev`); unset on CI = the server refuses to start.
 - **Route**: a Vite plugin (dev + preview) mounts `/npm-registry`; Node tests running a real package manager use the same route as a local registry (`registry-server.ts`). `live` = pass-through (status, headers, conditional requests: what Vite's proxy did). Upstream from `.npmrc` `registry=` or `RIFTY_REGISTRY_UPSTREAM` (D-004).
 - **Lock mode**, per request (path decoded: `%2f` ≡ `/`):
   - tarball a committed gate lock names → served from the lane-start cache, bytes re-verified;
