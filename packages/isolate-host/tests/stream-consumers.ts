@@ -11,8 +11,8 @@
  * - the rows where the two differ are exactly the pin's `rows`, each with its owner — so a guard row
  *   (equal to Node today) cannot turn into a pin without a new owner line in review.
  * Hosts: `inproc` (`tools/node-parity-runner/cases/stream/consumer-guards.test.ts`, stdout only),
- * `isolate` (`streams-scenario.test.ts`), `workbench`/`sdk` (`tests/{browser-unit,no-coi}/
- * streams-scenario.spec.ts`).
+ * `isolate` (`streams-scenario.test.ts`), `workbench` (`tests/browser-unit/
+ * streams-scenario-consumers.spec.ts`), `sdk` (`tests/no-coi/streams-scenario.spec.ts`).
  */
 import fromWebOptions from '../../../tools/node-parity-runner/cases/stream/from-web-options.case.ts';
 import { CONSUMER_NODE, CONSUMER_NODE_STDIN_IGNORE } from './stream-consumer-pins.ts';

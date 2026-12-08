@@ -1,7 +1,7 @@
 // I1–I4 of docs/backlog/epics/ci-throughput-5x/goal.md over a window model. Each figure carries
 // its threshold and the caveats of its method; data the rule cannot read is listed, never zero.
 import { requiresHeavyCi } from '../../checks/ci-change-scope.mjs';
-import { GATE_JOB, parseTestLog } from './lanes.mjs';
+import { GATE_JOB, gatingLane, parseTestLog } from './lanes.mjs';
 import { FETCH_LIMIT, mapLimit } from './model.mjs';
 
 /**
@@ -384,6 +384,9 @@ const sum = (xs) => xs.reduce((a, b) => a + b, 0);
 export function queueOutcomes(model, verdicts) {
   /** @type {Record<'passed' | 'pr' | 'nonPr' | 'none', number[]>} */
   const by = { passed: [], pr: [], nonPr: [], none: [] };
+  /** @type {number[]} candidates whose static stage went red (ADR-0323 correction 2026-12-07:
+   * revisit lanes-beside-static at 2 in a week) */
+  const staticRed = [];
   /** @type {Map<number, string[]>} PR → its candidates' outcomes, oldest first */
   const prs = new Map();
   for (const r of model.runs) {
@@ -399,13 +402,16 @@ export function queueOutcomes(model, verdicts) {
             ? 'nonPr'
             : 'pr';
     by[/** @type {keyof typeof by} */ (outcome)].push(r.id);
+    // `red` marks test jobs only; `failed` is the same reading for the static job
+    if ((last?.jobs ?? []).some((j) => j.failed && gatingLane(j.name) === 'static'))
+      staticRed.push(r.id);
     const n = queuedPr(r.head_branch);
     prs.set(n, [...(prs.get(n) ?? []), outcome]);
   }
   const reEnqueued = [...prs]
     .filter(([, o]) => o.slice(0, -1).some((x) => x !== 'passed'))
     .map(([n]) => (Number.isNaN(n) ? 'branch without a PR number' : `#${n}`));
-  return { ...by, reEnqueued };
+  return { ...by, staticRed, reEnqueued };
 }
 
 /**

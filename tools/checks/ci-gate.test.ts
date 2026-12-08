@@ -33,11 +33,14 @@ function complete(): Report[] {
 
 /** Defaults: the merge queue's candidate run with every lane green (the merge verdict). */
 function gate(overrides: Record<string, unknown>): string[] {
+  // the static pair by event: a candidate runs `static-queue`, any other run `lint-and-typecheck`
+  const queue = (overrides.event ?? 'merge_group') === 'merge_group';
   return evaluateGate({
     event: 'merge_group',
     code: 'true',
     changeScope: 'success',
-    lint: 'success',
+    lint: queue ? 'skipped' : 'success',
+    staticQueue: queue ? 'success' : 'skipped',
     build: 'success',
     unit: 'success',
     e2e: 'success',
@@ -80,6 +83,7 @@ describe('CI gate reducer', () => {
   it('fails on lint failure regardless of classification', () => {
     expect(
       gate({
+        event: 'push',
         code: 'false',
         lint: 'failure',
         unit: 'skipped',
@@ -298,90 +302,140 @@ describe('CI gate reducer', () => {
   // Static stage gates the heavy lanes (ADR-0323 correction 2026-12-06): a
   // red or timed-out lint-and-typecheck leaves them skipped; the gate reads red.
   it('fails a run whose heavy lanes were withheld behind red static', () => {
-    const errors = gate({ lint: 'failure', ...heavySkipped });
+    const errors = gate({ event: 'push', lint: 'failure', ...heavySkipped });
     expect(errors).toHaveLength(2);
     expect(errors[0]).toContain('lint-and-typecheck');
     expect(errors[1]).toContain('static');
   });
 
   it('fails a run whose static stage timed out and withheld the heavy lanes', () => {
-    expect(gate({ lint: 'cancelled', ...heavySkipped }).length).toBeGreaterThan(0);
+    expect(gate({ event: 'push', lint: 'cancelled', ...heavySkipped }).length).toBeGreaterThan(0);
   });
 
   it('flags heavy lanes that ran despite red static', () => {
-    const errors = gate({ lint: 'failure' });
+    const errors = gate({ event: 'push', lint: 'failure' });
     expect(errors.filter((e: string) => e.includes("expected 'skipped'"))).toHaveLength(5);
   });
 
   it('names the static stage, not a rerun, when the classifier died behind red static', () => {
-    const errors = gate({ code: '', changeScope: 'failure', lint: 'failure', ...heavySkipped });
+    const errors = gate({
+      event: 'push',
+      code: '',
+      changeScope: 'failure',
+      lint: 'failure',
+      ...heavySkipped,
+    });
     const classifier = errors.find((e: string) => e.startsWith('change-scope'));
     expect(classifier).toContain('static');
     expect(classifier).not.toContain('rerun');
   });
 
+  // ADR-0323 correction 2026-12-07: a candidate's lanes do not wait for the static stage; it runs
+  // beside them as `static-queue`. Each event requires its own job of the pair; the other skipped.
+  it('fails a candidate whose static-queue is not green, its lanes ran: the static job named', () => {
+    for (const staticQueue of ['failure', 'cancelled', 'skipped', ''])
+      expect(gate({ staticQueue }), staticQueue).toEqual([
+        `static-queue concluded '${staticQueue}'; expected 'success'`,
+      ]);
+  });
+
+  it('fails a candidate that ran the PR static job, and a PR or push that ran static-queue', () => {
+    expect(gate({ lint: 'success' })).toEqual([
+      "lint-and-typecheck concluded 'success'; expected 'skipped'",
+    ]);
+    // every result but `skipped`: the exhaustive rows hold static-queue at its 3 classes
+    for (const event of ['pull_request', 'push', ''])
+      for (const staticQueue of ['success', 'failure', 'cancelled', '']) {
+        const errors = gate({ event, staticQueue });
+        expect(errors, `${event} ${staticQueue}`).toContain(
+          `static-queue concluded '${staticQueue}'; expected 'skipped'`,
+        );
+      }
+  });
+
+  it('fails a PR whose static stage was skipped: its lanes are withheld, never a go', () => {
+    const errors = gate({ event: 'pull_request', lint: 'skipped', unit: 'skipped' });
+    expect(errors[0]).toBe("lint-and-typecheck concluded 'skipped'; expected 'success'");
+    expect(errors).toContain(
+      'heavy lanes withheld behind non-green static stage — fix lint-and-typecheck and push',
+    );
+  });
+
   // Exhaustive: the gate is green only for the verdicts each event may rest on (ADR-0588).
-  // physical: ≈ 972 000 reducer calls, ≤ 7.1 s on EPYC 7763 (CI, 14 jobs since #631 with and
-  // without the yield; 2.8 s locally); Xeon 8370C 4.2 s and 9.0 s (run 47844410634, the sample
-  // max): margin 2.2×. A macrotask turn per 243 lane rows: a sync loop never lets the row's timer fire
-  // (Vitest arms it after the body's sync prefix), so the bound guards the loop's total, not one
-  // hanging reducer call.
-  it("is green only for its event's full lane set, a docs-only scope or a proven push", async () => {
-    const results = ['success', 'failure', 'cancelled', 'skipped', ''];
-    // The reducer reads a lane by equality with 'success'/'skipped': 'failure' and '' are
-    // 'cancelled''s class there (3^5 lane rows, not 5^5).
-    const laneResults = ['success', 'cancelled', 'skipped'];
-    const testIds = complete();
-    const lanes = ['unit', 'e2e', 'deploy', 'browserUnit', 'noCoi'] as const;
-    let greens = 0;
-    for (const event of ['pull_request', 'merge_group', 'push', ''])
-      for (const proof of ['', '7'])
-        for (const code of ['true', 'false', '', 'maybe'])
-          for (const changeScope of results)
-            for (const lint of results)
-              for (const build of results)
-                for (let n = 0; n < laneResults.length ** lanes.length; n++) {
-                  if (n === 0) await new Promise<void>((resolve) => setImmediate(resolve));
-                  const heavy = lanes.map(
-                    (_, i) =>
-                      laneResults[Math.floor(n / laneResults.length ** i) % laneResults.length],
-                  );
-                  const green =
-                    evaluateGate({
-                      event,
-                      code,
-                      changeScope,
-                      lint,
-                      build,
-                      ...Object.fromEntries(lanes.map((lane, i) => [lane, heavy[i]])),
-                      proof,
-                      testIds,
-                    }).length === 0;
-                  const [node, ...browser] = heavy;
-                  const all = (r: string) => heavy.every((x) => x === r);
-                  const lanesOk =
-                    code === 'true'
-                      ? proof
-                        ? event === 'push' && all('skipped')
-                        : event === 'pull_request'
-                          ? node === 'success' && browser.every((x) => x === 'skipped')
-                          : all('success')
-                      : code === 'false' && !proof && all('skipped');
-                  const allowed =
-                    changeScope === 'success' &&
-                    lint === 'success' &&
-                    build === 'success' &&
-                    lanesOk;
-                  if (green !== allowed) {
-                    throw new Error(
-                      `gate ${green ? 'green' : 'red'}: ${JSON.stringify({ event, proof, code, changeScope, lint, build, heavy })}`,
+  // physical: 972 000 reducer calls (one row before static-queue) ≤ 7.1 s on EPYC 7763 (CI, 14 jobs
+  // since #631 with and without the yield; 2.8 s locally); Xeon 8370C 4.2 s and 9.0 s (run
+  // 47844410634, the sample max: CI ≤ 3.2× local). Now one row per event × lint result, 145 800
+  // calls each: ≤ 2.7 s locally (a merge_group row, or an other event's with lint green: the rows
+  // that check the full test-id list), ≈ 8.6 s at 3.2×, margin ≥ 2.3× under 20 s. A macrotask turn
+  // per 243 lane rows: a sync loop never lets the row's timer fire (Vitest arms it after the body's
+  // sync prefix), so the bound guards the loop's total, not one hanging reducer call.
+  const results = ['success', 'failure', 'cancelled', 'skipped', ''];
+  // Greens — code true: the event's lane set (+ the proven push); code false: docs-only; only
+  // with the event's static pair: lint green (static-queue skipped), on merge_group the reverse.
+  for (const [event, greensOn] of [
+    ['pull_request', 2],
+    ['merge_group', 2],
+    ['push', 3],
+    ['', 2],
+  ] as const)
+    for (const lint of results)
+      it(`is green only for its event's full lane set, a docs-only scope or a proven push: '${event}', lint '${lint}'`, async () => {
+        const want = lint === (event === 'merge_group' ? 'skipped' : 'success') ? greensOn : 0;
+        // The reducer reads a lane, and static-queue, by equality with 'success'/'skipped':
+        // 'failure' and '' are 'cancelled''s class there (3^5 lane rows, not 5^5).
+        const laneResults = ['success', 'cancelled', 'skipped'];
+        const testIds = complete();
+        const lanes = ['unit', 'e2e', 'deploy', 'browserUnit', 'noCoi'] as const;
+        let greens = 0;
+        for (const proof of ['', '7'])
+          for (const code of ['true', 'false', '', 'maybe'])
+            for (const changeScope of results)
+              for (const staticQueue of laneResults)
+                for (const build of results)
+                  for (let n = 0; n < laneResults.length ** lanes.length; n++) {
+                    if (n === 0) await new Promise<void>((resolve) => setImmediate(resolve));
+                    const heavy = lanes.map(
+                      (_, i) =>
+                        laneResults[Math.floor(n / laneResults.length ** i) % laneResults.length],
                     );
+                    const green =
+                      evaluateGate({
+                        event,
+                        code,
+                        changeScope,
+                        lint,
+                        staticQueue,
+                        build,
+                        ...Object.fromEntries(lanes.map((lane, i) => [lane, heavy[i]])),
+                        proof,
+                        testIds,
+                      }).length === 0;
+                    const [node, ...browser] = heavy;
+                    const all = (r: string) => heavy.every((x) => x === r);
+                    const lanesOk =
+                      code === 'true'
+                        ? proof
+                          ? event === 'push' && all('skipped')
+                          : event === 'pull_request'
+                            ? node === 'success' && browser.every((x) => x === 'skipped')
+                            : all('success')
+                        : code === 'false' && !proof && all('skipped');
+                    const allowed =
+                      changeScope === 'success' &&
+                      (event === 'merge_group'
+                        ? lint === 'skipped' && staticQueue === 'success'
+                        : lint === 'success' && staticQueue === 'skipped') &&
+                      build === 'success' &&
+                      lanesOk;
+                    if (green !== allowed) {
+                      throw new Error(
+                        `gate ${green ? 'green' : 'red'}: ${JSON.stringify({ event, proof, code, changeScope, lint, staticQueue, build, heavy })}`,
+                      );
+                    }
+                    if (green) greens++;
                   }
-                  if (green) greens++;
-                }
-    // code true: PR, merge_group, push, unknown event + the proven push; code false: four events
-    expect(greens).toBe(9);
-  }, 20_000);
+        expect(greens).toBe(want);
+      }, 20_000);
 
   // Build job (ADR-0323 correction 2026-12-06b): heavy lanes do not wait on it; the deploy
   // lane consumes its playground-dist and does. Red, cancelled or absent build → red gate.

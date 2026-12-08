@@ -170,11 +170,14 @@ export function loopGapNotes(reports) {
 
 /**
  * Jobs a `merge_group` run must have concluded for its proof of a push to main (ci-change-scope.mjs
- * `queueProof`): `light` success; `heavy` all success, or all skipped (a docs-only candidate).
+ * `queueProof`): `light` success; `skipped` skipped; `heavy` all success, or all skipped (a
+ * docs-only candidate).
  * The gate job's `needs` minus change-scope (ci-change-scope.test.ts pins it).
  */
 export const QUEUE_PROOF_JOBS = {
-  light: ['lint-and-typecheck', 'build', 'CI gate'],
+  light: ['static-queue', 'build', 'CI gate'],
+  // the PR-run static job: a candidate runs `static-queue` instead (ADR-0323 correction 2026-12-07)
+  skipped: ['lint-and-typecheck'],
   heavy: [
     'unit-and-conformance',
     'e2e-chromium',
@@ -200,6 +203,7 @@ export function evaluateGate({
   code,
   changeScope,
   lint,
+  staticQueue,
   build,
   unit,
   e2e,
@@ -213,7 +217,14 @@ export function evaluateGate({
   const require = (name, actual, expected) => {
     if (actual !== expected) errors.push(`${name} concluded '${actual}'; expected '${expected}'`);
   };
-  require('lint-and-typecheck', lint, 'success');
+  // The static stage: `lint-and-typecheck`, which the lanes wait for; on a merge_group candidate
+  // `static-queue` runs it beside the lanes instead (ADR-0323 correction 2026-12-07). The other
+  // job of the pair must be skipped: one that ran, or a skipped/cancelled required one, is red.
+  const queue = event === 'merge_group';
+  require('lint-and-typecheck', lint, queue ? 'skipped' : 'success');
+  require('static-queue', staticQueue, queue ? 'success' : 'skipped');
+  // the lanes' own `if`: a static stage they wait for withholds them when not green
+  const waited = queue ? 'success' : lint;
   require('build', build, 'success');
   const pr = event === 'pull_request';
 
@@ -227,7 +238,7 @@ export function evaluateGate({
     errors.push(`change-scope emitted invalid code='${code}'`);
   } else {
     const next =
-      lint !== 'success'
+      waited !== 'success'
         ? 'heavy lanes withheld behind the static stage — fix it and push'
         : "heavy suite fails open; a red your diff doesn't explain → docs/process/rules/flake-incidents.md";
     errors.push(`change-scope concluded '${changeScope}' before classifying; ${next}`);
@@ -244,7 +255,7 @@ export function evaluateGate({
     );
   else if (proof) heavyExpected = 'skipped';
 
-  if (lint !== 'success' && heavyExpected === 'success') {
+  if (waited !== 'success' && heavyExpected === 'success') {
     heavyExpected = 'skipped';
     errors.push(
       'heavy lanes withheld behind non-green static stage — fix lint-and-typecheck and push',
@@ -289,6 +300,7 @@ function main() {
     code: process.env.CODE ?? '',
     changeScope: process.env.CHANGE_SCOPE_RESULT ?? '',
     lint: process.env.LINT_RESULT ?? '',
+    staticQueue: process.env.STATIC_QUEUE_RESULT ?? '',
     build: process.env.BUILD_RESULT ?? '',
     unit: process.env.UNIT_RESULT ?? '',
     e2e: process.env.E2E_RESULT ?? '',

@@ -7,7 +7,7 @@ import { GATE_JOB, RED, gatingLane, isTestLane, reportLane } from './lanes.mjs';
 /**
  * @typedef {import('./source.mjs').Run} Run
  * @typedef {import('./source.mjs').Job} Job
- * @typedef {Job & { lane: string, test: boolean, browser: boolean, hours: number, duplicate: boolean, red: boolean }} JobX
+ * @typedef {Job & { lane: string, test: boolean, browser: boolean, hours: number, duplicate: boolean, failed: boolean, red: boolean }} JobX
  * @typedef {{ n: number, jobs: JobX[], gate: string | null }} Attempt
  * @typedef {Run & {
  *   gating: boolean, attempts: Attempt[], jobs: JobX[], heavy: boolean, nodeOnly: boolean,
@@ -165,8 +165,9 @@ export async function loadModel(source, from, to) {
               ) / 3.6e6
             : 0;
         const test = gatingWorkflow && isTestLane(lane) && ran;
-        const red =
-          test && (RED.has(String(j.conclusion)) || (j.conclusion === 'cancelled' && gateRan));
+        // concluded red by itself: failed, timed out, or `cancelled` in a run whose gate concluded
+        const failed = RED.has(String(j.conclusion)) || (j.conclusion === 'cancelled' && gateRan);
+        const red = test && failed;
         xs.push({
           ...j,
           lane: reportLane(run.workflow, j.name, gatingWorkflow),
@@ -174,6 +175,7 @@ export async function loadModel(source, from, to) {
           browser: test && lane === 'browser',
           hours,
           duplicate,
+          failed,
           red,
         });
       }

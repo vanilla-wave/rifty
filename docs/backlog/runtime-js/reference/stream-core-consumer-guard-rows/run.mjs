@@ -142,7 +142,7 @@ async function runProgram(host, id) {
         'test',
         '--config',
         'playwright.browser-unit.config.ts',
-        'tests/browser-unit/streams-scenario.spec.ts',
+        'tests/browser-unit/streams-scenario-consumers.spec.ts',
         '-g',
         `unit 8b.*${id} `,
         '--reporter=line',

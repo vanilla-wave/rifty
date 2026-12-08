@@ -676,13 +676,15 @@ describe('merge queue (ADR-0588)', () => {
     );
     w.logs.set((w.jobs.get(pr.id) as Job[])[2].id, ` FAIL |node| ${X}\n`);
     const passed = w.add({ ...Q(1), head_sha: 'p3' }, ciJobs(100));
-    // #2: a red whose log is gone (unclassified: non-PR); #3: no gate concluded (timeout, dequeue)
+    // #2: a red whose log is gone (unclassified: non-PR); #3: no gate concluded (timeout, dequeue),
+    // its static stage cut mid-run: no static red
     const nonPr = w.add(
       { ...Q(2), head_sha: 'p2', conclusion: 'failure' },
       ciJobs(200, { 'browser-unit-chromium (suite)': 'failure', 'CI gate': 'failure' }),
     );
     const none = w.add({ ...Q(3), head_sha: 'p4', conclusion: 'cancelled' }, [
       job('Change scope', 300, 1, 'success'),
+      job('static-queue', 302, 2, 'cancelled'),
       job('browser-unit-chromium (suite)', 301, 3, 'cancelled'),
       job('CI gate', 304, 0, 'cancelled', 1, false),
     ]);
@@ -691,16 +693,29 @@ describe('merge queue (ADR-0588)', () => {
       { ...Q(4), head_sha: 'p2', conclusion: 'failure' },
       ciJobs(400, { 'lint-and-typecheck': 'failure', 'CI gate': 'failure' }),
     );
+    // #5: since D a candidate's static stage is `static-queue`, beside lanes that went green
+    const queued = w.add({ ...Q(5), head_sha: 'p5', conclusion: 'failure' }, [
+      ...ciJobs(500, { 'lint-and-typecheck': 'skipped', 'CI gate': 'failure' }),
+      job('static-queue', 501, 5, 'failure'),
+    ]);
+    // #6: static-queue red, then the candidate dequeued while its lanes ran: no verdict, static red
+    const cut = w.add({ ...Q(6), head_sha: 'p6', conclusion: 'cancelled' }, [
+      job('Change scope', 600, 1, 'success'),
+      job('static-queue', 601, 2, 'failure'),
+      job('browser-unit-chromium (suite)', 602, 3, 'cancelled'),
+      job('CI gate', 605, 0, 'cancelled', 1, false),
+    ]);
     const r = await report(w);
     expect(r.queue).toEqual({
       passed: [passed.id],
-      pr: [pr.id, lint.id],
+      pr: [pr.id, lint.id, queued.id],
       nonPr: [nonPr.id],
-      none: [none.id],
+      none: [none.id, cut.id],
+      staticRed: [lint.id, queued.id, cut.id],
       reEnqueued: ['#1'],
     });
     expect(render(r, { fingerprint: 'f' })).toContain(
-      `Merge queue: 5 candidates (merge_group runs); passed 1; ejected — PR-caused 2 (runs ${pr.id} ${lint.id}), non-PR 1 (runs ${nonPr.id}), no verdict (timeout, dequeue, cancel) 1 (runs ${none.id}); re-enqueued after an ejection: #1`,
+      `Merge queue: 7 candidates (merge_group runs); passed 1; ejected — PR-caused 3 (runs ${pr.id} ${lint.id} ${queued.id}), non-PR 1 (runs ${nonPr.id}), no verdict (timeout, dequeue, cancel) 2 (runs ${none.id} ${cut.id}); static stage red 3 (runs ${lint.id} ${queued.id} ${cut.id}) (revisit lanes beside it at 2 a week: ADR-0323 2026-12-07); re-enqueued after an ejection: #1`,
     );
   });
 });

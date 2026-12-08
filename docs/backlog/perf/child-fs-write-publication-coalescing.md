@@ -26,6 +26,16 @@ deflates the measured 2.1 s stat-latency term. Repro: instrument
 Distinct from `fs-rpc-chunk-perf` (>256 KiB O(N²) + base64 inflation) — same
 file family, different term; binary write bodies (ADR-0366 envelope) compose.
 
+2026-12-07 (ci-throughput-5x, `t3/candidate-lanes-early`): a kernel child `node` in the COI
+Workbench (cwd `/tmp/s<id>`, browser-unit row m4-readstream, local Chromium, timestamps added for
+the probe only) writes `fs.writeFileSync(f, Buffer.alloc(16 MiB))` = 64 chunks in 65.9 s (new
+file) and 43.8 s (overwrite), ≈ 0.7–1.0 s per chunk; `fs.read(fd)` over the same 16 MiB 0.35 s;
+a terminal `node` (in-realm) `writeFileSync` of 16 MiB 389–652 ms (`runtime-js/fs-fd-write-by-range`).
+In CI (job 146742089007, EPYC 7763) the row took 102 s vs 11–15 s for its siblings; that excess is
+attributed to these writes (not timed in CI). Not split: per-chunk publication (this item,
+`perf/workbench-guest-write-cost-grows-with-project`) vs the `writeChunk` prev+concat append
+(`fs-fd-write-by-range`).
+
 ## Challenge
 
 challenge: 2026-08-27 — 7 problems

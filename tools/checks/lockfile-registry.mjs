@@ -5,7 +5,8 @@
  * Threat model: locks written by package managers, not a hand-crafted bypass — a further
  * "hand-written form no manager writes passes" finding is one more declared limit below.
  * Runs in `pnpm pr:check` (not a SOURCE_LANE: docs-only trees keep it) and CI
- * `lint-and-typecheck` (unconditional job: docs-only PRs too; PR #443 leaked under docs/).
+ * static stage (`lint-and-typecheck`, `static-queue` on a candidate: every event, docs-only PRs
+ * too; PR #443 leaked under docs/).
  * Scope: tracked paths only (`git ls-files --cached`, staged included, never a disk walk) —
  * untracked agent junk would make local red while CI is green. Regular files only.
  * Lock carriers — one rule, by content form, never a path list:

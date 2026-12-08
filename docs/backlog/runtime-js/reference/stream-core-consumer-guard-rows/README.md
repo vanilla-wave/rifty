@@ -113,7 +113,7 @@ limit; an in-realm case that needs more than the 1 s cap has no declared bound,
 `toolchain-build/parity-in-realm-drain-cap-no-declared-bound`) — and `g-gzip-alone`, whose outcome races in-process. C1's same-realm `node` child has in-process
 rows only: `g-child-release` guards its pipe release; its stdio rows (`g-child-stdio`) run nowhere today. ISO
 `packages/isolate-host/tests/streams-scenario.test.ts`; WB/SDK the carrier specs
-`tests/{browser-unit,no-coi}/streams-scenario.spec.ts`; C6 rows in
+`tests/browser-unit/streams-scenario-consumers.spec.ts`, `tests/no-coi/streams-scenario.spec.ts`; C6 rows in
 `tests/browser-unit/file-stdout.spec.ts` (its witness file, its oracle with a real redirected fd).
 Every program runs on ISO, WB and SDK (a host gap prints its loud throw: pinned).
 

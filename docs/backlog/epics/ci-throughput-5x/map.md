@@ -108,6 +108,17 @@ In flight (one PR each):
     (`toolchain-build/ci-test-jobs-no-timeout`). Est. 7763 ≈ 1217 → ~1005 s; next last:
     browser-unit (streams-scenario 772 s, one file). → I3
 
+23. `t3/candidate-lanes-early` — after 22, candidate ≈ 16.8 min: lanes still start after the static
+    stage, which the candidate's PR already passed (0 static reds of 45 candidates). Fix: on
+    `merge_group` the static steps run as `static-queue` beside the lanes (one anchor definition),
+    `CI gate` requires the job its event runs; trade-off: a static red ejects at ≈ 14.6 min, not
+    ≈ 2.5 — `pnpm ci:report` counts them, revisit at 2 a week (ADR-0323 2026-12-07). streams-scenario
+    split into 3 files by row family (same 37 ids): after #644 it is 638–751 s on 9V74 vs
+    node-file-parity 606–632 s (5 candidates 47934397538…47947592442), so the browser-unit floor
+    moves to node-file-parity. After #645 (candidate 47966679294, 15.9 min: lint ends 116 s, packed
+    547 s, last browser-unit (2) with streams 704 s): ≈ 106 s + ≈ 50–120 s → est. ≈ 12.7–13.7 min;
+    next floor: browser-unit's total (≈ 648 s / shard) and no-coi (1). → I3
+
 Next, in order (each its own item when started):
 
 8. **Acceptance carrier** (README §FIT 5 first unit: precedes every unit not yet in
