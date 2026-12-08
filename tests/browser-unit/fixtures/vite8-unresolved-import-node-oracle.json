@@ -1,8 +1,8 @@
 {
   "environment": {
     "node": "v24.16.0",
-    "vite": "8.4.1",
-    "rolldown": "1.3.4"
+    "vite": "8.0.16",
+    "rolldown": "1.0.3"
   },
   "fixture": {
     "moduleCount": 256,

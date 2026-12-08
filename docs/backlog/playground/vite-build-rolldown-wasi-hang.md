@@ -107,12 +107,12 @@ Open, one line each:
 - rifty's one stack differs from Node's four: rifty's trap may be rifty-caused; its panic line
   (lost to `runtime-wasi/node-wasi-stdio-fd-routing`) would name it.
 
-Done 2026-12-08 (PR #671): containment (#565), Workbench lifecycle and the ordinary-project base-`./`
-row run `tests/registry-locks/bu-vite-8.4.1` (binding 1.3.4, pthread parker); a red there that prints
-`sent an error!` = the trap remains. Still on binding 1.0.3, because they prove the product default
-(`DEFAULT_VITE8_VERSION` 8.0.16): the Vite-helper base-`./` row (`bu-vite8`) and the vite8 instant
-template rows (`vite-cli-upstream-bytes`, `project-location`). Next: move the default (seed, baked
-vite8 snapshot) to binding ≥ 1.3.4; then those rows follow and `bu-vite8` retires.
+Not done (PR #671, 2026-12-08): moving the gate to binding 1.3.4 closes #565, but on 1.3.4 a kernel
+worker can outlive `vite build` (containment ×5 locally: 3 red at its worker-quiescence check, load
+~25; probe: 3 of 15 still alive at 20–60 s; `backlog/kernel/vite-build-kernel-worker-outlives-exit`). So containment, Workbench lifecycle and the
+Vite-helper base-`./` row stay on `bu-vite8` (binding 1.0.3; the last also proves the product default
+`DEFAULT_VITE8_VERSION` 8.0.16); only the ordinary-project base-`./` row runs `bu-vite-8.4.1`. Path:
+fix that leak, move containment to 8.4.1 (closes #565), then the default (seed, baked vite8 snapshot).
 
 ## The trap named (2026-12-07/08)
 
@@ -125,7 +125,8 @@ supported on this platform`, then `worker (tid = 45) sent an error! unreachable`
   `sched_yield`), and any `Condvar::wait`, panics. 0.10.0 (2026-10-21) routes `target_os = "wasi"` to the
   pthread parker. Parker per binding (`strings` of the `.wasm`): ≤ 1.2.15 (incl. 1.0.3 = Vite 8.0.16)
   only 0.9.12 `wasm.rs`; 1.2.16–1.3.3 (Vite ≤ 8.4.0) both; 1.3.4 (Vite 8.4.1), 1.4.0 only 0.10.0 `unix.rs`.
-  Fix = binding ≥ 1.3.4 (Vite 8.4.1; 8.4.0 freshly resolved: its `rolldown ~1.3.2` reaches 1.3.4).
+  Fix = binding ≥ 1.3.4 (Vite 8.4.1; 8.4.0 freshly resolved: its `rolldown ~1.3.2` reaches 1.3.4); for
+  the gate it waits on `backlog/kernel/vite-build-kernel-worker-outlives-exit`.
 - Not rifty's `sched_yield` (local, i5-13600KF ×20, WSL2, load 1–8, one process): under rifty the
   rolldown threads call it 0–2 times per build, never 7 in a row (25 builds); under Node about 35 per
   build, 57 spin exhaustions in 30 builds, none panics. Node with only `sched_yield` made rifty's `() => 0`:
@@ -135,7 +136,7 @@ supported on this platform`, then `worker (tid = 45) sent an error! unreachable`
   `poll_oneoff` never called under either. Node with rifty's median put after each such call: 0 in 100;
   with the p99: 0 in 100; p99 + no-op yield: 0 in 100.
 - Open (the item stays for it): what makes rifty reach a park (about 1 in 45 CI builds; 0 in ~225 local
-  rifty builds) — a scheduling difference other WASI guests may meet. The gate no longer exercises it.
+  rifty builds) — a scheduling difference other WASI guests may meet. The gate still meets it (containment on 1.0.3).
 
 Upstream: fixed in binding 1.3.4; a draft for the older lines lives outside the repo, not posted.
 
