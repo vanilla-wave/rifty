@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import hostProcess from 'node:process';
 import { parentPort, workerData } from 'node:worker_threads';
 import { dispatchToPort, listPorts, onRegistryChange, serveCrossRealmPreview } from '@riftydev/net';
@@ -51,16 +52,13 @@ import type {
   PhysicalStdioDeliveryFault,
 } from './run-in-rifty.ts';
 
-// #665: this thread can be ended mid-load. A preload (tsx) imports CommonJS from ESM at every boot,
-// and Node 24.14–24.18 abort when that parse is interrupted: the runner starts this entry as its
-// bundle with no execArgv (`kernel-worker-bundle.ts`). A thread also runs NODE_OPTIONS' preloads.
-const nodeOptions = hostProcess.env.NODE_OPTIONS ?? '';
-if (
-  hostProcess.execArgv.length > 0 ||
-  /(?:^|\s)(?:--import|--require|-r|--(?:experimental-)?loader)(?:[=\s]|$)/.test(nodeOptions)
-) {
+// #665: this thread can be ended mid-load, and Node 24.14–24.18 abort when that interrupts a parse
+// of CommonJS imported from ESM. The bundle inlines all of its CommonJS, so Node has loaded none
+// here; any is a preload's (tsx: esbuild's, whether from execArgv or NODE_OPTIONS).
+const loadedCommonJs = Object.keys(createRequire(`${hostProcess.cwd()}/`).cache);
+if (loadedCommonJs.length > 0) {
   throw new Error(
-    `kernel worker: started with a preload (execArgv ${JSON.stringify(hostProcess.execArgv)}, NODE_OPTIONS ${JSON.stringify(nodeOptions)}); it runs as its bundle with none (kernel-worker-bundle.ts, #665)`,
+    `kernel worker: CommonJS loaded before its top level (${loadedCommonJs.length}, first ${loadedCommonJs[0]}): a preload ran; the runner starts this entry as its bundle with none (kernel-worker-bundle.ts, #665)`,
   );
 }
 

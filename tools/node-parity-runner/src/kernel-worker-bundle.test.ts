@@ -24,9 +24,9 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 const NOT_INIT = 'worker-env kernel adapter expected one init message';
 
-/** The entry's refusal of a preload. */
-const preloadRefused = (execArgv: readonly string[], nodeOptions: string): string =>
-  `kernel worker: started with a preload (execArgv ${JSON.stringify(execArgv)}, NODE_OPTIONS ${JSON.stringify(nodeOptions)}); it runs as its bundle with none (kernel-worker-bundle.ts, #665)`;
+/** The entry's refusal of CommonJS a preload loaded. */
+const PRELOAD_REFUSED =
+  /^kernel worker: CommonJS loaded before its top level \(\d+, first .+\): a preload ran; the runner starts this entry as its bundle with none \(kernel-worker-bundle\.ts, #665\)$/;
 
 /**
  * Boots `url` with `execArgv` (and `NODE_OPTIONS`, when given), then sends it a message that is not `init`: the kernel entry's only
@@ -61,7 +61,7 @@ const esbuildCjsFromEsm = (log: string): boolean =>
 describe('kernel Worker bundle (#665)', () => {
   // A full bundle build plus two Worker boots, one through tsx: 10.9 s locally at load ~6.
   it(
-    'the bundle boots as the runner starts it, refusing no CommonJS; the entry refuses a preload (execArgv, NODE_OPTIONS)',
+    'the bundle boots as the runner starts it, refusing no CommonJS; the entry refuses a preload (execArgv, quoted NODE_OPTIONS)',
     {
       timeout: 30_000,
     },
@@ -72,19 +72,20 @@ describe('kernel Worker bundle (#665)', () => {
       expect(await bootError(bundle, [])).toBe(NOT_INIT);
 
       // The launch before #665: tsx's preload imports esbuild's CommonJS from ESM (where cjs_lexer
-      // ran), and the entry then refuses to run with any execArgv.
+      // ran), and the entry then refuses the CommonJS it finds loaded.
       const tsxLog = join(dir, 'tsx.loads');
       const recorder = new URL(`record-loads.mjs?log=${encodeURIComponent(tsxLog)}`, fixtures);
       const source = new URL('./worker-env-kernel-worker.ts', import.meta.url);
       const execArgv = ['--import', recorder.href, '--import', 'tsx'];
-      expect(await bootError(source, execArgv)).toBe(preloadRefused(execArgv, ''));
+      expect(await bootError(source, execArgv)).toMatch(PRELOAD_REFUSED);
       expect(esbuildCjsFromEsm(tsxLog)).toBe(true);
 
-      // The same preload through NODE_OPTIONS reaches the bundle started with `execArgv: []`.
+      // The same preload through NODE_OPTIONS (quoted, as Node allows) reaches the bundle started
+      // with `execArgv: []`.
       const envLog = join(dir, 'node-options.loads');
       const envRecorder = new URL(`record-loads.mjs?log=${encodeURIComponent(envLog)}`, fixtures);
-      const nodeOptions = `--import=${envRecorder.href} --import=tsx`;
-      expect(await bootError(bundle, [], nodeOptions)).toBe(preloadRefused([], nodeOptions));
+      const nodeOptions = `"--import=${envRecorder.href}" "--import=tsx"`;
+      expect(await bootError(bundle, [], nodeOptions)).toMatch(PRELOAD_REFUSED);
       expect(esbuildCjsFromEsm(envLog)).toBe(true);
     },
   );
