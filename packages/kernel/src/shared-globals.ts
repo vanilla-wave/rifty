@@ -87,6 +87,8 @@ export interface KernelProcessSpec {
    * blocks this thread until then, so Node's `exit()` returns to nothing queued. Absent: an
    * in-process host, the caller unwinds. Not called once `hasSpawnedWorker()`: the caller unwinds
    * (a nested Worker's queued termination notice would be dropped, keeping its thread: ADR-0548).
+   * Present: this realm ends with the process, so its exit may leave nested Workers to that end
+   * ({@link markRealmExiting}).
    */
   readonly awaitTermination?: () => never;
 }
@@ -105,6 +107,7 @@ export const KERNEL_SYNC_BINARY_CALL_KEY = '__riftyKernelSyncBinaryCall' as cons
 export const KERNEL_PROCESS_SPEC_KEY = '__riftyProcessSpec__' as const;
 export const KERNEL_ENTRY_BOOTSTRAP_KEY = '__riftyKernelEntryBootstrap__' as const;
 export const KERNEL_SPAWNED_WORKER_KEY = '__riftySpawnedWorker__' as const;
+export const KERNEL_REALM_EXIT_KEY = '__riftyRealmExit__' as const;
 interface GlobalWithKernelHooks {
   [KERNEL_SYNC_CALL_KEY]?: KernelSyncCall;
   [KERNEL_SYNC_BINARY_CALL_KEY]?: KernelSyncBinaryCall;
@@ -249,4 +252,58 @@ export function markWorkerSpawned(): void {
  */
 export function hasSpawnedWorker(): boolean {
   return (globalThis as Record<string, unknown>)[KERNEL_SPAWNED_WORKER_KEY] === true;
+}
+
+interface RealmExit {
+  readonly exiting: () => boolean;
+  readonly mark: (exiting: boolean) => void;
+  readonly defer: (terminate: () => void) => void;
+}
+
+/**
+ * Realm-wide, like {@link hasSpawnedWorker}: the process this realm ends with is exiting. A Worker
+ * ended meanwhile is released to the realm's end, not terminated: its termination notice would be
+ * queued when the realm begins shutdown and dropped, keeping the realm's thread (ADR-0548
+ * Correction 2026-12-09). An exit called off terminates the Workers it released.
+ */
+function realmExit(): RealmExit {
+  const existing = (globalThis as Record<string, unknown>)[KERNEL_REALM_EXIT_KEY];
+  if (existing !== undefined) return existing as RealmExit;
+  let exiting = false;
+  const released: (() => void)[] = [];
+  const created: RealmExit = Object.freeze({
+    exiting: () => exiting,
+    mark: (value: boolean) => {
+      exiting = value;
+      if (!value) for (const terminate of released.splice(0)) terminate();
+    },
+    defer: (terminate: () => void) => {
+      released.push(terminate);
+    },
+  });
+  Reflect.defineProperty(globalThis, KERNEL_REALM_EXIT_KEY, {
+    value: created,
+    writable: false,
+    configurable: false,
+    enumerable: false,
+  });
+  return created;
+}
+
+/**
+ * Only a process whose realm its parent ends after its exit (`awaitTermination`) calls this:
+ * `true` when its end begins, `false` when that end is called off (a throwing `'exit'` listener,
+ * a canceled fatal report).
+ */
+export function markRealmExiting(exiting: boolean): void {
+  realmExit().mark(exiting);
+}
+
+/** {@link markRealmExiting} holds: release, and terminate only if the exit is called off. */
+export function releaseIfRealmExiting(release: () => void, terminate: () => void): boolean {
+  const exit = realmExit();
+  if (!exit.exiting()) return false;
+  release();
+  exit.defer(terminate);
+  return true;
 }

@@ -135,7 +135,7 @@ export interface SpawnWorkerResult {
    * opaque exit 1 (backlog/kernel/worker-global-error-to-stderr).
    */
   onUncaughtError(cb: (message: string, outputSealedByChild: boolean) => void): () => void;
-  /** Forcibly terminate the worker. Idempotent. */
+  /** Forcibly terminate the worker, also one released before. Idempotent. */
   terminate(): void;
   /**
    * Retire every rifty channel but leave the thread to the ending creator
@@ -165,6 +165,7 @@ export function spawnKernelWorker(
   const { pid, ppid } = identity;
 
   let terminated = false;
+  let released = false;
   let inputBinding: ReturnType<typeof registerWorkerInput> | undefined;
   let ring: SabRing | null = null;
   let worker: WorkerLike | null = null;
@@ -200,8 +201,20 @@ export function spawnKernelWorker(
    * AFTER the final dispatch so waiters still receive their event.
    */
   function tearDownWorker(release = false): void {
-    if (terminated) return;
+    if (terminated) {
+      // Released by an exit the process then called off: the thread still ends (ADR-0548 Correction).
+      if (!release && released) {
+        released = false;
+        try {
+          worker?.terminate();
+        } catch {
+          /* the realm may already be gone */
+        }
+      }
+      return;
+    }
     terminated = true;
+    released = release;
     try {
       inputBinding?.dispose();
     } catch {

@@ -19,6 +19,7 @@ import {
   decodeIpcFrame,
   globalProcessManager,
   hasSpawnedWorker,
+  markRealmExiting,
 } from '@riftydev/kernel';
 import { NotImplementedError, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
 import { requireModuleEnabled } from '../internal/esm-loader.ts';
@@ -338,6 +339,10 @@ export class NodeProcess extends EventEmitter {
       if (this.#selfExitRequested && park !== null) park();
     },
     hasExitControl: () => this.#ipcPort !== null,
+    // A Worker its parent ends after this exit: Workers ended meanwhile go with it (ADR-0548).
+    exitingChanged: (exiting) => {
+      if (this.#awaitTermination !== null) markRealmExiting(exiting);
+    },
     fatalToParent: () =>
       this.#workerThread && !this.#controlClosed && this.#ipcPort !== null
         ? (error) =>

@@ -88,6 +88,8 @@ export interface NodeProcessExitHost {
   hasExitControl(): boolean;
   /** A worker thread's: posts its fatal error to the parent's `'error'` (Node prints nothing). */
   fatalToParent?(): ((error: unknown) => void) | null;
+  /** `exiting` changed: an end began, or one was called off. */
+  exitingChanged?(exiting: boolean): void;
 }
 
 /**
@@ -146,6 +148,12 @@ export class NodeProcessExit {
     return this.#exiting;
   }
 
+  #setExiting(exiting: boolean): void {
+    if (this.#exiting === exiting) return;
+    this.#exiting = exiting;
+    this.#host.exitingChanged?.(exiting);
+  }
+
   get fatalStatus(): number | null {
     return this.#fatalExitCode === null ? null : (this.#fatalExitCode.value ?? 1);
   }
@@ -178,7 +186,7 @@ export class NodeProcessExit {
   exit(hasCode: boolean, code: unknown): never {
     if (hasCode) this.#host.writeExitCode(code);
     const wasExiting = this.#exiting;
-    this.#exiting = true;
+    this.#setExiting(true);
     if (this.#claimNodeExiting()) {
       // Node's pool has finished what was submitted before its 'exit' listeners run.
       completeSubmittedIo();
@@ -187,7 +195,7 @@ export class NodeProcessExit {
       } catch (error) {
         // Unless the listener ended it otherwise (a nested `exit()`, a fatal it reported).
         if (this.#terminal === null && this.#fatalExitCode === null) {
-          this.#exiting = wasExiting;
+          this.#setExiting(wasExiting);
           this.#exitThrew = { error };
         }
         throw error;
@@ -199,7 +207,7 @@ export class NodeProcessExit {
   beginNatural(): void {
     this.#nodeExiting = true;
     if (this.#exiting) return;
-    this.#exiting = true;
+    this.#setExiting(true);
     completeSubmittedIo();
     this.#host.process.emit('exit', this.#host.readExitCode() ?? 0);
     completeSubmittedIo();
@@ -216,7 +224,7 @@ export class NodeProcessExit {
     // The first one's: Node's process is gone before a second uncaught error.
     if (this.#fatalExitCode !== null || this.#terminal !== null) return;
     this.#fatalFor = { error, exiting: this.#exiting, open: [], stands: null };
-    this.#exiting = true;
+    this.#setExiting(true);
     let claimed = false;
     try {
       claimed = this.#claimNodeExiting();
@@ -270,7 +278,7 @@ export class NodeProcessExit {
     for (let i = 0; i < fatal.open.length; i++) if (!fatal.open[i]?.()) fatal.stands = true;
     fatal.open = [];
     if (fatal.stands || this.#terminal !== null) return;
-    this.#exiting = fatal.exiting;
+    this.#setExiting(fatal.exiting);
     this.#fatalExitCode = null;
     this.#fatalFor = null;
   }
@@ -278,7 +286,7 @@ export class NodeProcessExit {
   takeExitSignal(value: unknown): void {
     const threw = this.#exitThrew;
     this.#exitThrew = null;
-    if (threw !== null && primordials.ObjectIs(threw.error, value)) this.#exiting = true;
+    if (threw !== null && primordials.ObjectIs(threw.error, value)) this.#setExiting(true);
   }
 
   afterReport(report: () => void): number {
@@ -297,14 +305,14 @@ export class NodeProcessExit {
     const toParent = this.#host.fatalToParent?.() ?? null;
     if (toParent === null) this.#host.writeStderr(fatalReportText(error));
     else toParent(error);
-    this.#exiting = true;
+    this.#setExiting(true);
     return this.#terminate(toParent === null ? 7 : 1, { cause: error });
   }
 
   /** A fresh in-process invocation on a reused process (no-COI, test harness). */
   reset(): void {
     this.#host.writeExitCode(undefined);
-    this.#exiting = false;
+    this.#setExiting(false);
     this.#nodeExiting = false;
     this.#terminal = null;
     this.#fatalExitCode = null;
