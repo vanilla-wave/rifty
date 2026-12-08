@@ -141,3 +141,5 @@ epic.
 ## Corrections (active)
 
 2026-09-12 — ADR-0425: Replica mode replaces per-file admission/cache/fences with one batched execution mode; logical ordering, ledger and full reporting/settle contracts remain.
+
+2026-12-08 — the ≥2.5x proof leaves the blocking gate; the user, answering #659's open question: «перенести не против». Where Context and the dir-handle-cache decision say epic I3 demands ≥2.5x in the headless browser-unit lane, read: the drain is about 3.2x (3.07–3.38 on 11 CI candidates, #650) the same-run serial baseline on the nightly (`RIFTY_NIGHTLY`), watched, asserted ≥ 2.5 × 1.05 net of the baseline's measured flush overhead; the gate proves the drain parallel by counts — observed OPFS calls as the manifest implies, peak 16 in flight — with the byte-exact tree, on a 3 352-file slice (`tests/browser-unit/opfs-parallel-drain.spec.ts`).
