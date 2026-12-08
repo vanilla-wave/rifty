@@ -145,7 +145,7 @@ describe('install: the node-entry check runs on the extracted twin, before any t
       baseUrl: 'https://upstream-fixture.test',
       fetch: async (input) => {
         const path = new URL(input).pathname;
-        if (path === '/lightningcss-wasm-1.33.0.tgz') return new Response(bytes);
+        if (path === '/lightningcss-wasm-1.33.0.tgz') return new Response(new Uint8Array(bytes));
         if (path !== '/lightningcss-wasm') throw new Error(`Unexpected registry request ${path}`);
         return Response.json({
           name: 'lightningcss-wasm',
