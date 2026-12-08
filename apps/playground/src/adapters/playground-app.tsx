@@ -86,6 +86,7 @@ import {
 import { rebindAfterPlaygroundTransitionFailure } from './playground-app-transition-recovery.ts';
 import { createPlaygroundAppWorkbenchOwnership } from './playground-app-workbench-ownership.ts';
 import { catalogIndex } from './playground-catalog-view.ts';
+import { ChatPanelSlot } from './playground-chat-slot.tsx';
 import { createDelayedCatalogDelete } from './playground-delete-policy.ts';
 import { bindPlaygroundEditorOwner } from './playground-editor-owner.ts';
 import { warmEditorStack } from './playground-editor-warmup.ts';
@@ -117,9 +118,6 @@ import { useMode } from './useMode.ts';
 
 const EditorHost = lazy(() =>
   import('../components/EditorHost.tsx').then((module) => ({ default: module.EditorHost })),
-);
-const AiChatPanel = lazy(() =>
-  import('../ai/AiChatPanel.tsx').then((module) => ({ default: module.AiChatPanel })),
 );
 
 function errorMessage(error: unknown): string {
@@ -1731,7 +1729,7 @@ export function App(props: AppProps) {
           </main>
           <Show when={chatOpen() && bound()} keyed>
             {(project) => (
-              <AiChatPanel
+              <ChatPanelSlot
                 context={project.context}
                 terminalUi={project.terminal}
                 preview={() => (bound() === project ? agentPreview() : undefined)}
