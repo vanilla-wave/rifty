@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
+import { linesOf } from './lanes.mjs';
 
 /** Data the report cannot be built on: the caller prints it and exits non-zero, no verdict. */
 export class IncompleteDataError extends Error {}
@@ -27,7 +28,7 @@ const PER_PAGE = 100;
 const MAX_TRIES = 5;
 
 /**
- * @typedef {{ status: number, headers: { get(name: string): string | null }, text(): Promise<string> }} FetchResponse
+ * @typedef {{ status: number, headers: { get(name: string): string | null }, text(): Promise<string>, body?: AsyncIterable<Uint8Array> | null }} FetchResponse
  * @typedef {(url: string, init: { headers: Record<string, string> }) => Promise<FetchResponse>} Fetch
  * @typedef {{
  *   apiUrl: string, token: string, cacheDir: string, scope: string,
@@ -136,7 +137,47 @@ export function createClient(options) {
    * @returns {Promise<{ body: string, link: string | null }>}
    */
   async function get(path, opts = {}) {
-    const key = opts.volatile ? `${scope}\n${path}` : path;
+    return request(path, opts.volatile ? `${scope}\n${path}` : path, opts, (res) => res.text());
+  }
+
+  /**
+   * One GET read line by line into `makeReader()` (`line(raw)`, then `done()` → JSON value), never
+   * as one string: a body of any size. The snapshot keeps the value, keyed by path + `version`
+   * (the reader's rules). A body short of its `content-length`, or one that errors mid-stream, is
+   * a failed try (retried, then IncompleteDataError), never a value of what arrived.
+   * @template T
+   * @param {string} path
+   * @param {string} version
+   * @param {() => { line(raw: string): void, done(): T }} makeReader
+   * @returns {Promise<T>}
+   */
+  async function reduce(path, version, makeReader) {
+    const { body } = await request(path, `${path}\n${version}`, {}, async (res) => {
+      const reader = makeReader();
+      let bytes = 0;
+      async function* counted() {
+        for await (const chunk of res.body ?? []) {
+          bytes += chunk.byteLength;
+          yield chunk;
+        }
+      }
+      for await (const line of linesOf(counted())) reader.line(line);
+      const declared = res.headers.get('content-length');
+      // a decoded (content-encoding) body's length is not the declared one
+      if (declared !== null && !res.headers.get('content-encoding') && Number(declared) !== bytes)
+        throw new Error(`body ended at ${bytes} of ${declared} bytes`);
+      return JSON.stringify(reader.done());
+    });
+    return JSON.parse(body);
+  }
+
+  /**
+   * @param {string} path
+   * @param {string} key cache key
+   * @param {GetOptions} opts
+   * @param {(res: FetchResponse) => Promise<string>} read a 200's body as the cached string
+   */
+  async function request(path, key, opts, read) {
     const file = cacheFile(key);
     if (!(refresh && opts.volatile)) {
       /** @type {{ path: string, status: number, body: string, link: string | null } | null} */
@@ -157,7 +198,7 @@ export function createClient(options) {
         res = await fetch(`${apiUrl}${path}`, { headers: headers() });
         noteQuota(res);
         // the body can drop after the headers: same retry as a failed request
-        if (res.status === 200) body = await res.text();
+        if (res.status === 200) body = await read(res);
       } catch (error) {
         if (attempt >= MAX_TRIES) throw new IncompleteDataError(`${path}: ${String(error)}`);
         await sleep(1000 * 2 ** attempt);
@@ -287,7 +328,7 @@ export function createClient(options) {
     return h.digest('hex').slice(0, 16);
   }
 
-  return { get, list, fingerprint, requests: () => used.size };
+  return { get, reduce, list, fingerprint, requests: () => used.size };
 }
 
 /** @typedef {ReturnType<typeof createClient>} Client */

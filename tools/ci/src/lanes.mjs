@@ -1,5 +1,7 @@
 // Job → lane, and a red test job's log → its failing test ids. Rules, not judgment:
 // an unknown job name in the gating workflow is reported, never guessed (goal I2 counts test jobs).
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 
 /** @typedef {'change-scope' | 'static' | 'build' | 'node' | 'browser' | 'gate'} GatingLane */
 
@@ -75,78 +77,9 @@ function testId(file, title) {
   return t ? `${file} > ${t}` : file;
 }
 
-/**
- * Failing and flaky (passed on a runner retry) test ids of one job log.
- * vitest `FAIL` lines, Playwright's end summary (`N failed` / `N flaky` blocks), parity `✗` rows.
- * @param {string} text raw job log
- * @returns {{ failed: string[], flaky: string[] }}
- */
-export function parseTestLog(text) {
-  const failed = new Set();
-  const flaky = new Set();
-  /** @type {Set<string> | null} */
-  let block = null;
-  for (const raw of text.split('\n')) {
-    const line = raw.replace(TS, '').replace(ANSI, '').replace(/\r$/, '');
-    const count = PW_COUNT.exec(line);
-    if (count) {
-      block = count[2] === 'failed' ? failed : flaky;
-      continue;
-    }
-    if (block) {
-      const t = PW_TEST.exec(line);
-      if (t) {
-        block.add(testId(t[1], t[2]));
-        continue;
-      }
-      block = null;
-    }
-    const v = VITEST_FAIL.exec(line);
-    if (v) {
-      failed.add(testId(v[1], v[2]));
-      continue;
-    }
-    const p = PARITY_FAIL.exec(line);
-    if (p) failed.add(`parity:${p[1]}`);
-  }
-  return { failed: [...failed].sort(), flaky: [...flaky].sort() };
-}
-
 /** The lane reporter's outage head (`tools/registry/src/lane-reporter.ts` REGISTRY_OUTAGE). */
 const OUTAGE_HEAD = 'upstream failed — registry outage, not the test:';
 const SPEC_FILE = /\.(?:spec|test)\.[cm]?[jt]sx?$/;
-
-/**
- * The lane reporter's registry-outage block of one job log: its first outage line and the tests
- * (`file > title path`, project dropped) it names as running then (`during:`).
- * @param {string} text raw job log
- * @returns {{ first: string | null, during: string[] } | null}
- */
-export function parseOutage(text) {
-  const lines = text
-    .split('\n')
-    .map((raw) => raw.replace(TS, '').replace(ANSI, '').replace(/\r$/, ''));
-  const at = lines.findIndex((line) => line.endsWith(OUTAGE_HEAD));
-  if (at < 0) return null;
-  /** @type {string | null} */
-  let first = null;
-  const during = new Set();
-  for (const line of lines.slice(at + 1)) {
-    const item = /^\s+- (.+)$/.exec(line);
-    if (item) {
-      first ??= item[1] ?? null;
-      continue;
-    }
-    const tests = /^\s+during: (.+)$/.exec(line);
-    if (!tests) break;
-    for (const test of (tests[1] ?? '').split(' | ')) {
-      const parts = test.split(' › ');
-      const file = parts.findIndex((p) => SPEC_FILE.test(p));
-      if (file >= 0) during.add(parts.slice(file).join(' > '));
-    }
-  }
-  return { first, during: [...during] };
-}
 
 // Playwright's numbered failure header: `  1) [project] › file:line:col › title ───`
 const PW_HEADER =
@@ -154,31 +87,166 @@ const PW_HEADER =
 const ASSERTION_MAX = 200;
 
 /**
- * Each failing test id's assertion line: the first non-empty line after its failure header (vitest
- * `FAIL`, Playwright `N) …`, parity `✗`), the last header winning (the end summary). One line,
- * whitespace collapsed, at most 200 chars: what a public record of the red may carry.
- * @param {string} text raw job log
- * @returns {Map<string, string>}
+ * @typedef {{
+ *   failed: string[], flaky: string[],
+ *   outage: { first: string | null, during: string[] } | null,
+ *   assertions: Record<string, string>,
+ * }} LogDigest what a job log tells: its size never matters, one pass over its lines
  */
-export function assertionLines(text) {
-  /** @type {Map<string, string>} */
-  const out = new Map();
+
+/**
+ * One pass over a job log's lines (`line(raw)` in order, then `done()`):
+ * - failed/flaky: vitest `FAIL` lines, Playwright's end summary (`N failed` / `N flaky` blocks),
+ *   parity `✗` rows;
+ * - outage: the lane reporter's first registry-outage block — its first outage line and the tests
+ *   (`file > title path`, project dropped) it names as running then (`during:`);
+ * - assertions: each failing id's first non-empty line after its failure header (vitest `FAIL`,
+ *   Playwright `N) …`, parity `✗`), the last header winning (the end summary); one line,
+ *   whitespace collapsed, at most 200 chars: what a public record of the red may carry.
+ */
+export function createLogReader() {
+  const failed = new Set();
+  const flaky = new Set();
+  /** @type {Set<string> | null} */
+  let block = null;
+  /** @type {'before' | 'in' | 'done'} */
+  let outageAt = 'before';
+  /** @type {string | null} */
+  let first = null;
+  const during = new Set();
+  /** @type {Record<string, string>} */
+  const assertions = {};
   /** @type {string | null} */
   let pending = null;
-  for (const raw of text.split('\n')) {
-    const line = raw.replace(TS, '').replace(ANSI, '').replace(/\r$/, '');
+
+  /** @param {string} line */
+  function tests(line) {
+    const count = PW_COUNT.exec(line);
+    if (count) {
+      block = count[2] === 'failed' ? failed : flaky;
+      return;
+    }
+    if (block) {
+      const t = PW_TEST.exec(line);
+      if (t) {
+        block.add(testId(t[1], t[2]));
+        return;
+      }
+      block = null;
+    }
+    const v = VITEST_FAIL.exec(line);
+    if (v) {
+      failed.add(testId(v[1], v[2]));
+      return;
+    }
+    const p = PARITY_FAIL.exec(line);
+    if (p) failed.add(`parity:${p[1]}`);
+  }
+
+  /** @param {string} line */
+  function outage(line) {
+    if (outageAt === 'before') {
+      if (line.endsWith(OUTAGE_HEAD)) outageAt = 'in';
+      return;
+    }
+    if (outageAt === 'done') return;
+    const item = /^\s+- (.+)$/.exec(line);
+    if (item) {
+      first ??= item[1] ?? null;
+      return;
+    }
+    const named = /^\s+during: (.+)$/.exec(line);
+    if (!named) {
+      outageAt = 'done';
+      return;
+    }
+    for (const test of (named[1] ?? '').split(' | ')) {
+      const parts = test.split(' › ');
+      const file = parts.findIndex((x) => SPEC_FILE.test(x));
+      if (file >= 0) during.add(parts.slice(file).join(' > '));
+    }
+  }
+
+  /** @param {string} line */
+  function assertion(line) {
     const v = VITEST_FAIL.exec(line);
     const h = PW_HEADER.exec(line);
     const p = PARITY_FAIL.exec(line);
     const id = v ? testId(v[1], v[2]) : h ? testId(h[1], h[2]) : p ? `parity:${p[1]}` : null;
     if (id !== null) {
       pending = id;
-      continue;
+      return;
     }
     const body = line.trim().replace(/\s+/g, ' ');
-    if (pending === null || body === '' || /^Retry #\d+\b/.test(body)) continue;
-    out.set(pending, body.length > ASSERTION_MAX ? `${body.slice(0, ASSERTION_MAX - 1)}…` : body);
+    if (pending === null || body === '' || /^Retry #\d+\b/.test(body)) return;
+    assertions[pending] =
+      body.length > ASSERTION_MAX ? `${body.slice(0, ASSERTION_MAX - 1)}…` : body;
     pending = null;
   }
-  return out;
+
+  return {
+    /** @param {string} raw one log line, without its `\n` */
+    line(raw) {
+      const line = raw.replace(TS, '').replace(ANSI, '').replace(/\r$/, '');
+      tests(line);
+      outage(line);
+      assertion(line);
+    },
+    /** @returns {LogDigest} */
+    done: () => ({
+      failed: [...failed].sort(),
+      flaky: [...flaky].sort(),
+      outage: outageAt === 'before' ? null : { first, during: [...during] },
+      assertions,
+    }),
+  };
+}
+
+/** The log reader's rules (this file): a cached digest is keyed by them, so a rule change re-reads. */
+export const LOG_READER = createHash('sha256')
+  .update(readFileSync(new URL(import.meta.url)))
+  .digest('hex')
+  .slice(0, 16);
+
+/** A line longer than this is read up to it (every rule above reads a line's start). */
+export const LINE_MAX = 64 * 1024;
+
+/**
+ * Lines of a byte stream, decoded as UTF-8 across chunk ends; a line past LINE_MAX is cut there.
+ * The whole text is never one string: a 1 GB log reads in bounded memory.
+ * @param {AsyncIterable<Uint8Array>} chunks
+ * @returns {AsyncGenerator<string>}
+ */
+export async function* linesOf(chunks) {
+  const decoder = new TextDecoder();
+  let carry = '';
+  let cut = false; // dropping the rest of a line past LINE_MAX
+  /** @param {string} text @returns {Generator<string>} */
+  function* split(text) {
+    let from = 0;
+    for (let nl = text.indexOf('\n'); nl >= 0; nl = text.indexOf('\n', from)) {
+      const line = cut ? carry : carry + text.slice(from, nl);
+      carry = '';
+      cut = false;
+      from = nl + 1;
+      yield line.length > LINE_MAX ? line.slice(0, LINE_MAX) : line;
+    }
+    if (!cut) {
+      carry += text.slice(from);
+      if (carry.length > LINE_MAX) {
+        carry = carry.slice(0, LINE_MAX);
+        cut = true;
+      }
+    }
+  }
+  for await (const chunk of chunks) yield* split(decoder.decode(chunk, { stream: true }));
+  yield* split(decoder.decode());
+  if (carry !== '' || cut) yield carry;
+}
+
+/** @param {string} text a whole job log already in memory (tests, small logs) */
+export function readLog(text) {
+  const r = createLogReader();
+  for (const line of text.split('\n')) r.line(line);
+  return r.done();
 }

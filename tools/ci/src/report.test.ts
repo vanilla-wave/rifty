@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain .mjs module without type declarations
 import { classifyReds, quantile } from './invariants.mjs';
 // @ts-expect-error plain .mjs module without type declarations
+import { readLog } from './lanes.mjs';
+// @ts-expect-error plain .mjs module without type declarations
 import { buildReport, exitCode, render } from './report.mjs';
 
 // An in-memory GitHub: the API boundary, not the report. Times are minutes after 2026-12-01T00:00Z.
@@ -134,7 +136,10 @@ function world() {
   const source = {
     runs: async () => runs,
     jobs: async (r: { id: number }) => jobs.get(r.id) ?? null,
-    log: async (id: number) => (logs.has(id) ? logs.get(id) : null),
+    log: async (id: number) => {
+      const t = logs.get(id);
+      return t == null ? null : readLog(t);
+    },
     pulls: async () => pulls.map((p) => ({ base_ref: 'main', ...p })),
     pullFiles: async ({ number: n }: { number: number }) =>
       files.has(n) ? files.get(n) : [{ filename: 'packages/x/src/a.ts', patch: '' }],

@@ -2,6 +2,7 @@
 // no longer has comes back as `null` (the report lists it as missing data), never as empty.
 // Lists that change over time are fetched `volatile` (keyed by window, re-read on --refresh).
 import { IncompleteDataError, MissingError } from './github.mjs';
+import { LOG_READER, createLogReader } from './lanes.mjs';
 import { marks } from './rerun.mjs';
 
 /**
@@ -28,7 +29,7 @@ import { marks } from './rerun.mjs';
  * @typedef {{
  *   runs(from: string, to: string): Promise<Run[]>,
  *   jobs(run: { id: number, run_attempt: number, status: string }): Promise<Job[] | null>,
- *   log(jobId: number): Promise<string | null>,
+ *   log(jobId: number): Promise<import('./lanes.mjs').LogDigest | null>,
  *   pulls(): Promise<Pull[]>,
  *   pullFiles(pull: Pull): Promise<PullFile[] | null>,
  *   compare(base: string, head: string): Promise<Compare | null>,
@@ -151,8 +152,11 @@ export function githubSource(client, repo, opts = {}) {
         }
         return out;
       }),
+    // read as a stream: a job log can pass the longest string V8 makes (job 146935919968, 1 GB)
     log: (jobId) =>
-      orMissing(async () => (await client.get(`${base}/actions/jobs/${jobId}/logs`)).body),
+      orMissing(() =>
+        client.reduce(`${base}/actions/jobs/${jobId}/logs`, LOG_READER, createLogReader),
+      ),
     // every PR, oldest first: a PR created or updated while paging lands after the pages read
     // (seen twice, deduped), never moves onto one already read
     async pulls() {

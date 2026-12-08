@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain .mjs module without type declarations
-import { assertionLines, gatingLane, parseTestLog, reportLane } from './lanes.mjs';
+import { LINE_MAX, gatingLane, linesOf, readLog, reportLane } from './lanes.mjs';
+
+const parseTestLog = (text: string) => {
+  const { failed, flaky } = readLog(text);
+  return { failed, flaky };
+};
+const assertionLines = (text: string) => new Map(Object.entries(readLog(text).assertions));
 
 // Excerpts of real CI job logs (runner timestamps and ANSI kept as GitHub serves them).
 const VITEST = [
@@ -137,5 +143,29 @@ describe('assertionLines: the one log line a public record of a red carries', ()
       'error: Error: child realm exceeded keepalive drain cap (10000ms)',
     );
     expect(m.get('packages/a/tests/long.test.ts > t')).toHaveLength(200);
+  });
+});
+
+describe('linesOf: a job log as lines, never one string', () => {
+  const collect = async (chunks: Uint8Array[]) => {
+    const out: string[] = [];
+    for await (const l of linesOf(chunks)) out.push(l);
+    return out;
+  };
+  const enc = new TextEncoder();
+
+  it('decodes a UTF-8 char split across chunks and keeps a last line without its newline', async () => {
+    const b = enc.encode('a ›\nb');
+    const at = b.indexOf(0x80); // inside the 3-byte `›`
+    expect(await collect([b.slice(0, at), b.slice(at)])).toEqual(['a ›', 'b']);
+  });
+
+  it('cuts a line past LINE_MAX there, and reads the next line whole', async () => {
+    const long = 'x'.repeat(LINE_MAX + 10);
+    expect(
+      (
+        await collect([enc.encode(`${long.slice(0, 100)}`), enc.encode(`${long.slice(100)}\nok\n`)])
+      ).map((l) => l.length),
+    ).toEqual([LINE_MAX, 2]);
   });
 });

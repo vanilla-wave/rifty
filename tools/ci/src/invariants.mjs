@@ -1,7 +1,7 @@
 // I1–I4 of docs/backlog/epics/ci-throughput-5x/goal.md over a window model. Each figure carries
 // its threshold and the caveats of its method; data the rule cannot read is listed, never zero.
 import { requiresHeavyCi } from '../../checks/ci-change-scope.mjs';
-import { GATE_JOB, parseTestLog } from './lanes.mjs';
+import { GATE_JOB } from './lanes.mjs';
 import { FETCH_LIMIT, mapLimit } from './model.mjs';
 
 /**
@@ -43,13 +43,12 @@ export function quantile(xs, p) {
  */
 export async function loadReds(model, source) {
   const pairs = model.runs.flatMap((run) => run.redTestJobs.map((job) => ({ run, job })));
-  const texts = await mapLimit(pairs, FETCH_LIMIT, (p) => source.log(p.job.id));
+  const logs = await mapLimit(pairs, FETCH_LIMIT, (p) => source.log(p.job.id));
   /** @type {Red[]} */
   const reds = pairs.map(({ run, job }, i) => {
-    const text = texts[i];
-    if (text === null) return { run, job, ids: null, flaky: [] };
-    const { failed, flaky } = parseTestLog(text);
-    return { run, job, ids: failed, flaky };
+    const log = logs[i];
+    if (log === null) return { run, job, ids: null, flaky: [] };
+    return { run, job, ids: log.failed, flaky: log.flaky };
   });
   return reds;
 }
