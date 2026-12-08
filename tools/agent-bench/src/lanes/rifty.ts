@@ -90,6 +90,9 @@ export async function prepareRifty(input: Input): Promise<Prepared> {
     await page.getByRole('button', { name: '+chat', exact: true }).click();
     const panel = page.getByTestId('ai-panel');
     await expect(panel).toBeVisible();
+    // `loading` until the lazy chat chunk arrives; a chunk that failed to load is named, not waited out
+    await expect(panel).not.toHaveAttribute('data-status', 'loading', { timeout: 240000 });
+    await expect(panel).not.toHaveAttribute('data-status', 'load-failed');
     await panel.getByRole('button', { name: 'Settings', exact: true }).click();
     const { envKey: _envKey, ...entry } = endpoint;
     await panel.getByText('Advanced catalog', { exact: true }).click();

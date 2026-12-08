@@ -18,7 +18,14 @@ async function openChat(page: Page) {
   const toggle = page.getByRole('button', { name: '+chat', exact: true });
   await expect(toggle).toBeVisible({ timeout: 1500 });
   await toggle.click();
-  await expect(page.getByTestId('ai-panel')).toBeVisible();
+  const panel = page.getByTestId('ai-panel');
+  await expect(panel).toBeVisible();
+  // Ready = the lazy chunk arrived. Its arrival has no latency bound (ADR-0427; 4.9 s on CI's
+  // dev server, rows at the end of this file), so the test's own timeout bounds the wait.
+  await expect(panel).not.toHaveAttribute('data-status', 'loading', {
+    timeout: test.info().timeout,
+  });
+  await expect(panel).not.toHaveAttribute('data-status', 'load-failed');
 }
 
 async function settings(
@@ -1248,4 +1255,52 @@ test('headless transcript renders live command output and explicit cancelled sta
   } finally {
     await model.close();
   }
+});
+
+// The chat is a lazy chunk (ADR-0427): its arrival has no latency bound. On CI's dev server its
+// ~45-module import chain, fetched while the editor's ~970 monaco modules load, took 4.9 s from
+// click to last module (candidate 47977871967, trace of ai-mode.spec.ts:71). The click must be
+// answered at once, and a chunk that never arrives must say so.
+test('[fault: slow chunk] +chat answers the click at once: a loading panel until the chat chunk arrives', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/src/ai/AiChatPanel.tsx', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto('/');
+  await pickStarter(page);
+  await page.getByRole('button', { name: '+chat', exact: true }).click();
+  const panel = page.getByTestId('ai-panel');
+  await expect(panel).toHaveAttribute('data-status', 'loading');
+  await expect(panel).toHaveAttribute('aria-busy', 'true');
+  await expect(panel).toContainText('Loading chat…');
+  release();
+  await expect(panel).toHaveAttribute('data-status', 'idle', { timeout: 60_000 });
+  await expect(panel).not.toHaveAttribute('aria-busy');
+  await expect(panel.getByLabel('Message', { exact: true })).toBeVisible();
+});
+
+test('[fault: chunk fails] a chat chunk that fails to load is named in the panel; Close closes it', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.route('**/src/ai/AiChatPanel.tsx', (route) => route.abort('failed'));
+  await page.goto('/');
+  await pickStarter(page);
+  const toggle = page.getByRole('button', { name: '+chat', exact: true });
+  await toggle.click();
+  const panel = page.getByTestId('ai-panel');
+  await expect(panel).toHaveAttribute('data-status', 'load-failed', { timeout: 30_000 });
+  await expect(panel).not.toHaveAttribute('aria-busy');
+  await expect(panel.getByRole('alert')).toContainText('Chat failed to load:');
+  await expect(panel.getByRole('alert')).toContainText('Reload the page to retry.');
+  await panel.getByRole('button', { name: 'Close chat', exact: true }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(toggle).toBeVisible();
 });
