@@ -1,1 +1,1 @@
-- Parity runner: the kernel Worker runs as one esbuild bundle built per runner process, without tsx, and refuses CommonJS imported from ESM — a guest ending a Worker mid-load no longer aborts the runner on Node 24.14–24.18 (`cjs_lexer::Parse`, #665); kernel Worker boot ≈1 050 → 170 ms.
+- Parity runner: the kernel Worker runs as one esbuild bundle built per runner process, without tsx, and refuses CommonJS imported from ESM — a guest ending a Worker mid-load no longer aborts the runner on Node 24.14–24.18 (`cjs_lexer::Parse`, #665); kernel Worker boot ≈1 050 → ≈250 ms.

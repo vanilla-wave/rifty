@@ -53,10 +53,14 @@ import type {
 
 // #665: this thread can be ended mid-load. A preload (tsx) imports CommonJS from ESM at every boot,
 // and Node 24.14–24.18 abort when that parse is interrupted: the runner starts this entry as its
-// bundle with no execArgv (`kernel-worker-bundle.ts`).
-if (hostProcess.execArgv.length > 0) {
+// bundle with no execArgv (`kernel-worker-bundle.ts`). A thread also runs NODE_OPTIONS' preloads.
+const nodeOptions = hostProcess.env.NODE_OPTIONS ?? '';
+if (
+  hostProcess.execArgv.length > 0 ||
+  /(?:^|\s)(?:--import|--require|-r|--(?:experimental-)?loader)(?:[=\s]|$)/.test(nodeOptions)
+) {
   throw new Error(
-    `kernel worker: started with execArgv ${JSON.stringify(hostProcess.execArgv)}; it runs as its bundle with none (kernel-worker-bundle.ts, #665)`,
+    `kernel worker: started with a preload (execArgv ${JSON.stringify(hostProcess.execArgv)}, NODE_OPTIONS ${JSON.stringify(nodeOptions)}); it runs as its bundle with none (kernel-worker-bundle.ts, #665)`,
   );
 }
 
