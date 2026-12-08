@@ -57,17 +57,18 @@ const twin = (
 };
 
 describe('lightningcss twin node entry (tarball package.json)', () => {
-  it.each(['1.23.0', '1.33.0'])(
-    '%s: node entry gives a file for import and a CommonJS file for require',
+  it.each(['1.21.6', '1.22.1', '1.23.0', '1.33.0'])(
+    '%s: node entry gives a file for import and require (an ESM node entry is required as Node 24 does)',
     (version) => {
       expect(twin(version)).not.toThrow();
     },
   );
 
-  it('1.22.1: an ESM-only node entry cannot be required — refused by name', () => {
-    expect(twin('1.22.1')).toThrow(
-      "Not implemented: lightningcss.node-entry (lightningcss-wasm@1.22.1 has no node entry the lightningcss facade can require (exports['.'].node in its package.json))",
-    );
+  it('1.21.6: napi-wasm not bundled — refused by the dependency projection, not the node entry', () => {
+    const recipe = builtinRecipeById('rifty.shadow-substitution.lightningcss.wasm.v1', '1.21.6')!;
+    expect(() =>
+      assertRegistryShadowProjection(recipe, JSON.parse(fixture('1.21.6').packageJson)),
+    ).toThrow('Not implemented: lightningcss.acquisition');
   });
 
   it('1.21.0: no exports, no node entry — refused for both load kinds', () => {
@@ -117,7 +118,7 @@ describe('lightningcss twin node entry (tarball package.json)', () => {
 });
 
 describe('install: the node-entry check runs on the extracted twin, before any tree write', () => {
-  it("real 1.33.0 tarball with 1.22.1's ESM-only node entry (doctored registry answer): refused by name, nothing written", async () => {
+  it("real 1.33.0 tarball with 1.21.0's manifest shape, no exports (doctored registry answer): refused by name, nothing written", async () => {
     const files = await extractTarGz(
       readFileSync(
         new URL(
@@ -126,11 +127,10 @@ describe('install: the node-entry check runs on the extracted twin, before any t
         ),
       ),
     );
-    const manifest = JSON.parse(new TextDecoder().decode(files['package.json'])) as Record<
-      string,
-      unknown
-    >;
-    manifest.exports = (JSON.parse(fixture('1.22.1').packageJson) as { exports: unknown }).exports;
+    // 1.21.5 and older: no exports, the default entry needs an async init()
+    const { exports: _dropped, ...manifest } = JSON.parse(
+      new TextDecoder().decode(files['package.json']),
+    ) as Record<string, unknown>;
     files['package.json'] = new TextEncoder().encode(JSON.stringify(manifest));
     const bytes = await gzip(
       concat(
@@ -178,7 +178,7 @@ describe('install: the node-entry check runs on the extracted twin, before any t
       (error: unknown) => (error instanceof Error ? error.message : String(error)),
     );
     expect(outcome).toBe(
-      "Not implemented: lightningcss.node-entry (lightningcss-wasm@1.33.0 has no node entry the lightningcss facade can require (exports['.'].node in its package.json))",
+      "Not implemented: lightningcss.node-entry (lightningcss-wasm@1.33.0 has no node entry the lightningcss facade can import and require (exports['.'].node in its package.json))",
     );
     expect(await vfs.exists('/project/node_modules')).toBe(false);
     expect(await vfs.exists('/project/package-lock.json')).toBe(false);

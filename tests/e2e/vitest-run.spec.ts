@@ -238,7 +238,8 @@ test.describe('vitest 4.1.11 on vite 8.0.16 in the browser shell', () => {
       const unpinned = await run(page, 'npm install', 300_000);
       expect(unpinned.exitCode, unpinned.output).toBe(0);
       expect(unpinned.output).toContain('substituted from shadow registry');
-      const sameVersion = `node -e 'const v=(n)=>require(n+"/package.json").version;process.exit(v("lightningcss")===v("lightningcss-wasm")?0:1)'`;
+      // read through fs: neither lightningcss (native or facade) nor the twin exports ./package.json
+      const sameVersion = `node -e 'const v=(n)=>JSON.parse(require("fs").readFileSync("node_modules/"+n+"/package.json","utf8")).version;process.exit(v("lightningcss")===v("lightningcss-wasm")?0:1)'`;
       expect(await exitOf(page, sameVersion, 60_000)).toBe(0);
     },
   );

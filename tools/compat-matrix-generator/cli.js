@@ -180,7 +180,7 @@ const viteCommandMatrix = {
     [
       'Vite 8.4.1 COI build with lightningcss CSS',
       '⚠️',
-      "`npm install` replays npm's own lock (lightningcss 1.33.0 → lightningcss-wasm 1.33.0); `vite build` with `css.transformer: 'lightningcss'`, a `.module.css` and lightningcss CSS minify gives a dist byte-equal to Node 24's when the CSS-module pattern has no `[hash]`. With the default `[hash]_[local]` pattern, class names and content-hashed asset names differ from a native build: lightningcss-wasm ignores `projectRoot` (declared ceiling, `lightningcss.md`). No-COI: not run (Vite 8's rolldown WASI binding fails at load).",
+      "`npm install` replays the scenario lock: npm's lock (lightningcss 1.33.0) installed once in COI, so it is rifty-traced (lightningcss-wasm 1.33.0); an npm-written lock's lightningcss pin replays in contract rows; `vite build` with `css.transformer: 'lightningcss'`, a `.module.css` and lightningcss CSS minify gives a dist byte-equal to Node 24's when the CSS-module pattern has no `[hash]`. With the default `[hash]_[local]` pattern, class names and content-hashed asset names differ from a native build: lightningcss-wasm ignores `projectRoot` (declared ceiling, `lightningcss.md`). No-COI: not run (Vite 8's rolldown WASI binding fails at load).",
     ],
     [
       "Vite at project root `/` (`publicProjectRoot: '/'`)",

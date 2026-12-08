@@ -10,6 +10,7 @@ import { decodeDepSnapshotTar } from '../glue/dep-snapshot-tar.ts';
 import {
   type DepSnapshot,
   parseDepSnapshot,
+  prepareDepSnapshotForRuntimeTier,
   serializeDepSnapshot,
   serializeDepSnapshotTar,
 } from '../glue/dep-snapshot.ts';
@@ -387,6 +388,26 @@ function expectExactTree(actual: ExactFsTree, expected: ExactFsTree): void {
 }
 
 describe('I8 explicit snapshot apply validates the artifact before effects over a warm tree', () => {
+  it('a snapshot produced by an older rifty (other identity, older catalog trace) is refused as a snapshot, naming the exit that works', async () => {
+    const lock = JSON.parse(valid.payload.lockfile) as {
+      rifty: { shadowSubstitutions: { applied: { catalog: { digest: string } }[] } };
+    };
+    expect(lock.rifty.shadowSubstitutions.applied.length).toBeGreaterThan(0);
+    for (const fact of lock.rifty.shadowSubstitutions.applied) fact.catalog.digest = '0'.repeat(64);
+    const stale = {
+      ...valid.payload,
+      installArtifactIdentity: `sha256:${'e'.repeat(64)}`,
+      lockfile: JSON.stringify(lock),
+    } as DepSnapshot;
+    const failure = await prepareDepSnapshotForRuntimeTier(stale, 'coi').then(
+      () => undefined,
+      (error: unknown) => (error instanceof Error ? error.message : String(error)),
+    );
+    // its lock is inside the artifact: deleting a project's package-lock.json changes nothing
+    expect(failure).toBe(
+      'Dependency snapshot install-artifact identity mismatch: it was produced by another rifty build; produce the snapshot again with this rifty',
+    );
+  });
   it.each([
     ['version', /unsupported.*archive.*version/i],
     ['root', /archive root must be a string/i],

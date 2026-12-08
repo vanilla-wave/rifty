@@ -8,18 +8,28 @@ import {
   installArtifactIdentityForTier,
 } from './install-artifact-identity.ts';
 
+/**
+ * A snapshot of another rifty build is refused as a snapshot, before its lock trace is decoded:
+ * its lock lives inside the artifact, so the lock-trace remedy (delete package-lock.json) does not apply.
+ */
+export function assertCurrentDepSnapshotIdentity(snapshot: DepSnapshot): void {
+  if (
+    snapshot.installArtifactIdentity !== installArtifactIdentity &&
+    snapshot.installArtifactIdentity !== installArtifactIdentityForTier('coi')
+  ) {
+    throw new Error(
+      'Dependency snapshot install-artifact identity mismatch: it was produced by another rifty build; produce the snapshot again with this rifty',
+    );
+  }
+}
+
 /** Caller validates the profile/lock and any replay-cache integrity first; only generated facade bytes may change. */
 export function projectDependencySnapshotTier(
   snapshot: DepSnapshot,
   runtimeTier?: ShadowRuntimeTier,
 ): DepSnapshot {
   if (runtimeTier === undefined) return snapshot;
-  if (
-    snapshot.installArtifactIdentity !== installArtifactIdentity &&
-    snapshot.installArtifactIdentity !== installArtifactIdentityForTier('coi')
-  ) {
-    throw new Error('Dependency snapshot install-artifact identity mismatch');
-  }
+  assertCurrentDepSnapshotIdentity(snapshot);
   const selectedIdentity = installArtifactIdentityForTier(runtimeTier);
   if (snapshot.lockfile.length === 0)
     return snapshot.installArtifactIdentity === selectedIdentity

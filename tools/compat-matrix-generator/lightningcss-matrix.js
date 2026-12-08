@@ -4,7 +4,7 @@ function buildLightningcssMatrix(verified) {
   return {
     file: 'lightningcss.md',
     title: 'Compatibility matrix — lightningcss',
-    intro: `COI installs unmodified upstream lightningcss-wasm for the requested lightningcss range (recipe \`rifty.shadow-substitution.lightningcss.wasm.v1\`, \`requested-range\`, ADR-0543). Verified against native lightningcss on Node 24: ${verified.join(', ')}. Other admitted versions from 1.23.0: ⚠️ not verified. No-COI substitutes exact lightningcss-wasm@1.32.0 for lightningcss@1.32.0 under \`semver-admits\`: a request must admit 1.32.0 (for example \`^1.30.0\` or \`^1.32.0\`), and admitting a range still installs 1.32.0 — a version ceiling (ADR-0361, ADR-0371). Both recipes run lightningcss-wasm, not the native binding: its own differences from native stay visible below.`,
+    intro: `COI installs unmodified upstream lightningcss-wasm for the requested lightningcss range (recipe \`rifty.shadow-substitution.lightningcss.wasm.v1\`, \`requested-range\`, ADR-0543). Verified against native lightningcss on Node 24: ${verified.join(', ')}. Other admitted versions from 1.21.7: ⚠️ not verified. No-COI substitutes exact lightningcss-wasm@1.32.0 for lightningcss@1.32.0 under \`semver-admits\`: a request must admit 1.32.0 (for example \`^1.30.0\` or \`^1.32.0\`), and admitting a range still installs 1.32.0 — a version ceiling (ADR-0361, ADR-0371). Both recipes run lightningcss-wasm, not the native binding: its own differences from native stay visible below.`,
     rows: [
       [
         'COI range admission and replay',
@@ -22,9 +22,9 @@ function buildLightningcssMatrix(verified) {
         "Declared ceiling, both tiers, both recipes: upstream lightningcss-wasm ignores `projectRoot` and hashes the absolute filename (reproduced on Node 24 without rifty, 1.32.0 and 1.33.0). A Vite build with `css.transformer: 'lightningcss'` and the default `[hash]_[local]` pattern gets class names, and therefore content-hashed asset names, different from a native-Node build of the same project. JS and CSS agree on every name, so the app behaves the same. Names are stable for one project root and change with it: rifty's root is `/home/project`; an embedder can set another with the Workbench option `publicProjectRoot` (ADR-0531). Kill: upstream wasm honours `projectRoot` (`docs/backlog/npm-client/lightningcss-wasm-project-root-hash.md`).",
       ],
       [
-        'Twins without a node entry (< 1.23.0)',
+        'Twins older than 1.21.7',
         '❌',
-        "COI refuses by name before writing the tree: `NotImplementedError('lightningcss.node-entry')` when the twin's tarball `package.json` has no `exports['.'].node` file for each way the facade loads it (1.22.x: its node entry is ESM-only and cannot be required; < 1.22: no exports).",
+        "COI refuses by name before writing the tree. Below 1.21.6: `NotImplementedError('lightningcss.node-entry')`, because the twin's tarball `package.json` has no `exports['.'].node` file, and its default entry needs an async `init()`. 1.21.6: `NotImplementedError('lightningcss.acquisition')`, because `napi-wasm` is not bundled. An ESM node entry (1.21.7 through 1.22.x) is required as Node 24 does it (`require(esm)`).",
       ],
       [
         'CJS / ESM facade',

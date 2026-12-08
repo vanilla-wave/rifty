@@ -159,9 +159,9 @@ function nodeEntryTarget(exportsField: unknown, kind: 'import' | 'require'): str
 /**
  * The facade loads the twin through the twin's tarball `package.json` — the authority that cannot
  * differ from what runs (a packument can; replay reads none). Every load kind the recipe's facade
- * uses must get a file from the `node` condition of `exports['.']`, and a `require` target must be
- * CommonJS (an ESM-only node entry cannot be required). Checked on the extracted tarball, before
- * any tree write, on fresh, npm-lock and traced installs alike.
+ * uses must get a file from the `node` condition of `exports['.']` (an ESM node entry is required
+ * as Node 24 does, `require(esm)`). Checked on the extracted tarball, before any tree write, on
+ * fresh, npm-lock and traced installs alike.
  */
 export function assertRegistryShadowNodeEntry(
   pin: ResolvedPin,
@@ -181,13 +181,9 @@ export function assertRegistryShadowNodeEntry(
   } catch {
     // An unreadable manifest has no node entry; refused below by name.
   }
-  const commonJs = (target: string) =>
-    target.endsWith('.cjs') || (target.endsWith('.js') && manifest?.type !== 'module');
   const missing = kinds.filter((kind) => {
     const target = nodeEntryTarget(manifest?.exports, kind);
-    if (target === undefined || !target.startsWith('./')) return true;
-    if (files[target.slice(2)] === undefined) return true;
-    return kind === 'require' && !commonJs(target);
+    return target === undefined || !target.startsWith('./') || files[target.slice(2)] === undefined;
   });
   if (missing.length === 0) return;
   const twin = `${pin.registryName ?? pin.name}@${pin.version}`;
