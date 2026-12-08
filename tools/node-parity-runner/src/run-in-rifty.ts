@@ -50,7 +50,7 @@ import {
   type PhysicalWorkerProgress,
   isPhysicalWorkerProgress,
 } from './case-bounds.ts';
-import { kernelWorkerBundle } from './kernel-worker-bundle.ts';
+import { kernelWorkerBundle, kernelWorkerEnv } from './kernel-worker-bundle.ts';
 import {
   NODE_CLI_EVAL_CHILD_LOCAL_VFS_AUDIT,
   NODE_CLI_EVAL_TRANSIENT_SOURCE_PATH,
@@ -864,9 +864,10 @@ async function installPhysicalWorkerMode(
     constructor() {
       nativeWorkerConstructions++;
       clock.constructed();
-      // The bundle, no execArgv (inherited otherwise: tsx). The entry refuses one (#665).
+      // The bundle, no preload: execArgv (inherited otherwise: tsx) and NODE_OPTIONS (#665).
       this.#worker = new Worker(new URL(kernelWorkerUrl), {
         execArgv: [],
+        env: kernelWorkerEnv(),
         workerData: {
           // Eval must adopt the owner-backed remote VFS. Keeping setup bytes in
           // the child-local mirror would let a broken fallback pass on identical

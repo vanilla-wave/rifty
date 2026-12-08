@@ -21,6 +21,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { isBuiltin } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
+import hostProcess from 'node:process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { type BuildOptions, type Metafile, type Plugin, build } from 'esbuild';
 
@@ -187,6 +188,17 @@ export async function buildKernelWorkerBundle(outdir: string, entry: string = EN
     throw new Error(`kernel worker bundle refused:\n  ${problems.join('\n  ')}`);
   }
   return pathToFileURL(join(outdir, 'worker-env-kernel-worker.mjs'));
+}
+
+/**
+ * The kernel Worker's env: the host's minus `NODE_OPTIONS`, every other variable unchanged. With
+ * `execArgv: []` no preload reaches a kernel thread by any channel: a thread runs `NODE_OPTIONS`'
+ * preloads and loaders (quoted or not, loader threads included) whatever its execArgv (#665).
+ */
+export function kernelWorkerEnv(): Record<string, string | undefined> {
+  const env: Record<string, string | undefined> = { ...hostProcess.env };
+  Reflect.deleteProperty(env, 'NODE_OPTIONS');
+  return env;
 }
 
 let bundle: Promise<URL> | undefined;

@@ -34,13 +34,20 @@ Still exposed — tsx threads, who ends each and when:
 | `fs-range-read-ring.fault.test.ts` Workers (tsx) | `afterEach`, and after their message exchange | only when the row already failed before boot ended |
 | `sync-rpc.test.ts` Workers (tsx, via `real-worker-lifecycle.ts`) | teardown after the row's body | only when the body threw before boot ended |
 | `packages/runtime-js/src/builtins/fs-io-turn.fault.test.ts` Workers (tsx), `expectWedged`'s probe too | the row after their first message, `afterEach` | only when the row already failed (no message within its wait) |
-| `kernel-worker-bundle.test.ts` row 1: the source entry under `--import tsx`, the bundle under `NODE_OPTIONS=--import=tsx` | `terminate()` after the entry's refusal, thrown once its static graph (and the preload) loaded | only when the row already failed |
+| `kernel-worker-bundle.test.ts` row 1: the source entry under `--import tsx`, the bundle under a quoted `NODE_OPTIONS='"--import=tsx"'` | `terminate()` after the entry's refusal, thrown once its static graph (and the preload) loaded | only when the row already failed |
 
 Not exposed: every other `--import tsx` launch in the repo (a child process, not a thread),
 `sab-ring` fixtures (ESM importing builtins only), `real-worker-lifecycle` rows
 (eval, or `--require` a CommonJS hold: no ESM→CJS parse), `node-host-rejection-events.test.ts`
 (eval CommonJS), `worker_threads.test.ts` (rifty's own Worker), isolate-host (child processes),
 Vitest (fork pool).
+
+Declared limits of the kernel bundle (careless threat model; intent is not defended):
+- the kernel Worker gets the host env minus `NODE_OPTIONS`: per-thread `NODE_OPTIONS` flags (e.g.
+  `--enable-source-maps`) no longer reach kernel threads;
+- the location check misses an aliased read (`const m = import.meta; m.url`) and reads no file on
+  `LOCATION_BOUND`/`LOCATION_INERT` (e.g. `engine.ts`'s non-Node `import.meta.resolve`);
+- the bundle's temp dir is removed on `exit`, not on a signal kill.
 
 Kill condition: claimed Node ≥ 24.19.0 (`toolchain-build/claimed-node-version-move`); the bundle
 stays (startup 1 050 → ≈250 ms per kernel Worker, `parity-physical-worker-startup-cost`).

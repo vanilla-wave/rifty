@@ -1,9 +1,10 @@
 // #665: a kernel Worker ended while its ESM loader parses CommonJS aborts Node 24.14–24.18. The
-// runner starts the kernel entry bundled with no preload, and the entry refuses one (a launch put
-// back on tsx reds every physical-Worker case, `case-bounds.test.ts` rows included). These rows hold
+// runner starts the kernel entry bundled with no preload (no execArgv, env without NODE_OPTIONS),
+// and the entry refuses CommonJS a preload loaded (a launch put back on tsx reds every
+// physical-Worker case, `case-bounds.test.ts` rows included). These rows hold
 // that no CommonJS is imported from ESM in that thread, and that the build and the bundle refuse a
 // change bringing it back.
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,6 +17,7 @@ import {
   buildKernelWorkerBundle,
   checkBundleInputs,
 } from './kernel-worker-bundle.ts';
+import { runInRifty } from './run-in-rifty.ts';
 
 const fixtures = new URL('../fixtures/kernel-worker-bundle/', import.meta.url);
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
@@ -87,6 +89,49 @@ describe('kernel Worker bundle (#665)', () => {
       const nodeOptions = `"--import=${envRecorder.href}" "--import=tsx"`;
       expect(await bootError(bundle, [], nodeOptions)).toMatch(PRELOAD_REFUSED);
       expect(esbuildCjsFromEsm(envLog)).toBe(true);
+    },
+  );
+
+  // One physical child: a case Worker plus one kernel thread, ~3 s locally.
+  it(
+    'no NODE_OPTIONS preload or loader reaches a kernel thread the runner starts',
+    { timeout: 60_000 },
+    async () => {
+      const log = join(dir, 'node-options.log');
+      writeFileSync(log, '');
+      const options = new URL('node-options/', fixtures);
+      const saved = { NODE_OPTIONS: process.env.NODE_OPTIONS, log: process.env.RIFTY_PRELOAD_LOG };
+      // A debugger's `--require` bootloader, and a preload registering an async loader (r4 probe).
+      process.env.NODE_OPTIONS = `--require "${fileURLToPath(new URL('require-preload.cjs', options))}" "--import=${new URL('register-loader.mjs', options).href}"`;
+      process.env.RIFTY_PRELOAD_LOG = log;
+      let stdout: string;
+      try {
+        stdout = await runInRifty({
+          kind: 'child-worker',
+          expectedPhysicalWorkers: 1,
+          cwd: '/project',
+          setup: { files: { 'project/quick.js': "process.stdout.write('q');" } },
+          code: `
+            const child = require('node:child_process').spawn('node', ['quick.js']);
+            let out = '';
+            child.stdout.on('data', (chunk) => { out += chunk; });
+            child.once('close', (code) => console.log(out + ':' + code));
+          `,
+        });
+      } finally {
+        for (const [name, value] of [
+          ['NODE_OPTIONS', saved.NODE_OPTIONS],
+          ['RIFTY_PRELOAD_LOG', saved.log],
+        ] as const) {
+          if (value === undefined) Reflect.deleteProperty(process.env, name);
+          else process.env[name] = value;
+        }
+      }
+      expect(stdout).toBe('q:0\n');
+      const lines = readFileSync(log, 'utf8').trim().split('\n');
+      // The preloads ran in the case Worker (the row is live), none in the kernel thread.
+      expect(lines).toEqual(expect.arrayContaining(['require\tother', 'import\tother']));
+      expect(lines.filter((line) => line.includes('\tkernel'))).toEqual([]);
     },
   );
 
