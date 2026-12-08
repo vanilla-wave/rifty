@@ -24,7 +24,7 @@ function buildLightningcssMatrix(verified) {
       [
         'Twins outside `^1.32.0`',
         '❌',
-        "COI refuses by name before writing the tree: `NotImplementedError('shadow-registry.lightningcss@<version>')`, the proven range of the `lightningcss-wasm` internals shim; older twins lack what the facade loads (ADR-0543). A newer 1.x twin whose tarball `package.json` gives the facade no node entry is refused with `NotImplementedError('lightningcss.node-entry')`; an ESM node entry is loaded as Node 24 does it (`require(esm)`).",
+        "COI refuses by name before writing the tree. The twins COI runs are the `lightningcss-wasm` internals shim's proven range: `NotImplementedError('shadow-registry.lightningcss@<version>')` outside it, unless an earlier check names its own feature (1.21.6 and older: `lightningcss.acquisition`, `napi-wasm` not bundled). Older twins are not proven; 1.21.7's node entry lacks `bundle`, `bundleAsync` and `composeVisitors`, which the facade re-exports. Behaviour change: an npm lock pinning such a twin (npm 11 pins 1.31.1 under `^1.30.0` when locked before 1.32.0) is refused the same way, where before the range recipe it was installed as 1.32.0; `npm update lightningcss` re-resolves the range. A newer 1.x twin whose tarball `package.json` gives the facade no node entry is refused with `NotImplementedError('lightningcss.node-entry')`; an ESM node entry is loaded as Node 24 does it (`require(esm)`).",
       ],
       [
         'CJS / ESM facade',

@@ -199,8 +199,8 @@ describe('install: the twin checks run on the extracted twin, before any tree wr
   });
 
   // 1.21.7 passes both twin checks, but its node entry lacks bundle, bundleAsync and
-  // composeVisitors, which the facade re-exports (fixture `nodeEntryExports`; native 1.21.7 has
-  // them; 1.21.8 and later twins do too). The twins rifty runs are the internals shim's proven range, ^1.32.0, gated first.
+  // composeVisitors, which the facade re-exports (fixture `nodeEntryExports`). The twins rifty
+  // runs are the internals shim's proven range, ^1.32.0, gated before any tree write.
   it.each([
     ['1.21.7', 'its real package.json', () => JSON.parse(fixture('1.21.7').packageJson)],
     [

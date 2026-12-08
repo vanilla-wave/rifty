@@ -80,7 +80,8 @@ const npmLock = (fixture: string): string =>
     'utf8',
   );
 
-async function lightningcssUpstream() {
+/** `manifestOnly`: versions in the packument (1.33.0's manifest renumbered) whose tarball is never served. */
+async function lightningcssUpstream(manifestOnly: readonly string[] = []) {
   const entries = await Promise.all(
     ['1.32.0', '1.33.0'].map(async (version) => {
       const bytes = readFileSync(
@@ -115,7 +116,20 @@ async function lightningcssUpstream() {
       return Response.json({
         name: 'lightningcss-wasm',
         'dist-tags': { latest: '1.33.0' },
-        versions: Object.fromEntries(entries.map((entry) => [entry.version, entry.manifest])),
+        versions: Object.fromEntries([
+          ...manifestOnly.map((version) => [
+            version,
+            {
+              ...entries[1]!.manifest,
+              version,
+              dist: {
+                ...entries[1]!.manifest.dist,
+                tarball: `https://upstream-fixture.test/${version}-never-served.tgz`,
+              },
+            },
+          ]),
+          ...entries.map((entry) => [entry.version, entry.manifest]),
+        ]),
       });
     },
   });
@@ -312,7 +326,7 @@ describe('no-COI: the fixed recipe replaces an npm lock pin with 0.28.0 (declare
   });
 });
 
-async function lightningcssReplay(fixture: string, runtimeTier: ShadowRuntimeTier) {
+async function lightningcssProject(fixture: string, range: string) {
   const vfs = new MemoryVfs();
   await vfs.mkdir(root, { recursive: true });
   await vfs.writeFile(
@@ -321,15 +335,26 @@ async function lightningcssReplay(fixture: string, runtimeTier: ShadowRuntimeTie
       name: 'locked-trigger',
       version: '1.0.0',
       private: true,
-      dependencies: { lightningcss: '^1.32.0' },
+      dependencies: { lightningcss: range },
     }),
   );
   await vfs.writeFile(`${root}/package-lock.json`, npmLock(fixture));
+  return vfs;
+}
+
+async function lightningcssReplay(
+  fixture: string,
+  runtimeTier: ShadowRuntimeTier,
+  range = '^1.32.0',
+  updateNames?: readonly string[],
+) {
+  const vfs = await lightningcssProject(fixture, range);
   const result = await install({
     vfs,
     cwd: root,
     registry: await lightningcssUpstream(),
     runtimeTier,
+    updateNames,
   });
   expect(await vfs.exists(`${root}/node_modules/lightningcss-wasm/lightningcss_node.wasm`)).toBe(
     true,
@@ -349,6 +374,38 @@ describe('COI: an npm lock replays its lightningcss pin through the range twin',
       lightningcss: version,
       'lightningcss-wasm': version,
     });
+  });
+});
+
+// npm 11.17.0 pins 1.31.1 under ^1.30.0. The twins COI runs are the lightningcss-wasm internals
+// shim's proven range ^1.32.0; before the range recipe this pin was installed as 1.32.0.
+describe('COI: an npm lock pin outside the proven twin range ^1.32.0', () => {
+  it('1.31.1 under ^1.30.0 is refused by name, nothing written, never moved to another version', async () => {
+    const vfs = await lightningcssProject('lightningcss-1.31.1-under-caret', '^1.30.0');
+    const outcome = await install({
+      vfs,
+      cwd: root,
+      registry: await lightningcssUpstream(['1.31.1']),
+      runtimeTier: 'coi',
+    }).then(
+      () => 'installed',
+      (error: unknown) => (error instanceof Error ? error.message : String(error)),
+    );
+    expect(outcome).toBe(
+      'Not implemented: shadow-registry.lightningcss@1.31.1 (internals shim is proven for lightningcss-wasm@^1.32.0 only — see docs/public/compat/incompatible-packages.md)',
+    );
+    expect(await vfs.exists(`${root}/node_modules`)).toBe(false);
+    expect(await vfs.readFile(`${root}/package-lock.json`)).toEqual(
+      new TextEncoder().encode(npmLock('lightningcss-1.31.1-under-caret')),
+    );
+  });
+
+  it('the named exit, `npm update lightningcss`, re-resolves the range past the pin: 1.33.0', async () => {
+    expect(
+      await lightningcssReplay('lightningcss-1.31.1-under-caret', 'coi', '^1.30.0', [
+        'lightningcss',
+      ]),
+    ).toEqual({ lightningcss: '1.33.0', 'lightningcss-wasm': '1.33.0' });
   });
 });
 
