@@ -10,6 +10,7 @@ import { decodeDepSnapshotTar } from '../glue/dep-snapshot-tar.ts';
 import {
   type DepSnapshot,
   parseDepSnapshot,
+  prepareDepSnapshotForRuntimeTier,
   serializeDepSnapshot,
   serializeDepSnapshotTar,
 } from '../glue/dep-snapshot.ts';
@@ -40,6 +41,36 @@ type Fault = 'corrupt-replay-cache' | 'missing-replay-cache' | 'incompatible-ins
 let valid: SavedSnapshotFixture;
 let cacheApplication: SavedSnapshotFixture;
 let frozenApplication: SavedSnapshotFixture;
+
+/** The COI owner's projection of the no-COI-produced lightningcss fact: same pins, COI recipe id. */
+function coiProjection(lockfile: string): unknown {
+  const lock = JSON.parse(lockfile) as {
+    packages: Record<string, Record<string, unknown>>;
+    rifty: { shadowSubstitutions: { applied: Record<string, unknown>[] } };
+  };
+  const coi = 'rifty.shadow-substitution.lightningcss.wasm.v1';
+  return {
+    ...lock,
+    packages: {
+      ...lock.packages,
+      'node_modules/lightningcss': {
+        ...lock.packages['node_modules/lightningcss'],
+        riftyShadowRecipe: coi,
+      },
+    },
+    rifty: {
+      ...lock.rifty,
+      shadowSubstitutions: {
+        ...lock.rifty.shadowSubstitutions,
+        applied: lock.rifty.shadowSubstitutions.applied.map((fact) => ({
+          ...fact,
+          substitutionId: coi,
+          recipeDigest: expect.any(String),
+        })),
+      },
+    },
+  };
+}
 let invalid: Readonly<Record<Fault, SavedSnapshotFixture>>;
 
 async function produceLightningSnapshot(
@@ -357,6 +388,26 @@ function expectExactTree(actual: ExactFsTree, expected: ExactFsTree): void {
 }
 
 describe('I8 explicit snapshot apply validates the artifact before effects over a warm tree', () => {
+  it('a snapshot produced by an older rifty (other identity, older catalog trace) is refused as a snapshot, naming the exit that works', async () => {
+    const lock = JSON.parse(valid.payload.lockfile) as {
+      rifty: { shadowSubstitutions: { applied: { catalog: { digest: string } }[] } };
+    };
+    expect(lock.rifty.shadowSubstitutions.applied.length).toBeGreaterThan(0);
+    for (const fact of lock.rifty.shadowSubstitutions.applied) fact.catalog.digest = '0'.repeat(64);
+    const stale = {
+      ...valid.payload,
+      installArtifactIdentity: `sha256:${'e'.repeat(64)}`,
+      lockfile: JSON.stringify(lock),
+    } as DepSnapshot;
+    const failure = await prepareDepSnapshotForRuntimeTier(stale, 'coi').then(
+      () => undefined,
+      (error: unknown) => (error instanceof Error ? error.message : String(error)),
+    );
+    // its lock is inside the artifact: deleting a project's package-lock.json changes nothing
+    expect(failure).toBe(
+      'Dependency snapshot install-artifact identity mismatch: it was produced by another rifty build; produce the snapshot again with this rifty',
+    );
+  });
   it.each([
     ['version', /unsupported.*archive.*version/i],
     ['root', /archive root must be a string/i],
@@ -512,9 +563,9 @@ describe('I8 explicit snapshot apply validates the artifact before effects over 
       expect(h.network.requests, 'only the selected asset').toEqual([
         frozenApplication.descriptor.assetUrl,
       ]);
-      expect(decoder.decode(fs.readFileBytesSync(`${h.root}/package-lock.json`))).toBe(
-        frozenApplication.payload.lockfile,
-      );
+      expect(
+        JSON.parse(decoder.decode(fs.readFileBytesSync(`${h.root}/package-lock.json`))),
+      ).toEqual(coiProjection(frozenApplication.payload.lockfile));
       expectExactTree(cacheOnly(fs.durableSnapshot()), cacheBefore);
     } finally {
       await opened?.close();
@@ -552,9 +603,9 @@ describe('I8 explicit snapshot apply validates the artifact before effects over 
       expect(network.requests, 'only the selected asset').toEqual([
         frozenApplication.descriptor.assetUrl,
       ]);
-      expect(decoder.decode(fs.readFileBytesSync(`${opened.projectRoot}/package-lock.json`))).toBe(
-        frozenApplication.payload.lockfile,
-      );
+      expect(
+        JSON.parse(decoder.decode(fs.readFileBytesSync(`${opened.projectRoot}/package-lock.json`))),
+      ).toEqual(coiProjection(frozenApplication.payload.lockfile));
       expect(decoder.decode(fs.readFileBytesSync(`${cacheRoot}/unrelated`))).toBe('warm');
     } finally {
       await opened?.close();

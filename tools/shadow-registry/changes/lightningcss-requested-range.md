@@ -1,0 +1,2 @@
+- New COI recipe `rifty.shadow-substitution.lightningcss.wasm.v1` (requested range → upstream `lightningcss-wasm`, evidence set `lightningcss-verified.json`: 1.32.0, 1.33.0). `rifty.shadow-substitution.lightningcss.v2` is now tiered no-COI. The catalog digest changes.
+- Repo tooling: `tools/untrace-lockfile.ts` re-traces the repo's own traced locks after a catalog change. `tools/generate-lightningcss-native-oracle.ts` records the native lightningcss and Vite 8.4.1 oracles.

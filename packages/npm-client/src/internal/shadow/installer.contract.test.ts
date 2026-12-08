@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { NotImplementedError } from '@riftydev/io';
+import { builtinShadowSubstitutionCatalog } from '@riftydev/shadow-registry/internal';
 import { MemoryVfs, type Vfs } from '@riftydev/vfs';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
@@ -498,6 +499,60 @@ describe('shadow substitution installer boundary', () => {
       for (const writer of writers) expect(writer).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('a lock traced by an older shadow catalog (ADR-0543: no migration)', () => {
+  // The catalog every rifty-traced lock carried before the lightningcss COI range recipe (main, 2026-12-07).
+  const PRIOR_CATALOG_DIGEST = '3e068704b4d20ccee89d0471843ccb54e682687ee3b63a651e69beab6a43b7e8';
+
+  it('is refused before anything is installed, naming the exit that works — and that exit works', async () => {
+    const traced = new MemoryVfs();
+    await traced.mkdir('/project', { recursive: true });
+    await install(
+      'fixture',
+      '1.0.0',
+      { esbuild: '^0.28.0' },
+      { vfs: traced, cwd: '/project', registry: await esbuildRegistry(), onSubstitution: () => {} },
+    );
+    const lock = JSON.parse(
+      new TextDecoder().decode(await traced.readFile('/project/package-lock.json')),
+    ) as Lockfile;
+    for (const fact of lock.rifty!.shadowSubstitutions.applied) {
+      Reflect.set(fact.catalog, 'digest', PRIOR_CATALOG_DIGEST);
+    }
+
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/project', { recursive: true });
+    await vfs.writeFile('/project/package-lock.json', `${JSON.stringify(lock, null, 2)}\n`);
+    const registry = new RejectingRegistry();
+    await expect(
+      install(
+        'fixture',
+        '1.0.0',
+        { esbuild: '^0.28.0' },
+        { vfs, cwd: '/project', registry, onSubstitution: () => {} },
+      ),
+    ).rejects.toMatchObject({
+      code: 'EBROKENLOCK',
+      reason: 'shadow-trace-drift',
+      message: `EBROKENLOCK: package-lock.json was written by a rifty whose shadow substitution catalog (rifty.shadow-substitutions.builtin.v2 3e068704b4d2) this rifty no longer replays (current ${builtinShadowSubstitutionCatalog.digest.slice(0, 12)}); an older catalog's lock is not migrated. Nothing was installed. Delete package-lock.json and run install again: it re-resolves through the registry, and installed versions may change.`,
+    });
+    expect(registry.reads).toBe(0);
+    expect(await vfs.exists('/project/node_modules')).toBe(false);
+
+    // The stated exit: delete the lock, install again.
+    await vfs.rm('/project/package-lock.json');
+    const reinstalled = await install(
+      'fixture',
+      '1.0.0',
+      { esbuild: '^0.28.0' },
+      { vfs, cwd: '/project', registry: await esbuildRegistry(), onSubstitution: () => {} },
+    );
+    expect(reinstalled.lockfile.rifty?.shadowSubstitutions.applied[0]?.catalog.digest).toBe(
+      builtinShadowSubstitutionCatalog.digest,
+    );
+    expect(await vfs.exists('/project/node_modules/esbuild/lib/main.cjs')).toBe(true);
+  });
 });
 
 describe('esbuild-wasm registry-twin fault publication', () => {

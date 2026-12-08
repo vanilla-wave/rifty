@@ -180,6 +180,7 @@ Product bugs load reveals (R5), owned in their areas → I2:
 
 - `kernel/coi-page-wasm-out-of-memory-after-many-children` (C3, 6 jobs)
 - `playground/vite-build-rolldown-wasi-hang` (C4, 5 jobs; new)
+- `kernel/vite-build-kernel-worker-outlives-exit` (found moving #565's row to Vite 8.4.1, PR #671; blocks that move)
 - ~~`runtime-js/captured-rejection-push-row-timing-flake`~~ (node-events-rows, 4 jobs): fixed, #553 — the row's
   print timer raced the late `unhandledRejection`; the class's other rows: `runtime-js/node-eval-unhandled-rejection-timing`
 - ~~`runtime-js/worker-natural-exit-message-lost`~~ (C7): fixed, #649 (`t3/worker-error-before-exit`) — the Worker's

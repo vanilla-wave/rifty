@@ -49,18 +49,21 @@ export const ESBUILD_ALIAS_PACKAGE = JSON.stringify(
   2,
 );
 
-export const LIGHTNINGCSS_ALIAS_PACKAGE = JSON.stringify(
-  {
-    name: 'lightningcss',
-    version: '1.32.0',
-    main: './index.cjs',
-    module: './index.mjs',
-    type: 'module',
-    exports: { '.': { import: './index.mjs', require: './index.cjs', default: './index.mjs' } },
-  },
-  null,
-  2,
-);
+export const lightningcssAliasPackage = (version: string): string =>
+  JSON.stringify(
+    {
+      name: 'lightningcss',
+      version,
+      main: './index.cjs',
+      module: './index.mjs',
+      type: 'module',
+      exports: { '.': { import: './index.mjs', require: './index.cjs', default: './index.mjs' } },
+    },
+    null,
+    2,
+  );
+
+export const LIGHTNINGCSS_ALIAS_PACKAGE = lightningcssAliasPackage('1.32.0');
 
 export const LIGHTNINGCSS_ALIAS_ESM = `export {
   Features,
@@ -526,6 +529,7 @@ export const builtinShadowCatalogSource: ShadowCatalogDefinition = {
     {
       schema: 2,
       id: 'rifty.shadow-substitution.lightningcss.v2',
+      runtimeTier: 'no-coi',
       trigger: { name: 'lightningcss', version: '1.32.0' },
       admission: {
         kind: 'semver-admits',
@@ -552,6 +556,37 @@ export const builtinShadowCatalogSource: ShadowCatalogDefinition = {
           file('index.cjs', LIGHTNINGCSS_ALIAS_CJS),
           file('index.mjs', LIGHTNINGCSS_ALIAS_ESM),
           file('package.json', LIGHTNINGCSS_ALIAS_PACKAGE),
+        ],
+      },
+    },
+    {
+      schema: 2,
+      id: 'rifty.shadow-substitution.lightningcss.wasm.v1',
+      runtimeTier: 'coi',
+      trigger: { name: 'lightningcss', version: '$version' },
+      admission: { kind: 'requested-range', unsupportedFeature: 'lightningcss.version' },
+      acquisition: {
+        kind: 'registry',
+        name: 'lightningcss-wasm',
+        version: '$version',
+        dependencyProjection: {
+          dependencies: { 'napi-wasm': '^1.0.1' },
+          optionalDependencies: {},
+          omittedOptionalDependencies: {},
+          peerDependencies: {},
+          bundledDependencies: ['napi-wasm'],
+          nodeEntry: ['import', 'require'],
+          unsupportedFeature: 'lightningcss.acquisition',
+        },
+      },
+      materialization: {
+        name: 'lightningcss',
+        version: '$version',
+        bin: {},
+        files: [
+          file('index.cjs', LIGHTNINGCSS_ALIAS_CJS),
+          file('index.mjs', LIGHTNINGCSS_ALIAS_ESM),
+          file('package.json', lightningcssAliasPackage('$version')),
         ],
       },
     },

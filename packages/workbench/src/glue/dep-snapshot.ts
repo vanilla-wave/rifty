@@ -20,7 +20,10 @@ import type { ShadowRuntimeTier } from '@riftydev/shadow-registry/internal';
 import { joinPath } from '@riftydev/vfs';
 import { base64ToBytes, bytesToBase64 } from './base64.ts';
 import { drainByteStreamBounded, fetchAssetBytesBounded } from './bounded-asset-fetch.ts';
-import { projectDependencySnapshotTier } from './dep-snapshot-runtime-tier.ts';
+import {
+  assertCurrentDepSnapshotIdentity,
+  projectDependencySnapshotTier,
+} from './dep-snapshot-runtime-tier.ts';
 import { decodeDepSnapshotTar, encodeDepSnapshotTar } from './dep-snapshot-tar.ts';
 import { installArtifactIdentity } from './install-artifact-identity.ts';
 import { depsEqual, effectiveDepsFromPackageJsonText } from './install-stamp.ts';
@@ -247,6 +250,7 @@ export async function prepareDepSnapshotForRuntimeTier(
   snapshot: DepSnapshot,
   runtimeTier?: ShadowRuntimeTier,
 ): Promise<DepSnapshot> {
+  if (runtimeTier !== undefined) assertCurrentDepSnapshotIdentity(snapshot);
   await verifyDepSnapshotReplayCache(snapshot);
   return projectDependencySnapshotTier(snapshot, runtimeTier);
 }

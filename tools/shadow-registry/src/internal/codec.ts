@@ -195,16 +195,17 @@ function decodeDependencyProjection(
   value: unknown,
   path: string,
 ): ShadowRegistryDependencyProjection {
+  const keys = [
+    'dependencies',
+    'optionalDependencies',
+    'omittedOptionalDependencies',
+    'peerDependencies',
+    'bundledDependencies',
+    'unsupportedFeature',
+  ];
   const item = record(
     value,
-    [
-      'dependencies',
-      'optionalDependencies',
-      'omittedOptionalDependencies',
-      'peerDependencies',
-      'bundledDependencies',
-      'unsupportedFeature',
-    ],
+    Object.hasOwn(plainObject(value, path), 'nodeEntry') ? [...keys, 'nodeEntry'] : keys,
     path,
   );
   const dependencies = decodeDependencyMap(item.dependencies, `${path}.dependencies`);
@@ -249,14 +250,29 @@ function decodeDependencyProjection(
       );
     }
   }
+  const nodeEntry =
+    item.nodeEntry === undefined ? undefined : decodeNodeEntry(item.nodeEntry, `${path}.nodeEntry`);
   return {
     dependencies,
     optionalDependencies,
     omittedOptionalDependencies,
     peerDependencies,
     bundledDependencies,
+    ...(nodeEntry === undefined ? {} : { nodeEntry }),
     unsupportedFeature: identifier(item.unsupportedFeature, `${path}.unsupportedFeature`),
   };
+}
+
+function decodeNodeEntry(value: unknown, path: string): readonly ('import' | 'require')[] {
+  const kinds = denseArray(value, path).map((kind, index) => {
+    if (kind !== 'import' && kind !== 'require') {
+      throw new ShadowRegistryCodecError(`${path}[${index}]`, 'must be import or require');
+    }
+    return kind;
+  });
+  if (kinds.length === 0) throw new ShadowRegistryCodecError(path, 'must name a load kind');
+  sortedUnique(kinds, path, 'member');
+  return kinds;
 }
 
 function decodeAdmission(value: unknown, path: string): ShadowRecipeAdmission {

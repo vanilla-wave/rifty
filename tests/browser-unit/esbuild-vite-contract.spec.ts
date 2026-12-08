@@ -1465,8 +1465,9 @@ test('committed Vite 8 instant snapshot replays its registry shadow from cache',
     const before = await readOwnerFile(page, '/scratch/package-lock.json');
     expect(before.ok, before.error).toBe(true);
     const lockfile = JSON.parse(before.text) as ProjectShadowLockEvidence;
+    // COI owner: the snapshot's lightningcss fact is the COI range recipe's, at the baked pin
     const lightning = lockfile.rifty?.shadowSubstitutions?.applied?.find(
-      ({ substitutionId }) => substitutionId === 'rifty.shadow-substitution.lightningcss.v2',
+      ({ substitutionId }) => substitutionId === 'rifty.shadow-substitution.lightningcss.wasm.v1',
     );
     expect(lightning?.acquisition).toMatchObject({
       kind: 'registry',
@@ -1543,8 +1544,11 @@ test(
   },
 );
 
+// The optional Vite helper runs the product default (8.0.16, DEFAULT_VITE8_VERSION: its runtime
+// override, binding 1.0.3, #565 exposure kept); an ordinary npm project runs 8.4.1 (binding 1.3.4).
 for (const ordinary of [false, true]) {
-  test(`Vite 8.0.16 base "./" build/preview without esbuild — ${ordinary ? 'ordinary npm project' : 'optional Vite helper'}`, async ({
+  const viteVersion = ordinary ? '8.4.1' : '8.0.16';
+  test(`Vite ${viteVersion} base "./" build/preview without esbuild — ${ordinary ? 'ordinary npm project' : 'optional Vite helper'}`, async ({
     context,
     page,
   }) => {
@@ -1559,7 +1563,7 @@ for (const ordinary of [false, true]) {
       plan: {
         ...(ordinary
           ? { kind: 'npm-dev-server' as const }
-          : { kind: 'vite' as const, viteVersion: '8.0.16', port: 5174 }),
+          : { kind: 'vite' as const, viteVersion, port: 5174 }),
         id: 'scratch',
         starterId: 'vite8-empty-esbuild-plan',
         templateId: 'browser-unit:vite8-empty-esbuild-plan',
@@ -1569,13 +1573,12 @@ for (const ordinary of [false, true]) {
                 '/package.json': JSON.stringify({
                   private: true,
                   type: 'module',
-                  devDependencies: { vite: '8.0.16' },
+                  devDependencies: { vite: '8.4.1' },
                   scripts: { dev: 'vite --host 127.0.0.1 --port 5174' },
-                  overrides: PROVEN_VITE8_WASI_RUNTIME_OVERRIDE,
                 }),
               }
             : {}),
-          ...registryLockFile('/package-lock.json', 'bu-vite8'),
+          ...registryLockFile('/package-lock.json', ordinary ? 'bu-vite-8.4.1' : 'bu-vite8'),
           '/index.html': '<div id="app"></div><script type="module" src="/src/main.js"></script>',
           '/src/main.js': "document.getElementById('app').textContent = 'vite8';\n",
           '/vite.config.js': DEFAULT_VITE8_CONFIG_JS.replace(
@@ -1590,14 +1593,26 @@ for (const ordinary of [false, true]) {
     try {
       const install = await execLine(page, 'npm install');
       expect(install.exit, install.out).toBe(0);
-      expect(await installedPackageVersion(page, '@napi-rs/wasm-runtime')).toBe('1.1.6');
-      expect(await installedPackageVersion(page, '@rolldown/binding-wasm32-wasi')).toBe('1.0.3');
-      expect(await installedPackageVersion(page, '@emnapi/core')).toBe('1.10.0');
-      expect(await installedPackageVersion(page, '@emnapi/runtime')).toBe('1.10.0');
+      if (ordinary) {
+        // 1.3.4 carries its own WASI runtime: no @napi-rs/wasm-runtime / @emnapi in the tree.
+        expect(await installedPackageVersion(page, '@rolldown/binding-wasm32-wasi')).toBe('1.3.4');
+        for (const absent of ['@napi-rs/wasm-runtime', '@emnapi/core', '@emnapi/runtime']) {
+          const manifest = await readOwnerFile(
+            page,
+            `/scratch/node_modules/${absent}/package.json`,
+          );
+          expect(manifest.ok, absent).toBe(false);
+        }
+      } else {
+        expect(await installedPackageVersion(page, '@napi-rs/wasm-runtime')).toBe('1.1.6');
+        expect(await installedPackageVersion(page, '@rolldown/binding-wasm32-wasi')).toBe('1.0.3');
+        expect(await installedPackageVersion(page, '@emnapi/core')).toBe('1.10.0');
+        expect(await installedPackageVersion(page, '@emnapi/runtime')).toBe('1.10.0');
+      }
 
       const version = await execLine(page, 'vite --version');
       expect(version.exit, version.out).toBe(0);
-      expect(version.out).toContain('vite/8.0.16');
+      expect(version.out).toContain(`vite/${viteVersion}`);
 
       const build = await execLine(page, 'vite build');
       expect(build.exit, build.out).toBe(0);

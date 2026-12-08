@@ -3,10 +3,11 @@
  * `tests/e2e/fixtures/preset-locks/` (or named on argv), run rifty's own `install()`
  * of the exact package.json the Workbench writes for the preset's plan and commit
  * the lock it leaves. e2e opens the preset with `?lock=`, so a lock lane replays it.
- * Run `pnpm --filter @riftydev/playground preset-locks:write [id…]` after a
- * template's dependency ranges change. Never hand-edit a lock.
+ * A committed lock is replayed (its pins stay, as `npm install` keeps a lock); delete it for a
+ * fresh resolution after a template's dependency ranges change, and review its name@version diff.
+ * Run `pnpm --filter @riftydev/playground preset-locks:write [id…]`. Never hand-edit a lock.
  */
-import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { RegistryClient, install } from '@riftydev/npm-client';
@@ -59,6 +60,9 @@ for (const id of ids) {
   const { vfs } = createMemoryFs();
   await vfs.mkdir(ROOT, { recursive: true });
   await vfs.writeFile(`${ROOT}/package.json`, packageJson);
+  const committed = join(PRESET_LOCKS_DIR, id, 'package-lock.json');
+  if (existsSync(committed))
+    await vfs.writeFile(`${ROOT}/package-lock.json`, readFileSync(committed, 'utf8'));
   const registry = new RegistryClient({
     baseUrl: registryBaseUrl,
     fetch: (input, init) => fetch(input, init),

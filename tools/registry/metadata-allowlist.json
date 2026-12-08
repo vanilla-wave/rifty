@@ -13,7 +13,7 @@
       ]
     },
     "lightningcss-wasm": {
-      "why": "lightningcss → lightningcss-wasm (ADR-0051): an npm lock records no substitute, so replay of the #254 npm-lock fixture asks the packument; version fixed by the catalog (1.32.0). Subject: npm-lock replay is a shipped capability.",
+      "why": "lightningcss → lightningcss-wasm (ADR-0051): an npm lock records no substitute, so replay of the #254 npm-lock fixture asks the packument; version fixed by the lock (its lightningcss pin, 1.33.0: COI range twin, ADR-0543). Subject: npm-lock replay is a shipped capability.",
       "locks": ["tests/e2e/fixtures/npm-lock-replay/vite8/package-lock.json"],
       "subjects": [
         "npm-lock-replay.spec.ts › npm-authored lockfile replay (epic faithful-npm-lock-replay) › #254/#247: Vite 8 lock builds and an unresolved import stays a command failure"

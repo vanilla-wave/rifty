@@ -27,6 +27,12 @@ import {
   projects,
 } from '../../../packages/workbench/src/workbench/project-definition.ts';
 import { finalizePackageInstallFiles } from '../../../packages/workbench/src/workers/package-install-finalizer.ts';
+import {
+  type TracedLock,
+  lockTree,
+  registryDist,
+  untraceLockfile,
+} from '../../../tools/shadow-registry/tools/untrace-lockfile.ts';
 import { buildProjectPackageJson } from '../src/templates/project-spec.ts';
 import { allProjectSpecs } from '../src/templates/registry.ts';
 import { assertRollupWasmNodeLockstep } from '../src/templates/rollup-lockstep.ts';
@@ -45,7 +51,11 @@ const decoder = new TextDecoder('utf-8', { fatal: true });
 // `--replay-committed-lockfile`: re-bake an installer/transform change over the
 // committed snapshot's exact pins (lockfile replay, ADR-0023) instead of
 // re-resolving ranges against today's registry.
-const replayCommittedLockfile = process.argv.includes('--replay-committed-lockfile');
+// `--untrace-committed-lockfile` (implies replay): after a shadow catalog change (ADR-0543: an older
+// catalog's trace is not replayed) the trace is dropped first; the pins must come back unchanged.
+const untraceCommittedLockfile = process.argv.includes('--untrace-committed-lockfile');
+const replayCommittedLockfile =
+  untraceCommittedLockfile || process.argv.includes('--replay-committed-lockfile');
 
 interface CommittedPins {
   readonly lockfile: string;
@@ -98,7 +108,19 @@ for (const spec of baked) {
   await vfs.writeFile(`${ROOT}/package.json`, finalProjectPackageJson(spec));
   const pins = replayCommittedLockfile ? committedPins(url) : null;
   if (pins !== null) {
-    await vfs.writeFile(`${ROOT}/package-lock.json`, pins.lockfile);
+    const seeded = untraceCommittedLockfile
+      ? `${JSON.stringify(
+          (
+            await untraceLockfile(
+              JSON.parse(pins.lockfile) as TracedLock,
+              registryDist(registryBaseUrl),
+            )
+          ).lockfile,
+          null,
+          2,
+        )}\n`
+      : pins.lockfile;
+    await vfs.writeFile(`${ROOT}/package-lock.json`, seeded);
     for (const file of pins.tarballCache.files) {
       const cachePath = `${pins.tarballCache.root}/${file.path}`;
       await vfs.mkdir(dirname(cachePath), { recursive: true });
@@ -122,7 +144,12 @@ for (const spec of baked) {
     packages: result.packages.length,
   });
   await verifyDepSnapshotReplayCache(snapshot);
-  if (pins !== null && snapshot.lockfile !== pins.lockfile) {
+  if (
+    pins !== null &&
+    (untraceCommittedLockfile
+      ? lockTree(snapshot.lockfile) !== lockTree(pins.lockfile)
+      : snapshot.lockfile !== pins.lockfile)
+  ) {
     throw new Error(`bake(${spec.id}): replay changed the committed lockfile pins`);
   }
 

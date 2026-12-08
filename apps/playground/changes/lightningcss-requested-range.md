@@ -1,0 +1,2 @@
+- Baked dependency snapshots (vite, vite8, typescript) re-traced under the new shadow catalog, with no pin moved. The identities change: `apps/playground/src/generated/baked-snapshot-identities.json`.
+- Known difference: a Vite build with `css.transformer: 'lightningcss'` and CSS modules (default `[hash]` pattern) gets other class and asset names than on native Node. Upstream lightningcss-wasm ignores `projectRoot`; compat `lightningcss.md` ⚠️.

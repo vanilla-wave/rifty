@@ -16,6 +16,11 @@ export interface ShadowRegistryDependencyProjection {
   readonly omittedOptionalDependencies: Readonly<Record<string, string>>;
   readonly peerDependencies: Readonly<Record<string, string>>;
   readonly bundledDependencies: readonly string[];
+  /**
+   * Load kinds the facade uses on the twin: its tarball's `package.json` must give each a file
+   * through the `node` condition of `exports['.']`, else the acquisition is refused.
+   */
+  readonly nodeEntry?: readonly ('import' | 'require')[];
   readonly unsupportedFeature: string;
 }
 
