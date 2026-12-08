@@ -5,11 +5,13 @@ import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain .mjs module without type declarations
 import { IncompleteDataError, MissingError, createClient } from './github.mjs';
 // @ts-expect-error plain .mjs module without type declarations
+import { githubActions } from './rerun.mjs';
+// @ts-expect-error plain .mjs module without type declarations
 import { githubSource } from './source.mjs';
 
 // The network is the one boundary faked here: a scripted GitHub that answers by path.
 type Reply = { status: number; body?: unknown; headers?: Record<string, string> };
-type Script = (path: string, n: number) => Reply;
+type Script = (path: string, n: number) => Reply | Response;
 
 function github(script: Script, quota = { remaining: 5000 }) {
   const calls: string[] = [];
@@ -35,6 +37,7 @@ function github(script: Script, quota = { remaining: 5000 }) {
     const n = (counts.get(path) ?? 0) + 1;
     counts.set(path, n);
     const r = script(path, n);
+    if (r instanceof Response) return r;
     return reply({
       ...r,
       headers: { 'x-ratelimit-remaining': String(quota.remaining), ...r.headers },
@@ -59,6 +62,36 @@ function github(script: Script, quota = { remaining: 5000 }) {
 
 const items = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({ id: from + i }));
 const page = (p: string) => Number(/[?&]page=(\d+)/.exec(p)?.[1]);
+
+/** V8's longest string (0x1fffffe8 chars): `Response.text()` of a longer body throws. */
+const STRING_MAX = 0x1fffffe8;
+
+/**
+ * A job log of at least `chars` ASCII chars, generated chunk by chunk (never held whole): timestamped
+ * 8 KiB filler lines, then `tail` lines.
+ */
+function streamedLog(chars: number, tail: string[]) {
+  const enc = new TextEncoder();
+  const filler = enc.encode(`2026-12-07T20:10:00.0000000Z ${'x'.repeat(8 * 1024)}\n`);
+  const end = enc.encode(tail.map((l) => `2026-12-07T20:25:00.0000000Z ${l}\n`).join(''));
+  const n = Math.ceil(chars / filler.length);
+  let sent = 0;
+  return {
+    bytes: n * filler.length + end.length,
+    served: () => sent,
+    stream: () => {
+      let i = 0;
+      return new ReadableStream<Uint8Array>({
+        pull(c) {
+          const chunk = i < n ? filler : end;
+          sent += chunk.length;
+          c.enqueue(chunk);
+          if (i++ >= n) c.close();
+        },
+      });
+    },
+  };
+}
 
 describe('pagination', () => {
   it('collects every page against total_count and serves a re-read from the snapshot', async () => {
@@ -426,6 +459,151 @@ describe('missing resources', () => {
         : { status: 200, body: { total_count: 1, jobs: [job(1, 1)] } },
     );
     expect(await githubSource(gone.client(), 'o/r').jobs({ id: 9, run_attempt: 2 })).toBeNull();
+  });
+
+  it("a job log past Node's string limit is read whole: its failing id and assertion found", async () => {
+    // job 146935919968 (PR run 47906797846): 1 017 072 814 bytes; one string of it cannot exist
+    const big = streamedLog(STRING_MAX + 1, [
+      ' FAIL  tools/x.test.ts > big > red',
+      'AssertionError: expected 1 to be 2',
+    ]);
+    const g = github((p) =>
+      p.endsWith('/logs')
+        ? new Response(big.stream(), {
+            status: 200,
+            headers: { 'content-length': String(big.bytes) },
+          })
+        : { status: 404 },
+    );
+    const digest = await githubSource(g.client(), 'o/r').log(7);
+    expect(digest.failed).toEqual(['tools/x.test.ts > big > red']);
+    expect(digest.assertions).toEqual({
+      'tools/x.test.ts > big > red': 'AssertionError: expected 1 to be 2',
+    });
+    expect(big.served()).toBeGreaterThan(STRING_MAX);
+  }, 120_000);
+
+  it('[fault: unbounded-read] rerun reads a job log past the string limit the same way', async () => {
+    const big = streamedLog(STRING_MAX + 1, [' FAIL  tools/x.test.ts > big > red']);
+    const fetch = async () => new Response(big.stream(), { status: 200 });
+    const gh = githubActions({ apiUrl: 'https://api.test', token: 't', repo: 'o/r', fetch });
+    expect((await gh.log(7)).failed).toEqual(['tools/x.test.ts > big > red']);
+  }, 120_000);
+
+  const RED = ['2026-12-07T20:25:00.0000000Z  FAIL  tools/x.test.ts > red', 'Error: boom', ''].join(
+    '\n',
+  );
+  const bytes = (t: string) => new TextEncoder().encode(t);
+  const logs = (r: (n: number) => Response) =>
+    github((p, n) => (p.endsWith('/logs') ? r(n) : { status: 404 }));
+
+  it('[fault: corrupt-input] a log body short of its content-length is a failed try, never a digest of the part', async () => {
+    const whole = bytes(RED);
+    // try 1 ends cleanly after the first 20 bytes (no FAIL line yet): a digest of it would be empty
+    const g = logs(
+      (n) =>
+        new Response(n === 1 ? whole.slice(0, 20) : whole, {
+          status: 200,
+          headers: { 'content-length': String(whole.length) },
+        }),
+    );
+    const digest = await githubSource(g.client(), 'o/r').log(7);
+    expect(digest.failed).toEqual(['tools/x.test.ts > red']);
+    expect(g.calls.filter((c) => c.endsWith('/logs'))).toHaveLength(2);
+    // always short: loud, and nothing cached — the next client asks the network again
+    const short = logs(
+      () =>
+        new Response(whole.slice(0, 20), {
+          status: 200,
+          headers: { 'content-length': String(whole.length) },
+        }),
+    );
+    await expect(githubSource(short.client(), 'o/r').log(7)).rejects.toThrow(
+      /body ended at 20 of \d+ bytes/,
+    );
+    await expect(githubSource(short.client(), 'o/r').log(7)).rejects.toBeInstanceOf(
+      IncompleteDataError,
+    );
+    expect(short.calls.filter((c) => c.endsWith('/logs'))).toHaveLength(10);
+    // `identity` is no encoding: the length still binds
+    const identity = logs(
+      () =>
+        new Response(whole.slice(0, 20), {
+          status: 200,
+          headers: { 'content-length': String(whole.length), 'content-encoding': 'identity' },
+        }),
+    );
+    await expect(githubSource(identity.client(), 'o/r').log(7)).rejects.toThrow(
+      /body ended at 20 of \d+ bytes/,
+    );
+  });
+
+  it('[fault: corrupt-input] rerun: a log body short of its content-length is loud, never fewer ids', async () => {
+    const whole = bytes(RED);
+    const fetch = async () =>
+      new Response(whole.slice(0, 20), {
+        status: 200,
+        headers: { 'content-length': String(whole.length) },
+      });
+    const gh = githubActions({ apiUrl: 'https://api.test', token: 't', repo: 'o/r', fetch });
+    await expect(gh.log(7)).rejects.toThrow(/body ended at 20 of \d+ bytes/);
+  });
+
+  it('[fault: corrupt-input] a 200 log without a body is a failed try, never «no failing id»', async () => {
+    const g = github((p) => (p.endsWith('/logs') ? { status: 200, body: RED } : { status: 404 }));
+    await expect(githubSource(g.client(), 'o/r').log(7)).rejects.toBeInstanceOf(
+      IncompleteDataError,
+    );
+    await expect(githubSource(g.client(), 'o/r').log(7)).rejects.toThrow(/without a body/);
+    expect(g.calls.filter((c) => c.endsWith('/logs'))).toHaveLength(10);
+  });
+
+  it('[fault: poisoned-cache] a digest kept under another reader version is never served: re-read', async () => {
+    const g = logs(() => new Response(bytes(RED), { status: 200 }));
+    const read = (tag: string) => async (res: Response) => ({ tag, text: await res.text() });
+    expect(await g.client().reduce('/repos/o/r/actions/jobs/7/logs', 'v1', read('v1'))).toEqual({
+      tag: 'v1',
+      text: RED,
+    });
+    // same snapshot dir, rules changed: the network is asked again, the new rules' value returned
+    expect(await g.client().reduce('/repos/o/r/actions/jobs/7/logs', 'v2', read('v2'))).toEqual({
+      tag: 'v2',
+      text: RED,
+    });
+    expect(g.calls).toHaveLength(2);
+    // and the old version's entry is still its own (a snapshot hit, no request)
+    expect((await g.client().reduce('/repos/o/r/actions/jobs/7/logs', 'v1', read('x'))).tag).toBe(
+      'v1',
+    );
+    expect(g.calls).toHaveLength(2);
+  });
+
+  it('[fault: corrupt-input] a log stream that errors mid-way is a failed try, then read whole', async () => {
+    const whole = bytes(RED);
+    const g = logs(
+      (n) =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(c) {
+              c.enqueue(whole.slice(0, 20));
+              if (n === 1) c.error(new Error('socket hang up'));
+              else {
+                c.enqueue(whole.slice(20));
+                c.close();
+              }
+            },
+          }),
+          { status: 200 },
+        ),
+    );
+    const digest = await githubSource(g.client(), 'o/r').log(7);
+    expect(digest).toEqual({
+      failed: ['tools/x.test.ts > red'],
+      flaky: [],
+      outage: null,
+      assertions: { 'tools/x.test.ts > red': 'Error: boom' },
+    });
+    expect(g.calls.filter((c) => c.endsWith('/logs'))).toHaveLength(2);
   });
 
   it('an expired log reads as null', async () => {

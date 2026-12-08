@@ -170,7 +170,7 @@ Next, in order (each its own item when started):
 17. Nightly: non-blocking stress lane (finds R5) + perf trend; reports, not a gate. → I2
     `.github/workflows/nightly.yml` exists (PR #576: job `isolate-host-edges`, README's measured
     edges); lanes join it as jobs. Gap: its red reaches no agent — flake-sentry files only `CI`'s
-    pull_request/push test-lane reds (`tools/ci/src/model.mjs` gating, `lanes.mjs` test ids). To take
+    pull_request/push test-lane reds (`tools/ci/src/model.mjs` gating, `log-reader.mjs` test ids). To take
     it: `workflow_run` on `nightly` too; its scheduled runs on main as non-PR reds by definition; a
     signature for a red that is no test id (job + first failing line, e.g. a drift row). Until then a
     red nightly run is the signal.

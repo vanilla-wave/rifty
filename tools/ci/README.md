@@ -13,8 +13,9 @@ or not computed, 2 = the window's runs/jobs incomplete (no verdict at all), 3 = 
 
 - Snapshot: one cache for every worktree, `$RIFTY_CI_CACHE` or `~/.cache/rifty/ci-throughput`
   (`--cache`). When a commit reached main is GitHub's activity log of `main` (each push or merge
-  with its before/after), never a commit date or a run's creation. Finished resources (a completed attempt's jobs, logs, merged diffs, commits, files
-  at a SHA) are fetched once, ever. Lists that change (runs, PRs, main, runs of a SHA, an open
+  with its before/after), never a commit date or a run's creation. Finished resources (a completed attempt's jobs, merged diffs, commits, files at a SHA)
+  are fetched once, ever. A job log is kept as its digest (`src/log-reader.mjs`), keyed by that
+  file's source: a change to its rules re-reads the logs once. Lists that change (runs, PRs, main, runs of a SHA, an open
   PR's files, an unfinished attempt) are keyed by window; `--refresh` re-reads only those. The
   report prints the snapshot's fingerprint; same snapshot → same report. Re-run attempts that
   started after `--to` are ignored.
@@ -28,7 +29,7 @@ or not computed, 2 = the window's runs/jobs incomplete (no verdict at all), 3 = 
   in-progress run → exit 2. A file/diff/run one invariant needs and the API does not serve (a
   patch GitHub omits for a large file, an expired run) → that invariant reads not computed, never
   green, and lists it as `! missing`. Never a shorter list, never a zero.
-- Rules are code: lanes and failing test ids (`src/lanes.mjs`), non-PR reds (`src/invariants.mjs`
+- Rules are code: lanes (`src/lanes.mjs`), failing test ids (`src/log-reader.mjs`), non-PR reds (`src/invariants.mjs`
   `classifyReds`), I5 signals (`src/audit.mjs`, merged diffs `src/diff-audit.mjs`). Each invariant
   prints its method's caveats.
 - `added bound` (a runner budget added where the default applied) known limits — regex over the

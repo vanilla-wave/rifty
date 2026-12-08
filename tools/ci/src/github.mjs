@@ -27,7 +27,7 @@ const PER_PAGE = 100;
 const MAX_TRIES = 5;
 
 /**
- * @typedef {{ status: number, headers: { get(name: string): string | null }, text(): Promise<string> }} FetchResponse
+ * @typedef {{ status: number, headers: { get(name: string): string | null }, text(): Promise<string>, body?: AsyncIterable<Uint8Array> | null }} FetchResponse
  * @typedef {(url: string, init: { headers: Record<string, string> }) => Promise<FetchResponse>} Fetch
  * @typedef {{
  *   apiUrl: string, token: string, cacheDir: string, scope: string,
@@ -136,7 +136,34 @@ export function createClient(options) {
    * @returns {Promise<{ body: string, link: string | null }>}
    */
   async function get(path, opts = {}) {
-    const key = opts.volatile ? `${scope}\n${path}` : path;
+    return request(path, opts.volatile ? `${scope}\n${path}` : path, opts, (res) => res.text());
+  }
+
+  /**
+   * One GET whose body `read` consumes as a stream (never one string: a body of any size) into a
+   * JSON value. The snapshot keeps the value, keyed by path + `version` (`read`'s rules). A throw
+   * from `read` (a body cut short or erroring mid-stream) is a failed try (retried, then
+   * IncompleteDataError), never a cached value.
+   * @template T
+   * @param {string} path
+   * @param {string} version
+   * @param {(res: FetchResponse) => Promise<T>} read
+   * @returns {Promise<T>}
+   */
+  async function reduce(path, version, read) {
+    const { body } = await request(path, `${path}\n${version}`, {}, async (res) =>
+      JSON.stringify(await read(res)),
+    );
+    return JSON.parse(body);
+  }
+
+  /**
+   * @param {string} path
+   * @param {string} key cache key
+   * @param {GetOptions} opts
+   * @param {(res: FetchResponse) => Promise<string>} read a 200's body as the cached string
+   */
+  async function request(path, key, opts, read) {
     const file = cacheFile(key);
     if (!(refresh && opts.volatile)) {
       /** @type {{ path: string, status: number, body: string, link: string | null } | null} */
@@ -157,7 +184,7 @@ export function createClient(options) {
         res = await fetch(`${apiUrl}${path}`, { headers: headers() });
         noteQuota(res);
         // the body can drop after the headers: same retry as a failed request
-        if (res.status === 200) body = await res.text();
+        if (res.status === 200) body = await read(res);
       } catch (error) {
         if (attempt >= MAX_TRIES) throw new IncompleteDataError(`${path}: ${String(error)}`);
         await sleep(1000 * 2 ** attempt);
@@ -287,7 +314,7 @@ export function createClient(options) {
     return h.digest('hex').slice(0, 16);
   }
 
-  return { get, list, fingerprint, requests: () => used.size };
+  return { get, reduce, list, fingerprint, requests: () => used.size };
 }
 
 /** @typedef {ReturnType<typeof createClient>} Client */
