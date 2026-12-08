@@ -40,3 +40,7 @@ GitHub facts this rests on: a required check must be green on the PR head to enq
   - #595 (docs-only) candidate, run 47694395572: change-scope `documentation-only merge-queue candidate`; node + browser jobs skipped, `CI gate` green (its expectation line read "every lane": fixed, the line now names a docs-only scope); landed as b3a5efc72 = its `head_sha`; that push run 47694810011 proven by it (`tree proven by merge_group run 47694395572`).
   - `gh pr merge 588 --merge` and the T3 merge tool refused (auto-merge off); `enqueuePullRequest` enqueued.
   - Not yet seen: a ready mark firing no run; a red candidate filed by flake-sentry; `enqueuePullRequest` refusing a stale `expectedHeadOid` (the schema documents the field, not the refusal).
+
+## Corrections
+
+- 2026-12-08 — §Decision 4 «non-PR → hold on its incident, enqueue again once the fix is on `main`»: a candidate red not from the PR's diff is enqueued again at once, at the same head; no hold, no wait for the fix (user 2026-12-08: «давай не устраивать бюрократии и сливать ПРы если красное не по их вине»). The agent that enqueued it reads the log first-hand, sees the red has a record and assigns the root fix apart (`docs/process/rules/flake-incidents.md` §A queue red; map Open questions).

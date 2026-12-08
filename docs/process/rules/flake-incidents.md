@@ -4,15 +4,27 @@ A gate verdict is a function of the tree (goal `docs/backlog/epics/ci-throughput
 
 ## Your PR's run is red
 
-Your PR's runs are its `pull_request` runs (static + build + node) and its merge-queue candidate's `merge_group` run (every lane, on the PR merged with current `main`; ADR-0588). A queue red ejects the PR; the manager routes it (`.agents/skills/rifty-manager/SKILL.md` §Merge queue) and the steps below apply to it.
+Your PR's runs are its `pull_request` runs (static + build + node) and its merge-queue candidate's `merge_group` run (every lane, on the PR merged with current `main`; ADR-0588). A queue red ejects the PR; the agent that enqueued it routes it (§A queue red; `.agents/skills/rifty-manager/SKILL.md` §Merge queue).
 
 1. Read each red test job: its failing test ids, or why it has none (timeout, crash, OOM). The diff explains the red → fix it in the PR, push. An `unclassified red` (no failing id, log gone) on your run is yours until the manager names a cause outside your diff: its signature spans the whole lane, so another branch red there proves nothing. Reproduce from the test file the log shows running last, then the lane's tests that exercise the code your diff touches, one file at a time; nothing reproduces (or nothing to run) → report the run link to whoever assigned the PR, who decides.
 2. Otherwise find its incident: `gh issue list --label flake-sentry --state all`, title = `flake: <test id>` or `unclassified red: …`. flake-sentry files it minutes after the run ends. Each flake-sentry run (title `flake-sentry · CI run <id>`) re-files the whole window and its summary lists every red with the outcome; one replaced in the queue is covered by the next completed run, which lists your run too.
-   - Summary says `not filed: red only on trees carrying this diff` → it is yours until seen elsewhere: reproduce the test on the branch (single test file) and fix it. It does not reproduce → report the run link to whoever assigned the PR, who decides; no incident means no hold, and a re-run or an empty push is never the way out.
+   - Summary says `not filed: red only on trees carrying this diff` (on a PR run) → it is yours until seen elsewhere: reproduce the test on the branch (single test file) and fix it. It does not reproduce → report the run link to whoever assigned the PR, who decides; no incident means no hold, and a re-run or an empty push is never the way out.
    - No completed flake-sentry run since your CI run lists your red, or its `Not filed` section names that signature → nothing filed it: the red is yours (step 1) until an issue exists; report the sentry run with it.
-3. An incident (`flake:`, or `unclassified` whose cause the manager placed outside your diff) → report it (issue or run link) to whoever assigned the PR and hold the PR. A `flake:` red of a PR run may first take its one re-run (§The one re-run); refused, or red again → hold. A queue red has none: the PR is already out of the queue and a re-run merges nothing (re-enqueueing without the fix is the user's open question, map). A `flake:` hold ends when its fix reaches `main`: a queue red's hold by enqueueing again (the candidate carries `main`, no merge); a PR run's hold by merging `main` into the branch once and pushing — that run is the verdict (the one catch-up merge, map M4). An `unclassified` hold follows the manager's route. A closed `flake:` issue is no hold once your branch carries `main` from after the close: the red is yours (step 1); report the run and issue links to whoever assigned the PR, who reopens it if the cause is outside your diff.
+3. An incident (`flake:`, or `unclassified` whose cause the manager placed outside your diff) on a PR run → report it (issue or run link) to whoever assigned the PR and hold the PR. A `flake:` red may first take its one re-run (§The one re-run); refused, or red again → hold. A `flake:` hold ends when its fix reaches `main`: merge `main` into the branch once and push — that run is the verdict (the one catch-up merge, map M4). An `unclassified` hold follows the manager's route. A closed `flake:` issue is no hold once your branch carries `main` from after the close: the red is yours (step 1); report the run and issue links to whoever assigned the PR, who reopens it if the cause is outside your diff.
 
 The test keeps running in its blocking lane and every attempt counts. A red turns green only through a fixed tree, or through the one re-run below. Every other path is a re-roll the throughput report audits (I5): a re-run of the job or run by any other means (`gh run rerun`, the Actions UI, the rerun API, a journal comment written by hand), a push with no change, a fresh run with no change (close/reopen), a retry, a skip/`fixme`/quarantine, a raised bound or a widened outcome list.
+
+## A queue red
+
+User 2026-12-08: «давай не устраивать бюрократии и сливать ПРы если красное не по их вине». The agent that enqueued the PR:
+
+1. Reads the failed job's log first-hand (a red browser lane: its trace artifact `playwright-report-<lane>` too). flake-sentry's summary is one input, not the verdict: its `not filed: red only on trees carrying this diff` also covers a first sighting of an unstable test (`ai-mode.spec.ts:71` on #676's candidate, 2026-12-08: the PR never touched the chat).
+2. Red from the diff → back to draft and to the review thread (§Your PR's run is red, step 1).
+3. Red not from the diff → enqueues the PR again at once, at the same head: no hold, no wait for a fix on `main`. This is the user's route, not a re-roll; `ci:report` counts it apart (map Open questions).
+4. Sees the red has a record: the open `flake:` issue, else an issue filed by hand (test id, run link, the cause as far as read); either way one line on it naming the PR and the run.
+5. Assigns the root fix apart (its own thread and PR, §Incident rules); it gates nothing.
+
+The route is by hand, the same for every agent that leads a PR to merge (user 2026-12-08: no automatic verdict, re-enqueue or owner yet; map Open questions). Where it fails, the evidence goes to issue #674.
 
 ## The one re-run: `pnpm ci:rerun`
 
