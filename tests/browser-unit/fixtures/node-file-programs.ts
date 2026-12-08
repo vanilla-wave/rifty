@@ -55,6 +55,7 @@ import { workerDataPrograms } from './worker-data-programs.ts';
 import { workerErrorPrograms } from './worker-error-programs.ts';
 import { workerPostMessagePrograms } from './worker-post-message-programs.ts';
 import { workerSyncWaitPrograms } from './worker-sync-wait-programs.ts';
+import { workerTransferListPrograms } from './worker-transfer-list-programs.ts';
 
 // ADR-0571: `node <file>` programs run verbatim in live Node
 // (temp dir) and in rifty (`<root>` = the project root). Three surfaces: what
@@ -533,6 +534,7 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   ...workerPostMessagePrograms,
   ...workerDataPrograms,
   ...workerSyncWaitPrograms,
+  ...workerTransferListPrograms,
   {
     name: 'fs-write-shared-array-buffer-ownership',
     files: { 'main.js': writeSharedArrayBufferOwnershipCase.code },

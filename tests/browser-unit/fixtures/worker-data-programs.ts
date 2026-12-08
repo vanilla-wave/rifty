@@ -149,12 +149,11 @@ new Int32Array(memory.buffer)[1] = 13;
     argv: ['main.js'],
   },
   {
-    // Pinned, declared: rifty refuses a buffer or port named in the constructor's transferList
-    // (NotImplementedError; Node detaches the buffer, moves the port). Compat modules.md ❌;
-    // backlog worker-threads-post-message-transfer-list.
+    // The constructor's transferList (array-like, as Node reads it): a listed buffer is detached at
+    // \`new Worker\`; an unlisted one is copied.
     name: 'worker-data-transfer-list',
     files: {
-      'main.js': `const { Worker, MessageChannel } = require('node:worker_threads');
+      'main.js': `const { Worker } = require('node:worker_threads');
 const path = require('node:path');
 const show = (e) => [e.constructor.name, e.name, e.code, JSON.stringify(e.message)].join(' ');
 const start = (name, opts, after) => {
@@ -170,20 +169,44 @@ const start = (name, opts, after) => {
   await start('buffer listed', { workerData: { b: listed }, transferList: [listed] }, () => 'sender byteLength ' + listed.byteLength);
   const unlisted = new ArrayBuffer(4);
   await start('buffer only in list', { workerData: { b: new ArrayBuffer(2) }, transferList: [unlisted] }, () => 'sender byteLength ' + unlisted.byteLength);
-  const { port1, port2 } = new MessageChannel();
-  const viaPort = new Promise((resolve) => port1.addEventListener('message', (e) => { port1.close(); resolve(e.data); }));
-  if (await start('port listed', { workerData: { b: new ArrayBuffer(2), port: port2 }, transferList: [port2] }, () => '')) console.log('port1 got', await viaPort);
-  else port1.close();
 })();
 `,
       'thread.js': `const { workerData, parentPort } = require('node:worker_threads');
 parentPort.postMessage('b ' + workerData.b.byteLength);
-if (workerData.port) { workerData.port.postMessage('via the port'); workerData.port.close(); }
+`,
+    },
+    argv: ['main.js'],
+  },
+  {
+    // A port in the constructor's transferList: Node moves it into the thread's workerData; rifty
+    // refuses it (declared ceiling, compat process.md): moved at construction it is the sync-bridge
+    // shape whose creator would hang in Atomics.wait. \`worker-post-transfer-port\` is the way that
+    // moves a port as Node does.
+    name: 'worker-data-transfer-list-port',
+    files: {
+      'main.js': `const { Worker, MessageChannel } = require('node:worker_threads');
+const show = (e) => [e.constructor.name, e.name, e.code, JSON.stringify(e.message)].join(' ');
+const { port1, port2 } = new MessageChannel();
+let w;
+port1.onmessage = (e) => { console.log('port1 got', e.data); port1.close(); w.postMessage('ack'); };
+const withPort = { workerData: { b: new ArrayBuffer(2), port: port2 }, transferList: [port2] };
+try { w = new Worker(require('node:path').join(__dirname, 'thread.js'), withPort); console.log('port listed constructed'); }
+catch (e) { console.log('port listed', show(e)); port1.close(); }
+if (w) {
+  w.on('message', (m) => console.log('port listed thread', m));
+  w.on('exit', (code) => console.log('port listed exit', code));
+}
+`,
+      'thread.js': `const { workerData, parentPort } = require('node:worker_threads');
+// The thread waits for the parent's ack, so the port message cannot race the thread's exit.
+workerData.port.postMessage('via the port');
+workerData.port.close();
+parentPort.once('message', () => { parentPort.postMessage('b ' + workerData.b.byteLength); parentPort.close(); });
 `,
     },
     argv: ['main.js'],
     nodeStdout:
-      'empty list constructed \nempty list thread b 2\nbuffer listed constructed sender byteLength 0\nbuffer listed thread b 4\nbuffer only in list constructed sender byteLength 0\nbuffer only in list thread b 2\nport listed constructed \nport listed thread b 2\nport1 got via the port\n',
+      'port listed constructed\nport1 got via the port\nport listed thread b 2\nport listed exit 0\n',
   },
   {
     // Pinned, declared: a platform object Chromium refuses (Blink's `<Interface> object could not be

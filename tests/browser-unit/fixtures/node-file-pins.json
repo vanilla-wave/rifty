@@ -1380,16 +1380,8 @@
     },
     "worker-threads-wait-while-worker-computes": "node",
     "worker-post-uncloneable": "node",
-    "worker-post-transfer-buffer": {
-      "stdout": "parent sender byteLength 4\nparent got an ArrayBuffer of 8\nparent got thread got 4, its sender byteLength 8\nexit 0\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "worker-post-transfer-port": {
-      "stdout": "parent NotImplementedError Not implemented: worker_threads.Worker.postMessage.transferList.MessagePort (a MessagePort in a kernel worker_threads transferList is not carried)\nparent got thread got after\nparent got thread NotImplementedError Not implemented: worker_threads.parentPort.postMessage.transferList.MessagePort (a MessagePort in a kernel worker_threads transferList is not carried)\nexit 0\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "worker-post-transfer-buffer": "node",
+    "worker-post-transfer-port": "node",
     "worker-data-structured-clone": "node",
     "worker-data-shared-array-buffer": "node",
     "worker-data-refusals": "node",
@@ -1399,11 +1391,13 @@
       "stderr": "",
       "exitCode": 0
     },
-    "worker-data-transfer-list": {
-      "stdout": "empty list constructed \nempty list thread b 2\nbuffer listed NotImplementedError NotImplementedError  \"Not implemented: worker_threads.Worker.transferList.ArrayBuffer (a kernel worker_threads constructor transferList is not carried)\" sender byteLength 4\nbuffer only in list NotImplementedError NotImplementedError  \"Not implemented: worker_threads.Worker.transferList.ArrayBuffer (a kernel worker_threads constructor transferList is not carried)\" sender byteLength 4\nport listed NotImplementedError NotImplementedError  \"Not implemented: worker_threads.Worker.transferList.MessagePort (a kernel worker_threads constructor transferList is not carried)\" \n",
+    "worker-data-transfer-list": "node",
+    "worker-data-transfer-list-port": {
+      "stdout": "port listed NotImplementedError NotImplementedError  \"Not implemented: worker_threads.Worker.transferList.MessagePort (a creator blocked in Atomics.wait cannot start its Worker, and receiveMessageOnPort is absent; move the port with worker.postMessage(port, [port]))\"\n",
       "stderr": "",
       "exitCode": 0
-    }
+    },
+    "worker-transfer-list-forms": "node"
   },
   "isolate": {
     "first-line-html-close": "node",
