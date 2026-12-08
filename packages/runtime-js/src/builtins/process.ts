@@ -418,7 +418,7 @@ export class NodeProcess extends EventEmitter {
     });
     Object.defineProperty(this, NODE_PROCESS_WORKER_IPC, {
       value: (): NodeProcessWorkerIpc => ({
-        send: (message) => this.#sendWorkerMessage(message),
+        send: (message, transfer) => this.#sendWorkerMessage(message, transfer),
         onMessage: (listener) => {
           this.#workerMessageListeners.add(listener);
           if (this.#workerIpcBacklog.length > 0) {
@@ -644,10 +644,11 @@ export class NodeProcess extends EventEmitter {
     port.start();
   }
 
-  #sendWorkerMessage(message: unknown): boolean {
+  #sendWorkerMessage(message: unknown, transfer: readonly Transferable[] = []): boolean {
     if (this.#controlClosed || this.#ipcPort === null) return false;
     // A throw is the clone's (DataCloneError, a guest getter, depth), as Node's; the port stays open.
-    this.#ipcPort.postMessage({ kind: 'ipc:message', payload: message } satisfies IpcFrame);
+    const frame = { kind: 'ipc:message', payload: message } satisfies IpcFrame;
+    this.#ipcPort.postMessage(frame, [...transfer]);
     return true;
   }
 
@@ -912,7 +913,7 @@ export function adoptNodeProcessBootstrap(
 }
 
 export interface NodeProcessWorkerIpc {
-  send(message: unknown): boolean;
+  send(message: unknown, transfer?: readonly Transferable[]): boolean;
   onMessage(listener: (message: unknown) => void): () => void;
 }
 

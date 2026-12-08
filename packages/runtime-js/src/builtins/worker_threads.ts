@@ -27,7 +27,7 @@ import {
   markAsUncloneable,
   markAsUntransferable,
 } from '../internal/clone-marks.ts';
-import { nodeMessageChannel } from '../internal/message-port-ref.ts';
+import { cloneTransferring, nodeMessageChannel } from '../internal/message-port-ref.ts';
 import { fileURLToPathPosix, isNodeUrl } from '../internal/posix-file-url.ts';
 import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts';
 import {
@@ -56,6 +56,10 @@ import { type WorkerErrorWire, deserializeWorkerError } from './worker-error-ser
 import { nodeCloneError } from './worker_threads-clone-error.ts';
 import { type WorkerLaunch, resolveWorkerLaunch, sameRealmStdio } from './worker_threads-launch.ts';
 import { WorkerStdio } from './worker_threads-stdio.ts';
+import {
+  readConstructorTransferList,
+  readPostTransferList,
+} from './worker_threads-transfer-list.ts';
 
 interface WorkerOptions {
   workerData?: unknown;
@@ -76,10 +80,11 @@ function snapshotWorkerEnvironment(
   return snapshot;
 }
 
-// Captured at load: a guest may replace the global; one argument never transfers (ADR-0447).
-const nativeStructuredClone = globalThis.structuredClone;
-const ArrayBufferClass = globalThis.ArrayBuffer;
-const MessagePortClass = globalThis.MessagePort;
+/** A kernel message cloned at the call, with what moved into its clone. */
+interface KernelMessage {
+  readonly message: unknown;
+  readonly transfer: readonly Transferable[];
+}
 
 type WorkerScript = string | URL;
 
@@ -133,12 +138,13 @@ export class Worker extends EventEmitter {
   private sameRealmParentPort: WorkerPort | null = null;
   private sameRealmGlobalOnMessage: WorkerMessageHandler | null = null;
   private readonly pendingParentMessages: unknown[] = [];
+  private readonly pendingKernelMessages: KernelMessage[] = [];
   /** ADR-0011 phase 2: when present, backed by a real `kernel.spawnWorker`
    * realm and `terminate` routes through it. */
   private workerHandle: ProcessHandle | null = null;
   private readonly references: WorkerReferences;
   /** Kernel path: the structured clone taken at construction, carried to the thread as is. */
-  private readonly clonedWorkerData: unknown;
+  private readonly clonedWorkerData: KernelMessage | undefined;
 
   constructor(script: WorkerScript, opts: WorkerOptions = {}) {
     super();
@@ -168,9 +174,13 @@ export class Worker extends EventEmitter {
       this.workerData = opts.workerData;
       // Fail before a caller can block in Atomics.wait; no async error can
       // reach that caller. Clone once at construction, as Node does.
-      this.clonedWorkerData = this.launch.kernelBacked
-        ? cloneWorkerData(this.workerData, opts.transferList)
-        : undefined;
+      const transfer = this.launch.kernelBacked
+        ? readConstructorTransferList(opts.transferList)
+        : [];
+      this.clonedWorkerData =
+        !this.launch.kernelBacked || (this.workerData === undefined && transfer.length === 0)
+          ? undefined
+          : cloneAtCall(this.workerData, transfer, 'worker_threads.Worker.workerData');
     } catch (error) {
       this.stdio?.stdout.unpipe();
       this.stdio?.stderr.unpipe();
@@ -233,7 +243,7 @@ export class Worker extends EventEmitter {
         );
       }
       const env: Record<string, string> = { ...this.env };
-      const workerData = this.clonedWorkerData;
+      const workerData = this.clonedWorkerData?.message;
       const entry = buildConfiguredNodeEntryWorkerEntry({
         kind: 'worker-thread',
         remoteFs: true,
@@ -253,6 +263,10 @@ export class Worker extends EventEmitter {
         // serve:true: the kernel never drain-reaps the worker; its node-entry
         // bootstrap drains it without a cap and exits the Node way (ADR-0446 §5).
         serve: true,
+        // A port in workerData moves with the init message; a buffer there was moved at the call.
+        ...(this.clonedWorkerData === undefined
+          ? {}
+          : { transfer: this.clonedWorkerData.transfer }),
       };
       const handle = globalProcessManager.spawnWorkerThread(
         spec,
@@ -290,7 +304,10 @@ export class Worker extends EventEmitter {
   private async startSameRealmAsync(script: string): Promise<void> {
     try {
       const source = Buffer.from(syncMirror().readFileBytesSync(script)).toString();
-      const parentPort = createWorkerPort((msg) => this.emitWorkerMessage(msg));
+      const parentPort = createWorkerPort((msg) => {
+        assertCloneable(msg);
+        this.emitWorkerMessage(msg);
+      });
       const context: WorkerThreadContext = {
         parentPort,
         workerData: this.workerData,
@@ -342,24 +359,23 @@ export class Worker extends EventEmitter {
   }
 
   postMessage(msg: unknown, transferList?: unknown): void {
-    assertCloneable(msg);
     if (this.workerHandle?.kind === 'worker') {
-      try {
-        this.workerHandle.send(msg);
-      } catch (error) {
-        throw nodeCloneError(error, transferList, 'worker_threads.Worker.postMessage');
-      }
+      sendKernelMessage(
+        this.workerHandle,
+        msg,
+        readPostTransferList(transferList),
+        'worker_threads.Worker.postMessage',
+      );
       return;
     }
     if (this.launch.kernelBacked) {
-      // Node clones at the call; the thread starts a task later. Queue that snapshot.
-      try {
-        this.pendingParentMessages.push(nativeStructuredClone(msg));
-      } catch (error) {
-        throw nodeCloneError(error, transferList, 'worker_threads.Worker.postMessage');
-      }
+      // Node clones (and moves the list) at the call; the thread starts a task later.
+      this.pendingKernelMessages.push(
+        cloneAtCall(msg, readPostTransferList(transferList), 'worker_threads.Worker.postMessage'),
+      );
       return;
     }
+    assertCloneable(msg);
     const context = this.sameRealmContext;
     const parentPort = this.sameRealmParentPort;
     if (!context || !parentPort) {
@@ -404,8 +420,8 @@ export class Worker extends EventEmitter {
   }
 
   private flushKernelMessages(handle: Extract<ProcessHandle, { kind: 'worker' }>): void {
-    while (this.pendingParentMessages.length > 0) {
-      handle.send(this.pendingParentMessages.shift());
+    for (const { message, transfer } of this.pendingKernelMessages.splice(0)) {
+      handle.send(message, transfer);
     }
   }
 
@@ -593,10 +609,7 @@ function shouldLoadWithModuleLoader(script: string, source: string): boolean {
 function createWorkerPort(postMessage: (msg: unknown, transferList: unknown) => void): WorkerPort {
   const port = new EventEmitter() as WorkerPort;
   port.onmessage = null;
-  port.postMessage = (msg, transferList) => {
-    assertCloneable(msg);
-    postMessage(msg, transferList);
-  };
+  port.postMessage = (msg, transferList) => postMessage(msg, transferList);
   port.ref = () => port;
   port.unref = () => port;
   port.start = () => {};
@@ -652,13 +665,8 @@ function readProcessWorkerContext(): WorkerThreadContext | null {
   const launch = bootstrap.launch;
   const ipc = nodeProcessWorkerIpc(proc);
   const parentPort = createWorkerPort((msg, transferList) => {
-    let sent: boolean;
-    try {
-      sent = ipc.send(msg);
-    } catch (error) {
-      throw nodeCloneError(error, transferList, 'worker_threads.parentPort.postMessage');
-    }
-    if (!sent) {
+    const transfer = readPostTransferList(transferList);
+    if (!sendKernelMessage(ipc, msg, transfer, 'worker_threads.parentPort.postMessage')) {
       throw new NotImplementedError(
         'worker_threads.parentPort.postMessage',
         'kernel worker_threads IPC is closed',
@@ -682,38 +690,39 @@ function activeWorkerContext(): WorkerThreadContext | null {
   return activeSameRealmContext ?? readProcessWorkerContext();
 }
 
-/**
- * Node's `workerData` at `new Worker`: one structured clone, its refusal Node's. The constructor's
- * `transferList` is not carried (`runtime-js/worker-threads-post-message-transfer-list`): a buffer
- * or port it names would be copied or refused where Node moves it, so it throws.
- */
-function cloneWorkerData(value: unknown, transferList: unknown): unknown {
-  if (
-    typeof transferList === 'object' &&
-    transferList !== null &&
-    Symbol.iterator in transferList
-  ) {
-    for (const item of transferList as Iterable<unknown>) {
-      const kind =
-        item instanceof ArrayBufferClass
-          ? 'ArrayBuffer'
-          : item instanceof MessagePortClass
-            ? 'MessagePort'
-            : null;
-      if (kind !== null) {
-        throw new NotImplementedError(
-          `worker_threads.Worker.transferList.${kind}`,
-          'a kernel worker_threads constructor transferList is not carried',
-        );
-      }
-    }
+/** The list is read and checked first (its refusal is Node's first), then the value's clone. */
+function sendKernelMessage(
+  channel: { send(message: unknown, transfer?: readonly Transferable[]): boolean },
+  message: unknown,
+  transfer: readonly Transferable[],
+  surface: string,
+): boolean {
+  assertCloneable(message);
+  try {
+    return channel.send(message, transfer);
+  } catch (error) {
+    throw nodeCloneError(error, surface);
   }
-  if (value === undefined) return undefined;
+}
+
+/**
+ * Node's clone at the call (`workerData` at `new Worker`, a post before the thread starts): the
+ * list moves now — a buffer detaches, a port leaves — and travels on as the clone's own transfer.
+ */
+function cloneAtCall(
+  value: unknown,
+  transfer: readonly Transferable[],
+  surface: string,
+): KernelMessage {
   assertCloneable(value);
   try {
-    return nativeStructuredClone(value);
+    const moved = cloneTransferring({ value, transfer }, transfer) as {
+      value: unknown;
+      transfer: Transferable[];
+    };
+    return { message: moved.value, transfer: moved.transfer };
   } catch (error) {
-    throw nodeCloneError(error, undefined, 'worker_threads.Worker.workerData');
+    throw nodeCloneError(error, surface);
   }
 }
 

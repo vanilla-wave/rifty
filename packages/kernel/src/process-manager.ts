@@ -118,8 +118,9 @@ export interface WorkerProcessHandle extends ProcessHandleBase {
    * after `disconnect()` or worker exit (matches Node's `subprocess.send`
    * behaviour); `true` when the message is posted. A clone failure (a
    * `DataCloneError`, a guest getter's throw) throws here, the port open.
+   * `transfer` moves with it (a detached sender's buffer, a port into the child).
    */
-  send(message: unknown): boolean;
+  send(message: unknown, transfer?: readonly Transferable[]): boolean;
   /** Deliver a live terminal grid update over the physical control plane. */
   resize(cols: number, rows: number): boolean;
   /**
@@ -827,14 +828,16 @@ export class ProcessManager {
           }
         }
       }
-      send(message: unknown): boolean {
+      send(message: unknown, transfer: readonly Transferable[] = []): boolean {
         // Node's `subprocess.send` returns `false` once the channel is closed.
         if (this.#ipcDisconnected || this.exitCode !== null || this.signalCode !== null) {
           return false;
         }
         // HTML: postMessage throws only while cloning (DataCloneError, a guest getter); a closed
         // peer drops the message. The throw is the caller's, the port stays open (Node).
-        ports.ipc.postMessage({ kind: 'ipc:message', payload: message } satisfies IpcFrame);
+        ports.ipc.postMessage({ kind: 'ipc:message', payload: message } satisfies IpcFrame, [
+          ...transfer,
+        ]);
         return true;
       }
       resize(cols: number, rows: number): boolean {
