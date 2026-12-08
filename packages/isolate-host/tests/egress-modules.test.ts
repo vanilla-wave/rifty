@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createSandbox, runCode } from '../src/index.ts';
-import { nodeEval, nodeSequence } from './support.ts';
+import { ended, nodeEval, nodeSequence } from './support.ts';
 
 const fixture = (name: string): string =>
   readFileSync(new URL(`./fixtures/egress/${name}`, import.meta.url), 'utf8');
@@ -22,7 +22,7 @@ const DECLARED_SHAPE: Readonly<Record<string, string>> = {
 describe('module shape equals live node -e (Acceptance 1)', () => {
   it('http, https, net: names, descriptors, kinds, chains, identities, data', async () => {
     const code = fixture('shape.cjs');
-    const oracle = nodeEval(code);
+    const oracle = await nodeEval(code);
     expect(oracle.code, oracle.stderr).toBe(0);
     const expected = oracle.stdout
       .split('\n')
@@ -30,7 +30,7 @@ describe('module shape equals live node -e (Acceptance 1)', () => {
       .join('\n');
     const result = await runCode(code);
     expect(result.stderr).toBe('');
-    expect(result.stdout).toBe(expected);
+    expect(result.stdout, ended(result)).toBe(expected);
     expect(result.exitCode).toBe(0);
   });
 });
@@ -57,14 +57,17 @@ const declared = (line: string): boolean => {
 describe('real members equal live node -e (Acceptance 2, parity cases 2–6)', () => {
   it('IP grammar, header validation, _normalizeArgs, config setters, Agents', async () => {
     const code = fixture('behaviour.cjs');
-    const oracle = nodeEval(code);
+    const oracle = await nodeEval(code);
     expect(oracle.code, oracle.stderr).toBe(0);
     const result = await runCode(code);
     expect(result.stderr).toBe('');
     const want = oracle.stdout.split('\n');
     const got = result.stdout.split('\n');
     // Same rows in the same order: labels match line for line.
-    expect(got.map((l) => l.split(' -> ')[0])).toEqual(want.map((l) => l.split(' -> ')[0]));
+    expect(
+      got.map((l) => l.split(' -> ')[0]),
+      ended(result),
+    ).toEqual(want.map((l) => l.split(' -> ')[0]));
     const strict = (lines: string[]) => lines.filter((l) => !declared(l));
     expect(strict(got)).toEqual(strict(want));
     // A declared row hides only its message text: `<label> -> throw <name> <code>` stays strict.
@@ -195,7 +198,7 @@ describe('network use is a named gap; load, reads and subclassing are not (Accep
       }
       Promise.all(['node:http', 'node:https', 'node:net'].map((s) => import(s)))
         .then(() => console.log('loaded', seen.length));`;
-    const [oracle] = nodeSequence([{ files: { 'load.cjs': code }, run: ['load.cjs'] }]);
+    const [oracle] = await nodeSequence([{ files: { 'load.cjs': code }, run: ['load.cjs'] }]);
     expect(oracle?.stdout).toMatch(/^loaded \d+\n$/);
     const sb = await createSandbox();
     try {
@@ -224,7 +227,9 @@ describe('network use is a named gap; load, reads and subclassing are not (Accep
       }
       console.log(out.join('\\n'));`);
     expect(result.stderr).toBe('');
-    expect(result.stdout).toBe(`${LOUD.map(([expr]) => `${expr} loud`).join('\n')}\n`);
+    expect(result.stdout, ended(result)).toBe(
+      `${LOUD.map(([expr]) => `${expr} loud`).join('\n')}\n`,
+    );
   });
 });
 
@@ -234,7 +239,7 @@ describe('import() from CommonJS and node -e globals (Acceptance 5, parity case 
       Promise.all(ids.map((id) => import('node:' + id))).then((nss) => console.log(nss
         .map((ns, i) => ids[i] + ' ' + Object.keys(ns).sort().join(',') + ' ' + (ns.default === require(ids[i])))
         .join('\\n')));`;
-    const [oracle] = nodeSequence([{ files: { 'ns.cjs': code }, run: ['ns.cjs'] }]);
+    const [oracle] = await nodeSequence([{ files: { 'ns.cjs': code }, run: ['ns.cjs'] }]);
     const sb = await createSandbox();
     try {
       await sb.writeFile('ns.cjs', code);
@@ -251,7 +256,7 @@ describe('import() from CommonJS and node -e globals (Acceptance 5, parity case 
   it('the lazy http/https/net globals are the required modules', async () => {
     const code =
       "console.log(http === require('http'), https === require('node:https'), net === require('net'), typeof http.STATUS_CODES, net.isIP('::1'))";
-    const oracle = nodeEval(code);
+    const oracle = await nodeEval(code);
     expect(await runCode(code)).toEqual({
       stdout: oracle.stdout,
       stderr: oracle.stderr,

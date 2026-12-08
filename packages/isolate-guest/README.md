@@ -26,6 +26,7 @@ It gives you:
 
 ```js
 import { readFileSync } from 'node:fs';
+import { setFlagsFromString } from 'node:v8';
 import ivm from 'isolated-vm';
 import {
   IMPORT_GAP,
@@ -40,6 +41,9 @@ const ivmVersion = JSON.parse(
   readFileSync(new URL(import.meta.resolve('isolated-vm/package.json')), 'utf8'),
 ).version;
 if (Number(ivmVersion.split('.')[0]) < 7) throw new Error(`isolated-vm ${ivmVersion}: need >= 7`);
+// Before the first isolate: V8's wasm code GC can deadlock an isolated-vm 7.0.2 process
+// (§isolated-vm versions and other embedders).
+setFlagsFromString('--no-wasm-code-gc');
 
 const bundle = readFileSync(
   new URL(import.meta.resolve('@riftydev/isolate-guest/guest.js')),
@@ -66,6 +70,11 @@ export async function run(code, { allowSharedArrayBuffer = true } = {}) {
     write: (fd, bytes) => ended || out[fd].push(Buffer.from(bytes)),
     // Settles when the guest ran the callback: an interval re-arms only then.
     fire: (id) => guest.fire.apply(undefined, [id]),
+    // Out of memory outside the isolate heap (the URL engine's wasm): a memory limit, as below.
+    exhausted: () => {
+      if (!ended) fail(new Error('guest memory exhausted'));
+      ended = true;
+    },
   });
   const isolate = new ivm.Isolate({
     memoryLimit: 128,
@@ -158,6 +167,7 @@ your own, you must perform them yourself.
 | `timerClear(id)` | `id`: guest | `id` as above; an unknown `id` is a no-op |
 | `now()` | none | returns ms since `timeOrigin`, the start of this call |
 | `random(byteLength)` | `byteLength`: guest | an integer in 0..65536; returns that many random bytes |
+| `exhausted()` | none | then your `exhausted` hook: the run ran out of memory outside its isolate heap (the URL engine's wasm memory, or its module could not be built, ADR-0590). End the call as out of memory; the guest throws next and may run on until you dispose the isolate |
 | `allowSharedArrayBuffer?` | you | boolean, default true. False removes the global (`typeof SharedArrayBuffer === 'undefined'`), as in Node with `--enable-sharedarraybuffer-per-context`. Requesting a shared wasm backing buffer throws `NotImplementedError('isolate-host.SharedArrayBuffer')`. Use a fresh pristine context and supply only the specified bridge values with ordinary backing stores. |
 | `timeOrigin` | you | a number: the call's start in epoch ms (`createHostBridge` returns it). Never your process's `performance.timeOrigin`: the guest would read your uptime and could link calls |
 
@@ -211,7 +221,7 @@ The bundle defines this global. You take its functions before you call
 6. Deliver timer expiries and unhandled rejections until the call ends.
 7. The call ends at the first of these: `run` settles with a status, or with
    `NATURAL_EXIT` and then `status()` returns one (`exitStatus`), a guest
-   `import()` (stderr gets `Error: ${IMPORT_GAP}`, exit 1), or your own limit.
+   `import()` (stderr gets `Error: ${IMPORT_GAP}`, exit 1), `exhausted()`, or your own limit.
    `NATURAL_EXIT` is Node's natural exit: its `'exit'` listeners ran, and Node
    still runs what they queued and processes their rejections (a diagnostic and
    exit 1, or an `unhandledRejection` listener) before it reads the status.
@@ -347,6 +357,15 @@ it happen; rifty's own host sets `v8.setFlagsFromString('--no-minor-gc-task')` b
 its first isolate, which removes the GC V8 posts itself (a rejection made in V8's async
 WebAssembly task was lost in up to 29 % of runs without it; an allocation's GC still may); guest code avoids it by handling every promise
 (`docs/public/compat/isolate-host.md`).
+
+Every guest compiles WebAssembly. With V8's wasm code GC on, a background compile thread
+posts a task to every isolate of the process while holding the wasm engine's lock;
+isolated-vm 7.0.2's task runner can make that thread the last owner of a disposed isolate,
+whose teardown takes the same lock: the process deadlocks, its isolates never answer again.
+Hence `setFlagsFromString('--no-wasm-code-gc')` in the example, before any isolate
+(rifty's host does the same). Cost: Liftoff code replaced by optimized code stays until its
+module is freed; how much memory that is has not been measured yet
+(`backlog/distribution/isolate-host-worker-deadlock-isolate-teardown`).
 
 isolated-vm 6.2.0 has neither `onUnhandledRejection` nor
 `importModuleDynamically`. Measured on Node v24.16.0, a guest loses two

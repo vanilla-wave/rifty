@@ -27,24 +27,58 @@ Node's bindings complete every one; pinned in `tests/integration/node-streams-di
 - `Function.prototype.call`: the hosts' `Promise.prototype.then` patch (`process.ts`
   `patchPromiseForNextTick`, `origThen.call`);
 - `TextEncoder.prototype.encode`: io `Buffer.from(string)` (`buffer-codec.ts` `encode`), from the
-  core's `Writable.write` string path; `%TypedArray%.prototype.set`: `Buffer.from` (`buffer.ts`);
-  `%TypedArray%.prototype.subarray`: `Buffer#toString` (`buffer-prototype.ts`);
+  core's `Writable.write` string path (the isolate's stdio no longer reaches it: PR #632); `%TypedArray%.prototype.set`: still differs after `Buffer.from` captured
+  it (PR t3/buffer-legacy-ctor-slice-view; `Buffer.concat` captured too: still differs), site not located;
 - `Map.prototype.get`: `timers.ts` `runImmediateTurn` (`immediates.get`), an uncaught throw in an
   immediate: exit 1, the row lost;
 - `Map.prototype.delete`: the same turn (`immediates.delete`), exit 1, the row lost; also
   `clearImmediate`. `Set.prototype.delete` is equal (fs's in-flight set captures it). Both measured
   2026-12-01 on main `8a80fcb67`; before #486 the in-process run of either ended with exit 7;
 - `Math.min`: the vfs range read (`vfs/src/fs-sync.ts` `sliceReadRange`).
-Equal to Node there: `Set.prototype.has`, `Math.max`, `%TypedArray%.prototype.slice/fill`,
+Equal to Node there: `Set.prototype.has`, `Math.max`, `%TypedArray%.prototype.slice/fill/subarray`
+(Buffer's own `subarray` since PR t3/buffer-legacy-ctor-slice-view),
 `JSON.stringify`, `Array.isArray`, `ArrayBuffer.isView`, `Symbol.for`,
 `String.prototype.toLowerCase/indexOf/charCodeAt`, `RegExp.prototype.exec`, `Object.assign/entries`.
+
+A public static (2026-12-06, another run: isolate `runCode` vs live `node -e` v24.16.0, PR
+t3/buffer-legacy-ctor-slice-view): `Buffer.from = () => 'x'; console.log('lost'); Buffer.from = saved`
+→ Node prints `lost` to a pipe or TTY (to a file `x`: its fs stream reads the public `Buffer.from`
+too); the guest's piped stdout drops the line silently — `process-stdio-writer.ts` builds the chunk
+with the public `Buffer.from`. Found by parity `buffer/legacy-constructor` (its `patched` row prints
+after the restore); browser hosts not measured.
+
+PR #632 (2026-12-07, isolate `runCode` vs live `node -e` v24.16.0). Closed: the isolate's stdout/stderr **sink** —
+from the core's `_write`/`_writev` to the host — runs only code `tools/checks/primordials-only.mjs` checks
+(`isolate-guest/src/guest/stdio-streams.ts` and every file it imports, derived: `primordials-only.test.ts`). Node's
+native encodings (utf8, latin1/binary, ascii, ucs2/utf16le, exact spellings, and Buffer chunks) are encoded there
+(`text-codec.ts`); the others through the live `Buffer.from`, as Node's `handleWriteReq` (a replaced `Buffer.from` sticks
+Node's stdout too: corpus `stdio-sink-replaced Buffer.from, a hex write`). Samples, each a corpus row
+(`isolate-host/tests/corpus.ts` `stdio-sink-*`), equal to Node: a replaced `Buffer.from`, `Buffer.concat`,
+`TextEncoder.prototype.encode`, `Uint8Array`, `%TypedArray%.prototype.set`, `String.prototype.charCodeAt`,
+`Array.prototype.map`, the array iterator, `Object.assign`, `WeakMap.prototype.get`/`set`; a redefined
+`%TypedArray%.prototype.length`, `Uint8Array[Symbol.species]`, `Uint8Array.prototype.constructor`,
+`ArrayBuffer[Symbol.species]` — then `write` (string in each native encoding, Buffer), a corked `writev`, stderr,
+`console.*` with plain arguments (before: a throwing `Buffer.from` left the core's `writing` set and lost all later
+output, exit 0). `console.ts`'s own maps and argument pass read captures too. Left, off the sink:
+- `console.*`'s format/inspect (rifty's `util`: `String.prototype.slice/indexOf`, … read live; on `main` too);
+- io's `Buffer` codec wherever it runs: a write in a spelling `handleWriteReq` does not take natively (`'hex'`,
+  `'base64'`, `'UTF-8'`, `'UTF8'`, …) under a replaced `String.prototype.charCodeAt` (`'UTF-8'`: `TextEncoder.prototype.encode`)
+  loses the line and all later output, Node prints (corpus ceiling `stdio-sink-replaced String.prototype.charCodeAt, a hex
+  write`); a corked `writev` of hex/base64 goes through the live `Buffer.from` where Node's writev encodes natively (its
+  native encodings in any case are the sink's: corpus `stdio-sink-replaced Buffer.from, a corked UTF8 and LATIN1`); `fs.writeSync(1, string)` reads the public `Buffer.from`; the
+  browser hosts' stdio writer (`process-stdio-writer.ts` `encodeChunk`) too;
+- the sink's one call out of its graph a guest reaches: `writeToHost` reads the exit state's `terminal` through
+  `NodeProcessExit.prototype`'s getter; redefined to throw (found via `Object.getOwnPropertySymbols(process)`) it
+  silences every write, Node prints (PR #632 round 4 review; capturable at install, the slot being non-configurable);
+- a `_write` that throws anyway leaves the core's state stuck — Node's own core does the same (corpus
+  `stdio-core-write-throws`).
 
 PR #486 round 5 (2026-11-30): on the isolate host the exit signal, the exit code's coercion, the pool join, the lifecycle
 slot and `nextTick` read captured primordials; a fatal's status is Node's under every replacement measured
 (`distribution/reference/isolate-host-exit-differential.md`, `poison:*`). Left: the fatal report's text (a replaced
 `Array.prototype.push` / iterator, `Object.defineProperty`, `Function.prototype.call`, `Set` iterator names its own throw,
-or — the array iterator inside a timer — the run times out; `main` the same), the emitter, `exit()` under a replaced
-`Map` / `WeakMap` method.
+or — the array iterator inside a timer — the run times out; `main` the same), the emitter (`exit()` under a replaced
+`Map` / `WeakMap` method: Node's since PR #632, `console`'s own maps; its pins dropped).
 
 Sandbox (ADR-0568): a member of the lifecycle class, compat ⚠️ (row "A run's lifecycle and exit status", measured in `reference/isolate-host-sandbox-lifecycle-class.md`). Owner: runtime-js. Trigger: primordials for the runtime's post-guest paths, or a guest found breaking its own status this way.
 
@@ -273,7 +307,8 @@ the class came back four rounds running, so no more point captures there):
 
 Isolate over Node's core (unit 8c-i, PR #516, `isolate-host/tests/stream-core.test.ts` `p1 …`, `captured`): 43 of 46 `p1` rows
 equal Node run from a timer; `TextEncoder.prototype.encode`, `%TypedArray%.prototype.set` and `.subarray` differ (io's
-`Buffer`), and `Buffer[Symbol.species]` (a replaced species reaches rifty's `Buffer`, Node's reads none). While the main module's
+`Buffer`), and `Buffer[Symbol.species]` (a replaced species reaches rifty's `Buffer`, Node's reads none); since PR #599
+(2026-12-06) `.subarray` (Buffer's own) and the species row equal Node, pins dropped. While the main module's
 promise is pending, rifty's loader also reads live intrinsics: `String.prototype.slice/indexOf/charCodeAt`,
 `RegExp.prototype.exec`, `Object.create` (acorn, the CJS lexer), `Map.prototype.get/set`, `Set.prototype.add` (module registry,
 static names), `Promise.prototype.then/finally` (`runNodeEntry`).

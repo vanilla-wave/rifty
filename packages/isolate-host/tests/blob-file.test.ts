@@ -4,13 +4,13 @@
  * consumers — run unchanged by live `node`, a sandbox `exec` and `runCode`. Every line equals
  * Node's except the declared ones (`DECLARED`: the guest's literal, still different from Node).
  */
-import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createSandbox, runCode } from '../src/index.ts';
+import { nodeRun } from './support.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const NAME = 'blob-cases.cjs';
@@ -21,8 +21,9 @@ const GAP = '(not available in the rifty isolate host, ADR-0557)';
 const DECLARED: Readonly<Record<string, string>> = {
   // Web streams are outside the isolate guest (Acceptance 5).
   'blob.stream()': `throw NotImplementedError: Not implemented: isolate-host.ReadableStream ${GAP}`,
-  // A static member of the `URL` ceiling (compat row "Static members of those ceiling globals").
-  'URL.createObjectURL': 'throw TypeError: URL.createObjectURL is not a function',
+  // Node's `URL.createObjectURL` up to its blob store; no store in this host (ADR-0590).
+  'URL.createObjectURL':
+    'throw NotImplementedError: Not implemented: isolate-host.URL.createObjectURL (no blob URL store in the rifty isolate host, ADR-0590)',
   // rifty's eager `openAsBlob` (`runtime-js/fs-open-as-blob-eager-read`): a plain Blob, so its
   // type is lower-cased and an overwrite does not make it unreadable.
   'fs.openAsBlob': '"true 3 text/x abc"',
@@ -50,13 +51,13 @@ const parse = (stdout: string): Map<string, string> =>
   );
 
 let node: Map<string, string>;
-beforeAll(() => {
+beforeAll(async () => {
   if (process.version !== 'v24.16.0')
     throw new Error(`oracle is Node v24.16.0, this is ${process.version}`);
   const dir = mkdtempSync(join(tmpdir(), 'blob-cases-'));
   try {
     writeFileSync(join(dir, NAME), source);
-    const r = spawnSync(process.execPath, [NAME], { cwd: dir, env: {}, encoding: 'utf8' });
+    const r = await nodeRun([NAME], { cwd: dir, env: {} });
     expect({ stderr: r.stderr, status: r.status }).toEqual({ stderr: '', status: 0 });
     node = parse(r.stdout);
   } finally {

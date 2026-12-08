@@ -6,56 +6,117 @@
  * its one worker (pool.test.ts proves the packing).
  */
 import { describe, expect, it } from 'vitest';
-import { consumer } from './support.ts';
+import { FRAMES, consumer } from './support.ts';
 
 /** The acceptance carrier; RED was `it.fails` before the pool landed. */
 const carrier = it;
+/**
+ * `consumer` body code: `printed(n)` resolves once the pool has read `n` output frames, over all its
+ * workers (a guest that prints first is running; its print is on the consumer side).
+ */
+const PRINTED = `${FRAMES}
+      const outputs = () => [...channels.values()].reduce((n, c) => n + c.frames.filter((f) => f.startsWith('output:')).length, 0);
+      const printed = (n) => until(() => (outputs() >= n ? true : undefined));`;
+const MANUAL_TIMER = new URL('./fixtures/manual-timer/manual.mjs', import.meta.url).href;
+/**
+ * `consumer` body code, before its first call: the workers it spawns hold each `setTimeout` of `ms`
+ * until `fireTimers(pid)` (`watch`: run it as the real one, logged), and log each run of a
+ * `setInterval` of `tick` ms (`fixtures/manual-timer`, through a wrapper of `process.execPath`);
+ * `timers()` the log's lines, `count(line)` those equal to `line`.
+ */
+const manualTimers = (ms: number, { tick = 0, watch = false } = {}) => `
+      const { existsSync, mkdtempSync, writeFileSync } = await import('node:fs');
+      const timerDir = mkdtempSync((await import('node:os')).tmpdir() + '/manual-timer-');
+      const timerLog = timerDir + '/log';
+      writeFileSync(timerDir + '/node', '#!/bin/sh\\nexec "' + process.execPath + '" --import "${MANUAL_TIMER}?ms=${ms}&tick=${tick}&watch=${watch ? 1 : 0}&log=' + timerLog + '" "$@"\\n', { mode: 0o755 });
+      process.execPath = timerDir + '/node';
+      const timers = () => (existsSync(timerLog) ? readFileSync(timerLog, 'utf8').trim().split('\\n') : []);
+      const count = (line) => timers().filter((l) => l === line).length;
+      const fireTimers = (pid) => process.kill(pid, 'SIGWINCH');`;
+/**
+ * `consumer` body code, after `manualTimers`, before its first call: the consumer's own `setTimeout`
+ * of `ms`, still the real one, logged the same way (the fixture `import()`ed here, `watch`);
+ * `hostTimers()` its log's lines.
+ */
+const watchedHostTimers = (ms: number) => `
+      const hostLog = timerDir + '/host-log';
+      await import('${MANUAL_TIMER}?ms=${ms}&watch=1&log=' + hostLog);
+      const hostTimers = () => (existsSync(hostLog) ? readFileSync(hostLog, 'utf8').trim().split('\\n') : []);`;
+/** README §Security: «an isolate still running 1 s after termination retires its worker». */
+const GRACE_MS = 1000;
 
 interface Outcome {
-  /** Children while all 4 calls are in flight: 1 = they share a worker. */
+  /** Workers once all 4 calls are placed (placement is synchronous): 1 = they share a worker. */
   shared: number;
   /** The shared worker's pid is gone 3 s after the last of its calls settled. */
   retired: boolean;
   culprit: Record<string, unknown> & { ms: number };
   neighbours: unknown[];
   next: unknown;
-  /** A call placed 1200 ms after the culprit settled: its result, and whether a new worker took it. */
+  /** A call placed after the culprit settled (`grace`: once past its worker's grace): its result, and whether a new worker took it. */
   probe: { result: unknown; newWorker: boolean };
+  /** `grace`: the worker's and the consumer's logs of their 1 s timers when the probe was placed. */
+  grace?: { worker: string[]; consumer: string[] };
+  /** `retire` frames of the shared worker, read once the probe's result was out. */
+  retires: number;
   /** Distinct workers seen while the culprit ran (`sampleWorkers` only). */
   workers?: number;
 }
 
 /**
- * 3 neighbours (b<i> at 3.5 s, `neighbourOptions`), then the culprit, concurrently
- * on one cold worker; a probe call 1200 ms after the culprit settled, while the
- * neighbours still run; then one more call.
+ * 3 neighbours (b<i> at 3.5 s, `neighbourOptions`), then — once each printed a<i> — the culprit,
+ * concurrently on one cold worker; a probe call once the culprit settled, while the neighbours still
+ * run; then one more call. `grace` (a culprit its deadline cancelled): the probe waits until the
+ * 1 s stuck grace ran — the real timers of the worker and of the consumer, logged by
+ * `fixtures/manual-timer` (watch) — `'unwound'`: past the culprit's `gone` and the worker's run,
+ * `'stuck'`: past both runs and the worker's `retire` frame.
  */
 async function withNeighbours(
   culprit: string,
   options: string,
   neighbourOptions = '{}',
-  { count = 3, harnessMs = 90_000, sampleWorkers = false } = {},
+  {
+    count = 3,
+    harnessMs = 90_000,
+    sampleWorkers = false,
+    grace = undefined as 'unwound' | 'stuck' | undefined,
+  } = {},
 ): Promise<Outcome> {
   const { value } = await consumer(
-    `const neighbours = Array.from({ length: ${count} }, (_, i) =>
+    `${PRINTED}
+     ${grace === undefined ? '' : manualTimers(GRACE_MS, { watch: true }) + watchedHostTimers(GRACE_MS)}
+     const neighbours = Array.from({ length: ${count} }, (_, i) =>
        settle(runCode("console.log('a" + i + "'); setTimeout(() => console.log('b" + i + "'), 3500)", ${neighbourOptions})));
-     await sleep(300);
+     await printed(${count});
      const t0 = now();
      const running = settle(runCode(${JSON.stringify(culprit)}, ${options}));
-     const seen = new Set();
-     const sampler = ${sampleWorkers} ? setInterval(() => children().forEach((p) => seen.add(p)), 100) : undefined;
-     await sleep(150);
      const pids = children();
+     const seen = new Set(pids);
+     const sampler = ${sampleWorkers} ? setInterval(() => children().forEach((p) => seen.add(p)), 100) : undefined;
      const culprit = await running;
      const ms = now() - t0;
      clearInterval(sampler);
-     await sleep(1200);
+     ${
+       grace === undefined
+         ? ''
+         : // The worker's grace is armed as it reads the culprit's cancel, the consumer's at the
+           // deadline; each logs 'ran' after it ran. An unwound culprit's 'gone' (the first: the
+           // neighbours still run) clears the consumer's.
+           `await until(() => (${
+             grace === 'unwound'
+               ? "frames().some((f) => f.startsWith('gone:')) && timers().includes('ran')"
+               : "timers().includes('ran') && hostTimers().includes('ran') && frames().includes('retire:0')"
+           } ? true : undefined));
+            const graceLog = { worker: timers(), consumer: hostTimers() };`
+     }
      const probing = settle(runCode("console.log('p')"));
      const newWorker = children().some((p) => !pids.includes(p));
      const probe = { result: await probing, newWorker };
+     // A retire the grace sent precedes the probe's frames on that channel.
+     const retires = frames().filter((f) => f === 'retire:0').length;
      const results = await Promise.all(neighbours);
      const retired = await waitFor(() => (children().includes(pids[0]) ? undefined : true), 3000).catch(() => false);
-     out({ shared: pids.length, retired, probe, culprit: { ...culprit, ms }, neighbours: results, next: await settle(runCode('console.log(6 * 7)')), ...(${sampleWorkers} ? { workers: seen.size } : {}) });`,
+     out({ shared: pids.length, retired, probe, retires, ${grace === undefined ? '' : 'grace: graceLog, '}culprit: { ...culprit, ms }, neighbours: results, next: await settle(runCode('console.log(6 * 7)')), ...(${sampleWorkers} ? { workers: seen.size } : {}) });`,
     { timeoutMs: harnessMs },
   );
   const harness = (value as { harnessError?: string } | null)?.harnessError;
@@ -132,8 +193,11 @@ describe('time on a shared worker (ADR-0563 §4)', () => {
       // Neighbours (b at 3.5 s) at 5000 ms: a rerun after the worker's loss (≥ 1.8 s)
       // could not finish in time, so they must finish where they are. Two of them:
       // the shared worker keeps a free slot for the probe unless it retires.
+      // The probe waits for the real 1 s grace timers to have run (logged, never held).
+      const stuck = label.startsWith('a builtin');
       const v = await withNeighbours(code, '{ timeoutMs: 1500 }', '{ timeoutMs: 5000 }', {
         count: 2,
+        grace: stuck ? 'stuck' : 'unwound',
       });
       const { ms, ...culprit } = v.culprit;
       expect(culprit).toEqual({
@@ -150,12 +214,18 @@ describe('time on a shared worker (ADR-0563 §4)', () => {
       // A guest still running after termination retires its worker once the
       // neighbours are done (ADR-0563 §4); `next` cannot have landed there.
       expect(v.probe.result).toEqual({ stdout: 'p\n', stderr: '', exitCode: 0 });
-      if (label.startsWith('a builtin')) {
-        // Retiring (stuck past 1000 ms): no new call goes there, and it dies after its neighbours.
+      if (stuck) {
+        // Retiring (stuck past 1000 ms; each side's grace armed once and run, the worker's sent
+        // `retire`): no new call goes there, and it dies after its neighbours.
+        expect(v.grace).toEqual({ worker: ['armed', 'ran'], consumer: ['armed', 'ran'] });
+        expect(v.retires).toBe(1);
         expect(v.probe.newWorker).toBe(true);
         expect(v.retired).toBe(true);
       } else {
-        // Stopped by termination: its worker keeps serving.
+        // Stopped by termination: past the grace — the worker's (armed once, run) and the consumer's
+        // (armed once, cleared by the culprit's `gone`) — its worker keeps serving.
+        expect(v.grace).toEqual({ worker: ['armed', 'ran'], consumer: ['armed', 'cleared'] });
+        expect(v.retires).toBe(0);
         expect(v.probe.newWorker).toBe(false);
       }
       expect(v.next).toEqual(NEXT);
@@ -193,10 +263,11 @@ describe('host-side floods change a neighbour only by delay (ADR-0563 §7)', () 
 describe('a worker lost with no culprit (ADR-0563 §6)', () => {
   carrier('killed once: the call reruns on a new worker and resolves exactly once', async () => {
     const { value } = await consumer(`
+      ${PRINTED}
       const call = settle(runCode("console.log('x'); setTimeout(() => console.log('y'), 5000)", { timeoutMs: 20000 }));
-      const first = await waitFor(() => children()[0], 5000);
-      // Late enough that attempt 1's 'x' has reached the consumer: a pool keeping it shows 'x' twice.
-      await sleep(1500);
+      const [first] = children();
+      // Attempt 1's 'x' has reached the consumer: a pool keeping it shows 'x' twice.
+      await printed(1);
       kill(first);
       const second = await waitFor(() => children().find((p) => p !== first), 5000);
       const result = await call;
@@ -213,12 +284,14 @@ describe('a worker lost with no culprit (ADR-0563 §6)', () => {
 
   carrier('killed twice: the call rejects naming the signal, at once', async () => {
     const { value } = await consumer(`
+      ${PRINTED}
       const call = settle(runCode("console.log('x'); setTimeout(() => console.log('y'), 5000)", { timeoutMs: 30000 }));
-      const first = await waitFor(() => children()[0], 5000);
-      await sleep(500);
+      const [first] = children();
+      await printed(1);
       kill(first);
       const second = await waitFor(() => children().find((p) => p !== first), 5000);
-      await sleep(500);
+      // Its rerun is running: it printed too.
+      await printed(2);
       const t0 = now();
       kill(second);
       const result = await call;
@@ -235,10 +308,13 @@ describe('a worker lost with no culprit (ADR-0563 §6)', () => {
     'a rerun that cannot finish inside its original deadline rejects naming the lost worker, at the deadline',
     async () => {
       const { value } = await consumer(`
+      ${PRINTED}
       const t0 = now();
-      const call = settle(runCode("console.log('x'); setTimeout(() => console.log('y'), 3000)", { timeoutMs: 4000 }));
-      const first = await waitFor(() => children()[0], 5000);
-      await sleep(1500);
+      // Its guest needs 3 s, its deadline is 4 s; lost 1.5 s in (its second print): its rerun cannot
+      // finish inside what is left of the 4 s, it could inside a fresh 4 s.
+      const call = settle(runCode("console.log('x'); setTimeout(() => console.log('y'), 1500); setTimeout(() => console.log('z'), 3000)", { timeoutMs: 4000 }));
+      const [first] = children();
+      await printed(2);
       kill(first);
       // The rerun is attempted (a new worker), not refused up front.
       await waitFor(() => children().find((p) => p !== first), 2000);
@@ -257,14 +333,15 @@ describe('a worker lost with no culprit (ADR-0563 §6)', () => {
     "a fresh call is never placed with reruns: killing the reruns' worker rejects only them",
     async () => {
       const { value } = await consumer(`
-      const suspect = settle(runCode("setTimeout(() => console.log('s'), 4000)", { timeoutMs: 20000 }));
-      const first = await waitFor(() => children()[0], 5000);
-      await sleep(500);
+      ${PRINTED}
+      const suspect = settle(runCode("console.log('r'); setTimeout(() => console.log('s'), 4000)", { timeoutMs: 20000 }));
+      const [first] = children();
+      await printed(1);
       kill(first);
       const solo = await waitFor(() => children().find((p) => p !== first), 5000);
-      await sleep(300);
+      // Its rerun runs on the solo.
+      await printed(2);
       const fresh = settle(runCode("setTimeout(() => console.log('f'), 2000)", { timeoutMs: 20000 }));
-      await sleep(500);
       const workers = children().length;
       kill(solo);
       out({ suspect: await suspect, fresh: await fresh, workers });`);
@@ -278,16 +355,18 @@ describe('a worker lost with no culprit (ADR-0563 §6)', () => {
 
   carrier('each lost call reruns alone, never on a live worker with free slots', async () => {
     const { value } = await consumer(`
-      const lost = [0, 1, 2, 3].map((i) => settle(runCode("setTimeout(() => console.log('s" + i + "'), 5000)", { timeoutMs: 20000 })));
-      const first = await waitFor(() => children()[0], 5000);
-      await sleep(300);
+      ${PRINTED}
+      const lost = [0, 1, 2, 3].map((i) => settle(runCode("console.log('r'); setTimeout(() => console.log('s" + i + "'), 5000)", { timeoutMs: 20000 })));
+      const [first] = children();
       const other = settle(runCode("setTimeout(() => console.log('o'), 4000)", { timeoutMs: 20000 }));
-      const second = await waitFor(() => children().find((p) => p !== first), 5000);
-      await sleep(1200);
+      const second = children().find((p) => p !== first);
+      // The four run on the first worker.
+      await printed(4);
       kill(first);
       // Four solo workers, one per lost call; the live worker with 3 free slots takes none.
       const solos = await waitFor(() => { const s = children().filter((p) => p !== first && p !== second); return s.length === 4 ? s : undefined; }, 5000);
-      await sleep(300);
+      // Each rerun runs on its solo.
+      await printed(8);
       // A solo's loss is its own call's: the other three still resolve.
       kill(solos[0]);
       const results = await Promise.all(lost);
@@ -296,7 +375,7 @@ describe('a worker lost with no culprit (ADR-0563 §6)', () => {
     const v = value as { codes: string[]; other: unknown };
     expect(v.codes.filter((c) => c === LOST)).toHaveLength(1);
     expect(v.codes.filter((c) => c !== LOST).sort()).toHaveLength(3);
-    for (const c of v.codes) if (c !== LOST) expect(c).toMatch(/^s[0-3]\n$/);
+    for (const c of v.codes) if (c !== LOST) expect(c).toMatch(/^r\ns[0-3]\n$/);
     expect(v.other).toEqual({ stdout: 'o\n', stderr: '', exitCode: 0 });
   });
 
@@ -306,12 +385,13 @@ describe('a worker lost with no culprit (ADR-0563 §6)', () => {
       const { value } = await consumer(`
       // W1 holds 4 calls that end last; W2 holds 1 that ends first. When W1 goes
       // idle it is the second idle worker and ends: the next call must not land there.
+      ${PRINTED}
       const w1 = [0, 1, 2, 3].map(() => runCode("setTimeout(() => {}, 1200)"));
-      await sleep(100);
       await runCode("setTimeout(() => {}, 200)");
       const call = Promise.all(w1).then(() =>
         settle(runCode("console.log('n'); setTimeout(() => console.log('m'), 3000)", { timeoutMs: 20000 })));
-      await sleep(2000);
+      // It runs (it printed).
+      await printed(1);
       // One loss for whatever runs it now: a call that already spent its rerun would reject.
       for (const pid of children()) kill(pid);
       out({ result: await call });`);
@@ -321,9 +401,10 @@ describe('a worker lost with no culprit (ADR-0563 §6)', () => {
 
   carrier('two calls sharing a killed worker both resolve exactly', async () => {
     const { value } = await consumer(`
+      ${PRINTED}
       const calls = [0, 1].map((i) => settle(runCode("console.log('x" + i + "'); setTimeout(() => console.log('y'), 4000)")));
-      const first = await waitFor(() => children()[0], 5000);
-      await sleep(1500);
+      const [first] = children();
+      await printed(2);
       const shared = children().length;
       kill(first);
       // Each rerun alone, on a worker of its own.
@@ -340,20 +421,24 @@ describe('a worker lost with no culprit (ADR-0563 §6)', () => {
 
 describe('bounded worker memory (ADR-0563 §5)', () => {
   carrier(
-    'a worker left holding a big call’s memory is recycled, never kept warm above 512 MiB',
+    'a worker left holding a big call’s memory is recycled: it retires on its own read after the call and ends',
     async () => {
       const { value } = await consumer(`
+      ${PRINTED}
       await runCode('1');
       const warm = children();
       const big = await runCode("const a = []; for (let i = 0; i < 8e6; i++) a.push({ i, s: 'k' + i }); console.log(a.length)", { memoryLimitMb: 1536, timeoutMs: 60000 });
-      await sleep(1000);
-      const rssKb = (pid) => { try { return Number(execFileSync('ps', ['-o', 'rss=', '-p', String(pid)], { encoding: 'utf8' }).trim()) || null; } catch { return null; } };
-      out({ warm, big, idleRssMb: children().map((p) => (rssKb(p) ?? 0) / 1024), next: await runCode('console.log(6 * 7)') });`);
-      const v = value as { warm: number[]; big: unknown; idleRssMb: number[]; next: unknown };
-      expect(v.warm).toHaveLength(1);
-      expect(v.big).toEqual({ stdout: '8000000\n', stderr: '', exitCode: 0 });
-      for (const mb of v.idleRssMb) expect(mb).toBeLessThanOrEqual(512);
-      expect(v.next).toEqual(NEXT);
+      // It left ~620 MiB resident (linux-x64): the worker's own read after the call is over the line,
+      // it sends retire and, no call on it, ends. No worker is kept warm. Not the 256 MiB idle line at
+      // its value: an idle retire at a higher line stays green here (open, PR #633).
+      await until(() => (frames().includes('retire:0') && !children().includes(warm[0]) ? true : undefined));
+      out({ warm: warm.length, big, left: children(), next: await runCode('console.log(6 * 7)') });`);
+      expect(value).toEqual({
+        warm: 1,
+        big: { stdout: '8000000\n', stderr: '', exitCode: 0 },
+        left: [],
+        next: NEXT,
+      });
     },
     120_000,
   );
@@ -417,8 +502,9 @@ describe('guest memory outside the isolate heap: a solo rerun names the culprit 
     'large code is read linearly: 8 MiB runs, 40 MiB ends on its own, a neighbour is untouched',
     async () => {
       const { value } = await consumer(`
-      const neighbour = settle(runCode("setTimeout(() => console.log('n'), 1500)"));
-      await sleep(200);
+      ${PRINTED}
+      const neighbour = settle(runCode("console.log('m'); setTimeout(() => console.log('n'), 1500)"));
+      await printed(1);
       const eight = await settle(runCode("console.log(1)//" + 'x'.repeat(8 << 20)));
       const forty = await settle(runCode("console.log(1)//" + 'x'.repeat(40 << 20)));
       out({ eight, forty: { exitCode: forty.exitCode, rejected: forty.rejected }, neighbour: await neighbour });`);
@@ -427,7 +513,7 @@ describe('guest memory outside the isolate heap: a solo rerun names the culprit 
         // 40 MiB is the guest's own failure (EvalError past memoryLimit / 8, cause unverified:
         // backlog isolate-host-code-longer-than-memory-limit-eighth-evalerror), never a lost worker.
         forty: { exitCode: 1 },
-        neighbour: { stdout: 'n\n', stderr: '', exitCode: 0 },
+        neighbour: { stdout: 'm\nn\n', stderr: '', exitCode: 0 },
       });
     },
     120_000,
@@ -509,9 +595,10 @@ describe('a mass loss costs at most a process per call (ADR-0563 §6)', () => {
     '8 calls on 2 workers, both killed: at most 8 rerun processes, every call exact',
     async () => {
       const { value } = await consumer(`
+      ${PRINTED}
       const calls = Array.from({ length: 8 }, (_, i) => settle(runCode("console.log('a" + i + "'); setTimeout(() => console.log('b'), 3000)", { timeoutMs: 20000 })));
-      const pair = await waitFor(() => { const c = children(); return c.length === 2 ? c : undefined; }, 15000);
-      await sleep(1000);
+      const pair = children();
+      await printed(8);
       const sampler = sampleChildren();
       for (const pid of pair) kill(pid);
       const results = await Promise.all(calls);
@@ -530,9 +617,10 @@ describe('a failing spawn during a rerun never takes the consumer down (ADR-0563
     'spawn throws synchronously for the rerun: the call rejects LOST, the consumer lives',
     async () => {
       const { value, exitCode } = await consumer(`
-      const call = settle(runCode("setTimeout(() => console.log('y'), 3000)", { timeoutMs: 20000 }));
-      const first = await waitFor(() => children()[0], 5000);
-      await sleep(500);
+      ${PRINTED}
+      const call = settle(runCode("console.log('r'); setTimeout(() => console.log('y'), 3000)", { timeoutMs: 20000 }));
+      const [first] = children();
+      await printed(1);
       // A path with a NUL byte makes child_process.spawn throw synchronously (ERR_INVALID_ARG_VALUE).
       const execPath = process.execPath;
       process.execPath = execPath + '\\0';
@@ -548,9 +636,10 @@ describe('a failing spawn during a rerun never takes the consumer down (ADR-0563
   );
   carrier('spawn fails asynchronously for the rerun (ENOENT): the call rejects LOST', async () => {
     const { value } = await consumer(`
-      const call = settle(runCode("setTimeout(() => console.log('y'), 3000)", { timeoutMs: 20000 }));
-      const first = await waitFor(() => children()[0], 5000);
-      await sleep(500);
+      ${PRINTED}
+      const call = settle(runCode("console.log('r'); setTimeout(() => console.log('y'), 3000)", { timeoutMs: 20000 }));
+      const [first] = children();
+      await printed(1);
       // A path that does not exist: spawn reports ENOENT through 'error', after it returned.
       const execPath = process.execPath;
       process.execPath = '/nonexistent/rifty-node';
@@ -589,18 +678,25 @@ describe('slots and ceilings of a shared worker (ADR-0563 §1–2, §5)', () => 
     'memory retained from finished calls never lands on the last call left on the worker',
     async () => {
       const { value } = await consumer(`
+      ${manualTimers(6000, { tick: 25 })}
       // Three calls leave ~1.5 GiB of small-object heap resident when they end (macOS);
       // the fourth, at memoryLimitMb 64, is then alone on the worker with that RSS.
       const sampler = sampleChildren();
       const heavy = "const a = []; for (let i = 0; i < 8e6; i++) a.push({ i, s: 'k' + i }); console.log(a.length)";
       const calls = [0, 1, 2].map(() => settle(runCode(heavy, { memoryLimitMb: 1536, timeoutMs: 60000 })));
+      // It waits on its own 6 s timer, held on this test's clock until the heavy calls ended.
       calls.push(settle(runCode("setTimeout(() => console.log('light'), 6000)", { memoryLimitMb: 64, timeoutMs: 60000 })));
-      const worker = await waitFor(() => children()[0], 5000);
-      // Well after the heavy calls ended, before the light one does: still its first worker.
-      await sleep(4500);
+      const [worker] = children();
+      await Promise.all(calls.slice(0, 3));
+      // Alone on the worker with what they left: its busy watchdog judges it, 8 samples (real RSS reads).
+      const ticks = count('tick');
+      await until(() => (count('tick') >= ticks + 8 ? true : undefined));
       const survived = children().includes(worker);
+      await until(() => (count('armed') > 0 ? true : undefined));
+      const armed = count('armed');
+      fireTimers(worker);
       const results = await Promise.all(calls);
-      out({ results, peak: sampler.stop(), survived });`);
+      out({ results, peak: sampler.stop(), survived, armed });`);
       expect(value).toEqual({
         results: [
           ...[0, 1, 2].map(() => ({ stdout: '8000000\n', stderr: '', exitCode: 0 })),
@@ -608,6 +704,7 @@ describe('slots and ceilings of a shared worker (ADR-0563 §1–2, §5)', () => 
         ],
         peak: 1,
         survived: true,
+        armed: 1,
       });
     },
     120_000,

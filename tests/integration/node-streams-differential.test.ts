@@ -84,6 +84,8 @@ const AL = 'runtime-js/stream-core-abort-listeners-host-event-target';
 // rifty's `process.nextTick` order against promise jobs (one array drained by a microtask).
 // TODO(backlog: runtime-js/next-tick-order-as-node)
 const TICK = 'runtime-js/next-tick-order-as-node';
+// rifty's fs calls run in submission order, one turn each (`ioTurn`): a guard, no gap.
+const IO_TURN = 'runtime-js/src/builtins/fs-io-turn.ts';
 // rifty's fs completion turn after a submitting immediate: Node's later order, always.
 // TODO(backlog: runtime-js/loop-phase-of-current-turn)
 const LOOP_PHASE = 'runtime-js/loop-phase-of-current-turn';
@@ -379,14 +381,6 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
       'threw replaced set called',
     ),
   },
-  // io's `Buffer#toString` (`buffer-prototype.ts`) reads `subarray` live.
-  'p1-intrinsics-replaced: %TypedArray%.prototype.subarray throws': {
-    '%TypedArray%.prototype.subarray throws': pin(
-      LIVE,
-      'A.B.C. 12 hello intrinsics finished:ok',
-      'threw replaced subarray called',
-    ),
-  },
   // A SILENTLY LOST RUN: rifty's `process.nextTick` drains through the live `queueMicrotask`, so no
   // tick runs and the program ends with exit 0 and no output.
   'p1-intrinsics-replaced: globalThis.queueMicrotask is a no-op': {
@@ -438,7 +432,7 @@ const RACES: Readonly<Record<string, readonly Race[]>> = {
   'b1-bindings': [
     {
       id: 'write-close',
-      why: 'write and close are two pool requests: either completes first, rarely the close before the write ran (live Node v24.16.0, 2026-11-29, 300 runs 20 at a time: close first 168, write first 131, EBADF 1; 100 one at a time: 52/48/0)',
+      why: 'write and close are two pool requests: either completes first, rarely the close before the write ran (live Node v24.16.0, 2026-11-29, 300 runs 20 at a time: close first 168, write first 131, EBADF 1; 100 one at a time: 52/48/0; 2026-12-07, 600 processes 20 at a time: write first 515, close first 82, close first then write EBADF 3 — the 2026-11-29 300 saw one EBADF order only; PR #632 run 47834850487, job 146685372049). Read after a 20 ms timer, all on one core beside a spinning process Node read w.txt before both callbacks (`"",write cb ok,close cb ok` 2 of 600, the core on Node bindings 3 of 600, 2026-12-07): the row now reads after both callbacks. Since then, 600 processes 20 at a time each, write first/close first/write EBADF first/close first then write EBADF — live Node: plain 466/133/0/1, a 10 ms busy loop after the calls 469/127/3/1, before them 446/153/1/0, on one shared core 600/0/0/0; the core on Node bindings: 512/85/0/3, 465/134/1/0, 475/123/1/1, 599/1/0/0. rifty: write then close (`ioTurn`), 20 of 20: pinned',
       outcomes: [
         [
           'write cb ok,close cb ok,"data"',
@@ -449,14 +443,16 @@ const RACES: Readonly<Record<string, readonly Race[]>> = {
           '3a6eb0790f39ac87c94f3856b2dd2c5d110e6811602261a9a923d3bb23adc8b7',
         ],
         ['write cb EBADF:EBADF: bad file descriptor, write,close cb ok,""', SHA_EMPTY],
+        ['close cb ok,write cb EBADF:EBADF: bad file descriptor, write,""', SHA_EMPTY],
       ].map(([v, h]) => ({
         lines: [`fs.write then fs.close in the same tick: bytes land => ${v}`],
         files: { 'w.txt': h as string },
       })),
+      rifty: { outcome: 0, owner: IO_TURN },
     },
     {
       id: 'read-vs-timer',
-      why: 'the pool read completes before or after the check phase (live Node: `timer,read cb,immediate` 298 of 300, `timer,immediate,read cb` 2 of 300, review round 3); rifty gives the second 20 of 20: pinned',
+      why: 'the pool read completes before or after the check phase (live Node: `timer,read cb,immediate` 298 of 300, `timer,immediate,read cb` 2 of 300, review round 3; 2026-12-07, ended on its callbacks, 600 processes 20 at a time each, read cb first/immediate first — live Node: plain 597/3, a 10 ms busy loop after the calls 600/0, before them 572/28, on one shared core 2/598; the core on Node bindings: 477/123, 600/0, 576/24, 4/596); rifty gives the second 20 of 20: pinned',
       outcomes: ['timer,read cb,immediate', 'timer,immediate,read cb'].map((v) => ({
         lines: [`fs.read callback vs a timer due now => ${v}`],
       })),
@@ -466,7 +462,7 @@ const RACES: Readonly<Record<string, readonly Race[]>> = {
   'm1-hooks-matrix': [
     {
       id: 'destroy-timers',
-      why: 'a 1 ms and a 3 ms timer fire in one loop turn or two (CI run 2026-11-26: live Node one order, the core on Node bindings the other)',
+      why: 'a 1 ms and a 3 ms timer fire in one loop turn or two (CI run 2026-11-26: live Node one order, the core on Node bindings the other). Node v24.16.0, 2026-12-07, 600 processes 20 at a time each, t1 first/Dcb first — live Node: plain 600/0, a 10 ms busy loop after the timers 598/2, before the destroy 597/3, all on one core beside a spinning process 589/11; the core on Node bindings: 543/57, 592/8, 600/0, 565/35',
       outcomes: [
         'D,sync errored=e,t1,Dcb,error e,close',
         'D,sync errored=e,Dcb,error e,close,t1',

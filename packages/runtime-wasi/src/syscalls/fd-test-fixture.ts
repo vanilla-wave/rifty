@@ -8,7 +8,7 @@
  * because vitest's `test:run` script scans `src/`.
  */
 import { fdSyscalls } from './fd.ts';
-import type { FileDescriptor, WasiCtx } from './shared.ts';
+import type { FileDescriptor, WasiCtx, WasiStdio } from './shared.ts';
 
 type FdReadFn = (fd: number, iovs: number, iovsLen: number, nread: number) => number;
 type FdSeekFn = (fd: number, offset: bigint, whence: number, newOffset: number) => number;
@@ -48,6 +48,7 @@ export interface FdNs {
   fd_filestat_get: FdFilestatGetFn;
   fd_filestat_set_size: FdFilestatSetSizeFn;
   fd_readdir: FdReaddirFn;
+  fd_renumber: (from: number, to: number) => number;
 }
 
 export interface FdCtx {
@@ -58,8 +59,8 @@ export interface FdCtx {
 }
 
 export interface FdCtxOptions {
-  /** Override the stdin source (defaults to immediate EOF). */
-  onStdin?: () => Uint8Array | null;
+  /** Override stdio (defaults: writes succeed and are dropped, stdin is at EOF). */
+  stdio?: Partial<WasiStdio>;
 }
 
 export function setupFdCtx(opts: FdCtxOptions = {}): FdCtx {
@@ -76,9 +77,10 @@ export function setupFdCtx(opts: FdCtxOptions = {}): FdCtx {
     nextFd: { value: 3 },
     exited: { value: false },
     exitCode: { value: 0 },
-    onStdout: () => {},
-    onStderr: () => {},
-    onStdin: opts.onStdin ?? (() => null),
+    stdio: {
+      write: opts.stdio?.write ?? (() => 0),
+      read: opts.stdio?.read ?? (() => new Uint8Array(0)),
+    },
     view: () => new DataView(memory.buffer),
     bytes: () => new Uint8Array(memory.buffer),
   };

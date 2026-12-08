@@ -88,7 +88,7 @@ export function createClient(options) {
   }
 
   /**
-   * Before a network request: refuse at or under the floor (a rerun resumes from the cache).
+   * Before a network request: refuse at or under the floor (a rerun with this cache dir resumes from it).
    * Reserves the call at once, so concurrent requests never pass the floor together.
    */
   async function guardQuota() {
@@ -102,7 +102,7 @@ export function createClient(options) {
   function stopAtFloor() {
     if (quota.remaining <= quotaFloor) {
       throw new IncompleteDataError(
-        `token quota ${quota.remaining} ≤ floor ${quotaFloor}: stopped before the next request (resets ${new Date(quota.reset * 1000).toISOString()}); a rerun resumes from the snapshot`,
+        `token quota ${quota.remaining} ≤ floor ${quotaFloor}: stopped before the next request (resets ${new Date(quota.reset * 1000).toISOString()}); a rerun with this cache dir resumes from it`,
       );
     }
   }

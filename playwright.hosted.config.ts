@@ -5,8 +5,9 @@ import {
   registryLaneEnv,
 } from './tools/registry/src/lane-env.ts';
 
-// `/npm-registry` for this lane (ADR-0586): live until its tests install from committed locks.
-registryLaneEnv('live');
+// `/npm-registry` for this lane (ADR-0586): lock — presets open on committed locks
+// (`openPresetForLane`); any other registry request is red.
+registryLaneEnv('lock', { tier: 'coi' });
 
 const hostname = 'hosted.rifty.test';
 const port = Number(process.env.RIFTY_PLAYGROUND_PORT ?? 5376);

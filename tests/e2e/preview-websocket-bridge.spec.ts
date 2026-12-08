@@ -11,7 +11,7 @@
  * (the discovery channel keys on the prefix port regardless of the URL port).
  */
 import { expect, test } from '@playwright/test';
-import { expectTerminalContains, pickStarter } from './helpers/playground.ts';
+import { expectTerminalContains, openPresetForLane } from './helpers/playground.ts';
 
 const PORT = 3220;
 
@@ -21,11 +21,7 @@ test.describe('preview WebSocket bridge — non-vite ws echo', () => {
   }) => {
     test.setTimeout(240_000);
     page.on('pageerror', (err) => console.log('[pageerror]', err.message));
-    await page.goto('/');
-    await page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, {
-      timeout: 15_000,
-    });
-    await pickStarter(page, 'socket-lab');
+    await openPresetForLane(page, 'socket-lab');
     await expectTerminalContains(page, `socket lab listening on port ${PORT}`, 180_000);
 
     const frame = page.frameLocator(`iframe[title="Preview port ${PORT}"]`);

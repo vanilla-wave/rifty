@@ -246,9 +246,7 @@ interface ReplayFixture {
   readonly expectedCacheGets: readonly string[];
 }
 
-type TreeEntry =
-  | Readonly<{ kind: 'directory' }>
-  | Readonly<{ kind: 'file'; bytes: readonly number[] }>;
+type TreeEntry = Readonly<{ kind: 'directory' }> | Readonly<{ kind: 'file'; bytes: Uint8Array }>;
 
 function cacheReadKey(entry: Pick<CachedTarball, 'integrity' | 'name' | 'version'>): string {
   return `${entry.name}\0${entry.version}\0${entry.integrity}`;
@@ -551,7 +549,8 @@ async function snapshotTree(vfs: MemoryVfs, root: string): Promise<Record<string
       } else {
         snapshot[childRelative] = {
           kind: 'file',
-          bytes: [...(await vfs.readFile(childPath))],
+          // a copy (`Buffer#slice` would alias the VFS bytes), one class for the byte tester
+          bytes: new Uint8Array(await vfs.readFile(childPath)),
         };
       }
     }
@@ -648,6 +647,7 @@ async function expectReplayFailureBeforePublication(
   label: string,
   expectedCacheGets: readonly string[],
   reason = 'shadow-trace-drift',
+  expectedTarballReads: readonly string[] = [],
 ): Promise<unknown> {
   const vfs = new MemoryVfs();
   const lockBefore = await seedProject(vfs, fixture, lock);
@@ -675,7 +675,7 @@ async function expectReplayFailureBeforePublication(
   const error = outcome.status === 'rejected' ? outcome.error : undefined;
   expect.soft(replayError(error), `${label}: rejection`).toEqual({ code: 'EBROKENLOCK', reason });
   expect.soft(registry.packumentReads, `${label}: packuments`).toEqual([]);
-  expect.soft(registry.tarballReads, `${label}: tarballs`).toEqual([]);
+  expect.soft(registry.tarballReads, `${label}: tarballs`).toEqual(expectedTarballReads);
   expect.soft(cache.gets, `${label}: cache gets`).toEqual(expectedCacheGets);
   expect.soft(cache.puts, `${label}: cache puts`).toEqual([]);
   expect.soft(reports, `${label}: reports`).toEqual([]);
@@ -1098,6 +1098,10 @@ describe('shadow recipe v2 replay authority', () => {
       expect(await snapshotTree(first.vfs, '/project/node_modules')).toEqual(freshTree);
       expect(await snapshotTree(second.vfs, '/project/node_modules')).toEqual(freshTree);
     },
+    // physical: one fresh install and two offline replays of a 13.9 MB wasm closure; observed
+    // 3.6 s under a local CPUQuota=50% scope (≈ EPYC 7763 CI); 66.2 s on EPYC 7763 in CI before
+    // the byte tester. Margin 2.2×.
+    8_000,
   );
 
   it.each(
@@ -1129,7 +1133,7 @@ describe('shadow recipe v2 replay authority', () => {
       (['missing', 'corrupt'] as const).map((fault) => ({ scope, fault })),
     ),
   )(
-    '[fault: poisoned-cache / observable-order] rejects $scope $fault pinned parent bytes without registry fallback',
+    '[fault: poisoned-cache / observable-order] rejects $scope $fault pinned parent bytes: no packument; missing bytes tried once at the lock `resolved`',
     async ({ scope, fault }) => {
       const fixture = await replayFixture(scope);
       expect(() =>
@@ -1152,14 +1156,16 @@ describe('shadow recipe v2 replay authority', () => {
         fixture.expectedCacheGets,
         // A cold cache is not lock drift: its own reason and a cause/exit text (ADR-0547).
         fault === 'missing' ? 'shadow-replay-cache-miss' : 'shadow-trace-drift',
+        // Cold: the recorded tarball is fetched (ADR-0547 2026-12-07); this registry refuses it.
+        fault === 'missing' ? [fixture.acquisition.resolved] : [],
       );
       if (fault === 'missing') {
         const substitute = `${fixture.acquisition.name}@${fixture.acquisition.version}`;
         expect((error as Error).message).toBe(
           [
             `EBROKENLOCK: package-lock.json installs lightningcss@1.32.0 from its substitute ${substitute} (shadow recipe ${LIGHTNING_RECIPE.id}), but the tarball cache holds no intact copy of it.`,
-            'Lockfile replay takes substitutes only from that cache and never downloads them, so this lockfile cannot be reinstalled exactly here.',
-            'To install anyway, delete package-lock.json and run install again: it re-resolves through the registry, and installed versions may change.',
+            `Downloading it from ${fixture.acquisition.resolved} failed (offline replay read registry tarball ${fixture.acquisition.resolved}).`,
+            'The lockfile is unchanged: run install again once that URL serves the tarball. If it no longer will, delete package-lock.json and run install again: it re-resolves through the registry, and installed versions may change.',
           ].join(' '),
         );
       }

@@ -28,7 +28,7 @@ describe.each([undefined, true])(
       test(row.ceiling === undefined
         ? row.label
         : `${row.label} — ceiling: ${row.ceiling}`, async () => {
-        const raw = nodeEval(row.code);
+        const raw = await nodeEval(row.code);
         expect(raw.signal, 'oracle must exit on its own').toBeNull();
         const options =
           allowSharedArrayBuffer === undefined ? undefined : { allowSharedArrayBuffer };
@@ -48,7 +48,7 @@ describe('declared gaps and their workarounds (compat ⚠️)', () => {
   it('the documented workaround for a GC-lost rejection: a .catch that reports and sets exitCode', async () => {
     // Exactly the snippet of the compat row and the README.
     const code = `(async () => { throw new Error('rej') })().catch((e) => { console.error(e); process.exitCode = 1 }); ${GC_CHURN}`;
-    const raw = nodeEval(code);
+    const raw = await nodeEval(code);
     const result = await runCode(code);
     expect(raw.code).toBe(1);
     expect(result.exitCode).toBe(1);
@@ -64,14 +64,13 @@ describe('declared gaps and their workarounds (compat ⚠️)', () => {
  * the isolate host fails loudly with an error the model can act on.
  */
 const CEILINGS: readonly { readonly api: string; readonly code: string }[] = [
-  { api: 'URL', code: "console.log(new URL('https://a.b/c?d=1').searchParams.get('d'))" },
   { api: 'structuredClone', code: 'console.log(structuredClone({ a: [1] }))' },
 ];
 
 describe('declared ceilings fail loudly (I1 ceilings, scenario step 4)', () => {
   for (const row of CEILINGS) {
     it(row.api, async () => {
-      expect(nodeEval(row.code).code, 'real Node supports it').toBe(0);
+      expect((await nodeEval(row.code)).code, 'real Node supports it').toBe(0);
       const result = await runCode(row.code);
       expect(result.exitCode).toBe(1);
       expect(result.stdout).toBe('');
@@ -89,7 +88,7 @@ describe('declared ceilings fail loudly (I1 ceilings, scenario step 4)', () => {
   ] as const)
     it(`a gap that rejects in an 'exit' listener fails the run: ${api}`, async () => {
       const code = `process.on('exit', () => { ${call} })`;
-      expect(nodeEval(code)).toMatchObject({ code: 0, stdout: '', stderr: '' });
+      expect(await nodeEval(code)).toMatchObject({ code: 0, stdout: '', stderr: '' });
       const result = await runCode(code);
       expect(result.exitCode).toBe(1);
       expect(result.stderr).toContain(`NotImplementedError: Not implemented: isolate-host.${api}`);
@@ -97,8 +96,6 @@ describe('declared ceilings fail loudly (I1 ceilings, scenario step 4)', () => {
 
   it('every global and member of the closed ceiling list (ADR-0557 §5) throws its named gap', async () => {
     const globals = [
-      'URL',
-      'URLSearchParams',
       'structuredClone',
       'ReadableStream',
       'WritableStream',
@@ -175,7 +172,7 @@ describe('declared ceilings fail loudly (I1 ceilings, scenario step 4)', () => {
     "import fs from 'node:fs'; console.log(typeof fs.readFileSync)",
   ]) {
     it(`ESM syntax in -e: ${code}`, async () => {
-      expect(nodeEval(code).code, 'real Node supports it').toBe(0);
+      expect((await nodeEval(code)).code, 'real Node supports it').toBe(0);
       const result = await runCode(code);
       expect(result.exitCode).toBe(1);
       expect(result.stderr).toContain(
@@ -186,7 +183,7 @@ describe('declared ceilings fail loudly (I1 ceilings, scenario step 4)', () => {
 
   it('every global node -e defines exists in the guest (live oracle list)', async () => {
     const list = 'console.log(JSON.stringify(Object.getOwnPropertyNames(globalThis).sort()))';
-    const nodeNames = JSON.parse(nodeEval(list).stdout) as string[];
+    const nodeNames = JSON.parse((await nodeEval(list)).stdout) as string[];
     const guest = await runCode(list);
     const guestNames = new Set(JSON.parse(guest.stdout) as string[]);
     expect(nodeNames.filter((name) => !guestNames.has(name))).toEqual([]);
@@ -200,7 +197,7 @@ describe('declared ceilings fail loudly (I1 ceilings, scenario step 4)', () => {
     'Promise.reject(1)',
   ]) {
     it(`uncopyable unhandled rejection reasons fail the run: ${code}`, async () => {
-      const oracle = nodeEval(code);
+      const oracle = await nodeEval(code);
       const result = await runCode(code);
       expect({ stdout: result.stdout, exitCode: result.exitCode }).toEqual({
         stdout: oracle.stdout,
@@ -213,7 +210,7 @@ describe('declared ceilings fail loudly (I1 ceilings, scenario step 4)', () => {
   // whose completion the ended loop never delivers.
   it("zlib.gzip in an 'exit' listener: exit 0, no callback, as Node", async () => {
     const code = "process.on('exit', () => { require('zlib').gzip('a', () => console.log('cb')) })";
-    const node = nodeEval(code);
+    const node = await nodeEval(code);
     expect(node).toMatchObject({ code: 0, stdout: '', stderr: '' });
     expect(await runCode(code)).toEqual({
       stdout: node.stdout,
@@ -275,7 +272,7 @@ describe('timer delays Node clamps to 1 ms (2^31 and above, negative, NaN)', () 
   for (const delay of ['2 ** 31', '1e10', '-5', 'NaN']) {
     it(delay, async () => {
       const code = `setTimeout(() => console.log('t'), ${delay})`;
-      const oracle = nodeEval(code);
+      const oracle = await nodeEval(code);
       const result = await runCode(code);
       expect({ stdout: result.stdout, exitCode: result.exitCode }).toEqual({
         stdout: oracle.stdout,
@@ -295,7 +292,7 @@ describe('declared: an exit() already queued overrides a pending fatal', () => {
     "Promise.reject(new Error('x')); setTimeout(() => process.exit(0))",
   ]) {
     it(code, async () => {
-      expect(nodeEval(code).code, 'Node fails it').toBe(1);
+      expect((await nodeEval(code)).code, 'Node fails it').toBe(1);
       expect(await runCode(code)).toEqual({ stdout: '', stderr: '', exitCode: 0 });
     });
   }

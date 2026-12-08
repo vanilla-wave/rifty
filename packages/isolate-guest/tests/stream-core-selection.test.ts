@@ -3,7 +3,6 @@
  * place of io's hand-written streams, that each replacement fails the build rather than go unmet, and
  * that the text it ships is the generated file's.
  */
-import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -12,6 +11,7 @@ import { runInNewContext } from 'node:vm';
 import { type BuildOptions, type Plugin, build } from 'esbuild';
 import type TS from 'typescript';
 import { describe, expect, it } from 'vitest';
+import { childOut } from '../../isolate-host/tests/support.ts';
 import {
   coreExpression,
   nodeStreamCore,
@@ -430,15 +430,13 @@ context.evalClosureSync('globalThis.__riftyIsolateHost = { timeOrigin: 0, now: (
 isolate.compileScriptSync(require('node:fs').readFileSync(0, 'utf8')).runSync(context);
 process.stdout.write(context.evalSync('__probe()'));`;
     return JSON.parse(
-      execFileSync(process.execPath, ['--no-node-snapshot', '-e', child], {
+      await childOut(process.execPath, ['--no-node-snapshot', '-e', child], {
         input: withStreamCore(
           text.replace(
             '__RIFTY_NODE_STREAM_CORE__(',
             '((f) => (p) => { globalThis.__handed = p; return f(p); })(__RIFTY_NODE_STREAM_CORE__)(',
           ),
         ),
-        encoding: 'utf8',
-        maxBuffer: 1 << 28,
       }),
     );
   }
@@ -460,16 +458,12 @@ process.stdout.write(context.evalSync('__probe()'));`;
       })()`,
     )) as [string[], string[], boolean, boolean];
     const node = JSON.parse(
-      execFileSync(
-        process.execPath,
-        [
-          '--no-node-snapshot',
-          '--expose-internals',
-          '-e',
-          "const { primordials } = require('internal/test/binding'); process.stdout.write(JSON.stringify(Reflect.ownKeys(primordials).map(String)))",
-        ],
-        { encoding: 'utf8' },
-      ),
+      await childOut(process.execPath, [
+        '--no-node-snapshot',
+        '--expose-internals',
+        '-e',
+        "const { primordials } = require('internal/test/binding'); process.stdout.write(JSON.stringify(Reflect.ownKeys(primordials).map(String)))",
+      ]),
     ) as string[];
     expect({
       built: built.length,
@@ -513,7 +507,7 @@ describe('the core is created after the host installed its globals', () => {
     expect(await created('  installCeilingGlobals();')).toContain(
       'node-streams: this realm has no AbortController when the core is created',
     );
-    expect(await created('  const { webidl } = installBlobGlobals();')).toContain(
+    expect(await created('  const { webidl, blob } = installBlobGlobals();')).toContain(
       'node-streams: this realm has no AbortController when the core is created',
     );
   });

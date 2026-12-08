@@ -10,7 +10,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { printRegistryEvents } from './lane-reporter.ts';
 import { REPO_ROOT } from './registry-mode.ts';
 import { startRegistryServer } from './registry-server.ts';
 
@@ -85,4 +86,28 @@ describe.each(['run-vitest-shard', 'vitest run'])('%s', { timeout: 60_000 }, (ru
     expect(r.out).not.toContain('refused');
     expect(existsSync(log) && readFileSync(log, 'utf8')).toContain('GET /left-pad');
   });
+});
+
+it('an allowlisted read in a vitest lane has no owner: red, named (entries name Playwright tests)', () => {
+  const lines: string[] = [];
+  const err = vi.spyOn(console, 'error').mockImplementation((line: string) => {
+    lines.push(line);
+  });
+  const event = {
+    kind: 'allowlisted' as const,
+    key: 'GET /esbuild-wasm',
+    name: 'esbuild-wasm',
+    message: 'registry lock lane: allowlisted live read GET /esbuild-wasm',
+    at: Date.now(),
+  };
+  let failed: boolean;
+  try {
+    failed = printRegistryEvents([{ event, tests: ['packages/x/tests/a.test.ts'] }]);
+  } finally {
+    err.mockRestore();
+  }
+  expect(failed).toBe(true);
+  expect(lines.join('\n')).toMatch(
+    /1 allowlisted read\(s\) with no subject[\s\S]*GET \/esbuild-wasm[\s\S]*during: packages\/x\/tests\/a\.test\.ts/,
+  );
 });

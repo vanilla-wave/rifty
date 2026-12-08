@@ -38,6 +38,11 @@ import { OutputBudget, importGapError } from './bridge.ts';
 // promise nobody holds (`backlog/distribution/isolate-host-unhandled-rejection-lost-to-gc`). One an
 // allocation triggers still may; not a spawn argument, which a Node without the flag would die on.
 setFlagsFromString('--no-minor-gc-task');
+// Wasm code GC posts a task to every isolate of the process from a background thread, holding the
+// WasmEngine's lock; isolated-vm 7.0.2's task runner may make that thread the last owner of a
+// disposed isolate, whose teardown takes the same lock: the worker deadlocks
+// (`backlog/distribution/isolate-host-worker-deadlock-isolate-teardown`). Every guest compiles wasm.
+setFlagsFromString('--no-wasm-code-gc');
 
 const channel = new Socket({ fd: FRAME_CHANNEL_FD, readable: false, writable: true });
 const die = (): never => process.kill(process.pid, 'SIGKILL') as never;
@@ -361,6 +366,11 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
       },
       // Settles once the guest ran the callback: an interval re-arms only then (ADR-0558).
       fire: (timer) => guestFire.ref?.apply(undefined, [timer]),
+      // Its own memory outside the heap (ADR-0590): a certain culprit, as its heap limit is.
+      exhausted: () => {
+        if (state.stateWork === undefined) state.report(KIND.memory, new Uint8Array(0));
+        else state.refuse(state.stateWork);
+      },
     });
     closeBridge = bridge.close;
     if (state.reported) closeBridge();

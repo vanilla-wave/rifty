@@ -253,13 +253,14 @@ function adaptVfs(base: Vfs, writeFile: Vfs['writeFile']): Vfs {
   };
 }
 
-async function snapshotTree(vfs: Vfs, root: string): Promise<Record<string, readonly number[]>> {
-  const files: Record<string, readonly number[]> = {};
+async function snapshotTree(vfs: Vfs, root: string): Promise<Record<string, Uint8Array>> {
+  const files: Record<string, Uint8Array> = {};
   const visit = async (path: string): Promise<void> => {
     for (const entry of await vfs.readdir(path)) {
       const child = `${path}/${entry.name}`;
       if (entry.isDirectory) await visit(child);
-      else files[child.slice(root.length)] = [...(await vfs.readFile(child))];
+      // a copy (`Buffer#slice` would alias the VFS bytes), one class for the byte tester
+      else files[child.slice(root.length)] = new Uint8Array(await vfs.readFile(child));
     }
   };
   if (await vfs.exists(root)) await visit(root);
@@ -268,7 +269,7 @@ async function snapshotTree(vfs: Vfs, root: string): Promise<Record<string, read
   );
 }
 
-async function exactEsbuildProjectTree(): Promise<Record<string, readonly number[]>> {
+async function exactEsbuildProjectTree(): Promise<Record<string, Uint8Array>> {
   const vfs = new MemoryVfs();
   await vfs.mkdir('/project', { recursive: true });
   await install(

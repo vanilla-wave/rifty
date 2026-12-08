@@ -1,0 +1,10 @@
+{
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "vite": "8.0.16"
+  },
+  "overrides": {
+    "@napi-rs/wasm-runtime": "npm:@napi-rs/wasm-runtime@1.1.6"
+  }
+}

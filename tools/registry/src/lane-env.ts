@@ -1,6 +1,6 @@
 /**
  * Gate-lane registry wiring (ADR-0586), applied once per lane process before
- * any child (Playwright configs, the bench, `vitest.workspace.ts`): the lane's
+ * any child (Playwright configs, the bench, the root `vitest.config.ts`): the lane's
  * mode, one refusal log the lane reporter reads, and in lock mode the native
  * package-manager guard. Config modules re-evaluate in workers; `??=` keeps
  * the main process's values.
@@ -21,13 +21,22 @@ export const UNSET_NATIVE_REGISTRY =
 const GUARDED =
   /^p?npm_config_(registry|fetch[-_]retr(ies|y[-_]mintimeout|y[-_]maxtimeout)|update[-_]notifier)$/i;
 
-export function registryLaneEnv(mode: RegistryMode, env: NodeJS.ProcessEnv = process.env): void {
+/** The runtime tier a lane's guests run in: the tier its rifty-written locks must be written in. */
+export type LaneTier = 'coi' | 'no-coi';
+
+export function registryLaneEnv(
+  mode: RegistryMode,
+  { tier, env = process.env }: { readonly tier?: LaneTier; readonly env?: NodeJS.ProcessEnv } = {},
+): void {
   env.RIFTY_REGISTRY ??= mode;
+  // `registryLock` holds a seeded rifty lock to it: a lock of another tier is rewritten on replay.
+  if (tier !== undefined) env.RIFTY_LANE_TIER ??= tier;
+  if (env.RIFTY_REGISTRY === 'lock' && env.RIFTY_LANE_TIER === undefined) {
+    throw new Error('a lock lane names its runtime tier: registryLaneEnv(mode, { tier })');
+  }
   // a nightly job that lost either would replay the gate's locks or drop the tagged tests, green
-  if (
-    env.GITHUB_WORKFLOW === 'nightly' &&
-    (env.RIFTY_REGISTRY !== 'live' || env.RIFTY_NIGHTLY !== '1')
-  ) {
+  const nightlyLive = env.RIFTY_REGISTRY === 'live' && env.RIFTY_NIGHTLY === '1';
+  if (env.GITHUB_WORKFLOW === 'nightly' && !nightlyLive) {
     throw new Error(
       `nightly workflow needs RIFTY_REGISTRY=live and RIFTY_NIGHTLY=1, got ${JSON.stringify(env.RIFTY_REGISTRY)} / ${JSON.stringify(env.RIFTY_NIGHTLY)}`,
     );
@@ -57,7 +66,9 @@ export const REGISTRY_VITEST_REPORTER = fileURLToPath(
 
 /**
  * Tests whose subject is live resolution (ADR-0586 §What leaves): tagged `@registry-nightly`,
- * out of the gate; the nightly (`RIFTY_NIGHTLY=1`) runs them.
+ * out of the gate; the nightly (`RIFTY_NIGHTLY=1`) runs them. `@registry-cold` (one test per
+ * from-scratch preset) stays in the gate (on its lock in a lock lane); the nightly runs it live
+ * for the cold install.
  */
 export function registryNightlyGrepInvert(
   env: NodeJS.ProcessEnv = process.env,

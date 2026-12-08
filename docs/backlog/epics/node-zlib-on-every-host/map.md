@@ -8,8 +8,8 @@ so Node's `lib/zlib.js` comes to rifty only on a `Transform` equal to Node's on 
 
 1. `runtime-js/zlib-node-acceptance-carrier` — **carrier** (delivered, PR #453; decisions in `packages/isolate-host/tests/zlib-scenario.ts`) — the User scenario as 10 parity
    cases (isolate sandbox and both browser hosts vs a live `node` on the same runner). Isolate,
-   2026-12-06: 9/10 = Node; case 1 stops at `runtime-js/buffer-legacy-constructor` (exceljs's string
-   parts empty; its deflated sheet is Node's bytes), pinned. Browser hosts: pinned until the browser half.
+   2026-12-06: 10/10 = Node (case 1 since the legacy `Buffer` constructor, PR
+   t3/buffer-legacy-ctor-slice-view). Browser hosts: pinned until the browser half.
 2. `runtime-js/zlib-engine` — **engine build + handle** (delivered with unit 3's isolate half, PR
    t3/zlib-isolate absorbing PR #452) — ADR-0573's wasm build from a pinned toolchain, rebuilt on Linux
    CI to the committed sha256, licence record, the handle port proven against Node.

@@ -48,7 +48,11 @@ import { looksBinary } from '../glue/fs-ops.ts';
 import { initialEditorFilesForPreset } from '../glue/initial-editor-files.ts';
 import { initialLauncherTab, loadLauncherTab, saveLauncherTab } from '../glue/launcher-prefs.ts';
 import { createPageStore } from '../glue/page-store.ts';
-import { parsePresetDeepLink } from '../glue/preset-deep-link.ts';
+import {
+  fetchPresetLock,
+  parsePresetDeepLink,
+  withoutPresetDeepLink,
+} from '../glue/preset-deep-link.ts';
 import {
   hasPersistedProjectHint,
   reconcileProjectChoiceOnBoot,
@@ -126,12 +130,13 @@ function presetForId(id: string): Preset {
   return PRESETS.find((preset) => preset.id === id) ?? DEFAULT_PRESET;
 }
 
-function planFor(projectId: string, starterId: string): PlaygroundProjectPlan {
+function planFor(projectId: string, starterId: string, lockfile?: string): PlaygroundProjectPlan {
   const preset = presetForId(starterId);
   return toPlaygroundProjectPlan({
     projectId,
     starter: starterById(preset.id),
     setup: preset.setup,
+    ...(lockfile === undefined ? {} : { lockfile }),
   });
 }
 
@@ -663,7 +668,7 @@ export function App(props: AppProps) {
     }
   }
 
-  async function createScratch(starterId: string): Promise<void> {
+  async function createScratch(starterId: string, lock?: string): Promise<void> {
     try {
       const current = bound()?.context.plan;
       if (current?.id === 'scratch' && current.starterId === starterId && store.dirty()) {
@@ -671,11 +676,13 @@ export function App(props: AppProps) {
         return;
       }
       const preset = presetForId(starterId);
+      const lockfile = lock === undefined ? lock : await fetchPresetLock(lock, location, fetch);
+      const plan = planFor('scratch', starterId, lockfile);
       await transition(
-        (app) =>
-          app.createScratch(planFor('scratch', starterId), { preserveDirtySameStarter: true }),
+        (app) => app.createScratch(plan, { preserveDirtySameStarter: true }),
         preset,
       );
+      if (lock !== undefined) history.replaceState(null, '', withoutPresetDeepLink(location.href));
       store.closeLauncher();
       flashToast(`New scratch from ${preset.label}`, 'success');
     } catch (error) {
@@ -736,7 +743,7 @@ export function App(props: AppProps) {
     });
     setWorkbenchReady(true);
     if (deepLinkStarterId !== undefined) {
-      await createScratch(deepLinkStarterId);
+      await createScratch(deepLinkStarterId, presetDeepLink.lock);
       return;
     }
     const plan = activePlan();

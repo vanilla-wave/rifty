@@ -18,11 +18,14 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { setFlagsFromString } from 'node:v8';
 import { build } from 'esbuild';
 import { createHostBridge } from '../dist/index.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const ivm = createRequire(join(root, '../isolate-host/package.json'))('isolated-vm');
+// As the README embedder: no wasm code GC (it can deadlock isolated-vm 7.0.2's teardown).
+setFlagsFromString('--no-wasm-code-gc');
 const bundle = readFileSync(join(root, 'dist/guest.js'), 'utf8');
 
 // The Node-realm codec and rifty MemoryFs, from source.
@@ -93,6 +96,9 @@ async function isolate(memoryLimit) {
   const { functions, timeOrigin, close } = createHostBridge({
     write: () => {},
     fire: (id) => guest.fire.apply(undefined, [id]),
+    exhausted: () => {
+      throw new Error('measure-snapshot: guest memory exhausted');
+    },
   });
   const iso = new ivm.Isolate({ memoryLimit });
   const context = await iso.createContext();

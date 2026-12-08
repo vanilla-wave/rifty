@@ -7,7 +7,6 @@
  * (tests/browser-unit/fixtures/node-file-programs.ts), plus Node's own
  * `[eval]-wrapper` frames under its projection (1). Each row's verdict is its pin (`node-file-pins.json`).
  */
-import { spawnSync } from 'node:child_process';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,16 +25,19 @@ import {
   stackHookRealmPrograms,
 } from '../../../tests/browser-unit/fixtures/stack-hook-programs.ts';
 import { runCode } from '../src/index.ts';
+import { nodeRun } from './support.ts';
 
 const GUEST_ROOT = '/workspace';
 const RIFTY_VERSION = 'v24.0.0';
 
 /**
  * Rows whose program shape `node -e require(...)` can carry (CJS file
- * entries); of the entry rows only the one that does not read its entry facts.
+ * entries); of the entry rows only those that do not read their entry facts or load ES modules.
  */
 const programs = [
-  ...entryPrograms.filter((program) => program.name === 'first-line-html-close'),
+  ...entryPrograms.filter((program) =>
+    ['first-line-html-close', 'function-identity-across-modules-cjs'].includes(program.name),
+  ),
   ...[
     ...stackHookPrograms,
     ...fatalPrograms,
@@ -51,21 +53,15 @@ function codeFor(files: Readonly<Record<string, string>>, main: string): string 
   return `const fs = require('fs'); for (const [p, c] of Object.entries(${JSON.stringify(files)})) { fs.mkdirSync(require('path').dirname(p), { recursive: true }); fs.writeFileSync(p, c); } require('./${main}');`;
 }
 
-function oracle(code: string): {
+async function oracle(code: string): Promise<{
   root: string;
   stdout: string;
   stderr: string;
   exitCode: number | null;
-} {
+}> {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'isolate-node-file-')));
   try {
-    const r = spawnSync(process.execPath, ['-e', code], {
-      cwd: root,
-      env: {},
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-      timeout: 30_000,
-    });
+    const r = await nodeRun(['-e', code], { cwd: root, env: {}, stdin: 'ignore' });
     return { root, stdout: r.stdout, stderr: r.stderr, exitCode: r.status };
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -86,7 +82,7 @@ describe('node -e require(file) fatal report matches Node (isolate guest)', () =
   for (const program of programs) {
     it(program.name, async () => {
       const code = codeFor(program.files, program.argv[0] ?? '');
-      const raw = oracle(code);
+      const raw = await oracle(code);
       const expected = nodeFileExpected(
         { ...raw, stderr: withoutEvalWrapper(raw.stderr) },
         RIFTY_VERSION,

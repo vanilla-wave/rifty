@@ -68,7 +68,9 @@ interface PendingDurability {
 const DEFAULT_DURABILITY_ACK_TIMEOUT_MS = 35_000;
 
 function ownHostCommitRequest(request: HostCommitRequest): HostCommitRequest {
-  return request.kind === 'write' ? { ...request, data: request.data.slice() } : { ...request };
+  return request.kind === 'write'
+    ? { ...request, data: new Uint8Array(request.data) }
+    : { ...request };
 }
 
 function defaultBarrierId(): string {

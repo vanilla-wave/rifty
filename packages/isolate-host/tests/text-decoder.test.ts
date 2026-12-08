@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 /**
  * ADR-0577 acceptance (PR #459, goal `isolate-guest-web-api` unit 3): the
  * guest's `TextDecoder`/`TextEncoder` against live Node v24.16.0 (this process, and `node` over
@@ -14,6 +13,7 @@ import { describe, expect, it } from 'vitest';
 import { GUEST_DIRS, MemoryFsSync, snapshotFs } from '../src/codec.ts';
 import { createSandbox, runCode } from '../src/index.ts';
 import { closureFiles, inNode, inSandbox } from './package-closure.ts';
+import { childOut, ended, stdoutJson } from './support.ts';
 
 const fixture = (name: string): string =>
   fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
@@ -160,8 +160,8 @@ describe('isolate guest TextDecoder over several stream calls vs Node v24.16.0',
         BIG,
       );
       expect(r.stderr).toBe('');
-      const guest = JSON.parse(r.stdout) as string[];
-      expect(guest).toHaveLength(node.length);
+      const guest = stdoutJson<string[]>(r);
+      expect(guest, ended(r)).toHaveLength(node.length);
       const kinds = { afterError: 0, fullTarget: 0 };
       const other: unknown[] = [];
       for (let i = 0; i < node.length; i++) {
@@ -331,8 +331,8 @@ describe('isolate guest TextDecoder labels, errors and identities vs Node v24.16
     const node = nodeProbe();
     const r = await runCode(guestProbe(), { maxOutputBytes: 4 << 20 });
     expect(r.stderr).toBe('');
-    const guest = JSON.parse(r.stdout) as Record<string, string>;
-    expect(observed(guest)).toEqual(expected(node));
+    const guest = stdoutJson<Record<string, string>>(r);
+    expect(observed(guest), ended(r)).toEqual(expected(node));
     const labels = LABELS.map((l) => guest[`label ${l}`] as string);
     expect({
       accepted: labels.filter((v) => v.startsWith('S:')).length,
@@ -352,7 +352,7 @@ describe('isolate guest TextDecoder labels, errors and identities vs Node v24.16
     try {
       const r = await sb.exec('probe.js', { maxOutputBytes: 4 << 20 });
       expect(r.stderr).toBe('');
-      expect(observed(JSON.parse(r.stdout))).toEqual(expected(nodeProbe()));
+      expect(observed(stdoutJson(r)), ended(r)).toEqual(expected(nodeProbe()));
     } finally {
       await sb.destroy();
     }
@@ -376,7 +376,7 @@ describe('intrinsics a guest replaces before decoding', () => {
   } as const;
   for (const [name, row] of Object.entries(rows))
     it(name, { timeout: 60_000 }, async () => {
-      const node = execFileSync(process.execPath, ['-e', row.code], { encoding: 'utf8' });
+      const node = await childOut(process.execPath, ['-e', row.code]);
       const guest = await runCode(row.code);
       expect(guest.stderr).toBe('');
       if ('node' in row) {
@@ -408,7 +408,7 @@ console.log(JSON.stringify(Buffer.from([0x41, 0, 0x3d, 0xd8, 0, 0xde, 0x42]).toS
   };
   for (const [name, code] of Object.entries(programs))
     it(`${name}: stdout as node -e`, { timeout: 60_000 }, async () => {
-      const node = execFileSync(process.execPath, ['-e', code], { encoding: 'utf8' });
+      const node = await childOut(process.execPath, ['-e', code]);
       expect(node).toMatch(/utf16le/);
       expect(await runCode(code)).toEqual({ stdout: node, stderr: '', exitCode: 0 });
     });
@@ -504,13 +504,15 @@ const show = (v) => (typeof v === 'string' ? v : 'BYTES ' + v.length);
 console.log(JSON.stringify(Object.fromEntries(Object.keys(fam).sort().map((k) => [k, show(fam[k])]))));
 `;
 let pdfFiles: Map<string, Uint8Array> | undefined;
-function pdfkitFiles(): Map<string, Uint8Array> {
+async function pdfkitFiles(): Promise<Map<string, Uint8Array>> {
   if (pdfFiles) return pdfFiles;
   const host = fileURLToPath(new URL('..', import.meta.url));
-  const dir = execFileSync(
-    process.execPath,
-    ['-p', "require('path').dirname(require.resolve('pdfkit/package.json'))"],
-    { cwd: host, encoding: 'utf8' },
+  const dir = (
+    await childOut(
+      process.execPath,
+      ['-p', "require('path').dirname(require.resolve('pdfkit/package.json'))"],
+      { cwd: host },
+    )
   ).trim();
   const files = closureFiles('pdfkit', dir);
   files.set('fonts/DejaVuSans.ttf', DEJAVU);
@@ -543,7 +545,7 @@ describe('pdfkit 0.17.2 / fontkit in the sandbox vs node', () => {
       `${program}: Node's out.pdf bytes; fontkit asks ${labels}`,
       { timeout: 120_000 },
       async () => {
-        const files = pdfkitFiles();
+        const files = await pdfkitFiles();
         const node = inNode(files, program, 'out.pdf');
         expect(node.stdout).toContain(`labels ${labels}`);
         expect(outcome(await inSandbox(files, program, 'out.pdf'))).toEqual(outcome(node));
@@ -556,7 +558,7 @@ describe('pdfkit 0.17.2 / fontkit in the sandbox vs node', () => {
     "CJK name records: PDF bytes Node's; the five's names are fontkit's raw bytes",
     { timeout: 120_000 },
     async () => {
-      const files = pdfkitFiles();
+      const files = await pdfkitFiles();
       const node = inNode(files, 'cjk-pdf.js', 'out.pdf');
       expect(node.stdout).toContain(
         'labels ["ascii","big5","euc-kr","gbk","shift-jis","utf-16be","x-mac-roman"]',

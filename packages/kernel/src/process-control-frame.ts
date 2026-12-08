@@ -1,5 +1,5 @@
 // Process control wire frame codec, shared by the kernel manager and the runtime-js process shim.
-import { decodeWorkerStdioOrderFrame } from './worker-stdio-drain.ts';
+import { decodeWorkerControlSealFrame, decodeWorkerStdioOrderFrame } from './worker-stdio-drain.ts';
 
 /**
  * Wire frame for the shared user-IPC/process-control channel between
@@ -8,6 +8,8 @@ import { decodeWorkerStdioOrderFrame } from './worker-stdio-drain.ts';
  */
 export type IpcFrame =
   | { readonly kind: 'ipc:message'; readonly payload: unknown }
+  /** The child's fatal error for its parent's runtime (worker_threads `'error'`); opaque here. */
+  | { readonly kind: 'ipc:error'; readonly payload: unknown }
   | { readonly kind: 'ipc:tty-resize'; readonly cols: number; readonly rows: number }
   | { readonly kind: 'ipc:disconnect' }
   | { readonly kind: 'control:signal'; readonly signal: string }
@@ -21,6 +23,8 @@ export type IpcFrame =
       /** The receiving realm ends with this kill: release, never terminate (ADR-0548). */
       readonly cascade: boolean;
     }
+  /** The child's last control frame before its exit message (`sealWorkerControl`). */
+  | { readonly kind: 'control:sealed'; readonly attestation: string }
   | {
       readonly kind: 'control:stdio-order';
       readonly stream: 'stdout' | 'stderr';
@@ -102,7 +106,8 @@ export function decodeIpcFrame(value: unknown): IpcFrame {
   const fields = (names: readonly string[]): Record<string, unknown> =>
     rpcRecord(value, ['kind', ...names], 'process control frame');
   switch (kind) {
-    case 'ipc:message': {
+    case 'ipc:message':
+    case 'ipc:error': {
       const record = fields(['payload']);
       return { kind, payload: record.payload };
     }
@@ -141,6 +146,8 @@ export function decodeIpcFrame(value: unknown): IpcFrame {
     }
     case 'control:stdio-order':
       return decodeWorkerStdioOrderFrame(value);
+    case 'control:sealed':
+      return decodeWorkerControlSealFrame(value);
     case 'control:listening': {
       const hasScope = Object.prototype.hasOwnProperty.call(value, 'previewScope');
       const record = fields(hasScope ? ['ports', 'previewScope'] : ['ports']);

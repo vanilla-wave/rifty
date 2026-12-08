@@ -33,8 +33,8 @@ not behavior-preserving refactors — hence an ADR rather than CHANGELOG-only.
    `Worker`, routes `parentPort`/`workerData` over fork-IPC, inherits the parent
    `cwd`, and rejects non-JSON-safe `workerData` loudly. `threadId`/`'online'`/
    `terminate()` follow Node; the kernel-path `'error'` event for a runtime
-   uncaught throw is the one tracked gap
-   (`backlog: runtime-js/worker-threads-kernel-error-event`).
+   uncaught throw was the one tracked gap (closed 2026-12-07, #565: `'error'`
+   through Node's `error_serdes`, compat process.md).
 
 3. **Worker-realm compat shims (`ipc/worker-realm-compat.ts`).** A Node-CJS bundle
    (emnapi) needs `global === globalThis`, a writable `self`, and a
@@ -73,7 +73,7 @@ not behavior-preserving refactors — hence an ADR rather than CHANGELOG-only.
   the compat contract rifty must keep faithful.
 - (=) `@riftydev/runtime-wasi`'s index drops `runWasiInWorker` (a public-surface
   trim); subpath consumers are unaffected.
-- Follow-ups: `backlog: runtime-js/worker-threads-kernel-error-event`,
+- Follow-ups: kernel-path `'error'` (closed 2026-12-07, #565),
   `backlog: runtime-js/ipc-backlog-flush-entry-resolution`,
   `backlog: playground/baked-snapshot-regeneration` (snapshot size). HMR on the
   Vite 8 path stays disabled (ADR-0161).

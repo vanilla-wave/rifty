@@ -143,6 +143,50 @@ export async function pickStarter(page: Page, id = 'project-files'): Promise<voi
   await waitForWorkspaceOwner(page);
 }
 
+/** `&lock=<preset id's gate lock>` when `RIFTY_REGISTRY=lock`, else `''` (ADR-0586). */
+export function presetLockQuery(id: string): string {
+  return process.env.RIFTY_REGISTRY === 'lock'
+    ? `&lock=/__e2e-fixtures/preset-locks/${id}/package-lock.json`
+    : '';
+}
+
+/**
+ * Open from-scratch preset `id`. Lock lane (`RIFTY_REGISTRY=lock`, ADR-0586): deep
+ * link on its committed gate lock (`tests/e2e/fixtures/preset-locks/<id>/`), so its
+ * first install asks the registry for no packument. Live lane (nightly, default
+ * e2e): the launcher click and the cold install the user gets — the one carrier of
+ * a from-scratch launcher pick once the lanes are lock. Error toast → throw.
+ */
+export async function openPresetForLane(
+  page: Page,
+  id: string,
+  // a hidden preset (no launcher row) is reached only by deep link
+  entry: 'launcher' | 'deep-link' = 'launcher',
+): Promise<void> {
+  if (process.env.RIFTY_REGISTRY !== 'lock' && entry === 'launcher') {
+    await page.goto('/');
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, {
+      timeout: 20_000,
+    });
+    await pickStarter(page, id);
+    return;
+  }
+  await page.goto(`/?preset=${id}${presetLockQuery(id)}`);
+  await page.waitForFunction(
+    () =>
+      document.querySelector('.rf-app[data-workspace-owner="workspace"]') !== null ||
+      document.querySelector('.rf-toast[data-tone="error"]') !== null,
+    undefined,
+    { timeout: 150_000 },
+  );
+  const errorToast = page.locator('.rf-toast[data-tone="error"]');
+  const transitionError = (await errorToast.count()) === 0 ? null : await errorToast.textContent();
+  if (transitionError !== null)
+    throw new Error(`Preset ${id} from lock failed: ${transitionError}`);
+  await expect(page.locator('[data-testid="launcher"]')).toHaveCount(0, { timeout: 90_000 });
+  await waitForWorkspaceOwner(page);
+}
+
 export async function openActiveProjectFromLauncher(page: Page): Promise<void> {
   const launcher = page.locator('[data-testid="launcher"]');
   await expect(launcher).toBeVisible({ timeout: 5_000 });

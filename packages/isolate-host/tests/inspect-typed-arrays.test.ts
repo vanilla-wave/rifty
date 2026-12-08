@@ -39,7 +39,7 @@ describe('isolate: a value holding a long typed array', () => {
       console.error(require('util').inspect(new Set([body])));
       try { new (require('events'))().emit('error', { code: 1, body }); } catch (e) { console.log(e.message); }
       try { new (require('events'))().emit('error', body); } catch (e) { console.log(e.message); }`;
-    const node = nodeEval(code);
+    const node = await nodeEval(code);
     const guest = await runCode(code);
     expect(guest).toMatchObject({ exitCode: 0, stdout: oneLine(node.stdout) });
     expect(guest.stderr).toBe(oneLine(node.stderr));

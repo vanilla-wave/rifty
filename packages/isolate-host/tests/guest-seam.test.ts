@@ -316,7 +316,7 @@ describe('post-guest paths: what the host owes whatever the guest replaced', () 
 
   for (const { label, code } of FAITHFUL) {
     it(`${label} — status is Node's and a failure is never silent`, async () => {
-      const oracle = nodeEval(code);
+      const oracle = await nodeEval(code);
       const result = await runCode(code, { timeoutMs: TIMEOUT_MS });
       expect({ label, exitCode: result.exitCode }).toEqual({ label, exitCode: oracle.code });
       if (oracle.stderr.length > 0) {
@@ -332,7 +332,7 @@ describe('post-guest paths: what the host owes whatever the guest replaced', () 
 
   for (const { label, code, reads, cleanForAFailure } of BROKEN_RUNTIME) {
     it(`${label} — reads exactly as declared`, async () => {
-      const oracle = nodeEval(code);
+      const oracle = await nodeEval(code);
       const result = await runCode(code, { timeoutMs: TIMEOUT_MS });
       const { stderr, stdout, ...status } = reads;
       expect({ label, exitCode: result.exitCode, termination: result.termination }).toEqual({
@@ -442,7 +442,7 @@ describe("a loader error prints Node's shape wherever it is thrown (one report p
       it(`${what}, ${form}: Node's head and props from every origin`, async () => {
         for (const [origin, make] of Object.entries(origins)) {
           const code = wrap(make(body));
-          const [ours, node] = [await runCode(code), nodeEval(code)];
+          const [ours, node] = [await runCode(code), await nodeEval(code)];
           const label = `${origin}\n--- node\n${node.stderr}\n--- rifty\n${ours.stderr}`;
           expect(ours.stdout, label).toBe(node.stdout);
           if (origin === 'rejection') {

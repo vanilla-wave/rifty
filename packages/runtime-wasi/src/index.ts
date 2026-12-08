@@ -1,4 +1,4 @@
-export { Wasi, WasiExit, runWasi, type WasiOptions } from './wasi.ts';
+export { Wasi, WasiExit, runWasi, type WasiOptions, type WasiStdio } from './wasi.ts';
 export {
   createWasiProcess,
   getWasiWorkerUrl,

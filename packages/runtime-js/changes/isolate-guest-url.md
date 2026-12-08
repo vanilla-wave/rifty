@@ -1,0 +1,1 @@
+- `zlib-engine`: the compiled zlib.wasm module is one per realm (`zlibModule`), shared with the isolate guest's URL engine, which inflates its own module with it (`decodeBase64`, no `atob`); no top-level `URL`/`URLSearchParams` binding in `url.ts` (a bundled Node `URL` class keeps its name). No behaviour change.

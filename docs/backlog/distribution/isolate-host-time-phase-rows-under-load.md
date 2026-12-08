@@ -26,7 +26,7 @@ Each row needs boot plus setup to finish within its `timeoutMs`. An output frame
 - `protocol` "a channel closed without a result…" — 4/10 (1019–4427 ms; reviewers 1382).
 - `pool.test` idle worker `< 5000` — 1/10 (7131).
 - `embedder` "performance.now() restarts with every call…" — 3/10.
-- `limits` "1e6 one-byte writes…" and "a 256 MiB flood…" (`held` null) — 1/10 each.
+- `limits` "1e6 one-byte writes…" and "a 256 MiB flood…" (`held` null) — 1/10 each; their consumer-RSS reading left in PR #598 (exact output now; the flood is 1 GiB).
 - `limits` "empty writes…" — 120 s test timeout once.
 
 **Parity rows whose observable is a time race:**

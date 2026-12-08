@@ -782,7 +782,7 @@ globalThis.onmessage = ({ data }) => {
     expect(globalProcessManager.spawnWorker).not.toHaveBeenCalled();
   });
 
-  it('throws loudly instead of JSON-shaping non-plain workerData on the kernel path', async () => {
+  it('carries a structured clone of workerData in the launch, taken at new Worker', async () => {
     vi.spyOn(globalProcessManager, 'spawnWorker').mockImplementation((_command, _spec) =>
       makeFakeWorkerHandle([]),
     );
@@ -793,19 +793,28 @@ globalThis.onmessage = ({ data }) => {
       RIFTY_KERNEL_WORKER_URL: 'https://rifty.test/kernel-worker.js',
     });
 
-    // Goal esbuild-upstream-twin I2: refusal must precede Atomics.wait.
-    expect(() => new Worker('/workspace/w.mjs', { workerData: new Date(0) })).toThrow(
-      expect.objectContaining({
-        name: 'NotImplementedError',
-        feature: 'worker_threads.workerData.structuredClone',
-      }),
-    );
-    expect(globalProcessManager.spawnWorker).not.toHaveBeenCalled();
+    const sab = new SharedArrayBuffer(4);
+    const data = { when: new Date(0), z: -0, seen: new Map([['a', 1n]]), sab };
+    await withProcessGlobal(new NodeProcess(), async () => {
+      const worker = new Worker('/workspace/w.mjs', { workerData: data });
+      data.z = 1;
+      await new Promise<void>((resolve) => worker.once('online', () => resolve()));
+      await worker.terminate();
+    });
+    expect(globalProcessManager.spawnWorker).toHaveBeenCalledTimes(1);
+    const spec = vi.mocked(globalProcessManager.spawnWorker).mock.calls[0]?.[1];
+    const entry = spec?.entry as { bootstrap: { payload: { launch: { workerData: unknown } } } };
+    const carried = entry.bootstrap.payload.launch.workerData as typeof data;
+    expect(carried).not.toBe(data);
+    expect(carried).toEqual({ when: new Date(0), z: -0, seen: new Map([['a', 1n]]), sab });
+    expect(Object.is(carried.z, -0)).toBe(true);
+    expect(Object.isFrozen(carried)).toBe(false);
+    // One hop left (the spawn's init postMessage): the clone shares the parent's memory.
+    new Int32Array(sab)[0] = 5;
+    expect(new Int32Array(carried.sab)[0]).toBe(5);
   });
 
-  it('loud-rejects -0 workerData instead of silently dropping the sign (JSON would)', async () => {
-    // JSON.stringify(-0) === '0' — a silent sign loss vs Node's structuredClone
-    // (which preserves -0). The guard must throw, not corrupt + spawn.
+  it('refuses at new Worker, before any spawn: an uncloneable workerData, a listed buffer or port', () => {
     vi.spyOn(globalProcessManager, 'spawnWorker').mockImplementation((_command, _spec) =>
       makeFakeWorkerHandle([]),
     );
@@ -817,16 +826,38 @@ globalThis.onmessage = ({ data }) => {
     });
 
     // Goal esbuild-upstream-twin I2: refusal must precede Atomics.wait.
-    expect(() => new Worker('/workspace/w.mjs', { workerData: { z: -0 } })).toThrow(
+    expect(() => new Worker('/workspace/w.mjs', { workerData: { f() {} } })).toThrow(
       expect.objectContaining({
-        name: 'NotImplementedError',
-        feature: 'worker_threads.workerData.structuredClone',
+        name: 'DataCloneError',
+        code: 25,
+        message: expect.stringMatching(/^f\(\) \{\s*\} could not be cloned\.$/u),
       }),
     );
+    const buffer = new ArrayBuffer(2);
+    expect(
+      () => new Worker('/workspace/w.mjs', { workerData: { buffer }, transferList: [buffer] }),
+    ).toThrow(
+      expect.objectContaining({
+        name: 'NotImplementedError',
+        feature: 'worker_threads.Worker.transferList.ArrayBuffer',
+      }),
+    );
+    const { port1, port2 } = new MessageChannel();
+    expect(
+      () => new Worker('/workspace/w.mjs', { workerData: { port: port2 }, transferList: [port2] }),
+    ).toThrow(
+      expect.objectContaining({
+        name: 'NotImplementedError',
+        feature: 'worker_threads.Worker.transferList.MessagePort',
+      }),
+    );
+    port1.close();
+    expect(buffer.byteLength).toBe(2);
     expect(globalProcessManager.spawnWorker).not.toHaveBeenCalled();
   });
 
   it('exposes parentPort without exposing process IPC inside a kernel worker child', async () => {
+    const workerData = { mode: 'rolldown', sab: new SharedArrayBuffer(4) };
     publishKernelEntryBootstrap({
       protocol: NODE_ENTRY_BOOTSTRAP_PROTOCOL,
       payload: {
@@ -835,7 +866,7 @@ globalThis.onmessage = ({ data }) => {
           kind: 'worker-thread',
           remoteFs: true,
           threadId: 77,
-          workerDataJson: '{"mode":"rolldown"}',
+          workerData,
         },
       },
     });
@@ -880,7 +911,9 @@ globalThis.onmessage = ({ data }) => {
 
       expect(wt.isMainThread).toBe(false);
       expect(wt.threadId).toBe(77);
-      expect(wt.workerData).toEqual({ mode: 'rolldown' });
+      // The launch's clone itself: neither copied nor frozen on the way (Node: one clone).
+      expect(wt.workerData).toBe(workerData);
+      expect(Object.isFrozen(workerData)).toBe(false);
       expect(typeof proc.send).toBe('undefined');
       expect(typeof proc.disconnect).toBe('undefined');
       expect(typeof proc.connected).toBe('undefined');

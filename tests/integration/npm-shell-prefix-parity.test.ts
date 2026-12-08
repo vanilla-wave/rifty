@@ -20,6 +20,9 @@ import { createTestNpmPackageAcquisitionAuthority } from '../../packages/workben
 import { createNpmShellCommand } from '../../packages/workbench/src/glue/npm-shell-command.ts';
 import { LOCAL_REGISTRY_BASE_URL, makeLocalFetcher } from './fixtures/local-registry.ts';
 
+// Native npm is offline by construction: a registry dependency here is refused, never resolved live.
+const OFFLINE_REGISTRY = '--registry=http://127.0.0.1:9';
+
 function runNativeLockOnlyInstall(cwd: string, packageSpec?: string): void {
   execFileSync(
     'npm',
@@ -30,6 +33,7 @@ function runNativeLockOnlyInstall(cwd: string, packageSpec?: string): void {
       '--ignore-scripts',
       '--no-audit',
       '--no-fund',
+      OFFLINE_REGISTRY,
     ],
     {
       cwd,
@@ -146,6 +150,7 @@ describe('npm shell prefix parity', () => {
           '--ignore-scripts',
           '--no-audit',
           '--no-fund',
+          OFFLINE_REGISTRY,
         ],
         {
           cwd: nativeCwd,
@@ -215,7 +220,14 @@ describe('npm shell prefix parity', () => {
 
       execFileSync(
         'npm',
-        ['install', nativeDependency, '--ignore-scripts', '--no-audit', '--no-fund'],
+        [
+          'install',
+          nativeDependency,
+          '--ignore-scripts',
+          '--no-audit',
+          '--no-fund',
+          OFFLINE_REGISTRY,
+        ],
         {
           cwd: nativeNested,
           encoding: 'utf8',

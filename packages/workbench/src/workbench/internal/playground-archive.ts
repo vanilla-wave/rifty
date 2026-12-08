@@ -474,13 +474,13 @@ export function preparePlaygroundArchiveV1Import(
     if (bytesToBase64(bytes) !== content) {
       throw new TypeError(`Playground archive content is not canonical base64 for ${path}`);
     }
-    return Object.freeze({ path, bytes: bytes.slice() });
+    return Object.freeze({ path, bytes: new Uint8Array(bytes) });
   });
 
   return Object.freeze({
     decodedFiles: () =>
       Object.freeze(
-        decoded.map(({ path, bytes }) => Object.freeze({ path, bytes: bytes.slice() })),
+        decoded.map(({ path, bytes }) => Object.freeze({ path, bytes: new Uint8Array(bytes) })),
       ),
   });
 }

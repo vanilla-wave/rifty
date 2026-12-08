@@ -118,22 +118,62 @@ export function unknownEncodingError(enc: unknown): TypeError & { code: string }
   return error;
 }
 
-/** Node's `ERR_INVALID_ARG_TYPE` (`The "<name>" argument must be <expected>. Received …`). */
-export function invalidArgType(name: string, expected: string, value: unknown): TypeError {
-  let received: string;
-  if (value == null) received = String(value);
-  else if (typeof value === 'function') received = `function ${value.name}`;
-  else if (typeof value === 'object') {
-    received = `an instance of ${(value as { constructor?: { name?: string } }).constructor?.name}`;
-  } else {
-    const shown =
-      typeof value === 'bigint' ? `${value}n` : Object.is(value, -0) ? '-0' : String(value);
-    received = `type ${typeof value} (${shown.length > 28 ? `${shown.slice(0, 25)}...` : shown})`;
+let inspectShallow: ((value: unknown) => string) | undefined;
+
+/** Node's internal `inspect(v, { depth: -1 })`; runtime-js sets it once at builtin registration, before guest code. */
+export function setReceivedInspect(inspect: (value: unknown) => string): void {
+  inspectShallow ??= inspect;
+}
+
+/** Node's `determineSpecificType` (`internal/errors`): the `Received …` of `ERR_INVALID_ARG_TYPE`. */
+function received(value: unknown): string {
+  if (value == null) return String(value);
+  switch (typeof value) {
+    case 'bigint':
+      return `type bigint (${value}n)`;
+    case 'number':
+      return `type number (${Object.is(value, -0) ? '-0' : value})`;
+    case 'function':
+      return `function ${value.name}`;
+    case 'object': {
+      const ctor = (value as { constructor?: unknown }).constructor as { name?: unknown };
+      if (ctor && 'name' in ctor) return `an instance of ${ctor.name}`;
+      // Host-side realm (no guest, no util): `[Ctor]` as `depth: -1` names an object.
+      return inspectShallow ? inspectShallow(value) : '[Object]';
+    }
+    case 'string': {
+      const s = value.length > 28 ? `${value.slice(0, 25)}...` : value;
+      return `type string (${s.includes("'") ? JSON.stringify(s) : `'${s}'`})`;
+    }
+    default:
+      return `type ${typeof value} (${String(value)})`;
   }
+}
+
+/** Node's `ERR_INVALID_ARG_TYPE` (`The "<name>" argument` / `The <name> argument` must be <expected>. Received …`). */
+export function invalidArgType(name: string, expected: string, value: unknown): TypeError {
+  const subject = name.endsWith(' argument') ? name : `"${name}" argument`;
   const error = new TypeError(
-    `The "${name}" argument must be ${expected}. Received ${received}`,
+    `The ${subject} must be ${expected}. Received ${received(value)}`,
   ) as TypeError & { code: string };
   error.code = 'ERR_INVALID_ARG_TYPE';
+  return error;
+}
+
+/** Node's `ERR_OUT_OF_RANGE` for a number: an integer past 2**32 gets `_` separators. */
+export function outOfRange(name: string, range: string, value: number): RangeError {
+  let shown = Object.is(value, -0) ? '-0' : String(value);
+  if (Number.isInteger(value) && Math.abs(value) > 2 ** 32) {
+    let res = '';
+    let i = shown.length;
+    const start = shown[0] === '-' ? 1 : 0;
+    for (; i >= start + 4; i -= 3) res = `_${shown.slice(i - 3, i)}${res}`;
+    shown = `${shown.slice(0, i)}${res}`;
+  }
+  const error = new RangeError(
+    `The value of "${name}" is out of range. It must be ${range}. Received ${shown}`,
+  ) as RangeError & { code: string };
+  error.code = 'ERR_OUT_OF_RANGE';
   return error;
 }
 

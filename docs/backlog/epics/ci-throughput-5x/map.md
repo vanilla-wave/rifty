@@ -86,6 +86,18 @@ In flight (one PR each):
     OOM) is refused — its lane-wide signature proves nothing about this red — and follows
     the manager's route. → I1, I5
 
+21. `t3/isolate-host-lane-wall` — the queue candidate's last job was `unit-and-conformance (isolate-host)`
+    (907–1428 s; 10 of 12 candidates). vitest started its files by size, so exit-differential (722 s on
+    7763) started at ~+660 s and the lane averaged 2.3 of 3 workers. Fix: start files longest first
+    (root sequencer, the lane's recorded durations) and 2 LPT shards, with `CI gate` requiring both
+    (est. 7763 job ≈ 1420 → 845 s). The floor is still exit-differential, which runs its Node oracle
+    and rifty serially per row: `t3/exit-differential-concurrent`. → I3
+    `t3/exit-differential-concurrent`: exit-differential split into 4 files by cell family (7763 jobs
+    601/619 s, was 803); notices judge growth only (a record past 2× low, e.g. the parts' 1.2–1.3× or
+    sandbox-template-layer's bimodal 39/136 s, says nothing); stale durations are `CI gate` notices, never red (one sample per VM class;
+    they only balance; membership is checkTestIds') — units without a record, records no shard ran,
+    units past 2× and 60 s.
+
 Next, in order (each its own item when started):
 
 8. **Acceptance carrier** (README §FIT 5 first unit: precedes every unit not yet in
@@ -115,8 +127,13 @@ Next, in order (each its own item when started):
     rewrites the rerun advice in `traps.md` ci-cancelled-vs-timeout and
     ci-draft-light-run (and the latter's stale "ruleset disabled"). → I2, I5
 13. e2e `retries` 2 → 0 after the counting week; `trace: retain-on-failure`. → I5
-14. Declared-race rows (19 → 81) → Node invariant with parity reference, or a
-    product fix; from 3's pin list. → I5
+14. Declared-race rows → Node invariant with parity reference, or a product fix; from 3's pin
+    list. → I5 Today: the detector finds 14, plus 2 it does not see. #614 took 2 off the list
+    (mechanism: work queued at `exit()`): node-file COI `next-tick-exit-in-tick`, parity row 18
+    under `node -e`. Left: 4 with a different rifty mechanism (`nodeFileRacy.fatal-with-queued-timer`,
+    isolate pool-faults timeout|memory, git read-failure A|B, workbench install-stamp
+    absent|pending), 2 where Node itself varies (`nodeRaces` in file-signal-too-late). The other 10
+    are static value lists, not races.
 15. Count-based perf rows proven by mutation (#397 O(N²) relay must red); only then
     wall-clock thresholds (`opfs-parallel-drain`, `child-fs`) leave the blocking
     gate for a trend lane (PB-6, `perf/reference/speed-benchmarks.md`). → I2
@@ -141,17 +158,23 @@ Product bugs load reveals (R5), owned in their areas → I2:
 - `playground/vite-build-rolldown-wasi-hang` (C4, 5 jobs; new)
 - ~~`runtime-js/captured-rejection-push-row-timing-flake`~~ (node-events-rows, 4 jobs): fixed, #553 — the row's
   print timer raced the late `unhandledRejection`; the class's other rows: `runtime-js/node-eval-unhandled-rejection-timing`
-- `runtime-js/worker-natural-exit-message-lost` (C7)
+- ~~`runtime-js/worker-natural-exit-message-lost`~~ (C7): fixed, #649 (`t3/worker-error-before-exit`) — the Worker's
+  exit message beat the control port and the terminal closed it with frames queued; the thread's `'error'` was
+  lost the same way
 - `distribution/isolate-host-unhandled-rejection-lost-to-gc` (async-wasm `.then(throw)` rows; isolated-vm#589,
   declared; user 2026-12-06: split the tests, no fork, no upstream PR — `t3/rejection-rows-hold-promise`)
 - next-tick exit-listener races: `runtime-js/next-tick-order-as-node`,
-  `distribution/no-coi-exit-listener-tick-crash`; with 14
+  `distribution/no-coi-exit-listener-tick-crash`; with 14. #614 closed: in kernel children (COI
+  Workbench, `node -e`) `exit()` never returns, so work queued before it does not run. Stays: no-COI,
+  isolate, `-p` with a promise value, fatals, and a kernel child that ever created a nested Worker
+  (it unwinds: ADR-0548) — `runtime-js/node-eval-work-queued-at-exit-runs`
 
 Clocks in guest programs (3 does not see code in strings) → I2:
 
-- a fixed timer (≥ 10 ms) as «after the operation» in parity case programs, not triaged
-  (grep 2026-12-06): fs `callback-phase-order`, `dir-read-turns`, `cp-replaced-fd-program`;
-  14 `stream/*` cases; `child_process/public-ipc-advanced`. Fixed: `fs-signal-too-late-*` callback row.
+- a timer's distance as the printed outcome in parity case programs: triaged 2026-12-07 (#623,
+  #626): 77 programs read, 17 faults rewritten by cause, 60 harmless (#626's body lists each).
+  Fixed earlier: `fs-signal-too-late-*` callback row. Open: nothing reds a new one —
+  `toolchain-build/test-oracles-guest-timer-distance`.
 
 Related, not this goal's: `toolchain-build/playwright-ubuntu-26-runner-image` (runner
 image is a lane input; drift = a non-PR class).
@@ -179,6 +202,13 @@ image is a lane input; drift = a non-PR class).
   user's 2026-12-06 answer bounds the re-run to an open incident; it does not name this case.
   What may such a PR do? — owner: user — the user's answer.
 - Goal I2 clause 2 counts as non-PR evidence a red of another branch carrying the same change (a recreated branch) or a second PR breaking the same test (a freshness check): flake-sentry files such a PR-caused red as `flake:` (rules step 1 still fixes it first). Narrow the clause? — owner: user — the user's answer.
+  Evidence (sentry-housekeeping triage, 2026-12-07; filing is per failing id, each on its own
+  red elsewhere): narrowed to "another PR branch's red is no evidence", the sentry would not
+  have filed #593, #606–#609 (#588 and #605 each broke the same `pr-check.test.ts` rows by their
+  own diff), #567 (probe branches with one `ci.yml` edit), #566 (one test id spans every no-COI
+  case: PRs' own pin changes count for each other) and probably #568 (its evidence run aged out);
+  it would have lost #547, a real flake (fixed by #524) red on four independent PR branches and
+  never on `main`.
 - Admission of added/changed test files (K× runs, unanimous) — owner: agent —
   needed only if new-test flake incidents persist 14 days after 3 + 12.
 - Account-wide pool: other repos of the account share S, unmeasured — owner: agent

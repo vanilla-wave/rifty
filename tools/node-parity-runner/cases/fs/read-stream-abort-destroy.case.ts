@@ -7,6 +7,11 @@ import type { ParityCase } from '../../src/types.ts';
  * once the open completes; a MISSING target never opens and its ENOENT is
  * swallowed (only the abort error surfaces). destroy() right after create also
  * completes the open: open|ready|close. Abort AFTER 'end' is a no-op.
+ * Each row waits for its stream's last event (pool I/O: no sleep can bound it). The missing
+ * target's swallowed ENOENT has no event: its row is read at the end, after the later rows'
+ * pool round trips, and every line prints there in row order. Known limit: a host that emits
+ * that ENOENT later than all of those round trips passes ('exit' would bound it, but the
+ * in-process runner emits none: `toolchain-build/parity-seeded-process-emits-no-exit`).
  */
 const c: ParityCase = {
   cwd: '/app',
@@ -18,9 +23,6 @@ const c: ParityCase = {
   },
   code: `
     const fs = require('node:fs');
-    // timers/promises: keepalive-counted on the rifty side, so the harness
-    // drain waits the sleeps out instead of truncating the capture.
-    const { setTimeout: sleep } = require('node:timers/promises');
     const watchEvents = (s) => {
       const ev = [];
       for (const n of ['open', 'ready', 'end']) s.on(n, () => ev.push(n));
@@ -29,17 +31,22 @@ const c: ParityCase = {
       s.on('close', () => ev.push('close'));
       return ev;
     };
+    const event = (s, name) => new Promise((res) => s.once(name, res));
+    const lines = [];
 
     (async () => {
       const pre = new AbortController(); pre.abort();
-      const ev1 = watchEvents(fs.createReadStream('data.txt', { signal: pre.signal }));
-      await sleep(60);
-      console.log('pre-aborted-existing:', ev1.join('|'));
+      const rs1 = fs.createReadStream('data.txt', { signal: pre.signal });
+      const ev1 = watchEvents(rs1);
+      // Node: abort error + 'close' first, 'open'/'ready' trail once the open completes.
+      await event(rs1, 'ready');
+      lines.push(() => ['pre-aborted-existing:', ev1.join('|')]);
 
       const preMiss = new AbortController(); preMiss.abort();
-      const ev2 = watchEvents(fs.createReadStream('missing.txt', { signal: preMiss.signal }));
-      await sleep(60);
-      console.log('pre-aborted-missing:', ev2.join('|'));
+      const rs2 = fs.createReadStream('missing.txt', { signal: preMiss.signal });
+      const ev2 = watchEvents(rs2);
+      await event(rs2, 'close');
+      lines.push(() => ['pre-aborted-missing:', ev2.join('|')]);
 
       const mid = new AbortController();
       const rs3 = fs.createReadStream('big.txt', { signal: mid.signal, highWaterMark: 1024 });
@@ -51,22 +58,25 @@ const c: ParityCase = {
       });
       rs3.on('error', (e) => ev3.push('error:' + (e.name ?? '') + ':' + (e.code ?? '')));
       rs3.on('close', () => ev3.push('close'));
-      await sleep(80);
-      console.log('abort-after-first-data:', ev3.join('|'));
+      await event(rs3, 'close');
+      lines.push(() => ['abort-after-first-data:', ev3.join('|')]);
 
       const late = new AbortController();
       const rs4 = fs.createReadStream('data.txt', { signal: late.signal });
       const ev4 = watchEvents(rs4);
-      await new Promise((res) => rs4.on('close', res));
+      await event(rs4, 'close');
       late.abort();
-      await sleep(60);
-      console.log('abort-after-end:', ev4.join('|'));
+      // A reaction to the abort would be synchronous or a tick: an immediate comes after both.
+      await new Promise((res) => setImmediate(res));
+      lines.push(() => ['abort-after-end:', ev4.join('|')]);
 
       const rs5 = fs.createReadStream('data.txt');
       const ev5 = watchEvents(rs5);
       rs5.destroy();
-      await sleep(60);
-      console.log('destroy-pre-open:', ev5.join('|'));
+      await event(rs5, 'close');
+      lines.push(() => ['destroy-pre-open:', ev5.join('|')]);
+
+      for (const line of lines) console.log(...line());
     })();
   `,
 };

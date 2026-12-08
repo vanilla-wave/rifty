@@ -12,6 +12,8 @@ import type { ParityCase } from '../../src/types.ts';
  *    stream errors, and NOTHING is flushed (unlike write-after-end, which
  *    still persists the first chunk) — pre-open and post-open alike;
  *  - same-tick second end(cb) WITHOUT a chunk is clean: both cbs fire null.
+ * The remaining sleeps are pure delays: each row's answer is state (`ending`,
+ * `finished`) or a tick, the same whenever the sleep ends.
  */
 const c: ParityCase = {
   cwd: '/app',
@@ -90,7 +92,8 @@ const c: ParityCase = {
       ws7.on('finish', () => ev7.push('finish'));
       ws7.end('x', (e) => ev7.push('endcb1:' + (e ? e.code : 'null')));
       ws7.end((e) => ev7.push('endcb2:' + (e ? e.code : 'null')));
-      await sleep(50);
+      // The cbs and 'finish' wait for the open + write (pool I/O): read on 'close', not after a sleep.
+      await new Promise((res) => ws7.on('close', res));
       console.log('double-end-nochunk:', ev7.join('|'),
         JSON.stringify(fs.readFileSync('double-nochunk.txt', 'utf8')));
     })();

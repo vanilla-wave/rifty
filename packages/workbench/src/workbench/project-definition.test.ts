@@ -1,3 +1,4 @@
+import { Buffer } from '@riftydev/io';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { PreviewHandle } from './preview-readiness.ts';
 import {
@@ -479,6 +480,20 @@ describe('ProjectDefinition', () => {
       expect(() => projects.vite(options)).toThrow();
     },
   );
+
+  it('owns a Buffer file: a later change to the caller Buffer reaches no snapshot', () => {
+    // rifty's Buffer, whose `slice` is a view as Node's: the definition copies otherwise.
+    const bytes = Buffer.from('hello');
+    const definition = projects.vite({ id: 'buffer-owned', files: { '/note.txt': bytes } });
+    const before = inspectProjectDefinition(definition);
+    bytes[0] = 0x78;
+    const after = inspectProjectDefinition(definition);
+    expect(decoder.decode(before.files['/note.txt'])).toBe('hello');
+    expect(decoder.decode(after.files['/note.txt'])).toBe('hello');
+    expect(after.identity).toBe(before.identity);
+    // Admission recomputes the identity from the bytes: it refuses a snapshot whose bytes moved.
+    expect(() => inspectProjectDefinitionWire(projectDefinitionWire(after))).not.toThrow();
+  });
 
   it('computes a canonical identity independent of record insertion order', () => {
     const packageJson = JSON.stringify({ name: 'canonical', scripts: { dev: 'vite' } });

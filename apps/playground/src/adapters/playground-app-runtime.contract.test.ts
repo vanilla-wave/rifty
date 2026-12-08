@@ -85,6 +85,7 @@ function harness(terminalState?: () => ProjectTerminalSnapshot): Harness {
   const events: string[] = [];
   const openOptions: unknown[] = [];
   const definitions = new WeakMap<object, PlaygroundProjectPlan>();
+  const installed = new Set<string>();
   const listeners = new Set<(snapshot: PlaygroundCatalogSnapshot) => void>();
   const mutationCommits = new Map<string, PlaygroundCatalogSnapshot[]>();
   const mutationFailures = new Map<string, Error[]>();
@@ -194,6 +195,7 @@ function harness(terminalState?: () => ProjectTerminalSnapshot): Harness {
         createScratch: ({ definition }: { readonly definition: ProjectDefinition<unknown> }) =>
           mutate('create:scratch', () => {
             events.push('catalog:create:scratch');
+            installed.delete('scratch');
             const projectPlan = definitions.get(definition as object);
             if (projectPlan === undefined) throw new Error('unknown definition');
             return publish(
@@ -312,6 +314,17 @@ function harness(terminalState?: () => ProjectTerminalSnapshot): Harness {
           ? active?.kind === 'scratch'
           : active?.kind === 'project' && active.id === projectPlan.id;
       if (!matchesActive) throw new Error(`cannot open inactive project ${projectPlan.id}`);
+      // The owner's rule (proven on a real owner in workbench-first-materialization):
+      // a supplied lock applies to a project's first install only.
+      const { firstMaterialization } = projectPlan;
+      if (
+        firstMaterialization.kind === 'install' &&
+        firstMaterialization.lockfile !== undefined &&
+        installed.has(projectPlan.id)
+      ) {
+        throw new Error(`lockfile applies only to a first install (${projectPlan.id})`);
+      }
+      installed.add(projectPlan.id);
       openOptions.push(options);
       events.push(`session:open:${projectPlan.id}`);
       const failures = openFailures.get(projectPlan.id);
@@ -727,6 +740,22 @@ describe('Playground App semantic runtime', () => {
     expect(h.catalog.active).toBe(h.committedActive(`delete:${projectB.id}`));
     expect(h.runtime.current()).toBeNull();
     expect(h.events).toEqual(['session:close:project-b', 'catalog:delete:project-b']);
+  });
+
+  it('reopens a scratch first installed from a supplied lock without that lock (ADR-0586)', async () => {
+    const h = harness();
+    await h.runtime.createScratch(plan('scratch'));
+    await h.runtime.saveScratch(plan('project-a'), 'Project A');
+    const locked = Object.freeze({
+      ...plan('scratch', 'starter-b'),
+      firstMaterialization: Object.freeze({ kind: 'install' as const, lockfile: '{}' }),
+    });
+    await h.runtime.createScratch(locked);
+
+    const restored = await h.runtime.delete('project-a');
+
+    expect(restored?.plan).toEqual(plan('scratch', 'starter-b'));
+    expect(h.runtime.current()).toBe(restored);
   });
 
   it('resets an inactive project and restores the catalog-active session', async () => {

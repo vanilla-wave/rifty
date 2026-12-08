@@ -78,7 +78,7 @@ export function syncVfs(fs: FsSync): Vfs {
             return;
           }
           const next = Math.min(offset + chunkSize, end);
-          controller.enqueue(bytes.slice(offset, next));
+          controller.enqueue(new Uint8Array(bytes.subarray(offset, next)));
           offset = next;
         },
       });

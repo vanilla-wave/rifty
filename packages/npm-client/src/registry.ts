@@ -251,7 +251,8 @@ export class RegistryClient {
       throw new TypeError('registry tarball maxBytes must be a positive safe integer');
     }
     const result = await this.fetchBytesWithRetry(tarballUrl, `tarball ${tarballUrl}`, options);
-    if (!result.ok) throw new Error(`Failed to fetch tarball: ${result.response.status}`);
+    if (!result.ok)
+      throw new Error(`Failed to fetch tarball ${tarballUrl}: ${result.response.status}`);
     return result.bytes;
   }
 }

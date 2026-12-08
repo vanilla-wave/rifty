@@ -68,19 +68,15 @@ describe('zlib-diff scenarios: the guest node:zlib vs Node (isolate host)', () =
           },
         },
       });
-      // Where Node aborts the process: rifty only. The second keeps going, as the 'data' chunk is a copy
-      // (rifty's Buffer#slice copies: backlog runtime-js/buffer-slice-is-a-copy), not a view of the
-      // stream's output buffer.
+      // Where Node aborts the process: rifty only, a stream error. The data chunk is a view of the
+      // stream's output buffer (`buf.slice`, as Node), so its transfer reaches the stream.
       expect(
         Object.entries(rifty)
           .filter(([, r]) => r.group === 'aborts')
           .map(([name, r]) => [name, r.value]),
       ).toEqual([
         ['aborts: inflate input transferred before its continuation write', stream],
-        [
-          'aborts: a data chunk’s buffer transferred while the stream goes on',
-          { out: '452:54f50fc0d4cd2159' },
-        ],
+        ['aborts: a data chunk’s buffer transferred while the stream goes on', stream],
       ]);
     },
   );

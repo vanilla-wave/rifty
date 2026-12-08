@@ -76,10 +76,15 @@ export interface NodeProcessExitHost {
   /** The validating `exitCode` setter. */
   writeExitCode(value: unknown): void;
   writeStderr(text: string): void;
-  /** Request the kernel exit for `signal` (eval-owned or control port; the port sends once). */
-  requestExit(signal: RiftyProcessExitSignal): void;
+  /**
+   * Request the kernel exit for `signal` (eval-owned or control port; the port sends once).
+   * `explicit`: Node's `exit()`, which never returns — a host that can, does not.
+   */
+  requestExit(signal: RiftyProcessExitSignal, explicit: boolean): void;
   /** A control port can carry the exit; without one only the drain ends the process. */
   hasExitControl(): boolean;
+  /** A worker thread's: posts its fatal error to the parent's `'error'` (Node prints nothing). */
+  fatalToParent?(): ((error: unknown) => void) | null;
 }
 
 /**
@@ -158,7 +163,7 @@ export class NodeProcessExit {
       completeSubmittedIo();
       this.#host.process.emit('exit', this.#host.readExitCode() ?? 0);
     }
-    return this.#terminate(toUint8ExitCode(this.#host.readExitCode() ?? 0));
+    return this.#terminate(toUint8ExitCode(this.#host.readExitCode() ?? 0), undefined, true, true);
   }
 
   beginNatural(): void {
@@ -205,8 +210,15 @@ export class NodeProcessExit {
    */
   fatal(error: unknown): never {
     if (this.#terminal !== null) throw this.#terminal;
-    const status = this.afterReport(() => this.#host.writeStderr(fatalReportText(error)));
+    const toParent = this.#host.fatalToParent?.() ?? null;
+    const status = this.afterReport(() =>
+      toParent === null ? this.#host.writeStderr(fatalReportText(error)) : toParent(error),
+    );
     return this.#terminate(status, { cause: error });
+  }
+
+  get reportsToParent(): boolean {
+    return (this.#host.fatalToParent?.() ?? null) !== null;
   }
 
   forgetFatal(): void {
@@ -224,11 +236,13 @@ export class NodeProcessExit {
     return toUint8ExitCode(value ?? 1);
   }
 
-  /** A throwing `uncaughtException` listener: stderr, status 7, no `'exit'`. */
+  /** A throwing `uncaughtException` listener: stderr, status 7, no `'exit'`; a worker thread's: its parent's `'error'`, status 1. */
   listenerThrew(error: unknown): never {
-    this.#host.writeStderr(fatalReportText(error));
+    const toParent = this.#host.fatalToParent?.() ?? null;
+    if (toParent === null) this.#host.writeStderr(fatalReportText(error));
+    else toParent(error);
     this.#exiting = true;
-    return this.#terminate(7, { cause: error });
+    return this.#terminate(toParent === null ? 7 : 1, { cause: error });
   }
 
   /** A fresh in-process invocation on a reused process (no-COI, test harness). */
@@ -244,7 +258,12 @@ export class NodeProcessExit {
    * `died.cause`: the error a runtime terminal ended the process for; an
    * in-process host (no-COI runBin) reads a declared gap from it.
    */
-  #terminate(status: number, died?: { readonly cause: unknown }, joinPool = true): never {
+  #terminate(
+    status: number,
+    died?: { readonly cause: unknown },
+    joinPool = true,
+    explicit = false,
+  ): never {
     if (joinPool) completeSubmittedIo();
     const signal = (
       died === undefined
@@ -253,7 +272,7 @@ export class NodeProcessExit {
     ) as RiftyProcessExitSignal;
     defineData(signal, 'code', RIFTY_PROCESS_EXIT);
     defineData(signal, 'exitCode', status);
-    this.#host.requestExit(signal);
+    this.#host.requestExit(signal, explicit);
     this.#terminal ??= signal;
     throw signal;
   }
@@ -273,6 +292,7 @@ type NodeProcessExitLike = Pick<
   | 'beginFatal'
   | 'fatal'
   | 'listenerThrew'
+  | 'reportsToParent'
   | 'reset'
 >;
 
@@ -497,6 +517,12 @@ export function terminateFatal(error: unknown, target?: unknown): RiftyProcessEx
     if (isRiftyProcessExit(signal)) return signal;
     throw signal;
   }
+}
+
+/** A worker thread's unhandled fatal (Node: to its parent's `'error'`); null elsewhere. */
+export function terminateFatalToParent(error: unknown): RiftyProcessExitSignal | null {
+  const active = lifecycleTarget(undefined);
+  return active?.exit.reportsToParent ? terminateFatal(error) : null;
 }
 
 /**

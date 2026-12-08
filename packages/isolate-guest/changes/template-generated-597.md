@@ -1,0 +1,1 @@
+- README embedder: `setFlagsFromString('--no-wasm-code-gc')` before the first isolate — with V8's wasm code GC on, isolated-vm 7.0.2 can deadlock a process that disposes isolates whose guests compiled wasm (every guest does); §isolated-vm versions says why and what it costs. The snapshot driver and `scripts/measure-snapshot.mjs` do the same.

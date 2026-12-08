@@ -45,77 +45,6 @@
       "interval backpressure (Node: an interval re-arms after its callback ran) › close() ends an interval whose delivery is still in flight ⟫ await sleep(50) ⟨50 ms⟩",
       "per-guest host resources (ADR-0563 §7) › a stale delivery of a reused id neither re-arms nor ends the new timer ⟫ await sleep(50) ⟨50 ms⟩"
     ],
-    "packages/isolate-host/tests/abort-event-target.test.ts": [
-      "lifecycle › a sandbox stopped with timeout signals and listeners pending ends, leaving no busy worker ⟫ await burnedAfter(300) ⟨25 ms⟩"
-    ],
-    "packages/isolate-host/tests/lifecycle.test.ts": [
-      "runCode lifecycle faults › a child whose consumer dies is not orphaned ⟫ await new Promise((resolve) => setTimeout(resolve, 1000)) ⟨1000 ms⟩"
-    ],
-    "packages/isolate-host/tests/pool-stdin-faults.test.ts": [
-      "a write the worker's stdin refuses › only the call it cut rejects: one sent whole and one not sent at all rerun, each its own result once ⟫ await sleep(100) ⟨100 ms⟩",
-      "a write the worker's stdin refuses › rejects the call it cut, by name: no silent rerun ⟫ await sleep(300) ⟨300 ms⟩",
-      "a write the worker's stdin refuses › rejects the call whose last write, its line, alone failed: its state is on the worker, its request is not ⟫ await sleep(300) ⟨300 ms⟩",
-      "a write the worker's stdin refuses › rejects the call whose state it cut midway: part of the bytes on the worker, then a failure ⟫ await sleep(300) ⟨300 ms⟩",
-      "a write the worker's stdin refuses › reruns a sandbox run whose first write, the bytes line, alone failed: nothing of it reached the worker ⟫ await sleep(300) ⟨300 ms⟩"
-    ],
-    "packages/isolate-host/tests/retire-after-dispose.test.ts": [
-      "a read over 256 MiB right after the worker disposed an isolate (ADR-0572 §1) › is not a retirement when the isolate is freed within the wait ⟫ await sleep(300) ⟨300 ms⟩",
-      "a read over 256 MiB right after the worker disposed an isolate (ADR-0572 §1) › under the line: no re-read ⟫ await sleep(300) ⟨300 ms⟩",
-      "a watchdog sample of an idle worker over 256 MiB, not after a dispose (ADR-0563 §5) › retires it on that read, without a second one ⟫ await Promise.race([wire.until(KIND.retire, 0), sleep(5000)]) ⟨5000 ms⟩",
-      "a watchdog sample of an idle worker over 256 MiB, not after a dispose (ADR-0563 §5) › retires it on that read, without a second one ⟫ await sleep(300) ⟨300 ms⟩"
-    ],
-    "packages/isolate-host/tests/sandbox-abort-table.test.ts": [
-      " ⟫ await burnedAfter(500) ⟨25 ms⟩",
-      " ⟫ await sleep(200) ⟨200 ms⟩",
-      "abort × destroy, either order: every operation settles once, DESTROYED for those unsettled at destroy() › abort, then destroy ⟫ await burnedAfter(500) ⟨25 ms⟩",
-      "abort × destroy, either order: every operation settles once, DESTROYED for those unsettled at destroy() › abort, then destroy ⟫ await sleep(300) ⟨300 ms⟩",
-      "abort × destroy, either order: every operation settles once, DESTROYED for those unsettled at destroy() › destroy, then abort ⟫ await burnedAfter(500) ⟨25 ms⟩",
-      "abort × destroy, either order: every operation settles once, DESTROYED for those unsettled at destroy() › destroy, then abort ⟫ await sleep(300) ⟨300 ms⟩",
-      "an abort around the result: one outcome, files per the outcome reported › `${name} × abort ${typeof moment === 'number' ? `${moment} microtask(s) after the result` : moment}` ⟫ await usableThenGone(sb) ⟨200 ms⟩",
-      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › before the call: no pool call ⟫ await usableThenGone(sb) ⟨200 ms⟩",
-      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › its worker lost, the rerun not yet placed: the rerun is never placed ⟫ await burnedAfter(400) ⟨25 ms⟩",
-      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › its worker lost, the rerun not yet placed: the rerun is never placed ⟫ await sleep(300) ⟨300 ms⟩",
-      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › its worker lost, the rerun not yet placed: the rerun is never placed ⟫ await sleep(300) ⟨300 ms⟩",
-      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › its worker lost, the rerun not yet placed: the rerun is never placed ⟫ await usableThenGone(sb) ⟨200 ms⟩",
-      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › name ⟫ await burnedAfter(500) ⟨25 ms⟩",
-      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › name ⟫ await sleep(250) ⟨250 ms⟩",
-      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › name ⟫ await usableThenGone(sb) ⟨200 ms⟩",
-      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › queued behind another run: it never starts ⟫ await sleep(100) ⟨100 ms⟩",
-      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › queued behind another run: it never starts ⟫ await usableThenGone(sb) ⟨200 ms⟩",
-      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped ⟫ await sleep(300) ⟨300 ms⟩",
-      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped ⟫ await sleep(300) ⟨300 ms⟩",
-      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped ⟫ await sleep(300) ⟨300 ms⟩",
-      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped ⟫ await sleep(300) ⟨300 ms⟩",
-      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped ⟫ await sleep(300) ⟨300 ms⟩"
-    ],
-    "packages/isolate-host/tests/sandbox-abort.test.ts": [
-      "a consumer listener that stops the abort event does not stop the cancel (as Node) › the run in flight and an op queued behind it are cancelled; execFile on the same signal too ⟫ await sleep(200) ⟨200 ms⟩",
-      "host ops: aborted at the call or while queued → AbortError, no effect; started → they complete › `${name}: aborted while queued behind a run, it rejects at the abort; later ops keep their order` ⟫ await sleep(150) ⟨150 ms⟩",
-      "the abort path's errors and listeners › every error it rejects with carries its first line as stack (no frame of this process) ⟫ await sleep(100) ⟨100 ms⟩",
-      "the abort path's errors and listeners › every error it rejects with carries its first line as stack (no frame of this process) ⟫ await sleep(100) ⟨100 ms⟩",
-      "the rejection is Node's AbortError (parity, Node fs.promises.readFile) › abort(reason) and abort() in flight, abort() before the call give the oracle shape ⟫ await sleep(100) ⟨100 ms⟩",
-      "the rejection is Node's AbortError (parity, Node fs.promises.readFile) › abort(reason) and abort() in flight, abort() before the call give the oracle shape ⟫ await sleep(100) ⟨100 ms⟩",
-      "the turn signal cancels a run without destroying the sandbox (scenario) › an endless run rejects AbortError at the abort; the files are those of before; the next exec runs ⟫ await sleep(200) ⟨200 ms⟩"
-    ],
-    "packages/isolate-host/tests/sandbox-destroy-table.test.ts": [
-      " ⟫ await burnedAfter(500) ⟨25 ms⟩",
-      " ⟫ await sleep(300) ⟨300 ms⟩",
-      "after destroy() no isolate of the sandbox runs: every end × every moment (I5) › `${name} × destroy ${typeof moment === 'number' ? `${moment} microtask(s) after the result` : moment}` ⟫ await destroyAt(end, moment) ⟨300 ms⟩",
-      "after destroy() no isolate of the sandbox runs: every end × every moment (I5) › before the run starts: it never runs ⟫ await destroyAt(ENDS.timeout as End, 'before start') ⟨300 ms⟩",
-      "after destroy() no isolate of the sandbox runs: every end × every moment (I5) › in flight: the run is cancelled and stopped ⟫ await destroyAt({ code: 'for (;;) {}', options: { timeoutMs: 20000 } }, 'in flight') ⟨300 ms⟩"
-    ],
-    "packages/isolate-host/tests/sandbox-faults.test.ts": [
-      "a refused write leaves the state as it was, times included (Greptile, PR #419) › overwrite, new file, new directories: the next run sees the same times ⟫ await new Promise((r) => setTimeout(r, 20)) ⟨20 ms⟩",
-      "external review round 2 (manager 2026-11-23) › a request that fails half-written rejects its call (no rerun) and ends that worker ⟫ await new Promise((r) => setTimeout(r, 300)) ⟨300 ms⟩"
-    ],
-    "packages/isolate-host/tests/sandbox-template-layer.test.ts": [
-      "the template layer on the wire (ADR-0572 §1, §5) › a lost worker’s run reruns on a worker that gets the template again ⟫ await new Promise((r) => setTimeout(r, 800)) ⟨800 ms⟩",
-      "the template layer on the wire (ADR-0572 §1, §5) › a worker that ran over a template is not retired for holding it ⟫ await new Promise((r) => setTimeout(r, 500)) ⟨500 ms⟩"
-    ],
-    "packages/isolate-host/tests/support.ts": [
-      " ⟫ await new Promise((r) => setTimeout(r, 25)) ⟨25 ms⟩",
-      " ⟫ for (const end = Date.now() + ms; Date.now() < end; ) {…} #6ab3a440"
-    ],
     "packages/kernel/src/ipc/sync-dispatch.test.ts": [
       "SyncRpcDispatcher — event-driven responder (ADR-0084 #17) › a sync handler fires exactly once per request across many round-trips ⟫ await new Promise((r) => setTimeout(r, 20)) ⟨20 ms⟩",
       "SyncRpcDispatcher — event-driven responder (ADR-0084 #17) › detach cancels the pending waitAsync — no pump after detach ⟫ await new Promise((r) => setTimeout(r, 60)) ⟨60 ms⟩"
@@ -488,35 +417,14 @@
       "post-guest paths: what the host owes whatever the guest replaced › `${label} — resolves, bounded, no host text, no host failure` ⟫ expect(Date.now() - started).toBeLessThan(SETTLE_BY_MS) [SETTLE_BY_MS=4000] #36a7895c"
     ],
     "packages/isolate-host/tests/limits.test.ts": [
-      "runCode limits (I4) › 1e6 one-byte writes past a 512 KiB cap stay bounded in the consumer ⟫ expect((process.memoryUsage().rss - before) / (1 << 20)).toBeLessThan(64) #6076595c",
-      "runCode limits (I4) › a 256 MiB flood past the cap is discarded, not buffered, by the host ⟫ expect(grownMb).toBeLessThan(64) #d1f93c3a",
-      "runCode limits (I4) › a catastrophic allocation ends with termination memory, child RSS held near 256 + 3 × limit ⟫ expect(Date.now() - started).toBeLessThan(61000) #c1be9d07",
-      "runCode limits (I4) › a catastrophic allocation ends with termination memory, child RSS held near 256 + 3 × limit ⟫ expect(peakMb).toBeLessThan((256 + 3 * 64) * 2) #70ec1d04",
-      "runCode limits (I4) › a never-draining event loop is killed at the deadline ⟫ expect(Date.now() - started).toBeLessThanOrEqual(1000 + 1000) #2e898126",
-      "runCode limits (I4) › a never-draining event loop is killed at the deadline ⟫ expect(maxLagMs).toBeLessThan(250) #10775efd",
-      "runCode limits (I4) › a synchronous busy loop is killed at the deadline without blocking the host ⟫ expect(Date.now() - started).toBeLessThanOrEqual(1500 + 1000) #3130775b",
-      "runCode limits (I4) › a synchronous busy loop is killed at the deadline without blocking the host ⟫ expect(maxLagMs).toBeLessThan(250) #f004c018",
-      "runCode limits (I4) › empty writes count against nothing and buffer nothing (1e6 × write('') at a 1 KiB cap) ⟫ expect((process.memoryUsage().rss - before) / (1 << 20)).toBeLessThan(64) #6076595c",
       "runCode limits (I4) › isolate heap growth past memoryLimitMb ends with termination memory ⟫ expect(Date.now() - started).toBeLessThan(61000) #cb3e18c6"
-    ],
-    "packages/isolate-host/tests/pool-faults.test.ts": [
-      "bounded worker memory (ADR-0563 §5) › a worker left holding a big call’s memory is recycled, never kept warm above 512 MiB ⟫ expect(mb).toBeLessThanOrEqual(512) #a8b15878"
     ],
     "packages/isolate-host/tests/pool.test.ts": [
       "worker lifecycle (ADR-0563 §1) › a spawn that throws synchronously rejects the call and holds nothing: the consumer exits on its own ⟫ expect(ms).toBeLessThan(5000) #26fb2a97",
       "worker lifecycle (ADR-0563 §1) › an idle worker does not keep the consumer alive, and does not outlive it ⟫ expect(ms).toBeLessThan(5000) #e2f8e17b"
     ],
-    "packages/isolate-host/tests/protocol.test.ts": [
-      "consumer treats the child channel as hostile › a channel closed without a result is its own outcome, not the deadline ⟫ expect(Date.now() - started).toBeLessThan(5000) #c2c046d8"
-    ],
-    "packages/isolate-host/tests/sandbox-abort-table.test.ts": [
-      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › name ⟫ expect(outcome.ms).toBeLessThan(50) #f3cc2390"
-    ],
     "packages/isolate-host/tests/sandbox-abort.test.ts": [
       "a consumer listener that stops the abort event does not stop the cancel (as Node) › the run in flight and an op queued behind it are cancelled; execFile on the same signal too ⟫ expect(performance.now() - at).toBeLessThan(50) #e682478e"
-    ],
-    "packages/isolate-host/tests/sandbox-destroy-table.test.ts": [
-      "after destroy() no isolate of the sandbox runs: every end × every moment (I5) › in flight: the run is cancelled and stopped ⟫ expect(performance.now() - at).toBeLessThan(5000) #5acf73c5"
     ],
     "packages/kernel/src/ipc/sync-dispatch.test.ts": [
       "SyncRpcDispatcher — event-driven responder (ADR-0084 #17) › wakes on Atomics.notify, not on a timer tick (huge backstop) ⟫ expect(elapsed).toBeLessThan(2000) #73ad75e7"
@@ -533,12 +441,6 @@
     ],
     "tests/browser-unit/owner-silence-deadline-recovery.fault.spec.ts": [
       "a silence-timeout fatality is recoverable in the same tab (#255) ⟫ expect(elapsedMs).toBeLessThan(STALL_MS) [STALL_MS=30000] #9a738688"
-    ],
-    "tests/browser-unit/sandbox-support.spec.ts": [
-      "[fault: quota-perm-fail] an observed cleanup rejection outranks a stalled disposer ⟫ expect(Date.now() - started).toBeLessThan(10000) #c157d9c6",
-      "[fault: unbounded-read] cleanup stall is bounded and incomplete ⟫ expect(Date.now() - started).toBeLessThan(5000) #7ba16ac6",
-      "`[fault: concurrent-same-key] a lock outliving the cleanup deadline stays named, ${rejectAfterMs}ms rejection` ⟫ expect(Date.now() - started).toBeLessThan(5000) #3ec7dab6",
-      "`[fault: unbounded-read] ${variant} Worker settles with honest missing evidence` ⟫ expect(Date.now() - started).toBeLessThan(5000) #5aaa9b65"
     ]
   },
   "retry": {

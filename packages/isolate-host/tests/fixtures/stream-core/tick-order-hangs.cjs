@@ -1,6 +1,6 @@
 // `node tick-order-hangs.cjs <shape>`: plain core streams over which Node calls back and, with rifty's tick
 // order, the core never does. Printed when the process has run out of work.
-const { Readable, Writable, addAbortSignal, pipeline } = require('node:stream');
+const { Duplex, Readable, Writable, addAbortSignal, pipeline } = require('node:stream');
 const promises = require('node:stream/promises');
 const e2s = (e) => (e ? (e.code ?? e.message) : String(e));
 let said = 'does not settle';
@@ -60,6 +60,21 @@ const SHAPES = {
       say(`threw ${e2s(e)}`);
     }
   },
+  // The guest's stdout/stderr are this Duplex (`stream-lifecycle.json` `pipelineGen … cleared`).
+  'promises.pipeline of a generator into a Duplex whose writable was cleared, a promise turn later':
+    async () => {
+      const w = new Duplex({ readable: false, emitClose: false, write: (_c, _e, cb) => cb() });
+      w.writable = false;
+      await null;
+      promises
+        .pipeline(async function* () {
+          yield 'z';
+        }, w)
+        .then(
+          () => say('resolved'),
+          (e) => say(`rejects ${e2s(e)}`),
+        );
+    },
 };
 const [shape] = process.argv.slice(2);
 if (shape === 'list') console.log(JSON.stringify(Object.keys(SHAPES)));

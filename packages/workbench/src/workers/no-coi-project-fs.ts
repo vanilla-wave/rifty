@@ -67,9 +67,9 @@ export function createNoCoiProjectFs(inner: NoCoiProjectFsInner): NoCoiProjectFs
 
   const fs: NoCoiProjectFs = {
     existsSync: (path) => inner.existsSync(absolute(path)),
-    readFileBytesSync: (path) => inner.readFileBytesSync(absolute(path)).slice(),
+    readFileBytesSync: (path) => new Uint8Array(inner.readFileBytesSync(absolute(path))),
     readFileRangeSync: (path, position, length) =>
-      inner.readFileRangeSync(absolute(path), position, length).slice(),
+      new Uint8Array(inner.readFileRangeSync(absolute(path), position, length)),
     readdirSync: (path) => inner.readdirSync(absolute(path)).map((entry) => ({ ...entry })),
     statSync: (path) => ({ ...inner.statSync(absolute(path)) }),
     statSyncOrNull(path) {

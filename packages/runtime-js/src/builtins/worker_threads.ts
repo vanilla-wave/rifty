@@ -52,11 +52,14 @@ import { type NodeProcessContextSnapshot, snapshotNodeProcessContext } from './p
 import { isNodeProcessExiting } from './process-lifecycle-events.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { getProcessCwd, nodeProcessWorkerIpc } from './process.ts';
+import { type WorkerErrorWire, deserializeWorkerError } from './worker-error-serdes.ts';
+import { nodeCloneError } from './worker_threads-clone-error.ts';
 import { type WorkerLaunch, resolveWorkerLaunch, sameRealmStdio } from './worker_threads-launch.ts';
 import { WorkerStdio } from './worker_threads-stdio.ts';
 
 interface WorkerOptions {
   workerData?: unknown;
+  transferList?: unknown;
   env?: Record<string, string | undefined> | null;
   eval?: boolean;
   execArgv?: readonly string[] | null;
@@ -73,6 +76,11 @@ function snapshotWorkerEnvironment(
   return snapshot;
 }
 
+// Captured at load: a guest may replace the global; one argument never transfers (ADR-0447).
+const nativeStructuredClone = globalThis.structuredClone;
+const ArrayBufferClass = globalThis.ArrayBuffer;
+const MessagePortClass = globalThis.MessagePort;
+
 type WorkerScript = string | URL;
 
 type WorkerEntry =
@@ -87,7 +95,7 @@ type WorkerMessageHandler = (event: WorkerMessageEvent) => void;
 
 interface WorkerPort extends EventEmitter {
   onmessage: unknown;
-  postMessage(msg: unknown): void;
+  postMessage(msg: unknown, transferList?: unknown): void;
   ref(): unknown;
   unref(): unknown;
   start(): void;
@@ -129,7 +137,8 @@ export class Worker extends EventEmitter {
    * realm and `terminate` routes through it. */
   private workerHandle: ProcessHandle | null = null;
   private readonly references: WorkerReferences;
-  private readonly encodedWorkerData: string | undefined;
+  /** Kernel path: the structured clone taken at construction, carried to the thread as is. */
+  private readonly clonedWorkerData: unknown;
 
   constructor(script: WorkerScript, opts: WorkerOptions = {}) {
     super();
@@ -159,8 +168,8 @@ export class Worker extends EventEmitter {
       this.workerData = opts.workerData;
       // Fail before a caller can block in Atomics.wait; no async error can
       // reach that caller. Clone once at construction, as Node does.
-      this.encodedWorkerData = this.launch.kernelBacked
-        ? encodeWorkerData(this.workerData)
+      this.clonedWorkerData = this.launch.kernelBacked
+        ? cloneWorkerData(this.workerData, opts.transferList)
         : undefined;
     } catch (error) {
       this.stdio?.stdout.unpipe();
@@ -224,12 +233,13 @@ export class Worker extends EventEmitter {
         );
       }
       const env: Record<string, string> = { ...this.env };
-      const encodedWorkerData = this.encodedWorkerData;
+      const workerData = this.clonedWorkerData;
       const entry = buildConfiguredNodeEntryWorkerEntry({
         kind: 'worker-thread',
         remoteFs: true,
         threadId: this.threadId,
-        ...(encodedWorkerData === undefined ? {} : { workerDataJson: encodedWorkerData }),
+        // The spawn's init postMessage is its one hop: a SharedArrayBuffer stays shared.
+        ...(workerData === undefined ? {} : { workerData }),
         ...(this.launch.execArgv.length === 0 ? {} : { execArgv: this.launch.execArgv }),
       });
       if (this.processContext === null) {
@@ -253,6 +263,7 @@ export class Worker extends EventEmitter {
       if (handle.kind === 'worker') {
         this.stdio?.attach(handle.stdout(), handle.stderr());
         handle.on('message', (msg) => this.emitWorkerMessage(msg));
+        handle.on('ipc:error', (wire) => this.threadFailed(wire as WorkerErrorWire));
         this.flushKernelMessages(handle);
         // Node emits 'online' once the worker realm exists. Construction-start
         // is already deferred at the shared entry above.
@@ -265,11 +276,6 @@ export class Worker extends EventEmitter {
           deferTask(() => this.fail(outcome.error), this.ownerProcess);
           return;
         }
-        // TODO(backlog: runtime-js/worker-threads-kernel-error-event): a
-        // worker-runtime uncaught throw exits 1 here with the stack on stderr,
-        // but Node also emits 'error' (the real Error) first. Needs a child-side
-        // uncaught handler posting an IPC error frame; faking an Error from the
-        // exit code would lie. Same-realm path already emits 'error'.
         this.finish(typeof outcome.code === 'number' ? outcome.code : 1);
       });
     } catch (err) {
@@ -335,10 +341,23 @@ export class Worker extends EventEmitter {
     }
   }
 
-  postMessage(msg: unknown): void {
+  postMessage(msg: unknown, transferList?: unknown): void {
     assertCloneable(msg);
     if (this.workerHandle?.kind === 'worker') {
-      this.workerHandle.send(msg);
+      try {
+        this.workerHandle.send(msg);
+      } catch (error) {
+        throw nodeCloneError(error, transferList, 'worker_threads.Worker.postMessage');
+      }
+      return;
+    }
+    if (this.launch.kernelBacked) {
+      // Node clones at the call; the thread starts a task later. Queue that snapshot.
+      try {
+        this.pendingParentMessages.push(nativeStructuredClone(msg));
+      } catch (error) {
+        throw nodeCloneError(error, transferList, 'worker_threads.Worker.postMessage');
+      }
       return;
     }
     const context = this.sameRealmContext;
@@ -427,6 +446,14 @@ export class Worker extends EventEmitter {
         if (!isNodeProcessExiting(this.ownerProcess)) void this.terminate(1);
       }, this.ownerProcess);
     }
+  }
+
+  /** Node: the thread's fatal error ('exit' follows on the same port); none after terminate(). */
+  private threadFailed(wire: WorkerErrorWire): void {
+    const error = deserializeWorkerError(wire);
+    deferTask(() => {
+      if (!this.exited) this.emitToOwner('error', error);
+    }, this.ownerProcess);
   }
 
   private finish(code: number): void {
@@ -563,12 +590,12 @@ function shouldLoadWithModuleLoader(script: string, source: string): boolean {
   return script.endsWith('.mjs') || /^\s*(?:import|export)\b/m.test(source);
 }
 
-function createWorkerPort(postMessage: (msg: unknown) => void): WorkerPort {
+function createWorkerPort(postMessage: (msg: unknown, transferList: unknown) => void): WorkerPort {
   const port = new EventEmitter() as WorkerPort;
   port.onmessage = null;
-  port.postMessage = (msg) => {
+  port.postMessage = (msg, transferList) => {
     assertCloneable(msg);
-    postMessage(msg);
+    postMessage(msg, transferList);
   };
   port.ref = () => port;
   port.unref = () => port;
@@ -624,8 +651,14 @@ function readProcessWorkerContext(): WorkerThreadContext | null {
   }
   const launch = bootstrap.launch;
   const ipc = nodeProcessWorkerIpc(proc);
-  const parentPort = createWorkerPort((msg) => {
-    if (!ipc.send(msg)) {
+  const parentPort = createWorkerPort((msg, transferList) => {
+    let sent: boolean;
+    try {
+      sent = ipc.send(msg);
+    } catch (error) {
+      throw nodeCloneError(error, transferList, 'worker_threads.parentPort.postMessage');
+    }
+    if (!sent) {
       throw new NotImplementedError(
         'worker_threads.parentPort.postMessage',
         'kernel worker_threads IPC is closed',
@@ -635,7 +668,7 @@ function readProcessWorkerContext(): WorkerThreadContext | null {
   referenceParentPort(parentPort);
   const context: WorkerThreadContext = {
     parentPort,
-    workerData: decodeWorkerData(launch.workerDataJson),
+    workerData: launch.workerData,
     threadId: launch.threadId,
   };
   ipc.onMessage((msg) => {
@@ -649,67 +682,39 @@ function activeWorkerContext(): WorkerThreadContext | null {
   return activeSameRealmContext ?? readProcessWorkerContext();
 }
 
-function encodeWorkerData(value: unknown): string | undefined {
-  if (value === undefined) return undefined;
-  assertJsonCloneSafeWorkerData(value, new Set());
-  try {
-    return JSON.stringify(value);
-  } catch {
-    throw new NotImplementedError(
-      'worker_threads.workerData.structuredClone',
-      'kernel-backed Worker workerData must be JSON-serializable',
-    );
-  }
-}
-
-function assertJsonCloneSafeWorkerData(value: unknown, seen: Set<object>): void {
+/**
+ * Node's `workerData` at `new Worker`: one structured clone, its refusal Node's. The constructor's
+ * `transferList` is not carried (`runtime-js/worker-threads-post-message-transfer-list`): a buffer
+ * or port it names would be copied or refused where Node moves it, so it throws.
+ */
+function cloneWorkerData(value: unknown, transferList: unknown): unknown {
   if (
-    value === null ||
-    typeof value === 'string' ||
-    typeof value === 'boolean' ||
-    // -0 is loud-rejected, NOT accepted: JSON.stringify(-0) === '0' would
-    // SILENTLY drop the sign over the wire (Node's structuredClone preserves
-    // -0). Honest throw over silent corruption. NaN/Infinity already fall
-    // through to the throw below (Number.isFinite is false). Full structuredClone
-    // workerData is the tracked gap:
-    // TODO(backlog: runtime-js/worker-threads-kernel-workerdata-structured-clone).
-    (typeof value === 'number' && Number.isFinite(value) && !Object.is(value, -0))
+    typeof transferList === 'object' &&
+    transferList !== null &&
+    Symbol.iterator in transferList
   ) {
-    return;
-  }
-  if (typeof value !== 'object') {
-    throwUnsupportedWorkerData();
-  }
-  if (seen.has(value)) throwUnsupportedWorkerData();
-  seen.add(value);
-  if (Array.isArray(value)) {
-    if (value.length !== Object.keys(value).length) throwUnsupportedWorkerData();
-    for (const entry of value) {
-      if (entry === undefined) throwUnsupportedWorkerData();
-      assertJsonCloneSafeWorkerData(entry, seen);
+    for (const item of transferList as Iterable<unknown>) {
+      const kind =
+        item instanceof ArrayBufferClass
+          ? 'ArrayBuffer'
+          : item instanceof MessagePortClass
+            ? 'MessagePort'
+            : null;
+      if (kind !== null) {
+        throw new NotImplementedError(
+          `worker_threads.Worker.transferList.${kind}`,
+          'a kernel worker_threads constructor transferList is not carried',
+        );
+      }
     }
-    seen.delete(value);
-    return;
   }
-  const proto = Object.getPrototypeOf(value);
-  if (proto !== Object.prototype && proto !== null) throwUnsupportedWorkerData();
-  for (const entry of Object.values(value as Record<string, unknown>)) {
-    if (entry === undefined) throwUnsupportedWorkerData();
-    assertJsonCloneSafeWorkerData(entry, seen);
+  if (value === undefined) return undefined;
+  assertCloneable(value);
+  try {
+    return nativeStructuredClone(value);
+  } catch (error) {
+    throw nodeCloneError(error, undefined, 'worker_threads.Worker.workerData');
   }
-  seen.delete(value);
-}
-
-function throwUnsupportedWorkerData(): never {
-  throw new NotImplementedError(
-    'worker_threads.workerData.structuredClone',
-    'kernel-backed Worker workerData currently supports only JSON-safe plain data',
-  );
-}
-
-function decodeWorkerData(encoded: string | undefined): unknown {
-  if (encoded === undefined) return undefined;
-  return JSON.parse(encoded) as unknown;
 }
 
 const worker_threads: Record<string, unknown> = {

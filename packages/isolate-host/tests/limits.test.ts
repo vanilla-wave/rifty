@@ -3,25 +3,27 @@
  * the child, not this (consumer) process, with a distinct `termination`; the
  * output cap truncates and discards. Every case runs a real child + isolate.
  */
-import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { runCode } from '../src/index.ts';
-import { childPids, rssKb, waitFor } from './support.ts';
+import { nodeEval, nodeRun } from './support.ts';
 
 /** Max main-thread lag of this process while `work` runs. */
 async function withLag<T>(work: () => Promise<T>): Promise<{ value: T; maxLagMs: number }> {
   let maxLagMs = 0;
   let last = performance.now();
-  const timer = setInterval(() => {
+  const tick = (): void => {
     const now = performance.now();
     maxLagMs = Math.max(maxLagMs, now - last - 10);
     last = now;
-  }, 10);
+  };
+  const timer = setInterval(tick, 10);
   try {
-    return { value: await work(), maxLagMs };
+    const value = await work();
+    tick(); // a block just before the settle has no later interval to see it
+    return { value, maxLagMs };
   } finally {
     clearInterval(timer);
   }
@@ -43,8 +45,13 @@ describe('runCode limits (I4)', () => {
       runCode("console.log('spin'); for (;;) {}", { timeoutMs: 1500 }),
     );
     expect(value).toEqual({ stdout: 'spin\n', stderr: '', exitCode: null, termination: 'timeout' });
-    expect(Date.now() - started).toBeGreaterThanOrEqual(1500 - 5);
-    expect(Date.now() - started).toBeLessThanOrEqual(1500 + 1000);
+    const overrunMs = Date.now() - started - 1500;
+    expect(overrunMs).toBeGreaterThanOrEqual(-5);
+    // README §API: every call settles within `timeoutMs` + 1 s.
+    // physical: observed 8 ms, margin 125× (linux-x64, 30 runs at load average 29, 2026-12-06)
+    expect(overrunMs).toBeLessThanOrEqual(1000);
+    // A consumer blocked by the run is blocked for its length (≥ 1000 ms here).
+    // physical: observed 16 ms, margin 15× (linux-x64, 20 cores under 40 busy shells, 2026-12-06)
     expect(maxLagMs).toBeLessThan(250);
   });
 
@@ -60,8 +67,12 @@ describe('runCode limits (I4)', () => {
       termination: 'timeout',
     });
     // libuv fires timers on its cached loop time, up to ~1 ms early by the wall clock.
-    expect(Date.now() - started).toBeGreaterThanOrEqual(1000 - 5);
-    expect(Date.now() - started).toBeLessThanOrEqual(1000 + 1000);
+    const overrunMs = Date.now() - started - 1000;
+    expect(overrunMs).toBeGreaterThanOrEqual(-5);
+    // README §API: every call settles within `timeoutMs` + 1 s.
+    // physical: observed 8 ms, margin 125× (linux-x64, 30 runs at load average 29, 2026-12-06)
+    expect(overrunMs).toBeLessThanOrEqual(1000);
+    // physical: observed 16 ms, margin 15× (linux-x64, 20 cores under 40 busy shells, 2026-12-06)
     expect(maxLagMs).toBeLessThan(250);
   });
 
@@ -92,7 +103,7 @@ describe('runCode limits (I4)', () => {
     });
   }, 120_000);
 
-  // README §API's floor (about 10 for runCode, about 12 for exec) is a measured edge that moves with
+  // README §API's floor (about 10 for runCode, about 13 for exec) is a measured edge that moves with
   // the guest bundle's size: watched by `scripts/measure-edges.mjs`, not pinned here (the user,
   // 2026-12-06). Here only the option's validated minimum, well under it (exec: sandbox-faults).
   it('at memoryLimitMb 8, the least it takes, the rifty runtime does not fit: termination memory', async () => {
@@ -104,33 +115,17 @@ describe('runCode limits (I4)', () => {
     });
   });
 
-  it('a catastrophic allocation ends with termination memory, child RSS held near 256 + 3 × limit', async () => {
-    const started = Date.now();
-    const running = runCode("console.log('big'); new Array(2 ** 28).fill(0)", {
+  it('a catastrophic allocation ends with termination memory', async () => {
+    // Ends either by the isolate heap limit (peak ~260 MiB) or past the RSS watchdog's 448 MiB
+    // ceiling, one sample late (isolated-vm lets it grow to ~1092 MiB before its fatal-OOM callback):
+    // how far past the ceiling (S) is a measured edge, watched by `scripts/measure-edges.mjs`.
+    // A watchdog that never kills reds the real rows of pool-faults.test.ts (guest memory outside
+    // the isolate heap); here isolated-vm's own OOM would end it `memory` too.
+    const value = await runCode("console.log('big'); new Array(2 ** 28).fill(0)", {
       memoryLimitMb: 64,
       timeoutMs: 60_000,
     });
-    running.catch(() => {}); // asserted below
-    // isolated-vm lets this guest grow far past memoryLimit (probe: ~1.26 GB before
-    // its fatal-OOM callback); the RSS watchdog (ceiling 448 MiB here) must stop it
-    // first. A sampled watchdog overshoots by one backing-store doubling (measured
-    // 661–808 MiB on macOS arm64), so the bound is 2 × the ceiling.
-    // Every worker of this consumer: a warm one may retire as this call starts on a new one.
-    await waitFor(() => (childPids().length > 0 ? true : undefined), 2000);
-    let peakMb = 0;
-    const sample = (): void => {
-      for (const pid of childPids()) {
-        const kb = rssKb(pid);
-        if (kb !== null) peakMb = Math.max(peakMb, kb / 1024);
-      }
-    };
-    sample();
-    const sampler = setInterval(sample, 20);
-    const value = await running.finally(() => clearInterval(sampler));
     expect(value).toEqual({ stdout: 'big\n', stderr: '', exitCode: null, termination: 'memory' });
-    expect(Date.now() - started).toBeLessThan(61_000);
-    expect(peakMb).toBeGreaterThan(0);
-    expect(peakMb).toBeLessThan((256 + 3 * 64) * 2);
   }, 90_000);
 
   it('output past maxOutputBytes is truncated and the run continues to its own exit', async () => {
@@ -145,42 +140,44 @@ describe('runCode limits (I4)', () => {
     expect(value.stderr).toBe('');
   });
 
-  it('a 256 MiB flood past the cap is discarded, not buffered, by the host', async () => {
-    const before = process.memoryUsage().rss;
+  // The consumer refuses an output frame past the cap or with no new bytes (protocol.test.ts,
+  // 'output past the cap in two frames', 'output with no new bytes'): it holds at most the cap.
+  it('a 1 GiB flood past the cap is discarded, not buffered, by its worker', async () => {
     const value = await runCode(
-      "const s = 'z'.repeat(1 << 20); for (let i = 0; i < 256; i++) process.stdout.write(s); console.error('end')",
-      // memoryLimitMb 32 → worker RSS ceiling 352 MiB: a worker buffering the flood
-      // (≥ 256 MiB over its baseline) would be lost (ADR-0563 §5), not exit 0.
-      { maxOutputBytes: 1 << 20, timeoutMs: 60_000, memoryLimitMb: 32 },
+      "const s = 'z'.repeat(1 << 20); for (let i = 0; i < 1024; i++) process.stdout.write(s); console.error('end')",
+      // memoryLimitMb 224 → worker RSS ceiling 928 MiB, 2.3 × the worker's peak through this run
+      // (physical: 237–401 MiB VmHWM over 20 runs, linux-x64 at load average 40, 2026-12-06): a worker
+      // keeping the flood (≥ 1140 MiB) is lost (ADR-0563 §5), and the call, rerun alone, ends
+      // `memory`, not exit 0. The run takes 14–15 s there.
+      { maxOutputBytes: 1 << 20, timeoutMs: 60_000, memoryLimitMb: 224 },
     );
-    const grownMb = (process.memoryUsage().rss - before) / (1 << 20);
-    expect(value.exitCode).toBe(0);
-    expect(value.truncated).toBe(true);
-    expect(value.stdout.length).toBe(1 << 20);
-    expect(value.stderr).toBe('');
-    expect(grownMb).toBeLessThan(64);
+    expect(value).toEqual({
+      stdout: 'z'.repeat(1 << 20),
+      stderr: '',
+      exitCode: 0,
+      truncated: true,
+    });
   }, 90_000);
 
-  it("empty writes count against nothing and buffer nothing (1e6 × write('') at a 1 KiB cap)", async () => {
-    const before = process.memoryUsage().rss;
+  it("empty writes count against nothing (1e6 × write('') at a 1 KiB cap)", async () => {
     const value = await runCode(
       "for (let i = 0; i < 1e6; i++) process.stdout.write(''); process.stdout.write('end')",
       { maxOutputBytes: 1024, timeoutMs: 120_000 },
     );
     expect(value).toEqual({ stdout: 'end', stderr: '', exitCode: 0 });
-    expect((process.memoryUsage().rss - before) / (1 << 20)).toBeLessThan(64);
   }, 150_000);
 
-  it('1e6 one-byte writes past a 512 KiB cap stay bounded in the consumer', async () => {
-    const before = process.memoryUsage().rss;
+  it('1e6 one-byte writes past a 512 KiB cap: the cap reaches the consumer, the rest is dropped', async () => {
     const value = await runCode(
       "for (let i = 0; i < 1e6; i++) process.stdout.write(i % 2 ? 'a' : 'b'); console.error('e')",
       { maxOutputBytes: 1 << 19, timeoutMs: 120_000 },
     );
-    expect(value.exitCode).toBe(0);
-    expect(value.truncated).toBe(true);
-    expect(value.stdout.length).toBe(1 << 19);
-    expect((process.memoryUsage().rss - before) / (1 << 20)).toBeLessThan(64);
+    expect(value).toEqual({
+      stdout: 'ba'.repeat(1 << 18),
+      stderr: '',
+      exitCode: 0,
+      truncated: true,
+    });
   }, 150_000);
 
   it('a flip to truncated with no new bytes still reaches the consumer', async () => {
@@ -224,11 +221,7 @@ describe('a refused timer keeps nothing alive (I4)', () => {
       "for (let i = 0; i < 2000; i++) { const big = new Array(1e4).fill(i); try { setTimeout(() => big, 1n) } catch {} } console.log('done')";
     const cwd = mkdtempSync(join(tmpdir(), 'isolate-host-oracle-'));
     try {
-      const node = spawnSync(process.execPath, ['--max-old-space-size=64', '-e', code], {
-        cwd,
-        env: {},
-        encoding: 'utf8',
-      });
+      const node = await nodeRun(['--max-old-space-size=64', '-e', code], { cwd, env: {} });
       expect({ stdout: node.stdout, code: node.status }).toEqual({ stdout: 'done\n', code: 0 });
     } finally {
       rmSync(cwd, { recursive: true, force: true });
@@ -238,5 +231,18 @@ describe('a refused timer keeps nothing alive (I4)', () => {
       stderr: '',
       exitCode: 0,
     });
+  });
+});
+
+describe("declared: the guest's call stack is deeper than Node's (compat ⚠️)", () => {
+  // isolated-vm 7.0.2 limits the isolate's stack to its pool thread's whole stack, not V8's
+  // (backlog distribution/isolate-host-guest-stack-depth-not-nodes). The direction only: a guest
+  // as deep as Node reds it.
+  it('a recursion until RangeError: the guest reaches more frames than live Node', async () => {
+    const code = 'let d = 0; function f() { d++; f(); } try { f(); } catch {} console.log(d);';
+    const node = await nodeEval(code);
+    const guest = await runCode(code);
+    expect([node.code, guest.exitCode]).toEqual([0, 0]);
+    expect(Number(guest.stdout)).toBeGreaterThan(Number(node.stdout));
   });
 });

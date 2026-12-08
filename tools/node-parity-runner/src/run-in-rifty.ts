@@ -22,10 +22,8 @@ import {
 } from '@riftydev/runtime-js/builtins/process';
 import { installTimerGlobals } from '@riftydev/runtime-js/builtins/timers';
 import { createModuleLoader } from '@riftydev/runtime-js/loader';
-import type { TransformSourceHook } from '@riftydev/runtime-js/loader';
 import { asyncVfs, syncMirror } from '@riftydev/vfs';
 import { MemoryFsSync, setSyncMirror } from '@riftydev/vfs/internal';
-import { transform as transformWithHostEsbuild } from 'esbuild';
 import type {
   WorkerEntryDescriptor,
   WorkerProcessHandle,
@@ -52,6 +50,7 @@ import {
   type PhysicalWorkerProgress,
   isPhysicalWorkerProgress,
 } from './case-bounds.ts';
+import { kernelWorkerBundle, kernelWorkerEnv } from './kernel-worker-bundle.ts';
 import {
   NODE_CLI_EVAL_CHILD_LOCAL_VFS_AUDIT,
   NODE_CLI_EVAL_TRANSIENT_SOURCE_PATH,
@@ -79,7 +78,13 @@ import type {
   RunInRiftyOptions,
 } from './run-in-rifty-options.ts';
 import { runInRiftyWorker, tapStdout, tapStdoutText } from './run-stdout.ts';
-import { type ParityCase, type ResolvedNodeCliEvalInvocation, caseCwd } from './types.ts';
+import { buildTsTransform } from './ts-esm-transform.ts';
+import {
+  type ParityCase,
+  type ResolvedNodeCliEvalInvocation,
+  caseCwd,
+  withStderr,
+} from './types.ts';
 
 export type {
   NodeCliEvalBootstrapFault,
@@ -208,7 +213,7 @@ interface SeededProcessMode {
   writeConsoleStdout(text: string): void;
   writeConsoleStderr(text: string): void;
   drainStdio(): Promise<void>;
-  stdoutText(): string;
+  outputText(stream: 'stdout' | 'stderr'): string;
   teardown(): void;
 }
 
@@ -223,18 +228,6 @@ function isStdioDrainFrame(value: unknown): value is StdioDrainFrame {
   if (typeof value !== 'object' || value === null) return false;
   const candidate = value as Partial<StdioDrainFrame>;
   return candidate.kind === STDIO_DRAIN_KIND && Number.isSafeInteger(candidate.id);
-}
-
-function concatBytes(chunks: readonly Uint8Array[]): Uint8Array {
-  let size = 0;
-  for (const chunk of chunks) size += chunk.byteLength;
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return bytes;
 }
 
 /** Own one stdio peer: collect bytes FIFO and prove the queue drained before close. */
@@ -302,9 +295,14 @@ class StdioPortCapture {
     });
   }
 
-  bytes(): Uint8Array {
+  text(): string {
     if (!this.#drained) throw new Error(`rifty parity ${this.#label} read before drain`);
-    return concatBytes(this.#chunks);
+    // Keep a leading BOM like the Node side's Buffer#toString capture.
+    const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
+    return (
+      this.#chunks.map((chunk) => decoder.decode(chunk, { stream: true })).join('') +
+      decoder.decode()
+    );
   }
 
   dispose(): void {
@@ -613,9 +611,8 @@ function installSeededProcessMode(
     async drainStdio(): Promise<void> {
       await Promise.all([stdoutCapture.drain(), stderrCapture.drain()]);
     },
-    stdoutText(): string {
-      // Keep a leading BOM like the Node side's Buffer#toString capture.
-      return new TextDecoder('utf-8', { ignoreBOM: true }).decode(stdoutCapture.bytes());
+    outputText(stream): string {
+      return (stream === 'stdout' ? stdoutCapture : stderrCapture).text();
     },
     teardown(): void {
       if (tornDown) return;
@@ -746,6 +743,7 @@ function nodeCliEvalPreviewExpectations(
 
 async function installPhysicalWorkerMode(
   testCase: ParityCase,
+  kernelWorkerUrl: string,
   onProgress: (progress: PhysicalWorkerProgress) => void,
   nodeCliEvalVfsFault?: NodeCliEvalVfsFault,
   nodeCliEvalBootstrapFault?: NodeCliEvalBootstrapFault,
@@ -866,8 +864,10 @@ async function installPhysicalWorkerMode(
     constructor() {
       nativeWorkerConstructions++;
       clock.constructed();
-      this.#worker = new Worker(new URL('./worker-env-kernel-worker.ts', import.meta.url), {
-        execArgv: ['--import', 'tsx'],
+      // The bundle, no preload: execArgv (inherited otherwise: tsx) and NODE_OPTIONS (#665).
+      this.#worker = new Worker(new URL(kernelWorkerUrl), {
+        execArgv: [],
+        env: kernelWorkerEnv(),
         workerData: {
           // Eval must adopt the owner-backed remote VFS. Keeping setup bytes in
           // the child-local mirror would let a broken fallback pass on identical
@@ -1540,28 +1540,12 @@ async function installExecSyncMode(): Promise<() => void> {
   }
 }
 
-/**
- * Build the `transformSource` hook for `kind: 'ts-esm'`. The loader is the
- * parity target; the Node-only harness injects workspace esbuild as its real
- * transform boundary. Product runtime activation is proved separately through
- * the registry-owned browser adapter.
- */
-function buildTsTransform(): TransformSourceHook {
-  return ({ source, loader }) =>
-    transformWithHostEsbuild(source, {
-      loader,
-      format: 'esm',
-      sourcemap: 'inline',
-      supported: { decorators: false },
-      jsx: loader !== 'ts' ? 'automatic' : undefined,
-    }).then((r) => r.code);
-}
-
 /** Worker-entry seam. Public callers use {@link runInRifty}. */
 export async function runInRiftyInCurrentRealm(
   testCase: ParityCase,
   options: RunInRiftyOptions = {},
   onPhysicalWorkerProgress: (progress: PhysicalWorkerProgress) => void = () => {},
+  kernelWorkerUrl?: string,
 ): Promise<string> {
   if (options.nodeCliEvalVfsProbe !== undefined && testCase.kind !== 'node-cli-eval') {
     throw new TypeError('RunInRiftyOptions.nodeCliEvalVfsProbe requires kind node-cli-eval');
@@ -1782,8 +1766,14 @@ export async function runInRiftyInCurrentRealm(
     // bootstrap metadata stays outside exact inherited/replacement guest env.
     let physicalWorkerMode: PhysicalWorkerMode | undefined;
     if (isPhysicalWorkerCase(testCase)) {
+      if (kernelWorkerUrl === undefined) {
+        throw new TypeError(
+          'a physical Worker case runs in the case Worker, given the kernel bundle',
+        );
+      }
       physicalWorkerMode = await installPhysicalWorkerMode(
         testCase,
+        kernelWorkerUrl,
         onPhysicalWorkerProgress,
         options.nodeCliEvalVfsProbe?.fault,
         options.nodeCliEvalBootstrapFault,
@@ -1932,7 +1922,8 @@ export async function runInRiftyInCurrentRealm(
       }
     }
     physicalWorkerMode?.assertExpected();
-    return seededProcess?.stdoutText() ?? captured.join('');
+    const stdout = seededProcess?.outputText('stdout') ?? captured.join('');
+    return withStderr(testCase, stdout, seededProcess?.outputText('stderr'));
   } catch (error) {
     failure = error;
     throw error;
@@ -1953,7 +1944,7 @@ function workerError(serialized: SerializedWorkerError): Error {
  * realm boundary can stop that guest physically; promise races leave callbacks
  * alive against the next case's process-global harness state (ADR-0255).
  */
-function runInDisposableWorker(
+async function runInDisposableWorker(
   testCase: ParityCase,
   stdinTimeoutMs: number,
   caseTimeoutMs: number,
@@ -1963,9 +1954,13 @@ function runInDisposableWorker(
   nodeCliEvalPreEntryFault?: NodeCliEvalPreEntryFault,
   physicalStdioDeliveryFault?: PhysicalStdioDeliveryFault,
 ): Promise<string> {
+  const kernelWorkerUrl = isPhysicalWorkerCase(testCase)
+    ? (await kernelWorkerBundle()).href
+    : undefined;
   return new Promise<string>((resolve, reject) => {
     const worker = runInRiftyWorker(new URL('./run-in-rifty-worker.ts', import.meta.url), {
       workerData: {
+        kernelWorkerUrl,
         testCase,
         stdinTimeoutMs,
         nodeCliEvalVfsProbe,

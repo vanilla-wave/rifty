@@ -175,7 +175,7 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
   readFileBytesSync(path: string): Uint8Array {
     const { size, firstChunk } = decodeReadFileHead(this.readFileHeadReply(path));
     if (size === 0) return new Uint8Array(0);
-    if (size <= FS_RPC_CHUNK) return firstChunk.slice();
+    if (size <= FS_RPC_CHUNK) return new Uint8Array(firstChunk);
     const out = new Uint8Array(size);
     out.set(firstChunk);
     let offset = firstChunk.length;

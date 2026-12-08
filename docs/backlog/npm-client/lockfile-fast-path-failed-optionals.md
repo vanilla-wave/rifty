@@ -16,6 +16,15 @@ that failed (native-unsupported, lifecycle-reject) is absent from the lockfile, 
 `lockfileCovers` returns null forever — silent O(tree) registry work per install. npm's
 semantics: optionals are retried per install but a lockfile still fast-paths the rest.
 
+Nested variant (2026-12-06, ADR-0586 preset locks): rifty's lock of nodemon 3.1.14 lists
+`fsevents: "~2.3.2"` under `node_modules/chokidar` `optionalDependencies` but has no
+`node_modules/fsevents` entry (`tests/e2e/fixtures/preset-locks/hono-api/package-lock.json`,
+written by `preset-locks:write`); npm 11.17.0's lock of the same tree records it. Replaying
+the rifty lock prints a non-fatal `optional dependency fsevents@~2.3.2 of chokidar could not
+be installed: EBROKENLOCK: lockfile coverage gap` (agent repro in Node, output not kept); the
+install succeeds with 0 packument requests. Open: whether the nested case also defeats the
+fast path or only warns.
+
 ## Options or Next
 
 - Coverage check on required deps only; optionals resolve via lockfile when pinned, else a

@@ -2096,6 +2096,11 @@ describe('durable owner persistence fixture', () => {
   });
 });
 
+// physical: one adoption replayed at every persist boundary; observed 5.8 s on EPYC 7763 (CI,
+// 52 rows 2026-12-06/07, before the byte tester), margin 2.1×. The rows yield no macrotask turn
+// (a 300 ms budget passes them locally): it fires on a promise that never settles, not on long work.
+const ADOPTION = { timeout: 12_000 };
+
 describe('legacy torn-state recovery', () => {
   it('retries every catalog-publication boundary without losing or emptying a valid legacy catalog', async () => {
     let failures = 0;
@@ -2295,7 +2300,7 @@ describe('legacy torn-state recovery', () => {
     },
   );
 
-  describe.each(DURABILITY_FAULTS)('$name during lazy adoption', ({ kind, message }) => {
+  describe.each(DURABILITY_FAULTS)('$name during lazy adoption', ADOPTION, ({ kind, message }) => {
     it.each([
       {
         name: 'first ref covers journal/copy/promote/mark/source-cleanup',

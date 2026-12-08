@@ -17,7 +17,7 @@ env: # registry live lanes (no effect on isolate-host-edges)
   RIFTY_NIGHTLY: '1'
 
 jobs:
-  # README §API's measured edges (memoryLimitMb floor, a request line's cost Q) are approximate:
+  # README §API's measured edges (memoryLimitMb floor, a request line's cost Q, overshoot S, zlib cost) are approximate:
   # measured here, never pinned in a blocking test (the user, 2026-12-06). The table goes to the run
   # summary; the job is red when one moved past its tolerance — then the README changes.
   isolate-host-edges:
@@ -69,7 +69,7 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5, 6]
     steps:
-      # VM class (EPYC 9V45 / 9V74 / 7763, ≈ ×1.45 apart): a budget or duration traces to it
+      # VM class (EPYC 9V45/9V74/7763, Xeon 8573C/8370C/6973P; 7763 slowest): budgets trace to it
       - name: CPU model
         run: lscpu | grep 'Model name' || true
       - uses: actions/checkout@v4
@@ -107,7 +107,7 @@ jobs:
       matrix:
         shard: [1, 2]
     steps:
-      # VM class (EPYC 9V45 / 9V74 / 7763, ≈ ×1.45 apart): a budget or duration traces to it
+      # VM class (EPYC 9V45/9V74/7763, Xeon 8573C/8370C/6973P; 7763 slowest): budgets trace to it
       - name: CPU model
         run: lscpu | grep 'Model name' || true
       - uses: actions/checkout@v4
@@ -137,13 +137,22 @@ jobs:
           name: playwright-report-no-coi-${{ matrix.shard }}
           path: playwright-report/no-coi
 
-  # e2e: only the `@registry-nightly` tests (resolution is their subject); both chromium lanes.
-  # --retries=0: a drift that passes on a retry is a green job, and flake-sentry files only reds.
+  # e2e: the whole lane live (ADR-0586 §Presets, since the lane flipped to `lock`): its
+  # `@registry-nightly` tests (resolution is their subject), each preset's `@registry-cold` cold
+  # install, and every lock-seeded test on fresh resolution. Gate's shards and retries, as the
+  # other live lanes. The hosted project's `@registry-cold` rides the heavy shard.
   e2e-chromium:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45 # >=2x the slowest shard on CI today (15 min); a hang never burns 6 h
+    timeout-minutes: 45 # >=2x the slowest shard (heavy 15 test-min on CI, ci.yml); a hang never burns 6 h
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { lane: heavy, shard: 1, shardTotal: 1 }
+          - { lane: light, shard: 1, shardTotal: 2 }
+          - { lane: light, shard: 2, shardTotal: 2 }
     steps:
-      # VM class (EPYC 9V45 / 9V74 / 7763, ≈ ×1.45 apart): a budget or duration traces to it
+      # VM class (EPYC 9V45/9V74/7763, Xeon 8573C/8370C/6973P; 7763 slowest): budgets trace to it
       - name: CPU model
         run: lscpu | grep 'Model name' || true
       - uses: actions/checkout@v4
@@ -166,11 +175,15 @@ jobs:
           key: ${{ runner.os }}-${{ steps.pw-version.outputs.image }}-playwright-${{ steps.pw-version.outputs.version }}-chromium
       - if: steps.pw-cache.outputs.cache-hit != 'true'
         run: pnpm exec playwright install --with-deps chromium
-      - run: node tools/ci/run-shard.mjs e2e-registry-nightly 1/1 pnpm exec playwright test --project=chromium-heavy --project=chromium-light --workers=1 --retries=0 --grep @registry-nightly
+      - run: node tools/ci/run-shard.mjs e2e-${{ matrix.lane }} ${{ matrix.shard }}/${{ matrix.shardTotal }} pnpm test:e2e:${{ matrix.lane }} --workers=1
+      # npm-dev-server-node-ws exists only in the hosted lane (dev server over HTTPS, no build).
+      # --retries=0: a drift that passes on a retry is a green job, and flake-sentry files only reds.
+      - if: ${{ !cancelled() && matrix.lane == 'heavy' }}
+        run: node tools/ci/run-shard.mjs e2e-hosted-registry-cold 1/1 pnpm exec playwright test --config playwright.hosted.config.ts --project=chromium-hosted --workers=1 --retries=0 --grep @registry-cold --output test-results/hosted
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report-e2e-registry-nightly
+          name: playwright-report-e2e-${{ matrix.lane }}-${{ matrix.shard }}
           path: |
             playwright-report
             test-results

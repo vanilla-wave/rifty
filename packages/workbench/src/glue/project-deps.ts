@@ -85,7 +85,7 @@ export function seedTemplateNodeModulesFiles(
     if (!fsSync.existsSync(normalized)) {
       fsSync.writeFileSync(
         normalized,
-        typeof content === 'string' ? encoder.encode(content) : content.slice(),
+        typeof content === 'string' ? encoder.encode(content) : new Uint8Array(content),
       );
     }
   }

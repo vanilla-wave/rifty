@@ -14,14 +14,14 @@ import {
   rowProgram,
   stackHeaderRows,
 } from './node-events-suite.ts';
-import { nodeEval } from './support.ts';
+import { ended, nodeEval } from './support.ts';
 
 describe('unit E programs: the isolate equals node -e', () => {
   // `poison-all`: the isolate only (not run on the browser hosts).
   for (const name of [...ROW_PROGRAMS, 'poison-all']) {
     it(name, { timeout: 120_000 }, async () => {
       const code = await rowProgram(name);
-      const node = nodeEval(code);
+      const node = await nodeEval(code);
       const guest = await runCode(code);
       expect({ stdout: guest.stdout, exitCode: guest.exitCode }).toEqual({
         stdout: node.stdout,
@@ -56,7 +56,7 @@ describe("isolate: Node's EventTarget under node:events", () => {
       ac.abort();
       once.then((r) => console.log(JSON.stringify([...rows, resisted, r])));
     `;
-    const node = nodeEval(code);
+    const node = await nodeEval(code);
     expect(node.code).toBe(0);
     expect(await runCode(code)).toEqual({ stdout: node.stdout, stderr: '', exitCode: 0 });
   });
@@ -66,7 +66,7 @@ describe('isolate: an unhandled error event', () => {
   it("the fatal report carries Node's Emitted 'error' event block", async () => {
     const code =
       "const E = require('events'); class Thing extends E {} function f() { new Thing().emit('error', new Error('boom')); } f();";
-    const node = nodeEval(code);
+    const node = await nodeEval(code);
     const guest = await runCode(code);
     expect(guest.exitCode).toBe(node.code);
     // The block and its guest frames as Node prints them; Node's own `node:internal` frames are
@@ -83,9 +83,9 @@ describe('isolate: an unhandled error event', () => {
 
 describe("isolate: the stack header of Node errors (ADR-0581's realm hook, the realm kIsNodeError)", () => {
   it("header, message, code and context are Node's", async () => {
-    const node = stackHeaderRows(nodeEval(STACK_HEADER_PROGRAM).stdout);
-    const guest = stackHeaderRows((await runCode(STACK_HEADER_PROGRAM)).stdout);
-    expect(guest).toEqual(node);
+    const node = stackHeaderRows((await nodeEval(STACK_HEADER_PROGRAM)).stdout);
+    const r = await runCode(STACK_HEADER_PROGRAM);
+    expect(stackHeaderRows(r.stdout), ended(r)).toEqual(node);
   });
 
   it("an unhandled non-Error 'error': Node's fatal header, code and context", async () => {
@@ -93,7 +93,7 @@ describe("isolate: the stack header of Node errors (ADR-0581's realm hook, the r
     const guest = await runCode(code);
     expect(guest.exitCode).toBe(1);
     // Node: `Error [ERR_UNHANDLED_ERROR]: Unhandled error. ('str')`, frames, then the props.
-    const node = nodeEval(code);
+    const node = await nodeEval(code);
     const head = (s: string) => s.split('\n').find((l) => l.startsWith('Error'));
     expect(head(guest.stderr)).toBe(head(node.stderr));
     expect(head(guest.stderr)).toBe("Error [ERR_UNHANDLED_ERROR]: Unhandled error. ('str')");
@@ -105,7 +105,7 @@ describe("isolate: the stack header of Node errors (ADR-0581's realm hook, the r
 describe('isolate: declared rows (owner outside node:events)', () => {
   for (const [name, row] of declaredRows('isolate')) {
     it(`${name}: pinned while ${row.owner} holds`, { timeout: 60_000 }, async () => {
-      expect(nodeEval(row.code).stdout, 'Node').toBe(row.node);
+      expect((await nodeEval(row.code)).stdout, 'Node').toBe(row.node);
       const guest = await runCode(row.code);
       expect({ stdout: guest.stdout, exitCode: guest.exitCode }, row.owner).toEqual({
         stdout: row.rifty,
@@ -121,12 +121,12 @@ describe('isolate: an unhandled non-Error holding a Buffer', () => {
 
   it('a small one: Node’s message', async () => {
     const code = program("Buffer.from('ab')");
-    expect((await runCode(code)).stdout).toBe(nodeEval(code).stdout);
+    expect((await runCode(code)).stdout).toBe((await nodeEval(code)).stdout);
   });
 
   it('16 MiB: Node’s message (on one line)', { timeout: 60_000 }, async () => {
     const code = program('Buffer.alloc(16 << 20)');
-    const node = nodeEval(code).stdout;
+    const node = (await nodeEval(code)).stdout;
     expect(node).toMatch(/^Unhandled error\. \(\{\n {2}code: 1,\n {2}body: <Buffer 00 /);
     // rifty breaks no lines (`runtime-js/util-surface-completions`).
     expect(await runCode(code)).toMatchObject({

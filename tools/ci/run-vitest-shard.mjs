@@ -10,9 +10,10 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { cpus } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { planShards } from './shard-plan.mjs';
+import { planShards, vitestUnit } from './shard-plan.mjs';
 
 const REPORTER = fileURLToPath(new URL('./vitest-ids-reporter.mjs', import.meta.url));
 /** CLI reporters replace the config's: the registry lane reporter (ADR-0586) is named here too. */
@@ -27,11 +28,6 @@ function vitestCli() {
   return join(dir, 'vitest.mjs');
 }
 const VITEST = vitestCli();
-
-/** `[project] › path relative to cwd` (posix). */
-export function vitestUnit(cwd, file, project) {
-  return `[${project}] › ${relative(cwd, file).split(sep).join('/')}`;
-}
 
 /** Errors of one finished shard: zero files, a file run but not planned or planned but not run. */
 export function vitestShardErrors(planned, ran) {
@@ -93,7 +89,7 @@ function main() {
     if (!existsSync(runOut)) {
       errors.push('test-ids reporter wrote nothing');
     } else {
-      /** @type {{ files: { file: string, project: string, tests: number, seconds: number }[] }} */
+      /** @type {{ files: { file: string, project: string, tests: number, seconds: number, hooks?: { suite: string, beforeAll: number, afterAll: number }[], loopGap?: number }[] }} */
       const run = JSON.parse(readFileSync(runOut, 'utf8'));
       const ran = run.files.map((f) => vitestUnit(cwd, f.file, f.project));
       errors.push(...vitestShardErrors(mine, ran));
@@ -107,6 +103,15 @@ function main() {
           executed: [...new Set(ran)].sort(),
           tests: run.files.reduce((n, f) => n + f.tests, 0),
           durations: Object.fromEntries(run.files.map((f, i) => [ran[i], f.seconds])),
+          hooks: Object.fromEntries(
+            run.files.flatMap((f, i) => (f.hooks?.length ? [[ran[i], f.hooks]] : [])),
+          ),
+          loopGaps: Object.fromEntries(
+            run.files.flatMap((f, i) =>
+              typeof f.loopGap === 'number' ? [[ran[i], f.loopGap]] : [],
+            ),
+          ),
+          cpu: cpus()[0]?.model.trim() ?? '',
         })}\n`,
       );
     }

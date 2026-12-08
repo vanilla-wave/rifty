@@ -8,6 +8,7 @@ import {
 import {
   type WorkerInitMessage,
   type WorkerSpawnSpec,
+  awaitWorkerTermination,
   installWorkerEntry,
   setKernelDrainHook,
   setKernelPreEntryHook,
@@ -24,13 +25,18 @@ const ORIGINAL_DEFINE_PROPERTY = Object.defineProperty;
 function fakePort(): MessagePort & {
   readonly close: ReturnType<typeof vi.fn>;
   readonly postMessage: ReturnType<typeof vi.fn>;
+  /** `close` as created: the bootstrap wraps the control port's own (`watchWorkerControlClose`). */
+  readonly closeSpy: ReturnType<typeof vi.fn>;
 } {
+  const close = vi.fn();
   return {
-    close: vi.fn(),
+    close,
+    closeSpy: close,
     postMessage: vi.fn(),
   } as unknown as MessagePort & {
     readonly close: ReturnType<typeof vi.fn>;
     readonly postMessage: ReturnType<typeof vi.fn>;
+    readonly closeSpy: ReturnType<typeof vi.fn>;
   };
 }
 
@@ -105,11 +111,13 @@ function expectReaped(
     code: 1,
     attestation: workerOutputAttestation(outputState),
   });
-  expect(ports[3]?.postMessage.mock.calls.map(([frame]) => frame)).toStrictEqual(
-    expectedOrderFrames,
-  );
+  // The control port's last frame: the finalizer's seal (#649).
+  expect(ports[3]?.postMessage.mock.calls.map(([frame]) => frame)).toStrictEqual([
+    ...expectedOrderFrames,
+    { kind: 'control:sealed', attestation: workerOutputAttestation(outputState) },
+  ]);
   expect(target.nativeClose).toHaveBeenCalledTimes(1);
-  for (const port of ports) expect(port.close).toHaveBeenCalledTimes(1);
+  for (const port of ports) expect(port.closeSpy).toHaveBeenCalledTimes(1);
 }
 
 describe('worker-entry setup transaction', () => {
@@ -165,6 +173,34 @@ describe('worker-entry setup transaction', () => {
     expect(new TextDecoder().decode(stderr)).toContain(fault.message);
   });
 
+  // #657 known limit: the seal and the exit message were posted through whatever `postMessage` the
+  // realm held at the end, so a guest that replaced it read the attestation or dropped the seal.
+  it("posts the seal and the exit through the bootstrap's postMessage, not a guest's later one", async () => {
+    const target = new DispatchableWorkerTarget();
+    const { spec, ports } = makeSpec();
+    const control = ports[3];
+    if (control === undefined) throw new Error('expected the control port');
+    const bootstrapExitPost = target.postMessage;
+    const bootstrapControlPost = control.postMessage;
+    const guestPosts: unknown[] = [];
+    setKernelPreEntryHook(() => {
+      Object.assign(target, { postMessage: (m: unknown) => guestPosts.push(m) });
+      Object.assign(control, { postMessage: (m: unknown) => guestPosts.push(m) });
+      throw new Error('guest replaced postMessage');
+    });
+    installWorkerEntry(target as unknown as DedicatedWorkerGlobalScope);
+
+    await target.init(spec);
+
+    expect(guestPosts).toEqual([]);
+    const attestation = workerOutputAttestation(spec.outputState);
+    expect(bootstrapExitPost).toHaveBeenCalledWith({ type: 'exit', code: 1, attestation });
+    expect(bootstrapControlPost.mock.calls.at(-1)?.[0]).toEqual({
+      kind: 'control:sealed',
+      attestation,
+    });
+  });
+
   it('publishes only the exact public process spec before guest entry', async () => {
     const target = new DispatchableWorkerTarget();
     const { spec, ports } = makeSpec();
@@ -191,7 +227,17 @@ describe('worker-entry setup transaction', () => {
       throw new Error('Expected production worker entry to publish a process spec');
     }
     const record = published as Record<PropertyKey, unknown>;
-    expect(Reflect.ownKeys(record).sort()).toEqual(['argv', 'cwd', 'env', 'pid', 'ppid', 'stdio']);
+    expect(Reflect.ownKeys(record).sort()).toEqual([
+      'argv',
+      'awaitTermination',
+      'cwd',
+      'env',
+      'pid',
+      'ppid',
+      'stdio',
+    ]);
+    // Node's `exit()` blocks on it; it holds no output capability (checked below with the rest).
+    expect(record.awaitTermination).toBe(awaitWorkerTermination);
     expect(Object.values(record).some((value) => value instanceof SharedArrayBuffer)).toBe(false);
     expect(Object.hasOwn(record, 'outputState')).toBe(false);
     const stdio = record.stdio;

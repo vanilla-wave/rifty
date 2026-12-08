@@ -125,6 +125,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0575 | Stream core and fs streams are Node v24.16.0's own sources |
 | 0580 | node:events is Node v24.16.0's lib/events.js, generated with keepNames, on every host |
 | 0581 | One realm owner of Error.prepareStackTrace: Node's default hook and one kIsNodeError per realm |
+| 0590 | Node's own URL over a wasm build of Node's deps/ada in the isolate guest |
 
 ### runtime-wasi
 
@@ -135,6 +136,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0172 | Side-effect-free WASI runner subpath |
 | 0193 | runWasi accepts a precompiled WebAssembly.Module |
 | 0316 | Retire the vendored esbuild WASI consumer after registry cutover |
+| 0589 | Byte stdio option for WASI guests |
 
 ### net
 
@@ -522,6 +524,7 @@ superseded.
 | 0575 §2 notes 2026-11-29 «every rifty realm sets the slot before guest code, so the key exists on every host» | note 2026-12-01 (8c-i) | not in the isolate: io's primordials there are built before `setUp()` sets `Error.prepareStackTrace`, so `ErrorPrepareStackTrace` is absent (Node's own 813 keys) |
 | 0575 §7 «No `main` ever runs two cores»; Supersession «when unit 8c lands» | note 2026-12-01 | the user's order, the isolate first: 8c-i wires the isolate guest only, `main` carries two cores (one per realm) until 8c-b; supersession at 8c-b; «none holds an unwired core for an open-ended time» stands (8a adjacent to 8c-i) |
 | 0575 §2 note 2026-11-29 «one core per active process», «a same-realm child gets its own core» | note 2026-12-01 (review round 5) | 8a ships no registry and reads no active process: the host creates one core per process; a same-realm child's core and its caching are 8c-b's; two capture moments stand |
+| 0171 §2 «bake the module id» of the binding; per-module `Function` proxy | note 2026-12-07 (manager) | Node resolves from the calling module; one `Function` per realm, in-place sites routed, `import()` built through other paths rejects with `function-constructor-passed` |
 | 0574 §4 DEP0169 caller detection (`isInsideNodeModules` walk) | note 2026-11-24 | removed, the user's choice: `url.parse` never emits DEP0169 (declared); DEP0170 unchanged |
 | 0391 TypeScript worker exact-bytes pin, "pin update stays explicit" | note 2026-11-24 | worker pin excludes its leading built sibling-chunk imports (esbuild form, ≤2048 bytes), sibling hashes zeroed; linkage no longer pinned; runtime edits no longer re-pin, no per-re-pin ADR line; `chunk-EMDIREKY.js` whole-file |
 | 0323 §3/§4 browser lanes on every ready PR push; drafts node-free | note 2026-12-06c | review rounds (draft) run static + node; any push to a ready PR (or a PR opened ready) withholds the browser lanes and returns it to draft (`ready-push.yml`); the ready run's `CI gate` is the only merge verdict |

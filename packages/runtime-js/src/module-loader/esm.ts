@@ -1,8 +1,11 @@
-import { NotImplementedError } from '@riftydev/io';
 import type { Program } from 'acorn';
 import { parse as acornParse } from 'acorn';
 import type { Edit } from './cjs-source-rewrite.ts';
 import { rewriteDirectEvalImportCallArgument } from './direct-eval-import.ts';
+import {
+  assertNoFunctionRoutingCeiling,
+  routeFunctionConstructSites,
+} from './function-construct-sites.ts';
 import {
   globalWriteKeyMayBeFunction,
   isComputedMember,
@@ -31,8 +34,10 @@ interface GuardScope {
 interface EsmFunctionGuardCtx {
   readonly scopes: GuardScope[];
   readonly keyHelperName: string;
+  readonly functionHelperName: string;
   readonly keyEdits: Edit[];
   hasGlobalFunctionWrite: boolean;
+  hasGlobalFunctionRead: boolean;
   hasDynamicFunctionScope: boolean;
   hasWithDynamicFunctionScope: boolean;
   hasDerivedHostFunctionConstructor: boolean;
@@ -48,11 +53,12 @@ const functionRoutingAnalysisToken =
   /\bFunction\b|\bconstructor\b|\bglobalThis\b|\bglobal\b|\bObject\b|\bReflect\b|__define(?:Getter|Setter)__|\beval\b|\bwith\b/;
 const directEvalImportProbeHelper = '__riftyDynamicImport';
 
-/** Throws the load-time ceilings; returns the runtime global-key check edits (ADR-0444). */
+/** Throws the load-time ceilings; returns the global-key check (ADR-0444) and `Function` site edits. */
 export function assertNoEsmFunctionRoutingCeiling(
   source: string,
   id: string,
   keyHelperName: string,
+  functionHelperName: string,
 ): readonly Edit[] {
   if (!functionRoutingAnalysisToken.test(source)) return [];
   let program: Program;
@@ -74,8 +80,10 @@ export function assertNoEsmFunctionRoutingCeiling(
   const ctx: EsmFunctionGuardCtx = {
     scopes: [rootScope],
     keyHelperName,
+    functionHelperName,
     keyEdits: [],
     hasGlobalFunctionWrite: false,
+    hasGlobalFunctionRead: false,
     hasDynamicFunctionScope: false,
     hasWithDynamicFunctionScope: false,
     hasDerivedHostFunctionConstructor: false,
@@ -86,28 +94,7 @@ export function assertNoEsmFunctionRoutingCeiling(
   };
   walkEsmFunctionGuard(program as unknown as GuardNodeShape, ctx);
 
-  if (ctx.hasDerivedHostFunctionConstructor) {
-    throw new NotImplementedError(
-      'module-loader.function-constructor-derived-host',
-      `ESM module ${id} compiles import()-bearing source through a derived host Function constructor; rifty cannot route that constructor without mutating the host Function prototype, so this module is an explicit ceiling`,
-    );
-  }
-  if (
-    ctx.hasFunctionEvalText ||
-    (ctx.hasWithDynamicFunctionScope && ctx.hasRoutedFunctionReference) ||
-    (ctx.hasCalledGlobalRead && (ctx.hasWithDynamicFunctionScope || ctx.hasEvalCall))
-  ) {
-    throw new NotImplementedError(
-      'module-loader.esm-dynamic-function-scope',
-      `ESM module ${id} contains literal eval Function/import text or combines routed Function or a called computed global read with with/eval dynamic scope; rifty cannot statically preserve Node's dynamic binding semantics, so this module is an explicit ceiling`,
-    );
-  }
-  if (ctx.hasGlobalFunctionWrite) {
-    throw new NotImplementedError(
-      'module-loader.esm-global-function-assignment',
-      `ESM module ${id} writes the Function binding/global property; rifty cannot emulate that without mutating the host constructor, so this module is an explicit ceiling`,
-    );
-  }
+  assertNoFunctionRoutingCeiling('ESM', id, ctx);
   return ctx.keyEdits;
 }
 
@@ -381,6 +368,12 @@ function walkEsmFunctionGuard(node: unknown, ctx: EsmFunctionGuardCtx): void {
   if (!node || typeof node !== 'object') return;
   const n = node as GuardNodeShape;
   if (typeof n.type !== 'string') return;
+  routeFunctionConstructSites(
+    n,
+    (name) => isGuardShadowed(ctx, name),
+    ctx.functionHelperName,
+    ctx.keyEdits,
+  );
   switch (n.type) {
     case 'Program':
       for (const child of (n as unknown as { body: GuardNodeShape[] }).body) {
@@ -459,7 +452,7 @@ function walkEsmFunctionGuard(node: unknown, ctx: EsmFunctionGuardCtx): void {
       return;
     case 'MemberExpression':
       if (isGlobalFunctionReadMember(n, ctx)) {
-        ctx.hasGlobalFunctionWrite = true;
+        ctx.hasGlobalFunctionRead = true;
       }
       if (isGlobalEvalReadMember(n, ctx)) {
         ctx.hasDynamicFunctionScope = true;

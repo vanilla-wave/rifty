@@ -1,0 +1,1 @@
+- A child's stdin queues a copy of a writer's chunk (it held a `slice`, now a view: a writer reusing its Buffer after the write's callback changed the queued bytes).

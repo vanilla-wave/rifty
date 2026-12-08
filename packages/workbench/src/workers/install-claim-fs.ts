@@ -44,9 +44,9 @@ export function createInstallClaimFs(raw: FsSync): {
       }
     },
     existsSync: raw.existsSync.bind(raw),
-    readFileBytesSync: (path) => raw.readFileBytesSync(path).slice(),
+    readFileBytesSync: (path) => new Uint8Array(raw.readFileBytesSync(path)),
     readFileRangeSync: (path, position, length) =>
-      raw.readFileRangeSync(path, position, length).slice(),
+      new Uint8Array(raw.readFileRangeSync(path, position, length)),
     readdirSync: raw.readdirSync.bind(raw),
     statSync: raw.statSync.bind(raw),
     statSyncOrNull: raw.statSyncOrNull.bind(raw),
@@ -102,7 +102,7 @@ export function createInstallClaimFs(raw: FsSync): {
   };
   function readInstallStampClaim(root: string): Uint8Array | null {
     const path = installStampPath(canonicalRoot(root));
-    return raw.existsSync(path) ? raw.readFileBytesSync(path).slice() : null;
+    return raw.existsSync(path) ? new Uint8Array(raw.readFileBytesSync(path)) : null;
   }
   function writeInstallStampClaim(
     root: string,
@@ -111,7 +111,7 @@ export function createInstallClaimFs(raw: FsSync): {
   ): void {
     canonicalRoot(root);
     if (options.mkdirTree) fs.mkdirSync(installTreeDir(root), { recursive: true });
-    raw.writeFileSync(installStampPath(root), data.slice());
+    raw.writeFileSync(installStampPath(root), new Uint8Array(data));
   }
   function removeInstallStampClaim(root: string): void {
     raw.rmSync(installStampPath(canonicalRoot(root)), { recursive: true, force: true });

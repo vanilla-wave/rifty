@@ -23,9 +23,10 @@ import {
   type ProjectSnapshotApplication,
   normalizeProjectSnapshotApplication,
 } from '../project-materialization.ts';
+import { firstInstallLockfileProblem } from './first-install-lockfile.ts';
 
 type OwnedPlaygroundFirstMaterialization =
-  | { readonly kind: 'install' }
+  | { readonly kind: 'install'; readonly lockfile?: string }
   | (Extract<PlaygroundFirstMaterialization, { readonly kind: 'snapshot' }> & {
       readonly application: ProjectSnapshotApplication;
     });
@@ -175,7 +176,7 @@ function exactByteView(value: unknown, path: string): Uint8Array {
       fail(`${path}[${key}]`, 'must be an enumerable byte data property');
     }
   }
-  return value.slice();
+  return new Uint8Array(value);
 }
 
 function recordEntries(value: unknown, path: string): readonly [string, unknown][] {
@@ -284,8 +285,14 @@ function ownedMaterialization(
     fail('plan.firstMaterialization.kind', 'must be an enumerable data property');
   }
   if (kindDescriptor.value === 'install') {
-    dataProperties(value, 'plan.firstMaterialization', ['kind']);
-    return Object.freeze({ kind: 'install' as const });
+    const install = dataProperties(
+      value,
+      'plan.firstMaterialization',
+      optionalKeys(value, ['kind'], ['lockfile']),
+    );
+    if (install.lockfile === undefined) return Object.freeze({ kind: 'install' as const });
+    const lockfile = stringValue(install.lockfile, 'plan.firstMaterialization.lockfile');
+    return Object.freeze({ kind: 'install' as const, lockfile });
   }
   if (kindDescriptor.value !== 'snapshot') {
     fail('plan.firstMaterialization.kind', 'must be install or snapshot');
@@ -604,6 +611,19 @@ function createRootDefinition(plan: PlaygroundProjectPlan): ProjectDefinition<un
   return defineNodeCliProject({ ...common, entryPath: plan.entryPath, args: plan.args });
 }
 
+function assertFirstInstallLockfile(lockfile: string, inspected: InspectedProjectDefinition): void {
+  const manifest = inspected.files['/package.json'];
+  if (manifest === undefined) fail('plan.firstMaterialization.lockfile', 'needs a /package.json');
+  const problem = firstInstallLockfileProblem(lockfile, new TextDecoder().decode(manifest));
+  if (problem === null) return;
+  fail(
+    'plan.firstMaterialization.lockfile',
+    problem.kind === 'invalid'
+      ? `must be an npm package-lock (lockfileVersion 3 with a packages[""] root): ${problem.detail}`
+      : `does not satisfy the plan's package.json: ${problem.detail}`,
+  );
+}
+
 export function definePlaygroundProject(
   plan: VitePlaygroundPlan,
   urlContext: CapturedPlaygroundUrlContext,
@@ -631,6 +651,12 @@ export function definePlaygroundProject(
   const owned = ownPlaygroundProjectPlan(plan, urlContext);
   const definition = createRootDefinition(owned);
   const inspected = inspectProjectDefinition(definition);
+  if (
+    owned.firstMaterialization.kind === 'install' &&
+    owned.firstMaterialization.lockfile !== undefined
+  ) {
+    assertFirstInstallLockfile(owned.firstMaterialization.lockfile, inspected);
+  }
   metadataByDefinition.set(
     definition,
     Object.freeze({

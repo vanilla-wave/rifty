@@ -137,7 +137,7 @@ export function makeStdinReader(
     const bytes = typeof chunk === 'string' ? new TextEncoder().encode(chunk) : chunk;
     const count = Math.min(length, bytes.length);
     if (count < bytes.length) pending.unshift(bytes.subarray(count));
-    return bytes.slice(0, count);
+    return new Uint8Array(bytes.subarray(0, count));
   }
   function flush(): void {
     while (reads.length > 0 && (pending.length > 0 || eofReceived)) {

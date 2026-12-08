@@ -472,7 +472,7 @@ export function validateOwnerVfsCommitTerminalForRequest(
 
 function cloneEntry(entry: OwnerVfsSnapshotEntry | null): OwnerVfsSnapshotEntry | null {
   if (entry === null || entry.kind === 'dir') return entry === null ? null : { ...entry };
-  return { ...entry, content: entry.content.slice() };
+  return { ...entry, content: new Uint8Array(entry.content) };
 }
 
 export function encodeOwnerVfsError(cause: unknown): OwnerVfsErrorFrame {

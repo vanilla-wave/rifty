@@ -1,10 +1,11 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { STAGES, laneEnv, runChecks } from '../../tools/checks/pr-check.mjs';
+import { acquireSlot, slotCount } from '../../tools/checks/static-slot.mjs';
 
 const node = process.execPath;
 const ok = (name: string) => ({ name, command: node, args: ['-e', 'process.exit(0)'] });
@@ -127,7 +128,13 @@ describe('runChecks', () => {
 describe('.githooks/pre-push on a real git push', () => {
   const root = fileURLToPath(new URL('../..', import.meta.url));
   // No repo-local git env (vitest started from a hook): fixtures never touch the caller's repo.
-  const env = { ...laneEnv(), PATH: `${dirname(node)}${delimiter}${process.env.PATH}` };
+  // Fixture pushes hold slots of their own name: never queued with this machine's real pushes.
+  const slotPrefix = `rifty-pr-check-test-${process.pid}`;
+  const env = {
+    ...laneEnv(),
+    PATH: `${dirname(node)}${delimiter}${process.env.PATH}`,
+    RIFTY_PR_CHECK_SLOT_PREFIX: slotPrefix,
+  };
   const git = (cwd: string, ...args: string[]) =>
     execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], {
       cwd,
@@ -135,17 +142,47 @@ describe('.githooks/pre-push on a real git push', () => {
       env,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-  const push = (cwd: string, ...args: string[]) => {
-    try {
-      return { code: 0, out: git(cwd, 'push', 'origin', ...args) };
-    } catch (e) {
-      const err = e as { status: number; stdout: string; stderr: string };
-      return { code: err.status, out: `${err.stdout}${err.stderr}` };
-    }
-  };
+  // A push (hook → static stage) or a pr-check run takes seconds: awaited, not execFileSync. Back to
+  // back, these rows held the worker's event loop 36.5 s on Xeon 8573C; Vitest 3.2 fails a run at
+  // 60 s of that (trap vitest-worker-blocked-60s). Quick git calls stay sync.
+  const exec = (cwd: string, command: string, args: string[], extra: NodeJS.ProcessEnv = {}) =>
+    new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
+      const child = spawn(command, args, {
+        cwd,
+        env: { ...env, ...extra },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let [stdout, stderr] = ['', ''];
+      child.stdout.setEncoding('utf8').on('data', (d: string) => {
+        stdout += d;
+      });
+      child.stderr.setEncoding('utf8').on('data', (d: string) => {
+        stderr += d;
+      });
+      child.on('error', reject);
+      child.on('close', (code) => resolve({ code, stdout, stderr }));
+    });
+  // As execFileSync read it: stdout when the push succeeds, stdout + stderr when it fails.
+  const pushed = (r: { code: number | null; stdout: string; stderr: string }) =>
+    r.code === 0 ? { code: 0, out: r.stdout } : { code: r.code, out: `${r.stdout}${r.stderr}` };
+  const push = async (cwd: string, ...args: string[]) =>
+    pushed(
+      await exec(cwd, 'git', [
+        '-c',
+        'user.name=t',
+        '-c',
+        'user.email=t@t',
+        'push',
+        'origin',
+        ...args,
+      ]),
+    );
   // A clone wired as `prepare` wires it, carrying the hook, the gate and a package whose
   // static lanes are `exit 0` but for `lint`, which reads RED unless the test gives its own.
-  const setup = (lint = "node -e \"process.exit(require('fs').existsSync('RED')?1:0)\"") => {
+  const setup = (
+    lint = "node -e \"process.exit(require('fs').existsSync('RED')?1:0)\"",
+    files: Record<string, string> = {},
+  ) => {
     const dir = mkdtempSync(join(tmpdir(), 'pc-hook-'));
     tmps.push(dir);
     const remote = join(dir, 'remote.git');
@@ -157,6 +194,7 @@ describe('.githooks/pre-push on a real git push', () => {
       'tools/checks/pr-check.mjs',
       'tools/checks/ci-change-scope.mjs',
       'tools/checks/ci-gate.mjs', // ci-change-scope's queue proof reads its job list
+      'tools/checks/static-slot.mjs',
     ]) {
       mkdirSync(join(work, dirname(f)), { recursive: true });
       cpSync(join(root, f), join(work, f));
@@ -169,6 +207,7 @@ describe('.githooks/pre-push on a real git push', () => {
       JSON.stringify({ name: 'w', private: true, scripts }),
     );
     writeFileSync(join(work, '.gitignore'), 'node_modules\n');
+    for (const [f, text] of Object.entries(files)) writeFileSync(join(work, f), text);
     git(work, 'add', '-A');
     git(work, 'commit', '-qm', 'c1');
     git(work, 'remote', 'add', 'origin', remote);
@@ -183,16 +222,16 @@ describe('.githooks/pre-push on a real git push', () => {
     }
   };
 
-  it('a green static stage lets HEAD out; a red one, a dirty tree or another commit keep it home', () => {
+  it('a green static stage lets HEAD out; a red one, a dirty tree or another commit keep it home', async () => {
     const { work, remote } = setup();
-    const green = push(work, 'main');
+    const green = await push(work, 'main');
     expect(green.out).toContain('pr:check passed');
     expect(green.code).toBe(0);
     expect(remoteHead(remote, 'main')).toBe(git(work, 'rev-parse', 'HEAD').trim());
 
     git(work, 'commit', '-q', '--allow-empty', '-m', 'c2');
     writeFileSync(join(work, 'RED'), '');
-    const dirty = push(work, 'HEAD:refs/heads/dirty');
+    const dirty = await push(work, 'HEAD:refs/heads/dirty');
     expect(dirty.code).not.toBe(0);
     expect(dirty.out).toContain('working tree differs from HEAD');
     expect(dirty.out).toContain('RED');
@@ -200,87 +239,138 @@ describe('.githooks/pre-push on a real git push', () => {
 
     git(work, 'add', 'RED');
     git(work, 'commit', '-qm', 'c3');
-    const red = push(work, 'HEAD:refs/heads/red');
+    const red = await push(work, 'HEAD:refs/heads/red');
     expect(red.code).not.toBe(0);
     expect(red.out).toContain('✗ lint');
     expect(remoteHead(remote, 'red')).toBeNull();
 
     git(work, 'commit', '-q', '--allow-empty', '-m', 'c4');
-    const old = push(work, 'HEAD~1:refs/heads/old');
+    const old = await push(work, 'HEAD~1:refs/heads/old');
     expect(old.code).not.toBe(0);
     expect(old.out).toContain('other than the checked-out HEAD');
     expect(remoteHead(remote, 'old')).toBeNull();
 
     // a tag at a commit the remote already has brings no new code: no lane runs
     git(work, 'tag', 'v1', 'origin/main');
-    const tag = push(work, 'v1');
+    const tag = await push(work, 'v1');
     expect(tag.code).toBe(0);
     expect(tag.out).not.toContain('pr:check —');
     expect(remoteHead(remote, 'v1')).toBe(git(work, 'rev-parse', 'origin/main').trim());
   }, 120_000);
 
-  it('in GitHub Actions a red lane is named by an error annotation, a green one by none', () => {
+  it('in GitHub Actions a red lane is named by an error annotation, a green one by none', async () => {
     const { work } = setup();
-    const annotations = () => {
-      let out: string;
-      try {
-        out = execFileSync(node, ['tools/checks/pr-check.mjs', '--stage', 'static'], {
-          cwd: work,
-          encoding: 'utf8',
-          env: { ...env, GITHUB_ACTIONS: 'true' },
-        });
-      } catch (e) {
-        out = (e as { stdout: string }).stdout;
-      }
-      return out.split('\n').filter((l) => l.startsWith('::'));
+    const annotations = async () => {
+      const { stdout } = await exec(
+        work,
+        node,
+        ['tools/checks/pr-check.mjs', '--stage', 'static'],
+        {
+          GITHUB_ACTIONS: 'true',
+        },
+      );
+      return stdout.split('\n').filter((l) => l.startsWith('::'));
     };
-    expect(annotations()).toEqual([]);
+    expect(await annotations()).toEqual([]);
     writeFileSync(join(work, 'RED'), '');
-    expect(annotations()).toEqual([
+    expect(await annotations()).toEqual([
       '::error::pr:check static stage: lint is red (its output is in this step log)',
     ]);
   }, 60_000);
 
-  it('from a linked worktree, a lane running git elsewhere never acts on this repo', () => {
+  it('from a linked worktree, a lane running git elsewhere never acts on this repo', async () => {
     // git hands the hook GIT_DIR (and other repo-local vars) in a linked worktree.
     const { work, remote } = setup(
       'mkdir ../lane && cd ../lane && git init -q && git config probe.leak yes && git config --get probe.leak',
     );
     const wt = join(dirname(work), 'wt');
     git(work, 'worktree', 'add', '-q', '-b', 'feature', wt);
-    const pushed = push(wt, 'feature');
-    expect(pushed.out).toContain('pr:check passed');
-    expect(pushed.code).toBe(0);
+    const done = await push(wt, 'feature');
+    expect(done.out).toContain('pr:check passed');
+    expect(done.code).toBe(0);
     expect(remoteHead(remote, 'feature')).toBe(git(wt, 'rev-parse', 'HEAD').trim());
     expect(() => git(work, 'config', '--get', 'probe.leak')).toThrow();
   }, 60_000);
 
-  it('a lane keeps the push -c config: safe.directory trusts a repo of another owner', () => {
+  it('a lane keeps the push -c config: safe.directory trusts a repo of another owner', async () => {
     const { work, remote } = setup('git status --porcelain');
     // Every repo reads as foreign; the global config trusts only the remote, `-c` the work tree.
     const global = join(dirname(work), 'gitconfig');
     writeFileSync(global, `[safe]\n\tdirectory = ${remote}\n`);
-    let out: string;
-    try {
-      out = execFileSync('git', ['-c', `safe.directory=${work}`, 'push', 'origin', 'main'], {
-        cwd: work,
-        encoding: 'utf8',
-        env: { ...env, GIT_CONFIG_GLOBAL: global, GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' },
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
-    } catch (e) {
-      const err = e as { stdout: string; stderr: string };
-      out = `${err.stdout}${err.stderr}`;
-    }
+    const { out } = pushed(
+      await exec(work, 'git', ['-c', `safe.directory=${work}`, 'push', 'origin', 'main'], {
+        GIT_CONFIG_GLOBAL: global,
+        GIT_TEST_ASSUME_DIFFERENT_OWNER: '1',
+      }),
+    );
     expect(out).toContain('pr:check passed');
     expect(remoteHead(remote, 'main')).not.toBeNull();
   }, 60_000);
 
-  it('a delete push runs no lane, whatever the tree holds', () => {
+  it('while its static lanes run, the push holds a machine-wide slot named by its worktree', async () => {
+    // The lane asks every slot who holds it.
+    const held = `import { connect } from 'node:net';
+const ask = (i) => new Promise((done) => {
+  let data = '';
+  const s = connect('\\0' + process.env.RIFTY_PR_CHECK_SLOT_PREFIX + '-' + i);
+  s.setTimeout(2000, () => s.destroy());
+  s.on('data', (d) => { data += d; });
+  s.on('error', () => done(null));
+  s.on('close', () => { try { done(JSON.parse(data)); } catch { done(null); } });
+});
+const holders = await Promise.all(Array.from({ length: 16 }, (_, i) => ask(i)));
+process.exit(holders.some((h) => h?.cwd === process.cwd()) ? 0 : 1);
+`;
+    const { work, remote } = setup('node held.mjs', { 'held.mjs': held });
+    const done = await push(work, 'main');
+    expect(done.out).toContain('pr:check passed');
+    expect(done.code).toBe(0);
+    expect(remoteHead(remote, 'main')).not.toBeNull();
+  }, 120_000);
+
+  it('a push that waited for a slot is judged again: a commit made meanwhile keeps it home', async () => {
+    const { work, remote } = setup();
+    // Every slot held here: the push waits like one behind other worktrees' stages.
+    const held: { release: () => void }[] = [];
+    for (let i = 0; i < slotCount(); i++)
+      held.push(await acquireSlot({ prefix: slotPrefix, log: () => {} }));
+    try {
+      await waitedPush(work, remote, held);
+    } finally {
+      for (const s of held) s.release();
+    }
+  }, 120_000);
+
+  async function waitedPush(work: string, remote: string, held: { release: () => void }[]) {
+    let out = '';
+    let waiting: () => void = () => {};
+    const waits = new Promise<void>((resolve) => {
+      waiting = resolve;
+    });
+    const child = spawn('git', ['push', 'origin', 'main'], { cwd: work, env });
+    const read = (d: Buffer) => {
+      out += d;
+      if (out.includes('static-stage slots on this machine are held')) waiting();
+    };
+    child.stdout.on('data', read);
+    child.stderr.on('data', read);
+    const code = new Promise<number | null>((resolve) => child.on('close', resolve));
+    child.on('close', () => waiting()); // a push that never waited fails below, never hangs
+    await waits;
+    git(work, 'commit', '-q', '--allow-empty', '-m', 'meanwhile');
+    for (const s of held) s.release();
+    expect(await code).not.toBe(0);
+    expect(out).toContain('checked again after taking a stage slot');
+    expect(out).toContain('other than the checked-out HEAD');
+    expect(out).not.toContain('pr:check passed');
+    expect(remoteHead(remote, 'main')).toBeNull();
+  }
+
+  it('a delete push runs no lane, whatever the tree holds', async () => {
     const { work, remote } = setup();
     git(work, 'push', '-q', '--no-verify', 'origin', 'main:refs/heads/gone');
     writeFileSync(join(work, 'stray'), '');
-    const del = push(work, '--delete', 'gone');
+    const del = await push(work, '--delete', 'gone');
     expect(del.code).toBe(0);
     expect(del.out).not.toContain('pr:check —');
     expect(remoteHead(remote, 'gone')).toBeNull();

@@ -33,7 +33,7 @@ export function normalizeProjectSnapshotApplication(value: unknown): ProjectSnap
 }
 
 export type ProjectFirstMaterialization =
-  | { readonly kind: 'install' }
+  | { readonly kind: 'install'; readonly lockfile?: string }
   | {
       readonly kind: 'snapshot';
       readonly application?: ProjectSnapshotApplication;
@@ -184,7 +184,7 @@ export function createProjectMaterializer<TAcquisition>(
             for (const path of Object.keys(definition.files).sort()) {
               const bytes = definition.files[path];
               if (bytes === undefined) continue;
-              await owner.writeStageFile(stageId, path, bytes.slice());
+              await owner.writeStageFile(stageId, path, new Uint8Array(bytes));
               if (closing || closed) {
                 throw closedError();
               }

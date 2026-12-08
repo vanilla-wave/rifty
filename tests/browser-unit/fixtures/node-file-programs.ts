@@ -3,6 +3,9 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import legacyConstructorNodeModulesCase from '../../../tools/node-parity-runner/cases/buffer/legacy-constructor-node-modules.case.ts';
+import legacyConstructorCase from '../../../tools/node-parity-runner/cases/buffer/legacy-constructor.case.ts';
+import sliceViewCase from '../../../tools/node-parity-runner/cases/buffer/slice-view.case.ts';
 import addAbortListenerCase from '../../../tools/node-parity-runner/cases/events/add-abort-listener.case.ts';
 import onceSignalCase from '../../../tools/node-parity-runner/cases/events/once-signal.case.ts';
 import asyncWriteBufferMomentCase from '../../../tools/node-parity-runner/cases/fs/async-write-buffer-moment.case.ts';
@@ -35,15 +38,23 @@ import { noSignalAlteredGlobals } from '../../../tools/node-parity-runner/cases/
 import { NO_SIGNAL_STACKS_PROGRAM } from '../../../tools/node-parity-runner/cases/fs/no-signal-stacks-program.ts';
 import readStreamChunkOwnershipCase from '../../../tools/node-parity-runner/cases/fs/read-stream-chunk-ownership.case.ts';
 import { signalChildDirectory } from '../../../tools/node-parity-runner/cases/fs/signal-child-directory-program.ts';
+import storeBytesNotSharedCase from '../../../tools/node-parity-runner/cases/fs/store-bytes-not-shared.case.ts';
 import writeArrayBufferViewKindsCase from '../../../tools/node-parity-runner/cases/fs/write-array-buffer-view-kinds.case.ts';
 import writeReadBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-read-buffer-ownership.case.ts';
 import writeSharedArrayBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-shared-array-buffer-ownership.case.ts';
 import writeViewBytesIntrinsicsCase from '../../../tools/node-parity-runner/cases/fs/write-view-bytes-intrinsics.case.ts';
+import functionIdentityCjsCase from '../../../tools/node-parity-runner/cases/modules/function-identity-across-modules-cjs.case.ts';
+import functionIdentityEsmCase from '../../../tools/node-parity-runner/cases/modules/function-identity-across-modules-esm.case.ts';
+import functionImportBaseCase from '../../../tools/node-parity-runner/cases/modules/function-import-base-across-modules.case.ts';
 import { fsIoTurnPrograms } from './fs-io-turn-programs.ts';
 import {
   nextTickCoiNodeFilePrograms,
   nextTickNodeFilePrograms,
 } from './next-tick-order-programs.ts';
+import { workerDataPrograms } from './worker-data-programs.ts';
+import { workerErrorPrograms } from './worker-error-programs.ts';
+import { workerPostMessagePrograms } from './worker-post-message-programs.ts';
+import { workerSyncWaitPrograms } from './worker-sync-wait-programs.ts';
 
 // ADR-0571: `node <file>` programs run verbatim in live Node
 // (temp dir) and in rifty (`<root>` = the project root). Three surfaces: what
@@ -64,12 +75,6 @@ interface NodeFileProgramBase {
    * appended to stdout as `witness=<content|absent>`: shows work that ran after the last print.
    */
   readonly witness?: string;
-  /**
-   * rifty's output races on a host (declares rifty, not Node): its stdout is exactly one of these
-   * (stderr and status still the pin's); the pin's own stdout must be one of them. `nodeFileRacy`
-   * declares the same of rifty in one form: an extra line after the pin.
-   */
-  readonly raceStdout?: Partial<Readonly<Record<NodeFileHost, readonly string[]>>>;
 }
 
 /** What a pinned row says of Node: its recorded line, that it races, or nothing (one at most). */
@@ -260,6 +265,22 @@ console.log(JSON.stringify({
     },
     argv: ['main.mjs'],
   },
+  // ADR-0171 §Corrections 2026-12-07: one `Function` across modules; import() base of Function-built code.
+  {
+    name: 'function-identity-across-modules-cjs',
+    files: { 'main.js': functionIdentityCjsCase.code, ...functionIdentityCjsCase.setup?.files },
+    argv: ['main.js'],
+  },
+  {
+    name: 'function-identity-across-modules-esm',
+    files: { 'main.mjs': functionIdentityEsmCase.code, ...functionIdentityEsmCase.setup?.files },
+    argv: ['main.mjs'],
+  },
+  {
+    name: 'function-import-base-across-modules',
+    files: { 'main.js': functionImportBaseCase.code, ...functionImportBaseCase.setup?.files },
+    argv: ['main.js'],
+  },
 ];
 
 /**
@@ -292,6 +313,29 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
   {
     name: 'fs-read-stream-chunk-ownership',
     files: { 'main.js': readStreamChunkOwnershipCase.code, 'o.bin': 'abc' },
+    argv: ['main.js'],
+  },
+  {
+    name: 'buffer-legacy-constructor',
+    files: { 'main.js': legacyConstructorCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'buffer-legacy-constructor-node-modules',
+    files: {
+      'main.js': legacyConstructorNodeModulesCase.code,
+      ...legacyConstructorNodeModulesCase.setup?.files,
+    },
+    argv: ['main.js'],
+  },
+  {
+    name: 'buffer-slice-view',
+    files: { 'main.js': sliceViewCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'fs-store-bytes-not-shared',
+    files: { 'main.js': storeBytesNotSharedCase.code },
     argv: ['main.js'],
   },
   {
@@ -485,6 +529,10 @@ console.log('after abort');
 /** Rows that need `SharedArrayBuffer`, Workers or child processes: the COI host only (no-COI has none by construction). */
 export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   ...nextTickCoiNodeFilePrograms,
+  ...workerErrorPrograms,
+  ...workerPostMessagePrograms,
+  ...workerDataPrograms,
+  ...workerSyncWaitPrograms,
   {
     name: 'fs-write-shared-array-buffer-ownership',
     files: { 'main.js': writeSharedArrayBufferOwnershipCase.code },
@@ -1089,8 +1137,7 @@ type NodeFilePin = NodeFileOutcome | 'node';
 
 /**
  * Rows whose rifty outcome races (declares rifty, not Node; two timers due in one host turn): the pin
- * holds without stdout, which is the pin's or the pin's plus this line. A set of outcomes per host is
- * `raceStdout`; Node racing is `nodeRaces`.
+ * holds without stdout, which is the pin's or the pin's plus this line. Node racing is `nodeRaces`.
  */
 export const nodeFileRacy: Readonly<Record<string, string>> = {
   'fatal-with-queued-timer': 'queued\n',
@@ -1134,13 +1181,6 @@ export function nodeFileVerdict(
     if (row.program.nodeRaces !== undefined)
       throw new Error(`${label}: Node races, it cannot be pinned "node"`);
     assert(row.actual, `${label} vs Node`).toEqual(row.expected);
-    return;
-  }
-  const race = row.program.raceStdout?.[host];
-  if (race !== undefined) {
-    assert(race, `${label}: the pin is one of the race's outcomes`).toContain(pin.stdout);
-    assert(race, `${label}: a declared race (one of its outcomes)`).toContain(row.actual.stdout);
-    assert({ ...row.actual, stdout: '' }, `${label} vs its pin`).toEqual({ ...pin, stdout: '' });
     return;
   }
   const racy = nodeFileRacy[row.program.name];

@@ -3,13 +3,13 @@
  * tarball installs into a Node project by the README's install line and runCode
  * works under plain `node` (no flags).
  */
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, expect, inject, it } from 'vitest';
 import { registryLock } from '../../../tests/registry-locks/locks.ts';
+import { childOut } from './support.ts';
 
 const PACKAGE_DIR = fileURLToPath(new URL('..', import.meta.url));
 const work = mkdtempSync(join(tmpdir(), 'isolate-host-consumer-'));
@@ -21,7 +21,7 @@ afterAll(() => rmSync(work, { recursive: true, force: true }));
  * deps through the lane route (global-setup.ts), so the install line asks no packument.
  * Live (nightly): a clean project resolving them fresh, as the user gets it.
  */
-function consumerApp(app: string): string[] {
+async function consumerApp(app: string): Promise<string[]> {
   mkdirSync(app, { recursive: true });
   const flags = ['--no-audit', '--no-fund'];
   const lock = registryLock('isolate-host-consumer');
@@ -39,23 +39,23 @@ function consumerApp(app: string): string[] {
   flags.push('--registry', registry, '--cache', join(work, 'npm-cache'));
   writeFileSync(join(app, 'package.json'), readFileSync(new URL('package.json', scenario)));
   writeFileSync(join(app, 'package-lock.json'), lock);
-  execFileSync('npm', ['ci', ...flags], { cwd: app, stdio: 'pipe' });
+  await childOut('npm', ['ci', ...flags], { cwd: app });
   return flags;
 }
 
-it('packed tarball installs and runs under plain node', () => {
+it('packed tarball installs and runs under plain node', async () => {
   const packDir = join(work, 'pack');
-  execFileSync('pnpm', ['pack', '--pack-destination', packDir], {
-    cwd: PACKAGE_DIR,
-    stdio: 'pipe',
-  });
+  await childOut('pnpm', ['pack', '--pack-destination', packDir], { cwd: PACKAGE_DIR });
   const tarball = readdirSync(packDir).find((f) => f.endsWith('.tgz'));
   expect(tarball).toBeDefined();
   const app = join(work, 'app');
-  execFileSync('npm', ['install', ...consumerApp(app), join(packDir, tarball as string)], {
-    cwd: app,
-    stdio: 'pipe',
-  });
+  await childOut(
+    'npm',
+    ['install', ...(await consumerApp(app)), join(packDir, tarball as string)],
+    {
+      cwd: app,
+    },
+  );
   // The README's own install line and usage snippet, not a test-local variant.
   const readme = readFileSync(join(PACKAGE_DIR, 'README.md'), 'utf8');
   expect(readme).toContain(`npm install /path/to/${tarball}`);
@@ -65,9 +65,8 @@ it('packed tarball installs and runs under plain node', () => {
     join(app, 'main.js'),
     `${snippet}\nconst root = await import('@riftydev/isolate-host');\nconsole.log(JSON.stringify({ stdout, stderr, exitCode, exports: Object.keys(root) }));\n`,
   );
-  const out = execFileSync(process.execPath, ['main.js'], {
+  const out = await childOut(process.execPath, ['main.js'], {
     cwd: app,
-    encoding: 'utf8',
     env: { PATH: process.env.PATH ?? '' },
   });
   expect(JSON.parse(out)).toEqual({
@@ -78,7 +77,7 @@ it('packed tarball installs and runs under plain node', () => {
   });
 }, 240_000);
 
-it('the packed tarball runs the README sandbox snippet (ADR-0568)', () => {
+it('the packed tarball runs the README sandbox snippet (ADR-0568)', async () => {
   // Reuses the install of the previous case when present; installs otherwise.
   const app = join(work, 'app');
   const packDir = join(work, 'pack');
@@ -94,9 +93,8 @@ it('the packed tarball runs the README sandbox snippet (ADR-0568)', () => {
     join(app, 'sandbox.js'),
     `${snippet}\nconsole.log(JSON.stringify({ result, pdf: Buffer.from(pdf).toString('latin1').slice(0, 8) }));\n`,
   );
-  const out = execFileSync(process.execPath, ['sandbox.js'], {
+  const out = await childOut(process.execPath, ['sandbox.js'], {
     cwd: app,
-    encoding: 'utf8',
     env: { PATH: process.env.PATH ?? '' },
   });
   expect(JSON.parse(out)).toEqual({

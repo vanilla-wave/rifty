@@ -10,12 +10,16 @@ import {
   sealedWorkbenchFixtureUrl,
   writeOwnerFile,
 } from './fixtures.ts';
+import { trackPageActivity, withHangSnapshot } from './fixtures/hang-snapshot.ts';
 import nodeOracle from './fixtures/vite8-unresolved-import-node-oracle.json' with { type: 'json' };
 
 const PROVEN_VITE8_WASI_RUNTIME_OVERRIDE = {
   '@napi-rs/wasm-runtime': 'npm:@napi-rs/wasm-runtime@1.1.6',
 } as const;
 const NORMAL_BUILD_ATTEMPTS = 2;
+// #565: a build still running here gets a kernel snapshot attached; it never judges. Above the
+// slowest green run of this whole test (42.1 s; one build ≈ 4 s, CI traces 2026-12-06..07).
+const HANG_SNAPSHOT_AFTER_MS = 60_000;
 const LATE_FAILURE_MODULE_COUNT = nodeOracle.fixture.moduleCount;
 const LATE_FAILURE_MODULES = Object.freeze(
   Object.fromEntries(
@@ -79,6 +83,11 @@ test('Vite 8 unresolved imports stay command failures without killing the owner'
   page,
 }) => {
   test.setTimeout(300_000);
+  const activity = trackPageActivity(page);
+  const viteBuild = (label: string): ReturnType<typeof execLineOutcome> =>
+    withHangSnapshot(page, activity, label, HANG_SNAPSHOT_AFTER_MS, () =>
+      execLineOutcome(page, 'vite build'),
+    );
   await gotoHarness(page);
   await bootOwner(page, {
     workspaceId: 'bu-vite8-build-failure-containment',
@@ -137,7 +146,9 @@ process.stdout.write(
     const baselineProcesses = await expectCleanProcessProbe(page);
 
     for (let attempt = 0; attempt < NORMAL_BUILD_ATTEMPTS; attempt += 1) {
-      const build = await execLineOutcome(page, 'vite build');
+      const build = await viteBuild(`build-${String(attempt)}`);
+      // emnapi's line for a trap in a rolldown thread (#565; Node vite 8.0.16: 4 in ~3196 CI builds, row worker-error-rethrown).
+      expect(build.out).not.toContain('sent an error!');
       expect(build.exitCode, build.out).toBe(nodeOracle.result.exitCode);
       expect(build.exit).toEqual({ code: nodeOracle.result.exitCode, signal: null });
       expect(build.closeExit).toEqual(build.exit);
@@ -155,7 +166,8 @@ process.stdout.write(
     }
 
     await writeOwnerFile(page, '/scratch/vite.config.js', WORKER_TEARDOWN_FAULT_CONFIG);
-    const faultBuild = await execLineOutcome(page, 'vite build');
+    const faultBuild = await viteBuild('fault-build');
+    expect(faultBuild.out).not.toContain('sent an error!');
     expect(faultBuild.exitCode, faultBuild.out).toBe(nodeOracle.result.exitCode);
     expect(faultBuild.exit).toEqual({ code: nodeOracle.result.exitCode, signal: null });
     expect(faultBuild.closeExit).toEqual(faultBuild.exit);

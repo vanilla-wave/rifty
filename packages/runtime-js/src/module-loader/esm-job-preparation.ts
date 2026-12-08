@@ -1,5 +1,5 @@
 import { publishRuntimeGlobal, readRuntimeGlobal } from '../internal/worker-globals.ts';
-import { applyEdits, uniqueHelperName } from './cjs-source-rewrite.ts';
+import { applyEdits, sameLengthHelperName, uniqueHelperName } from './cjs-source-rewrite.ts';
 import { ModuleLoadError } from './errors.ts';
 import { transformEsm } from './esm-ast.ts';
 import { syncTransformCeiling } from './esm-job-state.ts';
@@ -45,7 +45,14 @@ export function finishPreparation(
   // ADR-0444: runtime global-write keys are wrapped in the checker passed as
   // factory parameter `globalKeyCheck` before the ESM rewrite parses the module.
   const globalKeyCheck = uniqueHelperName(source, '__riftyGlobalKey');
-  const keyEdits = assertNoEsmFunctionRoutingCeiling(source, resolved.id, globalKeyCheck);
+  // ADR-0171: `Function` called/constructed in place → this module's routed constructor; same length keeps columns.
+  const functionHelper = sameLengthHelperName(source, 'Function'.length, new Set([globalKeyCheck]));
+  const keyEdits = assertNoEsmFunctionRoutingCeiling(
+    source,
+    resolved.id,
+    globalKeyCheck,
+    functionHelper,
+  );
   const guarded = keyEdits.length === 0 ? source : applyEdits(source, keyEdits);
   const transformed = (deps.transformEsm ?? transformEsm)(guarded, resolved.id);
   deps.sourceMaps?.setGeneratedLineMap(resolved.id, transformed.lineMap);
@@ -69,14 +76,20 @@ export function finishPreparation(
       resolved,
       transformed,
       dependencies,
-      directFactory: compileDirectEsmFactory(resolved, transformed, globalKeyCheck),
+      directFactory: compileDirectEsmFactory(resolved, transformed, globalKeyCheck, functionHelper),
     };
   }
   return {
     resolved,
     transformed,
     dependencies,
-    factory: compileEsmFactory(resolved, transformed, transformed.hasTopLevelAwait, globalKeyCheck),
+    factory: compileEsmFactory(
+      resolved,
+      transformed,
+      transformed.hasTopLevelAwait,
+      globalKeyCheck,
+      functionHelper,
+    ),
   };
 }
 
@@ -100,6 +113,7 @@ function compileEsmFactory(
   transformed: PreparedEsm['transformed'],
   asyncBody: boolean,
   globalKeyCheck: string,
+  functionHelper: string,
 ): EsmFactory {
   const helper = transformed.helpers;
   try {
@@ -115,6 +129,7 @@ function compileEsmFactory(
       helper.metaMain,
       helper.assetPath,
       helper.metaResolve,
+      functionHelper,
       'Function',
       globalKeyCheck,
       `const ${helper.runtimeObject} = Object; return (${asyncBody ? 'async ' : ''}function* () {\nconst ${helper.importMeta} = { dirname: ${helper.metaDirname}, filename: ${helper.metaFilename}, main: ${helper.metaMain}, resolve: ${helper.metaResolve}, url: ${helper.importMetaUrl} }; ${transformed.instantiationBody} yield;\n${transformed.body}\n})();\n//# sourceURL=${resolved.id}`,
@@ -141,6 +156,7 @@ function compileDirectEsmFactory(
   resolved: ResolvedModule,
   transformed: PreparedEsm['transformed'],
   globalKeyCheck: string,
+  functionHelper: string,
 ): EsmDirectFactory {
   const helper = transformed.helpers;
   try {
@@ -156,6 +172,7 @@ function compileDirectEsmFactory(
       helper.metaMain,
       helper.assetPath,
       helper.metaResolve,
+      functionHelper,
       'Function',
       globalKeyCheck,
       `const ${helper.runtimeObject} = Object; return (async function () {

@@ -6,7 +6,6 @@
  * goal's `m7`/`m9`/`m10` rows — each run unchanged by live `node`, a sandbox `exec` and `runCode`.
  * Every line equals Node's except the declared ones (`DECLARED`: the guest's literal, its owner).
  */
-import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -34,7 +33,7 @@ import {
   NO_SIGNAL_STACKS_PROGRAM,
 } from '../../../tools/node-parity-runner/cases/fs/no-signal-stacks-program.ts';
 import { createSandbox, runCode } from '../src/index.ts';
-import { burnedAfter } from './support.ts';
+import { burnedAfter, nodeRun } from './support.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const GAP = '(not available in the rifty isolate host, ADR-0557)';
@@ -86,13 +85,13 @@ const parse = (stdout: string): Map<string, string> =>
   );
 
 /** `node <name>` over `source` in a fresh directory, this very Node (the oracle). */
-function inNode(name: string, source: string, args: readonly string[] = []) {
+async function inNode(name: string, source: string, args: readonly string[] = []) {
   if (process.version !== 'v24.16.0')
     throw new Error(`oracle is Node v24.16.0, this is ${process.version}`);
   const dir = mkdtempSync(join(tmpdir(), 'abort-cases-'));
   try {
     writeFileSync(join(dir, name), source);
-    const r = spawnSync(process.execPath, [name, ...args], { cwd: dir, env: {}, encoding: 'utf8' });
+    const r = await nodeRun([name, ...args], { cwd: dir, env: {} });
     return { stdout: r.stdout, stderr: r.stderr, exitCode: r.status };
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -123,8 +122,8 @@ for (const [name, declared] of [
   ['abort-intrinsics.cjs', INTRINSICS_DECLARED],
 ] as const) {
   const source = readFileSync(join(here, 'fixtures/web-api', name), 'utf8');
+  const node = await inNode(name, source);
   describe(`${name}: the guest equals Node v24.16.0`, () => {
-    const node = inNode(name, source);
     it('Node runs it cleanly', () => {
       expect({ stderr: node.stderr, exitCode: node.exitCode }).toEqual({ stderr: '', exitCode: 0 });
     });
@@ -142,8 +141,9 @@ for (const [name, declared] of [
 }
 
 // `fs` `signal` (docs/backlog/runtime-js/reference/fs-async-op-io-rounds/unit-7-fs-signal.md): the parity case, every printed row Node's.
+const fileSignalNode = await inNode('file-signal.cjs', fileSignal.code);
 describe('parity case fs/file-signal: the guest equals Node v24.16.0', () => {
-  const node = inNode('file-signal.cjs', fileSignal.code);
+  const node = fileSignalNode;
   it('Node runs it cleanly', () => {
     expect({ stderr: node.stderr, exitCode: node.exitCode }).toEqual({ stderr: '', exitCode: 0 });
   });
@@ -155,12 +155,12 @@ describe('parity case fs/file-signal: the guest equals Node v24.16.0', () => {
   });
   // A Proxy over a real AbortSignal (Node's classes here): as Node (`host-signal-proxy-program.ts`).
   it('a Proxy over a real AbortSignal as signal', { timeout: 60_000 }, async () => {
-    expect(inNode('proxy.cjs', hostSignalProxy.code).stdout).toBe(hostSignalProxyNode);
+    expect((await inNode('proxy.cjs', hostSignalProxy.code)).stdout).toBe(hostSignalProxyNode);
     expect((await runCode(hostSignalProxy.code)).stdout).toBe(hostSignalProxyNode);
   });
   // A call without a signal under globals a program altered (`no-signal-altered-globals-program.ts`).
   it('fs calls without a signal under altered globals', { timeout: 60_000 }, async () => {
-    expect(inNode('altered.cjs', noSignalAlteredGlobals.code).stdout).toBe(
+    expect((await inNode('altered.cjs', noSignalAlteredGlobals.code)).stdout).toBe(
       noSignalAlteredGlobalsNode,
     );
     expect((await runCode(noSignalAlteredGlobals.code)).stdout).toBe(noSignalAlteredGlobalsNode);
@@ -191,7 +191,7 @@ describe('parity case fs/file-signal: the guest equals Node v24.16.0', () => {
     },
   );
   it('the same read in an exit listener (exec and runCode)', { timeout: 60_000 }, async () => {
-    expect(inNode('listener.cjs', FILE_SIGNAL_EXIT_LISTENER).stdout).toBe(
+    expect((await inNode('listener.cjs', FILE_SIGNAL_EXIT_LISTENER)).stdout).toBe(
       FILE_SIGNAL_EXIT_NODE.listener,
     );
     expect((await inSandbox('listener.cjs', FILE_SIGNAL_EXIT_LISTENER)).stdout).toBe(
@@ -205,7 +205,7 @@ describe('parity case fs/file-signal: the guest equals Node v24.16.0', () => {
     it(`declared: too late, ${row.name}`, { timeout: 60_000 }, async () => {
       expect((await runCode(row.case.code)).stdout).toBe(row.rifty);
       if ('line' in row.node) {
-        const node = inNode(`${row.name}.cjs`, row.case.code);
+        const node = await inNode(`${row.name}.cjs`, row.case.code);
         expect({ stdout: node.stdout, exitCode: node.exitCode }, row.node.holds).toEqual({
           stdout: row.node.line,
           exitCode: row.node.exit ?? 0,
@@ -219,7 +219,7 @@ describe('lifecycle', () => {
   it('a pending AbortSignal.timeout does not keep the process alive, as in Node', async () => {
     const code =
       "const s = AbortSignal.timeout(2e9); s.addEventListener('abort', () => console.log('fired')); console.log('end');";
-    expect(inNode('t.cjs', code)).toEqual({ stdout: 'end\n', stderr: '', exitCode: 0 });
+    expect(await inNode('t.cjs', code)).toEqual({ stdout: 'end\n', stderr: '', exitCode: 0 });
     // A held process would end `termination: 'timeout'` at this bound instead.
     expect(await runCode(code, { timeoutMs: 60_000 })).toEqual({
       stdout: 'end\n',
@@ -230,7 +230,7 @@ describe('lifecycle', () => {
   it('a timeout signal fires while something else keeps the process alive', async () => {
     const code =
       "const s = AbortSignal.timeout(5); s.onabort = () => { console.log(s.reason.name); clearTimeout(t); }; const t = setTimeout(() => console.log('late'), 60000);";
-    expect(inNode('t.cjs', code).stdout).toBe('TimeoutError\n');
+    expect((await inNode('t.cjs', code)).stdout).toBe('TimeoutError\n');
     expect(await runCode(code)).toEqual({ stdout: 'TimeoutError\n', stderr: '', exitCode: 0 });
   });
   it(
@@ -243,7 +243,8 @@ describe('lifecycle', () => {
         'const ac = new AbortController(); for (let i = 0; i < 1000; i++) { AbortSignal.any([ac.signal, AbortSignal.timeout(2e9)]).onabort = () => {}; new EventTarget().addEventListener("x", () => {}, { signal: ac.signal }); } setInterval(() => {}, 1000);';
       const r = await inSandbox('t.cjs', code, { timeoutMs: 1_000 });
       expect(r).toMatchObject({ termination: 'timeout' });
-      expect(await burnedAfter(300)).toBeLessThan(50);
+      // CPU seconds over the window, after destroy() saw its call leave: a live isolate burns it through.
+      expect(await burnedAfter(300)).toBeLessThan(0.1);
     },
   );
 });
@@ -255,7 +256,7 @@ describe('streams matrices m7, m9, m10 in the isolate (sandbox exec)', () => {
   const rows = (s: string) => parse(s.replaceAll(' => ', '\t'));
   for (const name of ['m7-pipeline-stages.cjs', 'm9-abort-stop-propagation.cjs'])
     it(name, { timeout: 120_000 }, async () => {
-      const node = inNode(name, matrix(name));
+      const node = await inNode(name, matrix(name));
       const r = await inSandbox(name, matrix(name));
       expect({ stderr: r.stderr, exitCode: r.exitCode }).toEqual({ stderr: '', exitCode: 0 });
       compare(rows(r.stdout), rows(node.stdout), {});
@@ -269,7 +270,7 @@ describe('streams matrices m7, m9, m10 in the isolate (sandbox exec)', () => {
   );
   it(M10, { timeout: 120_000 }, async () => {
     expect(counted).not.toBe(matrix(M10));
-    const node = inNode(M10, counted);
+    const node = await inNode(M10, counted);
     const r = await inSandbox(M10, counted);
     expect({ stderr: r.stderr, exitCode: r.exitCode }).toEqual({ stderr: '', exitCode: 0 });
     compare(rows(r.stdout), rows(node.stdout), {});

@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import * as pkg from '../src/index.ts';
 import { type CallHandle, type CallSpec, sharedPool } from '../src/pool.ts';
-import { nodeEval } from './support.ts';
+import { nextFrame, nodeEval, workers } from './support.ts';
 
 interface Signalled {
   readonly signal?: unknown;
@@ -27,7 +27,9 @@ interface Sandbox {
 }
 const createSandbox = (options?: Record<string, unknown>): Promise<Sandbox> =>
   (pkg as unknown as { createSandbox: (o?: unknown) => Promise<Sandbox> }).createSandbox(options);
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+workers();
+/** Prints (an output frame: the run is in flight), then spins. */
+const SPIN = "console.log('r'); for (;;) {}";
 const failure = (p: Promise<unknown>): Promise<Record<string, unknown>> =>
   p.then(
     (value) => ({ resolved: value }),
@@ -70,14 +72,15 @@ describe('the turn signal cancels a run without destroying the sandbox (scenario
     const sb = await createSandbox();
     try {
       await sb.writeFile('keep.txt', 'k');
-      await sb.writeFile('main.js', "require('fs').writeFileSync('partial', '1'); for (;;) {}");
+      await sb.writeFile('main.js', `require('fs').writeFileSync('partial', '1'); ${SPIN}`);
       const controller = new AbortController();
       const reason = new Error('turn over');
       const { value, calls } = await placed(async () => {
+        const printed = nextFrame('output');
         const run = failure(sb.exec('main.js', { signal: controller.signal }));
         // Queued behind it with the same signal: never starts.
         const queued = failure(sb.exec('main.js', { signal: controller.signal }));
-        await sleep(200);
+        await printed;
         const at = performance.now();
         controller.abort(reason);
         const e = await run;
@@ -139,9 +142,9 @@ describe('the turn signal cancels a run without destroying the sandbox (scenario
 
 describe("the rejection is Node's AbortError (parity, Node fs.promises.readFile)", () => {
   // Node's own: an in-flight readFile aborted with and without a reason, a pre-aborted one without.
-  const oracle = (): { reason: unknown; bare: unknown; pre: unknown } => {
+  const oracle = async (): Promise<{ reason: unknown; bare: unknown; pre: unknown }> => {
     const r =
-      nodeEval(`const fs = require('fs'); fs.writeFileSync('f', 'x'); const shape = ${SHAPE};
+      await nodeEval(`const fs = require('fs'); fs.writeFileSync('f', 'x'); const shape = ${SHAPE};
       (async () => {
         const reason = new Error('turn over');
         const c = new AbortController(); const p = fs.promises.readFile('f', { signal: c.signal }); c.abort(reason);
@@ -155,18 +158,20 @@ describe("the rejection is Node's AbortError (parity, Node fs.promises.readFile)
     return JSON.parse(r.stdout) as { reason: unknown; bare: unknown; pre: unknown };
   };
   it('abort(reason) and abort() in flight, abort() before the call give the oracle shape', async () => {
-    const node = oracle();
+    const node = await oracle();
     const sb = await createSandbox();
     try {
-      await sb.writeFile('main.js', 'for (;;) {}');
+      await sb.writeFile('main.js', SPIN);
       const c = new AbortController();
       const reason = new Error('turn over');
+      let printed = nextFrame('output');
       const run = failure(sb.exec('main.js', { signal: c.signal }));
-      await sleep(100);
+      await printed;
       c.abort(reason);
       const c2 = new AbortController();
+      printed = nextFrame('output');
       const run2 = failure(sb.exec('main.js', { signal: c2.signal }));
-      await sleep(100);
+      await printed;
       c2.abort();
       const s = AbortSignal.abort();
       const pre = await failure(sb.exec('main.js', { signal: s }));
@@ -296,8 +301,13 @@ describe('host ops: aborted at the call or while queued → AbortError, no effec
       const sb = await createSandbox();
       try {
         await sb.writeFile('f', 'data');
-        await sb.writeFile('slow.js', 'const t = Date.now(); while (Date.now() - t < 600) {}');
+        // It prints, then runs 600 ms on: the abort lands while it runs.
+        await sb.writeFile(
+          'slow.js',
+          "console.log('s'); const t = Date.now(); while (Date.now() - t < 600) {}",
+        );
         const order: string[] = [];
+        const printed = nextFrame('output');
         const run = sb.exec('slow.js').then(() => order.push('run'));
         const c = new AbortController();
         const queued = failure(op(sb, c.signal)).then((e) => {
@@ -305,7 +315,7 @@ describe('host ops: aborted at the call or while queued → AbortError, no effec
           return e;
         });
         const later = sb.writeFile('later', 'y').then(() => order.push('later'));
-        await sleep(150);
+        await printed;
         c.abort();
         expect(await queued).toMatchObject({ name: 'AbortError', code: 'ABORT_ERR' });
         expect(order).toEqual(['aborted']);
@@ -323,9 +333,10 @@ describe('a consumer listener that stops the abort event does not stop the cance
   it('the run in flight and an op queued behind it are cancelled; execFile on the same signal too', async () => {
     const sb = await createSandbox();
     try {
-      await sb.writeFile('main.js', 'for (;;) {}');
+      await sb.writeFile('main.js', SPIN);
       const c = new AbortController();
       c.signal.addEventListener('abort', (e) => e.stopImmediatePropagation());
+      const printed = nextFrame('output');
       const run = failure(sb.exec('main.js', { signal: c.signal, timeoutMs: 5000 }));
       const queued = failure(sb.writeFile('w', 'x', { signal: c.signal }));
       const node = new Promise<unknown>((resolve) =>
@@ -336,7 +347,7 @@ describe('a consumer listener that stops the abort event does not stop the cance
           resolve,
         ),
       );
-      await sleep(200);
+      await printed;
       const at = performance.now();
       c.abort();
       expect(await run).toMatchObject({ name: 'AbortError', code: 'ABORT_ERR' });
@@ -368,19 +379,21 @@ describe("the abort path's errors and listeners", () => {
   it('every error it rejects with carries its first line as stack (no frame of this process)', async () => {
     const sb = await createSandbox();
     try {
-      await sb.writeFile('m.js', 'for (;;) {}');
+      await sb.writeFile('m.js', SPIN);
       const firstLine = (e: Record<string, unknown>) =>
         expect(e.stack).toBe(`${e.name}: ${e.message}`);
       const c = new AbortController();
+      let printed = nextFrame('output');
       const inFlight = failure(sb.exec('m.js', { signal: c.signal }));
-      await sleep(100);
+      await printed;
       c.abort(new Error('turn over'));
       firstLine(await inFlight);
       firstLine(await failure(sb.exec('m.js', { signal: AbortSignal.abort() })));
       // A `reason` getter that throws once the run is in flight (a consumer bug).
       const g = new AbortController();
+      printed = nextFrame('output');
       const getter = failure(sb.exec('m.js', { signal: g.signal }));
-      await sleep(100);
+      await printed;
       Object.defineProperty(g.signal, 'reason', {
         get() {
           throw new Error('reason getter');

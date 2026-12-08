@@ -4,19 +4,14 @@
  * codecs at load. Host work goes through the embedder's
  * `__riftyIsolateHost` functions (`GuestHost`, `../contract.ts`).
  */
-import type { GuestHost } from '../contract.ts';
+import { bridge } from './host-bridge.ts';
 import { notImplemented } from './loud.ts';
 import { installNavigator } from './navigator.ts';
 import { TextDecoder, TextEncoder, bindSharedArrayBuffer } from './node-encoding.ts';
 import { encodeUtf8 } from './text-codec.ts';
 
 const g = globalThis as unknown as Record<string, unknown>;
-export const bridge = g.__riftyIsolateHost as GuestHost;
-if (typeof bridge?.write !== 'function') throw new Error('isolate-host guest: host bridge missing');
-// Captured in this closure, then removed from the realm: guest code cannot call
-// the host directly (`done` would bypass the process lifecycle) — ADR-0557 §6.
-// biome-ignore lint/performance/noDelete: the property must be gone, not undefined.
-delete g.__riftyIsolateHost;
+export { bridge };
 
 // Captured before guest code, for the work the host schedules in this realm.
 const reflectApplyPrimordial = Reflect.apply;
@@ -390,6 +385,8 @@ const crypto = {
   },
 };
 define('crypto', crypto);
+/** The shim's own `randomUUID`, whatever the guest does to `crypto` (Node's `internal/crypto/random`). */
+export const guestRandomUUID = (): string => crypto.randomUUID();
 
 /**
  * Node globals this host does not provide (ADR-0557 §5, closed list). Installed
@@ -397,8 +394,6 @@ define('crypto', crypto);
  * them absent — and before guest code, which then gets a loud, named throw.
  */
 export const CEILING_GLOBALS = [
-  'URL',
-  'URLSearchParams',
   'structuredClone',
   'ReadableStream',
   'WritableStream',

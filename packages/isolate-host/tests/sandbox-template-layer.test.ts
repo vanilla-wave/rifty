@@ -14,15 +14,22 @@ import {
 } from '@riftydev/isolate-guest';
 import { LayeredFsSync, MemoryFsSync } from '@riftydev/vfs/internal';
 import { afterAll, describe, expect, it } from 'vitest';
-import { type ExecResult, createSandbox, poolReruns, registerTemplate } from '../src/index.ts';
+import {
+  type ExecResult,
+  createSandbox,
+  poolReruns,
+  registerTemplate,
+  runCode,
+} from '../src/index.ts';
 import { sharedPool } from '../src/pool.ts';
 import { FRAME_CHANNEL_FD, FrameReader, KIND } from '../src/protocol.ts';
 import { registeredTemplate } from '../src/template.ts';
-import { childPids } from './support.ts';
+import { nextFrame, workers } from './support.ts';
 import { closeRegistry, libraryArtifact } from './template-artifact.ts';
 
 const LONG = { timeout: 600_000 };
 afterAll(closeRegistry);
+workers();
 
 /** `child_process.spawn` creates the stdio pipes in this (untyped) method before it returns. */
 const proto = ChildProcess.prototype as ChildProcess & {
@@ -154,8 +161,10 @@ describe('the template layer on the wire (ADR-0572 §1, §5)', () => {
       await sb.writeFile('/workspace/e.js', "require('docx'); require('exceljs')");
       for (let i = 0; i < 5; i++) ran(await sb.exec('e.js'));
       await sb.destroy();
-      // A retire judged once the last isolate settled comes after its run's result: wait past that.
-      await new Promise((r) => setTimeout(r, 500));
+      // A retire judged once the last isolate settled comes after its run's result: a call placed
+      // next on that worker is read only once it judged (stdin paused while it settles), and its
+      // frames come after that retire.
+      expect(await runCode('')).toMatchObject({ exitCode: 0 });
       // No worker retired, the warm one an earlier test left included: this worker's own RSS over
       // these runs stays under 256 MiB (190–192 MiB on CI, linux-x64); the template it holds and the
       // copy each run's isolate had are not its own (ADR-0572 §1). So every run on one worker.
@@ -172,17 +181,15 @@ describe('the template layer on the wire (ADR-0572 §1, §5)', () => {
     const sb = await createSandbox({ template: id });
     await sb.writeFile(
       '/workspace/w.js',
-      "require('pdf-lib'); setTimeout(() => require('fs').writeFileSync('/workspace/done', 'y'), 1500)",
+      "require('pdf-lib'); console.log('r'); setTimeout(() => require('fs').writeFileSync('/workspace/done', 'y'), 1500)",
     );
     const watch = watchWorkers();
     try {
       const before = poolReruns();
-      const workers = childPids();
+      const printed = nextFrame('output');
       const run = sb.exec('w.js', { timeoutMs: 60_000 });
-      // Mid-run (its timer is 1.5 s out): its worker — the warm one, or one new — is lost.
-      await new Promise((r) => setTimeout(r, 800));
-      for (const pid of [...workers, ...watch.workers.map((w) => w.child.pid as number)])
-        process.kill(pid, 'SIGKILL');
+      // Mid-run (it printed; its timer is 1.5 s out): its worker — the warm one, or one new — is lost.
+      (await printed).child.kill('SIGKILL');
       ran(await run);
       expect(poolReruns() - before).toBe(1);
       expect(new TextDecoder().decode(await sb.readFile('/workspace/done'))).toBe('y');

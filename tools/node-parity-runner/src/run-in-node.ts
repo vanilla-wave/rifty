@@ -15,7 +15,12 @@ import {
   createNodeCliEvalStdioHandshake,
   runNodeCliEvalMatrix,
 } from './node-cli-eval.ts';
-import { type ParityCase, type ResolvedNodeCliEvalInvocation, caseCwd } from './types.ts';
+import {
+  type ParityCase,
+  type ResolvedNodeCliEvalInvocation,
+  caseCwd,
+  withStderr,
+} from './types.ts';
 
 // Rifty process modes temporarily replace the shared harness global. Keep the
 // genuine host process for native runner selection and platform checks.
@@ -431,7 +436,8 @@ export async function runInNode(
           rejectOnce(new Error(`Node exited ${code}: ${err.trim() || out.trim()}`));
         } else {
           try {
-            resolveOnce(testCase.kind === 'tty-resize' ? extractTtyResult(out) : out);
+            const text = testCase.kind === 'tty-resize' ? extractTtyResult(out) : out;
+            resolveOnce(withStderr(testCase, text, err));
           } catch (error) {
             rejectOnce(error);
           }

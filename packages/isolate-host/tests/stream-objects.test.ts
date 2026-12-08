@@ -22,6 +22,7 @@ import { describe, expect, it } from 'vitest';
 import { createSandbox } from '../src/index.ts';
 import opsPins from './stream-object-ops.json' with { type: 'json' };
 import classes from './stream-objects.json' with { type: 'json' };
+import { ended, stdoutJson } from './support.ts';
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), 'fixtures/stream-core');
 const read = (name: string): string => readFileSync(join(FIXTURES, name), 'utf8');
@@ -32,14 +33,6 @@ const OPS = read('stream-object-ops.cjs');
 const OTHERS: Readonly<
   Record<string, { readonly entries: readonly string[]; readonly owner: string }>
 > = {
-  'process.stdout': {
-    entries: ['process stdout'],
-    owner: 'runtime-js/process-stdio-writable-end-surface',
-  },
-  'process.stderr': {
-    entries: ['process stderr'],
-    owner: 'runtime-js/process-stdio-writable-end-surface',
-  },
   'process.stdin': {
     entries: ['process stdin', 'readline.createInterface({ input }).input'],
     owner: 'runtime-js/process-stdio-writable-end-surface (stdin, its pull-API gap)',
@@ -51,6 +44,19 @@ const OTHERS: Readonly<
   'crypto.Hmac': {
     entries: ['crypto Hmac', "crypto.createHmac('sha256', 'k')"],
     owner: 'runtime-js/crypto-hash-not-transform',
+  },
+};
+
+/**
+ * Core streams the guest builds where Node's own code builds them (`isolate-guest/src/guest/stdio-streams.ts`):
+ * `core` in the inventory, still in the operation table, and the owner of what is not Node's.
+ */
+const BUILT: Readonly<Record<string, { readonly owner: string }>> = {
+  'process.stdout': {
+    owner: 'ADR-0557: web streams are a loud ceiling in the isolate (compat isolate-host.md)',
+  },
+  'process.stderr': {
+    owner: 'ADR-0557: web streams are a loud ceiling in the isolate (compat isolate-host.md)',
   },
 };
 
@@ -95,8 +101,8 @@ describe('Node’s streams in the guest', () => {
     expect(entries.length).toBeGreaterThan(50);
     const r = await inIsolate(OBJECTS, ['classify', ...entries]);
     expect(r.stderr).toBe('');
-    const here = JSON.parse(r.stdout) as Record<string, string>;
-    expect(here).toEqual(classes);
+    const here = stdoutJson<Record<string, string>>(r);
+    expect(here, ended(r)).toEqual(classes);
     const others = Object.keys(here).filter((k) => here[k]?.startsWith('other '));
     expect(
       Object.values(OTHERS)
@@ -115,7 +121,8 @@ describe('Node’s stream functions over the guest’s own objects', () => {
     }).stdout,
   ) as [string[], string[]];
   rmSync(dir, { recursive: true, force: true });
-  it('has every object', () => expect(names).toEqual(Object.keys(OTHERS)));
+  it('has every object', () =>
+    expect([...names].sort()).toEqual([...Object.keys(OTHERS), ...Object.keys(BUILT)].sort()));
   const pins = opsPins as Readonly<
     Record<string, { readonly node: string; readonly here: string }>
   >;
@@ -128,7 +135,7 @@ describe('Node’s stream functions over the guest’s own objects', () => {
       const cell = `${op} ${name}`;
       const pin = pins[cell];
       test(
-        pin === undefined ? cell : `${cell} — pinned: ${OTHERS[name]?.owner}`,
+        pin === undefined ? cell : `${cell} — pinned: ${(OTHERS[name] ?? BUILT[name])?.owner}`,
         { timeout: 60_000 },
         async () => {
           const outcome = (out: string): string =>

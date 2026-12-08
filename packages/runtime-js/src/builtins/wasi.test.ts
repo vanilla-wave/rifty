@@ -44,6 +44,25 @@ describe('node:wasi builtin', () => {
       expect.objectContaining({ name: 'NotImplementedError' }),
     );
   });
+
+  // Node routes any open host fd (a file from fs.openSync); rifty's guest fd table
+  // models 0-2 as stdio streams only. Routing rows: tools/node-parity-runner/cases/wasi/.
+  it('accepts host fds 0-2 and throws NotImplementedError for a higher fd', () => {
+    ensureRuntimeJsBuiltinsRegistered();
+    const { WASI } = loadBuiltin('node:wasi') as {
+      WASI: new (options: Record<string, unknown>) => unknown;
+    };
+    for (const name of ['stdin', 'stdout', 'stderr']) {
+      for (const fd of [0, 1, 2])
+        expect(() => new WASI({ version: 'preview1', [name]: fd })).not.toThrow();
+      expect(() => new WASI({ version: 'preview1', [name]: 3 })).toThrow(
+        expect.objectContaining({
+          name: 'NotImplementedError',
+          message: expect.stringContaining(`wasi.WASI.options.${name}`),
+        }),
+      );
+    }
+  });
 });
 
 type WasiStartable = {

@@ -18,7 +18,7 @@ import type { FsStat } from './stat-metadata.ts';
  */
 
 import { type FsSync, sliceReadRange } from './fs-sync.ts';
-import { MemoryBackend } from './memory-backend.ts';
+import { MemoryBackend, type Node } from './memory-backend.ts';
 import { MemoryVfs } from './memory.ts';
 import type { OpfsLayoutIssue } from './opfs-replica-types.ts';
 import { createReplicaPair } from './opfs-replica.ts';
@@ -28,6 +28,27 @@ import { joinPath, normalizeAbsolute } from './path.ts';
 import type { Vfs, VfsDirent } from './types.ts';
 
 export type { FsSync };
+
+/** An entry of {@link MemoryFsSync.describe}: `LayeredFsSync.describe`'s explicit nodes, a directory naming its children. */
+export type MemoryNode =
+  | {
+      readonly kind: 'dir';
+      readonly path: string;
+      readonly times: NodeTimes;
+      readonly names: readonly string[];
+    }
+  | {
+      readonly kind: 'file';
+      readonly path: string;
+      readonly times: NodeTimes;
+      readonly bytes: Uint8Array;
+    };
+interface NodeTimes {
+  readonly mtimeMs: number;
+  readonly atimeMs: number;
+  readonly ctimeMs: number;
+  readonly birthtimeMs: number;
+}
 
 export class MemoryFsSync implements FsSync {
   readonly #backend: MemoryBackend;
@@ -107,6 +128,35 @@ export class MemoryFsSync implements FsSync {
 
   renameSync(src: string, dst: string): void {
     this.#backend.rename(normalizeAbsolute(src), normalizeAbsolute(dst));
+  }
+
+  /**
+   * Every entry, `/` first, a directory before its children, siblings in code-unit order. Each is
+   * reached from its parent, no path resolved: a deep tree costs its entries, not their depths.
+   * `visit` must not change the tree.
+   */
+  describe(visit: (node: MemoryNode, depth: number) => void): void {
+    const stack: (readonly [string, Node, number])[] = [['/', this.#backend.root, 0]];
+    for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
+      const [path, n, depth] = next;
+      const times = {
+        mtimeMs: n.mtime,
+        atimeMs: n.atime,
+        ctimeMs: n.metadata.ctime,
+        birthtimeMs: n.metadata.birthtime,
+      };
+      if (n.kind === 'file') {
+        visit({ kind: 'file', path, times, bytes: n.data }, depth);
+        continue;
+      }
+      const names = [...n.children.keys()].sort();
+      visit({ kind: 'dir', path, times, names }, depth);
+      const prefix = path === '/' ? '/' : `${path}/`;
+      for (let i = names.length - 1; i >= 0; i--) {
+        const name = names[i] as string;
+        stack.push([prefix + name, n.children.get(name) as Node, depth + 1]);
+      }
+    }
   }
 
   loadFixture(files: Readonly<Record<string, string>>): void {

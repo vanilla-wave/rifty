@@ -13,7 +13,7 @@ import type { Writable } from 'node:stream';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createSandbox } from '../src/index.ts';
 import { KIND, rssCeilingBytes } from '../src/protocol.ts';
-import { consumer } from './support.ts';
+import { FRAMES, consumer } from './support.ts';
 import { MANUAL_CLOCK, MiB, Wire } from './wire.ts';
 
 /** `mib` MiB of `char` into the request line being written. */
@@ -34,43 +34,10 @@ const LATE_FREE_FROM_START = new URL(
 ).href;
 
 /**
- * Consumer code (after a `holds(head)`): each worker channel's frames as the pool has read them
- * (`frames()`: the first channel's); the first request `holds` matches kept in this consumer's
- * socket, as a large request still in the pipe would be, until `held()`.
+ * Consumer code (after a `holds(head)`), with `FRAMES`: the first request `holds` matches kept in
+ * this consumer's socket, as a large request still in the pipe would be, until `held()`.
  */
-const SEEN = `
-      const { Socket } = await import('node:net');
-      const NAMES = { 1: 'output', 2: 'exit', 3: 'memory', 4: 'error', 5: 'retire', 6: 'state', 7: 'refused', 8: 'gone' };
-      const channels = new Map();
-      const emit = Socket.prototype.emit;
-      Socket.prototype.emit = function (event, chunk, ...rest) {
-        const handled = emit.call(this, event, chunk, ...rest);
-        if (event === 'data' && Buffer.isBuffer(chunk)) {
-          // After the pool's own listener: a frame seen here is one the pool has read.
-          // Headers only; a payload is counted off, never copied (a state's is hundreds of MiB).
-          const c = channels.get(this) ?? { head: Buffer.alloc(0), skip: 0, name: '', frames: [] };
-          channels.set(this, c);
-          let b = chunk;
-          while (b.length > 0) {
-            if (c.skip > 0) {
-              const n = Math.min(c.skip, b.length);
-              c.skip -= n;
-              b = b.subarray(n);
-              if (c.skip === 0) c.frames.push(c.name);
-              continue;
-            }
-            const take = 9 - c.head.length;
-            c.head = Buffer.concat([c.head, b.subarray(0, take)]);
-            b = b.subarray(take);
-            if (c.head.length < 9) break;
-            c.name = NAMES[c.head[4]] + ':' + c.head.readUInt32BE(5);
-            c.skip = c.head.readUInt32BE(0);
-            c.head = Buffer.alloc(0);
-            if (c.skip === 0) c.frames.push(c.name);
-          }
-        }
-        return handled;
-      };
+const SEEN = `${FRAMES}
       const write = Socket.prototype.write;
       let held;
       Socket.prototype.write = function (chunk, ...rest) {
@@ -81,8 +48,7 @@ const SEEN = `
           return true;
         }
         return write.call(this, chunk, ...rest);
-      };
-      const frames = () => [...channels.values()][0]?.frames ?? [];`;
+      };`;
 
 const wires: Wire[] = [];
 afterEach(() => {
@@ -611,4 +577,95 @@ describe('poolReruns (ADR-0563 §6)', () => {
       out({ code: result.code, reruns: poolReruns() });`);
     expect(value).toEqual({ code: 'ERR_ISOLATE_HOST_WORKER_LOST', reruns: 0 });
   });
+});
+
+describe('the idle retire line, 256 MiB (README §API: B > 256 MiB ⇒ retired)', () => {
+  const line = 256 * MiB;
+  /** Every frame, retire included, in order. */
+  const order = (wire: Wire): string[] =>
+    wire.frames.map(
+      (f) => `${Object.entries(KIND).find(([, k]) => k === f.kind)?.[0] ?? f.kind}:${f.call}`,
+    );
+
+  it('at that value: an idle read of exactly 256 MiB keeps the worker, one page over retires it', async () => {
+    const wire = osWorker();
+    // Call 1 runs and leaves; idle, one read of exactly the README's line (supplied: the OS's own
+    // drifts by pages between two reads).
+    wire.run(1, 'console.log(1)', 16);
+    await wire.left(1);
+    await wire.supplyExact(line);
+    const at = await wire.sample();
+    // Back to the OS's own: call 2 runs and leaves. Its frames come after any retire that read sent.
+    await wire.supply(0);
+    wire.run(2, 'console.log(2)', 16);
+    await wire.left(2);
+    // Idle again: one read a page over the line. A call on its way to a retired worker runs there.
+    await wire.supplyExact(line + 4096);
+    const over = await wire.sample();
+    await wire.supply(0);
+    wire.run(3, 'console.log(3)', 16);
+    await wire.left(3);
+    expect({ at, over, order: order(wire) }).toEqual({
+      at: line,
+      over: line + 4096,
+      order: [
+        'output:1',
+        'exit:1',
+        'gone:1',
+        'output:2',
+        'exit:2',
+        'gone:2',
+        'retire:0',
+        'output:3',
+        'exit:3',
+        'gone:3',
+      ],
+    });
+  }, 60_000);
+
+  // On the real reading: call 1 runs and leaves; idle, the worker holds a request still arriving
+  // (JSON whitespace, held as read), which raises its read to `mib` MiB; one watchdog read, then
+  // the request's end: call 2's output comes after any retire that read sent. What follows it is
+  // not the read's: parsing that line leaves garbage, so call 2's end may retire (settle path).
+  // 192 and 384 MiB: between the line and half or twice it, so a line moved to either reds a row
+  // (`pool-faults` reads ~620 MiB, past both). Not reached on a real read: a line moved within
+  // ~70 MiB of 256, and `>` → `>=` — the exact row above only.
+  const idleAt = async (mib: number): Promise<{ read: number | undefined; order: string[] }> => {
+    const wire = osWorker();
+    wire.run(1, 'console.log(1)', 16);
+    await wire.left(1);
+    const os = ((await wire.sample()) ?? 0) / MiB;
+    wire.write('{"type":"run",');
+    writeMiB(wire, Math.max(0, Math.round(mib - os)), ' ');
+    await wire.flushed();
+    const read = await wire.sample();
+    wire.write(`"call":2,"code":"console.log(2)","memoryLimitMb":16,"maxOutputBytes":${MiB}}\n`);
+    await wire.left(2);
+    return { read, order: order(wire) };
+  };
+
+  it('on the real reading: idle under it, the worker stays for the call on its way', async () => {
+    const { read, order } = await idleAt(192);
+    expect(read).toBeLessThan(line);
+    expect(order.slice(0, order.indexOf('output:2') + 1)).toEqual([
+      'output:1',
+      'exit:1',
+      'gone:1',
+      'output:2',
+    ]);
+  }, 60_000);
+
+  it('on the real reading: idle over it, the worker retires', async () => {
+    const { read, order } = await idleAt(384);
+    expect(read).toBeGreaterThan(line);
+    expect(order).toEqual([
+      'output:1',
+      'exit:1',
+      'gone:1',
+      'retire:0',
+      'output:2',
+      'exit:2',
+      'gone:2',
+    ]);
+  }, 60_000);
 });

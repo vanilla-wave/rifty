@@ -14,7 +14,8 @@
  *   --all         every stage, whole input.
  *
  * Static lanes run 4 at a time: none times anything (2026-12-06, 20 cpus: 47 s vs 80 s
- * one at a time). Build and test lanes run one at a time: test:run and test:parity
+ * one at a time). A static stage holds a machine-wide slot (`static-slot.mjs`): K pushes at once
+ * wait for a slot instead of swapping. Build and test lanes run one at a time: test:run and test:parity
  * each take every core they get. A red stage runs to its end, then stops the gate:
  * later stages are listed as not run, never green. A red lane stays red: no rerun.
  */
@@ -24,6 +25,7 @@ import { cpus, loadavg } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { isDocumentationOnlyPath } from './ci-change-scope.mjs';
+import { acquireSlot } from './static-slot.mjs';
 
 /** @typedef {{ name: string, command: string, args?: string[], stage?: string }} Task */
 /** @typedef {{ name: string, stage?: string, code: number, output: string, durationMs: number }} Result */
@@ -96,11 +98,12 @@ function runOne(/** @type {Task} */ task, /** @type {NodeJS.ProcessEnv} */ env) 
  * Run tasks stage by stage (a stage = consecutive tasks with one `stage`), up to
  * `parallel[stage]` of a stage at once (default 1); results in declaration order,
  * `onResult` as each finishes. After a stage with a red, the rest is not run: `notRun`.
+ * `hold[stage]` is taken before the stage's first lane and released after its last.
  * @param {Task[]} tasks
- * @param {{ onResult?: (r: Result) => void, parallel?: Record<string, number> }} [opts]
+ * @param {{ onResult?: (r: Result) => void, parallel?: Record<string, number>, hold?: Record<string, () => Promise<() => void>> }} [opts]
  * @returns {Promise<{ results: Result[], ok: boolean, notRun: string[] }>}
  */
-export async function runChecks(tasks, { onResult, parallel = {} } = {}) {
+export async function runChecks(tasks, { onResult, parallel = {}, hold = {} } = {}) {
   /** @type {Task[][]} */
   const stages = [];
   for (const [i, task] of tasks.entries()) {
@@ -125,7 +128,12 @@ export async function runChecks(tasks, { onResult, parallel = {} } = {}) {
       }
     };
     const width = Math.min(parallel[stage[0].stage ?? ''] ?? 1, stage.length);
-    await Promise.all(Array.from({ length: width }, lane));
+    const release = await hold[stage[0].stage ?? '']?.();
+    try {
+      await Promise.all(Array.from({ length: width }, lane));
+    } finally {
+      release?.();
+    }
     results.push(...out);
   }
   return { results, ok: results.every((r) => r.code === 0), notRun: [] };
@@ -291,6 +299,8 @@ export const STAGES = {
     'check:zlib-wasm-drift',
     'check:node-encoding-drift',
     'check:node-blob-drift',
+    'check:node-url-drift',
+    'check:ada-wasm-drift', // ADR-0590: no toolchain; `ada-wasm:rebuild` reproduces the bytes
     'check:node-streams-drift',
     'check:node-events-drift',
     'check:node-primordials-drift',
@@ -369,22 +379,37 @@ async function main() {
       'pre-push': { type: 'boolean' },
     },
   });
+  // pre-push: the tree the lanes judge must be the pushed HEAD, checked again once the slot is
+  // taken (a wait can last minutes while the session commits on).
+  let judge = (/** @type {string} */ _when) => {};
   if (flags['pre-push']) {
-    const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' }).trim();
-    const dirty = execFileSync('git', ['status', '--porcelain'], { cwd, encoding: 'utf8' });
     const refs = pushedRefs(readFileSync(0, 'utf8'), positionals[0] ?? 'origin', cwd);
-    const { run, refusal } = prePushVerdict(refs, head, dirty);
-    if (refusal !== null) {
-      console.log(`✗ pre-push: the static stage cannot judge this push: ${refusal}`);
-      process.exit(1);
-    }
-    if (!run) process.exit(0); // deletes, or commits the remote already has
+    judge = (when) => {
+      const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' }).trim();
+      const dirty = execFileSync('git', ['status', '--porcelain'], { cwd, encoding: 'utf8' });
+      const { run, refusal } = prePushVerdict(refs, head, dirty);
+      if (refusal !== null) {
+        console.log(`✗ pre-push: the static stage cannot judge this push${when}: ${refusal}`);
+        process.exit(1);
+      }
+      if (!run) process.exit(0); // deletes, or commits the remote already has
+    };
+    judge('');
   }
   const base = flags.full ? mergeBase(cwd) : null;
   const { tasks, scope } = planTasks(flags, flags.full ? workingTreePaths(cwd, base) : null, base);
   console.log(`pr:check — ${tasks.length} checks: ${scope}; ${hostLoad()}\n`);
   const { results, ok, notRun } = await runChecks(tasks, {
     parallel: PARALLEL,
+    hold: {
+      static: async () => {
+        // Test fixtures only: their pushes must not queue with (or block) this machine's real ones.
+        const prefix = process.env.RIFTY_PR_CHECK_SLOT_PREFIX;
+        const { release } = await acquireSlot(prefix ? { prefix } : {});
+        judge(' (checked again after taking a stage slot)');
+        return release;
+      },
+    },
     onResult: (r) => {
       console.log(`  ${r.code === 0 ? '✓' : '✗'} ${r.name} (${(r.durationMs / 1000).toFixed(1)}s)`);
     },

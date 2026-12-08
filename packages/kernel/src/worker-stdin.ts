@@ -1,6 +1,15 @@
 /** One physical child's bounded input pipe; SAB reads and notifications share it. */
 export const WORKER_INPUT_CAPACITY = 64 * 1024;
 
+/**
+ * A writer's bytes copied into the pipe: its `done` runs once they are queued, and it may then reuse
+ * them. Uint8Array's own `slice` (captured): a Buffer's `slice` is a view, as in Node.
+ */
+const typedSlice = Uint8Array.prototype.slice;
+const reflectApply = Reflect.apply;
+const copyOf = (bytes: Uint8Array, start: number, end: number): Uint8Array =>
+  reflectApply(typedSlice, bytes, [start, end]) as Uint8Array;
+
 function inputError(code: 'EBADF' | 'EPIPE'): Error & { code: string } {
   return Object.assign(new Error(`worker stdin: ${code}`), { code });
 }
@@ -80,7 +89,7 @@ export class WorkerInput {
       writer.bytes.length - writer.offset,
     );
     if (length > 0) {
-      this.#chunks.push(writer.bytes.slice(writer.offset, writer.offset + length));
+      this.#chunks.push(copyOf(writer.bytes, writer.offset, writer.offset + length));
       writer.offset += length;
       this.#size += length;
     }
@@ -94,7 +103,7 @@ export class WorkerInput {
     const chunk = this.#chunks[0];
     if (!chunk) return new Uint8Array();
     const count = Math.min(length, chunk.length - this.#offset);
-    const bytes = chunk.slice(this.#offset, this.#offset + count);
+    const bytes = new Uint8Array(chunk.subarray(this.#offset, this.#offset + count));
     this.#offset += count;
     this.#size -= count;
     if (this.#offset === chunk.length) {

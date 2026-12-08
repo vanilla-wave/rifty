@@ -3,6 +3,8 @@
  * throws escape the `write()`/`uncork()` call (stream not destroyed); `_final`
  * (and `_flush`, run from Transform's `_final`) is caught and destroys the
  * stream with it (`'error'`, `'close'`, then the `end()` callback); `_read` destroys.
+ * Every row is read by the one closing timer (all it reads is tick-bound): no
+ * per-row timer whose order against it would be the claim.
  */
 import type { ParityCase } from '../../src/types.ts';
 
@@ -22,7 +24,7 @@ function run(name, make, act) {
   } catch (e) {
     l.push('sync throw ' + e2s(e));
   }
-  setTimeout(() => lines.push(name + ' => ' + l.join(',') + ' destroyed=' + (s && s.destroyed)), 30);
+  lines.push(() => name + ' => ' + l.join(',') + ' destroyed=' + (s && s.destroyed));
 }
 const boom = () => { throw new Error('boom'); };
 for (const C of [Writable, Duplex]) {
@@ -42,7 +44,7 @@ class TF extends Transform { _transform(c, e, cb) { cb(null, c); } _flush() { th
 run('Transform subclass _flush throws', () => new TF(), (s, l) => { s.on('data', () => {}); s.end('x', (e) => l.push('endcb ' + e2s(e))); });
 run('Readable _read throws', () => new Readable({ read: boom }), (s) => s.on('data', () => {}));
 run('Duplex _read throws', () => new Duplex({ read: boom, write(c, e, cb) { cb(); } }), (s) => s.on('data', () => {}));
-setTimeout(() => { for (const x of lines) console.log(x); }, 80);
+setTimeout(() => { for (const x of lines) console.log(x()); }, 80);
 `,
 };
 

@@ -10,18 +10,18 @@ implemented (throws `NotImplementedError` or `TypeError`).
 
 | Feature | Status | Notes |
 |---|---|---|
-| `Buffer.from(string, encoding?)` | ✅ | utf8 default; honors hex/base64/base64url/ascii/latin1/utf16le |
-| `Buffer.from(Uint8Array | array)` | ✅ | Copies input bytes, matching Node |
+| `Buffer.from(string, encoding?)` | ⚠️ | utf8 default; honors hex/base64/base64url/ascii/latin1/utf16le; unpooled — its own `ArrayBuffer` at offset 0 (Node: a pool slice when small; `backlog/runtime-js/buffer-alloc-unsafe-pool`) |
+| `Buffer.from(Uint8Array | array)`, `Buffer.from(object)` | ⚠️ | Unpooled — its own `ArrayBuffer` at offset 0 (Node: a pool slice when small; `backlog/runtime-js/buffer-alloc-unsafe-pool`); otherwise Node's `Buffer.from` step for step: copies a view or array-like (`ToUint8` per element), a `{ type: 'Buffer', data }` record, a `valueOf()` string/object, a `Symbol.toPrimitive` string; anything else `ERR_INVALID_ARG_TYPE` with Node's message (a null-prototype value's `Received` differs: `backlog/runtime-js/inspect-null-prototype-prefix`). Parity `buffer/legacy-constructor` |
 | `Buffer.from(ArrayBuffer | SharedArrayBuffer, byteOffset?, length?)` | ✅ | Aliases the supplied store (ADR-0350); omitted `length` tracks resizable/growable stores, explicit `length` is fixed; coercion/bounds, detach, WASM growth, and cross-realm stores are tested |
-| `new Buffer(string, encoding?)`, `Buffer(x)` (deprecated, DEP0005) | ⚠️ | Silent: the string is taken as a length — `new Buffer('x')` is 0 bytes (Node `x`), `new Buffer('5')` 5 zero bytes (Node `5`); `Buffer(x)` without `new` throws a `TypeError`; `new Buffer(array)` is Node's. Reach: archiver 5's `append(string)` (`archiver-utils` 2.1.0), so exceljs's streaming `WorkbookWriter` writes its XML parts empty, exit 0 — `backlog/runtime-js/buffer-legacy-constructor` |
-| `Buffer.alloc(size, fill?, encoding?)` | ⚠️ | Tiles encoded fill bytes; honors `encoding` for string fill. A negative `size` throws V8's `RangeError: Invalid typed array length` without `code` (Node `ERR_OUT_OF_RANGE`): `backlog/runtime-js/buffer-alloc-events-once-arg-errors` |
-| `Buffer.allocUnsafe(size)` | ✅ | Alias of `Buffer.alloc` semantics (no init guarantee deferred) |
-| `Buffer.concat(list, totalLength?)` | ✅ | |
+| `new Buffer(…)`, `Buffer(…)` (deprecated, DEP0005) | ⚠️ | Node's: a plain function, `new` or not — a number is `Buffer.alloc`, the rest `Buffer.from` (both read per call); `Buffer.prototype`, `instanceof`, statics, `Buffer[Symbol.species]` (`FastBuffer`), `class X extends Buffer` (its `new` gives a plain Buffer) as Node; own `Symbol.hasInstance` (not Node's) for duplicated bundle copies. DEP0005 is never emitted — no stderr line, no `'warning'` event, `--throw-deprecation` does not exit (Node: once per process for a caller outside `node_modules`; the manager's 2026-12-06 extension of ADR-0574 §Corrections; pinned `buffer-legacy.test.ts` `declared: no DEP0005 …`; `backlog/runtime-js/node-modules-caller-detection`). Parity `buffer/legacy-constructor*`, `packages/isolate-host/tests/buffer-legacy.test.ts`, browser `buffer-*` node-file rows |
+| `Buffer.alloc(size, fill?, encoding?)` | ✅ | Tiles encoded fill bytes; honors `encoding` for string fill; `size` validated as Node (`ERR_INVALID_ARG_TYPE`, `ERR_OUT_OF_RANGE` with Node's message) |
+| `Buffer.allocUnsafe(size)` | ⚠️ | Zero-filled, unpooled (`backlog/runtime-js/buffer-alloc-unsafe-pool`); `size` not validated (`allocUnsafe(undefined)` is empty, Node `ERR_INVALID_ARG_TYPE`): `backlog/runtime-js/buffer-alloc-events-once-arg-errors` |
+| `Buffer.concat(list, totalLength?)` | ⚠️ | Unpooled — its own `ArrayBuffer` at offset 0 (Node: a pool slice when small; `backlog/runtime-js/buffer-alloc-unsafe-pool`) |
 | `Buffer.byteLength(string, encoding?)` | ✅ | |
 | `Buffer.isBuffer(v)` | ✅ | Symbol-tag based |
 | `Buffer.compare(a, b)` (static) | ✅ | |
 | `buf.toString(encoding?, start?, end?)` | ✅ | utf8/utf16le/ascii/latin1/hex/base64/base64url |
-| `buf.slice(start?, end?)` | ⚠️ | Returns a copy, not a view (Node: `subarray`): a write through the slice does not reach the parent, silently — `backlog/runtime-js/buffer-slice-is-a-copy` |
+| `buf.slice(start?, end?)` | ✅ | `this.subarray(start, end)`, as Node: a view (writes reach both ways), Node's offset coercion; `Uint8Array.prototype.slice.call(buf)` copies. Parity `buffer/slice-view` |
 | `buf.equals(other)` | ✅ | |
 | `buf.write(s, offset?, length?, encoding?)` | ✅ | Honors `length` truncation (whole utf8 sequences / utf16 units, as Node) and `encoding`; flexible overloads |
 | `buf.compare(other, ...)` (instance) | ✅ | |
@@ -38,13 +38,13 @@ implemented (throws `NotImplementedError` or `TypeError`).
 | `buf.readBig{U}Int64{BE,LE}` | ✅ | |
 | `buf.writeBig{U}Int64{BE,LE}` | ✅ | |
 | `buf.toJSON()` | ✅ | `{ type: 'Buffer', data: [...] }` round-trip |
-| `Buffer.copyBytesFrom(view, offset?, length?)` | ✅ | Explicit byte-window copy (elements) of a TypedArray |
+| `Buffer.copyBytesFrom(view, offset?, length?)` | ⚠️ | Explicit byte-window copy (elements) of a TypedArray; unpooled — its own `ArrayBuffer` at offset 0 (Node: a pool slice when small; `backlog/runtime-js/buffer-alloc-unsafe-pool`) |
 | `buf.readFloat{BE,LE}` / `buf.writeFloat{BE,LE}` | ✅ | |
 | `buf.readDouble{BE,LE}` / `buf.writeDouble{BE,LE}` | ✅ | |
 | `buf.swap16/32/64` | ✅ | |
-| `buf.subarray(start?, end?)` | ✅ | Returns a `Buffer` via `Symbol.species` (ADR-0030) |
+| `buf.subarray(start?, end?)` | ✅ | Node's own: a fixed-length `FastBuffer` view (also over a resizable store) |
 | `buf.copyWithin(...)` | ✅ | Inherited from `Uint8Array`; operates on the Buffer in place |
-| `Buffer.poolSize`, `Buffer.constants` | ❌ | Pending: `require('buffer').constants` is `undefined` — tar@8's `extractSync` throws a `TypeError` reading it (`backlog/runtime-js/buffer-pending-statics`) |
+| `Buffer.poolSize`, `Buffer.constants` | ⚠️ | `Buffer.poolSize` is `8192`, as Node; rifty has no pool (`backlog/runtime-js/buffer-alloc-unsafe-pool`): a small `fs.readFileSync` result too is its own `ArrayBuffer` at offset 0 (Node: a pool slice) — pdf-lib 1.17.1 `embedJpg` of a second small file embeds here and is refused by Node (isolate library probe 2026-12-07). Pending: `require('buffer').constants` is `undefined` — tar@8's `extractSync` throws a `TypeError` reading it (`backlog/runtime-js/buffer-pending-statics`) |
 | `Buffer.transcode(buffer, fromEnc, toEnc)` | ❌ | Pending |
 | `kStringMaxLength` / `kMaxLength` | ❌ | Pending |
 | `node:buffer` `Blob` / `File` / `atob` / `btoa` | ✅ | Browser-native re-exports |

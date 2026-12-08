@@ -8,9 +8,9 @@
  * tried with a fixed addon): bump the pin, delete
  * `backlog/distribution/isolate-host-unhandled-rejection-lost-to-gc`.
  */
-import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
+import { nodeRun } from './support.ts';
 
 const RUNS = 200;
 const REJECT = "Promise.resolve().then(() => { throw new Error('x'); })";
@@ -46,12 +46,9 @@ async function arm(code) {
   console.log(JSON.stringify(arms));
 })();`;
 
-it('isolated-vm#589: a GC before the task epilogue loses an unheld rejection’s report', () => {
-  const r = spawnSync(process.execPath, ['--expose-gc', '-e', PROBE], {
+it('isolated-vm#589: a GC before the task epilogue loses an unheld rejection’s report', async () => {
+  const r = await nodeRun(['--expose-gc', '-e', PROBE], {
     cwd: fileURLToPath(new URL('..', import.meta.url)),
-    encoding: 'utf8',
-    // A hung addon fails here instead of blocking the worker past vitest's own timeout.
-    timeout: 30_000,
   });
   expect(r.stderr).toBe('');
   expect(r.status).toBe(0);

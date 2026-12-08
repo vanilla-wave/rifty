@@ -378,7 +378,10 @@ describe('@riftydev/workbench extraction boundary', () => {
     // ratcheted playground project authority.
     // ADR-0543: dependency snapshot projection selects the target runtime tier.
     // 176 → 175 (ADR-0135 correction 2026-11-17): stamp-miss restore's dev-boot predicate removed.
-    expect(packageProductionFiles).toHaveLength(175);
+    // 175 → 176 (ADR-0586 §Presets): first-install lockfile root check, shared by define and owner admission.
+    // 176 → 177 (PR #651): one byte-exact base64 helper replaces three copies in glue.
+    // 177 → 178: glue/brotli-in-turns.ts, the producer's Brotli in steps with a turn between.
+    expect(packageProductionFiles).toHaveLength(178);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

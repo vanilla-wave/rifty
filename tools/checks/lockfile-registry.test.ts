@@ -766,22 +766,48 @@ describe('a refusal carries no bytes of the scanned content (public CI logs, ADR
   });
 });
 
-describe('the repository tree', () => {
-  it('passes with no exemption: corpus seeds on npmjs, recorded evidence redacted (ADR-0583)', () => {
-    const { violations, carriers } = checkLockfileRegistry(process.cwd(), repoPaths());
-    expect(violations).toEqual([]);
-    expect(carriers).toBeGreaterThan(0);
-  });
-
-  it('the CLI names the carrier count on green and carrier, count, host on red', () => {
+// The repository tree itself is `check:lockfile-registry` in `pr:check`'s static stage, which
+// runs on every event and which `CI gate` requires (ADR-0583); a row here would scan it again.
+describe('the CLI', () => {
+  it('names the carrier count on green and carrier, count, host on red', () => {
     const run = (cwd: string) =>
       spawnSync(process.execPath, [join(process.cwd(), 'tools/checks/lockfile-registry.mjs')], {
         cwd,
         encoding: 'utf8',
       });
-    const green = run(process.cwd());
-    expect(green.status).toBe(0);
-    expect(green.stdout).toMatch(/\d+ lock carrier\(s\) scanned/u);
+    const clean = mkdtempSync(join(tmpdir(), 'lockfile-registry-green-'));
+    try {
+      execFileSync('git', ['init', '-q'], { cwd: clean });
+      writeFileSync(join(clean, 'package-lock.json'), packageLock(NPM));
+      execFileSync('git', ['add', '.'], { cwd: clean });
+      mkdirSync(join(clean, 'sub'));
+      writeFileSync(join(clean, 'sub', 'README.md'), 'no lock here\n');
+      execFileSync('git', ['add', '.'], { cwd: clean });
+      // From a subdirectory too: the whole repository, not the subtree.
+      for (const cwd of [clean, join(clean, 'sub')]) {
+        const green = run(cwd);
+        expect(green.status).toBe(0);
+        expect(green.stdout).toBe('✓ lockfile-registry: 1 lock carrier(s) scanned\n');
+      }
+    } finally {
+      rmSync(clean, { recursive: true, force: true });
+    }
+
+    // A scan that read no lock is red, not a vacuous green.
+    const empty = mkdtempSync(join(tmpdir(), 'lockfile-registry-empty-'));
+    try {
+      execFileSync('git', ['init', '-q'], { cwd: empty });
+      writeFileSync(join(empty, 'README.md'), 'no lock here\n');
+      execFileSync('git', ['add', '.'], { cwd: empty });
+      const none = run(empty);
+      expect(none.status).toBe(1);
+      expect(none.stdout).toBe('');
+      expect(none.stderr).toBe(
+        '✗ lockfile-registry: 0 lock carrier(s) scanned of 1 tracked path(s) — a scan that read no lock proves nothing\n',
+      );
+    } finally {
+      rmSync(empty, { recursive: true, force: true });
+    }
 
     // Tracked only (staged counts): an untracked lock is ignored, the same answer as CI.
     execFileSync('git', ['init', '-q'], { cwd: root });

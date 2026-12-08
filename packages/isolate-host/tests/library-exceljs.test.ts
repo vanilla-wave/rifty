@@ -3,8 +3,8 @@
  * Acceptance 4): its installed closure laid out as `/workspace/node_modules` in the state
  * and in the oracle's temp dir — the same files — each fixture run as `node <file> <out>`
  * on both sides. The modules that load `node:zlib` load as in Node; the streaming writer
- * deflates with Node's zlib (ADR-0573) and its string parts are stored empty (pinned below); the CSV writer gives Node's bytes; the main entry
- * writes Node's xlsx (PR #440).
+ * deflates with Node's zlib (ADR-0573), its entries Node's; the CSV writer gives Node's bytes; the main entry
+ * writes Node's xlsx (PR #440); `worksheet.protect` (SHA-512) writes the protection Node writes.
  */
 import { readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -31,7 +31,9 @@ interface ZipEntry {
   async(type: 'nodebuffer'): Promise<Buffer>;
 }
 // exceljs's own JSZip: the reader the library writes with, in real Node.
-const JSZip = createRequire(join(here, '../node_modules/exceljs/package.json'))('jszip') as {
+const JSZip = createRequire(realpathSync(join(here, '../node_modules/exceljs/package.json')))(
+  'jszip',
+) as {
   loadAsync(data: Uint8Array): Promise<{ readonly files: Readonly<Record<string, ZipEntry>> }>;
 };
 /** Part name → text (XML, `docProps/core.xml` timestamps masked) or base64 (binary). */
@@ -51,6 +53,10 @@ async function xlsxParts(bytes: Uint8Array): Promise<Record<string, string>> {
   }
   return out;
 }
+// exceljs's own password hash, run by this (real) Node.
+const Encryptor = createRequire(join(here, '../node_modules/exceljs/package.json'))(
+  'exceljs/lib/utils/encryptor',
+) as { convertPasswordToHash(pw: string, alg: string, salt: string, spin: number): string };
 const withFixture = (gen: string): Map<string, Uint8Array> =>
   new Map(closure)
     .set(gen, readFileSync(join(here, 'fixtures/xlsx', gen)))
@@ -155,10 +161,9 @@ describe('exceljs 4.4.0 loads node:zlib as in Node (Acceptance 4)', () => {
     },
   );
 
-  // archiver-utils 2.1.0 builds each string part with `new Buffer(string)`, which rifty's Buffer reads
-  // as a length (backlog runtime-js/buffer-legacy-constructor): the parts are empty, the run Node's.
+  // archiver-utils 2.1.0 builds each string part with `new Buffer(string)` (the legacy constructor).
   it(
-    "a streaming write deflates through Node's zlib; its string parts are empty (pinned: runtime-js/buffer-legacy-constructor)",
+    "a streaming write deflates through Node's zlib; its entries are Node's",
     { timeout: 180_000 },
     async () => {
       const files = withFixture('stream-write.cjs');
@@ -184,20 +189,58 @@ describe('exceljs 4.4.0 loads node:zlib as in Node (Acceptance 4)', () => {
         }
         return out;
       };
-      expect(entries(guest.file)).toEqual([
-        'xl/theme/theme1.xml 0',
-        '_rels/.rels 0',
-        'xl/worksheets/sheet1.xml 838',
-        '[Content_Types].xml 0',
-        'docProps/app.xml 0',
-        'docProps/core.xml 0',
-        'xl/styles.xml 0',
-        'xl/_rels/workbook.xml.rels 0',
-        'xl/workbook.xml 0',
-      ]);
-      expect(entries(guest.file), 'the pin is a gap against live Node').not.toEqual(
-        entries(oracle.file),
-      );
+      // Byte equality with the clock frozen: the node:zlib carrier's step 1 (zlib-scenario.test.ts).
+      expect(entries(guest.file)).toEqual(entries(oracle.file));
+    },
+  );
+
+  // `worksheet.protect` hashes the password with SHA-512, `spinCount` rounds over a random salt:
+  // every part equals Node's with `saltValue`/`hashValue` masked, and Node recomputes each
+  // sheet's `hashValue` from the guest's own salt, spin count and password.
+  it(
+    'worksheet.protect: the sandbox writes the protection Node writes',
+    { timeout: 180_000 },
+    async () => {
+      const files = withFixture('protect.cjs');
+      const out = 'out/protected.xlsx';
+      const oracle = inNode(files, 'protect.cjs', out);
+      expect(oracle, oracle.stderr).toMatchObject({
+        exitCode: 0,
+        stdout: `wrote ${out}\n`,
+        stderr: '',
+      });
+      const guest = await inSandbox(files, 'protect.cjs', out);
+      expect({ stdout: guest.stdout, stderr: guest.stderr, exitCode: guest.exitCode }).toEqual({
+        stdout: oracle.stdout,
+        stderr: '',
+        exitCode: 0,
+      });
+      const mask = (parts: Record<string, string>) =>
+        Object.fromEntries(
+          Object.entries(parts).map(([k, v]) => [
+            k,
+            v.replace(/ (saltValue|hashValue)="[^"]*"/g, ' $1="<masked>"'),
+          ]),
+        );
+      const nodeParts = await xlsxParts(oracle.file ?? new Uint8Array());
+      const guestParts = await xlsxParts(guest.file ?? new Uint8Array());
+      expect(mask(guestParts)).toEqual(mask(nodeParts));
+      const sheets = [
+        ['xl/worksheets/sheet1.xml', 's3cret pässwörd ✓', '100000'],
+        ['xl/worksheets/sheet2.xml', 'k', '7'],
+      ] as const;
+      for (const [name, password, spin] of sheets) {
+        const element = /<sheetProtection [^>]*>/.exec(guestParts[name] ?? '')?.[0] ?? '';
+        const attrs = Object.fromEntries(
+          [...element.matchAll(/ (\w+)="([^"]*)"/g)].map((m) => [m[1], m[2]]),
+        );
+        expect(attrs).toMatchObject({ algorithmName: 'SHA-512', spinCount: spin });
+        expect(Buffer.from(attrs.saltValue ?? '', 'base64')).toHaveLength(16);
+        expect(Buffer.from(attrs.hashValue ?? '', 'base64')).toHaveLength(64);
+        expect(attrs.hashValue).toBe(
+          Encryptor.convertPasswordToHash(password, 'SHA512', attrs.saltValue ?? '', Number(spin)),
+        );
+      }
     },
   );
 });

@@ -33,28 +33,31 @@ const work = mkdtempSync(join(tmpdir(), 'isolate-guest-snapshot-'));
 afterAll(() => rmSync(work, { recursive: true, force: true }));
 
 describe('guest FS snapshot — scenario', () => {
-  carrier('steps 1–2: written in one isolate, seen identically in a fresh one (I1, I6)', () => {
-    const [, before, snap] = drive([
-      { op: 'isolate' },
-      // Build and list in the one run of this isolate; the listing is the reference.
-      { op: 'run', code: BUILD_TREE + LIST_TREE },
-      { op: 'snapshot', options: OPTIONS },
-    ]);
-    expect(before?.exitCode).toBe(0);
-    expect(snap?.error).toBeUndefined();
-    // An honest snapshot crosses the ivm boundary as an exact-length buffer.
-    expect(snap).toMatchObject({ type: '[object Uint8Array]', exact: true });
-    const [, restored, after] = drive([
-      { op: 'isolate' },
-      { op: 'restore', bytes: snap?.bytes ?? '', options: OPTIONS },
-      { op: 'run', code: LIST_TREE },
-    ]);
-    expect(restored).toMatchObject({ ok: true });
-    expect(rows(after?.stdout)).toEqual(rows(before?.stdout));
-  });
+  carrier(
+    'steps 1–2: written in one isolate, seen identically in a fresh one (I1, I6)',
+    async () => {
+      const [, before, snap] = await drive([
+        { op: 'isolate' },
+        // Build and list in the one run of this isolate; the listing is the reference.
+        { op: 'run', code: BUILD_TREE + LIST_TREE },
+        { op: 'snapshot', options: OPTIONS },
+      ]);
+      expect(before?.exitCode).toBe(0);
+      expect(snap?.error).toBeUndefined();
+      // An honest snapshot crosses the ivm boundary as an exact-length buffer.
+      expect(snap).toMatchObject({ type: '[object Uint8Array]', exact: true });
+      const [, restored, after] = await drive([
+        { op: 'isolate' },
+        { op: 'restore', bytes: snap?.bytes ?? '', options: OPTIONS },
+        { op: 'run', code: LIST_TREE },
+      ]);
+      expect(restored).toMatchObject({ ok: true });
+      expect(rows(after?.stdout)).toEqual(rows(before?.stdout));
+    },
+  );
 
-  carrier('step 3: isolate ⇄ consumer realm, both directions (I1, I5)', () => {
-    const [, listed, snap] = drive([
+  carrier('step 3: isolate ⇄ consumer realm, both directions (I1, I5)', async () => {
+    const [, listed, snap] = await drive([
       { op: 'isolate' },
       { op: 'run', code: BUILD_TREE + LIST_TREE },
       { op: 'snapshot', options: OPTIONS },
@@ -70,7 +73,7 @@ describe('guest FS snapshot — scenario', () => {
     built.mkdirSync('/workspace/out', { recursive: true });
     built.writeFileSync('/workspace/out/report.pdf', new Uint8Array([37, 80, 68, 70, 0, 255]));
     built.utimes('/workspace/out/report.pdf', 5000, 6000);
-    const [, ok, seen] = drive([
+    const [, ok, seen] = await drive([
       { op: 'isolate' },
       { op: 'restore', bytes: b64(snapshotFs(built, OPTIONS)), options: OPTIONS },
       { op: 'run', code: LIST_TREE },
@@ -79,8 +82,8 @@ describe('guest FS snapshot — scenario', () => {
     expect(withoutMode(rows(seen?.stdout))).toEqual(listFs(built));
   });
 
-  carrier('step 4: refused bytes leave the FS as it was, in both realms (I2, I3)', () => {
-    const [, , snap] = drive([
+  carrier('step 4: refused bytes leave the FS as it was, in both realms (I2, I3)', async () => {
+    const [, , snap] = await drive([
       { op: 'isolate' },
       { op: 'run', code: BUILD_TREE },
       { op: 'snapshot', options: OPTIONS },
@@ -106,9 +109,9 @@ describe('guest FS snapshot — scenario', () => {
       ],
       ['no template', good, { ...OPTIONS, template: null }, 'ERR_FS_SNAPSHOT_TEMPLATE'],
     ];
-    const [, freshListing] = drive([{ op: 'isolate' }, { op: 'run', code: LIST_TREE }]);
+    const [, freshListing] = await drive([{ op: 'isolate' }, { op: 'run', code: LIST_TREE }]);
     for (const [label, bytes, options, code] of cases) {
-      const [, refused, listing] = drive([
+      const [, refused, listing] = await drive([
         { op: 'isolate' },
         { op: 'restore', bytes: b64(bytes), options },
         { op: 'run', code: LIST_TREE },
@@ -126,9 +129,9 @@ describe('guest FS snapshot — scenario', () => {
     }
   });
 
-  carrier('snapshot over maxBytes is refused before the blob is allocated (I4)', () => {
+  carrier('snapshot over maxBytes is refused before the blob is allocated (I4)', async () => {
     // 50 MiB of files under a 96 MiB isolate: a second copy would not fit.
-    const [, built, tooBig, fits] = drive([
+    const [, built, tooBig, fits] = await drive([
       { op: 'isolate', memoryLimit: 96 },
       {
         op: 'run',
@@ -147,7 +150,7 @@ describe('guest FS snapshot — scenario', () => {
 
   carrier(
     'restore that runs out of memory while writing leaves an unusable isolate (I3, I4)',
-    () => {
+    async () => {
       // An honest 40 MB blob of two 20 MiB files under a 64 MiB isolate: the
       // blob fits, a file's copy does not — the failure comes after the write
       // phase began (the old tree is already gone).
@@ -158,7 +161,7 @@ describe('guest FS snapshot — scenario', () => {
       const options = { ...OPTIONS, maxBytes: 1 << 30 };
       const file = join(work, 'two-files.blob');
       writeFileSync(file, snapshotFs(fs, options));
-      const [, refused, ran, snap, again] = drive([
+      const [, refused, ran, snap, again] = await drive([
         { op: 'isolate', memoryLimit: 64 },
         { op: 'restore', file, options },
         { op: 'run', code: LIST_TREE },
@@ -172,7 +175,7 @@ describe('guest FS snapshot — scenario', () => {
     },
   );
 
-  carrier('a tree the format cannot carry cannot be made through rifty fs (I3)', () => {
+  carrier('a tree the format cannot carry cannot be made through rifty fs (I3)', async () => {
     // rifty's fs stores Node's values (ADR-0568 goal: `fs-path.ts` refuses a NUL as Node's
     // nullCheck, `fs-times.ts` keeps or saturates utimes as Node 24.16.0), so no guest run
     // can leave the format an unrepresentable name or time; the codec's own refusal of such
@@ -182,7 +185,7 @@ describe('guest FS snapshot — scenario', () => {
       ['fs.utimesSync("/workspace/f", 1e306, 1e306)', 0],
       ["fs.writeFileSync('/workspace/a\\0b', 'x')", 1],
     ] as const) {
-      const [, ran, snap] = drive([
+      const [, ran, snap] = await drive([
         { op: 'isolate' },
         {
           op: 'run',
@@ -197,7 +200,7 @@ describe('guest FS snapshot — scenario', () => {
 
   carrier(
     'the densest blob within maxBytes restores under 2 × maxBytes of isolate memory (I4)',
-    () => {
+    async () => {
       // Empty directories with short names: the most entries a 32 MiB budget admits.
       const budget = 32 * MiB;
       const options = { template: null, maxBytes: budget };
@@ -217,7 +220,7 @@ describe('guest FS snapshot — scenario', () => {
       for (let i = n - 1000; i < n; i++) fs.rmSync(`/${i.toString(36)}`, { recursive: true });
       const file = join(work, 'dense.blob');
       writeFileSync(file, snapshotFs(fs, options));
-      const [, restored, listed] = drive([
+      const [, restored, listed] = await drive([
         { op: 'isolate', memoryLimit: 2 * 32 + 16 },
         { op: 'restore', file, options },
         { op: 'run', code: "console.log(require('fs').readdirSync('/').length)" },
@@ -230,13 +233,13 @@ describe('guest FS snapshot — scenario', () => {
 
   carrier(
     'a snapshot dense in long two-byte names fits 2 × maxBytes + 16 MiB of isolate memory (I4)',
-    () => {
+    async () => {
       // Empty files with 16 383-unit names of a two-byte character: 390 fill a 64 MiB
       // budget (~32 KB of bytes + 8 per path unit, per entry and per level).
       const options = { ...OPTIONS, maxBytes: 64 * MiB };
       const build = `const fs = require('fs'); const tail = 'ж'.repeat(16_379);
       for (let i = 0; i < 390; i++) fs.writeFileSync('/workspace/' + String(i).padStart(4, '0') + tail, '');`;
-      const [, built, snap] = drive([
+      const [, built, snap] = await drive([
         { op: 'isolate', memoryLimit: 2 * 64 + 16 },
         { op: 'run', code: build },
         { op: 'snapshot', options },
@@ -249,11 +252,11 @@ describe('guest FS snapshot — scenario', () => {
 
   carrier(
     'a snapshot that runs out of isolate memory is a named error; the FS is intact (I4)',
-    () => {
+    async () => {
       // A budget larger than the memory limit allows (the README's sizing broken):
       // a 50 MiB tree fits a 96 MiB isolate, its blob does not.
       const options = { ...OPTIONS, maxBytes: 1 << 30 };
-      const [, built, snap, again] = drive([
+      const [, built, snap, again] = await drive([
         { op: 'isolate', memoryLimit: 96 },
         {
           op: 'run',
@@ -271,10 +274,10 @@ describe('guest FS snapshot — scenario', () => {
     },
   );
 
-  carrier('restore over maxBytes is refused before the blob is read (I4)', () => {
+  carrier('restore over maxBytes is refused before the blob is read (I4)', async () => {
     const file = join(work, 'big.blob');
     writeFileSync(file, Buffer.alloc(60 * MiB, 0x41));
-    const [, refused, listing] = drive([
+    const [, refused, listing] = await drive([
       { op: 'isolate', memoryLimit: 96 },
       { op: 'restore', file, options: { ...OPTIONS, maxBytes: MiB } },
       { op: 'run', code: LIST_TREE },
@@ -283,60 +286,66 @@ describe('guest FS snapshot — scenario', () => {
     expect(listing?.exitCode).toBe(0);
   });
 
-  carrier('restore after restoreLayered is refused: nothing would read what it restored', () => {
-    const T = { mtimeMs: 0, atimeMs: 0, ctimeMs: 0, birthtimeMs: 0 };
-    const pack = packTemplate([
-      { path: '/', dir: true, times: T },
-      { path: '/workspace', dir: true, times: T },
-      { path: '/workspace/t', dir: false, bytes: new TextEncoder().encode('layer'), times: T },
-    ]);
-    const layered = writeLayeredState(new LayeredFsSync(templateIndex(pack)), OPTIONS);
-    const other = createMemoryFs().fsSync;
-    other.writeFileSync('/t', new TextEncoder().encode('plain'));
-    const plain = b64(snapshotFs(other, OPTIONS));
-    const layer = {
-      op: 'restoreLayered',
-      pack: b64(pack),
-      bytes: b64(layered),
-      options: { template: null, maxBytes: 1 << 20 },
-    } as const;
-    const [, , refused, run, , first, second, replaced] = drive([
-      { op: 'isolate' },
-      layer,
-      { op: 'restore', bytes: plain, options: OPTIONS },
-      { op: 'run', code: "console.log(require('fs').readFileSync('/workspace/t', 'utf8'))" },
-      // The other way round the layer is the realm's FS.
-      { op: 'isolate' },
-      { op: 'restore', bytes: plain, options: OPTIONS },
-      layer,
-      { op: 'run', code: "console.log(require('fs').readdirSync('/').join())" },
-    ]);
-    expect(refused?.error).toMatch(/^ERR_FS_SNAPSHOT_NOT_FRESH: /);
-    expect(run).toMatchObject({ stdout: 'layer\n', exitCode: 0 });
-    expect([first, second]).toMatchObject([{ ok: true }, { ok: true }]);
-    expect(replaced).toMatchObject({ stdout: 'workspace\n', exitCode: 0 });
-  });
+  carrier(
+    'restore after restoreLayered is refused: nothing would read what it restored',
+    async () => {
+      const T = { mtimeMs: 0, atimeMs: 0, ctimeMs: 0, birthtimeMs: 0 };
+      const pack = packTemplate([
+        { path: '/', dir: true, times: T },
+        { path: '/workspace', dir: true, times: T },
+        { path: '/workspace/t', dir: false, bytes: new TextEncoder().encode('layer'), times: T },
+      ]);
+      const layered = writeLayeredState(new LayeredFsSync(templateIndex(pack)), OPTIONS);
+      const other = createMemoryFs().fsSync;
+      other.writeFileSync('/t', new TextEncoder().encode('plain'));
+      const plain = b64(snapshotFs(other, OPTIONS));
+      const layer = {
+        op: 'restoreLayered',
+        pack: b64(pack),
+        bytes: b64(layered),
+        options: { template: null, maxBytes: 1 << 20 },
+      } as const;
+      const [, , refused, run, , first, second, replaced] = await drive([
+        { op: 'isolate' },
+        layer,
+        { op: 'restore', bytes: plain, options: OPTIONS },
+        { op: 'run', code: "console.log(require('fs').readFileSync('/workspace/t', 'utf8'))" },
+        // The other way round the layer is the realm's FS.
+        { op: 'isolate' },
+        { op: 'restore', bytes: plain, options: OPTIONS },
+        layer,
+        { op: 'run', code: "console.log(require('fs').readdirSync('/').join())" },
+      ]);
+      expect(refused?.error).toMatch(/^ERR_FS_SNAPSHOT_NOT_FRESH: /);
+      expect(run).toMatchObject({ stdout: 'layer\n', exitCode: 0 });
+      expect([first, second]).toMatchObject([{ ok: true }, { ok: true }]);
+      expect(replaced).toMatchObject({ stdout: 'workspace\n', exitCode: 0 });
+    },
+  );
 
-  carrier('restore during or after guest code is refused; snapshot after it works (I4)', () => {
-    // A valid blob: refused for freshness alone.
-    const valid = b64(snapshotFs(createMemoryFs().fsSync, OPTIONS));
-    const [, , during, settled, after, late] = drive([
-      { op: 'isolate' },
-      { op: 'run', code: `${BUILD_TREE}; setTimeout(() => {}, 300)`, wait: false },
-      { op: 'restore', bytes: valid, options: OPTIONS },
-      { op: 'settle' },
-      { op: 'snapshot', options: OPTIONS },
-      { op: 'restore', bytes: valid, options: OPTIONS },
-    ]);
-    expect(during?.error).toMatch(/^ERR_FS_SNAPSHOT_NOT_FRESH: /);
-    expect(settled?.exitCode).toBe(0);
-    expect(after).toMatchObject({ exact: true });
-    expect(late?.error).toMatch(/^ERR_FS_SNAPSHOT_NOT_FRESH: /);
-  });
+  carrier(
+    'restore during or after guest code is refused; snapshot after it works (I4)',
+    async () => {
+      // A valid blob: refused for freshness alone.
+      const valid = b64(snapshotFs(createMemoryFs().fsSync, OPTIONS));
+      const [, , during, settled, after, late] = await drive([
+        { op: 'isolate' },
+        { op: 'run', code: `${BUILD_TREE}; setTimeout(() => {}, 300)`, wait: false },
+        { op: 'restore', bytes: valid, options: OPTIONS },
+        { op: 'settle' },
+        { op: 'snapshot', options: OPTIONS },
+        { op: 'restore', bytes: valid, options: OPTIONS },
+      ]);
+      expect(during?.error).toMatch(/^ERR_FS_SNAPSHOT_NOT_FRESH: /);
+      expect(settled?.exitCode).toBe(0);
+      expect(after).toMatchObject({ exact: true });
+      expect(late?.error).toMatch(/^ERR_FS_SNAPSHOT_NOT_FRESH: /);
+    },
+  );
 
   carrier(
     'a snapshot from a realm the guest altered is only bytes to the consumer (I3, I4)',
-    () => {
+    async () => {
       // Intrinsics a writer may use, replaced by guest code before the snapshot.
       const poisons = [
         'DataView.prototype.setFloat64 = function () {}',
@@ -347,14 +356,14 @@ describe('guest FS snapshot — scenario', () => {
         'globalThis.Uint8Array = function () { return new Proxy({}, {}) }',
       ];
       // Control: the unaltered realm's snapshot restores.
-      const [, , control] = drive([
+      const [, , control] = await drive([
         { op: 'isolate' },
         { op: 'run', code: BUILD_TREE },
         { op: 'snapshot', options: OPTIONS },
       ]);
       restoreFs(createMemoryFs().fsSync, unb64(control?.bytes), OPTIONS);
       for (const poison of poisons) {
-        const [, ran, snap] = drive([
+        const [, ran, snap] = await drive([
           { op: 'isolate' },
           { op: 'run', code: `${BUILD_TREE}; ${poison}` },
           { op: 'snapshot', options: OPTIONS },

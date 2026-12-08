@@ -135,7 +135,8 @@ function cloneConflict(conflict: ProjectDocumentConflict | null): ProjectDocumen
   return {
     actualVersion: conflict.actualVersion,
     actualEntry: cloneEntry(conflict.actualEntry),
-    actualBytes: conflict.actualBytes?.slice() ?? null,
+    actualBytes:
+      (conflict.actualBytes == null ? undefined : new Uint8Array(conflict.actualBytes)) ?? null,
   };
 }
 
@@ -143,7 +144,8 @@ function conflictFromError(error: FileConflictError): ProjectDocumentConflict {
   return {
     actualVersion: error.actualVersion,
     actualEntry: cloneEntry(error.actualEntry),
-    actualBytes: error.actualBytes?.slice() ?? null,
+    actualBytes:
+      (error.actualBytes == null ? undefined : new Uint8Array(error.actualBytes)) ?? null,
   };
 }
 
@@ -153,7 +155,8 @@ function conflictFromInternal(
   versions: ProjectFileVersionBoundary,
 ): ProjectDocumentConflict | null {
   if (conflict === null) return null;
-  const actualBytes = conflict.remoteBytes?.slice() ?? null;
+  const actualBytes =
+    (conflict.remoteBytes == null ? undefined : new Uint8Array(conflict.remoteBytes)) ?? null;
   const actualVersion =
     conflict.remoteVersion === null ? null : versions.toPublic(conflict.remoteVersion);
   const actualEntry =
@@ -432,7 +435,7 @@ export function createProjectDocumentsController(
           : publicConflict;
       return {
         path: logicalPath,
-        bytes: state.bytes.slice(),
+        bytes: new Uint8Array(state.bytes),
         version: baseVersion === null ? null : options.versions.toPublic(baseVersion),
         dirty: state.dirty,
         closed: state.closed,

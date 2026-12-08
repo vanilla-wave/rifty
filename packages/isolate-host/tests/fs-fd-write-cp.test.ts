@@ -39,7 +39,7 @@ const programs = [
 
 for (const [name, code] of programs)
   it(`${name}: as live node, in runCode and a sandbox`, async () => {
-    const node = nodeEval(code);
+    const node = await nodeEval(code);
     expect(node.code).toBe(0);
     expect(seen(await runCode(code, LONG))).toEqual(clean(node.stdout));
     const sandbox = await createSandbox();
@@ -52,8 +52,8 @@ for (const [name, code] of programs)
   });
 
 it('the fd of a replaced file is ENOENT, its identity stays (declared, beside Node)', async () => {
-  expect(nodeEval(cpReplacedFd).stdout).toBe(cpReplacedFdNode);
-  expect(nodeEval(cpIdentity).stdout).toBe(cpIdentityNode);
+  expect((await nodeEval(cpReplacedFd)).stdout).toBe(cpReplacedFdNode);
+  expect((await nodeEval(cpIdentity)).stdout).toBe(cpIdentityNode);
   expect(seen(await runCode(cpReplacedFd, LONG))).toEqual(clean(cpReplacedFdRifty));
   expect(seen(await runCode(cpIdentity, LONG))).toEqual(clean(cpIdentityRifty));
 });

@@ -67,7 +67,7 @@ type WriteArgs = [
 ];
 
 /**
- * Node's zlib binding over the engine `loadEngine()` makes (`new ZlibEngine(zlibWasmBytes())`) on the
+ * Node's zlib binding over the engine `loadEngine()` makes (`new ZlibEngine(zlibModule)`) on the
  * first operation that needs it (a write, `params`, `reset`, `crc32`) — a load failure throws
  * `ZlibEngineError` there, every time.
  */
@@ -128,7 +128,7 @@ export function createZlibBinding(
       check(result.byteLength >= 8, 'writeResult'); // CHECK_GE(Length(), 2); detached: length 0
       check(typeof writeCallback === 'function', 'writeCallback');
       const dict = ArrayBuffer.isView(dictionary)
-        ? nodeBytes(dictionary).bytes.slice()
+        ? new Uint8Array(nodeBytes(dictionary).bytes)
         : new Uint8Array(0);
       // Node writes the result at the start of the array's ArrayBuffer (`ab->Data()`).
       this.writeResult = new Uint32Array(result.buffer, 0, 2);

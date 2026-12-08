@@ -401,6 +401,18 @@ export async function executeProjectLine(
   }
 }
 
+interface LineInFlight {
+  readonly line: string;
+  out: string;
+  readonly settled: string[];
+}
+let lineInFlight: LineInFlight | null = null;
+
+/** #565 hang snapshot: the `executeProjectLineOutcome` command still running, if any. */
+export function currentLineInFlight(): LineInFlight | null {
+  return lineInFlight === null ? null : { ...lineInFlight, settled: [...lineInFlight.settled] };
+}
+
 export async function executeProjectLineOutcome(line: string): Promise<{
   readonly exitCode: number;
   readonly exit: ProcessExit;
@@ -414,19 +426,28 @@ export async function executeProjectLineOutcome(line: string): Promise<{
   fixture.terminal = terminal;
   let out = '';
   let settlements = 0;
+  const flight: LineInFlight = { line, out: '', settled: [] };
+  lineInFlight = flight;
   const detach = terminal.attach((chunk) => {
     out += chunk;
+    flight.out = out;
   });
   try {
     const run = terminal.run(line);
+    void run.exitCode.then(
+      () => flight.settled.push('exitCode'),
+      () => flight.settled.push('exitCode:rejected'),
+    );
     const exited = run.exited.then((exit) => {
       settlements += 1;
+      flight.settled.push('exited');
       return exit;
     });
     const [exitCode, exit] = await Promise.all([run.exitCode, exited]);
     const closing = run.close();
     const repeatedClose = run.close();
     const closeExit = await closing;
+    flight.settled.push('close');
     await Promise.resolve();
     return Object.freeze({
       exitCode,
@@ -437,6 +458,7 @@ export async function executeProjectLineOutcome(line: string): Promise<{
       out,
     });
   } finally {
+    if (lineInFlight === flight) lineInFlight = null;
     detach();
   }
 }

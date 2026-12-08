@@ -115,6 +115,7 @@ export {
   type KernelSyncApi,
   type KernelSyncBinaryCall,
   type KernelSyncCall,
+  hasSpawnedWorker,
   publishKernelEntryBootstrap,
   publishKernelProcessSpec,
   publishKernelSyncApi,
