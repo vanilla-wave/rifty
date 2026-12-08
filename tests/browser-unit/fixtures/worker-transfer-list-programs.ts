@@ -17,9 +17,14 @@ const fn = { f() {} };
 // [name, value, list, the buffer whose byteLength is reported after the call]
 const listForms = () => {
   const b = buf(), set = buf(), gen = buf(), opt = buf(), dup = buf(), d2 = buf(), whole = buf(), lead = buf(), p = port();
-  const inMessage = port();
+  const inMessage = port(), noIter = buf(), byIndex = buf(), rs = new ReadableStream();
+  const replaced = [byIndex];
+  replaced[Symbol.iterator] = function* () {};
   return [
     ['null', 1, null], ['empty object', 1, {}], ['transfer undefined', 1, { transfer: undefined }],
+    ['transfer null', 1, { transfer: null }], ['iterator not a function', 1, { [Symbol.iterator]: 1, transfer: [noIter] }, noIter],
+    ['an array, its iterator replaced', 1, replaced, byIndex],
+    ['duplicate stream', 1, [rs, rs]], ['stream before invalid', 1, [new ReadableStream(), {}]],
     ['a function', 1, () => {}], ['five', 1, 5], ['a string', 1, 'ab'], ['true', 1, true],
     ['transfer five', 1, { transfer: 5 }],
     ['a Set', 1, new Set([set]), set], ['a generator', 1, (function* () { yield gen; })(), gen],
@@ -75,19 +80,59 @@ w.on('message', (m) => {
   for (const line of m) console.log('thread', line);
   w.postMessage('end');
 });
-w.on('exit', (code) => console.log('exit', code));
+w.on('exit', (code) => {
+  console.log('exit', code);
+  // After 'exit' Node reads neither the value nor the list: every form posts, nothing detaches.
+  for (const line of tryPost((v, l) => w.postMessage(v, l))) console.log('after exit', line);
+});
 `,
       'forms.js': FORMS,
       'thread.js': `const { parentPort, workerData } = require('node:worker_threads');
 const { tryPost } = require('./forms.js');
 if (workerData === 'forms') {
   parentPort.on('message', (m) => {
-    if (m === 'go') parentPort.postMessage(tryPost((v, l) => parentPort.postMessage(v, l)));
+    if (m === 'go') {
+      const lines = tryPost((v, l) => parentPort.postMessage(v, l));
+      try { parentPort.postMessage(1, [parentPort]); lines.push('source port posted'); }
+      catch (e) { lines.push('source port ' + [e.constructor.name, e.name, e.code, JSON.stringify(e.message)].join(' ')); }
+      parentPort.postMessage(lines);
+    }
     else if (m === 'end') parentPort.close();
   });
 }
 `,
     },
     argv: ['main.js'],
+  },
+  {
+    // Pinned, declared: a web stream in the list (both directions, and the constructor's) is a
+    // NotImplementedError after the list's own checks; Node moves it. Compat process.md ❌.
+    name: 'worker-transfer-list-stream',
+    files: {
+      'main.js': `const { Worker } = require('node:worker_threads');
+const entry = require('node:path').join(__dirname, 'thread.js');
+const ts = new TransformStream();
+try { new Worker(entry, { workerData: { ts }, transferList: [ts] }); console.log('ctor constructed'); }
+catch (e) { console.log('ctor', e.name, e.message); }
+const w = new Worker(entry, { workerData: 'post' });
+const rs = new ReadableStream({ start(c) { c.enqueue('chunk'); c.close(); } });
+try { w.postMessage({ rs }, [rs]); console.log('parent posted, locked', rs.locked); }
+catch (e) { console.log('parent', e.name, e.message); w.postMessage('none'); }
+w.on('message', (m) => console.log('parent got', typeof m === 'string' ? m : 'a ' + m.ws.constructor.name));
+w.on('exit', (code) => console.log('exit', code));
+`,
+      'thread.js': `const { parentPort, workerData } = require('node:worker_threads');
+if (workerData === 'post') parentPort.once('message', async (m) => {
+  if (m !== 'none') parentPort.postMessage('thread read ' + (await m.rs.getReader().read()).value);
+  const ws = new WritableStream();
+  try { parentPort.postMessage({ ws }, [ws]); parentPort.postMessage('thread posted'); }
+  catch (e) { parentPort.postMessage('thread ' + e.name + ' ' + e.message); }
+  parentPort.close();
+});
+`,
+    },
+    argv: ['main.js'],
+    nodeStdout:
+      'ctor constructed\nparent posted, locked true\nparent got thread read chunk\nparent got a WritableStream\nparent got thread posted\nexit 0\n',
   },
 ];

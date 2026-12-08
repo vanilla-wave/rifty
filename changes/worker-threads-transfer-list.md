@@ -1,1 +1,1 @@
-- Compat `process.md`: kernel `worker_threads` `postMessage` `transferList` ⚠️ (one residue text), constructor `transferList` option ✅; a port in it ❌ declared ceiling, with its lift condition and the async workaround as their own rows.
+- Compat `process.md`: kernel `worker_threads` `postMessage` `transferList` ⚠️ (one residue text), constructor `transferList` option ✅; a port in it ❌ declared ceiling, with its lift condition and the async workaround as their own rows; a web stream in a list ❌.

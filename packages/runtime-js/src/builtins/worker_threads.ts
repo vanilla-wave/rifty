@@ -359,19 +359,23 @@ export class Worker extends EventEmitter {
   }
 
   postMessage(msg: unknown, transferList?: unknown): void {
+    // Node: after 'exit' the port is gone; neither the value nor the list is read.
+    if (this.launch.kernelBacked && this.exited) return;
     if (this.workerHandle?.kind === 'worker') {
+      const surface = 'worker_threads.Worker.postMessage';
       sendKernelMessage(
         this.workerHandle,
         msg,
-        readPostTransferList(transferList),
-        'worker_threads.Worker.postMessage',
+        readPostTransferList(transferList, surface),
+        surface,
       );
       return;
     }
     if (this.launch.kernelBacked) {
       // Node clones (and moves the list) at the call; the thread starts a task later.
+      const surface = 'worker_threads.Worker.postMessage';
       this.pendingKernelMessages.push(
-        cloneAtCall(msg, readPostTransferList(transferList), 'worker_threads.Worker.postMessage'),
+        cloneAtCall(msg, readPostTransferList(transferList, surface), surface),
       );
       return;
     }
@@ -665,8 +669,9 @@ function readProcessWorkerContext(): WorkerThreadContext | null {
   const launch = bootstrap.launch;
   const ipc = nodeProcessWorkerIpc(proc);
   const parentPort = createWorkerPort((msg, transferList) => {
-    const transfer = readPostTransferList(transferList);
-    if (!sendKernelMessage(ipc, msg, transfer, 'worker_threads.parentPort.postMessage')) {
+    const surface = 'worker_threads.parentPort.postMessage';
+    const transfer = readPostTransferList(transferList, surface, parentPort);
+    if (!sendKernelMessage(ipc, msg, transfer, surface)) {
       throw new NotImplementedError(
         'worker_threads.parentPort.postMessage',
         'kernel worker_threads IPC is closed',
