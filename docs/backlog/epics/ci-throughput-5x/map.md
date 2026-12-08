@@ -115,7 +115,9 @@ In flight (one PR each):
     ≈ 2.5 — `pnpm ci:report` counts them, revisit at 2 a week (ADR-0323 2026-12-07). streams-scenario
     split into 3 files by row family (same 37 ids): after #644 it is 638–751 s on 9V74 vs
     node-file-parity 606–632 s (5 candidates 47934397538…47947592442), so the browser-unit floor
-    moves to node-file-parity, a gain of ≈ 10–145 s there. Est. 7763 ≈ 1005 → ≈ 877 s; last: packed. → I3
+    moves to node-file-parity. After #645 (candidate 47966679294, 15.9 min: lint ends 116 s, packed
+    547 s, last browser-unit (2) with streams 704 s): ≈ 106 s + ≈ 50–120 s → est. ≈ 12.7–13.7 min;
+    next floor: browser-unit's total (≈ 648 s / shard) and no-coi (1). → I3
 
 Next, in order (each its own item when started):
 
