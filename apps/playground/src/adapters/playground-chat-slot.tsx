@@ -1,6 +1,6 @@
-// +chat's slot. The chat is a lazy chunk (ADR-0427) with no latency bound (on the dev server a
-// ~45-module import chain): the click opens the panel at once, `loading` until the chunk arrives,
-// and a chunk that fails to load is named there — never a click answered by nothing.
+// +chat's slot. The chat is a lazy chunk (ADR-0427) with no latency bound (on CI's dev server a
+// ~45-module import chain, 4.9 s): the click opens the panel at once, `loading` until the chunk
+// arrives, and a chunk that fails to load is named there — never a click answered by nothing.
 import { type JSX, Suspense, lazy } from 'solid-js';
 import type { AiChatPanel as LoadedPanel } from '../ai/AiChatPanel.tsx';
 import './playground-chat-slot.css';
