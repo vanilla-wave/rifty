@@ -389,6 +389,36 @@ ${body}
     };
     expect(rules(tree)).toEqual(['retry', 'retry', 'retry', 'retry']);
   });
+
+  it("runner retries other than 0: a lane's Playwright config, a workflow or package.json command", () => {
+    const tree = {
+      'playwright.config.ts': 'export default { retries: process.env.CI ? 2 : 0 };\n',
+      'playwright.prod.config.ts': 'export default {\n  workers: 1,\n  retries: 1,\n};\n',
+      'playwright.no-coi.config.ts': 'export default { retries: 0, workers: 1 };\n',
+      // A fixture lane's own config (tools/ci/fixtures) runs under a test, not as a gate lane.
+      'tools/ci/fixtures/playwright.config.ts': 'export default { retries: 1 };\n',
+      '.github/workflows/ci.yml':
+        '- run: playwright test --retries=1\n- run: playwright test --retries 2 --x\n- run: playwright test --retries=0\n',
+      'package.json': `{ "scripts": { "e2e": "playwright test --retries=3" } }\n`,
+    };
+    expect(scan(tree).map((f) => `${f.rule} ${f.file}:${f.line} ${f.text}`)).toEqual([
+      'retry playwright.config.ts:1 retries: process.env.CI ? 2 : 0',
+      'retry playwright.prod.config.ts:3 retries: 1',
+      'retry .github/workflows/ci.yml:1 --retries=1',
+      'retry .github/workflows/ci.yml:2 --retries 2',
+      'retry package.json:1 --retries=3',
+    ]);
+  });
+
+  it('a lane config turning retries on is red against pins that had none', () => {
+    const lane = (retries: string): Tree => ({
+      ...CLEAN,
+      'playwright.config.ts': `export default {\n  retries: ${retries},\n};\n`,
+    });
+    expect(verdict(lane('0'), lane('1'))).toEqual([
+      'playwright.config.ts:2 new retry: runner retries in a Playwright lane: a flake passes unseen — retries: 1',
+    ]);
+  });
 });
 
 describe('what is not a machine-dependent oracle stays green', () => {

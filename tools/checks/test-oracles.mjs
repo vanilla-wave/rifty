@@ -11,7 +11,9 @@
  *   `expect`/`if … throw` without `// physical: observed <n>, margin <k>× (<ref>)`, k ≥ 2,
  *   checked against the constant bound;
  * - `retry`: a loop re-running a failed attempt, a function re-calling itself after a failure,
- *   `toPass`, a polled callback that acts, a per-test `retry`/`retries`;
+ *   `toPass`, a polled callback that acts, a per-test `retry`/`retries`; and runner-level
+ *   `retries` other than 0 in a lane's Playwright config (repo-root `playwright*.config.*`) or
+ *   `--retries` on a command line (workflows, root `package.json`): a flake passing unseen;
  * - `race`: an any-of outcome list without `// invariant: … parity: <test file>` — reported with
  *   locations, never red: a static enumeration of valid values is the same syntax.
  *
@@ -80,7 +82,39 @@ export function measure(root, paths, readFile) {
     readFile,
     parsed,
   });
-  return { files: files.length, findings: files.flatMap((f) => scanFile(f)) };
+  return {
+    files: files.length,
+    findings: [...files.flatMap((f) => scanFile(f)), ...runnerRetries(paths, readFile)],
+  };
+}
+
+const LANE_CONFIG_RE = /^playwright[^/]*\.config\.[cm]?[jt]s$/;
+const COMMAND_FILE_RE = /^(?:\.github\/workflows\/[^/]+\.ya?ml|package\.json)$/;
+
+/** Runner retries other than 0: `retries: <x>` in a lane config, `--retries <x>` in a command. */
+function runnerRetries(paths, readFile) {
+  const out = [];
+  for (const file of paths) {
+    const re = LANE_CONFIG_RE.test(file)
+      ? /\bretries\s*:\s*([^,}\n]+)/g
+      : COMMAND_FILE_RE.test(file)
+        ? /--retries(?:=|\s+)([^\s"']+)/g
+        : null;
+    const text = re && readFile(file);
+    if (!text) continue;
+    for (const m of text.matchAll(re)) {
+      if (m[1].trim() === '0') continue;
+      out.push({
+        rule: 'retry',
+        file,
+        line: text.slice(0, m.index).split('\n').length,
+        test: '',
+        text: m[0].trim(),
+        detail: 'runner retries in a Playwright lane: a flake passes unseen',
+      });
+    }
+  }
+  return out;
 }
 
 export const keyOf = (f) => `${f.test}${SEP}${f.text}`;

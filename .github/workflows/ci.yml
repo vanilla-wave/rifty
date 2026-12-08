@@ -257,8 +257,7 @@ jobs:
       # → all pass; the heavy lane already proves single-boot-at-a-time is reliable.
       # Local runs keep parallel (beefy machines don't oversubscribe). Re-enabling
       # light parallelism for speed needs the owner to survive concurrent boots.
-      - id: e2e
-        if: matrix.lane == 'heavy' || matrix.lane == 'light'
+      - if: matrix.lane == 'heavy' || matrix.lane == 'light'
         run: node tools/ci/run-shard.mjs e2e-${{ matrix.lane }} ${{ matrix.shard }}/${{ matrix.shardTotal }} pnpm test:e2e:${{ matrix.lane }} --workers=1
       - name: Packed Workbench consumer
         if: matrix.lane == 'packed'
@@ -266,16 +265,7 @@ jobs:
       - name: Packed client bundle budgets
         if: ${{ !cancelled() && matrix.lane == 'packed' }}
         run: pnpm test:client-bundles
-      # Counting week before e2e retries go to 0 (retries unchanged here):
-      # heavy/light (retries 2) and prod (retries 1, e2e-deploy) write a JSON report;
-      # hosted runs retries 0.
-      - name: Count tests that passed only on retry
-        if: ${{ !cancelled() && (steps.e2e.outcome == 'success' || steps.e2e.outcome == 'failure') }}
-        run: >-
-          node tools/checks/e2e-retry-summary.mjs playwright-report/coi-results.json
-          "e2e ${{ matrix.lane }} ${{ matrix.shard }}/${{ matrix.shardTotal }}"
-          >> "$GITHUB_STEP_SUMMARY"
-      - if: ${{ !cancelled() }} # every finished run: the report carries the retry count
+      - if: ${{ !cancelled() }} # every finished run: a red's traces and screenshots
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report-${{ matrix.lane }}${{ matrix.shardTotal && format('-{0}', matrix.shard) || '' }}
@@ -329,13 +319,9 @@ jobs:
         with:
           name: playground-dist
           path: apps/playground/dist
-      - id: prod
-        run: node tools/ci/run-shard.mjs e2e-prod 1/1 pnpm test:e2e:prod --output test-results/prod
+      - run: node tools/ci/run-shard.mjs e2e-prod 1/1 pnpm test:e2e:prod --output test-results/prod
         env:
           RIFTY_PLAYGROUND_PREBUILT: '1'
-      - name: Count tests that passed only on retry
-        if: ${{ !cancelled() && (steps.prod.outcome == 'success' || steps.prod.outcome == 'failure') }}
-        run: node tools/checks/e2e-retry-summary.mjs playwright-report/prod-results.json "e2e prod" >> "$GITHUB_STEP_SUMMARY"
       # Every Playwright lane here runs even when another failed: each reports its test ids. Own
       # --output each: a playwright run clears its outputDir, which would wipe a red lane's traces.
       - name: Hosted HTTPS journey
@@ -381,7 +367,7 @@ jobs:
             }
             console.log(`bench artifact OK: cold median ${cold.median}ms, install=${install.status}, presetBoot[${pb[0].presetId}]=${pb[0].status}${pb[0].median ? ` ${pb[0].median}ms` : ""}`);
           '
-      - if: ${{ !cancelled() }} # every finished run: the report carries the retry count
+      - if: ${{ !cancelled() }} # every finished run: a red's traces and screenshots
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report-deploy

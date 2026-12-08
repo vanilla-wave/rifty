@@ -118,7 +118,7 @@ jobs:
 
   # e2e: the whole lane live (ADR-0586 §Presets, since the lane flipped to `lock`): its
   # `@registry-nightly` tests (resolution is their subject), each preset's `@registry-cold` cold
-  # install, and every lock-seeded test on fresh resolution. Gate's shards and retries, as the
+  # install, and every lock-seeded test on fresh resolution. Gate's shards and retries (0), as the
   # other live lanes. The hosted project's `@registry-cold` rides the heavy shard.
   e2e-chromium:
     runs-on: ubuntu-24.04
@@ -156,9 +156,8 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium
       - run: node tools/ci/run-shard.mjs e2e-${{ matrix.lane }} ${{ matrix.shard }}/${{ matrix.shardTotal }} pnpm test:e2e:${{ matrix.lane }} --workers=1
       # npm-dev-server-node-ws exists only in the hosted lane (dev server over HTTPS, no build).
-      # --retries=0: a drift that passes on a retry is a green job, and flake-sentry files only reds.
       - if: ${{ !cancelled() && matrix.lane == 'heavy' }}
-        run: node tools/ci/run-shard.mjs e2e-hosted-registry-cold 1/1 pnpm exec playwright test --config playwright.hosted.config.ts --project=chromium-hosted --workers=1 --retries=0 --grep @registry-cold --output test-results/hosted
+        run: node tools/ci/run-shard.mjs e2e-hosted-registry-cold 1/1 pnpm exec playwright test --config playwright.hosted.config.ts --project=chromium-hosted --workers=1 --grep @registry-cold --output test-results/hosted
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
