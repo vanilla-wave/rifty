@@ -148,6 +148,26 @@ function judgeDurations(reports, recorded) {
   return notes;
 }
 
+/** A worker's event loop blocked this long sits within ×1.5 of Vitest 3.2's fixed 60 s RPC timer. */
+export const LOOP_GAP_NOTICE_SECONDS = 40;
+
+/**
+ * Vitest files whose worker's event loop stood still over LOOP_GAP_NOTICE_SECONDS (report
+ * `loopGaps`, tools/ci/vitest-loop-gap.ts), with the shard's CPU: notices, never red. Past 60 s
+ * Vitest itself fails the run with `Timeout calling "onTaskUpdate"` and names no file (trap
+ * vitest-worker-blocked-60s); this names it before then.
+ */
+export function loopGapNotes(reports) {
+  return reports.flatMap((r) =>
+    Object.entries(r.loopGaps ?? {})
+      .filter(([, s]) => s > LOOP_GAP_NOTICE_SECONDS)
+      .map(
+        ([u, s]) =>
+          `${r.lane} ${r.shard}/${r.total}: ${u} blocked its worker's event loop ${s} s (CPU ${r.cpu || 'unknown'}); Vitest's worker RPC fails the run at 60 s (trap vitest-worker-blocked-60s)`,
+      ),
+  );
+}
+
 /**
  * Jobs a `merge_group` run must have concluded for its proof of a push to main (ci-change-scope.mjs
  * `queueProof`): `light` success; `skipped` skipped; `heavy` all success, or all skipped (a
@@ -290,7 +310,7 @@ function main() {
     proof,
     testIds,
   });
-  for (const note of durationNotes(testIds, readRecord))
+  for (const note of [...loopGapNotes(testIds), ...durationNotes(testIds, readRecord)])
     process.stdout.write(`::notice::${note}\n`);
   for (const error of errors) process.stdout.write(`::error::${error}\n`);
   if (errors.length > 0) process.exit(1);

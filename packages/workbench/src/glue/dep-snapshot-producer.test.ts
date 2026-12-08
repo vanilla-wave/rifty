@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
+import { compress } from 'brotli-compress';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as workbench from '../index.ts';
 import { decodeDepSnapshotTar } from './dep-snapshot-tar.ts';
@@ -153,6 +154,8 @@ describe('public caller-pinned dependency snapshot producer', () => {
     expect(br.snapshotId).toBe(gzip.snapshotId);
     expect(br.installArtifactIdentity).toBe(gzip.installArtifactIdentity);
     expect(br.archive).toEqual(repeated.archive);
+    // The archive is the encoder's one-shot q11 bytes (ADR-0546), though produced in turns.
+    expect(br.archive).toEqual(await compress(gunzipSync(gzip.archive), { quality: 11 }));
     expect(Object.isFrozen(br)).toBe(true);
   });
   it('rejects unsupported encoding before registry acquisition', async () => {

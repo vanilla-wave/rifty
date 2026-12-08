@@ -1,0 +1,8 @@
+{
+  "name": "direct-esbuild",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "esbuild": "0.28.0"
+  }
+}

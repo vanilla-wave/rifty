@@ -1,11 +1,12 @@
 /**
  * ADR-0586: a slow registry fails lane start as a named LaneStartError within
  * LANE_START_BUDGET_MS, so every lock-capable lane's webServer must wait longer
- * than that budget — else the same outage reads as "webServer timed out".
+ * than that budget — else the same outage reads as "webServer timed out". Every gate lane is
+ * `lock` (#654).
  */
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { LANE_START_BUDGET_MS, REPO_ROOT } from './registry-mode.ts';
 
 /** Serves no `/npm-registry` route: the landing site is its own static app. */
@@ -40,4 +41,39 @@ describe('lock-capable Playwright lanes', () => {
       ).toBeGreaterThan(LANE_START_BUDGET_MS);
     }
   });
+
+  // Gate lanes install from committed locks (#654: the e2e lane was `live`, a spec resolved fresh).
+  // The config's mode shows only when no env names one (`??=`); this worker's is the vitest lane's `live`.
+  // The runtime tier its guests run in, declared in the config: the tier its rifty locks are written in.
+  const TIER: Record<string, string> = {
+    'playwright.browser-unit.config.ts': 'coi',
+    'playwright.config.ts': 'coi',
+    'playwright.hosted.config.ts': 'coi',
+    'playwright.no-coi.config.ts': 'no-coi',
+    'playwright.prod.config.ts': 'coi',
+  };
+  it.each(configs)(
+    '%s: a gate lane installs from committed locks (`lock`) of its tier',
+    async (file) => {
+      const saved = { mode: process.env.RIFTY_REGISTRY, tier: process.env.RIFTY_LANE_TIER };
+      Reflect.deleteProperty(process.env, 'RIFTY_REGISTRY');
+      Reflect.deleteProperty(process.env, 'RIFTY_LANE_TIER');
+      vi.resetModules();
+      try {
+        await import(join(REPO_ROOT, file));
+        expect([process.env.RIFTY_REGISTRY, process.env.RIFTY_LANE_TIER]).toEqual([
+          'lock',
+          TIER[file],
+        ]);
+      } finally {
+        for (const [key, value] of [
+          ['RIFTY_REGISTRY', saved.mode],
+          ['RIFTY_LANE_TIER', saved.tier],
+        ] as const) {
+          if (value === undefined) Reflect.deleteProperty(process.env, key);
+          else process.env[key] = value;
+        }
+      }
+    },
+  );
 });

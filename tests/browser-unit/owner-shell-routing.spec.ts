@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { registryLock } from '../registry-locks/locks.ts';
 import { bootOwner, execLine, gotoHarness, readOwnerFile, writeOwnerFile } from './fixtures.ts';
 
 /**
@@ -155,6 +156,10 @@ test('terminal nested npm install gives child exact package-tree ancestry', asyn
     ].join('\n'),
   );
 
+  // Lock mode (ADR-0586): the nested install replays a committed lock (no packument read);
+  // resolution is not the subject, the tree's ancestry is.
+  const lock = registryLock('bu-esbuild-direct');
+  if (lock !== undefined) await writeOwnerFile(page, '/scratch/sub/package-lock.json', lock);
   const installed = await execLine(page, 'cd sub && npm install');
 
   expect(installed.exit, installed.out).toBe(0);

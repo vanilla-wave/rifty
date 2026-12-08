@@ -117,6 +117,8 @@ export function packTemplate(entries: readonly PackEntry[]): Uint8Array {
   let longest = 0;
   let slack = STATE_HEAD + 4;
   const trees = new Map<string, { n: number; cost: number }>();
+  // One parent string per entry: a long path is hashed once, not at each lookup.
+  const ups = entries.map((e) => parentOf(e.path));
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i] as PackEntry;
     const size = e.bytes?.byteLength ?? 0;
@@ -129,10 +131,11 @@ export function packTemplate(entries: readonly PackEntry[]): Uint8Array {
     own.cost += ownCost(e.path, e.dir ? null : size);
     trees.set(e.path, own);
     if (e.path === '/') continue;
-    const up = trees.get(parentOf(e.path)) ?? { n: 0, cost: 0 };
+    const parent = ups[i] as string;
+    const up = trees.get(parent) ?? { n: 0, cost: 0 };
     up.n += own.n;
     up.cost += own.cost;
-    trees.set(parentOf(e.path), up);
+    trees.set(parent, up);
   }
   const out = new Uint8Array(records + data);
   const view = new DataView(out.buffer);
@@ -143,11 +146,21 @@ export function packTemplate(entries: readonly PackEntry[]): Uint8Array {
   view.setFloat64(24, slack, true);
   let o = PACK_HEAD;
   let at = 0;
-  for (const e of entries) {
+  // Where each written path's units start: a child's copies its parent's, then adds its name.
+  const written = new Map<string, number>();
+  for (const [n, e] of entries.entries()) {
     out[o++] = e.dir ? DIR : FILE;
     view.setUint32(o, e.path.length, true);
     o += 4;
-    for (let i = 0; i < e.path.length; i++, o += 2) view.setUint16(o, e.path.charCodeAt(i), true);
+    const parent = ups[n] as string;
+    const from = written.get(parent);
+    let i = 0;
+    if (from !== undefined && e.path !== '/' && e.path.startsWith(parent)) {
+      out.copyWithin(o, from, from + 2 * parent.length);
+      i = parent.length;
+    }
+    written.set(e.path, o);
+    for (o += 2 * i; i < e.path.length; i++, o += 2) view.setUint16(o, e.path.charCodeAt(i), true);
     for (const t of times4(e.times)) {
       view.setFloat64(o, t, true);
       o += 8;

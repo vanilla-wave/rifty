@@ -385,6 +385,8 @@ const crypto = {
   },
 };
 define('crypto', crypto);
+/** The shim's own `randomUUID`, whatever the guest does to `crypto` (Node's `internal/crypto/random`). */
+export const guestRandomUUID = (): string => crypto.randomUUID();
 
 /**
  * Node globals this host does not provide (ADR-0557 §5, closed list). Installed
@@ -392,8 +394,6 @@ define('crypto', crypto);
  * them absent — and before guest code, which then gets a loud, named throw.
  */
 export const CEILING_GLOBALS = [
-  'URL',
-  'URLSearchParams',
   'structuredClone',
   'ReadableStream',
   'WritableStream',

@@ -2,7 +2,11 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { type Plugin, build } from 'vite';
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
+import {
+  killTypeChecks,
+  typeCheckInChild,
+} from '../../../tests/integration/typescript-diagnostics.mjs';
 import { QUICKSTART_SNIPPET, snippetText } from './public-snippets';
 
 interface BuildArtifact {
@@ -45,7 +49,12 @@ function snippetPlugin(): Plugin {
 }
 
 describe('landing public snippets', () => {
-  test('type-check against the current public SDK contract', () => {
+  afterEach(killTypeChecks);
+
+  // physical: in-process ≤ 8.2 s on EPYC 7763 (CI 2026-12-05/07, two scans: 38, 14 jobs), the
+  // child adds ≈ 10 % (locally 4.5 → 4.8 s): ≈ 9.0 s, margin 2.2×. In a child process
+  // (typescript-diagnostics.mjs), so this bound can fire.
+  test('type-check against the current public SDK contract', async () => {
     const options: ts.CompilerOptions = {
       target: ts.ScriptTarget.ES2022,
       module: ts.ModuleKind.ESNext,
@@ -60,31 +69,16 @@ describe('landing public snippets', () => {
         '@riftydev/sdk': ['packages/rifty/src/index.ts'],
       },
     };
-    const host = ts.createCompilerHost(options);
-    const readFile = host.readFile.bind(host);
-    const fileExists = host.fileExists.bind(host);
-    const getSourceFile = host.getSourceFile.bind(host);
-    host.readFile = (fileName) => snippetSources.get(fileName) ?? readFile(fileName);
-    host.fileExists = (fileName) => snippetSources.has(fileName) || fileExists(fileName);
-    host.getSourceFile = (fileName, languageVersion, onError, shouldCreateNewSourceFile) => {
-      const source = snippetSources.get(fileName);
-      return source === undefined
-        ? getSourceFile(fileName, languageVersion, onError, shouldCreateNewSourceFile)
-        : ts.createSourceFile(fileName, source, languageVersion, true);
-    };
-
-    const program = ts.createProgram({
+    const diagnostics = await typeCheckInChild({
       rootNames: [quickStartFile, workerUrlTypesFile],
       options,
-      host,
-    });
-    const diagnostics = ts.getPreEmitDiagnostics(program).map((diagnostic) => {
-      const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n');
-      return diagnostic.file ? `${diagnostic.file.fileName}: ${message}` : message;
+      sources: Object.fromEntries(snippetSources),
     });
 
-    expect(diagnostics).toEqual([]);
-  });
+    expect(
+      diagnostics.map(({ file, message }) => (file ? `${file}: ${message}` : message)),
+    ).toEqual([]);
+  }, 20_000);
 
   test('compile in a Vite production build and emit the runtime Worker asset', async () => {
     const result = (await build({

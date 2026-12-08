@@ -76,7 +76,7 @@ test('public Workbench keeps one ephemeral owner across exact Vite A to B to A l
     initialHmrMarker: INITIAL_HMR_MARKER,
     updatedHmrMarker: UPDATED_HMR_MARKER,
     hmrEventType: HMR_EVENT_TYPE,
-    lockA: registryLockFile('/package-lock.json', 'vite-7.3.6-dev'),
+    lockA: registryLockFile('/package-lock.json', 'bu-vite-7.3.6-dev'),
     lockB: registryLockFile('/package-lock.json', 'bu-vite8'),
   });
   const result = await page.evaluate(async (serializedInput) => {

@@ -1,5 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import type { Lockfile } from '@riftydev/npm-client';
+import { reprojectShadowLockfile } from '@riftydev/npm-client/internal';
 import { describe, expect, it } from 'vitest';
 import {
   definePlaygroundProject,
@@ -58,6 +60,16 @@ describe('committed preset locks Contract (ADR-0586)', () => {
       );
     }
     expect(inspected.firstMaterialization).toEqual({ kind: 'install', lockfile });
+  });
+
+  // Presets run in the COI Workbench owner; a lock of another tier is rewritten on replay
+  // (`reprojectShadowLockfile`), so the lane would not replay its committed bytes.
+  it.each(lockIds)('%s: its shadow substitutions are already the COI tier', (id) => {
+    const { replacements } = reprojectShadowLockfile(JSON.parse(lockOf(id)) as Lockfile, 'coi');
+    expect(
+      replacements.map((replacement) => replacement.installPath),
+      `regenerate: pnpm --filter @riftydev/playground preset-locks:write ${id}`,
+    ).toEqual([]);
   });
 
   it('a lock that does not fit the preset is the Workbench TypeError', () => {

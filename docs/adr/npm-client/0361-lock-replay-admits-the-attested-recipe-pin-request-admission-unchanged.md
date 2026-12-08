@@ -186,3 +186,8 @@ bin, and replay authorities above stand.
 - 2026-10-20 — ADR-0543 adds COI requested-range acquisition and exact-pin replay/projection. Integrity, strict traces, offline replay, collisions and user overrides remain. Acquisition-bin suppression remains: the materialized esbuild facade owns its bin and delegates the stock twin executable.
 
 - 2026-10-22 — Refusal hints include requested name/range, trigger version and admission kind for every restricted recipe. Stable feature ids, request matching and replay authority unchanged.
+- 2026-12-07 — «Matching replay regenerates exact files and bins with zero registry reads» now
+  reads: zero METADATA reads; a substituted pin whose acquisition bytes the cache lacks is fetched
+  once by the lock's recorded `resolved`, integrity checked before caching (ADR-0547 §Decisions
+  2026-12-07). Lock provenance stays the authority: same pin, same bytes, lock unchanged; trace
+  validation, admission and the 2026-10-20 «offline replay» of a warm cache unchanged.

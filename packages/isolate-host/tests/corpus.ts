@@ -578,7 +578,7 @@ console.log(JSON.stringify(errnos));`,
     label: 'stdio-patched-write-sees-console',
     code: "const write = process.stdout.write; const seen = []; process.stdout.write = function (c, ...a) { seen.push(String(c)); return write.call(this, c, ...a) }; console.log('x', 1); console.info('y'); process.stdout.write = write; console.error(JSON.stringify(seen))",
   },
-  // Observed on events, never after a timer: when the shutdown completes against a short timer is load (PR #632, merge queue).
+  // Observed on events, never after a timer: whether the shutdown completes before a short timer depends on load (PR #632, merge queue).
   {
     label: 'stdio-end-twice',
     code: "const s = process.stdout; const log = (m) => process.stderr.write(m + ' ' + s.writable + '\\n'); s.on('error', (e) => log('error ' + e.code)); s.end(); s.end(() => log('second end cb')); log('sync'); s.on('finish', () => log('finish')); s.on('close', () => log('close'))",
@@ -591,8 +591,9 @@ console.log(JSON.stringify(errnos));`,
     label: 'stdio-cork-uncork',
     code: "process.stdout.cork(); process.stdout.write('1'); process.stdout.write('2'); process.nextTick(() => { process.stdout.uncork(); console.log('3') })",
   },
-  // A write after `end()`: before the shutdown completes the stream refuses it (`write after end`) and the fd takes it;
-  // after it (`dummyDestroy` reset the stream) both fail `EPIPE`. Chained on events: a short timer races the shutdown.
+  // A write after `end()`, three phases: before the shutdown completes the stream refuses it (`write after end`), the fd
+  // takes it; at 'finish' (shutdown done) the stream `write after end`, the fd `EPIPE`; after 'close' (`dummyDestroy`
+  // reset the stream) both `EPIPE`. Chained on events: a short timer races the shutdown.
   {
     label: 'stdio-write-after-end stream, the same turn',
     code: "process.stdout.on('error', (e) => console.error('error', e.code, e.syscall, e.errno, e.message)); const w = (m) => process.stdout.write('c\\n', (e) => console.error(m, 'cb', e && e.code)); process.stdout.end('a\\n'); w('sync')",
@@ -612,6 +613,11 @@ console.log(JSON.stringify(errnos));`,
   {
     label: 'stdio-write-after-end fs.writeSync(1), the same turn',
     code: "process.stdout.on('error', (e) => console.error('error', e.code, e.syscall, e.errno, e.message)); const w = (m) => { try { require('fs').writeSync(1, 'c\\n'); console.error(m, 'written') } catch (e) { console.error(m, e.code, e.syscall, e.errno, e.message) } }; process.stdout.end('a\\n'); w('sync')",
+  },
+  // The fd a tick and a microtask after the shutdown's request (`_final`, inside `end()`), before its completion: written.
+  {
+    label: 'stdio-write-after-end fs.writeSync(1), shutdown requested, not done',
+    code: "const fs = require('fs'); process.stdout.end('a\\n'); process.nextTick(() => fs.writeSync(1, 'c\\n')); queueMicrotask(() => process.nextTick(() => fs.writeSync(1, 'c\\n')))",
   },
   {
     label: 'stdio-write-after-end fs.writeSync(1), finish',
@@ -668,6 +674,21 @@ console.log(JSON.stringify(errnos));`,
   {
     label: 'stdio-core-write-throws',
     code: "const { Writable } = require('stream'); let fail = true; const got = []; const w = new Writable({ write(c, e, cb) { if (fail) { fail = false; throw new Error('sink') } got.push(String(c)); cb() } }); let caught = ''; try { w.write('a') } catch (e) { caught = e.message } w.write('b'); setTimeout(() => console.log(JSON.stringify({ caught, got, writing: w._writableState.writing, length: w.writableLength })), 5)",
+  },
+  {
+    // pdf.js 5.4.296's way to `@napi-rs/canvas` (its `DOMMatrix`), pdf-parse 2.4.5's next stop
+    // after ADR-0590 (isolate library probe `pdfparse-read`, 2026-12-07).
+    label: 'process-getBuiltinModule-createRequire',
+    code: "const m = process.getBuiltinModule('module'); console.log(typeof m.createRequire(process.cwd() + '/x.js')('node:fs').readFileSync, process.getBuiltinModule('fs') === require('fs'))",
+    evalError: true,
+    ceiling: 'process.getBuiltinModule absent (runtime-js/process-get-builtin-module)',
+  },
+  {
+    // Silent: rifty's deep equality compares own keys; Node: `false false false true`. The `URL`
+    // pair is reachable here since ADR-0590 (the guest's `URL` is Node's class).
+    label: 'deep-equal-internal-state',
+    code: "const u = require('util'); let threw = false; try { require('assert').deepStrictEqual(new URL('http://x/a'), new URL('http://x/b')) } catch { threw = true } console.log(u.isDeepStrictEqual(new URL('http://a/'), new URL('http://b/')), u.isDeepStrictEqual(new Error('a'), new Error('b')), u.isDeepStrictEqual(new Number(1), new Number(2)), threw)",
+    ceiling: 'deep equality compares own keys only (runtime-js/deep-equal-internal-state)',
   },
   {
     label: 'uncaught-handler',

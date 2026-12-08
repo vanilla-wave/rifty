@@ -1,5 +1,6 @@
 import type { VfsDirent } from '@riftydev/vfs';
 import { dirname, joinPath, normalizePath } from '@riftydev/vfs';
+import { base64ToBytes, bytesToBase64 } from './base64.ts';
 import { isInstallStampPath } from './install-stamp.ts';
 import { SNAPSHOT_EXCLUDE_DIRS } from './vfs-snapshot-port.ts';
 
@@ -47,21 +48,6 @@ export interface ImportWorkspaceArchiveOptions {
 export interface PreparedWorkspaceArchiveImport {
   readonly root: string;
   apply(): void;
-}
-
-function bytesToBase64(bytes: Uint8Array): string {
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  }
-  return btoa(binary);
-}
-
-function base64ToBytes(text: string): Uint8Array {
-  const binary = atob(text);
-  const out = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i);
-  return out;
 }
 
 function relativePath(root: string, path: string): string {

@@ -46,6 +46,8 @@ export interface FetchAndUnpackResult {
 export interface FetchAndUnpackCtx {
   readonly cache: TarballCache;
   readonly getTarball: (url: string) => Promise<Uint8Array>;
+  /** No registry configured: `getTarball` can only throw. */
+  readonly registryUnavailable?: true;
   readonly signal?: AbortSignal;
 }
 
@@ -78,6 +80,18 @@ export async function fetchAndUnpackToCache(
       ? ctx.signal.reason
       : new Error('npm tarball acquisition aborted');
   }
+  return await verifyAndCache(spec, bytes, ctx);
+}
+
+/**
+ * Network bytes → integrity check against `spec.integrity` (`EINTEGRITY` on
+ * mismatch) → cache write. Nothing reaches the cache before the check.
+ */
+export async function verifyAndCache(
+  spec: FetchSpec,
+  bytes: Uint8Array,
+  ctx: Pick<FetchAndUnpackCtx, 'cache'>,
+): Promise<FetchAndUnpackResult> {
   // Match the algorithm declared by `spec.integrity` so the comparison is
   // apples-to-apples; default sha512 (what modern npm packuments produce)
   // when no expected integrity is supplied.

@@ -1,0 +1,52 @@
+---
+area: toolchain-build
+status: draft
+title: A passed Playwright test whose time exceeds its own timeout reds its lane — the timeout could not fire
+created: 2026-12-07
+why: Vitest times a row only from its first macrotask turn, so a sync body, sync prefix or turn-less tail runs past its bound green; 22 rows did in CI (2026-12-07 scan), found only by hand from job logs
+epic: ci-throughput-5x
+sources: [docs/backlog/toolchain-build/tests-within-2x-of-timeout.md, docs/process/traps.md, PR #631, PR #636, PR #647]
+code: [tools/ci/test-ids-reporter.mjs, tools/ci/run-shard.mjs]
+---
+
+## Context
+
+- Vitest: closed by #647 (2.1.9 → 3.2.7). From 3.2.0 `withTimeout` takes `startTime` before the
+  body and, when a row or hook settles, reds it if `now() - startTime >= timeout` (vitest
+  #2920). A hung sync call still never settles (trap `timeout-cannot-fire`). Its hooks are now
+  timed too: each suite's beforeAll/afterAll seconds (≥ 0.05 s) land in the node lanes'
+  `test-ids-*` artifacts as `hooks` (`tools/ci/vitest-ids-reporter.mjs`), the data a re-scan of
+  hooks against their bounds reads (#647's table: first runs).
+  A worker blocked ≥ 60 s fails the run naming no file (birpc's fixed RPC timer; trap
+  `vitest-worker-blocked-60s`): each file's longest event-loop gap lands there as `loopGaps`, with
+  the shard's `cpu` (`tools/ci/vitest-loop-gap.ts`), and `CI gate` prints a notice over 40 s.
+- Playwright 1.60.0 probe (#647, `timeout: 1000`): a sync 3 s body, an async body with a sync 3 s
+  tail after `await`, and a sync 3 s `beforeAll` all pass green; only a tail that yields one more
+  turn reds ("Test timeout of 1000ms exceeded").
+- What a reporter sees: `test.timeout` is the effective bound (`test.setTimeout` in the body,
+  `slow()` ×3 reflected); `result.duration` = body + beforeEach/afterEach (not `beforeAll`); a
+  `beforeAll hook` step's duration is visible, its own timeout is not (`test.setTimeout` inside
+  the hook changes it unseen).
+
+## Contract (manager, 2026-12-07)
+
+- **Where**: every Playwright lane, as the reporter `run-shard.mjs` already loads
+  (`test-ids-reporter.mjs`), not a config each lane opts into.
+- **On a hit**: a passed test whose `result.duration` > its `test.timeout` reds the lane's step,
+  one line per test: project, `file > title`, duration, bound, "the timeout could not fire".
+- `beforeAll`/`afterAll`: out of scope, their bound is not visible to a reporter.
+- No raised bound to silence a hit: the fix is a boundary that lets the timer fire, then a
+  7763-measured bound (the measuring rule, `tests-within-2x-of-timeout.md`).
+
+## Open
+
+Rollout (manager): browser lanes run only in the merge queue and no per-test timeout data exists
+for them, so a test already past its bound would eject the first candidate — notices first, then
+red, or red from day one.
+
+Related, not the same: `isolate-host-sync-node-oracles`; a test that hangs never passes, so it
+is `ci-test-jobs-no-timeout`'s.
+
+Dedup: no match in `docs/backlog` (grep `timeout`, `duration`, `could not fire`),
+`docs/process/traps.md` (`timeout-cannot-fire` is this item's trap), the epic map or ADR
+§Declined concepts (2026-12-07).

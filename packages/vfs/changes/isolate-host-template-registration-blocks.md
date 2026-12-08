@@ -1,0 +1,1 @@
+- `MemoryFsSync.describe(visit)` (internal entry): every entry pre-order, siblings in code-unit order, each reached from its parent — `LayeredFsSync.describe`'s explicit nodes, a directory naming its children.

@@ -177,7 +177,7 @@ describe('the goal’s matrices on plain streams', () => {
       races: [
         {
           id: 'destroy-timers',
-          why: 'a 1 ms and a 3 ms timer fire in one loop turn or two (8a’s differential)',
+          why: 'a 1 ms and a 3 ms timer fire in one loop turn or two (8a’s differential; live Node v24.16.0, 2026-12-07, 4 × 600 processes: t1 first 2384, Dcb first 16)',
           outcomes: [
             'D,sync errored=e,t1,Dcb,error e,close',
             'D,sync errored=e,Dcb,error e,close,t1',

@@ -63,7 +63,8 @@ for (const id of ids) {
     baseUrl: registryBaseUrl,
     fetch: (input, init) => fetch(input, init),
   });
-  const result = await install({ vfs, cwd: ROOT, registry });
+  // Presets run in the COI Workbench owner: a no-COI lock would be reprojected (rewritten) on replay.
+  const result = await install({ vfs, cwd: ROOT, registry, runtimeTier: 'coi' });
   const lockfile = new TextDecoder().decode(await vfs.readFile(`${ROOT}/package-lock.json`));
   // The Workbench must accept it for this plan (ADR-0586 first-install lockfile).
   definePlaygroundProject(

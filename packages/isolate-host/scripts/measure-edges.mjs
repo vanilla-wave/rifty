@@ -14,6 +14,8 @@
  *   watchdog's sample stops it (README §API, S): the most over 10 runs.
  * - zlib: seconds a sandbox `exec` takes for 500 concurrent `gzip` one-shots (README §Cost; no thread
  *   pool, every state alive at once: backlog runtime-js/isolate-guest-no-thread-pool), median of 3.
+ * - register: the longest event-loop gap while `registerTemplate` decodes a template of 12 000 levels
+ *   (README §Sandbox template, Intake; one synchronous decode), the most of 3 processes.
  *
  * Prints a markdown table (the `nightly` workflow puts it in its run summary) and exits 1 when a value
  * is further than its tolerance from what the README states: then the README changes, with this
@@ -24,16 +26,24 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 /** What README §API (zlib: §Cost) states; change both together. */
-const STATED = { runCode: 10, exec: 12, qAscii: 4.0, qWide: 6.0, s: 500, zlib500: 0.5 };
+const STATED = {
+  runCode: 10,
+  exec: 13,
+  qAscii: 4.0,
+  qWide: 6.0,
+  s: 500,
+  zlib500: 0.5,
+  register: 3,
+};
 /**
  * How far a measurement may sit from it before it is drift (Q: half a copy of the line; S: 100 MiB;
- * zlib: a fivefold worsening).
+ * zlib: a fivefold worsening; register: twofold).
  */
-const TOLERANCE = { floor: 1, q: 0.5, s: 100, zlib: 2 };
+const TOLERANCE = { floor: 1, q: 0.5, s: 100, zlib: 2, register: 3 };
 const RUNS = 20;
 const MiB = 2 ** 20;
 
-const { runCode, createSandbox } = await import('../dist/index.js');
+const { runCode, createSandbox, registerTemplate } = await import('../dist/index.js');
 
 /** The least limit from 8 up (to 32) at which `run(limit)` succeeds RUNS times; the misses below it. */
 async function floor(run) {
@@ -162,6 +172,25 @@ if (process.argv[2] === 's') {
   process.exit(0);
 }
 
+// A process of its own: a registered template is kept for the process's life (this one: 276 MiB).
+if (process.argv[2] === 'register') {
+  const { smallArtifact } = await import('../tests/small-template.ts');
+  const artifact = smallArtifact({ [`${'d/'.repeat(12_000)}f`]: 'x' });
+  let last = performance.now();
+  let gap = 0;
+  const tick = setInterval(() => {
+    const now = performance.now();
+    gap = Math.max(gap, now - last);
+    last = now;
+  }, 5);
+  last = performance.now();
+  await registerTemplate(artifact);
+  await new Promise((r) => setTimeout(r, 10));
+  clearInterval(tick);
+  console.log(JSON.stringify(gap / 1000));
+  process.exit(0);
+}
+
 const runCodeFloor = await floor(async (mb) =>
   ok(await runCode('console.log(1)', { memoryLimitMb: mb })),
 );
@@ -192,6 +221,14 @@ for (let i = 0; i < 3; i++) {
 }
 const over = JSON.parse(
   execFileSync(process.execPath, [fileURLToPath(import.meta.url), 's'], { encoding: 'utf8' }),
+);
+
+const register = Array.from({ length: 3 }, () =>
+  JSON.parse(
+    execFileSync(process.execPath, [fileURLToPath(import.meta.url), 'register'], {
+      encoding: 'utf8',
+    }),
+  ),
 );
 
 const rows = [
@@ -236,6 +273,13 @@ const rows = [
     median(zlibSeconds),
     TOLERANCE.zlib,
     zlibSeconds.map((x) => x.toFixed(2)).join(', '),
+  ],
+  [
+    '`registerTemplate`, 12 000 levels: longest event-loop gap, s (most of 3)',
+    STATED.register,
+    Math.max(...register),
+    TOLERANCE.register,
+    register.map((x) => x.toFixed(2)).join(', '),
   ],
 ];
 let drift = false;

@@ -1296,6 +1296,8 @@ test('direct CJS require and ESM import share exact esbuild 0.28.0 without Vite'
         '/package.json': '{"name":"direct-esbuild","private":true,"type":"module"}\n',
         '/direct.cjs': directCjsRunner(`${PUBLIC_PROJECT_ROOT}${cjsResultPath}`),
         '/direct.mjs': directEsmRunner(`${PUBLIC_PROJECT_ROOT}${esmResultPath}`),
+        // Lock mode (ADR-0586): the install replays a committed lock; resolution is not the subject.
+        ...registryLockFile('/package-lock.json', 'bu-esbuild-direct'),
       },
       dependencies: { esbuild: '0.28.0' },
       firstMaterialization: { kind: 'install' },
@@ -1349,9 +1351,9 @@ test('direct CJS require and ESM import share exact esbuild 0.28.0 without Vite'
     );
     expect(
       registryRequests(requests).map((request) => new URL(request).pathname),
-      'direct esbuild cold install must make only the exact ordinary twin requests once',
+      'direct esbuild cold install fetches the twin tarball once; a lock replay (lock lane) reads no packument, a fresh resolution (live) reads it once',
     ).toEqual([
-      '/npm-registry/esbuild-wasm',
+      ...(process.env.RIFTY_REGISTRY === 'lock' ? [] : ['/npm-registry/esbuild-wasm']),
       '/npm-registry/esbuild-wasm/-/esbuild-wasm-0.28.0.tgz',
     ]);
 

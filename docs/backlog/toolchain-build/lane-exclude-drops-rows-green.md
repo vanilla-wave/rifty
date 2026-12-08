@@ -6,7 +6,7 @@ created: 2026-12-07
 why: a careless speed-up that excludes a heavy test file (a lane `--exclude`, a workspace exclude) stops its rows with every gate green; the gate checks executed against what vitest listed, and the listing already lacks the file
 epic: ci-throughput-5x
 sources: [PR #641 review round 3, tools/ci/run-vitest-shard.mjs, tools/checks/ci-gate.mjs]
-code: [tools/ci/run-vitest-shard.mjs, tools/checks/ci-gate.mjs, .github/workflows/ci.yml, vitest.workspace.ts]
+code: [tools/ci/run-vitest-shard.mjs, tools/checks/ci-gate.mjs, .github/workflows/ci.yml, vitest.config.ts]
 ---
 
 ## Question
@@ -19,7 +19,7 @@ deliberate (another lane, a nightly) and must be declared where the check can re
 
 - `tools/ci/run-vitest-shard.mjs:63` lists with the lane's own args (`vitest list --filesOnly
   …args`), so a lane filter in `ci.yml` (`node-run`: three `--exclude`s; `isolate-host`:
-  `--project isolate-host`), a `vitest.workspace.ts` exclude, or a file no project's `include`
+  `--project isolate-host`), a project exclude in `vitest.config.ts`, or a file no project's `include`
   matches is absent from `listed`.
 - `checkTestIds` (`tools/checks/ci-gate.mjs`) reds executed ≠ listed (lost, twice, extra, zero)
   and structural faults (no report, shard totals); nothing compares with the disk: a file absent
