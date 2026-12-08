@@ -70,7 +70,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0 # check:test-oracles compares against the origin/main merge-base
+          # Git readers here: check:test-oracles (merge-base, ls-tree, diff --name-only; `git show`
+          # of base pins/modules — a blob HEAD lacks is fetched on demand), check:compat-drift
+          # (worktree vs index), internal-hosts/lockfile-registry (ls-files). Commits + trees
+          # suffice: blob:none, as the run lane.
+          fetch-depth: 0
+          filter: blob:none
       - uses: pnpm/action-setup@v4 # version from package.json `packageManager`
       - uses: actions/setup-node@v4
         with:
@@ -199,8 +204,7 @@ jobs:
     # --test-list; `CI gate` checks the shards executed the full --list, each test once.
     # Sizes from CI 2026-12-04..06: light 21.4 test-min → 4 shards ≈ 5.8 min max (8 shards
     # spent ~40% of their time on ~1.2 min setup each); heavy 15.0 → 2 ≈ 7.6. packed =
-    # the packed Workbench consumer (~9.5 min, was inside light shard 1) + the packed
-    # client budgets (~2.4, was in no-coi). The deploy lane is e2e-deploy: it waits on `build`.
+    # the packed Workbench consumer + the packed client budgets, one build + pack for both. The deploy lane is e2e-deploy: it waits on `build`.
     strategy:
       fail-fast: false
       matrix:
@@ -259,12 +263,17 @@ jobs:
       # light parallelism for speed needs the owner to survive concurrent boots.
       - if: matrix.lane == 'heavy' || matrix.lane == 'light'
         run: node tools/ci/run-shard.mjs e2e-${{ matrix.lane }} ${{ matrix.shard }}/${{ matrix.shardTotal }} pnpm test:e2e:${{ matrix.lane }} --workers=1
-      - name: Packed Workbench consumer
+      # Both packed proofs from one build + pack (`--with-budgets`): toolchain surface + client
+      # bundle budgets, then the Workbench consumer journey. Each installs its own fixture from
+      # its own closure's registry (the bytes it measured alone) and keeps its own verdict: one
+      # throwing still runs the other; a hang in either trips the one step bound, ≥2× the step on
+      # EPYC 7763 (~820 s).
+      - name: Packed consumer + client bundle budgets
         if: matrix.lane == 'packed'
-        run: pnpm test:packed-consumer
-      - name: Packed client bundle budgets
-        if: ${{ !cancelled() && matrix.lane == 'packed' }}
-        run: pnpm test:client-bundles
+        timeout-minutes: 28
+        env:
+          COREPACK_ENABLE_NETWORK: '0'
+        run: node tests/integration/workbench-packed-consumer.mjs --with-budgets
       - if: ${{ !cancelled() }} # every finished run: a red's traces and screenshots
         uses: actions/upload-artifact@v4
         with:
@@ -516,7 +525,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # Every shard's executed ids (tools/ci/run-shard.mjs, run-vitest-shard.mjs); none on a withheld run.
-      - uses: actions/download-artifact@v4
+      # Bound: the step takes 1–2 s (9 of 10 candidates, 2026-12-07); once the action hung 175 s
+      # after «Download artifact has finished successfully» (job 146723191374). A trip here is
+      # the artifact service, not the PR: the gate step below does not run, `CI gate` is red.
+      - name: Download executed test ids
+        uses: actions/download-artifact@v4
+        timeout-minutes: 5
         with:
           pattern: test-ids-*
           path: test-ids

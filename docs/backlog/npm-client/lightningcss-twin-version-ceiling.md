@@ -5,7 +5,6 @@ title: lightningcss twin exists at one version — vite ≥ 8.2 (`lightningcss ^
 created: 2026-12-07
 why: the only lightningcss recipe substitutes exact lightningcss-wasm 1.32.0 under `semver-admits`, so every vite ≥ 8.2 project (`lightningcss ^1.33.0`) fails `npm install` with `NotImplementedError('lightningcss.version')` — a "needs exact X@V" ceiling (AGENTS.md §Fidelity)
 user_story: As a developer creating a vite 8.4 project in the Workbench, I want `npm install` to give me a lightningcss that works, but today the install is refused because rifty's twin exists only at 1.32.0
-blocked_by: [runtime-js/worker-threads-kernel-workerdata-structured-clone]
 sources: [docs/public/compat/lightningcss.md, docs/public/compat/vite-command.md, real-COI-rifty-reproduction 2026-12-07 (vite 8.4.1 lock)]
 code: [tools/shadow-registry/src/internal/catalog-source.ts, tools/shadow-registry/src/internal/recipe-selection.ts, packages/npm-client/src/internal/shadow/admission.ts]
 ---
