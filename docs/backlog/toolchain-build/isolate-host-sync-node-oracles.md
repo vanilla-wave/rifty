@@ -4,7 +4,7 @@ status: draft
 title: Isolate-host tests whose Node oracle still runs sync, outside its row's bound
 created: 2026-12-07
 why: a sync oracle (`spawnSync`) runs before Vitest arms the row's timeout, so a hung or slow oracle is under no bound; PR t3/isolate-host-url-legacy-bound made the rest async and left these
-sources: [PR t3/isolate-host-url-legacy-bound, docs/backlog/toolchain-build/tests-within-2x-of-timeout.md, vitest.workspace.ts]
+sources: [PR t3/isolate-host-url-legacy-bound, docs/backlog/toolchain-build/tests-within-2x-of-timeout.md, vitest.config.ts]
 code: [packages/isolate-host/tests/closure-files.ts, packages/isolate-host/tests/node-events-suite.ts, packages/isolate-host/tests/streams-scenario.ts, packages/isolate-host/tests/exit-differential-cells.ts, packages/isolate-host/tests/stream-core.test.ts, packages/isolate-host/tests/stream-objects.test.ts, packages/isolate-host/tests/stream-lifecycle.test.ts, packages/isolate-host/tests/support.ts]
 ---
 

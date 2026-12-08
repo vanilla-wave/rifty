@@ -26,5 +26,5 @@ then, is open. Owner: runtime-js. Trigger: a guest or parity row that reaches it
 kernel Worker messaging unit.
 
 Dedup: no `messageerror` match in `docs/backlog`, `traps.md` or ADR §Declined concepts
-(2026-12-07). `worker-threads-kernel-postmessage-dataclone-error` covers the send side: a
-`DataCloneError` that closes the channel.
+(2026-12-07). The send side (a `DataCloneError` at the caller) is as Node since 2026-12-07
+(compat process.md "`worker_threads` `postMessage` of an uncloneable value").

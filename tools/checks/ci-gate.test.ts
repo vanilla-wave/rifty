@@ -8,6 +8,7 @@ import {
   durationNotes,
   evaluateGate,
   expectation,
+  loopGapNotes,
 } from './ci-gate.mjs';
 
 type Report = {
@@ -544,6 +545,34 @@ describe('recorded durations against the units a lane ran (notices, never red)',
     };
     expect(durationNotes(ran, absent)).toEqual([
       'recorded durations not judged: ENOENT: test-durations.json',
+    ]);
+  });
+});
+
+describe('loopGapNotes (vitest-loop-gap.ts: a worker blocked near the 60 s RPC timer)', () => {
+  const shard = (loopGaps: Record<string, number> | undefined, cpu?: string) => ({
+    lane: 'node-run',
+    shard: 1,
+    total: 2,
+    listed: [],
+    executed: [],
+    loopGaps,
+    cpu,
+  });
+
+  it('names each file over 40 s with its seconds and the shard CPU; none at or under', () => {
+    expect(
+      loopGapNotes([
+        shard(
+          { '[unit] › a.test.ts': 40, '[unit] › b.test.ts': 41.25 },
+          'AMD EPYC 7763 64-Core Processor',
+        ),
+        shard(undefined),
+        shard({ '[unit] › c.test.ts': 66 }),
+      ]),
+    ).toEqual([
+      "node-run 1/2: [unit] › b.test.ts blocked its worker's event loop 41.25 s (CPU AMD EPYC 7763 64-Core Processor); Vitest's worker RPC fails the run at 60 s (trap vitest-worker-blocked-60s)",
+      "node-run 1/2: [unit] › c.test.ts blocked its worker's event loop 66 s (CPU unknown); Vitest's worker RPC fails the run at 60 s (trap vitest-worker-blocked-60s)",
     ]);
   });
 });
