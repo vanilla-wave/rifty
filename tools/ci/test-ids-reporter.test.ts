@@ -44,13 +44,18 @@ describe('passed past its own timeout', () => {
     });
     const run = join(cwd, 'test-ids', 'work', 'past-timeout-1.run.json');
     attempts = JSON.parse(readFileSync(run, 'utf8')).tests;
-    // 13.5 s of holds + Playwright's start: ≈ 16 s locally (load 6–24); correct from a 7763 draw.
+    // 12.2 s of holds + Playwright's start: ≈ 16 s locally (load 6–24); correct from a 7763 draw.
   }, 60_000);
   afterAll(() => rmSync(cwd, { recursive: true, force: true }));
 
   const of = (title: string) => attempts.filter((a) => a.id === `${ID}${title}`);
 
-  it('the lane stays green: a notice, not a red', () => expect(status).toBe(0));
+  it('a notice never reds the lane: red only for the test that failed', () => {
+    expect(status).toBe(1);
+    expect(attempts.filter((a) => a.status !== 'passed' && a.status !== 'skipped')).toEqual([
+      expect.objectContaining({ id: `${ID}fails past the timeout`, status: 'failed' }),
+    ]);
+  });
 
   it("records each attempt's own timeout: the project's, test.setTimeout's, test.slow()'s", () => {
     expect(
@@ -74,7 +79,6 @@ describe('passed past its own timeout', () => {
       [
         `${ID}a sync body past the project timeout passed in N s, its timeout 1.000 s`,
         `${ID}test.setTimeout lowers its own timeout under the hold passed in N s, its timeout 0.400 s`,
-        `${ID}fails its first attempt, passes its retry past the timeout passed in N s, its timeout 1.000 s`,
         `${ID}the last test before an afterAll › a body past the timeout, then the afterAll passed in N s, its timeout 1.000 s`,
       ]
         .map(
@@ -91,10 +95,10 @@ describe('passed past its own timeout', () => {
     expect(passed.filter((a) => a.timed === null).map((a) => a.id)).toEqual([]);
   });
 
-  it('a retried test: both attempts recorded, the failed one is no notice', () => {
-    expect(
-      of('fails its first attempt, passes its retry past the timeout').map((a) => a.status),
-    ).toEqual(['failed', 'passed']);
+  it('a test failing past its timeout is `failed` (not `timedOut`) and no notice', () => {
+    expect(of('fails past the timeout').map((a) => [a.status, (a.timed ?? 0) > a.timeout])).toEqual(
+      [['failed', true]],
+    );
     expect(of('skipped').map((a) => a.status)).toEqual(['skipped']);
   });
 });

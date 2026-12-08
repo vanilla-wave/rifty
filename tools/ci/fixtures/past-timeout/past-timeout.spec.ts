@@ -28,9 +28,10 @@ test('test.setTimeout(0): no timeout', () => {
   hold(1300);
 });
 
-test('fails its first attempt, passes its retry past the timeout', () => {
+// Fails (its own throw: `failed`, not `timedOut` — the timer gets no turn) past its timeout.
+test('fails past the timeout', () => {
   hold(1300);
-  if (test.info().retry === 0) throw new Error('first attempt, also past the timeout');
+  throw new Error('fails, also past the timeout');
 });
 
 test('just under its own timeout', () => {
