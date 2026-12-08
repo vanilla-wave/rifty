@@ -15,7 +15,7 @@ const CONFIG = fileURLToPath(
 const PLAYWRIGHT = createRequire(import.meta.url).resolve('@playwright/test/cli');
 const ID = '[] › past-timeout.spec.ts › ';
 
-type Attempt = { id: string; status: string; duration: number; timeout: number };
+type Attempt = { id: string; status: string; timed: number; timeout: number };
 
 describe('passed past its own timeout', () => {
   let cwd = '';
@@ -43,7 +43,7 @@ describe('passed past its own timeout', () => {
     });
     const run = join(cwd, 'test-ids', 'work', 'past-timeout-1.run.json');
     attempts = JSON.parse(readFileSync(run, 'utf8')).tests;
-    // 8.4 s of holds + Playwright's start: 11 s locally (load 6–12); correct from a 7763 draw.
+    // 11.3 s of holds + Playwright's start: 14 s locally (load 6–12); correct from a 7763 draw.
   }, 60_000);
   afterAll(() => rmSync(cwd, { recursive: true, force: true }));
 
@@ -71,9 +71,9 @@ describe('passed past its own timeout', () => {
       .map((l) => l.replace(/ passed in [\d.]+ s,/u, ' passed in N s,'));
     expect(notices.sort()).toEqual(
       [
-        `${ID}a sync body past the project timeout passed in N s, its timeout 1.0 s`,
-        `${ID}test.setTimeout lowers its own timeout under the hold passed in N s, its timeout 0.4 s`,
-        `${ID}fails its first attempt, passes its retry past the timeout passed in N s, its timeout 1.0 s`,
+        `${ID}a sync body past the project timeout passed in N s, its timeout 1.000 s`,
+        `${ID}test.setTimeout lowers its own timeout under the hold passed in N s, its timeout 0.400 s`,
+        `${ID}fails its first attempt, passes its retry past the timeout passed in N s, its timeout 1.000 s`,
       ]
         .map(
           (n) =>

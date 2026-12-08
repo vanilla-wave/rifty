@@ -24,7 +24,9 @@ code: [tools/ci/test-ids-reporter.mjs, tools/ci/run-shard.mjs]
   tail after `await`, and a sync 3 s `beforeAll` all pass green; only a tail that yields one more
   turn reds ("Test timeout of 1000ms exceeded").
 - What a reporter sees: `test.timeout` is the effective bound (`test.setTimeout` in the body,
-  `slow()` ×3 reflected); `result.duration` = body + beforeEach/afterEach (not `beforeAll`); a
+  `slow()` ×3 reflected); `result.duration` = body + beforeEach/afterEach (not `beforeAll`) — but
+  afterEach and fixture teardown run in their own "After Hooks" slot with their own bound
+  (Playwright 1.60 worker: `duration = defaultSlot + afterHooksSlot`); a
   `beforeAll hook` step's duration is visible, its own timeout is not (`test.setTimeout` inside
   the hook changes it unseen).
 
@@ -43,8 +45,9 @@ code: [tools/ci/test-ids-reporter.mjs, tools/ci/run-shard.mjs]
 Rollout (manager): browser lanes run only in the merge queue, so a test already past its bound
 would eject the first candidate — notices first, then red.
 - Notices ship (`t3/playwright-past-timeout-detector`): `run-shard.mjs` prints one
-  `::notice title=passed past its own timeout::` per passed attempt whose `result.duration` exceeds
-  its `test.timeout` (> 0), read at the attempt's end (`test.setTimeout` / `test.slow()` in the
+  `::notice title=passed past its own timeout::` per passed attempt whose timed part
+  (`result.duration` minus its "After Hooks" step) exceeds its `test.timeout` (> 0), read at the
+  attempt's end (`test.setTimeout` / `test.slow()` in the
   body counted; rows `tools/ci/test-ids-reporter.test.ts`). The lane stays green.
 - First reading, candidate 47947592442 (main de981c829), every browser job: 0 hits. Highest
   ratio: e2e `owner-shell-prettier-eslint` 227.7 / 420 s (0.54; JSON report); browser-unit,

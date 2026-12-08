@@ -33,6 +33,16 @@ test('fails its first attempt, passes its retry past the timeout', () => {
   if (test.info().retry === 0) throw new Error('first attempt, also past the timeout');
 });
 
+test('just under its own timeout', () => {
+  test.setTimeout(2000);
+  hold(1700);
+});
+
+test.describe('an afterEach under its own bound', () => {
+  test.afterEach(() => hold(900));
+  test('a body under the timeout, body + afterEach over it', () => hold(300));
+});
+
 test('skipped', () => {
   test.skip();
   hold(1300);

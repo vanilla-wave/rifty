@@ -1,5 +1,5 @@
 // Playwright reporter loaded through PW_TEST_REPORTER by run-shard.mjs (no config edits):
-// writes $RIFTY_TEST_IDS_OUT = { listed, tests: [{ id, unit, start, end, status, duration, timeout }] }.
+// writes $RIFTY_TEST_IDS_OUT = { listed, tests: [{ id, unit, start, end, status, timed, timeout }] }.
 // --list mode fills `listed` only; a run fills both (`listed` = after --test-list).
 import { writeFileSync } from 'node:fs';
 import { relative, sep } from 'node:path';
@@ -16,19 +16,28 @@ export function testId(rootDir, test) {
 }
 
 /**
- * Passed attempts that ran longer than their own timeout: a sync body or tail gave Playwright's
- * timer no turn (trap timeout-cannot-fire). `timeout` is `test.timeout` at the attempt's end — the
- * bound that applied to it (`test.setTimeout`, `test.slow()`); 0 = none. Notices only, for now
- * (backlog passed-past-own-timeout-detector): one line each.
+ * Passed attempts whose timed part ran longer than their own timeout: a sync body or tail gave
+ * Playwright's timer no turn (trap timeout-cannot-fire). `timeout` is `test.timeout` at the
+ * attempt's end — the bound that applied to it (`test.setTimeout`, `test.slow()`); 0 = none.
+ * Notices only, for now (backlog passed-past-own-timeout-detector): one line each.
  */
 export function pastTimeoutNotices(lane, spec, tests) {
-  const s = (ms) => `${(ms / 1000).toFixed(1)} s`;
+  const s = (ms) => `${(ms / 1000).toFixed(3)} s`;
   return tests
-    .filter((t) => t.status === 'passed' && t.timeout > 0 && t.duration > t.timeout)
+    .filter((t) => t.status === 'passed' && t.timeout > 0 && t.timed > t.timeout)
     .map(
       (t) =>
-        `::notice title=passed past its own timeout::${lane} ${spec}: ${t.id} passed in ${s(t.duration)}, its timeout ${s(t.timeout)} — the timeout could not fire`,
+        `::notice title=passed past its own timeout::${lane} ${spec}: ${t.id} passed in ${s(t.timed)}, its timeout ${s(t.timeout)} — the timeout could not fire`,
     );
+}
+
+// The part `test.timeout` bounds: body, beforeEach, fixture setup. `result.duration` adds the
+// "After Hooks" step (afterEach, fixture teardown), which runs under its own bound (Playwright
+// 1.60 worker: defaultSlot + afterHooksSlot); the step also spans what follows them, so the
+// subtraction can only miss a hit, never invent one.
+function timed(result) {
+  const after = result.steps.find((s) => s.category === 'hook' && s.title === 'After Hooks');
+  return result.duration - (after?.duration ?? 0);
 }
 
 export default class TestIdsReporter {
@@ -60,7 +69,7 @@ export default class TestIdsReporter {
       start: this.#started.get(result) ?? Date.now(),
       end: Date.now(),
       status: result.status,
-      duration: result.duration,
+      timed: timed(result),
       timeout: test.timeout,
     });
   }
