@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain .mjs module without type declarations
 import { classifyReds, quantile } from './invariants.mjs';
 // @ts-expect-error plain .mjs module without type declarations
-import { readLog } from './lanes.mjs';
+import { readLog } from './log-reader.mjs';
 // @ts-expect-error plain .mjs module without type declarations
 import { buildReport, exitCode, render } from './report.mjs';
 

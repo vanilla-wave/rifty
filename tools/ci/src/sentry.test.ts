@@ -6,7 +6,7 @@ import RegistryLaneReporter from '../../registry/src/lane-reporter.ts';
 // @ts-expect-error plain .mjs module without type declarations
 import { IncompleteDataError } from './github.mjs';
 // @ts-expect-error plain .mjs module without type declarations
-import { readLog } from './lanes.mjs';
+import { readLog } from './log-reader.mjs';
 // @ts-expect-error plain .mjs module without type declarations
 import { fileOccurrences, stateOf } from './sentry-issues.mjs';
 // @ts-expect-error plain .mjs module without type declarations

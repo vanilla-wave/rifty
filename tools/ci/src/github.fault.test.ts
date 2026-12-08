@@ -525,6 +525,57 @@ describe('missing resources', () => {
       IncompleteDataError,
     );
     expect(short.calls.filter((c) => c.endsWith('/logs'))).toHaveLength(10);
+    // `identity` is no encoding: the length still binds
+    const identity = logs(
+      () =>
+        new Response(whole.slice(0, 20), {
+          status: 200,
+          headers: { 'content-length': String(whole.length), 'content-encoding': 'identity' },
+        }),
+    );
+    await expect(githubSource(identity.client(), 'o/r').log(7)).rejects.toThrow(
+      /body ended at 20 of \d+ bytes/,
+    );
+  });
+
+  it('[fault: corrupt-input] rerun: a log body short of its content-length is loud, never fewer ids', async () => {
+    const whole = bytes(RED);
+    const fetch = async () =>
+      new Response(whole.slice(0, 20), {
+        status: 200,
+        headers: { 'content-length': String(whole.length) },
+      });
+    const gh = githubActions({ apiUrl: 'https://api.test', token: 't', repo: 'o/r', fetch });
+    await expect(gh.log(7)).rejects.toThrow(/body ended at 20 of \d+ bytes/);
+  });
+
+  it('[fault: corrupt-input] a 200 log without a body is a failed try, never «no failing id»', async () => {
+    const g = github((p) => (p.endsWith('/logs') ? { status: 200, body: RED } : { status: 404 }));
+    await expect(githubSource(g.client(), 'o/r').log(7)).rejects.toBeInstanceOf(
+      IncompleteDataError,
+    );
+    await expect(githubSource(g.client(), 'o/r').log(7)).rejects.toThrow(/without a body/);
+    expect(g.calls.filter((c) => c.endsWith('/logs'))).toHaveLength(10);
+  });
+
+  it('[fault: poisoned-cache] a digest kept under another reader version is never served: re-read', async () => {
+    const g = logs(() => new Response(bytes(RED), { status: 200 }));
+    const read = (tag: string) => async (res: Response) => ({ tag, text: await res.text() });
+    expect(await g.client().reduce('/repos/o/r/actions/jobs/7/logs', 'v1', read('v1'))).toEqual({
+      tag: 'v1',
+      text: RED,
+    });
+    // same snapshot dir, rules changed: the network is asked again, the new rules' value returned
+    expect(await g.client().reduce('/repos/o/r/actions/jobs/7/logs', 'v2', read('v2'))).toEqual({
+      tag: 'v2',
+      text: RED,
+    });
+    expect(g.calls).toHaveLength(2);
+    // and the old version's entry is still its own (a snapshot hit, no request)
+    expect((await g.client().reduce('/repos/o/r/actions/jobs/7/logs', 'v1', read('x'))).tag).toBe(
+      'v1',
+    );
+    expect(g.calls).toHaveLength(2);
   });
 
   it('[fault: corrupt-input] a log stream that errors mid-way is a failed try, then read whole', async () => {

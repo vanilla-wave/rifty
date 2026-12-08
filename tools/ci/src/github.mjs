@@ -9,7 +9,6 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { linesOf } from './lanes.mjs';
 
 /** Data the report cannot be built on: the caller prints it and exits non-zero, no verdict. */
 export class IncompleteDataError extends Error {}
@@ -141,33 +140,20 @@ export function createClient(options) {
   }
 
   /**
-   * One GET read line by line into `makeReader()` (`line(raw)`, then `done()` → JSON value), never
-   * as one string: a body of any size. The snapshot keeps the value, keyed by path + `version`
-   * (the reader's rules). A body short of its `content-length`, or one that errors mid-stream, is
-   * a failed try (retried, then IncompleteDataError), never a value of what arrived.
+   * One GET whose body `read` consumes as a stream (never one string: a body of any size) into a
+   * JSON value. The snapshot keeps the value, keyed by path + `version` (`read`'s rules). A throw
+   * from `read` (a body cut short or erroring mid-stream) is a failed try (retried, then
+   * IncompleteDataError), never a cached value.
    * @template T
    * @param {string} path
    * @param {string} version
-   * @param {() => { line(raw: string): void, done(): T }} makeReader
+   * @param {(res: FetchResponse) => Promise<T>} read
    * @returns {Promise<T>}
    */
-  async function reduce(path, version, makeReader) {
-    const { body } = await request(path, `${path}\n${version}`, {}, async (res) => {
-      const reader = makeReader();
-      let bytes = 0;
-      async function* counted() {
-        for await (const chunk of res.body ?? []) {
-          bytes += chunk.byteLength;
-          yield chunk;
-        }
-      }
-      for await (const line of linesOf(counted())) reader.line(line);
-      const declared = res.headers.get('content-length');
-      // a decoded (content-encoding) body's length is not the declared one
-      if (declared !== null && !res.headers.get('content-encoding') && Number(declared) !== bytes)
-        throw new Error(`body ended at ${bytes} of ${declared} bytes`);
-      return JSON.stringify(reader.done());
-    });
+  async function reduce(path, version, read) {
+    const { body } = await request(path, `${path}\n${version}`, {}, async (res) =>
+      JSON.stringify(await read(res)),
+    );
     return JSON.parse(body);
   }
 

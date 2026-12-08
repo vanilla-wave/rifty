@@ -12,7 +12,8 @@
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { GATE_JOB, createLogReader, gatingLane, isTestLane, linesOf } from './lanes.mjs';
+import { GATE_JOB, gatingLane, isTestLane } from './lanes.mjs';
+import { readLogBody } from './log-reader.mjs';
 import { LABEL, cleaner, githubIssues, stateOf } from './sentry-issues.mjs';
 
 export const MAX_AGE_H = 48;
@@ -39,7 +40,7 @@ const RED = new Set(['failure', 'timed_out', 'cancelled']);
  *   run(id: number): Promise<Run>,
  *   headRuns(sha: string, workflow: string): Promise<number[]>,
  *   jobs(runId: number, attempt: number): Promise<Job[]>,
- *   log(jobId: number): Promise<import('./lanes.mjs').LogDigest | null>,
+ *   log(jobId: number): Promise<import('./log-reader.mjs').LogDigest | null>,
  *   rerun(jobId: number): Promise<void>,
  * }} Actions
  * @typedef {import('./sentry-issues.mjs').IssueStore} IssueStore
@@ -288,10 +289,8 @@ export function githubActions({ apiUrl, token, repo, fetch = globalThis.fetch })
       const res = await call('GET', `/actions/jobs/${jobId}/logs`);
       if (res.status === 404 || res.status === 410) return null;
       if (!res.ok) throw new Error(`GET logs of job ${jobId}: HTTP ${res.status}`);
-      // as a stream, as source.mjs: a job log can pass the longest string V8 makes
-      const reader = createLogReader();
-      for await (const line of linesOf(res.body ?? [])) reader.line(line);
-      return reader.done();
+      // as source.mjs: a job log can pass the longest string V8 makes
+      return readLogBody(res);
     },
     async rerun(jobId) {
       const res = await call('POST', `/actions/jobs/${jobId}/rerun`);
