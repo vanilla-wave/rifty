@@ -4,7 +4,7 @@ status: draft
 title: `worker_threads.receiveMessageOnPort` is absent — `typeof` is `undefined` instead of Node's function or a named loud gap
 created: 2026-10-16
 why: Node exports `receiveMessageOnPort(port)` (synchronous dequeue, the core of every Worker + `Atomics.wait` sync bridge: esbuild `*Sync`, synckit); rifty's `worker_threads` omits the export, so callers get `TypeError: … is not a function` rather than Node behavior or a named `NotImplementedError`
-sources: [docs/backlog/npm-client/reference/esbuild-upstream-twin-refine-evidence-2026-10-16.md, docs/backlog/runtime-js/worker-threads-kernel-workerdata-structured-clone.md, docs/backlog/runtime-js/worker-threads-prompt-start-atomics-wait.md]
+sources: [docs/backlog/npm-client/reference/esbuild-upstream-twin-refine-evidence-2026-10-16.md, docs/backlog/runtime-js/worker-threads-post-message-transfer-list.md, docs/backlog/runtime-js/worker-threads-prompt-start-atomics-wait.md]
 code: [packages/runtime-js/src/builtins/worker_threads.ts]
 ---
 
