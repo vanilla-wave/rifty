@@ -149,12 +149,15 @@ Next, in order (each its own item when started):
     ci-draft-light-run (and the latter's stale "ruleset disabled"). → I2, I5
 13. `t3/playwright-gate-retries-zero` (#672) — e2e `retries` 2 → 0 (prod 1 → 0, gate and nightly) after the counting week (30 candidates, 0 passed only on retry); `trace: retain-on-failure` (local: ≈ +10–20% e2e test time, n=2; watched: the first queue candidates' e2e shard times vs `test-durations.json`); `check:test-oracles` refuses runner retries (the I5 audit's rule). Unreachable since, kept: one test id twice in a shard's attempts (`run-shard.mjs` `executed` dedupe, reporter comment; `shard-plan.mjs` «summed, retries included» sums one) — only `--repeat-each`, which no lane uses. → I5
 14. Declared-race rows → Node invariant with parity reference, or a product fix; from 3's pin
-    list. → I5 Today: the detector finds 14, plus 2 it does not see. #614 took 2 off the list
-    (mechanism: work queued at `exit()`): node-file COI `next-tick-exit-in-tick`, parity row 18
-    under `node -e`. `t3/fatal-queued-timer` took `nodeFileRacy.fatal-with-queued-timer` off (product
-    fix: a dying process runs no due timer). Left: 3 with a different rifty mechanism (isolate
-    pool-faults timeout|memory, git read-failure A|B, workbench install-stamp absent|pending), 2 where Node itself varies (`nodeRaces` in file-signal-too-late). The other 10
-    are static value lists, not races.
+    list. → I5 Done before: #614 (work queued at `exit()`: node-file COI `next-tick-exit-in-tick`,
+    parity row 18 under `node -e`), `t3/fatal-queued-timer` (`nodeFileRacy.fatal-with-queued-timer`,
+    product fix: a dying process runs no due timer), #635 (`nodeFileRacy` gone). #637: git
+    read-failure and workbench install-stamp assert the determined value; file-signal-too-late
+    `sibling-*` and COI `worker-error-terminate-race`/`-thread-listeners` assert Node's invariant on
+    live Node and rifty, rifty pinned; stream `RACES` keep Node's variance, rifty pinned
+    (`write-close`/`win-4` by call order, `read-vs-timer` by its loop-phase gap); `destroy-timers`
+    gone (FIFO timers). Today the detector finds 11: isolate pool-faults timeout|memory (#633), the
+    one race left, and 10 static value lists, not races (`toolchain-build/test-oracles-race-value-sets`).
 15. Count-based perf rows proven by mutation (#397 O(N²) relay must red); only then
     wall-clock thresholds (`opfs-parallel-drain`, `child-fs`) leave the blocking
     gate for a trend lane (PB-6, `perf/reference/speed-benchmarks.md`). → I2

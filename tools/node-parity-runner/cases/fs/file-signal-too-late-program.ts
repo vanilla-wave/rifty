@@ -5,8 +5,9 @@
  * `ABORT_ERR` (its completion check). Node, whose open is its own round trip, stops (`ABORT_ERR`, the
  * open alone) or has already finished, by the context the call is made from (counts: that item); and, before its open, a write reads its
  * signal and a read takes its bytes (Node: after the open round trip, after its late reads).
- * Each row pins rifty's line (`rifty`, red when rounds are modelled) and asserts of Node only a
- * property that held in every measured run (`node`); where Node races, none.
+ * Each row pins rifty's line (`rifty`, red when rounds are modelled) and asserts of Node a line
+ * that held in every measured run, or, where Node races, an invariant every measured run kept
+ * (`node.invariant`, asserted of Node's line and rifty's alike).
  */
 import type { ParityCase } from '../../src/types.ts';
 
@@ -17,13 +18,24 @@ export type TooLate = {
   readonly rifty: string;
   /**
    * Node, declared once for every carrier: its line where it held in every measured run (asserted
-   * in-process, on the isolate and, as `nodeStdout`, on Workbench and SDK), or `races` — its measured
-   * distribution — and then nothing about Node is asserted anywhere (`nodeRaces` on the browser rows).
+   * in-process, on the isolate and, as `nodeStdout`, on Workbench and SDK), or, where Node races, an
+   * invariant every measured run kept (`broken`: the clause a line breaks, null when it holds),
+   * asserted of live Node's line and rifty's on every carrier (`nodeInvariant` on the browser rows).
    */
   readonly node:
     | { readonly holds: string; readonly line: string; readonly exit?: number }
-    | { readonly races: string };
+    | { readonly invariant: Invariant };
 };
+
+/** A property of a racing row's stdout: `broken` names the clause a line breaks, null when it holds. */
+export type Invariant = {
+  readonly text: string;
+  readonly broken: (stdout: string) => string | null;
+};
+
+/** A write's code agrees with the file's bytes: `ok` ↔ its data, `ABORT_ERR` ↔ none (`""`). */
+const writeAgrees = (code: string, bytes: string, data: string): boolean =>
+  (code === 'ok' && bytes === JSON.stringify(data)) || (code === 'ABORT_ERR' && bytes === '""');
 
 // A: a sibling rejection aborts the shared signal (main module).
 const siblingRejection = `const fs = require('node:fs');
@@ -199,7 +211,7 @@ const writes = (code: string, w: string, a: string) =>
     .join('');
 
 // Node v24.16.0, 2026-11-29 (PR #494): 900 runs at 16 parallel (load 6→15), then 300 sequential
-// (load 15→7). Where Node races, nothing of it is asserted; the counts stay here and in
+// (load 15→7). Where Node races, its invariant is asserted; the counts stay here and in
 // backlog runtime-js/fs-async-op-io-rounds.
 export const tooLate: readonly TooLate[] = [
   {
@@ -207,7 +219,19 @@ export const tooLate: readonly TooLate[] = [
     name: 'sibling-rejection',
     case: { code: siblingRejection },
     rifty: 'A ENOENT ok "new"\n',
-    node: { races: '`A ENOENT ABORT_ERR ""` 894/900, 299/300; rifty\'s line 6/900, 1/300' },
+    node: {
+      invariant: {
+        text: 'the read is ENOENT; the write is ok with its data or ABORT_ERR with none',
+        broken: (stdout) => {
+          const m = /^A (\S+) (\S+) (.*)\n$/.exec(stdout);
+          if (m === null) return 'one `A` line';
+          if (m[1] !== 'ENOENT') return 'the read is ENOENT';
+          return writeAgrees(m[2] as string, m[3] as string, 'new')
+            ? null
+            : 'the write is ok with its data or ABORT_ERR with none';
+        },
+      },
+    },
   },
   {
     // Node: `w=ok r1=ok r2=ok "new"` 896/900, 300/300; `w=ABORT_ERR r1=ok r2=ok ""` 3/900;
@@ -216,8 +240,17 @@ export const tooLate: readonly TooLate[] = [
     case: { code: siblingCallback },
     rifty: 'B w=ok r1=ok r2=ABORT_ERR "new"\n',
     node: {
-      races:
-        '`w=ok r1=ok r2=ok "new"` 896/900, 300/300; `w=ABORT_ERR …` 3/900; rifty\'s line 1/900',
+      invariant: {
+        text: 'r1 is ok; the write is ok with its data or ABORT_ERR with none; r2 is ok or ABORT_ERR',
+        broken: (stdout) => {
+          const m = /^B w=(\S+) r1=(\S+) r2=(\S+) (.*)\n$/.exec(stdout);
+          if (m === null) return 'one `B` line';
+          if (m[2] !== 'ok') return 'r1 is ok';
+          if (!writeAgrees(m[1] as string, m[4] as string, 'new'))
+            return 'the write is ok with its data or ABORT_ERR with none';
+          return m[3] === 'ok' || m[3] === 'ABORT_ERR' ? null : 'r2 is ok or ABORT_ERR';
+        },
+      },
     },
   },
   {

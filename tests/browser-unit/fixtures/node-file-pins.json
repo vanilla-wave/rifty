@@ -1349,7 +1349,11 @@
       "exitCode": 0
     },
     "worker-error-order": "node",
-    "worker-error-thread-listeners": "node",
+    "worker-error-thread-listeners": {
+      "stdout": "exit-listener-code message thread exit 1\nexit-listener-code error Error true [object Error] \"Error\" \"exit listener sets 9\"  - \"Error: exit listener sets 9\"\nexit-listener-code exit 9\nlistener-throws error Error true [object Error] \"Error\" \"listener threw\"  - \"Error: listener threw\"\nlistener-throws exit 1\nlistener-handles message handled handled one\nlistener-handles exit 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "worker-error-error-listener-only": "node",
     "worker-error-rethrown": {
       "stdout": "parent exit 1\n",
@@ -1362,7 +1366,11 @@
       "exitCode": 1
     },
     "worker-error-preload": "node",
-    "worker-error-terminate-race": "node",
+    "worker-error-terminate-race": {
+      "stdout": "message before\nexit 1\nterminate resolved 1\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "worker-error-sibling-survives": "node",
     "worker-error-parent-waits": "node",
     "function-identity-across-modules-cjs": "node",

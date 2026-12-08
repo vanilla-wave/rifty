@@ -54,6 +54,12 @@ Compat ⚠️ `docs/public/compat/process.md` "Throw from an `'exit'` listener"
 and "Fatal throw with an `'exit'` listener that sets `exitCode`" (a
 rejection already honours it).
 
+2026-12-07, seen again in the #635 review (parity runner, one process, in-process kernel `node -e` vs live Node v24.16.0, merge-base `1f4e313a7`): `process.on('exit', () => { throw new Error('x') });
+process.exit(2)` → Node: the report, exit 2; rifty: exit 1 (the isolate exits with the `exit()`'s
+code, corpus `exit-listener-throw-after-exit`). Compat process.md "Throw from an `'exit'` listener" now says so.
+Re-measured at #637's merge of #635 (ee06b95b6), same probe: unchanged (#635 lets an `exit()` live on only
+when an `'uncaughtException'` listener takes the throw; this probe has none).
+
 ## Next
 
 Owner runtime-js (ADR-0445 dispatch and exit path). Trigger: a claimed

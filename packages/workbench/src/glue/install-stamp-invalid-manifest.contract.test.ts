@@ -56,17 +56,21 @@ it.each([
     const claim = await stamps.demote(identity);
     await flush();
     expect(await stamps.check(identity)).toEqual({ status: 'pending' });
+    // A prior stamp is retired to a durable pending claim; without one nothing is claimed. A fresh
+    // authority reads the same: determined by the prior stamp, not by timing.
     const retired = installStampClaims.read(ROOT);
-    if (retired !== null) {
-      expect(parseInstallStamp(JSON.parse(dec.decode(retired)), ROOT)).toMatchObject({
+    if (withPrior) {
+      expect(retired).not.toBeNull();
+      expect(
+        parseInstallStamp(JSON.parse(dec.decode(retired ?? new Uint8Array())), ROOT),
+      ).toMatchObject({
         durability: 'pending',
         epoch: claim.epoch,
         packageJsonText: PRIOR_JSON,
       });
-    }
-    if (!withPrior) expect(retired).toBeNull();
-    expect(['absent', 'pending']).toContain(
-      (await createInstallStampAuthority(io).check(identity)).status,
+    } else expect(retired).toBeNull();
+    expect((await createInstallStampAuthority(io).check(identity)).status).toBe(
+      withPrior ? 'pending' : 'absent',
     );
     if (shape === 'missing') expect(authority.existsSync(MANIFEST)).toBe(false);
     if (shape === 'malformed')

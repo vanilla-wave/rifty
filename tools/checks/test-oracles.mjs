@@ -25,7 +25,9 @@
  * --write); editing a pinned line or its test's title makes a new key.
  *
  * Not seen: guest code in strings, a product deadline the test only configures, outcome
- * branching (`if (r.x) expect… else expect…`), helpers imported from packages.
+ * branching (`if (r.x) expect… else expect…`), helpers imported from packages, an outcome table
+ * held in data and compared by a harness (`RACES`); `race` also reports a static value set
+ * (backlog toolchain-build/test-oracles-race-value-sets).
  */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';

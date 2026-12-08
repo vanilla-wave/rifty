@@ -28,7 +28,10 @@ import {
   FILE_SIGNAL_EXIT_NODE,
   FILE_SIGNAL_EXIT_PARENT,
 } from '../../../tools/node-parity-runner/cases/fs/file-signal-exit-program.ts';
-import { tooLate } from '../../../tools/node-parity-runner/cases/fs/file-signal-too-late-program.ts';
+import {
+  type Invariant,
+  tooLate,
+} from '../../../tools/node-parity-runner/cases/fs/file-signal-too-late-program.ts';
 import fileSignalCase from '../../../tools/node-parity-runner/cases/fs/file-signal.case.ts';
 import {
   hostSignalProxy,
@@ -52,7 +55,7 @@ import {
   nextTickNodeFilePrograms,
 } from './next-tick-order-programs.ts';
 import { workerDataPrograms } from './worker-data-programs.ts';
-import { workerErrorPrograms } from './worker-error-programs.ts';
+import { workerErrorInvariants, workerErrorPrograms } from './worker-error-programs.ts';
 import { workerPostMessagePrograms } from './worker-post-message-programs.ts';
 import { workerSyncWaitPrograms } from './worker-sync-wait-programs.ts';
 import { workerTransferListPrograms } from './worker-transfer-list-programs.ts';
@@ -78,19 +81,20 @@ interface NodeFileProgramBase {
   readonly witness?: string;
 }
 
-/** What a pinned row says of Node: its recorded line, that it races, or nothing (one at most). */
+/** What a pinned row says of Node: its recorded line, the invariant of its race, or nothing. */
 type NodeSide =
   | {
       /** Live Node's stdout as recorded (with the witness line): the oracle must still give it. */
       readonly nodeStdout?: string;
-      readonly nodeRaces?: never;
+      readonly nodeInvariant?: never;
     }
   | {
       /**
-       * Node's output races here (declares Node; its measured distribution): nothing about Node is
-       * asserted for the row — no `nodeStdout`, no «differs from Node»; the rifty pin stays.
+       * Node's output races here: the live oracle's stdout and rifty's keep this invariant (every
+       * measured Node run did; its text — data, it reaches the page — its check in
+       * `nodeFileInvariants`); no «differs from Node» (Node may give rifty's line); the pin stays.
        */
-      readonly nodeRaces: string;
+      readonly nodeInvariant: string;
       readonly nodeStdout?: never;
     };
 
@@ -475,7 +479,9 @@ console.log('done');
     name: `fs-signal-too-late-${row.name}`,
     files: { 'main.js': row.case.code },
     argv: ['main.js'],
-    ...('line' in row.node ? { nodeStdout: row.node.line } : { nodeRaces: row.node.races }),
+    ...('line' in row.node
+      ? { nodeStdout: row.node.line }
+      : { nodeInvariant: row.node.invariant.text }),
   })),
   {
     // Declared: a browser host's `AbortSignal` default reason has the browser's message
@@ -1150,6 +1156,22 @@ interface Expectation {
  */
 export const NODE_HEADER = /^\S+:\d+$/mu;
 
+/** Each racing row's invariant check, by program name (`nodeInvariant` holds its text). */
+const nodeFileInvariants: ReadonlyMap<string, Invariant> = new Map([
+  ...tooLate.flatMap((row) =>
+    'invariant' in row.node
+      ? [[`fs-signal-too-late-${row.name}`, row.node.invariant] as const]
+      : [],
+  ),
+  ...workerErrorInvariants,
+]);
+function invariantOf(program: NodeFileProgram): Invariant {
+  const invariant = nodeFileInvariants.get(program.name);
+  if (invariant === undefined || invariant.text !== program.nodeInvariant)
+    throw new Error(`${program.name}: no invariant check for «${program.nodeInvariant}»`);
+  return invariant;
+}
+
 /** One row's assertion against its pin; `assert` is vitest's or playwright's (soft) expect. */
 export function nodeFileVerdict(
   assert: (actual: unknown, message?: string) => Expectation,
@@ -1171,8 +1193,15 @@ export function nodeFileVerdict(
     assert(row.expected.stdout, `${label}: live Node vs its recorded line`).toEqual(
       row.program.nodeStdout,
     );
+  const invariant = row.program.nodeInvariant === undefined ? undefined : invariantOf(row.program);
+  // The received value is the clause a line breaks (null when it holds).
+  if (invariant !== undefined) {
+    const keeps = `keeps its race's invariant (${invariant.text})`;
+    assert(invariant.broken(row.expected.stdout), `${label}: live Node ${keeps}`).toEqual(null);
+    assert(invariant.broken(row.actual.stdout), `${label}: rifty ${keeps}`).toEqual(null);
+  }
   if (pin === 'node') {
-    if (row.program.nodeRaces !== undefined)
+    if (invariant !== undefined)
       throw new Error(`${label}: Node races, it cannot be pinned "node"`);
     assert(row.actual, `${label} vs Node`).toEqual(row.expected);
     return;
@@ -1180,7 +1209,7 @@ export function nodeFileVerdict(
   assert(row.actual, `${label} vs its pin (a change: read the diff, then move the pin)`).toEqual(
     pin,
   );
-  if (row.program.nodeRaces !== undefined) return;
+  if (invariant !== undefined) return;
   assert(row.actual, `${label}: pinned row equals Node — pin it "node"`).not.toEqual(row.expected);
 }
 

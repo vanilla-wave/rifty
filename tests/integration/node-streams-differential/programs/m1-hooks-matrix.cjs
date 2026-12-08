@@ -174,9 +174,11 @@ scenario('Writable async _destroy callback', (l) => {
   });
   w.on('error', (e) => l.push(`error ${e2s(e)}`));
   w.on('close', () => l.push('close'));
+  // `t1` and the destroy callback: one duration, `t1` armed first, so it runs first (FIFO), not by
+  // a distance between two timers (1 ms vs 3 ms raced under load: live Node one order, its core the other).
+  setTimeout(() => l.push('t1'), 3);
   w.destroy(new Error('e'));
   l.push(`sync errored=${e2s(w.errored)}`);
-  setTimeout(() => l.push('t1'), 1);
 });
 for (const Base of [Duplex, Transform]) {
   scenario(`${Base.name} _destroy runs once for both sides`, (l) => {
