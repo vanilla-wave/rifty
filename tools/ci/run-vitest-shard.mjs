@@ -16,6 +16,10 @@ import { fileURLToPath } from 'node:url';
 import { planShards, vitestUnit } from './shard-plan.mjs';
 
 const REPORTER = fileURLToPath(new URL('./vitest-ids-reporter.mjs', import.meta.url));
+/** CLI reporters replace the config's: the registry lane reporter (ADR-0586) is named here too. */
+const REGISTRY_REPORTER = fileURLToPath(
+  new URL('../registry/src/vitest-lane-reporter.ts', import.meta.url),
+);
 const DURATIONS = fileURLToPath(new URL('./test-durations.json', import.meta.url));
 /** The vitest CLI of this repo (its package `exports` hides `vitest.mjs`, the `bin`). */
 function vitestCli() {
@@ -78,7 +82,8 @@ function main() {
   } else {
     // Absolute paths: vitest matches an absolute filter by prefix, a relative one by substring.
     const selected = [...new Set(mine.map((u) => fileOf.get(u)))];
-    status = vitest(['run', ...args, '--reporter=default', `--reporter=${REPORTER}`, ...selected], {
+    const reporters = ['default', REPORTER, REGISTRY_REPORTER].map((r) => `--reporter=${r}`);
+    status = vitest(['run', ...args, ...reporters, ...selected], {
       RIFTY_TEST_IDS_OUT: runOut,
     });
     if (!existsSync(runOut)) {

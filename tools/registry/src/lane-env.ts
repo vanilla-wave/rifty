@@ -7,6 +7,7 @@
  */
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { LANE_START_BUDGET_MS, type RegistryMode } from './registry-mode.ts';
 
 /**
@@ -58,6 +59,10 @@ export function registryLaneEnv(
 export const laneServerTimeout = (bootMs: number): number => LANE_START_BUDGET_MS + bootMs;
 
 export const REGISTRY_REPORTER = './tools/registry/src/lane-reporter.ts';
+/** Absolute: a fixture lane's config sets its own root. */
+export const REGISTRY_VITEST_REPORTER = fileURLToPath(
+  new URL('./vitest-lane-reporter.ts', import.meta.url),
+);
 
 /**
  * Tests whose subject is live resolution (ADR-0586 §What leaves): tagged `@registry-nightly`,

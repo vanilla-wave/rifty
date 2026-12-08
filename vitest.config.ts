@@ -1,10 +1,18 @@
 import { configDefaults, defineConfig } from 'vitest/config';
 import DurationSequencer from './tools/ci/vitest-duration-sequencer.ts';
-import { registryLaneEnv } from './tools/registry/src/lane-env.ts';
+import { REGISTRY_VITEST_REPORTER, registryLaneEnv } from './tools/registry/src/lane-env.ts';
 
-// Every vitest lane (workers and children inherit it) names its `/npm-registry` mode (ADR-0586):
-// live until the Node lanes' native package-manager tests install from committed locks.
-registryLaneEnv('live');
+// Every vitest lane (workers and children inherit it) names its `/npm-registry` mode (ADR-0586).
+// Tier: node tests call the installer without one — its no-COI legacy policy.
+registryLaneEnv('lock', { tier: 'no-coi' });
+
+// Registry lock lanes (ADR-0586): a refusal fails the run, by file. vitest's own defaults kept
+// (it adds github-actions only with no reporters configured).
+const reporters = [
+  'default',
+  ...(process.env.GITHUB_ACTIONS === 'true' ? ['github-actions'] : []),
+  REGISTRY_VITEST_REPORTER,
+];
 
 // The 3.6 MB generated compiler chunk (ADR-0381) is plain ESM: Node's native import (0.13 s
 // locally), not vite-node's transform (1.5 s locally, paid inside the first test that preloads
@@ -108,6 +116,6 @@ const projects = [
 
 export default defineConfig({
   test: process.env.CI
-    ? { sequence, projects }
-    : { sequence, projects, maxWorkers: LOCAL_MAX_WORKERS, minWorkers: 1 },
+    ? { sequence, projects, reporters }
+    : { sequence, projects, reporters, maxWorkers: LOCAL_MAX_WORKERS, minWorkers: 1 },
 });

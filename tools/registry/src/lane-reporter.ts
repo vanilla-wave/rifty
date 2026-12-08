@@ -8,7 +8,7 @@
  * reading it, fails the run — a read beside a non-subject has no owner, so it is red. A live
  * lane (nightly) forwards everything and logs no read: no subject is held there.
  */
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { type AllowlistEntry, readAllowlistEntries } from './registry-mode.ts';
 import type { RouteEvent } from './registry-route.ts';
 
@@ -34,6 +34,37 @@ export function readEvents(log: string | undefined): RouteEvent[] {
     .split('\n')
     .filter((line) => line !== '')
     .map((line) => JSON.parse(line) as RouteEvent);
+}
+
+/** One event and the tests running when it was logged. */
+const line = ({ event, tests }: { event: RouteEvent; tests: string[] }) =>
+  `  - ${event.message}\n    during: ${tests.length > 0 ? tests.join(' | ') : 'no test (lane setup/teardown)'}`;
+
+/**
+ * Vitest lanes: prints outages and refusals with the files running at each; true = the run fails.
+ * An allowlisted read is red here: an entry's subjects are Playwright tests, so in a vitest lane
+ * the read has no owner (§Allowlist).
+ */
+export function printRegistryEvents(attributed: readonly { event: RouteEvent; tests: string[] }[]) {
+  const outages = attributed.filter((a) => a.event.kind === 'upstream');
+  const reads = attributed.filter((a) => a.event.kind === 'allowlisted');
+  const refusals = attributed.filter(
+    (a) => a.event.kind !== 'upstream' && a.event.kind !== 'allowlisted',
+  );
+  if (outages.length > 0) {
+    console.error(`npm-registry: ${REGISTRY_OUTAGE}:\n${outages.map(line).join('\n')}`);
+  }
+  if (reads.length > 0) {
+    console.error(
+      `npm-registry lock lane: ${reads.length} allowlisted read(s) with no subject (entries name Playwright tests):\n${reads.map(line).join('\n')}`,
+    );
+  }
+  if (refusals.length > 0) {
+    console.error(
+      `npm-registry lock lane: ${refusals.length} request(s) refused:\n${refusals.map(line).join('\n')}`,
+    );
+  }
+  return refusals.length + reads.length > 0;
 }
 
 export default class RegistryLaneReporter {
@@ -87,10 +118,8 @@ export default class RegistryLaneReporter {
 
   onEnd(): { status: RunStatus } | undefined {
     this.collect();
-    if (this.log !== undefined) rmSync(this.log, { force: true });
+    // never deleted: a nested lane (a test spawning one) inherits and shares the log
     if (this.attributed.length === 0 && this.unread.length === 0) return undefined;
-    const line = ({ event, tests }: { event: RouteEvent; tests: string[] }) =>
-      `  - ${event.message}\n    during: ${tests.length > 0 ? tests.join(' | ') : 'no test (lane setup/teardown)'}`;
     const reads = this.attributed.filter((a) => a.event.kind === 'allowlisted');
     const outages = this.attributed.filter((a) => a.event.kind === 'upstream');
     const refusals = this.attributed.filter(
