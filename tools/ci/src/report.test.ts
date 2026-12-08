@@ -676,13 +676,15 @@ describe('merge queue (ADR-0588)', () => {
     );
     w.logs.set((w.jobs.get(pr.id) as Job[])[2].id, ` FAIL |node| ${X}\n`);
     const passed = w.add({ ...Q(1), head_sha: 'p3' }, ciJobs(100));
-    // #2: a red whose log is gone (unclassified: non-PR); #3: no gate concluded (timeout, dequeue)
+    // #2: a red whose log is gone (unclassified: non-PR); #3: no gate concluded (timeout, dequeue),
+    // its static stage cut mid-run: no static red
     const nonPr = w.add(
       { ...Q(2), head_sha: 'p2', conclusion: 'failure' },
       ciJobs(200, { 'browser-unit-chromium (suite)': 'failure', 'CI gate': 'failure' }),
     );
     const none = w.add({ ...Q(3), head_sha: 'p4', conclusion: 'cancelled' }, [
       job('Change scope', 300, 1, 'success'),
+      job('static-queue', 302, 2, 'cancelled'),
       job('browser-unit-chromium (suite)', 301, 3, 'cancelled'),
       job('CI gate', 304, 0, 'cancelled', 1, false),
     ]);

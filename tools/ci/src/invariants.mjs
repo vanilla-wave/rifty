@@ -402,9 +402,13 @@ export function queueOutcomes(model, verdicts) {
             ? 'nonPr'
             : 'pr';
     by[/** @type {keyof typeof by} */ (outcome)].push(r.id);
-    // `red` marks test jobs only: the static job by its conclusion
+    // `red` marks test jobs only: the static job by its conclusion, on a red gate (a timed-out
+    // job reads `cancelled` too; a dequeued run's gate never concludes `failure`)
     const staticJobs = (last?.jobs ?? []).filter((j) => gatingLane(j.name) === 'static');
-    if (staticJobs.some((j) => !['success', 'skipped'].includes(String(j.conclusion))))
+    if (
+      last?.gate === 'failure' &&
+      staticJobs.some((j) => !['success', 'skipped'].includes(String(j.conclusion)))
+    )
       staticRed.push(r.id);
     const n = queuedPr(r.head_branch);
     prs.set(n, [...(prs.get(n) ?? []), outcome]);
