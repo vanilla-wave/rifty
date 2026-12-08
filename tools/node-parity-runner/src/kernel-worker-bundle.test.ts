@@ -1,6 +1,8 @@
 // #665: a kernel Worker ended while its ESM loader parses CommonJS aborts Node 24.14–24.18. The
-// runner launches the kernel entry bundled, without tsx; these rows hold that no CommonJS is
-// imported from ESM in that thread, and that the build and the bundle refuse a change bringing it back.
+// runner starts the kernel entry bundled with no execArgv, and the entry refuses any (a launch put
+// back on tsx reds every physical-Worker case, `case-bounds.test.ts` rows included). These rows hold
+// that no CommonJS is imported from ESM in that thread, and that the build and the bundle refuse a
+// change bringing it back.
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,11 +11,10 @@ import { Worker } from 'node:worker_threads';
 import { build } from 'esbuild';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
-  BUNDLE_BANNER,
   CJS_FROM_ESM_REFUSED,
+  KERNEL_BUNDLE_OPTIONS,
   buildKernelWorkerBundle,
   checkBundleInputs,
-  kernelWorkerLaunch,
 } from './kernel-worker-bundle.ts';
 
 const fixtures = new URL('../fixtures/kernel-worker-bundle/', import.meta.url);
@@ -21,63 +22,67 @@ const repo = fileURLToPath(new URL('../../../', import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), 'rifty-kernel-bundle-test-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
+const NOT_INIT = 'worker-env kernel adapter expected one init message';
+
 /**
- * Boots `url` in a Worker with the load recorder first, then sends it a message that is not
- * `init`: the kernel entry's only listener, registered by its last top-level statement, throws on
- * it. That error is the end of the boot — read the loads then.
+ * Boots `url` with `execArgv`, then sends it a message that is not `init`: the kernel entry's only
+ * listener, registered by its last top-level statement, throws on it. Resolves the boot's error
+ * (that one, or an earlier refusal).
  */
-async function bootLoads(url: URL, execArgv: readonly string[], name: string): Promise<string[]> {
-  const log = join(dir, `${name}.loads`);
-  const recorder = new URL(`record-loads.mjs?log=${encodeURIComponent(log)}`, fixtures);
+async function bootError(url: URL, execArgv: readonly string[]): Promise<string> {
   const worker = new Worker(url, {
-    execArgv: ['--import', recorder.href, ...execArgv],
+    execArgv: [...execArgv],
     workerData: { files: {}, nodeCliEvalVfsAudit: false },
   });
   worker.postMessage({ type: 'not-init' });
   const error = await new Promise<Error>((resolve) => worker.once('error', resolve));
-  expect(error.message).toBe('worker-env kernel adapter expected one init message');
   await worker.terminate();
-  return readFileSync(log, 'utf8').trim().split('\n');
+  return error.message;
 }
 
-const cjsFromEsm = (loads: readonly string[]): string[] =>
-  loads
-    .filter((line) => /^commonjs[^\t]*\timport\t/.test(line))
-    .map((line) => line.split('\t')[2] ?? line);
-
 describe('kernel Worker bundle (#665)', () => {
-  // A full bundle build plus two Worker boots, one through tsx: 4.1 s locally at load 8.3.
+  // A full bundle build plus two Worker boots, one through tsx: 10.9 s locally at load ~6.
   it(
-    'the launched kernel entry imports no CommonJS from ESM; the tsx source entry imports esbuild',
+    'the bundle boots as the runner starts it, refusing no CommonJS; the entry refuses the tsx launch it replaced',
     {
       timeout: 30_000,
     },
     async () => {
-      const launch = kernelWorkerLaunch((await buildKernelWorkerBundle(join(dir, 'kernel'))).href);
-      const bundled = await bootLoads(launch.url, launch.execArgv, 'bundle');
-      expect(bundled).toContain(`module\timport\t${launch.url.href}`);
-      expect(cjsFromEsm(bundled)).toEqual([]);
+      // As `run-in-rifty.ts` starts it: the bundle, `execArgv: []`. A CommonJS import from ESM
+      // during this boot would end it with the banner's refusal instead.
+      const bundle = await buildKernelWorkerBundle(join(dir, 'kernel'));
+      expect(await bootError(bundle, [])).toBe(NOT_INIT);
 
-      // The entry as launched before #665: its boot is where cjs_lexer ran.
+      // The launch before #665: tsx's preload imports esbuild's CommonJS from ESM (where cjs_lexer
+      // ran), and the entry then refuses to run with any execArgv.
+      const log = join(dir, 'tsx.loads');
+      const recorder = new URL(`record-loads.mjs?log=${encodeURIComponent(log)}`, fixtures);
       const source = new URL('./worker-env-kernel-worker.ts', import.meta.url);
-      const viaTsx = cjsFromEsm(await bootLoads(source, ['--import', 'tsx'], 'tsx'));
-      expect(viaTsx.some((url) => url.endsWith('/node_modules/esbuild/lib/main.js'))).toBe(true);
+      const execArgv = ['--import', recorder.href, '--import', 'tsx'];
+      expect(await bootError(source, execArgv)).toBe(
+        `kernel worker: started with execArgv ${JSON.stringify(execArgv)}; it runs as its bundle with none (kernel-worker-bundle.ts, #665)`,
+      );
+      const cjsFromEsm = readFileSync(log, 'utf8')
+        .trim()
+        .split('\n')
+        .filter((line) => /^commonjs[^\t]*\timport\t/.test(line));
+      expect(cjsFromEsm.some((line) => line.endsWith('/node_modules/esbuild/lib/main.js'))).toBe(
+        true,
+      );
     },
   );
 
-  it('a bundled thread refuses CommonJS imported from ESM, not CommonJS required', async () => {
-    const out = join(dir, 'lazy-cjs.mjs');
+  it('a thread built with the bundle options refuses CommonJS imported from ESM, not CommonJS required', async () => {
+    // The fixture's lazy `import()` is not a literal (left to Node's loader): built with
+    // `KERNEL_BUNDLE_OPTIONS` (banner included) but without the input check, which refuses it.
+    const outdir = join(dir, 'lazy-cjs');
     await build({
-      entryPoints: [fileURLToPath(new URL('lazy-cjs.mjs', fixtures))],
-      outfile: out,
-      bundle: true,
-      platform: 'node',
-      format: 'esm',
-      banner: { js: BUNDLE_BANNER },
-      logLevel: 'silent',
+      ...KERNEL_BUNDLE_OPTIONS,
+      entryPoints: { 'lazy-cjs': fileURLToPath(new URL('lazy-cjs.mjs', fixtures)) },
+      outdir,
     });
     const dep = new URL('dep.cjs', fixtures);
-    const worker = new Worker(out, {
+    const worker = new Worker(join(outdir, 'lazy-cjs.mjs'), {
       execArgv: [],
       workerData: { importSpecifier: dep.href, requirePath: fileURLToPath(dep) },
     });
@@ -87,6 +92,19 @@ describe('kernel Worker bundle (#665)', () => {
       imported: expect.stringContaining(`${CJS_FROM_ESM_REFUSED} (${dep.href})`),
       required: 42,
     });
+  });
+
+  it('the bundle evaluates what Node evaluates: a sideEffects: false module, a PURE call', async () => {
+    const outdir = join(dir, 'side-effects');
+    await build({
+      ...KERNEL_BUNDLE_OPTIONS,
+      entryPoints: { 'side-effects': fileURLToPath(new URL('side-effects.mjs', fixtures)) },
+      outdir,
+    });
+    const worker = new Worker(join(outdir, 'side-effects.mjs'), { execArgv: [] });
+    const reply = await new Promise((resolve) => worker.once('message', resolve));
+    await worker.terminate();
+    expect(reply).toEqual(['module of a sideEffects: false package', 'call marked PURE']);
   });
 
   it('the build refuses an import() it cannot inline and a location read on neither list', async () => {

@@ -51,6 +51,15 @@ import type {
   PhysicalStdioDeliveryFault,
 } from './run-in-rifty.ts';
 
+// #665: this thread can be ended mid-load. A preload (tsx) imports CommonJS from ESM at every boot,
+// and Node 24.14–24.18 abort when that parse is interrupted: the runner starts this entry as its
+// bundle with no execArgv (`kernel-worker-bundle.ts`).
+if (hostProcess.execArgv.length > 0) {
+  throw new Error(
+    `kernel worker: started with execArgv ${JSON.stringify(hostProcess.execArgv)}; it runs as its bundle with none (kernel-worker-bundle.ts, #665)`,
+  );
+}
+
 interface WorkerEnvHarnessData {
   readonly files: Readonly<Record<string, string>>;
   readonly nodeCliEvalVfsAudit: boolean;

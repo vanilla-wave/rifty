@@ -12,8 +12,10 @@
  * (`docs/backlog/toolchain-build/parity-native-cjs-lexer-crash.md`).
  *
  * Same transform as tsx 4.22 gives each file (target, keepNames, minifyWhitespace, inline source
- * maps + `process.setSourceMapsEnabled`, each file's tsconfig); bundling adds only what
- * `LOCATION_BOUND` restores and `checkBundleInputs` refuses.
+ * maps + `process.setSourceMapsEnabled`); tsconfig: tsx reads the cwd's, the bundle each file's
+ * nearest (same transform options today: all extend `tsconfig.base.json`). Bundling adds what
+ * `LOCATION_BOUND` restores and `checkBundleInputs` refuses, and runs node_modules JS through
+ * that transform too (tsx leaves it as is: `Function#toString` of such code differs).
  */
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { isBuiltin } from 'node:module';
@@ -32,7 +34,7 @@ export const CJS_FROM_ESM_REFUSED = 'kernel worker: CommonJS imported from ESM';
  * First statement of the bundle (before any inlined module body runs). `require` serves the
  * builtins inlined CommonJS asks for (`__require('node:fs')`); the hook refuses the parse #665 is.
  */
-export const BUNDLE_BANNER = [
+const BUNDLE_BANNER = [
   "import { createRequire as __riftyCreateRequire, registerHooks as __riftyRegisterHooks } from 'node:module';",
   'const require = __riftyCreateRequire(import.meta.url);',
   'process.setSourceMapsEnabled(true);',
@@ -138,7 +140,7 @@ const locationBound: Plugin = {
 };
 
 /** tsx 4.22's per-file transform (`node_modules/tsx/dist/index-*.mjs`), as bundle options. */
-export const TSX_TRANSFORM: Readonly<BuildOptions> = {
+const TSX_TRANSFORM: Readonly<BuildOptions> = {
   target: `node${process.versions.node}`,
   keepNames: true,
   minifyWhitespace: true,
@@ -146,24 +148,32 @@ export const TSX_TRANSFORM: Readonly<BuildOptions> = {
   sourcesContent: false,
 };
 
+/** Every build option of the kernel bundle but its entry and output dir. */
+export const KERNEL_BUNDLE_OPTIONS: Readonly<BuildOptions> = {
+  ...TSX_TRANSFORM,
+  absWorkingDir: repo,
+  outExtension: { '.js': '.mjs' },
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  // Node 24's resolution, not esbuild's default (`module` condition and main field).
+  conditions: ['module-sync', 'node-addons'],
+  mainFields: ['main'],
+  // Node reads neither `sideEffects` (ours name `dist/`, the bundle takes `src/`) nor PURE
+  // comments: every module and call the source evaluates, the bundle evaluates.
+  ignoreAnnotations: true,
+  banner: { js: BUNDLE_BANNER },
+  plugins: [locationBound],
+  logLevel: 'silent',
+  logOverride: { 'unsupported-dynamic-import': 'warning', 'unsupported-require-call': 'warning' },
+};
+
 export async function buildKernelWorkerBundle(outdir: string, entry: string = ENTRY): Promise<URL> {
   const result = await build({
-    ...TSX_TRANSFORM,
-    absWorkingDir: repo,
+    ...KERNEL_BUNDLE_OPTIONS,
     entryPoints: { 'worker-env-kernel-worker': entry },
     outdir,
-    outExtension: { '.js': '.mjs' },
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
-    // Node 24's resolution, not esbuild's default (`module` condition and main field).
-    conditions: ['module-sync', 'node-addons'],
-    mainFields: ['main'],
-    banner: { js: BUNDLE_BANNER },
-    plugins: [locationBound],
     metafile: true,
-    logLevel: 'silent',
-    logOverride: { 'unsupported-dynamic-import': 'warning', 'unsupported-require-call': 'warning' },
   });
   const unresolved = result.warnings
     .filter((w) => w.id === 'unsupported-dynamic-import' || w.id === 'unsupported-require-call')
@@ -177,14 +187,6 @@ export async function buildKernelWorkerBundle(outdir: string, entry: string = EN
     throw new Error(`kernel worker bundle refused:\n  ${problems.join('\n  ')}`);
   }
   return pathToFileURL(join(outdir, 'worker-env-kernel-worker.mjs'));
-}
-
-/** How the runner launches a kernel Worker: the bundle, nothing preloaded (no tsx). */
-export function kernelWorkerLaunch(bundle: string): {
-  readonly url: URL;
-  readonly execArgv: readonly string[];
-} {
-  return { url: new URL(bundle), execArgv: [] };
 }
 
 let bundle: Promise<URL> | undefined;

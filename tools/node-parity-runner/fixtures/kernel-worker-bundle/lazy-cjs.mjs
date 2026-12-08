@@ -1,4 +1,4 @@
-// Bundled with the kernel banner: CommonJS reached by a lazy `import()` the build left external
+// Built with `KERNEL_BUNDLE_OPTIONS` (its banner): CommonJS reached by a lazy `import()` the build left external
 // (`workerData.importSpecifier`), and the same file by `require`.
 import { parentPort, workerData } from 'node:worker_threads';
 
