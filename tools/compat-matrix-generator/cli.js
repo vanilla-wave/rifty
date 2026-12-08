@@ -163,17 +163,17 @@ const viteCommandMatrix = {
       'Chromium runs exact Vite 7.3.6 over owner VFS; a real CJS dependency prebundle and source map are written and consumed.',
     ],
     [
-      'Vite 8.0.16 build and preview',
+      'Vite 8.0.16 and 8.4.1 build and preview',
       '⚠️',
-      'Chromium runs the installed CLI, executes a real hashed Rolldown bundle, and renders it through the routed production preview iframe. HMR remains disabled.',
+      'Chromium runs the installed CLI, executes a real hashed Rolldown bundle, and renders it through the routed production preview iframe: 8.0.16 (the product default) through the Vite helper, 8.4.1 as an ordinary npm project. HMR remains disabled.',
     ],
     [
-      'Vite 8.0.16–8.4.0 build: rolldown WASI thread panics when it must park',
+      'Vite 8 build on rolldown WASI binding ≤ 1.3.3: a thread panics when it must park',
       '⚠️',
-      "Rarely a rolldown WASI thread panics `Parking not supported on this platform` (`parking_lot_core-0.9.12/src/thread_parker/wasm.rs:26`); `vite build` then exits 1 with `worker (tid = N) sent an error! unreachable`, as Node does with a thread trap (was: a hang). The guest binary's own defect: `@rolldown/binding-wasm32-wasi` ≤ 1.3.3 (Vite 8.0.16–8.4.0) links parking_lot_core 0.9.12, whose wasm parker panics on every park; 1.3.4 (Vite 8.4.1) links only 0.10.0's pthread parker. About 1 in 15 gate runs of a 3-build spec on CI runners (2026-12-01..07); Node 24.16.0 on the same lock: this panic 0 in ~3196 CI and ~2000 local builds (its 4 CI traps were `memory access out of bounds`). Why rifty reaches a park more often is open: rifty's no-op `sched_yield` and its thread fs latency (100–400× Node's), each put into Node, gave 0 panics. Fixed at Vite ≥ 8.4.1 (binding 1.3.4); the gate runs its Vite 8 rows on 8.4.1. Draft `backlog/playground/vite-build-rolldown-wasi-hang`",
+      "Rarely a rolldown WASI thread panics `Parking not supported on this platform` (`parking_lot_core-0.9.12/src/thread_parker/wasm.rs:26`); `vite build` then exits 1 with `worker (tid = N) sent an error! unreachable`, as Node does with a thread trap (was: a hang). The guest binary's own defect: `@rolldown/binding-wasm32-wasi` ≤ 1.3.3 (Vite 8.0.16 (binding 1.0.3), 8.1–8.3 at any resolution, 8.4.0 with a lock pinning rolldown 1.3.2–1.3.3) links parking_lot_core 0.9.12, whose wasm parker panics on every park; 1.3.4 (Vite 8.4.1, or 8.4.0 freshly resolved) links only 0.10.0's pthread parker. About 1 in 15 gate runs of a 3-build spec on CI runners (2026-12-01..07); Node 24.16.0 on the same lock: this panic 0 in ~3196 CI and ~2000 local builds (its 4 CI traps were `memory access out of bounds`). Why rifty reaches a park more often is open: rifty's no-op `sched_yield` and its thread fs latency (100–400× Node's), each put into Node, gave 0 panics. Fixed at binding ≥ 1.3.4. The product default is still 8.0.16 (binding 1.0.3): exposed. The gate's containment, Workbench lifecycle and ordinary base-`./` rows run 8.4.1; rows building the default (Vite-helper base `./`, the vite8 instant template) stay on 1.0.3. Draft `backlog/playground/vite-build-rolldown-wasi-hang`",
     ],
     [
-      'Vite 8.0.16 esbuild isolation',
+      'Vite 8.0.16 and 8.4.1 esbuild isolation',
       '⚠️',
       'A cold Chromium install has no esbuild package/asset request, no installed esbuild delegate, and no published esbuild runtime before the Vite 8 entry; Rolldown owns its path.',
     ],

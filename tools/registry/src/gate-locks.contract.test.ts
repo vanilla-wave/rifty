@@ -124,18 +124,18 @@ describe('gate locks with a shadow trigger Contract (ADR-0586 §Allowlist)', () 
     };
 
     it('its own tier: seeded', () => {
-      expect(inLane('coi', () => registryLock('bu-vite-8.4.1'))).toContain('"rifty"');
+      expect(inLane('coi', () => registryLock('bu-vite8'))).toContain('"rifty"');
       expect(inLane('no-coi', () => registryLock('nocoi-vite8'))).toContain('"rifty"');
     });
 
     it('the other tier, or a lane without one: refused, naming the fix', () => {
-      expect(() => inLane('no-coi', () => registryLock('bu-vite-8.4.1'))).toThrow(
-        "bu-vite-8.4.1 is a coi lock, seeded in a no-coi lane: write this lane's own (tests/registry-locks/write-locks.ts)",
+      expect(() => inLane('no-coi', () => registryLock('bu-vite8'))).toThrow(
+        "bu-vite8 is a coi lock, seeded in a no-coi lane: write this lane's own (tests/registry-locks/write-locks.ts)",
       );
       expect(() => inLane('coi', () => registryLock('nocoi-esbuild'))).toThrow(
         /no-coi lock, seeded in a coi lane/,
       );
-      expect(() => inLane(undefined, () => registryLock('bu-vite-8.4.1'))).toThrow(/tierless lane/);
+      expect(() => inLane(undefined, () => registryLock('bu-vite8'))).toThrow(/tierless lane/);
     });
 
     it('an npm-written lock (no shadow facts) has no tier: seeded in any lane', () => {

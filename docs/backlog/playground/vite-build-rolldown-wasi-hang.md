@@ -1,13 +1,13 @@
 ---
 area: playground
 status: draft
-title: "`vite build` (Vite 8 + rolldown WASI) in a Workbench page sometimes never finishes"
+title: "Why rifty makes rolldown's WASI threads park more often than Node does (binding ≤ 1.3.3 park panic, #565)"
 created: 2026-12-06
-why: 7 CI jobs (2026-11-26..12-07, main twice, one merge-queue ejection of #601) hung `vite build` to the 300 s test budget where it passes in 27.6–42.1 s; a probe (2026-12-07) showed a wasm trap in a rolldown WASI thread that rifty turned into a hang (no Worker `'error'`) — the hang half is fixed; the trap's cause (upstream or rifty) is open
-user_story: As a developer building a Vite 8 project in the Workbench, I want `vite build` to finish or fail, but today it sometimes never returns
+why: 7 CI jobs (2026-11-26..12-07, main twice, one merge-queue ejection of #601) hung `vite build` to the 300 s test budget where it passes in 27.6–42.1 s; a probe (2026-12-07) showed a wasm trap in a rolldown WASI thread that rifty turned into a hang (no Worker `'error'`) — the hang half is fixed; the trap is the binding's wasm parker panicking on any park (≤ 1.3.3; gate moved to Vite 8.4.1, #671); open: why rifty reaches a park ~1 in 45 CI builds and Node 0 in ~3196
+user_story: As a developer building a Vite 8 project on rolldown's WASI binding ≤ 1.3.3 (the product default 8.0.16 included) in the Workbench, I want `vite build` to succeed as often as on Node, but rifty's threads park where Node's do not and the build fails
 epic: ci-throughput-5x
 sources: [issue 565, CI jobs 139675035408 141246603543 141268850813 141613618291 142446833975 146193292355 146329038345, probe runs 47736570014 47741276485, Node oracle runs 47746266684 47749003063]
-code: [tests/browser-unit/vite-build-failure-containment.fault.spec.ts, tests/browser-unit/fixtures/hang-snapshot.ts, tests/registry-locks/bu-vite-8.4.1/package-lock.json]
+code: [tests/browser-unit/vite-build-failure-containment.fault.spec.ts, tests/browser-unit/fixtures/hang-snapshot.ts, tests/registry-locks/bu-vite8/package-lock.json, tools/shadow-registry/src/runtime/project-defaults.ts]
 ---
 
 ## Context
@@ -107,9 +107,12 @@ Open, one line each:
 - rifty's one stack differs from Node's four: rifty's trap may be rifty-caused; its panic line
   (lost to `runtime-wasi/node-wasi-stdio-fd-routing`) would name it.
 
-Done 2026-12-08 (PR #671): the gate's Vite 8 rows run `tests/registry-locks/bu-vite-8.4.1` (binding
-1.3.4, pthread parker); `bu-vite8` (8.0.16) is retired. Vite 8.0.16–8.4.0 stay the compat affected
-range (vite-command.md). A red that prints `sent an error!` after it = the trap remains.
+Done 2026-12-08 (PR #671): containment (#565), Workbench lifecycle and the ordinary-project base-`./`
+row run `tests/registry-locks/bu-vite-8.4.1` (binding 1.3.4, pthread parker); a red there that prints
+`sent an error!` = the trap remains. Still on binding 1.0.3, because they prove the product default
+(`DEFAULT_VITE8_VERSION` 8.0.16): the Vite-helper base-`./` row (`bu-vite8`) and the vite8 instant
+template rows (`vite-cli-upstream-bytes`, `project-location`). Next: move the default (seed, baked
+vite8 snapshot) to binding ≥ 1.3.4; then those rows follow and `bu-vite8` retires.
 
 ## The trap named (2026-12-07/08)
 
@@ -122,7 +125,7 @@ supported on this platform`, then `worker (tid = 45) sent an error! unreachable`
   `sched_yield`), and any `Condvar::wait`, panics. 0.10.0 (2026-10-21) routes `target_os = "wasi"` to the
   pthread parker. Parker per binding (`strings` of the `.wasm`): ≤ 1.2.15 (incl. 1.0.3 = Vite 8.0.16)
   only 0.9.12 `wasm.rs`; 1.2.16–1.3.3 (Vite ≤ 8.4.0) both; 1.3.4 (Vite 8.4.1), 1.4.0 only 0.10.0 `unix.rs`.
-  Fix = the gate lock at Vite ≥ 8.4.1.
+  Fix = binding ≥ 1.3.4 (Vite 8.4.1; 8.4.0 freshly resolved: its `rolldown ~1.3.2` reaches 1.3.4).
 - Not rifty's `sched_yield` (local, i5-13600KF ×20, WSL2, load 1–8, one process): under rifty the
   rolldown threads call it 0–2 times per build, never 7 in a row (25 builds); under Node about 35 per
   build, 57 spin exhaustions in 30 builds, none panics. Node with only `sched_yield` made rifty's `() => 0`:

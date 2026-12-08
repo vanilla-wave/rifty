@@ -1544,8 +1544,11 @@ test(
   },
 );
 
+// The optional Vite helper runs the product default (8.0.16, DEFAULT_VITE8_VERSION: its runtime
+// override, binding 1.0.3, #565 exposure kept); an ordinary npm project runs 8.4.1 (binding 1.3.4).
 for (const ordinary of [false, true]) {
-  test(`Vite 8.4.1 base "./" build/preview without esbuild — ${ordinary ? 'ordinary npm project' : 'optional Vite helper'}`, async ({
+  const viteVersion = ordinary ? '8.4.1' : '8.0.16';
+  test(`Vite ${viteVersion} base "./" build/preview without esbuild — ${ordinary ? 'ordinary npm project' : 'optional Vite helper'}`, async ({
     context,
     page,
   }) => {
@@ -1560,7 +1563,7 @@ for (const ordinary of [false, true]) {
       plan: {
         ...(ordinary
           ? { kind: 'npm-dev-server' as const }
-          : { kind: 'vite' as const, viteVersion: '8.4.1', port: 5174 }),
+          : { kind: 'vite' as const, viteVersion, port: 5174 }),
         id: 'scratch',
         starterId: 'vite8-empty-esbuild-plan',
         templateId: 'browser-unit:vite8-empty-esbuild-plan',
@@ -1575,7 +1578,7 @@ for (const ordinary of [false, true]) {
                 }),
               }
             : {}),
-          ...registryLockFile('/package-lock.json', 'bu-vite-8.4.1'),
+          ...registryLockFile('/package-lock.json', ordinary ? 'bu-vite-8.4.1' : 'bu-vite8'),
           '/index.html': '<div id="app"></div><script type="module" src="/src/main.js"></script>',
           '/src/main.js': "document.getElementById('app').textContent = 'vite8';\n",
           '/vite.config.js': DEFAULT_VITE8_CONFIG_JS.replace(
@@ -1590,12 +1593,26 @@ for (const ordinary of [false, true]) {
     try {
       const install = await execLine(page, 'npm install');
       expect(install.exit, install.out).toBe(0);
-      // 1.3.4 carries its own WASI runtime (no @napi-rs/wasm-runtime / @emnapi in the tree).
-      expect(await installedPackageVersion(page, '@rolldown/binding-wasm32-wasi')).toBe('1.3.4');
+      if (ordinary) {
+        // 1.3.4 carries its own WASI runtime: no @napi-rs/wasm-runtime / @emnapi in the tree.
+        expect(await installedPackageVersion(page, '@rolldown/binding-wasm32-wasi')).toBe('1.3.4');
+        for (const absent of ['@napi-rs/wasm-runtime', '@emnapi/core']) {
+          const manifest = await readOwnerFile(
+            page,
+            `/scratch/node_modules/${absent}/package.json`,
+          );
+          expect(manifest.ok, absent).toBe(false);
+        }
+      } else {
+        expect(await installedPackageVersion(page, '@napi-rs/wasm-runtime')).toBe('1.1.6');
+        expect(await installedPackageVersion(page, '@rolldown/binding-wasm32-wasi')).toBe('1.0.3');
+        expect(await installedPackageVersion(page, '@emnapi/core')).toBe('1.10.0');
+        expect(await installedPackageVersion(page, '@emnapi/runtime')).toBe('1.10.0');
+      }
 
       const version = await execLine(page, 'vite --version');
       expect(version.exit, version.out).toBe(0);
-      expect(version.out).toContain('vite/8.4.1');
+      expect(version.out).toContain(`vite/${viteVersion}`);
 
       const build = await execLine(page, 'vite build');
       expect(build.exit, build.out).toBe(0);
