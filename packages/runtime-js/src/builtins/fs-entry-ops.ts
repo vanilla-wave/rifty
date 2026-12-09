@@ -3,9 +3,9 @@
  * `rename` (the callback/promise forms run these). Linux's walk is the VFS link view's; these add
  * each call's own demands on the final name (kind, a trailing slash, Node's own steps).
  */
-import { VfsError, type VfsErrorCode, dirname } from '@riftydev/vfs';
+import { type FsStat, VfsError, type VfsErrorCode, dirname } from '@riftydev/vfs';
 import { invalidArgType } from '../internal/node-received.ts';
-import { withSyscall } from './fs-errors.ts';
+import { toNodeFsError, withSyscall } from './fs-errors.ts';
 import { lstatOrNull } from './fs-fd-sync.ts';
 import { lstatImpl } from './fs-links.ts';
 import { followedPath, pathToString, resolvePath, slashed, slashedDir } from './fs-path.ts';
@@ -22,14 +22,19 @@ export interface RmOptions {
   force?: boolean;
 }
 
-export function mkdirSync(p: string, opts?: MkdirOptions | number | string): string | undefined {
+/** `later`: the callback/promise form, Node's `MKDirpAsync`. */
+export function mkdirSync(
+  p: string,
+  opts?: MkdirOptions | number | string,
+  later = false,
+): string | undefined {
   const o: MkdirOptions & { mode?: unknown } =
     typeof opts === 'object' && opts !== null ? opts : { mode: opts };
   // `mkdir(2)` keeps the sticky bit, never setuid/setgid from the mode.
   const mode =
     masked(parseFileMode(o.mode, typeof opts === 'object' ? 'options.mode' : 'mode', 0o777)) &
     0o1777;
-  if (o.recursive) return withSyscall('mkdir', p, () => mkdirp(pathToString(p), mode));
+  if (o.recursive) return withSyscall('mkdir', p, () => mkdirp(pathToString(p), mode, later));
   withSyscall('mkdir', p, () => syncMirror().mkdirSync(resolvePath(p), { recursive: false, mode }));
   return undefined;
 }
@@ -54,8 +59,15 @@ const MKDIRP_FATAL: readonly VfsErrorCode[] = ['EACCES', 'ENOTDIR', 'EPERM'];
  * made too — and an existing entry `stat`ed: a directory (a link to one followed) is passed, else
  * `EEXIST` (`ENOTDIR` when more remain), a dangling link `ENOENT`. Returns the first directory
  * made, as Node spells it.
+ *
+ * `later`: `MKDirpAsync`, the same walk but its error names the step's path, and an `EEXIST` with
+ * names remaining whose `stat` fails is `ENOTDIR` (a dangling link where a directory goes).
  */
-function mkdirp(given: string, mode: number): string | undefined {
+function mkdirp(given: string, mode: number, later: boolean): string | undefined {
+  function fail(code: VfsErrorCode, at: string): never {
+    const error = new VfsError(code, at);
+    throw later ? toNodeFsError(error, 'mkdir', at) : error;
+  }
   const pending = [given];
   let first: string | undefined;
   while (pending.length > 0) {
@@ -66,7 +78,7 @@ function mkdirp(given: string, mode: number): string | undefined {
         first ??= next;
         break;
       }
-      if (MKDIRP_FATAL.includes(code)) throw new VfsError(code, next);
+      if (MKDIRP_FATAL.includes(code)) fail(code, next);
       if (code === 'ENOENT') {
         const cut = next.lastIndexOf('/');
         const dir = cut < 0 ? next : next.slice(0, cut);
@@ -78,9 +90,15 @@ function mkdirp(given: string, mode: number): string | undefined {
         break;
       }
       // Anything else (`EEXIST`, `ELOOP`): what the name is, followed.
-      const st = syncMirror().statSync(followedPath(next));
+      let st: FsStat;
+      try {
+        st = syncMirror().statSync(followedPath(next));
+      } catch (error) {
+        if (!(error instanceof VfsError)) throw error;
+        fail(later && code === 'EEXIST' && pending.length > 0 ? 'ENOTDIR' : error.code, next);
+      }
       if (!st.isDirectory)
-        throw new VfsError(code === 'EEXIST' && pending.length > 0 ? 'ENOTDIR' : 'EEXIST', next);
+        fail(code === 'EEXIST' && pending.length > 0 ? 'ENOTDIR' : 'EEXIST', next);
       break;
     }
   }

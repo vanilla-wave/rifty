@@ -567,7 +567,7 @@ const op = {
     }, checks);
   },
   readdir: (r: ReturnType<typeof at.readdir>) => () => readdirSync(r.path, r),
-  mkdir: (r: ReturnType<typeof at.mkdir>) => () => mkdirSync(r.path, r),
+  mkdir: (r: ReturnType<typeof at.mkdir>) => () => mkdirSync(r.path, r, true),
   rm: (r: ReturnType<typeof at.rm>) => () => rmSync(r.path, r),
   rmdir: (r: ReturnType<typeof at.rmdir>) => () => rmdirSync(r.path, r),
   stat: (r: ReturnType<typeof at.stat>) => () => {
