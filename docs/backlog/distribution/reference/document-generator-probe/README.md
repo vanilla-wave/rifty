@@ -62,14 +62,14 @@ is not a further use here.
 
 | category | selected (weekly) | not selected, in scope (weekly) |
 |---|---|---|
-| images | pngjs (121.8 M), image-size (40.3 M); JPEG codec: jpeg-js (26.2 M); resize/compose: jimp (4.6 M) | fast-png 22.2 M (PNG, covered by pngjs), bmp-js 9.9 M, @resvg/resvg-wasm 7.7 M (SVG→PNG, not a named use), omggif 6.9 M, gifwrap 4.4 M, upng-js 0.6 M, image-js 0.08 M |
+| images | pngjs (121.8 M), image-size (40.3 M); JPEG codec: jpeg-js (26.2 M); resize/compose: jimp (4.6 M) | file-type 85.9 M (format detection of any file, not a named use), fast-png 22.2 M (PNG, covered by pngjs), bmp-js 9.9 M, @resvg/resvg-wasm 7.7 M (SVG→PNG, not a named use), omggif 6.9 M, gifwrap 4.4 M, upng-js 0.6 M, image-js 0.08 M |
 | charts, graphics | d3-shape (145.8 M), d3-scale (112.3 M) — one route, a chart uses both; QR: qrcode (46.6 M); chart spec → SVG: echarts (11.9 M) | d3 38.4 M (umbrella re-exporting both), vega 2.8 M, vega-lite 2.7 M, bwip-js 2.2 M (barcodes: over the cap), @svgdotjs/svg.js 1.2 M, svgdom 0.6 M, qr-image 0.4 M |
 | templating | ejs (66.7 M), handlebars (60.7 M) | mustache 27.7 M, eta 12.1 M, pug 6.0 M, nunjucks 5.3 M, liquidjs 4.7 M |
-| markdown, HTML | parse5 (273.0 M), jsdom (176.6 M); Markdown → HTML: marked (148.8 M); HTML → Markdown: turndown (19.1 M) | htmlparser2 155.8 M (HTML parsing, covered), unified 103.0 M, markdown-it 44.9 M (Markdown → HTML, covered), cheerio 39.1 M, html-to-text 35.7 M, sanitize-html 20.4 M, remark 11.7 M, showdown 1.7 M |
-| data | js-yaml (430.0 M), yaml (345.4 M); XML: xmlbuilder (140.8 M); CSV: fast-csv (34.3 M) | fast-xml-parser 120.8 M (XML, covered), xml2js 69.6 M, @fast-csv/format 34.8 M (fast-csv's own part), csv-parse 31.1 M, papaparse 28.7 M, xmlbuilder2 21.0 M, csv-stringify 14.0 M |
+| markdown, HTML | parse5 (273.0 M), jsdom (176.6 M); Markdown → HTML: marked (148.8 M); HTML → Markdown: turndown (19.1 M) | htmlparser2 155.8 M (HTML parsing, covered), dompurify 114.2 M (sanitizing, not a named use; in Node needs a DOM window, jsdom's), unified 103.0 M, highlight.js 62.4 M and katex 51.6 M (not named uses), markdown-it 44.9 M (Markdown → HTML, covered), happy-dom 41.2 M (a DOM, covered by jsdom), cheerio 39.1 M, html-to-text 35.7 M, sanitize-html 20.4 M, remark 11.7 M, showdown 1.7 M |
+| data | js-yaml (430.0 M), yaml (345.4 M); XML writing: xmlbuilder (140.8 M); CSV: fast-csv (34.3 M) | sax 144.0 M and fast-xml-parser 120.8 M (XML parsing, not writing), xml2js 69.6 M, @fast-csv/format 34.8 M (fast-csv's own part), csv-parse 31.1 M, papaparse 28.7 M, xmlbuilder2 21.0 M, csv-stringify 14.0 M |
 | dates, numbers | date-fns (131.2 M), dayjs (123.6 M); numbers: `Intl` itself (route `intl`, no package) | luxon 65.2 M, moment 54.2 M, moment-timezone 27.4 M, date-fns-tz 15.7 M, numeral 3.6 M, accounting 0.6 M |
-| archives | pako (213.7 M), fflate (179.4 M; zip, the named use) | tar-stream 167.9 M, tar 132.2 M (tar: not a named use), archiver 77.5 M, yauzl 75.9 M, unzipper 47.9 M, adm-zip 34.3 M, yazl 7.9 M |
-| ids, hashes | nanoid (423.5 M), uuid (406.4 M); WebCrypto/JWT: jose (261.5 M); hashes: @noble/hashes (166.5 M) | object-hash 96.9 M, hash.js 29.7 M, crypto-js 29.6 M, sha.js 29.5 M, md5 25.6 M, bcryptjs 21.1 M, js-sha256 7.9 M |
+| archives | pako (213.7 M), fflate (179.4 M; zip, the named use) | jszip 80.3 M (= Node in the first probe), tar-stream 167.9 M, tar 132.2 M (tar: not a named use), archiver 77.5 M, yauzl 75.9 M, unzipper 47.9 M, adm-zip 34.3 M, yazl 7.9 M |
+| ids, hashes | nanoid (423.5 M), uuid (406.4 M); WebCrypto/JWT: jose (261.5 M); hashes: @noble/hashes (166.5 M) | jws 145.3 M and jsonwebtoken 90.5 M (JWT over `node:crypto`, below jose; not run), object-hash 96.9 M, node-forge 59.9 M, hash.js 29.7 M, crypto-js 29.6 M, sha.js 29.5 M, md5 25.6 M, bcryptjs 21.1 M, js-sha256 7.9 M |
 | other document formats | @react-pdf/renderer (10.8 M, with react 19.3.1), html-to-docx (0.41 M); EPUB: epub-gen-memory (0.22 M) | xlsx-populate 0.34 M, pdf-merger-js 0.33 M, docx-templates 0.19 M (uses covered by the first probe), officegen 0.06 M, epub 0.01 M; ODT writers: none above 100 a week (simple-odf 81, odt 67) |
 
 Excluded (native, browser or network), not run: sharp 181.2 M (libvips native), @napi-rs/canvas
@@ -171,7 +171,7 @@ repro run on live Node v24.16.0 and in the guest (sandbox `exec`, same commit).
 | K | `crypto.subtle` | 1, behind C: jose (261.5 M) — every JWT/JWS sign or verify | `isolate-host.md` "`structuredClone`, … `crypto.subtle`" ❌ | `distribution/isolate-guest-crypto-subtle` (consumer added) |
 | F | `fs.promises.open` reads `undefined` | 1: image-size (40.3 M), at `imageSizeFromFile` | `fs.md` "Full `FileHandle` object API" ❌ | `runtime-js/fs-promises-filehandle` (consumer added) |
 | S-a | ESM import-binding rewriter: a `var` in a nested block does not shadow an import (silent class; loud form here) | 1: @react-pdf/renderer (10.8 M), 2 routes | none (`modules.md` §Known limitations claimed it handled: corrected) | `runtime-js/esm-import-binding-scope` (filed now; table: 47 forms, 23 silent, 1 loud) |
-| B | `require('buffer').constants` reads `undefined` | 1: jimp (4.6 M) — every PNG read | `buffer.md` "`Buffer.poolSize`, `Buffer.constants`" ⚠️ (notes name the pool only) | `runtime-js/buffer-pending-statics` (consumer added) |
+| B | `require('buffer').constants` reads `undefined` | 1: jimp (4.6 M) — every PNG read; beyond this probe tar@8 (132.2 M, not run here) `extractSync` of a gzip (owner item) | `buffer.md` "`Buffer.poolSize`, `Buffer.constants`" ⚠️ (notes: `constants` is `undefined`, tar@8 `extractSync`) | `runtime-js/buffer-pending-statics` (consumer added) |
 | W | `worker_threads.Worker` | 0 packages whole: fflate's callback API (its sync API = Node) | `isolate-host.md` "Child processes, worker threads" ❌ | `distribution/isolate-guest-worker-threads` (filed now: no owner) |
 | R | end state not captured at the probe's `memoryLimitMb` (258) | 0: echarts as `.mjs` (`= Node` at 512; CommonJS 148) | `isolate-host.md` "End state over `maxFsBytes`, too large to capture, …" ⚠️ | consumer setting (`memoryLimitMb`) |
 
@@ -201,14 +201,16 @@ Repros (Node → guest):
 - **B** `const b = require('node:buffer'); console.log(typeof b.constants, b.constants && b.constants.MAX_LENGTH)`
   → `object 9007199254740991` → `undefined undefined`; `import { constants } from 'node:buffer'` →
   link `SyntaxError: The requested module 'node:buffer' does not provide an export named
-  'constants'`. Site: `@jimp/pngjs/dist/commonjs/zlib-stream.js:32`.
+  'constants'`. Site: `@jimp/pngjs/dist/commonjs/zlib.js:60` (`maxOutputLength`), rethrown by
+  `zlib-stream.js:32` as `Invalid compressed data: …` (reads as a corrupt PNG).
 - **W** `new (require('node:worker_threads').Worker)('…postMessage(42)', { eval: true })` →
   `from worker 42` → `NotImplementedError: … isolate-host.worker_threads.Worker`. Site: fflate
   `lib/node.cjs:48`.
 
 Ranking for what to build next, by packages a fix makes run as in Node: C (3; past it jsdom's and
 html-to-docx's reduced programs run as in Node) > K (jose, only after C) > F, S-a, B (one
-package each; S-a is the only one of these that is silent in its general form) > W (an API of a
+package each; all three silent in their general form: F and B read `undefined` where Node has the export, no
+`NotImplementedError`, so a program that tests for them takes another path, exit 0) > W (an API of a
 package whose other API works) > R (a setting). `crypto.subtle`: of the packages a document
 generator takes here, only jose needs it (JWT/JWS), and only behind structured clone.
 
