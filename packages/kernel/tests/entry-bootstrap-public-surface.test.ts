@@ -41,6 +41,7 @@ describe('kernel entry bootstrap public surface', () => {
       'globalProcessManager',
       'hasSpawnedWorker',
       'isSabIpcSupported',
+      'markRealmExiting',
       'observeProcessTerminalOutcome',
       'publishKernelEntryBootstrap',
       'publishKernelProcessSpec',

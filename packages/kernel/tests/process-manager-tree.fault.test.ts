@@ -1631,4 +1631,33 @@ describe('ProcessManager ending-realm cascade (ADR-0548)', () => {
     expect(second.kill('SIGKILL')).toBe(true);
     expect(workers[1]?.terminate).not.toHaveBeenCalled();
   });
+
+  // Correction 2026-12-09: `exit()`'s `'exit'` listeners end Workers (rolldown WASI ≥ 1.3.4).
+  it('releases Workers ended while the realm exits; an exit called off terminates them', async () => {
+    const manager = new ProcessManager();
+    const workers: BoundaryWorker[] = [];
+    setWorkerFactoryForTests(() => {
+      const worker = new BoundaryWorker();
+      workers.push(worker);
+      return worker;
+    });
+    const first = manager.spawnWorker('node', { ...workerSpec('first'), serve: true });
+    const second = manager.spawnWorker('node', { ...workerSpec('second'), serve: true });
+    // The exit is marked by another kernel copy of this realm (the kernel bundle's `process`).
+    vi.resetModules();
+    const other = await import('../src/shared-globals.ts');
+    try {
+      other.markRealmExiting(true);
+      expect(first.kill('SIGKILL')).toBe(true);
+      expect(workers[0]?.terminate).not.toHaveBeenCalled();
+      expect(workers[0]?.listenerTypes()).toEqual(['error']);
+
+      other.markRealmExiting(false);
+      expect(workers[0]?.terminate).toHaveBeenCalledTimes(1);
+      expect(second.kill('SIGKILL')).toBe(true);
+      expect(workers[1]?.terminate).toHaveBeenCalledTimes(1);
+    } finally {
+      other.markRealmExiting(false);
+    }
+  });
 });

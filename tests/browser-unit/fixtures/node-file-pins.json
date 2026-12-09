@@ -1387,6 +1387,26 @@
       "exitCode": 0
     },
     "worker-threads-wait-while-worker-computes": "node",
+    "worker-threads-terminate-in-exit-listener-exit": {
+      "stdout": "worker exit 1\nexit listener 3\nterminate settled 1\nwitness=absent\n",
+      "stderr": "",
+      "exitCode": 3
+    },
+    "worker-threads-terminate-in-exit-listener-natural": {
+      "stdout": "worker exit 1\nexit listener 0\nterminate settled 1\nwitness=absent\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "worker-threads-terminate-in-exit-listener-uncaught": {
+      "stdout": "worker exit 1\nexit listener 1\nterminate settled 1\nwitness=absent\n",
+      "stderr": "Uncaught uncaught (<root>/main.js:18)\n",
+      "exitCode": 1
+    },
+    "worker-threads-terminate-in-exit-listener-called-off": {
+      "stdout": "worker exit 1\nexit listener 3\nexit threw called off\nterminate settled 1\nalive, exitCode=3\nwitness=absent\n",
+      "stderr": "",
+      "exitCode": 3
+    },
     "worker-post-uncloneable": "node",
     "worker-post-transfer-buffer": "node",
     "worker-post-transfer-port": "node",

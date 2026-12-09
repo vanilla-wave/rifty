@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { execPath } from 'node:process';
 import { NotImplementedError } from '@riftydev/io';
-import type { KernelProcessSpec } from '@riftydev/kernel';
+import { type KernelProcessSpec, markRealmExiting } from '@riftydev/kernel';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   awaitDrain,
@@ -33,7 +33,7 @@ afterEach(() => {
   });
 });
 
-function processWithControl(): {
+function processWithControl(awaitTermination?: () => never): {
   readonly process: ReturnType<typeof installNodeProcessShim>;
   readonly frames: unknown[];
   readonly stderr: string[];
@@ -59,6 +59,7 @@ function processWithControl(): {
       stdin: new MessageChannel().port1,
       ipc: ipc.port1,
     },
+    ...(awaitTermination === undefined ? {} : { awaitTermination }),
   };
   return { process: installNodeProcessShim(spec), frames, stderr };
 }
@@ -101,6 +102,46 @@ describe('process.exit re-entry (ADR-0445)', () => {
 // ADR-0445 fault row (observable-order): Node dies inside its fatal handler, so a
 // no-listener rejection's status 1 is final at once — a later task's exit(0)
 // (reviewer probe: `setTimeout(() => process.exit(0), 1)`) never overrides it.
+// ADR-0548 Correction 2026-12-09: Workers ended while the realm's process exits go with the realm.
+describe('realm exit mark (ADR-0548)', () => {
+  // Realm-wide (every kernel copy of the realm reads it): the kernel's own key.
+  const realmExiting = (): boolean | undefined =>
+    (
+      (globalThis as Record<string, unknown>).__riftyRealmExit__ as
+        | { exiting(): boolean }
+        | undefined
+    )?.exiting();
+  afterEach(() => markRealmExiting(false));
+  const park = (): never => {
+    throw new Error('parked');
+  };
+
+  it("is set for the 'exit' listeners and called off when one throws", () => {
+    const { process } = processWithControl(park);
+    const seen: unknown[] = [];
+    process.once('exit', () => {
+      seen.push(realmExiting());
+      throw new Error('called off');
+    });
+
+    expect(() => process.exit(3)).toThrow('called off');
+    expect(seen).toEqual([true]);
+    expect(realmExiting()).toBe(false);
+    expect(() => process.exit(3)).toThrow();
+    expect(realmExiting()).toBe(true);
+  });
+
+  it('is never set by a process its realm outlives (no awaitTermination)', () => {
+    markRealmExiting(false);
+    const { process } = processWithControl();
+    const seen: unknown[] = [];
+    process.once('exit', () => seen.push(realmExiting()));
+
+    expect(() => process.exit(3)).toThrow(exitSignal(3));
+    expect(seen).toEqual([false]);
+  });
+});
+
 describe('fatal unhandled rejection (ADR-0445)', () => {
   it('an async explicit exit retains status without reporting an internal exit error', async () => {
     const native = spawnSync(execPath, ['-e', 'Promise.resolve().then(() => process.exit(1));'], {

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { type Page, type Worker, expect, test } from '@playwright/test';
 import { DEFAULT_VITE8_CONFIG_JS } from '../../apps/playground/src/vite-project-policy.ts';
 import { registryLockFile } from '../registry-locks/locks.ts';
@@ -13,9 +14,10 @@ import {
 import { trackPageActivity, withHangSnapshot } from './fixtures/hang-snapshot.ts';
 import nodeOracle from './fixtures/vite8-unresolved-import-node-oracle.json' with { type: 'json' };
 
-const PROVEN_VITE8_WASI_RUNTIME_OVERRIDE = {
-  '@napi-rs/wasm-runtime': 'npm:@napi-rs/wasm-runtime@1.1.6',
-} as const;
+// Vite 8.4.1, rolldown WASI binding 1.3.4: no thread park panic (≤ 1.3.3, #565), and its `'exit'`
+// listener ends its threads, which kept the build's realm alive before ADR-0548's 2026-12-09
+// Correction (the Worker-quiescence checks below). Oracle: `vite8-unresolved-import-node-oracle.ts`.
+const SCENARIO_LOCK = 'bu-vite-8.4.1';
 const NORMAL_BUILD_ATTEMPTS = 2;
 // #565: a build still running here gets a kernel snapshot attached; it never judges. Above the
 // slowest green run of this whole test (42.1 s; one build ≈ 4 s, CI traces 2026-12-06..07).
@@ -98,19 +100,17 @@ test('Vite 8 unresolved imports stay command failures without killing the owner'
       starterId: 'vite8-build-failure-containment',
       templateId: 'browser-unit:vite8-build-failure-containment',
       files: {
-        '/package.json': JSON.stringify({
-          private: true,
-          type: 'module',
-          overrides: PROVEN_VITE8_WASI_RUNTIME_OVERRIDE,
-        }),
-        ...registryLockFile('/package-lock.json', 'bu-vite8'),
+        '/package.json': readFileSync(
+          new URL(`../registry-locks/${SCENARIO_LOCK}/package.json`, import.meta.url),
+          'utf8',
+        ),
+        ...registryLockFile('/package-lock.json', SCENARIO_LOCK),
         '/index.html': '<div id="app"></div><script type="module" src="/src/main.js"></script>',
         '/src/main.js':
           "import { value } from './chain/0.js';\n\ndocument.getElementById('app').textContent = String(value);\n",
         '/vite.config.js': DEFAULT_VITE8_CONFIG_JS,
         ...LATE_FAILURE_MODULES,
       },
-      viteVersion: nodeOracle.environment.vite,
       firstMaterialization: { kind: 'install' },
       port: 5174,
     },
@@ -147,7 +147,7 @@ process.stdout.write(
 
     for (let attempt = 0; attempt < NORMAL_BUILD_ATTEMPTS; attempt += 1) {
       const build = await viteBuild(`build-${String(attempt)}`);
-      // emnapi's line for a trap in a rolldown thread (#565; Node vite 8.0.16: 4 in ~3196 CI builds, row worker-error-rethrown).
+      // emnapi's line for a trap in a rolldown thread (#565: the binding ≤ 1.3.3 park panic).
       expect(build.out).not.toContain('sent an error!');
       expect(build.exitCode, build.out).toBe(nodeOracle.result.exitCode);
       expect(build.exit).toEqual({ code: nodeOracle.result.exitCode, signal: null });

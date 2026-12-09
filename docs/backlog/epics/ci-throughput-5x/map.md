@@ -181,7 +181,9 @@ Product bugs load reveals (R5), owned in their areas → I2:
 
 - `kernel/coi-page-wasm-out-of-memory-after-many-children` (C3, 6 jobs)
 - `playground/vite-build-rolldown-wasi-hang` (C4, 5 jobs; new)
-- `kernel/vite-build-kernel-worker-outlives-exit` (found moving #565's row to Vite 8.4.1, PR #671; blocks that move)
+- ~~`kernel/vite-build-kernel-worker-outlives-exit`~~ (found moving #565's row to Vite 8.4.1, PR #671): fixed
+  (`t3/vite-build-worker-retire`, ADR-0548 Correction 2026-12-09) — rolldown's `'exit'` listener ended its threads
+  just before the realm ended; containment runs 8.4.1
 - ~~`runtime-js/captured-rejection-push-row-timing-flake`~~ (node-events-rows, 4 jobs): fixed, #553 — the row's
   print timer raced the late `unhandledRejection`; the class's other rows: `runtime-js/node-eval-unhandled-rejection-timing`
 - ~~`runtime-js/worker-natural-exit-message-lost`~~ (C7): fixed, #649 (`t3/worker-error-before-exit`) — the Worker's

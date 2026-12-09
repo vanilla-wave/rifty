@@ -63,5 +63,19 @@ live thread, in `'online'`, inside the thread, after `execSync`. Each leaked Wor
 memory (`kernel/coi-page-wasm-out-of-memory-after-many-children`). #614 blocks `exit()` only in a realm that
 never created a Worker, so it adds no such shape (`runtime-js/node-eval-work-queued-at-exit-runs`).
 
+2026-12-09 (ADR-0548 Correction; was `kernel/vite-build-kernel-worker-outlives-exit`, #565): a Worker
+ended in the process's own `'exit'` listeners was this drop's most frequent product trigger:
+rolldown's WASI binding ≥ 1.3.4 `terminate()`s its threads there at every `vite build` exit, and
+15 of 52 local Vite 8.4.1 builds (i5-13600KF, WSL2, load 0.4–8) kept the `vite` realm, unresponsive
+to CDP; with that listener cut from the installed binding 0 of 12. Plain guest: two idle threads,
+`terminate()` in `'exit'`, `exit()` → 20 of 20; threads parked in `Atomics.wait` (JS or wasm
+`memory.atomic.wait32`) 0 of 54 — a busy Worker's termination completes ~2 s later, after its
+parent's. Now covered: a Worker ended once the end began (`exit()`, natural, fatal) is released to
+the realm's end (browser-unit `worker-end-at-process-exit.fault`, e2e-prod `worker-exit-shapes`
+`exl.cjs`). Left: a Worker ended, or exiting by itself, shortly BEFORE the end begins (the shapes
+above: `terminate(); exit()`, an async child's `'close'` then `exit()`); compat process.md row «A
+nested Worker ended shortly before its process's end begins». Class kill: the topology option below
+(also `runtime-js/worker-threads-prompt-start-atomics-wait`), the user's decision.
+
 Dedup: no backlog item, goal map, trap or declined concept covered the drop
 before ADR-0548; this records only what ADR-0548 leaves.
