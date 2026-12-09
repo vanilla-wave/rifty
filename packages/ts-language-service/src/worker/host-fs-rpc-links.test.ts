@@ -16,48 +16,56 @@ const enc = new TextEncoder();
 const PNPM = '/proj/node_modules/.pnpm';
 
 describe('createRpcFsSync over a store with links', () => {
-  it('follows links the owner hands back: a pnpm project type-checks as tsc', async () => {
-    const { fsSync: store } = createMemoryFs();
-    const write = (path: string, text: string): void => {
-      store.mkdirSync(path.slice(0, path.lastIndexOf('/')), { recursive: true });
-      store.writeFileSync(path, enc.encode(text));
-    };
-    for (const [name, dts] of [
-      ['baz', 'export type Baz = number;\n'],
-      ['bar', "import type { Baz } from 'baz';\nexport declare function make(): Baz;\n"],
-    ] as const) {
-      const dir = `${PNPM}/${name}@1.0.0/node_modules/${name}`;
-      write(`${dir}/package.json`, JSON.stringify({ name, types: 'index.d.ts' }));
-      write(`${dir}/index.d.ts`, dts);
-    }
-    store.symlinkSync('../../baz@1.0.0/node_modules/baz', `${PNPM}/bar@1.0.0/node_modules/baz`);
-    store.symlinkSync('.pnpm/bar@1.0.0/node_modules/bar', '/proj/node_modules/bar');
-    writeRealWorkspaceTypeScript(store, `${PNPM}/typescript@5.9.3`);
-    store.symlinkSync(
-      '.pnpm/typescript@5.9.3/node_modules/typescript',
-      '/proj/node_modules/typescript',
-    );
-    write(
-      '/proj/tsconfig.json',
-      JSON.stringify({
-        compilerOptions: { module: 'esnext', moduleResolution: 'bundler', noEmit: true },
-        files: ['b.ts'],
-      }),
-    );
-    write('/proj/b.ts', "import { make } from 'bar';\nconst n: string = make();\nexport { n };\n");
+  // Boots the TypeScript language service: ~4 s on a loaded local box, past vitest's 5 s on CI.
+  it(
+    'follows links the owner hands back: a pnpm project type-checks as tsc',
+    { timeout: 30_000 },
+    async () => {
+      const { fsSync: store } = createMemoryFs();
+      const write = (path: string, text: string): void => {
+        store.mkdirSync(path.slice(0, path.lastIndexOf('/')), { recursive: true });
+        store.writeFileSync(path, enc.encode(text));
+      };
+      for (const [name, dts] of [
+        ['baz', 'export type Baz = number;\n'],
+        ['bar', "import type { Baz } from 'baz';\nexport declare function make(): Baz;\n"],
+      ] as const) {
+        const dir = `${PNPM}/${name}@1.0.0/node_modules/${name}`;
+        write(`${dir}/package.json`, JSON.stringify({ name, types: 'index.d.ts' }));
+        write(`${dir}/index.d.ts`, dts);
+      }
+      store.symlinkSync('../../baz@1.0.0/node_modules/baz', `${PNPM}/bar@1.0.0/node_modules/baz`);
+      store.symlinkSync('.pnpm/bar@1.0.0/node_modules/bar', '/proj/node_modules/bar');
+      writeRealWorkspaceTypeScript(store, `${PNPM}/typescript@5.9.3`);
+      store.symlinkSync(
+        '.pnpm/typescript@5.9.3/node_modules/typescript',
+        '/proj/node_modules/typescript',
+      );
+      write(
+        '/proj/tsconfig.json',
+        JSON.stringify({
+          compilerOptions: { module: 'esnext', moduleResolution: 'bundler', noEmit: true },
+          files: ['b.ts'],
+        }),
+      );
+      write(
+        '/proj/b.ts',
+        "import { make } from 'bar';\nconst n: string = make();\nexport { n };\n",
+      );
 
-    const dispatcher = new SyncRpcDispatcher();
-    installRuntimeJsFsHandlers(dispatcher, () => store);
-    const fs = createRpcFsSync(
-      (method, payload) => dispatcher.dispatch({ method, payload }),
-      (method, payload) => dispatcher.dispatch({ binary: true, method, payload }),
-    );
-    expect(fs.realpathSync('/proj/node_modules/bar/index.d.ts')).toBe(
-      `${PNPM}/bar@1.0.0/node_modules/bar/index.d.ts`,
-    );
-    const svc = await createTsLanguageService({ fsSync: fs, projectRoot: '/proj' });
-    expect(svc.getSemanticDiagnostics('/proj/b.ts').map((d) => d.code)).toEqual([2322]);
-  });
+      const dispatcher = new SyncRpcDispatcher();
+      installRuntimeJsFsHandlers(dispatcher, () => store);
+      const fs = createRpcFsSync(
+        (method, payload) => dispatcher.dispatch({ method, payload }),
+        (method, payload) => dispatcher.dispatch({ binary: true, method, payload }),
+      );
+      expect(fs.realpathSync('/proj/node_modules/bar/index.d.ts')).toBe(
+        `${PNPM}/bar@1.0.0/node_modules/bar/index.d.ts`,
+      );
+      const svc = await createTsLanguageService({ fsSync: fs, projectRoot: '/proj' });
+      expect(svc.getSemanticDiagnostics('/proj/b.ts').map((d) => d.code)).toEqual([2322]);
+    },
+  );
 
   it('reads a guest-written absolute target through the guest mounts it was written under', () => {
     const { fsSync: store } = createMemoryFs();
