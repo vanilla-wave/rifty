@@ -3,10 +3,10 @@
  * at each pause `Runtime.queryObjects(Promise.prototype)` into an object group (`pin`), or the pause alone (`pause`), or none (`off`).
  * From the repository's root:
  *
- *   MODE=off|pause|pin node docs/backlog/distribution/reference/isolate-host-unhandled-rejection-lost-to-gc/inspector.mjs loss|cost
+ *   MODE=off|pause|pin node docs/backlog/distribution/reference/isolate-host-unhandled-rejection-lost-to-gc/inspector.mjs loss
  *
- * `loss`: an async throw then 512 KB, after 0..2400 KB by 48, limit 256: reports lost. `cost`: ms of 1 / 100 / 1000 async throws each
- * handled later in the turn beside 0 / 100k / 1M live objects, limit 512, pauses counted.
+ * `loss`: an async throw then 512 KB, after 0..2400 KB by 48, limit 256: reports lost. (A `cost` mode, removed: a rejection
+ * handled later in its turn never pauses on 'uncaught', so it timed nothing.)
  */
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
@@ -89,26 +89,7 @@ if (which === 'loss') {
     if (r.reports === 0) lost++;
   }
   console.log(MODE, 'allocAfter lost', lost, 'of', n);
-} else if (which === 'cost') {
-  for (const live of [0, 100, 1000]) {
-    const keep = `globalThis.k = []; for (let i = 0; i < ${live * 1000}; i++) globalThis.k.push({ a: i, b: [i] });`;
-    for (const k of [1, 100, 1000]) {
-      const r = await once(
-        `${keep} for (let i = 0; i < ${k}; i++) { const p = (async () => { throw new Error('x' + i); })(); p.catch(() => {}); }`,
-        512,
-      );
-      console.log(
-        MODE,
-        `live ${live}k objs, ${k} handled-later rejections:`,
-        r.ms.toFixed(1),
-        'ms',
-        'pauses',
-        r.pauses,
-        'reports',
-        r.reports,
-        r.err,
-      );
-    }
-  }
 }
+// A grace first: exiting right after `dispose()` crashed the probe without an inspector too (2 of 3, cross-review 2026-12-09).
+await new Promise((r) => setTimeout(r, 3000));
 process.exit(0);

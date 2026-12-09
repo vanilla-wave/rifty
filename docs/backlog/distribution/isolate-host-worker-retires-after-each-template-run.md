@@ -42,7 +42,7 @@ four libraries, Node 24.16.0 (2026-12-01):
   load 9–17): 80 xlsx on one worker: main 2 workers in 4 of 4 series (the second from run 50–56), the head 3 in 4 of 4 (from 28–36
   and 56–65); 120 empty / pdf: one worker on both (RSS after a run up to 240–247 / 320–327 main, 257–260 / 327–337 head);
   `retire-count.mjs` 8 pdf at once: retire frames 10, 9 (main) / 8, 11 (head) of 16, own RSS at the frame 259–327 / 339–360;
-  20 rounds of 4 allocating `runCode`s: 1 new worker on main, 2–3 on the head. One more renewal per ~30–40 heavy runs, kept by
+  20 rounds of 4 allocating `runCode`s: 1 new worker on main, 2–4 on the head. One more renewal per ~25–40 heavy runs, kept by
   the manager (ADR-0557 Corrections 2026-12-09; 8 MiB semi-spaces declined: retirements as main, 12 of 51 reports lost again).
 
 Not measured: where what stays lives (allocator retention or live memory), and whether it returns; other artifacts; macOS.

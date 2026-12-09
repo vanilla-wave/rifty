@@ -1,7 +1,7 @@
 /**
  * An unhandled rejection whose program goes on allocating in the same turn: Node exits 1 with the
  * report; here a young GC before isolated-vm's task epilogue takes its weak record (#589) unless the
- * young generation has room for that allocation. The worker gives each isolate Node's own 16 MiB
+ * young generation has room for that allocation. From a limit of 128 the worker gives each isolate Node's own 16 MiB
  * semi-spaces inside isolated-vm's heap size (`child/main.ts` `youngRoom`); without them a
  * semi-space is 2 MiB at the default limit and these 3 MiB lose every report. Measured room (exit 1
  * held up to): `backlog/distribution/isolate-host-unhandled-rejection-lost-to-gc`. Rates of the

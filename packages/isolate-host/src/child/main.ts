@@ -52,13 +52,16 @@ const young = (semiMb: number, heapMb: number): void => {
   setFlagsFromString(`--max-heap-size=${heapMb}`);
 };
 /**
- * Before each isolate: a young generation of Node's own size (16 MiB semi-spaces) where the heap
- * holds 6 of them, else a sixth of it, carved from the old generation: the heap size — what
- * `memoryLimitMb` admits — stays isolated-vm's. Fewer scavenges between a rejection and isolated-vm's
- * epilogue, which may take its weak record (`backlog/distribution/isolate-host-unhandled-rejection-lost-to-gc`):
- * fewer lost, not none. Flags are read as an isolate is made; only this thread makes them.
+ * Before each isolate of a limit ≥ 128 MiB: Node's own young generation (16 MiB semi-spaces), carved
+ * from the old generation so the heap size stays isolated-vm's. Fewer scavenges between a rejection
+ * and isolated-vm's epilogue, which may take its weak record
+ * (`backlog/distribution/isolate-host-unhandled-rejection-lost-to-gc`): fewer lost, not none. V8 then
+ * reaches its old-generation limit before isolated-vm's check, so a program over its limit may
+ * complete (README §API); below 128 the carve, up to half the heap, also ended programs under their
+ * limit — there isolated-vm's own sizing. Flags are read as an isolate is made; only this thread makes them.
  */
 const youngRoom = (limitMb: number): void => {
+  if (limitMb < 128) return young(0, 0);
   let heapMb = heapSizes.get(limitMb);
   if (heapMb === undefined) {
     young(0, 0);
@@ -67,7 +70,7 @@ const youngRoom = (limitMb: number): void => {
     probe.dispose();
     heapSizes.set(limitMb, heapMb);
   }
-  young(Math.min(16, Math.floor(heapMb / 6)), heapMb);
+  young(16, heapMb);
 };
 
 const channel = new Socket({ fd: FRAME_CHANNEL_FD, readable: false, writable: true });

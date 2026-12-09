@@ -13,25 +13,27 @@ code: [packages/isolate-host/src/child/main.ts, packages/isolate-guest/README.md
 
 What is left, 2026-12-09 (PR «lost-rejection mitigation»; linux-x64 WSL, 20 CPUs, Node v24.16.0, isolated-vm 7.0.2; `main` `0295d0daa`
 before → the PR's head; probes in `reference/isolate-host-unhandled-rejection-lost-to-gc/`, one run per cell, load beside each in its README).
-The worker gives each isolate Node's own young generation — 16 MiB semi-spaces where the heap holds six, else a sixth of the heap —
-carved from the old generation, so the heap size isolated-vm derives from `memoryLimitMb` is unchanged (`child/main.ts` `youngRoom`;
-V8 flags set before each isolate). A young GC then comes after about 16 MiB of allocation, not 2 (default limit). Still lost:
+From a limit of 128 MiB the worker gives each isolate Node's own young generation — 16 MiB semi-spaces — carved from the old
+generation, so the heap size isolated-vm derives from `memoryLimitMb` is unchanged (`child/main.ts` `youngRoom`; V8 flags set before
+each isolate); what it admits is not: a program over its limit completes more often (README §API). Below 128 isolated-vm's own
+sizing: the first cut (a sixth of the heap below 96) ended programs under their limit (cross-review 2026-12-09; ADR-0557 Corrections).
+A young GC then comes after about 16 MiB of allocation, not 2 (default limit). Still lost:
 - a rejection followed, in its turn (rifty's natural exit included), by more allocation than the young generation has left: every
   time past about 8 MiB after a fresh start at the default limit (`exec` and sandbox over a template 7.75 MiB kept, 8 lost; `runCode`
-  8.0 / 8.25), 4 MiB at limit 64, about 2.2 MiB (`exec`) / 1.25 MiB (`runCode`) at 16; before: about 1 MiB at the default (`room.mjs`);
-- a smaller window that a young GC falls into by the heap's phase — about window / 16 MiB of runs: an async throw after 0–40 MB of
+  8.0 / 8.25), at 128 7.5 / 8.5 (`exec`); before, and below 128 now: about 1 MiB at the default (`room.mjs`);
+- a smaller window that a young GC falls into by the heap's phase — about window / 16 MiB of programs, each such program every run (cross-review: head lost 4 of 4 at exactly 4 of 81 prior-work points, in both series, one more 1 of 4): an async throw after 0–40 MB of
   prior work then 64 / 512 KB, `exec`: 5 / 42 of 1001 (before 50 / 360); with nothing after it 0 of 1001 (before 6) (`wide.mjs`);
 - the user rate (`user.mjs`, seven ordinary crash shapes after 0–2.4 MB of prior work, 714 runs a cell, `exec` / `runCode` / sandbox
   over a template × 1 / 4 / 8 concurrent): default limit 0 of 6 426 (before 428: «512 KB allocated after the rejection» 43–49 of 102
-  a cell, the six others 0–5 of 612); near the floors (`exec`, template at 16, `runCode` at 12; a sixth of the heap: 3 / 2 MiB
-  semi-spaces) 23–40 a cell (before 78–86);
+  a cell, the six others 0–5 of 612); near the floors (`exec`, template at 16, `runCode` at 12) 78–86 a cell as before (the first cut's
+  sixth of the heap: 23–40; cross-review rerun at 4 at once: 39–41 of 357, before 39–40); `exec` at 128: 0 of 357 (before 39);
 - `lost.mjs`: `form` 0 of 600 (before 40: `duplex-web-bridge` 40 of 40), `sweep` 0 of 2010 (before 7), `ordinary` 0 of 1344 (0);
 - every embedder of `@riftydev/isolate-guest` without the flags (its README §isolated-vm versions and other embedders).
 Rows: `tests/rejection-allocation-gc.test.ts` (three programs × three lanes, 3 MiB after the rejection: red without `youngRoom`).
 Watched: `scripts/measure-edges.mjs` (room, and the seven shapes' losses). Costs: compat row, README §API, §Cost, §Sandbox
 template; ADR-0557 Corrections 2026-12-09. Retirements (the 256 MiB line, unchanged), interleaved with `main` in one hold,
 load 9–17: 80 xlsx runs over the four-library template on one worker retire it once on main (4 of 4 series), twice with this
-(4 of 4); 20 rounds of 4 allocating `runCode`s spawn 1 new worker on main (4 of 4), 2–3 with this; 120 empty / pdf runs, 8 at
+(4 of 4); 20 rounds of 4 allocating `runCode`s spawn 1 new worker on main (4 of 4), 2–3 with this (cross-review, 2026-12-09, 5 pairs, load 8–11: main 1 each, head 2, 4, 3, 3, 3); 120 empty / pdf runs, 8 at
 once (`retire-count.mjs`: retire frames 10, 9 vs 8, 11 of 16; 16 workers each) equal. A variant with 8 MiB semi-spaces (two
 series each, same holds): retirements as main (xlsx 1, 1; `runCode` rounds 1, 1), 4 at once 210 MiB (main 196, 16 MiB 227), but
 room about 1.5 MiB at the default (16 MiB: 8; main: 1) and «512 KB after the rejection» 12 of 51 lost (16 MiB: 0; main: about
@@ -43,7 +45,7 @@ Mechanism sweep (`fault-classes.md` §Class-kill), 2026-12-09: what on rifty's s
   the inspector (`Debugger.setPauseOnExceptions('uncaught')`, `Runtime.queryObjects(Promise.prototype)` at each pause, the 2026-12-01
   spike's «px» variant; `inspector.mjs`, bare isolated-vm, load 6–9): closes it — an async throw then 512 KB after 0–2.4 MB, 0 of 51
   lost (pause alone 34, no inspector 36) — but an isolate with an inspector session crashed its process (SIGSEGV, exit 139) in 5 of 5
-  processes beside 1 M live objects (without the inspector 0 of 2), and each pause pins every promise of the heap until the group is
+  processes beside 1 M live objects (cross-review, with a 3 s grace before the probe's own `process.exit`, which alone crashed 2 of 3 processes without an inspector: inspector 2 of 2, none 0 of 3), and each pause pins every promise of the heap until the group is
   released (a full heap walk each time; a long run keeps them all). Not shippable: a lost worker for a lost report;
 - no GC in the window: a young generation the size of Node's (this PR; residue above); `--single-generation` is not settable in this
   build (no effect, a report still lost); `--max-old-space-size` does not override isolated-vm's constraints, `--max-heap-size` does
@@ -250,8 +252,9 @@ past the budget, not a PR; no PR; `main` @ `552b6b3e` (2026-12-05) still `SetWea
   stays unheld.
 
 - 2026-12-09 — manager (this item's mitigation, isolate host track): keep Node's young generation per isolate
-  (16 MiB semi-spaces, heap size as isolated-vm's) as the default; `memoryLimitMb` and the 256 MiB retire line
-  unchanged; the head's extra worker renewal (~1 per 30–40 heavy runs) accepted, 8 MiB semi-spaces declined (they lose 12 of 51
+  (16 MiB semi-spaces, heap size as isolated-vm's) as the default; the 256 MiB retire line unchanged; after the cross-review
+  only from a limit of 128 (below it the carve ended programs under their limit), what a limit admits there with the user;
+  the head's extra worker renewal (~1 per 25–40 heavy runs) accepted, 8 MiB semi-spaces declined (they lose 12 of 51
   reports again). Still nothing to isolated-vm (user, 2026-12-07). What it costs and what is left: Context above, ADR-0557
   Corrections 2026-12-09.
 

@@ -43,7 +43,7 @@ workers.
 |---|---|---|
 | `allowSharedArrayBuffer` | true | false removes the global (`typeof SharedArrayBuffer === 'undefined'`), matching Node with `--enable-sharedarraybuffer-per-context`. Access to a shared wasm backing buffer throws `NotImplementedError('isolate-host.SharedArrayBuffer')` for this call. Ordinary buffers, wasm and Atomics keep their semantics. |
 | `timeoutMs` | 30 000 | wall-clock deadline from the call |
-| `memoryLimitMb` | 256 | isolate heap limit (min 8); adds 3 × this to its worker's RSS ceiling (B + 3 × the sum over the worker's calls, B ≥ 256 MiB: below). Below about 10 MiB (a sandbox `exec`: about 13) the rifty runtime itself does not fit and the run ends as `termination: 'memory'` (an `exec` whose files do not fit: `stateRefused: 'ERR_ISOLATE_HOST_SANDBOX_RESTORE'`, no guest code ran). Approximate, not a promise: the isolate pays for the guest bundle's text (8.1 MB), so the floor moves with `guest.js`'s size — leave headroom over it. Measured 2026-12-07, linux-x64, with the guest `URL` engine (ADR-0590): `runCode('console.log(1)')` at 10 all of 3 × 20; a sandbox `exec` of a file that writes one file at 12 295 of 300 (the other 5 refused as above), at 13 all of 100 (before it, 2026-12-06, 100 runs each, all CPUs / two: `runCode` at 9 none, at 10 100 / 97; `exec` at 11 99 / 88, at 12 100 / 100); unchanged by Node's young generation per isolate: 2026-12-09, main `0295d0daa` and it, two runs each, 10 / 13 on both, reference `isolate-host-unhandled-rejection-lost-to-gc/price.mjs`). Watched daily by `scripts/measure-edges.mjs` (workflow `nightly`: its run summary, red when the floor moved more than 1 MiB from these). The guest's files count in it: one write of N bytes needs up to 2N during the call, after it N plus what the program still holds |
+| `memoryLimitMb` | 256 | isolate heap limit (min 8); adds 3 × this to its worker's RSS ceiling (B + 3 × the sum over the worker's calls, B ≥ 256 MiB: below). Below about 10 MiB (a sandbox `exec`: about 13) the rifty runtime itself does not fit and the run ends as `termination: 'memory'` (an `exec` whose files do not fit: `stateRefused: 'ERR_ISOLATE_HOST_SANDBOX_RESTORE'`, no guest code ran). Approximate, not a promise: the isolate pays for the guest bundle's text (8.1 MB), so the floor moves with `guest.js`'s size — leave headroom over it. Measured 2026-12-07, linux-x64, with the guest `URL` engine (ADR-0590): `runCode('console.log(1)')` at 10 all of 3 × 20; a sandbox `exec` of a file that writes one file at 12 295 of 300 (the other 5 refused as above), at 13 all of 100 (before it, 2026-12-06, 100 runs each, all CPUs / two: `runCode` at 9 none, at 10 100 / 97; `exec` at 11 99 / 88, at 12 100 / 100); unchanged by Node's young generation per isolate: 2026-12-09, main `0295d0daa` and it, two runs each, 10 / 13 on both, reference `isolate-host-unhandled-rejection-lost-to-gc/price.mjs`). Watched daily by `scripts/measure-edges.mjs` (workflow `nightly`: its run summary, red when the floor moved more than 1 MiB from these). The guest's files count in it: one write of N bytes needs up to 2N during the call, after it N plus what the program still holds. What a limit admits is approximate, both ways: isolated-vm's check acts at a full GC, so a program near or over its limit may end either way — on `main` `0295d0daa` too (2026-12-09, linux-x64, `runCode`, 4 at once, 40 a cell, load 5–11): at 64 a program keeping 75–90 MiB in 64 KiB arrays completed 32–38 of 40, 60 MiB 37–40, 48 MiB 40. From 128 up each isolate has Node's young generation (§What the guest gets, isolated-vm versions) carved from this heap, so V8 reaches its old-generation limit first and more gets through: at 128, 200 MiB of live data in 64 KiB arrays completed 15 of 40 (26 of 48 in another hold; before 0 of 88), 225 MiB 0 of 16; at 256 a program keeps about 259 MiB of 1 MiB arrays (before 250). A program under its limit that completed before still does (at 127 and 128: 88 MiB in 64 KiB arrays, 116 MiB in 1 MiB arrays, 78 MiB in small arrays, 40 of 40 each). The worker's RSS ceiling still bounds it: four 200 MiB programs at 128 peaked their worker at 697–1 010 MiB of its 1 792 (before 581–586), no worker lost. Watched: `scripts/measure-edges.mjs`; `backlog/distribution/isolate-host-memory-limit-admission-by-gc-timing` |
 | `maxOutputBytes` | 1 MiB | stdout + stderr bytes kept |
 
 Result:
@@ -551,9 +551,9 @@ Known differences:
   task ends (isolated-vm keeps it by weak handle,
   https://github.com/laverdet/isolated-vm/issues/589): `Promise.reject(err)`
   or an un-awaited `async` call followed, in the same turn, by more allocation than the isolate's
-  young generation has left (each isolate gets Node's 16 MiB semi-spaces: past about 8 MiB from a
-  fresh start at the default limit, less near the floors; a smaller window in about window ÷ 16 MiB
-  of runs, by the heap's phase) gives `exitCode: 0` and an empty stderr where Node exits 1. Nothing in the result
+  young generation has left (from a limit of 128 each isolate gets Node's 16 MiB semi-spaces: past about 8 MiB from a
+  fresh start; below 128 isolated-vm's, about 1 MiB or less; a smaller window in about window ÷ 16 MiB
+  of programs, by the heap's phase — a program whose prior work puts its turn on a young GC loses it every run) gives `exitCode: 0` and an empty stderr where Node exits 1. Nothing in the result
   tells it from a clean exit, and an `unhandledRejection` listener does not
   fire. In guest code, handle every promise: end each chain and the async
   entry point with `.catch((e) => { console.error(e); process.exitCode = 1 })`.
@@ -655,13 +655,13 @@ warm worker runCode('console.log(1)'): p50 13.1 ms, max 16.1 ms (20 sequential)
 8 concurrent, cold (2 workers): 414 MiB peak total RSS, 658 ms wall
 ```
 
-Node's young generation per isolate (16 MiB semi-spaces, so a rejection's report survives more allocation: compat
-«Unhandled rejection whose promise the GC collects»), 2026-12-09, linux-x64, `measure.mjs` with main `0295d0daa`
+Node's young generation per isolate (16 MiB semi-spaces from a limit of 128, so a rejection's report survives more allocation: compat
+«Unhandled rejection whose promise the GC collects»; what a limit admits: §API), 2026-12-09, linux-x64, `measure.mjs` with main `0295d0daa`
 interleaved in one machine-lock hold, 4 runs each, load 10–17: worker RSS 1 / 2 / 3 / 4 concurrent 124–131 / 144–151 /
 166–173 / 195–196 → 129 / 155 / 186 / 226–228 MiB, 8 cold 356 → 373–374 MiB. Its price in time: about +5–10 ms a call
 (paired, with − without, load 6–7: empty `exec` +5.8 / +10.0 ms, `runCode` +4.8 / +6.2; at load 10–17 the warm p50 above
 +1.3 to +4.5, once −2.2), the fresh isolate's larger young generation touched. Its price in workers: a worker holds more after its calls, so it retires
-(over 256 MiB) sooner: 20 rounds of 4 allocating `runCode`s spawned 1 new worker on main in each of 4 runs, 2–3 with it;
+(over 256 MiB) sooner: 20 rounds of 4 allocating `runCode`s spawned 1 new worker on main in each of 4 runs, 2–3 with it (a later 5 pairs: 2–4);
 back-to-back template runs: §Sandbox template. The absolute rows above are the earlier
 quiet-machine ones (macOS, their date).
 

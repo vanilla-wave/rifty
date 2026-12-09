@@ -21,6 +21,8 @@
  *   it (MiB, 256 KiB steps, sandbox `exec`, default limit); the reports lost by seven ordinary crash
  *   shapes after 0–2.4 MB of prior work, 4 concurrent `exec`s
  *   (`docs/backlog/distribution/reference/isolate-host-unhandled-rejection-lost-to-gc/user.mjs`, n 1).
+ * - over / under: what `memoryLimitMb` 128 admits (README §API): of 40 `runCode`s, 4 at once, keeping 200 MiB
+ *   in 64 KiB arrays, how many complete; keeping 88 MiB, how many end `memory`.
  *
  * Prints a markdown table (the `nightly` workflow puts it in its run summary) and exits 1 when a value
  * is further than its tolerance from what the README states: then the README changes, with this
@@ -41,12 +43,14 @@ const STATED = {
   register: 3,
   room: 8,
   lost: 0,
+  over: 15,
+  under: 0,
 };
 /**
  * How far a measurement may sit from it before it is drift (Q: half a copy of the line; S: 100 MiB;
  * zlib: a fivefold worsening; register: twofold).
  */
-const TOLERANCE = { floor: 1, q: 0.5, s: 100, zlib: 2, register: 3, room: 1, lost: 3 };
+const TOLERANCE = { floor: 1, q: 0.5, s: 100, zlib: 2, register: 3, room: 1, lost: 3, over: 12, under: 2 };
 const RUNS = 20;
 const MiB = 2 ** 20;
 
@@ -245,6 +249,19 @@ await Promise.all(
     }
   }),
 );
+const keeping = async (mib) => {
+  const code = `const k = []; for (let i = 0; i < ${mib * 16}; i++) k.push(new Array(8192).fill(i)); console.log(k.length)`;
+  const out = { ok: 0, memory: 0 };
+  for (let round = 0; round < 10; round++)
+    for (const r of await Promise.all(
+      Array.from({ length: 4 }, () => runCode(code, { memoryLimitMb: 128, timeoutMs: 60_000 })),
+    ))
+      if (r.exitCode === 0) out.ok++;
+      else if (r.termination === 'memory') out.memory++;
+  return out;
+};
+const over = await keeping(200);
+const under = await keeping(88);
 const zlib = await createSandbox();
 await zlib.writeFile(
   'z.js',
@@ -341,6 +358,20 @@ const rows = [
     lostCount,
     TOLERANCE.lost,
     '',
+  ],
+  [
+    'over: of 40 `runCode`s keeping 200 MiB at limit 128, completed',
+    STATED.over,
+    over.ok,
+    TOLERANCE.over,
+    `memory ${over.memory}`,
+  ],
+  [
+    'under: of 40 `runCode`s keeping 88 MiB at limit 128, ended `memory`',
+    STATED.under,
+    under.memory,
+    TOLERANCE.under,
+    `completed ${under.ok}`,
   ],
 ];
 let drift = false;
