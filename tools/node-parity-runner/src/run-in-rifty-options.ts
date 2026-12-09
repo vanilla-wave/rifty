@@ -57,3 +57,11 @@ export interface RunInRiftyOptions {
   /** Physical cross-port delivery inversion; leaves control IPC FIFO intact. */
   readonly physicalStdioDeliveryFault?: PhysicalStdioDeliveryFault;
 }
+
+/** Options refused unless the case is `kind: 'node-cli-eval'`. */
+export const NODE_CLI_EVAL_ONLY_OPTIONS = [
+  'nodeCliEvalVfsProbe',
+  'nodeCliEvalPreviewProbe',
+  'nodeCliEvalBootstrapFault',
+  'nodeCliEvalPreEntryFault',
+] as const satisfies readonly (keyof RunInRiftyOptions)[];
