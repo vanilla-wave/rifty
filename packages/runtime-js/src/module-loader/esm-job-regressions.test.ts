@@ -91,6 +91,56 @@ describe('ESM job graph regressions', () => {
     expect(error).toMatchObject({ name: 'Error', code: 'ERR_REQUIRE_ASYNC_MODULE' });
   });
 
+  it('forgets a refused require() on loader.invalidate(): a new generation imports from scratch', async () => {
+    // Node 24.16.0, a fresh URL after the refused require: both imports pending until the gate,
+    // then `answer` 42. Without invalidation the refused module's own status settles them
+    // (`ModuleJobSync.run`); a new generation has no such history.
+    let open = (): void => {};
+    const closeGate = (): void => {
+      Reflect.set(
+        globalThis,
+        '__riftyRequireGate',
+        new Promise<void>((resolve) => {
+          open = resolve;
+        }),
+      );
+    };
+    try {
+      const vfs = new MemoryFsSync();
+      vfs.loadFixture({
+        '/work/a.mjs': 'await globalThis.__riftyRequireGate; export const answer = 42;',
+      });
+      const loader = createModuleLoader(vfs, { cwd: '/work' });
+      for (const invalidate of [
+        () => loader.invalidate(),
+        () => loader.invalidate('/work/a.mjs'),
+      ]) {
+        closeGate();
+        expect(() => loader.require('./a.mjs', '/work/main.cjs')).toThrow(
+          expect.objectContaining({ code: 'ERR_REQUIRE_ASYNC_MODULE' }),
+        );
+        invalidate();
+        const settled: string[] = [];
+        const first = loader.import('./a.mjs', '/work/main.mjs');
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        const second = loader.import('./a.mjs', '/work/main.mjs');
+        for (const [name, p] of [
+          ['first', first],
+          ['second', second],
+        ] as const)
+          void p.then(() => settled.push(name));
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        expect(settled).toEqual([]);
+        open();
+        expect((await first).answer).toBe(42);
+        expect((await second).answer).toBe(42);
+        loader.invalidate();
+      }
+    } finally {
+      Reflect.deleteProperty(globalThis, '__riftyRequireGate');
+    }
+  });
+
   it('omits ambiguous star bindings but retains the same binding through two paths', () => {
     const vfs = new MemoryFsSync();
     vfs.loadFixture({

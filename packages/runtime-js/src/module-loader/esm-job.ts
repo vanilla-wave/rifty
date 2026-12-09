@@ -348,6 +348,12 @@ function requiredIds(deps: EsmLoaderDeps): Set<string> {
   return ids;
 }
 
+/** `loader.invalidate(id?)`: a new generation of the module has no refused `require()` behind it. */
+export function forgetRefusedRequires(registry: EsmLoaderDeps['registry'], id?: string): void {
+  if (id === undefined) requiredIdsByRegistry.delete(registry);
+  else requiredIdsByRegistry.get(registry)?.delete(id);
+}
+
 /** `ModuleJobSync.run` past instantiation: the module's own namespace or error, at once. */
 function ownStatusResult(job: EsmJob): Promise<NamespaceBox> | undefined {
   if (job.phase === 'loaded' || job.phase === 'evaluating') {
