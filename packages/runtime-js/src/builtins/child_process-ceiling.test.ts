@@ -7,8 +7,9 @@
  *   - the git tool   -> `Git.run` -> `ChildProcess.make('git', ...)`
  *   - the bash tool  -> `ChildProcess.make('bash', ['-c', ...])`
  *   - the ripgrep tool -> the ripgrep BINARY
- * This machine has no `git` and no `bash` (its sh is the host's rifty shell,
- * ADR-0595), so spawning either fails as Node fails on a machine without it:
+ * runtime-js alone (no host executor, ADR-0595) has no `git` and no `bash`, so
+ * spawning either fails as Node fails on a machine without it (with the shell's
+ * executor `git` is `child_process.spawn.shell-command`, `bash` still ENOENT):
  * an `'error'` with ENOENT, `'close'` with -2, nothing on stderr
  * (parity: cases/child_process/missing-command-error). It MUST NOT fake-succeed.
  *

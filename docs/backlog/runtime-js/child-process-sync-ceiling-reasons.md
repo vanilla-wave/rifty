@@ -1,53 +1,41 @@
 ---
 area: runtime-js
 status: draft
-title: "`child_process.spawnSync` / `execFileSync` ceilings name their working alternative or state there is none"
+title: "`spawnSync` / `execFileSync` of a command that exists: a synchronous child with live stdio"
 created: 2026-11-18
-why: "Both throw a bare `Not implemented: child_process.<m>`, while async `spawn` / `execFile('node', …)` work in both tiers. PR #403 fixed this class for node:zlib: readers took the bare ceiling to mean the whole capability was absent"
-sources: [docs/adr/runtime-js/0443-named-loud-builtin-members-for-linked-unsuppliable-edges.md, docs/public/compat/process.md]
-code: [packages/runtime-js/src/builtins/loud-members.ts, packages/runtime-js/src/builtins/child_process-sync.ts, packages/runtime-js/src/ipc/handlers.ts]
+why: "A command that exists throws `NotImplementedError('child_process.spawnSync' / 'child_process.execFileSync')` on every host; pnpm's `verify-deps-before-run` runs pnpm through execa sync with `stdio: 'inherit'`, so `pnpm run` with that check on fails where Node runs it"
+sources: [docs/adr/runtime-js/0595-child-process-commands-run-by-the-host-s-executor.md, docs/adr/runtime-js/0443-named-loud-builtin-members-for-linked-unsuppliable-edges.md, docs/public/compat/process.md]
+code: [packages/runtime-js/src/builtins/child_process-spawn-sync.ts, packages/runtime-js/src/builtins/child_process-sync.ts, packages/runtime-js/src/ipc/handlers.ts]
 ---
 
 ## Context
 
-This is a class sibling of PR #403 (node:zlib ceiling reasons), from the outside findings in its PR body.
+PR #729 (ADR-0595) made the missing-command answer Node's: `spawnSync` returns
+`{error: ENOENT, status: null, …, pid: 0}`, `execFileSync` throws it (parity
+`child_process/missing-command-error`). A command that exists stays the named
+refusal; the reason is in the compat row and here.
 
-The ceilings throw with no reason (`loud-members.ts:14` and `:18`). ADR-0443's
-reason is that rifty has no sync-child protocol, and the execSync RPC carries
-`node <script>` stdout only.
+**Blocker.** COI: the `execSync` RPC carries only `node <script>` stdout back to a
+caller blocked in `Atomics.wait`, argv split on whitespace (`handlers.ts`), no
+`input`. A general sync child needs
+- a live route from the dispatcher realm to the blocked caller's stdio (fd 1/2
+  bytes while the caller cannot run its event loop), for `stdio: 'inherit'`;
+- stdin pass-through from the caller's fd 0 to the child;
+- the child's `status`/`signal`/`output` returned on unblock.
 
-Rifty @ 39cf60307 (`runInRifty` probes, plain and SAB-modelled):
-- Both members give the bare messages.
-- `execSync` is COI-only; its no-COI ceiling carries a reason (`child_process-sync.ts:73`).
-- Async `spawn` / `execFile('node', …)` work in COI and no-COI: parity
-  `child_process/exec-file` and `recursive-env` pass, and the no-COI spawn is
-  asserted in `tests/no-coi/no-coi-sandbox-build-loop.spec.ts:1219`.
-- Non-`node` executables exit with `spawn <cmd> ENOENT` / 127 in every tier
-  (`child_process-exec.ts:138`).
+No-COI and the isolate host have no blocking channel to a child at all.
+
+**Consumers.**
+- pnpm `verify-deps-before-run`: execa sync `(process.execPath, [pnpm.mjs, 'install'], {stdio: 'inherit'})` (pnpm's `runPnpmCli`).
+- esbuild-wasm: `execFileSync` with `input`.
 
 Node v24.16.0: `spawnSync('node', ['show.js', 'two words'])` returns `status` 0
-and stdout `["two words"]`. The execSync RPC splits argv on whitespace, with no quoting or
-`$VAR` expansion (`handlers.ts:81`): `node show.js "two words"` →
-`['"two', 'words"']`. It also has no `input`, which esbuild-wasm's `execFileSync`
-needs.
-
-Corrected in this capture: `compat/process.md` (execFileSync "link-time miss") and
-`node-builtins-loud-stub-capability-gaps.md` (listed it absent). Both had been stale
-since the ADR-0443 2026-10-20 correction.
-
-The office-docs traces show 0 hits, so there is no observed demand.
+and stdout `["two words"]`.
 
 ## Question
 
-What should the reason say?
-- Async `execFile` / `spawn` for a `node` child; "none" for other executables.
-- Should COI-only, argv-lossy `execSync` be named?
-- One static string, or tier-dependent text (extra machinery, `REV-7`)?
+Is a cross-realm live-stdio route for a blocked caller worth building (COI only),
+or does pnpm's check stay off in rifty (`verify-deps-before-run=false`) with this
+item as the ceiling? Decided with the user's npm/pnpm plans.
 
-Should `fs.statfsSync` / `process.memoryUsage` join (same class; their reason is likely "none")?
-
-Owner: runtime-js. Trigger: a consumer or agent trace hitting these ceilings, or the next
-loud-members unit.
-
-Note: a reason string in a runtime-js builtin can rename hashed imports in the
-typescript-worker and force an ADR-0391 SHA re-pin, as PR #403 did.
+Owner: runtime-js. Trigger: a pnpm or execa-sync consumer hitting the refusal.

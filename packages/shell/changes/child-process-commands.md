@@ -2,3 +2,5 @@
 - A bare command name is searched on the command env's `PATH` before the upward `node_modules/.bin`.
 - A file runs by its `#!` line: node (`env node`, `…/node`); `env <missing>` and an absent interpreter exit 127; a `#!/bin/sh` or `#!`-less file throws `NotImplementedError('shell.script-file')` (was: run as a Node entry).
 - `ShellCommandLifecycleError` lives in its own module (same export).
+- A POSIX builtin the shell lacks (`exit`, `export`, `set`, `unset`, `test`/`[`, `.`/`source`, …) as a command name throws `NotImplementedError('shell.builtin')` before the line runs (was: `command not found`, 127).
+- `createShellChildCommands`: `sh -c` finds bare names on `PATH` only (`upwardBin: false`; new `Shell` option); a `PATH` search goes past a file whose interpreter is absent; a `#!…node` file is a `{kind: 'node'}` lookup; the shell's own commands looked up as programs (`ls`, `git`, `env` …) are `NotImplementedError('child_process.spawn.shell-command')`.

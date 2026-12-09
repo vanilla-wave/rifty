@@ -9,6 +9,7 @@
 
 import { NotImplementedError } from '@riftydev/io';
 import { type FsSync, isAbsolute, joinPath, normalizePath, syncMirror } from '@riftydev/vfs';
+import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
 import { pathDirectories } from './command-resolver.ts';
 import { classifyExecutable, shellScriptFileRefusal } from './executable-file.ts';
 import type { CommandContext, ProcessExit, StdinReader } from './types.ts';
@@ -42,6 +43,8 @@ export type ChildCommandProgram = (io: ChildCommandIo) => Promise<ChildCommandEx
 
 export type ChildCommandLookup =
   | { readonly kind: 'program'; readonly run: ChildCommandProgram }
+  /** A `#!…node` file: `node <argv>` replaces the lookup, one process as Node's `execve`. */
+  | { readonly kind: 'node'; readonly argv: readonly string[] }
   | { readonly kind: 'error'; readonly code: 'ENOENT' | 'EACCES' }
   | { readonly kind: 'refusal'; readonly error: Error };
 
@@ -59,6 +62,8 @@ export interface ShellChildCommandOptions {
 }
 
 const SH_PATHS = new Set(['/bin/sh', '/usr/bin/sh']);
+/** Where a POSIX machine keeps the programs this shell runs as its own commands. */
+const PROGRAM_DIRS = new Set(['/bin', '/usr/bin', '/usr/local/bin']);
 /** `execvp`'s search path when the environment has no `PATH` (glibc `_CS_PATH`). */
 const DEFAULT_PATH = '/bin:/usr/bin';
 const SIGNAL_NUMBERS: Readonly<Record<string, number>> = {
@@ -115,6 +120,7 @@ function shellProgram(args: readonly string[], fileSystem: ShellChildCommandOpti
       ...(fileSystem === undefined ? {} : { fileSystem: fileSystem() }),
       // A background job would outlive this sh; the kernel ends sh's tree with it.
       allowBackground: false,
+      upwardBin: false,
       execBin: async (path, argv, ctx) =>
         shellExit(await io.spawn('node', [path, ...argv], stdioOf(ctx))),
     });
@@ -167,10 +173,7 @@ function fileLookup(fs: FsSync, path: string, args: readonly string[]): ChildCom
   }
   switch (kind.kind) {
     case 'node':
-      return {
-        kind: 'program',
-        run: (io) => io.spawn('node', [path, ...args], io),
-      };
+      return { kind: 'node', argv: [path, ...args] };
     case 'sh-script':
       return { kind: 'refusal', error: shellScriptFileRefusal(path) };
     case 'env-miss':
@@ -184,6 +187,20 @@ function fileLookup(fs: FsSync, path: string, args: readonly string[]): ChildCom
     case 'bad-interpreter':
       return { kind: 'error', code: 'ENOENT' };
   }
+}
+
+/**
+ * `ls`, `git`, `env` … in a program directory: the shell's own commands, not
+ * files — ENOENT would tell a tool the machine lacks them, while `sh -c` runs them.
+ */
+function shellCommandRefusal(name: string): ChildCommandLookup {
+  return {
+    kind: 'refusal',
+    error: new NotImplementedError(
+      'child_process.spawn.shell-command',
+      `'${name}' is a command of rifty's sh, not a program file; run it through sh -c (exec, shell: true)`,
+    ),
+  };
 }
 
 /** Stat as `execve` sees it: a directory is EACCES, an absent path ENOENT. */
@@ -209,17 +226,39 @@ export function createShellChildCommands(
         const path = normalizePath(isAbsolute(file) ? file : joinPath(at.cwd, file));
         if (SH_PATHS.has(path)) return shellLookup(args, fileSystem);
         const stat = statLookup(fs, path);
-        return stat === 'file' ? fileLookup(fs, path, args) : { kind: 'error', code: stat };
+        if (stat === 'file') return fileLookup(fs, path, args);
+        const slash = path.lastIndexOf('/');
+        if (
+          stat === 'ENOENT' &&
+          PROGRAM_DIRS.has(path.slice(0, slash) || '/') &&
+          SHELL_RUN_PROGRAM_NAMES.has(path.slice(slash + 1))
+        ) {
+          return shellCommandRefusal(path.slice(slash + 1));
+        }
+        return { kind: 'error', code: stat };
       }
       if (file === '') return { kind: 'error', code: 'ENOENT' };
       let denied = false;
-      for (const dir of pathDirectories(at.env.PATH ?? DEFAULT_PATH, at.cwd)) {
+      const dirs = pathDirectories(at.env.PATH ?? DEFAULT_PATH, at.cwd);
+      for (const dir of dirs) {
         const path = joinPath(dir, file);
         if (SH_PATHS.has(path)) return shellLookup(args, fileSystem);
         const stat = statLookup(fs, path);
-        if (stat === 'file') return fileLookup(fs, path, args);
+        if (stat === 'file') {
+          const found = fileLookup(fs, path, args);
+          // execvp: an `execve` ENOENT (an interpreter this machine lacks) goes on searching.
+          if (found.kind !== 'error') return found;
+          continue;
+        }
         // execvp: a non-executable hit is remembered, the search goes on.
         if (stat === 'EACCES') denied = true;
+      }
+      if (
+        !denied &&
+        SHELL_RUN_PROGRAM_NAMES.has(file) &&
+        dirs.some((dir) => PROGRAM_DIRS.has(dir))
+      ) {
+        return shellCommandRefusal(file);
       }
       return { kind: 'error', code: denied ? 'EACCES' : 'ENOENT' };
     },

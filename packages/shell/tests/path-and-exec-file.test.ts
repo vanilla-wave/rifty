@@ -51,6 +51,25 @@ describe('Shell PATH resolution', () => {
     await shell.run('tool');
     expect(calls).toEqual(['/proj/node_modules/.bin/tool']);
   });
+
+  // Node 24.16.0 (dash): `exec('onlybin')` beside node_modules/.bin/onlybin, `.bin` not on PATH
+  // → 127 `sh: 1: onlybin: not found`.
+  it('upwardBin: false (child_process sh -c) finds a bare name on PATH only', async () => {
+    const fileSystem = new MemoryFsSync();
+    fileSystem.loadFixture({ '/proj/node_modules/.bin/tool': NODE_BIN, '/tools/tool2': NODE_BIN });
+    const { calls, execBin } = recording();
+    const shell = new Shell({
+      cwd: '/proj',
+      env: { PATH: '/tools' },
+      fileSystem,
+      execBin,
+      upwardBin: false,
+    });
+
+    expect((await shell.run('tool')).exitCode).toBe(127);
+    await shell.run('tool2');
+    expect(calls).toEqual(['/tools/tool2']);
+  });
 });
 
 describe('Shell runs a file by its #! line', () => {
@@ -111,13 +130,27 @@ describe('child_process lookup (execvp)', () => {
   const kind = (lookup: ChildCommandLookup) =>
     lookup.kind === 'error' ? lookup.code : lookup.kind;
 
-  it('sh in /bin or /usr/bin is this shell; bash and builtins are not programs', () => {
-    const commands = createShellChildCommands({ fileSystem: () => new MemoryFsSync() });
+  it("sh in /bin or /usr/bin is this shell; bash is absent; the shell's commands are named refusals", () => {
+    const fs = new MemoryFsSync();
+    fs.loadFixture({ '/mine/ls': NODE_BIN });
+    const commands = createShellChildCommands({ fileSystem: () => fs });
     expect(kind(commands.lookup('sh', ['-c', 'true'], at()))).toBe('program');
     expect(kind(commands.lookup('/bin/sh', ['-c', 'true'], at()))).toBe('program');
     expect(kind(commands.lookup('/usr/bin/sh', ['-c', 'true'], at()))).toBe('program');
     expect(kind(commands.lookup('bash', ['-c', 'true'], at()))).toBe('ENOENT');
-    expect(kind(commands.lookup('echo', ['x'], at()))).toBe('ENOENT');
+    // `sh -c` runs these; ENOENT would tell a tool the machine lacks them.
+    const echo = commands.lookup('echo', ['x'], at());
+    expect(echo.kind === 'refusal' && echo.error.message).toMatch(
+      /child_process\.spawn\.shell-command/,
+    );
+    expect(kind(commands.lookup('git', ['status'], at({ PATH: '/usr/local/bin' })))).toBe(
+      'refusal',
+    );
+    expect(kind(commands.lookup('/usr/bin/env', ['node'], at()))).toBe('refusal');
+    expect(kind(commands.lookup('cd', ['/'], at()))).toBe('ENOENT');
+    // A PATH without a program directory finds none; a real file earlier on PATH wins.
+    expect(kind(commands.lookup('echo', ['x'], at({ PATH: '/nowhere' })))).toBe('ENOENT');
+    expect(kind(commands.lookup('ls', [], at({ PATH: '/mine:/bin' })))).toBe('node');
     // PATH without /bin: execvp finds no sh.
     expect(kind(commands.lookup('sh', ['-c', 'true'], at({ PATH: '/nowhere' })))).toBe('ENOENT');
   });
@@ -139,9 +172,16 @@ describe('child_process lookup (execvp)', () => {
       '/c/only-dir/x': '',
       '/b/script': 'echo hi\n',
       '/b/bad': '#!/no/such\n',
+      '/d/bad': NODE_BIN,
     });
     const commands = createShellChildCommands({ fileSystem: () => fs });
-    expect(kind(commands.lookup('tool', [], at({ PATH: '/a:/b' })))).toBe('program');
+    // A `#!…node` file is `node <file>` itself: one process, as `execve` replaces the image.
+    expect(commands.lookup('tool', ['x'], at({ PATH: '/a:/b' }))).toEqual({
+      kind: 'node',
+      argv: ['/b/tool', 'x'],
+    });
+    // execvp: an interpreter this machine lacks is execve's ENOENT; the search goes on.
+    expect(kind(commands.lookup('bad', [], at({ PATH: '/b:/d' })))).toBe('node');
     expect(kind(commands.lookup('only-dir', [], at({ PATH: '/c' })))).toBe('EACCES');
     expect(kind(commands.lookup('script', [], at({ PATH: '/b' })))).toBe('refusal');
     expect(kind(commands.lookup('bad', [], at({ PATH: '/b' })))).toBe('ENOENT');

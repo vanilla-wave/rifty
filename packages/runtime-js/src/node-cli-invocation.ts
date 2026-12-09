@@ -52,6 +52,13 @@ function argsAfterOptionalTerminator(args: readonly string[], start: number): re
   return args.slice(args[start] === '--' ? start + 1 : start);
 }
 
+/** Node keeps parsing options after the eval source until `--` or a non-option. */
+function optionAfterSource(args: readonly string[], start: number): NodeInvocation | null {
+  const next = args[start];
+  if (next === undefined || next === '--' || next === '-' || !next.startsWith('-')) return null;
+  return { kind: 'badOption', flag: next };
+}
+
 function evalUsageError(option: '-e' | '--eval' | '--eval=' | '-pe'): NodeInvocation {
   const reported = option === '-pe' ? '--eval' : option;
   return { kind: 'usageError', message: `node: ${reported} requires an argument\n` };
@@ -129,6 +136,8 @@ function classifyAfterStartupOptions(args: readonly string[]): NodeInvocation {
   if (first === '-e' || first === '--eval' || first === '-pe') {
     const source = args[1];
     if (source === undefined || source === '--') return evalUsageError(first);
+    const option = optionAfterSource(args, 2);
+    if (option !== null) return option;
     return {
       kind: 'eval',
       source,
@@ -141,6 +150,8 @@ function classifyAfterStartupOptions(args: readonly string[]): NodeInvocation {
   if (first.startsWith('--eval=')) {
     const source = first.slice('--eval='.length);
     if (source === '') return evalUsageError('--eval=');
+    const option = optionAfterSource(args, 1);
+    if (option !== null) return option;
     return {
       kind: 'eval',
       source,
@@ -181,6 +192,8 @@ function classifyAfterStartupOptions(args: readonly string[]): NodeInvocation {
         scriptArgs: args.slice(1),
       };
     }
+    const option = optionAfterSource(args, 2);
+    if (option !== null) return option;
     return {
       kind: 'eval',
       source,

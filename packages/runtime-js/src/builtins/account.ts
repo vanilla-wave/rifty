@@ -11,6 +11,17 @@ export const RIFTY_ACCOUNT = Object.freeze({
   homedir: '/home/rifty',
 });
 
+/**
+ * A login session's environment on this machine: what a process started
+ * without an explicit `env` inherits (the Workbench terminal, an SDK run).
+ */
+export const RIFTY_LOGIN_ENV: Readonly<Record<string, string>> = Object.freeze({
+  HOME: RIFTY_ACCOUNT.homedir,
+  USER: RIFTY_ACCOUNT.username,
+  SHELL: RIFTY_ACCOUNT.shell,
+  PATH: '/usr/local/bin:/usr/bin:/bin',
+});
+
 export function getuid(): number {
   return RIFTY_ACCOUNT.uid;
 }

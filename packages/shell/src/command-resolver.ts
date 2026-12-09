@@ -58,6 +58,8 @@ export class CommandResolver {
   constructor(
     private readonly registered: ReadonlyMap<string, ShellCommand>,
     private readonly fileSystem: () => FsSync,
+    /** rifty's terminal convenience; `/bin/sh` has none. */
+    private readonly upwardBin = true,
   ) {}
 
   resolve(
@@ -69,7 +71,9 @@ export class CommandResolver {
     if (command) return { kind: 'registered', command };
 
     if (name.includes('/')) return this.resolveDirect(name, cwd);
-    return this.resolvePath(name, cwd, env) ?? this.resolveBin(name, cwd);
+    const found = this.resolvePath(name, cwd, env);
+    if (found !== null) return found;
+    return this.upwardBin ? this.resolveBin(name, cwd) : { kind: 'miss', reason: 'bare' };
   }
 
   /** POSIX `PATH` search; `null` when `PATH` is unset or holds no such file. */

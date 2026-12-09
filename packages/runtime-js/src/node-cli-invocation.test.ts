@@ -203,6 +203,25 @@ describe('classifyNodeInvocation', () => {
     });
   });
 
+  // Node 24.16.0: `node -e 'console.log(process.argv.slice(1))' --nope` → `node: bad option: --nope`,
+  // exit 9; `… a --nope` → ['a', '--nope']; `… -` → ['-'].
+  it('an option after the eval source is still an option, up to `--` or a non-option', () => {
+    for (const lead of [['-e', 'x'], ['--eval', 'x'], ['-pe', 'x'], ['--eval=x'], ['-p', 'x']]) {
+      expect(classifyNodeInvocation([...lead, '--nope', 'a'])).toEqual({
+        kind: 'badOption',
+        flag: '--nope',
+      });
+      expect(classifyNodeInvocation([...lead, 'a', '--nope'])).toMatchObject({
+        kind: 'eval',
+        scriptArgs: ['a', '--nope'],
+      });
+      expect(classifyNodeInvocation([...lead, '-'])).toMatchObject({
+        kind: 'eval',
+        scriptArgs: ['-'],
+      });
+    }
+  });
+
   it('--eval=SRC keeps the original single-token execArgv spelling', () => {
     expect(classifyNodeInvocation(['--eval=1+1'])).toEqual({
       kind: 'eval',

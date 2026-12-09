@@ -45,6 +45,8 @@ export type ChildCommandProgram = (io: ChildCommandIo) => Promise<ChildCommandEx
 
 export type ChildCommandLookup =
   | { readonly kind: 'program'; readonly run: ChildCommandProgram }
+  /** A `#!…node` file: `node <argv>` replaces the lookup, one process as Node's `execve`. */
+  | { readonly kind: 'node'; readonly argv: readonly string[] }
   | { readonly kind: 'error'; readonly code: 'ENOENT' | 'EACCES' }
   | { readonly kind: 'refusal'; readonly error: Error };
 

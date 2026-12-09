@@ -51,7 +51,24 @@ child.on('close', (code, signal) => {
         for (const ev of ['end', 'close']) idle[name].on(ev, () => events.push(name + ':' + ev));
       }
       idle.on('error', () => {});
-      setTimeout(() => console.log('idle', events.sort()), 40);
+      setTimeout(() => {
+        console.log('idle', events.sort());
+        // At the child's 'close' each pipe has ended (Node closes stderr, then stdout, then stdin).
+        const shapes = [['pipe', 'pipe', 'pipe'], 'ignore', ['ignore', 'pipe', 'inherit'], ['pipe', 'ignore', 'ignore']];
+        const step = (i) => {
+          if (i === shapes.length) return;
+          const c = cp.spawn('definitely-missing-cmd', [], { stdio: shapes[i] });
+          const log = [];
+          for (const name of ['stdin', 'stdout', 'stderr']) {
+            if (c[name] === null) continue;
+            for (const ev of ['end', 'close']) c[name].on(ev, () => log.push(name + ':' + ev));
+          }
+          c.on('error', (e) => log.push('error:' + e.code + ':' + c.exitCode));
+          c.on('close', (code) => log.push('close:' + code));
+          setTimeout(() => { console.log('order', show(shapes[i]), log.join(' ')); step(i + 1); }, 40);
+        };
+        step(0);
+      }, 40);
     });
   }), 40);
 });

@@ -10,6 +10,7 @@ import {
   normalizePath,
   syncMirror,
 } from '@riftydev/vfs';
+import { ABORTED, abortRace } from './abort-race.ts';
 import { builtinCommands } from './builtins.ts';
 import { CommandResolver } from './command-resolver.ts';
 import { suggestCommandName } from './command-suggestion.ts';
@@ -62,6 +63,8 @@ export interface ShellOptions {
   assertCommand?: (name: string, args: readonly string[]) => void;
   /** False rejects every background operator before any command starts. */
   allowBackground?: boolean;
+  /** False: a bare name is `PATH` only, as `/bin/sh` finds it (no upward `node_modules/.bin`). */
+  upwardBin?: boolean;
 }
 
 export interface RunResult {
@@ -215,9 +218,6 @@ function concatBytes(chunks: readonly Uint8Array[]): Uint8Array {
   return out;
 }
 
-/** Resolved by the abort race when the foreground run is cancelled. */
-const ABORTED = Symbol('shell.aborted');
-
 /** Exit code for a command interrupted by SIGINT (128 + SIGINT(2)). */
 const SIGINT_EXIT = 130;
 
@@ -229,32 +229,6 @@ function packageManagerNudge(cmd: string): string | null {
   return PACKAGE_MANAGERS.has(cmd)
     ? `${cmd}: not available — rifty wires npm (try: npm install …)\n`
     : null;
-}
-
-/**
- * A promise that resolves to {@link ABORTED} when `signal` fires, plus a
- * `cleanup` that detaches the listener so a settled run leaks nothing
- * (ADR-0089 §83). Resolves immediately when already aborted.
- */
-function abortRace(signal: AbortSignal): {
-  promise: Promise<typeof ABORTED>;
-  cleanup: () => void;
-} {
-  let onAbort: (() => void) | null = null;
-  const promise = new Promise<typeof ABORTED>((resolve) => {
-    if (signal.aborted) {
-      resolve(ABORTED);
-      return;
-    }
-    onAbort = () => resolve(ABORTED);
-    signal.addEventListener('abort', onAbort, { once: true });
-  });
-  return {
-    promise,
-    cleanup: () => {
-      if (onAbort) signal.removeEventListener('abort', onAbort);
-    },
-  };
 }
 
 export class Shell {
@@ -271,6 +245,7 @@ export class Shell {
   private readonly assertPortablePaths?: (absolutePaths: readonly string[]) => void;
   private readonly assertCommand?: ShellOptions['assertCommand'];
   private readonly allowBackground: boolean;
+  private readonly upwardBin: boolean;
 
   constructor(options: ShellOptions = {}) {
     this._cwd = normalizePath(options.cwd ?? '/');
@@ -281,7 +256,12 @@ export class Shell {
     this.assertPortablePaths = options.assertPortablePaths;
     this.assertCommand = options.assertCommand;
     this.allowBackground = options.allowBackground ?? true;
-    this.commandResolver = new CommandResolver(this.commands, () => this.activeFileSystem());
+    this.upwardBin = options.upwardBin ?? true;
+    this.commandResolver = new CommandResolver(
+      this.commands,
+      () => this.activeFileSystem(),
+      this.upwardBin,
+    );
     const builtins = builtinCommands(
       (p) => {
         this._cwd = p;
@@ -605,6 +585,7 @@ export class Shell {
       assertPortablePaths: this.assertPortablePaths,
       assertCommand: this.assertCommand,
       allowBackground: this.allowBackground,
+      upwardBin: this.upwardBin,
     });
     for (const [name, command] of this.customCommands) shell.registerCommand(name, command);
     return shell;

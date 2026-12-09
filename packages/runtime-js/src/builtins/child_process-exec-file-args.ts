@@ -14,6 +14,9 @@ export interface SpawnOptions {
   execArgv?: unknown;
   /** `true` runs the command line through `/bin/sh -c`; a string names the shell. */
   shell?: boolean | string;
+  timeout?: number;
+  killSignal?: number | string;
+  signal?: AbortSignal;
   /** Internal flag set by `fork()` to enable IPC. */
   __fork?: boolean;
   /** Internal: fork's compiled startup tokens (ADR-0449). */
@@ -22,15 +25,12 @@ export interface SpawnOptions {
 
 export interface ExecOptions extends SpawnOptions {
   encoding?: string | null;
-  killSignal?: number | string;
   maxBuffer?: number;
-  timeout?: number;
 }
 
 export interface ExecFileOptions extends ExecOptions {
   argv0?: string;
   gid?: number;
-  signal?: AbortSignal;
   uid?: number;
   windowsHide?: boolean;
   windowsVerbatimArguments?: boolean;

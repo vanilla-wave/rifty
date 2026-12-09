@@ -5,8 +5,8 @@ import {
 } from '../fixtures/script-runner-acceptance.ts';
 
 // No-COI project command: the same script-runner guest; `sh` is the toolchain Worker's
-// shell, `node` children are no-COI child Workers over the SW (ADR-0595). The SDK run's
-// env is the caller's (no login defaults): a login-like PATH, as the Node oracle has one.
+// shell, `node` children are no-COI child Workers over the SW (ADR-0595). The run passes
+// no env: the guest gets the login env (its PATH), as the Node oracle's has one.
 test('no-COI: a script runner guest runs sh -c with PATH bins as Node does', async ({ page }) => {
   test.setTimeout(120_000);
   const expected = nodeScriptRunnerOutput();
@@ -29,9 +29,7 @@ test('no-COI: a script runner guest runs sh -c with PATH bins as Node does', asy
           await sandbox.fs.mkdir(dir, { recursive: true });
           await sandbox.fs.writeFile(`${base}/${path}`, body);
         }
-        const outcome = await sandbox
-          .project({ root: base })
-          .run('node runner.cjs', { env: { PATH: '/usr/local/bin:/usr/bin:/bin' } }).completion;
+        const outcome = await sandbox.project({ root: base }).run('node runner.cjs').completion;
         return {
           status: outcome.status,
           exitCode: outcome.exitCode,

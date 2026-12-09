@@ -43,6 +43,7 @@ export class ChildProcess extends EventEmitter {
   readonly #reference = new WorkerReference();
   readonly #pipeReferences: WorkerReference[] = [];
   #ipcClosedByParent = false;
+  #spawned = false;
   /** Bus the child's script subscribes to for parent-sent `'childMessage'`
    * events. Exposed to the spawner via `internalIpc()`. */
   readonly inboundIpc: EventEmitter = new EventEmitter();
@@ -75,7 +76,10 @@ export class ChildProcess extends EventEmitter {
       if (stream === null) continue;
       this.#pipeReferences.push(referenceChildPipe(stream, stream === this.stdin));
     }
+    // Node: `process.nextTick(onSpawnNT)` once the process exists, ahead of its exit.
+    deferTick(() => this.#announceSpawn());
     handle.on('exit', (code, signal) => {
+      this.#announceSpawn();
       this.finishIpc();
       this.emitToOwner('exit', code, signal);
     });
@@ -125,6 +129,12 @@ export class ChildProcess extends EventEmitter {
       });
       handle.on('disconnect', () => this.finishIpc());
     }
+  }
+
+  #announceSpawn(): void {
+    if (this.#spawned) return;
+    this.#spawned = true;
+    this.emitToOwner('spawn');
   }
 
   private finishIpc(): void {
@@ -207,46 +217,62 @@ export class ChildProcess extends EventEmitter {
  * the machine lacks — reports it asynchronously on the returned object (no
  * pid, `'error'` then `'close'` with the negative errno), never by throwing
  * and never as a process that ran: tools branch on `error.code`.
+ *
+ * Node's order (24.16.0, `missing-command-error`): `'error'`; each pipe flows
+ * to `'end'` (flushStdio, even unread: execa's get-stream settles on it);
+ * stderr closes, then stdout, whose close emits the child's `'close'`; stdin
+ * closes last.
  */
 export function failedSpawn(
   error: Error,
   errno: number,
   stdio: ReturnType<typeof resolveWorkerStdio> | null = null,
 ): ChildProcess {
+  const expose = stdio?.expose ?? [false, true, true];
   const ended = (): Readable => {
     const stream = new Readable({ read() {} });
     stream.push(null);
     return stream;
   };
-  // Node's pipes of a process that never ran: stdin refuses writes, all three close.
-  const stdin = new Writable({ write: (_chunk, _encoding, callback) => callback() });
-  stdin.end();
-  const expose = stdio?.expose ?? [false, true, true];
+  // A pipe no process reads: a write stays pending (`false`) until stdin is destroyed.
+  const stdin = expose[0] ? new Writable({ highWaterMark: 0, write() {} }) : null;
   const stdout = expose[1] ? ended() : null;
   const stderr = expose[2] ? ended() : null;
   const child = Object.assign(new EventEmitter(), {
     // Node leaves `pid` undefined when the process never existed.
     pid: undefined,
-    stdin: expose[0] ? stdin : null,
+    stdin,
     stdout,
     stderr,
-    stdio: [expose[0] ? stdin : null, stdout, stderr],
+    stdio: [stdin, stdout, stderr],
     exitCode: null as number | null,
     signalCode: null,
     killed: false,
     connected: false,
     kill: () => false,
   });
-  deferTick(() => {
-    child.emit('error', error);
-    child.exitCode = errno;
+  const close = (): void => {
     child.emit('close', errno, null);
-    stdin.destroy();
-    // Node's flushStdio: an unread pipe still flows to 'end', then closes (execa's get-stream settles on it).
-    for (const stream of [stdout, stderr]) {
-      stream?.once('end', () => stream.destroy());
-      stream?.resume();
-    }
+    stdin?.destroy();
+  };
+  // Listeners registered before the caller's: the last pipe's close emits the
+  // child's 'close' ahead of the caller's own listener on that pipe, as Node's.
+  const pipes = [stderr, stdout].filter((stream) => stream !== null);
+  let open = pipes.length;
+  let flowing = pipes.length;
+  for (const stream of pipes) {
+    stream.once('close', () => {
+      if (--open === 0) close();
+    });
+    stream.once('end', () => {
+      if (--flowing === 0) for (const pipe of pipes) pipe.destroy();
+    });
+  }
+  deferTick(() => {
+    child.exitCode = errno;
+    child.emit('error', error);
+    if (pipes.length === 0) close();
+    else for (const stream of [stdout, stderr]) stream?.resume();
   });
   return child as unknown as ChildProcess;
 }

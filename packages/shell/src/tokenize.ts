@@ -44,6 +44,7 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
+import { MISSING_BUILTIN_NAMES } from './command-names.ts';
 
 /** A word token plus whether any of its characters came from inside quotes. */
 export interface WordToken {
@@ -88,6 +89,7 @@ function throwCommandSubstitution(): never {
 
 /** Loud gaps the closed grammar table names. */
 type Gap =
+  | 'shell.builtin'
   | 'shell.compound-command'
   | 'shell.fd-redirect'
   | 'shell.here-string'
@@ -127,6 +129,8 @@ const OPERATOR_TEXTS = Object.keys(OPERATORS).sort((a, b) => b.length - a.length
 
 // TODO(backlog: shell/heredoc) TODO(backlog: shell/fd-redirects)
 const GAP_HINTS: Readonly<Record<Gap, string>> = {
+  'shell.builtin':
+    'POSIX shell builtins (exit, export, set, unset, test/[, ./source, read, …) are not implemented — run simple commands, or move the logic into a node script',
   'shell.compound-command':
     'compound commands (if/for/while/until/case/select, {…}, (…), [[…]], !, time, functions) are not supported — run simple commands, or move the logic into a node script',
   'shell.fd-redirect':
@@ -431,6 +435,8 @@ function throwSyntaxError(at: Lexeme | undefined): never {
 export function assertSimpleCommands(line: string): void {
   const lexemes = lex(line, {});
   let commandStart = true;
+  // The command name: the first word after the prefix assignments.
+  let nameNext = true;
   for (let k = 0; k < lexemes.length; k++) {
     const { token, plain } = lexemes[k]!;
     if (isOp(token)) {
@@ -441,11 +447,19 @@ export function assertSimpleCommands(line: string): void {
       if (commandStart && separator) throwSyntaxError(lexemes[k]);
       if (!separator && (next === undefined || isOp(next.token))) throwSyntaxError(next);
       commandStart = separator;
+      // A redirect's target is no command name.
+      if (!separator) k++;
+      else nameNext = true;
       continue;
     }
     if (commandStart && plain && RESERVED_WORDS.has(token.value)) {
       throwGap('shell.compound-command', token.value);
     }
     commandStart = false;
+    if (!nameNext) continue;
+    if (plain && /^[A-Za-z_][A-Za-z0-9_]*=/u.test(token.value)) continue;
+    // Before anything runs: `[ -f x ] && a || b` must not branch on a refusal.
+    if (plain && MISSING_BUILTIN_NAMES.has(token.value)) throwGap('shell.builtin', token.value);
+    nameNext = false;
   }
 }

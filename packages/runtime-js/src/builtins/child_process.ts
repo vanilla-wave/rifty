@@ -61,6 +61,7 @@ import {
   collectChildProcessOutput,
   normalizeBufferedExecutionOptions,
 } from './child_process-output.ts';
+import { spawnLifetime } from './child_process-spawn-lifetime.ts';
 import { execFileSync, spawnSync } from './child_process-spawn-sync.ts';
 import { execSync } from './child_process-sync.ts';
 import {
@@ -132,8 +133,10 @@ export function spawn(
     const shell = typeof opts.shell === 'string' ? opts.shell : '/bin/sh';
     return spawn(shell, ['-c', [executable, ...args].join(' ')], { ...opts, shell: false });
   }
+  const lifetime = spawnLifetime(opts);
   const child = spawnProcess(executable, args, opts);
   Object.assign(child, { spawnfile: executable, spawnargs: [executable, ...args] });
+  lifetime(child);
   return child;
 }
 
@@ -223,6 +226,9 @@ function spawnCommand(
       commandErrno(found.code),
       stdio,
     );
+  }
+  if (found.kind === 'node') {
+    return spawnProcess(NODE_PROCESS_IDENTITY.execPath, [...found.argv], opts);
   }
   return spawnHostProgram(file, opts, stdio, ipc, found.run);
 }
@@ -585,7 +591,13 @@ export function exec(
 
   // Node: the line runs in `/bin/sh -c` (or the named `shell`), never split here.
   const shell = typeof opts.shell === 'string' ? opts.shell : '/bin/sh';
-  const child = spawn(shell, ['-c', cmd], { ...opts, shell: false });
+  // Node's exec is execFile: its timeout and killSignal are the collector's, not spawn's.
+  const child = spawn(shell, ['-c', cmd], {
+    ...opts,
+    shell: false,
+    timeout: undefined,
+    killSignal: undefined,
+  });
   collectChildProcessOutput(child, cmd, [], buffered, cbFinal);
   return child;
 }
