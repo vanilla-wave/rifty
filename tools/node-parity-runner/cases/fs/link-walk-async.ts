@@ -8,7 +8,7 @@ import type { ParityCase } from '../../src/types.ts';
  * promise form: callback only. One case per kind (`link-walk-async-*`):
  * the runner's 1 s drain cap holds a case's whole async run.
  *
- * Skipped cells (no Node oracle): `loop * cpTo`, as in the sync case.
+ * Skipped cells (no Node oracle): `loop * cpTo`, `loop * cpFileTo`, as in the sync case.
  */
 export const linkWalkAsync = (kind: string): ParityCase => ({
   cwd: '/project',
@@ -82,13 +82,15 @@ const OPS={
  copyFrom:(c,p,d)=>c('copyFile',p,d+'/out'),copyTo:(c,p,d)=>c('copyFile',d+'/pf',p),copyToExcl:(c,p,d)=>c('copyFile',d+'/pf',p,C.COPYFILE_EXCL),
  cpFrom:(c,p,d)=>c('cp',p,d+'/out',{recursive:true}),cpTo:(c,p,d)=>c('cp',d+'/pd',p,{recursive:true}),
  cpFromDeref:(c,p,d)=>c('cp',p,d+'/out',{recursive:true,dereference:true}),
+ cpFileTo:(c,p,d)=>c('cp',d+'/pf',p),
+ openAsBlob:(c,p,d,form)=>form==='pr'?Promise.resolve().then(()=>fs.openAsBlob(p)).then((b)=>b.text()):null,
  streamR:(c,p,d,form)=>form==='cb'?new Promise((res,rej)=>{let t='';fs.createReadStream(p,'utf8').on('error',rej).on('data',(x)=>{t+=x;}).on('end',()=>res(t));}):null,
  streamW:(c,p,d,form)=>form==='cb'?written(p,{}):null,
  streamWx:(c,p,d,form)=>form==='cb'?written(p,{flags:'wx'}):null,
  streamA:(c,p,d,form)=>form==='cb'?written(p,{flags:'a'}):null,
 };
 // No oracle (the sync case's header).
-const SKIP=new Set(['loop * cpTo']);
+const SKIP=new Set(['loop * cpTo','loop * cpFileTo']);
 (async()=>{const lines=[];let n=0;
 for(const form of Object.keys(FORMS))for(const kind of SAMPLE)for(const shape of SHAPES)for(const op of Object.keys(OPS)){
  if(SKIP.has(kind+' * '+op))continue;

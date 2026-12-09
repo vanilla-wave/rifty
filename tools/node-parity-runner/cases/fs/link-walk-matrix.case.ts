@@ -5,9 +5,11 @@ import type { ParityCase } from '../../src/types.ts';
  * A cell prints the result (or code|syscall|path|dest) and the fixture tree after it (kinds, link
  * targets, contents, permission bits).
  *
+ * `openAsBlob`: the call only — a throw or a Promise (its read: `link-walk-async-*`).
+ *
  * Skipped cells (no Node oracle):
- * - `loop * cpTo`: Node 24's native cp aborts the process (uncaught `std::filesystem_error`,
- *   "cannot check file equivalence") copying onto a link loop.
+ * - `loop * cpTo`, `loop * cpFileTo`: Node 24's native cp aborts the process (uncaught
+ *   `std::filesystem_error`, "cannot check file equivalence") copying onto a link loop.
  * - `realDir L/.. cpFrom|cpFromDeref` (and `L/..//`): a directory copied into its own subtree; Node recurses
  *   until ENAMETOOLONG, how deep depending on the length of the absolute work directory.
  * - `realDir L/g/ renameOntoL` (`rename("L/g/", "L")`, `g` a file, `L` its non-empty parent):
@@ -76,9 +78,11 @@ const OPS={
  copyFrom:(p,d)=>fs.copyFileSync(p,d+'/out'),copyTo:(p,d)=>fs.copyFileSync(d+'/pf',p),copyToExcl:(p,d)=>fs.copyFileSync(d+'/pf',p,C.COPYFILE_EXCL),
  cpFrom:(p,d)=>fs.cpSync(p,d+'/out',{recursive:true}),cpTo:(p,d)=>fs.cpSync(d+'/pd',p,{recursive:true}),
  cpFromDeref:(p,d)=>fs.cpSync(p,d+'/out',{recursive:true,dereference:true}),
+ cpFileTo:(p,d)=>fs.cpSync(d+'/pf',p),
+ openAsBlob:(p)=>{const b=fs.openAsBlob(p);Promise.resolve(b).catch(()=>{});return Object.prototype.toString.call(b);},
 };
 // No oracle (see the case's header).
-const SKIP=new Set(['loop * cpTo','realDir L/.. cpFrom','realDir L/.. cpFromDeref','realDir L/..// cpFrom','realDir L/..// cpFromDeref','realDir L/g/ renameOntoL']);
+const SKIP=new Set(['loop * cpTo','loop * cpFileTo','realDir L/.. cpFrom','realDir L/.. cpFromDeref','realDir L/..// cpFrom','realDir L/..// cpFromDeref','realDir L/g/ renameOntoL']);
 const lines=[];let n=0;
 for(const kind of Object.keys(KINDS))for(const shape of SHAPES)for(const op of Object.keys(OPS)){
  if(SKIP.has(kind+' * '+op)||SKIP.has(kind+' '+shape+' '+op))continue;
