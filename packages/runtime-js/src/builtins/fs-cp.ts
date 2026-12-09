@@ -6,7 +6,7 @@
  * a link points at its target resolved against the source (absolute) unless `verbatimSymlinks`.
  */
 import { VfsError, normalizePath } from '@riftydev/vfs';
-import { mkdirSync } from './fs-entry-ops.ts';
+import { mkdirSync, rmdirSync } from './fs-entry-ops.ts';
 import { fsError, toNodeFsError, withSyscall } from './fs-errors.ts';
 import { replacingFiles } from './fs-fd.ts';
 import { resolvePath, slashed, slashedCreate, slashedDir, trailingSlashesCut } from './fs-path.ts';
@@ -168,6 +168,12 @@ function checkSync(src: string, dst: string, srcAbs: string, dstAbs: string, o: 
     if (self !== null && self === entryOf(resolvePath(up), true)) throw intoSelf();
   }
   if (srcDir && !o.recursive) throw notRecursive(src);
+  // Last, with no dest (or no parent of it): the dest's parent made, `create_directories`, its error dropped.
+  if (up !== '' && (dest === null || syncMirror().statSyncOrNull(resolvePath(up)) === null)) {
+    try {
+      createDirectories(resolvePath(up), dst);
+    } catch {}
+  }
 }
 
 /** Node's JS `checkPaths` (`promises.cp`, every entry): stat both alike, refuse before writing. */
@@ -365,9 +371,19 @@ function cpEntry(
     copyLink(srcAbs, dstAbs, dstDisplay, opts, walk.native);
     return;
   }
+  const named = top ? namedOrNull(dstAbs, dstDisplay, opts) : undefined;
   // A dest named as a directory with no entry there: Node's `copyFile` open(O_CREAT) refuses it.
-  if (top && slashed(dstDisplay) && namedOrNull(dstAbs, dstDisplay, opts) === null)
+  if (named === null && slashed(dstDisplay))
     withSyscall('copyfile', srcDisplay, () => slashedCreate(dstAbs), dstDisplay);
+  // `cpSyncOverrideFile`: `remove` (a directory: `rmdir`) the dest, then `copy_file` it.
+  if (named?.isDirectory && !walk.async && opts.force !== false) {
+    try {
+      rmdirSync(dstDisplay);
+    } catch (error) {
+      throw nativeError((error as { code: string }).code, dstDisplay, 'unlink');
+    }
+    if (slashed(dstDisplay)) throw nativeError('EISDIR', dstDisplay, 'cp');
+  }
   // Node's JS walk takes the dest as it takes the source (`lstat`, `stat` with `dereference`: a
   // dangling link is then no dest, written through) and unlinks a link it found before it copies;
   // its C++ walk writes through one (parity: fs/cp-symlinks, fs/cp-onto-links).
@@ -406,23 +422,27 @@ function cpEntry(
   }
 }
 
-/** glibc's `strerror` for what making the dest can meet. */
+/** glibc's `strerror` for what making or removing the dest can meet. */
 const STRERROR: Readonly<Record<string, [number, string]>> = {
   EEXIST: [17, 'File exists'],
+  EISDIR: [21, 'Is a directory'],
+  EINVAL: [22, 'Invalid argument'],
+  ENOTEMPTY: [39, 'Directory not empty'],
+  EBUSY: [16, 'Device or resource busy'],
   ENOTDIR: [20, 'Not a directory'],
   ENOENT: [2, 'No such file or directory'],
   ELOOP: [40, 'Too many levels of symbolic links'],
   EACCES: [13, 'Permission denied'],
 };
 
-/** A `std::filesystem_error` Node's C++ cp turns into its error: the code, `cp`, the dest. */
-function nativeError(code: string, display: string): Error {
+/** A `std::filesystem_error` Node's C++ cp turns into its error: the code, `cp` (or its step), the dest. */
+function nativeError(code: string, display: string, syscall = 'cp'): Error {
   const [errno, text] = STRERROR[code] ?? [0, code];
   return Object.assign(new Error(`${code}, ${text} '${display}'`), {
     errno,
     code,
     path: display,
-    syscall: 'cp',
+    syscall,
   });
 }
 
