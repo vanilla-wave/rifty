@@ -246,8 +246,9 @@ export function openPreflight(
   if (parsed.create && parsed.exclusive && withSyscall('open', p, () => lstatOrNull(np)))
     throw fsError('EEXIST', ps, 'open');
   // O_NOFOLLOW: a link as the final name, dangling too (ADR-0596); a slashed name is followed.
+  // With O_DIRECTORY the lookup's own demand for a directory refuses the link first.
   if (parsed.noFollow && !dirNamed && withSyscall('open', p, () => lstatOrNull(np))?.isSymbolicLink)
-    throw fsError('ELOOP', ps, 'open');
+    throw fsError(parsed.directory ? 'ENOTDIR' : 'ELOOP', ps, 'open');
   const stat = withSyscall('open', p, () => statStrictOrNull(np));
   if (stat) {
     if ((parsed.directory || dirNamed) && !stat.isDirectory) throw fsError('ENOTDIR', ps, 'open');
