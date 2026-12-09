@@ -24,7 +24,7 @@
  * `constants`/`codes` are the real Node table (`./zlib-constants.ts`); Node also
  * mirrors every non-`BROTLI_` constant onto the module top level (legacy shape).
  */
-import { NotImplementedError, Transform, admitPool } from '@riftydev/io';
+import { NotImplementedError, Transform, admitPool, unpooledCopy } from '@riftydev/io';
 import { Buffer } from './buffer.ts';
 import { runNodeCallback } from './process-lifecycle-events.ts';
 import { ZLIB_CODES, ZLIB_CONSTANTS } from './zlib-constants.ts';
@@ -205,7 +205,8 @@ async function runStream(
     out.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return Buffer.from(out);
+  // Node's result is a slice of its own output store: never the pool.
+  return unpooledCopy(out);
 }
 
 function makeAsync(
@@ -338,7 +339,7 @@ class Gzip extends Transform {
         const { done, value } = await reader.read();
         if (done) return;
         if (value && value.byteLength > 0) {
-          this.push(Buffer.from(value));
+          this.push(unpooledCopy(value));
         }
       }
     } catch {

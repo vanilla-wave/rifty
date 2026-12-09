@@ -10,7 +10,13 @@
  * WebSocket semantics without playground-only registries.
  */
 
-import { EventEmitter, openHostBroadcastChannel } from '@riftydev/io';
+import {
+  type Buffer,
+  EventEmitter,
+  openHostBroadcastChannel,
+  unpooledCopy,
+  unpooledFromString,
+} from '@riftydev/io';
 import { channelNameFor, portChannelNameFor } from './channel.ts';
 import { CloseEventCtor } from './close-event.ts';
 
@@ -126,7 +132,7 @@ export class WebSocketConnection extends EventEmitter {
     // practice; mirrors a closed browser socket discarding the frame.
     if (this.state !== State.OPEN) return;
     if (this._bridgeSend) {
-      this._bridgeSend({ type: 'msg', cid: this._bridgeCid, data });
+      this._bridgeSend({ type: 'msg', cid: this._bridgeCid, data: ownBytes(data) });
       return;
     }
     queueMicrotask(() => {
@@ -411,7 +417,11 @@ export class WebSocket extends EventTarget {
     // (only CONNECTING throws), so we intentionally drop it here too.
     if (this.readyState !== State.OPEN) return;
     if (this.activeBridgeChannel) {
-      this.activeBridgeChannel.postMessage({ type: 'msg', cid: this.bridgeCid, data });
+      this.activeBridgeChannel.postMessage({
+        type: 'msg',
+        cid: this.bridgeCid,
+        data: ownBytes(data),
+      });
       return;
     }
     queueMicrotask(() => {
@@ -621,6 +631,26 @@ function normaliseProtocols(protocols: string | readonly string[] | undefined): 
 
 function isValidProtocolToken(protocol: string): boolean {
   return /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(protocol);
+}
+
+/**
+ * A view's own bytes for a channel: structured clone of a view copies its whole ArrayBuffer (for a
+ * small Buffer, the sender realm's pool slab). Strings and ArrayBuffers as given.
+ */
+export function ownBytes(data: WsMessage): WsMessage {
+  if (!ArrayBuffer.isView(data)) return data;
+  const bytes = data.buffer.slice(
+    data.byteOffset,
+    data.byteOffset + data.byteLength,
+  ) as ArrayBuffer;
+  if (data instanceof DataView) return new DataView(bytes);
+  if (data instanceof Uint8Array) return new Uint8Array(bytes);
+  return new (data.constructor as new (b: ArrayBuffer) => ArrayBufferView)(bytes);
+}
+
+/** Unpooled bytes of a socket `write` chunk: rifty keeps them, so never a view into the guest's pool. */
+export function ownChunk(chunk: string | Uint8Array): Buffer {
+  return typeof chunk === 'string' ? unpooledFromString(chunk, 'utf8') : unpooledCopy(chunk);
 }
 
 export function isControlOpcode(opcode: number | undefined): boolean {

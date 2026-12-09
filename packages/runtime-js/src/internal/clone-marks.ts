@@ -23,10 +23,13 @@
  * kernel host) sees the same marks.
  */
 
+import { isMarkedAsUntransferable, markAsUntransferable } from '@riftydev/io';
 import { installedProxyIdentity } from './proxy-identity.ts';
 
+// The untransferable mark is io's (the Buffer pool slab carries it).
+export { isMarkedAsUntransferable, markAsUntransferable };
+
 interface CloneMarks {
-  readonly untransferable: WeakSet<object>;
   readonly uncloneable: WeakSet<object>;
   /** Set by the first `markAsUncloneable`; a realm without tags never walks. */
   readonly state: { any: boolean };
@@ -39,7 +42,6 @@ function realmMarks(): CloneMarks {
   const existing = realm[MARKS];
   if (existing !== undefined) return existing;
   const marks: CloneMarks = Object.freeze({
-    untransferable: new WeakSet<object>(),
     uncloneable: new WeakSet<object>(),
     state: { any: false },
   });
@@ -95,15 +97,6 @@ const CLONE_MESSAGE = 'Cannot clone object of unsupported type.';
 
 function isObjectLike(value: unknown): value is object {
   return (typeof value === 'object' && value !== null) || typeof value === 'function';
-}
-
-/** Tag `object` to be cloned, never transferred. Mirrors Node: ignores non-objects. */
-export function markAsUntransferable(object: unknown): void {
-  if (isObjectLike(object)) apply(weakAdd, marks.untransferable, [object]);
-}
-
-export function isMarkedAsUntransferable(object: unknown): boolean {
-  return isObjectLike(object) && apply(weakHas, marks.untransferable, [object]) === true;
 }
 
 /** Tag `object` so any clone of a graph reaching it throws `DataCloneError`. */

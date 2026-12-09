@@ -10,6 +10,7 @@
 import {
   NotImplementedError,
   type Readable,
+  bytesToString,
   deferTask,
   retireEventEmitterListeners,
 } from '@riftydev/io';
@@ -36,7 +37,6 @@ import {
   referenceParentPort,
   referenceWorker,
 } from '../internal/worker-reference.ts';
-import { Buffer } from './buffer.ts';
 import { EventEmitter } from './events.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import {
@@ -303,7 +303,7 @@ export class Worker extends EventEmitter {
 
   private async startSameRealmAsync(script: string): Promise<void> {
     try {
-      const source = Buffer.from(syncMirror().readFileBytesSync(script)).toString();
+      const source = bytesToString(syncMirror().readFileBytesSync(script), 'utf8');
       const parentPort = createWorkerPort((msg) => {
         assertCloneable(msg);
         this.emitWorkerMessage(msg);

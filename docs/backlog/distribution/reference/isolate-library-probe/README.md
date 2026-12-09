@@ -103,7 +103,7 @@ of the empty file on the same state; Node max RSS MiB; files compared.
 | `pdf-forms.cjs` pdf-lib@1.17.1 | load a form, fill text/checkbox/dropdown, `updateFieldAppearances`, flatten; create radio/option list | = Node | 1508 / 160 | 60 / 55 | 74 | 2 |
 | `pdf-forms-save.cjs` pdf-lib@1.17.1 | load a form, `setText`, `check()`, `save()` | = Node | 1496 / 180 | 60 / 55 | 69 | 1 |
 | `pdf-images.cjs` pdf-lib@1.17.1 | `embedPng` (RGB, alpha), `embedJpg`, opacity, rotation, lines, ellipse, SVG path | = Node | 1566 / 130 | 60 / 55 | 66 | 1 |
-| `pdf-jpg-pooled.cjs` pdf-lib@1.17.1 | `embedJpg(fs.readFileSync(f))` of a small JPEG read after another small file | **silent** S1 | 1525 / 140 | — / 55 | 63 | 1 |
+| `pdf-jpg-pooled.cjs` pdf-lib@1.17.1 | `embedJpg(fs.readFileSync(f))` of a small JPEG read after another small file | = Node (was silent S1; re-run below) | 1054 / 100 | 60 / 55 | 63 | 1 |
 | `pdf-modify.cjs` pdf-lib@1.17.1 | load, draw on a page, insert/remove/rotate, `copyPages` merge, `embedPage`, attachment, metadata, no object streams, `saveAsBase64` | = Node | 1868 / 220 | 60 / 55 | 73 | 2 |
 | `pdfkit.cjs` pdfkit@0.17.2 | README way: `pipe(fs.createWriteStream)`, bundled AFM fonts (incl. Symbol, ZapfDingbats), text options, vector graphics, gradient, opacity | = Node | 1745 / 170 | 52 / 47 | 76 | 1 |
 | `pdfkit-annotations.cjs` pdfkit@0.17.2 | links, note, highlight, nested outline, named destination, `goTo`, lists, columns, buffered pages | = Node | 1368 / 150 | 52 / 47 | 74 | 1 |
@@ -140,12 +140,12 @@ of the empty file on the same state; Node max RSS MiB; files compared.
 | `xlsx-workbook.cjs` exceljs@4.4.0 | canonical over `exceljs/lib/doc/workbook` (2026-11-24 route) | = Node | 1578 / 140 | 99 / 95 | 72 | 1 |
 | `xlsx-workbook-file.cjs` exceljs@4.4.0 | same, `writeFile` | = Node | 1693 / 140 | 99 / 95 | 73 | 1 |
 
-Totals: 52 routes (5 `diag*` files apart) — **48 run as in Node**: 47 `= Node` and `xlsx-protect`,
+Totals: 52 routes (5 `diag*` files apart) — **49 run as in Node**: 48 `= Node` and `xlsx-protect`,
 whose only difference is its random salt (by the probe's rule `silent`; counted with Node because
 two Node runs differ in the same two attributes and Node recomputes the guest's `hashValue` from the
 guest's `saltValue`, byte-equal; every other part equal with `docProps/core.xml` dates masked).
-1 silent (S1), 0 hang, 2 loud stops (D3, D5; both declared), 1 `node-fails` (N1: Node itself fails
-this run; the guest prints the output Node prints when it does not fail — not counted in the 48).
+0 silent, 0 hang, 2 loud stops (D3, D5; both declared), 1 `node-fails` (N1: Node itself fails
+this run; the guest prints the output Node prints when it does not fail — not counted in the 49).
 Every `= Node` route's main output passes `verify` on both sides (`xlsx-stream-read` writes no file).
 `diag*`: `diag-function-identity` differs only in `read globalThis.Function` (declared ceiling,
 2026-12-07 §U1); `diag-outputs` in docx `Packer.toBuffer` size by one byte (known noise, §Run).
@@ -156,15 +156,16 @@ Changed since 2026-12-07:
   module files, ADR-0557).
 - `pdfkit-latest`, `pdfmake`: stop D2 → `= Node` — PR #664 (`require(esm)` of fontkit 3).
 - `xlsx-stream-read`: `= Node` → `node-fails` — Node's own race, not the guest (N1).
+- `pdf-jpg-pooled`: silent S1 → `= Node` — the Buffer pool as Node (branch `t3/buffer-pool-as-node`),
+  this route alone re-run on that branch, same machine; `results-pdf-jpg-pooled-pool.json`.
 
 ### Stops, by weight (2026-12-09)
 
 **Silent**
 
-- **S1** `pdf-jpg-pooled` — unchanged (2026-12-07 §S1): this run's stdout, Node `byteOffset 0 168
-  8192` / `refused SOI not found in JPEG`, guest `byteOffset 0 0 178` / `embedded 16 16`; exit 0
-  both, a different PDF. Declared: compat `buffer.md` rows `Buffer.poolSize`, `Buffer.from(…)`;
-  owner `runtime-js/buffer-alloc-unsafe-pool`.
+None. S1 `pdf-jpg-pooled` (this run: guest `byteOffset 0 0 178` / `embedded 16 16`, a different
+PDF) is `= Node` since the Buffer pool as Node: re-run stdout `byteOffset 0 168 8192` / `refused SOI
+not found in JPEG` both sides, PDF equal.
 
 **Hang / false success**: none.
 
@@ -399,8 +400,7 @@ colors a chart series past `chartColors` with `Math.random` — seeded in `pptx-
    (13.5 M weekly), the pdf.js-based text extractors, and the prerequisite of 1.
 
 Ranked second in the main run, fixed since: U1 (`Function` across CommonJS modules; pdf-lib
-form fill, 37.5 M weekly), by PR #619 — its routes re-run `= Node` (above). Not ranked: D4 (fixed by PR #612), D5 (a browser bundle Node users do not pick), S1 (reached only
-through a pdf-lib bug on small files).
+form fill, 37.5 M weekly), by PR #619 — its routes re-run `= Node` (above). Not ranked: D4 (fixed by PR #612), D5 (a browser bundle Node users do not pick), S1 (fixed by the Buffer pool as Node).
 
 ### Not verified (2026-12-07)
 

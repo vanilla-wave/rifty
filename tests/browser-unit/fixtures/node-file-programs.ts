@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import legacyConstructorNodeModulesCase from '../../../tools/node-parity-runner/cases/buffer/legacy-constructor-node-modules.case.ts';
 import legacyConstructorCase from '../../../tools/node-parity-runner/cases/buffer/legacy-constructor.case.ts';
+import poolSlicesCase from '../../../tools/node-parity-runner/cases/buffer/pool-slices.case.ts';
+import poolSpentByModulesCase from '../../../tools/node-parity-runner/cases/buffer/pool-spent-by-modules.case.ts';
 import sliceViewCase from '../../../tools/node-parity-runner/cases/buffer/slice-view.case.ts';
 import addAbortListenerCase from '../../../tools/node-parity-runner/cases/events/add-abort-listener.case.ts';
 import onceSignalCase from '../../../tools/node-parity-runner/cases/events/once-signal.case.ts';
@@ -39,6 +41,7 @@ import {
 } from '../../../tools/node-parity-runner/cases/fs/host-signal-proxy-program.ts';
 import { noSignalAlteredGlobals } from '../../../tools/node-parity-runner/cases/fs/no-signal-altered-globals-program.ts';
 import { NO_SIGNAL_STACKS_PROGRAM } from '../../../tools/node-parity-runner/cases/fs/no-signal-stacks-program.ts';
+import readWriteBufferPoolCase from '../../../tools/node-parity-runner/cases/fs/read-write-buffer-pool.case.ts';
 import readStreamChunkOwnershipCase from '../../../tools/node-parity-runner/cases/fs/read-stream-chunk-ownership.case.ts';
 import { signalChildDirectory } from '../../../tools/node-parity-runner/cases/fs/signal-child-directory-program.ts';
 import storeBytesNotSharedCase from '../../../tools/node-parity-runner/cases/fs/store-bytes-not-shared.case.ts';
@@ -375,6 +378,21 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
   {
     name: 'buffer-slice-view',
     files: { 'main.js': sliceViewCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'buffer-pool-slices',
+    files: { 'main.js': poolSlicesCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'buffer-pool-spent-by-modules',
+    files: { 'main.js': poolSpentByModulesCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'fs-read-write-buffer-pool',
+    files: { 'main.js': readWriteBufferPoolCase.code },
     argv: ['main.js'],
   },
   {

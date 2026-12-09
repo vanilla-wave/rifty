@@ -12,6 +12,7 @@ import {
   NotImplementedError,
   bindNodeEventTarget,
   bindNodeEventTargetSymbols,
+  installTransferGuard,
   loadBuiltin,
   primordials,
 } from '@riftydev/io';
@@ -497,6 +498,8 @@ function setUp(): void {
   installTimerGlobals();
   installProxyIdentity();
   installHostModule(bridge.functions ?? [], callsOpen);
+  // The Buffer pool slab is untransferable, as Node's (`b.buffer.transfer()` throws).
+  installTransferGuard();
   (globalThis as { Buffer?: unknown }).Buffer = Buffer;
   // Node writes nothing after exit(); work this realm already queued still runs
   // (backlog runtime-js/node-eval-work-queued-at-exit-runs), its output is dropped.

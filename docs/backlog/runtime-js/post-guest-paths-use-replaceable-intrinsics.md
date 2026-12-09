@@ -65,8 +65,10 @@ output, exit 0). `console.ts`'s own maps and argument pass read captures too. Le
   `'base64'`, `'UTF-8'`, `'UTF8'`, …) under a replaced `String.prototype.charCodeAt` (`'UTF-8'`: `TextEncoder.prototype.encode`)
   loses the line and all later output, Node prints (corpus ceiling `stdio-sink-replaced String.prototype.charCodeAt, a hex
   write`); a corked `writev` of hex/base64 goes through the live `Buffer.from` where Node's writev encodes natively (its
-  native encodings in any case are the sink's: corpus `stdio-sink-replaced Buffer.from, a corked UTF8 and LATIN1`); `fs.writeSync(1, string)` reads the public `Buffer.from`; the
-  browser hosts' stdio writer (`process-stdio-writer.ts` `encodeChunk`) too;
+  native encodings in any case are the sink's: corpus `stdio-sink-replaced Buffer.from, a corked UTF8 and LATIN1`), and
+  so spends the Buffer pool, which Node's write does not (later `byteOffset`s differ; PR buffer-pool-as-node);
+  `fs.writeSync(1, string)` and the browser hosts' stdio writer (`process-stdio-writer.ts` `encodeChunk`) read io's
+  codec (`unpooledFromString`, 2026-12-09; was the public `Buffer.from`);
 - the sink's one call out of its graph a guest reaches: `writeToHost` reads the exit state's `terminal` through
   `NodeProcessExit.prototype`'s getter; redefined to throw (found via `Object.getOwnPropertySymbols(process)`) it
   silences every write, Node prints (PR #632 round 4 review; capturable at install, the slot being non-configurable);

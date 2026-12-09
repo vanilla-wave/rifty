@@ -27,7 +27,7 @@ import {
   normalizeEncoding,
   unknownEncodingError,
 } from '../buffer-codec.ts';
-import { Buffer, bufferView } from '../buffer.ts';
+import { Buffer, bufferView, unpooledCopy } from '../buffer.ts';
 import { readBuiltinUncached } from '../builtin-registry.ts';
 import { deferDestroyTick, deferTick, loopStopped, tickRefused } from '../deferral.ts';
 import { EventEmitter } from '../event-emitter.ts';
@@ -446,7 +446,8 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
     if (enc === null || this._readableState.objectMode) return chunk;
     if (typeof chunk === 'string' || !(chunk instanceof Uint8Array)) return chunk;
     if (enc.decoder) return enc.decoder.decode(chunk, { stream: true });
-    return Buffer.from(chunk).toString(enc.label);
+    // Node's StringDecoder decodes natively: no pool.
+    return unpooledCopy(chunk).toString(enc.label);
   }
 
   /** Force-start flow on next tick. Used by `Readable.from`. */
