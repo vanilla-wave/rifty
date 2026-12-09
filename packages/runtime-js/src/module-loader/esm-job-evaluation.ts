@@ -26,12 +26,48 @@ import { sharedFunction } from './function-construct-sites.ts';
 import { createFunctionImportRouting } from './function-import-routing.ts';
 import { createGlobalWriteKeyCheck } from './global-write-key.ts';
 import { metaResolveRequest } from './import-meta-resolve-parent.ts';
+import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
 import { withStackRemapping } from './source-maps.ts';
+
+/** One synchronous evaluation DFS: Tarjan indices that close cycles ([[CycleRoot]]). */
+interface EvaluationDfs {
+  next: number;
+  readonly index: Map<EsmJob, number>;
+  /** Jobs on the cycle stack, not yet given a root. */
+  readonly low: Map<EsmJob, number>;
+  readonly cycleStack: EsmJob[];
+}
+
+// Jobs whose cycle root is still unknown (their synchronous evaluation DFS has not unwound),
+// with the `import()`s waiting to learn it.
+const openCycleMembers = new Map<EsmJob, (() => void)[]>();
+
+/**
+ * What `import()` of an already started job waits for: its cycle root, as Node's Evaluate()
+ * does for an evaluated or async-evaluating member (a later importer fails with the root).
+ */
+export function settledThroughCycleRoot(job: EsmJob): Promise<NamespaceBox> {
+  const waiters = openCycleMembers.get(job);
+  if (waiters) {
+    return new Promise((resolve, reject) => {
+      waiters.push(() => {
+        (job.cycleRoot ?? job).promise.then(
+          () => resolve(boxNamespace(job.record.exports)),
+          reject,
+        );
+      });
+    });
+  }
+  const root = job.cycleRoot;
+  if (!root || root === job) return job.promise;
+  return root.promise.then(() => boxNamespace(job.record.exports));
+}
 
 export function evaluateAsyncJob(
   job: EsmJob,
   deps: EsmLoaderDeps,
   stack: Set<EsmJob>,
+  dfs: EvaluationDfs = newEvaluationDfs(),
 ): Promise<unknown> {
   // Settles with no namespace: a dependent reads `record.exports` (`namespace-box.ts`).
   if (job.phase === 'loaded') return Promise.resolve();
@@ -49,6 +85,8 @@ export function evaluateAsyncJob(
 
   job.phase = 'evaluating';
   stack.add(job);
+  const ownIndex = openCycle(dfs, job);
+  const lowerTo = (index: number | undefined): void => lowerCycleIndex(dfs, job, index);
   const importNamespaces = job.importNamespaces ?? new Map<string, Record<string, unknown>>();
   job.importNamespaces = importNamespaces;
   try {
@@ -59,17 +97,22 @@ export function evaluateAsyncJob(
         const child = record ? currentJob(record, deps) : undefined;
         if (!child) throw new Error(`Linked ESM job disappeared: ${dependency.resolved.id}`);
         if (child.phase === 'evaluating' && stack.has(child)) {
+          lowerTo(dfs.index.get(child));
           publishImportNamespace(job, dependency.specifier, child.record.exports);
           continue;
         }
-        const pending = evaluateAsyncJob(child, deps, new Set(stack));
-        if (child.phase === 'loaded') {
+        // A member of a cycle this DFS already closed is settled by that cycle's root.
+        const target =
+          child.phase === 'prepared' || dfs.low.has(child) ? child : (child.cycleRoot ?? child);
+        const pending = evaluateAsyncJob(target, deps, new Set(stack), dfs);
+        lowerTo(dfs.low.get(child));
+        if (target.phase === 'loaded') {
           publishImportNamespace(job, dependency.specifier, child.record.exports);
           continue;
         }
-        if (child.phase === 'errored') {
+        if (target.phase === 'errored') {
           void pending.catch(() => undefined);
-          throw child.error;
+          throw target.error;
         }
         markJobSuspended(job);
         suspendedDependencies.push(
@@ -123,6 +166,38 @@ export function evaluateAsyncJob(
     return Promise.reject(error);
   } finally {
     stack.delete(job);
+    if (dfs.low.get(job) === ownIndex) closeCycle(dfs, job);
+  }
+}
+
+function newEvaluationDfs(): EvaluationDfs {
+  return { next: 0, index: new Map(), low: new Map(), cycleStack: [] };
+}
+
+function openCycle(dfs: EvaluationDfs, job: EsmJob): number {
+  const index = dfs.next++;
+  dfs.index.set(job, index);
+  dfs.low.set(job, index);
+  dfs.cycleStack.push(job);
+  openCycleMembers.set(job, []);
+  return index;
+}
+
+function lowerCycleIndex(dfs: EvaluationDfs, job: EsmJob, index: number | undefined): void {
+  const low = dfs.low.get(job);
+  if (index !== undefined && low !== undefined && index < low) dfs.low.set(job, index);
+}
+
+function closeCycle(dfs: EvaluationDfs, root: EsmJob): void {
+  for (;;) {
+    const member = dfs.cycleStack.pop();
+    if (!member) return;
+    member.cycleRoot = root;
+    dfs.low.delete(member);
+    const waiters = openCycleMembers.get(member) ?? [];
+    openCycleMembers.delete(member);
+    for (const waiter of waiters) waiter();
+    if (member === root) return;
   }
 }
 
@@ -130,6 +205,7 @@ export function evaluateSyncJob(
   job: EsmJob,
   deps: EsmLoaderDeps,
   stack: Set<EsmJob>,
+  dfs: EvaluationDfs = newEvaluationDfs(),
 ): Record<string, unknown> {
   if (job.phase === 'loaded') return job.record.exports;
   if (job.phase === 'errored') throw job.error;
@@ -139,6 +215,7 @@ export function evaluateSyncJob(
 
   job.phase = 'evaluating';
   stack.add(job);
+  const ownIndex = openCycle(dfs, job);
   const importNamespaces = job.importNamespaces ?? new Map<string, Record<string, unknown>>();
   job.importNamespaces = importNamespaces;
   try {
@@ -148,7 +225,13 @@ export function evaluateSyncJob(
         const record = deps.registry.get(dependency.resolved.id);
         const child = record ? currentJob(record, deps) : undefined;
         if (!child) throw new Error(`Linked ESM job disappeared: ${dependency.resolved.id}`);
-        namespace = evaluateSyncJob(child, deps, stack);
+        if (stack.has(child)) {
+          lowerCycleIndex(dfs, job, dfs.index.get(child));
+        } else if (child.phase === 'loaded' && child.cycleRoot?.phase === 'errored') {
+          throw child.cycleRoot.error;
+        }
+        namespace = evaluateSyncJob(child, deps, stack, dfs);
+        lowerCycleIndex(dfs, job, dfs.low.get(child));
       } else {
         const record = deps.registry.get(dependency.resolved.id);
         if (record?.state === 'loading' && record.kind !== 'esm') {
@@ -166,6 +249,7 @@ export function evaluateSyncJob(
     throw error;
   } finally {
     stack.delete(job);
+    if (dfs.low.get(job) === ownIndex) closeCycle(dfs, job);
   }
 }
 

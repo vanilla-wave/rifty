@@ -285,10 +285,7 @@ test.describe('vitest 4.1.11 on vite 8.0.16 in the browser shell', () => {
       'vitest run --environment=happy-dom',
       'Not implemented: module-loader.esm-global-function-assignment',
     );
-    await expectCeiling(
-      'vitest run --coverage',
-      "Built-in 'node:inspector/promises' is not implemented",
-    );
+    await expectCeiling('vitest run --coverage', 'Not implemented: inspector/promises.Session');
     await expectCeiling(
       'vitest run --pool=vmThreads',
       /Not implemented: [^\n]*experimental-vm-modules/u,

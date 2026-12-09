@@ -20,6 +20,11 @@ out('named ' + (reallyExit === process.reallyExit));`,
   'direct-wrap.js': `${EXIT_ROW}\nprocess.reallyExit(258);`,
   'direct-string.js': `${EXIT_ROW}\nprocess.exitCode = 9;\nprocess.reallyExit('7');`,
   'direct-none.js': `${EXIT_ROW}\nprocess.exitCode = 9;\nprocess.reallyExit();`,
+  'direct-bigint.js': `${EXIT_ROW}\nprocess.exitCode = 9;\nprocess.reallyExit(1n);\nout('after');`,
+  'direct-symbol.js': `${EXIT_ROW}\nprocess.exitCode = 9;\nprocess.reallyExit(Symbol());\nout('after');`,
+  'direct-valueof-throws.js': `${EXIT_ROW}
+process.reallyExit({ valueOf() { out('valueOf'); throw new Error('x'); } });
+out('after');`,
   'patched-code.js': `${EXIT_ROW}\n${PATCH}\nprocess.exitCode = 4;\nprocess.exit();`,
   'patched-arg.js': `${EXIT_ROW}\n${PATCH}\nprocess.exit(6);`,
   'patched-zero.js': `${EXIT_ROW}\n${PATCH}\nprocess.exit();`,

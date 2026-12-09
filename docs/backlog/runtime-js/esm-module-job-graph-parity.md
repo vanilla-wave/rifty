@@ -1,10 +1,10 @@
 ---
 area: runtime-js
 status: draft
-title: ESM cycle failure is shared by every SCC member, and link errors use Node's text
+title: ESM link errors use Node's text; concurrent roots evaluate in Node's order
 created: 2026-10-25
-why: an error thrown by a cycle's root leaves an already-evaluated cycle member importable where Node rejects it with the same error; link-error messages name absolute ids and one generic reason where Node names the specifier and the specific cause
-user_story: As a developer whose ESM package graph has a cycle that fails during evaluation, I want a later import of any cycle member to reject with the same error as in Node, but today rifty hands back the member's namespace as if the graph had loaded.
+why: link-error messages name absolute ids and one generic reason where Node names the specifier and the specific cause; concurrent roots over a shared awaiting module evaluate in preparation order where Node keeps import order
+user_story: As a developer whose ESM import fails to link, I want the same error text as in Node, but today rifty names absolute ids and one generic reason.
 blocked_by: []
 sources: [ADR-0348, PR-158-salvage-probe-2026-10-25]
 code: [packages/runtime-js/src/module-loader/esm-job-state.ts, packages/runtime-js/src/module-loader/esm-job-evaluation.ts, packages/runtime-js/src/module-loader/esm-job-linker.ts]
@@ -24,12 +24,6 @@ only, no test) match Node (`esm-job-regressions.test.ts`, parity
 
 Residuals:
 
-1. SCC failure propagation. `a.mjs`: `import './b.mjs'; throw new
-   Error('a-fail')`; `b.mjs`: `import './a.mjs'; export const b = 1`.
-   `import('./a.mjs')` then `import('./b.mjs')`: Node → b rejects with the
-   same `a-fail` object; rifty → `{ b: 1 }` (same via `require`). Each job
-   settles alone: `finishEvaluation` (`esm-job-state.ts:235`) marks b loaded
-   before the root fails; `failEvaluation` (`:222`) records only the root.
 2. Link-error text: one message for every cause
    (`esm-job-linker.ts:147-155`). Node: missing export names the request
    specifier (rifty: absolute id + `(imported by …)`); ambiguity →
@@ -44,14 +38,23 @@ Residuals:
 4. Repeat import after a link error: Node import path rethrows the cached
    error; rifty retries (ADR-0348 D1 "link failures remain retryable"). An
    ADR-0348 question, not this item's to flip silently.
+5. Concurrent roots over a shared top-level-await module, one root's
+   preparation slower (`ts-esm`: `ra.ts` imports `s.ts` and a 3000-line
+   `big.ts`, `rb.ts` imports `s.ts`; `Promise.all([import ra, import rb])`):
+   Node v24.16.0 (tsx) `s0,s1,ra,rb` 5/5, also with an async `load` hook
+   delaying ra 4–30 ms; rifty `s0,s1,rb,ra` (main and PR
+   esm-tla-cycle-and-exit alike, 10/10): the root prepared first evaluates
+   first. Where Node takes import order from is not established. Importers
+   of a module already started resume in the order they reached it
+   (unit `esm-job-concurrency`, parity g11).
 
 Namespace reflection over TDZ bindings (`Object.keys(ns)`) is owned by
 `runtime-js/cjs-esm-static-named-exports`. Compat `modules.md` "ESM cycles"
-row is ⚠️ for residual 1 and the TDZ naming in residual 2.
+row is ⚠️ for the TDZ naming in residual 2. Former residual 1 (a cycle
+root's error shared by every member, `[[CycleRoot]]`) is delivered: parity
+`modules/esm-cycle-root-async` (import and `require` paths).
 
 ## Question
 
-Does one SCC owner settle all members together (Node's cycle-root
-`[[EvaluationError]]`), and which link-error texts are in scope with it?
-Settled at PICKUP with Node RED parity for residuals 1–2 (import and
-`require` paths); 3–4 need a recorded decision before any parity claim.
+Which link-error texts are in scope? Settled at PICKUP with Node RED parity
+for residual 2; 3–5 need a recorded decision before any parity claim.

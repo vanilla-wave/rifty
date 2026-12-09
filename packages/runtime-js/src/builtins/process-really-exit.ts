@@ -10,7 +10,13 @@ export function defineReallyExit(process: object, end: (status: number) => never
   // Rest parameter: Node's native has `length` 0.
   const { reallyExit } = {
     reallyExit(...args: unknown[]): never {
-      return end((args[0] as number) | 0);
+      let status = 0;
+      try {
+        status = (args[0] as number) | 0;
+      } catch {
+        // C++ `Int32Value(…).FromMaybe(0)`: a BigInt, Symbol or throwing `valueOf` ends with 0.
+      }
+      return end(status);
     },
   };
   defineProperty(process, 'reallyExit', {

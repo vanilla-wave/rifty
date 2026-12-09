@@ -34,8 +34,9 @@ pipeline(Readable.from([Buffer.from('hello '), Buffer.from('world')]), zlib.crea
   beside it; 2026-12-09, PR esm-tla-cycle-and-exit `t3/esm-tla-cycle-and-exit`, load average 10–22): a 4 MiB
   `zlib.gzip(input, cb)` and the `pipeline(…, createGzip(), sink, cb)` above, each the only pending work —
   8/8 runs each print `cb`'s row and exit 0, as Node. Not reproduced on the product's COI route; the
-  `child-worker` miss is the harness's (`toolchain-build/parity-child-worker-native-port-ref` names
-  another harness-only early exit there).
+  `child-worker` miss's cause is not established: `zlib.ts` still holds no loop ref while the
+  `CompressionStream` runs (this item's why), and `toolchain-build/parity-child-worker-native-port-ref`
+  explains only a listener-less port's early exit there.
 - The in-process host is a test harness, not a shipped host. The `child-worker` kind is not: it runs the
   product kernel Worker launch (`program`, `run-in-rifty.ts` `expectedLaunchKind`), the path a forked
   child takes, here inside the Node harness. Whether Workbench or the SDK loses output here is not known: on Workbench and the SDK the pipeline completed in every run made (its row is green

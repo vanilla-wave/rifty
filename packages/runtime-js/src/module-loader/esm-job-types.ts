@@ -89,6 +89,8 @@ export interface EsmJob {
   readonly rejectPrepared: (error: unknown) => void;
   preparationSettled: boolean;
   asyncObservers?: Set<symbol>;
+  /** Node's `[[CycleRoot]]`, set when this job's evaluation DFS closes its cycle. */
+  cycleRoot?: EsmJob;
   evaluationIterator?: EsmEvaluationIterator;
   importNamespaces?: Map<string, Record<string, unknown>>;
   suspended: boolean;

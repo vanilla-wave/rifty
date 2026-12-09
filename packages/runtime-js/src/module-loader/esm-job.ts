@@ -4,6 +4,7 @@ import {
   evaluateSyncJob,
   instantiateAsyncGraph,
   instantiateSyncGraph,
+  settledThroughCycleRoot,
 } from './esm-job-evaluation.ts';
 import { linkPreparedGraph, predeclareLinkedExports } from './esm-job-linker.ts';
 import {
@@ -274,7 +275,7 @@ export function executeEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): Promi
   const existing = deps.registry.get(resolved.id);
   if (existing) {
     const job = currentJob(existing, deps);
-    if (job) return job.promise;
+    if (job) return settledThroughCycleRoot(job);
     if (existing.state === 'loaded') return Promise.resolve(boxNamespace(existing.exports));
     if (existing.state === 'errored') return Promise.reject(existing.error);
   }
@@ -291,15 +292,17 @@ export function requireEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): unkno
   if (existing) {
     const job = currentJob(existing, deps);
     if (job) {
-      if (job.phase === 'loaded') {
+      // A member of a failed cycle carries the root's error (Node: one [[EvaluationError]]).
+      const failed = job.phase === 'loaded' && job.cycleRoot?.phase === 'errored';
+      if (job.phase === 'loaded' && !failed) {
         const ceiling = graphHasTransformCeiling(job, deps, new Set());
         if (ceiling) throw syncTransformCeiling(ceiling);
         if (graphHasTopLevelAwait(job, deps, new Set())) throw requireAsyncModuleError(resolved.id);
         return requireResult(job);
       }
-      if (job.phase === 'errored') {
+      if (job.phase === 'errored' || failed) {
         if (graphHasTopLevelAwait(job, deps, new Set())) throw requireAsyncModuleError(resolved.id);
-        throw job.error;
+        throw failed ? job.cycleRoot?.error : job.error;
       }
       if (graphHasTopLevelAwait(job, deps, new Set())) throw requireAsyncModuleError(resolved.id);
       if (isActivelyEvaluating(job) || job.mode === 'sync') throw requireCycleError(resolved.id);
