@@ -212,11 +212,12 @@ export function failEvaluation(job: EsmJob, error: unknown): void {
   });
   job.record.state = 'errored';
   job.endEvaluation?.({ error });
-  settleIfCycleRoot(job);
-  // AsyncModuleExecutionRejected: waiting importers fail now, in order, not ticks later.
+  // AsyncModuleExecutionRejected: waiting importers fail now, in order, not ticks later; each
+  // before its own capability rejects.
   for (const parent of job.asyncParents ?? []) {
     if (parent.phase === 'evaluating') failEvaluation(parent, error);
   }
+  settleIfCycleRoot(job);
 }
 
 export function finishEvaluation(job: EsmJob): Record<string, unknown> {
