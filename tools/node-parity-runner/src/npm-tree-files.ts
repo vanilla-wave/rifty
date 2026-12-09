@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-interface ProvenanceEntry {
+export interface ProvenanceEntry {
   readonly name: string;
   readonly version: string;
   readonly file: string;
@@ -29,7 +29,7 @@ interface LockEntry {
 
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
-function readJson<T>(url: URL): T {
+export function readJson<T>(url: URL): T {
   return JSON.parse(readFileSync(url, 'utf8')) as T;
 }
 
@@ -39,6 +39,27 @@ function collect(dir: string, prefix: string, files: Record<string, string>): vo
     if (statSync(path).isDirectory()) collect(path, `${prefix}/${name}`, files);
     else files[`${prefix}/${name}`] = utf8.decode(readFileSync(path));
   }
+}
+
+/** Checks `source`'s archive against its recorded SRI + size, unpacks it with system `tar` into `files` at `at`. */
+export function unpackOriginal(
+  fixture: URL,
+  source: ProvenanceEntry,
+  scratch: string,
+  tree: string,
+  at: string,
+  files: Record<string, string>,
+): void {
+  const archive = fileURLToPath(new URL(`packages/${source.file}.tgz`, fixture));
+  const bytes = readFileSync(archive);
+  const sri = `sha512-${createHash('sha512').update(bytes).digest('base64')}`;
+  if (sri !== source.integrity || bytes.byteLength !== source.bytes) {
+    throw new Error(`${tree}: original npm archive drift ${source.name}@${source.version}`);
+  }
+  const out = join(scratch, source.file);
+  mkdirSync(out);
+  execFileSync('tar', ['-xzf', archive, '-C', out]);
+  collect(join(out, 'package'), at, files);
 }
 
 /** `fixture` = directory holding `provenance.json`, `packages/` and `<tree>/package-lock.json`. */
@@ -60,16 +81,7 @@ export function npmTreeFiles(fixture: URL, tree: string): Record<string, string>
       if (!source || source.tarball !== entry.resolved || source.integrity !== entry.integrity) {
         throw new Error(`${tree}: ${path} has no matching original archive`);
       }
-      const archive = fileURLToPath(new URL(`packages/${source.file}.tgz`, fixture));
-      const bytes = readFileSync(archive);
-      const sri = `sha512-${createHash('sha512').update(bytes).digest('base64')}`;
-      if (sri !== source.integrity || bytes.byteLength !== source.bytes) {
-        throw new Error(`${tree}: original npm archive drift ${name}@${source.version}`);
-      }
-      const out = join(scratch, source.file);
-      mkdirSync(out);
-      execFileSync('tar', ['-xzf', archive, '-C', out]);
-      collect(join(out, 'package'), path, files);
+      unpackOriginal(fixture, source, scratch, tree, path, files);
     }
   } finally {
     rmSync(scratch, { recursive: true, force: true });

@@ -883,7 +883,7 @@ function readResolved(
   resolvedPath: string,
   esm: boolean,
 ): ResolvedModule {
-  // The module is its real path: its id, `__filename`, `import.meta.url`, its deps' base.
+  // The module is its real path: its id, file name and URL, its deps' base.
   const read = vfs instanceof LinkResolvingFsSync ? vfs.readFileReal(resolvedPath) : null;
   const filePath = read ? read.path : resolvedPath;
   // Node's CJS loader reads the file as is: a BOM stays (whitespace to V8, so

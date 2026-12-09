@@ -7,7 +7,6 @@ import {
   createMemoryFs,
   resetSyncMirror,
   setSyncMirror,
-  syncMirror,
   syncStore,
 } from './sync-mirror.ts';
 

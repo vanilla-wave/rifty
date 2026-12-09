@@ -3,24 +3,25 @@
  *
  * The rich replacement for the inline `ls`. Layout, sort, dotfile policy and
  * color are GNU-faithful and frozen against coreutils 9.7 (fixtures/ls). The
- * `-l` long format DIVERGES on metadata: VFS has no real perms/owner/nlink
- * (ADR-0050), so those columns are fixed placeholders — NOT fixtured against
- * gls; covered structurally in ls.test.ts.
+ * `-l` long format carries the real type, permission bits, size, mtime and link
+ * target (ADR-0596); owner/group/nlink stay placeholders (ADR-0050) and there is
+ * no `total` line — NOT fixtured against gls; covered structurally in ls.test.ts.
+ * Links are listed as links; a command-line link is followed unless `-l` (GNU).
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { type FsSync, type VfsDirent, VfsError } from '@riftydev/vfs';
+import { type FsStat, type FsSync, VfsError, dirname } from '@riftydev/vfs';
 import type { CommandContext, ShellCommand } from '../types.ts';
 import { packColumns } from './_columns.ts';
 import { colorize } from './_sgr.ts';
-import { commandFileSystem, resolve } from './_shared.ts';
+import { commandFileSystem, resolve, strerror } from './_shared.ts';
 
 type ColorMode = 'auto' | 'always' | 'never';
 
 interface Opts {
   all: boolean; // -a: incl . and ..
   almostAll: boolean; // -A: dotfiles except . and ..
-  long: boolean; // -l: long format (one per line, placeholder metadata)
+  long: boolean; // -l: long format (one per line)
   oneLine: boolean; // -1: one entry per line
   reverse: boolean; // -r
   byTime: boolean; // -t: sort by mtime desc
@@ -28,13 +29,17 @@ interface Opts {
   color: ColorMode | null;
 }
 
-/** A listable entry plus its mtime (for -t) and dirent-kind (for color / -l). */
+/** A listable entry: its own kind (a link not followed) and, when -l/-t/color need it, its stat. */
 interface Entry {
   name: string;
+  /** Absolute path the entry is read at. */
+  path: string;
   isDirectory: boolean;
-  isFile: boolean;
-  mtime: number;
+  isSymbolicLink: boolean;
+  stat?: FsStat;
 }
+
+const mtimeOf = (e: Entry): number => e.stat?.mtime ?? 0;
 
 function parse(args: string[], ctx: CommandContext): { opts: Opts; paths: string[] } {
   const opts: Opts = {
@@ -117,33 +122,34 @@ function byteCompare(a: string, b: string): number {
 }
 
 /** Build the listable entries for one directory, applying dotfile policy + sort. */
-function collect(fs: FsSync, dir: string, opts: Opts): Entry[] {
-  const dirents = fs.readdirSync(dir);
+function collect(fs: FsSync, dir: string, opts: Opts, color: boolean): Entry[] {
   const entries: Entry[] = [];
-
-  // Synthetic '.' / '..' only under -a (they precede real dotfiles in byte order).
-  const visible: VfsDirent[] = [];
+  // Synthetic '.' / '..' only under -a (they precede real dotfiles in byte order);
+  // '..' is the physical parent, as the directory's own '..' is.
   if (opts.all) {
-    visible.push({ name: '.', isDirectory: true, isFile: false });
-    visible.push({ name: '..', isDirectory: true, isFile: false });
+    entries.push({ name: '.', path: dir, isDirectory: true, isSymbolicLink: false });
+    const parent = dirname(fs.realpathSync(dir));
+    entries.push({ name: '..', path: parent, isDirectory: true, isSymbolicLink: false });
   }
-  for (const d of dirents) {
+  for (const d of fs.readdirSync(dir)) {
     if (d.name.startsWith('.') && !opts.all && !opts.almostAll) continue;
-    visible.push(d);
+    entries.push({
+      name: d.name,
+      path: resolve(dir, d.name),
+      isDirectory: d.isDirectory,
+      isSymbolicLink: d.isSymbolicLink === true,
+    });
   }
-
-  for (const d of visible) {
-    // '.'/'..' are synthetic; their mtime is irrelevant (only listed under -a).
-    let mtime = 0;
-    if (d.name !== '.' && d.name !== '..' && (opts.byTime || opts.long)) {
-      mtime = fs.statSync(resolve(dir, d.name)).mtime ?? 0;
-    }
-    entries.push({ name: d.name, isDirectory: d.isDirectory, isFile: d.isFile, mtime });
+  if (opts.byTime || opts.long || color) {
+    // '.'/'..' are directories (`dir` itself may be a followed link); the rest lstat.
+    entries.forEach((e, i) => {
+      e.stat = opts.all && i < 2 ? fs.statSync(e.path) : fs.lstatSync(e.path);
+    });
   }
 
   entries.sort((a, b) =>
     opts.byTime
-      ? b.mtime - a.mtime || byteCompare(a.name, b.name) // mtime desc, name tiebreak
+      ? mtimeOf(b) - mtimeOf(a) || byteCompare(a.name, b.name) // mtime desc, name tiebreak
       : byteCompare(a.name, b.name),
   );
   if (opts.reverse) entries.reverse();
@@ -162,53 +168,67 @@ function formatMtime(ms: number): string {
   return `${mon} ${day} ${hh}:${mm}`;
 }
 
-/** Real on-disk size for an entry (0 for synthetic '.'/'..'). */
-function entrySize(fs: FsSync, e: Entry, dir: string): number {
-  if (e.name === '.' || e.name === '..') return 0;
-  // resolve handles BOTH a plain child (dir/name) and a file operand whose name
-  // is an absolute / non-child path — e.g. `ls -l /etc/hosts` from cwd /home,
-  // which the raw `${dir}/${name}` join turned into `/home//etc/hosts` (crash).
-  return fs.statSync(resolve(dir, e.name)).size ?? 0;
+/** Size column: a link's is its target's byte length (lstat). */
+const entrySize = (e: Entry): number => e.stat?.size ?? 0;
+
+/** A provider that keeps no mode lists the Linux create default (umask 0o022). */
+function modeOf(e: Entry): number {
+  return e.stat?.mode ?? (e.isSymbolicLink ? 0o777 : e.isDirectory ? 0o755 : 0o644);
 }
 
+/** `rwxr-xr-x` of `mode`, set-id/sticky as s/S and t/T (`ls -l`, `stat -c %A`). */
+export function permString(mode: number): string {
+  const triplet = (shift: number, special: number, set: string): string => {
+    const bits = (mode >> shift) & 7;
+    const x = (bits & 1) !== 0;
+    const exec = mode & special ? (x ? set : set.toUpperCase()) : x ? 'x' : '-';
+    return `${bits & 4 ? 'r' : '-'}${bits & 2 ? 'w' : '-'}${exec}`;
+  };
+  return triplet(6, 0o4000, 's') + triplet(3, 0o2000, 's') + triplet(0, 0o1000, 't');
+}
+
+const colorKind = (e: Entry) => ({
+  isDirectory: e.isDirectory,
+  isSymbolicLink: e.isSymbolicLink,
+  mode: e.stat?.mode,
+});
+
 /**
- * One `-l` line with PLACEHOLDER metadata (ADR-0050): type char from the
- * dirent, fixed perms, nlink 1, owner/group 'user'. Only size + mtime are real.
- * `sizeWidth` right-aligns the size column GNU-style across the listing.
+ * One `-l` line: real type, perms, size, mtime and `-> target`; nlink 1 and
+ * owner/group 'user' are placeholders (ADR-0050). `sizeWidth` right-aligns the
+ * size column GNU-style across the listing.
  */
-function longLine(fs: FsSync, e: Entry, dir: string, color: boolean, sizeWidth: number): string {
-  const typeChar = e.isDirectory ? 'd' : '-';
-  const perms = e.isDirectory ? 'rwxr-xr-x' : 'rw-r--r--';
-  const size = String(entrySize(fs, e, dir)).padStart(sizeWidth, ' ');
-  const name = colorize(e.name, { isDirectory: e.isDirectory, isFile: e.isFile }, color);
-  return `${typeChar}${perms} 1 user user ${size} ${formatMtime(e.mtime)} ${name}`;
+function longLine(fs: FsSync, e: Entry, color: boolean, sizeWidth: number): string {
+  const typeChar = e.isSymbolicLink ? 'l' : e.isDirectory ? 'd' : '-';
+  const size = String(entrySize(e)).padStart(sizeWidth, ' ');
+  const name = colorize(e.name, colorKind(e), color);
+  const target = e.isSymbolicLink ? ` -> ${fs.readlinkSync(e.path)}` : '';
+  return `${typeChar}${permString(modeOf(e))} 1 user user ${size} ${formatMtime(mtimeOf(e))} ${name}${target}`;
 }
 
 /** Render one directory's entries to the chosen layout. */
-function renderDir(entries: Entry[], dir: string, opts: Opts, ctx: CommandContext): string {
+function renderDir(entries: Entry[], opts: Opts, ctx: CommandContext): string {
   const fs = commandFileSystem(ctx);
   const color = colorEnabled(opts.color, ctx.isTTY ?? false);
 
   if (opts.long) {
     if (entries.length === 0) return '';
-    const sizeWidth = Math.max(...entries.map((e) => String(entrySize(fs, e, dir)).length));
-    return `${entries.map((e) => longLine(fs, e, dir, color, sizeWidth)).join('\n')}\n`;
+    const sizeWidth = Math.max(...entries.map((e) => String(entrySize(e)).length));
+    return `${entries.map((e) => longLine(fs, e, color, sizeWidth)).join('\n')}\n`;
   }
 
   // One-per-line on non-TTY OR -1; column-packed only on an interactive TTY.
   const onePerLine = opts.oneLine || !ctx.isTTY;
   if (onePerLine) {
     if (entries.length === 0) return '';
-    return `${entries
-      .map((e) => colorize(e.name, { isDirectory: e.isDirectory, isFile: e.isFile }, color))
-      .join('\n')}\n`;
+    return `${entries.map((e) => colorize(e.name, colorKind(e), color)).join('\n')}\n`;
   }
   // Column layout measures PLAIN names; color is applied per cell via `decorate`
   // so SGR bytes never inflate the computed column widths.
   const byName = new Map(entries.map((e) => [e.name, e]));
   const decorate = (name: string): string => {
     const e = byName.get(name);
-    return e ? colorize(e.name, { isDirectory: e.isDirectory, isFile: e.isFile }, color) : name;
+    return e ? colorize(e.name, colorKind(e), color) : name;
   };
   return packColumns(
     entries.map((e) => e.name),
@@ -220,7 +240,7 @@ function renderDir(entries: Entry[], dir: string, opts: Opts, ctx: CommandContex
 /**
  * `ls` — list directory contents. Exit 0 on success; 1 if any operand is
  * missing. Unimplemented flags throw NotImplementedError (never silently
- * ignored). See module doc for the -l metadata divergence (ADR-0050).
+ * ignored). See module doc for the -l placeholder columns (ADR-0050).
  */
 export const ls: ShellCommand = async (args, ctx) => {
   const { opts, paths } = parse(args, ctx);
@@ -234,12 +254,17 @@ export const ls: ShellCommand = async (args, ctx) => {
 
   for (const p of operands) {
     const abs = resolve(ctx.cwd, p);
-    let stat: { isFile: boolean; isDirectory: boolean; size?: number; mtime?: number };
+    let stat: FsStat;
     try {
-      stat = fs.statSync(abs);
+      // GNU: a command-line link is followed unless -l (a dangling one lists itself);
+      // a trailing `/` always follows.
+      const own = fs.lstatSync(abs);
+      if (p.endsWith('/')) stat = fs.statSync(abs);
+      else if (own.isSymbolicLink && !opts.long) stat = fs.statSyncOrNull(abs) ?? own;
+      else stat = own;
     } catch (e) {
-      if (e instanceof VfsError && e.code === 'ENOENT') {
-        ctx.stderr.write(`ls: cannot access '${p}': No such file or directory\n`);
+      if (e instanceof VfsError) {
+        ctx.stderr.write(`ls: cannot access '${p}': ${strerror(e)}\n`);
         exit = 1;
         continue;
       }
@@ -251,9 +276,10 @@ export const ls: ShellCommand = async (args, ctx) => {
       // A file operand is listed by its given name (no dir read), grouped first.
       fileEntries.push({
         name: p,
+        path: abs,
         isDirectory: false,
-        isFile: true,
-        mtime: stat.mtime ?? 0,
+        isSymbolicLink: stat.isSymbolicLink === true,
+        stat,
       });
     }
   }
@@ -264,17 +290,19 @@ export const ls: ShellCommand = async (args, ctx) => {
 
   if (fileEntries.length > 0) {
     fileEntries.sort((a, b) =>
-      opts.byTime ? b.mtime - a.mtime || byteCompare(a.name, b.name) : byteCompare(a.name, b.name),
+      opts.byTime
+        ? mtimeOf(b) - mtimeOf(a) || byteCompare(a.name, b.name)
+        : byteCompare(a.name, b.name),
     );
     if (opts.reverse) fileEntries.reverse();
     // File group is rendered as its own (header-less) block.
-    groups.push(renderDir(fileEntries, ctx.cwd, opts, ctx));
+    groups.push(renderDir(fileEntries, opts, ctx));
   }
 
   for (const p of dirOperands) {
     const abs = resolve(ctx.cwd, p);
-    const entries = collect(fs, abs, opts);
-    const body = renderDir(entries, abs, opts, ctx);
+    const entries = collect(fs, abs, opts, colorEnabled(opts.color, ctx.isTTY ?? false));
+    const body = renderDir(entries, opts, ctx);
     groups.push(showHeaders ? `${p}:\n${body}` : body);
   }
 

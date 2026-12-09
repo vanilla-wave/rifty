@@ -195,13 +195,15 @@ A fresh sandbox holds the empty directories `/workspace` (the cwd) and `/tmp`
 `/workspace`; `..` never leaves the sandbox's own `/`; a NUL is
 `ERR_INVALID_ARG_VALUE`. Errors have Node's shape (`code`, `syscall`, `path`,
 `ENOENT: no such file or directory, open '/workspace/x'`) and name only
-sandbox paths. rifty's FS has no links: every entry is a file or a directory.
+sandbox paths. A symlink a run makes is kept as one (ADR-0596): `list` shows it as itself, the
+other host ops follow it as Node's `fs` does (`readFile`; `writeFile` through a dangling one makes
+its target), `remove` removes the link, never what it names. Hard links: none.
 
 | method | does |
 |---|---|
 | `writeFile(path, data)` | `Uint8Array` or UTF-8 string; parents created |
 | `readFile(path)` | `Uint8Array`, a copy (and `writeFile` copies its input) |
-| `list(path = '/workspace')` | `{ name, type: 'file' \| 'directory', size }[]`, by name |
+| `list(path = '/workspace')` | `{ name, type: 'file' \| 'directory' \| 'symlink', size, target? }[]`, by name; a symlink's `size` is its target's UTF-8 length (`lstat`), `target` its text |
 | `remove(path)` | a file or a directory tree |
 | `exec(path, options?)` | `node <path> [args]` in `/workspace`: `runCode`'s options plus `args` (strings) and `signal`; `env`, `cwd`, `stdin` are `NotImplementedError('isolate-host.sandbox-exec-<option>')`. The path is one file, never a shell command |
 | `snapshot()` | the files as bytes (ADR-0567), taken between operations; over a template `NotImplementedError('isolate-host.sandbox-template-snapshot')` |

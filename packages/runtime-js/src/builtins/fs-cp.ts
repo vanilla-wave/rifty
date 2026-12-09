@@ -44,9 +44,12 @@ export function cpSync(src: string, dst: string, opts?: CpOptions): void {
 
 /** Node's `cpSyncCheckPaths` refusal of a directory (or, as Node 24 has it, a link) without `recursive`. */
 function notRecursive(src: string): Error {
-  return Object.assign(new Error(`Recursive option not enabled, cannot copy a directory: ${src}/`), {
-    code: 'ERR_FS_EISDIR',
-  });
+  return Object.assign(
+    new Error(`Recursive option not enabled, cannot copy a directory: ${src}/`),
+    {
+      code: 'ERR_FS_EISDIR',
+    },
+  );
 }
 
 /**

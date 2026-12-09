@@ -65,7 +65,11 @@ const LINK_TYPES = ['dir', 'file', 'junction', null, undefined];
 /** Node's call-time checks: `type`, then the target, then the path. */
 function symlinkArgs(target: unknown, path: unknown, type: unknown): [string, string] {
   if (!LINK_TYPES.includes(type as string))
-    throw invalidArgValue('type', type, "must be one of: 'dir', 'file', 'junction', null, undefined");
+    throw invalidArgValue(
+      'type',
+      type,
+      "must be one of: 'dir', 'file', 'junction', null, undefined",
+    );
   return [validatedPath(target, 'target'), validatedPath(path)];
 }
 
@@ -90,7 +94,11 @@ export function symlinkSync(target: PathLike, path: PathLike, type?: string | nu
 export function symlink(target: unknown, path: unknown, type: unknown, cb?: unknown): void {
   const done = cbOf(typeof type === 'function' ? type : cb);
   const [t, p] = symlinkArgs(target, path, typeof type === 'function' ? undefined : type);
-  deliver(done, ioTurn(() => makeLink(t, p)), true);
+  deliver(
+    done,
+    ioTurn(() => makeLink(t, p)),
+    true,
+  );
 }
 
 export function promiseSymlink(target: unknown, path: unknown, type?: unknown): Promise<void> {

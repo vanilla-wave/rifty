@@ -3,7 +3,7 @@ import hostProcess from 'node:process';
 import { parentPort, workerData } from 'node:worker_threads';
 import { dispatchToPort, listPorts, onRegistryChange, serveCrossRealmPreview } from '@riftydev/net';
 import { registerNetBuiltins } from '@riftydev/net/register-builtins';
-import { SyncRpcFsSync, awaitDrain } from '@riftydev/runtime-js';
+import { SyncRpcFsSync, awaitDrain, installConsole } from '@riftydev/runtime-js';
 import { readNodeEntryBootstrap } from '@riftydev/runtime-js/builtins/node-entry-url';
 import { postNodeProcessListeningControl } from '@riftydev/runtime-js/builtins/process';
 import { installTimerGlobals } from '@riftydev/runtime-js/builtins/timers';
@@ -51,6 +51,7 @@ import type {
   NodeCliEvalVfsFault,
   PhysicalStdioDeliveryFault,
 } from './run-in-rifty.ts';
+import { writeSetupLinks } from './setup-links.ts';
 
 // #665: this thread can be ended mid-load, and Node 24.14–24.18 abort when that interrupts a parse
 // of CommonJS imported from ESM. The bundle inlines all of its CommonJS, so Node has loaded none
@@ -65,6 +66,7 @@ if (loadedCommonJs.length > 0) {
 
 interface WorkerEnvHarnessData {
   readonly files: Readonly<Record<string, string>>;
+  readonly links: Readonly<Record<string, string>>;
   readonly nodeCliEvalVfsAudit: boolean;
   readonly nodeCliEvalVfsFault?: NodeCliEvalVfsFault;
   readonly nodeCliEvalPreEntryFault?: NodeCliEvalPreEntryFault;
@@ -137,6 +139,7 @@ const vfs = new NodeCliEvalVfsObserver();
 vfs.loadFixture(
   Object.fromEntries(Object.entries(request.files).map(([path, source]) => [`/${path}`, source])),
 );
+writeSetupLinks(request.links, [vfs, '']);
 setSyncMirror(vfs);
 
 resetKeepalive();
@@ -298,6 +301,11 @@ async function runConfiguredNodeEntry(spec: WorkerSpawnSpec): Promise<void> {
   }
   const entryPath = spec.argv[1];
   if (entryPath === undefined) throw new Error('worker-env parity child has no argv[1]');
+  // As node-entry-bootstrap.ts: a program's console.log is its stdout (ADR-0150).
+  installConsole({
+    stdout: (chunk) => globalThis.process.stdout.write(chunk),
+    stderr: (chunk) => globalThis.process.stderr.write(chunk),
+  });
   const runEntry = () =>
     runNodeEntry({
       vfs,

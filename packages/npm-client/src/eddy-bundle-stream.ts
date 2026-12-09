@@ -12,7 +12,7 @@
  */
 
 import { DEFAULT_FETCH_MAX_BYTES, DEFAULT_FETCH_STALL_MS } from './bounded-fetch.ts';
-import { parseTarHeader } from './unpacker.ts';
+import { isTarLink, parseTarHeader, tarLinkRefused } from './unpacker.ts';
 
 // Historical eddy-scoped names; the implementation is the shared
 // bounded-fetch chokepoint (one `unbounded-read` boundary for npm-client).
@@ -158,6 +158,7 @@ export async function* streamTarEntries(
       }
       const fullName = pendingLongName ?? name;
       pendingLongName = null;
+      if (isTarLink(typeflag)) throw tarLinkRefused(fullName);
       if (typeflag === '0' || typeflag === '') yield { name: fullName, data };
     }
   } finally {

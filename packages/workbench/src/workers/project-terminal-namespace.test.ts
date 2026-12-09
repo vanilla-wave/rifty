@@ -5,7 +5,7 @@ import {
   type VfsMutationGuard,
   type VfsMutationIntent,
 } from '@riftydev/vfs';
-import { createMemoryFs } from '@riftydev/vfs/internal';
+import { createMemoryFs, linkStore } from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
 import { createGuestLayout } from './guest-layout.ts';
 import { createProjectTerminalNamespace } from './project-terminal-namespace.ts';
@@ -222,7 +222,9 @@ describe('project terminal namespace', () => {
     );
     expect(assertPortablePaths).toHaveBeenCalledWith([`${ROOT}/src/out.js`]);
     expect(owner.cwd).toBe(`${ROOT}/src`);
-    expect(owner.fileSystem).toBe(fsSync);
+    // Owner paths through the owner namespace's link view (ADR-0596).
+    expect(owner.fileSystem).toBeDefined();
+    expect(linkStore(owner.fileSystem as FsSync)).toBe(fsSync);
     expect(owner.mutationGuard).toBe(guard);
   });
 

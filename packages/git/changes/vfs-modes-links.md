@@ -1,0 +1,2 @@
+- `vfsToGitFs` takes a namespace `FsSync` view: `git add` records `100755` (owner x) and links as `120000` (blob = target); checkout, `restore` and `reset --hard` recreate links and the x bit — a file over a file in place (x bit by chmod), a link entry or a file where a link stands unlinked first (never written through). A plain async `Vfs` keeps the old caveats (`100644`, no links).
+- A link inside the worktree is a leaf to the status/walk (git: `?? dlink`, not `dlink/f`); a `dir` reached through a link is walked as a cwd.

@@ -18,7 +18,7 @@ export type VfsErrorCode =
   /**
    * Store-internal signal, never a guest's error: the walk met the link at `path` where it must
    * follow it (a link mid-path, or one a following call names). The namespace's
-   * {@link LinkResolvingFsSync} reads it and retries on its target (ADR-0050 superseded).
+   * {@link LinkResolvingFsSync} reads it and retries on its target (ADR-0596).
    */
   | 'ELINK';
 
@@ -66,6 +66,8 @@ export interface Vfs {
    * Throws `VfsError('ENOENT', path)` if `path` does not exist.
    */
   utimes(path: string, atimeMs: number, mtimeMs: number): Promise<void>;
+  /** Set permission bits (`mode & 0o7777`); follows (ADR-0596). */
+  chmod(path: string, mode: number): Promise<void>;
   /**
    * Open `path` as a `ReadableStream<Uint8Array>` for incremental reading.
    * `chunkSize` controls the default chunk size (default 64 KiB). `start`/`end`

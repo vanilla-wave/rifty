@@ -41,7 +41,11 @@ export class Stats {
     const type = vs.isSymbolicLink ? 0o120000 : vs.isFile ? 0o100000 : vs.isDirectory ? 0o40000 : 0;
     if (!missing && vs.mode === undefined)
       throw new NotImplementedError('fs.Stats.mode', 'FsSync provider keeps no modes');
-    this.mode = missing ? 0 : (vs.mode as number) & 0o170000 ? (vs.mode as number) : type | (vs.mode as number);
+    this.mode = missing
+      ? 0
+      : (vs.mode as number) & 0o170000
+        ? (vs.mode as number)
+        : type | (vs.mode as number);
     this.nlink = vs.nlink ?? 0;
     this.blocks = Math.ceil(this.size / 512);
     this._isFile = vs.isFile;

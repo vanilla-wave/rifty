@@ -18,13 +18,13 @@ import type { FsStat } from './stat-metadata.ts';
  */
 
 import { type FsSync, sliceReadRange } from './fs-sync.ts';
+import { LinkResolvingFsSync, LinkResolvingVfs, linkStore } from './links.ts';
 import { MemoryBackend, type Node } from './memory-backend.ts';
 import { MemoryVfs } from './memory.ts';
 import type { OpfsLayoutIssue } from './opfs-replica-types.ts';
 import { createReplicaPair } from './opfs-replica.ts';
 import { OpfsFsSync } from './opfs-sync.ts';
 import { OpfsVfs, acquireOpfsRoot } from './opfs.ts';
-import { LinkResolvingFsSync, LinkResolvingVfs, linkStore } from './links.ts';
 import { joinPath, normalizeAbsolute } from './path.ts';
 import type { Vfs, VfsDirent } from './types.ts';
 

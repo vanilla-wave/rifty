@@ -28,8 +28,8 @@ import { decodeDepSnapshotTar, encodeDepSnapshotTar } from './dep-snapshot-tar.t
 import { installArtifactIdentity } from './install-artifact-identity.ts';
 import { depsEqual, effectiveDepsFromPackageJsonText } from './install-stamp.ts';
 import {
+  type WorkspaceArchive,
   type WorkspaceArchiveFs,
-  type WorkspaceArchiveV1,
   buildWorkspaceArchive,
   prepareWorkspaceArchiveImport,
 } from './workspace-archive.ts';
@@ -45,9 +45,9 @@ interface DepSnapshotPayload {
   /** package-lock.json text — keeps later explicit installs on the fast path. */
   readonly lockfile: string;
   /** Exact tarballs required to replay registry-backed shadow substitutions offline. */
-  readonly tarballCache: WorkspaceArchiveV1;
+  readonly tarballCache: WorkspaceArchive;
   /** The node_modules subtree (nested copies included). */
-  readonly nodeModules: WorkspaceArchiveV1;
+  readonly nodeModules: WorkspaceArchive;
 }
 
 /** Legacy replay model and explicitly incompatible frozen format. */
@@ -294,7 +294,7 @@ function replayCacheRequirements(lockfileText: string): readonly ReplayCacheRequ
   return [...byPath.values()].sort((left, right) => left.path.localeCompare(right.path));
 }
 
-function buildReplayCacheArchive(fs: WorkspaceArchiveFs, lockfile: string): WorkspaceArchiveV1 {
+function buildReplayCacheArchive(fs: WorkspaceArchiveFs, lockfile: string): WorkspaceArchive {
   const files = replayCacheRequirements(lockfile).map((requirement) => {
     if (!fs.existsSync(requirement.path)) {
       throw new Error(

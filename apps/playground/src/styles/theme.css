@@ -1037,6 +1037,11 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A link row shows its target, never expands (ADR-0596; `ls -l`: name -> target). */
+.rf-row__name[data-target]::after {
+  content: " → " attr(data-target);
+  color: var(--rf-text-muted);
+}
 .rf-row__gitbadge {
   flex: none;
   display: inline-grid;

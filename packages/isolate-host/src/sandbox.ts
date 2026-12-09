@@ -1,7 +1,6 @@
 import { addAbortListener } from 'node:events';
 import {
   type Codec,
-  type EntryTimes,
   type Fs,
   type SnapshotOptions,
   emptySandboxCost,
@@ -17,6 +16,19 @@ import { type CallHandle, sharedPool } from './pool.ts';
  */
 import { REFUSED } from './protocol.ts';
 import { type RunCodeOptions, type RunCodeResult, limit, runLimits } from './run-code.ts';
+import {
+  WORKSPACE,
+  coded,
+  existingChain,
+  firstMissingDir,
+  fsError,
+  landing,
+  opPath,
+  present,
+  sandboxPath,
+  timesOf,
+  vfs,
+} from './sandbox-paths.ts';
 import {
   type Template,
   type TemplateIdentity,
@@ -72,9 +84,12 @@ export interface ExecResult extends RunCodeResult {
 
 export interface SandboxEntry {
   readonly name: string;
-  readonly type: 'file' | 'directory';
-  /** Bytes; 0 for a directory. */
+  /** A symlink is listed as itself, never followed. */
+  readonly type: 'file' | 'directory' | 'symlink';
+  /** Bytes; 0 for a directory; a symlink's: its target's UTF-8 length (`lstat`). */
   readonly size: number;
+  /** A symlink's target, verbatim. */
+  readonly target?: string;
 }
 
 export interface Sandbox {
@@ -96,22 +111,6 @@ export interface Sandbox {
   destroy(): Promise<void>;
 }
 
-const WORKSPACE = '/workspace';
-const DESCRIPTION: Record<string, string> = {
-  ENOENT: 'no such file or directory',
-  EEXIST: 'file already exists',
-  EISDIR: 'illegal operation on a directory',
-  ENOTDIR: 'not a directory',
-  ENOTEMPTY: 'directory not empty',
-  EINVAL: 'invalid argument',
-  ENAMETOOLONG: 'name too long',
-};
-/** The snapshot format's longest name (ADR-0567): a longer one could never be kept. */
-const MAX_NAME = 16_383;
-
-const coded = <E extends Error>(error: E, code: string): E & { code: string } =>
-  Object.assign(error, { code });
-
 /**
  * Every error leaving the sandbox API: its fields name only sandbox paths, and its
  * `stack` is its first line — no frame or path of this process reaches the model.
@@ -128,56 +127,6 @@ function notImplemented(feature: string, hint: string): Error {
   const error = new Error(`Not implemented: ${feature} (${hint})`);
   error.name = 'NotImplementedError';
   return Object.assign(error, { feature });
-}
-
-/** Node's shape for a failed fs call on `path` (a sandbox path: no host text). */
-function fsError(code: string, syscall: string, path: string): Error {
-  const known = DESCRIPTION[code] === undefined ? 'EIO' : code;
-  const text = DESCRIPTION[known] ?? 'i/o error';
-  return Object.assign(new Error(`${known}: ${text}, ${syscall} '${path}'`), {
-    code: known,
-    syscall,
-    path,
-  });
-}
-
-/** Run a VFS call; its `VfsError` becomes Node's shape for `path`. */
-function vfs<T>(syscall: string, path: string, fn: () => T): T {
-  try {
-    return fn();
-  } catch (error) {
-    const code = (error as { code?: unknown }).code;
-    throw fsError(typeof code === 'string' ? code : 'EIO', syscall, path);
-  }
-}
-
-/** POSIX `path.resolve('/workspace', p)`; a NUL or a non-string is refused as Node does. */
-function sandboxPath(p: unknown, name = 'path'): string {
-  if (typeof p !== 'string')
-    throw coded(
-      new TypeError(`The "${name}" argument must be of type string`),
-      'ERR_INVALID_ARG_TYPE',
-    );
-  if (p.length === 0 || p.includes('\0'))
-    throw coded(
-      new TypeError(`The argument '${name}' must be a non-empty string without null bytes`),
-      'ERR_INVALID_ARG_VALUE',
-    );
-  const parts: string[] = [];
-  for (const seg of `${p.startsWith('/') ? '' : WORKSPACE}/${p}`.split('/')) {
-    if (seg === '' || seg === '.') continue;
-    if (seg === '..') parts.pop();
-    else parts.push(seg);
-  }
-  return `/${parts.join('/')}`;
-}
-
-/** A sandbox path for `syscall`; a name the snapshot cannot hold is Node's `ENAMETOOLONG`. */
-function opPath(p: unknown, syscall: string): string {
-  const path = sandboxPath(p);
-  if (path.split('/').some((name) => name.length > MAX_NAME))
-    throw fsError('ENAMETOOLONG', syscall, path);
-  return path;
 }
 
 /** Node's `AbortError` of a cancelled async API (`fs.promises.readFile(p, { signal })`). */
@@ -446,8 +395,11 @@ class LiveSandbox implements Sandbox {
       return this.#refused(error);
     }
     return this.#op(({ fs }) => {
-      const target = opPath(path, 'open');
-      const parent = target.slice(0, target.lastIndexOf('/')) || '/';
+      const asked = opPath(path, 'open');
+      const parent = asked.slice(0, asked.lastIndexOf('/')) || '/';
+      // From here on the path the write lands at: no link on it, so the store takes it as is.
+      const target = vfs('open', asked, () => landing(this.#codec.linkView(fs), asked));
+      const real = target.slice(0, target.lastIndexOf('/')) || '/';
       // A refused write leaves the state as it was, times included: those of the target and
       // of every existing directory above it, taken before anything reads or writes.
       const kept = existingChain(fs, target).map((p) => [p, timesOf(fs, p)] as const);
@@ -455,9 +407,9 @@ class LiveSandbox implements Sandbox {
         fs.existsSync(target) && fs.statSync(target).isFile
           ? fs.readFileBytesSync(target)
           : undefined;
-      const created = firstMissingDir(fs, parent);
-      vfs('mkdir', parent, () => fs.mkdirSync(parent, { recursive: true }));
-      vfs('open', target, () => fs.writeFileSync(target, bytes));
+      const created = firstMissingDir(fs, real);
+      vfs('mkdir', parent, () => fs.mkdirSync(real, { recursive: true }));
+      vfs('open', asked, () => fs.writeFileSync(target, bytes));
       try {
         this.#fits(fs);
       } catch (error) {
@@ -487,10 +439,11 @@ class LiveSandbox implements Sandbox {
     }
     return this.#op(({ fs }) => {
       const target = opPath(path, 'open');
-      const stat = vfs('open', target, () => fs.statSync(target));
+      const view = this.#codec.linkView(fs);
+      const stat = vfs('open', target, () => view.statSync(target));
       if (stat.isDirectory) throw fsError('EISDIR', 'read', target);
       if ((stat.size ?? 0) > this.#maxFileBytes) throw tooLarge(stat.size ?? 0, this.#maxFileBytes);
-      return copyOf(vfs('open', target, () => fs.readFileBytesSync(target)));
+      return copyOf(vfs('open', target, () => view.readFileBytesSync(target)));
     }, signal);
   }
 
@@ -503,13 +456,24 @@ class LiveSandbox implements Sandbox {
     }
     return this.#op(({ fs }) => {
       const dir = opPath(path, 'scandir');
-      const entries = vfs('scandir', dir, () => fs.readdirSync(dir));
+      const view = this.#codec.linkView(fs);
+      const entries = vfs('scandir', dir, () => view.readdirSync(dir));
       return entries
-        .map(({ name, isDirectory }) => ({
-          name,
-          type: isDirectory ? ('directory' as const) : ('file' as const),
-          size: isDirectory ? 0 : (fs.statSync(`${dir === '/' ? '' : dir}/${name}`).size ?? 0),
-        }))
+        .map(({ name, isDirectory, isSymbolicLink }): SandboxEntry => {
+          const at = `${dir === '/' ? '' : dir}/${name}`;
+          if (isSymbolicLink === true)
+            return {
+              name,
+              type: 'symlink',
+              size: view.lstatSync(at).size ?? 0,
+              target: view.readlinkSync(at),
+            };
+          return {
+            name,
+            type: isDirectory ? 'directory' : 'file',
+            size: isDirectory ? 0 : (view.statSync(at).size ?? 0),
+          };
+        })
         .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     }, signal);
   }
@@ -523,8 +487,10 @@ class LiveSandbox implements Sandbox {
     }
     return this.#op(({ fs }) => {
       const target = opPath(path, 'rm');
-      if (!fs.existsSync(target)) throw fsError('ENOENT', 'rm', target);
-      vfs('rm', target, () => fs.rmSync(target, { recursive: true }));
+      const view = this.#codec.linkView(fs);
+      // A link is removed itself, a dangling one too (Node's `fs.rm`).
+      if (!present(view, target)) throw fsError('ENOENT', 'rm', target);
+      vfs('rm', target, () => view.rmSync(target, { recursive: true }));
     }, signal);
   }
 
@@ -657,49 +623,6 @@ function tooLarge(size: number, max: number): Error {
     new RangeError(`File size (${size}) is greater than maxFileBytes (${max})`),
     'ERR_FS_FILE_TOO_LARGE',
   );
-}
-
-/** `/`, each existing directory down to `path`, and `path` itself when it exists. */
-function existingChain(fs: Fs, path: string): string[] {
-  const chain = ['/'];
-  const parts = path.split('/').filter(Boolean);
-  for (let n = 1; n <= parts.length; n++) {
-    const p = `/${parts.slice(0, n).join('/')}`;
-    if (!fs.existsSync(p)) break;
-    chain.push(p);
-  }
-  return chain;
-}
-
-/** The four times of an entry, as the snapshot keeps them (ADR-0567). */
-function timesOf(fs: Fs, path: string): EntryTimes {
-  const { mtime, atime, metadata } = fs.statSync(path);
-  if (mtime === undefined || atime === undefined || metadata === undefined)
-    throw new TypeError('isolate-host sandbox: the FS does not report entry times');
-  return {
-    mtimeMs: mtime,
-    atimeMs: atime,
-    ctimeMs: metadata.ctime,
-    birthtimeMs: metadata.birthtime,
-  };
-}
-
-/**
- * The highest directory `mkdir -p dir` would create, if any. Existence along a
- * path is monotone (present, then absent), so a binary search keeps a deep
- * path at O(depth · log depth) VFS lookups instead of O(depth²).
- */
-function firstMissingDir(fs: Fs, dir: string): string | undefined {
-  const parts = dir.split('/').filter(Boolean);
-  const at = (n: number): string => `/${parts.slice(0, n).join('/')}`;
-  let lo = 0; // at(lo) exists ('/' always does)
-  let hi = parts.length + 1; // at(hi) does not exist, or past the end
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1;
-    if (fs.existsSync(at(mid))) lo = mid;
-    else hi = mid;
-  }
-  return hi <= parts.length ? at(hi) : undefined;
 }
 
 const templateSnapshot = (): Error =>

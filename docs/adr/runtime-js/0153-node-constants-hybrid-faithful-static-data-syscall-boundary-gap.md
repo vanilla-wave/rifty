@@ -61,3 +61,8 @@ runtime-wasi/vfs-symlinks` (symlink flags).
   rifty's Linux ABI — exactly how the existing `os.signals`/`errno` Linux values are handled.
 - (−) `fs.constants` conformance test that pinned the old "supported subset only" policy is updated
   (policy change ratified here — not a test edited to make code pass).
+
+## Corrections
+
+- 2026-12-09 — ADR-0596: `O_NOFOLLOW` is behavioural, no longer inert: a link as the final name is
+  `ELOOP` (syscall `open`), a dangling one too (parity `fs/open-nofollow-links`).

@@ -9,7 +9,7 @@
  */
 import { makeGit, vfsToGitFs } from '@riftydev/git';
 import { Shell } from '@riftydev/shell';
-import { VfsError, asyncVfs, dirname } from '@riftydev/vfs';
+import { VfsError, asyncVfs, dirname, syncMirror } from '@riftydev/vfs';
 import { installMemoryFs, resetSyncMirror } from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -65,10 +65,13 @@ describe('starter initial commit ∥ instant-deps restore (fault: concurrent res
           if (i === 80) await vfs.writeFile(`${root}/package-lock.json`, FINAL_LOCKFILE);
         }
       })();
-      const [initialOid] = await Promise.all([ensureStarterInitialCommit(vfs, root), restore]);
+      const [initialOid] = await Promise.all([
+        ensureStarterInitialCommit(syncMirror(), root),
+        restore,
+      ]);
       if (initialOid === null) throw new Error('Expected a fresh Starter initial commit');
       await amendStarterGeneratedBaseline(
-        vfs,
+        syncMirror(),
         root,
         initialOid,
         new TextEncoder().encode(FINAL_LOCKFILE),
@@ -110,9 +113,9 @@ describe('starter initial commit ∥ instant-deps restore (fault: concurrent res
       await interrupted.init();
       await interrupted.add('node_modules/pkg-000/index.js');
       await interrupted.add('packages/app/node_modules/nested/index.js');
-      const writes = vi.spyOn(vfs, 'writeFile');
+      const writes = vi.spyOn(syncMirror(), 'writeFileSync');
 
-      const initialOid = await ensureStarterInitialCommit(vfs, root);
+      const initialOid = await ensureStarterInitialCommit(syncMirror(), root);
       if (initialOid === null) throw new Error('Expected a fresh Starter initial commit');
       const indexWrites = writes.mock.calls.filter(([path]) => path === `${root}/.git/index`);
       expect.soft(indexWrites.length).toBeLessThanOrEqual(4);
@@ -160,9 +163,9 @@ describe('starter initial commit ∥ instant-deps restore (fault: concurrent res
         await vfs.writeFile(`${root}/packages/app/.cache/${suffix}/entry`, 'ignored cache\n');
         await vfs.writeFile(`${root}/debug-${suffix}.log`, 'ignored log\n');
       }
-      const reads = vi.spyOn(vfs, 'readFile');
+      const reads = vi.spyOn(syncMirror(), 'readFileBytesSync');
 
-      const initialOid = await ensureStarterInitialCommit(vfs, root);
+      const initialOid = await ensureStarterInitialCommit(syncMirror(), root);
       if (initialOid === null) throw new Error('Expected a fresh Starter initial commit');
 
       const indexReads = reads.mock.calls.filter(([path]) => path === `${root}/.git/index`);
@@ -187,9 +190,11 @@ describe('starter initial commit ∥ instant-deps restore (fault: concurrent res
       await git.init();
       await git.add('main.js');
       const resetFailure = new Error('injected index permission failure');
-      vi.spyOn(vfs, 'rm').mockRejectedValueOnce(resetFailure);
+      vi.spyOn(syncMirror(), 'rmSync').mockImplementationOnce(() => {
+        throw resetFailure;
+      });
 
-      const outcome = await settlement(ensureStarterInitialCommit(vfs, root));
+      const outcome = await settlement(ensureStarterInitialCommit(syncMirror(), root));
       vi.restoreAllMocks();
       const headProbe = await settlement(git.resolveRef('HEAD'));
       expect.soft(outcome.rejected).toBe(true);
@@ -209,7 +214,7 @@ describe('starter initial commit ∥ instant-deps restore (fault: concurrent res
       if (!vfs) throw new Error('no async vfs');
       await vfs.mkdir(`${root}/src`, { recursive: true });
       await vfs.writeFile(`${root}/src/main.js`, 'console.log("baseline");\n');
-      const initialOid = await ensureStarterInitialCommit(vfs, root);
+      const initialOid = await ensureStarterInitialCommit(syncMirror(), root);
       if (initialOid === null) throw new Error('Expected a fresh Starter initial commit');
       const git = makeGit({ fs: vfsToGitFs(vfs), dir: root });
       await vfs.writeFile(`${root}/src/main.js`, 'console.log("user commit");\n');
@@ -234,13 +239,14 @@ describe('starter initial commit ∥ instant-deps restore (fault: concurrent res
         `${root}/.git/refs/heads/main`,
         'injected main ref read failure',
       );
-      const readFile = vfs.readFile.bind(vfs);
-      const read = vi.spyOn(vfs, 'readFile').mockImplementation(async (path) => {
+      const fs = syncMirror();
+      const readFile = fs.readFileBytesSync.bind(fs);
+      const read = vi.spyOn(fs, 'readFileBytesSync').mockImplementation((path) => {
         if (path === failure.path) throw failure;
-        return await readFile(path);
+        return readFile(path);
       });
 
-      const rejected = await rejectedValue(ensureStarterInitialCommit(vfs, root));
+      const rejected = await rejectedValue(ensureStarterInitialCommit(syncMirror(), root));
       read.mockRestore();
 
       const headAfter = await settlement(git.resolveRef('HEAD'));
@@ -267,7 +273,7 @@ async function seededStarter(root: string) {
     await vfs.mkdir(dirname(path), { recursive: true });
     await vfs.writeFile(path, content);
   }
-  const initialOid = await ensureStarterInitialCommit(vfs, root);
+  const initialOid = await ensureStarterInitialCommit(syncMirror(), root);
   if (initialOid === null) throw new Error('Expected a fresh Starter initial commit');
   await vfs.writeFile(`${root}/package-lock.json`, FINAL_LOCKFILE);
   return { vfs, initialOid };
@@ -286,15 +292,16 @@ describe('starter baseline finalizer ∥ durability flush (fault: quota-perm-fai
         `${root}/.git/refs/heads/main`,
         'injected amend ref permission failure',
       );
-      const readFile = vfs.readFile.bind(vfs);
-      const read = vi.spyOn(vfs, 'readFile').mockImplementation(async (path) => {
+      const fs = syncMirror();
+      const readFile = fs.readFileBytesSync.bind(fs);
+      const read = vi.spyOn(fs, 'readFileBytesSync').mockImplementation((path) => {
         if (path === failure.path) throw failure;
-        return await readFile(path);
+        return readFile(path);
       });
 
       const rejected = await rejectedValue(
         amendStarterGeneratedBaseline(
-          vfs,
+          syncMirror(),
           root,
           initialOid,
           new TextEncoder().encode(FINAL_LOCKFILE),
@@ -323,15 +330,16 @@ describe('starter baseline finalizer ∥ durability flush (fault: quota-perm-fai
         looseObjectPath(root, initialOid),
         'injected initial commit object read failure',
       );
-      const readFile = vfs.readFile.bind(vfs);
-      const read = vi.spyOn(vfs, 'readFile').mockImplementation(async (path) => {
+      const fs = syncMirror();
+      const readFile = fs.readFileBytesSync.bind(fs);
+      const read = vi.spyOn(fs, 'readFileBytesSync').mockImplementation((path) => {
         if (path === failure.path) throw failure;
-        return await readFile(path);
+        return readFile(path);
       });
 
       const rejected = await rejectedValue(
         amendStarterGeneratedBaseline(
-          vfs,
+          syncMirror(),
           root,
           initialOid,
           new TextEncoder().encode(FINAL_LOCKFILE),
@@ -362,19 +370,20 @@ describe('starter baseline finalizer ∥ durability flush (fault: quota-perm-fai
         looseObjectPath(root, initial.tree),
         'injected initial tree object read failure',
       );
-      const readFile = vfs.readFile.bind(vfs);
+      const fs = syncMirror();
+      const readFile = fs.readFileBytesSync.bind(fs);
       let injected = false;
-      const read = vi.spyOn(vfs, 'readFile').mockImplementation(async (path) => {
+      const read = vi.spyOn(fs, 'readFileBytesSync').mockImplementation((path) => {
         if (!injected && path === failure.path) {
           injected = true;
           throw failure;
         }
-        return await readFile(path);
+        return readFile(path);
       });
 
       const rejected = await rejectedValue(
         amendStarterGeneratedBaseline(
-          vfs,
+          syncMirror(),
           root,
           initialOid,
           new TextEncoder().encode(FINAL_LOCKFILE),
@@ -404,16 +413,17 @@ describe('starter baseline finalizer ∥ durability flush (fault: quota-perm-fai
         const oid = kind === 'tree' ? initial.tree : initialOid;
         const path = kind === 'ref' ? `${root}/.git/refs/heads/main` : looseObjectPath(root, oid);
         const failure = new VfsError('EIO', path, `injected transient ${kind} read failure`);
-        const readFile = vfs.readFile.bind(vfs);
+        const fs = syncMirror();
+        const readFile = fs.readFileBytesSync.bind(fs);
         let matchingReads = 0;
-        const read = vi.spyOn(vfs, 'readFile').mockImplementation(async (candidate) => {
+        const read = vi.spyOn(fs, 'readFileBytesSync').mockImplementation((candidate) => {
           if (candidate === path && ++matchingReads === 2) throw failure;
-          return await readFile(candidate);
+          return readFile(candidate);
         });
 
         const rejected = await rejectedValue(
           amendStarterGeneratedBaseline(
-            vfs,
+            syncMirror(),
             root,
             initialOid,
             new TextEncoder().encode(FINAL_LOCKFILE),
@@ -435,9 +445,9 @@ describe('starter baseline finalizer ∥ durability flush (fault: quota-perm-fai
     installMemoryFs();
     try {
       const root = '/projects/flush-reject';
-      const { vfs, initialOid } = await seededStarter(root);
+      const { initialOid } = await seededStarter(root);
       const finalize = createStarterBaselineFinalizer(
-        vfs,
+        syncMirror(),
         new Map([[root, initialOid]]),
         async () => {
           throw new Error('owner VFS durability flush rejected');
@@ -460,10 +470,10 @@ describe('starter baseline finalizer ∥ durability flush (fault: quota-perm-fai
     installMemoryFs();
     try {
       const root = '/projects/flush-decline';
-      const { vfs, initialOid } = await seededStarter(root);
+      const { initialOid } = await seededStarter(root);
       let flushes = 0;
       const finalize = createStarterBaselineFinalizer(
-        vfs,
+        syncMirror(),
         new Map([[root, `${initialOid.slice(0, -6)}000000`]]),
         async () => {
           flushes += 1;

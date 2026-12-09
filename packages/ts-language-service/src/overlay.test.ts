@@ -122,6 +122,12 @@ describe('open-document overlay drives diagnostics without touching the VFS', ()
       renameSync: (s, d) => real.renameSync(s, d),
       statSync: (p) => (p === '/proj/a.ts' ? FROZEN : real.statSync(p)),
       statSyncOrNull: (p) => (p === '/proj/a.ts' ? FROZEN : real.statSyncOrNull(p)),
+      lstatSync: (p) => real.lstatSync(p),
+      readlinkSync: (p) => real.readlinkSync(p),
+      symlinkSync: (t, p) => real.symlinkSync(t, p),
+      chmodSync: (p, m) => real.chmodSync(p, m),
+      lutimesSync: (p, a, m) => real.lutimesSync(p, a, m),
+      realpathSync: (p) => real.realpathSync(p),
     };
 
     const host = createVfsLanguageServiceHost({

@@ -3,20 +3,20 @@
  * Text{En,De}coder instances. Kept allocation-free across commands.
  */
 
-import {
-  type FsSync,
-  type VfsError,
-  isAbsolute,
-  joinPath,
-  normalizePath,
-  syncMirror,
-} from '@riftydev/vfs';
+import { type VfsError, isAbsolute, joinPath, normalizePath, syncMirror } from '@riftydev/vfs';
+import { type LinkResolvingFsSync, linkView } from '@riftydev/vfs/internal';
 import type { CommandContext, StdinReader } from '../types.ts';
 
-/** Resolve a command's instance-local namespace, preserving direct builtin callers. */
-export function commandFileSystem(ctx: Pick<CommandContext, 'fileSystem'>): FsSync {
-  return ctx.fileSystem ?? syncMirror();
+/**
+ * A command's instance-local namespace, preserving direct builtin callers. Always a view that
+ * follows links (ADR-0596): an injected raw store would answer `ELINK`.
+ */
+export function commandFileSystem(ctx: Pick<CommandContext, 'fileSystem'>): LinkResolvingFsSync {
+  return linkView(ctx.fileSystem ?? syncMirror());
 }
+
+/** Linux default umask: the shell's commands create as a login shell does. */
+export const SHELL_UMASK = 0o022;
 
 /** Absolutize `p` against `cwd` (no-op if already absolute) and normalize. */
 export function resolve(cwd: string, p: string): string {
@@ -73,6 +73,8 @@ export function strerror(e: VfsError): string {
     case 'EACCES':
     case 'EPERM':
       return 'Permission denied';
+    case 'ELOOP':
+      return 'Too many levels of symbolic links';
     default:
       return e.code;
   }

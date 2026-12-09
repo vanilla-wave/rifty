@@ -78,6 +78,7 @@ import type {
   RunInRiftyOptions,
 } from './run-in-rifty-options.ts';
 import { runInRiftyWorker, tapStdout, tapStdoutText } from './run-stdout.ts';
+import { rootedFiles, writeSetupLinks } from './setup-links.ts';
 import { buildTsTransform } from './ts-esm-transform.ts';
 import {
   type ParityCase,
@@ -874,6 +875,7 @@ async function installPhysicalWorkerMode(
           // reads, readdir, and module resolution. Program/worker siblings retain
           // their existing local fixture carrier.
           files: testCase.kind === 'node-cli-eval' ? {} : (testCase.setup?.files ?? {}),
+          links: testCase.kind === 'node-cli-eval' ? {} : (testCase.setup?.links ?? {}),
           nodeCliEvalVfsAudit: testCase.kind === 'node-cli-eval',
           ...(workerVfsFault === undefined ? {} : { nodeCliEvalVfsFault: workerVfsFault }),
           ...(nodeCliEvalPreEntryFault === undefined ? {} : { nodeCliEvalPreEntryFault }),
@@ -1616,26 +1618,13 @@ export async function runInRiftyInCurrentRealm(
   // in user code see the case's files instead of bleeding from other cases.
   // Setup files are exposed at '/' so cases can use either bare names (with
   // resolvePath using cwd='/') or absolute paths.
-  const fsFiles: Record<string, string> = {};
-  if (testCase.setup?.files) {
-    for (const [rel, content] of Object.entries(testCase.setup.files)) {
-      fsFiles[`/${rel}`] = content;
-    }
-  }
+  const fsFiles = rootedFiles(testCase.setup?.files);
   const evalFsObserver = testCase.kind === 'node-cli-eval' ? new NodeCliEvalVfsObserver() : null;
   const childLocalVfsAudits: NodeCliEvalVfsAudit[] = [];
   const childLocalVfsAuditPids = new Set<number>();
   const fsMirror = evalFsObserver ?? new MemoryFsSync();
   fsMirror.loadFixture(fsFiles);
-  for (const [rel, target] of Object.entries(testCase.setup?.links ?? {})) {
-    for (const [store, at] of [
-      [vfs, `/work/${rel}`],
-      [fsMirror, `/${rel}`],
-    ] as const) {
-      store.mkdirSync(at.slice(0, at.lastIndexOf('/')) || '/', { recursive: true });
-      store.symlinkSync(target, at);
-    }
-  }
+  writeSetupLinks(testCase.setup?.links, [vfs, '/work'], [fsMirror, '']);
   // Materialize the case cwd: the Node runner mkdirs `<workDir>/<cwd>` before
   // spawning, so a cwd with no setup files inside it must exist here too
   // (self-proof: cases/fs/empty-cwd-materialized).

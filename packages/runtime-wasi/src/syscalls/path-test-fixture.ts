@@ -57,6 +57,14 @@ type PathLinkFn = (
   newLen: number,
 ) => number;
 
+type PathSymlinkFn = (
+  oldPtr: number,
+  oldLen: number,
+  fd: number,
+  newPtr: number,
+  newLen: number,
+) => number;
+
 export interface PathNs {
   path_open: PathOpenFn;
   path_filestat_get: PathFilestatGetFn;
@@ -66,6 +74,7 @@ export interface PathNs {
   path_rename: PathRenameFn;
   path_readlink: PathReadlinkFn;
   path_link: PathLinkFn;
+  path_symlink: PathSymlinkFn;
 }
 
 export interface PathCtx {

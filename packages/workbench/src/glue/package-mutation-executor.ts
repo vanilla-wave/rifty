@@ -1,11 +1,13 @@
 import {
   type FsSync,
+  VfsError,
   type VfsMutationIntent,
   basename,
   dirname,
   joinPath,
   normalizePath,
 } from '@riftydev/vfs';
+import { linkView } from '@riftydev/vfs/internal';
 import type {
   PackageAcquisitionAuthority,
   PackageAcquisitionProject,
@@ -13,6 +15,7 @@ import type {
 } from '../workers/package-acquisition-authority.ts';
 import { installStampPath, installTreeDir, readInstallStampSync } from './install-stamp.ts';
 import type { HostCommitAck, HostCommitRequest } from './owner-vfs-protocol.ts';
+import { lstatOrNull } from './vfs-entries.ts';
 
 export interface PackageMutationTarget {
   readonly root: string;
@@ -270,8 +273,9 @@ function addPathDerivedStampRoots(path: string, roots: Set<string>): void {
 
 function scanStampRoots(fs: FsSync, path: string, roots: Set<string>): void {
   const normalized = normalizePath(path);
-  const stat = fs.statSyncOrNull(normalized);
-  if (!stat) return;
+  // The entry itself: a link (to a package dir, say) is never walked into (ADR-0596).
+  const stat = lstatOrNull(fs, normalized);
+  if (!stat || stat.isSymbolicLink === true) return;
   const parent = dirname(normalized);
   if (basename(normalized) === INSTALL_STAMP_BASENAME && basename(parent) === 'node_modules') {
     roots.add(dirname(parent));
@@ -324,18 +328,36 @@ export function assertPortableVfsMutationIntents(
 
 function mutationScanPaths(intent: VfsMutationIntent): readonly string[] {
   if ('path' in intent) {
-    return intent.kind === 'rm' || intent.kind === 'write' || intent.kind === 'replace'
+    return intent.kind === 'rm' ||
+      intent.kind === 'write' ||
+      intent.kind === 'replace' ||
+      intent.kind === 'symlink'
       ? [intent.path]
       : [];
   }
   return intent.kind === 'copy' ? [intent.targetPath] : [intent.sourcePath, intent.targetPath];
 }
 
+/**
+ * The entry a mutation of `path` reaches: links before its final name followed (ADR-0596), so
+ * claims are found where the bytes live (`node_modules/y/x` with `y` a pnpm link). A missing
+ * directory on the way leaves `path` as written: nothing there to scan.
+ */
+function physicalPath(fs: FsSync, path: string): string {
+  try {
+    return linkView(fs).canonical(normalizePath(path), false);
+  } catch (error) {
+    if (error instanceof VfsError && ['ENOENT', 'ENOTDIR', 'ELOOP'].includes(error.code))
+      return normalizePath(path);
+    throw error;
+  }
+}
+
 /** Discover current claims from known live projects plus markers in affected scopes. */
 export function discoverPackageMutationTransitions(
   fs: FsSync,
   knownProjects: readonly PackageAcquisitionProject[],
-  intents: readonly VfsMutationIntent[],
+  requested: readonly VfsMutationIntent[],
 ): PackageMutationTransition[] {
   const projects = new Map<string, PackageAcquisitionProject>();
   const candidateRoots = new Set<string>();
@@ -344,6 +366,16 @@ export function discoverPackageMutationTransitions(
     projects.set(root, { ...project, root });
     candidateRoots.add(root);
   }
+  const intents = requested.map(
+    (intent): VfsMutationIntent =>
+      'path' in intent
+        ? { ...intent, path: physicalPath(fs, intent.path) }
+        : {
+            ...intent,
+            sourcePath: physicalPath(fs, intent.sourcePath),
+            targetPath: physicalPath(fs, intent.targetPath),
+          },
+  );
   for (const intent of intents) {
     for (const path of mutationPaths(intent)) addPathDerivedStampRoots(path, candidateRoots);
     for (const path of mutationScanPaths(intent)) scanStampRoots(fs, path, candidateRoots);

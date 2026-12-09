@@ -60,6 +60,7 @@ export async function prepareDepSnapshotApplication(
       root: project.root,
       files: [...project.files, ...nodeModules.files],
       directories: [...project.directories, ...nodeModules.directories],
+      links: nodeModules.links,
     },
     options,
   );

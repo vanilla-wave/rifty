@@ -40,7 +40,11 @@ function contains(root: string, path: string): boolean {
   return root === '/' || path === root || path.startsWith(`${root}/`);
 }
 
-/** One permanent FS identity: ordinary guest and adapter writes share the active policy. */
+/**
+ * One permanent FS identity: ordinary guest and adapter writes share the active policy. Over the
+ * realm's store (ADR-0596): a link is not followed here, so the realm's view hands each followed
+ * path to the policy (a write through a link into a readonly path is `EROFS`).
+ */
 export function createNoCoiProjectFs(inner: NoCoiProjectFsInner): NoCoiProjectFsController {
   let active: readonly string[] | null = null;
   let applied: 'no' | 'yes' | 'unknown' = 'no';
@@ -60,8 +64,15 @@ export function createNoCoiProjectFs(inner: NoCoiProjectFsInner): NoCoiProjectFs
 
   function mutate(apply: () => void): void {
     const recording = active !== null;
+    const prior = applied;
     if (recording) applied = 'unknown';
-    apply();
+    try {
+      apply();
+    } catch (error) {
+      // A link met before any change: the realm's view retries at its target (ADR-0596).
+      if (recording && error instanceof VfsError && error.code === 'ELINK') applied = prior;
+      throw error;
+    }
     if (recording) applied = 'yes';
   }
 
@@ -76,10 +87,25 @@ export function createNoCoiProjectFs(inner: NoCoiProjectFsInner): NoCoiProjectFs
       const stat = inner.statSyncOrNull(absolute(path));
       return stat === null ? null : { ...stat };
     },
-    writeFileSync(path, data) {
+    lstatSync: (path) => ({ ...inner.lstatSync(absolute(path)) }),
+    readlinkSync: (path) => inner.readlinkSync(absolute(path)),
+    realpathSync: (path) => inner.realpathSync(absolute(path)),
+    writeFileSync(path, data, mode) {
       const target = writable(path);
       const bytes = new Uint8Array(data);
-      mutate(() => inner.writeFileSync(target, bytes));
+      mutate(() => inner.writeFileSync(target, bytes, mode));
+    },
+    symlinkSync(linkTarget, path) {
+      const target = writable(path);
+      mutate(() => inner.symlinkSync(linkTarget, target));
+    },
+    chmodSync(path, mode) {
+      const target = writable(path);
+      mutate(() => inner.chmodSync(target, mode));
+    },
+    lutimesSync(path, atime, mtime) {
+      const target = writable(path);
+      mutate(() => inner.lutimesSync(target, atime, mtime));
     },
     mkdirSync(path, options) {
       const target = writable(path);

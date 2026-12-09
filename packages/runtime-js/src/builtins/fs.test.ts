@@ -1,13 +1,7 @@
 /**
- * Conformance for the symlink-shaped APIs in `node:fs`. The VFS has no symlink
- * layer (in-memory + OPFS — no symlinks until M12), so per ADR-0050 these are
- * the CORRECT POSIX semantics for a symlink-free filesystem, not silent stubs:
- *   - `lstat ≡ stat` (lstat differs from stat ONLY on symlinks);
- *   - `realpath ≡ normalise-if-exists` (canonicalise + ENOENT on a missing path);
- *   - `readlink` throws EINVAL (non-link) / ENOENT (missing) — never a fake target.
- * The non-existent-path ENOENT throw is the line that keeps this honest. The M9
- * loud-throw contract this replaces was moved forward by the Real Vite forcing
- * consumer (chokidar/readdirp call these on the happy path).
+ * `node:fs` over the VFS. The link-shaped APIs on paths without links: `lstat ≡ stat`,
+ * `realpath` canonicalises + ENOENT on a missing path, `readlink` EINVAL / ENOENT. Links
+ * themselves (ADR-0596): parity cases `tools/node-parity-runner/cases/fs/symlink-*`.
  */
 import { NotImplementedError } from '@riftydev/io';
 import { VfsError } from '@riftydev/vfs';
@@ -17,7 +11,6 @@ import fs, {
   closeSync,
   constants,
   copyFileSync,
-  cpSync,
   fstatSync,
   ftruncateSync,
   lstatSync,
@@ -120,7 +113,7 @@ describe('node:fs.utimesSync times as Node 24.16.0 stores them (fs-times.ts)', (
   });
 });
 
-describe('node:fs symlink-shaped APIs (no-symlink VFS semantics, ADR-0050)', () => {
+describe('node:fs link-shaped APIs on paths without links', () => {
   it('lstatSync is identical to statSync and reports no symlink', () => {
     writeFileSync('/exists.txt', 'data');
     const ls = lstatSync('/exists.txt');
@@ -208,7 +201,9 @@ describe('resolvePath relative branch against a non-root cwd (#6)', () => {
     expect(statSync('./sub/../a.txt').size).toBe(1);
     expect(statSync('/proj/a.txt').size).toBe(1);
     // `..` is physical (Linux): a missing part before it is ENOENT (parity: fs/dotdot-physical).
-    expect(() => statSync('./missing/../a.txt')).toThrow(expect.objectContaining({ code: 'ENOENT' }));
+    expect(() => statSync('./missing/../a.txt')).toThrow(
+      expect.objectContaining({ code: 'ENOENT' }),
+    );
   });
 });
 

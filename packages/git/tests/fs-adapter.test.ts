@@ -2,7 +2,7 @@
  * VFS→isomorphic-git fs adapter: backed by a real {@link MemoryVfs} (no mocks).
  * Covers round-trips (bytes + utf8), readdir name-listing, POSIX stat
  * synthesis (field + method forms), ENOENT on missing paths, and the
- * symlink-less `readlink` loud-throw (VFS has no symlink layer — ADR-0050).
+ * `readlink` loud-throw of the async surface, which carries no links (the FsSync one does, ADR-0596).
  */
 import { MemoryVfs } from '@riftydev/vfs';
 import { beforeEach, describe, expect, it } from 'vitest';

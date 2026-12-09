@@ -18,10 +18,6 @@ import {
   type PersistOperation,
 } from './opfs-drain-scheduler.ts';
 import { assertNotCrswapReserved } from './opfs-errors.ts';
-import { PersistLedger } from './opfs-persist-ledger.ts';
-import { type IndexEntry, OpfsPreloadError, walkOpfsTree } from './opfs-preload.ts';
-import type { ReplicaImage, ReplicaPersistence, ReplicaRecord } from './opfs-replica-types.ts';
-import { opfsStat } from './opfs-stat.ts';
 import {
   assertMissWalk,
   dirEntry,
@@ -30,6 +26,10 @@ import {
   imageEntry,
   linkEntry,
 } from './opfs-index-entry.ts';
+import { PersistLedger } from './opfs-persist-ledger.ts';
+import { type IndexEntry, OpfsPreloadError, walkOpfsTree } from './opfs-preload.ts';
+import type { ReplicaImage, ReplicaPersistence, ReplicaRecord } from './opfs-replica-types.ts';
+import { opfsStat } from './opfs-stat.ts';
 import {
   DEFAULT_FILE_MODE,
   type FsStat,
@@ -649,8 +649,7 @@ export class OpfsFsSync implements FsSync {
       );
       if (result.base) {
         // A complete image also proves absent paths and earlier failed state.
-        for (const path of this.ledger.failures.keys())
-          this.ledger.heal(path, last.sequence);
+        for (const path of this.ledger.failures.keys()) this.ledger.heal(path, last.sequence);
       } else {
         for (const record of records) {
           if (record.kind === 'delete') this.ledger.clearUnder(record.path, last.sequence);
@@ -815,7 +814,8 @@ export class OpfsFsSync implements FsSync {
     if (!entry) throw new VfsError('ENOENT', path);
     entry.mode = mode & PERMISSION_BITS;
     entry.metadata.ctime = Date.now();
-    if (this.replica) this.scheduler.enqueue(entry.kind === 'dir' ? 'mkdir' : 'write', [normalized]);
+    if (this.replica)
+      this.scheduler.enqueue(entry.kind === 'dir' ? 'mkdir' : 'write', [normalized]);
   }
 
   lutimesSync(path: string, atimeMs: number, mtimeMs: number): void {

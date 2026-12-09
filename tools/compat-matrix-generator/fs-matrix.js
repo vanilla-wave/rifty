@@ -22,9 +22,19 @@ export const fsMatrix = {
     ],
     ['`mkdirSync({ recursive })`', '✅', 'Creates parent directories'],
     [
-      '`mode` of `writeFile*` / `appendFile*` / `mkdir*` / `open*` / `createWriteStream`, `mkdtemp*`',
+      '`mode` of `writeFile*` / `appendFile*` / `mkdir*` / `open*` / `createWriteStream`, `mkdtemp*`; `chmod`/`fchmod`, `process.umask`',
+      '✅',
+      'As Linux (ADR-0596): umask 0o022, new file 0o644, dir 0o755, `mode & ~umask` (`mkdtemp` 0o700); `chmod`/`fchmod` and promise forms, `lchmod` absent (`promises.lchmod` `ERR_METHOD_NOT_IMPLEMENTED`); `stat.mode` carries the type bits; modes kept by rename, copy, persistence and reload. Parity `fs/modes-umask-create`, `fs/chmod-family`, `fs/write-file-atomic-modes`',
+    ],
+    [
+      'permission bits enforced (`EACCES`, `access` `R_OK`/`W_OK`/`X_OK`)',
       '⚠️',
-      'Ignored: the entry is created and reports 0o100666/0o40777 whatever `mode` asks (Node: `mode & ~umask`, e.g. 0o600; `mkdtemp` 0o700 & ~umask); no `chmod` family — backlog `runtime-js/fs-mode-arguments-ignored`',
+      'Carried, not enforced: a 0o444 file is writable, a 0o000 one readable; `access` answers from the owner bits (`fs/access-modes`). Enforcement — `backlog/vfs/mode-enforcement`',
+    ],
+    [
+      'modes on the per-file OPFS layout (`files`: SDK `initBackend()` without storage, worker boot without storage)',
+      '⚠️',
+      "Kept in memory, lost on reload; `symlink` throws `NotImplementedError('opfs.files.symlink')`. The replica layout (Workbench, playground) persists modes and links — `backlog/vfs/opfs-files-layout-modes-links`",
     ],
     [
       '`readdirSync` / `Dirent[]`',
@@ -40,7 +50,7 @@ export const fsMatrix = {
     [
       '`copyFileSync` / `renameSync` / `cpSync`',
       '✅',
-      '`COPYFILE_EXCL`, recursive copy, mtime-preserving rename; `cp` `{ filter, force, errorOnExist, preserveTimestamps }`; `dereference` loud-throws (no-symlink, ADR-0050)',
+      "`COPYFILE_EXCL`, recursive copy, mtime-preserving rename; `cp` `{ filter, force, errorOnExist, preserveTimestamps }`; links: copied as links (relative targets made absolute unless `verbatimSymlinks`), `dereference` as Node's (a filterless `cpSync` tree ignores it for children, as Node's native walk) — `fs/cp-symlinks`",
     ],
     [
       '`openAsBlob(path[, { type }])`',
@@ -50,7 +60,7 @@ export const fsMatrix = {
     [
       '`lutimesSync` / `futimesSync` / `futimes`',
       '✅',
-      'lutimes ≡ utimes (no-symlink); futimes resolves fd→path, `EBADF` (syscall `futime`) on a bad fd',
+      "lutimes sets a link's own times (syscall `lutime`); futimes resolves fd→path, `EBADF` (syscall `futime`) on a bad fd",
     ],
     [
       '`utimesSync` / `lutimesSync` / `futimesSync` sub-millisecond times',
@@ -168,9 +178,14 @@ export const fsMatrix = {
       "Node's darwin answer on every host: saturates at ±2^63 ns, its sign as libuv's (a string below −2^63 s wraps to the top). Node on Linux refuses with `EINVAL`, rifty stores the time. Parity compares it exactly on darwin hosts only: `fs/path-nul-and-utimes-edge-times`",
     ],
     [
-      '`symlink`/`symlinkSync`/`link`/`linkSync`, `promises.symlink`/`link`',
+      'symbolic links: `symlink`, `readlink`, `lstat`, `realpath` (+ `.native`), `Dirent.isSymbolicLink`, `opendir`, `rm`/`unlink`/`rename` of a link',
+      '✅',
+      'As Linux (ADR-0596): file/dir, relative/absolute and dangling links; a walk follows at most 40 (`ELOOP`); `..` after a link is physical; `rm -r` never follows; the module loader keys a module by its real path (CJS and ESM, no `--preserve-symlinks`). Parity `fs/symlink-basic`, `fs/symlink-walks`, `fs/realpath-links`, `fs/readdir-opendir-links`, `fs/dotdot-physical`, `modules/symlinked-packages-*`, `modules/pnpm-layout`, `modules/pnpm-express-real`',
+    ],
+    [
+      '`link`/`linkSync`, `promises.link` (hard links)',
       '❌',
-      "Present, every call throws `NotImplementedError('fs.<name>')`: the VFS has no links (ADR-0050), so a program names the gap instead of `TypeError: … is not a function` (ADR-0443 claim: model-written programs in the isolate sandbox, ADR-0568). `readlink` answers `EINVAL` as for any non-link",
+      "Present, every call throws `NotImplementedError('fs.<name>')`: the VFS has no hard links (ADR-0596) — `backlog/runtime-js/fs-hard-links`",
     ],
     [
       'Durable `fsync` / inode-like open-unlink semantics',

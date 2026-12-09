@@ -27,6 +27,7 @@ import {
   mapGitNetworkError,
 } from './errors.ts';
 import { absentOnProbe, carryExactReadFailures, guardSurface } from './exact-read-failures.ts';
+import { worktreeLinksAsLeaves } from './fs-adapter.ts';
 import { riftyGitHttp } from './http-plugin.ts';
 import { lineDiff } from './line-diff.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
@@ -55,6 +56,7 @@ import type {
   StatusEntry,
   TagInput,
 } from './types.ts';
+import { type BlobRef, writeWorktreeEntry } from './worktree-entry.ts';
 
 /** Args for {@link Git.commit} — committer defaults to author; `amend` replaces HEAD. */
 export interface CommitArgs {
@@ -64,11 +66,6 @@ export interface CommitArgs {
   parents?: string[];
   /** Replace HEAD instead of adding a child (parent preserved). For `commit --amend`. */
   amend?: boolean;
-}
-
-interface BlobRef {
-  filepath: string;
-  oid: string;
 }
 
 interface WorktreePlan {
@@ -132,7 +129,7 @@ export interface Git {
 export function makeGit(opts: MakeGitOptions): Git {
   // No facade operation settles while hiding a non-absence storage read
   // failure — reads funnel through the exact-read-failure carrier (ADR-0357).
-  const carrier = carryExactReadFailures(opts.fs);
+  const carrier = carryExactReadFailures(worktreeLinksAsLeaves(opts.fs, opts.dir));
   // GitFs is a structural PromiseFsClient; isomorphic-git's FsClient is a union
   // of callback/promise shapes its public types don't narrow on. Cast once here
   // (internal), keeping `opts.fs: GitFs` type-safe at the package boundary.
@@ -285,7 +282,7 @@ export function makeGit(opts: MakeGitOptions): Git {
       trees: [git.TREE({ ref })],
       map: async (filepath, [entry]): Promise<void> => {
         if (filepath === '.' || !entry || (await entry.type()) !== 'blob') return;
-        blobs.push({ filepath, oid: await entry.oid() });
+        blobs.push({ filepath, oid: await entry.oid(), mode: await entry.mode() });
       },
     });
     return blobs;
@@ -299,7 +296,7 @@ export function makeGit(opts: MakeGitOptions): Git {
       trees: [git.STAGE()],
       map: async (filepath, [entry]): Promise<void> => {
         if (filepath === '.' || !entry || (await entry.type()) !== 'blob') return;
-        blobs.push({ filepath, oid: await entry.oid() });
+        blobs.push({ filepath, oid: await entry.oid(), mode: await entry.mode() });
       },
     });
     return blobs;
@@ -487,10 +484,10 @@ export function makeGit(opts: MakeGitOptions): Git {
         await gatedFs.unlink(abs(filepath)).catch(() => undefined);
       }
     }
-    for (const { filepath, oid } of target) {
+    for (const { filepath, oid, mode } of target) {
       const { blob } = await git.readBlob({ fs, dir, oid });
       await ensureParentDirs(filepath);
-      await gatedFs.writeFile(abs(filepath), blob);
+      await writeWorktreeEntry(gatedFs, abs(filepath), mode, blob);
     }
   };
 
@@ -615,14 +612,18 @@ export function makeGit(opts: MakeGitOptions): Git {
       // readBlob doesn't resolve refs, only resolveRef does. Validate every
       // pathspec matched (all-or-nothing) BEFORE writing, then write + sync index.
       const oid = await resolveRevision(source);
-      const treeFiles = await git.listFiles({ fs, dir, ref: oid });
-      assertAllMatched(pathspecs, treeFiles);
-      const restored = treeFiles.filter((p) => specMatches(p, pathspecs));
+      const treeBlobs = await allTreeBlobs(oid);
+      assertAllMatched(
+        pathspecs,
+        treeBlobs.map((b) => b.filepath),
+      );
+      const matched = treeBlobs.filter((b) => specMatches(b.filepath, pathspecs));
+      const restored = matched.map((b) => b.filepath);
       assertPortableWorktreePaths(restored);
-      for (const filepath of restored) {
-        const { blob } = await git.readBlob({ fs, dir, oid, filepath });
+      for (const { filepath, oid: blobOid, mode } of matched) {
+        const { blob } = await git.readBlob({ fs, dir, oid: blobOid });
         await ensureParentDirs(filepath);
-        await gatedFs.writeFile(abs(filepath), blob);
+        await writeWorktreeEntry(gatedFs, abs(filepath), mode, blob);
         await git.add({ fs, dir, filepath });
       }
       return { op: 'restore', restored };
@@ -630,7 +631,7 @@ export function makeGit(opts: MakeGitOptions): Git {
     // From the INDEX (no iso-git primitive): walk STAGE for matched BLOBs (a dir
     // pathspec descends into the tree, restoring each child). Two passes —
     // collect+validate (all-or-nothing) BEFORE writing. HEAD + index untouched.
-    const staged: { filepath: string; oid: string }[] = [];
+    const staged: BlobRef[] = [];
     await git.walk({
       fs,
       dir,
@@ -639,7 +640,7 @@ export function makeGit(opts: MakeGitOptions): Git {
         // Non-blob (tree) → return undefined to DESCEND; blob children match via
         // the `<spec>/` dir-prefix rule. Only blobs carry an oid to restore.
         if (!entry || (await entry.type()) !== 'blob' || !specMatches(filepath, pathspecs)) return;
-        staged.push({ filepath, oid: await entry.oid() });
+        staged.push({ filepath, oid: await entry.oid(), mode: await entry.mode() });
       },
     });
     assertAllMatched(
@@ -647,10 +648,10 @@ export function makeGit(opts: MakeGitOptions): Git {
       staged.map((s) => s.filepath),
     );
     assertPortableWorktreePaths(staged.map(({ filepath }) => filepath));
-    for (const { filepath, oid } of staged) {
+    for (const { filepath, oid, mode } of staged) {
       const { blob } = await git.readBlob({ fs, dir, oid });
       await ensureParentDirs(filepath);
-      await gatedFs.writeFile(abs(filepath), blob);
+      await writeWorktreeEntry(gatedFs, abs(filepath), mode, blob);
     }
     return { op: 'restore', restored: staged.map((s) => s.filepath) };
   }

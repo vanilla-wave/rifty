@@ -98,9 +98,39 @@ export class LinkResolvingFsSync implements FsSync {
     return current;
   }
 
+  /**
+   * `path` with each `..` after a name dropped with that name: one `lstat` of the name proves it a
+   * directory, not a link (then its parent is the lexical one); a link anywhere on that prefix takes
+   * the full {@link canonical} walk.
+   */
+  #collapse(path: string): string {
+    const names: string[] = [];
+    for (const segment of path.split('/')) {
+      if (segment === '' || segment === '.') continue;
+      if (segment !== '..') {
+        names.push(segment);
+        continue;
+      }
+      if (names.length === 0) continue;
+      let stat: FsStat;
+      try {
+        stat = this.store.lstatSync(`/${names.join('/')}`);
+      } catch (error) {
+        if (isLink(error)) return this.canonical(path, false);
+        if (error instanceof VfsError && (error.code === 'ENOENT' || error.code === 'ENOTDIR'))
+          throw new VfsError(error.code, path);
+        throw error;
+      }
+      if (stat.isSymbolicLink) return this.canonical(path, false);
+      if (!stat.isDirectory) throw new VfsError('ENOTDIR', path);
+      names.pop();
+    }
+    return `/${names.join('/')}`;
+  }
+
   /** Run `call` on `paths`, following each `ELINK` the store answers. */
   #run<T>(paths: readonly string[], call: (...paths: string[]) => T): T {
-    const at = paths.map((p) => (dotDotAfterName(p) ? this.canonical(p, false) : p));
+    const at = paths.map((p) => (p.includes('..') && dotDotAfterName(p) ? this.#collapse(p) : p));
     for (let hops = 0; ; hops++) {
       try {
         return call(...at);
@@ -113,7 +143,7 @@ export class LinkResolvingFsSync implements FsSync {
           const p = normalizeAbsolute(at[i] as string);
           if (p !== link && !p.startsWith(`${link}/`)) continue;
           let next = through(this.store, p, link);
-          if (dotDotAfterName(next)) next = this.canonical(next, false);
+          if (dotDotAfterName(next)) next = this.#collapse(next);
           at[i] = next;
           moved = true;
         }
@@ -123,8 +153,15 @@ export class LinkResolvingFsSync implements FsSync {
     }
   }
 
+  /** One path: a link-free call allocates nothing beyond the store's own work. */
   #one<T>(path: string, call: (path: string) => T): T {
-    return this.#run([path], (p) => call(p as string));
+    const dotted = path.includes('..') && dotDotAfterName(path);
+    try {
+      return call(dotted ? this.#collapse(path) : path);
+    } catch (error) {
+      if (!isLink(error)) throw error;
+      return this.#run([path], (p) => call(p as string));
+    }
   }
 
   existsSync(path: string): boolean {
@@ -256,6 +293,9 @@ export class LinkResolvingVfs implements Vfs {
   }
   utimes(path: string, atimeMs: number, mtimeMs: number): Promise<void> {
     return this.#at(path, (p) => this.store.utimes(p, atimeMs, mtimeMs));
+  }
+  chmod(path: string, mode: number): Promise<void> {
+    return this.#at(path, (p) => this.store.chmod(p, mode));
   }
   openReadable(
     path: string,

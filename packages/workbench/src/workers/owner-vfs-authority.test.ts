@@ -1,11 +1,5 @@
-import {
-  type FsSync,
-  OpfsFsSync,
-  type VfsMutationIntent,
-  asyncVfs,
-  syncMirror,
-} from '@riftydev/vfs';
-import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
+import { type FsSync, OpfsFsSync, type VfsMutationIntent, asyncVfs } from '@riftydev/vfs';
+import { MemoryFsSync, resetSyncMirror, setSyncMirror, syncStore } from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installStampPath } from '../glue/install-stamp.ts';
 import {
@@ -152,7 +146,7 @@ describe.each(backends)('%s owner VFS revision authority', (_name, makeFs) => {
     exposed.isDirectory = true;
 
     expect(authority.readdirSync('/dir')).toEqual([
-      { name: 'value.txt', isFile: true, isDirectory: false },
+      { name: 'value.txt', isFile: true, isDirectory: false, isSymbolicLink: false },
     ]);
     expect(authority.snapshot()).toEqual(committed);
   });
@@ -928,7 +922,7 @@ describe('owner VFS composition capabilities', () => {
       setSyncMirror(makeFs());
       scopeActiveVfsToWorkspace('owner-async-proof');
       // Exactly the bootstrap order: backend → workspace scope → authority.
-      const authority = createOwnerVfsAuthority(syncMirror(), { ownerEpoch: 'async-owner' });
+      const authority = createOwnerVfsAuthority(syncStore(), { ownerEpoch: 'async-owner' });
       setSyncMirror(authority, { async: new SyncMirrorVfs() });
       const vfs = asyncVfs();
       if (vfs === null) throw new Error('bootstrap async VFS was not installed');

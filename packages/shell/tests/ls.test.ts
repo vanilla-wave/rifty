@@ -2,8 +2,9 @@
  * Unit tests for the rich `ls` builtin. Each case pins a specific failure mode:
  * byte-order sort, -a/-A/default dotfile policy, -r reversal, -t mtime sort,
  * missing-path exit 1, the loud throw on an unimplemented flag, --color=auto
- * gating on isTTY, and the -l long-format line STRUCTURE (metadata fields are
- * fixed placeholders per ADR-0050 — see ls-fixtures for the byte-faithful set).
+ * gating on isTTY, and the -l long-format line STRUCTURE (owner/group/nlink are
+ * placeholders per ADR-0050; modes/links: links-modes.test.ts — see ls-fixtures
+ * for the byte-faithful set).
  */
 
 import { NotImplementedError } from '@riftydev/io';
@@ -134,8 +135,8 @@ it('no --color flag: never colors even on a TTY (GNU default)', async () => {
   expect(out()).toBe('sub\n');
 });
 
-it('-l emits the fixed-placeholder long-format line structure (size right-aligned)', async () => {
-  // Failure mode: drifting the column structure, claiming real perms/owner, or
+it('-l emits the long-format line structure (size right-aligned)', async () => {
+  // Failure mode: drifting the column structure, claiming a real owner, or
   // not right-aligning the size column GNU-style across the listing.
   const fs = seed({ dirs: ['/d/sub'] });
   fs.writeFileSync('/d/big', enc.encode('0123456789ab')); // size 12 (2 digits)

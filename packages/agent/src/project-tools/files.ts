@@ -1,11 +1,21 @@
 import { projectPath } from '../text.ts';
 
+export interface AgentFileEntry {
+  readonly path: string;
+  readonly kind: 'file' | 'dir' | 'link';
+  readonly target?: string;
+}
+
 /** Host file access over absolute paths. Pi-free: shared by the session and `./project-tools`. */
 export interface AgentFiles {
   /** UTF-8 text; rejects with `NonTextFileError` for a file that is not (NUL byte, invalid UTF-8). */
   read(path: string): Promise<string>;
-  /** Entries carry `${path}/${name}`; resource discovery reports and skips other entries. */
-  list(path: string): Promise<readonly { readonly path: string; readonly kind: 'file' | 'dir' }[]>;
+  /**
+   * Entries carry `${path}/${name}`; resource discovery reports and skips other entries. `path`
+   * itself is followed when a link; a `link` entry is the link, not followed (`target`: verbatim,
+   * when the host can read it).
+   */
+  list(path: string): Promise<readonly AgentFileEntry[]>;
   /**
    * Host owns read/transform/write. Workbench retains the read's CAS version. A throwing transform
    * writes nothing; the transform is called again only if its last result was not written.

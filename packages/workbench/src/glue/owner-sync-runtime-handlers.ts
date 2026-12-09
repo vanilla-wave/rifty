@@ -5,6 +5,7 @@ import {
   installRuntimeJsExecSyncHandler,
 } from '@riftydev/runtime-js/ipc/exec-sync-handler';
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
+import { linkView } from '@riftydev/vfs/internal';
 
 interface OwnerSyncRuntimeExecOptions {
   readonly getVfs?: () => FsSync;
@@ -23,7 +24,8 @@ export function installOwnerSyncRuntimeHandlers(
   installRuntimeJsExecSyncHandler(
     dispatcher,
     (path) => {
-      const vfs = getExecSyncVfs();
+      // A script path through a link (`node_modules/.bin/x`) is read at its target (ADR-0596).
+      const vfs = linkView(getExecSyncVfs());
       return vfs.existsSync(path) ? vfs.readFileBytesSync(path) : null;
     },
     execSync.runWorker === undefined ? {} : { runWorker: execSync.runWorker },

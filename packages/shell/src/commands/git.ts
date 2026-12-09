@@ -19,7 +19,6 @@ import {
   pathspecMatch,
   porcelainStatusLines,
   requireSupportedStatusEntries,
-  vfsToGitFs,
 } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
 import {
@@ -46,7 +45,7 @@ import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-erro
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
 import { doSwitch } from './_git-switch.ts';
 import { hasGlobMeta } from './_glob.ts';
-import { syncVfs } from './_sync-vfs.ts';
+import { gitFs, syncVfs } from './_sync-vfs.ts';
 
 /** Async VFS used by the `git` builtin (never undefined past the guard). */
 type Vfs = NonNullable<ReturnType<typeof asyncVfs>>;
@@ -77,10 +76,10 @@ interface ShellGit {
 }
 
 /** Bind Git to the Shell host's synchronous namespace authority. */
-function makeShellGit(vfs: Vfs, dir: string, ctx: CommandContext): ShellGit {
+function makeShellGit(dir: string, ctx: CommandContext): ShellGit {
   const hostAssertion = ctx.assertPortablePaths;
   if (hostAssertion === undefined) {
-    return { client: makeGit({ fs: vfsToGitFs(vfs), dir }) };
+    return { client: makeGit({ fs: gitFs(ctx), dir }) };
   }
 
   let accepted: Set<string> | undefined;
@@ -96,7 +95,7 @@ function makeShellGit(vfs: Vfs, dir: string, ctx: CommandContext): ShellGit {
     accepted = new Set(plan);
   };
   return {
-    client: makeGit({ fs: vfsToGitFs(vfs), dir, assertPortablePaths }),
+    client: makeGit({ fs: gitFs(ctx), dir, assertPortablePaths }),
     assertPortablePaths,
   };
 }
@@ -2110,7 +2109,6 @@ async function doStash(
 
 async function doLsRemote(
   g: Git | undefined,
-  vfs: Vfs,
   args: string[],
   ctx: CommandContext,
 ): Promise<number> {
@@ -2141,7 +2139,7 @@ async function doLsRemote(
     return renderCheckoutError(new NotImplementedError('git.ls-remote.args'), ctx);
   const target = positionals[0] ?? 'origin';
   try {
-    const client = g ?? makeShellGit(vfs, ctx.cwd, ctx).client;
+    const client = g ?? makeShellGit(ctx.cwd, ctx).client;
     const url = isUrlLike(target)
       ? target
       : (await client.listRemotes()).find((r) => r.remote === target)?.url;
@@ -2445,7 +2443,7 @@ async function doClone(vfs: Vfs, args: string[], ctx: CommandContext): Promise<n
     assertSupportedTransport(url); // ssh/git/… → loud, before any "Cloning into".
     await vfs.mkdir(target, { recursive: true });
     ctx.stderr.write(`Cloning into '${display}'...\n`);
-    const g = makeShellGit(vfs, target, ctx).client;
+    const g = makeShellGit(target, ctx).client;
     await g.clone({
       url,
       ...(depth !== undefined ? { depth } : {}),
@@ -2769,7 +2767,7 @@ async function gitMutationPlan(
     let prepared: PreparedCheckoutPlan;
     let preparedInvocation: PreparedGitInvocation;
     try {
-      const g = makeGit({ fs: vfsToGitFs(vfs), dir: root });
+      const g = makeGit({ fs: gitFs(ctx), dir: root });
       prepared = await prepareCheckout(g, args, mapPathspec);
       preparedInvocation = { kind: 'checkout', plan: prepared };
     } catch (error) {
@@ -2918,7 +2916,7 @@ async function runGit(
 
   // `init`/`clone` CREATE a repo → no repository-existence guard.
   if (sub === 'init') {
-    const g = makeShellGit(vfs, ctx.cwd, ctx).client;
+    const g = makeShellGit(ctx.cwd, ctx).client;
     await g.init();
     ctx.stdout.write('Initialized empty Git repository\n');
     return 0;
@@ -2926,7 +2924,7 @@ async function runGit(
   if (sub === 'clone') return doClone(vfs, args, ctx);
   if (sub === 'ls-remote') {
     const target = args.slice(1).find((arg) => !arg.startsWith('-'));
-    if (target !== undefined && isUrlLike(target)) return doLsRemote(undefined, vfs, args, ctx);
+    if (target !== undefined && isUrlLike(target)) return doLsRemote(undefined, args, ctx);
   }
 
   // Every other known verb needs a repository. Real git verifies one governs the
@@ -2939,7 +2937,7 @@ async function runGit(
       return 128;
     }
     const mapPathspec = makeRepoPathspecMapper(root, ctx.cwd);
-    const shellGit = makeShellGit(vfs, root, ctx);
+    const shellGit = makeShellGit(root, ctx);
     const g = shellGit.client;
     const portableCtx =
       shellGit.assertPortablePaths === undefined
@@ -2994,7 +2992,7 @@ async function runGit(
       case 'remote':
         return doRemote(g, args, ctx);
       case 'ls-remote':
-        return doLsRemote(g, vfs, args, ctx);
+        return doLsRemote(g, args, ctx);
       case 'rm':
         return doGitRm(g, args, portableCtx, vfs, root, mapPathspec);
       case 'mv':

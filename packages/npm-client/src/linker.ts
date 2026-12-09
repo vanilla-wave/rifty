@@ -27,6 +27,8 @@ export interface ResolvedPackage {
   name: string;
   version: string;
   files: Record<string, Uint8Array>;
+  /** File modes other than a fresh file's 0o644, by `files` key (ADR-0596). */
+  modes?: Readonly<Record<string, number>>;
   /** Direct dependencies (already resolved transitively elsewhere). */
   dependencies: Record<string, string>;
   /** Raw npm package `bin` metadata. */
@@ -283,8 +285,15 @@ export async function linkInstallPackageFiles(
     );
     checkpoint();
     if (failures.length > 0) throw failures[0];
+    for (const [entryPath, mode] of Object.entries(pkg.modes ?? {})) {
+      await vfs.chmod(joinPath(target, entryPath), mode);
+      checkpoint();
+    }
   }
 }
+
+/** bin-links `fixBin`: `0o777 & ~umask` on each linked bin's target. */
+const EXEC_MODE = 0o755;
 
 const shimEncoder = new TextEncoder();
 
@@ -301,14 +310,18 @@ export async function linkInstallPackageBins(
     checkpoint();
     // Existence check: a manifest pointing at a file the tarball lacks fails
     // loudly here rather than at first exec.
-    await vfs.readFile(joinPath(root, claim.nodeModulesDir, claim.owner, claim.target));
+    const targetPath = joinPath(root, claim.nodeModulesDir, claim.owner, claim.target);
+    await vfs.readFile(targetPath);
     checkpoint();
-    // Launcher shim, NOT a byte copy (ADR-0050: no symlinks). A copy breaks the
-    // moment the bin does a relative require/import (vite's bin/vite.js loads
-    // '../dist/...'): relative resolution must happen at the REAL file's path.
-    // Dynamic import() loads both CJS and ESM targets.
+    await vfs.chmod(targetPath, EXEC_MODE);
+    checkpoint();
+    // Launcher shim, NOT a byte copy: a copy breaks the moment the bin does a relative
+    // require/import (vite's bin/vite.js loads '../dist/...'). npm writes a link here; what
+    // npm-client places stays as it was (ADR-0596). Dynamic import() loads CJS and ESM targets.
     const shim = `#!/usr/bin/env node\nimport('../${claim.owner}/${claim.target}');\n`;
-    await vfs.writeFile(joinPath(binDir, claim.command), shimEncoder.encode(shim));
+    const shimPath = joinPath(binDir, claim.command);
+    await vfs.writeFile(shimPath, shimEncoder.encode(shim));
+    await vfs.chmod(shimPath, EXEC_MODE);
     checkpoint();
   }
 }

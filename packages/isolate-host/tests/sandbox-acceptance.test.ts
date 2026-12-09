@@ -4,7 +4,18 @@
  * sequence over the same files in a fresh temporary directory read as
  * `/workspace` (`support.ts` nodeSequence); the API is typed here, not imported.
  */
+import { execFileSync } from 'node:child_process';
+import {
+  lstatSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  readlinkSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { nodeFileExpected } from '../../../tests/browser-unit/fixtures/node-file-programs.ts';
@@ -32,8 +43,9 @@ interface ExecResult {
 }
 interface Entry {
   readonly name: string;
-  readonly type: 'file' | 'directory';
+  readonly type: 'file' | 'directory' | 'symlink';
   readonly size: number;
+  readonly target?: string;
 }
 interface Sandbox {
   writeFile(path: string, data: Uint8Array | string): Promise<void>;
@@ -920,21 +932,85 @@ fs.writeFileSync('/tmp/t.txt', 'tmp');`,
     }
   });
 
-  carrier('no links exist in a sandbox: symlink and link are a loud gap (ADR-0050)', async () => {
-    const sb = await createSandbox();
-    try {
-      await sb.writeFile(
-        'ln.js',
-        "require('fs').writeFileSync('a', 'x'); require('fs').symlinkSync('a', 'b')",
-      );
-      const r = await sb.exec('ln.js');
-      expect(r.exitCode).toBe(1);
-      expect(r.stderr).toContain('Not implemented: fs.symlinkSync');
-      expect((await sb.list()).map((e) => e.type)).toEqual(['file', 'file']);
-    } finally {
-      await sb.destroy();
-    }
-  });
+  carrier(
+    'links a run makes: kept, listed as links, followed by host ops as Node (ADR-0596)',
+    async () => {
+      const make = `const fs = require('fs');
+fs.mkdirSync('d'); fs.writeFileSync('d/f.txt', 'f'); fs.chmodSync('d/f.txt', 0o755);
+fs.symlinkSync('d/f.txt', 'rel'); fs.symlinkSync('d', 'dir'); fs.symlinkSync('nowhere', 'dangling');`;
+      const see = `const fs = require('fs');
+console.log(fs.readlinkSync('rel'), fs.lstatSync('dir').isSymbolicLink(),
+  (fs.statSync('rel').mode & 0o7777).toString(8), fs.readFileSync('dir/f.txt', 'utf8'));`;
+      // The oracle: the same run, then the host ops as Node's fs does them, on a real directory.
+      const dir = mkdtempSync(join(tmpdir(), 'isolate-host-links-'));
+      let expected: unknown;
+      try {
+        writeFileSync(join(dir, 'make.cjs'), make);
+        execFileSync(process.execPath, ['make.cjs'], { cwd: dir });
+        const listing = (at: string) =>
+          readdirSync(join(dir, at), { withFileTypes: true })
+            .filter((e) => e.name !== 'make.cjs')
+            .map((e) =>
+              e.isSymbolicLink()
+                ? {
+                    name: e.name,
+                    type: 'symlink',
+                    size: lstatSync(join(dir, at, e.name)).size,
+                    target: readlinkSync(join(dir, at, e.name)),
+                  }
+                : { name: e.name, type: e.isDirectory() ? 'directory' : 'file' },
+            )
+            .sort((a, b) => (a.name < b.name ? -1 : 1));
+        const top = listing('.');
+        const read = readFileSync(join(dir, 'rel'), 'utf8');
+        writeFileSync(join(dir, 'dir/g.txt'), 'g');
+        writeFileSync(join(dir, 'dangling'), 'n');
+        rmSync(join(dir, 'dir'), { recursive: true });
+        expected = {
+          top,
+          read,
+          d: listing('d'),
+          nowhere: readFileSync(join(dir, 'nowhere'), 'utf8'),
+        };
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+      const sb = await createSandbox();
+      try {
+        await sb.writeFile('make.cjs', make);
+        await sb.writeFile('see.cjs', see);
+        expect(await sb.exec('make.cjs')).toMatchObject({ exitCode: 0 });
+        // The next run sees links and the mode the last one left.
+        expect(await sb.exec('see.cjs')).toEqual({
+          stdout: 'd/f.txt true 755 f\n',
+          stderr: '',
+          exitCode: 0,
+        });
+        const shape = (entries: readonly Entry[]) =>
+          entries
+            .filter((e) => !e.name.endsWith('.cjs'))
+            .map(({ size, ...e }) => (e.type === 'symlink' ? { ...e, size } : e));
+        const top = shape(await sb.list());
+        const read = Buffer.from(await sb.readFile('rel')).toString();
+        await sb.writeFile('dir/g.txt', 'g');
+        await sb.writeFile('dangling', 'n');
+        await sb.remove('dir');
+        expect({
+          top,
+          read,
+          d: shape(await sb.list('d')),
+          nowhere: Buffer.from(await sb.readFile('nowhere')).toString(),
+        }).toEqual(expected);
+        // Hard links stay a loud gap.
+        await sb.writeFile('hard.cjs', "require('fs').linkSync('d/f.txt', 'h')");
+        const hard = await sb.exec('hard.cjs');
+        expect(hard.exitCode).toBe(1);
+        expect(hard.stderr).toContain('Not implemented: fs.linkSync');
+      } finally {
+        await sb.destroy();
+      }
+    },
+  );
 });
 
 describe('a lost worker does not repeat a run (I1)', () => {

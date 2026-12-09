@@ -13,10 +13,11 @@ export interface OwnerVfsRevisionFrame {
   readonly treeRevision: TreeRevision;
 }
 
-/** One node of the project tree. Dirs carry no content; files may carry bytes. */
+/** One node of the project tree. Dirs carry no content; files may carry bytes; a link its target. */
 export interface VfsSnapshotEntry {
   readonly path: string;
-  readonly kind: 'file' | 'dir';
+  readonly kind: 'file' | 'dir' | 'link';
+  /** A link's: UTF-8 bytes of its target. */
   readonly size: number;
   /** Opaque owner-issued identity; content/size are never used as identity. */
   readonly version: PathVersion;
@@ -24,6 +25,8 @@ export interface VfsSnapshotEntry {
   readonly content?: Uint8Array;
   /** Only valid reason for an owner-certified file to omit its bytes. */
   readonly contentOmitted?: 'size-cap';
+  /** A link's target, verbatim (ADR-0596). */
+  readonly target?: string;
 }
 
 /** A full-tree replace frame. The receiver swaps its store wholesale per frame. */

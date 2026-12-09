@@ -1,5 +1,6 @@
 /**
- * Guest FS snapshot, format v1 (ADR-0567): a rifty FS ⇄ one opaque byte string.
+ * Guest FS snapshot, format v2 (ADR-0567; v2 adds modes and links, ADR-0596): a rifty FS ⇄ one
+ * opaque byte string. Reads v1 (no modes: 0o644 / 0o755, no links).
  * Pure JS — `Uint8Array`, `DataView`, `Map`, `Set`, `String.fromCharCode`
  * only — so the same module runs in the bare isolate (bundled into
  * `guest.js`) and in the consumer's Node realm. The reader trusts nothing the
@@ -56,6 +57,7 @@ export interface SnapshotFs {
   readdirSync(
     path: string,
   ): readonly { readonly name: string; readonly isFile: boolean; readonly isDirectory: boolean }[];
+  /** A store's: never follows a link (ADR-0596). */
   statSync(path: string): {
     readonly isFile: boolean;
     readonly isDirectory: boolean;
@@ -68,44 +70,74 @@ export interface SnapshotFs {
     };
   };
   readFileBytesSync(path: string): Uint8Array;
-  writeFileSync(path: string, data: Uint8Array): void;
-  mkdirSync(path: string, options: { recursive?: boolean }): void;
+  /** `mode` on create, verbatim (no umask). */
+  writeFileSync(path: string, data: Uint8Array, mode: number): void;
+  mkdirSync(path: string, options: { recursive?: boolean; mode?: number }): void;
   rmSync(path: string, options: { recursive?: boolean; force?: boolean }): void;
+  symlinkSync(target: string, path: string): void;
+  chmodSync(path: string, mode: number): void;
   /** Set the four times of an existing entry exactly. */
   restoreStatSync(path: string, stat: SnapshotStat): void;
   /** Every entry, pre-order, siblings in code-unit order, no path resolved (`MemoryFsSync#describe`). */
   describe(visit: (node: SnapshotNode, depth: number) => void): void;
 }
-/** An entry as {@link SnapshotFs.describe} gives it: a directory names its children. */
-export type SnapshotNode =
+/** One entry as a record: a directory or file with its permission bits, or a link and its target. */
+export type ExplicitNode =
   | {
       readonly kind: 'dir';
       readonly path: string;
       readonly times: SnapshotStat;
-      readonly names: readonly string[];
+      readonly mode: number;
     }
   | {
       readonly kind: 'file';
       readonly path: string;
       readonly times: SnapshotStat;
+      readonly mode: number;
       readonly bytes: Uint8Array;
+    }
+  | {
+      readonly kind: 'link';
+      readonly path: string;
+      readonly times: SnapshotStat;
+      readonly target: string;
     };
+/** An entry as {@link SnapshotFs.describe} gives it: a directory names its children. */
+export type SnapshotNode =
+  | (ExplicitNode & { readonly kind: 'dir'; readonly names: readonly string[] })
+  | Exclude<ExplicitNode, { readonly kind: 'dir' }>;
 
 const MAGIC = [0x52, 0x49, 0x46, 0x54, 0x59, 0x46, 0x53, 0x00];
-const VERSION = 1;
+/** Written; read: 1 and 2. */
+const VERSION = 2;
 const DIR = 1;
 const FILE = 2;
+/** v2 on. */
+const LINK = 3;
 const END = 0;
+/** What rifty created before v2 kept modes (vfs `DEFAULT_FILE_MODE` / `DEFAULT_DIR_MODE`). */
+const V1_FILE_MODE = 0o644;
+const V1_DIR_MODE = 0o755;
+const MAX_MODE = 0o7777;
 /** magic + version + template flag. */
 const HEADER = 13;
 /** kind + path length + four f64 times. */
 const RECORD = 37;
+/** A directory's or file's permission bits. */
+const MODE_BYTES = 2;
+/** A link's target length. */
+const TARGET_HEAD = 4;
 const CRC_BYTES = 4;
 /** A blob's encoded size beyond its records: header, end marker, CRC (no template). */
 export const BLOB_FRAME = HEADER + 1 + CRC_BYTES;
-/** A record's encoded size for a path of `units` code units; a file's adds 8 + its bytes. */
-export const recordSize = (units: number, file: number | null): number =>
-  RECORD + 2 * units + (file === null ? 0 : 8 + file);
+/**
+ * A record's encoded size for a path of `units` code units: a directory's (`file` null), a
+ * file's of `file` bytes, or a link's to `target`.
+ */
+export const recordSize = (units: number, file: number | null, target?: string): number =>
+  target === undefined
+    ? RECORD + MODE_BYTES + 2 * units + (file === null ? 0 : 8 + file)
+    : RECORD + 2 * units + TARGET_HEAD + 2 * target.length;
 const MAX_TEMPLATE_UNITS = 0xffff;
 /**
  * Longest name V8 hashes by its content: longer strings hash by length alone,
@@ -135,6 +167,10 @@ const DEPTH_COST = 80;
 const MAX_TIME = 8.64e15;
 
 export const validTime = (t: number): boolean => Number.isFinite(t) && Math.abs(t) <= MAX_TIME;
+const validMode = (mode: number): boolean =>
+  Number.isInteger(mode) && mode >= 0 && mode <= MAX_MODE;
+/** A target Linux can hold: not empty, no NUL. */
+const validTarget = (target: string): boolean => target.length > 0 && !target.includes('\0');
 
 /** A directory entry name the format carries: not empty, `.`, `..`, no `/` or NUL, not overlong. */
 export function validName(name: string): boolean {
@@ -207,10 +243,13 @@ function checkOptions(options: SnapshotOptions): SnapshotOptions {
 }
 
 export interface Entry {
-  readonly kind: typeof DIR | typeof FILE;
+  readonly kind: typeof DIR | typeof FILE | typeof LINK;
   readonly path: string;
   readonly stat: SnapshotStat;
+  /** A link's: unused. */
+  readonly mode: number;
   readonly data: Uint8Array | null;
+  readonly target: string | null;
 }
 
 export const unrepresentable = (what: string): FsSnapshotError =>
@@ -229,9 +268,35 @@ function timesOf(t: SnapshotStat): SnapshotStat {
   return stat;
 }
 
-/** Budget one entry takes beyond its bytes, for a path of `units` code units (ADR-0567 §7). */
-export const entryCost = (units: number, depth: number): number =>
-  ENTRY_COST + PATH_COST * units + DEPTH_COST * depth;
+/**
+ * Budget one entry takes beyond its bytes, for a path of `units` code units (ADR-0567 §7); a
+ * link's target units are charged as a path's (decoded alike).
+ */
+export const entryCost = (units: number, depth: number, target?: string): number =>
+  ENTRY_COST + PATH_COST * (units + (target?.length ?? 0)) + DEPTH_COST * depth;
+
+/** `node` as a record; what the reader refuses is refused here first (ADR-0567 §5). */
+export function entryOf(node: ExplicitNode): Entry {
+  const { path } = node;
+  const stat = timesOf(node.times);
+  if (node.kind === 'link') {
+    if (!validTarget(node.target)) throw unrepresentable('a link target empty or holding NUL');
+    return { kind: LINK, path, stat, mode: 0o777, data: null, target: node.target };
+  }
+  if (!validMode(node.mode)) throw unrepresentable('a mode outside 0..0o7777');
+  const data = node.kind === 'file' ? node.bytes : null;
+  return { kind: data === null ? DIR : FILE, path, stat, mode: node.mode, data, target: null };
+}
+
+/** `node`'s record size and budget charge at `depth`. */
+export const nodeSize = (node: ExplicitNode): number =>
+  recordSize(
+    node.path.length,
+    node.kind === 'file' ? node.bytes.byteLength : null,
+    node.kind === 'link' ? node.target : undefined,
+  );
+export const nodeCharge = (node: ExplicitNode, depth: number): number =>
+  entryCost(node.path.length, depth, node.kind === 'link' ? node.target : undefined);
 
 /** The whole tree of `fs` as one blob (ADR-0567 §1). Throws `ERR_FS_SNAPSHOT_TOO_LARGE` before allocating. */
 export function snapshotFs(fs: SnapshotFs, options: SnapshotOptions): Uint8Array {
@@ -277,21 +342,15 @@ function walk(
   // Pre-order, siblings in code-unit order; iterative (no recursion on depth). A directory's
   // names are judged before its own charge, as when it was listed by path.
   fs.describe((node, depth) => {
-    const { path } = node;
-    if (node.kind === 'dir') {
-      entries.push({ kind: DIR, path, stat: timesOf(node.times), data: null });
-      size += RECORD + 2 * path.length;
+    entries.push(entryOf(node));
+    if (node.kind === 'dir')
       for (const child of node.names)
         if (!validName(child))
           throw unrepresentable(
             `a name that is empty, '.', '..', holds '/' or NUL, or exceeds ${MAX_NAME_UNITS} code units`,
           );
-    } else {
-      const data = node.bytes;
-      entries.push({ kind: FILE, path, stat: timesOf(node.times), data });
-      size += RECORD + 2 * path.length + 8 + data.byteLength;
-    }
-    charges += entryCost(path.length, depth);
+    size += nodeSize(node);
+    charges += nodeCharge(node, depth);
     if (size + charges > maxBytes) throw tooLarge();
   });
   return { entries, size, charges };
@@ -330,7 +389,7 @@ export function encode(
       units(part);
     }
   }
-  for (const { kind, path, stat, data } of entries) {
+  for (const { kind, path, stat, mode, data, target } of entries) {
     out[o++] = kind;
     view.setUint32(o, path.length, true);
     o += 4;
@@ -339,6 +398,14 @@ export function encode(
       view.setFloat64(o, t, true);
       o += 8;
     }
+    if (target !== null) {
+      view.setUint32(o, target.length, true);
+      o += 4;
+      units(target);
+      continue;
+    }
+    view.setUint16(o, mode, true);
+    o += 2;
     if (data !== null) {
       view.setFloat64(o, data.byteLength, true);
       o += 8;
@@ -354,9 +421,11 @@ const corrupt = (what: string, at: number): FsSnapshotError =>
   new FsSnapshotError('ERR_FS_SNAPSHOT_CORRUPT', `${what} at byte ${at}`);
 
 interface Decoded {
-  readonly kind: typeof DIR | typeof FILE;
+  readonly kind: typeof DIR | typeof FILE | typeof LINK;
   readonly path: string;
   readonly stat: SnapshotStat;
+  readonly mode: number;
+  readonly target: string | null;
   readonly start: number;
   readonly end: number;
 }
@@ -371,10 +440,10 @@ function decode(bytes: Uint8Array, expected: SnapshotTemplate | null, maxBytes: 
   const version = view.getUint32(8, true);
   // No version 0 was ever released: not a snapshot.
   if (version === 0) throw corrupt('format version 0', 8);
-  if (version !== VERSION)
+  if (version > VERSION)
     throw new FsSnapshotError(
       'ERR_FS_SNAPSHOT_VERSION',
-      `format version ${version}, this reader reads version ${VERSION}`,
+      `format version ${version}, this reader reads versions 1 to ${VERSION}`,
     );
   if (length < HEADER + 1 + CRC_BYTES) throw corrupt('truncated', length);
   const body = length - CRC_BYTES;
@@ -427,7 +496,8 @@ function decode(bytes: Uint8Array, expected: SnapshotTemplate | null, maxBytes: 
     const at = o;
     const kind = bytes[o++] as number;
     if (kind === END) break;
-    if (kind !== DIR && kind !== FILE) throw corrupt('unknown entry kind', at);
+    if (kind !== DIR && kind !== FILE && (kind !== LINK || version < 2))
+      throw corrupt('unknown entry kind', at);
     need(4);
     const units = view.getUint32(o, true);
     o += 4;
@@ -461,6 +531,23 @@ function decode(bytes: Uint8Array, expected: SnapshotTemplate | null, maxBytes: 
       if (!validTime(t)) throw corrupt('time outside the Date range', o);
       times.push(t);
     }
+    let mode = kind === DIR ? V1_DIR_MODE : V1_FILE_MODE;
+    let target: string | null = null;
+    if (kind === LINK) {
+      need(TARGET_HEAD);
+      const targetUnits = view.getUint32(o, true);
+      o += TARGET_HEAD;
+      // Charged before it is decoded, as a path.
+      need(2 * targetUnits);
+      charge(PATH_COST * targetUnits, at);
+      target = text(targetUnits);
+      if (!validTarget(target)) throw corrupt('a link target empty or holding NUL', at);
+    } else if (version >= 2) {
+      need(MODE_BYTES);
+      mode = view.getUint16(o, true);
+      if (mode > MAX_MODE) throw corrupt('bad mode', o);
+      o += MODE_BYTES;
+    }
     let start = 0;
     let end = 0;
     if (kind === FILE) {
@@ -477,7 +564,8 @@ function decode(bytes: Uint8Array, expected: SnapshotTemplate | null, maxBytes: 
     }
     if (kind === DIR) open.push({ path, last: null });
     const [mtimeMs, atimeMs, ctimeMs, birthtimeMs] = times as [number, number, number, number];
-    out.push({ kind, path, stat: { mtimeMs, atimeMs, ctimeMs, birthtimeMs }, start, end });
+    const stat = { mtimeMs, atimeMs, ctimeMs, birthtimeMs };
+    out.push({ kind, path, stat, mode, target, start, end });
   }
   if (out.length === 0) throw corrupt('no root entry', o - 1);
   if (o !== body) throw corrupt('bytes after the end marker', o);
@@ -521,14 +609,16 @@ export function restoreFs(fs: SnapshotFs, bytes: Uint8Array, options: SnapshotOp
   try {
     for (const { name } of fs.readdirSync('/'))
       fs.rmSync(`/${name}`, { recursive: true, force: true });
+    fs.chmodSync('/', (entries[0] as Decoded).mode);
     for (let i = 1; i < entries.length; i++) {
-      const { kind, path, start, end } = entries[i] as Decoded;
-      if (kind === DIR) fs.mkdirSync(path, { recursive: false });
+      const { kind, path, mode, target, start, end } = entries[i] as Decoded;
+      if (kind === DIR) fs.mkdirSync(path, { recursive: false, mode });
+      else if (kind === LINK) fs.symlinkSync(target as string, path);
       else {
         // An owned copy (`Buffer#slice` would be a view): a view pins the whole blob.
         const data = new Uint8Array(end - start);
         data.set(bytes.subarray(start, end));
-        fs.writeFileSync(path, data);
+        fs.writeFileSync(path, data, mode);
       }
     }
     for (const { path, stat } of entries) fs.restoreStatSync(path, stat);

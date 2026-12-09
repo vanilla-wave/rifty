@@ -497,6 +497,24 @@ describe('Shell — redirect write failure surfaces loudly', () => {
       renameSync: () => {
         throw new Error('unused');
       },
+      lstatSync: () => {
+        throw new Error('unused');
+      },
+      readlinkSync: () => {
+        throw new Error('unused');
+      },
+      symlinkSync: () => {
+        throw new Error('unused');
+      },
+      chmodSync: () => {
+        throw new Error('unused');
+      },
+      lutimesSync: () => {
+        throw new Error('unused');
+      },
+      realpathSync: () => {
+        throw new Error('unused');
+      },
     };
     setSyncMirror(failing);
     const sh = new Shell({ cwd: '/' });
@@ -616,6 +634,24 @@ describe('Shell — onChunk streaming writer', () => {
         throw new Error('unused');
       },
       renameSync: () => {
+        throw new Error('unused');
+      },
+      lstatSync: () => {
+        throw new Error('unused');
+      },
+      readlinkSync: () => {
+        throw new Error('unused');
+      },
+      symlinkSync: () => {
+        throw new Error('unused');
+      },
+      chmodSync: () => {
+        throw new Error('unused');
+      },
+      lutimesSync: () => {
+        throw new Error('unused');
+      },
+      realpathSync: () => {
         throw new Error('unused');
       },
     };

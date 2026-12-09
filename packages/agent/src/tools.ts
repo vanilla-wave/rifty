@@ -5,7 +5,7 @@ import { editMatchFailure } from './edit-hint.ts';
 import { mutationDiagnostics } from './mutation-diagnostics.ts';
 import { applyPatch } from './project-tools/apply.ts';
 import { type Project, ProjectToolError } from './project-tools/files.ts';
-import { glob, grep, list } from './project-tools/search.ts';
+import { type ProjectEntry, glob, grep, list } from './project-tools/search.ts';
 import { capToolText, projectPath } from './text.ts';
 import { assertPiValidates } from './typebox-guard.ts';
 import type { AgentCapabilities, AgentSessionEvent } from './types.ts';
@@ -14,6 +14,13 @@ import { hostError } from './workbench-host.ts';
 type Tool = AgentTool<TSchema, unknown>;
 const failure = Symbol('agent tool failure');
 const outcome = Symbol('agent mutation outcome without host diagnostics');
+
+/** `ls -F` marks (`dir/`, `link@`); a link's target as `ls -l` when the host reads it. */
+function listLine(entry: ProjectEntry): string {
+  if (entry.kind === 'dir') return `${entry.path}/`;
+  if (entry.kind === 'file') return entry.path;
+  return entry.target === undefined ? `${entry.path}@` : `${entry.path} -> ${entry.target}`;
+}
 
 function result(text: string, details: unknown = {}): AgentToolResult<unknown> {
   return { content: [{ type: 'text', text }], details };
@@ -180,14 +187,13 @@ export function standardTools(
       ),
       tool(
         'list_files',
-        'List project paths recursively; node_modules/.git/dist excluded; 2000-entry bound.',
+        'List project paths recursively (dir/, link -> target, not descended); node_modules/.git/dist excluded; 2000-entry bound.',
         Type.Object({ path: Type.Optional(Type.String()) }),
         async (args) => {
           const tree = await list(project, args.path || '.').catch(legacyError);
           return result(
-            tree.entries
-              .map((entry) => (entry.kind === 'dir' ? `${entry.path}/` : entry.path))
-              .join('\n') + (tree.capped ? '\n[listing capped at 2000 entries]' : ''),
+            tree.entries.map(listLine).join('\n') +
+              (tree.capped ? '\n[listing capped at 2000 entries]' : ''),
           );
         },
       ),

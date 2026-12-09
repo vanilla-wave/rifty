@@ -32,7 +32,12 @@ export const linkEntry = (target: string): IndexEntry => ({
 export function imageEntry(image: ReplicaImage): IndexEntry {
   if (image.kind === 'dir') return dirEntry(image.mode);
   if (image.kind === 'link') return linkEntry(image.target);
-  return { kind: 'file', size: image.bytes.length, mode: image.mode, metadata: createStatMetadata(0) };
+  return {
+    kind: 'file',
+    size: image.bytes.length,
+    mode: image.mode,
+    metadata: createStatMetadata(0),
+  };
 }
 
 /** The replica image of an index entry (`bytes` read only for a file). */
@@ -42,7 +47,8 @@ export function entryImage(
   times: { readonly atime: number; readonly mtime: number },
   bytes: () => Uint8Array<ArrayBuffer>,
 ): ReplicaImage {
-  if (entry.kind === 'link') return { kind: 'link', path, ...times, target: entry.target as string };
+  if (entry.kind === 'link')
+    return { kind: 'link', path, ...times, target: entry.target as string };
   if (entry.kind === 'dir') return { kind: 'dir', path, ...times, mode: entry.mode };
   return { kind: 'file', path, ...times, mode: entry.mode, bytes: bytes() };
 }
@@ -69,7 +75,10 @@ export function assertMissWalk(
 }
 
 /** The entry a following call acts on: a final link is `ELINK`. */
-export function followed(entry: IndexEntry | undefined, normalized: string): IndexEntry | undefined {
+export function followed(
+  entry: IndexEntry | undefined,
+  normalized: string,
+): IndexEntry | undefined {
   if (entry?.kind === 'link') throw linkAt(normalized);
   return entry;
 }

@@ -35,11 +35,11 @@ export function buildHeader(
   name: string,
   size: number,
   typeFlag = '0',
-  opts: { linkname?: string; ustar?: boolean } = {},
+  opts: { linkname?: string; ustar?: boolean; mode?: number } = {},
 ): Uint8Array {
   const h = new Uint8Array(512);
   writeStr(h, name, 0, 100);
-  writeStr(h, '0000644', 100, 7); // mode
+  writeStr(h, (opts.mode ?? 0o644).toString(8).padStart(7, '0'), 100, 7); // mode
   writeStr(h, '0000000', 108, 7); // uid
   writeStr(h, '0000000', 116, 7); // gid
   // size: 11 octal digits + space terminator

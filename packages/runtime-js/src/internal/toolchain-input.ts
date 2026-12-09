@@ -4,6 +4,7 @@ import type {
   ToolchainApplySnapshotRequest,
   ToolchainInstallRequest,
   ToolchainOpenRequest,
+  ToolchainRecoveryLink,
   ToolchainRunBinRequest,
   ToolchainStartBinRequest,
 } from '../protocol.ts';
@@ -208,8 +209,9 @@ export function validateStartBinRequest(input: ToolchainStartBinRequest): Toolch
 
 export function validateActivationState(input: unknown, label: string): ToolchainActivationState {
   const fields = ['bindings', 'cwd', 'files', 'vfsBackend'];
-  if (input !== null && typeof input === 'object' && Object.hasOwn(input, 'directories'))
-    fields.push('directories');
+  for (const optional of ['directories', 'links', 'modes'])
+    if (input !== null && typeof input === 'object' && Object.hasOwn(input, optional))
+      fields.push(optional);
   const record = exactInput(input, fields, label);
   const cwd = record.cwd === '/' ? '/' : absolutePath(record.cwd, `${label} cwd`);
   if (record.vfsBackend !== 'opfs' && record.vfsBackend !== 'memory') {
@@ -280,8 +282,36 @@ export function validateActivationState(input: unknown, label: string): Toolchai
     ...(record.directories === undefined
       ? {}
       : { directories: validateDirectories(record.directories, label) }),
+    ...(record.links === undefined ? {} : { links: validateLinks(record.links, label) }),
+    ...(record.modes === undefined ? {} : { modes: validateModes(record.modes, label) }),
     files: Object.freeze([...files].sort((left, right) => left.path.localeCompare(right.path))),
   });
+}
+
+function validateLinks(value: unknown, label: string): readonly ToolchainRecoveryLink[] {
+  if (!Array.isArray(value) || Object.keys(value).length !== value.length)
+    throw new TypeError(`${label} links must be a dense array`);
+  return Object.freeze(
+    value.map((entry, index) => {
+      const link = exactInput(entry, ['path', 'target'], `${label} link ${index}`);
+      if (typeof link.target !== 'string' || link.target === '')
+        throw new TypeError(`${label} link ${index} target must be a non-empty string`);
+      const path = absolutePath(link.path, `${label} link ${index} path`);
+      return Object.freeze({ path, target: link.target });
+    }),
+  );
+}
+
+function validateModes(value: unknown, label: string): Readonly<Record<string, number>> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value))
+    throw new TypeError(`${label} modes must be an object`);
+  const modes: Record<string, number> = {};
+  for (const [path, mode] of Object.entries(value)) {
+    if (typeof mode !== 'number' || !Number.isInteger(mode) || mode < 0 || mode > 0o7777)
+      throw new TypeError(`${label} mode of ${path} must be an integer from 0 through 0o7777`);
+    modes[absolutePath(path, `${label} mode path`)] = mode;
+  }
+  return Object.freeze(modes);
 }
 
 function validateDirectories(value: unknown, label: string): readonly string[] {

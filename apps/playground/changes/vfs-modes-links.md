@@ -1,0 +1,1 @@
+- File explorer shows a symbolic link as "name → target" (never expanded) with its git badge; copying a link throws `NotImplementedError('playground.files.copy(symlink)')` (ADR-0596).

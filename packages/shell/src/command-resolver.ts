@@ -4,6 +4,9 @@
  * Registered commands win. Explicit paths address regular VFS files directly;
  * bare names walk ancestor `node_modules/.bin` directories. Every lookup reads
  * the current filesystem — installs and cwd changes are visible immediately.
+ * A `.bin` entry may be a link (`../pkg/cli.js`, as npm writes it): it is found
+ * through the link and handed on by its own path, as bash execs a PATH hit; the
+ * executable bit is carried, not enforced (ADR-0596).
  */
 
 import { type FsSync, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
@@ -70,7 +73,11 @@ export class CommandResolver {
       const binDir = joinPath(dir, 'node_modules', '.bin');
       try {
         for (const entry of fs.readdirSync(binDir)) {
-          if (entry.isFile) names.add(entry.name);
+          const file =
+            entry.isFile ||
+            (entry.isSymbolicLink === true &&
+              fs.statSyncOrNull(joinPath(binDir, entry.name))?.isFile === true);
+          if (file) names.add(entry.name);
         }
       } catch (error) {
         const code = errorCode(error);

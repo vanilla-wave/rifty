@@ -98,12 +98,14 @@ function decode(c: Codec, artifact: Uint8Array): Template {
       if (e.directory) fs.mkdirSync(path, { recursive: true });
       else {
         fs.mkdirSync(path.slice(0, path.lastIndexOf('/')), { recursive: true });
-        fs.writeFileSync(path, e.bytes);
+        if (e.link === undefined) fs.writeFileSync(path, e.bytes);
+        else fs.symlinkSync(e.link, path);
       }
     }
-    // The tar's times (the producer writes 0), set once every child exists.
+    // The tar's modes and times (the producer writes 0), set once every child exists.
     for (const e of mounted) {
       const t = e.mtimeMs;
+      if (e.link === undefined) fs.chmodSync(target(e.path), e.mode);
       fs.restoreStatSync(target(e.path), { mtimeMs: t, atimeMs: t, ctimeMs: t, birthtimeMs: t });
     }
     // The codec's walk refuses what a state cannot hold (a name, a time) by name.
@@ -117,16 +119,15 @@ function decode(c: Codec, artifact: Uint8Array): Template {
   }
 }
 
-/** Every entry of `fs`, a directory before its children, with its times (the pack's input). */
+/** Every entry of `fs`, a directory before its children, with its times and mode (the pack's input). */
 function packEntries(fs: MemoryFs): PackEntry[] {
   const out: PackEntry[] = [];
-  fs.describe((node) =>
-    out.push(
-      node.kind === 'dir'
-        ? { path: node.path, dir: true, times: node.times }
-        : { path: node.path, dir: false, bytes: node.bytes, times: node.times },
-    ),
-  );
+  fs.describe((node) => {
+    const { path, times } = node;
+    if (node.kind === 'link') out.push({ path, dir: false, link: node.target, times });
+    else if (node.kind === 'dir') out.push({ path, dir: true, mode: node.mode, times });
+    else out.push({ path, dir: false, bytes: node.bytes, mode: node.mode, times });
+  });
   return out;
 }
 

@@ -17,6 +17,8 @@ const out={
  exists:[fs.existsSync('lc/../f'),fs.existsSync('missing/../top')],
  readdir:err(()=>fs.readdirSync('lc/..').sort().join()),
  rootUp:err(()=>fs.readdirSync('/../').length>0),
+ underLink:err(()=>{fs.mkdirSync('a/b/c/d');return fs.readFileSync('lc/d/../../f','utf8')}),
+ chain:err(()=>{fs.symlinkSync('lc','lc2');return fs.readFileSync('lc2/d/../../b/../f','utf8')}),
 };
 console.log(JSON.stringify(out));`,
 } satisfies ParityCase;

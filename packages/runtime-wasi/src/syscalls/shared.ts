@@ -8,8 +8,6 @@
  * ({@link errToWasiErrno}), keeping these definitions in one place.
  */
 
-import { joinPath, normalizePath } from '@riftydev/vfs';
-
 // preview1 errno subset
 export const E_SUCCESS = 0;
 export const E_ACCES = 2;
@@ -18,6 +16,7 @@ export const E_EXIST = 20;
 export const E_FAULT = 21;
 export const E_INVAL = 28;
 export const E_ISDIR = 31;
+export const E_LOOP = 32;
 export const E_NAMETOOLONG = 37;
 export const E_NOENT = 44;
 export const E_NOSYS = 52;
@@ -31,6 +30,9 @@ export const OFLAGS_CREAT = 1 << 0;
 export const OFLAGS_DIRECTORY = 1 << 1;
 export const OFLAGS_EXCL = 1 << 2;
 export const OFLAGS_TRUNC = 1 << 3;
+
+// lookupflags (preview1)
+export const LOOKUPFLAGS_SYMLINK_FOLLOW = 1 << 0;
 
 // fdflags (preview1, fs_flags in fdstat)
 export const FDFLAGS_APPEND = 1 << 0;
@@ -104,6 +106,18 @@ export const WHENCE_END = 2;
 export const FILETYPE_UNKNOWN = 0;
 export const FILETYPE_DIRECTORY = 3;
 export const FILETYPE_REGULAR_FILE = 4;
+export const FILETYPE_SYMBOLIC_LINK = 7;
+
+/** preview1 filetype of a stat or dirent shape. */
+export function filetypeOf(entry: {
+  readonly isFile: boolean;
+  readonly isDirectory: boolean;
+  readonly isSymbolicLink?: boolean;
+}): number {
+  if (entry.isSymbolicLink === true) return FILETYPE_SYMBOLIC_LINK;
+  if (entry.isDirectory) return FILETYPE_DIRECTORY;
+  return entry.isFile ? FILETYPE_REGULAR_FILE : FILETYPE_UNKNOWN;
+}
 
 export interface FileDescriptor {
   type: 'stdin' | 'stdout' | 'stderr' | 'file' | 'dir';
@@ -219,15 +233,11 @@ export function errToWasiErrno(err: unknown): number {
         return E_INVAL;
       case 'ENOTEMPTY':
         return E_NOTEMPTY;
+      case 'ELOOP':
+        return E_LOOP;
     }
   }
   return E_INVAL;
-}
-
-/** Read a NUL-free UTF-8 path from guest memory, resolved against `basePath`. */
-export function resolveRel(ctx: WasiCtx, basePath: string, ptr: number, len: number): string {
-  const relative = dec.decode(ctx.bytes().subarray(ptr, ptr + len));
-  return normalizePath(joinPath(basePath, relative));
 }
 
 /**

@@ -28,6 +28,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0429 | Preserve subtree failure scope and native reader lifetimes |
 | 0476 | OPFS admission and structured storage startup failures |
 | 0576 | FsSync positional read and write by range |
+| 0596 | Symbolic links and permission bits in the VFS |
 
 ### kernel
 
@@ -515,6 +516,11 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0153 «`O_NOFOLLOW` inert» | 0596 / note 2026-12-09 (§Corrections) | a link as the final name is `ELOOP` |
+| 0167 fs adapter «no exec-bit, no symlink, mode always `100644`» | 0596 / note 2026-12-09 (§Corrections) | `100755`/`120000` staged and checked out; mode-only change unseen by status/diff |
+| 0568 «rifty's FS has no links» | 0596 / note 2026-12-09 (§Corrections) | links and modes exist; snapshot v2 carries them |
+| 0050 D1–D3 (`lstat ≡ stat`, `realpath` = normalise, no links) | 0596 / note 2026-12-09 (§Corrections) | the VFS has links; D4 (`readdir` options) stays |
+| 0567 §1 format v1 | 0596 / note 2026-12-09 (§Corrections) | v2 carries modes and links; v1 still read (files 0o644, dirs 0o755) |
 | 0469 §Decision «verified — Firefox: … lanes run by manual dispatch» | note 2026-12-08 (§Corrections) | the lane is not run (user); the tier rests on the 2026-09-27 reading, no-COI 109/110 |
 | 0585 Consequences «Not seen: … runner-level `retries`» | note 2026-12-08 (§Corrections) | `check:test-oracles` refuses runner retries other than 0 (PR #672) |
 | 0586 §Nightly «gate's retries … `--retries=0`» | note 2026-12-08 (§Corrections) | gate and nightly Playwright lanes run retries 0; hosted flag removed (PR #672) |

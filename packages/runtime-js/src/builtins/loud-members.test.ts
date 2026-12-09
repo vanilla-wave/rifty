@@ -45,13 +45,14 @@ describe('browser-unsuppliable Node members are named loud throws', () => {
     expectNamedThrow(() => statfsSync('/tmp'), 'fs.statfsSync');
   });
 
-  it('fs link members throw NotImplementedError: the VFS has no links (ADR-0050, ADR-0568)', async () => {
+  // Symbolic links are real (parity: fs/symlink-basic); hard links stay a named gap.
+  it('fs hard-link members throw NotImplementedError (ADR-0596, ADR-0568)', async () => {
     const fs = loadBuiltin('node:fs') as Record<string, unknown> & {
       promises: Record<string, unknown>;
     };
-    for (const name of ['symlinkSync', 'linkSync', 'symlink', 'link'])
+    for (const name of ['linkSync', 'link'])
       expectNamedThrow(() => member(fs, name)('a', 'b'), `fs.${name}`);
-    for (const name of ['symlink', 'link'])
+    for (const name of ['link'])
       await expect(member(fs.promises, name)('a', 'b')).rejects.toMatchObject({
         name: 'NotImplementedError',
         feature: `fs.${name}`,

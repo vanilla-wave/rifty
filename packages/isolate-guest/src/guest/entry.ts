@@ -55,6 +55,7 @@ import {
   MemoryFsSync,
   installMemoryFs,
   setSyncMirror,
+  syncStore,
 } from '@riftydev/vfs/internal';
 import { GUEST_DIRS, NATURAL_EXIT, UNCOPYABLE_REJECTION } from '../contract.ts';
 import { FsSnapshotError, type SnapshotOptions, restoreFs, snapshotFs } from '../snapshot.ts';
@@ -101,7 +102,8 @@ declareNoEsmLoader(esmGap);
 const CWD = '/workspace';
 // The realm's FS exists from load, so a restore before `run` is the tree `run` sees (ADR-0567 §6).
 installMemoryFs();
-const guestFs = syncMirror() as MemoryFsSync;
+// The store under the realm's link view: a snapshot keeps a link as a link (ADR-0596).
+const guestFs = syncStore() as MemoryFsSync;
 for (const dir of GUEST_DIRS) guestFs.mkdirSync(dir, { recursive: true });
 /** The realm's FS once a layered state replaced it (`restoreLayered`). */
 let layeredFs: LayeredFsSync | undefined;

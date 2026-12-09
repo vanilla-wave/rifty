@@ -61,6 +61,9 @@ function fakeFs(
       if (!b) throw new Error(`ENOENT ${path}`);
       return b;
     },
+    readlinkSync: (path) => {
+      throw new Error(`EINVAL ${path}`);
+    },
   };
   return { fs };
 }

@@ -410,7 +410,8 @@ describe('a sandbox over a template equals one holding the same files', () => {
     expect(fits[0]).toBe(fits[1]);
     expect(await over.exec('none.cjs')).toMatchObject({ exitCode: 1 });
     // To the byte: the cap less what is there already (a path of 12, at depth 2).
-    const least = 37 + 8 + 2 * 12 + 384 + 8 * 12 + 80 * 2;
+    // A file record: kind, path length, times (37), mode (2), size (8), path units.
+    const least = 37 + 2 + 8 + 2 * 12 + 384 + 8 * 12 + 80 * 2;
     expect(fits[0]).toBe(MAX - emptyBudget() - least);
   }, 60_000);
 
@@ -468,8 +469,8 @@ for (let i = 0; i < 80; i++) fs.copyFileSync('/node_modules/${name}', '/tmp/' + 
     } finally {
       for (const [m, f] of own) proto[m] = f as (...args: unknown[]) => unknown;
     }
-    // Per tar entry: the guest dirs and the mount made, each entry made and its times restored.
-    const per = { mkdirSync: 5, writeFileSync: 1, restoreStatSync: 2 };
+    // Per tar entry: the guest dirs and the mount made, each entry made, its mode and times restored.
+    const per = { mkdirSync: 5, writeFileSync: 1, chmodSync: 2, restoreStatSync: 2 };
     expect(seen).toEqual({ 3000: per, 12000: per });
   }, 120_000);
 
@@ -490,5 +491,72 @@ for (let i = 0; i < 80; i++) fs.copyFileSync('/node_modules/${name}', '/tmp/' + 
       seen.push(`${m.exitCode} ${m.stderr} ${await tree(sb)}`);
     }
     expect(seen.slice(0, 2)).toEqual(seen.slice(2));
+  }, 60_000);
+
+  it('links and modes a run makes carry to the next run and the host as without a template (ADR-0596)', async () => {
+    const [over, plain] = await pair();
+    const seen: string[] = [];
+    for (const sb of [over, plain]) {
+      await sb.writeFile(
+        '/workspace/make.cjs',
+        `const fs = require('fs');
+fs.mkdirSync('/node_modules/.bin');
+fs.symlinkSync('../a/index.js', '/node_modules/.bin/a');
+fs.chmodSync('/node_modules/a/index.js', 0o755);
+fs.symlinkSync('/node_modules/a', '/workspace/a');
+fs.symlinkSync('missing', '/workspace/dangling');`,
+      );
+      await sb.writeFile(
+        '/workspace/see.cjs',
+        `const fs = require('fs');
+console.log(require('/node_modules/.bin/a'), fs.readlinkSync('/workspace/a'),
+  (fs.statSync('/node_modules/.bin/a').mode & 0o7777).toString(8),
+  (fs.statSync('/node_modules/b/index.js').mode & 0o7777).toString(8), fs.readdirSync('/workspace/a/lib'));`,
+      );
+      const made = await sb.exec('make.cjs');
+      const r = await sb.exec('see.cjs');
+      seen.push(
+        JSON.stringify([
+          made,
+          r,
+          await tree(sb),
+          await sb.list('/workspace'),
+          Buffer.from(await sb.readFile('/workspace/a/lib/x.js')).toString(),
+        ]),
+      );
+    }
+    expect(seen[0]).toBe(seen[1]);
+    expect(JSON.parse(seen[0] as string)[1]).toMatchObject({
+      stdout: "a /node_modules/a 755 644 [ 'x.js' ]\n",
+      exitCode: 0,
+    });
+  }, 60_000);
+
+  it("a template's links and modes are the sandbox's: its .bin link runs, a mode is kept (ADR-0596)", async () => {
+    const template = await registerTemplate(
+      smallArtifact({ 'x/cli.js': "module.exports = 'cli';" }, 'linked', {
+        modes: { 'x/cli.js': 0o755, x: 0o750 },
+        links: { '.bin/x': '../x/cli.js' },
+      }),
+    );
+    const sb = await createSandbox({ template });
+    open.push(sb);
+    await sb.writeFile(
+      '/workspace/see.cjs',
+      `const fs = require('fs');
+console.log(require('/node_modules/.bin/x'), fs.readlinkSync('/node_modules/.bin/x'),
+  (fs.statSync('/node_modules/.bin/x').mode & 0o7777).toString(8),
+  (fs.statSync('/node_modules/x').mode & 0o7777).toString(8), fs.lstatSync('/node_modules/.bin/x').isSymbolicLink());`,
+    );
+    const expected = { stdout: 'cli ../x/cli.js 755 750 true\n', stderr: '', exitCode: 0 };
+    expect(await sb.exec('see.cjs')).toEqual(expected);
+    // Untouched by the run: still the template's, the next run sees the same.
+    expect(await sb.exec('see.cjs')).toEqual(expected);
+    expect(await sb.list('/node_modules/.bin')).toEqual([
+      { name: 'x', type: 'symlink', size: 11, target: '../x/cli.js' },
+    ]);
+    expect(Buffer.from(await sb.readFile('/node_modules/.bin/x')).toString()).toBe(
+      "module.exports = 'cli';",
+    );
   }, 60_000);
 });

@@ -7,7 +7,7 @@ import {
 import { makeGit, vfsToGitFs } from '@riftydev/git';
 import { getKernelDispatcher } from '@riftydev/kernel';
 import { syncMirror } from '@riftydev/vfs';
-import { setSyncMirror } from '@riftydev/vfs/internal';
+import { setSyncMirror, syncStore } from '@riftydev/vfs/internal';
 import {
   createStarterBaselineFinalizer,
   ensureStarterInitialCommit,
@@ -39,6 +39,7 @@ import { installNodeWorkerRuntimeConfig } from './node-worker-runtime-config.ts'
 import { createOwnerExecSyncRunner } from './owner-child-node-executor.ts';
 import { resolveOwnerGitCommitIdentity } from './owner-git-commit-identity.ts';
 import { createOwnerPackageState } from './owner-package-state.ts';
+import { followingOwnerAuthority } from './owner-vfs-authority-view.ts';
 import {
   type OwnerVfsAuthority,
   type OwnerVfsAuthorityComposition,
@@ -286,8 +287,9 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     ioReportTimeoutMs: config.deployment.ioReportTimeoutMs,
   });
   const storage = storageAuthority.snapshot;
+  // Over the store (ADR-0596): guest-facing views get links unresolved; this realm's view follows.
   const ownerComposition: OwnerVfsAuthorityComposition = createOwnerVfsAuthorityComposition(
-    syncMirror(),
+    syncStore(),
     { initialRoots: ['/', '/.rifty'] },
   );
   const { authority, appliedMutations, installStampClaims } = ownerComposition;
@@ -304,14 +306,14 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
   const ownerVfs = new SyncMirrorVfs();
   const starterInitialOids = new Map<string, string>();
   const amendGeneratedBaseline = createStarterBaselineFinalizer(
-    ownerVfs,
+    syncMirror(),
     starterInitialOids,
     async () => assertCleanDurability(await authority.flush()),
   );
   let projectOpenOperation: string | undefined;
   const packageState = createOwnerPackageState({
     vfs: ownerVfs,
-    fsSync: authority,
+    fsSync: followingOwnerAuthority(authority),
     installStampClaims,
     flush: () =>
       authority.flush({
@@ -534,11 +536,11 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
         try {
           await packageState.mutations.guardedMutation([], async () => {
             starterInitialOids.delete(projectRoot);
-            const initialOid = await ensureStarterInitialCommit(vfs, projectRoot);
+            const initialOid = await ensureStarterInitialCommit(syncMirror(), projectRoot);
             if (initialOid !== null) starterInitialOids.set(projectRoot, initialOid);
           });
           const git = makeGit({
-            fs: vfsToGitFs(vfs),
+            fs: vfsToGitFs(syncMirror()),
             dir: projectRoot,
             assertPortablePaths: (paths) => authority.assertPortablePaths(paths),
           });

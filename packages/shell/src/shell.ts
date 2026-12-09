@@ -10,6 +10,7 @@ import {
   normalizePath,
   syncMirror,
 } from '@riftydev/vfs';
+import { linkView } from '@riftydev/vfs/internal';
 import { builtinCommands } from './builtins.ts';
 import { CommandResolver } from './command-resolver.ts';
 import { suggestCommandName } from './command-suggestion.ts';
@@ -277,7 +278,8 @@ export class Shell {
     this._cwd = normalizePath(options.cwd ?? '/');
     this.env = { ...(options.env ?? {}) };
     this.execBin = options.execBin;
-    this.fileSystem = options.fileSystem;
+    // A namespace follows links (ADR-0596); an injected raw store would answer `ELINK`.
+    this.fileSystem = options.fileSystem && linkView(options.fileSystem);
     this.mutationGuard = options.mutationGuard;
     this.assertPortablePaths = options.assertPortablePaths;
     this.assertCommand = options.assertCommand;

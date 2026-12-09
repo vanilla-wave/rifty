@@ -1,30 +1,33 @@
 ---
 area: vfs
 status: draft
-title: git VFS fidelity: executable bit, symlinks, attributes
+title: "git fidelity left after ADR-0596: mode-only changes, other tree modes, attributes"
 created: 2026-06-23
-why: Git object/tree SHA fidelity for real repositories depends on filesystem metadata and filters the current VFS/fs-adapter cannot represent.
-user_story: As a developer cloning or editing real packages in rifty, I want executable files, symlinks, and `.gitattributes` line/filter rules to preserve canonical git behavior.
-sources: [ADR-0050, ADR-0167, docs/public/compat/git.md, docs/backlog/shell/git-command-isomorphic.md]
-code: [packages/vfs/src, packages/git/src/fs-adapter.ts, packages/git/src/git.ts]
+why: Exec bit and symlinks now reach git (ADR-0596); a mode-only change is still invisible to status/diff, modes other than 100644/100755/120000 throw, and `.gitattributes` filters are absent
+sources: [ADR-0596, ADR-0167, docs/public/compat/git.md, docs/backlog/shell/git-command-isomorphic.md]
+code: [packages/git/src/fs-adapter.ts, packages/git/src/worktree-entry.ts, packages/git/src/git.ts, packages/shell/src/commands/git.ts]
 ---
 
-## Contract
+## Context
 
-Add the lower-layer fidelity needed before claiming full tree-SHA parity for broader real repos:
+Delivered (2026-12-09, ADR-0596): through a namespace `FsSync` view (`vfsToGitFs`, sync
+adapter) `add` records owner x → `100755`, a link → `120000` (blob = target); checkout,
+`restore`, `reset --hard` write links and the x bit (`worktree-entry.ts`); a worktree link is
+a leaf; tree SHA-1s match git 2.43 (`packages/git/tests/modes-links.test.ts`).
 
-- Executable bit: represent and persist `100755` vs `100644`; expose through the git fs adapter and preserve in tree writes/reads.
-- Symlinks: represent symbolic links in VFS, expose `lstat`/`readlink`/`symlink`, and write/read git tree mode `120000`.
-- Attributes/filters: implement the subset required for line-ending normalization (`text`, `eol`) and loudly reject unsupported clean/smudge filters until real filter execution exists.
+Left:
 
-## Non-Negotiables
+- Mode-only change (`100644`↔`100755`) is not reported:
+  `status` rides isomorphic-git 1.38.5 `statusMatrix`, which compares oids only; `diff` emits
+  no `old mode`/`new mode` lines. Compat git.md ⚠️.
+- `writeWorktreeEntry`: any other mode (e.g. `160000` gitlink) →
+  `NotImplementedError('git.worktree.mode')`.
+- A plain async `Vfs` given to `vfsToGitFs` keeps the pre-ADR-0596 caveats (`100644`, no
+  links, `symlink` `EPERM`); prod callers found pass an `FsSync` (shell `_sync-vfs.ts`,
+  Workbench owner).
+- `.gitattributes` (`text`, `eol`, clean/smudge): absent (compat git.md ❌) — apply the subset
+  or reject loudly; parity against real git tree SHA for CRLF-normalized files.
 
-- No mode lies: a file with unknown executable/symlink state must not be committed as if fidelity were known.
-- No silent CRLF normalization gaps: `.gitattributes` rules either apply or throw a directed ceiling.
-- No browser-only shortcuts that break canonical git object IDs.
+## Challenge
 
-## Acceptance
-
-- Parity tests against real git for tree SHA with executable files, symlinks, and CRLF-normalized files.
-- VFS conformance tests for metadata persistence across Memory VFS and OPFS-backed variants where applicable.
-- Compat matrix rows move from ❌ to ✅/⚠️ only with concrete parity evidence.
+challenge: 2026-12-09 — finding capture; no premise critic (README §Challenge)

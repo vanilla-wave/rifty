@@ -14,6 +14,7 @@ import { walk } from './_walk.ts';
 
 interface Opts {
   recursive: boolean; // -r / -R
+  dereference: boolean; // -R: follow every link (-r follows only command-line ones)
   lineNo: boolean; // -n
   ignoreCase: boolean; // -i
   invert: boolean; // -v
@@ -26,6 +27,7 @@ interface Opts {
 function parse(args: string[]): { opts: Opts; pattern: string | undefined; files: string[] } {
   const opts: Opts = {
     recursive: false,
+    dereference: false,
     lineNo: false,
     ignoreCase: false,
     invert: false,
@@ -49,8 +51,11 @@ function parse(args: string[]): { opts: Opts; pattern: string | undefined; files
     for (const ch of arg.slice(1)) {
       switch (ch) {
         case 'r':
+          opts.recursive = true;
+          break;
         case 'R':
           opts.recursive = true;
+          opts.dereference = true;
           break;
         case 'n':
           opts.lineNo = true;
@@ -90,6 +95,8 @@ function parse(args: string[]): { opts: Opts; pattern: string | undefined; files
 interface Target {
   read: string;
   show: string;
+  /** `-R`: a directory link back into its own branch — a warning, not read. */
+  loop?: true;
 }
 
 /**
@@ -196,9 +203,14 @@ export const grep: ShellCommand = async (args, ctx) => {
         const fs = commandFileSystem(ctx);
         // A file arg (not a dir) is grepped directly; only dirs are walked.
         if (fs.statSync(resolved).isDirectory) {
-          for (const entry of walk(resolved, {}, fs)) {
+          // GNU grep 3.11: -r skips links met in the tree; -R follows them.
+          for (const entry of walk(resolved, { follow: opts.dereference }, fs)) {
+            if (entry.isSymbolicLink && !opts.dereference) continue;
             const rel = entry.path.slice(resolved.length).replace(/^\/+/, '');
-            targets.push({ read: entry.path, show: joinAsGiven(root, rel) });
+            const show = joinAsGiven(root, rel);
+            targets.push(
+              entry.loop ? { read: entry.path, show, loop: true } : { read: entry.path, show },
+            );
           }
         } else {
           targets.push({ read: resolved, show: root });
@@ -226,6 +238,10 @@ export const grep: ShellCommand = async (args, ctx) => {
 
   let anyMatch = false;
   for (const t of targets) {
+    if (t.loop) {
+      ctx.stderr.write(`grep: ${t.show}: warning: recursive directory loop\n`);
+      continue;
+    }
     try {
       const { count, lines } = grepFile(t, re, opts, showName, ctx);
       if (count > 0) anyMatch = true;

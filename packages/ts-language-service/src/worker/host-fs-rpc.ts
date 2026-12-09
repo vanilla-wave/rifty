@@ -25,6 +25,7 @@
 
 import { type SyncBinaryCall, type SyncCall, SyncRpcFsSync } from '@riftydev/runtime-js';
 import type { FsSync } from '@riftydev/vfs';
+import { linkView } from '@riftydev/vfs/internal';
 
 export type { SyncBinaryCall, SyncCall } from '@riftydev/runtime-js';
 
@@ -34,8 +35,9 @@ export type { SyncBinaryCall, SyncCall } from '@riftydev/runtime-js';
  * slices keyed by offset and reassemble them; `statSyncOrNull` returns `null`
  * on a genuine miss; `readdirSync`/`existsSync` map 1:1. Delegates to the
  * parity-tested {@link SyncRpcFsSync} so there is ONE implementation of the
- * `fs.*` contract, not two.
+ * `fs.*` contract, not two. The owner's store hands links back unresolved; this
+ * view follows them in the project's namespace (ADR-0596).
  */
 export function createRpcFsSync(call: SyncCall, callBinary: SyncBinaryCall): FsSync {
-  return new SyncRpcFsSync(call, callBinary);
+  return linkView(new SyncRpcFsSync(call, callBinary));
 }

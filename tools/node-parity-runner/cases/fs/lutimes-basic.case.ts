@@ -1,6 +1,6 @@
 import type { ParityCase } from '../../src/types.ts';
 
-/** `fs.lutimesSync` — identical to utimes under the no-symlink VFS (ADR-0050). */
+/** `fs.lutimesSync` on a regular file — as utimes (a link's own times: cases/fs/symlink-walks). */
 const c: ParityCase = {
   code: `
     const fs = require('node:fs');

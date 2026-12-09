@@ -137,11 +137,12 @@ describe('the reader decodes nothing it has not counted (a guest authors these b
   };
   const blobOf = (path: number, size: number, body: number): Uint8Array => {
     const out = new Uint8Array(body);
-    out.set(EMPTY_BLOB.subarray(0, 13 + 39));
+    // Header 13 B, root record 41 B (v2: its mode); then a file: kind, path length, path, times, mode, size.
+    out.set(EMPTY_BLOB.subarray(0, 13 + 41));
     const view = new DataView(out.buffer);
-    out[52] = 2;
-    view.setUint32(53, path, true);
-    if (57 + 2 * path + 40 <= body) view.setFloat64(57 + 2 * path + 32, size, true);
+    out[54] = 2;
+    view.setUint32(55, path, true);
+    if (59 + 2 * path + 42 <= body) view.setFloat64(59 + 2 * path + 34, size, true);
     return out;
   };
   const fields: [string, () => Uint8Array][] = [
@@ -414,8 +415,8 @@ describe('the layered state reader (ADR-0572 §5)', () => {
     const huge = { byteLength: 2 ** 45 } as unknown as Uint8Array;
     const fake = {
       describe(visit: (n: DescribedNode, depth: number) => void) {
-        visit({ kind: 'dir', path: '/', times: TIMES }, 0);
-        visit({ kind: 'file', path: '/x', times: TIMES, bytes: huge }, 1);
+        visit({ kind: 'dir', path: '/', times: TIMES, mode: 0o755 }, 0);
+        visit({ kind: 'file', path: '/x', times: TIMES, mode: 0o644, bytes: huge }, 1);
       },
     };
     expect(() => writeLayeredState(fake, { maxBytes: Number.MAX_SAFE_INTEGER })).toThrow(
@@ -458,5 +459,99 @@ describe('the layered state reader (ADR-0572 §5)', () => {
     expect(fs.readdirSync('/node_modules/a').map((d) => d.name)).toEqual(['index.js']);
     // /node_modules and /node_modules/a were let go; `/` and /workspace hold a change.
     expect(asked).toBe(2);
+  });
+});
+
+describe('modes and links in the pack and the state (ADR-0596)', () => {
+  const LINKED = templateIndex(
+    packTemplate([
+      { path: '/', dir: true, times: TIMES },
+      { path: '/node_modules', dir: true, times: TIMES },
+      { path: '/node_modules/.bin', dir: true, times: TIMES, mode: 0o700 },
+      { path: '/node_modules/.bin/x', dir: false, link: '../x/cli.js', times: TIMES },
+      { path: '/node_modules/x', dir: true, times: TIMES },
+      {
+        path: '/node_modules/x/cli.js',
+        dir: false,
+        bytes: enc.encode('cli'),
+        times: TIMES,
+        mode: 0o755,
+      },
+      { path: '/workspace', dir: true, times: TIMES },
+    ]),
+  );
+  /** The tree as a store lists it, links not followed. */
+  const listing = (fs: LayeredFsSync | MemoryFsSync) => {
+    const out: unknown[] = [];
+    const walk = (p: string): void => {
+      const s = fs.lstatSync(p);
+      out.push([p, s.mode, s.isSymbolicLink ? fs.readlinkSync(p) : null]);
+      if (s.isDirectory)
+        for (const d of fs.readdirSync(p)) walk(p === '/' ? `/${d.name}` : `${p}/${d.name}`);
+    };
+    walk('/');
+    return out;
+  };
+
+  it('the pack carries each mode and each link', () => {
+    expect(LINKED.get('/node_modules/.bin/x')).toMatchObject({
+      dir: false,
+      link: '../x/cli.js',
+      mode: 0o777,
+    });
+    expect(LINKED.get('/node_modules/x/cli.js')?.mode).toBe(0o755);
+    expect(LINKED.get('/node_modules/.bin')?.mode).toBe(0o700);
+    // A create's mode where the entry names none.
+    expect(LINKED.get('/workspace')?.mode).toBe(0o755);
+    const fs = new LayeredFsSync(LINKED);
+    expect(fs.lstatSync('/node_modules/.bin/x').isSymbolicLink).toBe(true);
+    expect(fs.readlinkSync('/node_modules/.bin/x')).toBe('../x/cli.js');
+  });
+
+  it('a state round-trips links and modes, untouched template ones by row, the rest explicit', () => {
+    const fs = new LayeredFsSync(LINKED);
+    fs.symlinkSync('/node_modules/.bin/x', '/workspace/run');
+    fs.symlinkSync('nowhere', '/workspace/dangling');
+    fs.writeFileSync('/workspace/w.sh', enc.encode('w'), 0o750);
+    fs.mkdirSync('/workspace/private', { mode: 0o700 });
+    const bytes = writeLayeredState(fs, BIG);
+    const { rows } = readLayeredState(CLASSES, LINKED, bytes, BIG);
+    expect(rows.map((r) => [r.kind, r.path])).toEqual([['lazy', '/node_modules']]);
+    const back = decodeLayeredState(CLASSES, LINKED, bytes, BIG);
+    expect(listing(back)).toEqual(listing(fs));
+    expect(writeLayeredState(back, BIG)).toEqual(bytes);
+    // A chmod of a template file makes it explicit, its mode kept.
+    back.chmodSync('/node_modules/x/cli.js', 0o700);
+    const again = decodeLayeredState(CLASSES, LINKED, writeLayeredState(back, BIG), BIG);
+    expect(again.statSync('/node_modules/x/cli.js').mode).toBe(0o700);
+    expect(listing(again)).toEqual(listing(back));
+  });
+
+  it('counts a link as the plain tree does: the budget of the same tree without a template', () => {
+    const fs = new LayeredFsSync(LINKED);
+    fs.symlinkSync('t'.repeat(500), '/workspace/l');
+    const plain = new MemoryFsSync();
+    for (const d of ['/node_modules', '/node_modules/.bin', '/node_modules/x', '/workspace'])
+      plain.mkdirSync(d, {});
+    plain.symlinkSync('../x/cli.js', '/node_modules/.bin/x');
+    plain.writeFileSync('/node_modules/x/cli.js', enc.encode('cli'));
+    plain.symlinkSync('t'.repeat(500), '/workspace/l');
+    expect(layeredStateBudget(fs, LINKED)).toBe(snapshotBudget(plain));
+  });
+
+  it('refuses a row naming a template link, and a state of another version', () => {
+    const fs = new LayeredFsSync(LINKED);
+    fs.writeFileSync('/workspace/w.js', enc.encode('w'));
+    const bytes = writeLayeredState(fs, BIG);
+    const blob = new DataView(bytes.buffer).getUint32(12, true);
+    const linkRow = rawState(
+      bytes.subarray(16, 16 + blob),
+      1,
+      rawRows([[2, '/workspace/x', '/node_modules/.bin/x']]),
+    );
+    expect(refused(linkRow, BIG, LINKED)).toBe('ERR_FS_SNAPSHOT_CORRUPT');
+    const v1 = bytes.slice();
+    new DataView(v1.buffer).setUint32(8, 1, true);
+    expect(refused(v1, BIG, LINKED)).toBe('ERR_FS_SNAPSHOT_VERSION');
   });
 });

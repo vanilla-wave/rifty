@@ -47,7 +47,12 @@ export interface TemplateIndex {
 }
 /** One item of the state: an explicit node, or a row naming the template entry it is. */
 export type DescribedNode =
-  | { readonly kind: 'dir'; readonly path: string; readonly times: EntryTimes; readonly mode: number }
+  | {
+      readonly kind: 'dir';
+      readonly path: string;
+      readonly times: EntryTimes;
+      readonly mode: number;
+    }
   | {
       readonly kind: 'file';
       readonly path: string;
@@ -55,7 +60,12 @@ export type DescribedNode =
       readonly mode: number;
       readonly bytes: Uint8Array;
     }
-  | { readonly kind: 'link'; readonly path: string; readonly times: EntryTimes; readonly target: string }
+  | {
+      readonly kind: 'link';
+      readonly path: string;
+      readonly times: EntryTimes;
+      readonly target: string;
+    }
   | LayerRow;
 /** A node untouched from its origin: `lazy` a template directory, `ref` a template file. */
 export interface LayerRow {

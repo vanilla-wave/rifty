@@ -9,6 +9,7 @@ import type { InstallStampClaimIo } from '../glue/install-stamp-authority.ts';
 import { installStampPath, installTreeDir } from '../glue/install-stamp.ts';
 import {
   InstallClaimGuard,
+  applyCopyEntry,
   canonicalClaimGuardPath,
   reservedInstallClaimError,
 } from './install-claim-guard.ts';
@@ -19,7 +20,10 @@ export interface InstallClaimFs extends FsSync {
   fence(): Promise<void>;
 }
 
-/** Construction-only capability; guest FsSync never receives raw claim writes. */
+/**
+ * Construction-only capability; guest FsSync never receives raw claim writes. Over the realm's
+ * store (ADR-0596): links pass through unfollowed, so the realm's view checks each followed path.
+ */
 export function createInstallClaimFs(raw: FsSync): {
   readonly fs: InstallClaimFs;
   readonly claims: InstallStampClaimIo;
@@ -50,8 +54,20 @@ export function createInstallClaimFs(raw: FsSync): {
     readdirSync: raw.readdirSync.bind(raw),
     statSync: raw.statSync.bind(raw),
     statSyncOrNull: raw.statSyncOrNull.bind(raw),
-    writeFileSync(path, data) {
-      raw.writeFileSync(guardedPath(path), data);
+    lstatSync: raw.lstatSync.bind(raw),
+    readlinkSync: raw.readlinkSync.bind(raw),
+    realpathSync: raw.realpathSync.bind(raw),
+    writeFileSync(path, data, mode) {
+      raw.writeFileSync(guardedPath(path), data, mode);
+    },
+    symlinkSync(target, path) {
+      raw.symlinkSync(target, guardedPath(path));
+    },
+    chmodSync(path, mode) {
+      raw.chmodSync(guardedPath(path), mode);
+    },
+    lutimesSync(path, atime, mtime) {
+      raw.lutimesSync(guardedPath(path), atime, mtime);
     },
     mkdirSync(path, options) {
       raw.mkdirSync(guardedPath(path), options);
@@ -71,18 +87,19 @@ export function createInstallClaimFs(raw: FsSync): {
     cpSync(source, target, options = {}) {
       const from = guardedPath(source);
       const to = guardedPath(target);
-      if (raw.statSync(from).isFile) {
-        fs.copyFileSync(from, to);
+      const stat = raw.lstatSync(from);
+      if (!stat.isDirectory) {
+        applyCopyEntry(fs, {
+          source: from,
+          target: to,
+          kind: stat.isSymbolicLink ? 'link' : 'file',
+        });
         return;
       }
       if (!options.recursive) throw new VfsError('EISDIR', source);
       if (to === from || to.startsWith(`${from}/`) || from === '/')
         throw new VfsError('EINVAL', source);
-      const plan = guard.copyPlan(from, to);
-      for (const entry of plan) {
-        if (entry.kind === 'dir') fs.mkdirSync(entry.target, { recursive: true });
-        else fs.copyFileSync(entry.source, entry.target);
-      }
+      for (const entry of guard.copyPlan(from, to)) applyCopyEntry(fs, entry);
     },
     renameSync(source, target) {
       const from = guardedPath(source);

@@ -21,6 +21,27 @@ import { fsError, withSyscall } from './fs-errors.ts';
 import { type FdRecord, fdTable, onFdFile } from './fs-fd.ts';
 import { fileBackedBlob } from './fs-file-backed-blob.ts';
 import { apply, inTurn, ioTurn, rejected } from './fs-io-turn.ts';
+import {
+  lstatImpl,
+  lstatSync,
+  realpathNative as nativeRealpath,
+  promiseSymlink,
+  readlinkSync,
+  realpathJs,
+  realpathSync,
+  setLinkTimes,
+  symlink,
+  symlinkSync,
+} from './fs-links.ts';
+import {
+  access,
+  accessSync,
+  chmod,
+  chmodSync,
+  fchmod,
+  fchmodSync,
+  modePromises,
+} from './fs-modes.ts';
 import { type PathLike, pathToString, resolvePath } from './fs-path.ts';
 import {
   type FdReadOptions,
@@ -36,22 +57,9 @@ import { Dirent, type StatOptions, Stats } from './fs-stats.ts';
 import { closeStdin, readStdin, readStdinSync, statStdin, writeStdio } from './fs-stdio.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { setTimes, utimesArgs } from './fs-times.ts';
-import {
-  lstatImpl,
-  lstatSync,
-  promiseSymlink,
-  readlinkSync,
-  realpathJs,
-  realpathNative as nativeRealpath,
-  realpathSync,
-  setLinkTimes,
-  symlink,
-  symlinkSync,
-} from './fs-links.ts';
-import { access, accessSync, chmod, chmodSync, fchmod, fchmodSync, modePromises } from './fs-modes.ts';
 import { link, linkSync, statfsSync } from './loud-members.ts';
-import { masked, parseFileMode } from './process-umask.ts';
 import { runNodeCallback } from './process-lifecycle-events.ts';
+import { masked, parseFileMode } from './process-umask.ts';
 import { bytesOf, copyBytes, isAnyArrayBuffer, isView, jsViewBytes } from './view-bytes.ts';
 const { Uint8Array } = globalThis; // as at load: a program replacing the global changes no write
 
@@ -95,6 +103,7 @@ interface ParsedOpenFlags {
   truncate: boolean;
   append: boolean;
   directory: boolean;
+  noFollow: boolean;
 }
 
 // ADR-0153: faithful Node Linux-ABI fs constants (real numeric values; gap lives at the
@@ -256,13 +265,10 @@ function parseOpenFlags(flags: OpenFlags): ParsedOpenFlags {
     constants.O_EXCL |
     constants.O_TRUNC |
     constants.O_APPEND |
-    constants.O_DIRECTORY;
+    constants.O_DIRECTORY |
+    constants.O_NOFOLLOW;
   const inert =
-    constants.O_NOCTTY |
-    constants.O_NONBLOCK |
-    constants.O_NOFOLLOW |
-    constants.O_DIRECT |
-    constants.O_NOATIME;
+    constants.O_NOCTTY | constants.O_NONBLOCK | constants.O_DIRECT | constants.O_NOATIME;
   const durability = constants.O_SYNC; // O_SYNC's bit pattern subsumes the O_DSYNC bit
   if ((numeric & ~(behavioral | inert | durability)) !== 0)
     throw fsError('EINVAL', undefined, 'open');
@@ -284,6 +290,7 @@ function parseOpenFlags(flags: OpenFlags): ParsedOpenFlags {
     truncate,
     append,
     directory: (numeric & constants.O_DIRECTORY) !== 0,
+    noFollow: (numeric & constants.O_NOFOLLOW) !== 0,
   };
 }
 
@@ -360,6 +367,9 @@ function openPreflight(
   // O_CREAT|O_EXCL: any entry at the name, a link (dangling too) included.
   if (parsed.create && parsed.exclusive && withSyscall('open', p, () => lstatOrNull(np)))
     throw fsError('EEXIST', ps, 'open');
+  // O_NOFOLLOW: a link as the final name, dangling too (ADR-0596).
+  if (parsed.noFollow && withSyscall('open', p, () => lstatOrNull(np))?.isSymbolicLink)
+    throw fsError('ELOOP', ps, 'open');
   const stat = withSyscall('open', p, () => statStrictOrNull(np));
   if (stat) {
     if (parsed.directory && !stat.isDirectory) throw fsError('ENOTDIR', ps, 'open');
@@ -577,7 +587,10 @@ function readdirSyncImpl(
         }
         // Node's recursive walk descends into a link to a directory.
         const child = `${absDir}/${d.name}`;
-        if (d.isDirectory || (d.isSymbolicLink && syncMirror().statSyncOrNull(child)?.isDirectory)) {
+        if (
+          d.isDirectory ||
+          (d.isSymbolicLink && syncMirror().statSyncOrNull(child)?.isDirectory)
+        ) {
           queue.push({
             absDir: `${absDir}/${d.name}`,
             relPrefix: childRel,
@@ -607,7 +620,9 @@ function readdirSyncImpl(
 export function mkdirSync(p: string, opts?: MkdirOptions | number | string): void {
   const o: MkdirOptions & { mode?: unknown } =
     typeof opts === 'object' && opts !== null ? opts : { mode: opts };
-  const mode = masked(parseFileMode(o.mode, typeof opts === 'object' ? 'options.mode' : 'mode', 0o777));
+  const mode = masked(
+    parseFileMode(o.mode, typeof opts === 'object' ? 'options.mode' : 'mode', 0o777),
+  );
   withSyscall('mkdir', p, () =>
     syncMirror().mkdirSync(resolvePath(p), { recursive: o.recursive ?? false, mode }),
   );

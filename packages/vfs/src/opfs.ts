@@ -11,7 +11,7 @@
  * (`ENOENT`, `EACCES`, `EDQUOT`, `EISDIR`, `ENOTDIR`, `EIO`) — ADR-0013.
  */
 
-import { VfsError, assertReadWindow } from './errors.ts';
+import { NotImplementedError, VfsError, assertReadWindow } from './errors.ts';
 import {
   type OpfsErrorContext,
   assertNotCrswapReserved,
@@ -322,6 +322,14 @@ export class OpfsVfs implements Vfs {
     const np = normalizeAbsolute(path);
     if (!(await this.exists(np))) throw new VfsError('ENOENT', np);
     this.times.set(np, { atime: atimeMs, mtime: mtimeMs });
+  }
+
+  /** Per-file layout: modes live in the paired sync surface (`OpfsFsSync.chmodSync`), ADR-0596. */
+  async chmod(path: string): Promise<void> {
+    throw new NotImplementedError(
+      'opfs.vfs.chmod',
+      `async per-file OPFS surface keeps no modes: ${path}`,
+    );
   }
 
   async openReadable(

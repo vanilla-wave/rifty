@@ -40,7 +40,7 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 | SSH (`ssh://`, `git@host:`) | ❌ | `NotImplementedError('git.transport.ssh')` — no raw TCP/SSH in the browser |
 | Native `git://` / dumb-HTTP | ❌ | `NotImplementedError('git.transport.git')` — smart-HTTP is the only in-browser transport |
 | Cross-origin smart-HTTP without a proxy | ❌ | `NotImplementedError('git.cors')` in the browser (same-origin ceiling) — set `RIFTY_GIT_CORS_PROXY`; GitHub/GitLab/Bitbucket send no CORS headers |
-| Executable bit (`100755`) & symlinks | ❌ | VFS has no exec-bit/symlink layer (ADR-0050/0167) → file mode fixed `100644`; tree-SHA diverges from canonical git for such repos — recorded, never silently wrong |
+| Executable bit (`100755`) & symlinks | ⚠️ | As git (ADR-0596): owner x → `100755`, a link → `120000` (blob = target), checkout/reset write links and 0o755, a worktree link is never descended; tree SHA-1s match git 2.43 (`packages/git/tests/modes-links.test.ts`). `status`/`diff` do not report a mode-only change — `backlog/vfs/git-vfs-fidelity-exec-symlink-attributes` |
 | CRLF / `.gitattributes` / clean-smudge filters | ❌ | No line-ending normalization — a known SHA-divergence source for repos that rely on it |
 | GPG commit signing | ❌ | Unsigned only — `user.signingkey`/`commit.gpgsign` not honored |
 | Push from a shallow clone | ❌ | Surfaced loud (isomorphic-git `GitPushError`), no silent retry |
@@ -65,5 +65,5 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 
 - git runs as pure JS (isomorphic-git) over the Memory VFS — local porcelain writes canonical git objects, so commit/tree/blob SHA-1s match real git exactly; the network is smart-HTTP only.
 - Browser same-origin ceiling: GitHub/GitLab/Bitbucket smart-HTTP endpoints send no CORS headers, so cross-origin clone/fetch/push need `RIFTY_GIT_CORS_PROXY` (D-004) or a CORS-enabled host; SSH and `git://` need raw TCP that the browser has not. All throw `NotImplementedError` — never a silent network failure.
-- The VFS has no exec-bit or symlink layer (ADR-0050/0167): file mode is fixed `100644`, so repos containing executable files or symlinks diverge in tree-SHA from canonical git. Recorded as a loud limitation, not a silent lie.
+- Executable files and symlinks are committed and checked out as git does (ADR-0596); a change of mode alone is not reported by `status`/`diff`.
 - Exotic plumbing (rebase, conflict-aware revert/apply, apply 3-way/index/mailbox modes, am patch-mailbox workflows, submodules, worktrees, sparse/partial clone, gc, reflog, bisect, blame, hooks, `.gitattributes`/CRLF filters, GPG signing) is out of the current subset and throws `NotImplementedError`.
