@@ -101,31 +101,37 @@ ${tdz
 }
 `;
   }
-  const kept = cases.filter((c) => !c.tdz);
   const index = new Map(cases.map((c, i) => [c, i]));
-  for (const kind of IMPORT_KINDS) {
-    for (let at = 0; at < kept.length; at += perChunk) {
-      const parts: string[] = [];
-      const imports = new Set([IMPORT_LINE[kind]]);
-      for (const c of kept.slice(at, at + perChunk)) {
-        if (c.extraImport) imports.add(importLine(kind, c.extraImport.local, c.extraImport.from));
-        const n = index.get(c) ?? -1;
-        const id = `${kind}${String(n).padStart(5, '0')}|${label(c)}`;
-        const code = c.code
-          .replaceAll("'ID", `'${id}`)
-          .replaceAll('`ID', `\`${id}`)
-          .replaceAll('_ID', `_${n}`);
-        parts.push(c.topLevel ? code : `try {\n${code}\n} catch (e) { err('${id}', e); }`);
+  const tlaChunks: string[] = [];
+  for (const [kept, list] of [
+    [cases.filter((c) => !c.tdz && !c.tla), chunks],
+    [cases.filter((c) => c.tla), tlaChunks],
+  ] as const)
+    for (const kind of IMPORT_KINDS) {
+      for (let at = 0; at < kept.length; at += perChunk) {
+        const parts: string[] = [];
+        const imports = new Set([IMPORT_LINE[kind]]);
+        for (const c of kept.slice(at, at + perChunk)) {
+          if (c.extraImport) imports.add(importLine(kind, c.extraImport.local, c.extraImport.from));
+          const n = index.get(c) ?? -1;
+          const id = `${kind}${String(n).padStart(5, '0')}|${label(c)}`;
+          const code = c.code
+            .replaceAll("'ID", `'${id}`)
+            .replaceAll('`ID', `\`${id}`)
+            .replaceAll('_ID', `_${n}`);
+          parts.push(c.topLevel ? code : `try {\n${code}\n} catch (e) { err('${id}', e); }`);
+        }
+        const name = `c-${kind}-${chunks.length + tlaChunks.length}.mjs`;
+        files[name] = `${[...imports].join('\n')}\n${header}${parts.join('\n')}\n`;
+        list.push(name);
       }
-      const name = `c-${kind}-${chunks.length}.mjs`;
-      files[name] = `${[...imports].join('\n')}\n${header}${parts.join('\n')}\n`;
-      chunks.push(name);
     }
-  }
   if (tdz.length > 0) chunks.push(...IMPORT_KINDS.map((kind) => `tdz-${kind}.mjs`));
-  const [first, ...rest] = chunks;
   // No top-level await in the entry: on main a module awaiting at top level holds every graph that
-  // shares a module with it (PR #732), which would stop the first `import()` here.
+  // shares a module with it (PR #732), which would stop the first `import()` here. `require(esm)`
+  // refuses a module with one (`ERR_REQUIRE_ASYNC_MODULE`): those chunks are `.mjs` only, last.
+  const first = chunks[0]?.startsWith('c-') ? chunks[0] : undefined;
+  const rest = [...chunks, ...tlaChunks].filter((name) => name !== first);
   const mjsEntry = `${(first && files[first]) ?? ''}
 ${JSON.stringify(rest)}
   .reduce((p, f) => p.then(() => import('./' + f).catch((e) => err(f, e))), Promise.resolve())

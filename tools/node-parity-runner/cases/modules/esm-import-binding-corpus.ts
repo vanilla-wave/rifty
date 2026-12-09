@@ -38,6 +38,8 @@ export interface CorpusCase {
   readonly topLevel?: true;
   /** Runs while the imported module is still evaluating (its bindings in TDZ): `corpusFiles`. */
   readonly tdz?: true;
+  /** Holds a top-level `await`: its own chunks, after the others, `.mjs` entry only. */
+  readonly tla?: true;
   /** One more import, in the import kind of its chunk: local name and module. */
   readonly extraImport?: { readonly local: string; readonly from: string };
 }
@@ -399,7 +401,9 @@ function asiCases(): CorpusCase[] {
 
 // Write × value: `V` is what is written (or the destructuring source). Only a single-name target
 // of `=`, a logical form or a default names an anonymous function/class; values are iterable for
-// array targets, and arrow tails hold rewritten writes to `x` (never called).
+// array targets. A value nests further writes in arrow tails (depth 2–3, never called: their
+// rewrites must stay valid text where their edits end at one offset). At top level, `await`
+// wraps a write or sits in its value (`esm-tla-sites.ts` markers beside these rewrites).
 const NAME_REC = `static { rec('ID.name', this.name); } static *[Symbol.iterator]() { yield 1; yield 2; yield 3; }`;
 const WRITE_VALUE_FORMS: Readonly<Record<string, string>> = {
   assign: 'x = V',
@@ -419,23 +423,54 @@ const WRITE_VALUES: Readonly<Record<string, string>> = {
   'anonymous-class': `class { ${NAME_REC} }`,
   'parenthesized-class': `(class { ${NAME_REC} })`,
   'named-class': `class N_ { ${NAME_REC} }`,
+  'class-own-name-method': `class { static name() {} ${NAME_REC} }`,
+  'class-own-name-getter': `class { static get name() { return 'G'; } ${NAME_REC} }`,
+  'class-own-name-field': `class { static name = 'F'; ${NAME_REC} }`,
   'anonymous-function': 'function () { return x; }',
+  'async-function': 'async function () {}',
+  'generator-function': 'function* () {}',
   'arrow-update-tail': '() => ++x',
   'arrow-compound-tail': `() => x += 'T'`,
   'arrow-logical-tail': `() => x ||= 'T'`,
   'async-arrow-await-tail': 'async () => x += await 1',
   'arrow-read-tail': '() => x',
 };
+const write = (form: string, v: string): string => (WRITE_VALUE_FORMS[form] ?? '').replace('V', v);
+const FORMS = Object.keys(WRITE_VALUE_FORMS);
 
 function writeValueCases(): CorpusCase[] {
   const out: CorpusCase[] = [];
-  for (const [form, write] of Object.entries(WRITE_VALUE_FORMS))
+  const add = (axes: Record<string, string>, w: string) =>
+    out.push({ family: 'write-value', axes, code: `rec('ID', (${w}, typeof x));` });
+  for (const form of FORMS)
+    for (const [value, v] of Object.entries(WRITE_VALUES)) {
+      add({ form, middle: 'none', inner: 'none', value }, write(form, v));
+      for (const inner of FORMS)
+        add({ form, middle: 'none', inner, value }, write(form, `() => ${write(inner, v)}`));
+    }
+  const fn = WRITE_VALUES['anonymous-function'] ?? '';
+  for (const form of FORMS)
+    for (const middle of FORMS)
+      for (const inner of FORMS)
+        add(
+          { form, middle, inner, value: 'anonymous-function' },
+          write(form, `() => ${write(middle, `() => ${write(inner, fn)}`)}`),
+        );
+  // Top level: the write is `await`'s operand, ends it, or holds an `await` in its value.
+  for (const form of FORMS) {
     for (const [value, v] of Object.entries(WRITE_VALUES))
-      out.push({
-        family: 'write-value',
-        axes: { form, value },
-        code: `rec('ID', (${write.replace('V', v)}, typeof x));`,
-      });
+      for (const [shape, code] of [
+        ['operand', `rec('ID', await (${write(form, v)}));`],
+        ['operand-tail', `rec('ID', await (0, ${write(form, v)}));`],
+      ] as const)
+        out.push({ family: 'write-value', axes: { form, shape, value }, code, tla: true });
+    out.push({
+      family: 'write-value',
+      axes: { form, shape: 'value-awaits', value: 'class-extends-await' },
+      code: `rec('ID', (${write(form, `class extends (await Object) { ${NAME_REC} }`)}, typeof x));`,
+      tla: true,
+    });
+  }
   return out;
 }
 
