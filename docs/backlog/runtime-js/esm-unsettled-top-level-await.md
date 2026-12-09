@@ -25,8 +25,10 @@ rifty:
   `packages/isolate-host/tests/esm-files-rows.ts` (four, owner this item).
 - isolate, false success (PR #664 review round 2): the entry awaits `setTimeout(r, 200).unref()` →
   the loader's hold keeps the loop, the unref'd timer fires, the rest runs and writes `out/after.txt`,
-  exit 0 (Node: warning, exit 13, no file). Pinned row. Same with a TLA a `'beforeExit'` listener would
-  settle: never emitted (process.md), ends at `timeoutMs`.
+  exit 0 (Node: warning, exit 13, no file): the program runs on and exits 0 where Node stops with 13.
+  Pinned row (it states today's guest outcome, so the lifecycle change turns it red). A TLA only a
+  `'beforeExit'` listener would settle ends at `timeoutMs` (`'beforeExit'` never emitted, process.md);
+  Node runs the listener and goes on.
 - COI Workbench (browser-unit, throwaway spec over `tests/browser-unit/fixtures.ts`, 2026-12-07): the
   entry shape's `node main.mjs` had not ended after 300 s — no bound; the shell waits until the user
   stops it. no-COI: same loader and drain by source, not measured.

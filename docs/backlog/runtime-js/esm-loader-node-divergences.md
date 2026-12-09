@@ -3,7 +3,7 @@ area: runtime-js
 status: draft
 title: The shared ES module loader resolves, shapes and reports several module forms unlike Node 24
 created: 2026-12-07
-why: with ES module files on in the isolate guest (`runtime-js/isolate-esm-files`) the loader's rows against live Node v24.16.0 show seven silent differences (a module loads or prints where Node throws or prints otherwise) and five loud ones (a throw where Node loads, or Node's error with another text)
+why: with ES module files on in the isolate guest (`runtime-js/isolate-esm-files`) the loader's rows against live Node v24.16.0 show silent differences (a module loads or prints where Node throws or prints otherwise) and loud ones (a throw where Node loads, or Node's error with another text)
 sources: [packages/isolate-host/tests/esm-files-rows.ts, packages/isolate-host/tests/require-esm.test.ts, docs/public/compat/modules.md]
 code: [packages/runtime-js/src/module-loader/resolver.ts, packages/runtime-js/src/module-loader/interop.ts, packages/runtime-js/src/module-loader/esm-job-preparation.ts, packages/runtime-js/src/module-loader/loader.ts]
 ---
@@ -30,14 +30,18 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
 - `import(new URL('./m.mjs?a', import.meta.url))` and `?b`: one shared instance, the query dropped
   (Node: two). The registry is keyed by file path (`ResolvedModule.id`), not by URL. A gap in the
   resolver (PR #664 review round 1) also threw for entry paths holding `#`/`?` and for
-  `import.meta.resolve` (round 2): reverted; the design is the manager's question.
+  `import.meta.resolve` (round 2): reverted.
+  Per-URL identity: `runtime-js/esm-per-url-module-identity`.
 - `import('./dep%20name.mjs')`: the file named `dep%20name.mjs` (Node decodes: `dep name.mjs`).
 - `require.extensions['.js']({}, file)` over an ES module file loads; Node `TypeError:
   module._compile is not a function` (`require-esm.test.ts` hook rows).
 
 Loud (throws where Node loads, or Node's error under another text):
 
-- `?query` / `#hash` in a relative specifier: `MODULE_NOT_FOUND`; Node: one instance per URL (3 instances).
+- `?query` / `#hash` in a relative import specifier (and `import.meta.resolve`): `MODULE_NOT_FOUND`;
+  Node: one instance per URL (3 instances) / the URL with its query. Silent when a file is literally so
+  named: `import('./a#b.js')` loads `a#b.js` (Node: `./a` + hash, `ERR_MODULE_NOT_FOUND`).
+  `runtime-js/esm-per-url-module-identity`.
 - self-reference by package name (`import('app')` inside `app` with `exports`): `MODULE_NOT_FOUND`;
   Node loads.
 - texts: `ERR_PACKAGE_PATH_NOT_EXPORTED` (quotes, no `imported from`), missing named export

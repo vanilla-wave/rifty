@@ -554,6 +554,65 @@ console.log(a, box.n)
       guest: { stdout: 'MODULE_NOT_FOUND\n', stderr: '', exitCode: 0 },
     },
   },
+  // `#` and `?` in a path are file name characters (a gap in the resolver once threw here).
+  {
+    name: 'an ES module entry whose path holds # (directory and file)',
+    files: {
+      'c#d/a#b.mjs': 'console.log(import.meta.url, import.meta.filename, import.meta.dirname);',
+    },
+    entry: 'c#d/a#b.mjs',
+    compare: 'all',
+  },
+  {
+    name: 'CommonJS entries whose path holds # or ?',
+    files: {
+      'a#b.js': `console.log('ok', __filename); require('./q?.js');`,
+      'q?.js': `console.log('ok', __filename, __dirname); import('./a#b.js').then(() => console.log('import'), (e) => console.log(e.code));`,
+    },
+    entry: 'a#b.js',
+    compare: 'all',
+    pin: {
+      owner: DIVERGENCE_OWNER,
+      node: {
+        stdout: 'ok /workspace/a#b.js\nok /workspace/q?.js /workspace\nERR_MODULE_NOT_FOUND\n',
+        stderr: '',
+        exitCode: 0,
+      },
+      // `import('./a#b.js')` from CommonJS loads the file `a#b.js` (Node: `#b.js` is a hash).
+      guest: {
+        stdout: 'ok /workspace/a#b.js\nok /workspace/q?.js /workspace\nimport\n',
+        stderr: '',
+        exitCode: 0,
+      },
+    },
+  },
+  {
+    name: 'import.meta.resolve with a query or hash',
+    files: {
+      'main.mjs': `try { console.log(import.meta.resolve('./m.mjs?x'), import.meta.resolve('./m.mjs#h')) } catch (e) { console.log(e.code) }`,
+      'm.mjs': '',
+    },
+    entry: 'main.mjs',
+    compare: 'all',
+    pin: {
+      owner: DIVERGENCE_OWNER,
+      node: {
+        stdout: 'file:///workspace/m.mjs?x file:///workspace/m.mjs#h\n',
+        stderr: '',
+        exitCode: 0,
+      },
+      guest: { stdout: 'MODULE_NOT_FOUND\n', stderr: '', exitCode: 0 },
+    },
+  },
+  {
+    name: 'a CommonJS module imported by two file: URLs with queries: one evaluation, as Node',
+    files: {
+      'main.mjs': `import { pathToFileURL } from 'node:url'; const u = pathToFileURL('./m.cjs').href; const a = await import(u + '?t=1'); const b = await import(u + '?t=2'); console.log(a.default === b.default, globalThis.n);`,
+      'm.cjs': 'globalThis.n = (globalThis.n || 0) + 1; module.exports = {};',
+    },
+    entry: 'main.mjs',
+    compare: 'all',
+  },
   {
     name: 'a JSON module namespace',
     files: {
