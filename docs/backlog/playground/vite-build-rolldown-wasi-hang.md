@@ -136,7 +136,7 @@ supported on this platform`, then `worker (tid = 45) sent an error! unreachable`
   `poll_oneoff` never called under either. Node with rifty's median put after each such call: 0 in 100;
   with the p99: 0 in 100; p99 + no-op yield: 0 in 100.
 - Open (the item stays for it): what makes rifty reach a park (about 1 in 45 CI builds; 0 in ~225 local
-  rifty builds) — a scheduling difference other WASI guests may meet. The gate meets it only in the two e2e rows above; a user who pins a binding ≤ 1.3.3 does, and so does every Vite 8 playground project saved before 2026-12-09 (it keeps 8.0.16 until Reset).
+  rifty builds) — a scheduling difference other WASI guests may meet. The gate no longer meets it (since 2026-12-09); a user who pins a binding ≤ 1.3.3 does, and so does every Vite 8 playground project saved before 2026-12-09 (it keeps 8.0.16 until Reset).
 
 Upstream: fixed in binding 1.3.4; a draft for the older lines lives outside the repo, not posted.
 

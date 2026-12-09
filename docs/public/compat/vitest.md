@@ -6,8 +6,8 @@ installed `.bin/vitest`, COI only; rows cite an end-to-end fixture whose expecte
 exit codes come from the same project on Node v24.16.0 / npm 11.17.0 (re-recorded on 8.4.1
 2026-12-09). Until 2026-12-09 the claim was vitest 4.1.11 on Vite 8.0.16 (see "Other versions").
 
-**Manifest precondition.** Pin Vite with `"overrides": {"vite": "8.4.1"}` (npm spelling; the
-`"vite@<version>"` form also works) or install from an npm-authored `package-lock.json` that records
+**Manifest precondition.** Pin Vite with `"overrides": {"vite": "8.4.1"}` (npm spelling; the rifty
+`"vite@<version>"` spelling is proven only at 8.0.16, nightly) or install from an npm-authored `package-lock.json` that records
 `node_modules/vite` at 8.4.1. Vite 8.4.1's `lightningcss ^1.33.0` installs through the lightningcss
 range twin (`lightningcss-wasm`, `lightningcss.md`), which only COI admits: without COI `npm install`
 is refused (`Not implemented: lightningcss.version`). `devDependencies: {"vitest": "4.1.11"}` alone
@@ -39,7 +39,7 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 | Browser mode (`@vitest/browser-playwright`) | ❌ | `Not implemented: node:https.Agent` when Playwright loads and constructs its `https.Agent` subclass (an `http.Agent` subclass throws `node:http.Agent`, ADR-0464); no browser is launched from inside the browser |
 | `--pool=vmThreads` / `--pool=vmForks` | ❌ | `Not implemented: worker_threads.Worker.execArgv` / `child_process.fork.execArgv` naming the pools' `--experimental-vm-modules` startup flag (ADR-0449; `vm.SourceTextModule` is absent). As on Node when a pool worker fails to start, vitest waits its 10 s teardown timeout; rifty then also prints `close timed out after 10000ms` and `… prevents Vite server from exiting` before exit 1 — `backlog/runtime-js/vitest-pool-start-ceiling-teardown-timeout` |
 | Watch mode (`vitest` without `run`, `--watch`) | ⚠️ | Not claimed. Shell children get a non-TTY stdin, so bare `vitest` runs once, as Node does with piped stdin (tested on the passing project: `vitest run`'s lines, exit 0); `vitest --watch` is untested and has no named ceiling on its path |
-| Other Vite / vitest versions | ⚠️ | Not claimed. Vite 8.0.16 was the claimed pin until 2026-12-09 (every row above proven there); it is no longer in the gate, and its rolldown WASI binding (1.0.3) carries the declared rare build panic (`vite-command.md`, "rolldown WASI binding ≤ 1.3.3"). Vite releases requiring `lightningcss ^1.33.0` (8.2.0 and later) install in COI and fail `npm install` without COI with `Not implemented: lightningcss.version`; other Vite 7.x/8.x and vitest other than 4.1.11 are untested, install included |
+| Other Vite / vitest versions | ⚠️ | Not claimed. Vite 8.0.16 was the claimed pin until 2026-12-09 (every row above proven there); it is no longer in the gate, and its rolldown WASI binding (1.0.3) carries the declared rare build panic (`vite-command.md`, "rolldown WASI binding ≤ 1.3.3"). Vite releases requiring `lightningcss ^1.33.0` (8.2.0 and later) install in COI and fail `npm install` without COI with `Not implemented: lightningcss.version`; other Vite 7.x / 8.0.x / 8.1.x and vitest other than 4.1.11 are untested, install included |
 
 ## Test Sources
 
