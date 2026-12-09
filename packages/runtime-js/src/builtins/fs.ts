@@ -580,7 +580,7 @@ const op = {
     r.encode(native ? nativeRealpath(r.path) : realpathJs(r.path)),
   cp: (r: ReturnType<typeof at.cp>) => () => copyPaths(r.src, r.dest, r.options as CpOptions, true),
   utimes: (r: ReturnType<typeof at.utimes>) => () =>
-    withSyscall('utime', r.path, () => setTimes(resolvePath(r.path), r.times)),
+    withSyscall('utime', r.path, () => setTimes(followedPath(r.path), r.times)),
 };
 
 export const promises = {
