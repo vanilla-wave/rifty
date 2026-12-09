@@ -5,6 +5,7 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
+import { invalidArgTypeMessage } from '../internal/node-received.ts';
 import {
   URLConstructor,
   fileURLFromResolvedPath,
@@ -18,6 +19,10 @@ import { legacy } from './url-legacy/bindings.ts';
 const URLSearchParamsConstructor = globalThis.URLSearchParams;
 
 export function pathToFileURL(p: string): URL {
+  if (typeof p !== 'string')
+    throw Object.assign(new TypeError(invalidArgTypeMessage('path', 'string', p)), {
+      code: 'ERR_INVALID_ARG_TYPE',
+    });
   let resolved = resolvePath(p);
   if (p.length > 0 && p[p.length - 1] === '/' && resolved[resolved.length - 1] !== '/') {
     resolved += '/';

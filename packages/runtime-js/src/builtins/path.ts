@@ -3,6 +3,7 @@
  * `@riftydev/vfs/path`, plus the methods specific to the Node API.
  */
 import { normalizePath, isAbsolute as vfsIsAbsolute } from '@riftydev/vfs';
+import { invalidArgTypeMessage } from '../internal/node-received.ts';
 import { getProcessCwd } from './process.ts';
 
 export interface ParsedPath {
@@ -13,10 +14,21 @@ export interface ParsedPath {
   name: string;
 }
 
+/** Node's `validateString`/`validateObject` (`ERR_INVALID_ARG_TYPE`). */
+function argType(name: string, expected: string, value: unknown): TypeError {
+  return Object.assign(new TypeError(invalidArgTypeMessage(name, expected, value)), {
+    code: 'ERR_INVALID_ARG_TYPE',
+  });
+}
+function validateString(value: unknown, name: string): asserts value is string {
+  if (typeof value !== 'string') throw argType(name, 'string', value);
+}
+
 export const sep = '/';
 export const delimiter = ':';
 
 export function join(...parts: string[]): string {
+  for (const part of parts) validateString(part, 'path');
   const joined = parts.filter((part) => part.length > 0).join('/');
   return normalize(joined);
 }
@@ -30,7 +42,8 @@ export function resolve(...parts: string[]): string {
   const collected: string[] = [];
   for (let i = parts.length - 1; i >= 0; i--) {
     const part = parts[i];
-    if (part === undefined || part === '') continue;
+    validateString(part, `paths[${i}]`);
+    if (part === '') continue;
     collected.unshift(part);
     if (vfsIsAbsolute(part)) {
       lastAbsolute = true;
@@ -48,18 +61,23 @@ export function resolve(...parts: string[]): string {
 }
 
 export function normalize(p: string): string {
+  validateString(p, 'path');
   if (p === '' || p === '.') return '.';
   const trailing = p.endsWith('/') && p !== '/';
   const out = normalizePath(p);
   if (trailing && !out.endsWith('/')) return `${out}/`;
   return out;
 }
-export const isAbsolute = (p: string): boolean => vfsIsAbsolute(p);
+export function isAbsolute(p: string): boolean {
+  validateString(p, 'path');
+  return vfsIsAbsolute(p);
+}
 
 // `dirname`/`basename`/`extname`/`parse`/`format`: Node 24.16.0's posix string cuts (lib/path.js),
 // nothing collapsed (parity: path/dirname-basename-raw).
 
 export function dirname(p: string): string {
+  validateString(p, 'path');
   if (p.length === 0) return '.';
   const hasRoot = p[0] === '/';
   let end = -1;
@@ -78,6 +96,8 @@ export function dirname(p: string): string {
 }
 
 export function basename(p: string, suffix?: string): string {
+  if (suffix !== undefined) validateString(suffix, 'suffix');
+  validateString(p, 'path');
   let start = 0;
   let end = -1;
   let matchedSlash = true;
@@ -159,11 +179,14 @@ function lastName(p: string, from: number) {
 }
 
 export function extname(p: string): string {
+  validateString(p, 'path');
   const { startDot, end, noExt } = lastName(p, 0);
   return noExt ? '' : p.slice(startDot, end);
 }
 
 export function relative(from: string, to: string): string {
+  validateString(from, 'from');
+  validateString(to, 'to');
   const fromAbs = resolve(from);
   const toAbs = resolve(to);
   if (fromAbs === toAbs) return '';
@@ -186,6 +209,7 @@ export function relative(from: string, to: string): string {
 }
 
 export function parse(p: string): ParsedPath {
+  validateString(p, 'path');
   const ret = { root: '', dir: '', base: '', ext: '', name: '' };
   if (p.length === 0) return ret;
   const absolute = p[0] === '/';
@@ -206,6 +230,8 @@ export function parse(p: string): ParsedPath {
 }
 
 export function format(o: Partial<ParsedPath>): string {
+  if (o === null || typeof o !== 'object' || Array.isArray(o))
+    throw argType('pathObject', 'object', o);
   const dir = o.dir || o.root;
   const ext = o.ext ? `${o.ext[0] === '.' ? '' : '.'}${o.ext}` : '';
   const base = o.base || `${o.name || ''}${ext}`;
