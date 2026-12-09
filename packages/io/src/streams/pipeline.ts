@@ -59,9 +59,30 @@ export function pipeline(...streams: unknown[]): unknown {
   return run(streams, cb);
 }
 
-/** `stream/promises.pipeline`: never a callback — a trailing function is a stage, as in Node. */
+/**
+ * `stream/promises.pipeline`: never a callback — a trailing function is a stage, as in Node; a
+ * trailing options object (`{ signal, end }`) is a declared gap. What it refuses rejects.
+ */
 export function pipelinePromise(...streams: unknown[]): Promise<void> {
-  return run(streams, undefined) as Promise<void>;
+  try {
+    if (isOptions(streams[streams.length - 1]))
+      throw new NotImplementedError('stream/promises.pipeline.options');
+    return run(streams, undefined) as Promise<void>;
+  } catch (error) {
+    return Promise.reject(error);
+  }
+}
+
+/** Node's rule: a trailing object that is no stream and no iterable. */
+function isOptions(value: unknown): boolean {
+  if (value === null || typeof value !== 'object') return false;
+  const v = value as Record<PropertyKey, unknown>;
+  return (
+    !isStream(value) &&
+    !isWebStream(value) &&
+    typeof v[Symbol.iterator] !== 'function' &&
+    typeof v[Symbol.asyncIterator] !== 'function'
+  );
 }
 
 function run(streams: unknown[], cb: PipelineCallback | undefined): unknown {
@@ -160,20 +181,35 @@ function isStream(value: unknown): boolean {
 function isWebStream(value: unknown): boolean {
   if (value === null || typeof value !== 'object') return false;
   const v = value as Record<string, unknown>;
-  return (
-    typeof v.on !== 'function' && [v.getReader, v.getWriter].some((m) => typeof m === 'function')
-  );
+  if (typeof v.on === 'function') return false;
+  if ([v.getReader, v.getWriter].some((m) => typeof m === 'function')) return true;
+  // A `TransformStream`: Node's pipeline takes it as a stage.
+  const { readable, writable } = v as { readable?: { getReader?: unknown }; writable?: unknown };
+  return typeof readable?.getReader === 'function' && isWebStream(writable);
 }
 
-export function finished(stream: EventEmitter, cb?: (err?: Error) => void): Promise<void> {
+type FinishedCallback = (err?: Error) => void;
+
+/** With a callback Node returns its cleanup (detaches the listeners); without one, a Promise. */
+export function finished(stream: EventEmitter, cb: FinishedCallback): () => void;
+export function finished(stream: EventEmitter, options: unknown, cb: FinishedCallback): () => void;
+export function finished(stream: EventEmitter, options?: unknown): Promise<void>;
+export function finished(stream: EventEmitter, ...rest: unknown[]): Promise<void> | (() => void) {
+  // `(stream, options, cb)`, `(stream, cb)`, or `stream/promises`' `(stream, options)`.
+  const [options, cb] = (
+    rest.length > 1 ? rest : typeof rest[0] === 'object' ? [rest[0]] : [undefined, rest[0]]
+  ) as [unknown, FinishedCallback | undefined];
   const invalid = !isStream(stream)
     ? invalidArgType('stream', 'an instance of ReadableStream, WritableStream, or Stream', stream)
     : isWebStream(stream)
       ? new NotImplementedError('stream.finished.webStream')
-      : null;
+      : options !== undefined && options !== null
+        ? new NotImplementedError('stream.finished.options')
+        : null;
   // Node's callback form throws at the call; its promise rejects.
   if (invalid !== null && cb !== undefined) throw invalid;
-  return new Promise<void>((resolve, reject) => {
+  const listeners: [string, (err?: unknown) => void][] = [];
+  const promise = new Promise<void>((resolve, reject) => {
     if (invalid !== null) throw invalid;
     let done = false;
     const finish = (err?: Error): void => {
@@ -191,9 +227,16 @@ export function finished(stream: EventEmitter, cb?: (err?: Error) => void): Prom
         resolve();
       }
     };
-    stream.on('end', () => finish());
-    stream.on('finish', () => finish());
-    stream.on('close', () => finish());
-    stream.on('error', (e) => finish(e as Error));
+    listeners.push(
+      ['end', () => finish()],
+      ['finish', () => finish()],
+      ['close', () => finish()],
+      ['error', (e) => finish(e as Error)],
+    );
+    for (const [event, listener] of listeners) stream.on(event, listener);
   });
+  if (cb === undefined) return promise;
+  return () => {
+    for (const [event, listener] of listeners) stream.removeListener(event, listener);
+  };
 }

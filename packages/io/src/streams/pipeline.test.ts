@@ -96,15 +96,36 @@ describe('pipeline()', () => {
 
   // Node's `stream/promises.pipeline` takes no callback: a trailing function is a stage (an
   // async sink), refused here as every function stage (compat streams.md `pipeline`), never called.
-  it('stream/promises form: a trailing function is a stage, not a callback', () => {
+  it('stream/promises form: a trailing function is a stage, not a callback', async () => {
     let called = false;
     const sinkFn = async (): Promise<void> => {
       called = true;
     };
-    expect(() => pipelinePromise(Readable.from(['x']), sinkFn)).toThrow(
+    await expect(pipelinePromise(Readable.from(['x']), sinkFn)).rejects.toThrow(
       'pipeline: argument must be a stream (index 1 received a non-stream value)',
     );
     expect(called).toBe(false);
+  });
+
+  it('a TransformStream stage is the declared web-stream gap, not a non-stream TypeError', () => {
+    const sink = new Writable({ write: (_c, _e, cb) => cb() });
+    expect(() => pipeline(Readable.from(['x']), new TransformStream(), sink, () => {})).toThrow(
+      'Not implemented: stream.pipeline.webStream',
+    );
+  });
+
+  // Node's promise form rejects what it refuses; it never throws at the call.
+  it('stream/promises form rejects a refused argument', async () => {
+    const src = (): Readable => Readable.from(['x']);
+    const sink = (): Writable => new Writable({ write: (_c, _e, cb) => cb() });
+    await expect(pipelinePromise(src(), 5)).rejects.toThrow('index 1');
+    await expect(pipelinePromise(src(), new WritableStream())).rejects.toThrow(
+      'Not implemented: stream.pipeline.webStream',
+    );
+    // A trailing options object (`{ signal, end }`) is Node's, not a stage.
+    await expect(pipelinePromise(src(), sink(), { end: true })).rejects.toThrow(
+      'Not implemented: stream/promises.pipeline.options',
+    );
   });
 });
 
@@ -123,5 +144,35 @@ describe('finished()', () => {
     const p = finished(r);
     queueMicrotask(() => r.emit('error', new Error('nope')));
     await expect(p).rejects.toThrow(/nope/);
+  });
+
+  it('with a callback returns the cleanup function; called, the callback never runs', () => {
+    const r = Readable.from(['x']);
+    let ran = false;
+    const cleanup = finished(r, () => {
+      ran = true;
+    });
+    expect(typeof cleanup).toBe('function');
+    cleanup();
+    r.resume();
+    return new Promise<void>((done) =>
+      setTimeout(() => {
+        expect(ran).toBe(false);
+        done();
+      }, 20),
+    );
+  });
+
+  // Node's `finished(stream, options, cb)` / `stream/promises.finished(stream, options)`.
+  it('an options object is the declared gap', async () => {
+    const r = Readable.from(['x']);
+    expect(() => finished(r, { readable: true }, () => {})).toThrow(
+      'Not implemented: stream.finished.options',
+    );
+    await expect(finished(r, { cleanup: true })).rejects.toThrow(
+      'Not implemented: stream.finished.options',
+    );
+    // `null`/`undefined` options are no options, as Node's.
+    expect(typeof finished(r, null, () => {})).toBe('function');
   });
 });

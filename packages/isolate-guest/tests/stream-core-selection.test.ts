@@ -320,7 +320,7 @@ it('the replacement exports every value io takes from its streams', () => {
   const [, block = ''] =
     /export \{([^}]*)\} from '\.\/streams\/index\.ts';/.exec(read('io/src/index.ts')) ?? [];
   const taken = block.split(',').flatMap((n) => (/^\s*(?:type\s|$)/.test(n) ? [] : [n.trim()]));
-  expect(taken).toHaveLength(16);
+  expect(taken).toHaveLength(17);
   expect([...NAMES].sort()).toEqual(taken.sort());
 });
 

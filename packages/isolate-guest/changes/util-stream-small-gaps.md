@@ -1,1 +1,2 @@
 - `util.aborted` is Node's own; `util.types.isProxy` answers (the realm's `Proxy` is wrapped before guest code); `util.types.isNativeError` reads the error slot.
+- The stream core replacement exports io's `pipelinePromise` (Node's `stream/promises.pipeline`).
