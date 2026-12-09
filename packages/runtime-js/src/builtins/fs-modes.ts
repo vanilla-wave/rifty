@@ -9,7 +9,7 @@ import { cbOf, deliver } from './fs-callback.ts';
 import { fsError, withSyscall } from './fs-errors.ts';
 import { fdTable, onFdFile } from './fs-fd.ts';
 import { ioTurn, rejected } from './fs-io-turn.ts';
-import { resolvePath } from './fs-path.ts';
+import { followedPath } from './fs-path.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { parseFileMode } from './process-umask.ts';
 
@@ -27,7 +27,7 @@ function promised(parse: () => () => void): Promise<void> {
 function chmodAt(path: unknown, mode: unknown): () => void {
   const p = validatedPath(path);
   const bits = parseFileMode(mode, 'mode');
-  return () => withSyscall('chmod', p, () => syncMirror().chmodSync(resolvePath(p), bits));
+  return () => withSyscall('chmod', p, () => syncMirror().chmodSync(followedPath(p), bits));
 }
 
 /** Node's `validateInt32(fd, 'fd', 0)`. */

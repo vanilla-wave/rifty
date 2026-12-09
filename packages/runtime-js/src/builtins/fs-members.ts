@@ -14,7 +14,7 @@ import { statStrictOrNull } from './fs-fd-sync.ts';
 import { ioTurn } from './fs-io-turn.ts';
 import { setLinkTimes } from './fs-links.ts';
 import { chmodPromise } from './fs-modes.ts';
-import { pathToString, resolvePath } from './fs-path.ts';
+import { followedPath, pathToString } from './fs-path.ts';
 import { setTimes } from './fs-times.ts';
 
 const MODES = 'file owners are not modelled by the rifty VFS yet (W10)';
@@ -69,7 +69,7 @@ export function accessProbe(path: unknown, mode: unknown): () => void {
   return () => {
     // Strict probe: access through a file is ENOTDIR (Node), never ENOENT. Every file is the process's
     // own: the owner's bits answer (ADR-0596).
-    const st = withSyscall('access', p, () => statStrictOrNull(resolvePath(p)));
+    const st = withSyscall('access', p, () => statStrictOrNull(followedPath(p)));
     if (st === null) throw fsError('ENOENT', pathToString(p), 'access');
     if ((wanted & ~(((st.mode ?? 0) >> 6) & 7)) !== 0) throw fsError('EACCES', p, 'access');
   };
@@ -90,7 +90,7 @@ function setTimesLater(
   const r = at.utimes(path, atime, mtime);
   deliver(
     done,
-    ioTurn(() => withSyscall(syscall, r.path, () => setTimes(resolvePath(r.path), r.times))),
+    ioTurn(() => withSyscall(syscall, r.path, () => setTimes(followedPath(r.path), r.times))),
     true,
   );
 }

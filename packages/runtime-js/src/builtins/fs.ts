@@ -10,7 +10,6 @@
  */
 
 import { bytesToString, deferPool, loadBuiltin, unpooledFromString } from '@riftydev/io';
-import { VfsError } from '@riftydev/vfs';
 import { invalidArgType, outOfRange } from '../internal/node-received.ts';
 import { Buffer, type Encoding } from './buffer.ts';
 import { at, getOptions, readTwice, validatedInteger, validatedPath } from './fs-arguments.ts';
@@ -18,6 +17,7 @@ import { type AnyCallback, cbOf, deliver } from './fs-callback.ts';
 import { copyFileSync } from './fs-copy-file.ts';
 import { type CpOptions, copyPaths, cpSync } from './fs-cp.ts';
 import { Dir } from './fs-dir.ts';
+import { mkdirSync, renameSync, rmSync, rmdirSync, unlinkSync } from './fs-entry-ops.ts';
 import { fsError, withSyscall } from './fs-errors.ts';
 import {
   fdatasync,
@@ -38,7 +38,6 @@ import {
   ftruncateSync,
   futimesAt,
   futimesSync,
-  lstatOrNull,
   openPreflight,
   openSync,
   parseOpenFlags,
@@ -69,7 +68,7 @@ import {
   symlinkSync,
 } from './fs-links.ts';
 import * as members from './fs-members.ts';
-import { type PathLike, pathToString, resolvePath } from './fs-path.ts';
+import { type PathLike, followedPath, pathToString, resolvePath, slashed } from './fs-path.ts';
 import {
   type FdReadOptions,
   type ReadPosition,
@@ -108,16 +107,6 @@ interface ReadFileOptions {
 
 interface WriteFileOptions extends ReadFileOptions {
   mode?: number;
-}
-
-interface MkdirOptions {
-  recursive?: boolean;
-  mode?: number | string;
-}
-
-interface RmOptions {
-  recursive?: boolean;
-  force?: boolean;
 }
 
 // fsError / withSyscall / FS_ERRNO live in fs-errors.ts (shared with
@@ -230,7 +219,7 @@ export function readFileSync(
     if (!parsed.readable) throw fsError('EBADF', ps, 'read');
   }
   const bytes = withSyscall({ default: 'open', EISDIR: 'read' }, p, () =>
-    syncMirror().readFileBytesSync(np),
+    syncMirror().readFileBytesSync(slashed(p) ? followedPath(p) : np),
   );
   return poolRead(bytes, enc);
 }
@@ -296,7 +285,8 @@ function writeFileImpl(
     parsed.create &&
     !parsed.exclusive &&
     !parsed.append &&
-    !parsed.directory
+    !parsed.directory &&
+    !slashed(p)
   ) {
     withSyscall('open', p, () => syncMirror().writeFileSync(np, own ?? copy(), mode));
     return;
@@ -388,17 +378,6 @@ function readdirSyncImpl(
   return entries.map((d) => d.name);
 }
 
-export function mkdirSync(p: string, opts?: MkdirOptions | number | string): void {
-  const o: MkdirOptions & { mode?: unknown } =
-    typeof opts === 'object' && opts !== null ? opts : { mode: opts };
-  const mode = masked(
-    parseFileMode(o.mode, typeof opts === 'object' ? 'options.mode' : 'mode', 0o777),
-  );
-  withSyscall('mkdir', p, () =>
-    syncMirror().mkdirSync(resolvePath(p), { recursive: o.recursive ?? false, mode }),
-  );
-}
-
 /**
  * `fs.statSync(path[, options])`.
  *
@@ -415,7 +394,7 @@ function statImpl(
   options: { throwIfNoEntry?: boolean; bigint?: boolean } | undefined,
 ): Stats | BigIntStats | undefined {
   try {
-    const vs = withSyscall('stat', p, () => syncMirror().statSync(resolvePath(p)));
+    const vs = withSyscall('stat', p, () => syncMirror().statSync(followedPath(p)));
     return shapeStats(new Stats(vs), options);
   } catch (err) {
     const code = (err as { code?: string } | null)?.code;
@@ -449,88 +428,11 @@ export function existsSync(p: string): boolean {
   } catch {
     return false; // Node: an invalid path (a NUL, a non-path) does not exist
   }
+  if (slashed(p)) return syncMirror().statSyncOrNull(np)?.isDirectory === true;
   return syncMirror().existsSync(np);
 }
 
-// Remove-family kind gates (review 2026-07-05 handoff r3): the generic VFS
-// rmSync removes any empty-or-file path, so each Node entry point enforces
-// its own target-kind contract here — unlink never removes a directory,
-// plain rm refuses one, rmdir refuses a file (the gate below).
-
-export function unlinkSync(p: string): void {
-  withSyscall('unlink', p, () => {
-    const np = resolvePath(p);
-    // Errno persona: Linux EISDIR (FS_ERRNO's Linux ABI + the WASI layer's
-    // E_ISDIR choice); darwin Node reports EPERM — host-divergent, so the
-    // guard is conformance-pinned, not parity-pinned.
-    if (lstatOrNull(np)?.isDirectory) throw new VfsError('EISDIR', np);
-    syncMirror().rmSync(np, {});
-  });
-}
-
-/** Node's `validateRmOptions` type checks (at the call for `fs.rm`). */
-function rmOptionsOf(opts: unknown): void {
-  if (opts === undefined) return;
-  if (typeof opts !== 'object' || opts === null || Array.isArray(opts))
-    throw invalidArgType('"options" argument', 'of type object', opts);
-  for (const key of ['recursive', 'force'] as const) {
-    const value = (opts as RmOptions)[key];
-    if (value !== undefined && typeof value !== 'boolean')
-      throw invalidArgType(`"options.${key}" property`, 'of type boolean', value);
-  }
-}
-
-export function rmSync(p: string, opts?: RmOptions): void {
-  rmOptionsOf(opts);
-  const np = resolvePath(p);
-  // Node's rm refuses ANY directory without `recursive` — ERR_FS_EISDIR, a
-  // JS-layer SystemError (POSITIVE errno, message embeds the path AS PASSED).
-  // `force` does not suppress it, and a non-empty dir is the SAME error, not
-  // ENOTEMPTY (probed v24). Parity: fs/error-shape-errno-syscall.
-  if (!opts?.recursive && lstatOrNull(np)?.isDirectory) {
-    const ps = pathToString(p);
-    throw Object.assign(
-      new Error(`Path is a directory: rm returned EISDIR (is a directory) ${ps}`),
-      { name: 'SystemError', code: 'ERR_FS_EISDIR', errno: 21, syscall: 'rm', path: ps },
-    );
-  }
-  // Node's rm stats the target before removing — a missing path (without
-  // `force`) reports syscall 'lstat', not 'unlink'.
-  try {
-    withSyscall('lstat', p, () =>
-      syncMirror().rmSync(np, { recursive: opts?.recursive, force: opts?.force }),
-    );
-  } catch (err) {
-    if (opts?.recursive && opts?.force && (err as { code?: string } | null)?.code === 'ENOTDIR') {
-      return;
-    }
-    throw err;
-  }
-}
-
-export function rmdirSync(p: string, opts?: { recursive?: boolean }): void {
-  withSyscall('rmdir', p, () => {
-    const np = resolvePath(p);
-    // Node parity: rmdir on a non-directory is ENOTDIR — the shared rmSync
-    // backend happily unlinks files, which would silently DELETE them here.
-    const st = lstatOrNull(np);
-    if (st && !st.isDirectory) throw new VfsError('ENOTDIR', np);
-    syncMirror().rmSync(np, { recursive: opts?.recursive });
-  });
-}
-
-export function renameSync(src: string, dst: string): void {
-  // ADR-0090: native VFS rename — atomic-where-possible and mtime-preserving
-  // (the prior read+write+rm restamped mtime and copied subtrees).
-  withSyscall(
-    'rename',
-    src,
-    () => syncMirror().renameSync(resolvePath(src), resolvePath(dst)),
-    pathToString(dst),
-  );
-}
-
-export { copyFileSync, cpSync };
+export { copyFileSync, cpSync, mkdirSync, renameSync, rmSync, rmdirSync, unlinkSync };
 /** For the isolate guest's stream core (`fs.promises.pipeline` over a handle): Node's class, its refs. */
 export { FileHandle, kRef, kUnref } from './fs-filehandle.ts';
 export {
@@ -546,7 +448,7 @@ export {
 };
 
 export function truncateSync(p: PathLike, len = 0): void {
-  withSyscall('open', p, () => resizeFile(resolvePath(p), len));
+  withSyscall('open', p, () => resizeFile(followedPath(p), len));
 }
 
 export function mkdtempSync(
@@ -594,7 +496,7 @@ export function opendirSync(p: PathLike, opts?: { encoding?: Encoding; bufferSiz
 
 export function utimesSync(p: string, atime: number | Date, mtime: number | Date): void {
   const times = utimesArgs(atime, mtime);
-  withSyscall('utime', p, () => setTimes(resolvePath(p), times));
+  withSyscall('utime', p, () => setTimes(followedPath(p), times));
 }
 
 export function lutimesSync(p: string, atime: number | Date, mtime: number | Date): void {

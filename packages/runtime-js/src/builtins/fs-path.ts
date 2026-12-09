@@ -7,8 +7,9 @@
  */
 
 import { bytesToString } from '@riftydev/io';
-import { isAbsolute, normalizePath } from '@riftydev/vfs';
+import { type FsStat, VfsError, isAbsolute, normalizePath } from '@riftydev/vfs';
 import { URLConstructor, fileURLToPathPosix } from '../internal/posix-file-url.ts';
+import { syncMirror } from './fs-sync-mirror.ts';
 import { getProcessCwd } from './process.ts';
 
 export type PathLike = string | URL | Uint8Array;
@@ -33,6 +34,40 @@ function pathText(p: PathLike): string {
   if (p instanceof URLConstructor) return fileURLToPathPosix(p);
   if (p instanceof Uint8Array) return bytesToString(p, 'utf8'); // a leading BOM is a name char
   throw new TypeError('fs path must be string, Buffer, or URL');
+}
+
+/**
+ * A path ending in `/` after a name: Linux takes its final name as a directory — a link there
+ * followed (even by `lstat`/`O_NOFOLLOW`), anything but a directory `ENOTDIR`, a create `EISDIR`.
+ * {@link resolvePath} drops the slash; each member that acts on the final name asks this.
+ */
+export function slashed(p: PathLike): boolean {
+  const str = pathToString(p);
+  return str.endsWith('/') && /[^/]/.test(str);
+}
+
+/** A slashed path's final name followed: a directory's stat, else `ENOTDIR` (the walk's own errors as they are). */
+export function slashedDir(np: string): FsStat {
+  const st = syncMirror().statSync(np);
+  if (!st.isDirectory) throw new VfsError('ENOTDIR', np);
+  return st;
+}
+
+/** {@link resolvePath} for a member that follows its final name: a slashed one must be a directory. */
+export function followedPath(p: PathLike): string {
+  const np = resolvePath(p);
+  if (slashed(p)) slashedDir(np);
+  return np;
+}
+
+/**
+ * A create through a slashed path (`open(O_CREAT)`, a copy's dest): the walk to its directory, then
+ * `EISDIR` — whatever the final name is.
+ */
+export function slashedCreate(np: string): never {
+  const at = np.lastIndexOf('/');
+  slashedDir(at <= 0 ? '/' : np.slice(0, at));
+  throw new VfsError('EISDIR', np);
 }
 
 /**

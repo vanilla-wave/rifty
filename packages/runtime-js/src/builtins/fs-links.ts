@@ -3,14 +3,14 @@
  * JS walk and `.native`), `lutimes`. The VFS view behind `syncMirror()` follows links; these read
  * them. Parity: fs/symlink-*, fs/realpath-links.
  */
-import { normalizePath } from '@riftydev/vfs';
+import { VfsError, normalizePath } from '@riftydev/vfs';
 import { invalidArgValue } from '../internal/node-received.ts';
 import { Buffer } from './buffer.ts';
 import { getOptions, validatedPath } from './fs-arguments.ts';
 import { cbOf, deliver } from './fs-callback.ts';
 import { fsError, withSyscall } from './fs-errors.ts';
 import { ioTurn, rejected } from './fs-io-turn.ts';
-import { type PathLike, pathToString, resolvePath } from './fs-path.ts';
+import { type PathLike, resolvePath, slashed, slashedDir } from './fs-path.ts';
 import { type BigIntStats, type StatOptions, Stats, shapeStats } from './fs-stats.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { getProcessCwd } from './process.ts';
@@ -33,7 +33,7 @@ export function lstatImpl(
   const np = resolvePath(p);
   try {
     const vs = withSyscall('lstat', p, () =>
-      pathToString(p).endsWith('/') ? syncMirror().statSync(np) : syncMirror().lstatSync(np),
+      slashed(p) ? slashedDir(np) : syncMirror().lstatSync(np),
     );
     return shapeStats(new Stats(vs), options);
   } catch (err) {
@@ -52,7 +52,12 @@ export function readlinkSync(p: PathLike, options?: unknown): Encoded {
   const path = validatedPath(p);
   const np = resolvePath(path);
   return encodedAs(
-    withSyscall('readlink', path, () => syncMirror().readlinkSync(np)),
+    withSyscall('readlink', path, () => {
+      if (!slashed(path)) return syncMirror().readlinkSync(np);
+      // Slashed: the final link followed — what it reaches is a directory, no link.
+      slashedDir(np);
+      throw new VfsError('EINVAL', np);
+    }),
     options,
   );
 }
@@ -78,7 +83,13 @@ function makeLink(target: string, path: string): void {
     () => {
       // Linux refuses an empty target (`symlink(2)`: ENOENT).
       if (target === '') throw fsError('ENOENT', target, 'symlink', path);
-      syncMirror().symlinkSync(target, resolvePath(path));
+      const np = resolvePath(path);
+      // A new name given as a directory: `EEXIST` over an entry, else `ENOENT`.
+      if (slashed(path)) {
+        syncMirror().lstatSync(np);
+        throw new VfsError('EEXIST', np);
+      }
+      syncMirror().symlinkSync(target, np);
     },
     path,
   );
@@ -158,7 +169,11 @@ export const realpathSync: typeof realpathSyncJs & { native: typeof realpathSync
 
 /** `lutimes`: the link's own times; a non-link's are its own too. */
 export function setLinkTimes(p: string, times: { atime: number; mtime: number }): void {
-  withSyscall('lutime', p, () =>
-    syncMirror().lutimesSync(resolvePath(p), times.atime, times.mtime),
-  );
+  withSyscall('lutime', p, () => {
+    const np = resolvePath(p);
+    if (!slashed(p)) return syncMirror().lutimesSync(np, times.atime, times.mtime);
+    // Slashed: the final link followed, its directory's times set.
+    slashedDir(np);
+    syncMirror().utimes(np, times.atime, times.mtime);
+  });
 }

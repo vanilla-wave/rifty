@@ -10,7 +10,7 @@ import type { Encoding } from './buffer.ts';
 import { validatedInteger } from './fs-arguments.ts';
 import { fsError, withSyscall } from './fs-errors.ts';
 import { type FdRecord, fdTable, getFd, onFdFile, validatedFd } from './fs-fd.ts';
-import { type PathLike, pathToString, resolvePath } from './fs-path.ts';
+import { type PathLike, pathToString, resolvePath, slashed, slashedCreate } from './fs-path.ts';
 import {
   type FdReadOptions,
   type ReadPosition,
@@ -239,15 +239,18 @@ export function openPreflight(
   // inspection — existing file, existing dir and missing target all EINVAL
   // (node v24, linux AND darwin; parity: fs/open-flag-target-matrix).
   if (parsed.create && parsed.directory) throw fsError('EINVAL', ps, 'open');
+  // A name given as a directory (`x/`): a create refuses it; else its final link is followed.
+  const dirNamed = slashed(p);
+  if (dirNamed && parsed.create) withSyscall('open', p, () => slashedCreate(np));
   // O_CREAT|O_EXCL: any entry at the name, a link (dangling too) included.
   if (parsed.create && parsed.exclusive && withSyscall('open', p, () => lstatOrNull(np)))
     throw fsError('EEXIST', ps, 'open');
-  // O_NOFOLLOW: a link as the final name, dangling too (ADR-0596).
-  if (parsed.noFollow && withSyscall('open', p, () => lstatOrNull(np))?.isSymbolicLink)
+  // O_NOFOLLOW: a link as the final name, dangling too (ADR-0596); a slashed name is followed.
+  if (parsed.noFollow && !dirNamed && withSyscall('open', p, () => lstatOrNull(np))?.isSymbolicLink)
     throw fsError('ELOOP', ps, 'open');
   const stat = withSyscall('open', p, () => statStrictOrNull(np));
   if (stat) {
-    if (parsed.directory && !stat.isDirectory) throw fsError('ENOTDIR', ps, 'open');
+    if ((parsed.directory || dirNamed) && !stat.isDirectory) throw fsError('ENOTDIR', ps, 'open');
     if (stat.isDirectory && (parsed.writable || parsed.truncate)) {
       throw fsError('EISDIR', ps, 'open');
     }
