@@ -9,7 +9,10 @@ Run 2026-12-09, branch at 59468b802 (runtime = `main` 417c711b6; this probe adds
 change), linux-x64 (WSL2, 20 cores), Node v24.16.0, load average (1 min) 11.7–26 throughout (other
 threads' work): wall times are inflated. `echarts-esm` re-run alone with `--memory-limit-mb 512`
 (its own `states[]`/`results[]` entry). Result:
-`results-2026-12-09.json` (scratch paths read `$TMPDIR/`).
+`results-2026-12-09.json` (scratch paths read `$TMPDIR/`). `image-size` and `image-size-esm` re-run
+after PR #728 (`fs.promises.open`/`FileHandle`) merged, branch at 4d05ca04e (runtime = `main`
+f769ad2c6), load 14–21: `results-2026-12-09-image-size-rerun.json`; their rows and stop F below
+are that run's, the first run's (stop F) in `results-2026-12-09.json`.
 
 ## Run
 
@@ -92,8 +95,8 @@ Columns: guest `exec` wall ms / Node ms (process start included; Node: first of 
 | route | package@version (weekly) | covers | result | ms guest / Node | min MiB route / state | Node RSS | files |
 |---|---|---|---|---|---|---|---|
 | `pngjs.cjs` | pngjs@7.0.0 (121.8 M) | README stream way (`createReadStream().pipe(new PNG)`, `pack().pipe`), `PNG.sync.write`/`read` | = Node | 529 / 140 | 15 / 15 | 59 | 2 |
-| `image-size.cjs` | image-size@2.3.0 (40.3 M) | `imageSize(buffer)` PNG/JPEG/SVG/GIF, `imageSizeFromFile` | stop F (`fs.promises.open`) | 185 / 40 | — / 15 | 56 | 1 |
-| `image-size-esm.mjs` | image-size@2.3.0 | same as `.mjs` | stop F | 203 / 60 | — / 15 | 56 | 1 |
+| `image-size.cjs` | image-size@2.3.0 (40.3 M) | `imageSize(buffer)` PNG/JPEG/SVG/GIF, `imageSizeFromFile` | = Node (re-run after PR #728; first run: stop F) | 503 / 160 | 15 / 15 | 50 | 1 |
+| `image-size-esm.mjs` | image-size@2.3.0 | same as `.mjs` | = Node (re-run after PR #728; first run: stop F) | 393 / 140 | 15 / 15 | 56 | 1 |
 | `jpeg-js.cjs` | jpeg-js@0.4.4 (26.2 M) | `decode` (typed array), pixels edited, `encode` q85 | = Node | 510 / 200 | 26 / 15 | 84 | 1 |
 | `jimp.cjs` | jimp@2.3.0 (4.6 M) | `Jimp.read` JPEG/PNG, resize, crop, greyscale, composite, bitmap font `print`, `write`, `getBuffer('image/jpeg')` | stop B (`buffer.constants`) | 3330 / 340 | — / 82 | 92 | 2 |
 | `jimp-esm.mjs` | jimp@2.3.0 | read, resize, composite, `write` as `.mjs` | stop B (link error) | 4373 / 580 | — / 82 | 84 | 1 |
@@ -147,15 +150,13 @@ v24's values; read, resize, `getBuffer`) = Node; `past-jose` (`structuredClone` 
 `new SignJWT`, then stops in `.sign` at `crypto.subtle` (`lib/key.js:145`, `rawKey`); verify not
 reached.
 
-**Totals**: 47 routes over 29 packages and `Intl` — **34 `= Node`** (3 with ids normalized),
-**0 silent, 0 hang, 0 `node-fails`, 0 `node-unstable`**, 12 `guest-stops` (all loud), 1
-`state-refused` (`echarts-esm`, `= Node` with `memoryLimitMb` 512). By package: 22 run every route
-as in Node (pngjs, jpeg-js, d3-shape, d3-scale, qrcode, echarts, ejs, handlebars, parse5, marked,
+**Totals**: 47 routes over 29 packages and `Intl` — **36 `= Node`** (3 with ids normalized; image-size's 2 re-run after PR #728),
+**0 silent, 0 hang, 0 `node-fails`, 0 `node-unstable`**, 10 `guest-stops` (all loud), 1
+`state-refused` (`echarts-esm`, `= Node` with `memoryLimitMb` 512). By package: 23 run every route
+as in Node (pngjs, image-size, jpeg-js, d3-shape, d3-scale, qrcode, echarts, ejs, handlebars, parse5, marked,
 turndown, js-yaml, yaml, xmlbuilder, fast-csv, date-fns, dayjs, pako, nanoid, uuid, @noble/hashes,
 epub-gen-memory) — echarts's `.mjs` with a larger `memoryLimitMb`; fflate's synchronous API as in
-Node, its callback API stopped; 6 stopped: jose, jsdom, image-size (stops at
-`imageSizeFromFile`; its `imageSize(buffer)` calls before it did not throw, their values not
-compared), @react-pdf/renderer, jimp, html-to-docx. Every `= Node` route's main output passes `verify any`
+Node, its callback API stopped; 5 stopped: jose, jsdom, @react-pdf/renderer, jimp, html-to-docx. Every `= Node` route's main output passes `verify any`
 on both sides. Node's five runs agree on exit code, stdout and stderr on every route; files differ
 between Node runs only by random ids (uuid, EPUB book id: normalized) and, in html-to-docx's
 docx, a random 32-hex image name per run (that route stops in the guest, so nothing compared).
@@ -169,7 +170,7 @@ repro run on live Node v24.16.0 and in the guest (sandbox `exec`, same commit).
 |---|---|---|---|---|
 | C | structured clone: `structuredClone`, `worker_threads.markAsUncloneable` | 3: jose (261.5 M), jsdom (176.6 M), html-to-docx (0.41 M); 5 routes | `isolate-host.md` "`structuredClone`, web streams, …" ❌; "Child processes, worker threads" ❌ (`markAsUncloneable`) | `distribution/isolate-guest-structured-clone` (filed now: no owner) |
 | K | `crypto.subtle` | 1, behind C: jose (261.5 M) — every JWT/JWS sign or verify | `isolate-host.md` "`structuredClone`, … `crypto.subtle`" ❌ | `distribution/isolate-guest-crypto-subtle` (consumer added) |
-| F | `fs.promises.open` reads `undefined` | 1: image-size (40.3 M), at `imageSizeFromFile` | `fs.md` "Full `FileHandle` object API" ❌ | `runtime-js/fs-promises-filehandle` (consumer added) |
+| F | `fs.promises.open` read `undefined` — fixed by PR #728, re-run: image-size both routes = Node | 0 (first run: image-size, 40.3 M) | `fs.md` "`fs.promises.open` / `FileHandle`" ⚠️ | done (`runtime-js/fs-promises-filehandle`, PR #728) |
 | S-a | ESM import-binding rewriter: a `var` in a nested block does not shadow an import (silent class; loud form here) | 1: @react-pdf/renderer (10.8 M), 2 routes | none (`modules.md` §Known limitations claimed it handled: corrected) | `runtime-js/esm-import-binding-scope` (filed now; table: 47 forms, 23 silent, 1 loud) |
 | B | `require('buffer').constants` reads `undefined` | 1: jimp (4.6 M) — every PNG read; beyond this probe tar@8 (132.2 M, not run here) `extractSync` of a gzip (owner item) | `buffer.md` "`Buffer.poolSize`, `Buffer.constants`" ⚠️ (notes: `constants` is `undefined`, tar@8 `extractSync`) | `runtime-js/buffer-pending-statics` (consumer added) |
 | W | `worker_threads.Worker` | 0 packages whole: fflate's callback API (its sync API = Node) | `isolate-host.md` "Child processes, worker threads" ❌ | `distribution/isolate-guest-worker-threads` (filed now: no owner) |
@@ -187,10 +188,12 @@ Repros (Node → guest):
   → `4bf5122f344554c5` → `NotImplementedError: … isolate-host.crypto.subtle`. jose's site:
   `lib/key.js:145` (`rawKey`, the HMAC key import), reached once C is supplied (`past-jose`).
   `crypto.getRandomValues`/`randomUUID` = Node (nanoid, uuid).
-- **F** `console.log(typeof require('fs').promises.open)` → `function` → `undefined`; then
+- **F** (first run, before PR #728) `console.log(typeof require('fs').promises.open)` → `function` →
+  `undefined`; then
   `fs.promises.open is not a function` (image-size `dist/cjs/fromFile.js:52`); from the `.mjs` the
   message names the rewritten access (`(__m0(...).open) is not a function`, the ESM transform's
-  name leaking into a user-visible message).
+  name leaking into a user-visible message). After PR #728: `function` in the guest, and an
+  `open`/`read`/`close` round trip prints as Node.
 - **S-a** x.mjs `export const x = 1;`, d.mjs `import * as n from './x.mjs'; function l(c) { if (c) { var n = 1; } else n = {}; return n; } console.log(typeof l(0));`
   → `object` → exit 1 `ReferenceError: Invalid left-hand side in assignment`; its silent form
   `… if (c) { var n = 1; } return n; } console.log(l(0));` → `undefined` → the namespace object,
@@ -208,9 +211,9 @@ Repros (Node → guest):
   `lib/node.cjs:48`.
 
 Ranking for what to build next, by packages a fix makes run as in Node: C (3; past it jsdom's and
-html-to-docx's reduced programs run as in Node) > K (jose, only after C) > F, S-a, B (one
-package each; all three silent in their general form: F and B read `undefined` where Node has the export, no
-`NotImplementedError`, so a program that tests for them takes another path, exit 0) > W (an API of a
+html-to-docx's reduced programs run as in Node) > K (jose, only after C) > S-a, B (one
+package each; both silent in their general form: B reads `undefined` where Node has the export, no
+`NotImplementedError`, so a program that tests for it takes another path, exit 0) > W (an API of a
 package whose other API works) > R (a setting). `crypto.subtle`: of the packages a document
 generator takes here, only jose needs it (JWT/JWS), and only behind structured clone.
 
@@ -230,6 +233,6 @@ generator takes here, only jose needs it (JWT/JWS), and only behind structured c
 
 - Browser hosts (S-a and the S-b sibling: same runtime-js loader by source, not run); visual
   rendering of the outputs (bytes, parts and readers compared).
-- @react-pdf/renderer past S-a; jose past K; image-size's `imageSizeFromFile` past F.
+- @react-pdf/renderer past S-a; jose past K.
 - Minimum `memoryLimitMb` of `echarts-esm` (fits 512, not 258; not bisected).
 - The diagnostic routes are not runs of the packages as their users would write them.
