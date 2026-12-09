@@ -10,8 +10,8 @@ import { type FsSync, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs'
 import { SHELL_RUN_PROGRAM_NAMES } from '../command-names.ts';
 import {
   DEFAULT_PATH,
-  PROGRAM_DIRS,
   envMissMessage,
+  isProgramDir,
   lacksInterpreter,
   pathDirectories,
   pathKind,
@@ -81,7 +81,7 @@ async function execvp(
       } else if (found === 'other') {
         // execvp's EACCES: remembered, the search goes on; it shadows the dir's program.
         denied = true;
-      } else if (own && PROGRAM_DIRS.has(dir)) {
+      } else if (own && isProgramDir(dir, name)) {
         return own(args, ctx);
       }
     }

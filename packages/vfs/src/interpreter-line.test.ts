@@ -19,8 +19,18 @@ describe('parseInterpreterLine', () => {
       interpreter: '/usr/bin/env',
       argument: 'node\r',
     });
-    expect(parse('#!/bin/sh\r\n')).toEqual({ interpreter: '/bin/sh\r', argument: '' });
-    expect(parse('#!/usr/bin/node')).toEqual({ interpreter: '/usr/bin/node', argument: '' });
+    expect(parse('#!/bin/sh\r\n')).toEqual({ interpreter: '/bin/sh\r', argument: null });
+    expect(parse('#!/usr/bin/node')).toEqual({ interpreter: '/usr/bin/node', argument: null });
+    expect(parse('#!/usr/bin/env \n')).toEqual({ interpreter: '/usr/bin/env', argument: null });
+  });
+
+  it('a line without a newline is a C string: trailing spaces stay, a separator passes an empty argument', () => {
+    // Linux 6.18 + GNU env 9.4: `env: 'node  '`, `env: ''` (127).
+    expect(parse('#!/usr/bin/env node  ')).toEqual({
+      interpreter: '/usr/bin/env',
+      argument: 'node  ',
+    });
+    expect(parse('#!/usr/bin/env  ')).toEqual({ interpreter: '/usr/bin/env', argument: '' });
   });
 
   it('no #!, no interpreter name: null', () => {
@@ -36,8 +46,13 @@ describe('parseInterpreterLine', () => {
     expect(parse(`#!/usr/bin/${'a'.repeat(300)}\n`)).toBeNull();
     // No newline in 256 bytes: byte 255 is the string's NUL (Node 24 + GNU env: a 240-byte name).
     expect(parse(`#!/usr/bin/env ${'x'.repeat(300)}`)?.argument).toBe('x'.repeat(240));
-    // An interpreter that runs into byte 255 is cut, even in a 255-byte file.
-    expect(parse(`#!/${'a'.repeat(252)}`)).toBeNull();
+    // An interpreter that runs into byte 255 is cut (a 256-byte file: ENOEXEC); in a
+    // 255-byte file the padding's NUL ends it (execve ENOENT, measured).
+    expect(parse(`#!/${'a'.repeat(253)}`)).toBeNull();
+    expect(parse(`#!/${'a'.repeat(252)}`)).toEqual({
+      interpreter: `/${'a'.repeat(252)}`,
+      argument: null,
+    });
     // Shorter than the buffer without a newline: the file's end ends the line.
     expect(parse(`#!/usr/bin/${'a'.repeat(200)}`)?.interpreter).toBe(`/usr/bin/${'a'.repeat(200)}`);
     // A NUL ends the line as a C string does.
@@ -50,9 +65,8 @@ describe('parseInterpreterLine', () => {
 
 describe('isNodeInterpreter', () => {
   it.each([
-    ['#!/usr/bin/env node\n', true],
-    ['#!/usr/bin/env -S node --no-warnings\n', true],
     ['#!/usr/local/bin/node\n', true],
+    ['#!/usr/bin/env node\n', false],
     ['#!/usr/bin/env ts-node\n', false],
     ['#!/usr/bin/env vite-node\n', false],
     ['#!/usr/bin/node-18\n', false],

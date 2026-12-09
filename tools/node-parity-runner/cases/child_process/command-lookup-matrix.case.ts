@@ -8,11 +8,13 @@ import type { ParityCase } from '../../src/types.ts';
  *   run here (files, absent names — a program command spawned directly is a
  *   named refusal, `child_process.spawn.shell-command`, so not a cell);
  * - names: a program file (`cat`), a dash builtin (`echo`), `node`, a guest
- *   file (`tool`), an absent name, absolute program paths, `process.execPath`;
+ *   file (`tool`), an absent name, absolute program paths, `process.execPath`,
+ *   the runtime's own programs (`kill` — a dash builtin too —, `ps`) by name and by
+ *   path, `/bin/sh` inside the line; `node`, `kill`, `ps` also spawned directly;
  * - PATH: own dir before / after the program dirs, empty, absent dir, a file
  *   whose `#!` interpreter is absent first, a directory first, a CRLF `#!`,
  *   the own dir alone (no `node` for `#!/usr/bin/env node`), a directory alone (execvp's EACCES:
- *   dash 127, env 126 «Permission denied»).
+ *   dash 127, env 126 «Permission denied»), node's dir alone (it holds no other program).
  * `node` lives in the program dirs here (`/usr/local/bin`); on the Node side its
  * real dir is appended last, so `#!/usr/bin/env node` files run on both sides.
  */
@@ -27,6 +29,7 @@ const SITUATIONS = [
   'crlf-shebang',
   'own-only',
   'directory-only',
+  'node-dir-only',
 ] as const;
 type Situation = (typeof SITUATIONS)[number];
 
@@ -39,6 +42,13 @@ const LINES = {
   '/bin/echo': '/bin/echo ARG',
   '/usr/bin/cat': '/usr/bin/cat payload.txt',
   execPath: 'EXEC_PATH -p 6*7',
+  // A pid no process has: a found kill exits 1 (ESRCH), a missing one 127 / ENOENT.
+  // ps's rows are reduced to 'listed'.
+  kill: 'kill -USR2 2147483646',
+  '/bin/kill': '/bin/kill -USR2 2147483646',
+  ps: 'ps -A -o ppid,pid',
+  '/bin/ps': '/bin/ps -A -o ppid,pid',
+  '/bin/sh': '/bin/sh -c "echo NESTED"',
 } as const;
 type Name = keyof typeof LINES;
 
@@ -47,7 +57,9 @@ const SHELL_ROUTES = ['sh-c', 'exec', 'shell-true'] as const;
 function routesOf(name: Name): readonly string[] {
   const routes: string[] = [...SHELL_ROUTES];
   if (!name.startsWith('/') && name !== 'node' && name !== 'execPath') routes.push('env');
-  if (name === 'tool' || name === 'absent') routes.push('spawn', 'execFile');
+  if (name === '/bin/sh') return routes;
+  if (!['cat', 'echo', '/bin/echo', '/usr/bin/cat', 'execPath'].includes(name))
+    routes.push('spawn', 'execFile');
   return routes;
 }
 
@@ -98,7 +110,13 @@ const FORMS = {
   'env-S-crlf': '#!/usr/bin/env -S node\r',
   'env-S-slash': '#!/usr/bin/env -S ./helper',
   'env-slash': '#!/usr/bin/env ./helper',
+  // The whole file, no newline: the NUL padding ends the line, trailing spaces kept;
+  // a separator before it passes an empty argument.
+  'eof-trailing': '#!/usr/bin/env node  ',
+  'eof-empty-argument': '#!/usr/bin/env  ',
 } as const;
+/** Forms whose file is the line alone. */
+const EOF_FORMS = new Set(['eof-trailing', 'eof-empty-argument']);
 const FORM_ROUTES = ['sh-c', 'spawn'] as const;
 const FORM_STARTS = new Set([
   'env-node',
@@ -145,16 +163,18 @@ const PATHS = {
   // \`#!/usr/bin/env node\` finds no node: env exits 127.
   'own-only': dir('own'),
   'directory-only': dir('dirp'),
+  'node-dir-only': NODE_DIR,
 };
 const LINES = ${JSON.stringify(LINES)};
 LINES.execPath = LINES.execPath.replace('EXEC_PATH', process.execPath);
 const out = (s) => JSON.stringify(String(s ?? '').trim());
+const listed = (s) => (/^ *PPID +PID\\n/.test(String(s)) ? 'listed' : String(s));
 const settle = (child) =>
   new Promise((resolve) => {
     let stdout = '';
     child.stdout?.on('data', (c) => (stdout += c));
     child.on('error', (e) => resolve('error ' + e.code));
-    child.on('close', (code, signal) => resolve('code=' + code + (signal ? ' ' + signal : '') + ' out=' + out(stdout)));
+    child.on('close', (code, signal) => resolve('code=' + code + (signal ? ' ' + signal : '') + ' out=' + out(listed(stdout))));
   });
 // A \`#!\` form's cell carries env's stderr lines too: they name what env was given
 // (sh's own not-found wording is a declared difference, backlog shell/sh-not-found-diagnostic).
@@ -180,11 +200,11 @@ const start = (route, line, env) => {
   const [file, ...args] = line.split(' ');
   switch (route) {
     case 'sh-c': return settle(cp.spawn('/bin/sh', ['-c', line], { env }));
-    case 'exec': return new Promise((resolve) => cp.exec(line, { env }, (e, stdout) => resolve('code=' + (e ? e.code : 0) + ' out=' + out(stdout))));
+    case 'exec': return new Promise((resolve) => cp.exec(line, { env }, (e, stdout) => resolve('code=' + (e ? e.code : 0) + ' out=' + out(listed(stdout)))));
     case 'shell-true': return settle(cp.spawn(line, [], { env, shell: true }));
     case 'env': return settle(cp.spawn('/bin/sh', ['-c', '/usr/bin/env ' + line], { env }));
     case 'spawn': return settle(cp.spawn(file, args, { env }));
-    case 'execFile': return new Promise((resolve) => cp.execFile(file, args, { env }, (e, stdout) => resolve(e ? 'error ' + e.code : 'code=0 out=' + out(stdout))));
+    case 'execFile': return new Promise((resolve) => cp.execFile(file, args, { env }, (e, stdout) => resolve(e ? 'error ' + e.code : 'code=0 out=' + out(listed(stdout)))));
   }
 };
 (async () => {
@@ -228,7 +248,7 @@ export default {
       ...Object.fromEntries(
         Object.entries(FORMS).map(([form, head]) => [
           `project/forms/${form}/tool`,
-          `${head}\n${FORM_BODY}`,
+          EOF_FORMS.has(form) ? head : `${head}\n${FORM_BODY}`,
         ]),
       ),
     },

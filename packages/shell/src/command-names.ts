@@ -33,8 +33,8 @@ export const CORE_COMMAND_NAMES = [
 ] as const;
 
 /**
- * The ones a POSIX machine has as program files (`/bin`, `/usr/bin`,
- * `/usr/local/bin`); `cd`, `help`, `jobs` are the shell's alone.
+ * The ones a POSIX machine has as program files (`/bin`, `/usr/bin`);
+ * `cd`, `help`, `jobs` are the shell's alone.
  */
 export const SHELL_RUN_PROGRAM_NAMES: ReadonlySet<string> = new Set(
   CORE_COMMAND_NAMES.filter((name) => name !== 'cd' && name !== 'help' && name !== 'jobs'),

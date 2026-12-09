@@ -247,7 +247,10 @@ function spawnCommand(
   const env = snapshotChildEnvironment(opts.env, parent.env);
   // The child runs on the pairs its lookup saw: Node coerces each value once.
   const taken: SpawnOptions = { ...opts, env };
-  const found = lookupChildCommand(file, args, { cwd, env });
+  const found =
+    opts.__found === true
+      ? foundCommand(file, args, { cwd, env })
+      : lookupChildCommand(file, args, { cwd, env });
   if (found.kind === 'machine') {
     if (found.name === 'node') {
       return spawnProcess(NODE_PROCESS_IDENTITY.execPath, args, { ...taken, __found: true });
@@ -265,6 +268,17 @@ function spawnCommand(
     return spawnProcess(NODE_PROCESS_IDENTITY.execPath, [...found.argv], taken);
   }
   return spawnHostProgram(file, taken, stdio, ipc, found.run);
+}
+
+/** A name a host program (sh, env) already found — a builtin `kill`, `/bin/ps`, `/bin/sh` — runs without a second search. */
+function foundCommand(
+  file: string,
+  args: string[],
+  at: Parameters<typeof lookupChildCommand>[2],
+): ReturnType<typeof lookupChildCommand> {
+  return (MACHINE_PROGRAMS as readonly string[]).includes(file)
+    ? { kind: 'machine', name: file }
+    : lookupChildCommand(`/bin/${file}`, args, at);
 }
 
 function spawnHostProgram(
@@ -322,7 +336,7 @@ function spawnUnder(
       cwd: stdio.cwd,
       env: { ...stdio.env },
       stdio: 'pipe',
-      ...(file === 'node' ? { __found: true } : {}),
+      __found: true,
     }),
   );
   releaseOwnerLoop(child);

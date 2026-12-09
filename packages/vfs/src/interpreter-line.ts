@@ -1,10 +1,10 @@
 /**
- * A file's `#!` line as Linux reads it (`fs/binfmt_script.c`): the first
- * BINPRM_BUF_SIZE bytes (a line without a newline ends at byte 255), spaces and tabs (not `\r`) around the interpreter and
- * at the line's end stripped; everything after the interpreter is ONE
- * argument — splitting it is `env -S`'s job, not the kernel's. The one parser
- * of a `#!` line: the shell runs a file by it, the module loader reads a bin
- * link by it.
+ * A file's `#!` line as Linux reads it (`fs/binfmt_script.c` `load_script`,
+ * ported step by step): the first BINPRM_BUF_SIZE bytes, NUL-padded; spaces
+ * and tabs (not `\r`) around the interpreter and before a newline stripped;
+ * everything after the interpreter is ONE argument (splitting it is `env -S`'s
+ * job). Each part is a C string: a NUL ends it, so a line without a newline
+ * keeps its trailing spaces and a separator before the NUL is an empty argument.
  */
 
 /** The kernel reads this many bytes of a file, `#!` included. */
@@ -13,11 +13,25 @@ const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
 
 export interface InterpreterLine {
   readonly interpreter: string;
-  /** The rest of the line, one argument; `''` when none. */
-  readonly argument: string;
+  /** The rest of the line, one argument; `null` when none (`''` is an empty one). */
+  readonly argument: string | null;
 }
 
 const isSpaceTab = (byte: number | undefined): boolean => byte === 0x20 || byte === 0x09;
+
+/** The kernel's `next_non_spacetab(first, last)`: `last` included; -1 for none. */
+function nextNonSpaceTab(buffer: Uint8Array, first: number, last: number): number {
+  for (let at = first; at <= last; at++) if (!isSpaceTab(buffer[at])) return at;
+  return -1;
+}
+
+/** The kernel's `next_terminator(first, last)`: a space, tab or NUL; -1 for none. */
+function nextTerminator(buffer: Uint8Array, first: number, last: number): number {
+  for (let at = first; at <= last; at++) {
+    if (isSpaceTab(buffer[at]) || buffer[at] === 0) return at;
+  }
+  return -1;
+}
 
 /**
  * `null`: no `#!`, no interpreter name, or one the buffer cuts (`execve`
@@ -25,36 +39,27 @@ const isSpaceTab = (byte: number | undefined): boolean => byte === 0x20 || byte 
  */
 export function parseInterpreterLine(bytes: Uint8Array): InterpreterLine | null {
   if (bytes[0] !== 0x23 || bytes[1] !== 0x21) return null;
-  // The kernel's buffer: a shorter file reads NUL-padded, so a C string ends the line there.
   const buffer = new Uint8Array(BINPRM_BUF_SIZE);
   buffer.set(bytes.subarray(0, BINPRM_BUF_SIZE));
+  const bufEnd = BINPRM_BUF_SIZE - 1;
   let end = buffer.indexOf(0x0a);
   if (end === -1) {
-    // No newline: the last byte is the string's NUL, so the line ends before it; an
-    // interpreter that reaches it is cut (ENOEXEC).
-    const bufEnd = BINPRM_BUF_SIZE - 1;
-    let name = 2;
-    while (name < bufEnd && isSpaceTab(buffer[name])) name++;
-    if (name === bufEnd) return null;
-    let terminator = name;
-    while (terminator < bufEnd && !isSpaceTab(buffer[terminator]) && buffer[terminator] !== 0)
-      terminator++;
-    if (terminator === bufEnd) return null;
+    // No newline: an interpreter with no space, tab or NUL after it is cut.
+    const name = nextNonSpaceTab(buffer, 2, bufEnd);
+    if (name === -1 || nextTerminator(buffer, name, bufEnd) === -1) return null;
     end = bufEnd;
   }
-  const nul = buffer.subarray(0, end).indexOf(0);
-  if (nul !== -1) end = nul;
-  let start = 2;
-  while (start < end && isSpaceTab(buffer[start])) start++;
-  while (end > start && isSpaceTab(buffer[end - 1])) end--;
-  if (start === end) return null;
-  const line = decoder.decode(buffer.subarray(start, end));
-  const separator = line.search(/[ \t]/u);
-  if (separator === -1) return { interpreter: line, argument: '' };
-  return {
-    interpreter: line.slice(0, separator),
-    argument: line.slice(separator).replace(/^[ \t]+/u, ''),
-  };
+  while (isSpaceTab(buffer[end - 1])) end--;
+  const name = nextNonSpaceTab(buffer, 2, end);
+  if (name === -1 || name === end) return null;
+  const separator = nextTerminator(buffer, name, end);
+  const argument =
+    separator !== -1 && buffer[separator] !== 0 ? nextNonSpaceTab(buffer, separator, end) : -1;
+  buffer[end] = 0;
+  if (argument !== -1) buffer[separator] = 0;
+  const cString = (from: number): string =>
+    decoder.decode(buffer.subarray(from, buffer.indexOf(0, from)));
+  return { interpreter: cString(name), argument: argument === -1 ? null : cString(argument) };
 }
 
 /** GNU env `-S`'s words: split on whitespace (`\r` too); a word starting `#` ends the line. */
@@ -64,20 +69,7 @@ export function splitEnvArguments(text: string): string[] {
   return comment === -1 ? words : words.slice(0, comment);
 }
 
-/** `env` on a `#!` line: its argument names the program, or `-S` words do. */
-const ENV_INTERPRETERS = new Set(['/usr/bin/env', '/bin/env']);
-
-/**
- * The line starts `node`: an absolute `…/node`, or `env` naming `node`
- * (`env node`, `env -S node …`). Whether `env` then finds a `node` on `PATH`
- * is the lookup's question, not the line's.
- */
+/** An absolute `…/node` interpreter (`env node` is env's lookup, not the line's). */
 export function isNodeInterpreter(line: InterpreterLine): boolean {
-  if (ENV_INTERPRETERS.has(line.interpreter)) {
-    const words = line.argument.startsWith('-S')
-      ? splitEnvArguments(line.argument.slice(2))
-      : [line.argument];
-    return words[0] === 'node';
-  }
   return line.interpreter.startsWith('/') && line.interpreter.endsWith('/node');
 }

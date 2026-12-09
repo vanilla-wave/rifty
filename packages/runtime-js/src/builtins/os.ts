@@ -8,6 +8,7 @@
 import { NotImplementedError } from '@riftydev/io';
 import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts';
 import { RIFTY_ACCOUNT } from './account.ts';
+import { Buffer } from './buffer.ts';
 
 export const EOL = '\n';
 
@@ -117,15 +118,28 @@ export function networkInterfaces(): Record<string, never[]> {
   return {};
 }
 
-export function userInfo(): {
+/**
+ * passwd data: `$HOME` does not move it (Node `uv_os_get_passwd`). An object's
+ * `encoding` (any case) encodes the strings, `'buffer'` as Buffers; another value is utf8.
+ */
+export function userInfo(options?: unknown): {
   uid: number;
   gid: number;
-  username: string;
-  homedir: string;
-  shell: string;
+  username: string | Buffer;
+  homedir: string | Buffer;
+  shell: string | Buffer;
 } {
-  // passwd data: `$HOME` does not move it (Node `uv_os_get_passwd`).
-  return { ...RIFTY_ACCOUNT };
+  const encoding =
+    typeof options === 'object' && options !== null
+      ? (options as { encoding?: unknown }).encoding
+      : undefined;
+  const encode = (value: string): string | Buffer => {
+    if (typeof encoding !== 'string') return value;
+    if (encoding.toLowerCase() === 'buffer') return Buffer.from(value);
+    return Buffer.isEncoding(encoding) ? Buffer.from(value).toString(encoding) : value;
+  };
+  const { uid, gid, username, homedir, shell } = RIFTY_ACCOUNT;
+  return { uid, gid, username: encode(username), homedir: encode(homedir), shell: encode(shell) };
 }
 
 export const constants = {

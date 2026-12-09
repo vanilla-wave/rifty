@@ -287,9 +287,9 @@ describe('child_process lookup (execvp)', () => {
     expect(echo.kind === 'refusal' && echo.error.message).toMatch(
       /child_process\.spawn\.shell-command/,
     );
-    expect(kind(commands.lookup('git', ['status'], at({ PATH: '/usr/local/bin' })))).toBe(
-      'refusal',
-    );
+    expect(kind(commands.lookup('git', ['status'], at({ PATH: '/usr/bin' })))).toBe('refusal');
+    // node's install dir holds node alone (parity command-lookup-matrix, node-dir-only).
+    expect(kind(commands.lookup('git', ['status'], at({ PATH: '/usr/local/bin' })))).toBe('ENOENT');
     expect(kind(commands.lookup('/usr/bin/env', ['node'], at()))).toBe('refusal');
     expect(kind(commands.lookup('cd', ['/'], at()))).toBe('ENOENT');
     // A PATH without a program directory finds none; a real file earlier on PATH wins.

@@ -152,7 +152,10 @@ export function snapshotChildEnvironment(
   inherited: Record<string, string>,
 ): Record<string, string> {
   const pairs: [string, string][] = [];
-  for (const [key, value] of Object.entries(supplied || inherited)) {
+  const env: Readonly<Record<string, unknown>> = supplied || inherited;
+  // `for…in`: an inherited enumerable key is an entry too (Node's own loop).
+  for (const key in env) {
+    const value = env[key];
     if (value !== undefined) pairs.push([key, `${value as string}`]);
   }
   // Own data properties: a `__proto__` key is an entry, never the prototype setter.

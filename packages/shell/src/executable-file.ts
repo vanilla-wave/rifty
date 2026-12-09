@@ -44,9 +44,9 @@ function envRefusal(line: string, why: string): NotImplementedError {
 }
 
 /** env's argument on a `#!` line: a program name (spaces and all), or `-S` words. */
-function envForm(argument: string, line: string): ExecutableKind {
+function envForm(argument: string | null, line: string): ExecutableKind {
   // `#!/usr/bin/env` alone, or an `=` (GNU env: an assignment): env runs the file itself again, without end.
-  if (argument === '' || (!argument.startsWith('-') && argument.includes('='))) {
+  if (argument === null || (!argument.startsWith('-') && argument.includes('='))) {
     throw envRefusal(line, 'makes env run the file itself again');
   }
   if (!argument.startsWith('-')) return { kind: 'env', program: argument, words: [] };
@@ -71,10 +71,10 @@ export function classifyExecutable(bytes: Uint8Array): ExecutableKind {
   const parsed = parseInterpreterLine(bytes);
   if (parsed === null) return { kind: 'sh-script' };
   const { interpreter, argument } = parsed;
-  const line = argument === '' ? interpreter : `${interpreter} ${argument}`;
+  const line = argument === null ? interpreter : `${interpreter} ${argument}`;
   if (ENV.has(interpreter)) return envForm(argument, line);
   if (SH.has(interpreter) || isNodeInterpreter(parsed)) {
-    if (argument !== '') {
+    if (argument !== null) {
       throw new NotImplementedError(
         'shell.exec.interpreter-argument',
         `interpreter line '#!${line}' carries an argument rifty does not pass to its interpreter`,
@@ -103,12 +103,18 @@ export function pathDirectories(path: string, cwd: string): readonly string[] {
 }
 
 /** Where a POSIX machine keeps the programs this shell runs as its own commands. */
-export const PROGRAM_DIRS = new Set(['/bin', '/usr/bin', '/usr/local/bin']);
+const PROGRAM_DIRS = new Set(['/bin', '/usr/bin']);
+
+/** Whether `dir` holds program `name`: `node` also in its install dir `/usr/local/bin`, alone there. */
+export function isProgramDir(dir: string, name: string): boolean {
+  return PROGRAM_DIRS.has(dir) || (dir === '/usr/local/bin' && name === 'node');
+}
 
 /** `/usr/bin/cat` → `cat`: the program name an absolute path in a program dir names. */
 export function programDirName(path: string): string | undefined {
   const slash = path.lastIndexOf('/');
-  return PROGRAM_DIRS.has(path.slice(0, slash) || '/') ? path.slice(slash + 1) : undefined;
+  const name = path.slice(slash + 1);
+  return isProgramDir(path.slice(0, slash) || '/', name) ? name : undefined;
 }
 /** `execvp`'s search path when the environment has no `PATH` (glibc `_CS_PATH`). */
 export const DEFAULT_PATH = '/bin:/usr/bin';
@@ -184,7 +190,8 @@ export function startFile(
         if (SHELL_RUN_PROGRAM_NAMES.has(name)) return { kind: 'shell-command', program: name };
         return null;
       };
-      // execvp: a name with `/` is run as is (from the cwd), never searched.
+      // execvp: an empty name is ENOENT; a name with `/` is run as is (from the cwd), never searched.
+      if (program === '') return { kind: 'env-miss', program, denied: false };
       if (program.includes('/')) {
         const candidate = normalizePath(isAbsolute(program) ? program : joinPath(at.cwd, program));
         const found = pathKind(fs, candidate);
@@ -219,7 +226,7 @@ export function startFile(
           denied = true;
           continue;
         }
-        if (!PROGRAM_DIRS.has(dir)) continue;
+        if (!isProgramDir(dir, program)) continue;
         const own = machine(program);
         if (own !== null) return own;
       }

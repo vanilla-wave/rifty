@@ -5,7 +5,7 @@ import type { ParityCase } from '../../src/types.ts';
  * form × `shell` × `env` value, against Node. Forms: `spawn(file, args, opts)`
  * and `spawn(line, opts)` (no args array). `shell` is a truthiness test (`''`
  * is false); `env` values become `${value}` once (a `toString` runs once), an `undefined` one is
- * left out, an own `__proto__` key is an entry;
+ * left out, an own `__proto__` key and an inherited enumerable key are entries;
  * DEP0190 (args with `shell`) is warned once per process.
  */
 const FORMS = ['file-args', 'line-options'] as const;
@@ -22,6 +22,7 @@ const ENVS = {
   undefined: undefined,
   counted: 'toString',
   proto: '__proto__',
+  inherited: 'prototype',
 } as const;
 
 /** Whether Linux starts node for this cell (the harness counts each). */
@@ -58,6 +59,9 @@ const run = (form, shellName, envName) => new Promise((resolve) => {
     env = JSON.parse('{"__proto__":"kept"}');
     env.PATH = process.env.PATH;
     env.X = 'p';
+  } else if (envName === 'inherited') {
+    env = Object.create({ X: 'inh' });
+    env.PATH = process.env.PATH;
   } else {
     const X = envName === 'counted' ? { toString: () => String(++counter.calls) } : envOf(envName);
     env = { PATH: process.env.PATH, X };

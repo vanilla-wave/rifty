@@ -18,7 +18,7 @@ import {
   SHELL_RUN_PROGRAM_NAMES,
 } from './command-names.ts';
 import {
-  PROGRAM_DIRS,
+  isProgramDir,
   lacksInterpreter,
   pathDirectories,
   pathKind,
@@ -116,7 +116,7 @@ export class CommandResolver {
       if (found === 'file') {
         if (!lacksInterpreter(fs, candidate))
           return { kind: 'file', path: candidate, source: 'path' };
-      } else if (found === 'absent' && program && PROGRAM_DIRS.has(dir)) {
+      } else if (found === 'absent' && program && isProgramDir(dir, name)) {
         // A directory there is execve's EACCES: it shadows the program, the search goes on.
         return { kind: 'registered', command: program };
       }

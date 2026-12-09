@@ -12,8 +12,8 @@ import { type FsSync, isAbsolute, joinPath, normalizePath, syncMirror } from '@r
 import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
 import {
   DEFAULT_PATH,
-  PROGRAM_DIRS,
   envMissMessage,
+  isProgramDir,
   pathDirectories,
   programDirName,
   startFile,
@@ -271,7 +271,7 @@ export function createShellChildCommands(
           denied = true;
           continue;
         }
-        const program = PROGRAM_DIRS.has(dir) ? programLookup(file, at.programs) : null;
+        const program = isProgramDir(dir, file) ? programLookup(file, at.programs) : null;
         if (program !== null) return program;
       }
       return { kind: 'error', code: denied ? 'EACCES' : 'ENOENT' };

@@ -1,2 +1,3 @@
 - `parseInterpreterLine(bytes)` → `{ interpreter, argument } | null`: a file's `#!` line as Linux reads it (256-byte buffer, spaces/tabs stripped, `\r` kept, the rest ONE argument); `isNodeInterpreter(line)`: `…/node`, `env node`, `env -S node …`.
 - `parseInterpreterLine`: a line with no newline in 256 bytes ends at byte 255 (Linux's terminating NUL); `splitEnvArguments` exported (GNU env `-S`'s words).
+- `parseInterpreterLine` ports `load_script` step by step: a line without a newline keeps its trailing spaces, a separator before the file's end is an empty argument (`argument: ''`; none is `null`), an interpreter ending at byte 255 of a 255-byte file is not cut. `isNodeInterpreter` reads the interpreter only.

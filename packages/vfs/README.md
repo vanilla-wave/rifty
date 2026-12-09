@@ -14,8 +14,8 @@ See `src/types.ts`. Importable only via `@riftydev/vfs` (the package root); inte
 ## `#!` lines
 
 `parseInterpreterLine` / `isNodeInterpreter` / `splitEnvArguments` (`src/interpreter-line.ts`):
-the one reader of an executable's first line (Linux `binfmt_script`) and of `env -S`'s words,
-shared by the shell and the module loader. The `PATH` lookup of the interpreter is the shell's.
+the one reader of an executable's first line (Linux `binfmt_script`, ported step by step) and of
+`env -S`'s words; the shell runs a file by them. The `PATH` lookup of the interpreter is the shell's.
 
 ## Replica backend controls
 

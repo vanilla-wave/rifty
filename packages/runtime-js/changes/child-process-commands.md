@@ -16,3 +16,4 @@
 - child_process: a `cwd` that is a file throws Node's synchronous `spawn ENOTDIR` (errno -20, syscall `spawn`) from `spawn`/`execFile`/`exec`; `spawnSync` returns `spawnSync <file> ENOTDIR`; a relative `cwd` resolves against the guest's `process.cwd()`.
 - os: `os.userInfo()` keys come in Node's order (`uid`, `gid`, `username`, `homedir`, `shell`), so a printed account matches.
 - child_process: a spawn takes the child's env once (a value's `toString` runs once, as Node's; the command lookup and the child see the same pairs), and an own `__proto__` key is an env entry; a `cwd` that passes through a file is `spawn ENOTDIR` (was ENOENT).
+- child_process: an inherited enumerable `env` key is an entry (Node's `for…in`); a program a host program already found (sh's builtin `kill`, `/bin/ps`, `/bin/sh` in a line, env's program) starts without a second `PATH` search. `os.userInfo({ encoding })` encodes its strings (`'buffer'` → Buffers).
