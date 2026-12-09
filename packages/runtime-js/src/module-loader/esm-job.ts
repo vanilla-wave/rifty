@@ -69,6 +69,8 @@ async function prepareAsyncGraph(
     rebuildExports(job.record);
     job.phase = 'prepared';
     settlePreparationSuccess(job);
+    // Every dependency job exists once `job` settles prepared: a closure walk woken by it finds them.
+    const childPreparations: Promise<void>[] = [];
     for (const dependency of job.prepared.dependencies) {
       if (dependency.resolved.kind !== 'esm') continue;
       const found = getOrCreateDependencyJob(dependency.resolved, deps, 'async');
@@ -83,9 +85,10 @@ async function prepareAsyncGraph(
         graph.owned.add(found.job);
       }
       if (graph.owned.has(found.job)) {
-        await prepareAsyncGraph(found.job, deps, graph);
+        childPreparations.push(prepareAsyncGraph(found.job, deps, graph));
       }
     }
+    await Promise.all(childPreparations);
   } finally {
     graph.visiting.delete(job);
   }
@@ -229,12 +232,10 @@ async function runAsyncGraph(root: EsmJob, deps: EsmLoaderDeps): Promise<void> {
         childPreparations.push(prepareAsyncGraph(found.job, deps, graph));
       }
     }
-    if (childPreparations.length > 0) {
-      crossedAsyncBoundary = true;
-      await Promise.all(childPreparations);
-    }
 
-    const closureWaits: Promise<void>[] = [];
+    // The owning graph waits on the same `preparedPromise`s as an observing one (its own
+    // preparations only fail it fast): roots prepared together evaluate in import order.
+    const closureWaits: Promise<void>[] = [...childPreparations];
     const seen = new Set<EsmJob>([root]);
     for (const dependency of root.prepared.dependencies) {
       if (dependency.resolved.kind !== 'esm') continue;

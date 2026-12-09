@@ -104,16 +104,20 @@ export function evaluateAsyncJob(
       return undefined;
     };
 
+    // Every waiter, the starting graph included, observes `job.promise`: importers resume in
+    // the order they reached the job ([[AsyncEvaluationOrder]]), whichever graph started it.
     if (suspendedDependencies.length > 0) {
-      return Promise.all(suspendedDependencies)
+      void Promise.all(suspendedDependencies)
         .then(evaluateBody)
         .catch((error: unknown) => {
           if (job.phase !== 'errored') failEvaluation(job, error);
-          throw error;
         });
+      return job.promise;
     }
     const result = evaluateBody();
-    return result instanceof Promise ? result : Promise.resolve();
+    if (!(result instanceof Promise)) return Promise.resolve();
+    void result.catch(() => undefined);
+    return job.promise;
   } catch (error) {
     failEvaluation(job, error);
     return Promise.reject(error);

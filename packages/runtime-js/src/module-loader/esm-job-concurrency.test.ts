@@ -133,6 +133,57 @@ describe('ESM job concurrency', () => {
     }
   });
 
+  // Node v24.16.0 (oracle `s0,s1,a,b`): parents of an awaiting module run in the order they
+  // reached it ([[AsyncEvaluationOrder]]), whichever graph started the module.
+  it('resumes importers of a shared awaiting module in the order they reached it', async () => {
+    const trace: string[] = [];
+    let started = (): void => {};
+    const sStarted = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    let release = (): void => {};
+    const sReleased = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const b = onTransformed('/work/b.ts');
+    Reflect.set(globalThis, '__orderTrace', trace);
+    Reflect.set(globalThis, '__orderStarted', started);
+    Reflect.set(globalThis, '__orderRelease', sReleased);
+    try {
+      const loader = loaderWith(
+        {
+          '/work/a.ts': "import './s.ts'; globalThis.__orderTrace.push('a');",
+          '/work/b.ts': "import './s.ts'; globalThis.__orderTrace.push('b');",
+          '/work/s.ts': `
+            globalThis.__orderTrace.push('s0');
+            globalThis.__orderStarted();
+            await globalThis.__orderRelease;
+            globalThis.__orderTrace.push('s1');
+          `,
+        },
+        async (input) => {
+          // b's graph reaches s only after a's graph has started it.
+          if (input.id === '/work/b.ts') await sStarted;
+          return b.transformSource(input);
+        },
+      );
+      const both = Promise.all([
+        loader.import('./a.ts', '/work/entry.mjs'),
+        loader.import('./b.ts', '/work/entry.mjs'),
+      ]);
+      await b.seen;
+      // One host task: b's graph is prepared and waits on s (the FS is synchronous).
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      release();
+      await both;
+      expect(trace).toEqual(['s0', 's1', 'a', 'b']);
+    } finally {
+      Reflect.deleteProperty(globalThis, '__orderTrace');
+      Reflect.deleteProperty(globalThis, '__orderStarted');
+      Reflect.deleteProperty(globalThis, '__orderRelease');
+    }
+  });
+
   // Node: `import('./b')` waits only for b's own dependencies, never for an ancestor's
   // top-level await (parity `modules/esm-tla-dynamic-import-cycle`).
   it('settles a cycle closed through import() while an ancestor awaits it', async () => {
