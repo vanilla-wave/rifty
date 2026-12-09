@@ -3,7 +3,7 @@ import { expectTerminalContains, pickStarter } from '../e2e/helpers/playground.t
 
 const BREAKPOINT_SCRIPT_PATTERNS = [
   /quickjs-kernel-worker-host-[A-Za-z0-9_-]+\.js$/u,
-  /node-entry-bootstrap-[A-Za-z0-9_-]+\.js$/u,
+  /node-entry-main-[A-Za-z0-9_-]+\.js$/u,
   /dev-server-child-bootstrap-[A-Za-z0-9_-]+\.js$/u,
 ];
 const CONSUME_REPLY_GUARD = 'SabRing: cannot consume reply unless reply is ready';

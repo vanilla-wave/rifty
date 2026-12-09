@@ -33,7 +33,7 @@ export const GENERIC_RUNTIME_ADAPTER_MODULES = Object.freeze([
   'packages/workbench/src/workers/owner-child-node-executor.ts',
   'packages/workbench/src/workers/owner-child-bin-executor.ts',
   'packages/workbench/src/workers/owner-child-dev-server.ts',
-  'packages/workbench/src/workers/node-entry-bootstrap.ts',
+  'packages/workbench/src/workers/node-entry-main.ts',
   'packages/workbench/src/workers/node-entry-runtime-preparation.ts',
   'packages/workbench/src/workers/package-install-finalizer.ts',
   'packages/workbench/src/workers/package-install-generic-finalizer.ts',
