@@ -9,10 +9,12 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import type { Socket } from 'node:net';
 import { fileURLToPath } from 'node:url';
+import { HostCalls, type HostFunctionTable } from './host-calls.ts';
 import {
   type BytesLine,
   FRAME_CHANNEL_FD,
   FrameReader,
+  type HostCallError,
   KIND,
   MAX_ERROR_TEXT,
   REFUSED,
@@ -58,6 +60,8 @@ export interface CallSpec {
     /** Its template's layer: sent to a worker before its first run over it. */
     readonly template?: { readonly key: string; readonly pack: Uint8Array };
   };
+  /** The run's host functions (ADR-0591): it runs alone on its worker, never rerun once one started. */
+  readonly hostFunctions?: HostFunctionTable;
 }
 
 /** Accepted output, copied into one growable buffer: never a view into a received chunk. */
@@ -97,6 +101,8 @@ class Call {
   lost: string | undefined;
   /** Its request's last write called back done (`place`). */
   onSent: (() => void) | undefined;
+  /** Its host calls (ADR-0591), if it was given functions. */
+  readonly host: HostCalls | undefined;
   worker: Worker | undefined;
   readonly deadline: NodeJS.Timeout;
   /**
@@ -118,6 +124,7 @@ class Call {
     private readonly reject: (e: Error) => void,
     onDeadline: (call: Call) => void,
   ) {
+    this.host = spec.hostFunctions === undefined ? undefined : new HostCalls(spec.hostFunctions);
     this.deadline = setTimeout(() => onDeadline(this), spec.timeoutMs);
     this.left = new Promise((resolve) => {
       this.#leave = resolve;
@@ -150,6 +157,7 @@ class Call {
     this.truncated = false;
     this.state = undefined;
     this.refused = undefined;
+    this.host?.restart();
     this.attempts++;
   }
   result(exitCode: number | null, termination?: Termination): Result {
@@ -169,6 +177,7 @@ class Call {
     if (this.settled) return;
     this.settled = true;
     clearTimeout(this.deadline);
+    this.host?.end();
     this.resolve(result);
     this.checkLeft();
   }
@@ -176,9 +185,26 @@ class Call {
     if (this.settled) return;
     this.settled = true;
     clearTimeout(this.deadline);
+    this.host?.end();
     this.reject(error);
     this.checkLeft();
   }
+  /**
+   * Rejected by its worker (lost, violation, failed write, `error` frame): once a host function
+   * started, `ERR_ISOLATE_HOST_FUNCTION_CALLED` — never rerun, outcome unknown (ADR-0591 §10).
+   */
+  lose(error: Error): void {
+    this.rejectWith(this.host?.started === true ? calledError(error) : error);
+  }
+}
+
+function calledError(cause: Error): Error {
+  return Object.assign(
+    new Error(
+      `${cause.message}; a host function was called: its outcome is unknown, the run was not repeated`,
+    ),
+    { code: 'ERR_ISOLATE_HOST_FUNCTION_CALLED' },
+  );
 }
 
 /** `isolate-host child …`, coded so a consumer can retry: a call lost with its worker (pool ADR). */
@@ -265,7 +291,7 @@ class Worker {
       // A rerun's worker that cannot start (ENOENT, EAGAIN, EMFILE — a mass loss is when
       // they come): the call is lost, with the code a consumer retries on.
       for (const call of this.calls.values())
-        call.rejectWith(
+        call.lose(
           call.lost === undefined
             ? error
             : lostError(
@@ -277,6 +303,12 @@ class Worker {
     });
     // 'close', not 'exit': every frame the worker wrote is read before its loss is judged.
     child.on('close', (code, signal) => this.#exited(code, signal));
+  }
+
+  /** A run with host functions is on it: it takes no other call. */
+  holdsFunctions(): boolean {
+    for (const call of this.running.values()) if (call.host !== undefined) return true;
+    return false;
   }
 
   /** The worker ended: every isolate on it is gone with it. */
@@ -308,7 +340,7 @@ class Worker {
       this.ended = { lost: `after its stdin failed (${error.message})` };
       this.kill();
     }
-    cut?.rejectWith(
+    cut?.lose(
       cut.lost === undefined
         ? error
         : lostError(`${cut.lost}; its rerun could not be sent (${error.message})`),
@@ -344,7 +376,11 @@ class Worker {
       code,
       memoryLimitMb,
       maxOutputBytes,
-      ...(this.solo ? { solo: true as const } : {}),
+      // Alone on its worker (ADR-0591 §11): its worker's exhaustion is its own.
+      ...(this.solo || call.host !== undefined ? { solo: true as const } : {}),
+      ...(call.spec.hostFunctions === undefined
+        ? {}
+        : { functions: call.spec.hostFunctions.names }),
       ...(sandbox
         ? {
             sandbox: {
@@ -442,6 +478,10 @@ class Worker {
         return 0;
       case KIND.error:
         return MAX_ERROR_TEXT;
+      case KIND.call:
+        return call.host === undefined
+          ? `call frame for call ${id}, given no functions`
+          : call.host.maxPayload();
       default:
         return `frame kind ${kind}`;
     }
@@ -486,6 +526,10 @@ class Worker {
       call.refused = p[0];
       return undefined;
     }
+    if (kind === KIND.call)
+      return (call.host as HostCalls).frame(p, !call.settled, (callId, outcome) =>
+        this.#answer(call, callId, outcome),
+      );
     if (kind === KIND.exit && p.byteLength !== 1) return 'exit payload';
     // An honest worker ends a sandbox run it was not told to cancel with its state.
     if (
@@ -500,9 +544,22 @@ class Worker {
     if (kind === KIND.exit) call.resolveWith(call.result(p[0] as number));
     else if (kind === KIND.memory) call.resolveWith(call.result(null, 'memory'));
     else if (kind === KIND.error)
-      call.rejectWith(new Error(`isolate-host child failed: ${new TextDecoder().decode(p)}`));
+      call.lose(new Error(`isolate-host child failed: ${new TextDecoder().decode(p)}`));
     this.pool.settleWorker(this);
     return undefined;
+  }
+
+  /** A host call's outcome to the worker that holds the run: its bytes, then its line (ADR-0591 §7). */
+  #answer(call: Call, id: number, outcome: Uint8Array | HostCallError): void {
+    if (call.settled || call.worker !== this || this.dead || this.ended !== undefined) return;
+    if (!(outcome instanceof Uint8Array)) {
+      this.send({ type: 'result', call: call.id, id, ok: false, error: outcome });
+      return;
+    }
+    const bytes: BytesLine = { type: 'bytes', bytes: outcome.byteLength };
+    this.#write(`${JSON.stringify(bytes)}\n`);
+    this.#write(outcome);
+    this.send({ type: 'result', call: call.id, id, ok: true });
   }
 
   /** A hostile worker: it ends, and every call still on it rejects. No rerun. */
@@ -511,7 +568,7 @@ class Worker {
     this.ended = { violation: what };
     this.kill();
     for (const call of this.calls.values())
-      call.rejectWith(new Error(`isolate-host child protocol violation: ${what}`));
+      call.lose(new Error(`isolate-host child protocol violation: ${what}`));
   }
 
   #exited(code: number | null, signal: NodeJS.Signals | null): void {
@@ -590,8 +647,12 @@ export class Pool {
     });
   }
 
-  /** Packed: the oldest worker with a free slot that takes fresh calls, else a new one. */
+  /**
+   * Packed: the oldest worker with a free slot that takes fresh calls, else a new one. A run with host
+   * functions goes only where nothing runs, and nothing joins it (ADR-0591 §11).
+   */
   #placeFresh(call: Call): void {
+    const alone = call.host !== undefined;
     const worker =
       this.#workers.find(
         (w) =>
@@ -600,7 +661,7 @@ export class Pool {
           !w.exited &&
           !w.channelEnded &&
           w.ended === undefined &&
-          w.running.size < SHARD,
+          (alone ? w.running.size === 0 : w.running.size < SHARD && !w.holdsFunctions()),
       ) ?? this.#spawn(false);
     worker.place(call);
   }
@@ -619,8 +680,9 @@ export class Pool {
    */
   rerun(lost: readonly Call[], reason: string): void {
     for (const call of lost) {
-      if (call.attempts >= 2) {
-        call.rejectWith(lostError(reason));
+      // A run that started a host function is never repeated (ADR-0591 §10).
+      if (call.attempts >= 2 || call.host?.started === true) {
+        call.lose(lostError(reason));
         continue;
       }
       call.lost = reason;
@@ -637,7 +699,7 @@ export class Pool {
         solo?.end();
         // spawn throws synchronously (ENOMEM, a bad path): this runs in a 'close'
         // handler, so a throw would take the consumer down. The call is lost.
-        call.rejectWith(lostError(reason));
+        call.lose(lostError(reason));
       }
     }
   }
@@ -645,7 +707,7 @@ export class Pool {
   #deadline(call: Call): void {
     // F1: a rerun keeps the original deadline; out of budget it is a lost call, not a timeout.
     if (call.lost !== undefined)
-      call.rejectWith(lostError(`${call.lost}; its rerun did not finish within timeoutMs`));
+      call.lose(lostError(`${call.lost}; its rerun did not finish within timeoutMs`));
     else call.resolveWith(call.result(null, 'timeout'));
     this.#cancel(call);
   }

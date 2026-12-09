@@ -28,6 +28,10 @@ const concurrent = Number(flag('--concurrent') ?? 0);
 const rounds = Number(flag('--rounds') ?? 10);
 // `--file F`: the file the concurrent runs exec (default pdf.cjs; `empty.cjs` is an empty file).
 const concurrentFile = flag('--file') ?? 'pdf.cjs';
+// `--host-call`: each concurrent run first calls one host function (ADR-0591: alone on its worker),
+// then runs the file as without it.
+const hostCall =
+  argv.includes('--host-call') && argv.splice(argv.indexOf('--host-call'), 1).length === 1;
 const n = Number(flag('--n') ?? 5);
 /** `--x` given: removed from `argv`. */
 const bool = (name) => argv.includes(name) && argv.splice(argv.indexOf(name), 1).length === 1;
@@ -124,12 +128,15 @@ if (concurrent > 0) {
   // thread the concurrent runs measure. No `children` file (not Linux): RSS is not sampled.
   const childrenFile = `/proc/${process.pid}/task/${process.pid}/children`;
   const sampled = !noSampler && existsSync(childrenFile);
+  /** Every worker seen while sampling: how many the rounds spawned. */
+  const seen = new Set();
   const workersRss = () => {
     let kb = 0;
     const children = readFileSync(childrenFile, 'utf8');
     for (const pid of children.split(' ').filter(Boolean)) {
       try {
         if (!readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('child.js')) continue;
+        seen.add(pid);
         kb += Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${pid}/status`, 'utf8'))?.[1] ?? 0);
       } catch {
         // Exited between the listing and the read.
@@ -142,8 +149,19 @@ if (concurrent > 0) {
   const bytes = file === 'empty.cjs' ? '' : readFileSync(join(gens, file));
   const args = [`out.${file.slice(0, -4)}`];
   for (const b of boxes) await b.writeFile(`/workspace/${file}`, bytes);
+  const target = hostCall ? `call-${file}` : file;
+  if (hostCall)
+    for (const b of boxes)
+      await b.writeFile(
+        `/workspace/${target}`,
+        `require('rifty:host').ping(1).then(() => require('./${file}'));`,
+      );
+  const options = { args, ...(hostCall ? { hostFunctions: { ping: (v) => v } } : {}) };
+  const exec = (b) => b.exec(target, options);
   // One round first, not counted: the workers' spawn and their first compile of the bundle.
-  await Promise.all(boxes.map((b) => b.exec(file, { args })));
+  await Promise.all(boxes.map((b) => exec(b)));
+  if (sampled) workersRss();
+  const warm = seen.size;
   let peakRss = 0;
   let peakOwn = 0;
   const sampler = !sampled
@@ -166,7 +184,7 @@ if (concurrent > 0) {
         const id = k++;
         probe?.emit(undefined, 'exec', { k: id });
         const t = performance.now();
-        const r = await b.exec(file, { args });
+        const r = await exec(b);
         lat.push(performance.now() - t);
         probe?.emit(undefined, 'done', { k: id });
         if (r.exitCode !== 0 || r.stateRefused !== undefined || r.termination !== undefined) lost++;
@@ -179,7 +197,7 @@ if (concurrent > 0) {
   const ownCpu = (cpu.user + cpu.system) / 1000;
   const reruns = poolReruns() - rerunsBefore;
   console.log(
-    `${concurrent} at once, ${file}, ${rounds} rounds: exec ${spread(lat)}, lost ${lost}/${lat.length}, reruns ${reruns}/${lat.length}, ${!sampled ? 'RSS not sampled' : `workers' RSS peak ${peakRss.toFixed(0)} MiB, your RSS peak ${(peakOwn / MiB).toFixed(0)} MiB`}, your event loop busy ${(busy * 100).toFixed(0)} %, rounds ${ms(took)}, your main thread's CPU ${ms(ownCpu / lat.length)} per exec`,
+    `${concurrent} at once, ${target}${hostCall ? ' (one host call)' : ''}, ${rounds} rounds: exec ${spread(lat)}, ${sampled ? `workers ${warm} after the warm-up round, ${seen.size} seen in all, ` : ''} lost ${lost}/${lat.length}, reruns ${reruns}/${lat.length}, ${!sampled ? 'RSS not sampled' : `workers' RSS peak ${peakRss.toFixed(0)} MiB, your RSS peak ${(peakOwn / MiB).toFixed(0)} MiB`}, your event loop busy ${(busy * 100).toFixed(0)} %, rounds ${ms(took)}, your main thread's CPU ${ms(ownCpu / lat.length)} per exec`,
   );
   await Promise.all(boxes.map((b) => b.destroy()));
   if (phases) {

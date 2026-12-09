@@ -90,6 +90,18 @@ export interface Codec {
   restoreFs(fs: Fs, bytes: Uint8Array, options: SnapshotOptions): void;
   readDepSnapshotTar(bytes: Uint8Array): readonly TarEntry[];
   readDepSnapshotManifest(entries: readonly TarEntry[]): Record<string, unknown>;
+  /** Host-function values (ADR-0591 §5): one value as bytes, or a `HostValueRefusal`. */
+  encodeHostValue(value: unknown, isProxy: (value: object) => boolean): Uint8Array;
+  /** Hostile bytes as fresh values of this realm, or a throw. */
+  decodeHostValue(bytes: Uint8Array): unknown;
+  HostValueRefusal: abstract new (...args: never[]) => HostValueRefusal;
+  MAX_HOST_CALLS: number;
+  MAX_HOST_VALUE_BYTES: number;
+}
+/** Why a value does not cross: `limit` a bound, else not a plain value. */
+export interface HostValueRefusal {
+  readonly limit: boolean;
+  readonly detail: string;
 }
 /** An entry of a `produceDependencySnapshot` tar (`@riftydev/npm-client` envelope reader). */
 export interface TarEntry {

@@ -38,21 +38,22 @@ control over browser-local workers, not hostile-code containment.
 If a product needs to execute arbitrary hostile code, put a real containment boundary outside the
 browser runtime.
 
-## Isolate host (Node, ADR-0557, ADR-0563)
+## Isolate host (Node, ADR-0557, ADR-0563, ADR-0591)
 
 `@riftydev/isolate-host` is a server-side host: a Node service calls `runCode(code)` or runs files in a
 `createSandbox()` sandbox. Each call
 gets a fresh isolated-vm V8 isolate running the rifty runtime. Isolates live in long-lived worker
 processes with an empty environment, up to 4 concurrent calls per worker; guests of different
-calls share a worker process.
+calls share a worker process — except a run given host functions, alone on its worker (ADR-0591 §11).
 
 - **Tested seam properties.** The guest sees no host global, host env, Node primitive or
   isolated-vm handle. It gets no network: `fetch`, `WebSocket` and every network member of
   `node:http`/`https`/`net` (requests, servers, sockets; the modules themselves load) throw
-  `NotImplementedError`. The time limit, the isolate heap limit, V8 fatal OOM and the
+  `NotImplementedError`. Its only way out is a host function the consumer gives a run
+  (`hostFunctions`, ADR-0591; below). The time limit, the isolate heap limit, V8 fatal OOM and the
   worker RSS ceiling end the guilty call or its worker, never the consumer process. A guest that
   does not escape changes a neighbour's result only by delay (memory, hangs, floods tested next
-  to neighbours); a lost worker's calls rerun once, each alone, where any exhaustion of the
+  to neighbours); a lost worker's calls that started no host function rerun once, each alone, where any exhaustion of the
   process — guest memory isolated-vm does not count (wasm, resizable buffers, ICU, timers)
   included — is that call's own. rifty's own wasm engines are such memory: `node:zlib`'s (ADR-0573)
   and the guest `URL` parser's (ADR-0590; a huge input ends as Node's answer or `termination:
@@ -60,7 +61,9 @@ calls share a worker process.
 - **Not protected: an isolate escape.** A V8 or isolated-vm bug can give the guest code execution
   as the worker's OS user, in a process that hosts other calls' guests, now and later: their
   code, data and output are reachable. Escaped code can read the consumer's `/proc/<ppid>/environ`,
-  the filesystem, and the network. The empty worker env only stops a leak through a rifty bug.
+  the filesystem, and the network. It can call the host functions of the run on its worker (at most
+  one such run: it is alone there) with any value the codec admits, up to 64 calls at once. The
+  empty worker env only stops a leak through a rifty bug.
 - **Not protected: side channels between isolates of one worker** — an open class.
   By default the guest has `SharedArrayBuffer` and `Atomics` (no second thread or memory shared across
   isolates). A caller can set `allowSharedArrayBuffer: false` to withhold shared buffers.
@@ -85,6 +88,20 @@ calls share a worker process.
   from other sandboxes. Not protected: the consumer's memory holds every live sandbox's files and, per
   concurrent run, at most 5 × its state + 16 MiB, and decodes each run's state on its event loop —
   cap the number of sandboxes, `maxFsBytes` and concurrent runs (README §Sandbox).
+- **Host functions (`hostFunctions`, ADR-0591).** A consumer gives a run named functions; guest
+  code calls them through `require('rifty:host')`. Each is the consumer's own code, in its process
+  with its authority, on hostile input: what it does for a guest — the values it accepts, its rate,
+  its allow-list — is the consumer's to bound. Values cross as rifty's codec's plain data (README
+  §Host functions), encoded in the guest's realm and decoded by the consumer as hostile input: no
+  getter or Proxy trap of the guest runs there, and a `call` frame is judged against its run (its
+  functions, its next id, 64 calls and 32 MiB encoded in flight, the format) before anything starts.
+  Of a function's error only its message and `code` reach the guest. Every end of a run aborts its
+  pending functions' `signal`; what they answer later reaches nobody. A run that started one is never
+  rerun: its worker's loss rejects `ERR_ISOLATE_HOST_FUNCTION_CALLED` — outcome unknown, the
+  function's effects are not rolled back with the run's files. A function awaiting an op on its own
+  run's sandbox waits until that run's deadline. Not protected: a value's decoding is the consumer's
+  memory and event loop — 32 MiB encoded in flight per run decodes to up to ~0.6 GiB and seconds of
+  synchronous work (README §Host functions) — bound concurrent runs with functions accordingly.
 - **Custom embedders (`@riftydev/isolate-guest`, ADR-0558).** The same guest in an isolate the
   consumer creates. Its `createHostBridge` validates every guest argument. Its `exhausted` host
   function (ADR-0590) is the guest's report that its URL engine ran out of memory: the embedder ends

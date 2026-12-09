@@ -1,6 +1,6 @@
 /**
  * The consumer realm's copy of the guest FS and its snapshot codec (ADR-0567,
- * ADR-0568 §2): built to `dist/codec.js` by `scripts/build-runtime.mjs`, so the
+ * ADR-0568 §2) and the host-function value codec (ADR-0591 §5): built to `dist/codec.js` by `scripts/build-runtime.mjs`, so the
  * packed host carries it with no `@riftydev/*` dependency.
  */
 import { decodeLayeredState as decode } from '@riftydev/isolate-guest';
@@ -15,6 +15,11 @@ export const decodeLayeredState = (
 ): LayeredFsSync => decode({ LayeredFsSync, MemoryFsSync }, index, bytes, options);
 export {
   FsSnapshotError,
+  HostValueRefusal,
+  MAX_HOST_CALLS,
+  MAX_HOST_VALUE_BYTES,
+  decodeHostValue,
+  encodeHostValue,
   GUEST_DIRS,
   layeredStateBudget,
   packTemplate,

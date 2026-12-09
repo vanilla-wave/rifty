@@ -1,0 +1,3 @@
+- `util.aborted(signal, resource)`: Node's (CJS and the ESM named import); parity `util/aborted`.
+- `util.types.isProxy` answers from the realm's recorded Proxies instead of throwing (ADR-0541 §2 corrected 2026-12-09; got 11's `@szmarczak/http-timer` runs, parity `util/types-is-proxy-http-timer`); `util.types.isNativeError` reads the error slot (`Object.create(Error.prototype)` is `false`, as Node).
+- `stream/promises.pipeline` is its own Promise form: a trailing `async` sink is a stage (refused as other function stages), not a callback.

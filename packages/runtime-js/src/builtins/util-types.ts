@@ -13,6 +13,7 @@
  * `cases/assert/deep-equal-shapes.case.ts`.
  */
 import { primordials } from '@riftydev/io';
+import { installedProxyIdentity } from '../internal/proxy-identity.ts';
 
 type Fn = (...args: never[]) => unknown;
 const P = primordials as unknown as Readonly<Record<string, Fn | undefined>>;
@@ -175,13 +176,15 @@ export function isBoxedPrimitive(value: unknown): boolean {
 
 export const isWeakRef = isBrand<WeakRef<object>>('WeakRef');
 
-export function isProxy(_value: unknown): boolean {
-  // A Proxy is transparent to user-level reflection; Node relies on a V8
-  // internal with no JS surface, so it is undetectable in-realm. Returning
-  // false would be a silent wrong answer, so we throw rather than lie.
-  throw new Error(
-    'util.types.isProxy is not detectable in a pure-JS realm (no V8 internal); see compat-matrix',
-  );
+/**
+ * Node reads V8's internal tag; a realm has none, so the runtime wraps the realm's `Proxy` before
+ * guest code (`internal/proxy-identity.ts`) and answers from what it recorded: every Proxy the
+ * program makes (`new Proxy`, `Reflect.construct`, `Proxy.revocable`, a vm context's). Never a
+ * trap. A Proxy made before the wrap, or in a realm the runtime did not wrap, reads `false`
+ * (compat process.md `util.types.isProxy`).
+ */
+export function isProxy(value: unknown): boolean {
+  return installedProxyIdentity()?.isProxy(value) === true;
 }
 
 /**
