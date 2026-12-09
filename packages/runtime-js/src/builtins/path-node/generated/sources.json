@@ -1,0 +1,10 @@
+{
+  "node": "v24.16.0",
+  "esbuild": "0.28.0",
+  "sha256": "f2d28343a82e08f7d3c86cd24f62612d7f89a716cfb056454de43be0da3e3bdb",
+  "sources": {
+    "lib/internal/constants.js": "8c4c12bb17f4b106760be5fe77e8d7febc9b104d9dcd97402c332f64d6619440",
+    "lib/path.js": "dd326ecdc2d6ad2025c4991f4b480d76a9f1d52b7f6d0988a5dc0a1d02de5209",
+    "LICENSE": "4573185d56580da2b890ba34a85a409257640f1c5632eade4300137266194d18"
+  }
+}

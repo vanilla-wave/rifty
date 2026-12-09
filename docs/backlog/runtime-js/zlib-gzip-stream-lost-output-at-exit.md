@@ -30,6 +30,12 @@ pipeline(Readable.from([Buffer.from('hello '), Buffer.from('world')]), zlib.crea
   child's only pending work, its `cb` never ran and the child exited 0 (`process/callback-throw-uncaught-child`
   once its 100 ms keepalive timer was removed, PR #626 CI run 47761792224, 2026-12-07; not reproduced
   in 3 local runs). That case now holds its loop until the throw is reported.
+- COI Workbench, plain guest (`node main.cjs` on `hidden-empty`, temporary browser-unit spec, Node oracle
+  beside it; 2026-12-09, PR esm-tla-cycle-and-exit `t3/esm-tla-cycle-and-exit`, load average 10–22): a 4 MiB
+  `zlib.gzip(input, cb)` and the `pipeline(…, createGzip(), sink, cb)` above, each the only pending work —
+  8/8 runs each print `cb`'s row and exit 0, as Node. Not reproduced on the product's COI route; the
+  `child-worker` miss is the harness's (`toolchain-build/parity-child-worker-native-port-ref` names
+  another harness-only early exit there).
 - The in-process host is a test harness, not a shipped host. The `child-worker` kind is not: it runs the
   product kernel Worker launch (`program`, `run-in-rifty.ts` `expectedLaunchKind`), the path a forked
   child takes, here inside the Node harness. Whether Workbench or the SDK loses output here is not known: on Workbench and the SDK the pipeline completed in every run made (its row is green

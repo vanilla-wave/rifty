@@ -1,13 +1,7 @@
 /**
- * Node process lifecycle delivery (ADR-0445). Uncaught errors and unhandled
- * rejections reach the realm's active `NodeProcess` listeners before any
- * terminal path (Node v24 `createOnGlobalUncaughtException`, `promises.js`
- * throw mode), and `exit()` keeps Node's `_exiting` state: one `'exit'`
- * emission (the process's control port sends one kernel exit request).
- *
- * Callers (realm traps, the `nextTick` drain, the entry catch) may live in
- * another bundle than the process: they reach its state through the
- * `Symbol.for` slot, never a module-local import.
+ * Node process lifecycle (ADR-0445): uncaught errors/unhandled rejections reach the realm's active
+ * `NodeProcess` listeners before any terminal path (Node v24); `exit()` keeps `_exiting`, one
+ * `'exit'` emission. Callers in another bundle reach the state via the `Symbol.for` slot.
  */
 import { kEnhanceStackBeforeInspector, primordials, setProcessEndingProbe } from '@riftydev/io';
 import { defineData } from '../internal/primordial-error.ts';
@@ -15,6 +9,7 @@ import { FATAL_TRAILER, formatFatalReport, formatFatalStack } from './fatal-repo
 import { completeSubmittedIo } from './fs-io-submitted.ts';
 import { readActiveNodeProcess } from './process-bootstrap-identity.ts';
 import { toUint8ExitCode } from './process-exit-code.ts';
+import { callReallyExit } from './process-really-exit.ts';
 
 const NODE_PROCESS_LIFECYCLE = Symbol.for('rifty.runtime-js.process-lifecycle.v1');
 const UNDISPATCHED_RETHROW = Symbol.for('rifty.runtime-js.process-undispatched-rethrow.v1');
@@ -139,6 +134,7 @@ export class NodeProcessExit {
   } | null = null;
   /** The value an `exit()`'s throwing `'exit'` listener threw (`takeExitSignal`). */
   #exitThrew: { readonly error: unknown } | null = null;
+  #reallyExits = 0;
 
   constructor(host: NodeProcessExitHost) {
     this.#host = host;
@@ -182,8 +178,8 @@ export class NodeProcessExit {
     return this.#host.hasExitControl();
   }
 
-  /** Node `per_thread.js` `exit()`: the status is read after the listeners. */
-  exit(hasCode: boolean, code: unknown): never {
+  /** Node `per_thread.js` `exit()`: a guest `reallyExit` that never ends it calls the end off. */
+  exit(hasCode: boolean, code: unknown): undefined {
     if (hasCode) this.#host.writeExitCode(code);
     const wasExiting = this.#exiting;
     this.#setExiting(true);
@@ -201,7 +197,16 @@ export class NodeProcessExit {
         throw error;
       }
     }
-    return this.#terminate(toUint8ExitCode(this.#host.readExitCode() ?? 0), undefined, true, true);
+    const ended = this.#reallyExits;
+    try {
+      return callReallyExit(this.#host.process);
+    } finally {
+      if (this.#reallyExits === ended && this.#fatalExitCode === null) this.#setExiting(wasExiting);
+    }
+  }
+  reallyExit(code: number): never {
+    this.#reallyExits++;
+    return this.#terminate(toUint8ExitCode(code), undefined, true, true);
   }
 
   beginNatural(): void {
@@ -320,10 +325,7 @@ export class NodeProcessExit {
     this.#exitThrew = null;
   }
 
-  /**
-   * `died.cause`: the error a runtime terminal ended the process for; an
-   * in-process host (no-COI runBin) reads a declared gap from it.
-   */
+  /** `died.cause`: what a terminal ended the process for (no-COI runBin reads a gap from it). */
   #terminate(
     status: number,
     died?: { readonly cause: unknown },

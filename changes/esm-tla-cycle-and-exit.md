@@ -1,0 +1,1 @@
+- `pnpm node-path:generate` / `check:node-path-drift` (static stage): Node v24.16.0's `lib/path.js` vendored with sha pins and generated into `runtime-js` `path-node/` (ADR-0574 pipeline).
