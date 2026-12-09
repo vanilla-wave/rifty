@@ -76,6 +76,18 @@ describe('workspace archive links and modes (ADR-0596)', () => {
     expect(target.lstatSync('/w/a.ts').mode).toBe(0o644);
   });
 
+  it('carries a mode on an entry named `__proto__` or `constructor`', () => {
+    const fs = new MemoryFsSync();
+    fs.mkdirSync('/w/constructor', { recursive: true, mode: 0o700 });
+    fs.writeFileSync('/w/__proto__', new TextEncoder().encode('x'), 0o600);
+    const archive = buildWorkspaceArchive(fs, '/w');
+    expect(archive.version).toBe(2);
+    const target = new MemoryFsSync();
+    importWorkspaceArchive(target, JSON.stringify(archive));
+    expect(target.lstatSync('/w/__proto__').mode).toBe(0o600);
+    expect(target.lstatSync('/w/constructor').mode).toBe(0o700);
+  });
+
   it('writes v1 when nothing needs v2: a v1 reader reads it exactly', () => {
     const fs = new MemoryFsSync();
     write(fs, '/w/src/a.ts', 'a');

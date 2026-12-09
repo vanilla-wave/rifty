@@ -49,6 +49,20 @@ describe('dependency snapshot tar links and modes (ADR-0596)', () => {
     expect(decoded.nodeModules.modes).toEqual({ private: 0o700, 'x/cli.js': 0o755 });
   });
 
+  it('carries modes of entries named `__proto__` and `constructor` exactly', () => {
+    const fs = new MemoryFsSync();
+    fs.mkdirSync('/w/node_modules/constructor', { recursive: true });
+    fs.writeFileSync('/w/node_modules/__proto__', enc.encode('x'), 0o600);
+    const archive = buildWorkspaceArchive(fs, '/w/node_modules', {
+      exclude: [],
+      includeDirectories: true,
+    });
+    const decoded = decodeDepSnapshotTar(encodeDepSnapshotTar(snapshot(archive))) as {
+      readonly nodeModules: WorkspaceArchive;
+    };
+    expect(JSON.stringify(decoded.nodeModules.modes)).toBe('{"__proto__":384}');
+  });
+
   it('is a standard tar: GNU tar lists the link and the modes', () => {
     const dir = mkdtempSync(join(tmpdir(), 'rifty-snapshot-links-'));
     try {

@@ -58,6 +58,8 @@ export interface LinkMount {
   readonly guest: string;
   /** Absolute, normalized: the store directory under it. */
   readonly owner: string;
+  /** Names directly under the mount the realm does not show (a Workbench project's `.rifty`). */
+  readonly reserved?: readonly string[];
 }
 
 const within = (ancestor: string, path: string): boolean =>
@@ -78,16 +80,20 @@ const rebase = (path: string, from: string, to: string): string => {
 
 /**
  * Links under `mounts`' store directories were written in the realm the mounts make: a target is
- * read there and mapped back. A realm path no mount covers is `ENOENT` (the realm has nothing
- * there), unless it is an ancestor of a mount — a realm directory with no store entry: refused.
+ * read there and mapped back. A realm path no mount covers, or under a mount's reserved name, is
+ * `ENOENT` (the realm has nothing there), unless it is an ancestor of a mount — a realm directory
+ * with no store entry: refused.
  */
 export function mountedLinkRealm(
   mounts: readonly LinkMount[],
 ): NonNullable<LinkViewOptions['realm']> {
   const toStore = (path: string): string => {
     const mount = longest(mounts, path, 'guest');
-    if (mount !== null) return rebase(path, mount.guest, mount.owner);
-    if (mounts.some((m) => within(path, m.guest)))
+    if (mount !== null) {
+      const name = (mount.guest === '/' ? path : path.slice(mount.guest.length)).split('/')[1];
+      if (name === undefined || !mount.reserved?.includes(name))
+        return rebase(path, mount.guest, mount.owner);
+    } else if (mounts.some((m) => within(path, m.guest)))
       throw new NotImplementedError(
         'vfs.links.realm-target-unbacked',
         `link target ${path} is a directory above the mounts; the store has no entry for it`,
@@ -124,10 +130,9 @@ export class LinkResolvingFsSync implements FsSync {
   }
 
   /**
-   * The store path `target` (read from the link at store path `link`) names. In the link's realm
-   * the target's names up to its first `..` after a name are mapped (leading `..` climb the
-   * link's directory there, physical already); what follows stays below them, walked in the
-   * store — a `..` above them would climb a mapped name, refused by name.
+   * The store path `target` (read from the link at store path `link`) names. In the link's realm:
+   * leading `..` climb the link's directory there (physical already), the names after them are
+   * mapped to the store; a `..` after a name would climb a mapped name — refused by name.
    */
   #targetOf(link: string, target: string): string {
     const dir = dirnameNormalized(link);
@@ -136,17 +141,12 @@ export class LinkResolvingFsSync implements FsSync {
     const segments = target.split('/').filter((s) => s !== '' && s !== '.');
     let head = target.startsWith('/') ? '/' : realm.path;
     let at = 0;
-    if (!target.startsWith('/')) for (; segments[at] === '..'; at++) head = dirnameNormalized(head);
-    for (; at < segments.length && segments[at] !== '..'; at++)
+    for (; segments[at] === '..'; at++) head = dirnameNormalized(head);
+    for (; at < segments.length; at++) {
+      if (segments[at] === '..') throw mappedDotDot(target);
       head = join(head, segments[at] as string);
-    const tail = segments.slice(at);
-    let depth = 0;
-    for (const segment of tail) {
-      depth += segment === '..' ? -1 : 1;
-      if (depth < 0) throw mappedDotDot(target);
     }
-    const base = realm.toStore(head);
-    return tail.length === 0 ? base : join(base, tail.join('/'));
+    return realm.toStore(head);
   }
 
   /** `path` with the link `link` (a prefix of it, or itself) replaced by the link's target. */
@@ -413,7 +413,10 @@ export class LinkResolvingVfs implements Vfs {
     return this.#at(path, (p) => this.store.stat(p));
   }
   exists(path: string): Promise<boolean> {
-    return this.#at(path, (p) => this.store.exists(p));
+    return this.#at(path, (p) => this.store.exists(p)).catch((error: unknown) => {
+      if (isMiss(error)) return false;
+      throw error;
+    });
   }
   utimes(path: string, atimeMs: number, mtimeMs: number): Promise<void> {
     return this.#at(path, (p) => this.store.utimes(p, atimeMs, mtimeMs));

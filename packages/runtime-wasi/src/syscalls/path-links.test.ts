@@ -217,9 +217,9 @@ describe('path_symlink', () => {
 
   it('creates a link holding its target verbatim, dangling allowed', () => {
     const t = setupPathCtx();
-    expect(symlink(t, '../f', 'd/sub/up')).toBe(E_SUCCESS);
-    expect(store.readlinkSync('/work/d/sub/up')).toBe('../f');
-    expect(filestat(t, 'd/sub/up', FOLLOW)).toMatchObject({ rc: E_SUCCESS, size: 1 });
+    expect(symlink(t, 'sub/../f', 'd/up')).toBe(E_SUCCESS);
+    expect(store.readlinkSync('/work/d/up')).toBe('sub/../f');
+    expect(filestat(t, 'd/up', FOLLOW)).toMatchObject({ rc: E_SUCCESS, size: 1 });
     expect(symlink(t, 'not-yet', 'later')).toBe(E_SUCCESS);
     expect(store.lstatSync('/work/later').isSymbolicLink).toBe(true);
   });
@@ -231,10 +231,11 @@ describe('path_symlink', () => {
     expect(symlink(t, 'x', 'target.txt')).toBe(E_EXIST);
   });
 
-  it('refuses an absolute target (EPERM: cap-std, uvwasi) and an empty one (symlink(2) ENOENT)', () => {
+  it('refuses an absolute target (EPERM), an empty one (EINVAL), one climbing out (76), as uvwasi', () => {
     const t = setupPathCtx();
     expect(symlink(t, '/work/target.txt', 'abs')).toBe(E_PERM);
-    expect(symlink(t, '', 'empty')).toBe(E_NOENT);
+    expect(symlink(t, '', 'empty')).toBe(E_INVAL);
+    expect(symlink(t, '../f', 'd/sub/up')).toBe(E_NOTCAPABLE);
     expect(store.existsSync('/work/abs')).toBe(false);
   });
 });

@@ -65,9 +65,14 @@ export function guestMountsFromEnv(
         typeof m === 'object' &&
         m !== null &&
         absolute((m as LinkMount).guest) &&
-        absolute((m as LinkMount).owner),
+        absolute((m as LinkMount).owner) &&
+        ((m as LinkMount).reserved === undefined ||
+          (Array.isArray((m as LinkMount).reserved) &&
+            (m as LinkMount).reserved?.every((name: unknown) => typeof name === 'string'))),
     )
   )
-    throw new TypeError('RIFTY_GUEST_MOUNTS must be a JSON array of { guest, owner } paths');
+    throw new TypeError(
+      'RIFTY_GUEST_MOUNTS must be a JSON array of { guest, owner, reserved? } mounts',
+    );
   return value as LinkMount[];
 }

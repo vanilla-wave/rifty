@@ -29,7 +29,7 @@ export function readRecoveryTree(
   const files: ToolchainRecoveryFile[] = [];
   const directories: string[] = [];
   const links: ToolchainRecoveryLink[] = [];
-  const modes: Record<string, number> = {};
+  const modes: Record<string, number> = Object.create(null);
   const keepMode = (path: string, fallback: number): void => {
     const mode = fs.lstatSync(path).mode ?? fallback;
     if (mode !== fallback) modes[path] = mode;

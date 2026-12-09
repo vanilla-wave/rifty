@@ -382,8 +382,11 @@ class FileReadStream extends EventEmitter {
     // last byte is delivered (parity: {start,end} reads end-start+1 bytes).
     const exclusiveEnd = this.opts.end !== undefined ? this.opts.end + 1 : undefined;
     let openedStat: { isDirectory: boolean };
+    // The open binds the file a link names then: a link re-pointed later does not move it.
+    let real = np;
     try {
       openedStat = syncMirror().statSync(np);
+      real = syncMirror().realpathSync(np);
     } catch (err) {
       this.emitError(err);
       return;
@@ -419,7 +422,7 @@ class FileReadStream extends EventEmitter {
     const vfs = asyncVfs();
     if (vfs) {
       vfs
-        .openReadable(np, {
+        .openReadable(real, {
           chunkSize: hwm,
           start: this.opts.start,
           end: exclusiveEnd,
@@ -471,7 +474,7 @@ class FileReadStream extends EventEmitter {
     try {
       this.emitOpenReady();
       if (this.destroyed) return;
-      emitFromBytes(syncMirror().readFileBytesSync(np));
+      emitFromBytes(syncMirror().readFileBytesSync(real));
     } catch (err) {
       this.emitError(err, 'read');
     }
@@ -616,6 +619,8 @@ class FileWriteStream extends EventEmitter {
       if (this.flags.truncate || !exists) {
         syncMirror().writeFileSync(np, new Uint8Array(), this.mode);
       }
+      // The open binds the file a link names then: a link re-pointed later does not move it.
+      this.np = syncMirror().realpathSync(np);
       this.bufferedLength = 0;
       this.emit('open', 0);
       this.emit('ready');

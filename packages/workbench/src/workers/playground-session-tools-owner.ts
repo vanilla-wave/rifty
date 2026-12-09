@@ -25,6 +25,7 @@ import {
   toOwnerProjectPath,
 } from '../workbench/project-file-boundary.ts';
 import { createGuestLayout } from './guest-layout.ts';
+import { linkMounts } from './owner-link-realm.ts';
 import type { OwnerPackageState } from './owner-package-state.ts';
 import type { OwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
 import {
@@ -126,7 +127,7 @@ export async function createOwnerPlaygroundSessionTools(
 
   const ts = createTsLspOwnerRelay({
     projectRoot: options.projectRoot,
-    guestMounts: createGuestLayout(options.publicRoot, options.projectRoot).mounts,
+    guestMounts: linkMounts(createGuestLayout(options.publicRoot, options.projectRoot)),
     workerUrl: options.tsWorkerUrl,
     nodeWorkerRuntimeEnv: options.nodeWorkerRuntimeEnv,
     packages: options.packages,

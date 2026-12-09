@@ -67,11 +67,14 @@ describe('createRpcFsSync over a store with links', () => {
     store.mkdirSync('/home/rifty/lib', { recursive: true });
     store.writeFileSync('/home/rifty/lib/a.d.ts', enc.encode('WRONG'));
     store.symlinkSync('/home/rifty/lib', '/c/tree/lib');
+    store.mkdirSync('/c/tree/.rifty', { recursive: true });
+    store.writeFileSync('/c/tree/.rifty/k.d.ts', enc.encode('OWNER'));
+    store.symlinkSync('/home/project/.rifty/k.d.ts', '/c/tree/k.d.ts');
     const dispatcher = new SyncRpcDispatcher();
     installRuntimeJsFsHandlers(dispatcher, () => store);
     const mounts = guestMountsFromEnv({
       RIFTY_GUEST_MOUNTS: JSON.stringify([
-        { guest: '/home/project', owner: '/c/tree' },
+        { guest: '/home/project', owner: '/c/tree', reserved: ['.rifty'] },
         { guest: '/home/rifty', owner: '/c/guest/home' },
       ]),
     });
@@ -81,6 +84,7 @@ describe('createRpcFsSync over a store with links', () => {
       mounts,
     );
     expect(new TextDecoder().decode(fs.readFileBytesSync('/c/tree/lib/a.d.ts'))).toBe('RIGHT');
+    expect(fs.existsSync('/c/tree/k.d.ts')).toBe(false); // the guest cannot see `.rifty`
     expect(guestMountsFromEnv({})).toBeUndefined();
     expect(() => guestMountsFromEnv({ RIFTY_GUEST_MOUNTS: '[{"guest":"x"}]' })).toThrow(
       'RIFTY_GUEST_MOUNTS',

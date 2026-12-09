@@ -3,7 +3,16 @@
  * `node:wasi` (uvwasi) and in a MemoryFsSync under rifty's syscalls, the same call on both, the
  * same answer expected (ADR-0596). Rows where uvwasi differs from wasmtime/Linux included.
  */
-import { lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readlinkSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WASI } from 'node:wasi';
@@ -28,6 +37,8 @@ const TREE: readonly (readonly [string, 'dir' | 'file' | 'link', string?])[] = [
   ['work/d/phys.txt', 'file', 'physical'],
   ['work/d/sub', 'dir'],
   ['work/d/sub/x', 'file', 'X'],
+  ['work/d2', 'dir'],
+  ['work/d2/y', 'file', 'Y'],
   ['outside', 'dir'],
   ['outside/f', 'file', 'out'],
   ['work/ln', 'link', 'target.txt'],
@@ -52,13 +63,20 @@ type Call =
       readonly fromSub?: true;
     }
   | { readonly op: 'open'; readonly path: string; readonly lookup: number; readonly oflags: number }
-  | { readonly op: 'readlink'; readonly path: string; readonly buf: number };
+  | { readonly op: 'readlink'; readonly path: string; readonly buf: number }
+  | { readonly op: 'symlink'; readonly target: string; readonly path: string }
+  /** Open `dl` as a directory fd, re-point it at `d2`, stat `f` (in `d`) and `y` (in `d2`) through the fd. */
+  | { readonly op: 'dirfd-relinked' };
 
 interface Side {
   readonly imports: Record<string, (...args: never[]) => number>;
   readonly memory: () => ArrayBuffer;
   /** After the call: does `work/<name>` exist (not following a final link)? */
   readonly exists: (name: string) => boolean;
+  /** `work/<name>`'s target, or null. */
+  readonly target: (name: string) => string | null;
+  /** Re-point the link `work/<name>`. */
+  readonly relink: (name: string, target: string) => void;
 }
 
 const tmp: string[] = [];
@@ -135,6 +153,17 @@ function nodeSide(): Side {
         return false;
       }
     },
+    target: (name) => {
+      try {
+        return readlinkSync(join(root, 'work', name));
+      } catch {
+        return null;
+      }
+    },
+    relink: (name, target) => {
+      unlinkSync(join(root, 'work', name));
+      symlinkSync(target, join(root, 'work', name));
+    },
   };
 }
 
@@ -159,6 +188,17 @@ function riftySide(): Side {
         return false;
       }
     },
+    target: (name) => {
+      try {
+        return store.readlinkSync(`/work/${name}`);
+      } catch {
+        return null;
+      }
+    },
+    relink: (name, target) => {
+      store.rmSync(`/work/${name}`, {});
+      store.symlinkSync(target, `/work/${name}`);
+    },
   };
 }
 
@@ -180,6 +220,24 @@ function run(side: Side, call: Call): Record<string, unknown> {
     const len = put('d');
     if (call32.path_open?.(3, F, 1024, len, DIR, 0n, 0n, 0, 512) !== 0) return { setup: 'failed' };
     fd = view().getUint32(512, true);
+  }
+  if (call.op === 'symlink') {
+    const t = new TextEncoder().encode(call.target);
+    bytes().set(t, 1536);
+    const len = put(call.path);
+    const rc = call32.path_symlink?.(1536, t.length, fd, 1024, len) as number;
+    return { rc, target: side.target(call.path) };
+  }
+  if (call.op === 'dirfd-relinked') {
+    const len = put('dl');
+    // uvwasi grants a zero rights set nothing: ask for path_open, path_filestat_get, fd_readdir.
+    const rights = (1n << 13n) | (1n << 14n) | (1n << 18n);
+    const rc = call32.path_open?.(fd, F, 1024, len, DIR, rights, rights, 0, 512) as number;
+    if (rc !== 0) return { rc };
+    const dir = view().getUint32(512, true);
+    side.relink('dl', 'd2');
+    const stat = (name: string) => call32.path_filestat_get?.(dir, 0, 1024, put(name), 2048);
+    return { rc, f: stat('f'), y: stat('y') };
   }
   const len = put(call.path);
   if (call.op === 'filestat') {
@@ -254,6 +312,36 @@ const rows: readonly (readonly [string, Call])[] = [
     { op: 'open', path: 'dangling', lookup: F, oflags: CREAT | EXCL },
   ],
   ['O_CREAT dangling nofollow', { op: 'open', path: 'dangling', lookup: 0, oflags: CREAT }],
+  // A directory, or a link to one, opened with O_CREAT (open(2): EISDIR; with O_EXCL: EEXIST).
+  ['O_CREAT a dir', { op: 'open', path: 'd', lookup: 0, oflags: CREAT }],
+  ['O_CREAT|O_EXCL a dir', { op: 'open', path: 'd', lookup: 0, oflags: CREAT | EXCL }],
+  ['O_CREAT dir link nofollow', { op: 'open', path: 'dl', lookup: 0, oflags: CREAT }],
+  ['O_CREAT dir link follow', { op: 'open', path: 'dl', lookup: F, oflags: CREAT }],
+  ['O_CREAT|O_EXCL dir link follow', { op: 'open', path: 'dl', lookup: F, oflags: CREAT | EXCL }],
+  ['O_CREAT|O_DIRECTORY a dir', { op: 'open', path: 'd', lookup: 0, oflags: CREAT | DIR }],
+  ['O_CREAT|O_DIRECTORY missing', { op: 'open', path: 'nope', lookup: 0, oflags: CREAT | DIR }],
+  [
+    'O_CREAT|O_DIRECTORY a file',
+    { op: 'open', path: 'target.txt', lookup: 0, oflags: CREAT | DIR },
+  ],
+  // A directory fd keeps its path: a link in it re-pointed later moves what the fd names.
+  ['dir fd through a link, link re-pointed', { op: 'dirfd-relinked' }],
+  // path_symlink: a target that climbs above its own start is refused, wherever the link lands.
+  ['symlink plain', { op: 'symlink', target: 'target.txt', path: 's1' }],
+  ['symlink into a dir', { op: 'symlink', target: 'f', path: 'd/s2' }],
+  ['symlink `..` target', { op: 'symlink', target: '../x', path: 's3' }],
+  ['symlink `..` target landing inside', { op: 'symlink', target: '../x', path: 'd/s4' }],
+  ['symlink `../..` target', { op: 'symlink', target: '../../x', path: 'd/s5' }],
+  ['symlink `..` after a name, above', { op: 'symlink', target: 'd/../../x', path: 's6' }],
+  ['symlink `..` after a name, inside', { op: 'symlink', target: 'd/../target.txt', path: 's7' }],
+  ['symlink `..` alone', { op: 'symlink', target: '..', path: 's8' }],
+  ['symlink `nope/../..`', { op: 'symlink', target: 'nope/../..', path: 's9' }],
+  ['symlink empty target', { op: 'symlink', target: '', path: 's10' }],
+  ['symlink absolute target', { op: 'symlink', target: '/abs', path: 's11' }],
+  ['symlink `.` target', { op: 'symlink', target: '.', path: 's12' }],
+  ['symlink onto an existing name', { op: 'symlink', target: 'x', path: 'ln' }],
+  ['symlink at an absolute path', { op: 'symlink', target: 'x', path: '/s13' }],
+  ['symlink at a path above the base', { op: 'symlink', target: 'x', path: '../s14' }],
   // path_readlink buffer.
   ['readlink buf < len', { op: 'readlink', path: 'ln', buf: 9 }],
   ['readlink buf = len', { op: 'readlink', path: 'ln', buf: 10 }],

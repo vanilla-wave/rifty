@@ -50,7 +50,7 @@ export const fsMatrix = {
     [
       '`copyFileSync` / `renameSync` / `cpSync`',
       '✅',
-      "`COPYFILE_EXCL`, recursive copy, mtime-preserving rename; `cp` `{ filter, force, errorOnExist, preserveTimestamps }`; links: copied as links (relative targets made absolute unless `verbatimSymlinks`), `dereference` as Node's (a filterless `cpSync` tree ignores it for children, as Node's native walk) — `fs/cp-symlinks`",
+      "`COPYFILE_EXCL`, recursive copy, mtime-preserving rename; `cp` `{ filter, force, errorOnExist, preserveTimestamps }`; links: copied as links (relative targets made absolute unless `verbatimSymlinks`), `dereference` as Node's (a filterless `cpSync` tree ignores it for children, as Node's native walk) — `fs/cp-symlinks`; path checks before writing (same entry, directory ↔ non-directory, a link to a directory included, a tree into itself), `promises.cp` on every entry — `fs/cp-check-paths`",
     ],
     [
       '`openAsBlob(path[, { type }])`',

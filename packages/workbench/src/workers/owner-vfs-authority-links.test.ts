@@ -117,6 +117,12 @@ describe('owner VFS authority links and modes (ADR-0596)', () => {
     store.symlinkSync('/home/project/../project/src', '/c/tree/dotdot');
     store.symlinkSync('/etc/passwd', '/c/tree/absent');
     store.symlinkSync('/home', '/c/tree/virtual');
+    store.symlinkSync('/../home/project/src', '/c/tree/rootdotdot'); // `..` at `/` stays at `/`
+    // The project's `.rifty` is not in the guest namespace (guest: `Invalid project path`).
+    store.mkdirSync('/c/tree/.rifty', { recursive: true });
+    store.writeFileSync('/c/tree/.rifty/key', enc.encode('OWNER'));
+    store.symlinkSync('/home/project/.rifty/key', '/c/tree/exposed');
+    store.symlinkSync('.rifty', '/c/tree/exposed-rel');
     store.mkdirSync('/c/guest/home/.pnpm/projects', { recursive: true });
     store.symlinkSync('/home/project', '/c/guest/home/.pnpm/projects/h'); // pnpm's back-reference
     const authority = authorityOver(store);
@@ -137,6 +143,11 @@ describe('owner VFS authority links and modes (ADR-0596)', () => {
     );
     expect(() => owner.readdirSync('/c/tree/virtual')).toThrow('vfs.links.realm-target-unbacked');
     expect(() => owner.readdirSync('/c/tree/dotdot')).toThrow('vfs.links.realm-target-dotdot');
+    expect(dec.decode(owner.readFileBytesSync('/c/tree/rootdotdot/main.js'))).toBe('MAIN');
+    for (const path of ['/c/tree/exposed', '/c/tree/exposed-rel/key'])
+      expect(() => owner.readFileBytesSync(path)).toThrow(
+        expect.objectContaining({ code: 'ENOENT' }),
+      );
     // Without a layout (no active project) the store's own namespace answers.
     const none = new LinkResolvingFsSync(authority, { realm: ownerLinkRealm(() => null) });
     expect(dec.decode(none.readFileBytesSync('/c/tree/abs/pkg.js'))).toBe('MOUNT-WRONG');

@@ -32,6 +32,8 @@ interface Walk {
   readonly native: boolean;
   /** Files are replaced, not written in place (fd identity, see `replacingFiles`). */
   readonly replaces: boolean;
+  /** `promises.cp`: Node's `checkPaths` runs on every entry. */
+  readonly async: boolean;
 }
 
 type Kind = { isFile: boolean; isDirectory: boolean; isSymbolicLink?: boolean; mode?: number };
@@ -52,6 +54,126 @@ function notRecursive(src: string): Error {
   );
 }
 
+/** An error `cpSyncCheckPaths` (C++) throws: a code and a message, nothing else. */
+const checkError = (code: string, message: string): Error =>
+  Object.assign(new Error(message), { code });
+
+/** A SystemError of Node's JS `cp` (`promises.cp`). */
+function cpError(
+  code: string,
+  errno: 'EINVAL' | 'EISDIR' | 'ENOTDIR',
+  message: string,
+  path: string,
+) {
+  const [title, n] = {
+    ERR_FS_CP_EINVAL: ['Invalid src or dest', 22],
+    ERR_FS_CP_DIR_TO_NON_DIR: ['Cannot overwrite non-directory with directory', 21],
+    ERR_FS_CP_NON_DIR_TO_DIR: ['Cannot overwrite directory with non-directory', 20],
+  }[code] as [string, number];
+  const info = { message, path, syscall: 'cp', errno: n, code: errno };
+  return Object.assign(new Error(`${title}: cp returned ${errno} (${message}) ${path}`), {
+    name: 'SystemError',
+    code,
+    errno: n,
+    syscall: 'cp',
+    path,
+    info,
+  });
+}
+
+/** The entry `abs` names, final link followed or not; no hard links, so its real path is its identity. */
+function entryOf(abs: string, follow: boolean): string | null {
+  try {
+    if (follow) return syncMirror().realpathSync(abs);
+    return joinPath(syncMirror().realpathSync(parent(abs)), abs.slice(abs.lastIndexOf('/') + 1));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `cpSyncCheckPaths` (C++, Node 24), before anything is written: the source's stat is the
+ * inverse of `dereference` (a link counts as a directory with it), the dest's is not; sameness
+ * follows both; the subdirectory test compares the paths as passed.
+ */
+function checkSync(src: string, dst: string, srcAbs: string, dstAbs: string, o: CpOptions): void {
+  const top = withSyscall('lstat', src, () =>
+    o.dereference ? syncMirror().lstatSync(srcAbs) : syncMirror().statSync(srcAbs),
+  );
+  const srcDir = top.isDirectory || (o.dereference === true && top.isSymbolicLink === true);
+  const dest = o.dereference ? syncMirror().statSyncOrNull(dstAbs) : lstatOrNull(dstAbs);
+  if (dest !== null) {
+    const same = entryOf(srcAbs, true);
+    if (same !== null && same === entryOf(dstAbs, true))
+      throw checkError('ERR_FS_CP_EINVAL', `src and dest cannot be the same ${dst}`);
+    if (srcDir && !dest.isDirectory)
+      throw checkError(
+        'ERR_FS_CP_DIR_TO_NON_DIR',
+        `Cannot overwrite non-directory ${dst} with directory ${src}`,
+      );
+    if (!srcDir && dest.isDirectory)
+      throw checkError(
+        'ERR_FS_CP_NON_DIR_TO_DIR',
+        `Cannot overwrite directory ${dst} with non-directory ${src}`,
+      );
+  }
+  const prefix = src.endsWith('/') ? src : `${src}/`;
+  if (srcDir && dst.startsWith(prefix))
+    throw checkError('ERR_FS_CP_EINVAL', `Cannot copy ${prefix} to a subdirectory of self ${dst}`);
+  if (srcDir && !o.recursive) throw notRecursive(src);
+}
+
+/** Node's JS `checkPaths` (`promises.cp`, every entry): stat both alike, refuse before writing. */
+function checkAsync(srcAbs: string, dstAbs: string, src: string, dst: string, o: CpOptions): Kind {
+  const st = statOf(srcAbs, src, o);
+  let dest: Kind | null;
+  try {
+    dest = statOf(dstAbs, dst, o);
+  } catch (error) {
+    if ((error as { code?: string }).code !== 'ENOENT') throw error;
+    dest = null;
+  }
+  if (dest !== null) {
+    if (entryOf(srcAbs, o.dereference === true) === entryOf(dstAbs, o.dereference === true))
+      throw cpError('ERR_FS_CP_EINVAL', 'EINVAL', 'src and dest cannot be the same', dst);
+    if (st.isDirectory && !dest.isDirectory)
+      throw cpError(
+        'ERR_FS_CP_DIR_TO_NON_DIR',
+        'EISDIR',
+        `cannot overwrite non-directory ${dst} with directory ${src}`,
+        dst,
+      );
+    if (!st.isDirectory && dest.isDirectory)
+      throw cpError(
+        'ERR_FS_CP_NON_DIR_TO_DIR',
+        'ENOTDIR',
+        `cannot overwrite directory ${dst} with non-directory ${src}`,
+        dst,
+      );
+  }
+  if (st.isDirectory && (dstAbs === srcAbs || dstAbs.startsWith(`${srcAbs}/`) || srcAbs === '/'))
+    throw subdirOfSelf(src, dst);
+  return st;
+}
+
+const subdirOfSelf = (src: string, dst: string): Error =>
+  cpError('ERR_FS_CP_EINVAL', 'EINVAL', `cannot copy ${src} to a subdirectory of self ${dst}`, dst);
+
+/** Node's `checkParentPaths` (`promises.cp`, top only): a dest parent that is the source, via links. */
+function checkParents(
+  srcAbs: string,
+  dstAbs: string,
+  src: string,
+  dst: string,
+  o: CpOptions,
+): void {
+  const self = entryOf(srcAbs, o.dereference === true);
+  for (let at = parent(dstAbs); at !== parent(srcAbs) && at !== '/'; at = parent(at)) {
+    if (syncMirror().statSyncOrNull(at) === null) return;
+    if (entryOf(at, true) === self) throw subdirOfSelf(src, dst);
+  }
+}
+
 /**
  * Node's `cp` unlinks a file before it copies over it, so an fd on it keeps the old one — except in a
  * directory `cpSync` copies without a `filter` (its C++ walk), written in place. rifty writes in place
@@ -66,17 +188,12 @@ export function copyPaths(
   const o = opts ?? {};
   const srcAbs = resolvePath(src);
   const dstAbs = resolvePath(dst);
-  if (!async && o.filter === undefined) {
-    // `cpSyncCheckPaths` (C++): its stat is the inverse of `dereference` (Node 24).
-    const top = withSyscall('lstat', src, () =>
-      o.dereference ? syncMirror().lstatSync(srcAbs) : syncMirror().statSync(srcAbs),
-    );
-    if ((top.isDirectory || top.isSymbolicLink) && !o.recursive) throw notRecursive(src);
-  }
   if (o.filter && !o.filter(src, dst)) return;
-  const st = statOf(srcAbs, src, o);
+  if (!async) checkSync(src, dst, srcAbs, dstAbs, o);
+  const st = async ? checkAsync(srcAbs, dstAbs, src, dst, o) : statOf(srcAbs, src, o);
+  if (async) checkParents(srcAbs, dstAbs, src, dst, o);
   const native = !async && o.filter === undefined && st.isDirectory;
-  cpEntry(srcAbs, dstAbs, src, dst, { opts: o, native, replaces: !native }, true, st);
+  cpEntry(srcAbs, dstAbs, src, dst, { opts: o, native, replaces: !native, async }, true, st);
 }
 
 function statOf(abs: string, display: string, opts: CpOptions): Kind {
@@ -99,6 +216,7 @@ function cpEntry(
   // Below the top the C++ walk reads the entry itself: a link stays a link.
   const st =
     known ??
+    (!top && walk.async ? checkAsync(srcAbs, dstAbs, srcDisplay, dstDisplay, opts) : null) ??
     (walk.native
       ? withSyscall('lstat', srcDisplay, () => syncMirror().lstatSync(srcAbs))
       : statOf(srcAbs, srcDisplay, opts));

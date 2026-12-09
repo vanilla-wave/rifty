@@ -39,7 +39,7 @@ function deferred() {
   return { promise, resolve };
 }
 
-const MOUNTS = [{ guest: '/home/project', owner: PROJECT_ROOT }];
+const MOUNTS = [{ guest: '/home/project', owner: PROJECT_ROOT, reserved: ['.rifty'] }];
 
 describe('session-bound TS-LSP owner relay', () => {
   it('quiesces packages, lazily spawns the real worker shape, relays exact responses, and physically closes it', async () => {

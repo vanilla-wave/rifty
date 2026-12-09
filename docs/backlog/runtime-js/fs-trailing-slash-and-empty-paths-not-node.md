@@ -5,7 +5,7 @@ title: fs calls on a path with a trailing slash, or on an empty path, do not giv
 created: 2026-11-30
 why: `fs.promises.writeFile('f/', …)` over a file writes the file where Node fails, and `readFile('f/')` reads it; a program relying on ENOTDIR/EISDIR/ENOENT is misled
 sources: [PR-494]
-code: [packages/runtime-js/src/builtins/fs.ts, packages/runtime-js/src/builtins/fs-path.ts]
+code: [packages/runtime-js/src/builtins/fs.ts, packages/runtime-js/src/builtins/fs-path.ts, packages/runtime-wasi/src/syscalls/path-resolve.ts]
 ---
 
 ## Context
@@ -45,6 +45,10 @@ follows a final link and demands a directory (path_resolution(7)); rifty strips 
 | `symlink('file', 'none/')` | ENOENT | ok |
 
 Case (all six names × 18 calls): `docs/backlog/runtime-js/reference/trailing-slash-links.case.ts`.
+
+WASI too (PR #733 review round 2, live `node:wasi` 24.16.0): `path_unlink_file('dl/')` with
+`dl -> dir` is `ENOTDIR` (54) and keeps the link; rifty removes it (0). Reproduce: a row in
+`packages/runtime-wasi/src/syscalls/path-uvwasi.test.ts`.
 
 Owner: runtime-js fs. Trigger: a program relying on one of these errors. Compat: none yet.
 

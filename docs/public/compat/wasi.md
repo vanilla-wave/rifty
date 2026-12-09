@@ -44,11 +44,11 @@ implemented — call returns `E_NOSYS` and behaviour is documented.
 | `path_filestat_get` | ✅ | Filetype (7 for a link unless `SYMLINK_FOLLOW`), `nlink`, size, `mtim` at their preview1 offsets; atime/ctime = 0 |
 | `path_filestat_set_times` | ❌ | `E_NOSYS` |
 | `path_link` | ❌ | `E_NOSYS` — the VFS has no hard links (ADR-0596; `backlog/runtime-wasi/vfs-symlinks`) |
-| `path_open` | ⚠️ | Honours `oflags` (CREAT/EXCL/TRUNC/DIRECTORY) + `fs_rights_base` (zero = spec default-permissive; non-zero is stored and enforced by fd read/write/resize calls). Opens directories: a directory target (or `O_DIRECTORY`) yields a `dir` fd with rights clamped to the parent's inheriting set (ADR-0049 — esbuild opens its cwd via `path_open(".")`). Base fd `AT_FDCWD` (`-1`) resolves to the cwd preopen. `fs_rights_inheriting` is intersected with the parent dir fd's inheriting set (downgrade-only handoff). Links as Node's `node:wasi` (uvwasi; see *Links and the preopen boundary* below): with `SYMLINK_FOLLOW` a final link is followed by the call (absolute or leaving target `ENOTCAPABLE`, 32 links `ELOOP`), without it open(2) follows it; `O_CREAT\|O_EXCL` on a link `EEXIST`, `O_CREAT` through a dangling one creates its target. |
+| `path_open` | ⚠️ | Honours `oflags` (CREAT/EXCL/TRUNC/DIRECTORY) + `fs_rights_base` (zero = spec default-permissive; non-zero is stored and enforced by fd read/write/resize calls). Opens directories: a directory target (or `O_DIRECTORY`) yields a `dir` fd with rights clamped to the parent's inheriting set (ADR-0049 — esbuild opens its cwd via `path_open(".")`). Base fd `AT_FDCWD` (`-1`) resolves to the cwd preopen. `fs_rights_inheriting` is intersected with the parent dir fd's inheriting set (downgrade-only handoff). Links as Node's `node:wasi` (uvwasi; see *Links and the preopen boundary* below): with `SYMLINK_FOLLOW` a final link is followed by the call (absolute or leaving target `ENOTCAPABLE`, 32 links `ELOOP`), without it open(2) follows it; `O_CREAT\|O_EXCL` on a link `EEXIST`, `O_CREAT` through a dangling one creates its target. On an existing directory (a link to one included) `O_CREAT` is `EISDIR`, with `O_EXCL` `EEXIST`; `O_CREAT\|O_DIRECTORY` `EINVAL` (Linux ≥ 6.4). A directory fd keeps its path as written: a link in it re-pointed later moves what the fd names. |
 | `path_readlink` | ✅ | The target as written; `ENOBUFS` when it fills `buf_len` (uvwasi keeps a byte for NUL; ADR-0596) |
 | `path_remove_directory` | ✅ | `ENOTEMPTY` for non-empty dirs |
 | `path_rename` | ✅ | A rename (directories and links move, a link is renamed, not followed); same-dir or cross-preopen |
-| `path_symlink` | ⚠️ | Creates a link (ADR-0596); an absolute target is `EPERM` (uvwasi), an empty one `ENOENT` |
+| `path_symlink` | ⚠️ | Creates a link (ADR-0596). As uvwasi: an absolute target `EPERM`, an empty one `EINVAL`, one climbing above its own start read alone (`../x`, `d/../..`) `ENOTCAPABLE` wherever the link lands |
 | `path_unlink_file` | ✅ | `EISDIR` for directories; `ENOENT` for missing |
 | `poll_oneoff` | ❌ | `E_NOSYS` — no in-browser equivalent for fd polling |
 | `proc_exit` | ✅ | Throws `WasiExit`; `runWasi` surfaces the code |
@@ -76,6 +76,11 @@ implemented — call returns `E_NOSYS` and behaviour is documented.
   guests and vice versa.
 - Symbolic links are VFS nodes (ADR-0596); hard links are not (`path_link`
   stays `E_NOSYS`).
+- `node:wasi` `new WASI({ version })` supports `'preview1'` only.
+  `'unstable'` (snapshot0 / `wasi_unstable`) is a Node-valid value rifty does
+  NOT implement — it loud-throws `NotImplementedError` rather than flatten to
+  preview1 under the wrong namespace (backlog
+  `runtime-wasi/wasi-unstable-version-support`).
 
 ## Links and the preopen boundary
 
@@ -97,11 +102,6 @@ row against it live. One behaviour for `node:wasi` and `runWasi` (shared syscall
 - Without `SYMLINK_FOLLOW`, `path_open` on a final link opens what it names
   (open(2), no `O_NOFOLLOW`); with it, the call's own walk — the same tree, a
   different answer from a `node:fs` `open` when the target leaves the base.
-- `node:wasi` `new WASI({ version })` supports `'preview1'` only.
-  `'unstable'` (snapshot0 / `wasi_unstable`) is a Node-valid value rifty does
-  NOT implement — it loud-throws `NotImplementedError` rather than flatten to
-  preview1 under the wrong namespace (backlog
-  `runtime-wasi/wasi-unstable-version-support`).
 
 ## `node:wasi` stdio options
 

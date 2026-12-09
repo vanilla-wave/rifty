@@ -36,7 +36,8 @@ owner tree at another path.
    (owner realm's sync mirror, package state, owner `npm`/scripts, owner git,
    the TS service child) reads the target in the guest namespace and maps it
    back through the mounts (`mountedLinkRealm`, the active project's layout);
-   a guest path no mount covers is `ENOENT` as for the guest, a mount's virtual
+   a guest path no mount covers, or the project's reserved `.rifty` (ADR-0280),
+   is `ENOENT` (absent from the guest namespace), a mount's virtual
    ancestor and a `..` that would climb a mapped name refuse by name
    (`vfs.links.realm-target-unbacked`, `vfs.links.realm-target-dotdot`).
    Serializers (snapshot, archives, catalog, dependency snapshot, replica,

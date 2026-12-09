@@ -49,4 +49,12 @@ describe('LinkResolvingVfs', () => {
     await vfs().chmod('/p/ln/fl', 0o600);
     expect((syncMirror().statSync('/p/real/sub/f').mode ?? 0) & 0o777).toBe(0o600);
   });
+
+  it('answers `exists` false through a loop, as `existsSync` (Node: `fs.existsSync` false)', async () => {
+    syncMirror().symlinkSync('b', '/p/a');
+    syncMirror().symlinkSync('a', '/p/b');
+    expect(await vfs().exists('/p/a')).toBe(false);
+    expect(await vfs().exists('/p/a/x')).toBe(false);
+    expect(syncMirror().existsSync('/p/a')).toBe(false);
+  });
 });

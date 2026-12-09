@@ -110,14 +110,18 @@ describe('cp against a store that fails', () => {
       const inner = store();
       inner.mkdirSync('/s/z', {});
       inner.rmSync('/t/f', {});
-      inner.mkdirSync('/t/f', {}); // a file over a directory: EISDIR after /t/a is copied
+      // A file over a directory after /t/a is copied: EISDIR; `promises.cp` checks each entry first
+      // (Node 24: ERR_FS_CP_NON_DIR_TO_DIR; parity fs/cp-check-paths).
+      inner.mkdirSync('/t/f', {});
       inner.writeFileSync('/t/z', enc.encode('Z'));
       inner.writeFileSync('/s/g', enc.encode('G-NEW'));
       inner.writeFileSync('/t/g', enc.encode('G-OLD'));
       setSyncMirror(inner);
       const [a, g, z] = [openSync('/t/a', 'r'), openSync('/t/g', 'r'), openSync('/t/z', 'r')];
       const dir = openSync('/t/f', 'r'); // the directory the failing file met: never marked
-      expect(await outcome(copy('/s', '/t'))).toBe('EISDIR');
+      expect(await outcome(copy('/s', '/t'))).toBe(
+        name === 'cpSync' ? 'EISDIR' : 'ERR_FS_CP_NON_DIR_TO_DIR',
+      );
       // /t/a was written over. /t/g was not reached: every cp walk copies file by file (links are
       // copied as links, so no tree goes to the store in one call) and knows.
       expect([read(a), read(g), read(z)]).toEqual(['ENOENT read', 'G-OLD', 'Z']);

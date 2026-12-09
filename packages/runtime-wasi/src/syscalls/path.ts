@@ -23,10 +23,12 @@ import {
   E_BADF,
   E_EXIST,
   E_FAULT,
+  E_INVAL,
   E_ISDIR,
   E_NOBUFS,
   E_NOENT,
   E_NOSYS,
+  E_NOTCAPABLE,
   E_NOTDIR,
   E_PERM,
   E_SUCCESS,
@@ -78,6 +80,8 @@ export function pathSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       // A final link left to open(2) (uvwasi passes no O_NOFOLLOW): followed, except that
       // O_CREAT|O_EXCL meets it as an entry, a dangling one too (EEXIST).
       if (at.link && wantCreate && wantExclusive) return E_EXIST;
+      // open(2): O_CREAT with O_DIRECTORY is EINVAL (Linux ≥ 6.4).
+      if (wantCreate && wantDirectory) return E_INVAL;
       const mirror = syncMirror();
       // A dangling final link with O_CREAT: the VFS writes through it, creating its target (open(2)).
       const fullPath = at.path;
@@ -104,17 +108,18 @@ export function pathSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       }
       if (isDir) {
         if (!mirror.existsSync(fullPath)) return E_NOENT;
-        let real: string;
         try {
           if (!mirror.statSync(fullPath).isDirectory) return E_NOTDIR;
-          real = mirror.realpathSync(fullPath);
         } catch (err) {
           return errToWasiErrno(err);
         }
+        // open(2) on an existing directory: O_CREAT|O_EXCL EEXIST, O_CREAT EISDIR.
+        if (wantCreate) return wantExclusive ? E_EXIST : E_ISDIR;
         const dirFd = ctx.nextFd.value++;
         ctx.fds.set(dirFd, {
           type: 'dir',
-          path: real,
+          // uvwasi keeps the path as written: a link in it re-pointed later moves what the fd names.
+          path: fullPath,
           // Sub-dir fds inherit the parent's directory rights (readdir / open
           // children); clamp to the parent's inheriting set (downgrade-only).
           rights: RIGHTS_DIR_BASE & parentInheriting,
@@ -320,13 +325,19 @@ export function pathSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
     },
     path_symlink: (oldPtr: number, oldLen: number, fd: number, newPtr: number, newLen: number) => {
       const target = dec.decode(ctx.bytes().subarray(oldPtr, oldPtr + oldLen));
-      // Absolute target: EPERM (cap-std `symlink`, Node's uvwasi, probed). Empty: symlink(2) ENOENT.
+      // uvwasi (path-uvwasi.test.ts): absolute target EPERM, empty EINVAL, a target climbing
+      // above its own start (read alone, lexically) refused, wherever the link lands.
       if (target.startsWith('/')) return E_PERM;
-      if (target === '') return E_NOENT;
+      if (target === '') return E_INVAL;
+      let depth = 0;
+      for (const segment of target.split('/')) {
+        if (segment === '..') depth--;
+        else if (segment !== '' && segment !== '.') depth++;
+        if (depth < 0) return E_NOTCAPABLE;
+      }
       const at = resolveAt(ctx, fd, newPtr, newLen, false);
       if (!at.ok) return at.rc;
       try {
-        // Target kept verbatim; one leading out is refused when uvwasi follows it, not here.
         syncMirror().symlinkSync(target, at.path);
         return E_SUCCESS;
       } catch (err) {

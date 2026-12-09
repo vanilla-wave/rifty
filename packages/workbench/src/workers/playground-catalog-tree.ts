@@ -87,7 +87,7 @@ export function captureTree(
   const directories = new Set<string>(['']);
   const files: TreeImageFile[] = [];
   const links: TreeImageLink[] = [];
-  const modes: Record<string, number> = {};
+  const modes: Record<string, number> = Object.create(null);
   keepMode(authority, root, '', modes);
   const walk = (directory: string, relativeDirectory: string): void => {
     const children = [...authority.readdirSync(directory)].sort((left, right) =>
@@ -406,7 +406,7 @@ function planManagedTreeCopy(
   const directories: string[] = [];
   const files: ManagedCopyPlanFile[] = [];
   const links: TreeImageLink[] = [];
-  const modes: Record<string, number> = {};
+  const modes: Record<string, number> = Object.create(null);
   keepMode(authority, sourceRoot, '', modes);
   const walk = (sourceDirectory: string, relativeDirectory: string): void => {
     const children = [...authority.readdirSync(sourceDirectory)].sort((left, right) =>

@@ -32,7 +32,7 @@ function archiveFromEntries(
   const files: WorkspaceArchiveFile[] = [];
   const directories: string[] = [];
   const links: WorkspaceArchiveLink[] = [];
-  const modes: Record<string, number> = {};
+  const modes: Record<string, number> = Object.create(null);
   for (const entry of entries) {
     if (!entry.path.startsWith(`${prefix}/`)) continue;
     const path = entry.path.slice(prefix.length + 1);
@@ -150,13 +150,14 @@ export function encodeDepSnapshotTar(snapshot: DepSnapshot): Uint8Array {
       continue;
     }
     const modes = archive.modes ?? {};
+    const modeOf = (path: string) => (Object.hasOwn(modes, path) ? modes[path] : undefined);
     const directories = new Set(archive.directories ?? []);
-    for (const path of Object.keys(modes))
-      if (!archive.files.some((file) => file.path === path)) directories.add(path);
-    for (const path of directories) add(`${prefix}/${path}`, undefined, true, modes[path]);
+    const filePaths = new Set(archive.files.map((file) => file.path));
+    for (const path of Object.keys(modes)) if (!filePaths.has(path)) directories.add(path);
+    for (const path of directories) add(`${prefix}/${path}`, undefined, true, modeOf(path));
     for (const file of archive.files) {
       if (file.encoding !== 'base64') fail('invalid archive file encoding');
-      add(`${prefix}/${file.path}`, base64ToBytes(file.content), false, modes[file.path]);
+      add(`${prefix}/${file.path}`, base64ToBytes(file.content), false, modeOf(file.path));
     }
     for (const link of archive.links ?? [])
       add(`${prefix}/${link.path}`, undefined, false, 0o777, link.target);

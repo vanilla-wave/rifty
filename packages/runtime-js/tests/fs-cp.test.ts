@@ -120,13 +120,17 @@ it('only the overwritten files: not one the source has no file for, not a skippe
   expect(() => fs.fstatSync(again)).toThrow('ENOENT');
 });
 
-it('a file copied onto itself keeps its bytes and its fd (Node: ERR_FS_CP_EINVAL)', async () => {
+it('a file copied onto itself is refused and keeps its bytes and its fd (Node: ERR_FS_CP_EINVAL)', async () => {
   const store = memory();
   setSyncMirror(store);
   store.writeFileSync('/f', enc.encode('self'));
   const fd = fs.openSync('/f', 'r');
-  fs.cpSync('/f', '/f');
-  await fs.promises.cp('/f', '/f', { preserveTimestamps: true });
+  expect(() => fs.cpSync('/f', '/f')).toThrow(
+    expect.objectContaining({ code: 'ERR_FS_CP_EINVAL' }),
+  );
+  await expect(fs.promises.cp('/f', '/f', { preserveTimestamps: true })).rejects.toMatchObject({
+    code: 'ERR_FS_CP_EINVAL',
+  });
   expect(fs.readFileSync(fd, 'utf8')).toBe('self');
 });
 
