@@ -5,12 +5,14 @@
  * is Node's JS walk (`dereference` per entry, a directory gets its source's mode). A link copied as
  * a link points at its target resolved against the source (absolute) unless `verbatimSymlinks`.
  */
-import { VfsError } from '@riftydev/vfs';
-import { fsError, withSyscall } from './fs-errors.ts';
+import { VfsError, isAbsolute, normalizePath } from '@riftydev/vfs';
+import { fsError, toNodeFsError, withSyscall } from './fs-errors.ts';
 import { replacingFiles } from './fs-fd.ts';
 import { resolvePath } from './fs-path.ts';
 import { joinPath, syncMirror } from './fs-sync-mirror.ts';
+import { join } from './path.ts';
 import { currentUmask } from './process-umask.ts';
+import { getProcessCwd } from './process.ts';
 
 export interface CpOptions {
   recursive?: boolean;
@@ -81,6 +83,26 @@ function cpError(
   });
 }
 
+/** `std::filesystem::path / name`: appended, nothing collapsed (a `..` after a link stays physical). */
+const under = (dir: string, name: string): string => (dir === '/' ? `/${name}` : `${dir}/${name}`);
+
+/** `std::filesystem::absolute`: cwd prepended, nothing collapsed (`cpSync`'s subdirectory test). */
+const asPassed = (p: string): string => {
+  if (isAbsolute(p)) return p;
+  const cwd = getProcessCwd();
+  return cwd === '/' ? `/${p}` : `${cwd}/${p}`;
+};
+
+/** Where `abs` is on disk: the deepest existing ancestor's real path, the rest appended. */
+function physical(abs: string): string {
+  try {
+    return syncMirror().realpathSync(abs);
+  } catch {
+    if (abs === '/') return '/';
+    return joinPath(physical(parent(abs)), abs.slice(abs.lastIndexOf('/') + 1));
+  }
+}
+
 /** The entry `abs` names, final link followed or not; no hard links, so its real path is its identity. */
 function entryOf(abs: string, follow: boolean): string | null {
   try {
@@ -118,7 +140,8 @@ function checkSync(src: string, dst: string, srcAbs: string, dstAbs: string, o: 
       );
   }
   const prefix = src.endsWith('/') ? src : `${src}/`;
-  if (srcDir && dstAbs.startsWith(srcAbs === '/' ? '/' : `${srcAbs}/`))
+  const srcStr = asPassed(src);
+  if (srcDir && asPassed(dst).startsWith(srcStr.endsWith('/') ? srcStr : `${srcStr}/`))
     throw checkError('ERR_FS_CP_EINVAL', `Cannot copy ${prefix} to a subdirectory of self ${dst}`);
   if (srcDir && !o.recursive) throw notRecursive(src);
 }
@@ -151,7 +174,10 @@ function checkAsync(srcAbs: string, dstAbs: string, src: string, dst: string, o:
         dst,
       );
   }
-  if (st.isDirectory && (dstAbs === srcAbs || dstAbs.startsWith(`${srcAbs}/`) || srcAbs === '/'))
+  // `isSrcSubdir`: `path.resolve`d, `..` collapsed by name.
+  const lsrc = normalizePath(srcAbs);
+  const ldst = normalizePath(dstAbs);
+  if (st.isDirectory && (ldst === lsrc || ldst.startsWith(`${lsrc}/`) || lsrc === '/'))
     throw subdirOfSelf(src, dst);
   return st;
 }
@@ -168,7 +194,8 @@ function checkParents(
   o: CpOptions,
 ): void {
   const self = entryOf(srcAbs, o.dereference === true);
-  for (let at = parent(dstAbs); at !== parent(srcAbs) && at !== '/'; at = parent(at)) {
+  const stop = parent(normalizePath(srcAbs));
+  for (let at = parent(normalizePath(dstAbs)); at !== stop && at !== '/'; at = parent(at)) {
     if (syncMirror().statSyncOrNull(at) === null) return;
     if (entryOf(at, true) === self) throw subdirOfSelf(src, dst);
   }
@@ -222,8 +249,11 @@ function cpEntry(
       : statOf(srcAbs, srcDisplay, opts));
   if (st.isDirectory) {
     if (!opts.recursive) throw fsError('EISDIR', srcAbs, 'cp');
-    // A tree into itself never ends: refused before anything is written.
-    if (dstAbs === srcAbs || dstAbs.startsWith(`${srcAbs}/`))
+    // A tree into itself never ends (Node's own walk aborts the process): refused before
+    // anything is written, by where both are on disk.
+    const srcAt = physical(srcAbs);
+    const dstAt = physical(dstAbs);
+    if (dstAt === srcAt || dstAt.startsWith(srcAt === '/' ? '/' : `${srcAt}/`))
       throw withSyscall('copyfile', dstDisplay, () => {
         throw new VfsError('EINVAL', srcAbs);
       });
@@ -248,11 +278,15 @@ function cpEntry(
     for (const child of withSyscall('scandir', srcDisplay, () =>
       syncMirror().readdirSync(srcAbs),
     )) {
+      // Node's JS walk names a child `path.join(parent, name)` (`..` collapsed by name, then
+      // resolved by the OS); its C++ walk appends the name.
+      const from = walk.native ? `${srcDisplay}/${child.name}` : join(srcDisplay, child.name);
+      const to = walk.native ? `${dstDisplay}/${child.name}` : join(dstDisplay, child.name);
       cpEntry(
-        joinPath(srcAbs, child.name),
-        joinPath(dstAbs, child.name),
-        `${srcDisplay}/${child.name}`,
-        `${dstDisplay}/${child.name}`,
+        walk.native ? under(srcAbs, child.name) : resolvePath(from),
+        walk.native ? under(dstAbs, child.name) : resolvePath(to),
+        from,
+        to,
         walk,
         false,
       );
@@ -289,9 +323,15 @@ function cpEntry(
   }
   if (destLink) withSyscall('unlink', dstDisplay, () => syncMirror().rmSync(dstAbs, {}));
   const copy = () => syncMirror().copyFileSync(srcAbs, dstAbs);
-  withSyscall({ default: 'copyfile', ENOTDIR: 'lstat' }, dstDisplay, () =>
-    replacingFiles(srcAbs, dstAbs, !(top || walk.replaces), copy),
-  );
+  try {
+    replacingFiles(srcAbs, dstAbs, !(top || walk.replaces), copy);
+  } catch (error) {
+    const code = (error as { code?: string }).code;
+    // Node's JS walk fails in `copyFileSync(src, dest)`, naming both.
+    if (walk.native || code === 'ENOTDIR')
+      throw toNodeFsError(error, code === 'ENOTDIR' ? 'lstat' : 'copyfile', dstDisplay);
+    throw toNodeFsError(error, 'copyfile', srcDisplay, dstDisplay);
+  }
   if (opts.preserveTimestamps) {
     const m = withSyscall('stat', srcDisplay, () => syncMirror().statSync(srcAbs)).mtime ?? 0;
     withSyscall('utime', dstDisplay, () => syncMirror().utimes(dstAbs, m, m));

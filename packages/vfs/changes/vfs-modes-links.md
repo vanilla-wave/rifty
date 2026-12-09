@@ -3,3 +3,4 @@
 - Default modes are Linux's under umask 0o022: files 0o644, directories 0o755 (were reported 0o666/0o777).
 - `LinkResolvingFsSync`/`linkView` take a `realm` option and `mountedLinkRealm(mounts)`: links under a store directory written in another namespace (a Workbench guest's) are read there and mapped back. The per-file OPFS async `chmod` keeps bits in memory (was `NotImplementedError('opfs.vfs.chmod')`), so npm-client installs there again.
 - `LinkMount.reserved`: names under a mount its realm does not show answer `ENOENT` when a path reaches them through a link of that realm (`LinkRealm.hides`). A target's leading `..` at `/` stays at `/`. The async view's `exists` answers `false` through a link loop, as `existsSync`.
+- A call whose path has `..` after a link and a missing name after the last `..` (`mkdir -p lc/../new/dir`, a new file) reaches the physical place (was `ENOENT`).

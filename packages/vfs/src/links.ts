@@ -170,9 +170,11 @@ export class LinkResolvingFsSync implements FsSync {
   /**
    * The physical canonical form of `path` (no `.`/`..`/link before its final name; the final
    * name followed when `follow`). A missing final name stays as written; a missing directory is
-   * `ENOENT`, a file used as one `ENOTDIR` (both naming `path`).
+   * `ENOENT`, a file used as one `ENOTDIR` (both naming `path`) — unless `missingTail`: then a
+   * missing name with no `..` after it ends the walk, the rest appended (the call then meets the
+   * miss itself, as `mkdir -p` does not).
    */
-  canonical(path: string, follow: boolean): string {
+  canonical(path: string, follow: boolean, missingTail = false): string {
     if (!path.startsWith('/')) normalizeAbsolute(path);
     const pending = path.split('/').reverse();
     let current = '/';
@@ -195,6 +197,17 @@ export class LinkResolvingFsSync implements FsSync {
         stat = this.store.lstatSync(next);
       } catch (error) {
         if (last && error instanceof VfsError && error.code === 'ENOENT') return next;
+        if (
+          missingTail &&
+          error instanceof VfsError &&
+          error.code === 'ENOENT' &&
+          !pending.includes('..')
+        ) {
+          const rest = pending.filter((s) => s !== '' && s !== '.').reverse();
+          const whole = `${next}/${rest.join('/')}`;
+          if (entered?.hides?.(whole)) throw new VfsError('ENOENT', path);
+          return whole;
+        }
         if (error instanceof VfsError && (error.code === 'ENOENT' || error.code === 'ENOTDIR'))
           throw new VfsError(error.code, path);
         throw error;
@@ -237,12 +250,12 @@ export class LinkResolvingFsSync implements FsSync {
       try {
         stat = this.store.lstatSync(`/${names.join('/')}`);
       } catch (error) {
-        if (isLink(error)) return this.canonical(path, false);
+        if (isLink(error)) return this.canonical(path, false, true);
         if (error instanceof VfsError && (error.code === 'ENOENT' || error.code === 'ENOTDIR'))
           throw new VfsError(error.code, path);
         throw error;
       }
-      if (stat.isSymbolicLink) return this.canonical(path, false);
+      if (stat.isSymbolicLink) return this.canonical(path, false, true);
       if (!stat.isDirectory) throw new VfsError('ENOTDIR', path);
       names.pop();
     }

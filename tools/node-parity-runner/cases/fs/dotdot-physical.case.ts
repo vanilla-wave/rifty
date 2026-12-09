@@ -14,6 +14,8 @@ const out={
  throughFile:err(()=>fs.statSync('top/../top').size),
  write:err(()=>{fs.writeFileSync('lc/../w','W');return fs.readFileSync('a/b/w','utf8')}),
  mkdir:err(()=>{fs.mkdirSync('lc/../m');return fs.statSync('a/b/m').isDirectory()}),
+ mkdirP:err(()=>{fs.mkdirSync('lc/../p/q/r',{recursive:true});return fs.readdirSync('a/b/p/q').join()+'|'+fs.existsSync('p')}),
+ writeNew:err(()=>{fs.writeFileSync('lc/../p/q/r/w','W');return fs.readFileSync('a/b/p/q/r/w','utf8')}),
  exists:[fs.existsSync('lc/../f'),fs.existsSync('missing/../top')],
  readdir:err(()=>fs.readdirSync('lc/..').sort().join()),
  rootUp:err(()=>fs.readdirSync('/../').length>0),
