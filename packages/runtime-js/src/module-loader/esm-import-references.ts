@@ -429,8 +429,9 @@ function walk(node: unknown, ctx: Ctx): void {
       const p = n as unknown as Property;
       if (p.computed) walk(p.key, ctx);
       if (p.shorthand && p.value.type === 'Identifier' && importAt(ctx, p.value.name)) {
-        // `{ x }` → `{ x: <access> }`.
-        emit(ctx, p.value.start, p.value.start, `${p.value.name}: `);
+        // `{ x }` → `{ x: <access> }`; `{ ["__proto__"]: … }`: an own property, not the prototype.
+        const key = p.value.name === '__proto__' ? '["__proto__"]' : p.value.name;
+        emit(ctx, p.value.start, p.value.start, `${key}: `);
       }
       walk(p.value, ctx);
       return;
@@ -479,7 +480,7 @@ function walk(node: unknown, ctx: Ctx): void {
       const replacement = isDirectEval
         ? rewriteDirectEvalImportArgument(call.arguments[0], ctx.helpers.dynamicImport)
         : null;
-      walk(call.callee, ctx);
+      walkCallee(call.callee, ctx);
       call.arguments.forEach((argument, index) => {
         if (index === 0 && replacement !== null)
           emit(ctx, argument.start, argument.end, replacement);
@@ -487,6 +488,11 @@ function walk(node: unknown, ctx: Ctx): void {
       });
       return;
     }
+
+    case 'TaggedTemplateExpression':
+      walkCallee(n.tag as AnyNode, ctx);
+      walk(n.quasi, ctx);
+      return;
 
     case 'ImportDeclaration':
     case 'ExportAllDeclaration':
@@ -521,6 +527,13 @@ function walk(node: unknown, ctx: Ctx): void {
         else walk(v, ctx);
       }
   }
+}
+
+/** A call's callee or a tag: an import there is called with no receiver. */
+function walkCallee(callee: AnyNode, ctx: Ctx): void {
+  const binding = callee.type === 'Identifier' ? importAt(ctx, callee.name as string) : undefined;
+  if (binding) emit(ctx, callee.start, callee.end, renderImportBinding(binding, true));
+  else walk(callee, ctx);
 }
 
 function walkFunction(fn: AcornFunction, ctx: Ctx): void {

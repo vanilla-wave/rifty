@@ -217,13 +217,15 @@ export function planEsmDeclarations(
   };
 }
 
-export function renderImportBinding(binding: EsmImportBinding): string {
-  if (binding.imported === '*') return `(${binding.ns}())`;
-  if (binding.imported === 'default') return `(${binding.ns}().default)`;
+/** `callee`: `(0, …)`, a call through it passes no receiver, as a call of the binding does. */
+export function renderImportBinding(binding: EsmImportBinding, callee = false): string {
+  const open = callee ? '(0, ' : '(';
+  if (binding.imported === '*') return `${open}${binding.ns}())`;
+  if (binding.imported === 'default') return `${open}${binding.ns}().default)`;
   if (/^[A-Za-z_$][\w$]*$/.test(binding.imported)) {
-    return `(${binding.ns}().${binding.imported})`;
+    return `${open}${binding.ns}().${binding.imported})`;
   }
-  return `(${binding.ns}()[${JSON.stringify(binding.imported)}])`;
+  return `${open}${binding.ns}()[${JSON.stringify(binding.imported)}])`;
 }
 
 function collectHoistedDeclaration(node: Program['body'][number], names: Set<string>): void {
