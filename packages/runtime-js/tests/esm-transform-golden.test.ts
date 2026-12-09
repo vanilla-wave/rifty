@@ -5,12 +5,12 @@
  */
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { unsettledTlaPrograms } from '../../../../tests/browser-unit/fixtures/unsettled-tla-programs.ts';
-import asiCase from '../../../../tools/node-parity-runner/cases/modules/esm-import-binding-asi.case.ts';
-import { corpusFiles } from '../../../../tools/node-parity-runner/cases/modules/esm-import-binding-corpus-files.ts';
-import { CORPUS } from '../../../../tools/node-parity-runner/cases/modules/esm-import-binding-corpus.ts';
-import { transformEsm } from './esm-ast.ts';
-import { ROWS } from './esm-unsettled-report-rows.test-fixture.ts';
+import { unsettledTlaPrograms } from '../../../tests/browser-unit/fixtures/unsettled-tla-programs.ts';
+import asiCase from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-asi.case.ts';
+import { corpusFiles } from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-corpus-files.ts';
+import { CORPUS } from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-corpus.ts';
+import { transformEsm } from '../src/module-loader/esm-ast.ts';
+import { ROWS } from '../src/module-loader/esm-unsettled-report-rows.test-fixture.ts';
 
 /** Modules by snapshot group: the corpus per import kind (its shared modules apart), the rest. */
 function groups(): Map<string, Map<string, string>> {

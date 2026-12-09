@@ -42,11 +42,11 @@ import type {
 } from 'acorn';
 import { rewriteDirectEvalImportArgument } from './direct-eval-import.ts';
 import {
-  type EsmAstEdit as Edit,
   type EsmImportBinding as ImportBinding,
   type TransformHelperNames,
   renderImportBinding,
 } from './esm-declaration-plan.ts';
+import type { EsmReplacement } from './esm-edits.ts';
 
 interface AnyNode {
   readonly type: string;
@@ -58,12 +58,10 @@ interface AnyNode {
 interface Ctx {
   readonly source: string;
   readonly imports: ReadonlyMap<string, ImportBinding>;
-  readonly edits: Edit[];
+  readonly edits: EsmReplacement[];
   readonly helpers: TransformHelperNames;
   /** Inner scopes binding an imported name, innermost last (module scope: the imports). */
   readonly scopes: Set<string>[];
-  /** Spans of declaration edits: no reference rewrite inside them. Sorted by start. */
-  readonly forbiddenSpans: Array<readonly [number, number]>;
   /**
    * Starts of expression statements in a statement list: a rewrite there starting with `(` would
    * continue a previous line that has no `;` (ASI), so it gets one.
@@ -71,25 +69,19 @@ interface Ctx {
   readonly listStatementStarts: Set<number>;
 }
 
-/** Collects the rewrites of `program` into `edits` (which already hold the declaration edits). */
+/**
+ * The rewrites of `program`. Declarations the declaration plan rewrites whole (imports,
+ * re-exports, `export { … }`) are not walked.
+ */
 export function collectImportReferenceRewrites(
   program: Program,
   source: string,
   imports: ReadonlyMap<string, ImportBinding>,
-  edits: Edit[],
   helpers: TransformHelperNames,
-): void {
-  const forbiddenSpans: Array<readonly [number, number]> = edits.map((e) => [e.start, e.end]);
-  forbiddenSpans.sort((a, b) => a[0] - b[0]);
-  walk(program, {
-    source,
-    imports,
-    edits,
-    helpers,
-    scopes: [],
-    forbiddenSpans,
-    listStatementStarts: new Set(),
-  });
+): EsmReplacement[] {
+  const edits: EsmReplacement[] = [];
+  walk(program, { source, imports, edits, helpers, scopes: [], listStatementStarts: new Set() });
+  return edits;
 }
 
 // --- scopes ---------------------------------------------------------------------------------
@@ -212,17 +204,8 @@ function bodyNames(list: readonly AnyNode[]): string[] {
 
 // --- edits ----------------------------------------------------------------------------------
 
-function isForbidden(ctx: Ctx, start: number, end: number): boolean {
-  for (const [s, e] of ctx.forbiddenSpans) {
-    if (start >= s && end <= e) return true;
-    if (end <= s) break;
-  }
-  return false;
-}
-
 /** Replaces `[start, end)` (never an insertion: each edit replaces source text). */
 function emit(ctx: Ctx, start: number, end: number, text: string): void {
-  if (isForbidden(ctx, start, end)) return;
   // The first rewrite at a statement start that opens with `(` gets the `;` ASI would have put
   // before the original name.
   const asi = text.startsWith('(') && ctx.listStatementStarts.delete(start) ? ';' : '';

@@ -12,7 +12,7 @@
  * close) moves right by its length (declared, backlog runtime-js/esm-tla-marker-columns).
  */
 import type { Program } from 'acorn';
-import type { EsmAstEdit as Edit } from './esm-declaration-plan.ts';
+import type { EsmWrap } from './esm-edits.ts';
 
 interface Node {
   readonly type: string;
@@ -25,8 +25,6 @@ export interface TopLevelAwaitSite {
   readonly node: Node;
   /** Source offset V8 reports for this site. */
   readonly position: number;
-  /** Sites enclosing this one. */
-  readonly depth: number;
   /** A `for await`'s statement start: its outermost label's. */
   readonly statementStart: number;
 }
@@ -34,10 +32,10 @@ export interface TopLevelAwaitSite {
 /** Evaluation-time sites in walk order; nested function bodies and class members excluded. */
 export function topLevelAwaitSites(program: Program, source: string): readonly TopLevelAwaitSite[] {
   const sites: TopLevelAwaitSite[] = [];
-  const visit = (value: unknown, depth: number, labelStart?: number): void => {
+  const visit = (value: unknown, labelStart?: number): void => {
     if (!value || typeof value !== 'object') return;
     if (Array.isArray(value)) {
-      for (const item of value) visit(item, depth);
+      for (const item of value) visit(item);
       return;
     }
     const node = value as Node;
@@ -49,35 +47,34 @@ export function topLevelAwaitSites(program: Program, source: string): readonly T
         return;
       case 'MethodDefinition':
       case 'PropertyDefinition':
-        if (node.computed === true) visit(node.key, depth);
+        if (node.computed === true) visit(node.key);
         return;
       case 'LabeledStatement':
-        visit(node.body, depth, labelStart ?? node.start);
+        visit(node.body, labelStart ?? node.start);
         return;
       case 'AwaitExpression':
-        sites.push({ node, position: node.start, depth, statementStart: node.start });
-        visit(node.argument, depth + 1);
+        sites.push({ node, position: node.start, statementStart: node.start });
+        visit(node.argument);
         return;
       case 'ForOfStatement':
         if (node.await === true) {
           sites.push({
             node,
             position: forAwaitPosition(node.left as Node, source),
-            depth,
             statementStart: labelStart ?? node.start,
           });
-          visit(node.left, depth + 1);
-          visit(node.right, depth + 1);
-          visit(node.body, depth + 1);
+          visit(node.left);
+          visit(node.right);
+          visit(node.body);
           return;
         }
         break;
     }
     for (const key in node) {
-      if (key !== 'type' && key !== 'start' && key !== 'end') visit(node[key], depth);
+      if (key !== 'type' && key !== 'start' && key !== 'end') visit(node[key]);
     }
   };
-  visit(program.body, 0);
+  visit(program.body);
   return sites;
 }
 
@@ -105,51 +102,40 @@ function declaredTarget(declaration: Node): Node {
   return declarators[declarators.length - 1]?.id as Node;
 }
 
-interface Insertion {
-  readonly at: number;
-  readonly text: string;
-  readonly depth: number;
-  readonly closes: boolean;
-}
-
-/** Zero-length edits recording each site; `helper` is the factory's marker parameter. */
-export function topLevelAwaitEdits(sites: readonly TopLevelAwaitSite[], helper: string): Edit[] {
-  const insertions: Insertion[] = [];
-  const wrap = (
-    span: { readonly start: number; readonly end: number },
-    depth: number,
-    open: string,
-    close: string,
-  ): void => {
-    insertions.push({ at: span.start, text: open, depth, closes: false });
-    insertions.push({ at: span.end, text: close, depth, closes: true });
+/**
+ * Wraps recording each site (`helper`: the factory's marker parameter). A site's wraps come
+ * before those of the sites inside it: at an equal range (a loop body that is itself a
+ * `for await`), the enclosing site's is outer.
+ */
+export function topLevelAwaitEdits(sites: readonly TopLevelAwaitSite[], helper: string): EsmWrap[] {
+  const edits: EsmWrap[] = [];
+  const wrap = (span: Node, open: string, close: string): void => {
+    edits.push({ start: span.start, end: span.end, open, close });
   };
   sites.forEach((site, index) => {
-    const { node, depth } = site;
+    const { node } = site;
     if (node.type === 'AwaitExpression') {
-      wrap(node.argument as Node, depth, `${helper}(${index},(`, '))');
+      wrap(node.argument as Node, `${helper}(${index},(`, '))');
       return;
     }
-    // Outside the loop's body wrap below (same end): a block, so any statement position takes it.
+    // Around the loop's body wrap below (same end): a block, so any statement position takes it.
     // An await inside the iterable records last: the first `next()` is then reported there
     // (backlog runtime-js/esm-unsettled-tla-for-await-close-position).
-    wrap({ start: site.statementStart, end: node.end }, depth - 0.5, `{${helper}(${index});`, '}');
+    edits.push({
+      start: site.statementStart,
+      end: node.end,
+      open: `{${helper}(${index});`,
+      close: '}',
+    });
     // A suspension in the body leaves its mark: the next `next()` is this site again.
     const body = node.body as Node;
     if (!sites.some((inner) => inner.node.start >= body.start && inner.node.end <= body.end))
       return;
     const reset = `finally{${helper}(${index})}}`;
-    if (body.type === 'BlockStatement') wrap(body, depth, '{try', reset);
-    else wrap(body, depth, '{try{', `}${reset}`);
+    if (body.type === 'BlockStatement') wrap(body, '{try', reset);
+    else wrap(body, '{try{', `}${reset}`);
   });
-  // Same offset: closings before openings, inner closings first, outer openings first.
-  insertions.sort(
-    (a, b) =>
-      a.at - b.at ||
-      Number(b.closes) - Number(a.closes) ||
-      (a.closes ? b.depth - a.depth : a.depth - b.depth),
-  );
-  return insertions.map(({ at, text }) => ({ start: at, end: at, text }));
+  return edits;
 }
 
 /** ECMAScript LineTerminator: V8 counts lines and columns by these. */

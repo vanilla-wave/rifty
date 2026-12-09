@@ -14,6 +14,7 @@ import type {
   RestElement,
   VariableDeclaration,
 } from 'acorn';
+import type { EsmEdit } from './esm-edits.ts';
 
 export interface TransformHelperNames {
   readonly dynamicImport: string;
@@ -30,12 +31,6 @@ export interface TransformHelperNames {
   readonly runtimeObject: string;
   /** Records the top-level await site the body suspends at (`esm-tla-sites.ts`). */
   readonly topLevelAwait: string;
-}
-
-export interface EsmAstEdit {
-  readonly start: number;
-  readonly end: number;
-  readonly text: string;
 }
 
 export interface EsmImportBinding {
@@ -82,7 +77,7 @@ export interface LinkedExports {
 }
 
 export interface EsmDeclarationPlan {
-  readonly edits: EsmAstEdit[];
+  readonly edits: EsmEdit[];
   readonly importedBindings: Map<string, EsmImportBinding>;
   readonly staticImports: readonly string[];
   readonly hasTopLevelAwait: boolean;
@@ -104,7 +99,7 @@ export function planEsmDeclarations(
   helpers: TransformHelperNames,
   allocateName: AllocateGeneratedName,
 ): EsmDeclarationPlan {
-  const edits: EsmAstEdit[] = [];
+  const edits: EsmEdit[] = [];
   const staticImports = new Set<string>();
   const explicitExportNames = new Set<string>();
   const localExports: LinkedLocalExport[] = [];
@@ -397,7 +392,7 @@ function isFileAttributeImport(node: ImportDeclaration): boolean {
 function handleFileImport(
   node: ImportDeclaration,
   assetVar: string,
-  edits: EsmAstEdit[],
+  edits: EsmEdit[],
   helpers: TransformHelperNames,
 ): void {
   const spec = literalString(node.source.value);
@@ -415,7 +410,7 @@ function handleFileImport(
 function handleImportDeclaration(
   node: ImportDeclaration,
   ns: string,
-  edits: EsmAstEdit[],
+  edits: EsmEdit[],
   importedBindings: Map<string, EsmImportBinding>,
 ): void {
   const spec = literalString(node.source.value);
@@ -438,7 +433,7 @@ function handleImportDeclaration(
 function handleReExportNamed(
   node: ExportNamedDeclaration,
   ns: string,
-  edits: EsmAstEdit[],
+  edits: EsmEdit[],
   sourceLit: string,
   helpers: TransformHelperNames,
 ): void {
@@ -458,22 +453,20 @@ function handleReExportNamed(
 
 function handleExportNamed(
   node: ExportNamedDeclaration,
-  edits: EsmAstEdit[],
+  edits: EsmEdit[],
   imports: Map<string, EsmImportBinding>,
   helpers: TransformHelperNames,
 ): void {
   if (node.declaration) {
     const declaration = node.declaration;
-    const names = collectDeclarationNames(declaration);
-    edits.push({ start: node.start, end: declaration.start, text: '' });
     const trailing: string[] = [];
-    for (const name of names) {
+    for (const name of collectDeclarationNames(declaration)) {
       trailing.push(
         `${helpers.runtimeObject}.defineProperty(${helpers.slots}, ${JSON.stringify(name)}, { configurable: true, enumerable: true, get: () => ${name} });`,
       );
     }
     trailing.push(`${helpers.rebuildExports}();`);
-    edits.push({ start: declaration.end, end: node.end, text: `\n${trailing.join('\n')}` });
+    exportAround(node, declaration, edits, '', `\n${trailing.join('\n')}`);
     return;
   }
 
@@ -493,7 +486,7 @@ function handleExportNamed(
 
 function handleExportDefault(
   node: ExportDefaultDeclaration,
-  edits: EsmAstEdit[],
+  edits: EsmEdit[],
   source: string,
   helpers: TransformHelperNames,
   anonymousName?: string,
@@ -502,7 +495,13 @@ function handleExportDefault(
   if (declaration.type === 'FunctionDeclaration' || declaration.type === 'ClassDeclaration') {
     const name = declaration.id?.name ?? anonymousName;
     if (!name) throw new Error('internal: missing synthesized default declaration name');
-    edits.push({ start: node.start, end: declaration.start, text: '' });
+    exportAround(
+      node,
+      declaration,
+      edits,
+      '',
+      `\n${helpers.slots}.default = ${name};\n${helpers.rebuildExports}();`,
+    );
     if (!declaration.id) {
       const declarationSource = source.slice(declaration.start, declaration.body.start);
       const prefix =
@@ -510,35 +509,41 @@ function handleExportDefault(
           ? /^(?:async\s+)?function(?:\s*\*)?/.exec(declarationSource)?.[0]
           : /^class/.exec(declarationSource)?.[0];
       if (!prefix) throw new Error('internal: failed to locate anonymous default declaration');
-      edits.push({
-        start: declaration.start + prefix.length,
-        end: declaration.start + prefix.length,
-        text: ` ${name}`,
-      });
+      // The name after the keyword (`class`, `function*`, …).
+      const keywordEnd = declaration.start + prefix.length;
+      edits.push({ start: declaration.start, end: keywordEnd, open: '', close: ` ${name}` });
     }
-    edits.push({
-      start: declaration.end,
-      end: node.end,
-      text: `\n${helpers.slots}.default = ${name};\n${helpers.rebuildExports}();`,
-    });
     return;
   }
-  edits.push({
-    start: node.start,
-    end: declaration.start,
-    text: `${helpers.slots}.default = (`,
-  });
-  edits.push({
-    start: declaration.end,
-    end: node.end,
-    text: `);\n${helpers.rebuildExports}();`,
-  });
+  exportAround(
+    node,
+    declaration,
+    edits,
+    `${helpers.slots}.default = (`,
+    `);\n${helpers.rebuildExports}();`,
+  );
+}
+
+/**
+ * An export's own text before and after its declaration removed; `open`/`close` around the
+ * declaration, so any edit inside it (an await-site marker ending with it) stays inside.
+ */
+function exportAround(
+  node: Node,
+  declaration: Node,
+  edits: EsmEdit[],
+  open: string,
+  close: string,
+): void {
+  edits.push({ start: node.start, end: declaration.start, text: '' });
+  edits.push({ start: declaration.start, end: declaration.end, open, close });
+  if (declaration.end < node.end) edits.push({ start: declaration.end, end: node.end, text: '' });
 }
 
 function handleExportAll(
   node: ExportAllDeclaration,
   ns: string,
-  edits: EsmAstEdit[],
+  edits: EsmEdit[],
   sourceLit: string,
   helpers: TransformHelperNames,
 ): void {
