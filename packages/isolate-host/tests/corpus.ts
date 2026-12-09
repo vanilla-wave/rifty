@@ -707,6 +707,11 @@ console.log(JSON.stringify(errnos));`,
     code: "const ac = new AbortController(); ac.signal.addEventListener('abort', (e) => e.stopImmediatePropagation()); require('node:util').aborted(ac.signal, {}).then((e) => console.log('resolved', e.type)); ac.abort()",
   },
   { label: 'util-types-is-proxy', code: isProxy.code },
+  {
+    // The fs the streams call (`kFs`) is rifty's wrapper over `fs`: no guest Proxy, as Node's `fs`.
+    label: 'util-types-is-proxy-fs-stream-kfs',
+    code: "const fs = require('fs'); const p = require('path').join(require('os').tmpdir(), 'rifty-is-proxy-kfs'); fs.writeFileSync(p, 'x'); const s = fs.createReadStream(p); const k = Object.getOwnPropertySymbols(s).find((x) => x.description === 'kFs'); console.log(String(k), require('util').types.isProxy(s[k])); s.destroy()",
+  },
   { label: 'util-types-is-native-error', code: isNativeError.code },
   {
     label: 'stream-finished-web-stream',

@@ -1,2 +1,3 @@
 - `util.aborted` is Node's own; `util.types.isProxy` answers (the realm's `Proxy` is wrapped before guest code); `util.types.isNativeError` reads the error slot.
 - The stream core replacement exports io's `pipelinePromise` (Node's `stream/promises.pipeline`).
+- The fs wrapper the fs streams call (`kFs`) is made with the engine's `Proxy`: `util.types.isProxy` of it is `false`, as Node's `fs`.
