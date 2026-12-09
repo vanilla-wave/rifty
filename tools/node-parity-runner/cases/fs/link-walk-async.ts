@@ -8,7 +8,10 @@ import type { ParityCase } from '../../src/types.ts';
  * promise form: callback only. One case per kind (`link-walk-async-*`):
  * the runner's 1 s drain cap holds a case's whole async run.
  *
- * Skipped cells (no Node oracle): `loop * cpTo`, `loop * cpFileTo`, as in the sync case.
+ * Skipped cells:
+ * - no Node oracle: `loop * cpTo`, `loop * cpFileTo`, as in the sync case;
+ * - declared: `openAsBlob` of a directory (`dir`/`chain` × `L`, `L/`, `L/..`, `L/.`): Node opens it,
+ *   rifty refuses the open — `open-as-blob-directory-declared.test.ts`.
  */
 export const linkWalkAsync = (kind: string): ParityCase => ({
   cwd: '/project',
@@ -89,11 +92,11 @@ const OPS={
  streamWx:(c,p,d,form)=>form==='cb'?written(p,{flags:'wx'}):null,
  streamA:(c,p,d,form)=>form==='cb'?written(p,{flags:'a'}):null,
 };
-// No oracle (the sync case's header).
-const SKIP=new Set(['loop * cpTo','loop * cpFileTo']);
+// See the header.
+const SKIP=new Set(['loop * cpTo','loop * cpFileTo',...['dir','chain'].flatMap((k)=>['L','L/','L/..','L/.'].map((s)=>k+' '+s+' openAsBlob'))]);
 (async()=>{const lines=[];let n=0;
 for(const form of Object.keys(FORMS))for(const kind of SAMPLE)for(const shape of SHAPES)for(const op of Object.keys(OPS)){
- if(SKIP.has(kind+' * '+op))continue;
+ if(SKIP.has(kind+' * '+op)||SKIP.has(kind+' '+shape+' '+op))continue;
  const d='c'+(n++);fs.mkdirSync(d);fixture(d,kind);
  const p=d+'/'+shape;let r;
  const pending=OPS[op](FORMS[form],p,d,form);

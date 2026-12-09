@@ -54,8 +54,8 @@ export const fsMatrix = {
     ],
     [
       '`openAsBlob(path[, { type }])`',
-      '✅',
-      'Reads VFS bytes into a resolved Blob (default type `""`)',
+      '⚠️',
+      'Reads VFS bytes into a resolved Blob (default type `""`); a path it cannot open throws at the call, as Node (`fs/open-as-blob`). Read eagerly: a later change of the file leaves the Blob readable (Node: `NotReadableError`), and a directory is refused at the open (Node opens it, its read rejects `NotReadableError`) — `backlog/runtime-js/fs-open-as-blob-eager-read`',
     ],
     [
       '`lutimesSync` / `futimesSync` / `futimes`',
