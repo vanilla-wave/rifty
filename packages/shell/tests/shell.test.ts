@@ -105,6 +105,41 @@ describe('Shell — builtins', () => {
     expect(r.stderr).toMatch(/foobarbaz/);
   });
 
+  // Node 24.16.0 (dash): `exec('exit 3')` → 3, `exec('test 1 = 1 && echo y')` → `y`. rifty has
+  // neither builtin: a named refusal before anything runs, never 127 (`[ … ] && a || b`
+  // would branch on a miss and run `b`).
+  it('a POSIX builtin the shell lacks refuses the whole line before anything runs', async () => {
+    const sh = new Shell();
+    for (const [line, name] of [
+      ['exit 3', 'exit'],
+      ['A=1 export A', 'export'],
+      ['echo first; [ -f x ] && echo yes || echo no', '['],
+      ['echo x > out.txt && . ./env.sh', '.'],
+      ['A="1 2" test x = x && echo yes || echo no', 'test'],
+      ['"exit" 4', 'exit'],
+    ] as const) {
+      await expect(sh.run(line)).rejects.toMatchObject({
+        feature: 'shell.builtin',
+        message: expect.stringContaining(`\`${name}\``),
+      });
+    }
+    // Node 24.16.0 (dash): `exec('echo "[$?]" "[$1]" "[$@]"')` → `[0] [] []`; never the literal.
+    for (const line of [
+      'echo "[$?]"',
+      'echo $1',
+      'node -e x $#',
+      'echo "$@|"',
+      'echo $$',
+      'echo ${?}',
+      'echo "${10}"',
+    ]) {
+      await expect(sh.run(line)).rejects.toMatchObject({ feature: 'shell.special-parameter' });
+    }
+    expect((await sh.run("echo '$?' $ a$")).stdout).toBe('$? $ a$\n');
+    // A word in argument or redirect-target position is no command name.
+    expect((await sh.run('echo exit test')).stdout).toBe('exit test\n');
+  });
+
   it('suggests a close builtin typo without changing exit 127', async () => {
     const sh = new Shell();
     const r = await sh.run('grpe needle file.txt');

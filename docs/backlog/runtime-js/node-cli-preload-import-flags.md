@@ -39,5 +39,6 @@ preload/eval realm identity, `process.execArgv`, preload failure priority, and
 program versus eval consumers, including separated empty specifiers. This draft
 chooses no loader or launch mechanism; no coordination mechanism is proposed.
 
-Scope: the top-level CLI only. `spawn('node', [--require …, file])` reads the
-first option as the entry — owned by `runtime-js/spawn-node-eval-arg`.
+Scope: the top-level CLI only. `spawn('node', ['--require', …, file])` runs
+since PR #729 (parity `child_process/spawn-node-flags`); a spawned option the
+launcher lacks is owned by `runtime-js/spawn-node-eval-arg`.

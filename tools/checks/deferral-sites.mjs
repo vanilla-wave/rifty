@@ -185,10 +185,17 @@ export const SITES = [
     unreachable: OTHER_HOSTS,
   },
   {
-    file: 'packages/runtime-js/src/builtins/child_process.ts',
-    site: "a failed spawn's events; a same-realm child's 'close'",
-    node: 'process.nextTick(onErrorNT); the child’s handle',
-    gates: 2,
+    file: 'packages/runtime-js/src/builtins/child_process-child.ts',
+    site: "a started child's 'spawn'; a kill's 'exit'; a failed spawn's events; a same-realm child's 'close'",
+    node: 'process.nextTick(onSpawnNT); the child’s handle (onexit); process.nextTick(onErrorNT)',
+    gates: 4,
+    unreachable: OTHER_HOSTS,
+  },
+  {
+    file: 'packages/runtime-js/src/builtins/child_process-spawn-lifetime.ts',
+    site: "spawn with an already aborted signal: the kill and 'error'",
+    node: 'process.nextTick(onAbortListener)',
+    gates: 1,
     unreachable: OTHER_HOSTS,
   },
   {

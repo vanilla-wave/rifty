@@ -54,6 +54,11 @@ import writeReadBufferOwnershipCase from '../../../tools/node-parity-runner/case
 import writeSharedArrayBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-shared-array-buffer-ownership.case.ts';
 import writeViewBytesIntrinsicsCase from '../../../tools/node-parity-runner/cases/fs/write-view-bytes-intrinsics.case.ts';
 import importBindingAsiCase from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-asi.case.ts';
+import {
+  axisCover,
+  corpusFiles,
+} from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-corpus-files.ts';
+import { CORPUS as IMPORT_BINDING_CORPUS } from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-corpus.ts';
 import thenExportCase from '../../../tools/node-parity-runner/cases/modules/esm-then-export.case.ts';
 import functionIdentityCjsCase from '../../../tools/node-parity-runner/cases/modules/function-identity-across-modules-cjs.case.ts';
 import functionIdentityEsmCase from '../../../tools/node-parity-runner/cases/modules/function-identity-across-modules-esm.case.ts';
@@ -98,6 +103,8 @@ interface NodeFileProgramBase {
    * appended to stdout as `witness=<content|absent>`: shows work that ran after the last print.
    */
   readonly witness?: string;
+  /** A declared divergence, its owner in the function's module: the oracle's stdout as rifty's must be. */
+  readonly nodeDeclared?: (nodeStdout: string) => string;
 }
 
 /** What a pinned row says of Node: its recorded line, the invariant of its race, or nothing. */
@@ -199,6 +206,8 @@ const entryFiles = {
 };
 
 /** Entry semantics: one program per entry spelling, printing what Node exposes. */
+const importBindingSample = corpusFiles(axisCover(IMPORT_BINDING_CORPUS));
+
 export const entryPrograms: readonly NodeFileProgram[] = [
   {
     name: 'entry-facts',
@@ -310,6 +319,20 @@ console.log(JSON.stringify({
     name: 'esm-import-binding-asi',
     files: { 'main.mjs': importBindingAsiCase.code, ...importBindingAsiCase.setup?.files },
     argv: ['main.mjs'],
+  },
+  // What an imported name means: the corpus cases holding every axis value at least once (the
+  // whole corpus: parity runner and isolate host), as a .mjs entry with its import()s and by require(esm).
+  {
+    name: 'esm-import-binding-corpus-sample',
+    files: { 'main.mjs': importBindingSample.mjsEntry, ...importBindingSample.files },
+    argv: ['main.mjs'],
+    nodeDeclared: importBindingSample.nodeAsMain,
+  },
+  {
+    name: 'esm-import-binding-corpus-sample-require',
+    files: { 'main.cjs': importBindingSample.cjsEntry, ...importBindingSample.files },
+    argv: ['main.cjs'],
+    nodeDeclared: importBindingSample.nodeAsMain,
   },
   // An exported `then`: never called by a static import, once by `import()` (namespace-box.ts).
   {
@@ -470,7 +493,6 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
     nodeStdout: cpIdentityNode,
   },
   {
-    // no-COI pinned: a newline per write (runtime-js/default-realm-stdout-console-sink).
     name: 'fs-write-stdio-position-values',
     files: {
       'main.js': `const fs = require('node:fs');
@@ -1164,7 +1186,7 @@ export async function runNodeFileOracle(
         resolve({
           root: physical,
           version: process.version,
-          stdout: withWitness(stdout, witness),
+          stdout: withWitness(program.nodeDeclared?.(stdout) ?? stdout, witness),
           stderr,
           exitCode,
         });

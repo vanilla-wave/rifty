@@ -136,8 +136,18 @@ const ps = await new Promise((resolve, reject) =>
 const rows = ps.toString().trim().split(/\\r?\\n/u).slice(1).map((line) =>
   line.trim().split(/\\s+/u).map(Number));
 const probeChildren = rows.filter(([ppid, pid]) => ppid === process.pid && pid !== process.pid);
-const orphans = rows.filter(([ppid, pid]) =>
-  pid !== 1 && pid !== process.pid && ppid !== process.pid);
+// exec runs /bin/sh -c: ps is the probe's grandchild (Node + dash: node → sh → ps).
+const descendants = new Set([process.pid]);
+for (let grew = true; grew; ) {
+  grew = false;
+  for (const [ppid, pid] of rows) {
+    if (descendants.has(ppid) && !descendants.has(pid)) {
+      descendants.add(pid);
+      grew = true;
+    }
+  }
+}
+const orphans = rows.filter(([, pid]) => pid !== 1 && !descendants.has(pid));
 process.stdout.write(
   'OWNER_HEALTHY|dist=' + existsSync('dist') +
   '|probeChildren=' + probeChildren.length + '|orphans=' + orphans.length + '\\n');

@@ -7,6 +7,24 @@ Date: 2026-05
 > output is no longer unconditionally wrapped in an async arrow. Synchronous
 > plain-JS graphs required by Node 24 also receive a synchronous evaluator.
 
+> Correction 2026-12-09: the walker's scopes were block-only (a `var` in a nested
+> block, a parameter's TDZ missed: silent reads of the import, react-pdf's loud
+> stop). Now `esm-import-references.ts`: ECMA-262's scopes for module code (var
+> vs lexical declarations, parameter scope before the body's, class/catch/for-head
+> scopes, no Annex B), tracking imported names only. Every edit it makes replaces
+> source text (no insertion; unit test `esm-import-references.test.ts`). A
+> callee/tag import renders `(0, …)`: no namespace receiver; `{ x }` of an import
+> expands to `x: <access>` (`["__proto__"]` for `__proto__`: an own property);
+> an import opening a statement after a line without `;` gets one; helper names
+> avoid escaped spellings. A write renders as a read, as before
+> (`runtime-js/esm-import-binding-write-no-throw`: a wrapper there needs an edit
+> list whose pairs are one record, ordered by containment). One write changed:
+> a `{ x = d }` target was `{ (<access>) = d }`, a compile error (the module
+> failed to load); now `{ x: <access> = d }`, which loads as in Node and joins the
+> no-throw class. In a pattern `{ __proto__ }` renders `["__proto__"]:` (an
+> ordinary Get there: same behaviour). Proof: generated
+> corpus `tools/node-parity-runner/cases/modules/esm-import-binding-corpus.ts`.
+
 > TL;DR: ESM rewriter parses with `acorn` and a hand-rolled scope-stack walker so imported bindings shadowed by params/locals stay untouched, replacing the regex zone-scanner
 
 ## Context

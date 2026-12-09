@@ -57,7 +57,7 @@ async function runOne(file: string): Promise<CaseRun> {
     const [nodeOut, riftyOut] = installsProcess
       ? [await runInNode(testCase), await runInRifty(testCase)]
       : await Promise.all([runInNode(testCase), runInRifty(testCase)]);
-    const a = normalise(nodeOut);
+    const a = normalise(testCase.nodeDeclared?.(nodeOut) ?? nodeOut);
     const b = normalise(riftyOut);
     let match = a === b;
     if (match && testCase.expected !== undefined) {

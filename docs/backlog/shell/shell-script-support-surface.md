@@ -22,6 +22,19 @@ script grammar with stable `NotImplementedError('shell.script.*')` names and
 compat rows. A future real WASI shell or other implementation would need a
 separate decision.
 
+Finding, PR #729 cross-review (2026-12-09). Oracle, Node 24.16.0 `exec`
+(`/bin/sh` = dash), `s.sh` = `#!/bin/sh` + `echo "hi $1"`:
+
+```console
+sh s.sh world   → hi world   (exit 0)
+./s.sh world    → hi world   (exit 0)
+```
+
+rifty (parity harness, `exec`, head 385e362df): `sh s.sh world` → exit 1, stderr
+`sh: Not implemented: child_process.sh.invocation (… 'sh -c <line>' only (no options, script files or positional parameters))`;
+`./s.sh` → `NotImplementedError('shell.script-file')`. Both need positional
+parameters (`$1`, `$@`: `shell/special-parameter-exit-status`).
+
 ## Options or Next
 
 1. Define the supported shell-script entry surfaces: `sh -c`, executable `.sh`,

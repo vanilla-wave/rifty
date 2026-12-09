@@ -1017,6 +1017,30 @@ describe('sandbox.project invocations', () => {
     sandbox.dispose();
   });
 
+  it("runs with the login env when the caller passes none, and the caller's env exactly otherwise", async () => {
+    const sandbox = await bootProjectSandbox(() => {});
+    const worker = ScriptedWorker.instances[0];
+    if (!worker) throw new Error('toolchain Worker missing');
+    const project = sandbox.project({ root: '/dev' });
+    void project.run('env').completion.catch(() => {});
+    void project.run('env', { env: { NODE_ENV: 'production' } }).completion.catch(() => {});
+    const envs = worker.sent.flatMap((message) =>
+      message.type === 'toolchain' && message.request.op === 'command'
+        ? [message.request.input.env]
+        : [],
+    );
+    expect(envs).toEqual([
+      {
+        HOME: '/home/rifty',
+        USER: 'rifty',
+        SHELL: '/bin/sh',
+        PATH: '/usr/local/bin:/usr/bin:/bin',
+      },
+      { NODE_ENV: 'production' },
+    ]);
+    sandbox.dispose();
+  });
+
   it('marks unflushedWrites for the next restart after a settled command reports failed persistence', async () => {
     const sandbox = await bootProjectSandbox((request, worker) => {
       if (request.op !== 'command') return;

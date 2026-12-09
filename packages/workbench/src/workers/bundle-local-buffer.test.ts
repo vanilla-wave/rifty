@@ -93,7 +93,7 @@ describe('kind:url child bootstraps reinstall the bundle-local global Buffer', (
   // covers the symptom end-to-end; this pins the per-entry wiring).
   for (const file of [
     'dev-server-child-bootstrap.ts',
-    'node-entry-bootstrap.ts',
+    'node-entry-main.ts',
     'ts-lsp-worker-entry.ts',
   ]) {
     it(`${file} imports and calls installBundleLocalBuffer`, () => {

@@ -1,4 +1,9 @@
-import type { RuntimeEffects, RuntimeFs, SerializedRuntimeError } from '@riftydev/runtime-js';
+import {
+  RIFTY_LOGIN_ENV,
+  type RuntimeEffects,
+  type RuntimeFs,
+  type SerializedRuntimeError,
+} from '@riftydev/runtime-js';
 import {
   type RuntimeCommandCall,
   type ToolchainProjectOptions,
@@ -12,7 +17,7 @@ export type SandboxProjectOptions = ToolchainProjectOptions;
 export interface SandboxCommandOptions {
   /** Relative to project.root; defaults to project.root for every invocation. */
   readonly cwd?: string;
-  /** This call's `process.env`; no earlier call's env changes. The JS realm is shared (README). */
+  /** This call's `process.env`, exactly; omitted: the login env (`HOME`, `USER`, `SHELL`, `PATH`). No earlier call's env changes. The JS realm is shared (README). */
   readonly env?: Readonly<Record<string, string>>;
 }
 
@@ -121,7 +126,8 @@ export function createSandboxProject(
             project,
             command,
             cwd: options.cwd ?? project.root,
-            env: options.env ?? {},
+            // No env: a login session's, as a process a real machine starts; a given env is exact.
+            env: options.env ?? RIFTY_LOGIN_ENV,
             ...(owner.registryUrl === undefined ? {} : { registryUrl: owner.registryUrl }),
           },
           {

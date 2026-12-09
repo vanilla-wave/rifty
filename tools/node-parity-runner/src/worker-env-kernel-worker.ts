@@ -3,7 +3,12 @@ import hostProcess from 'node:process';
 import { parentPort, workerData } from 'node:worker_threads';
 import { dispatchToPort, listPorts, onRegistryChange, serveCrossRealmPreview } from '@riftydev/net';
 import { registerNetBuiltins } from '@riftydev/net/register-builtins';
-import { SyncRpcFsSync, awaitDrain, installConsole } from '@riftydev/runtime-js';
+import {
+  SyncRpcFsSync,
+  awaitDrain,
+  installChildCommandExecutor,
+  installConsole,
+} from '@riftydev/runtime-js';
 import { readNodeEntryBootstrap } from '@riftydev/runtime-js/builtins/node-entry-url';
 import { postNodeProcessListeningControl } from '@riftydev/runtime-js/builtins/process';
 import { installTimerGlobals } from '@riftydev/runtime-js/builtins/timers';
@@ -35,6 +40,7 @@ import {
   handleRealmUnhandledRejection,
   resetKeepalive,
 } from '../../../packages/runtime-js/src/internal/event-loop-keepalive.ts';
+import { createShellChildCommands } from '../../../packages/shell/src/child-commands.ts';
 import { runNodeProgramLifecycle } from '../../../packages/workbench/src/workers/node-program-lifecycle.ts';
 import {
   NODE_CLI_EVAL_CHILD_LOCAL_VFS_AUDIT,
@@ -171,7 +177,8 @@ function createSyncCall(spec: WorkerSpawnSpec): (method: string, payload: unknow
 }
 
 function reportChildLocalVfsAudit(syncCall: (method: string, payload: unknown) => unknown): void {
-  if (childLocalVfsAuditReported) return;
+  // Only the node-cli-eval mode audits; a child_process eval child has no audit lane.
+  if (childLocalVfsAuditReported || !request.nodeCliEvalVfsAudit) return;
   syncCall(NODE_CLI_EVAL_CHILD_LOCAL_VFS_AUDIT, {
     actor: 'child-local',
     audit: vfs.audit([]),
@@ -301,10 +308,15 @@ async function runConfiguredNodeEntry(spec: WorkerSpawnSpec): Promise<void> {
   }
   const entryPath = spec.argv[1];
   if (entryPath === undefined) throw new Error('worker-env parity child has no argv[1]');
-  // As node-entry-bootstrap.ts: a program's console.log is its stdout (ADR-0150).
+  // As worker-entry.ts and node-entry-main.ts do: the kernel sync API is published and this
+  // process's `/bin/sh` and programs are the machine's (ADR-0595); its own children federate.
+  publishKernelSyncApi(createSyncApi(spec));
+  installChildCommandExecutor(createShellChildCommands());
+  // As node-entry-bootstrap.ts does: a program's console.log is its stdout.
+  const proc = globalThis.process;
   installConsole({
-    stdout: (chunk) => globalThis.process.stdout.write(chunk),
-    stderr: (chunk) => globalThis.process.stderr.write(chunk),
+    stdout: (chunk) => proc.stdout.write(chunk),
+    stderr: (chunk) => proc.stderr.write(chunk),
   });
   const runEntry = () =>
     runNodeEntry({
@@ -319,7 +331,6 @@ async function runConfiguredNodeEntry(spec: WorkerSpawnSpec): Promise<void> {
   }
 
   registerNetBuiltins();
-  const proc = globalThis.process;
   // ADR-0446 §6: natural exit never calls a user-reassigned `process.exit`.
   const nodeExit = proc.exit;
   await runNodeProgramLifecycle({

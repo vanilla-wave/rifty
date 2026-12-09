@@ -7,7 +7,7 @@ why: link-error messages name absolute ids and one generic reason where Node nam
 user_story: As a developer whose ESM import fails to link, I want the same error text as in Node, but today rifty names absolute ids and one generic reason.
 blocked_by: []
 sources: [ADR-0348, PR-158-salvage-probe-2026-10-25]
-code: [packages/runtime-js/src/module-loader/esm-job.ts, packages/runtime-js/src/module-loader/esm-job-state.ts, packages/runtime-js/src/module-loader/esm-job-evaluation.ts, packages/runtime-js/src/module-loader/esm-job-linker.ts]
+code: [packages/runtime-js/src/module-loader/esm-job.ts, packages/runtime-js/src/module-loader/esm-job-state.ts, packages/runtime-js/src/module-loader/esm-job-evaluation.ts, packages/runtime-js/src/module-loader/esm-job-linker.ts, packages/runtime-js/src/module-loader/esm-declaration-plan.ts]
 ---
 
 ## Context
@@ -30,7 +30,10 @@ Residuals:
    `contains conflicting star exports for name 'x'`; re-export-only cycle →
    `Detected cycle while resolving name 'x' in './b.mjs'` (rifty returns
    `null` at `:100`). TDZ `ReferenceError` names the export key
-   (`esm-job-state.ts:283`) where Node names the importer's local binding.
+   (`esm-job-state.ts:283`) or, for a source ES module, the exporter's local
+   via its slot getter (`esm-declaration-plan.ts:195`; `export { loc as t }` →
+   `'loc'`, 2026-12-09) where Node names the
+   importer's local binding.
 3. Nested star ambiguity: V8 resolves `export * from './amb.mjs'` +
    `export * from './x3.mjs'` order-dependently (namespace `{x:3}`, named
    import throws naming `./amb.mjs`); rifty follows the spec

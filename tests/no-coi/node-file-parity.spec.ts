@@ -85,7 +85,12 @@ test('node <file> matches Node (no-COI SDK)', async ({ page }) => {
         sandbox.dispose();
       }
     },
-    { root, programs, roots },
+    {
+      root,
+      // Data only: a program's `nodeDeclared` (a function) is the oracle's, it does not reach the page.
+      programs: programs.map(({ files, argv, line, witness }) => ({ files, argv, line, witness })),
+      roots,
+    },
   );
   const rows = programs.map((program, index) => {
     const oracle = oracles[index];

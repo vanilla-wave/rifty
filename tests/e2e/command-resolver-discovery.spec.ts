@@ -254,9 +254,11 @@ test('owner-backed completion discovers installed and direct commands, then runs
     // Seed through the public terminal so the next completion must observe the
     // live owner VFS; the instant preset already supplies installed Vite.
     await runTerminalLineSettled(page, 'mkdir -p scripts');
+    // A direct-run file names its interpreter, as on Linux (no `#!`: a shell script to execve).
+    await runTerminalLineSettled(page, "echo '#!/usr/bin/env node' > scripts/tool.mjs");
     await runTerminalLineSettled(
       page,
-      `echo 'console.log("DIRECT_COMPLETION:" + process.argv.slice(2).join(",")); process.exitCode = process.argv[2] === "selected" ? 0 : 9;' > scripts/tool.mjs`,
+      `echo 'console.log("DIRECT_COMPLETION:" + process.argv.slice(2).join(",")); process.exitCode = process.argv[2] === "selected" ? 0 : 9;' >> scripts/tool.mjs`,
     );
 
     const activeSlot = page.locator('.rf-terminal-slot[data-active="true"]');
@@ -316,9 +318,11 @@ test('foreground stdin receives Tab without issuing shell completion', async ({
     await expectViteDevServerReady(page, 5174, 90_000);
     await openShellTerminal(page);
     await runTerminalLineSettled(page, 'mkdir -p scripts');
+    // A direct-run file names its interpreter, as on Linux (no `#!`: a shell script to execve).
+    await runTerminalLineSettled(page, "echo '#!/usr/bin/env node' > scripts/tab-stdin.mjs");
     await runTerminalLineSettled(
       page,
-      `echo 'const timeout = setTimeout(() => { console.error("BUSY_TAB_" + "TIMEOUT"); process.exit(8); }, 3000); process.stdin.on("data", (chunk) => { clearTimeout(timeout); console.log("BUSY_TAB_BYTE:" + String(chunk[0])); process.exit(chunk[0] === 9 ? 0 : 9); });' > scripts/tab-stdin.mjs`,
+      `echo 'const timeout = setTimeout(() => { console.error("BUSY_TAB_" + "TIMEOUT"); process.exit(8); }, 3000); process.stdin.on("data", (chunk) => { clearTimeout(timeout); console.log("BUSY_TAB_BYTE:" + String(chunk[0])); process.exit(chunk[0] === 9 ? 0 : 9); });' >> scripts/tab-stdin.mjs`,
     );
 
     const command = './scripts/tab-stdin.mjs';

@@ -44,6 +44,7 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
+import { MISSING_BUILTIN_NAMES } from './command-names.ts';
 
 /** A word token plus whether any of its characters came from inside quotes. */
 export interface WordToken {
@@ -88,6 +89,8 @@ function throwCommandSubstitution(): never {
 
 /** Loud gaps the closed grammar table names. */
 type Gap =
+  | 'shell.builtin'
+  | 'shell.special-parameter'
   | 'shell.compound-command'
   | 'shell.fd-redirect'
   | 'shell.here-string'
@@ -125,8 +128,15 @@ export const OPERATORS: Readonly<Record<string, OpToken['op'] | Gap>> = {
 };
 const OPERATOR_TEXTS = Object.keys(OPERATORS).sort((a, b) => b.length - a.length);
 
+/** `$` followed by one of these is a special parameter (POSIX XCU §2.5.2). */
+const SPECIAL_PARAMETERS = '?$#@*!-0123456789';
+
 // TODO(backlog: shell/heredoc) TODO(backlog: shell/fd-redirects)
 const GAP_HINTS: Readonly<Record<Gap, string>> = {
+  'shell.builtin':
+    'POSIX shell builtins (exit, export, set, unset, test/[, ./source, read, …) are not implemented — run simple commands, or move the logic into a node script',
+  'shell.special-parameter':
+    'special parameters ($?, $$, $#, $0-$9, $@, $*, $!, $-) are not expanded yet — pass values as arguments, or move the logic into a node script',
   'shell.compound-command':
     'compound commands (if/for/while/until/case/select, {…}, (…), [[…]], !, time, functions) are not supported — run simple commands, or move the logic into a node script',
   'shell.fd-redirect':
@@ -214,6 +224,7 @@ function expandVarAt(
       return { value: line.slice(i), next: line.length };
     }
     const name = line.slice(j + 1, end);
+    if (/^(?:[?$#@*!-]|\d+)$/u.test(name)) throwGap('shell.special-parameter', `\${${name}}`);
     if (!VAR_NAME_RE.test(name) || name.length !== VAR_NAME_RE.exec(name)![0].length) {
       // Reject ${VAR:-default}, ${#VAR}, etc. — only plain ${NAME}.
       throw new Error(
@@ -222,6 +233,8 @@ function expandVarAt(
     }
     return { value: env[name] ?? '', next: end + 1 };
   }
+  // Special parameters have values sh gives; never their literal text.
+  if (SPECIAL_PARAMETERS.includes(line[j]!)) throwGap('shell.special-parameter', `$${line[j]}`);
   const tail = line.slice(j);
   const m = VAR_NAME_RE.exec(tail);
   if (!m) {
@@ -431,6 +444,8 @@ function throwSyntaxError(at: Lexeme | undefined): never {
 export function assertSimpleCommands(line: string): void {
   const lexemes = lex(line, {});
   let commandStart = true;
+  // The command name: the first word after the prefix assignments.
+  let nameNext = true;
   for (let k = 0; k < lexemes.length; k++) {
     const { token, plain } = lexemes[k]!;
     if (isOp(token)) {
@@ -441,11 +456,20 @@ export function assertSimpleCommands(line: string): void {
       if (commandStart && separator) throwSyntaxError(lexemes[k]);
       if (!separator && (next === undefined || isOp(next.token))) throwSyntaxError(next);
       commandStart = separator;
+      // A redirect's target is no command name.
+      if (!separator) k++;
+      else nameNext = true;
       continue;
     }
     if (commandStart && plain && RESERVED_WORDS.has(token.value)) {
       throwGap('shell.compound-command', token.value);
     }
     commandStart = false;
+    if (!nameNext) continue;
+    // Quotes change neither (`A="1" test`, `"exit"`); an expansion is unknown until run.
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/u.test(token.value)) continue;
+    // Before anything runs: `[ -f x ] && a || b` must not branch on a refusal.
+    if (MISSING_BUILTIN_NAMES.has(token.value)) throwGap('shell.builtin', token.value);
+    nameNext = false;
   }
 }

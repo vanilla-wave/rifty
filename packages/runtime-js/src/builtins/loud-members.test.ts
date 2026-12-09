@@ -1,8 +1,8 @@
 /**
  * Rifty ceiling contract, not Node parity (Node returns host disk/heap/child
  * values the browser realm cannot supply): the Node-own members vitest 4.1.11
- * links or binds at load — `fs.statfsSync`, `child_process.spawnSync`,
- * `process.memoryUsage` with its own `rss` — throw a named
+ * links or binds at load — `fs.statfsSync`, `process.memoryUsage` with its
+ * own `rss` — throw a named
  * `NotImplementedError` when called, never a fabricated value. Their shape is
  * parity-pinned by `modules/builtin-loud-members-link` and
  * `child_process/pool-worker-loud-members`.
@@ -57,11 +57,6 @@ describe('browser-unsuppliable Node members are named loud throws', () => {
         name: 'NotImplementedError',
         feature: `fs.${name}`,
       });
-  });
-
-  it('child_process.spawnSync throws NotImplementedError("child_process.spawnSync")', () => {
-    const spawnSync = member(loadBuiltin('node:child_process'), 'spawnSync');
-    expectNamedThrow(() => spawnSync('git', ['diff', '--name-only']), 'child_process.spawnSync');
   });
 
   it('process.memoryUsage and its bound form throw NotImplementedError("process.memoryUsage")', () => {

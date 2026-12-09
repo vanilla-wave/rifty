@@ -120,8 +120,9 @@ describe('buildChildSpawnSpec', () => {
   it('projects Shell direct-entry and bin resolutions into exact child launch modes', async () => {
     const fileSystem = new MemoryFsSync();
     fileSystem.loadFixture({
-      '/workspace/scripts/tool.mjs': 'console.log("ordinary entry");\n',
-      '/workspace/node_modules/.bin/probe': 'console.log("bin shim");\n',
+      // A file without `#!` is a shell script to execve (ENOEXEC → sh), not a node entry.
+      '/workspace/scripts/tool.mjs': '#!/usr/bin/env node\nconsole.log("ordinary entry");\n',
+      '/workspace/node_modules/.bin/probe': '#!/usr/bin/env node\nconsole.log("bin shim");\n',
     });
     const specs: Array<ReturnType<typeof buildChildSpawnSpec>> = [];
     const execBin: BinExecutor = async (shimPath, args, ctx) => {

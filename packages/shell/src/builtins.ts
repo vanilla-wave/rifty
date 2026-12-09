@@ -11,6 +11,7 @@
  * File ops use `ctx.fileSystem`, falling back to the ambient VFS sync mirror.
  */
 
+import { CORE_COMMAND_NAMES } from './command-names.ts';
 import type { CommandResolution } from './command-resolver.ts';
 import { basename } from './commands/basename.ts';
 import { cat } from './commands/cat.ts';
@@ -19,7 +20,6 @@ import { clear } from './commands/clear.ts';
 import { cp } from './commands/cp.ts';
 import { dirname } from './commands/dirname.ts';
 import { echo } from './commands/echo.ts';
-import { envCmd } from './commands/env.ts';
 import { find } from './commands/find.ts';
 import { git } from './commands/git.ts';
 import { grep } from './commands/grep.ts';
@@ -42,39 +42,6 @@ import { wc } from './commands/wc.ts';
 import { which } from './commands/which.ts';
 import type { ShellCommand } from './types.ts';
 
-export const CORE_COMMAND_NAMES = [
-  'pwd',
-  'cd',
-  'echo',
-  'ls',
-  'cat',
-  'mkdir',
-  'rm',
-  'env',
-  'find',
-  'grep',
-  'git',
-  'which',
-  'clear',
-  'touch',
-  'head',
-  'help',
-  'jobs',
-  'tail',
-  'wc',
-  'basename',
-  'dirname',
-  'realpath',
-  'seq',
-  'sleep',
-  'true',
-  'false',
-  'printf',
-  'cp',
-  'mv',
-  'npx',
-] as const;
-
 export function coreCommandNames(): string[] {
   return [...CORE_COMMAND_NAMES].sort();
 }
@@ -93,7 +60,6 @@ export function builtinCommands(
     cat,
     mkdir,
     rm,
-    env: envCmd,
     find,
     grep,
     git,

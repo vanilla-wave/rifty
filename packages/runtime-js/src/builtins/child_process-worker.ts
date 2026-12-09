@@ -14,6 +14,7 @@ import {
   readActiveNodeProcessBootstrap,
   readNodeProcessBootstrapIdentity,
 } from './process-bootstrap-identity.ts';
+import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { stdinInheritHook } from './process-stdin-inherit.ts';
 import { type OutputFdSource, PROCESS_FDS, type ProcessFdSources } from './stdio-fd-source.ts';
@@ -101,6 +102,30 @@ function stringEnv(value: unknown): Record<string, string> {
   return result;
 }
 
+/** A host program's pid while it starts its own `node` child (child_process-commands.ts). */
+let spawnParentPid: number | null = null;
+
+/** Run `start` with `pid` as the parent of the children it spawns. */
+export function withChildParent<T>(pid: number, start: () => T): T {
+  const previous = spawnParentPid;
+  spawnParentPid = pid;
+  try {
+    return start();
+  } finally {
+    spawnParentPid = previous;
+  }
+}
+
+/**
+ * The cwd the guest sees. A host that keeps its own `globalThis.process` (the parity
+ * harness) holds the guest's cwd in the runtime's process, not in that one.
+ */
+export function activeGuestCwd(): string {
+  const owner = (readActiveNodeProcessBootstrap()?.process ?? publicNodeProcess()) as ActiveProcess;
+  const cwd = typeof owner.cwd === 'function' ? owner.cwd.call(owner) : undefined;
+  return typeof cwd === 'string' ? cwd : '/workspace';
+}
+
 export function activeChildProcessContext(): ActiveChildProcessContext {
   const process = activeProcess();
   const active = readActiveNodeProcessBootstrap();
@@ -108,7 +133,7 @@ export function activeChildProcessContext(): ActiveChildProcessContext {
     active?.identity ?? (process === undefined ? null : readNodeProcessBootstrapIdentity(process));
   const cwd = typeof process?.cwd === 'function' ? process.cwd.call(process) : '/workspace';
   return {
-    pid: identity?.pid ?? (typeof process?.pid === 'number' ? process.pid : 1),
+    pid: spawnParentPid ?? identity?.pid ?? (typeof process?.pid === 'number' ? process.pid : 1),
     federated: active?.federated ?? false,
     cwd: typeof cwd === 'string' ? cwd : '/workspace',
     env: stringEnv(process?.env),
@@ -118,12 +143,23 @@ export function activeChildProcessContext(): ActiveChildProcessContext {
   };
 }
 
-/** Spawn captures environment values before returning to guest code. */
+/**
+ * Node's env pairs, taken once per spawn before guest code runs again: `options.env ||
+ * process.env`, each value as `${value}`, an `undefined` one left out.
+ */
 export function snapshotChildEnvironment(
-  supplied: Record<string, string> | undefined,
+  supplied: Readonly<Record<string, unknown>> | null | undefined,
   inherited: Record<string, string>,
 ): Record<string, string> {
-  return { ...(supplied === undefined ? inherited : supplied) };
+  const pairs: [string, string][] = [];
+  const env: Readonly<Record<string, unknown>> = supplied || inherited;
+  // `for…in`: an inherited enumerable key is an entry too (Node's own loop).
+  for (const key in env) {
+    const value = env[key];
+    if (value !== undefined) pairs.push([key, `${value as string}`]);
+  }
+  // Own data properties: a `__proto__` key is an entry, never the prototype setter.
+  return Object.fromEntries(pairs);
 }
 
 export function activeProcessStdio(): ParentStdio {
@@ -383,15 +419,52 @@ export interface SpawnWorkerChildOptions {
   readonly ipc: 'none' | NodeIpcSerialization;
   /** A fork's exact startup tokens (ADR-0449). */
   readonly execArgv?: readonly string[];
+  /** `node -e/-p`: an eval launch; `args` are then the script arguments. */
+  readonly eval?: {
+    readonly source: string;
+    readonly print: boolean;
+    readonly execArgv: readonly string[];
+  };
 }
 
-/** Translate a validated `node <script>` launch to one real remote-FS Worker. */
+const FILE_STDOUT_TERMINAL = {
+  stdinIsTTY: false,
+  stdoutIsTTY: false,
+  stdoutIsFile: true,
+  stderrIsTTY: false,
+  cols: 80,
+  rows: 24,
+} as const;
+
+/** Translate a validated `node <script>` / `node -e` launch to one real remote-FS Worker. */
 export function spawnWorkerChild(
   command: string,
   args: readonly string[],
   options: SpawnWorkerChildOptions,
 ): ProcessHandle {
   const parent = activeChildProcessContext();
+  if (options.eval !== undefined) {
+    const cwd = buildChildExecutionPlan(parent.cwd, options.cwd).cwd;
+    const entry = buildConfiguredNodeEntryWorkerEntry({
+      kind: 'eval',
+      ...options.eval,
+      remoteFs: true,
+      ...(options.stdoutIsFile ? { terminal: FILE_STDOUT_TERMINAL } : {}),
+    });
+    return globalProcessManager.spawnWorker(
+      command,
+      {
+        stdinMode: 'pull',
+        entry,
+        argv: [NODE_PROCESS_IDENTITY.execPath, ...args],
+        env: snapshotChildEnvironment(options.env, parent.env),
+        cwd,
+        serve: true,
+      },
+      parent.pid,
+      nodeChildSpawnOptions(cwd, parent.federated),
+    );
+  }
   const plan = buildChildExecutionPlan(parent.cwd, options.cwd, args[0]);
   if (plan.entryPath === undefined) throw new Error('child_process.spawn: missing Node entry path');
   const entryPath = plan.entryPath;
@@ -401,18 +474,7 @@ export function spawnWorkerChild(
     remoteFs: true,
     ipc: options.ipc,
     nodeServe: true,
-    ...(options.stdoutIsFile
-      ? {
-          terminal: {
-            stdinIsTTY: false,
-            stdoutIsTTY: false,
-            stdoutIsFile: true,
-            stderrIsTTY: false,
-            cols: 80,
-            rows: 24,
-          },
-        }
-      : {}),
+    ...(options.stdoutIsFile ? { terminal: FILE_STDOUT_TERMINAL } : {}),
     ...(options.execArgv === undefined || options.execArgv.length === 0
       ? {}
       : { execArgv: options.execArgv }),
