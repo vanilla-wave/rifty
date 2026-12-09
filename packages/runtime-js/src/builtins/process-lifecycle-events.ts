@@ -5,6 +5,7 @@
  */
 import { kEnhanceStackBeforeInspector, primordials, setProcessEndingProbe } from '@riftydev/io';
 import { defineData } from '../internal/primordial-error.ts';
+import { endUnsettledEntry } from './entry-unsettled-await.ts';
 import { FATAL_TRAILER, formatFatalReport, formatFatalStack } from './fatal-report.ts';
 import { completeSubmittedIo } from './fs-io-submitted.ts';
 import { readActiveNodeProcess } from './process-bootstrap-identity.ts';
@@ -214,6 +215,7 @@ export class NodeProcessExit {
     if (this.#exiting) return;
     this.#setExiting(true);
     completeSubmittedIo();
+    endUnsettledEntry(this.#host);
     this.#host.process.emit('exit', this.#host.readExitCode() ?? 0);
     completeSubmittedIo();
   }

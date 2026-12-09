@@ -34,7 +34,7 @@ Node: `PORT|native-ref=true`, `PORT|start`, `PORT|done`, `EXIT 0`. rifty (harnes
 `ref`, counted ref installed) holds as Node: browser-unit `message-port-ref-keepalive.spec.ts`
 (`emnapi-waiting-request-counter`, detached rolldown build on the vite8 template). No product
 change (manager, 2026-12-09). A `zlib.gzip` as the only pending work also exits early in this
-harness (`GZ|done 25` missing); that one is owned by `runtime-js/zlib-gzip-stream-lost-output-at-exit`.
+harness (`GZ|done 25` missing); fixed by zlib's own loop hold (PR #735, ADR-0594).
 
 ## Next
 

@@ -74,11 +74,11 @@ export function finishPreparation(
       refuseWasmImport(dependency);
       dependencies.push({ specifier, resolved: dependency });
     } catch (error) {
-      return { resolved, transformed, dependencies, unresolved: { error } };
+      return { resolved, source, transformed, dependencies, unresolved: { error } };
     }
   }
   if (mode === 'sync' && transformed.hasTopLevelAwait) {
-    return { resolved, transformed, dependencies };
+    return { resolved, source, transformed, dependencies };
   }
   if (
     mode === 'async' &&
@@ -87,6 +87,7 @@ export function finishPreparation(
   ) {
     return {
       resolved,
+      source,
       transformed,
       dependencies,
       directFactory: compileDirectEsmFactory(resolved, transformed, globalKeyCheck, functionHelper),
@@ -94,6 +95,7 @@ export function finishPreparation(
   }
   return {
     resolved,
+    source,
     transformed,
     dependencies,
     factory: compileEsmFactory(
@@ -145,6 +147,7 @@ function compileEsmFactory(
       functionHelper,
       'Function',
       globalKeyCheck,
+      helper.topLevelAwait,
       `const ${helper.runtimeObject} = Object; return (${asyncBody ? 'async ' : ''}function* () {\nconst ${helper.importMeta} = { dirname: ${helper.metaDirname}, filename: ${helper.metaFilename}, main: ${helper.metaMain}, resolve: ${helper.metaResolve}, url: ${helper.importMetaUrl} }; ${transformed.instantiationBody} yield;\n${transformed.body}\n})();\n//# sourceURL=${resolved.id}`,
     ) as EsmFactory;
   } catch (error) {
@@ -188,6 +191,7 @@ function compileDirectEsmFactory(
       functionHelper,
       'Function',
       globalKeyCheck,
+      helper.topLevelAwait,
       `const ${helper.runtimeObject} = Object; return (async function () {
 const ${helper.importMeta} = { dirname: ${helper.metaDirname}, filename: ${helper.metaFilename}, main: ${helper.metaMain}, resolve: ${helper.metaResolve}, url: ${helper.importMetaUrl} }; ${transformed.instantiationBody}
 ${transformed.body}

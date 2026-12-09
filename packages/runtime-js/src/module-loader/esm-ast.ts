@@ -41,6 +41,7 @@ import {
   planEsmDeclarations,
   renderImportBinding,
 } from './esm-declaration-plan.ts';
+import { topLevelAwaitEdits, topLevelAwaitSites } from './esm-tla-sites.ts';
 
 export type {
   LinkedExports,
@@ -605,13 +606,19 @@ function createHelperNames(source: string): TransformHelperNames {
     assetPath: uniqueHelperName(source, used, '__assetPath'),
     metaResolve: uniqueHelperName(source, used, '__metaResolve'),
     runtimeObject: uniqueHelperName(source, used, RUNTIME_OBJECT_BINDING),
+    topLevelAwait: uniqueHelperName(source, used, '__tla'),
   };
 }
 
 /**
  * Transforms an ESM source into an async-function body.
  */
-export function transformEsm(source: string, id: string): TransformResult {
+/** `markTopLevelAwaits` false: no site record (a shared realm reports no unsettled entry). */
+export function transformEsm(
+  source: string,
+  id: string,
+  markTopLevelAwaits = true,
+): TransformResult {
   let program: Program;
   try {
     program = acornParse(source, {
@@ -639,6 +646,9 @@ export function transformEsm(source: string, id: string): TransformResult {
   );
   const edits = declarationPlan.edits;
   collectRewrites(program, source, declarationPlan.importedBindings, edits, helpers);
+  if (declarationPlan.hasTopLevelAwait && markTopLevelAwaits) {
+    edits.push(...topLevelAwaitEdits(topLevelAwaitSites(program, source), helpers.topLevelAwait));
+  }
 
   const applied = applyEdits(source, edits);
   const body = `${helpers.rebuildExports}();\n${applied.body}`;
