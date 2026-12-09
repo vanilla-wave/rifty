@@ -79,6 +79,34 @@ const END_AFTER_DESTROY: Declared = {
   rifty: events((list) => list.filter((e) => e !== 'res:end')),
 };
 
+/**
+ * A program's errors and late events after its cells were read (`ORPHAN after <id>` rows). The
+ * program's cleanup calls `http.globalAgent.destroy()`: Node closes every pooled and in-use socket
+ * there; rifty exports no `http.globalAgent` (backlog net/http-module-export-list) and keeps no
+ * pool, so those late closes do not come. Nothing else may differ.
+ */
+export const ORPHAN_LATE: Declared = {
+  why: "the cleanup's `http.globalAgent.destroy()` closes Node's pooled and in-use sockets; rifty has no `http.globalAgent` (backlog net/http-module-export-list) and no pool",
+  rifty: (node) => {
+    if (node === '(none)') return node;
+    const items = node.split(', ').flatMap((item) => {
+      if (!item.startsWith('LATE ')) return [item];
+      const at = item.indexOf(': ');
+      let list = item.slice(at + 2).split('; ');
+      const free = list.indexOf('socket:free');
+      if (free !== -1)
+        list = [
+          ...list.slice(0, free + 1),
+          ...list.slice(free + 1).filter((e) => e !== 'socket:close'),
+        ];
+      else if (list.join() === 'socket:close' || list.join() === 'req:close,socket:close')
+        list = [];
+      return list.length === 0 ? [] : [`${item.slice(0, at)}: ${list.join('; ')}`];
+    });
+    return items.join(', ') || '(none)';
+  },
+};
+
 function declare(ids: string[], declared: Declared): [string, Declared][] {
   return ids.map((id) => [id, declared]);
 }

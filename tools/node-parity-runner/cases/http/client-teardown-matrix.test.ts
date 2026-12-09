@@ -14,7 +14,7 @@ import { networkInterfaces } from 'node:os';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runInNode } from '../../src/run-in-node.ts';
 import { runInRifty } from '../../src/run-in-rifty.ts';
-import { DECLARED } from './client-teardown-matrix.declared.ts';
+import { DECLARED, ORPHAN_LATE } from './client-teardown-matrix.declared.ts';
 import {
   type Cell,
   ORPHAN,
@@ -135,10 +135,13 @@ describe('client teardown matrix: rifty against Node 24', () => {
       }
       const node = [...answers][0] as string;
       const got = rifty.get(id) ?? '(missing)';
-      if (got !== node)
-        red.push({ id, node, rifty: got, declared: DECLARED.get(id)?.rifty(node, id) });
+      const declared = id.startsWith(ORPHAN) ? ORPHAN_LATE : DECLARED.get(id);
+      if (got !== node) red.push({ id, node, rifty: got, declared: declared?.rifty(node, id) });
     }
     const report = { cells: ids.length, missing, unstable, red };
+    // Excluded, not judged: printed so a run that stops comparing cells is seen in its log.
+    if (unstable.length > 0)
+      console.warn(`Node-unstable, not compared (${unstable.length}):\n${unstable.join('\n')}`);
     if (process.env.RIFTY_MATRIX_REPORT)
       writeFileSync(process.env.RIFTY_MATRIX_REPORT, JSON.stringify(report, null, 2));
     // A declared cell differs from Node exactly as declared, nothing else.

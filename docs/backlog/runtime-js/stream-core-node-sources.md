@@ -134,6 +134,13 @@ rifty `cb W, w:close, src:close` (Node calls back once every stream closed). Cel
 `tools/node-parity-runner/cases/http/client-teardown-matrix` are declared on it; they go stale here.
 `'end'` after `destroy()` (same PR): a `Readable` with its body pushed and ended, `resume()`, then `destroy()` with an async
 `_destroy` — Node `end, close`, rifty `close`. Cells `*/unread/req.destroy()+res.destroy()/*/keep-alive` are declared on it.
+Failed `pipeline` outcome (same PR, review round 2, Node 3 runs stable): a source whose body is pushed and ended, piped
+into a `Writable` whose `write` calls back with an error at once — Node `sync-end, r:end, r:close, w:close, cb W`
+(the source ends; Node's `destroyer` skips a stream whose eos finished without error, and the writable's error
+reaches `pipeline` a tick later), rifty `sync-end, cb W, w:close, r:close` (the source destroyed, no `'end'`). Over
+http `pipeline(res, w)` on a complete `ok` body: Node `res:end, req:close, w:close, res:close, cb W`, rifty
+`cb W, w:close, req:abort, res:end, req:close, res:close` (`req.aborted` true). Compat `http.md` row HTTP objects as
+Node streams.
 
 Which row goes red for each (by mutant): `finished(req.socket)` throwing → `g-http` `req.socket` `finished`;
 2001 reads → `g-http` unread-response row (`1<=reads<=700`); the `pipeline(src, res)` callback after the

@@ -193,6 +193,8 @@ const OPEN_READ = ${OPEN_READ_MS};
 const DEADLINE = ${STAGE_DEADLINE_MS};
 let current = null;
 const orphan = [];
+// A cell's events after its log was read.
+const late = new Map();
 process.on('uncaughtException', (e) => (current ?? orphan).push('UNCAUGHT ' + (e && e.code) + ':' + (e && e.message)));
 const text = (x) => (x instanceof Error ? ' ' + x.code + ':' + x.message : '');
 const held = [];
@@ -201,8 +203,10 @@ function runCell(c, base) {
   return new Promise((resolve) => {
     const ev = [];
     current = ev;
+    let snapped = false;
+    const log = (e) => (snapped ? (late.get(c.id) ?? late.set(c.id, []).get(c.id)) : ev).push(e);
     const tag = (who, obj, names) => {
-      for (const n of names) obj.on(n, (x) => ev.push(who + ':' + n + text(x)));
+      for (const n of names) obj.on(n, (x) => log(who + ':' + n + text(x)));
     };
     const ac = c.action === 'signal' ? new AbortController() : null;
     const path = c.stage === 'early' ? '/early' : c.stage === 'pre-response' ? '/slow' : c.stage === 'mid-body' ? '/hold' : '/ok';
@@ -220,14 +224,14 @@ function runCell(c, base) {
     const done = () => {
       if (read) return;
       read = true;
-      const finish = () => { if (current === ev) current = null; resolve('CELL ' + c.id + ' | ' + ev.join(', ') + ' | req.destroyed=' + req.destroyed + (res ? ' res.destroyed=' + res.destroyed : '')); };
+      const finish = () => { snapped = true; if (current === ev) current = null; resolve('CELL ' + c.id + ' | ' + ev.join(', ') + ' | req.destroyed=' + req.destroyed + (res ? ' res.destroyed=' + res.destroyed : '')); };
       let timer = setTimeout(finish, OPEN_READ);
       whenClosed(() => { clearTimeout(timer); timer = setTimeout(finish, SETTLE); });
     };
     const act = () => {
       if (acted) return;
       acted = true;
-      ev.push('ACT');
+      log('ACT');
       switch (c.action) {
         case 'req.destroy()': req.destroy(); break;
         case 'req.destroy(err)': req.destroy(new Error('E')); break;
@@ -235,7 +239,7 @@ function runCell(c, base) {
         case 'res.destroy(err)': res.destroy(new Error('E')); break;
         case 'req.abort()': req.abort(); break;
         case 'signal': ac.abort(); break;
-        case 'timeout': req.setTimeout(10, () => { ev.push('timeout-cb'); req.destroy(); }); break;
+        case 'timeout': req.setTimeout(10, () => { log('timeout-cb'); req.destroy(); }); break;
         case 'server-close': http.get('http://' + base.host + ':' + base.port + '/kill?target=' + encodeURIComponent(c.id), (r) => r.resume()); break;
         case 'pipeline': break;
         case 'res.destroy()+aborted→req.destroy(err)':
@@ -243,10 +247,10 @@ function runCell(c, base) {
           res.destroy();
           break;
         case 'req.end()+req.destroy()':
-          req.end('y', (e) => ev.push('act-end-cb' + text(e)));
+          req.end('y', (e) => log('act-end-cb' + text(e)));
           req.destroy();
           break;
-        case 'req.end(cb)': req.end((e) => ev.push('act-end-cb' + text(e))); break;
+        case 'req.end(cb)': req.end((e) => log('act-end-cb' + text(e))); break;
         case 'req.destroy()+res.destroy()': req.destroy(); res.destroy(); break;
       }
       done();
@@ -259,7 +263,7 @@ function runCell(c, base) {
     });
     req.on('response', (r) => {
       res = r;
-      ev.push('req:response ' + r.statusCode);
+      log('req:response ' + r.statusCode);
       tag('res', r, ['aborted', 'end', 'close', 'timeout']);
       if (c.resError) tag('res', r, ['error']);
       if (c.stage === 'at-response') act();
@@ -268,7 +272,7 @@ function runCell(c, base) {
         if (c.close) whenClosed(() => setTimeout(act, 10));
         else setTimeout(act, 30);
       }
-      if (c.stage === 'early') r.on('end', () => { act(); setTimeout(() => req.end('z', () => ev.push('req:end-cb')), 10); });
+      if (c.stage === 'early') r.on('end', () => { act(); setTimeout(() => req.end('z', () => log('req:end-cb')), 10); });
       if (c.stage === 'after-both') {
         let ended = false;
         let finished = req.writableFinished;
@@ -278,13 +282,13 @@ function runCell(c, base) {
       }
       if (c.action === 'pipeline') {
         const w = new stream.Writable({ write(chunk, enc, cb) { cb(new Error('W')); } });
-        stream.pipeline(r, w, (err) => ev.push('pipeline-cb' + text(err)));
+        stream.pipeline(r, w, (err) => log('pipeline-cb' + text(err)));
       } else if (c.stage !== 'unread') r.resume();
     });
     if (c.stage === 'early') req.write('a');
     else req.end();
     if (c.stage === 'pre-socket') act();
-    setTimeout(() => { if (!acted) { ev.push('NO-STAGE'); done(); } }, DEADLINE);
+    setTimeout(() => { if (!acted) { log('NO-STAGE'); done(); } }, DEADLINE);
   });
 }
 
@@ -307,6 +311,7 @@ function runCell(c, base) {
   if (server) server.close();
   // What is thrown after a cell was read, cleanup included.
   await new Promise((r) => setTimeout(r, SETTLE));
+  for (const c of CELLS) if (late.has(c.id)) orphan.push('LATE ' + c.id + ': ' + late.get(c.id).join('; '));
   console.log('ORPHAN | ' + (orphan.join(', ') || '(none)'));
 })();
 `;

@@ -3,7 +3,7 @@ area: net
 status: draft
 title: Over the host fetch, a response destroyed in its 'response' listener is aborted; Node completes a body that came with the head
 created: 2026-12-09
-why: follow-redirects (axios's Node transport) destroys the request and the response in the 'response' listener of a 3xx; Node's parser has the small body of that read already and ends the response ('end', socket freed), the host fetch delivers the body after 'response', so the response is aborted and an 'error' listener on it gets ECONNRESET
+why: a client that destroys the request or response in its 'response' listener — follow-redirects (axios's Node transport) on a 3xx, once egress returns the 3xx (net/http-client-egress-follows-redirects), or any status filter — Node's parser has the small body of that read already and ends the response ('end', socket freed), the host fetch delivers the body after 'response', so the response is aborted and an 'error' listener on it gets ECONNRESET
 sources: [docs/public/compat/http.md, tools/node-parity-runner/cases/http/client-teardown-matrix.declared.ts]
 code: [packages/net/src/http/request.ts, packages/net/src/http/client-request.ts]
 ---
@@ -41,4 +41,6 @@ or is this a declared ceiling of the host fetch?
 ## Next
 
 Owner net. Trigger: a client whose behaviour depends on it (an `'error'` listener on a response it
-destroys in `'response'`; follow-redirects does not attach one), or the next egress unit.
+destroys in `'response'`; follow-redirects does not attach one), or the next egress unit. Over the host
+`fetch` follow-redirects reaches it only after `net/http-client-egress-follows-redirects` (today fetch
+follows the 3xx itself).
