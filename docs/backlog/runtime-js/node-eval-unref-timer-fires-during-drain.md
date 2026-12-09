@@ -20,6 +20,14 @@ the owner.
 `docs/public/compat/process.md` claims `unref` ✅. Reproduce on the browser
 `node -e` path to scope it.
 
+### ES module entries (2026-12-09, ADR-0594)
+
+`main.mjs` = `await new Promise((r) => setTimeout(r, MS).unref()); console.log('b');`, isolate
+`sandbox.exec`, 10 runs each: MS 1 → exit 0, `b` (10/10); MS 5 and 20 → Node's warning and 13 (10/10).
+Node v24.16.0: 13, no `b`, 20/20 at MS 1. So a top-level await on an unref'd timer due within the
+drain's idle confirmation is still a false success; longer ones end as Node (isolate `esm-files` row,
+200 ms). Same fix as `-e`.
+
 ## Challenge
 
 challenge: 2026-11-18 — finding capture; no premise critic (README §Challenge)

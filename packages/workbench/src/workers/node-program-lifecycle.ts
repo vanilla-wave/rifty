@@ -23,6 +23,12 @@ export interface NodeLifecycleDeps {
   readonly onPortsChange: (cb: () => void) => () => void;
   /** Await event-loop drain (keepalive awaitDrain). */
   readonly awaitDrain: () => Promise<void>;
+  /**
+   * A program entry (ADR-0594): the drain runs from launch — its evaluation holds no
+   * handle, so a drained loop with it unsettled is the natural exit that reports it.
+   * `-e` drains after its run, which owns that drain.
+   */
+  readonly drainFromLaunch: boolean;
   /** Wire `/preview/<port>/` for a listened port; returns a teardown. */
   readonly servePreview: (port: number) => () => void;
   /** Report the CURRENT listened port set to the owner (rifty:node-listening). */
@@ -136,7 +142,7 @@ export async function runNodeProgramLifecycle(deps: NodeLifecycleDeps): Promise<
       });
     }
 
-    if (outcome?.kind === 'returned') {
+    if (outcome?.kind === 'returned' || deps.drainFromLaunch) {
       startDrain();
       if (ports.length === 0 && currentDrainOutcome().kind === 'resolved') {
         cleanup();

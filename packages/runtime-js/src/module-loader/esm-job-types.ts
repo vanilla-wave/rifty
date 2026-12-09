@@ -51,6 +51,7 @@ export type EsmFactory = (
   routedFunction: FunctionConstructor,
   Function: FunctionConstructor,
   globalKeyCheck: (key: unknown) => unknown,
+  topLevelAwait: (site: number, value?: unknown) => unknown,
 ) => EsmEvaluationIterator;
 
 export type EsmDirectFactory = (...args: Parameters<EsmFactory>) => Promise<void>;
@@ -62,6 +63,8 @@ export interface PreparedDependency {
 
 export interface PreparedEsm {
   readonly resolved: ResolvedModule;
+  /** The text the module evaluates, before the rewrite: its sites' coordinates. */
+  readonly source: string;
   readonly transformed: TransformResult;
   readonly dependencies: readonly PreparedDependency[];
   readonly factory?: EsmFactory;
@@ -100,6 +103,8 @@ export interface EsmJob {
   importNamespaces?: Map<string, Record<string, unknown>>;
   suspended: boolean;
   generatorStepActive: boolean;
+  /** The top-level await site the body last reached (`esm-tla-sites.ts`). */
+  awaitSite?: number;
 }
 
 export interface AsyncGraph {
