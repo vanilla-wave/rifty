@@ -10,8 +10,7 @@ code: [packages/runtime-js/src/module-loader/esm-tla-sites.ts]
 
 ## Context
 
-Found while building ADR-0594's marker (branch `t3/esm-unsettled-tla-exit`; parent item
-`runtime-js/esm-unsettled-top-level-await`). An iterator whose `return()` never settles, closed from
+Found while building ADR-0594's marker (PR #735; its parent item, delivered there, is deleted). An iterator whose `return()` never settles, closed from
 the loop body at the top level of `main.mjs`:
 
 ```js
