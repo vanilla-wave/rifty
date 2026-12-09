@@ -542,10 +542,11 @@ export class ClientRequest extends EventEmitter {
     this.#ensureBody();
     const ctrl = this.#bodyController;
     if (ctrl === null || this.#bodyClosed) return false;
-    if (buf.byteLength === 0) return true;
-    this.socket?.activity();
-    ctrl.enqueue(buf);
-    // `_writeRaw`: `outputSize < kHighWaterMark` with this chunk queued.
+    if (buf.byteLength > 0) {
+      this.socket?.activity();
+      ctrl.enqueue(buf);
+    }
+    // `_writeRaw`: `outputSize < kHighWaterMark` with this chunk (an empty one too) queued.
     if ((ctrl.desiredSize ?? 1) <= 0) {
       this.#needDrain = true;
       return false;

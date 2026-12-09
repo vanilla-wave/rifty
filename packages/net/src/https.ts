@@ -12,6 +12,7 @@
  * ignored option. Defensive top-level imports keep resolving.
  */
 import { NotImplementedError } from '@riftydev/io';
+import { httpsGlobalAgent } from './http/agent.ts';
 import {
   type ClientRequest,
   type ClientResponse,
@@ -44,21 +45,8 @@ type HttpsRequestOptions = RequestOptions & {
   agent?: unknown;
 };
 
-/**
- * `globalAgent` is a benign, READABLE config object (ADR-0181 D2). Libraries do
- * `if (https.globalAgent)` / read `agent.maxSockets`; those must not throw. It
- * controls no real socket pool — there is no socket layer behind it.
- */
-const globalAgent = {
-  maxSockets: Number.POSITIVE_INFINITY,
-  maxFreeSockets: 256,
-  maxTotalSockets: Number.POSITIVE_INFINITY,
-  maxCachedSessions: 100,
-  keepAlive: false,
-  keepAliveMsecs: 1000,
-  protocol: 'https:',
-  defaultPort: 443,
-};
+/** ADR-0181 D2: a readable config object (`http/agent.ts`). */
+const globalAgent = httpsGlobalAgent;
 
 // TLS/cert material that cannot be honoured in the browser — fetch performs its
 // own validated TLS, so none of these can be applied (ADR-0181 D3).
@@ -165,11 +153,6 @@ type HttpClientImpl = (
   maybeCb?: HttpsCallback,
 ) => ClientRequest;
 
-/** `globalAgent` is the default pool: to the http client, no agent given. */
-function defaultAgent<T extends { agent?: unknown }>(opts: T): T {
-  return opts.agent === globalAgent ? { ...opts, agent: undefined } : opts;
-}
-
 /**
  * Shared `request`/`get` dispatch: refuse the TLS ceiling + loopback, then hand
  * off to the http client machinery with `protocol: 'https:'` forced.
@@ -193,14 +176,14 @@ function dispatchHttps(
   if (typeof urlOrOpts === 'string' || urlOrOpts instanceof URL) {
     const url = validateHttpsUrl(urlOrOpts);
     if (overrides) {
-      const forced = { ...defaultAgent(overrides), protocol: 'https:' };
+      const forced = { ...overrides, protocol: 'https:' };
       guardLoopback(buildRequestUrl({ ...optionsFromUrl(url), ...forced }));
       return impl(url, forced, cb);
     }
     guardLoopback(url);
     return impl(url, cb);
   }
-  const forced = { ...defaultAgent(urlOrOpts), protocol: 'https:' };
+  const forced = { ...urlOrOpts, protocol: 'https:' };
   guardLoopback(buildRequestUrl(forced));
   return impl(forced, cb);
 }

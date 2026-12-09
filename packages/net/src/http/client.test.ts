@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { STATUS_CODES as HTTP_STATUS_CODES } from '../http.ts';
+import { globalAgent as httpsGlobalAgent } from '../https.ts';
 import { STATUS_CODES as ROOT_STATUS_CODES } from '../index.ts';
 import { listPorts, unregisterPort } from '../registry.ts';
 import { get, request, transportDecodedHeaders } from './client.ts';
@@ -798,6 +799,13 @@ describe('options.agent', () => {
       expect.objectContaining({ name: 'NotImplementedError', feature: 'http.request.agent' }),
     );
     expect(taken).toBe(false);
+  });
+
+  it('https.globalAgent is the default pool on http.request too (Node: a valid agent)', () => {
+    const req = request({ hostname: 'example.com', protocol: 'https:', agent: httpsGlobalAgent });
+    req.on('error', () => {});
+    req.destroy();
+    expect(req.destroyed).toBe(true);
   });
 });
 

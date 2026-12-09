@@ -12,6 +12,7 @@
 import { NotImplementedError, fetchNodeNetwork } from '@riftydev/io';
 import { dispatchCrossRealmLoopback } from '../cross-realm/preview-port.ts';
 import { dispatchToPort, getHandler } from '../registry.ts';
+import { httpsGlobalAgent } from './agent.ts';
 import { type OutgoingHeaderValue, invalidArgType } from './client-headers.ts';
 import { ClientRequest, type ClientTransport, type TransportResult } from './client-request.ts';
 import type { IncomingMessageFromFetch } from './request.ts';
@@ -263,7 +264,7 @@ export function request(
 
 /** `_http_client.js`: `false`/nullish, or an Agent-like object, which takes the request itself. */
 function assertAgent(agent: unknown): void {
-  if (agent == null || agent === false) return;
+  if (agent == null || agent === false || agent === httpsGlobalAgent) return;
   if (typeof (agent as { addRequest?: unknown }).addRequest !== 'function') {
     throw invalidArgType('options.agent', 'one of Agent-like Object, undefined, or false', agent);
   }
