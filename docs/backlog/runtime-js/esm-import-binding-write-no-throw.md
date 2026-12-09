@@ -42,6 +42,15 @@ throws `ReferenceError: Invalid left-hand side …` at the write, or fails the m
 destructuring or logical target); isolate row "a write to an import at the top level". A fix
 deletes the mapping file and that pin.
 
+One write differs from main (PR #746, form `pattern-default`): a shorthand target with a default,
+`({ x = 'D' } = {})`, `for ({ x = 'D' } of …)`, `[{ x = 'D' }] = …`. Main rendered
+`{ (<access>) = 'D' }`, a compile error: the module failed to load (Node loads it and throws
+`TypeError` when the write runs). PR #746's shorthand expansion renders `{ x: <access> = 'D' }`: the
+module loads, the write is ignored like the rest; a namespace import still fails the load
+(`Invalid destructuring assignment target`). Corpus access `shorthand-default-target` (scope,
+param, context; context also the nested and `for (… of)` forms). In a pattern `{ __proto__ }` now
+renders `["__proto__"]:` (main `__proto__:`): an ordinary Get there, same behaviour.
+
 | form | verdict | Node | guest |
 |---|---|---|---|
 | = (named) | silent | `r!TypeError import=IMPORT` | `r=no throw import=IMPORT` |

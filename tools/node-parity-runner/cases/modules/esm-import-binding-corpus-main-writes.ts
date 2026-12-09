@@ -17,7 +17,15 @@ import {
  */
 export interface CaseWrite {
   /** The write's form: decides what a namespace binding as target gives. */
-  readonly form: 'assign' | 'compound' | 'postfix' | 'prefix' | 'for' | 'pattern' | 'logical';
+  readonly form:
+    | 'assign'
+    | 'compound'
+    | 'postfix'
+    | 'prefix'
+    | 'for'
+    | 'pattern'
+    | 'pattern-default'
+    | 'logical';
   /** The case's row where the write is ignored; `IMPORT` stands for the import's value. */
   readonly ignored: string;
   /** A row the case's later code adds once the write is ignored. */
@@ -38,13 +46,17 @@ const LOAD = '!ModuleLoadError: Failed to wrap transformed ESM body for <module>
 
 /** The namespace binding as a pattern or logical target: main's `(ns())` there fails the module's compile. */
 export const failsLoad = (w: CaseWrite, kind: ImportKind): boolean =>
-  kind === 'namespace' && (w.form === 'pattern' || w.form === 'logical');
+  kind === 'namespace' &&
+  (w.form === 'pattern' || w.form === 'pattern-default' || w.form === 'logical');
 
 /** Main's rows (values) for a write reaching the import that Node answered with a throw. */
 function mainValues(w: CaseWrite, kind: ImportKind): string[] {
+  // `pattern-default` (`{ x = d }` target) is the one write whose outcome is not main's: main's
+  // `{ (__m0().x) = d }` fails the module's compile, head's `{ x: (__m0().x) = d }` loads as Node does.
   if (kind === 'namespace') {
     // `(ns()) = v`: not a reference — V8 throws at the write (or rejects the module).
-    if (w.form === 'pattern') return [`${LOAD}Invalid destructuring assignment target`];
+    if (w.form === 'pattern' || w.form === 'pattern-default')
+      return [`${LOAD}Invalid destructuring assignment target`];
     if (w.form === 'logical') return [`${LOAD}Invalid left-hand side in assignment`];
     if (w.form === 'postfix' || w.form === 'prefix')
       return [`!ReferenceError: Invalid left-hand side expression in ${w.form} operation`];

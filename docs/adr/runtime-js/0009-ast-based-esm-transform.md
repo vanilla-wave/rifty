@@ -18,7 +18,11 @@ Date: 2026-05
 > an import opening a statement after a line without `;` gets one; helper names
 > avoid escaped spellings. A write renders as a read, as before
 > (`runtime-js/esm-import-binding-write-no-throw`: a wrapper there needs an edit
-> list whose pairs are one record, ordered by containment). Proof: generated
+> list whose pairs are one record, ordered by containment). One write changed:
+> a `{ x = d }` target was `{ (<access>) = d }`, a compile error (the module
+> failed to load); now `{ x: <access> = d }`, which loads as in Node and joins the
+> no-throw class. In a pattern `{ __proto__ }` renders `["__proto__"]:` (an
+> ordinary Get there: same behaviour). Proof: generated
 > corpus `tools/node-parity-runner/cases/modules/esm-import-binding-corpus.ts`.
 
 > TL;DR: ESM rewriter parses with `acorn` and a hand-rolled scope-stack walker so imported bindings shadowed by params/locals stay untouched, replacing the regex zone-scanner

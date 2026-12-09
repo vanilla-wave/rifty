@@ -44,13 +44,21 @@ const ACCESS: Readonly<Record<string, string>> = {
   assign: `rec('ID', (x = 'W', x));`,
   'update-postfix': `rec('ID', (x++, x));`,
   'shorthand-target': `rec('ID', ({ x } = { x: 'W' }, x));`,
+  'shorthand-default-target': `rec('ID', ({ x = 'D' } = {}, x));`,
 };
 const ACCESS_FORM: Readonly<Record<string, CaseWrite['form']>> = {
   assign: 'assign',
   'update-postfix': 'postfix',
   'shorthand-target': 'pattern',
+  'shorthand-default-target': 'pattern-default',
 };
-const SCOPE_ACCESS = ['read', 'assign', 'shorthand-target', 'update-postfix'] as const;
+const SCOPE_ACCESS = [
+  'read',
+  'assign',
+  'shorthand-target',
+  'shorthand-default-target',
+  'update-postfix',
+] as const;
 
 // Statement declarations of a local `x`. `OWN` marks a body of the declaration itself (a
 // reference there sees what the declaration binds for its own body).
@@ -621,9 +629,16 @@ const CONTEXT_ACCESS: Readonly<
   'logical-nullish': { text: `x ??= 'W'`, write: ['logical', 'IMPORT'] },
   'array-target': { text: `[x] = ['W']`, write: ['pattern', '[W]'] },
   'shorthand-target': { text: `({ x } = { x: 'W' })`, write: ['pattern', 'object'] },
+  'shorthand-default-target': { text: `({ x = 'D' } = {})`, write: ['pattern-default', 'object'] },
+  'nested-default-target': { text: `[{ x = 'D' }] = [{}]`, write: ['pattern-default', '[object]'] },
+  'for-of-default-target': {
+    text: `(() => { for ({ x = 'D' } of [{}]); return 'loop'; })()`,
+    write: ['pattern-default', 'loop'],
+  },
 };
 /** A context's row from the expression's value (`show`): as a string, or a fixed one. */
-const AS_STRING = (v: string) => (v === '[W]' ? 'W' : v === 'object' ? '[object Object]' : v);
+const AS_STRING = (v: string) =>
+  v === '[W]' ? 'W' : v === 'object' || v === '[object]' ? '[object Object]' : v;
 const CONTEXTS: Readonly<
   Record<string, { text: string; readOnly?: true; strict?: true; row?: string }>
 > = {
@@ -716,7 +731,7 @@ function contextCases(): CorpusCase[] {
 // holds them all: no pattern target, which a namespace binding would make a compile error.
 function tdzCases(): CorpusCase[] {
   return Object.entries(ACCESS)
-    .filter(([access]) => access !== 'shorthand-target')
+    .filter(([access]) => !access.startsWith('shorthand-') || access === 'shorthand-read')
     .map(([access, ref]) => {
       const form = ACCESS_FORM[access];
       return {
