@@ -16,7 +16,10 @@ import type { ParityCase } from '../../src/types.ts';
  */
 export default {
   cwd: '/project',
-  code: `const fs=require('fs');const path=require('path');
+  // DEP0147 (`rmdirRec`; its rows: `rmdir-recursive-warning-*`) off for the run: on `require('process')`,
+  // the object rifty's shared harness warns on (not the guest's `process`) — else in the compared output.
+  code: `const P=require('process');const quiet=P.noDeprecation;P.noDeprecation=true;
+const fs=require('fs');const path=require('path');
 const ROOT=fs.realpathSync('.');
 const rel=(s)=>typeof s==='string'?s.split(ROOT+'/').join('').split(process.cwd()+'/').join(''):s;
 const KINDS={
@@ -85,5 +88,5 @@ for(const kind of Object.keys(KINDS))for(const shape of SHAPES)for(const op of O
  lines.push(kind+' '+shape+' '+op+' => '+r+' :: '+tree(d));
  fs.rmSync(d,{recursive:true,force:true});
 }
-console.log(lines.join('\\n'));`,
+P.noDeprecation=quiet;console.log(lines.join('\\n'));`,
 } satisfies ParityCase;

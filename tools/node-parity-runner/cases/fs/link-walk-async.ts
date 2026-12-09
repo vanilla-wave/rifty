@@ -2,7 +2,8 @@ import type { ParityCase } from '../../src/types.ts';
 
 /**
  * The async forms of `link-walk-matrix`'s ops: callback and `fs.promises`, on a sample of its
- * cells (six kinds × six shapes, every op), each cell on a fresh fixture, plus the streams
+ * cells (six kinds × seven shapes, every op, `rmdir` with the deprecated `recursive` too), each cell
+ * on a fresh fixture, plus the streams
  * (`createReadStream`/`createWriteStream`). `exists`, `realpath.native` and the streams have no
  * promise form: callback only. One case per kind (`link-walk-async-*`):
  * the runner's 1 s drain cap holds a case's whole async run.
@@ -11,7 +12,10 @@ import type { ParityCase } from '../../src/types.ts';
  */
 export const linkWalkAsync = (kind: string): ParityCase => ({
   cwd: '/project',
-  code: `const fs=require('fs');const path=require('path');
+  // DEP0147 (`rmdirRec`; its rows: `rmdir-recursive-warning-*`) off for the run: on `require('process')`,
+  // the object rifty's shared harness warns on (not the guest's `process`) — else in the compared output.
+  code: `const P=require('process');const quiet=P.noDeprecation;P.noDeprecation=true;
+const fs=require('fs');const path=require('path');
 const ROOT=fs.realpathSync('.');
 const rel=(s)=>typeof s==='string'?s.split(ROOT+'/').join('').split(process.cwd()+'/').join(''):s;
 const KINDS={
@@ -69,7 +73,7 @@ const OPS={
  openDirNofollow:(c,p,d,form)=>openClose(form,p,C.O_RDONLY|C.O_DIRECTORY|C.O_NOFOLLOW),
  openCreat0600:(c,p,d,form)=>openClose(form,p,C.O_CREAT|C.O_WRONLY,0o600),
  mkdir:(c,p)=>c('mkdir',p),mkdirP:(c,p)=>c('mkdir',p,{recursive:true}),mkdir7777:(c,p)=>c('mkdir',p,0o7777),
- rmdir:(c,p)=>c('rmdir',p),unlink:(c,p)=>c('unlink',p),rm:(c,p)=>c('rm',p),rmRf:(c,p)=>c('rm',p,{recursive:true,force:true}),
+ rmdir:(c,p)=>c('rmdir',p),rmdirRec:(c,p)=>c('rmdir',p,{recursive:true}),unlink:(c,p)=>c('unlink',p),rm:(c,p)=>c('rm',p),rmRf:(c,p)=>c('rm',p,{recursive:true,force:true}),
  chmod:(c,p)=>c('chmod',p,0o751),chmod7777:(c,p)=>c('chmod',p,0o7777),
  utimes:async(c,p)=>{await c('utimes',p,1,2);return (await c('stat',p)).mtimeMs;},
  lutimes:async(c,p)=>{await c('lutimes',p,1,2);return (await c('lstat',p)).mtimeMs;},
@@ -96,5 +100,5 @@ for(const form of Object.keys(FORMS))for(const kind of SAMPLE)for(const shape of
  lines.push(form+' '+kind+' '+shape+' '+op+' => '+r+' :: '+tree(d));
  fs.rmSync(d,{recursive:true,force:true});
 }
-console.log(lines.join('\\n'));})();`,
+P.noDeprecation=quiet;console.log(lines.join('\\n'));})();`,
 });
