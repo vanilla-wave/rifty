@@ -35,6 +35,16 @@ const c: ParityCase = {
       'e4/a.mjs': "import './a2.mjs';",
       'e4/a2.mjs': "import './missing-x.mjs';",
       'e4/b.mjs': "import './missing-y.mjs';",
+      // e5-n: R → a, b where a is prepared by another graph (imported n microtasks earlier).
+      ...Object.fromEntries(
+        [0, 1].flatMap((n) => [
+          [`e5-${n}/a.mjs`, "import './a1.mjs';"],
+          [`e5-${n}/a1.mjs`, "import './a2.mjs';"],
+          [`e5-${n}/a2.mjs`, "import './missing-x.mjs';"],
+          [`e5-${n}/R.mjs`, "import './a.mjs'; import './b.mjs';"],
+          [`e5-${n}/b.mjs`, "import './missing-y.mjs';"],
+        ]),
+      ),
     },
   },
   code: `
@@ -50,6 +60,12 @@ const c: ParityCase = {
     for (const k of ['e2', 'e3', 'e4']) {
       out.push(k + ' ' + (await Promise.allSettled([import('./' + k + '/R.mjs')])).map(fmt).join(','));
     }
+    for (let n = 0; n < 2; n++) {
+      const pa = import('./e5-' + n + '/a.mjs');
+      for (let i = 0; i < n; i++) await null;
+      const pr = import('./e5-' + n + '/R.mjs');
+      out.push('e5-' + n + ' ' + (await Promise.allSettled([pa, pr])).map(fmt).join(','));
+    }
     console.log(out.join('\\n'));
   `,
   expected: [
@@ -60,6 +76,8 @@ const c: ParityCase = {
     'e2 missing-x',
     'e3 syntax',
     'e4 missing-x',
+    'e5-0 missing-x,missing-x',
+    'e5-1 missing-x,missing-x',
     '',
   ].join('\n'),
 };

@@ -53,7 +53,8 @@ const c: ParityCase = {
       'k7/a.mjs': "import './b.mjs'; await null; throw new Error('A failed');",
       'k7/b.mjs': "import './a.mjs'; export const b = 'B';",
       // k8: as k7, no throw: the member's import() never sees the root in TDZ.
-      'k8/a.mjs': "import './b.mjs'; await null; export const fromA = 'A';",
+      'k8/a.mjs':
+        "import './b.mjs'; for (let i = 0; i < 8; i++) await null; export const fromA = 'A';",
       'k8/b.mjs': `import * as nsA from './a.mjs'; ${peekA}`,
       // k9: after the root failed, require() and import() of fresh importers of a member.
       'k9/a.mjs': "import './b.mjs'; throw new Error('a-fail');",
@@ -68,6 +69,12 @@ const c: ParityCase = {
         __log.push('a:' + tryReq('./b.mjs') + ',' + tryReq('./x.mjs'));`,
       'k10/b.mjs': "import './a.mjs'; export const vb = 1;",
       'k10/x.mjs': "import { vb } from './b.mjs'; export const vx = vb;",
+      // k11: as k10's member require, the cycle has top-level await.
+      'k11/a.mjs': `import './b.mjs'; import { createRequire } from 'node:module';
+        const require = createRequire(import.meta.url);
+        try { require('./b.mjs'); __log.push('a:ok'); } catch (e) { __log.push('a:' + e.code); }
+        await null;`,
+      'k11/b.mjs': "import './a.mjs'; export const b = 1;",
     },
   },
   code: `
@@ -125,6 +132,9 @@ const c: ParityCase = {
     globalThis.__log = [];
     await import('./k10/r.mjs');
     out.push('k10 ' + __log.join(','));
+    globalThis.__log = [];
+    await import('./k11/a.mjs');
+    out.push('k11 ' + __log.join(','));
     console.log(out.join('\\n'));
   `,
   expected: [
@@ -138,6 +148,7 @@ const c: ParityCase = {
     'k8 A',
     'k9 a-fail,a-fail,a-fail same=true ran=',
     'k10 a:ERR_REQUIRE_CYCLE_MODULE,ERR_REQUIRE_CYCLE_MODULE',
+    'k11 a:ERR_REQUIRE_ASYNC_MODULE',
     '',
   ].join('\n'),
 };
