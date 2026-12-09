@@ -1,10 +1,10 @@
 ---
 area: vfs
 status: draft
-title: Lower-layer FsSync fd API + honest fsync durability contract
+title: Lower-layer FsSync fd API (inode-bound fds)
 created: 2026-06-12
-why: runtime-local node:fs fds and WASI positional fd syscalls landed without changing the public FsSync contract; true inode-like open-unlink/rename semantics and sync durability need a lower VFS fd design and ADR
-user_story: As a dev keeping an `openSync` fd valid across `unlinkSync`/`renameSync` and calling `fsyncSync` to durably flush to OPFS, I want Node-like inode-bound fds, but today fds resolve by path and `fsyncSync` on OPFS would be a fake durability guarantee
+why: runtime-local node:fs fds and WASI positional fd syscalls resolve through paths; true inode-like open-unlink/rename semantics need a lower VFS fd design and ADR (fsync durability delivered 2026-12-09, ADR-0576 correction)
+user_story: As a dev keeping an `openSync` fd valid across `unlinkSync`/`renameSync`, I want Node-like inode-bound fds, but today fds resolve by path
 sources: [docs/research/open-webcontainers-alternative-2026-06.md, ADR-0072, ADR-0090]
 code: [packages/vfs/src/fs-sync.ts, packages/vfs/src/sync-mirror.ts, packages/vfs/src/opfs-sync.ts]
 ---
@@ -18,9 +18,7 @@ the high-frequency build-tool surface without adding public lower-layer API.
 
 What remains is lower-layer fidelity, not immediate consumer adoption: Node keeps open file
 descriptors bound to file objects across unlink/rename, while the runtime-local
-table resolves through paths. OPFS durability also remains async write-through
-under ADR-0072, so a synchronous `fsyncSync` contract would be fake unless the
-lower VFS explicitly models a sync flush boundary or a loud unsupported path.
+table resolves through paths. (Durability: `FsSync.syncFile`, below.)
 
 ## Options or Next
 
@@ -28,8 +26,9 @@ lower VFS explicitly models a sync flush boundary or a loud unsupported path.
   cross-package lower-layer contract, like ADR-0090's copy/cp/rename precedent.
 - Decide whether fd handles are inode-like handles, path-backed handles, or
   backend-specific capabilities with documented limitations.
-- Define `fsync`/`fsyncSync` honestly for memory and OPFS. Async `flush()` exists,
-  but sync OPFS durability is not currently guaranteed.
+- 2026-12-09: `fsync` delivered (`FsSync.syncFile`, ADR-0576 correction 2026-12-09): memory success,
+  OPFS waits for its drain (`EIO` on a failed persist), `fsyncSync` in OPFS's own realm a named refusal.
+  What stays here: inode-bound fds (also `runtime-js/fs-fd-keeps-the-opened-file`).
 
 ## Reversibility
 

@@ -22,6 +22,8 @@ export function followingOwnerAuthority(
     readFileBytesSync: (path) => view.readFileBytesSync(path),
     readFileRangeSync: (path, position, length) => view.readFileRangeSync(path, position, length),
     writeFileSync: (path, data, mode) => view.writeFileSync(path, data, mode),
+    writeFileRangeSync: (path, data, position) => view.writeFileRangeSync(path, data, position),
+    syncFile: (path) => view.syncFile(path),
     readdirSync: (path) => view.readdirSync(path),
     mkdirSync: (path, options) => view.mkdirSync(path, options),
     rmSync: (path, options) => view.rmSync(path, options),

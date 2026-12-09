@@ -1,13 +1,6 @@
 import type { PersistOperation } from './opfs-drain-scheduler.ts';
-import type { PersistFailure } from './opfs-sync.ts';
+import type { PersistFailure, TrackedPersistFailure } from './opfs-sync-types.ts';
 import { dirnameNormalized } from './path.ts';
-
-interface TrackedPersistFailure {
-  readonly failure: PersistFailure;
-  readonly operationSequence: number;
-  /** Settled structural failure; timeouts instead retain the scheduler's real-operation fence. */
-  subtreeSequence?: number;
-}
 
 /** `OpfsFsSync`'s exact, uncapped logical-path failures; later successful state heals them. */
 export class PersistLedger {

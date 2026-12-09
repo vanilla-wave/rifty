@@ -5,3 +5,4 @@
 - `LinkMount.reserved`: names under a mount its realm does not show answer `ENOENT` when a path reaches them through a link of that realm (`LinkRealm.hides`). A target's leading `..` at `/` stays at `/`. The async view's `exists` answers `false` through a link loop, as `existsSync`.
 - A call whose path has `..` after a link and a missing name after the last `..` (`mkdir -p lc/../new/dir`, a new file) reaches the physical place (was `ENOENT`).
 - `syncMirror()`/`asyncVfs()` return the link views, no longer the installed store: `instanceof OpfsFsSync`, `flush()`, `closeAll()` go through `syncStore()`, now public (was internal).
+- `writeFileRangeSync`/`readFileRangeSync`/`syncFile` through a link reach its target.

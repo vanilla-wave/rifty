@@ -4,6 +4,8 @@ import {
   type EventEmitter,
   NotImplementedError,
   type Readable,
+  unpooledCopy,
+  unpooledFromString,
 } from '@riftydev/io';
 
 const DEFAULT_MAX_BUFFER = 1024 * 1024;
@@ -190,9 +192,12 @@ function normalizeChunk(chunk: unknown, encoding: string | null): string | Buffe
   if (encoding !== null) {
     return typeof chunk === 'string'
       ? chunk
-      : Buffer.from(chunk as Uint8Array).toString(encoding as Encoding);
+      : unpooledCopy(chunk as Uint8Array).toString(encoding as Encoding);
   }
-  return typeof chunk === 'string' ? Buffer.from(chunk) : Buffer.from(chunk as Uint8Array);
+  // A child's pipe chunk is native in Node: never the pool (the joined result is `Buffer.concat`, as Node's).
+  return typeof chunk === 'string'
+    ? unpooledFromString(chunk, 'utf8')
+    : unpooledCopy(chunk as Uint8Array);
 }
 
 function outputLength(chunk: string | Buffer, encoding: string | null): number {

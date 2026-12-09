@@ -39,8 +39,6 @@ const CEILING = 'ADR-0557: web streams are a loud ceiling in the isolate (compat
 const STDIN = 'runtime-js/process-stdin-no-input-never-ends';
 const STDIO_CLOSE = 'runtime-js/fs-close-of-a-standard-descriptor';
 const OPEN_FILE = 'runtime-js/fs-fd-keeps-the-opened-file';
-const WRITEV = 'runtime-js/fs-writev-fsync (unit 5)';
-const FILE_HANDLE = 'runtime-js/fs-promises-filehandle';
 const SYNC_FLAGS = 'ADR-0153: O_SYNC is a loud gap';
 const FLAGS = 'runtime-js/fs-js-layer-from-node-sources (open flags)';
 
@@ -228,36 +226,26 @@ describe('lifecycle: every operation over every state', async () => {
     });
 });
 
-const REPLACED_BATCH =
-  'open ready 1(null) 11 2(null) 11 3(null) 11 4(null) 11 5(null) 11 finish close bytes=11 pos=undefined "onetwÃ³3455"';
 describe('the classes', () => {
   it('names, text, descriptors, call shapes, option errors', { timeout: 120_000 }, () =>
+    check({ text: fixture('classes'), rows: 96 }),
+  );
+
+  it('streams made from a FileHandle', { timeout: 120_000 }, () =>
     check(
-      { text: fixture('classes'), rows: 96 },
+      { text: fixture('filehandle'), rows: 10 },
       {
-        FileHandle: { owner: FILE_HANDLE, node: 'function', here: 'undefined' },
+        'readLines, for await': {
+          owner: 'runtime-js/readline-interface-async-iterator',
+          node: '["line1","line2","line3"] -1',
+          here: 'TypeError|||l.readLines(...) is not a function or its return value is not async iterable',
+        },
       },
     ),
   );
 
   it('batches and flush: bytes, positions, callbacks, failures', { timeout: 120_000 }, () =>
-    check(
-      { text: fixture('batches'), turns: true, rows: 41 },
-      {
-        // The streams' own `writev` and `fsync` are private: unit 5 adds the public ones and deletes them.
-        'public fs.writev, writevSync, fsync, fsyncSync, fdatasync': {
-          owner: WRITEV,
-          node: 'function,function,function,function,function',
-          here: 'undefined,undefined,undefined,undefined,undefined',
-        },
-        // The private `writev` writes by the program's own `fs.write`.
-        'fs.write, fs.open, fs.close replaced, a batch': {
-          owner: WRITEV,
-          node: `open,close ${REPLACED_BATCH}`,
-          here: `open,write,close ${REPLACED_BATCH}`,
-        },
-      },
-    ),
+    check({ text: fixture('batches'), turns: true, rows: 41 }),
   );
 
   it('every open flag: Node’s, or loud', { timeout: 120_000 }, async () => {

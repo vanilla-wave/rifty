@@ -69,6 +69,9 @@ export function createInstallClaimFs(raw: FsSync): {
     lutimesSync(path, atime, mtime) {
       raw.lutimesSync(guardedPath(path), atime, mtime);
     },
+    writeFileRangeSync: (path, data, position) =>
+      raw.writeFileRangeSync(guardedPath(path), data, position),
+    syncFile: (path) => raw.syncFile(path),
     mkdirSync(path, options) {
       raw.mkdirSync(guardedPath(path), options);
     },

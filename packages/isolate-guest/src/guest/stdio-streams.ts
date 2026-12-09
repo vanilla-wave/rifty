@@ -102,7 +102,9 @@ function bytesOf(chunk: string | Uint8Array, encoding: string, buffer: LiveBuffe
     case 'utf-16le':
       return encodeUtf16le(chunk);
     default:
-      return buffer.from(chunk, encoding);
+      // Exactly its bytes: a small `Buffer.from` is a view of the pool slab (backlog
+      // runtime-js/post-guest-paths-use-replaceable-intrinsics: it spends the pool, Node's write does not).
+      return new Uint8ArrayCtor(buffer.from(chunk, encoding));
   }
 }
 

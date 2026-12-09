@@ -62,7 +62,12 @@ runtime-wasi/vfs-symlinks` (symlink flags).
 - (−) `fs.constants` conformance test that pinned the old "supported subset only" policy is updated
   (policy change ratified here — not a test edited to make code pass).
 
-## Corrections
+## Corrections (active)
 
+- 2026-12-09 — §3 `copyFileSync` `COPYFILE_FICLONE_FORCE` (branch `t3/fs-fd-filehandle`): not
+  `NotImplementedError` but Node's answer on a filesystem without reflinks (Node 24.16.0 on Linux ext4,
+  parity `fs/copyfile-ficlone-force`): the open's errors first, then `ENOTSUP` (errno -95) with the
+  destination removed; a file onto itself succeeds. The VFS has no reflinks, so this is its true answer, not
+  a gap; Node's clone on btrfs/XFS/APFS is not compared.
 - 2026-12-09 — ADR-0596: `O_NOFOLLOW` is behavioural, no longer inert: a link as the final name is
   `ELOOP` (syscall `open`), a dangling one too (parity `fs/open-nofollow-links`).

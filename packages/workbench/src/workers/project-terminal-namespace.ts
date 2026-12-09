@@ -207,6 +207,23 @@ export class ProjectTerminalFsSync implements FsSync, ReadFileHeadSource {
     });
   }
 
+  writeFileRangeSync(path: string, data: Uint8Array, position: number | null): number {
+    return this.run(() => {
+      const resolved = this.writable(path);
+      if (resolved.mount.guest === normalizePath(path))
+        throw new VfsError('EISDIR', resolved.mount.guest);
+      return this.inner.writeFileRangeSync(resolved.owner, data, position);
+    });
+  }
+
+  syncFile(path: string): Promise<void> | undefined {
+    // Outside every mount nothing is stored: nothing to drain.
+    const resolved = resolveGuestPath(this.layout, normalizePath(path));
+    return resolved.kind === 'mount'
+      ? this.run(() => this.inner.syncFile(resolved.owner))
+      : undefined;
+  }
+
   readdirSync(path: string): readonly VfsDirent[] {
     return this.run(() => {
       const resolved = this.resolve(path);

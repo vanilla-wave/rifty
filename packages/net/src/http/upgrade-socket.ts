@@ -1,5 +1,6 @@
 import { Buffer, EventEmitter, NotImplementedError } from '@riftydev/io';
-import type { WsMessage } from '../ws/in-process.ts';
+import { unpooledConcat, unpooledCopy } from '@riftydev/io';
+import { type WsMessage, ownChunk } from '../ws/in-process.ts';
 
 export interface WebSocketBridgeFrame {
   type: 'open' | 'open-ack' | 'msg' | 'close';
@@ -136,7 +137,7 @@ export class WebSocketUpgradeSocket extends EventEmitter {
       });
       return false;
     }
-    const bytes = typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : Buffer.from(chunk);
+    const bytes = ownChunk(chunk);
     if (this.handshakeState === 'pending') {
       this.consumeHandshakeBytes(bytes);
     } else if (this.handshakeState === 'accepted') {
@@ -214,11 +215,11 @@ export class WebSocketUpgradeSocket extends EventEmitter {
   }
 
   private consumeHandshakeBytes(bytes: Buffer): void {
-    this.handshakeBuffer = Buffer.concat([this.handshakeBuffer, bytes]);
+    this.handshakeBuffer = unpooledConcat([this.handshakeBuffer, bytes]);
     const sep = indexOfHeaderEnd(this.handshakeBuffer);
     if (sep === -1) return;
-    const head = Buffer.from(this.handshakeBuffer.subarray(0, sep + 4)).toString('latin1');
-    const tail = Buffer.from(this.handshakeBuffer.subarray(sep + 4));
+    const head = unpooledCopy(this.handshakeBuffer.subarray(0, sep + 4)).toString('latin1');
+    const tail = unpooledCopy(this.handshakeBuffer.subarray(sep + 4));
     this.handshakeBuffer = Buffer.alloc(0);
     const response = parseHttpResponseHead(head);
     const expectedAccept = this._acceptKey();
@@ -250,7 +251,7 @@ export class WebSocketUpgradeSocket extends EventEmitter {
   }
 
   private consumeServerFrameBytes(bytes: Buffer): void {
-    this.serverFrameBuffer = Buffer.concat([this.serverFrameBuffer, bytes]);
+    this.serverFrameBuffer = unpooledConcat([this.serverFrameBuffer, bytes]);
     for (;;) {
       const parsed = parseFrame(this.serverFrameBuffer, {
         mask: 'forbidden',
@@ -262,7 +263,7 @@ export class WebSocketUpgradeSocket extends EventEmitter {
         this.destroy(new Error(parsed.reason));
         return;
       }
-      this.serverFrameBuffer = Buffer.from(this.serverFrameBuffer.subarray(parsed.byteLength));
+      this.serverFrameBuffer = unpooledCopy(this.serverFrameBuffer.subarray(parsed.byteLength));
       this.handleServerFrame(parsed.fin, parsed.opcode, parsed.payload);
     }
   }
@@ -340,7 +341,7 @@ export class WebSocketUpgradeSocket extends EventEmitter {
     if (!fin) return;
     const message = this.fragmentedMessage;
     this.fragmentedMessage = null;
-    this.sendServerMessage(message.opcode, Buffer.concat(message.chunks));
+    this.sendServerMessage(message.opcode, unpooledConcat(message.chunks));
   }
 
   private sendServerMessage(opcode: 0x1 | 0x2, payload: Buffer): void {
@@ -442,7 +443,7 @@ export class WebSocketClientSocket extends EventEmitter {
   }
 
   unshift(chunk: Uint8Array): void {
-    if (chunk.byteLength > 0) this.emit('data', Buffer.from(chunk));
+    if (chunk.byteLength > 0) this.emit('data', unpooledCopy(chunk));
   }
 
   cork(): void {}
@@ -466,7 +467,7 @@ export class WebSocketClientSocket extends EventEmitter {
       });
       return false;
     }
-    const bytes = typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : Buffer.from(chunk);
+    const bytes = ownChunk(chunk);
     this.consumeClientFrameBytes(bytes);
     queueMicrotask(() => cb?.());
     return true;
@@ -524,7 +525,7 @@ export class WebSocketClientSocket extends EventEmitter {
   }
 
   private consumeClientFrameBytes(bytes: Buffer): void {
-    this.clientFrameBuffer = Buffer.concat([this.clientFrameBuffer, bytes]);
+    this.clientFrameBuffer = unpooledConcat([this.clientFrameBuffer, bytes]);
     for (;;) {
       const parsed = parseFrame(this.clientFrameBuffer, {
         mask: 'required',
@@ -536,7 +537,7 @@ export class WebSocketClientSocket extends EventEmitter {
         this.destroy(new Error(parsed.reason));
         return;
       }
-      this.clientFrameBuffer = Buffer.from(this.clientFrameBuffer.subarray(parsed.byteLength));
+      this.clientFrameBuffer = unpooledCopy(this.clientFrameBuffer.subarray(parsed.byteLength));
       this.handleClientFrame(parsed.fin, parsed.opcode, parsed.payload);
     }
   }
@@ -609,7 +610,7 @@ export class WebSocketClientSocket extends EventEmitter {
     if (!fin) return;
     const message = this.fragmentedMessage;
     this.fragmentedMessage = null;
-    this.sendClientMessage(message.opcode, Buffer.concat(message.chunks));
+    this.sendClientMessage(message.opcode, unpooledConcat(message.chunks));
   }
 
   private sendClientMessage(opcode: 0x1 | 0x2, payload: Buffer): void {
@@ -667,7 +668,7 @@ export function createWebSocketUpgradeHeaders(opts: {
 export function createWebSocketKey(): string {
   const bytes = new Uint8Array(16);
   fillRandom(bytes);
-  return Buffer.from(bytes).toString('base64');
+  return unpooledCopy(bytes).toString('base64');
 }
 
 export function createWebSocketAccept(key: string): string {
@@ -679,9 +680,7 @@ function acceptKey(key: string): string {
 }
 
 function sha1Base64(input: string): string {
-  const bytes = textEncoder.encode(input);
-  const digest = sha1(bytes);
-  return Buffer.from(digest).toString('base64');
+  return unpooledCopy(sha1(textEncoder.encode(input))).toString('base64');
 }
 
 function indexOfHeaderEnd(buf: Buffer): number {
@@ -774,7 +773,7 @@ function parseFrame(
   const maskOff = off;
   if (masked) off += 4;
   if (buf.byteLength < off + len) return { kind: 'need-more' };
-  const payload = Buffer.from(buf.subarray(off, off + len));
+  const payload = unpooledCopy(buf.subarray(off, off + len));
   if (masked) {
     for (let i = 0; i < payload.byteLength; i++) payload[i] = payload[i]! ^ buf[maskOff + (i % 4)]!;
   }

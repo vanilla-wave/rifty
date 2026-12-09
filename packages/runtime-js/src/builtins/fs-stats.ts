@@ -95,6 +95,101 @@ export interface StatOptions {
   bigint?: boolean;
 }
 
+const S_IFMT = 0o170000n;
+/** ms (fractional) → ns, exact to the ns the ms value carries. */
+function nsOf(ms: number): bigint {
+  const whole = Math.floor(ms);
+  return BigInt(whole) * 1_000_000n + BigInt(Math.round((ms - whole) * 1e6));
+}
+function dateAccessor(field: 'atime' | 'mtime' | 'ctime' | 'birthtime'): PropertyDescriptor {
+  const ms = `${field}Ms` as const;
+  return {
+    enumerable: true,
+    configurable: true,
+    get(this: BigIntStats) {
+      return new Date(Number(this[ms]));
+    },
+    set(this: BigIntStats, value: unknown) {
+      Object.defineProperty(this, field, { value, writable: true });
+    },
+  };
+}
+
+/** Node's `{ bigint: true }` shape: every number field a bigint, plus `*Ns`. */
+export class BigIntStats {
+  dev: bigint;
+  mode: bigint;
+  nlink: bigint;
+  uid: bigint;
+  gid: bigint;
+  rdev: bigint;
+  blksize: bigint;
+  ino: bigint;
+  size: bigint;
+  blocks: bigint;
+  atimeMs: bigint;
+  mtimeMs: bigint;
+  ctimeMs: bigint;
+  birthtimeMs: bigint;
+  atimeNs: bigint;
+  mtimeNs: bigint;
+  ctimeNs: bigint;
+  birthtimeNs: bigint;
+  declare readonly atime: Date;
+  declare readonly mtime: Date;
+  declare readonly ctime: Date;
+  declare readonly birthtime: Date;
+  constructor(s: Stats) {
+    this.dev = BigInt(s.dev);
+    this.mode = BigInt(s.mode);
+    this.nlink = BigInt(s.nlink);
+    this.uid = BigInt(s.uid);
+    this.gid = BigInt(s.gid);
+    this.rdev = BigInt(s.rdev);
+    this.blksize = BigInt(s.blksize);
+    this.ino = BigInt(s.ino);
+    this.size = BigInt(s.size);
+    this.blocks = BigInt(s.blocks);
+    this.atimeNs = nsOf(s.atimeMs);
+    this.mtimeNs = nsOf(s.mtimeMs);
+    this.ctimeNs = nsOf(s.ctimeMs);
+    this.birthtimeNs = nsOf(s.birthtimeMs);
+    this.atimeMs = this.atimeNs / 1_000_000n;
+    this.mtimeMs = this.mtimeNs / 1_000_000n;
+    this.ctimeMs = this.ctimeNs / 1_000_000n;
+    this.birthtimeMs = this.birthtimeNs / 1_000_000n;
+  }
+  isFile(): boolean {
+    return (this.mode & S_IFMT) === 0o100000n;
+  }
+  isDirectory(): boolean {
+    return (this.mode & S_IFMT) === 0o40000n;
+  }
+  isSymbolicLink(): boolean {
+    return (this.mode & S_IFMT) === 0o120000n;
+  }
+  isBlockDevice(): boolean {
+    return (this.mode & S_IFMT) === 0o60000n;
+  }
+  isCharacterDevice(): boolean {
+    return (this.mode & S_IFMT) === 0o20000n;
+  }
+  isFIFO(): boolean {
+    return (this.mode & S_IFMT) === 0o10000n;
+  }
+  isSocket(): boolean {
+    return (this.mode & S_IFMT) === 0o140000n;
+  }
+}
+for (const f of ['atime', 'mtime', 'ctime', 'birthtime'] as const) {
+  Object.defineProperty(BigIntStats.prototype, f, dateAccessor(f));
+}
+
+/** The one shaping step every stat surface takes after its stat succeeded. */
+export function shapeStats(s: Stats, options: StatOptions | undefined): Stats | BigIntStats {
+  return options?.bigint === true ? new BigIntStats(s) : s;
+}
+
 export class Dirent {
   readonly name: string;
   /**

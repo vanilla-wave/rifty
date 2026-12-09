@@ -1,0 +1,1 @@
+- A streamed preview response chunk, a WebSocket frame and an in-process `WebSocket#send` view cross their BroadcastChannel as exactly their bytes (structured clone of a view copied its whole `ArrayBuffer` — with the Buffer pool, the sender's other small Buffers); socket `data` chunks and request bodies are their own stores, never the pool.

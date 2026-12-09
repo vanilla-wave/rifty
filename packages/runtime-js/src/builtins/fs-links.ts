@@ -3,7 +3,6 @@
  * JS walk and `.native`), `lutimes`. The VFS view behind `syncMirror()` follows links; these read
  * them. Parity: fs/symlink-*, fs/realpath-links.
  */
-import { NotImplementedError } from '@riftydev/io';
 import { normalizePath } from '@riftydev/vfs';
 import { invalidArgValue } from '../internal/node-received.ts';
 import { Buffer } from './buffer.ts';
@@ -12,7 +11,7 @@ import { cbOf, deliver } from './fs-callback.ts';
 import { fsError, withSyscall } from './fs-errors.ts';
 import { ioTurn, rejected } from './fs-io-turn.ts';
 import { type PathLike, pathToString, resolvePath } from './fs-path.ts';
-import { type StatOptions, Stats } from './fs-stats.ts';
+import { type BigIntStats, type StatOptions, Stats, shapeStats } from './fs-stats.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { getProcessCwd } from './process.ts';
 
@@ -30,15 +29,13 @@ export function encodedAs(result: string, options: unknown): Encoded {
 export function lstatImpl(
   p: string,
   options: (StatOptions & { throwIfNoEntry?: boolean }) | undefined,
-  feature: string,
-): Stats | undefined {
+): Stats | BigIntStats | undefined {
   const np = resolvePath(p);
   try {
     const vs = withSyscall('lstat', p, () =>
       pathToString(p).endsWith('/') ? syncMirror().statSync(np) : syncMirror().lstatSync(np),
     );
-    if (options?.bigint === true) throw new NotImplementedError(feature);
-    return new Stats(vs);
+    return shapeStats(new Stats(vs), options);
   } catch (err) {
     const code = (err as { code?: string } | null)?.code;
     if (options?.throwIfNoEntry === false && (code === 'ENOENT' || code === 'ENOTDIR'))
@@ -48,7 +45,7 @@ export function lstatImpl(
 }
 
 export function lstatSync(p: string, options?: StatOptions & { throwIfNoEntry?: boolean }) {
-  return lstatImpl(validatedPath(p), options, 'fs.lstatSync.bigint') as Stats;
+  return lstatImpl(validatedPath(p), options) as Stats | BigIntStats;
 }
 
 export function readlinkSync(p: PathLike, options?: unknown): Encoded {

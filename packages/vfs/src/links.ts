@@ -341,6 +341,12 @@ export class LinkResolvingFsSync implements FsSync {
   writeFileSync(path: string, data: Uint8Array, mode?: number): void {
     this.#one(path, (p) => this.store.writeFileSync(p, data, mode));
   }
+  writeFileRangeSync(path: string, data: Uint8Array, position: number | null): number {
+    return this.#one(path, (p) => this.store.writeFileRangeSync(p, data, position));
+  }
+  syncFile(path: string): Promise<void> | undefined {
+    return this.#one(path, (p) => this.store.syncFile(p));
+  }
   readdirSync(path: string): readonly VfsDirent[] {
     return this.#one(path, (p) => this.store.readdirSync(p));
   }

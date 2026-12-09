@@ -9,7 +9,13 @@ import { runtimeProxy } from '../internal/proxy-identity.ts';
  * `process.exit(N)`) — see `child_process.ts` for the outer wrapper.
  */
 
-import { Buffer, EventEmitter, NotImplementedError, Writable, loadBuiltin } from '@riftydev/io';
+import {
+  EventEmitter,
+  NotImplementedError,
+  Writable,
+  bytesToString,
+  loadBuiltin,
+} from '@riftydev/io';
 import type { ProcessHandle, ProcessIO } from '@riftydev/kernel';
 import { nodeIpcChannel } from '../internal/node-ipc-channel.ts';
 import {
@@ -151,7 +157,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
 
   try {
     const source = syncMirror().readFileBytesSync(scriptPath);
-    const code = Buffer.from(source).toString();
+    const code = bytesToString(source, 'utf8');
     patchPromiseForNextTick();
     let wakeLifecycle = (): void => {};
     const lifecycleWake = (): void => wakeLifecycle();

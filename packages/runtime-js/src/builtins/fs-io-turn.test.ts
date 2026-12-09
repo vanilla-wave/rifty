@@ -1,4 +1,3 @@
-import { NotImplementedError } from '@riftydev/io';
 /**
  * The process end runs the fs operations in flight (Node joins its threadpool) and
  * settles nothing: rows a mutant of `completeSubmittedIo` / `ioTurn` turns red.
@@ -108,14 +107,13 @@ describe('process end with fs operations in flight', () => {
     expect(ran).toEqual([]);
   });
 
-  it('fs.fstat(fd, { bigint: true }, cb) is the loud gap, not a number Stats', async () => {
+  it('fs.fstat(fd, { bigint: true }, cb) hands BigIntStats (parity: fs/stats-bigint)', async () => {
     setup();
     const fd = openSync('/b.txt', 'w');
-    const err = await new Promise<unknown>((resolve) =>
-      fstat(fd, { bigint: true }, (e: unknown) => resolve(e)),
+    const stats = await new Promise<unknown>((resolve, reject) =>
+      fstat(fd, { bigint: true }, (e: unknown, s: unknown) => (e ? reject(e) : resolve(s))),
     );
-    expect(err).toBeInstanceOf(NotImplementedError);
-    expect((err as Error).message).toContain('fs.fstat.bigint');
+    expect(typeof (stats as { size: unknown }).size).toBe('bigint');
     closeSync(fd);
   });
 });

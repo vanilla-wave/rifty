@@ -1,9 +1,3 @@
-/**
- * `node:fs` over the VFS. The link-shaped APIs on paths without links: `lstat ≡ stat`,
- * `realpath` canonicalises + ENOENT on a missing path, `readlink` EINVAL / ENOENT. Links
- * themselves (ADR-0596): parity cases `tools/node-parity-runner/cases/fs/symlink-*`.
- */
-import { NotImplementedError } from '@riftydev/io';
 import { VfsError } from '@riftydev/vfs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { resetSyncMirror } from './fs-sync-mirror.ts';
@@ -150,41 +144,20 @@ describe('node:fs link-shaped APIs on paths without links', () => {
   });
 });
 
-describe('stat-family { bigint: true } is a loud gap AFTER Node-visible errors', () => {
-  // Sync twins silently ignored `bigint` while `fs.promises` threw (review
-  // 2026-07-06) — one shapeStats boundary now gates every surface. The gap
-  // throw fires only where Node would SUCCEED: a missing target stays ENOENT
-  // and a bad fd stays EBADF (node v24 probes), never a NotImplementedError.
-  it('statSync/lstatSync/fstatSync on an existing target throw NotImplementedError', () => {
+describe('stat-family { bigint: true } (parity: fs/stats-bigint)', () => {
+  it('every sync form hands BigIntStats; errors keep priority', () => {
     writeFileSync('/big.txt', 'data');
-    expect(() => statSync('/big.txt', { bigint: true } as never)).toThrow(NotImplementedError);
-    expect(() => lstatSync('/big.txt', { bigint: true })).toThrow(NotImplementedError);
     const fd = openSync('/big.txt', 'r');
-    expect(() => fstatSync(fd, { bigint: true })).toThrow(NotImplementedError);
+    for (const s of [
+      statSync('/big.txt', { bigint: true }),
+      lstatSync('/big.txt', { bigint: true }),
+      fstatSync(fd, { bigint: true }),
+    ]) {
+      expect(s?.size).toBe(4n);
+    }
     closeSync(fd);
-  });
-
-  it('Node-visible errors keep priority over the bigint gap', () => {
-    expect(codeOf(() => statSync('/missing-big.txt', { bigint: true } as never))).toBe('ENOENT');
-    expect(codeOf(() => lstatSync('/missing-big.txt', { bigint: true }))).toBe('ENOENT');
+    expect(codeOf(() => statSync('/missing-big.txt', { bigint: true }))).toBe('ENOENT');
     expect(codeOf(() => fstatSync(9999, { bigint: true }))).toBe('EBADF');
-  });
-
-  it('promises.stat orders ENOENT before the bigint gap too', async () => {
-    writeFileSync('/big.txt', 'data');
-    await expect(fs.promises.stat('/big.txt', { bigint: true })).rejects.toThrow(
-      NotImplementedError,
-    );
-    await expect(fs.promises.stat('/missing-big.txt', { bigint: true })).rejects.toMatchObject({
-      code: 'ENOENT',
-    });
-    await expect(fs.promises.lstat('/missing-big.txt', { bigint: true })).rejects.toMatchObject({
-      code: 'ENOENT',
-    });
-  });
-
-  it('statSync({ throwIfNoEntry: false, bigint: true }) on missing returns undefined', () => {
-    // Node: no stats are shaped, so no bigint error — undefined wins.
     expect(statSync('/missing-big.txt', { throwIfNoEntry: false, bigint: true })).toBeUndefined();
   });
 });

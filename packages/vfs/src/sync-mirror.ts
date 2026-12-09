@@ -17,7 +17,7 @@ import type { FsStat } from './stat-metadata.ts';
  * into an instance for a backend.
  */
 
-import { type FsSync, sliceReadRange } from './fs-sync.ts';
+import { type FsSync, assertReadRange, assertWriteRange } from './fs-sync.ts';
 import { LinkResolvingFsSync, LinkResolvingVfs, linkStore } from './links.ts';
 import { MemoryBackend, type Node } from './memory-backend.ts';
 import { MemoryVfs } from './memory.ts';
@@ -74,12 +74,24 @@ export class MemoryFsSync implements FsSync {
     return this.#backend.readFile(normalizeAbsolute(path));
   }
 
+  /** A copy of the range: the file's bytes stay unhanded, so a range write keeps extending them in place. */
   readFileRangeSync(path: string, position: number, length: number): Uint8Array {
-    return sliceReadRange(this.#backend.readFile(normalizeAbsolute(path)), position, length);
+    assertReadRange(position, length);
+    return this.#backend.readRange(normalizeAbsolute(path), position, length);
   }
 
   writeFileSync(path: string, data: Uint8Array, mode?: number): void {
     this.#backend.writeFile(normalizeAbsolute(path), data, mode);
+  }
+
+  writeFileRangeSync(path: string, data: Uint8Array, position: number | null): number {
+    assertWriteRange(position);
+    return this.#backend.writeRange(normalizeAbsolute(path), data, position);
+  }
+
+  /** Nothing persists a memory store: applied is all the durability there is. */
+  syncFile(_path: string): undefined {
+    return undefined;
   }
 
   readdirSync(path: string): readonly VfsDirent[] {

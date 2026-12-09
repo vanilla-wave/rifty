@@ -113,6 +113,8 @@ describe('open-document overlay drives diagnostics without touching the VFS', ()
       readFileBytesSync: (p) => real.readFileBytesSync(p),
       readFileRangeSync: (p, position, length) => real.readFileRangeSync(p, position, length),
       writeFileSync: (p, d) => real.writeFileSync(p, d),
+      writeFileRangeSync: (p, d, at) => real.writeFileRangeSync(p, d, at),
+      syncFile: (p) => real.syncFile(p),
       readdirSync: (p) => real.readdirSync(p),
       mkdirSync: (p, o) => real.mkdirSync(p, o),
       rmSync: (p, o) => real.rmSync(p, o),

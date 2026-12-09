@@ -46,7 +46,7 @@ export {
   type TemplateEntry,
   type TemplateIndex,
 } from '../layered-fs-sync.ts';
-export { assertReadRange } from '../fs-sync.ts';
+export { assertReadRange, assertWriteRange } from '../fs-sync.ts';
 export { assertReadWindow } from '../errors.ts';
 
 export { initializeBackend } from '../boot.ts';

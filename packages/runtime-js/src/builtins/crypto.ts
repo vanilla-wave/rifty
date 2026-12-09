@@ -1,4 +1,4 @@
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, unpooledCopy, unpooledFromString } from '@riftydev/io';
 import { invalidArgTypeMessage, invalidCallback } from '../internal/node-received.ts';
 import { Buffer } from './buffer.ts';
 import { constants } from './crypto-constants.ts';
@@ -128,7 +128,7 @@ export function hash(
   const hasher = createHasher(algorithmName(algorithm));
   hasher.update(toBytes(data));
   const digest = hasher.digest();
-  if (outputEncoding === 'buffer') return Buffer.from(digest);
+  if (outputEncoding === 'buffer') return unpooledCopy(digest); // Node: native, unpooled
   if (!Buffer.isEncoding(outputEncoding)) {
     throw new NotImplementedError(`crypto.hash outputEncoding '${outputEncoding}'`);
   }
@@ -499,7 +499,7 @@ function dataBytes(data: unknown, encoding: unknown): Uint8Array {
         { code: 'ERR_INVALID_ARG_VALUE' },
       );
     }
-    return Buffer.from(data, enc as BufferEncoding);
+    return unpooledFromString(data, enc); // Node: native (an HMAC string key: pooled)
   }
   if (ArrayBuffer.isView(data))
     return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);

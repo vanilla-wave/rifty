@@ -77,8 +77,6 @@ const NOT_RUN: Readonly<Record<string, string>> = {
  * markers name it, `backlog:check` does not scan `tests/`). Units 1, 2, 3, 4 and 4b landed: their
  * rows are equal. Measured with the hosts' process setup (`installProcessGlobals`), main 7dca73539.
  */
-// TODO(backlog: runtime-js/fs-writev-fsync)
-const WRITEV = 'runtime-js/fs-writev-fsync';
 // TODO(backlog: runtime-js/stream-core-abort-listeners-host-event-target)
 const AL = 'runtime-js/stream-core-abort-listeners-host-event-target';
 // rifty's `process.nextTick` order against promise jobs (one array drained by a microtask).
@@ -116,21 +114,6 @@ interface Pinned {
 const pin = (owner: string, node: string, ...rifty: string[]): Pinned => ({ owner, node, rifty });
 /** item → `exit` | `stderr` | `stdout` (whole) | `files` (listing) | a row name (its line `<row> => <value>`) → pin. */
 const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
-  'b1-bindings': {
-    'fs.writev / fs.fsync / fs.writevSync / fs.fsyncSync types': pin(
-      WRITEV,
-      'writev:function fsync:function writevSync:function fsyncSync:function fdatasync:function',
-      'writev:undefined fsync:undefined writevSync:undefined fsyncSync:undefined fdatasync:undefined',
-    ),
-  },
-  'm5-writestream': {
-    // Node's WriteStream sets `_writev = null` without `fs.writev` (streams.js:373).
-    'member types': pin(
-      WRITEV,
-      'write:function end:function cork:function uncork:function setDefaultEncoding:function destroy:function close:function destroySoon:function _write:function _writev:function _final:undefined _destroy:function _construct:function open:function',
-      'write:function end:function cork:function uncork:function setDefaultEncoding:function destroy:function close:function destroySoon:function _write:function _writev:object _final:undefined _destroy:function _construct:function open:function',
-    ),
-  },
   // Fresh `kResistStopPropagation`/`kWeakHandler` (a host EventTarget ignores them), variant A.
   'm9-abort-stop-propagation': {
     'promises.pipeline(r, w, {signal}), abort after a stopping listener': pin(

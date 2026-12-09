@@ -1,8 +1,7 @@
 /**
- * `node:fs` members for permission bits (ADR-0596): `chmod`/`fchmod` (sync, callback, promise),
- * `promises.lchmod` (Linux: not implemented, as Node), `access` from the owner's bits — every file is
- * the process's own. Bits are carried and reported; no operation enforces them (compat ⚠️).
- * Parity: fs/chmod-family, fs/access-modes.
+ * `node:fs` members for permission bits (ADR-0596): `chmod`/`fchmod` (sync, callback, promise); `access`
+ * reads the owner's bits (`fs-members.ts`). Bits are carried and reported; no operation enforces them
+ * (compat ⚠️). Parity: fs/chmod-family, fs/access-modes.
  */
 import { invalidArgType, outOfRange } from '../internal/node-received.ts';
 import { validatedPath } from './fs-arguments.ts';
@@ -64,46 +63,6 @@ export function fchmod(fd: unknown, mode: unknown, cb: unknown): void {
   deliver(done, ioTurn(fchmodAt(fd, mode)), true);
 }
 
-/** `access`'s mode as Node 24's binding checks it. */
-function accessMode(mode: unknown): number {
-  if (mode === undefined || mode === null) return 0;
-  if (typeof mode !== 'number')
-    throw Object.assign(new TypeError('mode must be int32 or null/undefined'), {
-      code: 'ERR_INVALID_ARG_TYPE',
-    });
-  const m = Math.trunc(mode);
-  if (!(m >= 0 && m <= 7))
-    throw Object.assign(new RangeError('mode is out of range: >= 0 && <= 7'), {
-      code: 'ERR_OUT_OF_RANGE',
-    });
-  return m;
-}
-
-function accessAt(path: unknown, mode: unknown): () => void {
-  const p = validatedPath(path);
-  const wanted = accessMode(mode);
-  return () => {
-    const st = withSyscall('access', p, () => syncMirror().statSync(resolvePath(p)));
-    const owner = ((st.mode ?? 0) >> 6) & 7;
-    if ((wanted & ~owner) !== 0) throw fsError('EACCES', p, 'access');
-  };
-}
-
-export function accessSync(path: unknown, mode?: unknown): void {
-  accessAt(path, mode)();
-}
-export function access(path: unknown, mode: unknown, cb?: unknown): void {
-  const done = cbOf(typeof mode === 'function' ? mode : cb);
-  deliver(done, ioTurn(accessAt(path, typeof mode === 'function' ? undefined : mode)), true);
-}
-
-export const modePromises = {
-  chmod: (path: unknown, mode: unknown) => promised(() => chmodAt(path, mode)),
-  access: (path: unknown, mode?: unknown) => promised(() => accessAt(path, mode)),
-  /** Node on Linux: `lchmod` is absent, its promise form rejects. */
-  async lchmod(_path: unknown, _mode: unknown): Promise<void> {
-    throw Object.assign(new Error('The lchmod() method is not implemented'), {
-      code: 'ERR_METHOD_NOT_IMPLEMENTED',
-    });
-  },
-};
+/** `fs.promises.chmod`. (`promises.lchmod`: Linux Node refuses it, `fs-members.ts`.) */
+export const chmodPromise = (path: unknown, mode: unknown): Promise<void> =>
+  promised(() => chmodAt(path, mode));

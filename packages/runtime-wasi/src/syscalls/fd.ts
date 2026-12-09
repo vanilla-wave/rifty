@@ -92,6 +92,7 @@ function hasRight(entry: FileDescriptor, right: bigint): boolean {
 
 export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
   return {
+    // TODO(backlog: runtime-wasi/wasi-fd-write-by-range)
     fd_write: (fd: number, iovs: number, iovsLen: number, nwritten: number) => {
       const fdEntry = ctx.fds.get(fd);
       if (!fdEntry) return E_BADF;

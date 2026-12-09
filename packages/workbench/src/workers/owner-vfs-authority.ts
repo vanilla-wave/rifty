@@ -274,6 +274,20 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
     this.#setMetadata(path, (normalized) => this.#fs.lutimesSync(normalized, atimeMs, mtimeMs));
   }
 
+  /** Recorded as a whole write (ADR-0576 §2): the same mutation, the bytes it moved are the range. */
+  writeFileRangeSync(path: string, data: Uint8Array, position: number | null): number {
+    const normalized = normalizeOwnerPath(path);
+    this.assertPortablePaths([normalized]);
+    this.#assertRevisionAvailable();
+    const end = this.#fs.writeFileRangeSync(normalized, data, position);
+    this.#recordMutation([normalized], [], [], [], [normalized]);
+    return end;
+  }
+
+  syncFile(path: string): Promise<void> | undefined {
+    return this.#fs.syncFile(normalizeOwnerPath(path));
+  }
+
   mkdirSync(path: string, options: { recursive?: boolean; mode?: number }): void {
     const normalized = normalizeOwnerPath(path);
     this.assertPortablePaths([normalized]);
