@@ -10,8 +10,13 @@ import {
   serveCrossRealmPreview,
 } from './cross-realm/preview-port.ts';
 import { WebSocketClientSocket, WebSocketUpgradeSocket } from './http/upgrade-socket.ts';
+import {
+  BridgedWebSocket,
+  type BridgedWebSocketConnection,
+  BridgedWebSocketServer,
+} from './ws/bridge.ts';
 import { channelNameFor } from './ws/channel.ts';
-import { WebSocketConnection } from './ws/in-process.ts';
+import { WebSocket, WebSocketConnection } from './ws/in-process.ts';
 
 const teardown: (() => void)[] = [];
 afterEach(() => {
@@ -47,6 +52,69 @@ it('in-process WebSocketConnection#send over its bridge channel: the view only',
   const frame = (await first) as { data: Uint8Array };
   expect([...frame.data]).toEqual([0x68, 0x69]);
   expect(frame.data.buffer.byteLength).toBe(2);
+});
+
+/** A bridged server on `url`; resolves each client message as the server receives it (cloned off the channel). */
+function bridgedServer(url: string): {
+  server: BridgedWebSocketServer;
+  connection: Promise<BridgedWebSocketConnection>;
+  received: Promise<unknown>;
+} {
+  const server = new BridgedWebSocketServer(url);
+  teardown.push(() => server.close());
+  let receive!: (v: unknown) => void;
+  const received = new Promise<unknown>((resolve) => {
+    receive = resolve;
+  });
+  const connection = new Promise<BridgedWebSocketConnection>((resolve) =>
+    server.on('connection', (...args: unknown[]) => {
+      const conn = args[0] as BridgedWebSocketConnection;
+      conn.on('message', (...data: unknown[]) => receive(data[0]));
+      resolve(conn);
+    }),
+  );
+  return { server, connection, received };
+}
+
+const opened = (ws: EventTarget): Promise<void> =>
+  new Promise((resolve) => ws.addEventListener('open', () => resolve(), { once: true }));
+
+it('BridgedWebSocketConnection#send (server to client): the view only', async () => {
+  const url = 'ws://localhost:5293/pooled';
+  const frames = listen(channelNameFor(url));
+  const { connection } = bridgedServer(url);
+  const client = new BridgedWebSocket(url);
+  teardown.push(() => client.close());
+  (await connection).send(pooled('hi'));
+  const msg = (await Promise.all(frames.slice(0, 3))).find(
+    (f) => (f as { type?: string }).type === 'msg',
+  ) as { data: Uint8Array };
+  expect([...msg.data]).toEqual([0x68, 0x69]);
+  expect(msg.data.buffer.byteLength).toBe(2);
+});
+
+it('BridgedWebSocket#send (client to server): the view only', async () => {
+  const url = 'ws://localhost:5294/pooled';
+  const { received } = bridgedServer(url);
+  const client = new BridgedWebSocket(url);
+  teardown.push(() => client.close());
+  await opened(client);
+  client.send(pooled('hi'));
+  const data = (await received) as Uint8Array;
+  expect([...data]).toEqual([0x68, 0x69]);
+  expect(data.buffer.byteLength).toBe(2);
+});
+
+it('in-process WebSocket#send over a bridge to another realm: the view only', async () => {
+  const url = 'ws://localhost:5295/pooled';
+  const { received } = bridgedServer(url);
+  const client = new WebSocket(url);
+  teardown.push(() => client.close());
+  await opened(client);
+  client.send(pooled('hi'));
+  const data = (await received) as Uint8Array;
+  expect([...data]).toEqual([0x68, 0x69]);
+  expect(data.buffer.byteLength).toBe(2);
 });
 
 it('a WebSocket frame payload rifty parses is its own store, never the pool', () => {

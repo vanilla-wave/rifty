@@ -24,7 +24,13 @@
  * `constants`/`codes` are the real Node table (`./zlib-constants.ts`); Node also
  * mirrors every non-`BROTLI_` constant onto the module top level (legacy shape).
  */
-import { NotImplementedError, Transform, admitPool, unpooledCopy } from '@riftydev/io';
+import {
+  NotImplementedError,
+  Transform,
+  admitPool,
+  unpooledConcat,
+  unpooledCopy,
+} from '@riftydev/io';
 import { Buffer } from './buffer.ts';
 import { runNodeCallback } from './process-lifecycle-events.ts';
 import { ZLIB_CODES, ZLIB_CONSTANTS } from './zlib-constants.ts';
@@ -175,7 +181,7 @@ async function runStream(
   stream: CompressionStream | DecompressionStream,
   bytes: Uint8Array<ArrayBuffer>,
   maxOutputLength: number | undefined,
-): Promise<Buffer> {
+): Promise<{ chunks: Uint8Array[]; total: number }> {
   const writer = stream.writable.getWriter();
   const writeDone = (async () => {
     await writer.write(bytes);
@@ -199,14 +205,38 @@ async function runStream(
     reader.releaseLock();
     await writeDone;
   }
-  const out = new Uint8Array(total);
-  let offset = 0;
+  return { chunks, total };
+}
+
+/** Node's `Z_DEFAULT_CHUNK`; an option below `Z_MIN_CHUNK` or not a finite number keeps it (accepted no-op). */
+function chunkSizeOf(options: ZlibOptions | undefined): number {
+  const size = options?.chunkSize;
+  return typeof size === 'number' && Number.isFinite(size) && size >= 64 ? size : 16 * 1024;
+}
+
+/**
+ * Node's one-shot result (`zlibBufferOnEnd`): the engine writes into `Buffer.allocUnsafe(chunkSize)` stores,
+ * taking a new one each time one fills; a zlib/gzip header is a chunk of its own. One chunk is a view of the
+ * first store, several are `Buffer.concat` (a pool slice when small), none an empty Buffer.
+ */
+function nodeResult(
+  { chunks, total }: { chunks: Uint8Array[]; total: number },
+  store: Buffer,
+  chunkSize: number,
+  header: boolean,
+): Buffer {
+  // The refills, where they spend the pool (an own store is unobservable).
+  if (chunkSize < Buffer.poolSize >>> 1)
+    for (let i = Math.floor(total / chunkSize); i > 0; i--) Buffer.allocUnsafe(chunkSize);
+  if (total === 0) return unpooledConcat([]);
+  if (header || total > chunkSize) return Buffer.concat(chunks, total);
+  const out = store.subarray(0, total) as Buffer;
+  let at = 0;
   for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
+    out.set(chunk, at);
+    at += chunk.byteLength;
   }
-  // Node's result is a slice of its own output store: never the pool.
-  return unpooledCopy(out);
+  return out;
 }
 
 function makeAsync(
@@ -217,6 +247,9 @@ function makeAsync(
   return (data, optionsOrCallback, callback) => {
     const { options, cb } = parseArgs(feature, optionsOrCallback, callback);
     assertSupportedOptions(feature, options);
+    const chunkSize = chunkSizeOf(options);
+    // Node's engine takes its first output store at the call.
+    const store = Buffer.allocUnsafe(chunkSize);
     if (typeof CompressionStream !== 'function' || typeof DecompressionStream !== 'function') {
       throw new NotImplementedError(
         feature,
@@ -226,8 +259,10 @@ function makeAsync(
     const bytes = toBytes(data); // sync TypeError on a bad input type (Node parity)
     const stream =
       mode === 'compress' ? new CompressionStream(format) : new DecompressionStream(format);
+    const header = mode === 'compress' && format !== 'deflate-raw';
     runStream(stream, bytes, options?.maxOutputLength).then(
-      (result) => admitPool(() => runNodeCallback(cb, null, result)),
+      (result) =>
+        admitPool(() => runNodeCallback(cb, null, nodeResult(result, store, chunkSize, header))),
       (error: unknown) =>
         admitPool(() =>
           runNodeCallback(cb, error instanceof Error ? error : new Error(String(error))),

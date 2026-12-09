@@ -18,7 +18,7 @@ export const streamsMatrix = {
     [
       '`Readable.read(n)`',
       '⚠️',
-      "Exact byte slicing works; sized reads do not raise `readableHighWaterMark` to Node's next-power-of-two projection or pass that projected HWM to `_read` — backlog `runtime-js/readable-sized-read-hwm-growth`",
+      "Exact byte slicing works: inside the first chunk a view of it, across chunks a `Buffer.allocUnsafe` join (a pool slice), with an encoding set no pool, as Node (parity `stream/readable-pool-spend`); sized reads do not raise `readableHighWaterMark` to Node's next-power-of-two projection or pass that projected HWM to `_read` — backlog `runtime-js/readable-sized-read-hwm-growth`",
     ],
     ['Readable async iteration', '✅', '`for await` over readable chunks'],
     [
