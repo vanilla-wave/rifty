@@ -35,17 +35,18 @@ const isEnumerable = P.ObjectPrototypePropertyIsEnumerable as (
 const push = P.ArrayPrototypePush as (self: unknown[], value: unknown) => number;
 // Node's primordials are uncurried: `XPrototypeY(self, ...args)`.
 const tagOf = P.TypedArrayPrototypeGetSymbolToStringTag as (value: unknown) => unknown;
+const lengthOf = P.TypedArrayPrototypeGetLength as (value: unknown) => number;
+const U8 = P.Uint8Array as unknown as Uint8ArrayConstructor;
+/** A view's bytes; a detached or out-of-bounds one has none (its byte length reads 0), as in Node. */
 const view = (value: ArrayBufferView): Uint8Array => {
   const typed = tagOf(value) !== undefined;
   const at = (name: string): unknown =>
     (P[`${typed ? 'TypedArray' : 'DataView'}PrototypeGet${name}`] as (self: unknown) => unknown)(
       value,
     );
-  return new (P.Uint8Array as unknown as Uint8ArrayConstructor)(
-    at('Buffer') as ArrayBuffer,
-    at('ByteOffset') as number,
-    at('ByteLength') as number,
-  );
+  const byteLength = at('ByteLength') as number;
+  if (byteLength === 0) return new U8(0);
+  return new U8(at('Buffer') as ArrayBuffer, at('ByteOffset') as number, byteLength);
 };
 
 /** V8's `PropertyFilter` bits Node's file reads. */
@@ -60,16 +61,32 @@ const isArrayIndex = (key: string): boolean => {
 const isNumericKey = (key: string): boolean => `${+key}` === key;
 
 /**
+ * Longest array or typed array whose own string keys are listed. JS lists them only with every
+ * index (one string each; no call skips indices), so above it only own symbols are: an extra own
+ * string key is not seen (declared, compat modules.md, `backlog/runtime-js/deep-equal-long-array-keys`).
+ * Set by measurement (ADR-0593 §Consequences).
+ */
+export const KEY_LIST_BOUND = 2 ** 12;
+
+/**
  * Node's `getOwnNonIndexProperties(object, filter)` for an array or a view (its only callers): own
  * string keys but indices, then own symbols, in property order. A typed array lists its indices
- * first, so its named keys are the tail after the last numeric one (no scan of a large view's
- * indices); an array may be a Proxy (any key order): every key is tested.
+ * first, so its named keys are the tail after the last numeric one; an array may be a Proxy (any
+ * key order): every key is tested. Longer than `KEY_LIST_BOUND`: own symbols only.
  */
 function getOwnNonIndexProperties(object: object, filter: number): PropertyKey[] {
   const enumerable = (filter & ONLY_ENUMERABLE) !== 0;
-  const names = enumerable ? keysOf(object) : namesOf(object);
+  const typed = tagOf(object) !== undefined;
+  const length = typed ? lengthOf(object) : (object as { length?: unknown }).length;
   const out: PropertyKey[] = [];
-  if (tagOf(object) !== undefined) {
+  if ((length as number) > KEY_LIST_BOUND) {
+    if ((filter & SKIP_SYMBOLS) === 0)
+      for (const key of symbolsOf(object))
+        if (!enumerable || isEnumerable(object, key)) push(out, key);
+    return out;
+  }
+  const names = enumerable ? keysOf(object) : namesOf(object);
+  if (typed) {
     let from = names.length;
     while (from > 0 && !isNumericKey(names[from - 1] as string)) from--;
     for (let i = from; i < names.length; i++) push(out, names[i]);

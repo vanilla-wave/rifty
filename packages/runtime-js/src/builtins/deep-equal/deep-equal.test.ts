@@ -1,15 +1,26 @@
+import nodeAssert from 'node:assert';
 /**
- * The generated comparison (ADR-0596) against this Node's own, in one process: every ordered pair
+ * The generated comparison (ADR-0593) against this Node's own, in one process: every ordered pair
  * of a value pool, loose / strict / skipPrototype / partial, rifty's verdict equals Node's — values
  * from another realm (`vm`), Proxies, forged `Symbol.toStringTag`s and keys around the array-index
- * edge included. The per-host lanes run the shapes table (`tests/fixtures/deep-equal/shapes.cjs`).
+ * edge included. The per-host lanes run the shapes table (`tests/fixtures/deep-equal/shapes.cjs`);
+ * the declared rows (`declared.cjs`, both answers pinned in `declared.json`) run here in process.
  */
-import nodeAssert from 'node:assert';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import nodeUtil from 'node:util';
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
+import riftyAssert from '../assert.ts';
+import riftyBuffer from '../buffer.ts';
 import { types } from '../util-types.ts';
-import { isDeepEqual, isDeepStrictEqual, isPartialStrictEqual } from './bindings.ts';
+import riftyUtil from '../util.ts';
+import {
+  KEY_LIST_BOUND,
+  isDeepEqual,
+  isDeepStrictEqual,
+  isPartialStrictEqual,
+} from './bindings.ts';
 
 const other = vm.createContext();
 const there = <T>(code: string): T => vm.runInContext(code, other) as T;
@@ -164,5 +175,28 @@ describe('util.types: internal slots, not the toString brand', () => {
         if (r !== nodeFn(value)) differs.push(`${name}(${nodeUtil.inspect(value)}): rifty ${r}`);
       }
     expect(differs).toEqual([]);
+  });
+});
+
+const fixture = (name: string): string =>
+  readFileSync(new URL(`../../../tests/fixtures/deep-equal/${name}`, import.meta.url), 'utf8');
+
+describe('the declared rows and the key-list bound', () => {
+  it('the fixtures name the bound bindings.ts uses', () => {
+    expect(fixture('shapes.cjs')).toContain(`\nconst BOUND = ${KEY_LIST_BOUND};\n`);
+    expect(fixture('declared.cjs')).toContain(`\nconst ABOVE = ${KEY_LIST_BOUND} + 1;\n`);
+  });
+
+  it('declared.cjs: Node and rifty each give their pinned answer', () => {
+    const pinned = JSON.parse(fixture('declared.json')) as { node: string[]; rifty: string[] };
+    const run = (req: (id: string) => unknown, buffer: unknown): string[] => {
+      const out: string[] = [];
+      const log = (...parts: unknown[]) => out.push(parts.join(' '));
+      new Function('require', 'console', 'Buffer', fixture('declared.cjs'))(req, { log }, buffer);
+      return out;
+    };
+    const rifty: Record<string, unknown> = { assert: riftyAssert, util: riftyUtil };
+    expect(run(createRequire(import.meta.url), Buffer)).toEqual(pinned.node);
+    expect(run((id) => rifty[id], riftyBuffer.Buffer)).toEqual(pinned.rifty);
   });
 });

@@ -50,6 +50,22 @@ class TaggedMap extends Map {
 }
 const fakeDate = () => ({ [Symbol.toStringTag]: 'Date' });
 const sab = (n) => (typeof SharedArrayBuffer === 'function' ? new SharedArrayBuffer(n) : null);
+// rifty lists own string keys of arrays and typed arrays up to this length (bindings.ts
+// `KEY_LIST_BOUND`, deep-equal.test.ts holds them equal); longer ones: `declared.cjs`.
+const BOUND = 4096;
+const u8Of = (n) => new Uint8Array(n).fill(7);
+const arrOf = (n) => new Array(n).fill(7);
+const detached = (bytes) => {
+  const v = new Uint8Array(bytes);
+  v.buffer.transfer();
+  return v;
+};
+const detachedView = () => {
+  const b = new ArrayBuffer(2);
+  const v = new DataView(b);
+  b.transfer();
+  return v;
+};
 
 const ROWS = [
   // primitives, NaN, -0, loose vs strict
@@ -170,6 +186,30 @@ const ROWS = [
   ['dataview-diff', () => [new DataView(new Uint8Array([1]).buffer), new DataView(new Uint8Array([2]).buffer)]],
   ['dataview-same', () => [new DataView(new ArrayBuffer(2)), new DataView(new ArrayBuffer(2))]],
   ['dataview-vs-u8', () => [new DataView(new ArrayBuffer(1)), new Uint8Array(1)]],
+  // detached views (`transfer()`): no bytes
+  ['detached-both', () => [detached([1]), detached([2])]],
+  ['detached-vs-empty', () => [detached([1]), new Uint8Array(0)]],
+  ['empty-vs-detached', () => [new Uint8Array(0), detached([1])]],
+  ['detached-vs-u8', () => [detached([1]), new Uint8Array([1])]],
+  ['detached-arraybuffer', () => [detached([1]).buffer, new ArrayBuffer(0)]],
+  ['detached-dataview', () => [detachedView(), detachedView()]],
+  // long arrays and typed arrays at the key-list bound: extra own keys seen
+  ['u8-extra-key-below-bound', () => [withKey(u8Of(BOUND - 1)), u8Of(BOUND - 1)]],
+  ['u8-extra-key-at-bound', () => [withKey(u8Of(BOUND)), u8Of(BOUND)]],
+  ['array-extra-key-below-bound', () => [withKey(arrOf(BOUND - 1)), arrOf(BOUND - 1)]],
+  ['array-extra-key-at-bound', () => [withKey(arrOf(BOUND)), arrOf(BOUND)]],
+  ['u8-symbol-key-above-bound', () => [withKey(u8Of(BOUND + 1), sym), u8Of(BOUND + 1)]],
+  ['array-symbol-key-above-bound', () => [withKey(arrOf(BOUND + 1), sym), arrOf(BOUND + 1)]],
+  ['u8-symbol-key-diff-above-bound', () => [withKey(u8Of(BOUND + 1), sym, 1), withKey(u8Of(BOUND + 1), sym, 2)]],
+  ['u8-diff-above-bound', () => [u8Of(BOUND + 1), Object.assign(u8Of(BOUND + 1), { [BOUND]: 1 })]],
+  ['array-elem-above-bound', () => [arrOf(BOUND + 1), Object.assign(arrOf(BOUND + 1), { [BOUND]: undefined })]],
+  ['array-hole-vs-undefined-above-bound', () => {
+    const a = arrOf(BOUND + 1);
+    delete a[3];
+    const b = arrOf(BOUND + 1);
+    b[3] = undefined;
+    return [a, b];
+  }],
   // circular structures
   ['cycle-same', () => [cyc(1), cyc(1)]],
   ['cycle-diff', () => [cyc(1), cyc(2)]],

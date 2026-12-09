@@ -1,0 +1,18 @@
+{
+  "node": [
+    "u8-extra-key-above-bound F F F T",
+    "buffer-extra-key-above-bound F F F T",
+    "array-extra-key-above-bound F F F T",
+    "promise-forged-tag T T T T",
+    "promise-prototype-object T T T T",
+    "promise-proxy T T T T"
+  ],
+  "rifty": [
+    "u8-extra-key-above-bound T T T T",
+    "buffer-extra-key-above-bound T T T T",
+    "array-extra-key-above-bound T T T T",
+    "promise-forged-tag F F F F",
+    "promise-prototype-object F F F F",
+    "promise-proxy F F F F"
+  ]
+}

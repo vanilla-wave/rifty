@@ -1,5 +1,5 @@
 /**
- * `generate-node-comparisons.mjs` (ADR-0596): the vendored text is live Node v24.16.0's; esbuild
+ * `generate-node-comparisons.mjs` (ADR-0593): the vendored text is live Node v24.16.0's; esbuild
  * gets it whole (byte for byte) or as upstream statements; the committed output is the pinned
  * print (drift check), and a changed source or a hand-edited output reds it.
  */

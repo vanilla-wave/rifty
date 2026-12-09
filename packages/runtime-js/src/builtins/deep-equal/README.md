@@ -7,5 +7,5 @@ and license; generator only (`tools/publishing/generate-node-comparisons.mjs`, v
 internals (`compare`, `getOwnNonIndexProperties`, the types binding = `../util-types.ts`, crypto
 keys, `Buffer`) and the three exported comparisons. No hand-written comparison.
 
-Proof: `deep-equal.test.ts` (pairs vs this Node), parity `assert/deep-equal-shapes`,
+Proof: `deep-equal.test.ts` (pairs vs this Node; the declared rows `tests/fixtures/deep-equal/declared.cjs`, both sides pinned), parity `assert/deep-equal-shapes`,
 `packages/isolate-host/tests/deep-equal.test.ts`, `tests/browser-unit/deep-equal.spec.ts`.

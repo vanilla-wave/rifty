@@ -3,17 +3,28 @@ import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
 
-// ADR-0596, COI Workbench host (kernel child `node`): the deep equality shapes table
+// ADR-0593, COI Workbench host (kernel child `node`): the deep equality shapes table
 // (`runtime-js/tests/fixtures/deep-equal/shapes.cjs`; in-process lane: parity
 // `assert/deep-equal-shapes`; isolate: `isolate-host/tests/deep-equal.test.ts`) against live Node
 // over the same file. The host's own classes: `URL` (Chromium's) equals Node; `Blob` and
-// `CryptoKey` are declared rows, pinned and each still unlike Node.
+// `CryptoKey` are declared rows, pinned and each still unlike Node. The declared rows of every host
+// (`declared.cjs`): each side as pinned in `declared.json`. Two equal 64 MiB `Buffer`s compare.
 
 const SHAPES_FILE = new URL(
   '../../packages/runtime-js/tests/fixtures/deep-equal/shapes.cjs',
   import.meta.url,
 );
 const SHAPES = readFileSync(SHAPES_FILE, 'utf8');
+const DECLARED = readFileSync(new URL('declared.cjs', SHAPES_FILE), 'utf8');
+const PINNED = JSON.parse(readFileSync(new URL('declared.json', SHAPES_FILE), 'utf8')) as {
+  node: string[];
+  rifty: string[];
+};
+const LONG = `const a = Buffer.alloc(64 * 1024 * 1024, 7);
+const b = Buffer.alloc(64 * 1024 * 1024, 7);
+require('assert').deepStrictEqual(a, b);
+console.log('buffer-64MiB', require('util').isDeepStrictEqual(a, b));
+`;
 /**
  * Declared (compat modules.md, `backlog/runtime-js/deep-equal-host-web-classes`): Node's `Blob`
  * keeps its size and type in own enumerable symbol keys, the strict and partial comparisons read
@@ -55,6 +66,7 @@ test('deep equality: the shapes table and the host classes (COI Workbench)', asy
   test.setTimeout(300_000);
   const node = live(SHAPES);
   const nodeKey = live(CRYPTO_KEY);
+  const nodeDeclared = live(DECLARED);
   await gotoHarness(page);
   await bootOwner(page, {
     workspaceId: 'bu-deep-equal',
@@ -69,12 +81,18 @@ test('deep equality: the shapes table and the host classes (COI Workbench)', asy
   };
   let shapes: Awaited<ReturnType<typeof run>>;
   let cryptoKey: Awaited<ReturnType<typeof run>>;
+  let declared: Awaited<ReturnType<typeof run>>;
+  let long: Awaited<ReturnType<typeof run>>;
   try {
     await writeOwnerFile(page, '/scratch/de-runner.cjs', RUNNER);
     await writeOwnerFile(page, '/scratch/de/shapes.cjs', SHAPES);
     await writeOwnerFile(page, '/scratch/de/crypto-key.cjs', CRYPTO_KEY);
     shapes = await run('shapes.cjs');
+    await writeOwnerFile(page, '/scratch/de/declared.cjs', DECLARED);
+    await writeOwnerFile(page, '/scratch/de/long.cjs', LONG);
     cryptoKey = await run('crypto-key.cjs');
+    declared = await run('declared.cjs');
+    long = await run('long.cjs');
   } finally {
     await closeOwner(page);
   }
@@ -92,4 +110,16 @@ test('deep equality: the shapes table and the host classes (COI Workbench)', asy
     stderr: '',
     exitCode: 0,
   });
+  const lines = (stdout: string) => stdout.split('\n').filter((line) => line !== '');
+  expect(lines(nodeDeclared.stdout)).toEqual(PINNED.node);
+  expect({
+    stdout: lines(declared.stdout),
+    stderr: declared.stderr,
+    exitCode: declared.exitCode,
+  }).toEqual({
+    stdout: PINNED.rifty,
+    stderr: '',
+    exitCode: 0,
+  });
+  expect(long).toEqual({ stdout: 'buffer-64MiB true\n', stderr: '', exitCode: 0 });
 });

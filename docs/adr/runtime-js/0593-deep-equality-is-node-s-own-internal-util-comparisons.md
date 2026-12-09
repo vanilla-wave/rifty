@@ -3,7 +3,7 @@
 Status: Accepted
 Date: 2026-12
 
-> TL;DR: `assert.deep*Equal`/`notDeep*Equal`/`partialDeepStrictEqual` and `util.isDeepStrictEqual` run Node v24.16.0's `lib/internal/util/comparisons.js`, generated from pinned sources with a drift check (the ADR-0574/0580 conveyor) over small bindings; `util.types` checks become internal-slot checks. Left: host web classes whose Node class keeps state in own symbol keys (`Blob`), two distinct `CryptoKey`s (loud), O(n) key enumeration of typed arrays.
+> TL;DR: `assert.deep*Equal`/`notDeep*Equal`/`partialDeepStrictEqual` and `util.isDeepStrictEqual` run Node v24.16.0's `lib/internal/util/comparisons.js`, generated from pinned sources with a drift check (the ADR-0574/0580 conveyor) over small bindings; `util.types` checks become internal-slot checks. Left: host web classes whose Node class keeps state in own symbol keys (`Blob`), two distinct `CryptoKey`s (loud), extra own string keys of arrays/typed arrays longer than 4096 elements (not listed: no JS call skips indices), `isPromise` by brand.
 
 ## Context
 
@@ -29,7 +29,8 @@ Probe (2026-12-09): the file reads `primordials`, `internalBinding('buffer').com
 2. Bindings (`deep-equal/bindings.ts`): io's `primordials`; `compare` byte order of two views, a
    non-view throws Node's `argument must be a buffer`; `getOwnNonIndexProperties` from `Object.keys`
    + own symbols (a typed array: the tail after its numeric keys; an array, maybe a Proxy: every key
-   tested); `internal/errors` → `ERR_INTERNAL_ASSERTION` only (unreachable: every box is one of five);
+   tested) up to `KEY_LIST_BOUND` = 4096 elements; longer: own symbols only (§Consequences); a
+   detached or out-of-bounds view has no bytes, as Node's `compare`; `internal/errors` → `ERR_INTERNAL_ASSERTION` only (unreachable: every box is one of five);
    `buffer` → rifty's `Buffer`; the set's `process.versions.openssl` set so `internal/crypto/keys` is
    asked: `isKeyObject` → `false` (rifty has no `KeyObject`), `isCryptoKey` → the host `CryptoKey`'s
    `type` getter; `internal/crypto/util` throws `NotImplementedError('util.isDeepStrictEqual.CryptoKey')`.
@@ -50,6 +51,8 @@ Probe (2026-12-09): the file reads `primordials`, `internalBinding('buffer').com
 | internal-slot `types` (`isPromise`: `[[Class]]` brand; `isNativeError` without `Error.isError`: `instanceof`) | platform-gap | `util/types` parity, differential | a side-effect-free promise brand check in JS |
 | `CryptoKey`: two distinct keys throw | platform-gap (key material is async in WebCrypto) | browser-unit row | a synchronous key-material read |
 | `isKeyObject` → `false` | substitution-environment (no `KeyObject` in rifty) | — | rifty ships `KeyObject` |
+| `getOwnNonIndexProperties` above 4096 elements: own symbols only | platform-gap (V8 `skip_indices` has no JS route) | `declared.cjs` both sides pinned, every host | an engine call listing own non-index keys (`backlog/runtime-js/deep-equal-long-array-keys`) |
+| `isPromise` by `[[Class]]` brand (also above) | platform-gap | `declared.cjs` both sides pinned | a side-effect-free promise brand check (`backlog/runtime-js/util-types-is-promise-brand`) |
 
 ## Consequences
 
@@ -59,12 +62,19 @@ Probe (2026-12-09): the file reads `primordials`, `internalBinding('buffer').com
   keys compares by the host's own keys — on browser hosts `new Blob(['a'])` vs `new Blob(['bb'])`
   is equal (Node: not; the isolate's `Blob` is Node's) (`backlog/runtime-js/deep-equal-host-web-classes`).
 - Costs (2026-12-09, linux-x64, Node v24.16.0, esbuild 0.28.0, approximate): generated file 41.6 KB
-  unminified; isolate `guest.js` 8 152 755 → 8 197 770 B (+45 015; `gzip -9` 1 851 184 → 1 858 985,
-  +7 801); runtime-js builtins bundled for the browser, minified 664 212 → 680 365 B (+16 153; gzip
+  unminified; isolate `guest.js` 8 152 755 → 8 198 568 B (+45 813; `gzip -9` 1 849 712 → 1 857 715,
+  +8 003); runtime-js builtins bundled for the browser, minified 664 212 → 680 365 B (+16 153; gzip
   205 956 → 211 787, +5 831); floors ×20 unchanged (`runCode` 9: 0, 10: 20; `exec` 11: 0, 12: 20);
   an empty `runCode` no cost above the noise (alternating base/after, load 13–16). The first
   comparison of a cyclic value per realm overflows the stack once, as Node: ~30 ms in the isolate
-  (Node 2–8 ms). A typed array's own keys are enumerated (no JS call lists only its named keys): 1 MiB
-  `Uint8Array` ~130–180 ms (Node ~0.05 ms; rifty before ~3.3 ms, without the extra-key check), an
-  array of 65 536 numbers ~7–17 ms (Node ~0.15; before ~1.6), in-process, warm.
+  (Node 2–8 ms). The key-list bound (cross-review of PR #721; isolate, in-guest medians of 20 warm, `util.isDeepStrictEqual`):
+  listing at every length made two equal 1 MiB `Buffer`s 125–170 ms (main 3), 16/64 MiB
+  `termination: 'memory'` at the default 256 (main 17–111 ms), a 4M-element array 2.2 s (main 47 ms), 8M
+  `memory`; Workbench 64 MiB 9–19 s (main 54–61 ms). Per listed element ~0.12 µs (typed array), ~0.24 µs
+  (array). Set by two measurements: at 2^14 the comparison at the bound costs 2.3 / 4.3 ms (typed array /
+  array; main 0.2 / 0.35) — too far from main; at 2^12 0.20 / 0.39 ms (main 0.07 / 0.13), and at the
+  README floors (`runCode` 10, `exec` 13) every size that passes on main (64 KiB, 1 MiB) passes ×20.
+  After the bound: 1 MiB 2.6 ms, 16 MiB 38 ms (main 1.0 / 13; Node 0.03 / 1.5), 4M-element array 16 ms
+  (main 29), Workbench 64 MiB 66–76 ms (main 54–61); watched nightly by `scripts/measure-edges.mjs`. Above the bound an extra own string key is
+  not seen (`backlog/runtime-js/deep-equal-long-array-keys`, compat ⚠️).
 - Re-pin of Node: rerun the generator and the shapes table.
