@@ -1,5 +1,6 @@
 import { type GitIdentity, type StatusEntry, makeGit, vfsToGitFs } from '@riftydev/git';
 import { RegistryClient } from '@riftydev/npm-client';
+import { syncMirror } from '@riftydev/vfs';
 import { MemoryFsSync, setSyncMirror } from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
@@ -107,7 +108,7 @@ describe('owner-resident Playground session tools', () => {
     write(owner.authority, `${PROJECT_ROOT}/package.json`, PACKAGE_JSON);
     write(owner.authority, SOURCE, 'export const value = "original";\n');
 
-    const git = makeGit({ fs: vfsToGitFs(vfs), dir: PROJECT_ROOT });
+    const git = makeGit({ fs: vfsToGitFs(syncMirror()), dir: PROJECT_ROOT });
     await git.init();
     await git.add('package.json');
     await git.add('src/main.ts');
@@ -191,7 +192,7 @@ describe('owner-resident Playground session tools', () => {
     write(owner.authority, `${PROJECT_ROOT}/package.json`, PACKAGE_JSON);
     write(owner.authority, SOURCE, 'export const value = 1;\n');
 
-    const git = makeGit({ fs: vfsToGitFs(vfs), dir: PROJECT_ROOT });
+    const git = makeGit({ fs: vfsToGitFs(syncMirror()), dir: PROJECT_ROOT });
     await git.init();
     await git.add('package.json');
     await git.add('src/main.ts');
@@ -785,7 +786,7 @@ describe('owner-resident Playground session tools', () => {
     write(owner.authority, `${PROJECT_ROOT}/package.json`, PACKAGE_JSON);
     write(owner.authority, SOURCE, 'export const value = 1;\n');
 
-    const git = makeGit({ fs: vfsToGitFs(vfs), dir: PROJECT_ROOT });
+    const git = makeGit({ fs: vfsToGitFs(syncMirror()), dir: PROJECT_ROOT });
     await git.init();
     await git.add('package.json');
     await git.add('src/main.ts');
@@ -993,7 +994,7 @@ describe('owner-resident Playground session tools', () => {
     write(owner.authority, `${PROJECT_ROOT}/package.json`, PACKAGE_JSON);
     write(owner.authority, SOURCE, 'export const value = 1;\n');
 
-    const git = makeGit({ fs: vfsToGitFs(vfs), dir: PROJECT_ROOT });
+    const git = makeGit({ fs: vfsToGitFs(syncMirror()), dir: PROJECT_ROOT });
     await git.init();
     await git.add('package.json');
     await git.add('src/main.ts');
@@ -1119,7 +1120,7 @@ describe('owner-resident Playground session tools', () => {
     write(owner.authority, `${PROJECT_ROOT}/package.json`, PACKAGE_JSON);
     write(owner.authority, SOURCE, 'export const value = "before import";\n');
 
-    const git = makeGit({ fs: vfsToGitFs(vfs), dir: PROJECT_ROOT });
+    const git = makeGit({ fs: vfsToGitFs(syncMirror()), dir: PROJECT_ROOT });
     await git.init();
     await git.add('package.json');
     await git.add('src/main.ts');

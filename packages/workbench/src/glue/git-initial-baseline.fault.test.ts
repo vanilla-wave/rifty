@@ -109,7 +109,7 @@ describe('starter initial commit ∥ instant-deps restore (fault: concurrent res
         await vfs.mkdir(pkgDir, { recursive: true });
         await vfs.writeFile(`${pkgDir}/index.js`, `module.exports = ${String(index)};\n`);
       }
-      const interrupted = makeGit({ fs: vfsToGitFs(vfs), dir: root });
+      const interrupted = makeGit({ fs: vfsToGitFs(syncMirror()), dir: root });
       await interrupted.init();
       await interrupted.add('node_modules/pkg-000/index.js');
       await interrupted.add('packages/app/node_modules/nested/index.js');
@@ -136,7 +136,7 @@ describe('starter initial commit ∥ instant-deps restore (fault: concurrent res
       // Tracked set proves exclusion without freezing porcelain shape (native
       // git collapses wholly-untracked dirs; rifty's per-file rows are a
       // recorded gap: backlog shell/git-status-porcelain-untracked-dir-collapse).
-      const tracked = await makeGit({ fs: vfsToGitFs(vfs), dir: root }).listFiles();
+      const tracked = await makeGit({ fs: vfsToGitFs(syncMirror()), dir: root }).listFiles();
       expect.soft(tracked).toContain('src/main.js');
       expect.soft(tracked).toContain('node_modules-helpers/keep.js');
       expect(tracked.filter((path) => path.split('/').includes('node_modules'))).toEqual([]);
@@ -186,7 +186,7 @@ describe('starter initial commit ∥ instant-deps restore (fault: concurrent res
       if (!vfs) throw new Error('no async vfs');
       await vfs.mkdir(root, { recursive: true });
       await vfs.writeFile(`${root}/main.js`, 'console.log("baseline");\n');
-      const git = makeGit({ fs: vfsToGitFs(vfs), dir: root });
+      const git = makeGit({ fs: vfsToGitFs(syncMirror()), dir: root });
       await git.init();
       await git.add('main.js');
       const resetFailure = new Error('injected index permission failure');
@@ -216,7 +216,7 @@ describe('starter initial commit ∥ instant-deps restore (fault: concurrent res
       await vfs.writeFile(`${root}/src/main.js`, 'console.log("baseline");\n');
       const initialOid = await ensureStarterInitialCommit(syncMirror(), root);
       if (initialOid === null) throw new Error('Expected a fresh Starter initial commit');
-      const git = makeGit({ fs: vfsToGitFs(vfs), dir: root });
+      const git = makeGit({ fs: vfsToGitFs(syncMirror()), dir: root });
       await vfs.writeFile(`${root}/src/main.js`, 'console.log("user commit");\n');
       await git.add('src/main.js');
       const identity = {
@@ -285,7 +285,7 @@ describe('starter baseline finalizer ∥ durability flush (fault: quota-perm-fai
     try {
       const root = '/projects/amend-ref-read-failure';
       const { vfs, initialOid } = await seededStarter(root);
-      const git = makeGit({ fs: vfsToGitFs(vfs), dir: root });
+      const git = makeGit({ fs: vfsToGitFs(syncMirror()), dir: root });
       const indexBefore = (await vfs.readFile(`${root}/.git/index`)).slice();
       const failure = new VfsError(
         'EACCES',
@@ -323,7 +323,7 @@ describe('starter baseline finalizer ∥ durability flush (fault: quota-perm-fai
     try {
       const root = '/projects/amend-commit-read-failure';
       const { vfs, initialOid } = await seededStarter(root);
-      const git = makeGit({ fs: vfsToGitFs(vfs), dir: root });
+      const git = makeGit({ fs: vfsToGitFs(syncMirror()), dir: root });
       const indexBefore = (await vfs.readFile(`${root}/.git/index`)).slice();
       const failure = new VfsError(
         'EIO',
@@ -361,7 +361,7 @@ describe('starter baseline finalizer ∥ durability flush (fault: quota-perm-fai
     try {
       const root = '/projects/amend-tree-read-failure';
       const { vfs, initialOid } = await seededStarter(root);
-      const git = makeGit({ fs: vfsToGitFs(vfs), dir: root });
+      const git = makeGit({ fs: vfsToGitFs(syncMirror()), dir: root });
       const initial = (await git.log({ depth: 1 }))[0];
       if (initial === undefined) throw new Error('Expected a Starter initial commit');
       const indexBefore = (await vfs.readFile(`${root}/.git/index`)).slice();
@@ -406,7 +406,7 @@ describe('starter baseline finalizer ∥ durability flush (fault: quota-perm-fai
       for (const kind of ['ref', 'commit', 'tree'] as const) {
         const root = `/projects/transient-${kind}-read-failure`;
         const { vfs, initialOid } = await seededStarter(root);
-        const git = makeGit({ fs: vfsToGitFs(vfs), dir: root });
+        const git = makeGit({ fs: vfsToGitFs(syncMirror()), dir: root });
         const initial = (await git.log({ depth: 1 }))[0];
         if (initial === undefined) throw new Error('Expected a Starter initial commit');
         const indexBefore = (await vfs.readFile(`${root}/.git/index`)).slice();

@@ -57,7 +57,7 @@ describe('starter git baseline', () => {
     const root = '/project';
     await seed(vfs, root);
     const initialOid = await initialize(fsSync, root);
-    const git = makeGit({ fs: vfsToGitFs(vfs), dir: root });
+    const git = makeGit({ fs: vfsToGitFs(fsSync), dir: root });
     await vfs.writeFile(`${root}/package-lock.json`, lockfile);
 
     await expect(amendStarterGeneratedBaseline(fsSync, root, initialOid, lockfile)).resolves.toBe(
@@ -92,7 +92,7 @@ describe('starter git baseline', () => {
     const root = '/staged-user-state';
     await seed(vfs, root);
     const initialOid = await initialize(fsSync, root);
-    const git = makeGit({ fs: vfsToGitFs(vfs), dir: root });
+    const git = makeGit({ fs: vfsToGitFs(fsSync), dir: root });
     await vfs.writeFile(`${root}/src/main.js`, 'console.log("staged user edit");\n');
     await git.add('src/main.js');
     await vfs.writeFile(`${root}/package-lock.json`, lockfile);
@@ -169,7 +169,7 @@ describe('starter git baseline', () => {
     const root = '/head-drift';
     await seed(vfs, root);
     const initialOid = await initialize(fsSync, root);
-    const git = makeGit({ fs: vfsToGitFs(vfs), dir: root });
+    const git = makeGit({ fs: vfsToGitFs(fsSync), dir: root });
     await vfs.writeFile(`${root}/src/main.js`, 'console.log("user commit");\n');
     await git.add('src/main.js');
     const identity = {
@@ -199,7 +199,7 @@ describe('starter git baseline', () => {
     const root = '/spoofed-root';
     await seed(vfs, root);
     const initialOid = await initialize(fsSync, root);
-    const git = makeGit({ fs: vfsToGitFs(vfs), dir: root });
+    const git = makeGit({ fs: vfsToGitFs(fsSync), dir: root });
     await vfs.writeFile(`${root}/src/main.js`, 'console.log("user root");\n');
     await git.add('src/main.js');
     const identity = {
@@ -232,7 +232,7 @@ describe('starter git baseline', () => {
     const root = '/side-branch';
     await seed(vfs, root);
     const initialOid = await initialize(fsSync, root);
-    const git = makeGit({ fs: vfsToGitFs(vfs), dir: root });
+    const git = makeGit({ fs: vfsToGitFs(fsSync), dir: root });
     await git.checkout({ op: 'switch', ref: 'user-side', create: true });
     await vfs.writeFile(`${root}/side.txt`, 'user-owned\n');
     await git.add('side.txt');

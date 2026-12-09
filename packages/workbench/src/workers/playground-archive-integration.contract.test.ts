@@ -1,6 +1,6 @@
 import { type GitIdentity, makeGit, vfsToGitFs } from '@riftydev/git';
 import { RegistryClient } from '@riftydev/npm-client';
-import type { PersistFailureReport } from '@riftydev/vfs';
+import { type PersistFailureReport, syncMirror } from '@riftydev/vfs';
 import { setSyncMirror } from '@riftydev/vfs/internal';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { InstallStampAuthorityError } from '../glue/install-stamp-authority.ts';
@@ -338,7 +338,7 @@ async function harness(
   });
   const owner = instrumentOwner(baseComposition, timeline);
   const seed = options.seed ?? true;
-  const git = makeGit({ fs: vfsToGitFs(vfs), dir: PROJECT_ROOT });
+  const git = makeGit({ fs: vfsToGitFs(syncMirror()), dir: PROJECT_ROOT });
   if (seed && owner.authority.statSyncOrNull(PROJECT_ROOT) === null) {
     write(owner.authority, `${PROJECT_ROOT}/package.json`, PACKAGE_JSON);
     write(owner.authority, `${PROJECT_ROOT}/src/main.ts`, ORIGINAL_SOURCE);

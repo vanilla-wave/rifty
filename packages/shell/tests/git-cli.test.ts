@@ -7,7 +7,7 @@
  * Porcelain XY codes were cross-checked against real git 2.50.1 (see git.ts).
  * Commits are made deterministic by pinning identity + dates via env.
  */
-import { asyncVfs } from '@riftydev/vfs';
+import { asyncVfs, syncMirror } from '@riftydev/vfs';
 import { installMemoryFs, resetSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { cloneDestination, git } from '../src/commands/git.ts';
@@ -287,7 +287,7 @@ it('checkout <name> that is both a branch and a tracked file → switches to the
   const { makeGit, vfsToGitFs } = await import('@riftydev/git');
   const vfs = asyncVfs();
   if (!vfs) throw new Error('no async vfs');
-  const g = makeGit({ fs: vfsToGitFs(vfs), dir: '/repo' });
+  const g = makeGit({ fs: vfsToGitFs(syncMirror()), dir: '/repo' });
   expect(await g.currentBranch()).toBe('dev');
 });
 
@@ -362,7 +362,7 @@ it('config user.email then commit (no env GIT_AUTHOR_EMAIL) authors as the confi
   const { makeGit, vfsToGitFs } = await import('@riftydev/git');
   const vfs = asyncVfs();
   if (!vfs) throw new Error('no async vfs');
-  const g = makeGit({ fs: vfsToGitFs(vfs), dir: '/repo' });
+  const g = makeGit({ fs: vfsToGitFs(syncMirror()), dir: '/repo' });
   const head = (await g.log())[0];
   expect(head?.author.email).toBe('ada@x');
   expect(head?.author.name).toBe('Ada');
@@ -422,7 +422,7 @@ it('switch <full-sha> WITHOUT --detach → exit 128, "a branch is expected, got 
   const { makeGit, vfsToGitFs } = await import('@riftydev/git');
   const vfs = asyncVfs();
   if (!vfs) throw new Error('no async vfs');
-  const g = makeGit({ fs: vfsToGitFs(vfs), dir: '/repo' });
+  const g = makeGit({ fs: vfsToGitFs(syncMirror()), dir: '/repo' });
   const sha = await g.resolveRef('HEAD');
   const { ctx, err } = makeCtx({ cwd: '/repo', env: ENV });
   expect(await git(['switch', sha], ctx)).toBe(128);
@@ -607,7 +607,7 @@ it('commit -m one -m two joins paragraphs (does not drop the first)', async () =
   const { makeGit, vfsToGitFs } = await import('@riftydev/git');
   const vfs = asyncVfs();
   if (!vfs) throw new Error('no async vfs');
-  const head = (await makeGit({ fs: vfsToGitFs(vfs), dir: '/repo' }).log())[0];
+  const head = (await makeGit({ fs: vfsToGitFs(syncMirror()), dir: '/repo' }).log())[0];
   // git stores the paragraph-joined message (with its canonical trailing newline).
   expect(head?.message).toBe('one\n\ntwo\n');
 });
@@ -1569,7 +1569,7 @@ it('show on a merge commit renders Merge header and no patch by default', async 
   const { makeGit, vfsToGitFs } = await import('@riftydev/git');
   const vfs = asyncVfs();
   if (!vfs) throw new Error('no async vfs');
-  const head = await makeGit({ fs: vfsToGitFs(vfs), dir: '/repo' }).show('HEAD');
+  const head = await makeGit({ fs: vfsToGitFs(syncMirror()), dir: '/repo' }).show('HEAD');
   expect(head.type).toBe('commit');
   if (head.type !== 'commit') throw new Error('expected commit');
   expect(head.commit.parents).toHaveLength(2);
@@ -1612,7 +1612,9 @@ it('cherry-pick applies a local commit onto the current branch', async () => {
   const { makeGit, vfsToGitFs } = await import('@riftydev/git');
   const vfs = asyncVfs();
   if (!vfs) throw new Error('no async vfs');
-  const picked = await makeGit({ fs: vfsToGitFs(vfs), dir: '/repo' }).resolveRef('feature');
+  const picked = await makeGit({ fs: vfsToGitFs(syncMirror()), dir: '/repo' }).resolveRef(
+    'feature',
+  );
   await git(['checkout', 'main'], makeCtx({ cwd: '/repo', env: ENV }).ctx);
 
   const pick = makeCtx({ cwd: '/repo', env: ENV });
@@ -1630,7 +1632,7 @@ it('cherry-pick multiple commits is a loud ceiling before mutation', async () =>
   const { makeGit, vfsToGitFs } = await import('@riftydev/git');
   const vfs = asyncVfs();
   if (!vfs) throw new Error('no async vfs');
-  const client = makeGit({ fs: vfsToGitFs(vfs), dir: '/repo' });
+  const client = makeGit({ fs: vfsToGitFs(syncMirror()), dir: '/repo' });
   const first = await client.resolveRef('feature');
   await writeFile('/repo/a.txt', 'picked-two\n');
   await git(['add', 'a.txt'], makeCtx({ cwd: '/repo', env: ENV }).ctx);

@@ -6,12 +6,13 @@
  * (ENOENT/ENOTDIR/EISDIR probes), never inferred from a swallowed failure.
  * ADR-0357.
  */
-import { MemoryVfs, VfsError } from '@riftydev/vfs';
+import { type MemoryVfs, VfsError } from '@riftydev/vfs';
 import { afterEach, expect, it, vi } from 'vitest';
 import { commitRefusal } from '../src/commit-refusal.ts';
 import { carryExactReadFailures } from '../src/exact-read-failures.ts';
-import { type GitFs, vfsToGitFs } from '../src/fs-adapter.ts';
+import type { GitFs } from '../src/fs-adapter.ts';
 import { makeGit } from '../src/git.ts';
+import { gitFsOf, memoryVfs } from './memory-fs.ts';
 
 const ID = { name: 'T', email: 't@e.com', timestamp: 1_600_000_000, timezoneOffset: 0 };
 
@@ -25,9 +26,9 @@ async function seededRepo(root = '/r'): Promise<{
   head: string;
   fs: GitFs;
 }> {
-  const vfs = new MemoryVfs();
+  const vfs = memoryVfs();
   await vfs.mkdir(`${root}/src`, { recursive: true });
-  const fs = vfsToGitFs(vfs);
+  const fs = gitFsOf(vfs);
   const g = makeGit({ fs, dir: root });
   await g.init();
   await vfs.writeFile(`${root}/src/main.js`, 'console.log("one");\n');
@@ -36,11 +37,12 @@ async function seededRepo(root = '/r'): Promise<{
   return { vfs, g, head, fs };
 }
 
-function failReadsOf(vfs: MemoryVfs, failure: VfsError): void {
-  const readFile = vfs.readFile.bind(vfs);
-  vi.spyOn(vfs, 'readFile').mockImplementation(async (path) => {
+/** Faults enter at the adapter's promise verbs (the iso-git boundary); the adapter runs as shipped. */
+function failReadsOf(fs: GitFs, failure: VfsError): void {
+  const readFile = fs.promises.readFile.bind(fs.promises);
+  vi.spyOn(fs.promises, 'readFile').mockImplementation(async (path, opts) => {
     if (path === failure.path) throw failure;
-    return await readFile(path);
+    return await readFile(path, opts);
   });
 }
 
@@ -158,40 +160,40 @@ afterEach(() => {
 });
 
 it('[fault: quota-perm-fail][fault: provenance-lie] resolveRef surfaces the exact ref read failure, never absence', async () => {
-  const { vfs, g } = await seededRepo();
+  const { vfs, g, fs } = await seededRepo();
   const failure = new VfsError('EIO', '/r/.git/refs/heads/main', 'injected ref read failure');
-  failReadsOf(vfs, failure);
+  failReadsOf(fs, failure);
 
   expect(await rejectedValue(g.resolveRef('HEAD'))).toBe(failure);
 });
 
 it('[fault: quota-perm-fail][fault: provenance-lie] log surfaces the exact commit object read failure', async () => {
-  const { vfs, g, head } = await seededRepo();
+  const { vfs, g, head, fs } = await seededRepo();
   const failure = new VfsError(
     'EACCES',
     looseObjectPath('/r', head),
     'injected commit object read failure',
   );
-  failReadsOf(vfs, failure);
+  failReadsOf(fs, failure);
 
   expect(await rejectedValue(g.log())).toBe(failure);
 });
 
 it('[fault: quota-perm-fail][fault: provenance-lie] show surfaces the exact tree object read failure', async () => {
-  const { vfs, g } = await seededRepo();
+  const { vfs, g, fs } = await seededRepo();
   const tree = (await g.log())[0]?.tree;
   if (tree === undefined) throw new Error('expected a head commit tree');
   const failure = new VfsError('EIO', looseObjectPath('/r', tree), 'injected tree read failure');
-  failReadsOf(vfs, failure);
+  failReadsOf(fs, failure);
 
   expect(await rejectedValue(g.show(tree))).toBe(failure);
 });
 
 it('[fault: quota-perm-fail][fault: provenance-lie] status surfaces a workdir readdir failure instead of reporting the subtree deleted', async () => {
-  const { vfs, g } = await seededRepo();
+  const { g, fs } = await seededRepo();
   const failure = new VfsError('EIO', '/r/src', 'injected workdir readdir failure');
-  const readdir = vfs.readdir.bind(vfs);
-  vi.spyOn(vfs, 'readdir').mockImplementation(async (path) => {
+  const readdir = fs.promises.readdir.bind(fs.promises);
+  vi.spyOn(fs.promises, 'readdir').mockImplementation(async (path) => {
     if (path === failure.path) throw failure;
     return await readdir(path);
   });
@@ -200,7 +202,7 @@ it('[fault: quota-perm-fail][fault: provenance-lie] status surfaces a workdir re
 });
 
 it('[fault: quota-perm-fail][fault: provenance-lie] commit never orphans history when the parent ref read fails', async () => {
-  const { vfs, g, head } = await seededRepo();
+  const { vfs, g, head, fs } = await seededRepo();
   await vfs.writeFile('/r/src/main.js', 'console.log("two");\n');
   await g.add('src/main.js');
   const failure = new VfsError(
@@ -208,7 +210,7 @@ it('[fault: quota-perm-fail][fault: provenance-lie] commit never orphans history
     '/r/.git/refs/heads/main',
     'injected parent ref read failure',
   );
-  failReadsOf(vfs, failure);
+  failReadsOf(fs, failure);
 
   const rejected = await rejectedValue(g.commit({ message: 'two', author: ID, committer: ID }));
   vi.restoreAllMocks();
@@ -221,9 +223,9 @@ it('[fault: quota-perm-fail][fault: provenance-lie] commit never orphans history
 });
 
 it('[fault: quota-perm-fail] concurrent operations on one instance each surface the exact failure', async () => {
-  const { vfs, g } = await seededRepo();
+  const { vfs, g, fs } = await seededRepo();
   const failure = new VfsError('EIO', '/r/.git/HEAD', 'injected HEAD read failure');
-  failReadsOf(vfs, failure);
+  failReadsOf(fs, failure);
 
   const [status, log] = await Promise.all([rejectedValue(g.status()), rejectedValue(g.log())]);
   expect.soft(status).toBe(failure);
@@ -231,12 +233,12 @@ it('[fault: quota-perm-fail] concurrent operations on one instance each surface 
 });
 
 it('[fault: quota-perm-fail][fault: torn-state] reset --hard never mutates the worktree over a swallowed index read', async () => {
-  const { vfs, g, head } = await seededRepo();
+  const { vfs, g, head, fs } = await seededRepo();
   await vfs.writeFile('/r/src/main.js', 'console.log("two");\n');
   await g.add('src/main.js');
   const second = await g.commit({ message: 'two', author: ID, committer: ID });
   const failure = new VfsError('EIO', '/r/.git/index', 'injected index read failure');
-  failReadsOf(vfs, failure);
+  failReadsOf(fs, failure);
 
   // isomorphic-git swallows the index read into an EMPTY index; without the
   // write gate the workdir is rewritten to the target before the loud reject.
@@ -249,14 +251,14 @@ it('[fault: quota-perm-fail][fault: torn-state] reset --hard never mutates the w
 });
 
 it('[fault: quota-perm-fail][fault: provenance-lie] commitRefusal surfaces a transient HEAD ref failure instead of claiming an unborn repo', async () => {
-  const { vfs, g } = await seededRepo();
+  const { g, fs } = await seededRepo();
   const failure = new VfsError('EIO', '/r/.git/refs/heads/main', 'injected refusal ref failure');
-  const readFile = vfs.readFile.bind(vfs);
+  const readFile = fs.promises.readFile.bind(fs.promises);
   let matchingReads = 0;
   // First read (status' TREE walk) succeeds; the unborn probe's read fails.
-  vi.spyOn(vfs, 'readFile').mockImplementation(async (path) => {
+  vi.spyOn(fs.promises, 'readFile').mockImplementation(async (path, opts) => {
     if (path === failure.path && ++matchingReads >= 2) throw failure;
-    return await readFile(path);
+    return await readFile(path, opts);
   });
 
   expect(await rejectedValue(commitRefusal(g))).toBe(failure);
@@ -265,20 +267,23 @@ it('[fault: quota-perm-fail][fault: provenance-lie] commitRefusal surfaces a tra
 it('[fault: quota-perm-fail][fault: provenance-lie] clone-failure cleanup never deletes a pre-existing .git over a transient gitdir probe failure', async () => {
   const { vfs, head } = await seededRepo();
   // assertPortablePaths arms the clone-failure cleanup path (removeTree .git).
-  const g = makeGit({ fs: vfsToGitFs(vfs), dir: '/r', assertPortablePaths: () => undefined });
+  const fs = gitFsOf(vfs);
+  const g = makeGit({ fs, dir: '/r', assertPortablePaths: () => undefined });
   // Byte-exact .git snapshot: partial deletion (objects, index, config, refs)
   // must be as loud as losing HEAD.
   const gitBefore = await snapshotTree(vfs, '/r/.git');
   const failure = new VfsError('EIO', '/r/.git', 'injected gitdir probe failure');
-  const stat = vfs.stat.bind(vfs);
   let injected = false;
-  vi.spyOn(vfs, 'stat').mockImplementation(async (path) => {
-    if (!injected && path === failure.path) {
-      injected = true;
-      throw failure;
-    }
-    return await stat(path);
-  });
+  for (const verb of ['stat', 'lstat'] as const) {
+    const call = fs.promises[verb].bind(fs.promises);
+    vi.spyOn(fs.promises, verb).mockImplementation(async (path) => {
+      if (!injected && path === failure.path) {
+        injected = true;
+        throw failure;
+      }
+      return await call(path);
+    });
+  }
 
   // Without the absence guard the probe collapses EIO into "no gitdir": the
   // clone then fails at the network and its cleanup removeTree's the REAL repo.
@@ -294,7 +299,7 @@ it('[fault: quota-perm-fail][fault: provenance-lie] clone-failure cleanup never 
 });
 
 it('[fault: observable-order][fault: provenance-lie] a failure belongs only to its own operation, never to a concurrent one', async () => {
-  const { vfs, g, head } = await seededRepo();
+  const { g, head, fs } = await seededRepo();
   const failure = new VfsError(
     'EIO',
     looseObjectPath('/r', head),
@@ -306,11 +311,11 @@ it('[fault: observable-order][fault: provenance-lie] a failure belongs only to i
   const configGate = new Promise<void>((resolve) => {
     releaseConfig = resolve;
   });
-  const readFile = vfs.readFile.bind(vfs);
-  vi.spyOn(vfs, 'readFile').mockImplementation(async (path) => {
+  const readFile = fs.promises.readFile.bind(fs.promises);
+  vi.spyOn(fs.promises, 'readFile').mockImplementation(async (path, opts) => {
     if (path === failure.path) throw failure;
     if (path === '/r/.git/config') await configGate;
-    return await readFile(path);
+    return await readFile(path, opts);
   });
 
   const logRejection = rejectedValue(g.log());
@@ -440,9 +445,10 @@ it('[fault: provenance-lie] the FIRST non-absence rejection wins; a later failur
 });
 
 it('[fault: sibling-drift] a prototype-backed GitFs drives the facade end-to-end with exact failure identity', async () => {
-  const vfs = new MemoryVfs();
+  const vfs = memoryVfs();
   await vfs.mkdir('/p/src', { recursive: true });
-  const proto: GitFs = { promises: new PrototypeGitFsPromises(vfsToGitFs(vfs).promises) };
+  const inner = gitFsOf(vfs);
+  const proto: GitFs = { promises: new PrototypeGitFsPromises(inner.promises) };
   const g = makeGit({ fs: proto, dir: '/p' });
   await g.init();
   await vfs.writeFile('/p/src/a.js', 'x\n');
@@ -451,57 +457,55 @@ it('[fault: sibling-drift] a prototype-backed GitFs drives the facade end-to-end
   expect.soft(await g.resolveRef('HEAD')).toBe(oid);
 
   const failure = new VfsError('EIO', '/p/.git/refs/heads/main', 'injected proto ref failure');
-  const readFile = vfs.readFile.bind(vfs);
-  vi.spyOn(vfs, 'readFile').mockImplementation(async (path) => {
-    if (path === failure.path) throw failure;
-    return await readFile(path);
-  });
+  failReadsOf(inner, failure);
   expect(await rejectedValue(g.resolveRef('HEAD'))).toBe(failure);
 });
 
-/** Label every reachable VFS verb into `activity` (adapter verbs: exists,
- *  readFile, readdir, stat, writeFile, rm, mkdir — full-verb no-progress). */
+/** Label every adapter verb of each `fs` into `activity` (full-verb no-progress). */
 function instrumentAllVerbs(
-  vfs: MemoryVfs,
+  fss: readonly GitFs[],
   activity: string[],
   readFileHook?: (path: string) => Promise<void> | void,
 ): void {
-  const readFile = vfs.readFile.bind(vfs);
-  vi.spyOn(vfs, 'readFile').mockImplementation(async (path) => {
-    activity.push(`read:${String(path)}`);
-    if (readFileHook) await readFileHook(String(path));
-    return await readFile(path);
-  });
-  const exists = vfs.exists.bind(vfs);
-  vi.spyOn(vfs, 'exists').mockImplementation(async (path) => {
-    activity.push(`exists:${String(path)}`);
-    return await exists(path);
-  });
-  const stat = vfs.stat.bind(vfs);
-  vi.spyOn(vfs, 'stat').mockImplementation(async (path) => {
-    activity.push(`stat:${String(path)}`);
-    return await stat(path);
-  });
-  const writeFile = vfs.writeFile.bind(vfs);
-  vi.spyOn(vfs, 'writeFile').mockImplementation(async (path, data) => {
-    activity.push(`write:${String(path)}`);
-    return await writeFile(path, data);
-  });
-  const rm = vfs.rm.bind(vfs);
-  vi.spyOn(vfs, 'rm').mockImplementation(async (path, opts) => {
-    activity.push(`rm:${String(path)}`);
-    return await rm(path, opts);
-  });
-  const mkdir = vfs.mkdir.bind(vfs);
-  vi.spyOn(vfs, 'mkdir').mockImplementation(async (path, opts) => {
-    activity.push(`mkdir:${String(path)}`);
-    return await mkdir(path, opts);
-  });
-  const readdir = vfs.readdir.bind(vfs);
-  vi.spyOn(vfs, 'readdir').mockImplementation(async (path) => {
-    activity.push(`readdir:${String(path)}`);
-    return await readdir(path);
-  });
+  for (const fs of fss) {
+    const promises = fs.promises;
+    const readFile = promises.readFile.bind(promises);
+    vi.spyOn(promises, 'readFile').mockImplementation(async (path, opts) => {
+      activity.push(`read:${path}`);
+      if (readFileHook) await readFileHook(path);
+      return await readFile(path, opts);
+    });
+    for (const verb of [
+      'readdir',
+      'stat',
+      'lstat',
+      'readlink',
+      'unlink',
+      'mkdir',
+      'rmdir',
+    ] as const) {
+      const call = promises[verb].bind(promises) as (path: string) => Promise<unknown>;
+      vi.spyOn(promises, verb).mockImplementation((async (path: string) => {
+        activity.push(`${verb}:${path}`);
+        return await call(path);
+      }) as never);
+    }
+    const writeFile = promises.writeFile.bind(promises);
+    vi.spyOn(promises, 'writeFile').mockImplementation(async (path, data, opts) => {
+      activity.push(`write:${path}`);
+      return await writeFile(path, data, opts);
+    });
+    const symlink = promises.symlink.bind(promises);
+    vi.spyOn(promises, 'symlink').mockImplementation(async (target, path) => {
+      activity.push(`symlink:${path}`);
+      return await symlink(target, path);
+    });
+    const chmod = promises.chmod.bind(promises);
+    vi.spyOn(promises, 'chmod').mockImplementation(async (path, mode) => {
+      activity.push(`chmod:${path}`);
+      return await chmod(path, mode);
+    });
+  }
 }
 
 /** Drain until PROVEN quiescent: no new fs activity across a full macrotask
@@ -522,7 +526,8 @@ it('[fault: observable-order][fault: poisoned-cache] one instance serializes in 
   // Facade over the same MemoryVfs, different dir, resolving the SAME ref NAME
   // (`refs/heads/main`) — per-instance key + same-refname-lock probe.
   await vfs.mkdir('/r2/src', { recursive: true });
-  const g2 = makeGit({ fs: vfsToGitFs(vfs), dir: '/r2' });
+  const g2Fs = gitFsOf(vfs);
+  const g2 = makeGit({ fs: g2Fs, dir: '/r2' });
   await g2.init();
   await vfs.writeFile('/r2/src/other.js', 'x\n');
   await g2.add('src/other.js');
@@ -542,7 +547,7 @@ it('[fault: observable-order][fault: poisoned-cache] one instance serializes in 
   // same path read by other instances passes through.
   const failure = new VfsError('EIO', looseObjectPath('/r', head), 'injected held-op failure');
   let holdTaken = false;
-  instrumentAllVerbs(vfs, activity, async (path) => {
+  instrumentAllVerbs([repoFs, g2Fs], activity, async (path) => {
     if (path === failure.path && !holdTaken) {
       holdTaken = true;
       signalHeadEntered();
@@ -596,9 +601,10 @@ it('[fault: unbounded-read][fault: observable-order] a stalled network head hold
     signalNetEntered = resolve;
   });
   const activity: string[] = [];
-  instrumentAllVerbs(vfs, activity);
+  const netFs = gitFsOf(vfs);
+  instrumentAllVerbs([netFs], activity);
   const gNet = makeGit({
-    fs: vfsToGitFs(vfs),
+    fs: netFs,
     dir: '/r',
     http: {
       async request() {
@@ -680,9 +686,10 @@ for (const [latchName, makeLatch] of FAILSTOP_LATCHES) {
 }
 
 it('[fault: observable-order][fault: provenance-lie] an abandoned parallel read never poisons the NEXT operation window', async () => {
-  const vfs = new MemoryVfs();
+  const vfs = memoryVfs();
   await vfs.mkdir('/r/src', { recursive: true });
-  const g = makeGit({ fs: vfsToGitFs(vfs), dir: '/r' });
+  const fs = gitFsOf(vfs);
+  const g = makeGit({ fs, dir: '/r' });
   await g.init();
   await vfs.writeFile('/r/src/a.js', 'a1\n');
   await vfs.writeFile('/r/src/b.js', 'b1\n');
@@ -714,8 +721,8 @@ it('[fault: observable-order][fault: provenance-lie] an abandoned parallel read 
     releaseSibling = resolve;
   });
   let inStatus = false;
-  const readFile = vfs.readFile.bind(vfs);
-  vi.spyOn(vfs, 'readFile').mockImplementation(async (path) => {
+  const readFile = fs.promises.readFile.bind(fs.promises);
+  vi.spyOn(fs.promises, 'readFile').mockImplementation(async (path, opts) => {
     if (path === failureA.path) throw failureA;
     if (path === failureB.path) {
       // Deliver the sibling rejection INSIDE the next operation's window.
@@ -723,7 +730,7 @@ it('[fault: observable-order][fault: provenance-lie] an abandoned parallel read 
       throw failureB;
     }
     if (inStatus) releaseSibling();
-    return await readFile(path);
+    return await readFile(path, opts);
   });
 
   const diffRejection = await rejectedValue(g.diff({ kind: 'refs', oldRef: c1, newRef: c2 }));
@@ -735,9 +742,9 @@ it('[fault: observable-order][fault: provenance-lie] an abandoned parallel read 
 });
 
 it('absence stays trustworthy: an unborn HEAD still reports git absence, not a storage failure', async () => {
-  const vfs = new MemoryVfs();
+  const vfs = memoryVfs();
   await vfs.mkdir('/r', { recursive: true });
-  const g = makeGit({ fs: vfsToGitFs(vfs), dir: '/r' });
+  const g = makeGit({ fs: gitFsOf(vfs), dir: '/r' });
   await g.init();
 
   const rejected = await rejectedValue(g.resolveRef('HEAD'));

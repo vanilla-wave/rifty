@@ -1,23 +1,13 @@
-/**
- * Regression guard (review fix): `.gitignore` MUST be honored. isomorphic-git's
- * ignore manager reads `.gitignore` via `fs.readFile(path, 'utf8')` — the STRING
- * encoding form. The VFS fs-adapter previously only handled the OBJECT form
- * (`{ encoding: 'utf8' }`), so the ignore file came back as raw bytes, rules
- * never parsed, and ignored files (node_modules, build output) leaked into
- * `git status` and `git add .`. Revert the fs-adapter encoding fix and this goes
- * RED. Proven over a real MemoryVfs (no mocks).
- */
-import { MemoryVfs } from '@riftydev/vfs';
 import { expect, it } from 'vitest';
-import { vfsToGitFs } from '../src/fs-adapter.ts';
 import { makeGit } from '../src/git.ts';
+import { gitFsOf, memoryVfs } from './memory-fs.ts';
 
 const ID = { name: 'T', email: 't@e.com', timestamp: 1_600_000_000, timezoneOffset: 0 };
 
 it('status() excludes .gitignore-ignored files (node_modules, *.log, a named file)', async () => {
-  const vfs = new MemoryVfs();
+  const vfs = memoryVfs();
   await vfs.mkdir('/r', { recursive: true });
-  const g = makeGit({ fs: vfsToGitFs(vfs), dir: '/r' });
+  const g = makeGit({ fs: gitFsOf(vfs), dir: '/r' });
   await g.init();
   await vfs.writeFile('/r/.gitignore', 'node_modules/\n*.log\nsecret.txt\n');
   await g.add('.gitignore');

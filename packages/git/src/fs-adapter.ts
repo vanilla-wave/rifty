@@ -2,10 +2,10 @@
  * VFS→isomorphic-git filesystem adapter. Exposes a rifty namespace as the
  * `fs` object isomorphic-git expects (a `.promises` API).
  *
- * Over an {@link FsSync} namespace view (ADR-0596) links and permission bits are carried: `lstat`
- * reports a link (`120000`, blob = target), `stat`/`lstat` give the real mode, `symlink`/`chmod`/
- * `writeFile({ mode })` write them. Over a plain async {@link Vfs} (no link/mode surface) the
- * pre-ADR-0596 caveats stay: file `100644`, dir `040755`, `lstat` follows, `symlink` EPERM.
+ * Over an {@link FsSync} namespace view only (ADR-0596): links and permission bits are carried —
+ * `lstat` reports a link (`120000`, blob = target), `stat`/`lstat` give the real mode,
+ * `symlink`/`chmod`/`writeFile({ mode })` write them. An async `Vfs` has no link/mode surface,
+ * so it is not accepted (it would stage every file 100644 and checkout without the x bit).
  *
  * `ino` is derived from the file's mtime (the VFS has no inode concept). This is
  * load-bearing for change-detection: isomorphic-git's racy-clean index shortcut
@@ -15,7 +15,7 @@
  * instead of being silently trusted as unchanged. See ADR-0167 +
  * packages/vfs/src/mtime-monotonic.test.ts.
  */
-import { type FsStat, type FsSync, type Vfs, normalizePath } from '@riftydev/vfs';
+import { type FsStat, type FsSync, normalizePath } from '@riftydev/vfs';
 
 /** Stat shape isomorphic-git consumes — POSIX fields + Node-style methods. */
 export interface GitStat {
@@ -55,31 +55,11 @@ export interface GitFs {
   };
 }
 
-// Async-Vfs caveat: no mode surface (ADR-0167).
-const FILE_MODE = 0o100644;
-const DIR_MODE = 0o040755;
 const S_IFREG = 0o100000;
 const S_IFDIR = 0o040000;
 const S_IFLNK = 0o120000;
 /** git creates with 0o666/0o777 & ~umask; the default umask (`umask` → 0022). */
 const UMASK = 0o022;
-
-function makeStat(isDir: boolean, size: number, mtime: number, ino: number): GitStat {
-  return {
-    type: isDir ? 'dir' : 'file',
-    mode: isDir ? DIR_MODE : FILE_MODE,
-    size,
-    ino,
-    mtimeMs: mtime,
-    ctimeMs: mtime,
-    uid: 0,
-    gid: 0,
-    dev: 0,
-    isFile: () => !isDir,
-    isDirectory: () => isDir,
-    isSymbolicLink: () => false,
-  };
-}
 
 function makeError(message: string, code: string): Error & { code: string } {
   const e = new Error(message) as Error & { code: string };
@@ -87,72 +67,11 @@ function makeError(message: string, code: string): Error & { code: string } {
   return e;
 }
 
-function enoent(p: string): Error & { code: string } {
-  return makeError(`ENOENT: no such file or directory, '${p}'`, 'ENOENT');
-}
-
 const MAX_UINT32 = 2 ** 32;
 
 /** ino derived from mtime — changes whenever content is (over)written. */
 function mtimeToIno(mtime: number): number {
   return Math.floor(mtime) % MAX_UINT32;
-}
-
-/**
- * `source`: the namespace {@link FsSync} view (links + modes carried), or a plain async {@link Vfs}
- * (legacy, see module doc).
- */
-export function vfsToGitFs(source: Vfs | FsSync): GitFs {
-  return 'lstatSync' in source ? fsSyncToGitFs(source) : asyncVfsToGitFs(source);
-}
-
-function asyncVfsToGitFs(vfs: Vfs): GitFs {
-  const stat = async (p: string): Promise<GitStat> => {
-    if (!(await vfs.exists(p))) throw enoent(p);
-    const s = await vfs.stat(p);
-    return makeStat(s.isDirectory, s.size, s.mtime, mtimeToIno(s.mtime));
-  };
-
-  return {
-    promises: {
-      async readFile(p, opts) {
-        if (!(await vfs.exists(p))) throw enoent(p);
-        const bytes = await vfs.readFile(p);
-        // Encoding may arrive as `'utf8'` OR `{ encoding: 'utf8' }` (both are valid
-        // Node fs.readFile calls); iso-git's ignore manager passes the string form.
-        const encoding = typeof opts === 'string' ? opts : opts?.encoding;
-        return encoding === 'utf8' ? new TextDecoder().decode(bytes) : bytes;
-      },
-      async writeFile(p, data) {
-        await vfs.writeFile(p, data);
-      },
-      async unlink(p) {
-        await vfs.rm(p);
-      },
-      async readdir(p) {
-        if (!(await vfs.exists(p))) throw enoent(p);
-        return (await vfs.readdir(p)).map((d) => d.name);
-      },
-      async mkdir(p) {
-        await vfs.mkdir(p);
-      },
-      async rmdir(p) {
-        await vfs.rm(p, { recursive: false });
-      },
-      stat,
-      lstat: stat,
-      async readlink(p) {
-        // No symlink layer — every path is a regular file/dir, never a link.
-        throw enoent(p);
-      },
-      async symlink() {
-        throw makeError('EPERM: symlink unsupported (VFS has no symlink layer)', 'EPERM');
-      },
-      async chmod() {
-        // VFS has no POSIX mode — nothing to mutate.
-      },
-    },
-  };
 }
 
 /**
@@ -205,7 +124,8 @@ function createMode(opts: unknown): number | undefined {
   return typeof opts.mode === 'number' ? opts.mode : undefined;
 }
 
-function fsSyncToGitFs(fs: FsSync): GitFs {
+/** `fs`: the namespace view (a link-resolving {@link FsSync}); links + modes carried. */
+export function vfsToGitFs(fs: FsSync): GitFs {
   return {
     promises: {
       readFile: (p, opts) =>
