@@ -8,7 +8,7 @@
 import { VfsError, normalizePath } from '@riftydev/vfs';
 import { fsError, toNodeFsError, withSyscall } from './fs-errors.ts';
 import { replacingFiles } from './fs-fd.ts';
-import { resolvePath } from './fs-path.ts';
+import { resolvePath, slashed, slashedDir } from './fs-path.ts';
 import { joinPath, syncMirror } from './fs-sync-mirror.ts';
 import { join } from './path.ts';
 import { currentUmask } from './process-umask.ts';
@@ -120,11 +120,24 @@ function entryOf(abs: string, follow: boolean): string | null {
  * follows both; the subdirectory test compares the paths as passed.
  */
 function checkSync(src: string, dst: string, srcAbs: string, dstAbs: string, o: CpOptions): void {
-  const top = withSyscall('lstat', src, () =>
-    o.dereference ? syncMirror().lstatSync(srcAbs) : syncMirror().statSync(srcAbs),
+  const top = withSyscall(o.dereference ? 'stat' : 'lstat', src, () =>
+    slashed(src)
+      ? slashedDir(srcAbs)
+      : o.dereference
+        ? syncMirror().lstatSync(srcAbs)
+        : syncMirror().statSync(srcAbs),
   );
   const srcDir = top.isDirectory || (o.dereference === true && top.isSymbolicLink === true);
-  const dest = o.dereference ? syncMirror().statSyncOrNull(dstAbs) : lstatOrNull(dstAbs);
+  // Its `symlink_status`: a missing name is no dest, any other error the call's (a slash follows).
+  const dest = withSyscall('lstat', dst, () => {
+    try {
+      if (slashed(dst)) return slashedDir(dstAbs);
+      return o.dereference ? syncMirror().statSync(dstAbs) : syncMirror().lstatSync(dstAbs);
+    } catch (error) {
+      if (error instanceof VfsError && error.code === 'ENOENT') return null;
+      throw error;
+    }
+  });
   if (dest !== null) {
     const same = entryOf(srcAbs, true);
     if (same !== null && same === entryOf(dstAbs, true))
@@ -234,7 +247,11 @@ export function copyPaths(
 
 function statOf(abs: string, display: string, opts: CpOptions): Kind {
   return withSyscall(opts.dereference ? 'stat' : 'lstat', display, () =>
-    opts.dereference ? syncMirror().statSync(abs) : syncMirror().lstatSync(abs),
+    slashed(display)
+      ? slashedDir(abs)
+      : opts.dereference
+        ? syncMirror().statSync(abs)
+        : syncMirror().lstatSync(abs),
   );
 }
 
@@ -267,16 +284,10 @@ function cpEntry(
         throw new VfsError('EINVAL', srcAbs);
       });
     const created = syncMirror().statSyncOrNull(dstAbs) === null;
+    if (top && walk.native) createDirectories(dstAbs, dstDisplay);
     // A dangling link where the directory goes (`dereference`: no dest to merge into): Node's
     // `mkdir` meets the link, EEXIST; never the link's target made.
-    if (created && (top || opts.dereference) && lstatOrNull(dstAbs) !== null) {
-      if (walk.native)
-        throw Object.assign(new Error(`EEXIST, File exists '${dstDisplay}'`), {
-          errno: 17,
-          code: 'EEXIST',
-          path: dstDisplay,
-          syscall: 'cp',
-        });
+    else if (created && (top || opts.dereference) && lstatOrNull(dstAbs) !== null) {
       throw withSyscall('mkdir', dstDisplay, () => {
         throw new VfsError('EEXIST', dstAbs);
       });
@@ -344,6 +355,66 @@ function cpEntry(
   if (opts.preserveTimestamps) {
     const m = withSyscall('stat', srcDisplay, () => syncMirror().statSync(srcAbs)).mtime ?? 0;
     withSyscall('utime', dstDisplay, () => syncMirror().utimes(dstAbs, m, m));
+  }
+}
+
+/** glibc's `strerror` for what making the dest can meet. */
+const STRERROR: Readonly<Record<string, [number, string]>> = {
+  EEXIST: [17, 'File exists'],
+  ENOTDIR: [20, 'Not a directory'],
+  ENOENT: [2, 'No such file or directory'],
+  ELOOP: [40, 'Too many levels of symbolic links'],
+  EACCES: [13, 'Permission denied'],
+};
+
+/** A `std::filesystem_error` Node's C++ cp turns into its error: the code, `cp`, the dest. */
+function nativeError(code: string, display: string): Error {
+  const [errno, text] = STRERROR[code] ?? [0, code];
+  return Object.assign(new Error(`${code}, ${text} '${display}'`), {
+    errno,
+    code,
+    path: display,
+    syscall: 'cp',
+  });
+}
+
+/**
+ * libstdc++ `create_directories`, as Node's C++ cp makes its dest: the missing names found by
+ * walking up from `abs` (a `.`/`..` name skipped, the walk going on from its parent), then each
+ * made top down; an existing non-directory `EEXIST`, a dangling link where one goes `EEXIST`.
+ */
+function createDirectories(abs: string, display: string): void {
+  const status = (path: string): Kind | null => {
+    try {
+      return syncMirror().statSync(path);
+    } catch (error) {
+      if (!(error instanceof VfsError)) throw error;
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
+      throw nativeError(error.code, display);
+    }
+  };
+  const top = status(abs);
+  if (top?.isDirectory) return;
+  if (top !== null) throw nativeError('EEXIST', display);
+  const missing: string[] = [];
+  for (let at = abs; at !== '/'; ) {
+    const name = at.slice(at.lastIndexOf('/') + 1);
+    if (name !== '.' && name !== '..') missing.push(at);
+    at = parent(at);
+    const st = at === '/' ? null : status(at);
+    if (st !== null) {
+      if (!st.isDirectory) throw nativeError('ENOTDIR', display);
+      break;
+    }
+  }
+  for (const dir of missing.reverse()) {
+    try {
+      syncMirror().mkdirSync(dir, { recursive: false, mode: 0o777 & ~currentUmask() });
+    } catch (error) {
+      if (!(error instanceof VfsError)) throw error;
+      if (error.code === 'EEXIST' && status(dir)?.isDirectory) continue;
+      throw nativeError(error.code, display);
+    }
   }
 }
 
