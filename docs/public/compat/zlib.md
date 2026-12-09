@@ -12,7 +12,7 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 | `deflate` / `inflate` (async) | ⚠️ | `'deflate'` — RFC-1950 zlib-wrapped; both-direction wire-compat. `inflate` rejects bytes after the stream end, Node ignores them — `backlog/runtime-js/zlib-trailing-bytes-after-stream-end` |
 | `deflateRaw` / `inflateRaw` (async) | ⚠️ | `'deflate-raw'` — RFC-1951 raw; both-direction wire-compat. `inflateRaw` rejects bytes after the stream end, Node ignores them — `backlog/runtime-js/zlib-trailing-bytes-after-stream-end` |
 | `util.promisify(zlib.gzip)` | ✅ | Standard `(err, Buffer)` callback convention |
-| `createGzip()` stream with nothing else pending (the parity runner's in-process host) | ⚠️ | The `CompressionStream` work holds no event-loop ref: on that harness host the run can end before the pipeline's output (38 of 50 runs; data loss); Workbench and SDK complete — backlog `runtime-js/zlib-gzip-stream-lost-output-at-exit`; program `g-gzip-alone` (unit 8b) |
+| `createGzip()` stream or one-shot call with nothing else pending | ✅ | The `CompressionStream` work holds the event loop until it delivers (a one-shot until its callback, a stream's final block until `'end'`, ADR-0594), as Node's zlib work: the run no longer ends before the output (in-process 50/50, program `g-gzip-alone`, unit 8b; `host-work-holds.test.ts`) |
 | String / Buffer / TypedArray / ArrayBuffer input | ✅ | Normalised to bytes, utf-8 for strings |
 | `constants` / `codes` | ✅ | Full real Node table; legacy top-level aliases are non-enumerable; `codes` frozen (Node shape) |
 | `maxOutputLength` option | ✅ | Honored — output reader aborts early and throws `RangeError [ERR_BUFFER_TOO_LARGE]` (decompression-bomb guard, matches Node) |
