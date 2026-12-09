@@ -1,0 +1,1 @@
+- `stream.pipeline` aborts an http `ClientRequest` (or a client response's request) on failure instead of destroying it with the error, and leaves a stream that has already closed or been destroyed alone, as Node's `destroyer`.

@@ -128,6 +128,30 @@ once ordered it after the response. Node's core accepts a plain `EventEmitter` w
 `write`/`pipe` (`PortRegistrySocket`); there a regression is a callback that never fires (`TIMEOUT`),
 fires early, or a warning (review probe: more than 10 `'close'` listeners, `MaxListenersExceededWarning`).
 
+Failed `pipeline` order (PR #726, 2026-12-09; rifty in the Node host after #730): `pipeline(<Readable>, <Writable
+failing its first write>, cb)` logging both `'close'`s and the callback — Node v24.16.0 `w:close, src:close, cb W`,
+rifty `cb W, w:close, src:close` (Node calls back once every stream closed). Cells `*/mid-body/pipeline/*` of
+`tools/node-parity-runner/cases/http/client-teardown-matrix` are declared on it; they go stale here.
+`'end'` after `destroy()` (same PR): a `Readable` with its body pushed and ended, `resume()`, then `destroy()` with an async
+`_destroy` — Node `end, close`, rifty `close`. Cells `*/unread/req.destroy()+res.destroy()/*/keep-alive` are declared on it.
+Failed `pipeline` outcome (same PR, review round 2, Node 3 runs stable): a source whose body is pushed and ended, piped
+into a `Writable` whose `write` calls back with an error at once — Node `sync-end, r:end, r:close, w:close, cb W`
+(the source ends; Node's `destroyer` skips a stream whose eos finished without error, and the writable's error
+reaches `pipeline` a tick later), rifty `sync-end, cb W, w:close, r:close` (the source destroyed, no `'end'`). Over
+http `pipeline(res, w)` on a complete `ok` body: Node `res:end, req:close, w:close, res:close, cb W`, rifty
+`cb W, w:close, req:abort, res:end, req:close, res:close` (`req.aborted` true). Compat `http.md` row HTTP objects as
+Node streams.
+The matrix's `pipeline` axis (PR #726): a `w` failing 30 ms in — Node `res:close, w:close, cb W`, rifty
+`res:close, cb W, w:close`; a `w` taking every chunk — Node `w:close, res:close, cb`, rifty `cb, w:close, res:close`; the
+response's error with `w` healthy — rifty's callback inside the response's `'error'` emit, before a listener added after
+the pipeline's (Node after both closes). Cells `*/{at-response,mid-body}/pipeline→late-fail/*`,
+`*/at-response/pipeline→ok/*`, `*/mid-body/pipeline→ok/*#late` are declared on it.
+
+Parity `http/client-member-names` (PR #726) declares under this item the client response's Readable
+members the hand-written core lacks (`closed`, `compose`, `errored`, `isPaused`, `readableAborted`,
+`readableBuffer`, `readableDidRead`, `readableFlowing`, `unshift`) and its internals under public names
+(`flow`, `maybeRead`, `scheduleReadable`… 15); the core's removal closes both.
+
 Which row goes red for each (by mutant): `finished(req.socket)` throwing → `g-http` `req.socket` `finished`;
 2001 reads → `g-http` unread-response row (`1<=reads<=700`); the `pipeline(src, res)` callback after the
 response or with other arguments → its `g-http` row; `ClientRequest`, `ServerResponse`, upgrade/`net` sockets
