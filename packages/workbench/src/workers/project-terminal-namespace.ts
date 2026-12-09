@@ -243,7 +243,7 @@ export class ProjectTerminalFsSync implements FsSync, ReadFileHeadSource {
         ? this.inner.readdirSync(resolved.owner)
         : [];
     const mounts = resolved.children.map((name) =>
-      Object.freeze({ name, isFile: false, isDirectory: true }),
+      Object.freeze({ name, isFile: false, isDirectory: true, isSymbolicLink: false }),
     );
     return [...own.filter((entry) => !resolved.children.includes(entry.name)), ...mounts].sort(
       (left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0),

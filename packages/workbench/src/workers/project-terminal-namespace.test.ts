@@ -399,4 +399,16 @@ describe('virtual ancestor metadata', () => {
     expect(fs.statSyncOrNull('/')).toMatchObject({ isDirectory: true, nlink: before.nlink });
     expect(fs.existsSync('/')).toBe(true);
   });
+
+  it('lists a mount point in the shape of a stored directory entry', () => {
+    const fsSync = seededProject();
+    fsSync.mkdirSync(`${ROOT}/feature`, { recursive: true });
+    const entries = createProjectTerminalNamespace({
+      layout: LAYOUT,
+      fileSystem: fsSync,
+    }).fileSystem.readdirSync('/');
+    const dir = { isFile: false, isDirectory: true, isSymbolicLink: false };
+    expect(entries.find((entry) => entry.name === 'feature')).toEqual({ name: 'feature', ...dir });
+    expect(entries.find((entry) => entry.name === 'tmp')).toEqual({ name: 'tmp', ...dir });
+  });
 });
