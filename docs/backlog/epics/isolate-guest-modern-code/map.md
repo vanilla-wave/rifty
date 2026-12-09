@@ -4,10 +4,11 @@
 
 None seeded (draft split-out). Drafts that carry its facts (`epic:` set so they travel with it, not
 seeded units): `runtime-js/isolate-guest-url`,
-`runtime-js/esm-import-binding-asi` (every host),
-`runtime-js/esm-import-binding-scope`, `runtime-js/esm-import-binding-write-no-throw` (every host;
-2026-12-09, document-generator probe),
 `runtime-js/isolate-web-globals-captured-at-load` (its `URL` rows, the seam; re-typed here 2026-11-25).
+
+Done: ESM import bindings — scope, writes, ASI (`goal.md`'s nanoid 5 stop,
+`runtime-js/esm-import-binding-asi`; 2026-12-09, branch `t3/esm-import-binding-as-node`): nanoid 5
+and @react-pdf/renderer 4.9.2 = Node on the isolate host.
 
 ## Open questions
 

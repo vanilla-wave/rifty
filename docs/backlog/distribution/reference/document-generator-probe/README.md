@@ -12,7 +12,10 @@ threads' work): wall times are inflated. `echarts-esm` re-run alone with `--memo
 `results-2026-12-09.json` (scratch paths read `$TMPDIR/`). `image-size` and `image-size-esm` re-run
 after PR #728 (`fs.promises.open`/`FileHandle`) merged, branch at 4d05ca04e (runtime = `main`
 f769ad2c6), load 14–21: `results-2026-12-09-image-size-rerun.json`; their rows and stop F below
-are that run's, the first run's (stop F) in `results-2026-12-09.json`.
+are that run's, the first run's (stop F) in `results-2026-12-09.json`. `react-pdf`, `react-pdf-esm`,
+`nanoid`, `nanoid-esm` re-run on branch `t3/esm-import-binding-as-node` (runtime = `main` c2e4e7466 +
+the import-binding fix): `results-2026-12-09-react-pdf-rerun.json`; the react-pdf rows and
+stop S-a below are that run's (nanoid unchanged), the first run's (stop S-a) in `results-2026-12-09.json`.
 
 ## Run
 
@@ -136,8 +139,8 @@ Columns: guest `exec` wall ms / Node ms (process start included; Node: first of 
 | `jose-esm.mjs` | jose@6.3.1 | HS256 `SignJWT`, `jwtVerify` as `.mjs` | stop C, then K | 607 / 160 | — / 15 | 60 | 1 |
 | `noble-hashes.cjs` | @noble/hashes@2.5.0 (166.5 M) | sha256/512, sha3, blake3, hmac, pbkdf2 checksums — by `require` (ESM-only) | = Node | 683 / 100 | 23 / 15 | 62 | 1 |
 | `noble-hashes-esm.mjs` | @noble/hashes@2.5.0 | sha256 as `.mjs` | = Node | 324 / 70 | 15 / 15 | 56 | 1 |
-| `react-pdf.cjs` | @react-pdf/renderer@4.9.2 (10.8 M), react@19.3.1 | `createElement` tree, `StyleSheet`, image by path, page numbers, `renderToFile` — by `require` (ESM-only) | **stop S-a** (ESM import-binding scope) | 5055 / 680 | — / 55 | 107 | 1 |
-| `react-pdf-esm.mjs` | same | `renderToBuffer` as `.mjs` | **stop S-a** | 5253 / 570 | — / 55 | 98 | 1 |
+| `react-pdf.cjs` | @react-pdf/renderer@4.9.2 (10.8 M), react@19.3.1 | `createElement` tree, `StyleSheet`, image by path, page numbers, `renderToFile` — by `require` (ESM-only) | = Node (re-run after the import-binding fix; first run: stop S-a) | 2082 / 290 | 152 / 55 | 104 | 1 |
+| `react-pdf-esm.mjs` | same | `renderToBuffer` as `.mjs` | = Node (re-run after the import-binding fix; first run: stop S-a) | 1955 / 230 | 149 / 55 | 100 | 1 |
 | `html-to-docx.cjs` | html-to-docx@2.0.0 (0.41 M) | `HTMLtoDOCX(html, header, options, footer)`, data-URL image, page numbers | stop C (`structuredClone`, at load) | 1383 / 250 | — / 29 | 81 | 1 |
 | `html-to-docx-esm.mjs` | html-to-docx@2.0.0 | `HTMLtoDOCX(html)` as `.mjs` | stop C | 1430 / 230 | — / 29 | 81 | 1 |
 | `epub-gen-memory.cjs` | epub-gen-memory@1.1.2 (0.22 M) | `epub(options, chapters)` EPUB 3, cover as a `File`, three chapters | = Node (ids normalized) | 1000 / 180 | 28 / 20 | 84 | 1 |
@@ -150,13 +153,13 @@ v24's values; read, resize, `getBuffer`) = Node; `past-jose` (`structuredClone` 
 `new SignJWT`, then stops in `.sign` at `crypto.subtle` (`lib/key.js:145`, `rawKey`); verify not
 reached.
 
-**Totals**: 47 routes over 29 packages and `Intl` — **36 `= Node`** (3 with ids normalized; image-size's 2 re-run after PR #728),
-**0 silent, 0 hang, 0 `node-fails`, 0 `node-unstable`**, 10 `guest-stops` (all loud), 1
-`state-refused` (`echarts-esm`, `= Node` with `memoryLimitMb` 512). By package: 23 run every route
+**Totals**: 47 routes over 29 packages and `Intl` — **38 `= Node`** (3 with ids normalized; image-size's 2 re-run after PR #728, @react-pdf/renderer's 2 after the import-binding fix),
+**0 silent, 0 hang, 0 `node-fails`, 0 `node-unstable`**, 8 `guest-stops` (all loud), 1
+`state-refused` (`echarts-esm`, `= Node` with `memoryLimitMb` 512). By package: 24 run every route
 as in Node (pngjs, image-size, jpeg-js, d3-shape, d3-scale, qrcode, echarts, ejs, handlebars, parse5, marked,
 turndown, js-yaml, yaml, xmlbuilder, fast-csv, date-fns, dayjs, pako, nanoid, uuid, @noble/hashes,
-epub-gen-memory) — echarts's `.mjs` with a larger `memoryLimitMb`; fflate's synchronous API as in
-Node, its callback API stopped; 5 stopped: jose, jsdom, @react-pdf/renderer, jimp, html-to-docx. Every `= Node` route's main output passes `verify any`
+epub-gen-memory, @react-pdf/renderer) — echarts's `.mjs` with a larger `memoryLimitMb`; fflate's synchronous API as in
+Node, its callback API stopped; 4 stopped: jose, jsdom, jimp, html-to-docx. Every `= Node` route's main output passes `verify any`
 on both sides. Node's five runs agree on exit code, stdout and stderr on every route; files differ
 between Node runs only by random ids (uuid, EPUB book id: normalized) and, in html-to-docx's
 docx, a random 32-hex image name per run (that route stops in the guest, so nothing compared).
@@ -171,7 +174,7 @@ repro run on live Node v24.16.0 and in the guest (sandbox `exec`, same commit).
 | C | structured clone: `structuredClone`, `worker_threads.markAsUncloneable` | 3: jose (261.5 M), jsdom (176.6 M), html-to-docx (0.41 M); 5 routes | `isolate-host.md` "`structuredClone`, web streams, …" ❌; "Child processes, worker threads" ❌ (`markAsUncloneable`) | `distribution/isolate-guest-structured-clone` (filed now: no owner) |
 | K | `crypto.subtle` | 1, behind C: jose (261.5 M) — every JWT/JWS sign or verify | `isolate-host.md` "`structuredClone`, … `crypto.subtle`" ❌ | `distribution/isolate-guest-crypto-subtle` (consumer added) |
 | F | `fs.promises.open` read `undefined` — fixed by PR #728, re-run: image-size both routes = Node | 0 (first run: image-size, 40.3 M) | `fs.md` "`fs.promises.open` / `FileHandle`" ⚠️ | done (`runtime-js/fs-promises-filehandle`, PR #728) |
-| S-a | ESM import-binding rewriter: a `var` in a nested block does not shadow an import (silent class; loud form here) | 1: @react-pdf/renderer (10.8 M), 2 routes | none (`modules.md` §Known limitations claimed it handled: corrected) | `runtime-js/esm-import-binding-scope` (filed now; table: 47 forms, 23 silent, 1 loud) |
+| S-a | ESM import-binding rewriter: a `var` in a nested block does not shadow an import (silent class; loud form here) — fixed on branch `t3/esm-import-binding-as-node`, re-run: @react-pdf/renderer both routes = Node | 0 (first run: @react-pdf/renderer, 10.8 M, 2 routes) | `modules.md` §Known limitations (corrected) | done (scope model + generated corpus, parity `modules/esm-import-binding-corpus-*`) |
 | B | `require('buffer').constants` reads `undefined` | 1: jimp (4.6 M) — every PNG read; beyond this probe tar@8 (132.2 M, not run here) `extractSync` of a gzip (owner item) | `buffer.md` "`Buffer.poolSize`, `Buffer.constants`" ⚠️ (notes: `constants` is `undefined`, tar@8 `extractSync`) | `runtime-js/buffer-pending-statics` (consumer added) |
 | W | `worker_threads.Worker` | 0 packages whole: fflate's callback API (its sync API = Node) | `isolate-host.md` "Child processes, worker threads" ❌ | `distribution/isolate-guest-worker-threads` (filed now: no owner) |
 | R | end state not captured at the probe's `memoryLimitMb` (258) | 0: echarts as `.mjs` (`= Node` at 512; CommonJS 148) | `isolate-host.md` "End state over `maxFsBytes`, too large to capture, …" ⚠️ | consumer setting (`memoryLimitMb`) |
@@ -199,8 +202,8 @@ Repros (Node → guest):
   `… if (c) { var n = 1; } return n; } console.log(l(0));` → `undefined` → the namespace object,
   exit 0. Site: `@react-pdf/reconciler/lib/reconciler-23.js` (the shape of rollup's
   `getAugmentedNamespace`, `else n={}` with `import * as n from "scheduler"`). Sibling found by the
-  same table: a write to an import binding does not throw
-  (`runtime-js/esm-import-binding-write-no-throw`, 16 forms, 12 silent).
+  same table: a write to an import binding does not throw (16 forms, 12 silent; fixed with S-a,
+  every write now Node's `TypeError`).
 - **B** `const b = require('node:buffer'); console.log(typeof b.constants, b.constants && b.constants.MAX_LENGTH)`
   → `object 9007199254740991` → `undefined undefined`; `import { constants } from 'node:buffer'` →
   link `SyntaxError: The requested module 'node:buffer' does not provide an export named
@@ -211,8 +214,8 @@ Repros (Node → guest):
   `lib/node.cjs:48`.
 
 Ranking for what to build next, by packages a fix makes run as in Node: C (3; past it jsdom's and
-html-to-docx's reduced programs run as in Node) > K (jose, only after C) > S-a, B (one
-package each; both silent in their general form: B reads `undefined` where Node has the export, no
+html-to-docx's reduced programs run as in Node) > K (jose, only after C) > B (one
+package; silent in its general form: it reads `undefined` where Node has the export, no
 `NotImplementedError`, so a program that tests for it takes another path, exit 0) > W (an API of a
 package whose other API works) > R (a setting). `crypto.subtle`: of the packages a document
 generator takes here, only jose needs it (JWT/JWS), and only behind structured clone.
@@ -231,8 +234,9 @@ generator takes here, only jose needs it (JWT/JWS), and only behind structured c
 
 ## Not verified
 
-- Browser hosts (S-a and the S-b sibling: same runtime-js loader by source, not run); visual
+- Browser hosts for the @react-pdf routes (the import-binding corpus sample runs there:
+  `node-file-parity` rows `esm-import-binding-corpus-sample*`); visual
   rendering of the outputs (bytes, parts and readers compared).
-- @react-pdf/renderer past S-a; jose past K.
+- jose past K.
 - Minimum `memoryLimitMb` of `echarts-esm` (fits 512, not 258; not bisected).
 - The diagnostic routes are not runs of the packages as their users would write them.

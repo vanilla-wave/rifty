@@ -32,6 +32,18 @@ keeps the namespace receiver in call position even in strict code. The
 browser realm shares both. Compat ❌ `docs/public/compat/modules.md` row
 "ESM module code strict mode".
 
+More strict-only rows, probed 2026-12-09 beside PR `t3/esm-import-binding-as-node`
+(temporary parity case, Node v24.16.0; excluded from its import-binding corpus):
+
+```
+- n.x = 5 (import * as n)          → TypeError: Cannot assign to read only property 'x' of object '[object Module]'
++                                  → silent, n.x stays 1
+- function f(a){arguments[0]=2;return a} f(1) → 1
++                                             → 2 (mapped arguments)
+- (function g(){ g = 1; return typeof g })()  → TypeError: Assignment to constant variable.
++                                             → 'function' (write ignored)
+```
+
 ## Next
 
 Owner runtime-js; trigger: a package whose ESM path branches on `this` or

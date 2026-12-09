@@ -1,6 +1,6 @@
 /**
- * Generated corpus: what an imported name means in an ES module (backlog
- * `runtime-js/esm-import-binding-scope`, `-write-no-throw`, `-asi`). No expectation is written
+ * Generated corpus: what an imported name means in an ES module (scope, writes, ASI; ADR-0009
+ * Correction 2026-12-09). No expectation is written
  * here: every carrier runs the same files in live Node and in rifty and compares the lines.
  *
  * Families (each a full product of its axes; combinations JavaScript rejects are not generated):
@@ -624,7 +624,7 @@ export const err = (id, e, named) => {
   rows.push(id + ' !' + m);
 };
 // The binding name in V8's message: Node's is the importer's local name, rifty's comes from the
-// rewrite (backlog runtime-js/esm-import-binding-message-names).
+// rewrite (backlog runtime-js/esm-import-binding-message-names; TDZ: runtime-js/esm-module-job-graph-parity).
 export const errNamed = (id, e) => err(id, e, true);
 export const wait = (id, p) => { pending.push(p.then(() => {}, (e) => err(id, e))); };
 export async function report() {

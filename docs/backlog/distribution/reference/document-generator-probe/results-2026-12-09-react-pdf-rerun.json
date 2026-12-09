@@ -1,0 +1,577 @@
+{
+  "versions": {
+    "@react-pdf/renderer": "4.9.2",
+    "nanoid": "6.0.2"
+  },
+  "measures": {
+    "emptySandboxNoopExecMedianMs": 57,
+    "rootNodeModules": "42"
+  },
+  "states": [
+    {
+      "state": 0,
+      "packages": 57,
+      "files": 1394,
+      "bytes": 22506758,
+      "skippedLinks": 0,
+      "budget": 24740864,
+      "snapshotBytes": 22749407,
+      "snapshotGzipBytes": 5151487,
+      "snapshotMs": 40,
+      "maxFsBytes": 58720256,
+      "memoryLimitMb": 176,
+      "createMs": 68,
+      "noopExecMs": 542,
+      "minMemoryLimitMbNoop": 55
+    },
+    {
+      "state": 1,
+      "packages": 1,
+      "files": 23,
+      "bytes": 29809,
+      "skippedLinks": 0,
+      "budget": 62464,
+      "snapshotBytes": 33273,
+      "snapshotGzipBytes": 18420,
+      "snapshotMs": 0,
+      "maxFsBytes": 34603008,
+      "memoryLimitMb": 130,
+      "createMs": 1,
+      "noopExecMs": 320,
+      "minMemoryLimitMbNoop": 15
+    }
+  ],
+  "results": [
+    {
+      "lib": "react-pdf",
+      "file": "react-pdf.cjs",
+      "pkg": "@react-pdf/renderer react",
+      "version": "4.9.2",
+      "ext": "pdf",
+      "state": 0,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.pdf",
+          "bytes": [
+            9867,
+            9867
+          ],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 290,
+        "maxRssMb": 104,
+        "stdout": "wrote out/react-pdf/probe.pdf\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "pdf",
+          "pages": 2,
+          "encrypted": false
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs (import())": [
+              "(generator)"
+            ],
+            "buffer (import())": [
+              "(generator)"
+            ],
+            "zlib (import())": [
+              "(generator)"
+            ],
+            "module (import())": [
+              "(generator)"
+            ],
+            "stream (import())": [
+              "(generator)"
+            ],
+            "url (import())": [
+              "(generator)"
+            ],
+            "path (import())": [
+              "(generator)"
+            ]
+          },
+          "globals": {
+            "queueMicrotask": [
+              "react/cjs/react.development.js:824:9",
+              "react/cjs/react.development.js:1330:5",
+              "react/index.js:6:20"
+            ],
+            "URL": [
+              "unicode-properties/binaryTrie.node.js:4:27",
+              "unicode-properties/index.js:5:30"
+            ],
+            "TextEncoder": [
+              "restructure/src/EncodeStream.js:3:21"
+            ],
+            "TextDecoder": [
+              "fontkit/dist/node/chunks/utils-geqkccKP.js:20:22"
+            ],
+            "performance": [
+              "scheduler/cjs/scheduler.development.js:180:5",
+              "scheduler/cjs/scheduler.development.js:364:5",
+              "scheduler/index.js:6:20"
+            ],
+            "setImmediate": [
+              "scheduler/cjs/scheduler.development.js:207:9",
+              "scheduler/cjs/scheduler.development.js:364:5",
+              "scheduler/index.js:6:20"
+            ],
+            "AbortController": [
+              "@react-pdf/reconciler/lib/reconciler-33.js:10:255890",
+              "@react-pdf/reconciler/lib/reconciler-33.js:19:1068",
+              "@react-pdf/renderer/lib/react-pdf.js:160:7",
+              "@react-pdf/renderer/lib/react-pdf.js:198:26",
+              "@react-pdf/renderer/lib/react-pdf.js:364:20",
+              "@react-pdf/renderer/lib/react-pdf.js:375:24"
+            ],
+            "document (absent in Node too)": [
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:10:150",
+              "yoga-layout/dist/src/load.js:14:29",
+              "@react-pdf/layout/lib/index.js:603:49",
+              "@react-pdf/layout/lib/index.js:611:24",
+              "@react-pdf/fns/lib/index.js:29:30",
+              "@react-pdf/renderer/lib/react-pdf.js:255:26",
+              "@react-pdf/renderer/lib/react-pdf.js:299:15",
+              "@react-pdf/renderer/lib/react-pdf.js:365:33",
+              "@react-pdf/renderer/lib/react-pdf.js:375:24"
+            ],
+            "atob": [
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:44:8",
+              "yoga-layout/dist/src/load.js:14:29",
+              "@react-pdf/layout/lib/index.js:603:49",
+              "@react-pdf/layout/lib/index.js:611:24",
+              "@react-pdf/fns/lib/index.js:29:30",
+              "@react-pdf/renderer/lib/react-pdf.js:255:26",
+              "@react-pdf/renderer/lib/react-pdf.js:299:15",
+              "@react-pdf/renderer/lib/react-pdf.js:365:33",
+              "@react-pdf/renderer/lib/react-pdf.js:375:24"
+            ],
+            "fetch": [
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:15:15",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:63:264",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:64:185",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:64:411",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:64:434",
+              "yoga-layout/dist/src/load.js:14:29",
+              "@react-pdf/layout/lib/index.js:603:49",
+              "@react-pdf/layout/lib/index.js:611:24",
+              "@react-pdf/fns/lib/index.js:29:30",
+              "@react-pdf/renderer/lib/react-pdf.js:255:26",
+              "@react-pdf/renderer/lib/react-pdf.js:299:15",
+              "@react-pdf/renderer/lib/react-pdf.js:365:33",
+              "@react-pdf/renderer/lib/react-pdf.js:375:24"
+            ],
+            "ReadableStream": [
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:15:98",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:63:264",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:64:185",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:64:411",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:64:434",
+              "yoga-layout/dist/src/load.js:14:29",
+              "@react-pdf/layout/lib/index.js:603:49",
+              "@react-pdf/layout/lib/index.js:611:24",
+              "@react-pdf/fns/lib/index.js:29:30",
+              "@react-pdf/renderer/lib/react-pdf.js:255:26",
+              "@react-pdf/renderer/lib/react-pdf.js:299:15",
+              "@react-pdf/renderer/lib/react-pdf.js:365:33",
+              "@react-pdf/renderer/lib/react-pdf.js:375:24"
+            ],
+            "WeakRef": [
+              "(generator)"
+            ],
+            "FinalizationRegistry": [
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:19:264",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:19:216",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:42:469",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:33:169",
+              "@react-pdf/layout/lib/index.js:604:36",
+              "@react-pdf/layout/lib/index.js:611:18",
+              "@react-pdf/fns/lib/index.js:29:18",
+              "@react-pdf/renderer/lib/react-pdf.js:255:20",
+              "@react-pdf/renderer/lib/react-pdf.js:299:9",
+              "@react-pdf/renderer/lib/react-pdf.js:365:18",
+              "@react-pdf/renderer/lib/react-pdf.js:375:18"
+            ],
+            "Blob": [
+              "@react-pdf/image/lib/index.js:147:5",
+              "@react-pdf/image/lib/index.js:285:9",
+              "@react-pdf/image/lib/index.js:293:22",
+              "@react-pdf/layout/lib/index.js:915:28",
+              "@react-pdf/layout/lib/index.js:992:5",
+              "@react-pdf/fns/lib/index.js:29:18",
+              "@react-pdf/renderer/lib/react-pdf.js:255:20",
+              "@react-pdf/renderer/lib/react-pdf.js:299:9",
+              "@react-pdf/renderer/lib/react-pdf.js:365:18",
+              "@react-pdf/renderer/lib/react-pdf.js:375:18"
+            ]
+          },
+          "textDecoderLabels": [
+            "ascii",
+            "utf-8"
+          ]
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/react-pdf/probe.pdf\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 176,
+        "execMs": 2082,
+        "outBytes": 9867,
+        "verdict": {
+          "ok": true,
+          "type": "pdf",
+          "pages": 2,
+          "encrypted": false
+        },
+        "minMemoryLimitMb": 152
+      }
+    },
+    {
+      "lib": "react-pdf-esm",
+      "file": "react-pdf-esm.mjs",
+      "pkg": "@react-pdf/renderer react",
+      "version": "4.9.2",
+      "ext": "pdf",
+      "state": 0,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.pdf",
+          "bytes": [
+            1534,
+            1534
+          ],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 230,
+        "maxRssMb": 100,
+        "stdout": "wrote out/react-pdf-esm/probe.pdf true\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "pdf",
+          "pages": 1,
+          "encrypted": false
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs (import())": [
+              "(generator)"
+            ],
+            "buffer (import())": [
+              "(generator)"
+            ],
+            "zlib (import())": [
+              "(generator)"
+            ],
+            "module (import())": [
+              "(generator)"
+            ],
+            "stream (import())": [
+              "(generator)"
+            ],
+            "url (import())": [
+              "(generator)"
+            ],
+            "path (import())": [
+              "(generator)"
+            ]
+          },
+          "globals": {
+            "URL": [
+              "unicode-properties/binaryTrie.node.js:4:27",
+              "unicode-properties/index.js:5:30"
+            ],
+            "TextEncoder": [
+              "restructure/src/EncodeStream.js:3:21"
+            ],
+            "TextDecoder": [
+              "fontkit/dist/node/chunks/utils-geqkccKP.js:20:22"
+            ],
+            "queueMicrotask": [
+              "react/cjs/react.development.js:824:9",
+              "react/cjs/react.development.js:1330:5",
+              "react/index.js:6:20"
+            ],
+            "performance": [
+              "scheduler/cjs/scheduler.development.js:180:5",
+              "scheduler/cjs/scheduler.development.js:364:5",
+              "scheduler/index.js:6:20"
+            ],
+            "setImmediate": [
+              "scheduler/cjs/scheduler.development.js:207:9",
+              "scheduler/cjs/scheduler.development.js:364:5",
+              "scheduler/index.js:6:20"
+            ],
+            "AbortController": [
+              "@react-pdf/reconciler/lib/reconciler-33.js:10:255890",
+              "@react-pdf/reconciler/lib/reconciler-33.js:19:1068",
+              "@react-pdf/renderer/lib/react-pdf.js:160:7",
+              "@react-pdf/renderer/lib/react-pdf.js:198:26",
+              "@react-pdf/renderer/lib/react-pdf.js:364:20",
+              "@react-pdf/renderer/lib/react-pdf.js:391:35"
+            ],
+            "document (absent in Node too)": [
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:10:150",
+              "yoga-layout/dist/src/load.js:14:29",
+              "@react-pdf/layout/lib/index.js:603:49",
+              "@react-pdf/layout/lib/index.js:611:24",
+              "@react-pdf/fns/lib/index.js:29:30",
+              "@react-pdf/renderer/lib/react-pdf.js:255:26",
+              "@react-pdf/renderer/lib/react-pdf.js:299:15",
+              "@react-pdf/renderer/lib/react-pdf.js:365:33",
+              "@react-pdf/renderer/lib/react-pdf.js:391:35"
+            ],
+            "atob": [
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:44:8",
+              "yoga-layout/dist/src/load.js:14:29",
+              "@react-pdf/layout/lib/index.js:603:49",
+              "@react-pdf/layout/lib/index.js:611:24",
+              "@react-pdf/fns/lib/index.js:29:30",
+              "@react-pdf/renderer/lib/react-pdf.js:255:26",
+              "@react-pdf/renderer/lib/react-pdf.js:299:15",
+              "@react-pdf/renderer/lib/react-pdf.js:365:33",
+              "@react-pdf/renderer/lib/react-pdf.js:391:35"
+            ],
+            "fetch": [
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:15:15",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:63:264",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:64:185",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:64:411",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:64:434",
+              "yoga-layout/dist/src/load.js:14:29",
+              "@react-pdf/layout/lib/index.js:603:49",
+              "@react-pdf/layout/lib/index.js:611:24",
+              "@react-pdf/fns/lib/index.js:29:30",
+              "@react-pdf/renderer/lib/react-pdf.js:255:26",
+              "@react-pdf/renderer/lib/react-pdf.js:299:15",
+              "@react-pdf/renderer/lib/react-pdf.js:365:33",
+              "@react-pdf/renderer/lib/react-pdf.js:391:35"
+            ],
+            "ReadableStream": [
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:15:98",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:63:264",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:64:185",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:64:411",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:64:434",
+              "yoga-layout/dist/src/load.js:14:29",
+              "@react-pdf/layout/lib/index.js:603:49",
+              "@react-pdf/layout/lib/index.js:611:24",
+              "@react-pdf/fns/lib/index.js:29:30",
+              "@react-pdf/renderer/lib/react-pdf.js:255:26",
+              "@react-pdf/renderer/lib/react-pdf.js:299:15",
+              "@react-pdf/renderer/lib/react-pdf.js:365:33",
+              "@react-pdf/renderer/lib/react-pdf.js:391:35"
+            ],
+            "WeakRef": [
+              "(generator)"
+            ],
+            "FinalizationRegistry": [
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:19:264",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:19:216",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:42:469",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:33:169",
+              "@react-pdf/layout/lib/index.js:604:36",
+              "@react-pdf/layout/lib/index.js:611:18",
+              "@react-pdf/fns/lib/index.js:29:18",
+              "@react-pdf/renderer/lib/react-pdf.js:255:20",
+              "@react-pdf/renderer/lib/react-pdf.js:299:9",
+              "@react-pdf/renderer/lib/react-pdf.js:365:18"
+            ]
+          },
+          "textDecoderLabels": [
+            "ascii",
+            "utf-8"
+          ]
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/react-pdf-esm/probe.pdf true\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 176,
+        "execMs": 1955,
+        "outBytes": 1534,
+        "verdict": {
+          "ok": true,
+          "type": "pdf",
+          "pages": 1,
+          "encrypted": false
+        },
+        "minMemoryLimitMb": 149
+      }
+    },
+    {
+      "lib": "nanoid",
+      "file": "nanoid.cjs",
+      "pkg": "nanoid",
+      "version": "6.0.2",
+      "ext": "json",
+      "state": 1,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.json",
+          "bytes": [
+            239,
+            239
+          ],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 30,
+        "maxRssMb": 49,
+        "stdout": "wrote out/nanoid/probe.json 1000 true true 5\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 239
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs": [
+              "(generator)"
+            ]
+          },
+          "globals": {
+            "crypto": [
+              "nanoid/index.js:11:5",
+              "nanoid/index.js:97:9"
+            ]
+          },
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/nanoid/probe.json 1000 true true 5\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 130,
+        "execMs": 106,
+        "outBytes": 239,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 239
+        },
+        "minMemoryLimitMb": 15
+      }
+    },
+    {
+      "lib": "nanoid-esm",
+      "file": "nanoid-esm.mjs",
+      "pkg": "nanoid",
+      "version": "6.0.2",
+      "ext": "json",
+      "state": 1,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.json",
+          "bytes": [
+            28,
+            28
+          ],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 30,
+        "maxRssMb": 49,
+        "stdout": "wrote out/nanoid-esm/probe.json true\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 28
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs (import())": [
+              "(generator)"
+            ]
+          },
+          "globals": {
+            "crypto": [
+              "nanoid/index.js:11:5",
+              "nanoid/index.js:97:9"
+            ]
+          },
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/nanoid-esm/probe.json true\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 130,
+        "execMs": 101,
+        "outBytes": 28,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 28
+        },
+        "minMemoryLimitMb": 15
+      }
+    }
+  ]
+}

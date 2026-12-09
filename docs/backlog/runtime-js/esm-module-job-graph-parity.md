@@ -36,7 +36,9 @@ Residuals:
    `contains conflicting star exports for name 'x'`; re-export-only cycle →
    `Detected cycle while resolving name 'x' in './b.mjs'` (rifty returns
    `null` at `:100`). TDZ `ReferenceError` names the export key
-   (`esm-job-state.ts:283`) where Node names the importer's local binding.
+   (`esm-job-state.ts:283`) or, for a source ES module, the exporter's local
+   (`export { loc as t }` → `'loc'`, 2026-12-09) where Node names the
+   importer's local binding.
 3. Nested star ambiguity: V8 resolves `export * from './amb.mjs'` +
    `export * from './x3.mjs'` order-dependently (namespace `{x:3}`, named
    import throws naming `./amb.mjs`); rifty follows the spec

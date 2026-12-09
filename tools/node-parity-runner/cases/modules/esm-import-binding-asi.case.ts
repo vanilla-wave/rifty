@@ -2,9 +2,8 @@ import type { ParityCase } from '../../src/types.ts';
 
 /**
  * An imported binding that starts a statement after a line without `;` (ASI): the loader's
- * `(ns().name)` rewrite must not continue the previous line as a call (nanoid 5's shape, backlog
- * `runtime-js/esm-import-binding-asi`). In a statement list (module, block, `case`, static block)
- * and as a lone `if`/`else`/loop body, where a `;` would end that body.
+ * `(ns().name)` rewrite must not continue the previous line as a call (nanoid 5's shape). In a
+ * statement list (module, block, `case`, static block) and as a lone `if`/`else`/loop body, where a `;` would end that body.
  */
 const c: ParityCase = {
   kind: 'esm',

@@ -62,7 +62,7 @@ Hand-maintained (the `pnpm compat:generate` data-driven sink isn't wired yet —
 | ESM stack positions | ⚠️ | Untransformed `.mjs`/`.js` ESM frames are shifted by the loader rewrite (measured +5 lines nested, +7 top-level with the column changed; the offset depends on module shape — a lone top-level `throw` is +5, column kept), name the bare module path instead of Node's `file://` URL, and top-level frames read `eval`. Tracked in `backlog/runtime-js/esm-stack-positions` |
 | CJS wrapper `arguments` | ✅ | Node's five `(exports, require, module, __filename, __dirname)`; rifty's loader helpers are closed over, not arguments. Parity `node-file-parity` row `entry-facts` |
 | Module code's own `//# sourceURL=` | ⚠️ | The loader appends its own `sourceURL` after module code, so a module's own comment does not name its frames (Node: the own name; measured for CJS). Host-realm `vm` scripts honour it (ADR-0450). Tracked in `backlog/runtime-js/loader-guest-source-url-override` |
-| ESM cycles (mutating exports visible) | ⚠️ | Live mutating exports, evaluation order and one-time bodies match Node; a TDZ read throws `ReferenceError` naming the export key (Node: the importer's local name). A throw from a cycle's root is not shared with an already-evaluated cycle member: Node rejects a later import of that member with the same error, rifty returns its namespace. Tracked in `backlog/runtime-js/esm-module-job-graph-parity` |
+| ESM cycles (mutating exports visible) | ⚠️ | Live mutating exports, evaluation order and one-time bodies match Node; a TDZ read throws `ReferenceError` naming the export key or the exporter's local (Node: the importer's local name). A throw from a cycle's root is not shared with an already-evaluated cycle member: Node rejects a later import of that member with the same error, rifty returns its namespace. Tracked in `backlog/runtime-js/esm-module-job-graph-parity` |
 | CJS → ESM outer + namespace identity | ✅ | `default` and `module.exports` are the exact CJS outer; one namespace per loaded record; rifty coherent invalidation replaces record + namespace together. Parity: `modules/cjs-esm-namespace`, `modules/cjs-cycle-import-of-inflight` |
 | CJS → ESM named exports + reflection | ⚠️ | Names and ordinary recursive re-exports come from pinned static analysis, computed runtime keys stay absent, values snapshot into one stable namespace, and missing named edges fail before module effects. An ESM target behind `module.exports = require(...)` stays a loud gap; property descriptors remain ordinary null-prototype object descriptors rather than Module Namespace exotic descriptors. Tracked in `backlog/runtime-js/cjs-esm-static-named-exports` |
 | CJS ↔ ESM interop (`require(ESM)`) | ⚠️ | Node 24 synchronous plain-JS graphs: shared live namespace, cached default/`__esModule` facade, `"module.exports"` override, transitive-TLA preflight (`ERR_REQUIRE_ASYNC_MODULE`), live ESM cycles, direct cross-format cycle errors with ordinary CJS partial back-edges preserved, and import-race errors (ADR-0348). Explicit `.mjs`, `"type":"module"` `.js`, and syntax-detected `.js` are eligible; extension/index fallback stays CJS-only as above. Async-transformed TS/TSX/JSX, Node CLI opt-out/trace flags, and public `require.cache` are outside this claim and stay loud/separately tracked. `process.features.require_module === true` on every host (the isolate guest too since 2026-12-07; no `--no-require-module` mode). The returned object's printed shape is not Node's namespace (row "ES module resolution and shapes Node differs on"). |
@@ -79,17 +79,23 @@ Hand-maintained (the `pnpm compat:generate` data-driven sink isn't wired yet —
 
 ## Known limitations (M2)
 
-- Identifier rewriter for live bindings is AST-based (acorn + scope-tracking walker — ADR 0009).
-  Same-name local shadowing of an imported binding follows JavaScript for parameters,
-  `let`/`const`/class/function declarations, `catch` parameters, labels, a `switch`-case `var` and
-  a function-level `var`; not for a `var` declared inside a nested block (an `if` branch, loop body
-  or head, `for (var … in|of)`, a `try`/`catch`/`finally` block, `var` destructuring in a block) of
-  a function, arrow, method, class field or static block, nor for a default parameter reading a
-  later one: there the import is read (silent), and a write goes to the import — ignored for a named
-  import, `ReferenceError` for a namespace import (2026-12-09: 47 forms, 23 silent, 1 loud;
-  @react-pdf/renderer 4.9.2 stops at load; `backlog/runtime-js/esm-import-binding-scope`). A write
-  to an import binding does not throw (Node: `TypeError`; 16 forms, 12 silent;
-  `backlog/runtime-js/esm-import-binding-write-no-throw`).
+- Identifier rewriter for live bindings is AST-based (acorn + one scope model — ADR 0009,
+  Correction 2026-12-09). Since 2026-12-09 an imported name in an ES module (`.mjs` entry, imported
+  module, `require(esm)`) means what it means in Node v24.16.0: local bindings shadow it by
+  ECMA-262 scope rules (parameters, `var` in any nested block, `let`/`const`/class/function, `catch`,
+  class and function-expression names, static blocks); every write form (`=`, compound, update,
+  logical, destructuring, `for … in|of` target) throws Node's `TypeError: Assignment to constant
+  variable.` after the right-hand side, also on a namespace import and in TDZ (`=` `TypeError`,
+  others `ReferenceError` as Node); an import starting a line after a line without `;` stays its own
+  statement. Generated corpus (102 572 rows over 4 import kinds, every value from live Node): parity
+  `modules/esm-import-binding-corpus-{mjs,require}`, isolate `esm-files.test.ts` (16 slices),
+  browser hosts `node-file-parity` rows `esm-import-binding-corpus-sample*` (a sample covering
+  every axis value). Not Node's: a V8 message naming an import (`x()` of a non-function) names the
+  rewrite (`__m0(...).x is not a function`; Node `x is not a function`;
+  `backlog/runtime-js/esm-import-binding-message-names`); a direct `eval` in an ES module does not
+  see imports (`ReferenceError: x is not defined`;
+  `backlog/runtime-js/esm-direct-eval-import-bindings`); strict-only rows (`n.x = 5`, mapped
+  `arguments`, a function expression's own-name write) follow the "ESM module code strict mode" row.
 - Function-constructor `import()` routing is loader-scoped (ADR-0171 and its
   §Corrections 2026-12-07): every CJS/ESM module of a realm sees one `Function` value
   (`===`, `instanceof`, Map keys across modules as in Node; parity
