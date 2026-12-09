@@ -1,5 +1,6 @@
 import type { ParityCase } from '../../src/types.ts';
-import { CORPUS, corpusFiles } from './esm-import-binding-corpus.ts';
+import { corpusFiles } from './esm-import-binding-corpus-files.ts';
+import { CORPUS } from './esm-import-binding-corpus.ts';
 
 /** The import-binding corpus (`esm-import-binding-corpus.ts`) from a `.mjs` entry: its own chunk, the rest by `import()`. */
 const { files, mjsEntry } = corpusFiles(CORPUS);

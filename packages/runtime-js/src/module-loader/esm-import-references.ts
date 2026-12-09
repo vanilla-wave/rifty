@@ -625,7 +625,11 @@ function walkTarget(target: Pattern, write: AnyNode, ctx: Ctx): void {
       return;
     case 'AssignmentPattern':
       walkTarget(target.left, write, ctx);
-      walkNamed(target.right as unknown as AnyNode, namedTarget(target.left as AnyNode, ctx), ctx);
+      walkNamed(
+        target.right as unknown as AnyNode,
+        namedTarget(target.left as unknown as AnyNode, ctx),
+        ctx,
+      );
       return;
     default:
       // MemberExpression.

@@ -5,10 +5,8 @@
  * 2026-12-09).
  */
 
-import {
-  CORPUS,
-  corpusFiles,
-} from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-corpus.ts';
+import { corpusFiles } from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-corpus-files.ts';
+import { CORPUS } from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-corpus.ts';
 import {
   MODULE_REGISTER_FILES,
   URL_INSTANCE_FILES,

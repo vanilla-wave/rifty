@@ -55,10 +55,10 @@ import writeSharedArrayBufferOwnershipCase from '../../../tools/node-parity-runn
 import writeViewBytesIntrinsicsCase from '../../../tools/node-parity-runner/cases/fs/write-view-bytes-intrinsics.case.ts';
 import importBindingAsiCase from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-asi.case.ts';
 import {
-  CORPUS as IMPORT_BINDING_CORPUS,
   axisCover,
   corpusFiles,
-} from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-corpus.ts';
+} from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-corpus-files.ts';
+import { CORPUS as IMPORT_BINDING_CORPUS } from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-corpus.ts';
 import thenExportCase from '../../../tools/node-parity-runner/cases/modules/esm-then-export.case.ts';
 import functionIdentityCjsCase from '../../../tools/node-parity-runner/cases/modules/function-identity-across-modules-cjs.case.ts';
 import functionIdentityEsmCase from '../../../tools/node-parity-runner/cases/modules/function-identity-across-modules-esm.case.ts';
