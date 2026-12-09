@@ -7,7 +7,10 @@
  */
 
 const KEY = Symbol.for('rifty.io.untransferable.v1');
+// Load-time intrinsics: a new slab is marked from guest calls, after guest code may replace them.
 const apply = Reflect.apply;
+const defineProperty = Object.defineProperty;
+const WeakSetCtor = WeakSet;
 const weakAdd = WeakSet.prototype.add;
 const weakHas = WeakSet.prototype.has;
 
@@ -15,8 +18,8 @@ function realmSet(): WeakSet<object> {
   const realm = globalThis as typeof globalThis & { [KEY]?: WeakSet<object> };
   const existing = realm[KEY];
   if (existing !== undefined) return existing;
-  const set = new WeakSet<object>();
-  Object.defineProperty(realm, KEY, { value: set });
+  const set = new WeakSetCtor<object>();
+  defineProperty(realm, KEY, { value: set });
   return set;
 }
 

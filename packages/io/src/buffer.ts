@@ -273,7 +273,10 @@ function fromStringFast(value: string, enc: CanonicalEncoding): Buffer {
   const pool = reserve(length);
   const bytes = encode(value, enc);
   const actual = Math.min(bytes.length, length);
-  reflectApply(typedArraySet, allocBuffer, [bytes.subarray(0, actual), poolOffset]);
+  reflectApply(typedArraySet, allocBuffer, [
+    reflectApply(typedArraySubarray, bytes, [0, actual]),
+    poolOffset,
+  ]);
   const b = new FastBuffer(pool, poolOffset, actual);
   poolOffset += actual;
   alignPool();
@@ -285,7 +288,7 @@ function createFromString(value: string, enc: CanonicalEncoding, length: number)
   const buf = Buffer.allocUnsafeSlow(length);
   const bytes = encode(value, enc);
   const actual = Math.min(bytes.length, length);
-  reflectApply(typedArraySet, buf, [bytes.subarray(0, actual)]);
+  reflectApply(typedArraySet, buf, [reflectApply(typedArraySubarray, bytes, [0, actual])]);
   return actual < length ? new FastBuffer(buf.buffer as ArrayBuffer, 0, actual) : buf;
 }
 
