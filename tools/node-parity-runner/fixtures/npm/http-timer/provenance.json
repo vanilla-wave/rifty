@@ -1,0 +1,22 @@
+{
+  "node": "v24.16.0",
+  "npm": "11.21.3",
+  "packages": [
+    {
+      "name": "@szmarczak/http-timer",
+      "version": "4.0.6",
+      "file": "http-timer-4.0.6",
+      "tarball": "https://registry.npmjs.org/@szmarczak/http-timer/-/http-timer-4.0.6.tgz",
+      "integrity": "sha512-4BAffykYOgO+5nzBWYwE3W90sBgLJoUPRWWcL8wlyiM8IB8ipJz3UMJ9KXQd1RKQXpKp8Tutn80HZtWsu2u76w==",
+      "bytes": 3951
+    },
+    {
+      "name": "defer-to-connect",
+      "version": "2.0.1",
+      "file": "defer-to-connect-2.0.1",
+      "tarball": "https://registry.npmjs.org/defer-to-connect/-/defer-to-connect-2.0.1.tgz",
+      "integrity": "sha512-4tvttepXG1VaYGrRibk5EwJd1t4udunSOVMdLSAL6mId1ix438oPwPZMALY41FCijukO1L0twNcGsdzS7dHgDg==",
+      "bytes": 2428
+    }
+  ]
+}

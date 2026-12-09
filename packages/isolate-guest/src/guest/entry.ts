@@ -32,6 +32,7 @@ import {
 } from '@riftydev/runtime-js/builtins/timers';
 import {
   beginNodeProcessNaturalExit,
+  bindNodeAborted,
   describeReceived,
   fatalReportText,
   fatalStatusAfterReport,
@@ -537,6 +538,10 @@ function setUp(): void {
   // `internal/webidl` as `Blob`, as in Node.
   const events = createEventClasses(webidl);
   bindEventClasses(events);
+  // Node's `util.aborted` (`internal/abort_controller`), over these classes.
+  bindNodeAborted(
+    events.abortController.aborted as (signal: unknown, resource: unknown) => Promise<unknown>,
+  );
   // The runtime's own abort listeners (`events.addAbortListener`) resist stopPropagation, as Node's.
   bindNodeEventTargetSymbols({
     kResistStopPropagation: events.eventTarget.kResistStopPropagation as symbol,
