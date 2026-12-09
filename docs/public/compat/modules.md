@@ -90,9 +90,9 @@ Hand-maintained (the `pnpm compat:generate` data-driven sink isn't wired yet —
   statement. Generated corpus (102 572 rows over 4 import kinds, every value from live Node): parity
   `modules/esm-import-binding-corpus-{mjs,require}`, isolate `esm-files.test.ts` (16 slices),
   browser hosts `node-file-parity` rows `esm-import-binding-corpus-sample*` (a sample covering
-  every axis value). Not Node's: a V8 message naming an import (`x()` of a non-function) names the
+  every axis value). Not Node's: ⚠️ a V8 message naming an import (`x()` of a non-function) names the
   rewrite (`__m0(...).x is not a function`; Node `x is not a function`;
-  `backlog/runtime-js/esm-import-binding-message-names`); a direct `eval` in an ES module does not
+  `backlog/runtime-js/esm-import-binding-message-names`); ❌ a direct `eval` in an ES module does not
   see imports (`ReferenceError: x is not defined`;
   `backlog/runtime-js/esm-direct-eval-import-bindings`); strict-only rows (`n.x = 5`, mapped
   `arguments`, a function expression's own-name write) follow the "ESM module code strict mode" row.

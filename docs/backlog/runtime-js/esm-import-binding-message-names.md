@@ -5,7 +5,7 @@ title: V8 messages naming an imported binding show rifty's rewrite instead of th
 created: 2026-12-09
 why: calling, constructing or tagging a non-callable import reports `__m0(...).x is not a function` where Node reports `x is not a function`; same class, message text leaks the loader rewrite
 sources: [tools/node-parity-runner/cases/modules/esm-import-binding-corpus.ts, docs/public/compat/modules.md]
-code: [packages/runtime-js/src/module-loader/esm-import-references.ts, packages/runtime-js/src/module-loader/esm-ast.ts]
+code: [packages/runtime-js/src/module-loader/esm-import-references.ts, packages/runtime-js/src/module-loader/esm-declaration-plan.ts]
 ---
 
 ## Context
@@ -22,7 +22,7 @@ Found by the import-binding corpus (PR `t3/esm-import-binding-as-node`); probed
 ```
 
 Mechanism: an imported identifier is rewritten to `(__mN().name)`
-(`esm-ast.ts` `renderImportBinding`), and V8 prints the callee's source text.
+(`esm-declaration-plan.ts:220` `renderImportBinding`), and V8 prints the callee's source text.
 Every host (rewrite is shared). Class and throw point equal Node; only
 `e.message` (and stack header) differ. Corpus rows mask it via `errNamed`
 (contexts callee, optional call, tag, new, method call). The TDZ message of a

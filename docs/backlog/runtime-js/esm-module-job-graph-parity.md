@@ -7,7 +7,7 @@ why: an error thrown by a cycle's root leaves an already-evaluated cycle member 
 user_story: As a developer whose ESM package graph has a cycle that fails during evaluation, I want a later import of any cycle member to reject with the same error as in Node, but today rifty hands back the member's namespace as if the graph had loaded.
 blocked_by: []
 sources: [ADR-0348, PR-158-salvage-probe-2026-10-25]
-code: [packages/runtime-js/src/module-loader/esm-job-state.ts, packages/runtime-js/src/module-loader/esm-job-evaluation.ts, packages/runtime-js/src/module-loader/esm-job-linker.ts]
+code: [packages/runtime-js/src/module-loader/esm-job-state.ts, packages/runtime-js/src/module-loader/esm-job-evaluation.ts, packages/runtime-js/src/module-loader/esm-job-linker.ts, packages/runtime-js/src/module-loader/esm-declaration-plan.ts]
 ---
 
 ## Context
@@ -37,7 +37,8 @@ Residuals:
    `Detected cycle while resolving name 'x' in './b.mjs'` (rifty returns
    `null` at `:100`). TDZ `ReferenceError` names the export key
    (`esm-job-state.ts:283`) or, for a source ES module, the exporter's local
-   (`export { loc as t }` → `'loc'`, 2026-12-09) where Node names the
+   via its slot getter (`esm-declaration-plan.ts:195`; `export { loc as t }` →
+   `'loc'`, 2026-12-09) where Node names the
    importer's local binding.
 3. Nested star ambiguity: V8 resolves `export * from './amb.mjs'` +
    `export * from './x3.mjs'` order-dependently (namespace `{x:3}`, named
