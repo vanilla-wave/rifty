@@ -163,9 +163,10 @@ interface FileSnapshot {
   isDirectory: boolean;
 }
 
-function snapshotFile(p: string): FileSnapshot {
+/** A directory's entry is its own (a link not followed: inotify watches the directory, not the targets). */
+function snapshotFile(p: string, follow = true): FileSnapshot {
   try {
-    const s = syncMirror().statSync(p);
+    const s = follow ? syncMirror().statSync(p) : syncMirror().lstatSync(p);
     return {
       ...s,
       exists: true,
@@ -195,6 +196,11 @@ function snapshotChanged(a: FileSnapshot, b: FileSnapshot): boolean {
   );
 }
 
+/** A `change` for Node's `fs.watch`: a write (IN_MODIFY) or a chmod (IN_ATTRIB). */
+function contentOrModeChanged(a: FileSnapshot, b: FileSnapshot): boolean {
+  return a.mtime !== b.mtime || a.size !== b.size || a.mode !== b.mode;
+}
+
 /** Existence or kind change — Node's `fs.watch` reports these as 'rename'. */
 function kindChanged(a: FileSnapshot, b: FileSnapshot): boolean {
   return a.exists !== b.exists || a.isFile !== b.isFile || a.isDirectory !== b.isDirectory;
@@ -217,7 +223,7 @@ function snapshotDir(root: string, recursive: boolean): Map<string, FileSnapshot
     for (const { name, isDirectory } of entries) {
       const childAbs = joinPath(abs, name);
       const childRel = rel === '' ? name : `${rel}/${name}`;
-      out.set(childRel, snapshotFile(childAbs));
+      out.set(childRel, snapshotFile(childAbs, false));
       if (recursive && isDirectory) walk(childAbs, childRel);
     }
   };
@@ -304,7 +310,7 @@ export function watch(
           if (!old) continue;
           if (kindChanged(old, snap)) {
             watcher.emit('change', 'rename', name);
-          } else if (old.mtime !== snap.mtime || old.size !== snap.size) {
+          } else if (contentOrModeChanged(old, snap)) {
             watcher.emit('change', 'change', name);
           }
         }
@@ -321,7 +327,7 @@ export function watch(
         const next = snapshotFile(target);
         if (kindChanged(prev, next)) {
           watcher.emit('change', 'rename', filename);
-        } else if (next.exists && (prev.mtime !== next.mtime || prev.size !== next.size)) {
+        } else if (next.exists && contentOrModeChanged(prev, next)) {
           watcher.emit('change', 'change', filename);
         }
         prev = next;
