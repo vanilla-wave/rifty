@@ -305,6 +305,7 @@ export const STAGES = {
     'check:node-streams-drift',
     'check:node-events-drift',
     'check:node-primordials-drift',
+    'check:node-comparisons-drift',
     'check:primordials-only',
     'check:node-event-target-drift',
     'check:shadow-catalog-drift',

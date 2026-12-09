@@ -81,16 +81,16 @@ const UNIT_8B_PINS: Readonly<
       output: 'a\nb\nafter\n',
     },
     rifty: {
-      result: ['cb args=1 none', 'writableEnded=true', 'write cb undefined'],
+      result: ['cb args=2 none', 'writableEnded=true', 'write cb undefined'],
       output: 'a\nb\n',
     },
     owner:
-      'runtime-js/process-stdio-writable-end-surface (pipeline ends the file stdout; the write after it is dropped with a success callback); cb arguments: 8c',
+      'runtime-js/process-stdio-writable-end-surface (pipeline ends the file stdout; the write after it is dropped with a success callback)',
   },
   'unit 8b: finished(file stdout) after end()': {
     node: { result: ['finish', 'close', 'finished cb args=0 none'], output: 'x\n' },
-    rifty: { result: ['finish', 'finished cb args=1 none', 'close'], output: 'x\n' },
-    owner: "8c (finished's callback before 'close', its arguments)",
+    rifty: { result: ['finish', 'finished cb args=0 none', 'close'], output: 'x\n' },
+    owner: "8c (finished's callback before 'close')",
   },
 };
 const quote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`;

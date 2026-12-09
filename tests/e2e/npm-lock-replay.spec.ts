@@ -5,10 +5,15 @@
  * oracle toolchain (npm 11.17.0 / Node v24.16.0, committed under
  * `tests/e2e/fixtures/npm-lock-replay/`):
  *
- *  - #254: `vite@8.0.16` devDep — the lock carries rolldown's 15 platform
+ *  - #254: `vite@8.4.1` devDep — the lock carries rolldown's 16 platform
  *    bindings as entry `optionalDependencies`; replay must materialize the
- *    wasm32 binding (+ its @emnapi closure), skip natives, and `vite build`
- *    must complete.
+ *    wasm32 binding, skip natives, and `vite build` must complete. Binding
+ *    1.3.4 has no dependency of its own outside rolldown's (1.0.3 under 8.0.16
+ *    had an @emnapi closure; optional-closure replay: npm-client
+ *    `installer-lockfile.test.ts`). Re-record: in an empty dir with this
+ *    `package.json`, Node v24.16.0: `npx -y npm@11.17.0 install
+ *    --package-lock-only --ignore-scripts --no-audit --no-fund --registry
+ *    https://registry.npmjs.org --cache <temporary-cache>` (2026-12-09).
  *  - #261: `@weavix/tracker-plugin-sdk@0.0.33` — a 6-package lock where three
  *    packages are reachable ONLY via `peerDependencies`; replay must
  *    materialize 6/6 and the SDK entry module must import in the runtime.
@@ -77,12 +82,10 @@ test.describe('npm-authored lockfile replay (epic faithful-npm-lock-replay)', ()
     await runTerminalLineSettled(page, 'npm install', 300_000);
     await expectTerminalContains(page, /npm: installed \d+ package\(s\)/, 10_000);
 
-    // #254 core: the cpu-admissible optional entry + its transitive closure
-    // materialized; cpu-excluded natives did not.
+    // #254 core: the cpu-admissible optional entry materialized; cpu-excluded
+    // natives did not.
     await runTerminalLineSettled(page, 'ls node_modules/@rolldown', 30_000);
     await expectTerminalContains(page, 'binding-wasm32-wasi', 10_000);
-    await runTerminalLineSettled(page, 'ls node_modules/@emnapi', 30_000);
-    await expectTerminalContains(page, 'wasi-threads', 10_000);
     const afterInstall = await terminalBuffer(page);
     expect(afterInstall).not.toContain('binding-linux-x64-gnu');
 

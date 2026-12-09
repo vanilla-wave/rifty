@@ -126,6 +126,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0580 | node:events is Node v24.16.0's lib/events.js, generated with keepNames, on every host |
 | 0581 | One realm owner of Error.prepareStackTrace: Node's default hook and one kIsNodeError per realm |
 | 0590 | Node's own URL over a wasm build of Node's deps/ada in the isolate guest |
+| 0593 | Deep equality is Node's own internal/util/comparisons |
 
 ### runtime-wasi
 
@@ -453,6 +454,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0579 | Isolate guest EventTarget, Event, CustomEvent, AbortController and AbortSignal are Node v24.16.0's event_target.js and abort_controller.js |
 | 0582 | Project tools subpath: patch, glob and grep for hosts with their own loop |
 | 0583 | Internal hosts never enter committed bytes; recorded evidence is redacted, not rewritten |
+| 0591 | Give a run the consumer's own functions, called by guest code over the worker wire, at most once |
 
 ## Superseded (removed)
 
@@ -516,6 +518,7 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0541 §2 «Do not claim general public `util.types.isProxy` support for arbitrary pre-bootstrap host objects» | note 2026-12-09 (§Corrections) | public `isProxy` answers from the tracker, never throws; what it cannot know is a declared compat row per host (manager) |
 | 0469 §Decision «verified — Firefox: … lanes run by manual dispatch» | note 2026-12-08 (§Corrections) | the lane is not run (user); the tier rests on the 2026-09-27 reading, no-COI 109/110 |
 | 0585 Consequences «Not seen: … runner-level `retries`» | note 2026-12-08 (§Corrections) | `check:test-oracles` refuses runner retries other than 0 (PR #672) |
 | 0586 §Nightly «gate's retries … `--retries=0`» | note 2026-12-08 (§Corrections) | gate and nightly Playwright lanes run retries 0; hosted flag removed (PR #672) |
@@ -796,5 +799,5 @@ here.
 | Fast second-opener rejection through a namespace-keyed lease / heartbeat | 2026-09-27 | a terminated Worker holds the replica guard ~2 s with the same native error as a live competitor; a cross-page lock overturns ADR-0428 and ADR-0402 D6 and re-opens the `page-locks` row; user chose typed occupied + visible wait. Record: `docs/backlog/distribution/reference/no-coi-agent-host-kit-close.md` Decisions |
 | SDK-held applied-snapshot identity / `ensureSnapshot` / producer metadata sidecar | 2026-09-27 | an install stamp by another name (ADR-0417); apply into an empty target or a typed conflict, the host manages the rest — «никакой проверки идентичности не нужно». Record: `docs/backlog/distribution/reference/no-coi-agent-host-kit-close.md` Decisions |
 | Legacy OPFS layout migration or read path for a 0.x major | 2026-09-27 | «не нужно продумывать механизма миграции для 0 мажора»; ADR-0425 D8 and ADR-0432 stand. Record: `docs/backlog/distribution/reference/no-coi-agent-host-kit-close.md` Decisions |
-| Guest network in the isolate host (the guest opening connections itself: `fetch`/sockets) | 2026-11-29 | user on the manager's «Рекомендую: прямой сети нет никогда;»: «Полностью согласен. Даже питаться не стоит. Мне кажется, это просто огромная дыра в безопасности.» («питаться» — voice input for «пытаться», the manager's reading). The manager's reading, not the user's words: a filtered direct network (an egress policy) is the same concept; outbound work only as a function the host runs and checks — its guest-side shape, open then, is now a named function per run (user 2026-11-29, «да» on «Наружу гость ходит только явным вызовом функции хоста. fetch и https.get остаются громкой ошибкой.»). Asked the same day and not answered: whether a guest `fetch` may ever be run by the host. Record: `docs/backlog/epics/isolate-host-guest-calls-host-functions/goal.md` §Decisions |
-| Installing packages at run time in the isolate guest (`npm install` on the fly) | 2026-11-29 | user on the manager's «npm install на лету требует сети у гостя, а её нет вообще; нативные модули прямо записаны в «не цели» проекта.»: «Тут я согласен, потому что изолейт это скорее про то, что мы дали коробочку с содержимом и разрешили в ней что-то делать, а не про то, что нужно чего-то накачать, установить, и вот это вот все.» The manager's reading: packages come prepared by the host (today: a template); the guest installs nothing at run time. Record: `docs/backlog/epics/isolate-host-guest-calls-host-functions/goal.md` §Decisions |
+| Guest network in the isolate host (the guest opening connections itself: `fetch`/sockets) | 2026-11-29 | user on the manager's «Рекомендую: прямой сети нет никогда;»: «Полностью согласен. Даже питаться не стоит. Мне кажется, это просто огромная дыра в безопасности.» («питаться» — voice input for «пытаться», the manager's reading). The manager's reading, not the user's words: a filtered direct network (an egress policy) is the same concept; outbound work only as a function the host runs and checks — its guest-side shape, open then, is now a named function per run (user 2026-11-29, «да» on «Наружу гость ходит только явным вызовом функции хоста. fetch и https.get остаются громкой ошибкой.»). Asked the same day and not answered: whether a guest `fetch` may ever be run by the host. Record: git history of goal `epics/isolate-host-guest-calls-host-functions` §Decisions (deleted at closure) + ADR-0591 §Context |
+| Installing packages at run time in the isolate guest (`npm install` on the fly) | 2026-11-29 | user on the manager's «npm install на лету требует сети у гостя, а её нет вообще; нативные модули прямо записаны в «не цели» проекта.»: «Тут я согласен, потому что изолейт это скорее про то, что мы дали коробочку с содержимом и разрешили в ней что-то делать, а не про то, что нужно чего-то накачать, установить, и вот это вот все.» The manager's reading: packages come prepared by the host (today: a template); the guest installs nothing at run time. Record: git history of goal `epics/isolate-host-guest-calls-host-functions` §Decisions (deleted at closure) |

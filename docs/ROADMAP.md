@@ -204,7 +204,7 @@ hypervisor and deploy stay outside rifty; the consumer supplies the outer bounda
   listener; an error in the turn an async WebAssembly compile settles, whose hold landed in PR #485; both
   done in PR #486); then the template layer
   (ADR-0572, PR #517; its fork answered 2026-11-29 below). Host function
-  calls from the guest — «ок», fitted 2026-11-30
+  calls from the guest — «ок», fitted 2026-11-30, done in PR #725 (ADR-0591)
   (`epics/isolate-host-guest-calls-host-functions`). Whether an isolate lives a turn or one
   `node` run stays open (deferred 2026-11-25, the manager's «until real load»:
   `distribution/isolate-host-sandbox-live-isolate-per-turn`).

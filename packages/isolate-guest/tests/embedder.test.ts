@@ -181,15 +181,22 @@ describe('the packed export (ADR-0558 §1)', () => {
       });
       expect(JSON.parse(out)).toEqual({
         // ADR-0558 dated lines 2026-11-22: the snapshot exports (ADR-0567), GUEST_DIRS (ADR-0568);
-        // 2026-12-01: the template layer's (ADR-0572).
+        // 2026-12-01: the template layer's (ADR-0572); 2026-12-09: the host-value codec (ADR-0591).
         exports: [
           'FsSnapshotError',
           'GUEST_DIRS',
+          'HostValueMalformed',
+          'HostValueRefusal',
           'IMPORT_GAP',
+          'MAX_HOST_CALLS',
+          'MAX_HOST_DEPTH',
+          'MAX_HOST_VALUE_BYTES',
           'NATURAL_EXIT',
           'UNCOPYABLE_REJECTION',
           'createHostBridge',
+          'decodeHostValue',
           'decodeLayeredState',
+          'encodeHostValue',
           'exitStatus',
           'layeredStateBudget',
           'packTemplate',

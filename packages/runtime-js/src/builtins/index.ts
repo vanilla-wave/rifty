@@ -1,5 +1,6 @@
 import {
   bindNodeEventsUtil,
+  pipelinePromise,
   registerBuiltin,
   setEncodingNameFormat,
   setReceivedInspect,
@@ -117,7 +118,7 @@ export function ensureRuntimeJsBuiltinsRegistered(): void {
   registerBuiltin('fs/promises', () => fsPromises);
   registerBuiltin('stream', () => streamModule);
   registerBuiltin('stream/promises', () => ({
-    pipeline: streamModule.pipeline,
+    pipeline: pipelinePromise,
     finished: streamModule.finished,
   }));
   registerBuiltin('stream/consumers', () => streamConsumers);
