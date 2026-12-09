@@ -11,6 +11,12 @@ Virtual filesystem interface + backends. Pure TypeScript, no framework deps.
 
 See `src/types.ts`. Importable only via `@riftydev/vfs` (the package root); internals under `src/internal/` are private.
 
+## `#!` lines
+
+`parseInterpreterLine` / `isNodeInterpreter` (`src/interpreter-line.ts`): the
+one reader of an executable's first line (Linux `binfmt_script`), shared by the
+shell and the module loader. The `PATH` lookup of the interpreter is the shell's.
+
 ## Replica backend controls
 
 Workbench/configured SDK storage uses the segment replica (ADR-0425). Its

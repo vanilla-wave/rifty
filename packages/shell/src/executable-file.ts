@@ -9,49 +9,75 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { type FsSync, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
+import {
+  type FsSync,
+  isAbsolute,
+  isNodeInterpreter,
+  joinPath,
+  normalizePath,
+  parseInterpreterLine,
+} from '@riftydev/vfs';
 import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
-import type { CommandContext, ShellCommandResult } from './types.ts';
+import type { CommandContext, ShellCommand, ShellCommandResult } from './types.ts';
 
 export type ExecutableKind =
   | { readonly kind: 'node' }
-  /** `#!/bin/sh`, `#!/usr/bin/env sh`, or no `#!` (ENOEXEC → `sh file`). */
+  /** `#!/bin/sh`, no `#!`, or an interpreter the kernel's buffer cuts (ENOEXEC → `sh file`). */
   | { readonly kind: 'sh-script' }
-  /** `#!/usr/bin/env <program>`: env finds `program` on `PATH` (startFile). */
-  | { readonly kind: 'env'; readonly program: string }
+  /**
+   * `#!/usr/bin/env <program>`: env finds `program` on `PATH` (startFile);
+   * `-S` splits the line, its further words go before the file.
+   */
+  | { readonly kind: 'env'; readonly program: string; readonly words: readonly string[] }
   /** An absolute interpreter this machine lacks: `execve` fails with ENOENT. */
   | { readonly kind: 'bad-interpreter'; readonly interpreter: string };
 
 const SH = new Set(['/bin/sh', '/usr/bin/sh']);
 const ENV = new Set(['/usr/bin/env', '/bin/env']);
-const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
 
-function isNode(interpreter: string): boolean {
-  return interpreter.startsWith('/') && interpreter.endsWith('/node');
+function envRefusal(line: string, why: string): NotImplementedError {
+  return new NotImplementedError(
+    'shell.exec.env-interpreter',
+    `interpreter line '#!${line}' ${why}`,
+  );
+}
+
+/** env's argument on a `#!` line: a program name (spaces and all), or `-S` words. */
+function envForm(argument: string, line: string): ExecutableKind {
+  // `#!/usr/bin/env` alone, or an `=` (GNU env: an assignment): env runs the file itself again, without end.
+  if (argument === '' || (!argument.startsWith('-') && argument.includes('='))) {
+    throw envRefusal(line, 'makes env run the file itself again');
+  }
+  if (!argument.startsWith('-')) return { kind: 'env', program: argument, words: [] };
+  const words = argument.startsWith('-S')
+    ? argument
+        .slice(2)
+        .split(/[ \t]+/u)
+        .filter(Boolean)
+    : [];
+  const [program, ...rest] = words;
+  if (
+    program === undefined ||
+    program.startsWith('-') ||
+    program.includes('=') ||
+    words.some((word) => /["'\\$]/u.test(word))
+  ) {
+    throw envRefusal(
+      line,
+      "passes env options rifty's env lacks; it runs '-S <program> <words>' only",
+    );
+  }
+  return { kind: 'env', program, words: rest };
 }
 
 /** Classify a file's bytes; an interpreter form rifty cannot run is a named refusal. */
 export function classifyExecutable(bytes: Uint8Array): ExecutableKind {
-  if (bytes[0] !== 0x23 || bytes[1] !== 0x21) return { kind: 'sh-script' };
-  let end = bytes.indexOf(0x0a);
-  if (end === -1) end = bytes.length;
-  const line = decoder.decode(bytes.subarray(2, end)).replace(/\r$/u, '').trim();
-  const space = line.search(/[ \t]/u);
-  const interpreter = space === -1 ? line : line.slice(0, space);
-  // Linux passes the rest of the line as ONE optional argument.
-  const argument = space === -1 ? '' : line.slice(space).trim();
-  if (ENV.has(interpreter)) {
-    if (argument === '' || argument.startsWith('-') || /[ \t]/u.test(argument)) {
-      throw new NotImplementedError(
-        'shell.exec.env-interpreter',
-        `interpreter line '#!${line}' passes options to env; rifty runs '#!/usr/bin/env <program>' only`,
-      );
-    }
-    if (argument === 'node') return { kind: 'node' };
-    if (argument === 'sh') return { kind: 'sh-script' };
-    return { kind: 'env', program: argument };
-  }
-  if (SH.has(interpreter) || isNode(interpreter)) {
+  const parsed = parseInterpreterLine(bytes);
+  if (parsed === null) return { kind: 'sh-script' };
+  const { interpreter, argument } = parsed;
+  const line = argument === '' ? interpreter : `${interpreter} ${argument}`;
+  if (ENV.has(interpreter)) return envForm(argument, line);
+  if (SH.has(interpreter) || isNodeInterpreter(parsed)) {
     if (argument !== '') {
       throw new NotImplementedError(
         'shell.exec.interpreter-argument',
@@ -82,6 +108,12 @@ export function pathDirectories(path: string, cwd: string): readonly string[] {
 
 /** Where a POSIX machine keeps the programs this shell runs as its own commands. */
 export const PROGRAM_DIRS = new Set(['/bin', '/usr/bin', '/usr/local/bin']);
+
+/** `/usr/bin/cat` → `cat`: the program name an absolute path in a program dir names. */
+export function programDirName(path: string): string | undefined {
+  const slash = path.lastIndexOf('/');
+  return PROGRAM_DIRS.has(path.slice(0, slash) || '/') ? path.slice(slash + 1) : undefined;
+}
 /** `execvp`'s search path when the environment has no `PATH` (glibc `_CS_PATH`). */
 export const DEFAULT_PATH = '/bin:/usr/bin';
 /** Interpreter files one start may pass through (an `env` loop would never end). */
@@ -89,8 +121,12 @@ const MAX_INTERPRETERS = 8;
 
 /** What `execve(path, [path, ...args])` starts on this machine. */
 export type FileStart =
-  /** `node <argv>`: one process, as Node's `execve` of a `#!…node` file. */
-  | { readonly kind: 'node'; readonly argv: readonly string[] }
+  /** `node <options> <argv>`: one process, as Node's `execve` of a `#!…node` file. */
+  | {
+      readonly kind: 'node';
+      readonly options: readonly string[];
+      readonly argv: readonly string[];
+    }
   /** `execve` fails with ENOENT: the `#!` interpreter is absent. */
   | { readonly kind: 'no-interpreter'; readonly interpreter: string }
   /** env ran; its `execvp` found no `program`: it exits 127. */
@@ -129,22 +165,30 @@ export function startFile(
   const kind = classifyExecutable(fs.readFileBytesSync(path));
   switch (kind.kind) {
     case 'node':
-      return { kind: 'node', argv: [path, ...args] };
+      return { kind: 'node', options: [], argv: [path, ...args] };
     case 'sh-script':
       throw shellScriptFileRefusal(path);
     case 'bad-interpreter':
       return { kind: 'no-interpreter', interpreter: kind.interpreter };
     case 'env': {
-      const dirs = pathDirectories(at.env.PATH ?? DEFAULT_PATH, at.cwd);
-      for (const dir of dirs) {
+      // env's execvp, in PATH order: a file, or this machine's program in a program dir.
+      for (const dir of pathDirectories(at.env.PATH ?? DEFAULT_PATH, at.cwd)) {
         const candidate = joinPath(dir, kind.program);
-        if (!isRegularFile(fs, candidate)) continue;
-        const started = startFile(fs, candidate, [path, ...args], at, depth + 1);
-        if (started.kind !== 'no-interpreter') return started;
+        if (isRegularFile(fs, candidate)) {
+          const started = startFile(fs, candidate, [...kind.words, path, ...args], at, depth + 1);
+          if (started.kind !== 'no-interpreter') return started;
+          continue;
+        }
+        if (!PROGRAM_DIRS.has(dir)) continue;
+        if (kind.program === 'node') {
+          return { kind: 'node', options: kind.words, argv: [path, ...args] };
+        }
+        if (kind.program === 'sh') throw shellScriptFileRefusal(path);
+        if (SHELL_RUN_PROGRAM_NAMES.has(kind.program)) {
+          return { kind: 'shell-command', program: kind.program };
+        }
       }
-      return SHELL_RUN_PROGRAM_NAMES.has(kind.program) && dirs.some((dir) => PROGRAM_DIRS.has(dir))
-        ? { kind: 'shell-command', program: kind.program }
-        : { kind: 'env-miss', program: kind.program };
+      return { kind: 'env-miss', program: kind.program };
     }
   }
 }
@@ -160,10 +204,22 @@ export function lacksInterpreter(fs: FsSync, path: string): boolean {
   }
 }
 
-/** Run a resolved file as the kernel would: by its `#!` line; node via `execBin`. */
+/** GNU env's report of a program it cannot find (a name with whitespace gets a hint). */
+export function envMissMessage(program: string): string {
+  const hint = /[ \t\n\v\f\r]/u.test(program)
+    ? '/usr/bin/env: use -[v]S to pass options in shebang lines\n'
+    : '';
+  return `/usr/bin/env: '${program}': No such file or directory\n${hint}`;
+}
+
+/**
+ * Run a resolved file as the kernel would: by its `#!` line; node via
+ * `execBin`, or with node options (`env -S node --flag`) via the shell's `node`.
+ */
 export async function runFile(
   fs: FsSync,
   execBin: (path: string, args: string[], ctx: CommandContext) => Promise<ShellCommandResult>,
+  node: ShellCommand | undefined,
   cmd: string,
   path: string,
   args: string[],
@@ -172,9 +228,18 @@ export async function runFile(
   const started = startFile(fs, path, args, ctx);
   switch (started.kind) {
     case 'node':
-      return execBin(started.argv[0]!, started.argv.slice(1), ctx);
+      if (started.options.length === 0) {
+        return execBin(started.argv[0]!, started.argv.slice(1), ctx);
+      }
+      if (node === undefined) {
+        throw new NotImplementedError(
+          'shell.exec.node-option',
+          `${path}: node options on its '#!' line need a node command in this shell`,
+        );
+      }
+      return node([...started.options, ...started.argv], ctx);
     case 'env-miss':
-      ctx.stderr.write(`/usr/bin/env: '${started.program}': No such file or directory\n`);
+      ctx.stderr.write(envMissMessage(started.program));
       return 127;
     case 'no-interpreter':
       // `/bin/sh` (dash) reports the failed execve as a miss: 127.

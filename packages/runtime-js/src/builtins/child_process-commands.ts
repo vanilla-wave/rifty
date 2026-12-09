@@ -37,7 +37,7 @@ export type ChildCommandExit =
 export interface ChildCommandIo extends ChildCommandStdio {
   /** Start `file <argv>` (`node`, or one of `programs`) as a child of this process; resolves its exit. */
   spawn(file: string, argv: readonly string[], stdio: ChildCommandStdio): Promise<ChildCommandExit>;
-  /** This machine's programs the runtime itself provides (`ps`, `kill`): a shell runs them by name. */
+  /** This machine's programs the runtime itself provides (`ps`, `kill`, node's path): a shell runs them by name. */
   readonly programs: readonly string[];
 }
 
@@ -47,6 +47,8 @@ export type ChildCommandLookup =
   | { readonly kind: 'program'; readonly run: ChildCommandProgram }
   /** A `#!…node` file: `node <argv>` replaces the lookup, one process as Node's `execve`. */
   | { readonly kind: 'node'; readonly argv: readonly string[] }
+  /** One of `at.programs` (runtime-js's own), found in a program dir: runtime-js runs it. */
+  | { readonly kind: 'machine'; readonly name: string }
   | { readonly kind: 'error'; readonly code: 'ENOENT' | 'EACCES' }
   | { readonly kind: 'refusal'; readonly error: Error };
 
@@ -54,9 +56,18 @@ export interface ChildCommandExecutor {
   lookup(
     file: string,
     args: readonly string[],
-    at: { readonly cwd: string; readonly env: Readonly<Record<string, string>> },
+    at: {
+      readonly cwd: string;
+      readonly env: Readonly<Record<string, string>>;
+      readonly programs: readonly string[];
+    },
   ): ChildCommandLookup;
 }
+
+/** Programs this machine has whatever the host installs: they read the kernel's process table. */
+export const MACHINE_PROGRAMS = ['ps', 'kill'] as const;
+/** The programs runtime-js itself runs, found by name as the executor finds files. */
+const RUNTIME_PROGRAMS: readonly string[] = ['node', ...MACHINE_PROGRAMS];
 
 // One slot per realm: every bundle copy of runtime-js in it reads the same executor.
 const EXECUTOR = Symbol.for('rifty.runtime-js.child-command-executor.v1');
@@ -96,15 +107,24 @@ export function commandErrno(code: keyof typeof ERRNO): number {
   return ERRNO[code];
 }
 
-/** Resolve `file` on this machine; a form the executor cannot run throws its refusal. */
+/**
+ * Resolve `file` on this machine; a form the executor cannot run throws its
+ * refusal. With no executor only runtime-js's programs exist, by name or in
+ * `/bin`, `/usr/bin` (no `PATH` search).
+ */
 export function lookupChildCommand(
   file: string,
   args: readonly string[],
   at: { readonly cwd: string; readonly env: Readonly<Record<string, string>> },
 ): Exclude<ChildCommandLookup, { readonly kind: 'refusal' }> {
   const executor = childCommandExecutor();
-  if (executor === null) return { kind: 'error', code: 'ENOENT' };
-  const found = executor.lookup(file, args, at);
+  if (executor === null) {
+    const name = file.replace(/^\/(?:usr\/)?bin\//u, '');
+    return RUNTIME_PROGRAMS.includes(name)
+      ? { kind: 'machine', name }
+      : { kind: 'error', code: 'ENOENT' };
+  }
+  const found = executor.lookup(file, args, { ...at, programs: RUNTIME_PROGRAMS });
   if (found.kind === 'refusal') throw found.error;
   return found;
 }

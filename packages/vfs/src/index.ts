@@ -22,6 +22,11 @@ export {
   segments,
 } from './path.ts';
 export { syncMirror, asyncVfs } from './sync-mirror.ts';
+export {
+  type InterpreterLine,
+  isNodeInterpreter,
+  parseInterpreterLine,
+} from './interpreter-line.ts';
 export type { FsSync } from './sync-mirror.ts';
 export {
   detectVfsBackend,

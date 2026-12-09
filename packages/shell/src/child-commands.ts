@@ -10,7 +10,14 @@
 import { NotImplementedError } from '@riftydev/io';
 import { type FsSync, isAbsolute, joinPath, normalizePath, syncMirror } from '@riftydev/vfs';
 import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
-import { DEFAULT_PATH, PROGRAM_DIRS, pathDirectories, startFile } from './executable-file.ts';
+import {
+  DEFAULT_PATH,
+  PROGRAM_DIRS,
+  envMissMessage,
+  pathDirectories,
+  programDirName,
+  startFile,
+} from './executable-file.ts';
 import type { CommandContext, ProcessExit, StdinReader } from './types.ts';
 
 export interface ChildCommandOutput {
@@ -34,7 +41,7 @@ export type ChildCommandExit =
 export interface ChildCommandIo extends ChildCommandStdio {
   /** Start `file <argv>` (`node`, or one of `programs`) as a child of this process; resolves its exit. */
   spawn(file: string, argv: readonly string[], stdio: ChildCommandStdio): Promise<ChildCommandExit>;
-  /** This machine's programs the runtime itself provides (`ps`, `kill`): a shell runs them by name. */
+  /** This machine's programs the runtime itself provides (`ps`, `kill`, node's path): a shell runs them by name. */
   readonly programs: readonly string[];
 }
 
@@ -44,6 +51,8 @@ export type ChildCommandLookup =
   | { readonly kind: 'program'; readonly run: ChildCommandProgram }
   /** A `#!…node` file: `node <argv>` replaces the lookup, one process as Node's `execve`. */
   | { readonly kind: 'node'; readonly argv: readonly string[] }
+  /** One of `at.programs` (the runtime's own), found in a program dir: the runtime runs it. */
+  | { readonly kind: 'machine'; readonly name: string }
   | { readonly kind: 'error'; readonly code: 'ENOENT' | 'EACCES' }
   | { readonly kind: 'refusal'; readonly error: Error };
 
@@ -51,7 +60,11 @@ export interface ChildCommandExecutor {
   lookup(
     file: string,
     args: readonly string[],
-    at: { readonly cwd: string; readonly env: Readonly<Record<string, string>> },
+    at: {
+      readonly cwd: string;
+      readonly env: Readonly<Record<string, string>>;
+      readonly programs: readonly string[];
+    },
   ): ChildCommandLookup;
 }
 
@@ -120,7 +133,7 @@ function shellProgram(args: readonly string[], fileSystem: ShellChildCommandOpti
         shellExit(await io.spawn('node', [path, ...argv], stdioOf(ctx))),
     });
     // `sh` in the line is this machine's sh again (any form the executor runs or refuses by name).
-    for (const name of ['node', 'sh', ...SH_PATHS, ...io.programs]) {
+    for (const name of ['node', 'sh', ...io.programs]) {
       shell.registerCommand(name, async (argv, ctx) =>
         shellExit(await io.spawn(name, argv, stdioOf(ctx))),
       );
@@ -174,12 +187,12 @@ function fileLookup(
   }
   switch (started.kind) {
     case 'node':
-      return { kind: 'node', argv: started.argv };
+      return { kind: 'node', argv: [...started.options, ...started.argv] };
     case 'env-miss':
       return {
         kind: 'program',
         run: async (io) => {
-          io.stderr.write(`/usr/bin/env: '${started.program}': No such file or directory\n`);
+          io.stderr.write(envMissMessage(started.program));
           return { code: 127, signal: null };
         },
       };
@@ -215,6 +228,15 @@ function statLookup(fs: FsSync, path: string): 'file' | 'ENOENT' | 'EACCES' {
   }
 }
 
+/**
+ * A name found in a program dir (no file there): the runtime's own program,
+ * a shell command's refusal, or nothing (`null`: the search goes on).
+ */
+function programLookup(name: string, programs: readonly string[]): ChildCommandLookup | null {
+  if (programs.includes(name)) return { kind: 'machine', name };
+  return SHELL_RUN_PROGRAM_NAMES.has(name) ? shellCommandRefusal(name) : null;
+}
+
 /** The executor a host installs into runtime-js. */
 export function createShellChildCommands(
   options: ShellChildCommandOptions = {},
@@ -228,38 +250,26 @@ export function createShellChildCommands(
         if (SH_PATHS.has(path)) return shellLookup(args, fileSystem);
         const stat = statLookup(fs, path);
         if (stat === 'file') return fileLookup(fs, path, args, at);
-        const slash = path.lastIndexOf('/');
-        if (
-          stat === 'ENOENT' &&
-          PROGRAM_DIRS.has(path.slice(0, slash) || '/') &&
-          SHELL_RUN_PROGRAM_NAMES.has(path.slice(slash + 1))
-        ) {
-          return shellCommandRefusal(path.slice(slash + 1));
-        }
-        return { kind: 'error', code: stat };
+        const program = stat === 'ENOENT' ? programDirName(path) : undefined;
+        return (program && programLookup(program, at.programs)) || { kind: 'error', code: stat };
       }
       if (file === '') return { kind: 'error', code: 'ENOENT' };
       let denied = false;
-      const dirs = pathDirectories(at.env.PATH ?? DEFAULT_PATH, at.cwd);
-      for (const dir of dirs) {
+      // execvp, in PATH order: a file, or this machine's program in a program dir.
+      for (const dir of pathDirectories(at.env.PATH ?? DEFAULT_PATH, at.cwd)) {
         const path = joinPath(dir, file);
         if (SH_PATHS.has(path)) return shellLookup(args, fileSystem);
         const stat = statLookup(fs, path);
         if (stat === 'file') {
           const found = fileLookup(fs, path, args, at);
-          // execvp: an `execve` ENOENT (an interpreter this machine lacks) goes on searching.
+          // An `execve` ENOENT (an interpreter this machine lacks) goes on searching.
           if (found.kind !== 'error') return found;
           continue;
         }
-        // execvp: a non-executable hit is remembered, the search goes on.
+        // A non-executable hit is remembered, the search goes on.
         if (stat === 'EACCES') denied = true;
-      }
-      if (
-        !denied &&
-        SHELL_RUN_PROGRAM_NAMES.has(file) &&
-        dirs.some((dir) => PROGRAM_DIRS.has(dir))
-      ) {
-        return shellCommandRefusal(file);
+        const program = PROGRAM_DIRS.has(dir) ? programLookup(file, at.programs) : null;
+        if (program !== null) return program;
       }
       return { kind: 'error', code: denied ? 'EACCES' : 'ENOENT' };
     },

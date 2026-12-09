@@ -14,12 +14,13 @@ import {
   isRegularFile,
   lacksInterpreter,
   pathDirectories,
+  programDirName,
   runFile,
 } from '../executable-file.ts';
 import type { CommandContext, ShellCommand, ShellCommandResult } from '../types.ts';
 
 export interface EnvPrograms {
-  /** A host's own command (`node`, `ps` …): runs whatever `PATH` holds (declared, as `node`). */
+  /** A host's own program (`node`, `ps` …): a file in each program dir, as the shell's. */
   readonly host: (name: string) => ShellCommand | undefined;
   /** This shell's program commands (`echo`, `ls` …): found in a program directory on `PATH`. */
   readonly shell: (name: string) => ShellCommand | undefined;
@@ -43,17 +44,22 @@ async function execvp(
   ctx: CommandContext,
 ): Promise<ShellCommandResult> {
   programs.assertCommand?.(name, args);
-  const host = programs.host(name);
-  if (host) return host(args, ctx);
   const fs = programs.fileSystem();
   const run = (path: string): Promise<ShellCommandResult> => {
-    if (programs.execBin) return runFile(fs, programs.execBin, name, path, args, ctx);
+    if (programs.execBin) {
+      const node = programs.host('node') ?? programs.shell('node');
+      return runFile(fs, programs.execBin, node, name, path, args, ctx);
+    }
     ctx.stderr.write(`env: '${name}': no Node executor configured\n`);
     return Promise.resolve(126);
   };
+  const program = (file: string): ShellCommand | undefined =>
+    programs.host(file) ?? (SHELL_RUN_PROGRAM_NAMES.has(file) ? programs.shell(file) : undefined);
   if (name.includes('/')) {
     const path = normalizePath(isAbsolute(name) ? name : joinPath(ctx.cwd, name));
     if (isRegularFile(fs, path)) return run(path);
+    const own = programs.host(path) ?? program(programDirName(path) ?? '');
+    if (own) return own(args, ctx);
   } else if (name !== '') {
     if (PROGRAM_FILE_BUILTINS.has(name)) {
       // `/usr/bin/test` exists on a POSIX machine: never a silent miss (shell.md).
@@ -62,11 +68,14 @@ async function execvp(
         `env ${name}: '${name}' is not implemented by rifty's sh, as a builtin or a program`,
       );
     }
-    const own = SHELL_RUN_PROGRAM_NAMES.has(name) ? programs.shell(name) : undefined;
+    const own = program(name);
     for (const dir of pathDirectories(ctx.env.PATH ?? DEFAULT_PATH, ctx.cwd)) {
-      if (own && PROGRAM_DIRS.has(dir)) return own(args, ctx);
       const path = joinPath(dir, name);
-      if (isRegularFile(fs, path) && !lacksInterpreter(fs, path)) return run(path);
+      if (isRegularFile(fs, path)) {
+        if (!lacksInterpreter(fs, path)) return run(path);
+      } else if (own && PROGRAM_DIRS.has(dir)) {
+        return own(args, ctx);
+      }
     }
   }
   ctx.stderr.write(`env: '${name}': No such file or directory\n`);

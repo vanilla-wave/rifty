@@ -48,7 +48,7 @@ function normalize(
 }
 
 function runSync(file: string, args: string[], opts: SpawnSyncOptions, member: string) {
-  if (file !== 'node' && file !== NODE_PROCESS_IDENTITY.execPath) {
+  if (file !== NODE_PROCESS_IDENTITY.execPath) {
     const parent = activeChildProcessContext();
     const cwd = buildChildExecutionPlan(parent.cwd, opts.cwd).cwd;
     const env = snapshotChildEnvironment(opts.env, parent.env);

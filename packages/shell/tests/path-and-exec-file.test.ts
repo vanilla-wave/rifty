@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { type ChildCommandLookup, createShellChildCommands } from '../src/child-commands.ts';
 import { type BinExecutor, Shell } from '../src/index.ts';
 
+// env finds node on PATH (Linux): a PATH that runs one holds node's dir, `/usr/local/bin` here.
 const NODE_BIN = '#!/usr/bin/env node\nconsole.log(1);\n';
 
 function recording(): { calls: string[]; execBin: BinExecutor } {
@@ -24,7 +25,12 @@ describe('Shell PATH resolution', () => {
       '/proj/node_modules/.bin/tool': NODE_BIN,
     });
     const { calls, execBin } = recording();
-    const shell = new Shell({ cwd: '/proj', env: { PATH: '/tools/bin' }, fileSystem, execBin });
+    const shell = new Shell({
+      cwd: '/proj',
+      env: { PATH: '/tools/bin:/usr/local/bin' },
+      fileSystem,
+      execBin,
+    });
 
     expect(await shell.run('which tool')).toMatchObject({ stdout: '/tools/bin/tool\n' });
     await shell.run('tool a');
@@ -35,9 +41,10 @@ describe('Shell PATH resolution', () => {
     const fileSystem = new MemoryFsSync();
     fileSystem.loadFixture({ '/proj/tool': NODE_BIN, '/other/tool': NODE_BIN });
     const { calls, execBin } = recording();
-    const shell = new Shell({ cwd: '/proj', env: { PATH: '/other' }, fileSystem, execBin });
+    const env = { PATH: '/other:/usr/local/bin' };
+    const shell = new Shell({ cwd: '/proj', env, fileSystem, execBin });
 
-    await shell.run('PATH=: tool');
+    await shell.run('PATH=:/usr/local/bin tool');
     await shell.run('tool');
     expect(calls).toEqual(['/proj/tool', '/other/tool']);
   });
@@ -60,7 +67,7 @@ describe('Shell PATH resolution', () => {
     const { calls, execBin } = recording();
     const shell = new Shell({
       cwd: '/proj',
-      env: { PATH: '/tools' },
+      env: { PATH: '/tools:/usr/local/bin' },
       fileSystem,
       execBin,
       binSh: true,
@@ -107,6 +114,31 @@ describe('Shell runs a file by its #! line', () => {
     expect(calls).toEqual([]);
   });
 
+  // Linux 6.18 + GNU env 9.4: `#!/usr/bin/env NAME=v node` re-runs the file without end (timeout
+  // 124); an interpreter the 256-byte buffer cuts is ENOEXEC, dash runs the file as a script.
+  it('#! forms Linux cannot finish or runs as a script are named refusals', async () => {
+    const fileSystem = new MemoryFsSync();
+    fileSystem.loadFixture({
+      '/p/assign': '#!/usr/bin/env NODE_OPTIONS=x node\n',
+      '/p/quoted': '#!/usr/bin/env -S node "a b"\n',
+      '/p/cut': `#!/usr/bin/${'a'.repeat(300)}\n`,
+      '/p/flags': '#!/usr/bin/env -S node -C x\n',
+    });
+    const shell = new Shell({ cwd: '/p', fileSystem, execBin: recording().execBin });
+    for (const [line, member] of [
+      ['./assign', 'shell.exec.env-interpreter'],
+      ['./quoted', 'shell.exec.env-interpreter'],
+      ['./cut', 'shell.script-file'],
+      // The terminal runs node options through its `node` command; this one has none.
+      ['./flags', 'shell.exec.node-option'],
+    ] as const) {
+      expect(await shell.run(line)).toMatchObject({
+        exitCode: 1,
+        stderr: expect.stringContaining(member),
+      });
+    }
+  });
+
   it('env with a missing program and an absent interpreter exit 127 as dash reports them', async () => {
     const fileSystem = new MemoryFsSync();
     fileSystem.loadFixture({
@@ -133,7 +165,8 @@ describe('Shell runs a file by its #! line', () => {
       '/p/alias': '#!/usr/bin/env tool\n',
     });
     const { calls, execBin } = recording();
-    const shell = new Shell({ cwd: '/p', env: { PATH: '/first:/second' }, fileSystem, execBin });
+    const env = { PATH: '/first:/second:/usr/local/bin' };
+    const shell = new Shell({ cwd: '/p', env, fileSystem, execBin });
     expect(await shell.run('./alias a')).toMatchObject({ exitCode: 0 });
     expect(calls).toEqual(['/second/tool /p/alias a']);
   });
@@ -141,7 +174,7 @@ describe('Shell runs a file by its #! line', () => {
   it('as /bin/sh a PATH search goes past a file whose interpreter is absent; the terminal reports it', async () => {
     const fileSystem = new MemoryFsSync();
     fileSystem.loadFixture({ '/first/tool': '#!/absent/interp\n', '/second/tool': NODE_BIN });
-    const env = { PATH: '/first:/second' };
+    const env = { PATH: '/first:/second:/usr/local/bin' };
     const sh = recording();
     const binSh = new Shell({ cwd: '/', env, fileSystem, execBin: sh.execBin, binSh: true });
     expect(await binSh.run('tool')).toMatchObject({ exitCode: 0 });
@@ -224,7 +257,7 @@ describe('env and an unset PATH (GNU env, dash; parity child_process/sh-env-comm
     const lookup = createShellChildCommands({ fileSystem: () => fileSystem }).lookup(
       '/p/catself',
       [],
-      { cwd: '/p', env: { PATH: '/usr/bin' } },
+      { cwd: '/p', env: { PATH: '/usr/bin' }, programs: [] },
     );
     expect(lookup.kind === 'refusal' && lookup.error.message).toMatch(
       /child_process\.spawn\.shell-command/,
@@ -233,7 +266,11 @@ describe('env and an unset PATH (GNU env, dash; parity child_process/sh-env-comm
 });
 
 describe('child_process lookup (execvp)', () => {
-  const at = (env: Record<string, string> = {}) => ({ cwd: '/p', env });
+  const at = (env: Record<string, string> = {}) => ({
+    cwd: '/p',
+    env,
+    programs: ['node', 'ps', 'kill'],
+  });
   const kind = (lookup: ChildCommandLookup) =>
     lookup.kind === 'error' ? lookup.code : lookup.kind;
 
@@ -283,19 +320,19 @@ describe('child_process lookup (execvp)', () => {
     });
     const commands = createShellChildCommands({ fileSystem: () => fs });
     // A `#!…node` file is `node <file>` itself: one process, as `execve` replaces the image.
-    expect(commands.lookup('tool', ['x'], at({ PATH: '/a:/b' }))).toEqual({
+    expect(commands.lookup('tool', ['x'], at({ PATH: '/a:/b:/usr/local/bin' }))).toEqual({
       kind: 'node',
       argv: ['/b/tool', 'x'],
     });
     // execvp: an interpreter this machine lacks is execve's ENOENT; the search goes on.
-    expect(kind(commands.lookup('bad', [], at({ PATH: '/b:/d' })))).toBe('node');
+    expect(kind(commands.lookup('bad', [], at({ PATH: '/b:/d:/usr/local/bin' })))).toBe('node');
     expect(kind(commands.lookup('only-dir', [], at({ PATH: '/c' })))).toBe('EACCES');
     expect(kind(commands.lookup('script', [], at({ PATH: '/b' })))).toBe('refusal');
     expect(kind(commands.lookup('bad', [], at({ PATH: '/b' })))).toBe('ENOENT');
     expect(kind(commands.lookup('./missing', [], at()))).toBe('ENOENT');
     // `#!/usr/bin/env tool`: env's own PATH search, the file as the program's argument.
     fs.loadFixture({ '/e/alias': '#!/usr/bin/env tool\n' });
-    expect(commands.lookup('/e/alias', ['x'], at({ PATH: '/a:/b' }))).toEqual({
+    expect(commands.lookup('/e/alias', ['x'], at({ PATH: '/a:/b:/usr/local/bin' }))).toEqual({
       kind: 'node',
       argv: ['/b/tool', '/e/alias', 'x'],
     });

@@ -41,6 +41,21 @@ export const SHELL_RUN_PROGRAM_NAMES: ReadonlySet<string> = new Set(
 );
 
 /**
+ * The commands `/bin/sh` (dash) runs as builtins whatever `PATH` holds
+ * (measured: dash `type` on Linux); `kill` is a program a host provides.
+ */
+export const DASH_BUILTIN_NAMES: ReadonlySet<string> = new Set([
+  'cd',
+  'echo',
+  'false',
+  'jobs',
+  'kill',
+  'printf',
+  'pwd',
+  'true',
+]);
+
+/**
  * POSIX shell builtins this shell lacks (npm scripts use them): a named
  * refusal, never `command not found` — 127 would read as a missing program,
  * and `[ … ] && a || b` would branch on it.

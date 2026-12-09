@@ -41,6 +41,7 @@ import {
   type ChildCommandExit,
   type ChildCommandProgram,
   type ChildCommandStdio,
+  MACHINE_PROGRAMS,
   commandErrno,
   commandStartError,
   lookupChildCommand,
@@ -141,7 +142,10 @@ export function spawn(
 }
 
 function spawnProcess(executable: string, args: string[], opts: SpawnOptions): ChildProcess {
-  const node = executable === 'node' || executable === NODE_PROCESS_IDENTITY.execPath;
+  // `node` by name is found on `PATH` (spawnCommand); fork and a found child skip the search.
+  const node =
+    executable === NODE_PROCESS_IDENTITY.execPath ||
+    (executable === 'node' && (opts.__fork === true || opts.__found === true));
   const stdio = resolveWorkerStdio(
     opts.stdio,
     activeProcessStdio(),
@@ -224,9 +228,13 @@ function spawnCommand(
   const parent = activeChildProcessContext();
   const cwd = buildChildExecutionPlan(activeGuestCwd(), opts.cwd).cwd;
   const env = snapshotChildEnvironment(opts.env, parent.env);
-  const machine = machineProgram(file, args);
-  if (machine !== null) return spawnHostProgram(file, opts, stdio, ipc, machine);
   const found = lookupChildCommand(file, args, { cwd, env });
+  if (found.kind === 'machine') {
+    if (found.name === 'node') {
+      return spawnProcess(NODE_PROCESS_IDENTITY.execPath, args, { ...opts, __found: true });
+    }
+    return spawnHostProgram(file, opts, stdio, ipc, machineProgram(found.name, args));
+  }
   if (found.kind === 'error') {
     return failedSpawn(
       commandStartError('spawn', file, args, found.code),
@@ -264,7 +272,7 @@ function spawnHostProgram(
       federated: parent.federated,
     },
     spawnUnder,
-    MACHINE_PROGRAMS,
+    [...MACHINE_PROGRAMS, NODE_PROCESS_IDENTITY.execPath],
   );
   const child = new ChildProcess(proc.handle, null, {
     ...proc,
@@ -291,7 +299,12 @@ function spawnUnder(
   stdio: ChildCommandStdio,
 ): Promise<ChildCommandExit> {
   const child = withChildParent(ppid, () =>
-    spawn(file, [...argv], { cwd: stdio.cwd, env: { ...stdio.env }, stdio: 'pipe' }),
+    spawn(file, [...argv], {
+      cwd: stdio.cwd,
+      env: { ...stdio.env },
+      stdio: 'pipe',
+      ...(file === 'node' ? { __found: true } : {}),
+    }),
   );
   releaseOwnerLoop(child);
   return new Promise((resolve) => {
@@ -548,11 +561,7 @@ function spawnViaSameRealm(
   return child;
 }
 
-/** Programs this machine has whatever the host installs: they read the kernel's process table. */
-const MACHINE_PROGRAMS = ['ps', 'kill'] as const;
-
-function machineProgram(file: string, args: readonly string[]): ChildCommandProgram | null {
-  const name = file.replace(/^\/(?:usr\/)?bin\//u, '');
+function machineProgram(name: string, args: readonly string[]): ChildCommandProgram {
   if (name === 'ps') {
     return async (io) => {
       io.stdout.write(renderPs(args));
@@ -565,7 +574,7 @@ function machineProgram(file: string, args: readonly string[]): ChildCommandProg
       return { code: 0, signal: null };
     };
   }
-  return null;
+  throw new Error(`child_process: no machine program ${name}`);
 }
 
 function renderPs(args: readonly string[]): string {

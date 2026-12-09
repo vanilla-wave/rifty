@@ -904,7 +904,16 @@ export class Shell {
     const handler: ShellCommand =
       resolution.kind === 'registered'
         ? resolution.command
-        : (a, c) => runFile(this.activeFileSystem(), this.execBin!, cmd, resolution.path, a, c);
+        : (a, c) =>
+            runFile(
+              this.activeFileSystem(),
+              this.execBin!,
+              this.commands.get('node'),
+              cmd,
+              resolution.path,
+              a,
+              c,
+            );
 
     let commandResult: ShellCommandResult = 0;
     let exitCodeOverride: number | undefined;
