@@ -4,7 +4,7 @@
  * `process.cwd()` then reads.
  */
 import { VfsError, isAbsolute } from '@riftydev/vfs';
-import { fsError } from './fs-error-shape.ts';
+import { fsError } from './fs-errors.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 
 /** The cwd `chdir(dir)` from `cwd` lands on; Node's error (`chdir '<cwd>' -> '<dir>'`) else. */

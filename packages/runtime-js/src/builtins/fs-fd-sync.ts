@@ -257,11 +257,10 @@ export function openPreflight(
   if (parsed.noFollow && !dirNamed && withSyscall('open', p, () => lstatOrNull(np))?.isSymbolicLink)
     throw fsError(parsed.directory ? 'ENOTDIR' : 'ELOOP', ps, 'open');
   // A create follows a final link: a body naming a directory refuses it (asked on a refusal only).
-  const opening = <T>(call: () => T): T =>
-    withSyscall('open', p, () =>
-      parsed.create && !parsed.exclusive ? refusingLinkBodyCreate(np, call) : call(),
-    );
-  const stat = opening(() => statStrictOrNull(np));
+  const linkBody = parsed.create && !parsed.exclusive;
+  const stat = withSyscall('open', p, () =>
+    linkBody ? refusingLinkBodyCreate(np, () => statStrictOrNull(np)) : statStrictOrNull(np),
+  );
   if (stat) {
     if ((parsed.directory || dirNamed) && !stat.isDirectory) throw fsError('ENOTDIR', ps, 'open');
     if (stat.isDirectory && (parsed.writable || parsed.truncate)) {
@@ -272,7 +271,8 @@ export function openPreflight(
     }
   } else {
     if (!parsed.create || parsed.directory) throw fsError('ENOENT', ps, 'open');
-    opening(() => syncMirror().writeFileSync(np, new Uint8Array(), mode));
+    const create = () => syncMirror().writeFileSync(np, new Uint8Array(), mode);
+    withSyscall('open', p, () => (linkBody ? refusingLinkBodyCreate(np, create) : create()));
   }
   return { existed: stat !== null };
 }

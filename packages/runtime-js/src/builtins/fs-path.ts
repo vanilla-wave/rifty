@@ -6,35 +6,12 @@
  * its own path handling instead of importing this kit recreates that bug.
  */
 
-import { bytesToString } from '@riftydev/io';
 import { type FsStat, VfsError, isAbsolute, normalizePath } from '@riftydev/vfs';
-import { URLConstructor, fileURLToPathPosix } from '../internal/posix-file-url.ts';
+import { type PathLike, pathToString } from './fs-path-like.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { getProcessCwd } from './process.ts';
 
-export type PathLike = string | URL | Uint8Array;
-
-export function pathToString(p: PathLike): string {
-  const str = pathText(p);
-  // Node's `nullCheck`: a NUL never reaches the filesystem (ERR_INVALID_ARG_VALUE).
-  if (str.includes('\0')) {
-    const shown = `'${str.replaceAll('\\', '\\\\').replaceAll("'", "\\'").replaceAll('\0', '\\x00')}'`;
-    throw Object.assign(
-      new TypeError(
-        `The argument 'path' must be a string, Uint8Array, or URL without null bytes. Received ${shown}`,
-      ),
-      { code: 'ERR_INVALID_ARG_VALUE' },
-    );
-  }
-  return str;
-}
-
-function pathText(p: PathLike): string {
-  if (typeof p === 'string') return p;
-  if (p instanceof URLConstructor) return fileURLToPathPosix(p);
-  if (p instanceof Uint8Array) return bytesToString(p, 'utf8'); // a leading BOM is a name char
-  throw new TypeError('fs path must be string, Buffer, or URL');
-}
+export { type PathLike, pathToString };
 
 /**
  * A path ending in `/` after a name: Linux takes its final name as a directory — a link there
