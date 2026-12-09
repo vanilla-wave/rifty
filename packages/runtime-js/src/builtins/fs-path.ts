@@ -44,7 +44,16 @@ function pathText(p: PathLike): string {
 export function slashed(p: PathLike): boolean {
   const str = pathToString(p);
   // After a final `.`/`..` a slash changes nothing: that name is a directory already.
-  return str.endsWith('/') && /[^/]/.test(str) && !/(^|\/)\.\.?\/+$/.test(str);
+  if (!str.endsWith('/') || !/[^/]/.test(str)) return false;
+  const last = finalName(str);
+  return last !== '.' && last !== '..';
+}
+
+/** The last name of `str`, trailing slashes dropped (string cuts: a guest may replace `RegExp` methods). */
+function finalName(str: string): string {
+  let end = str.length;
+  while (end > 0 && str[end - 1] === '/') end--;
+  return str.slice(str.lastIndexOf('/', end - 1) + 1, end);
 }
 
 /** A slashed path's final name followed: a directory's stat, else `ENOTDIR` (the walk's own errors as they are). */
@@ -117,10 +126,10 @@ const LINK_HOPS = 40;
 export function resolvePath(p: PathLike): string {
   const str = pathToString(p);
   const resolved = walkedPath(isAbsolute(str) ? str : `${getProcessCwd()}/${str}`);
-  return resolved !== '/' && DOT_FINAL.test(str) ? `${resolved}/.` : resolved;
+  return resolved !== '/' && (str.endsWith('.') || str.endsWith('/')) && finalName(str) === '.'
+    ? `${resolved}/.`
+    : resolved;
 }
-
-const DOT_FINAL = /(^|\/)\.\/*$/;
 
 function walkedPath(absolute: string): string {
   // Fast path: no `..` part — the lexical form is the physical one.

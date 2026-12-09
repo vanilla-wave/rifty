@@ -41,6 +41,10 @@ function dotDotAfterName(path: string): boolean {
   return false;
 }
 
+/** A link target naming a directory: a final `/` or `.` (string tests: a guest may replace `RegExp` methods). */
+const namesDirectory = (target: string): boolean =>
+  target.endsWith('/') || target === '.' || target.endsWith('/.');
+
 const join = (dir: string, name: string): string => (dir === '/' ? `/${name}` : `${dir}/${name}`);
 
 /**
@@ -170,8 +174,11 @@ export class LinkResolvingFsSync implements FsSync {
     const { path: base, realm } = this.#targetIn(link, target);
     let next = rest === '' ? base : `${base}${rest}`;
     // A target ending in `/` (or `/.`) names a directory, as a path given so does.
-    if (rest === '' && /(^|\/)\.?\/*$/.test(target) && !next.endsWith('/.'))
-      next = `${next.replace(/\/+$/, '')}/.`;
+    if (rest === '' && namesDirectory(target) && !next.endsWith('/.')) {
+      let end = next.length;
+      while (end > 1 && next[end - 1] === '/') end--;
+      next = `${next.slice(0, end)}/.`;
+    }
     next = this.physical(next, walk);
     if (realm?.hides?.(next)) throw new VfsError('ENOENT', path);
     return next;
