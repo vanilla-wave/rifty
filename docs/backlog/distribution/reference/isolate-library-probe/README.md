@@ -204,13 +204,11 @@ colors a chart series past `chartColors` with `Math.random` — seeded in `pptx-
 
 - **D1** the five canonical programs as `.mjs` (`pptx-esm`, `docx-esm`, `xlsx-esm`, `pdf-esm`,
   `pdfkit-esm`) — `NotImplementedError('isolate-host.esm')` at the entry. Repro: any `.mjs` file.
-  Compat `isolate-host.md` row "ES modules" (❌); owner `runtime-js/isolate-esm-files` (consumers
-  added), which needs `runtime-js/isolate-guest-url`.
+  Compat `isolate-host.md` row "ES modules" (❌); done 2026-12-07 (ADR-0557).
 - **D2** `pdfkit-latest`, `pdfmake` — `require('pdfkit')` of pdfkit 0.21.0 requires fontkit 3.0.0
   (`"type": "module"`): `ERR_REQUIRE_ESM`; Node 24 loads it (`require(esm)`). Repro: `require` of a
   package with `"type": "module"`. Compat `isolate-host.md` row "`require()` of an ES module" (⚠️,
-  the declared `--no-require-module` deviation); owner `runtime-js/isolate-esm-files` (consumers
-  added). pdfkit 0.17.2 (fontkit 2, CommonJS) is `= Node` on every route.
+  the declared `--no-require-module` deviation); done 2026-12-07 (ADR-0557). pdfkit 0.17.2 (fontkit 2, CommonJS) is `= Node` on every route.
 - **D3** `pdfparse-read` — pdf-parse 2.4.5's CommonJS entry (pdf.js 5.4.296 inside) reads the
   global `URLSearchParams` at load: `NotImplementedError('isolate-host.URLSearchParams')`. Repro:
   `new URLSearchParams('a=1')`. Compat `isolate-host.md` ceiling row (`URL`, `URLSearchParams`, …);
@@ -245,8 +243,7 @@ colors a chart series past `chartColors` with `Math.random` — seeded in `pptx-
 
 ### Ranked: stops whose fix makes the most real programs equal to Node
 
-1. **ES modules in the guest, `require(esm)` included** (D1 + D2; `runtime-js/isolate-esm-files`,
-   after `runtime-js/isolate-guest-url`). Programs: every agent program written as `.mjs` /
+1. **ES modules in the guest, `require(esm)` included** (D1 + D2; done 2026-12-07, ADR-0557). Programs: every agent program written as `.mjs` /
    `"type": "module"` / top-level `await` — the five libraries' canonical programs stop at line 1 —
    and every CommonJS program on pdfkit 0.21.0 (`npm i pdfkit` today; 20.9 M weekly) or pdfmake 0.3
    (5.6 M), through fontkit 3. Widest reach: the module format, not a library feature.

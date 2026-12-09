@@ -298,22 +298,26 @@ describe('snapshot round trip (scenario 9, I9)', () => {
   });
 });
 
-describe('ESM entries are a loud gap (I2)', () => {
+describe('ESM entries run as in Node (I2; ADR-0557)', () => {
   const FORMS: Record<string, Record<string, string>> = {
     '.mjs': { 'main.mjs': 'console.log(1)' },
     '"type": "module"': { 'main.js': 'console.log(1)', 'package.json': '{"type":"module"}' },
     'ESM syntax in a typeless .js': { 'main.js': "import fs from 'fs'; console.log(typeof fs)" },
   };
   for (const [form, files] of Object.entries(FORMS)) {
-    carrier(`${form}: the named gap; real node runs it`, async () => {
+    carrier(`${form}: Node's stdout, stderr and exit code`, async () => {
       const entry = Object.keys(files)[0] as string;
-      expect((await nodeSequence([{ files, run: [entry] }]))[0]?.exitCode).toBe(0);
+      const node = (await nodeSequence([{ files, run: [entry] }]))[0];
+      expect(node?.exitCode).toBe(0);
       const sb = await createSandbox();
       try {
         for (const [name, data] of Object.entries(files)) await sb.writeFile(name, data);
         const r = await sb.exec(entry);
-        expect(r.exitCode).toBe(1);
-        expect(r.stderr).toContain('Not implemented: isolate-host.esm');
+        expect({ stdout: r.stdout, stderr: r.stderr, exitCode: r.exitCode }).toEqual({
+          stdout: node?.stdout,
+          stderr: node?.stderr,
+          exitCode: 0,
+        });
       } finally {
         await sb.destroy();
       }

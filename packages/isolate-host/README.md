@@ -260,6 +260,14 @@ its own but its files were not kept. What survives a run:
 | `stateRefused` (`ERR_FS_SNAPSHOT_TOO_LARGE`: the run's files are over `maxFsBytes` (write fewer or smaller files, or raise `maxFsBytes` with `memoryLimitMb`); `ERR_ISOLATE_HOST_SANDBOX_CAPTURE`: the end state could not be captured — most often the files did not fit the run's isolate memory (same remedies), else the run hit the `import()` gap or broke its own capture (rewrite that code); another `ERR_FS_SNAPSHOT_*`: the consumer's codec refused the bytes; `ERR_ISOLATE_HOST_SANDBOX_RESTORE`: the files did not fit the run's isolate or its worker, no guest code ran, `exitCode: null`; an isolate too small for the runtime itself is `termination: 'memory'`, as for `runCode`) | as before the run |
 
 Each run is a fresh isolate, like a new `node` process: only files carry over.
+
+The file runs as `node <path>` of Node v24.16.0: CommonJS or an ES module (`.mjs`, `"type":
+"module"`, ESM syntax in a typeless `.js`) with `import`, `import()`, top-level `await`,
+`import.meta` and `require(esm)`. A top-level `await` that never settles runs until `timeoutMs`
+(Node exits 13); one whose only pending work is an unref'd timer (`setTimeout(…).unref()`,
+`AbortSignal.timeout`, `timers/promises` with `ref: false`) runs on and exits 0 where Node stops
+with 13. `data:` and `.wasm` imports and loader hooks (`module.register`) throw named
+errors; where module loading differs from Node: compat `isolate-host.md`, `modules.md`.
 **`exitCode: 0` with `stateRefused` means the run's writes were lost.** Check
 `stateRefused` before you trust the files.
 
@@ -697,3 +705,11 @@ engine starts at the first parse, medians of 20: `new URL` 14.7 ms in `runCode` 
 already used `node:zlib`), 15.0 ms in an `exec` (its startup parses none), then 0.2 ms (Node: 0.021 ms first); 1e5 × `new URL`
 173 ms (Node 49). After the first parse, one embedder isolate after GC: heap +~50 KB over a run without it, external (wasm) memory
 +0.2–0.5 MB, process RSS +7.9–9.7 MB (compiled ada and zlib code, their memories; +0.5–0.8 without a parse).
+Node's deep equality (`internal/util/comparisons`, ADR-0593), 2026-12-09, linux-x64, load 7–17, approximate: `guest.js` 8 152 755 →
+8 198 568 B (+46 KB), `gzip -9` 1 849 712 → 1 857 715; floors ×20 unchanged (`runCode` 9: 0, 10: 20; `exec` 11: 0, 12: 20; at 10 / 13
+two equal 64 KiB / 1 MiB `Buffer`s compare 20 of 20, as before); an empty `runCode`, medians of 40 alternating base/after three
+times: 48–61 → 42–63 ms (no cost above the noise). The first comparison of a cyclic value in a run overflows the stack once, as
+Node: ~30 ms (Node 2–8 ms). Two equal `Buffer`s, `util.isDeepStrictEqual`, median of 20 warm, before → after: 1 MiB 1.0 → 2.6 ms,
+16 MiB 13 → 38 ms (Node 0.03 / 1.5); 4M-element arrays 29 → 16 ms; an array or typed array of 4096 elements 0.07–0.13 → 0.2–0.4 ms
+(its own string keys are listed up to that length, ~0.12 µs per typed-array element, ~0.24 per array element; longer: own symbols
+only). Watched nightly (`scripts/measure-edges.mjs`: 1 MiB about 3 ms, 16 MiB about 40).

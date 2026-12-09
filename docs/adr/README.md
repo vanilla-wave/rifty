@@ -127,6 +127,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0580 | node:events is Node v24.16.0's lib/events.js, generated with keepNames, on every host |
 | 0581 | One realm owner of Error.prepareStackTrace: Node's default hook and one kIsNodeError per realm |
 | 0590 | Node's own URL over a wasm build of Node's deps/ada in the isolate guest |
+| 0593 | Deep equality is Node's own internal/util/comparisons |
 
 ### runtime-wasi
 
@@ -271,6 +272,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0427 | Lazy chat over the public Pi agent session |
 | 0430 | Refresh clean editor captures from public owner writes |
 | 0432 | Report excluded storage layouts through existing health and startup diagnostics |
+| 0592 | Vite 8 default moves to 8.4.1; saved playground projects stay on 8.0.16, durable embedder projects mismatch |
 
 ### toolchain-build
 

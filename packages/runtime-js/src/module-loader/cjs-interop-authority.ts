@@ -1,15 +1,16 @@
 import { NotImplementedError } from '@riftydev/io';
 import { type CjsStaticExports, lexCjsStaticExports } from './cjs-static-exports.ts';
 import { cjsNamespaceFor, primeCjsNamespace } from './interop.ts';
+import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
 import type { ModuleRecord, ModuleRegistry } from './registry.ts';
 import type { ResolvedModule, Resolver } from './resolver.ts';
 
 type CjsImportJob =
-  | { readonly kind: 'module'; readonly promise: Promise<Record<string, unknown>> }
+  | { readonly kind: 'module'; readonly promise: Promise<NamespaceBox> }
   | {
       readonly kind: 'builtin';
       readonly outer: Record<string, unknown>;
-      readonly promise: Promise<Record<string, unknown>>;
+      readonly promise: Promise<NamespaceBox>;
     };
 
 interface StaticNameNode {
@@ -20,9 +21,9 @@ interface StaticNameNode {
 
 export interface CjsInteropAuthority {
   staticImportNames(resolved: ResolvedModule): ReadonlySet<string> | null;
-  importJob(id: string): Promise<Record<string, unknown>> | undefined;
-  importBuiltin(id: string): Promise<Record<string, unknown>>;
-  importCjs(resolved: ResolvedModule, execute: () => void): Promise<Record<string, unknown>>;
+  importJob(id: string): Promise<NamespaceBox> | undefined;
+  importBuiltin(id: string): Promise<NamespaceBox>;
+  importCjs(resolved: ResolvedModule, execute: () => void): Promise<NamespaceBox>;
   loadSyncForImport(resolved: ResolvedModule, execute: () => void): Record<string, unknown>;
   primeSyncImport(resolved: ResolvedModule): Record<string, unknown>;
   invalidate(id?: string): void;
@@ -128,13 +129,13 @@ export function createCjsInteropAuthority(options: {
     return record;
   }
 
-  function importBuiltin(id: string): Promise<Record<string, unknown>> {
+  function importBuiltin(id: string): Promise<NamespaceBox> {
     const outer = loadBuiltin(id);
     const cached = importJobs.get(id);
     if (cached?.kind === 'builtin' && cached.outer === outer) return cached.promise;
     const resolved: ResolvedModule = { id, kind: 'builtin', source: '', packageRoot: null };
     const promise = Promise.resolve(
-      cjsNamespaceFor(builtinRecord(id, outer), undefined, knownNames(resolved)),
+      boxNamespace(cjsNamespaceFor(builtinRecord(id, outer), undefined, knownNames(resolved))),
     );
     importJobs.set(id, { kind: 'builtin', outer, promise });
     return promise;
@@ -149,18 +150,15 @@ export function createCjsInteropAuthority(options: {
     return cjsNamespaceFor(record, primedNamespaces.get(resolved.id), knownNames(resolved));
   }
 
-  function importCjs(
-    resolved: ResolvedModule,
-    execute: () => void,
-  ): Promise<Record<string, unknown>> {
+  function importCjs(resolved: ResolvedModule, execute: () => void): Promise<NamespaceBox> {
     const cachedJob = importJobs.get(resolved.id);
     if (cachedJob) return cachedJob.promise;
 
     const captured = registry.get(resolved.id);
     const capturedPrimedNamespace = primedNamespaces.get(resolved.id);
-    let resolveJob!: (namespace: Record<string, unknown>) => void;
+    let resolveJob!: (box: NamespaceBox) => void;
     let rejectJob!: (error: unknown) => void;
-    const promise = new Promise<Record<string, unknown>>((resolve, reject) => {
+    const promise = new Promise<NamespaceBox>((resolve, reject) => {
       resolveJob = resolve;
       rejectJob = reject;
     });
@@ -171,7 +169,11 @@ export function createCjsInteropAuthority(options: {
       void Promise.resolve().then(() => {
         try {
           if (captured.state === 'loaded') {
-            resolveJob(cjsNamespaceFor(captured, capturedPrimedNamespace, knownNames(resolved)));
+            resolveJob(
+              boxNamespace(
+                cjsNamespaceFor(captured, capturedPrimedNamespace, knownNames(resolved)),
+              ),
+            );
             return;
           }
           if (captured.state === 'errored') {
@@ -196,7 +198,7 @@ export function createCjsInteropAuthority(options: {
     }
 
     try {
-      resolveJob(loadedNamespace(resolved, execute));
+      resolveJob(boxNamespace(loadedNamespace(resolved, execute)));
     } catch (error) {
       rejectJob(error);
     }

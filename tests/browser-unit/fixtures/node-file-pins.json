@@ -672,7 +672,24 @@
     "fs-fd-write-offset-forms": "node",
     "function-identity-across-modules-cjs": "node",
     "function-identity-across-modules-esm": "node",
-    "function-import-base-across-modules": "node"
+    "function-import-base-across-modules": "node",
+    "esm-import-binding-asi": "node",
+    "esm-then-export": "node",
+    "esm-file-url-query": {
+      "stdout": "true 1\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "esm-wasm-import-gap": {
+      "stdout": "NotImplementedError Not implemented: module-loader.wasm-import\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "module-register-gap": {
+      "stdout": "NotImplementedError Not implemented: module.register\n",
+      "stderr": "",
+      "exitCode": 0
+    }
   },
   "COI": {
     "entry-facts": "node",
@@ -1376,6 +1393,23 @@
     "function-identity-across-modules-cjs": "node",
     "function-identity-across-modules-esm": "node",
     "function-import-base-across-modules": "node",
+    "esm-import-binding-asi": "node",
+    "esm-then-export": "node",
+    "esm-file-url-query": {
+      "stdout": "true 1\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "esm-wasm-import-gap": {
+      "stdout": "NotImplementedError Not implemented: module-loader.wasm-import\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "module-register-gap": {
+      "stdout": "NotImplementedError Not implemented: module.register\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "worker-threads-wait-on-starting-worker": {
       "stdout": "woken=false\n",
       "stderr": "",

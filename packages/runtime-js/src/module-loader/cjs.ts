@@ -96,7 +96,7 @@ export interface CjsLoaderDeps {
    * a synthetic default facade, or the exact `"module.exports"` binding.
    */
   loadSync(resolved: ResolvedModule, parent?: CjsModule): unknown;
-  loadAsync(id: string): Promise<Record<string, unknown>>;
+  loadAsync(id: string): Promise<import('./namespace-box.ts').NamespaceBox>;
   resolve(specifier: string, fromFile: string, esm: boolean): ResolvedModule;
   /** Node's `Module._cache`: the one `require.cache` object, keyed by filename. */
   readonly cjsCache?: Record<string, CjsModule>;
@@ -1742,7 +1742,7 @@ function compileCjsSource(
     keepaliveRef();
     try {
       const dep = deps.resolve(toDynamicImportSpecifier(specifier), filename, true);
-      return await deps.loadAsync(dep.id);
+      return (await deps.loadAsync(dep.id)).namespace;
     } finally {
       keepaliveUnref();
     }

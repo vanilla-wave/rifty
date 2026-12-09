@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
+import { builtinRecipeById } from './internal/recipe-selection.ts';
 
 interface SnapshotFile {
   readonly path: string;
@@ -130,13 +131,47 @@ function aliasDir(triggerDir: string, trigger: string, into: string): string {
   return `${triggerDir.slice(0, triggerDir.length - trigger.length)}${into}`;
 }
 
+interface AppliedFact {
+  readonly substitutionId?: unknown;
+  readonly trigger?: { readonly version?: unknown };
+}
+
+/** A range recipe (the COI `lightningcss` twin) materializes the version its lock applied. */
+function appliedShims(
+  snapshot: CheckedDepSnapshot,
+  shims: Readonly<Record<string, SnapshotShim>>,
+): Readonly<Record<string, SnapshotShim>> {
+  if (snapshot.lockfile.length === 0) return shims;
+  const lock = JSON.parse(snapshot.lockfile) as {
+    readonly rifty?: {
+      readonly shadowSubstitutions?: { readonly applied?: readonly AppliedFact[] };
+    };
+  };
+  const expected = { ...shims };
+  for (const fact of lock.rifty?.shadowSubstitutions?.applied ?? []) {
+    if (typeof fact.substitutionId !== 'string' || typeof fact.trigger?.version !== 'string') {
+      continue;
+    }
+    const recipe = builtinRecipeById(fact.substitutionId, fact.trigger.version);
+    if (recipe?.admission.kind !== 'requested-range') continue;
+    for (const [trigger, shim] of Object.entries(shims)) {
+      if (shim.into !== recipe.materialization.name) continue;
+      expected[trigger] = {
+        into: shim.into,
+        files: Object.fromEntries(recipe.materialization.files.map((f) => [f.path, f.content])),
+      };
+    }
+  }
+  return expected;
+}
+
 function proveCurrentShimBytes(
   snapshot: CheckedDepSnapshot,
   label: string,
   shims: Readonly<Record<string, SnapshotShim>>,
 ): void {
   const files = new Map(snapshot.nodeModules.files.map((file) => [file.path, file]));
-  for (const [trigger, shim] of Object.entries(shims)) {
+  for (const [trigger, shim] of Object.entries(appliedShims(snapshot, shims))) {
     const manifestSuffix = `${trigger}/package.json`;
     const triggerDirs = [...files.keys()]
       .filter((path) => path === manifestSuffix || path.endsWith(`/node_modules/${manifestSuffix}`))

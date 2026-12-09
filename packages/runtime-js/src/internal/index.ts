@@ -9,8 +9,6 @@ export { installConsole } from '../repl/console.ts';
 export { describeReceived, invalidArgTypeMessage } from './node-received.ts';
 // Node's default `Error.prepareStackTrace` in a realm the host creates (ADR-0581).
 export { installRealmStackHook } from './error-stack-hook.ts';
-// A host without an ES module loader declares its gap (isolate guest).
-export { declareNoEsmLoader } from './esm-loader.ts';
 export { inspect } from '../repl/inspect.ts';
 export { ZLIB_CODES, ZLIB_CONSTANTS } from '../builtins/zlib-constants.ts';
 export { format } from '../builtins/util.ts';

@@ -587,7 +587,7 @@ export const PROBES: Readonly<Record<string, Probe>> = {
   'internalBinding(stream_wrap).kBytesWritten': { data: 'value' },
   'internalBinding(stream_wrap).kLastWriteWasAsync': { data: 'value' },
   'internalBinding(stream_wrap).streamBaseState': { data: 'state' },
-  // C++ IsPromise/IsNativeError: rifty's `util/types` (declared below).
+  // C++ IsPromise/IsNativeError: rifty's `util/types` (`isPromise` declared below).
   'internalBinding(types).isPromise': {
     relation: ['util/types', 'isPromise'],
     calls: cases(
@@ -609,14 +609,12 @@ export const PROBES: Readonly<Record<string, Probe>> = {
   'internalBinding(uv).getErrorMap': { gap: ['call', 'uv.getErrorMap'] },
 };
 /**
- * Declared, each with why. Node's C++ `IsPromise`/`IsNativeError` read internal slots no JS check can; the binding
- * is rifty's `util/types` brand test, which a forged `Symbol.toStringTag` (`isPromise`) or an
- * `Object.create(Error.prototype)` (`isNativeError`) passes. The core reads `isPromise` only in
- * `promisify`'s DEP0174 test and `isNativeError` nowhere (its selection of `internal/util`).
+ * Declared, each with why. Node's C++ `IsPromise` reads an internal slot no JS check can; the binding is
+ * rifty's `util/types` brand test, which a forged `Symbol.toStringTag` passes
+ * (backlog: runtime-js/util-types-is-promise-brand). The core reads it only in `promisify`'s DEP0174 test.
  */
 const DECLARED = new Set([
   'internalBinding(types).isPromise call 2: rifty returned boolean true / Node returned boolean false',
-  'internalBinding(types).isNativeError call 1: rifty returned boolean true / Node returned boolean false',
   // TODO(backlog: runtime-js/stream-core-and-events-two-internal-errors)
   'internal/errors AbortError of events.once and of addAbortSignal: rifty two classes / Node one class',
 ]);

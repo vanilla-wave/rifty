@@ -97,8 +97,8 @@ export const DECLARED: Readonly<Record<SuiteHost, Readonly<Record<string, Declar
       stderr: 'AssertionError: {} === {}',
     },
     'test-events-add-abort-listener.mjs': {
-      owner: 'ADR-0568 (`isolate-host.esm`: no ES modules in the isolate)',
-      stderr: 'Not implemented: isolate-host.esm',
+      owner: 'runtime-js/node-test-runner-built-in (`node:test` absent here as on browser hosts)',
+      stderr: "Built-in 'node:test' is not implemented",
     },
   },
   workbench: BROWSER,

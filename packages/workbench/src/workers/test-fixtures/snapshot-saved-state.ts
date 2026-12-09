@@ -41,6 +41,7 @@ export interface SavedSnapshotFixture extends ProducedDependencySnapshot {
 
 export interface SnapshotDefinitionOptions {
   readonly packageJsonText?: string;
+  readonly dependencies?: Readonly<Record<string, string>>;
   readonly source?: string;
   readonly application?: {
     readonly mode: 'apply-snapshot';
@@ -117,6 +118,7 @@ export function savedSnapshotDefinition(
       starterId: 'saved-ms-starter',
       templateId: 'saved-ms',
       entryPath: '/main.cjs',
+      ...(options.dependencies === undefined ? {} : { dependencies: options.dependencies }),
       files: {
         '/package.json': options.packageJsonText ?? savedSnapshotManifest,
         '/main.cjs': options.source ?? savedSnapshotSource,

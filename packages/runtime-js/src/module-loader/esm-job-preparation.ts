@@ -6,6 +6,7 @@ import { syncTransformCeiling } from './esm-job-state.ts';
 import type { EsmDirectFactory, EsmFactory, EsmLoaderDeps, PreparedEsm } from './esm-job-types.ts';
 import { assertNoEsmFunctionRoutingCeiling } from './esm.ts';
 import type { ResolvedModule } from './resolver.ts';
+import { refuseWasmImport } from './wasm-import-gap.ts';
 
 export function transformedLoaderForId(id: string): 'ts' | 'tsx' | 'jsx' | null {
   if (id.endsWith('.tsx')) return 'tsx';
@@ -60,10 +61,11 @@ export function finishPreparation(
   stash[resolved.id] = transformed.body;
   publishRuntimeGlobal('esmStash', stash);
 
-  const dependencies = transformed.staticImports.map((specifier) => ({
-    specifier,
-    resolved: deps.resolve(specifier, resolved.id, true),
-  }));
+  const dependencies = transformed.staticImports.map((specifier) => {
+    const dependency = deps.resolve(specifier, resolved.id, true);
+    refuseWasmImport(dependency);
+    return { specifier, resolved: dependency };
+  });
   if (mode === 'sync' && transformed.hasTopLevelAwait) {
     return { resolved, transformed, dependencies };
   }

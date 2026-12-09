@@ -74,3 +74,4 @@ an honest shared carrier for this repair.
 ## Corrections (active)
 
 - 2026-09-07 — ADR-0384 supersedes package-adaptation owner/carrier clauses and `.vite` archive classification where applicable; all other decisions remain active.
+- 2026-12-09 — ADR-0592: the default moves to 8.4.1 (binding 1.3.4, no `@napi-rs/wasm-runtime` dependency); this override stays keyed on exact 8.0.16 (`manifest-preparation.ts`), no longer on the default, and the Vite 8 snapshot no longer carries it.

@@ -28,6 +28,10 @@ import {
 } from '../../../packages/workbench/src/workbench/project-definition.ts';
 import { finalizePackageInstallFiles } from '../../../packages/workbench/src/workers/package-install-finalizer.ts';
 import {
+  type ShadowRuntimeTier,
+  builtinRecipeById,
+} from '../../../tools/shadow-registry/src/internal/index.ts';
+import {
   type TracedLock,
   lockTree,
   registryDist,
@@ -58,6 +62,7 @@ const replayCommittedLockfile =
   untraceCommittedLockfile || process.argv.includes('--replay-committed-lockfile');
 
 interface CommittedPins {
+  readonly packageJsonText: string;
   readonly lockfile: string;
   readonly tarballCache: {
     readonly root: string;
@@ -75,6 +80,31 @@ function committedPins(url: string): CommittedPins {
     throw new Error(`${path}: committed snapshot has no lockfile/replay cache`);
   }
   return snapshot as CommittedPins;
+}
+
+/**
+ * The tier committed pins were resolved in: the one their recorded shadow recipes carry. Read from the
+ * recipe ids, not the strict trace reader: after a catalog change (untrace) the trace is stale by design.
+ */
+function pinsRuntimeTier(id: string, lockfile: string): ShadowRuntimeTier | undefined {
+  const entries = (
+    JSON.parse(lockfile) as {
+      packages: Record<string, { readonly version?: string; readonly riftyShadowRecipe?: string }>;
+    }
+  ).packages;
+  const tiers = new Set<ShadowRuntimeTier>();
+  for (const { version, riftyShadowRecipe } of Object.values(entries)) {
+    if (riftyShadowRecipe === undefined) continue;
+    const recipe =
+      version === undefined ? undefined : builtinRecipeById(riftyShadowRecipe, version);
+    if (recipe === undefined)
+      throw new Error(
+        `bake(${id}): committed pin recipe ${riftyShadowRecipe} is not in the catalog`,
+      );
+    if (recipe.runtimeTier !== undefined) tiers.add(recipe.runtimeTier);
+  }
+  if (tiers.size > 1) throw new Error(`bake(${id}): committed pins mix runtime tiers`);
+  return [...tiers][0];
 }
 
 function finalProjectPackageJson(spec: ReturnType<typeof allProjectSpecs>[number]): string {
@@ -105,8 +135,12 @@ for (const spec of baked) {
 
   const { vfs, fsSync } = createMemoryFs();
   await vfs.mkdir(ROOT, { recursive: true });
-  await vfs.writeFile(`${ROOT}/package.json`, finalProjectPackageJson(spec));
-  const pins = replayCommittedLockfile ? committedPins(url) : null;
+  const packageJson = finalProjectPackageJson(spec);
+  await vfs.writeFile(`${ROOT}/package.json`, packageJson);
+  // A template whose manifest changed has no committed pins to replay: it resolves afresh.
+  const committed = replayCommittedLockfile ? committedPins(url) : null;
+  const pins = committed?.packageJsonText === packageJson ? committed : null;
+  if (committed !== null && pins === null) console.log(`  ${spec.id}: manifest changed, resolving`);
   if (pins !== null) {
     const seeded = untraceCommittedLockfile
       ? `${JSON.stringify(
@@ -132,7 +166,15 @@ for (const spec of baked) {
     baseUrl: registryBaseUrl,
     fetch: (input, init) => fetch(input, init),
   });
-  const result = await install({ vfs, cwd: ROOT, registry });
+  // Replayed pins keep the tier they were baked in (restore reprojects them); a fresh resolution
+  // takes the owner's (owner-package-state): COI. Vite 8.4.1's lightningcss has no no-COI admission.
+  const runtimeTier = pins === null ? 'coi' : pinsRuntimeTier(spec.id, pins.lockfile);
+  const result = await install({
+    vfs,
+    cwd: ROOT,
+    registry,
+    ...(runtimeTier === undefined ? {} : { runtimeTier }),
+  });
   assertRollupWasmNodeLockstep(spec.id, result.lockfile);
   await finalizePackageInstallFiles({ root: ROOT, fs: fsSync });
 

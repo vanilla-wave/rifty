@@ -2,7 +2,7 @@
 
 `createModuleLoader` (`loader.ts`): Node's resolution (`resolver*.ts`, `tsconfig-*`), one module
 registry (`registry.ts`, ADR-0325), CommonJS (`cjs*.ts`) and ES module jobs (`esm*.ts`), their
-interop and `require(esm)` (`interop.ts`, `cjs-interop-authority.ts`, `require-esm-refusal.ts`),
+interop and `require(esm)` (`interop.ts`, `cjs-interop-authority.ts`),
 `import.meta`, source maps, and the source rewrites module code runs through: `import()`
 routing, `Function`-constructor routing and its load-time ceilings (`function-*.ts`,
 `direct-eval-import.ts`, `global-write-key.ts`; ADR-0171, ADR-0444).

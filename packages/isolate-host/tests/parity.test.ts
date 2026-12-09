@@ -248,7 +248,7 @@ describe('declared ceilings fail loudly (I1 ceilings, scenario step 4)', () => {
       const result = await runCode(code);
       expect(result.exitCode).toBe(1);
       expect(result.stderr).toContain(
-        'Error: Not implemented: isolate-host.dynamic-import (import() is not available in the rifty isolate host; use require(), ADR-0557)',
+        'Error: Not implemented: isolate-host.dynamic-import (import() in -e code or vm-compiled source is not available in the rifty isolate host; run a file with sandbox.exec, or use require(), ADR-0557)',
       );
       // Output the run produced before the gap is kept.
       if (code.startsWith("console.log('before')")) expect(result.stdout).toBe('before\n');
