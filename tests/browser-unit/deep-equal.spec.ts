@@ -7,8 +7,8 @@ import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './
 // (`runtime-js/tests/fixtures/deep-equal/shapes.cjs`; in-process lane: parity
 // `assert/deep-equal-shapes`; isolate: `isolate-host/tests/deep-equal.test.ts`) against live Node
 // over the same file. The host's own classes: `URL` (Chromium's) equals Node; `Blob` and
-// `CryptoKey` are declared rows, pinned and each still unlike Node, as is a `node:vm` context array
-// (its `constructor` is the host's). The declared rows of every host
+// `CryptoKey` are declared rows, pinned and each still unlike Node; a `node:vm` context array is the
+// context's. The declared rows of every host
 // (`declared.cjs`): each side as pinned in `declared.json`. Two equal 64 MiB `Buffer`s compare.
 
 const SHAPES_FILE = new URL(
@@ -21,7 +21,7 @@ const PINNED = JSON.parse(readFileSync(new URL('declared.json', SHAPES_FILE), 'u
   node: string[];
   rifty: string[];
 };
-/** Declared (`backlog/runtime-js/vm-membrane-array-host-constructor`): a context array's `constructor` is the host's. */
+/** A context array is the context's (`constructor`), so not deep-equal to a host one (parity `vm/quickjs-array-constructor`). */
 const VM_ARRAY = `const vm = require('vm');
 const util = require('util');
 const a = vm.runInNewContext('[1]');
@@ -136,5 +136,5 @@ test('deep equality: the shapes table and the host classes (COI Workbench)', asy
   });
   expect(long).toEqual({ stdout: 'buffer-64MiB true\n', stderr: '', exitCode: 0 });
   expect(nodeVmArray).toEqual({ stdout: 'false false\ntrue\n', exitCode: 0 });
-  expect(vmArray).toEqual({ stdout: 'true true\ntrue\n', stderr: '', exitCode: 0 });
+  expect(vmArray).toEqual({ stdout: 'false false\ntrue\n', stderr: '', exitCode: 0 });
 });
