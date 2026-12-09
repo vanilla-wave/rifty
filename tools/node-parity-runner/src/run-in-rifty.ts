@@ -40,7 +40,7 @@ import type { NodeEntryBootstrapPayload } from '../../../packages/runtime-js/src
 import { setVmEngineOverride } from '../../../packages/runtime-js/src/builtins/vm/engine-config.ts';
 import { ensureVmEngineReady } from '../../../packages/runtime-js/src/builtins/vm/quickjs-loader.ts';
 import {
-  awaitDrain,
+  drainProgramEntry,
   resetKeepalive,
 } from '../../../packages/runtime-js/src/internal/event-loop-keepalive.ts';
 import { proxyIdentity } from '../../../packages/runtime-js/src/internal/proxy-identity.ts';
@@ -1895,15 +1895,12 @@ export async function runInRiftyInCurrentRealm(
         loader.require('./main.js', '/work/__entry.js');
       }
     });
-    await Promise.all([entryEvaluation, stdinFeed]);
-
-    // Mirror the real Worker lifecycle: global timers installed by bootstrap
-    // hold the keepalive refcount until every scheduled callback has fired.
-    // A physical child's run is the case's work: the cap reads parent-only time.
-    await awaitDrain({
-      capMs: isPhysicalWorkerCase(testCase) ? 10_000 : 1_000,
-      now: physicalWorkerMode?.parentClock,
-    });
+    // As the real Worker: bootstrap timers hold the keepalive refcount until they fire; the drain
+    // runs from launch, the entry's evaluation holds no handle (ADR-0594). A physical child's
+    // run is the case's work: the cap reads parent-only time.
+    const capMs = isPhysicalWorkerCase(testCase) ? 10_000 : 1_000;
+    const now = physicalWorkerMode?.parentClock;
+    await Promise.all([drainProgramEntry(entryEvaluation, { capMs, now }), stdinFeed]);
     await seededProcess?.drainStdio();
     if (testCase.kind === 'http') {
       // The http case drives its own server inside `listen`'s callback (a

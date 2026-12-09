@@ -1,6 +1,5 @@
-// Consumer C7 (unit 8b inventory): a Gzip pipeline with nothing else holding the loop. Its own program: in
-// rifty in-process the run can end before the bytes come (zlib-gzip-stream-lost-output-at-exit), so its
-// outcome is a race there and cannot share a pin with the other Gzip rows.
+// Consumer C7 (unit 8b inventory): a Gzip pipeline with nothing else holding the loop: only the zlib
+// work's own hold keeps the run (ADR-0594 sweep; before it, in-process runs ended before the bytes).
 // --- rows: the same text in every g-* program (fixtures README; consumer-guards.test.ts checks) ---
 // row(name, subs, ends, run, ms, unref): `run(out, end)` records `out(sub, value)` and reports each
 // terminal event named in `ends` by `end(which)` (`end()`: all of them). When every one arrived, or at the

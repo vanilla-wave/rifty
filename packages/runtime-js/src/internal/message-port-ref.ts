@@ -10,6 +10,7 @@ import { runtimeProxy } from './proxy-identity.ts';
 
 import { NotImplementedError } from '@riftydev/io';
 import { ref as keepaliveRef, unref as keepaliveUnref } from './event-loop-keepalive.ts';
+import { markUncountedSource } from './pending-imports.ts';
 
 interface PortRecord {
   referenced: boolean;
@@ -228,6 +229,7 @@ export function installMessagePortReference(): void {
   const channel = runtimeProxy(Channel, {
     construct(target, args, newTarget) {
       const created = Reflect.construct(target, args, newTarget) as MessageChannel;
+      markUncountedSource();
       const first = { referenced: false, closed: false, moved: false } as PortRecord;
       const second: PortRecord = { referenced: false, closed: false, moved: false, peer: first };
       first.peer = second;

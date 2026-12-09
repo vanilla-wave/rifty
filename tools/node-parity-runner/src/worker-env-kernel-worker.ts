@@ -326,6 +326,8 @@ async function runConfiguredNodeEntry(spec: WorkerSpawnSpec): Promise<void> {
     runEntry,
     listPorts,
     onPortsChange: onRegistryChange,
+    // ADR-0594: a program's drain runs from launch, as the Workbench bootstrap's.
+    drainFromLaunch: true,
     awaitDrain: () =>
       awaitDrain({ capMs: Number.POSITIVE_INFINITY, hasRef: () => listPorts().length > 0 }),
     servePreview: (port) =>

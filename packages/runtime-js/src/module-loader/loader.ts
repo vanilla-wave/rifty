@@ -2,6 +2,7 @@ import { NotImplementedError } from '@riftydev/io';
 import { type FsSync, joinPath } from '@riftydev/vfs';
 import { linkView } from '@riftydev/vfs/internal';
 import { type Node as AcornNode, parse as acornParse } from 'acorn';
+import { trackEntryEvaluation } from '../builtins/entry-unsettled-await.ts';
 import { firstGuestFrame, markFatalDecorated } from '../builtins/fatal-report.ts';
 import { loadBuiltin } from '../builtins/index.ts';
 import { __setCreateRequireImpl } from '../builtins/module.ts';
@@ -11,6 +12,7 @@ import { setSameRealmWorkerModuleImporter } from '../builtins/worker_threads.ts'
 import { createRequirePath } from '../internal/create-require-path.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { NODE_EVAL_CJS_BINDINGS } from '../internal/node-process-globals.ts';
+import { importSettled, importStarted, isSharedRealm } from '../internal/pending-imports.ts';
 import { createCjsInteropAuthority } from './cjs-interop-authority.ts';
 import {
   type CjsExtensionHook,
@@ -22,7 +24,9 @@ import {
 } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
 import { type TransformResult, transformEsm } from './esm-ast.ts';
+import { currentJob } from './esm-job-state.ts';
 import { type TransformSourceHook, executeEsm, requireEsm } from './esm-job.ts';
+import { unsettledTopLevelAwaitWarnings } from './esm-unsettled-report.ts';
 import type { NamespaceBox } from './namespace-box.ts';
 import { type CjsModule, ModuleRegistry, createModuleRecord } from './registry.ts';
 import type { PathAliases, ResolvedModule } from './resolver.ts';
@@ -480,7 +484,14 @@ function createModuleLoaderCore(
     (async (req) => {
       const hit = transformCache.get(req.id);
       if (hit?.source === req.source) return hit.code;
-      const out = await opts.transformSource!(req);
+      // ADR-0594: the job's one async load step is host work; only it holds the loop.
+      keepaliveRef();
+      let out: string;
+      try {
+        out = await opts.transformSource!(req);
+      } finally {
+        keepaliveUnref();
+      }
       const extracted = extractInlineSourceMap(out);
       if (extracted.map) sourceMaps.set(req.id, extracted.map);
       else sourceMaps.delete(req.id);
@@ -498,7 +509,7 @@ function createModuleLoaderCore(
   const cachedTransformEsm = (source: string, id: string): TransformResult => {
     const hit = esmAstCache.get(id);
     if (hit?.source === source) return hit.result;
-    const out = transformEsm(source, id);
+    const out = transformEsm(source, id, !isSharedRealm());
     esmAstCache.set(id, { source, result: out });
     return out;
   };
@@ -630,12 +641,12 @@ function createModuleLoaderCore(
       return deps.loadSync(resolved);
     },
     async import(specifier, from = cwd) {
-      keepaliveRef();
+      importStarted();
       try {
         const resolved = resolver.resolve(specifier, { fromFile: from, esm: true });
         return (await deps.loadAsyncResolved(resolved)).namespace;
       } finally {
-        keepaliveUnref();
+        importSettled();
       }
     },
     loadById(id, esm = false) {
@@ -672,8 +683,10 @@ function createModuleLoaderCore(
     resolver,
   };
 
+  // ADR-0594: an ES module entry still evaluating when the loop drained ends with Node's
+  // warnings and 13; the entry is a pending import until it settles, as before.
   nodeMainImports.set(loader, (specifier, from, onMain) => {
-    keepaliveRef();
+    importStarted();
     try {
       const resolved = resolver.resolve(specifier, { fromFile: from, esm: true });
       // Claimed synchronously by the CJS execution; an ES module entry never is.
@@ -681,17 +694,23 @@ function createModuleLoaderCore(
       if (resolved.kind === 'esm') mainEsm = resolved.id;
       const loaded = deps.loadAsyncResolved(resolved);
       pendingMain = undefined;
-      // Node imports an ES module entry with `import()`: its namespace's `then` export runs
-      // once, a throw there is an unhandled rejection; nothing waits on it (`namespace-box.ts`).
-      if (resolved.kind === 'esm')
-        void loaded.then(
-          (box) => box.namespace,
-          () => undefined,
-        );
-      return loaded.finally(keepaliveUnref);
+      if (resolved.kind === 'esm') {
+        const settled = trackEntryEvaluation(() => {
+          const record = registry.get(resolved.id);
+          const job = record === undefined ? undefined : currentJob(record, deps);
+          return job === undefined ? '' : unsettledTopLevelAwaitWarnings(job, deps);
+        });
+        // Node imports an ES module entry with `import()`: its namespace's `then` export runs
+        // once, a throw there is an unhandled rejection; nothing waits on it (`namespace-box.ts`).
+        void loaded.then((box) => {
+          settled();
+          return box.namespace;
+        }, settled);
+      }
+      return loaded.finally(importSettled);
     } catch (error) {
       pendingMain = undefined;
-      keepaliveUnref();
+      importSettled();
       throw error;
     }
   });

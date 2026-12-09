@@ -28,6 +28,7 @@ function deps(over: Partial<NodeLifecycleDeps> = {}, reg = fakeRegistry()) {
     listPorts: reg.listPorts,
     onPortsChange: reg.onPortsChange,
     awaitDrain: vi.fn(async () => {}),
+    drainFromLaunch: false,
     servePreview: vi.fn(() => () => {}),
     postListening: vi.fn(),
     exit: vi.fn(),
@@ -171,5 +172,81 @@ describe('runNodeProgramLifecycle', () => {
     await settle();
     expect(d.exit).not.toHaveBeenCalled();
     expect(d.exitNaturally).not.toHaveBeenCalled();
+  });
+
+  // ADR-0594: a program's drain runs from launch; its evaluation holds no handle.
+  describe('drainFromLaunch', () => {
+    it('drains alongside an entry that never settles, then exits naturally', async () => {
+      const { d } = deps({
+        drainFromLaunch: true,
+        runEntry: vi.fn(() => new Promise<void>(() => {})),
+      });
+      await runNodeProgramLifecycle(d);
+      expect(d.awaitDrain).toHaveBeenCalledOnce();
+      expect(d.exitNaturally).toHaveBeenCalledOnce();
+      expect(d.exit).not.toHaveBeenCalled();
+    });
+
+    it('starts the drain before the entry settles', async () => {
+      let settleEntry = (): void => {};
+      const { d } = deps({
+        drainFromLaunch: true,
+        runEntry: vi.fn(
+          () =>
+            new Promise<void>((r) => {
+              settleEntry = r;
+            }),
+        ),
+        awaitDrain: vi.fn(() => new Promise<void>(() => {})),
+      });
+      void runNodeProgramLifecycle(d);
+      await settle();
+      expect(d.awaitDrain).toHaveBeenCalledOnce();
+      settleEntry();
+      await settle();
+      expect(d.awaitDrain).toHaveBeenCalledOnce();
+      expect(d.exitNaturally).not.toHaveBeenCalled();
+    });
+
+    it('an entry that rejects before the drain resolves is its ending, not the natural exit', async () => {
+      let resolveDrain = (): void => {};
+      let rejectEntry = (_e: Error): void => {};
+      const { d } = deps({
+        drainFromLaunch: true,
+        runEntry: vi.fn(
+          () =>
+            new Promise<void>((_r, j) => {
+              rejectEntry = j;
+            }),
+        ),
+        awaitDrain: vi.fn(
+          () =>
+            new Promise<void>((r) => {
+              resolveDrain = r;
+            }),
+        ),
+      });
+      const run = runNodeProgramLifecycle(d);
+      await settle();
+      rejectEntry(new Error('boom'));
+      resolveDrain();
+      await expect(run).rejects.toThrow('boom');
+      expect(d.exitNaturally).not.toHaveBeenCalled();
+    });
+
+    it('a listened server whose entry never settles is served, not ended', async () => {
+      const { d } = deps(
+        {
+          drainFromLaunch: true,
+          runEntry: vi.fn(() => new Promise<void>(() => {})),
+          awaitDrain: vi.fn(() => new Promise<void>(() => {})),
+        },
+        fakeRegistry([3000]),
+      );
+      void runNodeProgramLifecycle(d);
+      await settle();
+      expect(d.servePreview).toHaveBeenCalledWith(3000);
+      expect(d.exitNaturally).not.toHaveBeenCalled();
+    });
   });
 });

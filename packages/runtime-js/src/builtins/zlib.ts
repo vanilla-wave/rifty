@@ -31,6 +31,7 @@ import {
   unpooledConcat,
   unpooledCopy,
 } from '@riftydev/io';
+import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { invalidArgTypeMessage, invalidCallback, outOfRange } from '../internal/node-received.ts';
 import { Buffer } from './buffer.ts';
 import { runNodeCallback } from './process-lifecycle-events.ts';
@@ -268,13 +269,20 @@ function makeAsync(
     const stream =
       mode === 'compress' ? new CompressionStream(format) : new DecompressionStream(format);
     const header = mode === 'compress' && format !== 'deflate-raw';
+    // Node's zlib work is a pool request: it holds the loop until its callback runs.
+    keepaliveRef();
+    const done = (run: () => void): void => {
+      try {
+        admitPool(run);
+      } finally {
+        keepaliveUnref();
+      }
+    };
     runStream(stream, bytes, options?.maxOutputLength).then(
       (result) =>
-        admitPool(() => runNodeCallback(cb, null, nodeResult(result, store, chunkSize, header))),
+        done(() => runNodeCallback(cb, null, nodeResult(result, store, chunkSize, header))),
       (error: unknown) =>
-        admitPool(() =>
-          runNodeCallback(cb, error instanceof Error ? error : new Error(String(error))),
-        ),
+        done(() => runNodeCallback(cb, error instanceof Error ? error : new Error(String(error)))),
     );
   };
 }
@@ -330,12 +338,20 @@ class Gzip extends Transform {
           cb(new Error('zlib.createGzip writer not initialized'));
           return;
         }
+        // The final block is in flight until the readable ends.
+        keepaliveRef();
         void Promise.all([...pendingWrites])
           .then(() => currentWriter.close())
           .then(() => drainDone)
           .then(
-            () => cb(),
-            (err: unknown) => cb(toError(err)),
+            () => {
+              keepaliveUnref();
+              cb();
+            },
+            (err: unknown) => {
+              keepaliveUnref();
+              cb(toError(err));
+            },
           );
       },
     });

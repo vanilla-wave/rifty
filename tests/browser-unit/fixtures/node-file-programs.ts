@@ -3,11 +3,15 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import allocMaxLengthCase from '../../../tools/node-parity-runner/cases/buffer/alloc-max-length.case.ts';
 import legacyConstructorNodeModulesCase from '../../../tools/node-parity-runner/cases/buffer/legacy-constructor-node-modules.case.ts';
 import legacyConstructorCase from '../../../tools/node-parity-runner/cases/buffer/legacy-constructor.case.ts';
+import moduleExportListEsmCase from '../../../tools/node-parity-runner/cases/buffer/module-export-list-esm.case.ts';
+import moduleExportListCase from '../../../tools/node-parity-runner/cases/buffer/module-export-list.case.ts';
 import poolSlicesCase from '../../../tools/node-parity-runner/cases/buffer/pool-slices.case.ts';
 import poolSpentByModulesCase from '../../../tools/node-parity-runner/cases/buffer/pool-spent-by-modules.case.ts';
 import sliceViewCase from '../../../tools/node-parity-runner/cases/buffer/slice-view.case.ts';
+import transcodeCase from '../../../tools/node-parity-runner/cases/buffer/transcode.case.ts';
 import addAbortListenerCase from '../../../tools/node-parity-runner/cases/events/add-abort-listener.case.ts';
 import onceSignalCase from '../../../tools/node-parity-runner/cases/events/once-signal.case.ts';
 import asyncWriteBufferMomentCase from '../../../tools/node-parity-runner/cases/fs/async-write-buffer-moment.case.ts';
@@ -67,6 +71,7 @@ import {
   nextTickCoiNodeFilePrograms,
   nextTickNodeFilePrograms,
 } from './next-tick-order-programs.ts';
+import { unsettledTlaPrograms } from './unsettled-tla-programs.ts';
 import { workerDataPrograms } from './worker-data-programs.ts';
 import { workerErrorInvariants, workerErrorPrograms } from './worker-error-programs.ts';
 import { workerExitTerminatePrograms } from './worker-exit-terminate-programs.ts';
@@ -331,6 +336,7 @@ console.log(JSON.stringify({
     argv: ['main.mjs'],
     nodeStdout: 'false 2\n',
   },
+  ...unsettledTlaPrograms,
 ];
 
 /**
@@ -391,6 +397,27 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
   {
     name: 'buffer-pool-spent-by-modules',
     files: { 'main.js': poolSpentByModulesCase.code },
+    argv: ['main.js'],
+  },
+  // `node:buffer`'s export list, constants, `transcode`, allocations past what Chromium's V8 holds.
+  {
+    name: 'buffer-module-export-list',
+    files: { 'main.js': moduleExportListCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'buffer-module-export-list-esm',
+    files: { 'main.mjs': moduleExportListEsmCase.code },
+    argv: ['main.mjs'],
+  },
+  {
+    name: 'buffer-transcode',
+    files: { 'main.js': transcodeCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'buffer-alloc-max-length',
+    files: { 'main.js': allocMaxLengthCase.code },
     argv: ['main.js'],
   },
   {

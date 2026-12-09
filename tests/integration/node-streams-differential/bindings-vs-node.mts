@@ -215,8 +215,6 @@ export interface Probe {
   readonly own?: true;
   /** The rifty module itself (the registry's). */
   readonly rifty?: true;
-  /** The registry module's member, read at each read (Node's core reads its module's). */
-  readonly member?: true;
   /** A rifty member as it was when the core was created; Node's internal is Node's public one. */
   readonly relation?: Path;
   /** A hand-written brand check: every sample under the guest patch. */
@@ -500,6 +498,8 @@ export const PROBES: Readonly<Record<string, Probe>> = {
   // rifty modules: the registry's module object (their behaviour is the differential's).
   'bind(rifty-io/errors).kIsNodeError': { own: true },
   'bind(async_hooks)': { rifty: true },
+  // zlib.js's `{ Buffer, kMaxLength }`: the live module, a guest's patch of either reaches the core.
+  'bind(buffer)': { rifty: true },
   'bind(events)': { rifty: true },
   'bind(fs)': { rifty: true },
   'bind(string_decoder)': { rifty: true },
@@ -525,9 +525,6 @@ export const PROBES: Readonly<Record<string, Probe>> = {
       return `${b.length} ${b.byteOffset} ${getPrototypeOf(b) === B.prototype} shares=${b.buffer === ab}`;
     },
   },
-  // zlib.js's `{ Buffer, kMaxLength }`: the live module's `Buffer`, Node's `kMaxLength` value.
-  'bind(buffer).Buffer': { member: true },
-  'bind(buffer).kMaxLength': { data: 'value' },
   'bind(internal/encoding).TextEncoder': { host: 'TextEncoder' },
   'bind(internal/event_target).kResistStopPropagation': { symbol: true },
   // A host `EventTarget` ignores it (named gap, header): its identity is all a probe has.
@@ -892,23 +889,6 @@ for (const [key, v] of ours) {
     }
     if (p.rifty) {
       if (v !== loadBuiltin(parse(key)[2])) out.push(`${key}: not the registry's module`);
-      continue;
-    }
-    if (p.member) {
-      // A guest's replacement of the module's member is what the next read sees.
-      const [, , id, m] = parse(key) as unknown as [string, string, string, string];
-      const mod = loadBuiltin(id) as Mod;
-      const d = getOwnPropertyDescriptor(mod, m);
-      const fresh = {};
-      defineProperty(mod, m, { configurable: true, value: fresh });
-      let seen: unknown;
-      try {
-        seen = (api.bind(id) as Mod)[m];
-      } finally {
-        if (d === undefined) deleteProperty(mod, m);
-        else defineProperty(mod, m, d);
-      }
-      if (seen !== fresh) out.push(`${key}: not the registry module's member, read live`);
       continue;
     }
     if (p.gap) {

@@ -380,6 +380,8 @@ export interface DrainOptions {
   scheduleMacrotask?: (cb: () => void) => void;
   /** Monotonic clock (seam for tests; defaults to performance.now). */
   now?: () => number;
+  /** The program's entry still evaluates: the cap counts from its end (`drainProgramEntry`). */
+  entryPending?: () => boolean;
 }
 
 /**
@@ -408,7 +410,7 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
       keepaliveState().hostSetTimeout(cb, 0);
     });
   const now = opts.now ?? (() => performance.now());
-  const start = now();
+  let start = now();
   return new PromiseConstructorPrimordial<void>((resolve, reject) => {
     let terminal = false;
     let idleConfirmed = false;
@@ -496,6 +498,7 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
         return;
       }
       idleConfirmed = false;
+      if (opts.entryPending?.()) start = now();
       if (now() - start > capMs) {
         if (state.nodeEvalDrainOwner === nodeEvalDrainLease) {
           state.nodeEvalDrainOwner = null;
@@ -510,6 +513,30 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
       schedule(tick);
     };
     schedule(tick);
+  });
+}
+
+/**
+ * A program entry's loop (ADR-0594): the drain runs from launch and the entry's
+ * evaluation is no handle (Node's import job holds the loop only through the work it
+ * starts). Resolves once drained — the entry settled, or stalled: its natural exit
+ * reports that — and rejects with the entry's error, else the drain's.
+ */
+export function drainProgramEntry(entry: Promise<void>, opts: DrainOptions = {}): Promise<void> {
+  let pending = true;
+  return new PromiseConstructorPrimordial<void>((resolve, reject) => {
+    // Guest code ran inside `entry`'s launch: no lookup on a promise it can reach.
+    void reflectApplyPrimordial(promiseThenPrimordial, entry, [
+      () => {
+        pending = false;
+      },
+      (error: unknown) => {
+        pending = false;
+        reject(error);
+      },
+    ]);
+    const drained = awaitDrain({ ...opts, entryPending: () => pending });
+    void reflectApplyPrimordial(promiseThenPrimordial, drained, [resolve, reject]);
   });
 }
 
