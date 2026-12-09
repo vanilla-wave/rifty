@@ -20,7 +20,7 @@ implemented (throws `NotImplementedError` or `TypeError`).
 | `Buffer.byteLength(string, encoding?)` | ✅ | |
 | `Buffer.isBuffer(v)` | ✅ | Symbol-tag based |
 | `Buffer.compare(a, b)` (static) | ✅ | |
-| `buf.toString(encoding?, start?, end?)` | ✅ | utf8/utf16le/ascii/latin1/hex/base64/base64url |
+| `buf.toString(encoding?, start?, end?)` | ⚠️ | utf8/utf16le/ascii/latin1/hex/base64/base64url; a result past `kStringMaxLength` throws the engine's `RangeError: Invalid string length` (Node: `ERR_STRING_TOO_LONG`, `Cannot create a string longer than 0x1fffffe8 characters`) — not reached by any consumer yet |
 | `buf.slice(start?, end?)` | ✅ | `this.subarray(start, end)`, as Node: a view (writes reach both ways), Node's offset coercion; `Uint8Array.prototype.slice.call(buf)` copies. Parity `buffer/slice-view` |
 | `buf.equals(other)` | ✅ | |
 | `buf.write(s, offset?, length?, encoding?)` | ✅ | Honors `length` truncation (whole utf8 sequences / utf16 units, as Node) and `encoding`; flexible overloads |
