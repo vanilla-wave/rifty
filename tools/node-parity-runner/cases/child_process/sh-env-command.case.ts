@@ -21,7 +21,12 @@ const run = (line, options = {}) => new Promise((resolve) => {
   await run('env -i env');
   await run('env -i FOO=1 env');
   await run('env no-such-command-xyz');
+  // env's execvp: its own PATH decides; a shell-only builtin is no program.
+  await run('env PATH=/no-such-dir echo hello');
+  await run('env cd /');
+  await run('env echo found');
   await run('env -u');
+  await run('env -u a=b true');
   await run('echo "[$PATH]"', { env: {} });
 })();
 `,

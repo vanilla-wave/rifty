@@ -1,22 +1,89 @@
 /**
  * `env [-i] [-u NAME]… [NAME=value]… [command [args]]` (GNU coreutils): run
- * `command` with the changed environment, found on that environment's `PATH`;
- * with no command, print the environment. Any other option is a named refusal.
+ * `command` with the changed environment, found as env's `execvp` finds it on
+ * that environment's `PATH`; with no command, print the environment. Any other
+ * option is a named refusal.
  */
 
 import { NotImplementedError } from '@riftydev/io';
+import { type FsSync, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
+import { SHELL_RUN_PROGRAM_NAMES } from '../command-names.ts';
+import {
+  DEFAULT_PATH,
+  PROGRAM_DIRS,
+  isRegularFile,
+  lacksInterpreter,
+  pathDirectories,
+  runFile,
+} from '../executable-file.ts';
 import type { CommandContext, ShellCommand, ShellCommandResult } from '../types.ts';
 
-/** Run `name args` as this shell would, in `ctx` (its env decides the lookup). */
-export type RunCommand = (
+export interface EnvPrograms {
+  /** A host's own command (`node`, `ps` …): runs whatever `PATH` holds (declared, as `node`). */
+  readonly host: (name: string) => ShellCommand | undefined;
+  /** This shell's program commands (`echo`, `ls` …): found in a program directory on `PATH`. */
+  readonly shell: (name: string) => ShellCommand | undefined;
+  readonly fileSystem: () => FsSync;
+  readonly execBin?: (
+    path: string,
+    args: string[],
+    ctx: CommandContext,
+  ) => Promise<ShellCommandResult>;
+  readonly assertCommand?: (name: string, args: readonly string[]) => void;
+}
+
+/** Builtins the shell lacks that a POSIX machine also has as program files (coreutils). */
+const PROGRAM_FILE_BUILTINS = new Set(['test', '[']);
+
+/** env's `execvp`: shell-only builtins (`cd` …) are no programs; a miss is 127. */
+async function execvp(
+  programs: EnvPrograms,
   name: string,
   args: string[],
   ctx: CommandContext,
-) => Promise<ShellCommandResult>;
+): Promise<ShellCommandResult> {
+  programs.assertCommand?.(name, args);
+  const host = programs.host(name);
+  if (host) return host(args, ctx);
+  const fs = programs.fileSystem();
+  const run = (path: string): Promise<ShellCommandResult> => {
+    if (programs.execBin) return runFile(fs, programs.execBin, name, path, args, ctx);
+    ctx.stderr.write(`env: '${name}': no Node executor configured\n`);
+    return Promise.resolve(126);
+  };
+  if (name.includes('/')) {
+    const path = normalizePath(isAbsolute(name) ? name : joinPath(ctx.cwd, name));
+    if (isRegularFile(fs, path)) return run(path);
+  } else if (name !== '') {
+    if (PROGRAM_FILE_BUILTINS.has(name)) {
+      // `/usr/bin/test` exists on a POSIX machine: never a silent miss (shell.md).
+      throw new NotImplementedError(
+        'shell.builtin',
+        `env ${name}: '${name}' is not implemented by rifty's sh, as a builtin or a program`,
+      );
+    }
+    const own = SHELL_RUN_PROGRAM_NAMES.has(name) ? programs.shell(name) : undefined;
+    for (const dir of pathDirectories(ctx.env.PATH ?? DEFAULT_PATH, ctx.cwd)) {
+      if (own && PROGRAM_DIRS.has(dir)) return own(args, ctx);
+      const path = joinPath(dir, name);
+      if (isRegularFile(fs, path) && !lacksInterpreter(fs, path)) return run(path);
+    }
+  }
+  ctx.stderr.write(`env: '${name}': No such file or directory\n`);
+  return 127;
+}
 
-export function envCmd(run: RunCommand): ShellCommand {
+export function envCmd(programs: EnvPrograms): ShellCommand {
   return async (args, ctx) => {
     let env: Record<string, string> = { ...ctx.env };
+    const unset = (name: string): boolean => {
+      if (name === '' || name.includes('=')) {
+        ctx.stderr.write(`env: cannot unset '${name}': Invalid argument\n`);
+        return false;
+      }
+      delete env[name];
+      return true;
+    };
     let i = 0;
     for (; i < args.length; i++) {
       const arg = args[i]!;
@@ -32,11 +99,11 @@ export function envCmd(run: RunCommand): ShellCommand {
           ctx.stderr.write(`env: option requires an argument -- 'u'\n`);
           return 125;
         }
-        delete env[name];
+        if (!unset(name)) return 125;
       } else if (arg.startsWith('--unset=')) {
-        delete env[arg.slice('--unset='.length)];
+        if (!unset(arg.slice('--unset='.length))) return 125;
       } else if (/^-u./u.test(arg)) {
-        delete env[arg.slice(2)];
+        if (!unset(arg.slice(2))) return 125;
       } else if (arg.startsWith('-')) {
         throw new NotImplementedError(
           'shell.env.option',
@@ -56,6 +123,6 @@ export function envCmd(run: RunCommand): ShellCommand {
       for (const [k, v] of Object.entries(env)) ctx.stdout.write(`${k}=${v}\n`);
       return 0;
     }
-    return run(name, args.slice(i + 1), { ...ctx, env });
+    return execvp(programs, name, args.slice(i + 1), { ...ctx, env });
   };
 }

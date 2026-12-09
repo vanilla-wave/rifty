@@ -98,7 +98,7 @@ export type FileStart =
   /** env's `program` is a command of rifty's sh (`cat`, `ls` …), not a program file. */
   | { readonly kind: 'shell-command'; readonly program: string };
 
-function isRegularFile(fs: FsSync, path: string): boolean {
+export function isRegularFile(fs: FsSync, path: string): boolean {
   try {
     return fs.statSync(path).isFile;
   } catch (error) {

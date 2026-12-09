@@ -1,7 +1,7 @@
 ---
 area: runtime-js
 status: draft
-title: Resolve `child_process.spawn('npm' | '<node_modules/.bin/*>')` through the rifty shell instead of ENOENT
+title: "`child_process.spawn('npm' | 'npx')` and `sh -c 'npm …'` run npm as the terminal does instead of ENOENT"
 created: 2026-09-27
 why: guest code that spawns `npm`, `npx` or an installed bin gets `spawn npm ENOENT` (exit 127) although the rifty shell can run exactly those commands; only native binaries are a browser ceiling
 sources: [docs/backlog/distribution/reference/no-coi-agent-host-kit-evidence.md]
@@ -9,6 +9,16 @@ code: [packages/runtime-js/src/builtins/child_process.ts, packages/runtime-js/sr
 ---
 
 ## Context
+
+PR #729 delivered the bin half: a command is found on the env's `PATH` as
+`execvp` finds it and run by its `#!` line (`node_modules/.bin/*` on `PATH`,
+`sh -c` / `exec` / `shell: true` through the rifty shell, `process.execPath`);
+parity `child_process/script-runner-path-bin`, `child_process/command-identity`.
+Left: `npm`/`npx` — the terminal's builtins, on no `PATH`: `spawn('npm')` is
+ENOENT, `sh -c 'npm …'` 127 (compat process.md «sh -c» row). Decided with the
+user's shadow-registry and npm/pnpm plans.
+
+Earlier context (2026-09-27):
 
 Finding (fidelity audit row 11). `child_process.ts:323-325,461-466` maps
 every non-`node` command to `spawn <cmd> ENOENT`; `child_process-ceiling.

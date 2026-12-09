@@ -119,7 +119,13 @@ function classifyAfterStartupOptions(args: readonly string[]): NodeInvocation {
     isEvalOption(args[1])
   ) {
     const nested = classifyAfterStartupOptions(args.slice(1));
-    if (nested.kind === 'printProgram' || nested.kind === 'usageError') return nested;
+    if (
+      nested.kind === 'printProgram' ||
+      nested.kind === 'usageError' ||
+      nested.kind === 'badOption'
+    ) {
+      return nested;
+    }
     if (nested.kind !== 'eval') {
       throw new Error('node input-type eval classifier reached an impossible nested outcome');
     }

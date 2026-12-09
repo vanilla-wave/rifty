@@ -3,9 +3,9 @@ area: shell
 status: draft
 title: `cmd > /dev/null` discards stdout as a real machine does
 created: 2026-12-09
-why: "`> /dev/null` is in countless npm scripts (`command -v x > /dev/null && …`, `node --version > /dev/null`); rifty fails the command with `redirect write failed: /dev/null: ENOENT`, exit 1, and no named gap or compat row"
+why: "`> /dev/null` is in countless npm scripts (`node --version > /dev/null && …`, `> /dev/null 2>&1` forms); rifty fails the command with `redirect write failed: /dev/null: ENOENT`, exit 1, and no named gap or compat row"
 sources: [docs/backlog/shell/fd-redirects.md, docs/public/compat/shell.md]
-code: [packages/shell/src/shell.ts]
+code: [packages/shell/src/shell.ts, packages/vfs/src]
 ---
 
 ## Context

@@ -36,7 +36,7 @@ project command still launch the empty eval and print `undefined` (by code
 reading of `workbench-project-runtime.ts` / `no-coi-project-command.ts`; not
 probed in a browser).
 
-Rifty: `classifyNodeInvocation` (`node-entry-resolve.ts`) returns `badOption`
+Rifty (2026-11-17): `classifyNodeInvocation` (then in `node-entry-resolve.ts`, now `runtime-js/src/node-cli-invocation.ts`) returns `badOption`
 for any leading `-` arg, so `node -` prints `node: bad option: -` and exits 9;
 an empty argv is `missing` (`node: missing entry file`, exit 1) regardless of
 stdin. Reached today by `cmd | node -` and, after `shell/heredoc`, by

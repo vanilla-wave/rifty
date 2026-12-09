@@ -281,7 +281,13 @@ export class Shell {
     for (const [name, cmd] of Object.entries(builtins)) this.commands.set(name, cmd);
     this.commands.set(
       'env',
-      envCmd((name, args, ctx) => this.runNamed(name, args, ctx)),
+      envCmd({
+        host: (name) => this.customCommands.get(name),
+        shell: (name) => this.commands.get(name),
+        fileSystem: () => this.activeFileSystem(),
+        execBin: this.execBin,
+        assertCommand: this.assertCommand,
+      }),
     );
     this.commands.set(
       'npx',
@@ -961,6 +967,7 @@ export class Shell {
         // Loud failure: don't silently dump the redirected payload onto stdout
         // (callers expected a file). Exit 1 + EREDIRECT-tagged stderr so log
         // scanners can detect the failure unambiguously.
+        // TODO(backlog: shell/dev-null-device) the VFS has no /dev/null.
         emit(
           `${cmd}: redirect write failed: ${redirectTo.path}: ${(err as Error).message} [EREDIRECT]\n`,
           'stderr',
@@ -971,26 +978,6 @@ export class Shell {
     }
 
     return result(commandResult, exitCodeOverride);
-  }
-
-  /** `env`'s exec: `name` found with `ctx`'s env and run in `ctx` (env's `execvp`). */
-  private async runNamed(
-    name: string,
-    args: string[],
-    ctx: CommandContext,
-  ): Promise<ShellCommandResult> {
-    this.assertCommand?.(name, args);
-    const resolution = this.commandResolver.resolve(name, ctx.cwd, ctx.env);
-    if (resolution.kind === 'registered') return resolution.command(args, ctx);
-    if (resolution.kind === 'file') {
-      if (this.execBin) {
-        return runFile(this.activeFileSystem(), this.execBin, name, resolution.path, args, ctx);
-      }
-      ctx.stderr.write(`env: '${name}': no Node executor configured\n`);
-      return 126;
-    }
-    ctx.stderr.write(`env: '${name}': No such file or directory\n`);
-    return 127;
   }
 
   /**

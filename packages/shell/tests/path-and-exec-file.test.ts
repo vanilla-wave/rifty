@@ -176,6 +176,16 @@ describe('env and an unset PATH (GNU env, dash; parity child_process/sh-env-comm
       stderr: "env: 'no-such-tool': No such file or directory\n",
     });
     expect((await shell.run('env -u')).exitCode).toBe(125);
+    expect((await shell.run('env -u a=b true')).exitCode).toBe(125);
+    // env's execvp: its own PATH decides; `cd` is no program; `test` is, and is a gap.
+    expect((await shell.run('env PATH=/nowhere echo hi')).exitCode).toBe(127);
+    expect((await shell.run('env cd /')).exitCode).toBe(127);
+    expect(shell.cwd).toBe('/');
+    expect((await shell.run('env echo found')).stdout).toBe('found\n');
+    expect(await shell.run('env test 1 = 1')).toMatchObject({
+      exitCode: 1,
+      stderr: expect.stringContaining('shell.builtin'),
+    });
     expect(await shell.run('env -C / ls')).toMatchObject({
       exitCode: 1,
       stderr: expect.stringContaining('shell.env.option'),

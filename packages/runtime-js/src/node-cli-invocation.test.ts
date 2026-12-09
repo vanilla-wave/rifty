@@ -367,6 +367,11 @@ describe('classifyNodeInvocation', () => {
       kind: 'badOption',
       flag: '--no-warnings',
     });
+    // Node 24.16.0: `node --input-type=commonjs -p --no-such-option` → bad option, exit 9.
+    expect(classifyNodeInvocation(['--input-type=commonjs', '-p', '--no-such-option'])).toEqual({
+      kind: 'badOption',
+      flag: '--no-such-option',
+    });
     expect(classifyNodeInvocation(['-p', '-', '3'])).toEqual({
       kind: 'eval',
       source: '',

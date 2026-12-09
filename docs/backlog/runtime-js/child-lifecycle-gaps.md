@@ -31,7 +31,7 @@ Rows on the browser hosts only where a command other than `node` takes this rout
 `provenance-lie` (a wrong exit code is success-shaped).
 
 Dedup: `same-realm-child-async-throw-ownership` (throws), `same-realm-child-process-object-shape`
-(members), `child-stdin-destroy-no-eof` (stdin destroy), `child-process-spawn-event` (`'spawn'`).
+(members), `child-stdin-destroy-no-eof` (stdin destroy); `'spawn'` is emitted since PR #729.
 
 ## Next
 
