@@ -22,6 +22,12 @@ export interface HostFunctions {
    * until the embedder stops the isolate.
    */
   exhausted(): void;
+  /**
+   * A call of the run's host function `index` (`GuestHost.functions`) with its value's bytes
+   * (`host-values.ts`, ADR-0591): its id (1, 2, …), settled by `GuestEntry.settle`; 0 when the run
+   * takes no call any more (never settled). A throw refuses it.
+   */
+  call(index: number, bytes: Uint8Array): number;
 }
 
 /** `globalThis.__riftyIsolateHost`, set by the embedder before the bundle runs. */
@@ -30,6 +36,8 @@ export interface GuestHost extends HostFunctions {
   readonly allowSharedArrayBuffer?: boolean;
   /** The call's start, epoch ms (`HostBridge.timeOrigin`). */
   readonly timeOrigin: number;
+  /** The names of the run's host functions (ADR-0591), by index; none: no `rifty:host`. */
+  readonly functions?: readonly string[];
 }
 
 /** `globalThis.__riftyGuest`, defined by the bundle; the embedder takes it before `run`. */
@@ -58,6 +66,11 @@ export interface GuestEntry {
    * it runs until the run's status is out (a natural exit's `'exit'` listeners' included).
    */
   rejection(reason: unknown): void;
+  /**
+   * Host call `id` settled: `ok` its value, else `{ name, message, code? }` (`name` `Error`,
+   * `TypeError` or `RangeError`) the guest's error is made from. Delivered while the run runs only.
+   */
+  settle(id: number, ok: boolean, value: unknown): void;
   /**
    * The realm's whole FS as a snapshot (ADR-0567) — after `restoreLayered`, its layered state
    * (ADR-0572 §5); whenever no guest code runs, after `run` included.

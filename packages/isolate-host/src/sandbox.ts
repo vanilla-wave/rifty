@@ -237,6 +237,7 @@ const EXEC_OPTIONS = new Set([
   'memoryLimitMb',
   'maxOutputBytes',
   'allowSharedArrayBuffer',
+  'hostFunctions',
   'env',
   'cwd',
   'stdin',

@@ -3,6 +3,7 @@
  * shared long-lived worker process of a lazy pool. The consumer process never
  * loads isolated-vm and needs no flag.
  */
+import { type HostFunction, type HostFunctionTable, hostFunctionsOption } from './host-calls.ts';
 import { sharedPool } from './pool.ts';
 
 /** Options for one `runCode` call; omitted fields take the documented defaults. */
@@ -15,6 +16,12 @@ export interface RunCodeOptions {
   readonly memoryLimitMb?: number;
   /** stdout + stderr bytes kept; the rest is discarded. Default 1 MiB. */
   readonly maxOutputBytes?: number;
+  /**
+   * The consumer's own functions, by name, for guest code's `require('rifty:host')` (ADR-0591): each
+   * called with one plain value and `{ signal }`, aborted at the run's end. A run that called one is
+   * never rerun (`ERR_ISOLATE_HOST_FUNCTION_CALLED`).
+   */
+  readonly hostFunctions?: Readonly<Record<string, HostFunction>>;
 }
 
 /** Why a run was killed. */
@@ -57,6 +64,7 @@ export function runLimits(options: RunCodeOptions): {
   timeoutMs: number;
   memoryLimitMb: number;
   maxOutputBytes: number;
+  hostFunctions?: HostFunctionTable;
 } {
   const { allowSharedArrayBuffer = true } = options;
   if (typeof allowSharedArrayBuffer !== 'boolean') {
@@ -64,7 +72,9 @@ export function runLimits(options: RunCodeOptions): {
       code: 'ERR_INVALID_ARG_TYPE',
     });
   }
+  const hostFunctions = hostFunctionsOption(options.hostFunctions);
   return {
+    ...(hostFunctions === undefined ? {} : { hostFunctions }),
     allowSharedArrayBuffer,
     timeoutMs: limit('timeoutMs', options.timeoutMs, 30_000, 1, MAX_TIMER_MS),
     memoryLimitMb: limit('memoryLimitMb', options.memoryLimitMb, 256, 8),

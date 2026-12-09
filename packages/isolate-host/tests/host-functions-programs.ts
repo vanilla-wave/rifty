@@ -18,7 +18,8 @@ process.on('exit', () => console.log(log.join(' ')));`,
   "a turn of its own: each settlement's microtasks and ticks before the next settlement": {
     code: `const host = require('rifty:host'); const log = [];
 const one = (n) => host.echo(n).then(() => { log.push('s' + n); Promise.resolve().then(() => log.push('m' + n)); process.nextTick(() => log.push('t' + n)); });
-Promise.all([one(1), one(2), one(3)]).then(() => {
+one(1); one(2); one(3);
+process.on('exit', () => {
   const groups = [];
   for (let i = 0; i < log.length; i += 3) {
     const g = log.slice(i, i + 3);

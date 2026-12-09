@@ -5,7 +5,7 @@
  * Node v24.16.0 with the host module served by an in-process stand-in answering the same values
  * over an outstanding I/O request (`fixtures/host-functions/standin.cjs`): the consumer's service is
  * the external boundary, the only thing stood in. Each Node answer pinned here was the same in 20
- * quiet runs and 20 beside a busy loop (ADR-0597 §Carrier). Fault rows: every ending of a run with a
+ * quiet runs and 20 beside a busy loop (`scripts/host-functions-node-stability.mjs`). Fault rows: every ending of a run with a
  * call in flight (the function's signal aborted, its late result dropped), the not-repeated rule.
  */
 import { execFileSync } from 'node:child_process';
@@ -158,7 +158,7 @@ describe('scenario: the service gives two functions to a run over a pptxgenjs te
     return root;
   };
 
-  it.fails(
+  it(
     'step 2: the deck live Node writes from the same main.js and answers',
     { timeout: 600_000 },
     async () => {
@@ -201,7 +201,7 @@ describe('scenario: the service gives two functions to a run over a pptxgenjs te
     },
   );
 
-  it.fails(
+  it(
     "step 3: a refused URL rejects with the function's message and code, no host frame; uncaught it ends the run as Node",
     { timeout: 120_000 },
     async () => {
@@ -231,15 +231,22 @@ describe('scenario: the service gives two functions to a run over a pptxgenjs te
   );
 });
 
-/** Node's report of an uncaught rejection as the isolate host prints it (its declared ⚠️ rows). */
+/**
+ * Node's report of an uncaught rejection as the isolate host prints it, by its declared ⚠️ rows:
+ * no header (compat process.md «Fatal error stderr bytes»), rifty's `process.version`, and the
+ * reason's own props lost to isolated-vm's copy (compat isolate-host).
+ */
 function declaredReport(nodeStderr: string): string {
-  return nodeStderr.replace(/ \{\n?\s*code: 'E_DENIED'\n?\}/, '');
+  return nodeStderr
+    .replace(/^\n?[^\n]*:\d+\n[^\n]*\n *\^+\n\n?/, '')
+    .replace(/ \{\s*code: 'E_DENIED'\s*\}/, '')
+    .replace(/Node\.js v[\d.]+/, 'Node.js v24.0.0');
 }
 
 // ── I4: order around a call, against live Node ────────────────────────────────────────────────
 describe("order around a call is Node's (I4)", () => {
   for (const [name, row] of Object.entries(ORDER)) {
-    it.fails(`runCode: ${name}`, async () => {
+    it(`runCode: ${name}`, async () => {
       const node = await nodeEvalHost(row.code);
       expect({ stdout: node.stdout, exitCode: node.exitCode }).toEqual({
         stdout: row.stdout,
@@ -252,7 +259,7 @@ describe("order around a call is Node's (I4)", () => {
         exitCode: node.exitCode,
       });
     });
-    it.fails(`exec: ${name}`, async () => {
+    it(`exec: ${name}`, async () => {
       const node = await nodeFile(mkdtempSync(join(work, 'order-')), row.code);
       expect({ stdout: node.stdout, exitCode: node.exitCode }).toEqual({
         stdout: row.stdout,
@@ -265,7 +272,7 @@ describe("order around a call is Node's (I4)", () => {
 
 // ── I2: values ────────────────────────────────────────────────────────────────────────────────
 describe('values cross both ways exactly (I2)', () => {
-  it.fails('the value set, guest → consumer → guest, against live Node', async () => {
+  it('the value set, guest → consumer → guest, against live Node', async () => {
     const node = await nodeEvalHost(VALUES);
     expect(node.exitCode, node.stderr).toBe(0);
     expect(node.stdout).not.toMatch(/DIFF/);
@@ -324,7 +331,7 @@ describe('values cross both ways exactly (I2)', () => {
     'two arguments': '1, 2',
   };
   for (const [name, expr] of Object.entries(REFUSED_FROM_GUEST)) {
-    it.fails(`from the guest: ${name} is a TypeError at the call, nothing called`, async () => {
+    it(`from the guest: ${name} is a TypeError at the call, nothing called`, async () => {
       const { functions, calls } = recorded(service);
       const r = await runCode(
         `const host = require('rifty:host');
@@ -368,42 +375,37 @@ console.log(out, !!globalThis.getterRan, !!globalThis.trapRan);`,
     'undefined inside an array is fine, a function inside is not': () => [undefined, () => 1],
   };
   for (const [name, make] of Object.entries(REFUSED_FROM_CONSUMER)) {
-    it.fails(
-      `from the consumer: ${name} rejects the guest's promise with a TypeError`,
-      async () => {
-        const r = await runCode(
-          `require('rifty:host').make().then((v) => console.log('crossed', typeof v), (e) => console.log(e.name, e.code, e instanceof TypeError, /\\.ts:|node:internal|dist\\//.test(e.stack)));`,
-          { hostFunctions: { make: () => make() } } as never,
-        );
-        expect(r.stdout).toBe('TypeError ERR_ISOLATE_HOST_FUNCTION_VALUE true false\n');
-      },
-    );
+    it(`from the consumer: ${name} rejects the guest's promise with a TypeError`, async () => {
+      const r = await runCode(
+        `require('rifty:host').make().then((v) => console.log('crossed', typeof v), (e) => console.log(e.name, e.code, e instanceof TypeError, /\\.ts:|node:internal|dist\\//.test(e.stack)));`,
+        { hostFunctions: { make: () => make() } } as never,
+      );
+      expect(r.stdout).toBe('TypeError ERR_ISOLATE_HOST_FUNCTION_VALUE true false\n');
+    });
   }
 });
 
 // ── I1: names, the option ─────────────────────────────────────────────────────────────────────
 describe('a run sees exactly the functions given to it (I1)', () => {
-  it.fails(
-    'the module: its own names only, frozen, no prototype; another name calls nothing',
-    async () => {
-      const { functions, calls } = recorded(service);
-      const r = await runCode(
-        `const host = require('rifty:host');
-const tries = {};
+  it('the module: its own names only, frozen, no prototype; another name calls nothing', async () => {
+    const { functions, calls } = recorded(service);
+    const r = await runCode(
+      `const host = require('rifty:host');
+const tries = Object.create(null);
 for (const name of ['nope', 'constructor', '__proto__', 'toString', 'hasOwnProperty']) {
   try { host[name]('x'); tries[name] = 'called'; } catch (e) { tries[name] = e.name; }
 }
 console.log(JSON.stringify(Object.keys(host)), Object.getPrototypeOf(host), Object.isFrozen(host), JSON.stringify(tries));
 console.log(require('module').builtinModules.includes('rifty:host'), require('module').isBuiltin('rifty:host'));
-try { require('node:rifty:host'); } catch (e) { console.log(e.code); }`,
-        { hostFunctions: functions } as never,
-      );
-      expect(r.stdout).toBe(
-        `["quarterSales","downloadImage","echo"] null true {"nope":"TypeError","constructor":"TypeError","__proto__":"TypeError","toString":"TypeError","hasOwnProperty":"TypeError"}\nfalse false\nERR_UNKNOWN_BUILTIN_MODULE\n`,
-      );
-      expect(calls).toEqual([]);
-    },
-  );
+const code = (s) => { try { require(s); } catch (e) { return e.code; } };
+console.log(code('node:rifty:host') === code('node:nope'));`,
+      { hostFunctions: functions } as never,
+    );
+    expect(r.stdout).toBe(
+      `["quarterSales","downloadImage","echo"] null true {"nope":"TypeError","constructor":"TypeError","__proto__":"TypeError","toString":"TypeError","hasOwnProperty":"TypeError"}\nfalse false\ntrue\n`,
+    );
+    expect(calls).toEqual([]);
+  });
 
   it('a run given no functions: the module is not there, as in Node', async () => {
     const r = await runCode(`try { require('rifty:host'); } catch (e) { console.log(e.code); }`);
@@ -417,30 +419,27 @@ try { require('node:rifty:host'); } catch (e) { console.log(e.code); }`,
     ['a function', () => 1],
     ['an object holding a non-function', { a: () => 1, b: 1 }],
   ] as const) {
-    it.fails(
-      `an option that is not an object of functions (${name}) rejects before any guest code`,
-      async () => {
-        const sb = await createSandbox();
-        try {
-          await sb.writeFile('/workspace/main.js', "require('fs').writeFileSync('ran', '1')");
-          const viaExec = await settle(sb.exec('main.js', { hostFunctions: value } as never));
-          expect(viaExec.error?.code).toBe('ERR_INVALID_ARG_TYPE');
-          expect((await sb.list()).map((e) => e.name)).toEqual(['main.js']);
-        } finally {
-          await sb.destroy();
-        }
-        const viaRunCode = await settle(
-          runCode("console.log('ran')", { hostFunctions: value } as never),
-        );
-        expect(viaRunCode.error?.code).toBe('ERR_INVALID_ARG_TYPE');
-      },
-    );
+    it(`an option that is not an object of functions (${name}) rejects before any guest code`, async () => {
+      const sb = await createSandbox();
+      try {
+        await sb.writeFile('/workspace/main.js', "require('fs').writeFileSync('ran', '1')");
+        const viaExec = await settle(sb.exec('main.js', { hostFunctions: value } as never));
+        expect(viaExec.error?.code).toBe('ERR_INVALID_ARG_TYPE');
+        expect((await sb.list()).map((e) => e.name)).toEqual(['main.js']);
+      } finally {
+        await sb.destroy();
+      }
+      const viaRunCode = await settle(
+        runCode("console.log('ran')", { hostFunctions: value } as never),
+      );
+      expect(viaRunCode.error?.code).toBe('ERR_INVALID_ARG_TYPE');
+    });
   }
 });
 
 // ── I7: limits each way, at exactly their documented values ───────────────────────────────────
 describe('limits at exactly their documented values (I7)', () => {
-  it.fails(
+  it(
     `a value of ${MAX_VALUE_BYTES} encoded bytes crosses each way; one more is a RangeError`,
     { timeout: 120_000 },
     async () => {
@@ -466,16 +465,14 @@ const show = (p) => p.then((v) => 'ok ' + (typeof v === 'number' ? v : v.byteLen
     },
   );
 
-  it.fails(
-    `nesting of ${MAX_DEPTH} arrays or objects crosses each way; one more is a RangeError`,
-    async () => {
-      const nest = (n: number): unknown => (n === 0 ? 0 : [nest(n - 1)]);
-      const { functions, calls } = recorded({
-        deep: (n) => nest(n as number),
-        echo: (v) => v,
-      });
-      const r = await runCode(
-        `const host = require('rifty:host');
+  it(`nesting of ${MAX_DEPTH} arrays or objects crosses each way; one more is a RangeError`, async () => {
+    const nest = (n: number): unknown => (n === 0 ? 0 : [nest(n - 1)]);
+    const { functions, calls } = recorded({
+      deep: (n) => nest(n as number),
+      echo: (v) => v,
+    });
+    const r = await runCode(
+      `const host = require('rifty:host');
 const nest = (n) => (n === 0 ? 0 : n % 2 ? [nest(n - 1)] : { k: nest(n - 1) });
 const show = (p) => p.then(() => 'ok', (e) => [e.name, e.code].join(' '));
 (async () => {
@@ -483,52 +480,48 @@ const show = (p) => p.then(() => 'ok', (e) => [e.name, e.code].join(' '));
   try { host.echo(nest(${MAX_DEPTH + 1})); sync = 'returned'; } catch (e) { sync = [e.name, e.code].join(' '); }
   console.log(await show(host.echo(nest(${MAX_DEPTH}))), sync, await show(host.deep(${MAX_DEPTH})), await show(host.deep(${MAX_DEPTH + 1})));
 })();`,
-        { hostFunctions: functions } as never,
-      );
-      expect(r.stdout).toBe(
-        'ok RangeError ERR_ISOLATE_HOST_FUNCTION_LIMIT ok RangeError ERR_ISOLATE_HOST_FUNCTION_LIMIT\n',
-      );
-      expect(calls.map((c) => c.name)).toEqual(['echo', 'deep', 'deep']);
-    },
-  );
+      { hostFunctions: functions } as never,
+    );
+    expect(r.stdout).toBe(
+      'ok RangeError ERR_ISOLATE_HOST_FUNCTION_LIMIT ok RangeError ERR_ISOLATE_HOST_FUNCTION_LIMIT\n',
+    );
+    expect(calls.map((c) => c.name)).toEqual(['echo', 'deep', 'deep']);
+  });
 
-  it.fails(
-    `${MAX_IN_FLIGHT} calls in flight per run; one more is a RangeError at the call, nothing called`,
-    async () => {
-      let release = (): void => {};
-      const gate = new Promise<void>((r) => {
-        release = r;
-      });
-      let started = 0;
-      const r = runCode(
-        `const host = require('rifty:host'); const all = [];
+  it(`${MAX_IN_FLIGHT} calls in flight per run; one more is a RangeError at the call, nothing called`, async () => {
+    let release = (): void => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    let started = 0;
+    const r = runCode(
+      `const host = require('rifty:host'); const all = [];
 for (let i = 0; i < ${MAX_IN_FLIGHT}; i++) all.push(host.wait(i));
 let extra; try { host.wait(-1); extra = 'returned'; } catch (e) { extra = [e.name, e.code].join(' '); }
 console.log(extra);
 Promise.all(all).then((v) => { console.log(v.length); return host.wait(0); }).then(() => console.log('after'));`,
-        {
-          hostFunctions: {
-            wait: async (v: unknown) => {
-              started++;
-              if (v === 0 && started > MAX_IN_FLIGHT) return v;
-              await gate;
-              return v;
-            },
+      {
+        hostFunctions: {
+          wait: async (v: unknown) => {
+            started++;
+            if (v === 0 && started > MAX_IN_FLIGHT) return v;
+            await gate;
+            return v;
           },
-        } as never,
-      );
-      await sleep(500);
-      expect(started).toBe(MAX_IN_FLIGHT);
-      release();
-      const done = await r;
-      expect(done.stdout).toBe(
-        `RangeError ERR_ISOLATE_HOST_FUNCTION_LIMIT\n${MAX_IN_FLIGHT}\nafter\n`,
-      );
-      expect(started).toBe(MAX_IN_FLIGHT + 1);
-    },
-  );
+        },
+      } as never,
+    );
+    await sleep(500);
+    expect(started).toBe(MAX_IN_FLIGHT);
+    release();
+    const done = await r;
+    expect(done.stdout).toBe(
+      `RangeError ERR_ISOLATE_HOST_FUNCTION_LIMIT\n${MAX_IN_FLIGHT}\nafter\n`,
+    );
+    expect(started).toBe(MAX_IN_FLIGHT + 1);
+  });
 
-  it.fails(
+  it(
     `the arguments of a run's calls in flight total at most ${MAX_VALUE_BYTES} encoded bytes`,
     { timeout: 120_000 },
     async () => {
@@ -575,7 +568,7 @@ describe('a host error reaches the guest as message and code only (I3)', () => {
     ],
     'a code of another type is left out': [
       () => Object.assign(new Error('m'), { code: { x: 1 } }),
-      'Error|m|undefined|',
+      'Error|m||',
     ],
     'a code getter that throws is left out': [
       () =>
@@ -584,22 +577,22 @@ describe('a host error reaches the guest as message and code only (I3)', () => {
             throw new Error('no');
           },
         }),
-      'Error|m|undefined|',
+      'Error|m||',
     ],
     'other own fields do not cross': [
       () =>
         Object.assign(new Error('m'), { path: '/srv/secret', errno: -2, cause: new Error('c') }),
-      'Error|m|undefined|',
+      'Error|m||',
     ],
-    'a string': [() => 'just text', 'Error|The host function "f" failed|undefined|'],
+    'a string': [() => 'just text', 'Error|The host function "f" failed||'],
     'a plain object with a message': [
       () => ({ message: 'm', code: 'E' }),
-      'Error|The host function "f" failed|undefined|',
+      'Error|The host function "f" failed||',
     ],
-    undefined: [() => undefined, 'Error|The host function "f" failed|undefined|'],
+    undefined: [() => undefined, 'Error|The host function "f" failed||'],
     'an Error whose message is not a string': [
       () => Object.assign(new Error(), { message: 5 }),
-      'Error|The host function "f" failed|undefined|',
+      'Error|The host function "f" failed||',
     ],
     'an Error whose message getter throws': [
       () =>
@@ -608,13 +601,14 @@ describe('a host error reaches the guest as message and code only (I3)', () => {
             throw new Error('no');
           },
         }),
-      'Error|The host function "f" failed|undefined|',
+      'Error|The host function "f" failed||',
     ],
-    'a Proxy': [() => new Proxy(new Error('p'), {}), 'Error|p|undefined|'],
+    // `util.types.isNativeError` is false for a Proxy: not an Error by the rule (ADR-0591 §12).
+    'a Proxy': [() => new Proxy(new Error('p'), {}), 'Error|The host function "f" failed||'],
   };
   for (const [name, [make, want]] of Object.entries(THROWN)) {
     for (const how of ['throw', 'reject'] as const) {
-      it.fails(`${how}: ${name}`, async () => {
+      it(`${how}: ${name}`, async () => {
         const r = await runCode(
           `require('rifty:host').f().catch((e) => console.log([e.name, e.message, e.code, Object.keys(e).join()].join('|'), e.stack === 'Error: ' + e.message, e instanceof Error));`,
           {
@@ -665,120 +659,102 @@ describe('every ending of a run settles the calls in flight (I5, scenario 5–6)
     return { functions, signals, done };
   }
 
-  it.fails(
-    'timeout with a call pending: termination timeout, the signal aborted, files of before',
-    async () => {
-      for (const entry of ['runCode', 'exec'] as const) {
-        const s = stoppable();
-        const code = `require('fs').writeFileSync('w', '1'); require('rifty:host').late(); require('rifty:host').hang(); console.log('called');`;
-        let r: { termination?: string; stdout: string };
-        let files: string[] = [];
-        if (entry === 'runCode')
-          r = await runCode(code, { hostFunctions: s.functions, timeoutMs: 500 } as never);
-        else {
-          const sb = await createSandbox();
-          try {
-            await sb.writeFile('/workspace/main.js', code);
-            r = await sb.exec('main.js', { hostFunctions: s.functions, timeoutMs: 500 } as never);
-            files = (await sb.list()).map((e) => e.name);
-          } finally {
-            await sb.destroy();
-          }
-        }
-        expect(r.termination).toBe('timeout');
-        expect(r.stdout).toBe('called\n');
-        expect(s.signals.map((x) => x.aborted)).toEqual([true, true]);
-        if (entry === 'exec') expect(files).toEqual(['main.js']);
-        expect(await s.done()).toBe(0);
-      }
-    },
-  );
-
-  it.fails(
-    'abort and destroy with a call pending: AbortError / DESTROYED, the signal aborted, the sandbox as before',
-    async () => {
-      for (const how of ['abort', 'destroy'] as const) {
-        const s = stoppable();
-        const sb: Sandbox = await createSandbox();
-        await sb.writeFile(
-          '/workspace/main.js',
-          `require('fs').writeFileSync('w', '1'); require('rifty:host').late();`,
-        );
-        const controller = new AbortController();
-        const run = settle(
-          sb.exec('main.js', { hostFunctions: s.functions, signal: controller.signal } as never),
-        );
-        for (let i = 0; i < 200 && s.signals.length === 0; i++) await sleep(10);
-        expect(s.signals.length).toBe(1);
-        if (how === 'abort') controller.abort();
-        else void sb.destroy();
-        const { error } = await run;
-        if (how === 'abort') {
-          expect(error?.name).toBe('AbortError');
-          expect((await sb.list()).map((e) => e.name)).toEqual(['main.js']);
-          await sb.destroy();
-        } else expect(error?.code).toBe('ERR_ISOLATE_HOST_SANDBOX_DESTROYED');
-        expect(s.signals[0]?.aborted).toBe(true);
-        expect(await s.done()).toBe(0);
-      }
-    },
-  );
-
-  it.fails(
-    'memory after a call: termination memory, the signal aborted, nothing repeated',
-    async () => {
+  it('timeout with a call pending: termination timeout, the signal aborted, files of before', async () => {
+    for (const entry of ['runCode', 'exec'] as const) {
       const s = stoppable();
-      const r = await runCode(
-        `require('rifty:host').hang(); const a = []; for (;;) a.push({ x: Math.random(), s: 'y'.repeat(100) });`,
-        { hostFunctions: s.functions, memoryLimitMb: 64 } as never,
+      const code = `require('fs').writeFileSync('w', '1'); require('rifty:host').late(); require('rifty:host').hang(); console.log('called');`;
+      let r: { termination?: string; stdout: string };
+      let files: string[] = [];
+      if (entry === 'runCode')
+        r = await runCode(code, { hostFunctions: s.functions, timeoutMs: 500 } as never);
+      else {
+        const sb = await createSandbox();
+        try {
+          await sb.writeFile('/workspace/main.js', code);
+          r = await sb.exec('main.js', { hostFunctions: s.functions, timeoutMs: 500 } as never);
+          files = (await sb.list()).map((e) => e.name);
+        } finally {
+          await sb.destroy();
+        }
+      }
+      expect(r.termination).toBe('timeout');
+      expect(r.stdout).toBe('called\n');
+      expect(s.signals.map((x) => x.aborted)).toEqual([true, true]);
+      if (entry === 'exec') expect(files).toEqual(['main.js']);
+      expect(await s.done()).toBe(0);
+    }
+  });
+
+  it('abort and destroy with a call pending: AbortError / DESTROYED, the signal aborted, the sandbox as before', async () => {
+    for (const how of ['abort', 'destroy'] as const) {
+      const s = stoppable();
+      const sb: Sandbox = await createSandbox();
+      await sb.writeFile(
+        '/workspace/main.js',
+        `require('fs').writeFileSync('w', '1'); require('rifty:host').late();`,
       );
-      expect(r.termination).toBe('memory');
-      expect(s.signals.map((x) => x.aborted)).toEqual([true]);
-    },
-  );
+      const controller = new AbortController();
+      const run = settle(
+        sb.exec('main.js', { hostFunctions: s.functions, signal: controller.signal } as never),
+      );
+      for (let i = 0; i < 200 && s.signals.length === 0; i++) await sleep(10);
+      expect(s.signals.length).toBe(1);
+      if (how === 'abort') controller.abort();
+      else void sb.destroy();
+      const { error } = await run;
+      if (how === 'abort') {
+        expect(error?.name).toBe('AbortError');
+        expect((await sb.list()).map((e) => e.name)).toEqual(['main.js']);
+        await sb.destroy();
+      } else expect(error?.code).toBe('ERR_ISOLATE_HOST_SANDBOX_DESTROYED');
+      expect(s.signals[0]?.aborted).toBe(true);
+      expect(await s.done()).toBe(0);
+    }
+  });
 
-  it.fails(
-    'process.exit() and an uncaught error with a call pending: the signal aborted at the end',
-    async () => {
-      for (const end of ['process.exit(3)', "throw new Error('boom')"]) {
-        const s = stoppable();
-        const r = await runCode(`require('rifty:host').hang(); setTimeout(() => { ${end} }, 10);`, {
-          hostFunctions: s.functions,
-        } as never);
-        expect(r.exitCode).toBe(end.startsWith('process') ? 3 : 1);
-        expect(s.signals.map((x) => x.aborted)).toEqual([true]);
-      }
-    },
-  );
+  it('memory after a call: termination memory, the signal aborted, nothing repeated', async () => {
+    const s = stoppable();
+    const r = await runCode(
+      `require('rifty:host').hang(); const a = []; for (;;) a.push({ x: Math.random(), s: 'y'.repeat(100) });`,
+      { hostFunctions: s.functions, memoryLimitMb: 64 } as never,
+    );
+    expect(r.termination).toBe('memory');
+    expect(s.signals.map((x) => x.aborted)).toEqual([true]);
+  });
 
-  it.fails(
-    'a call in an exit listener after process.exit() or a fatal error starts nothing',
-    async () => {
-      for (const end of ['process.exit(0)', "throw new Error('boom')"]) {
-        const { functions, calls } = recorded({ echo: (v) => v });
-        const r = await runCode(
-          `const host = require('rifty:host'); process.on('exit', () => { host.echo('in exit'); Promise.resolve().then(() => host.echo('queued')); }); setTimeout(() => { ${end} }, 0);`,
-          { hostFunctions: functions } as never,
-        );
-        expect(r.exitCode).toBe(end.startsWith('process') ? 0 : 1);
-        expect(calls).toEqual([]);
-      }
-    },
-  );
-
-  it.fails(
-    "a call in a natural end's exit listener starts its function, aborted at once after",
-    async () => {
-      const { functions, calls } = recorded({ hang: () => pending() });
-      const r = await runCode(`process.on('exit', () => require('rifty:host').hang('x'));`, {
-        hostFunctions: functions,
+  it('process.exit() and an uncaught error with a call pending: the signal aborted at the end', async () => {
+    for (const end of ['process.exit(3)', "throw new Error('boom')"]) {
+      const s = stoppable();
+      const r = await runCode(`require('rifty:host').hang(); setTimeout(() => { ${end} }, 10);`, {
+        hostFunctions: s.functions,
       } as never);
-      expect(r.exitCode).toBe(0);
-      expect(calls.map((c) => [c.value, c.signal.aborted])).toEqual([['x', true]]);
-    },
-  );
+      expect(r.exitCode).toBe(end.startsWith('process') ? 3 : 1);
+      expect(s.signals.map((x) => x.aborted)).toEqual([true]);
+    }
+  });
 
-  it.fails('a function that never settles holds no slot or sandbox past its run', async () => {
+  it('a call in an exit listener after process.exit() or a fatal error starts nothing', async () => {
+    for (const end of ['process.exit(0)', "throw new Error('boom')"]) {
+      const { functions, calls } = recorded({ echo: (v) => v });
+      const r = await runCode(
+        `const host = require('rifty:host'); process.on('exit', () => { host.echo('in exit'); Promise.resolve().then(() => host.echo('queued')); }); setTimeout(() => { ${end} }, 0);`,
+        { hostFunctions: functions } as never,
+      );
+      expect(r.exitCode).toBe(end.startsWith('process') ? 0 : 1);
+      expect(calls).toEqual([]);
+    }
+  });
+
+  it("a call in a natural end's exit listener starts its function, aborted at once after", async () => {
+    const { functions, calls } = recorded({ hang: () => pending() });
+    const r = await runCode(`process.on('exit', () => require('rifty:host').hang('x'));`, {
+      hostFunctions: functions,
+    } as never);
+    expect(r.exitCode).toBe(0);
+    expect(calls.map((c) => [c.value, c.signal.aborted])).toEqual([['x', true]]);
+  });
+
+  it('a function that never settles holds no slot or sandbox past its run', async () => {
     const sb = await createSandbox();
     await sb.writeFile('/workspace/main.js', `require('rifty:host').hang(); process.exit(0);`);
     const r = await sb.exec('main.js', { hostFunctions: { hang: () => pending() } } as never);
@@ -791,60 +767,54 @@ describe('every ending of a run settles the calls in flight (I5, scenario 5–6)
 
 // ── I6: at most once ──────────────────────────────────────────────────────────────────────────
 describe('no guest call reaches a function twice (I6, scenario 7)', () => {
-  it.fails(
-    'a worker lost after a call: not rerun, ERR_ISOLATE_HOST_FUNCTION_CALLED, files of before, the signal aborted',
-    async () => {
-      for (const entry of ['runCode', 'exec'] as const) {
-        const reruns = poolReruns();
-        const signals: AbortSignal[] = [];
-        const functions: Service = {
-          report: (_v, { signal }) => {
-            signals.push(signal);
-            killWorkers();
-            return pending();
-          },
-        };
-        const code = `require('fs').writeFileSync('w', '1'); require('rifty:host').report();`;
-        let outcome: { error?: Error & { code?: string } };
-        if (entry === 'runCode')
-          outcome = await settle(runCode(code, { hostFunctions: functions } as never));
-        else {
-          const sb = await createSandbox();
-          await sb.writeFile('/workspace/main.js', code);
-          outcome = await settle(sb.exec('main.js', { hostFunctions: functions } as never));
-          expect((await sb.list()).map((e) => e.name)).toEqual(['main.js']);
-          await sb.destroy();
-        }
-        expect(outcome.error?.code).toBe('ERR_ISOLATE_HOST_FUNCTION_CALLED');
-        expect(outcome.error?.message).toMatch(/exited unexpectedly/);
-        expect(signals.map((s) => s.aborted)).toEqual([true]);
-        expect(poolReruns()).toBe(reruns);
-      }
-    },
-  );
-
-  it.fails(
-    'a worker lost before any call: the run reruns once, as today, and the function runs once',
-    async () => {
+  it('a worker lost after a call: not rerun, ERR_ISOLATE_HOST_FUNCTION_CALLED, files of before, the signal aborted', async () => {
+    for (const entry of ['runCode', 'exec'] as const) {
       const reruns = poolReruns();
-      const { functions, calls } = recorded({ echo: (v) => v });
-      const run = runCode(
-        `setTimeout(() => require('rifty:host').echo('once').then(console.log), 1500);`,
-        {
-          hostFunctions: functions,
-          timeoutMs: 20_000,
-        } as never,
-      );
-      await sleep(600);
-      killWorkers();
-      const r = await run;
-      expect(r.stdout).toBe('once\n');
-      expect(calls.map((c) => c.value)).toEqual(['once']);
-      expect(poolReruns()).toBe(reruns + 1);
-    },
-  );
+      const signals: AbortSignal[] = [];
+      const functions: Service = {
+        report: (_v, { signal }) => {
+          signals.push(signal);
+          killWorkers();
+          return pending();
+        },
+      };
+      const code = `require('fs').writeFileSync('w', '1'); require('rifty:host').report();`;
+      let outcome: { error?: Error & { code?: string } };
+      if (entry === 'runCode')
+        outcome = await settle(runCode(code, { hostFunctions: functions } as never));
+      else {
+        const sb = await createSandbox();
+        await sb.writeFile('/workspace/main.js', code);
+        outcome = await settle(sb.exec('main.js', { hostFunctions: functions } as never));
+        expect((await sb.list()).map((e) => e.name)).toEqual(['main.js']);
+        await sb.destroy();
+      }
+      expect(outcome.error?.code).toBe('ERR_ISOLATE_HOST_FUNCTION_CALLED');
+      expect(outcome.error?.message).toMatch(/exited unexpectedly/);
+      expect(signals.map((s) => s.aborted)).toEqual([true]);
+      expect(poolReruns()).toBe(reruns);
+    }
+  });
 
-  it.fails('in a rerun: its worker lost after a call is not rerun again, said so', async () => {
+  it('a worker lost before any call: the run reruns once, as today, and the function runs once', async () => {
+    const reruns = poolReruns();
+    const { functions, calls } = recorded({ echo: (v) => v });
+    const run = runCode(
+      `setTimeout(() => require('rifty:host').echo('once').then(console.log), 1500);`,
+      {
+        hostFunctions: functions,
+        timeoutMs: 20_000,
+      } as never,
+    );
+    await sleep(600);
+    killWorkers();
+    const r = await run;
+    expect(r.stdout).toBe('once\n');
+    expect(calls.map((c) => c.value)).toEqual(['once']);
+    expect(poolReruns()).toBe(reruns + 1);
+  });
+
+  it('in a rerun: its worker lost after a call is not rerun again, said so', async () => {
     let first = true;
     const functions: Service = {
       report: () => {
@@ -870,7 +840,7 @@ describe('no guest call reaches a function twice (I6, scenario 7)', () => {
 
 // ── I8: placement keeps every guarantee ───────────────────────────────────────────────────────
 describe('giving functions weakens no guarantee (I8)', () => {
-  it.fails(
+  it(
     "a run's own exhaustion of its worker after a call is its memory",
     { timeout: 120_000 },
     async () => {
@@ -884,7 +854,7 @@ describe('giving functions weakens no guarantee (I8)', () => {
     },
   );
 
-  it.fails(
+  it(
     'a neighbour that exhausts its worker changes a run with functions only by delay',
     { timeout: 120_000 },
     async () => {

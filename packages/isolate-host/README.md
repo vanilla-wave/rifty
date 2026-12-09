@@ -45,6 +45,7 @@ workers.
 | `timeoutMs` | 30 000 | wall-clock deadline from the call |
 | `memoryLimitMb` | 256 | isolate heap limit (min 8); adds 3 × this to its worker's RSS ceiling (B + 3 × the sum over the worker's calls, B ≥ 256 MiB: below). Below about 10 MiB (a sandbox `exec`: about 13) the rifty runtime itself does not fit and the run ends as `termination: 'memory'` (an `exec` whose files do not fit: `stateRefused: 'ERR_ISOLATE_HOST_SANDBOX_RESTORE'`, no guest code ran). Approximate, not a promise: the isolate pays for the guest bundle's text (8.1 MB), so the floor moves with `guest.js`'s size — leave headroom over it. Measured 2026-12-07, linux-x64, with the guest `URL` engine (ADR-0590): `runCode('console.log(1)')` at 10 all of 3 × 20; a sandbox `exec` of a file that writes one file at 12 295 of 300 (the other 5 refused as above), at 13 all of 100 (before it, 2026-12-06, 100 runs each, all CPUs / two: `runCode` at 9 none, at 10 100 / 97; `exec` at 11 99 / 88, at 12 100 / 100). Watched daily by `scripts/measure-edges.mjs` (workflow `nightly`: its run summary, red when the floor moved more than 1 MiB from these). The guest's files count in it: one write of N bytes needs up to 2N during the call, after it N plus what the program still holds |
 | `maxOutputBytes` | 1 MiB | stdout + stderr bytes kept |
+| `hostFunctions` | none | your own functions, by name, for guest code's `require('rifty:host')`: [Host functions](#host-functions-adr-0591) |
 
 Result:
 
@@ -156,6 +157,62 @@ Known point (PR #504): an `exec` with 120 MiB of `args` at `memoryLimitMb` 200 o
 at 16, loses its worker (both calls rerun) and ends `memory` in 14 of 16 runs; before its state left its line 16 of 16 exited 0. At
 90 / 150 the two builds did not differ, at limit 1500 no worker was lost; nothing between was measured. Node refuses one argv above 128 KiB. Backlog
 `distribution/isolate-host-exec-args-near-memory-limit`.
+
+## Host functions (ADR-0591)
+
+Give a run your own functions; guest code calls them and gets their results. This is the only way
+a run reaches outside (no `fetch`, `http` or `net`: loud gaps).
+
+```js
+const r = await sandbox.exec('build.js', {
+  hostFunctions: {
+    quarterSales: async ({ quarter }, { signal }) => db.sales(quarter, { signal }),
+    downloadImage: async (url, { signal }) => {
+      if (!allowed(url)) throw Object.assign(new Error('host not allowed'), { code: 'E_DENIED' });
+      return new Uint8Array(await (await fetch(url, { signal })).arrayBuffer());
+    },
+  },
+});
+// build.js (CommonJS)
+const host = require('rifty:host');
+host.quarterSales({ quarter: 'Q1' }).then((q1) => { /* … */ }); // settles as an I/O callback would
+```
+
+- `hostFunctions` of `runCode` and `exec`: an object of functions; anything else rejects
+  `ERR_INVALID_ARG_TYPE` before guest code runs. `require('rifty:host')` is a frozen object with
+  exactly those names (no prototype); a run given none has no such module (`MODULE_NOT_FOUND`).
+  Not a Node builtin: not in `builtinModules`, `isBuiltin` false. `import` forms reach it the same
+  way once the host has ES modules (PR #664; today none: compat).
+- One value each way, `fn(value, { signal })`; several ride one object. What crosses, exactly:
+  `undefined`, `null`, booleans, numbers (`-0`, `NaN`), strings (lone surrogates too), `Uint8Array`
+  (a `Buffer` arrives as a plain `Uint8Array` of its own bytes), dense arrays and plain objects of
+  these (`__proto__` as an ordinary key). Anything else — functions, symbols, bigints, `Date`,
+  `Map`, class instances, null-prototype objects, accessors, non-enumerable or symbol keys, holes,
+  Proxies, cycles — is refused: from the guest a `TypeError` `ERR_ISOLATE_HOST_FUNCTION_VALUE` at
+  the call, nothing called; from your function the guest's promise rejects with it. No getter or
+  Proxy trap of the guest runs on your side. A value reached twice crosses twice.
+- Limits, each a `RangeError` `ERR_ISOLATE_HOST_FUNCTION_LIMIT` (at the call, or the promise for a
+  result): 32 MiB encoded per value each way (a string 1 byte a character up to U+00FF, else 2;
+  +5 bytes a value, +4 a key), 32 MiB of arguments in flight per run, 64 calls in flight per run,
+  nesting 64. Calls per run and your function's duration are not limited (it counts against
+  `timeoutMs`): rate-limit in your function.
+- Your function's error reaches the guest as `new Error(message)` with its `code` (string or
+  number), `stack` `Error: <message>` — no frame, path or other field of yours. A throw that is not
+  an `Error` (`util.types.isNativeError`) gives `The host function "<name>" failed`. The message is
+  yours: put nothing in it the guest should not see.
+- Every end of the run — its exit, `process.exit()`, an uncaught error, `timeout`, `memory`,
+  `signal`, `destroy()`, a lost worker — aborts the `signal` of each call still pending, and
+  what it returns later reaches nobody. A call made once the run is exiting starts nothing, but
+  one in a natural end's `'exit'` listener does (Node runs that I/O) and is aborted at once.
+- **Not repeated.** A run that started one of your functions is never rerun: if its worker is lost
+  it rejects `ERR_ISOLATE_HOST_FUNCTION_CALLED` (its reason first). Its outcome is unknown — your
+  function's effects stay, the sandbox's files are those of before the run; you decide whether to
+  repeat. A run lost before any call reruns once, as any.
+- A run with functions runs alone on its worker, so no neighbour's crash or exhaustion can fail it
+  after a call, and its own exhaustion is its `memory`. Cost: a worker per such run in flight; a
+  serial service uses the warm one. HOST_FUNCTIONS_COST
+- Your function awaiting an op of its own run's sandbox (`sb.readFile` …) waits until the run's
+  deadline: ops queue behind the run.
 
 ## Sandbox: files and `node <path>` runs (ADR-0568)
 
