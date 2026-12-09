@@ -937,6 +937,52 @@ fs.writeFileSync('/tmp/t.txt', 'tmp');`,
   });
 
   carrier(
+    'remove: a walk that fails is its own error, as Node fs.rm (ELOOP, ENOTDIR)',
+    async () => {
+      const make = `const fs = require('fs');
+fs.symlinkSync('loop', 'loop'); fs.writeFileSync('file', 'f'); fs.symlinkSync('nope', 'dangling');`;
+      const paths = ['loop/child', 'file/child', 'dangling/child', 'missing'];
+      // The oracle: Node's fs.rmSync on the same tree, read as /workspace.
+      const dir = mkdtempSync(join(tmpdir(), 'isolate-host-rm-walk-'));
+      let expected: unknown[];
+      try {
+        writeFileSync(join(dir, 'make.cjs'), make);
+        execFileSync(process.execPath, ['make.cjs'], { cwd: dir });
+        expected = paths.map((p) => {
+          try {
+            rmSync(`${dir}/${p}`, { recursive: true });
+            return 'removed';
+          } catch (error) {
+            return (error as { code?: unknown }).code;
+          }
+        });
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+      expect(expected).toEqual(['ELOOP', 'ENOTDIR', 'ENOENT', 'ENOENT']);
+      const sb = await createSandbox();
+      try {
+        await sb.writeFile('make.cjs', make);
+        expect(await sb.exec('make.cjs')).toMatchObject({ exitCode: 0 });
+        const got: unknown[] = [];
+        for (const p of paths)
+          got.push(
+            await sb.remove(p).then(
+              () => 'removed',
+              (error: { code?: unknown; path?: unknown }) => {
+                expect(error.path).toBe(`${W}/${p}`);
+                return error.code;
+              },
+            ),
+          );
+        expect(got).toEqual(expected);
+      } finally {
+        await sb.destroy();
+      }
+    },
+  );
+
+  carrier(
     'links a run makes: kept, listed as links, followed by host ops as Node (ADR-0596)',
     async () => {
       const make = `const fs = require('fs');

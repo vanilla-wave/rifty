@@ -490,7 +490,7 @@ class LiveSandbox implements Sandbox {
       const target = opPath(path, 'rm');
       const view = this.#codec.linkView(fs);
       // A link is removed itself, a dangling one too (Node's `fs.rm`).
-      if (!present(view, target)) throw fsError('ENOENT', 'rm', target);
+      if (!vfs('rm', target, () => present(view, target))) throw fsError('ENOENT', 'rm', target);
       vfs('rm', target, () => view.rmSync(target, { recursive: true }));
     }, signal);
   }

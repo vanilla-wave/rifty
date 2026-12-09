@@ -71,13 +71,14 @@ export function opPath(p: unknown, syscall: string): string {
   return path;
 }
 
-/** An entry at `path`, a link not followed. */
+/** An entry at `path`, a link not followed; a walk to it that fails is that walk's error. */
 export function present(view: LinkView, path: string): boolean {
   try {
     view.lstatSync(path);
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    if ((error as { code?: unknown }).code === 'ENOENT') return false;
+    throw error;
   }
 }
 
