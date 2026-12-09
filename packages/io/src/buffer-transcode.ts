@@ -219,7 +219,7 @@ function supported(enc: unknown): Supported | undefined {
 }
 
 /** `node:buffer.transcode`: a new Buffer of its own store (never the pool). */
-export function transcode(source: Uint8Array, fromEncoding: unknown, toEncoding: unknown): Buffer {
+function transcode(source: Uint8Array, fromEncoding: unknown, toEncoding: unknown): Buffer {
   if (!ArrayBuffer.isView(source) || reflectApply(typedArrayTag, source, []) !== 'Uint8Array')
     throw invalidArgType('source', 'an instance of Buffer or Uint8Array', source);
   if (source.length === 0) return unpooledCopy([]);
@@ -237,3 +237,7 @@ export function transcode(source: Uint8Array, fromEncoding: unknown, toEncoding:
   error.errno = result;
   throw error;
 }
+
+// Its `name` set as Node's: a minifier renames the declaration (`tests/buffer-names-bundled.test.ts`).
+const named = /* @__PURE__ */ Object.defineProperty(transcode, 'name', { value: 'transcode' });
+export { named as transcode };

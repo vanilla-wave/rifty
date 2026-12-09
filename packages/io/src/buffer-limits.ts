@@ -26,9 +26,9 @@ function holdsString(n: number): boolean {
       if (rest === 0) break;
       piece += piece;
     }
-  } catch (error) {
-    if (error instanceof RangeErrorCtor) return false;
-    throw error;
+  } catch {
+    // The engine's refusal, its only throw here: V8's `RangeError`, SpiderMonkey's `InternalError`.
+    return false;
   }
   return s.length === n;
 }
