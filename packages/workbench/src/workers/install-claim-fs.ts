@@ -53,6 +53,9 @@ export function createInstallClaimFs(raw: FsSync): {
     writeFileSync(path, data) {
       raw.writeFileSync(guardedPath(path), data);
     },
+    writeFileRangeSync: (path, data, position) =>
+      raw.writeFileRangeSync(guardedPath(path), data, position),
+    syncFile: (path) => raw.syncFile(path),
     mkdirSync(path, options) {
       raw.mkdirSync(guardedPath(path), options);
     },

@@ -34,6 +34,14 @@ class TestFs implements FsSync {
     this.files.set(path, new Uint8Array(data));
   }
 
+  writeFileRangeSync(): never {
+    throw new Error('TestFs: no range writes in these rows');
+  }
+
+  syncFile(): never {
+    throw new Error('TestFs: no fsync in these rows');
+  }
+
   readdirSync(): readonly [] {
     return [];
   }

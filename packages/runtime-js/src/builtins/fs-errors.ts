@@ -27,6 +27,7 @@ export const FS_ERRNO: Record<string, { errno: number; description: string }> = 
   ENOENT: { errno: -2, description: 'no such file or directory' },
   ENOTDIR: { errno: -20, description: 'not a directory' },
   ENOTEMPTY: { errno: -39, description: 'directory not empty' },
+  ENOTSUP: { errno: -95, description: 'operation not supported on socket' },
   EPERM: { errno: -1, description: 'operation not permitted' },
   EXDEV: { errno: -18, description: 'cross-device link not permitted' },
 };
@@ -43,6 +44,8 @@ const PATHLESS_SYSCALLS = new Set([
   'futime',
   'close',
   'opendir',
+  'fsync',
+  'fdatasync',
 ]);
 
 export function fsError(

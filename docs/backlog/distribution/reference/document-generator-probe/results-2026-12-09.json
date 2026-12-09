@@ -1,0 +1,5788 @@
+{
+  "versions": {
+    "d3-shape": "3.2.1",
+    "date-fns": "4.4.0",
+    "dayjs": "1.11.23",
+    "echarts": "6.1.0",
+    "ejs": "7.0.2",
+    "epub-gen-memory": "1.1.2",
+    "fast-csv": "5.0.8",
+    "fflate": "0.8.4",
+    "handlebars": "4.7.10",
+    "html-to-docx": "2.0.0",
+    "image-size": "2.3.0",
+    "jimp": "2.3.0",
+    "jose": "6.3.1",
+    "jpeg-js": "0.4.4",
+    "js-yaml": "5.5.1",
+    "jsdom": "31.0.1",
+    "marked": "18.4.1",
+    "nanoid": "6.0.2",
+    "@noble/hashes": "2.5.0",
+    "pako": "3.0.3",
+    "parse5": "8.1.1",
+    "pngjs": "7.0.0",
+    "qrcode": "1.5.4",
+    "@react-pdf/renderer": "4.9.2",
+    "turndown": "7.2.5",
+    "uuid": "14.0.3",
+    "xmlbuilder": "15.1.1",
+    "yaml": "2.9.1"
+  },
+  "measures": {
+    "emptySandboxNoopExecMedianMs": 83,
+    "rootNodeModules": "42"
+  },
+  "states": [
+    {
+      "state": 0,
+      "packages": 10,
+      "files": 175,
+      "bytes": 706647,
+      "skippedLinks": 0,
+      "budget": 962560,
+      "snapshotBytes": 734798,
+      "snapshotGzipBytes": 168261,
+      "snapshotMs": 2,
+      "maxFsBytes": 34603008,
+      "memoryLimitMb": 130,
+      "createMs": 9,
+      "noopExecMs": 364,
+      "minMemoryLimitMbNoop": 15
+    },
+    {
+      "state": 1,
+      "packages": 1,
+      "files": 5148,
+      "bytes": 10917165,
+      "skippedLinks": 0,
+      "budget": 18651136,
+      "snapshotBytes": 11767931,
+      "snapshotGzipBytes": 1555768,
+      "snapshotMs": 29,
+      "maxFsBytes": 52428800,
+      "memoryLimitMb": 164,
+      "createMs": 61,
+      "noopExecMs": 387,
+      "minMemoryLimitMbNoop": 37
+    },
+    {
+      "state": 2,
+      "packages": 1,
+      "files": 463,
+      "bytes": 696774,
+      "skippedLinks": 0,
+      "budget": 1387520,
+      "snapshotBytes": 768447,
+      "snapshotGzipBytes": 171033,
+      "snapshotMs": 2,
+      "maxFsBytes": 35651584,
+      "memoryLimitMb": 132,
+      "createMs": 5,
+      "noopExecMs": 329,
+      "minMemoryLimitMbNoop": 15
+    },
+    {
+      "state": 3,
+      "packages": 3,
+      "files": 1746,
+      "bytes": 64653204,
+      "skippedLinks": 0,
+      "budget": 67726336,
+      "snapshotBytes": 64977757,
+      "snapshotGzipBytes": 13262428,
+      "snapshotMs": 113,
+      "maxFsBytes": 101711872,
+      "memoryLimitMb": 258,
+      "createMs": 164,
+      "noopExecMs": 921,
+      "minMemoryLimitMbNoop": 136
+    },
+    {
+      "state": 4,
+      "packages": 1,
+      "files": 28,
+      "bytes": 233509,
+      "skippedLinks": 0,
+      "budget": 274432,
+      "snapshotBytes": 237609,
+      "snapshotGzipBytes": 73590,
+      "snapshotMs": 0,
+      "maxFsBytes": 34603008,
+      "memoryLimitMb": 130,
+      "createMs": 1,
+      "noopExecMs": 53,
+      "minMemoryLimitMbNoop": 15
+    },
+    {
+      "state": 5,
+      "packages": 54,
+      "files": 918,
+      "bytes": 5239333,
+      "skippedLinks": 0,
+      "budget": 6793216,
+      "snapshotBytes": 5410415,
+      "snapshotGzipBytes": 1267736,
+      "snapshotMs": 8,
+      "maxFsBytes": 40894464,
+      "memoryLimitMb": 142,
+      "createMs": 18,
+      "noopExecMs": 143,
+      "minMemoryLimitMbNoop": 20
+    },
+    {
+      "state": 6,
+      "packages": 3,
+      "files": 96,
+      "bytes": 147769,
+      "skippedLinks": 0,
+      "budget": 325632,
+      "snapshotBytes": 166632,
+      "snapshotGzipBytes": 43912,
+      "snapshotMs": 0,
+      "maxFsBytes": 34603008,
+      "memoryLimitMb": 130,
+      "createMs": 1,
+      "noopExecMs": 55,
+      "minMemoryLimitMbNoop": 15
+    },
+    {
+      "state": 7,
+      "packages": 1,
+      "files": 29,
+      "bytes": 851144,
+      "skippedLinks": 0,
+      "budget": 891904,
+      "snapshotBytes": 855384,
+      "snapshotGzipBytes": 200614,
+      "snapshotMs": 1,
+      "maxFsBytes": 34603008,
+      "memoryLimitMb": 130,
+      "createMs": 2,
+      "noopExecMs": 65,
+      "minMemoryLimitMbNoop": 15
+    },
+    {
+      "state": 8,
+      "packages": 6,
+      "files": 322,
+      "bytes": 5471241,
+      "skippedLinks": 0,
+      "budget": 5964800,
+      "snapshotBytes": 5525215,
+      "snapshotGzipBytes": 1262543,
+      "snapshotMs": 8,
+      "maxFsBytes": 39845888,
+      "memoryLimitMb": 140,
+      "createMs": 16,
+      "noopExecMs": 138,
+      "minMemoryLimitMbNoop": 20
+    },
+    {
+      "state": 9,
+      "packages": 70,
+      "files": 1464,
+      "bytes": 7837233,
+      "skippedLinks": 0,
+      "budget": 10222592,
+      "snapshotBytes": 8098361,
+      "snapshotGzipBytes": 1863969,
+      "snapshotMs": 12,
+      "maxFsBytes": 44040192,
+      "memoryLimitMb": 148,
+      "createMs": 26,
+      "noopExecMs": 188,
+      "minMemoryLimitMbNoop": 29
+    },
+    {
+      "state": 10,
+      "packages": 1,
+      "files": 142,
+      "bytes": 130264,
+      "skippedLinks": 0,
+      "budget": 357376,
+      "snapshotBytes": 153684,
+      "snapshotGzipBytes": 42196,
+      "snapshotMs": 0,
+      "maxFsBytes": 34603008,
+      "memoryLimitMb": 130,
+      "createMs": 1,
+      "noopExecMs": 69,
+      "minMemoryLimitMbNoop": 15
+    },
+    {
+      "state": 11,
+      "packages": 0,
+      "files": 12,
+      "bytes": 15081,
+      "skippedLinks": 0,
+      "budget": 29696,
+      "snapshotBytes": 16551,
+      "snapshotGzipBytes": 13015,
+      "snapshotMs": 0,
+      "maxFsBytes": 34603008,
+      "memoryLimitMb": 130,
+      "createMs": 0,
+      "noopExecMs": 66,
+      "minMemoryLimitMbNoop": 15
+    },
+    {
+      "state": 12,
+      "packages": 72,
+      "files": 2887,
+      "bytes": 35848669,
+      "skippedLinks": 0,
+      "budget": 40772608,
+      "snapshotBytes": 36365628,
+      "snapshotGzipBytes": 10126044,
+      "snapshotMs": 71,
+      "maxFsBytes": 74448896,
+      "memoryLimitMb": 206,
+      "createMs": 91,
+      "noopExecMs": 624,
+      "minMemoryLimitMbNoop": 82
+    },
+    {
+      "state": 13,
+      "packages": 1,
+      "files": 92,
+      "bytes": 241173,
+      "skippedLinks": 0,
+      "budget": 425984,
+      "snapshotBytes": 259709,
+      "snapshotGzipBytes": 63116,
+      "snapshotMs": 1,
+      "maxFsBytes": 34603008,
+      "memoryLimitMb": 130,
+      "createMs": 3,
+      "noopExecMs": 602,
+      "minMemoryLimitMbNoop": 15
+    },
+    {
+      "state": 14,
+      "packages": 1,
+      "files": 21,
+      "bytes": 91110,
+      "skippedLinks": 0,
+      "budget": 121856,
+      "snapshotBytes": 94326,
+      "snapshotGzipBytes": 34576,
+      "snapshotMs": 0,
+      "maxFsBytes": 34603008,
+      "memoryLimitMb": 130,
+      "createMs": 1,
+      "noopExecMs": 117,
+      "minMemoryLimitMbNoop": 15
+    },
+    {
+      "state": 15,
+      "packages": 2,
+      "files": 34,
+      "bytes": 1852564,
+      "skippedLinks": 0,
+      "budget": 1903616,
+      "snapshotBytes": 1857957,
+      "snapshotGzipBytes": 452393,
+      "snapshotMs": 3,
+      "maxFsBytes": 35651584,
+      "memoryLimitMb": 132,
+      "createMs": 6,
+      "noopExecMs": 185,
+      "minMemoryLimitMbNoop": 15
+    },
+    {
+      "state": 16,
+      "packages": 29,
+      "files": 1549,
+      "bytes": 20716363,
+      "skippedLinks": 0,
+      "budget": 23411712,
+      "snapshotBytes": 21003983,
+      "snapshotGzipBytes": 4098270,
+      "snapshotMs": 85,
+      "maxFsBytes": 57671680,
+      "memoryLimitMb": 174,
+      "createMs": 157,
+      "noopExecMs": 1153,
+      "minMemoryLimitMbNoop": 51
+    },
+    {
+      "state": 17,
+      "packages": 1,
+      "files": 24,
+      "bytes": 689013,
+      "skippedLinks": 0,
+      "budget": 723968,
+      "snapshotBytes": 692602,
+      "snapshotGzipBytes": 187103,
+      "snapshotMs": 2,
+      "maxFsBytes": 34603008,
+      "memoryLimitMb": 130,
+      "createMs": 3,
+      "noopExecMs": 123,
+      "minMemoryLimitMbNoop": 15
+    },
+    {
+      "state": 18,
+      "packages": 1,
+      "files": 23,
+      "bytes": 29809,
+      "skippedLinks": 0,
+      "budget": 62464,
+      "snapshotBytes": 33273,
+      "snapshotGzipBytes": 18443,
+      "snapshotMs": 0,
+      "maxFsBytes": 34603008,
+      "memoryLimitMb": 130,
+      "createMs": 0,
+      "noopExecMs": 135,
+      "minMemoryLimitMbNoop": 15
+    },
+    {
+      "state": 19,
+      "packages": 1,
+      "files": 72,
+      "bytes": 947197,
+      "skippedLinks": 0,
+      "budget": 1046528,
+      "snapshotBytes": 957599,
+      "snapshotGzipBytes": 224541,
+      "snapshotMs": 2,
+      "maxFsBytes": 34603008,
+      "memoryLimitMb": 130,
+      "createMs": 3,
+      "noopExecMs": 111,
+      "minMemoryLimitMbNoop": 15
+    },
+    {
+      "state": 20,
+      "packages": 1,
+      "files": 32,
+      "bytes": 2515617,
+      "skippedLinks": 0,
+      "budget": 2562048,
+      "snapshotBytes": 2520621,
+      "snapshotGzipBytes": 629581,
+      "snapshotMs": 4,
+      "maxFsBytes": 36700160,
+      "memoryLimitMb": 134,
+      "createMs": 7,
+      "noopExecMs": 145,
+      "minMemoryLimitMbNoop": 15
+    },
+    {
+      "state": 21,
+      "packages": 2,
+      "files": 88,
+      "bytes": 729980,
+      "skippedLinks": 0,
+      "budget": 889856,
+      "snapshotBytes": 747272,
+      "snapshotGzipBytes": 171964,
+      "snapshotMs": 1,
+      "maxFsBytes": 34603008,
+      "memoryLimitMb": 130,
+      "createMs": 3,
+      "noopExecMs": 109,
+      "minMemoryLimitMbNoop": 15
+    },
+    {
+      "state": 22,
+      "packages": 1,
+      "files": 39,
+      "bytes": 665182,
+      "skippedLinks": 0,
+      "budget": 716800,
+      "snapshotBytes": 670640,
+      "snapshotGzipBytes": 174025,
+      "snapshotMs": 1,
+      "maxFsBytes": 34603008,
+      "memoryLimitMb": 130,
+      "createMs": 3,
+      "noopExecMs": 635,
+      "minMemoryLimitMbNoop": 15
+    },
+    {
+      "state": 23,
+      "packages": 29,
+      "files": 312,
+      "bytes": 1719299,
+      "skippedLinks": 0,
+      "budget": 2202624,
+      "snapshotBytes": 1772124,
+      "snapshotGzipBytes": 396048,
+      "snapshotMs": 5,
+      "maxFsBytes": 36700160,
+      "memoryLimitMb": 134,
+      "createMs": 7,
+      "noopExecMs": 182,
+      "minMemoryLimitMbNoop": 15
+    },
+    {
+      "state": 24,
+      "packages": 57,
+      "files": 1394,
+      "bytes": 22506758,
+      "skippedLinks": 0,
+      "budget": 24740864,
+      "snapshotBytes": 22749407,
+      "snapshotGzipBytes": 5152846,
+      "snapshotMs": 88,
+      "maxFsBytes": 58720256,
+      "memoryLimitMb": 176,
+      "createMs": 117,
+      "noopExecMs": 854,
+      "minMemoryLimitMbNoop": 55
+    },
+    {
+      "state": 25,
+      "packages": 2,
+      "files": 79,
+      "bytes": 789332,
+      "skippedLinks": 0,
+      "budget": 910336,
+      "snapshotBytes": 802396,
+      "snapshotGzipBytes": 170758,
+      "snapshotMs": 2,
+      "maxFsBytes": 34603008,
+      "memoryLimitMb": 130,
+      "createMs": 4,
+      "noopExecMs": 626,
+      "minMemoryLimitMbNoop": 15
+    },
+    {
+      "state": 26,
+      "packages": 1,
+      "files": 82,
+      "bytes": 80820,
+      "skippedLinks": 0,
+      "budget": 188416,
+      "snapshotBytes": 92045,
+      "snapshotGzipBytes": 27801,
+      "snapshotMs": 2,
+      "maxFsBytes": 34603008,
+      "memoryLimitMb": 130,
+      "createMs": 1,
+      "noopExecMs": 108,
+      "minMemoryLimitMbNoop": 15
+    },
+    {
+      "state": 27,
+      "packages": 1,
+      "files": 62,
+      "bytes": 336344,
+      "skippedLinks": 0,
+      "budget": 425984,
+      "snapshotBytes": 346213,
+      "snapshotGzipBytes": 76057,
+      "snapshotMs": 1,
+      "maxFsBytes": 34603008,
+      "memoryLimitMb": 130,
+      "createMs": 1,
+      "noopExecMs": 85,
+      "minMemoryLimitMbNoop": 15
+    },
+    {
+      "state": 28,
+      "packages": 1,
+      "files": 245,
+      "bytes": 701378,
+      "skippedLinks": 0,
+      "budget": 1101824,
+      "snapshotBytes": 743216,
+      "snapshotGzipBytes": 161816,
+      "snapshotMs": 2,
+      "maxFsBytes": 35651584,
+      "memoryLimitMb": 132,
+      "createMs": 5,
+      "noopExecMs": 102,
+      "minMemoryLimitMbNoop": 15
+    },
+    {
+      "state": 29,
+      "packages": 3,
+      "files": 1746,
+      "bytes": 64653204,
+      "skippedLinks": 0,
+      "budget": 67726336,
+      "snapshotBytes": 64977757,
+      "snapshotGzipBytes": 13263000,
+      "snapshotMs": 124,
+      "maxFsBytes": 101711872,
+      "memoryLimitMb": 512,
+      "createMs": 191,
+      "noopExecMs": 1621,
+      "note": "echarts-esm re-run alone with --memory-limit-mb 512"
+    }
+  ],
+  "results": [
+    {
+      "lib": "d3-chart",
+      "file": "d3-chart.cjs",
+      "pkg": "d3-shape d3-scale",
+      "version": "3.2.1",
+      "ext": "svg",
+      "state": 0,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.svg",
+          "bytes": [2676, 2676],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 50,
+        "maxRssMb": 51,
+        "stdout": "wrote out/d3-chart/probe.svg 18 0..160 3\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 2676
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"]
+          },
+          "globals": {},
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/d3-chart/probe.svg 18 0..160 3\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 130,
+        "execMs": 437,
+        "outBytes": 2676,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 2676
+        },
+        "minMemoryLimitMb": 23
+      }
+    },
+    {
+      "lib": "d3-chart-esm",
+      "file": "d3-chart-esm.mjs",
+      "pkg": "d3-shape d3-scale",
+      "version": "3.2.1",
+      "ext": "svg",
+      "state": 0,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.svg",
+          "bytes": [832, 832],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 60,
+        "maxRssMb": 51,
+        "stdout": "wrote out/d3-chart-esm/probe.svg 6 0,50,100\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 832
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs (import())": ["(generator)"]
+          },
+          "globals": {},
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/d3-chart-esm/probe.svg 6 0,50,100\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 130,
+        "execMs": 379,
+        "outBytes": 832,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 832
+        },
+        "minMemoryLimitMb": 23
+      }
+    },
+    {
+      "lib": "date-fns",
+      "file": "date-fns.cjs",
+      "pkg": "date-fns",
+      "version": "4.4.0",
+      "ext": "txt",
+      "state": 1,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.txt",
+          "bytes": [1346, 1346],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 360,
+        "maxRssMb": 169,
+        "stdout": "wrote out/date-fns/probe.txt 19\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 1346
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"]
+          },
+          "globals": {},
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/date-fns/probe.txt 19\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 164,
+        "execMs": 980,
+        "outBytes": 1346,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 1346
+        },
+        "minMemoryLimitMb": 42
+      }
+    },
+    {
+      "lib": "date-fns-esm",
+      "file": "date-fns-esm.mjs",
+      "pkg": "date-fns",
+      "version": "4.4.0",
+      "ext": "txt",
+      "state": 1,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.txt",
+          "bytes": [147, 147],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 2280,
+        "maxRssMb": 400,
+        "stdout": "wrote out/date-fns-esm/probe.txt 6\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 147
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs (import())": ["(generator)"]
+          },
+          "globals": {},
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/date-fns-esm/probe.txt 6\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 164,
+        "execMs": 1560,
+        "outBytes": 147,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 147
+        },
+        "minMemoryLimitMb": 107
+      }
+    },
+    {
+      "lib": "dayjs",
+      "file": "dayjs.cjs",
+      "pkg": "dayjs",
+      "version": "1.11.23",
+      "ext": "txt",
+      "state": 2,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.txt",
+          "bytes": [818, 818],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 50,
+        "maxRssMb": 57,
+        "stdout": "wrote out/dayjs/probe.txt 10\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 818
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"]
+          },
+          "globals": {},
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/dayjs/probe.txt 10\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 132,
+        "execMs": 188,
+        "outBytes": 818,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 818
+        },
+        "minMemoryLimitMb": 15
+      }
+    },
+    {
+      "lib": "echarts",
+      "file": "echarts.cjs",
+      "pkg": "echarts",
+      "version": "6.1.0",
+      "ext": "svg",
+      "state": 3,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.svg",
+          "bytes": [13617, 13617],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 180,
+        "maxRssMb": 70,
+        "stdout": "wrote out/echarts/probe.svg true 41 31\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 13617
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"]
+          },
+          "globals": {
+            "window (absent in Node too)": [
+              "echarts/dist/echarts.js:80:13",
+              "echarts/dist/echarts.js:84:15",
+              "echarts/dist/echarts.js:22:68",
+              "echarts/dist/echarts.js:25:2"
+            ],
+            "document (absent in Node too)": [
+              "echarts/dist/echarts.js:89:10",
+              "echarts/dist/echarts.js:22:68",
+              "echarts/dist/echarts.js:25:2"
+            ],
+            "self (absent in Node too)": [
+              "echarts/dist/echarts.js:89:30",
+              "echarts/dist/echarts.js:22:68",
+              "echarts/dist/echarts.js:25:2"
+            ],
+            "navigator": [
+              "echarts/dist/echarts.js:18976:5",
+              "echarts/dist/echarts.js:22:68",
+              "echarts/dist/echarts.js:25:2"
+            ]
+          },
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/echarts/probe.svg true 41 31\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 258,
+        "execMs": 3630,
+        "outBytes": 13617,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 13617
+        },
+        "minMemoryLimitMb": 148
+      }
+    },
+    {
+      "lib": "echarts-esm",
+      "file": "echarts-esm.mjs",
+      "pkg": "echarts",
+      "version": "6.1.0",
+      "ext": "svg",
+      "state": 3,
+      "outcome": "state-refused",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": false
+      },
+      "files": [],
+      "node": {
+        "exitCode": 0,
+        "ms": 510,
+        "maxRssMb": 139,
+        "stdout": "wrote out/echarts-esm/probe.svg 11\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 3347
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs (import())": ["(generator)"]
+          },
+          "globals": {
+            "window (absent in Node too)": [
+              "zrender/lib/core/env.js:23:9",
+              "zrender/lib/core/env.js:27:11"
+            ],
+            "document (absent in Node too)": ["zrender/lib/core/env.js:32:6"],
+            "self (absent in Node too)": ["zrender/lib/core/env.js:32:26"],
+            "navigator": ["echarts/lib/model/globalDefault.js:48:1"]
+          },
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/echarts-esm/probe.svg 11\n",
+        "stderr": "",
+        "exitCode": 0,
+        "stateRefused": "ERR_ISOLATE_HOST_SANDBOX_CAPTURE",
+        "memoryLimitMb": 258,
+        "execMs": 3894,
+        "verdict": {
+          "ok": false
+        }
+      }
+    },
+    {
+      "lib": "ejs",
+      "file": "ejs.cjs",
+      "pkg": "ejs",
+      "version": "7.0.2",
+      "ext": "html",
+      "state": 4,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.html",
+          "bytes": [546, 546],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 30,
+        "maxRssMb": 47,
+        "stdout": "wrote out/ejs/probe.html 511 3 items\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 546
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"],
+            "path": ["ejs/lib/cjs/ejs.js:24:30"]
+          },
+          "globals": {
+            "window (absent in Node too)": ["ejs/lib/cjs/ejs.js:851:1"]
+          },
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/ejs/probe.html 511 3 items\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 130,
+        "execMs": 343,
+        "outBytes": 546,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 546
+        },
+        "minMemoryLimitMb": 15
+      }
+    },
+    {
+      "lib": "ejs-esm",
+      "file": "ejs-esm.mjs",
+      "pkg": "ejs",
+      "version": "7.0.2",
+      "ext": "html",
+      "state": 4,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.html",
+          "bytes": [274, 274],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 30,
+        "maxRssMb": 48,
+        "stdout": "wrote out/ejs-esm/probe.html 274\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 274
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs (import())": ["(generator)"],
+            "path (import())": ["(generator)"]
+          },
+          "globals": {
+            "window (absent in Node too)": ["ejs/lib/esm/ejs.js:933:1"]
+          },
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/ejs-esm/probe.html 274\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 130,
+        "execMs": 150,
+        "outBytes": 274,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 274
+        },
+        "minMemoryLimitMb": 15
+      }
+    },
+    {
+      "lib": "epub-gen-memory",
+      "file": "epub-gen-memory.cjs",
+      "pkg": "epub-gen-memory",
+      "version": "1.1.2",
+      "ext": "epub",
+      "state": 5,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.epub",
+          "bytes": [10921, 10920],
+          "ok": true,
+          "equal": false,
+          "parts": [
+            {
+              "part": "OEBPS/content.opf",
+              "node": "   <dc:identifier id=\"BookId\">79e27aab-a271-4252-801d-5288d4a3b834</dc",
+              "guest": "   <dc:identifier id=\"BookId\">c15733be-ae0f-4238-80a7-d5b93b3f371f</dc"
+            },
+            {
+              "part": "OEBPS/toc.ncx",
+              "node": "<meta name=\"dtb:uid\" content=\"79e27aab-a271-4252-801d-5288d4a3b834\" />",
+              "guest": "<meta name=\"dtb:uid\" content=\"c15733be-ae0f-4238-80a7-d5b93b3f371f\" />"
+            }
+          ],
+          "selfEqualIds": true,
+          "equalIds": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 180,
+        "maxRssMb": 84,
+        "stdout": "wrote out/epub-gen-memory/probe.epub Buffer true\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "zip",
+          "parts": 10
+        },
+        "selfDiffers": [
+          {
+            "file": "probe.epub",
+            "against": "out-run2/epub-gen-memory",
+            "ok": true,
+            "equal": false,
+            "parts": [
+              {
+                "part": "OEBPS/content.opf",
+                "node": "   <dc:identifier id=\"BookId\">79e27aab-a271-4252-801d-5288d4a3b834</dc",
+                "guest": "   <dc:identifier id=\"BookId\">d1a41b01-2c3e-4810-a9b0-341879262e70</dc"
+              },
+              {
+                "part": "OEBPS/toc.ncx",
+                "node": "<meta name=\"dtb:uid\" content=\"79e27aab-a271-4252-801d-5288d4a3b834\" />",
+                "guest": "<meta name=\"dtb:uid\" content=\"d1a41b01-2c3e-4810-a9b0-341879262e70\" />"
+              }
+            ]
+          },
+          {
+            "file": "probe.epub",
+            "against": "out-run3/epub-gen-memory",
+            "ok": true,
+            "equal": false,
+            "parts": [
+              {
+                "part": "OEBPS/content.opf",
+                "node": "   <dc:identifier id=\"BookId\">79e27aab-a271-4252-801d-5288d4a3b834</dc",
+                "guest": "   <dc:identifier id=\"BookId\">5f110d6b-e165-46b7-8d98-0442a85316b0</dc"
+              },
+              {
+                "part": "OEBPS/toc.ncx",
+                "node": "<meta name=\"dtb:uid\" content=\"79e27aab-a271-4252-801d-5288d4a3b834\" />",
+                "guest": "<meta name=\"dtb:uid\" content=\"5f110d6b-e165-46b7-8d98-0442a85316b0\" />"
+              }
+            ]
+          },
+          {
+            "file": "probe.epub",
+            "against": "out-run4/epub-gen-memory",
+            "ok": true,
+            "equal": false,
+            "parts": [
+              {
+                "part": "OEBPS/content.opf",
+                "node": "   <dc:identifier id=\"BookId\">79e27aab-a271-4252-801d-5288d4a3b834</dc",
+                "guest": "   <dc:identifier id=\"BookId\">3c57fe9f-7e0e-4451-a1d5-15e6038cf4c3</dc"
+              },
+              {
+                "part": "OEBPS/toc.ncx",
+                "node": "<meta name=\"dtb:uid\" content=\"79e27aab-a271-4252-801d-5288d4a3b834\" />",
+                "guest": "<meta name=\"dtb:uid\" content=\"3c57fe9f-7e0e-4451-a1d5-15e6038cf4c3\" />"
+              }
+            ]
+          },
+          {
+            "file": "probe.epub",
+            "against": "out-run5/epub-gen-memory",
+            "ok": true,
+            "equal": false,
+            "parts": [
+              {
+                "part": "OEBPS/content.opf",
+                "node": "   <dc:identifier id=\"BookId\">79e27aab-a271-4252-801d-5288d4a3b834</dc",
+                "guest": "   <dc:identifier id=\"BookId\">0ac41cb8-a4dc-4812-a644-194b24c9f277</dc"
+              },
+              {
+                "part": "OEBPS/toc.ncx",
+                "node": "<meta name=\"dtb:uid\" content=\"79e27aab-a271-4252-801d-5288d4a3b834\" />",
+                "guest": "<meta name=\"dtb:uid\" content=\"0ac41cb8-a4dc-4812-a644-194b24c9f277\" />"
+              }
+            ]
+          }
+        ],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"],
+            "path": ["ejs/lib/ejs.js:49:12", "epub-gen-memory/dist/lib/index.js:54:13"],
+            "stream": [
+              "readable-stream/readable.js:1:14",
+              "jszip/lib/support.js:35:28",
+              "jszip/lib/utils.js:3:15",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19",
+              "epub-gen-memory/dist/lib/index.js:55:31"
+            ],
+            "events": [
+              "readable-stream/lib/_stream_readable.js:42:10",
+              "readable-stream/readable.js:12:30",
+              "jszip/lib/support.js:35:28",
+              "jszip/lib/utils.js:3:15",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19",
+              "epub-gen-memory/dist/lib/index.js:55:31"
+            ],
+            "buffer": [
+              "safe-buffer/index.js:2:14",
+              "readable-stream/lib/_stream_readable.js:55:14",
+              "readable-stream/readable.js:12:30",
+              "jszip/lib/support.js:35:28",
+              "jszip/lib/utils.js:3:15",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19",
+              "epub-gen-memory/dist/lib/index.js:55:31"
+            ],
+            "util": [
+              "inherits/inherits.js:2:14",
+              "readable-stream/lib/_stream_readable.js:68:17",
+              "readable-stream/readable.js:12:30",
+              "jszip/lib/support.js:35:28",
+              "jszip/lib/utils.js:3:15",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19",
+              "epub-gen-memory/dist/lib/index.js:55:31"
+            ],
+            "fs/promises": [
+              "epub-gen-memory/dist/lib/util/fetchable.js:67:23",
+              "epub-gen-memory/dist/lib/util/other.js:57:35",
+              "epub-gen-memory/dist/lib/util/html.js:6:15",
+              "epub-gen-memory/dist/lib/util/index.js:43:14",
+              "epub-gen-memory/dist/lib/index.js:57:14"
+            ],
+            "http": [
+              "node-fetch/lib/index.js:8:28",
+              "epub-gen-memory/dist/lib/util/fetchable.js:68:36",
+              "epub-gen-memory/dist/lib/util/other.js:57:35",
+              "epub-gen-memory/dist/lib/util/html.js:6:15",
+              "epub-gen-memory/dist/lib/util/index.js:43:14",
+              "epub-gen-memory/dist/lib/index.js:57:14"
+            ],
+            "url": [
+              "node-fetch/lib/index.js:9:27",
+              "epub-gen-memory/dist/lib/util/fetchable.js:68:36",
+              "epub-gen-memory/dist/lib/util/other.js:57:35",
+              "epub-gen-memory/dist/lib/util/html.js:6:15",
+              "epub-gen-memory/dist/lib/util/index.js:43:14",
+              "epub-gen-memory/dist/lib/index.js:57:14"
+            ],
+            "punycode": [
+              "whatwg-url/lib/url-state-machine.js:2:18",
+              "whatwg-url/lib/URL-impl.js:2:13",
+              "whatwg-url/lib/URL.js:5:14",
+              "whatwg-url/lib/public-api.js:3:15",
+              "node-fetch/lib/index.js:10:33",
+              "epub-gen-memory/dist/lib/util/fetchable.js:68:36",
+              "epub-gen-memory/dist/lib/util/other.js:57:35",
+              "epub-gen-memory/dist/lib/util/html.js:6:15",
+              "epub-gen-memory/dist/lib/util/index.js:43:14",
+              "epub-gen-memory/dist/lib/index.js:57:14"
+            ],
+            "https": [
+              "node-fetch/lib/index.js:11:29",
+              "epub-gen-memory/dist/lib/util/fetchable.js:68:36",
+              "epub-gen-memory/dist/lib/util/other.js:57:35",
+              "epub-gen-memory/dist/lib/util/html.js:6:15",
+              "epub-gen-memory/dist/lib/util/index.js:43:14",
+              "epub-gen-memory/dist/lib/index.js:57:14"
+            ],
+            "zlib": [
+              "node-fetch/lib/index.js:12:28",
+              "epub-gen-memory/dist/lib/util/fetchable.js:68:36",
+              "epub-gen-memory/dist/lib/util/other.js:57:35",
+              "epub-gen-memory/dist/lib/util/html.js:6:15",
+              "epub-gen-memory/dist/lib/util/index.js:43:14",
+              "epub-gen-memory/dist/lib/index.js:57:14"
+            ]
+          },
+          "globals": {
+            "window (absent in Node too)": [
+              "ejs/lib/ejs.js:949:1",
+              "epub-gen-memory/dist/lib/index.js:54:13"
+            ],
+            "Blob": [
+              "jszip/lib/support.js:17:28",
+              "jszip/lib/utils.js:3:15",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19",
+              "epub-gen-memory/dist/lib/index.js:55:31"
+            ],
+            "self (absent in Node too)": [
+              "setimmediate/setImmediate.js:1:1",
+              "jszip/lib/utils.js:7:1",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19",
+              "epub-gen-memory/dist/lib/index.js:55:31"
+            ],
+            "setImmediate": [
+              "setimmediate/setImmediate.js:4:16",
+              "setimmediate/setImmediate.js:186:2",
+              "jszip/lib/utils.js:7:1",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19",
+              "epub-gen-memory/dist/lib/index.js:55:31"
+            ],
+            "File": [
+              "epub-gen-memory/dist/lib/util/predicates.js:29:90",
+              "epub-gen-memory/dist/lib/util/index.js:44:20",
+              "epub-gen-memory/dist/lib/index.js:57:14"
+            ]
+          },
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/epub-gen-memory/probe.epub Buffer true\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 142,
+        "execMs": 1000,
+        "outBytes": 10920,
+        "verdict": {
+          "ok": true,
+          "type": "zip",
+          "parts": 10
+        },
+        "minMemoryLimitMb": 28
+      }
+    },
+    {
+      "lib": "fast-csv",
+      "file": "fast-csv.cjs",
+      "pkg": "fast-csv",
+      "version": "5.0.8",
+      "ext": "csv",
+      "state": 6,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe-totals.csv",
+          "bytes": [45, 45],
+          "ok": true,
+          "equal": true
+        },
+        {
+          "file": "probe.csv",
+          "bytes": [277, 277],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 50,
+        "maxRssMb": 56,
+        "stdout": "wrote out/fast-csv/probe.csv 6 5 1 \"a,\\\"b,c\\\"\\n\\\"\\\"\\\"q\\\"\\\"\\\",Ü\"\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 277
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"],
+            "util": [
+              "@fast-csv/format/build/src/index.js:40:16",
+              "fast-csv/build/src/index.js:4:16"
+            ],
+            "stream": [
+              "@fast-csv/format/build/src/index.js:41:18",
+              "fast-csv/build/src/index.js:4:16"
+            ],
+            "string_decoder": [
+              "@fast-csv/parse/build/src/CsvParserStream.js:4:26",
+              "@fast-csv/parse/build/src/index.js:43:27",
+              "fast-csv/build/src/index.js:13:15"
+            ]
+          },
+          "globals": {
+            "setImmediate": [
+              "@fast-csv/parse/build/src/CsvParserStream.js:104:21",
+              "@fast-csv/parse/build/src/CsvParserStream.js:139:24",
+              "@fast-csv/parse/build/src/CsvParserStream.js:170:24",
+              "@fast-csv/parse/build/src/transforms/HeaderTransformer.js:26:20",
+              "@fast-csv/parse/build/src/CsvParserStream.js:146:36",
+              "@fast-csv/parse/build/src/CsvParserStream.js:125:25",
+              "@fast-csv/parse/build/src/CsvParserStream.js:142:9",
+              "@fast-csv/parse/build/src/CsvParserStream.js:66:25"
+            ]
+          },
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/fast-csv/probe.csv 6 5 1 \"a,\\\"b,c\\\"\\n\\\"\\\"\\\"q\\\"\\\"\\\",Ü\"\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 130,
+        "execMs": 187,
+        "outBytes": 277,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 277
+        },
+        "minMemoryLimitMb": 15
+      }
+    },
+    {
+      "lib": "fflate",
+      "file": "fflate.cjs",
+      "pkg": "fflate",
+      "version": "0.8.4",
+      "ext": "zip",
+      "state": 7,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.gz",
+          "bytes": [31, 31],
+          "ok": true,
+          "equal": true
+        },
+        {
+          "file": "probe.zip",
+          "bytes": [6975, 6975],
+          "ok": true,
+          "equal": true,
+          "parts": []
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 40,
+        "maxRssMb": 57,
+        "stdout": "wrote out/fflate/probe.zip report.html,data/,data/data.csv,img.png 41 600\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "zip",
+          "parts": 3
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"],
+            "worker_threads": ["fflate/lib/node.cjs:41:11"]
+          },
+          "globals": {
+            "TextEncoder": ["fflate/lib/node.cjs:1690:10"],
+            "TextDecoder": ["fflate/lib/node.cjs:1692:10"],
+            "queueMicrotask": ["fflate/lib/node.cjs:2665:10"]
+          },
+          "textDecoderLabels": ["undefined"]
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/fflate/probe.zip report.html,data/,data/data.csv,img.png 41 600\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 130,
+        "execMs": 148,
+        "outBytes": 6975,
+        "verdict": {
+          "ok": true,
+          "type": "zip",
+          "parts": 3
+        },
+        "minMemoryLimitMb": 15
+      }
+    },
+    {
+      "lib": "fflate-async",
+      "file": "fflate-async.cjs",
+      "pkg": "fflate",
+      "version": "0.8.4",
+      "ext": "zip",
+      "state": 7,
+      "outcome": "guest-stops",
+      "same": {
+        "exitCode": false,
+        "stdout": false,
+        "stderr": false,
+        "files": true,
+        "valid": false
+      },
+      "files": [
+        {
+          "file": "probe.zip",
+          "bytes": [442, 442],
+          "ok": true,
+          "equal": true,
+          "parts": []
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 100,
+        "maxRssMb": 70,
+        "stdout": "wrote out/fflate-async/probe.zip report.txt,data.csv true\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "zip",
+          "parts": 2
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "worker_threads": ["(generator)"]
+          },
+          "globals": {
+            "self (absent in Node too)": ["(generator)"]
+          },
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "",
+        "stderr": "NotImplementedError: Not implemented: isolate-host.worker_threads.Worker (no worker threads in the rifty isolate host, ADR-0557)\n    at node_worker_1.default (/workspace/node_modules/fflate/lib/node.cjs:48:13)\n    at wrkr (/workspace/node_modules/fflate/lib/node.cjs:915:38)\n    at cbify (/workspace/node_modules/fflate/lib/node.cjs:937:13)\n    at gzip (/workspace/node_modules/fflate/lib/node.cjs:1324:12)\n    at /workspace/gen/fflate-async.cjs:16:3\n    at cbf (/workspace/node_modules/fflate/lib/node.cjs:2299:9)\n    at cbl (/workspace/node_modules/fflate/lib/node.cjs:2334:21)\n    at /workspace/node_modules/fflate/lib/node.cjs:2348:25 {\n  feature: 'isolate-host.worker_threads.Worker'\n}\n\nNode.js v24.0.0\n",
+        "exitCode": 1,
+        "memoryLimitMb": 130,
+        "execMs": 237,
+        "outBytes": 442,
+        "verdict": {
+          "ok": false
+        }
+      }
+    },
+    {
+      "lib": "fflate-esm",
+      "file": "fflate-esm.mjs",
+      "pkg": "fflate",
+      "version": "0.8.4",
+      "ext": "zip",
+      "state": 7,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.zip",
+          "bytes": [403, 403],
+          "ok": true,
+          "equal": true,
+          "parts": []
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 40,
+        "maxRssMb": 57,
+        "stdout": "wrote out/fflate-esm/probe.zip 2\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "zip",
+          "parts": 2
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs (import())": ["(generator)"],
+            "module (import())": ["(generator)"],
+            "worker_threads": ["fflate/esm/index.mjs:18:11"]
+          },
+          "globals": {
+            "TextEncoder": ["fflate/esm/index.mjs:1667:10"],
+            "TextDecoder": ["fflate/esm/index.mjs:1669:10"],
+            "queueMicrotask": ["fflate/esm/index.mjs:2642:10"]
+          },
+          "textDecoderLabels": ["undefined"]
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/fflate-esm/probe.zip 2\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 130,
+        "execMs": 213,
+        "outBytes": 403,
+        "verdict": {
+          "ok": true,
+          "type": "zip",
+          "parts": 2
+        },
+        "minMemoryLimitMb": 19
+      }
+    },
+    {
+      "lib": "handlebars",
+      "file": "handlebars.cjs",
+      "pkg": "handlebars",
+      "version": "4.7.10",
+      "ext": "html",
+      "state": 8,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.html",
+          "bytes": [606, 606],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 70,
+        "maxRssMb": 58,
+        "stdout": "wrote out/handlebars/probe.html 605 true\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 606
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"]
+          },
+          "globals": {},
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/handlebars/probe.html 605 true\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 140,
+        "execMs": 375,
+        "outBytes": 606,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 606
+        },
+        "minMemoryLimitMb": 24
+      }
+    },
+    {
+      "lib": "html-to-docx",
+      "file": "html-to-docx.cjs",
+      "pkg": "html-to-docx",
+      "version": "2.0.0",
+      "ext": "docx",
+      "state": 9,
+      "outcome": "guest-stops",
+      "same": {
+        "exitCode": false,
+        "stdout": false,
+        "stderr": false,
+        "files": false,
+        "valid": false
+      },
+      "files": [
+        {
+          "file": "probe.docx",
+          "only": "node"
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 250,
+        "maxRssMb": 81,
+        "stdout": "wrote out/html-to-docx/probe.docx Buffer true\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "docx",
+          "parts": 13,
+          "media": 1,
+          "textLength": 335,
+          "text": "Quarterly report Revenue grew 12% in North; see the data. Highlights North: 251."
+        },
+        "selfDiffers": [
+          {
+            "file": "probe.docx",
+            "against": "out-run2/html-to-docx",
+            "ok": true,
+            "equal": false,
+            "parts": [
+              {
+                "part": "word/_rels/document.xml.rels",
+                "node": "ps/image\" Target=\"media/image-837ca32779a1a1d7cf9c8c7e107409f0.png\" Ta",
+                "guest": "ps/image\" Target=\"media/image-cf60adf6b41402009f70314497a894a0.png\" Ta"
+              },
+              {
+                "part": "word/document.xml",
+                "node": " <wp:docPr id=\"1\" name=\"image-837ca32779a1a1d7cf9c8c7e107409f0.png\"/>\n",
+                "guest": " <wp:docPr id=\"1\" name=\"image-cf60adf6b41402009f70314497a894a0.png\"/>\n"
+              },
+              {
+                "part": "word/media/image-837ca32779a1a1d7cf9c8c7e107409f0.png",
+                "only": "node"
+              },
+              {
+                "part": "word/media/image-cf60adf6b41402009f70314497a894a0.png",
+                "only": "guest"
+              }
+            ]
+          },
+          {
+            "file": "probe.docx",
+            "against": "out-run3/html-to-docx",
+            "ok": true,
+            "equal": false,
+            "parts": [
+              {
+                "part": "word/_rels/document.xml.rels",
+                "node": "ps/image\" Target=\"media/image-837ca32779a1a1d7cf9c8c7e107409f0.png\" Ta",
+                "guest": "ps/image\" Target=\"media/image-394f72bf07bcbfa588d028ccb843134f.png\" Ta"
+              },
+              {
+                "part": "word/document.xml",
+                "node": " <wp:docPr id=\"1\" name=\"image-837ca32779a1a1d7cf9c8c7e107409f0.png\"/>\n",
+                "guest": " <wp:docPr id=\"1\" name=\"image-394f72bf07bcbfa588d028ccb843134f.png\"/>\n"
+              },
+              {
+                "part": "word/media/image-394f72bf07bcbfa588d028ccb843134f.png",
+                "only": "guest"
+              },
+              {
+                "part": "word/media/image-837ca32779a1a1d7cf9c8c7e107409f0.png",
+                "only": "node"
+              }
+            ]
+          },
+          {
+            "file": "probe.docx",
+            "against": "out-run4/html-to-docx",
+            "ok": true,
+            "equal": false,
+            "parts": [
+              {
+                "part": "word/_rels/document.xml.rels",
+                "node": "ps/image\" Target=\"media/image-837ca32779a1a1d7cf9c8c7e107409f0.png\" Ta",
+                "guest": "ps/image\" Target=\"media/image-94dffd9536f0ce8fae1a29f7f5beeb4d.png\" Ta"
+              },
+              {
+                "part": "word/document.xml",
+                "node": " <wp:docPr id=\"1\" name=\"image-837ca32779a1a1d7cf9c8c7e107409f0.png\"/>\n",
+                "guest": " <wp:docPr id=\"1\" name=\"image-94dffd9536f0ce8fae1a29f7f5beeb4d.png\"/>\n"
+              },
+              {
+                "part": "word/media/image-837ca32779a1a1d7cf9c8c7e107409f0.png",
+                "only": "node"
+              },
+              {
+                "part": "word/media/image-94dffd9536f0ce8fae1a29f7f5beeb4d.png",
+                "only": "guest"
+              }
+            ]
+          },
+          {
+            "file": "probe.docx",
+            "against": "out-run5/html-to-docx",
+            "ok": true,
+            "equal": false,
+            "parts": [
+              {
+                "part": "word/_rels/document.xml.rels",
+                "node": "ps/image\" Target=\"media/image-837ca32779a1a1d7cf9c8c7e107409f0.png\" Ta",
+                "guest": "ps/image\" Target=\"media/image-9ec93b9de763b7d90ceef65ad5bf4d17.png\" Ta"
+              },
+              {
+                "part": "word/document.xml",
+                "node": " <wp:docPr id=\"1\" name=\"image-837ca32779a1a1d7cf9c8c7e107409f0.png\"/>\n",
+                "guest": " <wp:docPr id=\"1\" name=\"image-9ec93b9de763b7d90ceef65ad5bf4d17.png\"/>\n"
+              },
+              {
+                "part": "word/media/image-837ca32779a1a1d7cf9c8c7e107409f0.png",
+                "only": "node"
+              },
+              {
+                "part": "word/media/image-9ec93b9de763b7d90ceef65ad5bf4d17.png",
+                "only": "guest"
+              }
+            ]
+          }
+        ],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"],
+            "stream": [
+              "readable-stream/readable.js:1:14",
+              "jszip/lib/support.js:35:28",
+              "jszip/lib/utils.js:3:15",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19",
+              "html-to-docx/dist/index.cjs:22:13"
+            ],
+            "events": [
+              "readable-stream/lib/_stream_readable.js:42:10",
+              "readable-stream/readable.js:12:30",
+              "jszip/lib/support.js:35:28",
+              "jszip/lib/utils.js:3:15",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19",
+              "html-to-docx/dist/index.cjs:22:13"
+            ],
+            "buffer": [
+              "safe-buffer/index.js:2:14",
+              "readable-stream/lib/_stream_readable.js:55:14",
+              "readable-stream/readable.js:12:30",
+              "jszip/lib/support.js:35:28",
+              "jszip/lib/utils.js:3:15",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19",
+              "html-to-docx/dist/index.cjs:22:13"
+            ],
+            "util": [
+              "inherits/inherits.js:2:14",
+              "readable-stream/lib/_stream_readable.js:68:17",
+              "readable-stream/readable.js:12:30",
+              "jszip/lib/support.js:35:28",
+              "jszip/lib/utils.js:3:15",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19",
+              "html-to-docx/dist/index.cjs:22:13"
+            ],
+            "punycode/": [
+              "ent/encode.js:3:16",
+              "ent/index.js:1:18",
+              "html-to-vdom/lib/htmlparser-to-vdom.js:1:14",
+              "html-to-vdom/lib/html-to-vdom.js:1:23",
+              "html-to-vdom/index.js:1:19",
+              "html-to-docx/dist/index.cjs:26:20"
+            ]
+          },
+          "globals": {
+            "Blob": [
+              "jszip/lib/support.js:17:28",
+              "jszip/lib/utils.js:3:15",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19",
+              "html-to-docx/dist/index.cjs:22:13"
+            ],
+            "self (absent in Node too)": [
+              "setimmediate/setImmediate.js:1:1",
+              "jszip/lib/utils.js:7:1",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19",
+              "html-to-docx/dist/index.cjs:22:13"
+            ],
+            "setImmediate": [
+              "setimmediate/setImmediate.js:4:16",
+              "setimmediate/setImmediate.js:186:2",
+              "jszip/lib/utils.js:7:1",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19",
+              "html-to-docx/dist/index.cjs:22:13"
+            ],
+            "FinalizationRegistry": [
+              "get-intrinsic/index.js:96:28",
+              "call-bound/index.js:3:20",
+              "safe-regex-test/index.js:3:17",
+              "ent/encode.js:8:17",
+              "ent/index.js:1:18",
+              "html-to-vdom/lib/htmlparser-to-vdom.js:1:14",
+              "html-to-vdom/lib/html-to-vdom.js:1:23",
+              "html-to-vdom/index.js:1:19",
+              "html-to-docx/dist/index.cjs:26:20"
+            ],
+            "WeakRef": [
+              "get-intrinsic/index.js:136:15",
+              "call-bound/index.js:3:20",
+              "safe-regex-test/index.js:3:17",
+              "ent/encode.js:8:17",
+              "ent/index.js:1:18",
+              "html-to-vdom/lib/htmlparser-to-vdom.js:1:14",
+              "html-to-vdom/lib/html-to-vdom.js:1:23",
+              "html-to-vdom/index.js:1:19",
+              "html-to-docx/dist/index.cjs:26:20"
+            ],
+            "TextDecoder": [
+              "image-size/dist/cjs/types/view.js:4:17",
+              "image-size/dist/cjs/types/jpg.js:5:16",
+              "image-size/dist/cjs/types/index.js:13:15",
+              "image-size/dist/cjs/detector.js:4:17",
+              "image-size/dist/cjs/lookup.js:5:20",
+              "image-size/dist/cjs/index.js:4:16",
+              "html-to-docx/dist/index.cjs:30:18"
+            ],
+            "structuredClone": ["html-to-docx/dist/index.cjs:124:11"],
+            "URL": [
+              "html-to-docx/dist/index.cjs:1245:24",
+              "html-to-docx/dist/index.cjs:2125:6",
+              "html-to-docx/dist/index.cjs:2278:32",
+              "html-to-docx/dist/index.cjs:2292:68",
+              "html-to-docx/dist/index.cjs:2287:97",
+              "html-to-docx/dist/index.cjs:2292:62",
+              "html-to-docx/dist/index.cjs:2287:91",
+              "html-to-docx/dist/index.cjs:2292:62",
+              "html-to-docx/dist/index.cjs:2291:95",
+              "html-to-docx/dist/index.cjs:2317:31",
+              "html-to-docx/dist/index.cjs:2816:29",
+              "html-to-docx/dist/index.cjs:2924:2"
+            ],
+            "crypto": [
+              "html-to-docx/dist/index.cjs:2374:46",
+              "html-to-docx/dist/index.cjs:2684:42",
+              "html-to-docx/dist/index.cjs:1387:50",
+              "html-to-docx/dist/index.cjs:1432:125",
+              "html-to-docx/dist/index.cjs:1443:69",
+              "html-to-docx/dist/index.cjs:1578:30"
+            ]
+          },
+          "textDecoderLabels": ["undefined"]
+        }
+      },
+      "guest": {
+        "stdout": "",
+        "stderr": "NotImplementedError: Not implemented: isolate-host.structuredClone (not available in the rifty isolate host, ADR-0557)\n    at Object.<anonymous> (/workspace/node_modules/html-to-docx/dist/index.cjs:124:11)\n    at Object.<anonymous> (/workspace/gen/html-to-docx.cjs:6:20) {\n  feature: 'isolate-host.structuredClone'\n}\n\nNode.js v24.0.0\n",
+        "exitCode": 1,
+        "memoryLimitMb": 148,
+        "execMs": 1383,
+        "verdict": {
+          "ok": false
+        }
+      }
+    },
+    {
+      "lib": "html-to-docx-esm",
+      "file": "html-to-docx-esm.mjs",
+      "pkg": "html-to-docx",
+      "version": "2.0.0",
+      "ext": "docx",
+      "state": 9,
+      "outcome": "guest-stops",
+      "same": {
+        "exitCode": false,
+        "stdout": false,
+        "stderr": false,
+        "files": false,
+        "valid": false
+      },
+      "files": [
+        {
+          "file": "probe.docx",
+          "only": "node"
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 230,
+        "maxRssMb": 81,
+        "stdout": "wrote out/html-to-docx-esm/probe.docx true\n",
+        "stderr": "html-to-docx: skipping image that could not be loaded: unsupported image source (logo.png)\n",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "docx",
+          "parts": 11,
+          "media": 0,
+          "textLength": 333,
+          "text": "Quarterly report Revenue grew 12% in North; see the data. Highlights North: 251."
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs (import())": ["(generator)"],
+            "stream": [
+              "readable-stream/readable.js:1:14",
+              "jszip/lib/support.js:35:28",
+              "jszip/lib/utils.js:3:15",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19"
+            ],
+            "events": [
+              "readable-stream/lib/_stream_readable.js:42:10",
+              "readable-stream/readable.js:12:30",
+              "jszip/lib/support.js:35:28",
+              "jszip/lib/utils.js:3:15",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19"
+            ],
+            "buffer": [
+              "safe-buffer/index.js:2:14",
+              "readable-stream/lib/_stream_readable.js:55:14",
+              "readable-stream/readable.js:12:30",
+              "jszip/lib/support.js:35:28",
+              "jszip/lib/utils.js:3:15",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19"
+            ],
+            "util": [
+              "inherits/inherits.js:2:14",
+              "readable-stream/lib/_stream_readable.js:68:17",
+              "readable-stream/readable.js:12:30",
+              "jszip/lib/support.js:35:28",
+              "jszip/lib/utils.js:3:15",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19"
+            ],
+            "punycode/": [
+              "ent/encode.js:3:16",
+              "ent/index.js:1:18",
+              "html-to-vdom/lib/htmlparser-to-vdom.js:1:14",
+              "html-to-vdom/lib/html-to-vdom.js:1:23",
+              "html-to-vdom/index.js:1:19"
+            ]
+          },
+          "globals": {
+            "Blob": [
+              "jszip/lib/support.js:17:28",
+              "jszip/lib/utils.js:3:15",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19"
+            ],
+            "self (absent in Node too)": [
+              "setimmediate/setImmediate.js:1:1",
+              "jszip/lib/utils.js:7:1",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19"
+            ],
+            "setImmediate": [
+              "setimmediate/setImmediate.js:4:16",
+              "setimmediate/setImmediate.js:186:2",
+              "jszip/lib/utils.js:7:1",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19"
+            ],
+            "FinalizationRegistry": [
+              "get-intrinsic/index.js:96:28",
+              "call-bound/index.js:3:20",
+              "safe-regex-test/index.js:3:17",
+              "ent/encode.js:8:17",
+              "ent/index.js:1:18",
+              "html-to-vdom/lib/htmlparser-to-vdom.js:1:14",
+              "html-to-vdom/lib/html-to-vdom.js:1:23",
+              "html-to-vdom/index.js:1:19"
+            ],
+            "WeakRef": [
+              "get-intrinsic/index.js:136:15",
+              "call-bound/index.js:3:20",
+              "safe-regex-test/index.js:3:17",
+              "ent/encode.js:8:17",
+              "ent/index.js:1:18",
+              "html-to-vdom/lib/htmlparser-to-vdom.js:1:14",
+              "html-to-vdom/lib/html-to-vdom.js:1:23",
+              "html-to-vdom/index.js:1:19"
+            ],
+            "TextDecoder": ["image-size/dist/esm/types/view.js:1:17"],
+            "structuredClone": ["html-to-docx/dist/index.mjs:96:11"],
+            "URL": [
+              "html-to-docx/dist/index.mjs:1217:24",
+              "html-to-docx/dist/index.mjs:2097:6",
+              "html-to-docx/dist/index.mjs:2250:32",
+              "html-to-docx/dist/index.mjs:2264:37",
+              "html-to-docx/dist/index.mjs:2259:97",
+              "html-to-docx/dist/index.mjs:2264:31",
+              "html-to-docx/dist/index.mjs:2259:91",
+              "html-to-docx/dist/index.mjs:2264:31",
+              "html-to-docx/dist/index.mjs:2263:95",
+              "html-to-docx/dist/index.mjs:2289:31",
+              "html-to-docx/dist/index.mjs:2788:29",
+              "html-to-docx/dist/index.mjs:2896:2"
+            ]
+          },
+          "textDecoderLabels": ["undefined"]
+        }
+      },
+      "guest": {
+        "stdout": "",
+        "stderr": "NotImplementedError: Not implemented: isolate-host.structuredClone (not available in the rifty isolate host, ADR-0557)\n    at eval (/workspace/node_modules/html-to-docx/dist/index.mjs:101:11) {\n  feature: 'isolate-host.structuredClone'\n}\n\nNode.js v24.0.0\n",
+        "exitCode": 1,
+        "memoryLimitMb": 148,
+        "execMs": 1430,
+        "verdict": {
+          "ok": false
+        }
+      }
+    },
+    {
+      "lib": "image-size",
+      "file": "image-size.cjs",
+      "pkg": "image-size",
+      "version": "2.3.0",
+      "ext": "json",
+      "state": 10,
+      "outcome": "guest-stops",
+      "same": {
+        "exitCode": false,
+        "stdout": false,
+        "stderr": false,
+        "files": false,
+        "valid": false
+      },
+      "files": [
+        {
+          "file": "probe.json",
+          "only": "node"
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 40,
+        "maxRssMb": 56,
+        "stdout": "wrote out/image-size/probe.json 6\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 850
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"],
+            "path": ["image-size/dist/cjs/fromFile.js:38:27"]
+          },
+          "globals": {
+            "TextDecoder": [
+              "image-size/dist/cjs/types/view.js:4:17",
+              "image-size/dist/cjs/types/jpg.js:5:16",
+              "image-size/dist/cjs/types/index.js:13:15",
+              "image-size/dist/cjs/detector.js:4:17",
+              "image-size/dist/cjs/lookup.js:5:20",
+              "image-size/dist/cjs/index.js:4:16"
+            ]
+          },
+          "textDecoderLabels": ["undefined"]
+        }
+      },
+      "guest": {
+        "stdout": "",
+        "stderr": "TypeError: fs.promises.open is not a function\n    at /workspace/node_modules/image-size/dist/cjs/fromFile.js:52:40\n    at Array.map (<anonymous>)\n    at processQueue (/workspace/node_modules/image-size/dist/cjs/fromFile.js:49:27)\n    at /workspace/node_modules/image-size/dist/cjs/fromFile.js:80:5\n    at new Promise (<anonymous>)\n    at imageSizeFromFile (/workspace/node_modules/image-size/dist/cjs/fromFile.js:78:47)\n    at /workspace/gen/image-size.cjs:27:21\n    at Object.<anonymous> (/workspace/gen/image-size.cjs:43:3)\n\nNode.js v24.0.0\n",
+        "exitCode": 1,
+        "memoryLimitMb": 130,
+        "execMs": 185,
+        "verdict": {
+          "ok": false
+        }
+      }
+    },
+    {
+      "lib": "image-size-esm",
+      "file": "image-size-esm.mjs",
+      "pkg": "image-size",
+      "version": "2.3.0",
+      "ext": "json",
+      "state": 10,
+      "outcome": "guest-stops",
+      "same": {
+        "exitCode": false,
+        "stdout": false,
+        "stderr": false,
+        "files": false,
+        "valid": false
+      },
+      "files": [
+        {
+          "file": "probe.json",
+          "only": "node"
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 60,
+        "maxRssMb": 56,
+        "stdout": "wrote out/image-size-esm/probe.json 3\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 354
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs (import())": ["(generator)"],
+            "path (import())": ["(generator)"]
+          },
+          "globals": {
+            "TextDecoder": ["image-size/dist/esm/types/view.js:1:17"]
+          },
+          "textDecoderLabels": ["undefined"]
+        }
+      },
+      "guest": {
+        "stdout": "",
+        "stderr": "TypeError: __m0(...).promises.open is not a function\n    at eval (/workspace/node_modules/image-size/dist/esm/fromFile.js:22:46)\n    at Array.map (<anonymous>)\n    at processQueue (/workspace/node_modules/image-size/dist/esm/fromFile.js:19:27)\n    at eval (/workspace/node_modules/image-size/dist/esm/fromFile.js:50:5)\n    at new Promise (<anonymous>)\n    at Module.imageSizeFromFile (/workspace/node_modules/image-size/dist/esm/fromFile.js:48:47)\n    at eval (/workspace/gen/image-size-esm.mjs:17:45)\n    at eval (/workspace/gen/image-size-esm.mjs:23:3)\n\nNode.js v24.0.0\n",
+        "exitCode": 1,
+        "memoryLimitMb": 130,
+        "execMs": 203,
+        "verdict": {
+          "ok": false
+        }
+      }
+    },
+    {
+      "lib": "intl",
+      "file": "intl.cjs",
+      "ext": "txt",
+      "state": 11,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.txt",
+          "bytes": [791, 791],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 60,
+        "maxRssMb": 59,
+        "stdout": "wrote out/intl/probe.txt 22\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 791
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"]
+          },
+          "globals": {},
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/intl/probe.txt 22\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 130,
+        "execMs": 127,
+        "outBytes": 791,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 791
+        },
+        "minMemoryLimitMb": 15
+      }
+    },
+    {
+      "lib": "jimp",
+      "file": "jimp.cjs",
+      "pkg": "jimp",
+      "version": "2.3.0",
+      "ext": "png",
+      "state": 12,
+      "outcome": "guest-stops",
+      "same": {
+        "exitCode": false,
+        "stdout": false,
+        "stderr": false,
+        "files": false,
+        "valid": false
+      },
+      "files": [
+        {
+          "file": "probe-thumb.jpg",
+          "only": "node"
+        },
+        {
+          "file": "probe.png",
+          "only": "node"
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 340,
+        "maxRssMb": 92,
+        "stdout": "wrote out/jimp/probe.png 320 200 128 true\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 35824
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"],
+            "buffer": [
+              "@jimp/utils/dist/commonjs/index.js:29:18",
+              "@jimp/js-bmp/dist/commonjs/index.js:41:17",
+              "jimp/dist/commonjs/index.js:44:31"
+            ],
+            "zlib": [
+              "@jimp/pngjs/dist/commonjs/zlib.js:41:27",
+              "@jimp/pngjs/dist/commonjs/zlib-stream.js:5:19",
+              "@jimp/pngjs/dist/commonjs/pixels.js:8:26",
+              "@jimp/pngjs/dist/commonjs/decode.js:8:21",
+              "@jimp/pngjs/dist/commonjs/index.js:4:19",
+              "@jimp/js-png/dist/commonjs/index.js:18:17",
+              "@jimp/js-ico/dist/commonjs/index.js:41:31",
+              "jimp/dist/commonjs/index.js:46:31"
+            ],
+            "stream": [
+              "@jimp/pngjs/dist/commonjs/stream-base.js:6:21",
+              "@jimp/pngjs/dist/commonjs/png.js:9:26",
+              "@jimp/pngjs/dist/commonjs/index.js:17:16",
+              "@jimp/js-png/dist/commonjs/index.js:18:17",
+              "@jimp/js-ico/dist/commonjs/index.js:41:31",
+              "jimp/dist/commonjs/index.js:46:31"
+            ],
+            "worker_threads": [
+              "fflate/lib/node.cjs:41:11",
+              "@jimp/core/dist/commonjs/utils/icc.js:7:18",
+              "@jimp/core/dist/commonjs/index.js:32:18",
+              "@jimp/plugin-contain/dist/commonjs/index.js:4:16",
+              "jimp/dist/commonjs/index.js:55:30"
+            ],
+            "events": [
+              "xml2js/lib/parser.js:11:12",
+              "xml2js/lib/parser.js:385:4",
+              "xml2js/lib/xml2js.js:12:12",
+              "xml2js/lib/xml2js.js:39:4",
+              "parse-bmfont-xml/lib/index.js:1:14",
+              "@jimp/plugin-print/dist/commonjs/load-bitmap-font.js:11:44",
+              "@jimp/plugin-print/dist/commonjs/load-font.js:4:31",
+              "jimp/dist/commonjs/index.js:207:19"
+            ],
+            "timers": [
+              "xml2js/lib/parser.js:17:18",
+              "xml2js/lib/parser.js:385:4",
+              "xml2js/lib/xml2js.js:12:12",
+              "xml2js/lib/xml2js.js:39:4",
+              "parse-bmfont-xml/lib/index.js:1:14",
+              "@jimp/plugin-print/dist/commonjs/load-bitmap-font.js:11:44",
+              "@jimp/plugin-print/dist/commonjs/load-font.js:4:31",
+              "jimp/dist/commonjs/index.js:207:19"
+            ],
+            "path": [
+              "@jimp/plugin-print/dist/commonjs/load-bitmap-font.js:15:32",
+              "@jimp/plugin-print/dist/commonjs/load-font.js:4:31",
+              "jimp/dist/commonjs/index.js:207:19"
+            ],
+            "tty": [
+              "debug/src/node.js:5:13",
+              "debug/src/index.js:9:19",
+              "@jimp/core/dist/commonjs/index.js:100:36",
+              "@jimp/core/dist/commonjs/index.js:176:23",
+              "@jimp/core/dist/commonjs/index.js:469:28"
+            ],
+            "util": [
+              "debug/src/node.js:6:14",
+              "debug/src/index.js:9:19",
+              "@jimp/core/dist/commonjs/index.js:100:36",
+              "@jimp/core/dist/commonjs/index.js:176:23",
+              "@jimp/core/dist/commonjs/index.js:469:28"
+            ],
+            "fs (import())": ["@jimp/plugin-print/dist/commonjs/load-font.js:45:46"]
+          },
+          "globals": {
+            "setImmediate": [
+              "image-q/dist/cjs/image-q.cjs:2537:24",
+              "@jimp/js-bmp/dist/commonjs/index.js:40:19",
+              "jimp/dist/commonjs/index.js:44:31"
+            ],
+            "navigator": [
+              "zod/v4/core/util.cjs:294:5",
+              "zod/v4/core/util.cjs:111:27",
+              "zod/v4/core/schemas.cjs:1240:43",
+              "zod/v4/core/core.cjs:70:9",
+              "zod/v4/classic/schemas.cjs:976:24",
+              "zod/v4/core/core.cjs:70:9",
+              "zod/v4/core/core.cjs:101:9",
+              "zod/v4/classic/schemas.cjs:1031:12",
+              "@jimp/utils/dist/commonjs/gradient.js:12:13",
+              "@jimp/utils/dist/commonjs/index.js:33:14",
+              "@jimp/js-bmp/dist/commonjs/index.js:41:17",
+              "jimp/dist/commonjs/index.js:44:31"
+            ],
+            "TextDecoder": [
+              "@jimp/pngjs/dist/commonjs/text.js:30:21",
+              "@jimp/pngjs/dist/commonjs/read.js:7:19",
+              "@jimp/pngjs/dist/commonjs/decode.js:9:19",
+              "@jimp/pngjs/dist/commonjs/index.js:4:19",
+              "@jimp/js-png/dist/commonjs/index.js:18:17",
+              "@jimp/js-ico/dist/commonjs/index.js:41:31",
+              "jimp/dist/commonjs/index.js:46:31"
+            ],
+            "TextEncoder": [
+              "@jimp/pngjs/dist/commonjs/text.js:31:21",
+              "@jimp/pngjs/dist/commonjs/read.js:7:19",
+              "@jimp/pngjs/dist/commonjs/decode.js:9:19",
+              "@jimp/pngjs/dist/commonjs/index.js:4:19",
+              "@jimp/js-png/dist/commonjs/index.js:18:17",
+              "@jimp/js-ico/dist/commonjs/index.js:41:31",
+              "jimp/dist/commonjs/index.js:46:31"
+            ],
+            "queueMicrotask": [
+              "fflate/lib/node.cjs:2665:10",
+              "@jimp/core/dist/commonjs/utils/icc.js:7:18",
+              "@jimp/core/dist/commonjs/index.js:32:18",
+              "@jimp/plugin-contain/dist/commonjs/index.js:4:16",
+              "jimp/dist/commonjs/index.js:55:30"
+            ],
+            "window (absent in Node too)": ["@jimp/plugin-print/dist/commonjs/load-font.js:44:5"]
+          },
+          "textDecoderLabels": ["undefined", "utf8"]
+        }
+      },
+      "guest": {
+        "stdout": "",
+        "stderr": "Error: Invalid compressed data: Cannot read properties of undefined (reading 'MAX_LENGTH')\n    at inflateZlib (/workspace/node_modules/@jimp/pngjs/dist/commonjs/zlib-stream.js:32:15)\n    at decodePixels (/workspace/node_modules/@jimp/pngjs/dist/commonjs/pixels.js:234:51)\n    at decodeWithMode (/workspace/node_modules/@jimp/pngjs/dist/commonjs/decode.js:28:49)\n    at decode (/workspace/node_modules/@jimp/pngjs/dist/commonjs/decode.js:24:12)\n    at Object.decode (/workspace/node_modules/@jimp/js-png/dist/commonjs/index.js:89:47)\n    at Jimp.fromBuffer (/workspace/node_modules/@jimp/core/dist/commonjs/index.js:470:55)\n\nNode.js v24.0.0\n",
+        "exitCode": 1,
+        "memoryLimitMb": 206,
+        "execMs": 3330,
+        "verdict": {
+          "ok": false
+        }
+      }
+    },
+    {
+      "lib": "jimp-esm",
+      "file": "jimp-esm.mjs",
+      "pkg": "jimp",
+      "version": "2.3.0",
+      "ext": "png",
+      "state": 12,
+      "outcome": "guest-stops",
+      "same": {
+        "exitCode": false,
+        "stdout": false,
+        "stderr": false,
+        "files": false,
+        "valid": false
+      },
+      "files": [
+        {
+          "file": "probe.png",
+          "only": "node"
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 580,
+        "maxRssMb": 84,
+        "stdout": "wrote out/jimp-esm/probe.png 160 107\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 21702
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "buffer (import())": ["(generator)"],
+            "zlib (import())": ["(generator)"],
+            "stream (import())": ["(generator)"],
+            "fs (import())": ["(generator)"],
+            "module (import())": ["(generator)"],
+            "path (import())": ["(generator)"],
+            "worker_threads": ["fflate/esm/index.mjs:18:11"],
+            "stream": [
+              "sax/lib/sax.js:197:14",
+              "sax/lib/sax.js:1866:3",
+              "xml2js/lib/parser.js:9:9",
+              "xml2js/lib/parser.js:385:4",
+              "xml2js/lib/xml2js.js:12:12",
+              "xml2js/lib/xml2js.js:39:4",
+              "parse-bmfont-xml/lib/index.js:1:14"
+            ],
+            "events": [
+              "xml2js/lib/parser.js:11:12",
+              "xml2js/lib/parser.js:385:4",
+              "xml2js/lib/xml2js.js:12:12",
+              "xml2js/lib/xml2js.js:39:4",
+              "parse-bmfont-xml/lib/index.js:1:14"
+            ],
+            "timers": [
+              "xml2js/lib/parser.js:17:18",
+              "xml2js/lib/parser.js:385:4",
+              "xml2js/lib/xml2js.js:12:12",
+              "xml2js/lib/xml2js.js:39:4",
+              "parse-bmfont-xml/lib/index.js:1:14"
+            ],
+            "tty": [
+              "debug/src/node.js:5:13",
+              "debug/src/index.js:9:19",
+              "@jimp/core/dist/esm/index.js:79:36",
+              "@jimp/core/dist/esm/index.js:153:23",
+              "@jimp/core/dist/esm/index.js:446:28"
+            ],
+            "util": [
+              "debug/src/node.js:6:14",
+              "debug/src/index.js:9:19",
+              "@jimp/core/dist/esm/index.js:79:36",
+              "@jimp/core/dist/esm/index.js:153:23",
+              "@jimp/core/dist/esm/index.js:446:28"
+            ]
+          },
+          "globals": {
+            "setImmediate": ["image-q/dist/esm/image-q.mjs:2504:24"],
+            "navigator": [
+              "zod/v4/core/util.js:224:5",
+              "zod/v4/core/util.js:41:27",
+              "zod/v4/core/schemas.js:1196:43",
+              "zod/v4/core/core.js:65:9",
+              "zod/v4/classic/schemas.js:851:24",
+              "zod/v4/core/core.js:65:9",
+              "zod/v4/core/core.js:96:9",
+              "zod/v4/classic/schemas.js:906:12",
+              "@jimp/utils/dist/esm/gradient.js:6:7"
+            ],
+            "TextDecoder": ["@jimp/pngjs/dist/esm/text.js:24:21"],
+            "TextEncoder": ["@jimp/pngjs/dist/esm/text.js:25:21"],
+            "queueMicrotask": ["fflate/esm/index.mjs:2642:10"]
+          },
+          "textDecoderLabels": ["undefined", "utf8"]
+        }
+      },
+      "guest": {
+        "stdout": "",
+        "stderr": "SyntaxError: The requested module 'node:buffer' does not provide an export named 'constants' (imported by /workspace/node_modules/@jimp/pngjs/dist/esm/zlib.js)\n\nNode.js v24.0.0\n",
+        "exitCode": 1,
+        "memoryLimitMb": 206,
+        "execMs": 4373,
+        "verdict": {
+          "ok": false
+        }
+      }
+    },
+    {
+      "lib": "jose",
+      "file": "jose.cjs",
+      "pkg": "jose",
+      "version": "6.3.1",
+      "ext": "txt",
+      "state": 13,
+      "outcome": "guest-stops",
+      "same": {
+        "exitCode": false,
+        "stdout": false,
+        "stderr": false,
+        "files": false,
+        "valid": false
+      },
+      "files": [
+        {
+          "file": "probe.txt",
+          "only": "node"
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 170,
+        "maxRssMb": 60,
+        "stdout": "wrote out/jose/probe.txt report-2026-Q2.pdf k1 282 43\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 1133
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"]
+          },
+          "globals": {
+            "TextEncoder": ["jose/dist/webapi/lib/buffer_utils.js:1:17"],
+            "TextDecoder": ["jose/dist/webapi/lib/buffer_utils.js:1:46"],
+            "navigator": ["jose/dist/webapi/jwks/remote.js:8:1"],
+            "structuredClone": [
+              "jose/dist/webapi/lib/jwt_claims_set.js:125:60",
+              "jose/dist/webapi/jwt/sign.js:6:1"
+            ],
+            "btoa": [
+              "jose/dist/webapi/lib/buffer_utils.js:44:19",
+              "jose/dist/webapi/util/base64url.js:11:10",
+              "jose/dist/webapi/lib/jws_sign.js:11:63",
+              "jose/dist/webapi/lib/jws_sign.js:40:23",
+              "jose/dist/webapi/jwt/sign.js:12:12"
+            ],
+            "crypto": [
+              "jose/dist/webapi/lib/key.js:140:52",
+              "jose/dist/webapi/lib/jws_sign.js:31:28",
+              "jose/dist/webapi/lib/jws_sign.js:40:17"
+            ],
+            "atob": [
+              "jose/dist/webapi/lib/buffer_utils.js:55:18",
+              "jose/dist/webapi/lib/asn1.js:103:39",
+              "jose/dist/webapi/lib/asn1.js:104:19",
+              "jose/dist/webapi/key/import.js:41:10"
+            ]
+          },
+          "textDecoderLabels": ["undefined", "utf-8"]
+        }
+      },
+      "guest": {
+        "stdout": "",
+        "stderr": "NotImplementedError: Not implemented: isolate-host.structuredClone (not available in the rifty isolate host, ADR-0557)\n    at new JWTClaimsBuilder (/workspace/node_modules/jose/dist/webapi/lib/jwt_claims_set.js:130:70)\n    at new SignJWT (/workspace/node_modules/jose/dist/webapi/jwt/sign.js:11:1)\n    at /workspace/gen/jose.cjs:22:20\n    at Object.<anonymous> (/workspace/gen/jose.cjs:54:3)\n\nNode.js v24.0.0\n",
+        "exitCode": 1,
+        "memoryLimitMb": 130,
+        "execMs": 696,
+        "verdict": {
+          "ok": false
+        }
+      }
+    },
+    {
+      "lib": "jose-esm",
+      "file": "jose-esm.mjs",
+      "pkg": "jose",
+      "version": "6.3.1",
+      "ext": "txt",
+      "state": 13,
+      "outcome": "guest-stops",
+      "same": {
+        "exitCode": false,
+        "stdout": false,
+        "stderr": false,
+        "files": false,
+        "valid": false
+      },
+      "files": [
+        {
+          "file": "probe.txt",
+          "only": "node"
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 160,
+        "maxRssMb": 60,
+        "stdout": "wrote out/jose-esm/probe.txt report.pdf\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 116
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs (import())": ["(generator)"]
+          },
+          "globals": {
+            "TextEncoder": ["jose/dist/webapi/lib/buffer_utils.js:1:17"],
+            "TextDecoder": ["jose/dist/webapi/lib/buffer_utils.js:1:46"],
+            "navigator": ["jose/dist/webapi/jwks/remote.js:8:1"],
+            "structuredClone": [
+              "jose/dist/webapi/lib/jwt_claims_set.js:125:60",
+              "jose/dist/webapi/jwt/sign.js:6:1"
+            ],
+            "btoa": [
+              "jose/dist/webapi/lib/buffer_utils.js:44:19",
+              "jose/dist/webapi/util/base64url.js:11:10",
+              "jose/dist/webapi/lib/jws_sign.js:11:63",
+              "jose/dist/webapi/lib/jws_sign.js:40:23",
+              "jose/dist/webapi/jwt/sign.js:12:12"
+            ],
+            "crypto": [
+              "jose/dist/webapi/lib/key.js:140:52",
+              "jose/dist/webapi/lib/jws_sign.js:31:28",
+              "jose/dist/webapi/lib/jws_sign.js:40:17"
+            ],
+            "atob": [
+              "jose/dist/webapi/lib/buffer_utils.js:55:18",
+              "jose/dist/webapi/util/base64url.js:5:12",
+              "jose/dist/webapi/lib/validate.js:49:46",
+              "jose/dist/webapi/lib/jws_verify.js:27:51",
+              "jose/dist/webapi/lib/jws_verify.js:45:122",
+              "jose/dist/webapi/lib/jws_verify.js:80:10",
+              "jose/dist/webapi/jwt/verify.js:5:33"
+            ]
+          },
+          "textDecoderLabels": ["undefined", "utf-8"]
+        }
+      },
+      "guest": {
+        "stdout": "",
+        "stderr": "NotImplementedError: Not implemented: isolate-host.structuredClone (not available in the rifty isolate host, ADR-0557)\n    at new JWTClaimsBuilder (/workspace/node_modules/jose/dist/webapi/lib/jwt_claims_set.js:130:70)\n    at new SignJWT (/workspace/node_modules/jose/dist/webapi/jwt/sign.js:11:1)\n    at eval (/workspace/gen/jose-esm.mjs:13:19)\n    at eval (/workspace/gen/jose-esm.mjs:21:3) {\n  feature: 'isolate-host.structuredClone'\n}\n\nNode.js v24.0.0\n",
+        "exitCode": 1,
+        "memoryLimitMb": 130,
+        "execMs": 607,
+        "verdict": {
+          "ok": false
+        }
+      }
+    },
+    {
+      "lib": "jpeg-js",
+      "file": "jpeg-js.cjs",
+      "pkg": "jpeg-js",
+      "version": "0.4.4",
+      "ext": "jpg",
+      "state": 14,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.jpg",
+          "bytes": [2171, 2171],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 200,
+        "maxRssMb": 84,
+        "stdout": "wrote out/jpeg-js/probe.jpg 96 64 Uint8Array true\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 2171
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"]
+          },
+          "globals": {},
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/jpeg-js/probe.jpg 96 64 Uint8Array true\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 130,
+        "execMs": 510,
+        "outBytes": 2171,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 2171
+        },
+        "minMemoryLimitMb": 26
+      }
+    },
+    {
+      "lib": "js-yaml",
+      "file": "js-yaml.cjs",
+      "pkg": "js-yaml",
+      "version": "5.5.1",
+      "ext": "yaml",
+      "state": 15,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.yaml",
+          "bytes": [529, 529],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 150,
+        "maxRssMb": 49,
+        "stdout": "wrote out/js-yaml/probe.yaml string 2026-07-01 undefined 2 YAMLException\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 529
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"]
+          },
+          "globals": {},
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/js-yaml/probe.yaml string 2026-07-01 undefined 2 YAMLException\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 132,
+        "execMs": 899,
+        "outBytes": 529,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 529
+        },
+        "minMemoryLimitMb": 19
+      }
+    },
+    {
+      "lib": "js-yaml-esm",
+      "file": "js-yaml-esm.mjs",
+      "pkg": "js-yaml",
+      "version": "5.5.1",
+      "ext": "yaml",
+      "state": 15,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.yaml",
+          "bytes": [394, 394],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 80,
+        "maxRssMb": 51,
+        "stdout": "wrote out/js-yaml-esm/probe.yaml 13\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 394
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs (import())": ["(generator)"]
+          },
+          "globals": {},
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/js-yaml-esm/probe.yaml 13\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 132,
+        "execMs": 626,
+        "outBytes": 394,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 394
+        },
+        "minMemoryLimitMb": 19
+      }
+    },
+    {
+      "lib": "jsdom",
+      "file": "jsdom.cjs",
+      "pkg": "jsdom",
+      "version": "31.0.1",
+      "ext": "html",
+      "state": 16,
+      "outcome": "guest-stops",
+      "same": {
+        "exitCode": false,
+        "stdout": false,
+        "stderr": false,
+        "files": false,
+        "valid": false
+      },
+      "files": [
+        {
+          "file": "probe.html",
+          "only": "node"
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 1490,
+        "maxRssMb": 130,
+        "stdout": "wrote out/jsdom/probe.html Quarterly report 923.50 2px 9\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 1357
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"],
+            "path": ["jsdom/lib/api.js:3:14"],
+            "url": ["jsdom/lib/api.js:4:27"],
+            "vm": ["jsdom/lib/api.js:5:12"],
+            "buffer (import())": [
+              "html-encoding-sniffer/lib/html-encoding-sniffer.js:2:41",
+              "jsdom/lib/api.js:7:27"
+            ],
+            "punycode/": [
+              "tr46/index.js:3:18",
+              "whatwg-url/lib/url-miscellaneous.js:3:14",
+              "whatwg-url/lib/url-state-machine.js:21:5",
+              "whatwg-url/lib/URL-impl.js:2:13",
+              "whatwg-url/lib/URL.js:401:14",
+              "whatwg-url/webidl2js-wrapper.js:3:13",
+              "whatwg-url/index.js:3:34",
+              "jsdom/lib/api.js:8:19"
+            ],
+            "assert": [
+              "undici/lib/dispatcher/client.js:3:16",
+              "undici/index.js:3:16",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "net": [
+              "undici/lib/dispatcher/client.js:4:13",
+              "undici/index.js:3:16",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "http": [
+              "undici/lib/dispatcher/client.js:5:14",
+              "undici/index.js:3:16",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "stream": [
+              "undici/lib/core/util.js:6:16",
+              "undici/lib/dispatcher/client.js:6:14",
+              "undici/index.js:3:16",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "querystring": [
+              "undici/lib/core/util.js:8:23",
+              "undici/lib/dispatcher/client.js:6:14",
+              "undici/index.js:3:16",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "events": [
+              "undici/lib/core/util.js:9:72",
+              "undici/lib/dispatcher/client.js:6:14",
+              "undici/index.js:3:16",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "diagnostics_channel": [
+              "undici/lib/core/diagnostics.js:3:28",
+              "undici/lib/dispatcher/client.js:8:22",
+              "undici/index.js:3:16",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "util": [
+              "undici/lib/core/diagnostics.js:4:14",
+              "undici/lib/dispatcher/client.js:8:22",
+              "undici/index.js:3:16",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "buffer": [
+              "undici/lib/dispatcher/dispatcher-base.js:3:16",
+              "undici/lib/dispatcher/client.js:10:24",
+              "undici/index.js:3:16",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "http2": [
+              "undici/lib/dispatcher/client-h2.js:79:11",
+              "undici/lib/dispatcher/client.js:62:19",
+              "undici/index.js:3:16",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "async_hooks": [
+              "undici/lib/dispatcher/pool-base.js:3:27",
+              "undici/lib/dispatcher/pool.js:15:5",
+              "undici/index.js:5:14",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "console": [
+              "undici/lib/mock/pending-interceptors-formatter.js:4:21",
+              "undici/lib/mock/mock-agent.js:28:38",
+              "undici/index.js:22:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "fs/promises": [
+              "undici/lib/mock/snapshot-recorder.js:3:40",
+              "undici/lib/mock/snapshot-agent.js:5:30",
+              "undici/index.js:24:23",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "timers": [
+              "undici/lib/mock/snapshot-recorder.js:5:38",
+              "undici/lib/mock/snapshot-agent.js:5:30",
+              "undici/index.js:24:23",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "crypto": [
+              "undici/lib/util/runtime-features.js:8:24",
+              "undici/lib/util/runtime-features.js:18:28",
+              "undici/lib/util/runtime-features.js:38:12",
+              "undici/lib/util/runtime-features.js:84:20",
+              "undici/lib/util/runtime-features.js:64:59",
+              "undici/lib/mock/snapshot-utils.js:30:32",
+              "undici/lib/mock/snapshot-recorder.js:8:81",
+              "undici/lib/mock/snapshot-agent.js:5:30",
+              "undici/index.js:24:23",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "dns": [
+              "undici/lib/interceptor/dns.js:3:20",
+              "undici/index.js:54:8",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "zlib": [
+              "undici/lib/interceptor/decompress.js:3:98",
+              "undici/index.js:56:15",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "perf_hooks": [
+              "undici/lib/web/fetch/util.js:8:25",
+              "undici/lib/web/fetch/headers.js:11:5",
+              "undici/lib/web/fetch/response.js:3:90",
+              "undici/lib/web/fetch/index.js:12:5",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "util/types": [
+              "undici/lib/web/fetch/util.js:11:26",
+              "undici/lib/web/fetch/headers.js:11:5",
+              "undici/lib/web/fetch/response.js:3:90",
+              "undici/lib/web/fetch/index.js:12:5",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "worker_threads": [
+              "undici/lib/web/webidl/index.js:5:31",
+              "undici/lib/web/fetch/util.js:12:20",
+              "undici/lib/web/fetch/headers.js:11:5",
+              "undici/lib/web/fetch/response.js:3:90",
+              "undici/lib/web/fetch/index.js:12:5",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "stream/web": [
+              "undici/lib/web/fetch/body.js:18:31",
+              "undici/lib/web/fetch/response.js:4:77",
+              "undici/lib/web/fetch/index.js:12:5",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "stream (import())": [
+              "jsdom/lib/jsdom/browser/parser/html.js:4:26",
+              "jsdom/lib/jsdom/browser/parser/index.js:4:20",
+              "jsdom/lib/jsdom/living/nodes/Element-impl.js:10:27",
+              "jsdom/lib/generated/idl/Element.js:2931:14",
+              "jsdom/lib/jsdom/living/interfaces.js:21:12",
+              "jsdom/lib/jsdom/browser/Window.js:6:31",
+              "jsdom/lib/api.js:15:26"
+            ],
+            "os": [
+              "jsdom/lib/jsdom/living/navigator/NavigatorConcurrentHardware-impl.js:2:12",
+              "jsdom/lib/jsdom/living/navigator/Navigator-impl.js:11:3",
+              "jsdom/lib/generated/idl/Navigator.js:221:14",
+              "jsdom/lib/jsdom/living/interfaces.js:207:14",
+              "jsdom/lib/jsdom/browser/Window.js:6:31",
+              "jsdom/lib/api.js:15:26"
+            ]
+          },
+          "globals": {
+            "TextEncoder": [
+              "@exodus/bytes/fallback/platform.native.js:14:23",
+              "@exodus/bytes/fallback/platform.native.js:14:63",
+              "html-encoding-sniffer/lib/html-encoding-sniffer.js:2:41",
+              "jsdom/lib/api.js:7:27"
+            ],
+            "TextDecoder": [
+              "@exodus/bytes/fallback/platform.native.js:16:23",
+              "@exodus/bytes/fallback/platform.native.js:16:91",
+              "html-encoding-sniffer/lib/html-encoding-sniffer.js:2:41",
+              "jsdom/lib/api.js:7:27"
+            ],
+            "atob": [
+              "@exodus/bytes/fallback/latin1.js:12:48",
+              "@exodus/bytes/fallback/latin1.js:12:53",
+              "html-encoding-sniffer/lib/html-encoding-sniffer.js:2:41",
+              "jsdom/lib/api.js:7:27"
+            ],
+            "btoa": [
+              "@exodus/bytes/base64.js:12:23",
+              "whatwg-url/lib/url-state-machine.js:2:1",
+              "whatwg-url/lib/URL-impl.js:2:13",
+              "whatwg-url/lib/URL.js:401:14",
+              "whatwg-url/webidl2js-wrapper.js:3:13",
+              "whatwg-url/index.js:3:34",
+              "jsdom/lib/api.js:8:19"
+            ],
+            "ReadableStream": [
+              "undici/lib/web/webidl/index.js:520:58",
+              "undici/lib/web/fetch/util.js:12:20",
+              "undici/lib/web/fetch/headers.js:11:5",
+              "undici/lib/web/fetch/response.js:3:90",
+              "undici/lib/web/fetch/index.js:12:5",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "Blob": [
+              "undici/lib/web/webidl/index.js:521:48",
+              "undici/lib/web/fetch/util.js:12:20",
+              "undici/lib/web/fetch/headers.js:11:5",
+              "undici/lib/web/fetch/response.js:3:90",
+              "undici/lib/web/fetch/index.js:12:5",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "URLSearchParams": [
+              "undici/lib/web/webidl/index.js:522:59",
+              "undici/lib/web/fetch/util.js:12:20",
+              "undici/lib/web/fetch/headers.js:11:5",
+              "undici/lib/web/fetch/response.js:3:90",
+              "undici/lib/web/fetch/index.js:12:5",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "File": [
+              "undici/lib/web/webidl/index.js:523:48",
+              "undici/lib/web/fetch/util.js:12:20",
+              "undici/lib/web/fetch/headers.js:11:5",
+              "undici/lib/web/fetch/response.js:3:90",
+              "undici/lib/web/fetch/index.js:12:5",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "URL": [
+              "undici/lib/web/webidl/index.js:524:47",
+              "undici/lib/web/fetch/util.js:12:20",
+              "undici/lib/web/fetch/headers.js:11:5",
+              "undici/lib/web/fetch/response.js:3:90",
+              "undici/lib/web/fetch/index.js:12:5",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "AbortSignal": [
+              "undici/lib/web/webidl/index.js:525:55",
+              "undici/lib/web/fetch/util.js:12:20",
+              "undici/lib/web/fetch/headers.js:11:5",
+              "undici/lib/web/fetch/response.js:3:90",
+              "undici/lib/web/fetch/index.js:12:5",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "MessagePort": [
+              "undici/lib/web/webidl/index.js:526:55",
+              "undici/lib/web/fetch/util.js:12:20",
+              "undici/lib/web/fetch/headers.js:11:5",
+              "undici/lib/web/fetch/response.js:3:90",
+              "undici/lib/web/fetch/index.js:12:5",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "FinalizationRegistry": [
+              "undici/lib/web/fetch/body.js:23:24",
+              "undici/lib/web/fetch/response.js:4:77",
+              "undici/lib/web/fetch/index.js:12:5",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "performance": [
+              "undici/lib/web/fetch/index.js:366:28",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "Event": [
+              "undici/lib/web/websocket/events.js:12:28",
+              "undici/index.js:194:50",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "EventTarget": [
+              "undici/lib/web/websocket/websocket.js:65:25",
+              "undici/index.js:195:29",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "WeakRef": ["jsdom/lib/jsdom/browser/Window.js:77:58", "jsdom/lib/api.js:44:20"],
+            "AbortController": [
+              "jsdom/lib/jsdom/living/nodes/Document-impl.js:170:22",
+              "jsdom/lib/jsdom/living/nodes/Document-impl.js:203:5",
+              "jsdom/lib/generated/idl/Document.js:128:16",
+              "jsdom/lib/generated/idl/Document.js:74:18",
+              "jsdom/lib/generated/idl/Document.js:78:27",
+              "jsdom/lib/jsdom/living/documents.js:9:19",
+              "jsdom/lib/jsdom/browser/Window.js:180:32",
+              "jsdom/lib/jsdom/browser/Window.js:124:3",
+              "jsdom/lib/api.js:44:20"
+            ],
+            "setImmediate": [
+              "jsdom/lib/jsdom/living/nodes/Document-impl.js:830:7",
+              "jsdom/lib/jsdom/living/nodes/Document-impl.js:829:12",
+              "jsdom/lib/jsdom/living/nodes/HTMLStyleElement-impl.js:160:42",
+              "jsdom/lib/jsdom/living/nodes/HTMLStyleElement-impl.js:125:29",
+              "jsdom/lib/jsdom/living/nodes/HTMLStyleElement-impl.js:106:23",
+              "jsdom/lib/jsdom/living/nodes/HTMLStyleElement-impl.js:68:28",
+              "jsdom/lib/jsdom/browser/parser/html.js:241:43",
+              "parse5/dist/parser/index.js:198:90",
+              "parse5/dist/parser/open-element-stack.js:379:22",
+              "parse5/dist/parser/index.js:2412:20",
+              "parse5/dist/parser/index.js:1051:17",
+              "parse5/dist/parser/index.js:1016:18",
+              "parse5/dist/tokenizer/index.js:612:26",
+              "parse5/dist/tokenizer/index.js:1307:22",
+              "parse5/dist/tokenizer/index.js:1355:18",
+              "parse5/dist/tokenizer/index.js:1344:18",
+              "parse5/dist/tokenizer/index.js:791:22",
+              "parse5/dist/tokenizer/index.js:234:22",
+              "parse5/dist/tokenizer/index.js:352:14",
+              "parse5-parser-stream/dist/index.js:98:31"
+            ]
+          },
+          "textDecoderLabels": ["utf-8", "latin1", "utf-16le", "utf-16be", "undefined"]
+        }
+      },
+      "guest": {
+        "stdout": "",
+        "stderr": "NotImplementedError: Not implemented: isolate-host.worker_threads.markAsUncloneable (no structured clone or transfer in the rifty isolate host (structuredClone, MessagePort absent), ADR-0557)\n    at new CacheStorage (/workspace/node_modules/undici/lib/web/cache/cachestorage.js:20:17)\n    at Object.<anonymous> (/workspace/node_modules/undici/index.js:179:25) {\n  feature: 'isolate-host.worker_threads.markAsUncloneable'\n}\n\nNode.js v24.0.0\n",
+        "exitCode": 1,
+        "memoryLimitMb": 174,
+        "execMs": 6231,
+        "verdict": {
+          "ok": false
+        }
+      }
+    },
+    {
+      "lib": "marked",
+      "file": "marked.cjs",
+      "pkg": "marked",
+      "version": "18.4.1",
+      "ext": "html",
+      "state": 17,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.html",
+          "bytes": [2017, 2017],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 150,
+        "maxRssMb": 50,
+        "stdout": "wrote out/marked/probe.html heading,space,paragraph,space,heading,space,list,space,list,space,table,space,blockquote,space,code,space,paragraph,space,hr,space,paragraph\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 2017
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"]
+          },
+          "globals": {},
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/marked/probe.html heading,space,paragraph,space,heading,space,list,space,list,space,table,space,blockquote,space,code,space,paragraph,space,hr,space,paragraph\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 130,
+        "execMs": 713,
+        "outBytes": 2017,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 2017
+        },
+        "minMemoryLimitMb": 15
+      }
+    },
+    {
+      "lib": "marked-esm",
+      "file": "marked-esm.mjs",
+      "pkg": "marked",
+      "version": "18.4.1",
+      "ext": "html",
+      "state": 17,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.html",
+          "bytes": [965, 965],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 170,
+        "maxRssMb": 52,
+        "stdout": "wrote out/marked-esm/probe.html 965\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 965
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs (import())": ["(generator)"]
+          },
+          "globals": {},
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/marked-esm/probe.html 965\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 130,
+        "execMs": 622,
+        "outBytes": 965,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 965
+        },
+        "minMemoryLimitMb": 15
+      }
+    },
+    {
+      "lib": "nanoid",
+      "file": "nanoid.cjs",
+      "pkg": "nanoid",
+      "version": "6.0.2",
+      "ext": "json",
+      "state": 18,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.json",
+          "bytes": [239, 239],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 110,
+        "maxRssMb": 49,
+        "stdout": "wrote out/nanoid/probe.json 1000 true true 5\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 239
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"]
+          },
+          "globals": {
+            "crypto": ["nanoid/index.js:11:5", "nanoid/index.js:97:9"]
+          },
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/nanoid/probe.json 1000 true true 5\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 130,
+        "execMs": 250,
+        "outBytes": 239,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 239
+        },
+        "minMemoryLimitMb": 15
+      }
+    },
+    {
+      "lib": "nanoid-esm",
+      "file": "nanoid-esm.mjs",
+      "pkg": "nanoid",
+      "version": "6.0.2",
+      "ext": "json",
+      "state": 18,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.json",
+          "bytes": [28, 28],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 120,
+        "maxRssMb": 50,
+        "stdout": "wrote out/nanoid-esm/probe.json true\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 28
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs (import())": ["(generator)"]
+          },
+          "globals": {
+            "crypto": ["nanoid/index.js:11:5", "nanoid/index.js:97:9"]
+          },
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/nanoid-esm/probe.json true\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 130,
+        "execMs": 176,
+        "outBytes": 28,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 28
+        },
+        "minMemoryLimitMb": 15
+      }
+    },
+    {
+      "lib": "noble-hashes",
+      "file": "noble-hashes.cjs",
+      "pkg": "@noble/hashes",
+      "version": "2.5.0",
+      "ext": "txt",
+      "state": 19,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.txt",
+          "bytes": [1026, 1026],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 100,
+        "maxRssMb": 62,
+        "stdout": "wrote out/noble-hashes/probe.txt 18\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 1026
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"]
+          },
+          "globals": {
+            "TextEncoder": ["@noble/hashes/utils.js:542:21"]
+          },
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/noble-hashes/probe.txt 18\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 130,
+        "execMs": 683,
+        "outBytes": 1026,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 1026
+        },
+        "minMemoryLimitMb": 23
+      }
+    },
+    {
+      "lib": "noble-hashes-esm",
+      "file": "noble-hashes-esm.mjs",
+      "pkg": "@noble/hashes",
+      "version": "2.5.0",
+      "ext": "txt",
+      "state": 19,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.txt",
+          "bytes": [75, 75],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 70,
+        "maxRssMb": 56,
+        "stdout": "wrote out/noble-hashes-esm/probe.txt 64\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 75
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs (import())": ["(generator)"]
+          },
+          "globals": {},
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/noble-hashes-esm/probe.txt 64\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 130,
+        "execMs": 324,
+        "outBytes": 75,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 75
+        },
+        "minMemoryLimitMb": 15
+      }
+    },
+    {
+      "lib": "pako",
+      "file": "pako.cjs",
+      "pkg": "pako",
+      "version": "3.0.3",
+      "ext": "gz",
+      "state": 20,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.gz",
+          "bytes": [278, 278],
+          "ok": true,
+          "equal": true
+        },
+        {
+          "file": "probe.zz",
+          "bytes": [266, 266],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 60,
+        "maxRssMb": 55,
+        "stdout": "wrote out/pako/probe.gz 278 false true 0\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 278
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"]
+          },
+          "globals": {
+            "TextEncoder": [
+              "pako/dist/pako.cjs.js:3317:50",
+              "pako/dist/pako.cjs.js:3399:11",
+              "pako/dist/pako.cjs.js:3415:9"
+            ]
+          },
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/pako/probe.gz 278 false true 0\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 134,
+        "execMs": 369,
+        "outBytes": 278,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 278
+        },
+        "minMemoryLimitMb": 15
+      }
+    },
+    {
+      "lib": "pako-esm",
+      "file": "pako-esm.mjs",
+      "pkg": "pako",
+      "version": "3.0.3",
+      "ext": "gz",
+      "state": 20,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.gz",
+          "bytes": [190, 190],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 60,
+        "maxRssMb": 55,
+        "stdout": "wrote out/pako-esm/probe.gz false\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 190
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs (import())": ["(generator)"]
+          },
+          "globals": {
+            "TextEncoder": [
+              "pako/dist/pako.mjs:3262:50",
+              "pako/dist/pako.mjs:3344:11",
+              "pako/dist/pako.mjs:3360:9"
+            ]
+          },
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/pako-esm/probe.gz false\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 134,
+        "execMs": 430,
+        "outBytes": 190,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 190
+        },
+        "minMemoryLimitMb": 19
+      }
+    },
+    {
+      "lib": "parse5",
+      "file": "parse5.cjs",
+      "pkg": "parse5",
+      "version": "8.1.1",
+      "ext": "html",
+      "state": 21,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.html",
+          "bytes": [1231, 1231],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 80,
+        "maxRssMb": 57,
+        "stdout": "wrote out/parse5/probe.html [{\"id\":\"quarterly-report\",\"text\":\"Quarterly report\",\"line\":6},{\"id\":\"highlights\",\"text\":\"Highlights\",\"line\":8},{\"id\":\"table\",\"text\":\"Table\",\"line\":11}]\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 1231
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"]
+          },
+          "globals": {},
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/parse5/probe.html [{\"id\":\"quarterly-report\",\"text\":\"Quarterly report\",\"line\":6},{\"id\":\"highlights\",\"text\":\"Highlights\",\"line\":8},{\"id\":\"table\",\"text\":\"Table\",\"line\":11}]\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 130,
+        "execMs": 1006,
+        "outBytes": 1231,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 1231
+        },
+        "minMemoryLimitMb": 30
+      }
+    },
+    {
+      "lib": "parse5-esm",
+      "file": "parse5-esm.mjs",
+      "pkg": "parse5",
+      "version": "8.1.1",
+      "ext": "html",
+      "state": 21,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.html",
+          "bytes": [1025, 1025],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 70,
+        "maxRssMb": 58,
+        "stdout": "wrote out/parse5-esm/probe.html 2\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 1025
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs (import())": ["(generator)"]
+          },
+          "globals": {},
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/parse5-esm/probe.html 2\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 130,
+        "execMs": 430,
+        "outBytes": 1025,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 1025
+        },
+        "minMemoryLimitMb": 30
+      }
+    },
+    {
+      "lib": "past-html-to-docx",
+      "file": "past-html-to-docx.cjs",
+      "pkg": "html-to-docx",
+      "version": "2.0.0",
+      "ext": "docx",
+      "state": 9,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.docx",
+          "bytes": [39965, 39965],
+          "ok": true,
+          "equal": true,
+          "parts": []
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 290,
+        "maxRssMb": 82,
+        "stdout": "wrote out/past-html-to-docx/probe.docx true\n",
+        "stderr": "html-to-docx: skipping image that could not be loaded: unsupported image source (logo.png)\n",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "docx",
+          "parts": 11,
+          "media": 0,
+          "textLength": 333,
+          "text": "Quarterly report Revenue grew 12% in North; see the data. Highlights North: 251."
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"],
+            "stream": [
+              "readable-stream/readable.js:1:14",
+              "jszip/lib/support.js:35:28",
+              "jszip/lib/utils.js:3:15",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19",
+              "html-to-docx/dist/index.cjs:22:13"
+            ],
+            "events": [
+              "readable-stream/lib/_stream_readable.js:42:10",
+              "readable-stream/readable.js:12:30",
+              "jszip/lib/support.js:35:28",
+              "jszip/lib/utils.js:3:15",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19",
+              "html-to-docx/dist/index.cjs:22:13"
+            ],
+            "buffer": [
+              "safe-buffer/index.js:2:14",
+              "readable-stream/lib/_stream_readable.js:55:14",
+              "readable-stream/readable.js:12:30",
+              "jszip/lib/support.js:35:28",
+              "jszip/lib/utils.js:3:15",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19",
+              "html-to-docx/dist/index.cjs:22:13"
+            ],
+            "util": [
+              "inherits/inherits.js:2:14",
+              "readable-stream/lib/_stream_readable.js:68:17",
+              "readable-stream/readable.js:12:30",
+              "jszip/lib/support.js:35:28",
+              "jszip/lib/utils.js:3:15",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19",
+              "html-to-docx/dist/index.cjs:22:13"
+            ],
+            "punycode/": [
+              "ent/encode.js:3:16",
+              "ent/index.js:1:18",
+              "html-to-vdom/lib/htmlparser-to-vdom.js:1:14",
+              "html-to-vdom/lib/html-to-vdom.js:1:23",
+              "html-to-vdom/index.js:1:19",
+              "html-to-docx/dist/index.cjs:26:20"
+            ]
+          },
+          "globals": {
+            "Blob": [
+              "jszip/lib/support.js:17:28",
+              "jszip/lib/utils.js:3:15",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19",
+              "html-to-docx/dist/index.cjs:22:13"
+            ],
+            "self (absent in Node too)": [
+              "setimmediate/setImmediate.js:1:1",
+              "jszip/lib/utils.js:7:1",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19",
+              "html-to-docx/dist/index.cjs:22:13"
+            ],
+            "setImmediate": [
+              "setimmediate/setImmediate.js:4:16",
+              "setimmediate/setImmediate.js:186:2",
+              "jszip/lib/utils.js:7:1",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19",
+              "html-to-docx/dist/index.cjs:22:13"
+            ],
+            "FinalizationRegistry": [
+              "get-intrinsic/index.js:96:28",
+              "call-bound/index.js:3:20",
+              "safe-regex-test/index.js:3:17",
+              "ent/encode.js:8:17",
+              "ent/index.js:1:18",
+              "html-to-vdom/lib/htmlparser-to-vdom.js:1:14",
+              "html-to-vdom/lib/html-to-vdom.js:1:23",
+              "html-to-vdom/index.js:1:19",
+              "html-to-docx/dist/index.cjs:26:20"
+            ],
+            "WeakRef": [
+              "get-intrinsic/index.js:136:15",
+              "call-bound/index.js:3:20",
+              "safe-regex-test/index.js:3:17",
+              "ent/encode.js:8:17",
+              "ent/index.js:1:18",
+              "html-to-vdom/lib/htmlparser-to-vdom.js:1:14",
+              "html-to-vdom/lib/html-to-vdom.js:1:23",
+              "html-to-vdom/index.js:1:19",
+              "html-to-docx/dist/index.cjs:26:20"
+            ],
+            "TextDecoder": [
+              "image-size/dist/cjs/types/view.js:4:17",
+              "image-size/dist/cjs/types/jpg.js:5:16",
+              "image-size/dist/cjs/types/index.js:13:15",
+              "image-size/dist/cjs/detector.js:4:17",
+              "image-size/dist/cjs/lookup.js:5:20",
+              "image-size/dist/cjs/index.js:4:16",
+              "html-to-docx/dist/index.cjs:30:18"
+            ],
+            "URL": [
+              "html-to-docx/dist/index.cjs:1245:24",
+              "html-to-docx/dist/index.cjs:2125:6",
+              "html-to-docx/dist/index.cjs:2278:32",
+              "html-to-docx/dist/index.cjs:2292:68",
+              "html-to-docx/dist/index.cjs:2287:97",
+              "html-to-docx/dist/index.cjs:2292:62",
+              "html-to-docx/dist/index.cjs:2287:91",
+              "html-to-docx/dist/index.cjs:2292:62",
+              "html-to-docx/dist/index.cjs:2291:95",
+              "html-to-docx/dist/index.cjs:2317:31",
+              "html-to-docx/dist/index.cjs:2816:29",
+              "html-to-docx/dist/index.cjs:2924:2"
+            ]
+          },
+          "textDecoderLabels": ["undefined"]
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/past-html-to-docx/probe.docx true\n",
+        "stderr": "html-to-docx: skipping image that could not be loaded: unsupported image source (logo.png)\n",
+        "exitCode": 0,
+        "memoryLimitMb": 148,
+        "execMs": 1928,
+        "outBytes": 39965,
+        "verdict": {
+          "ok": true,
+          "type": "docx",
+          "parts": 11,
+          "media": 0,
+          "textLength": 333,
+          "text": "Quarterly report Revenue grew 12% in North; see the data. Highlights North: 251."
+        },
+        "minMemoryLimitMb": 34
+      }
+    },
+    {
+      "lib": "past-jimp",
+      "file": "past-jimp.cjs",
+      "pkg": "jimp",
+      "version": "2.3.0",
+      "ext": "png",
+      "state": 12,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.png",
+          "bytes": [21702, 21702],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 500,
+        "maxRssMb": 84,
+        "stdout": "wrote out/past-jimp/probe.png 160 107\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 21702
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "buffer": ["(generator)"],
+            "zlib": [
+              "@jimp/pngjs/dist/commonjs/zlib.js:41:27",
+              "@jimp/pngjs/dist/commonjs/zlib-stream.js:5:19",
+              "@jimp/pngjs/dist/commonjs/pixels.js:8:26",
+              "@jimp/pngjs/dist/commonjs/decode.js:8:21",
+              "@jimp/pngjs/dist/commonjs/index.js:4:19",
+              "@jimp/js-png/dist/commonjs/index.js:18:17",
+              "@jimp/js-ico/dist/commonjs/index.js:41:31",
+              "jimp/dist/commonjs/index.js:46:31"
+            ],
+            "stream": [
+              "@jimp/pngjs/dist/commonjs/stream-base.js:6:21",
+              "@jimp/pngjs/dist/commonjs/png.js:9:26",
+              "@jimp/pngjs/dist/commonjs/index.js:17:16",
+              "@jimp/js-png/dist/commonjs/index.js:18:17",
+              "@jimp/js-ico/dist/commonjs/index.js:41:31",
+              "jimp/dist/commonjs/index.js:46:31"
+            ],
+            "fs": [
+              "@jimp/file-ops/dist/commonjs/index.js:4:14",
+              "@jimp/core/dist/commonjs/index.js:26:20",
+              "@jimp/plugin-contain/dist/commonjs/index.js:4:16",
+              "jimp/dist/commonjs/index.js:55:30"
+            ],
+            "worker_threads": [
+              "fflate/lib/node.cjs:41:11",
+              "@jimp/core/dist/commonjs/utils/icc.js:7:18",
+              "@jimp/core/dist/commonjs/index.js:32:18",
+              "@jimp/plugin-contain/dist/commonjs/index.js:4:16",
+              "jimp/dist/commonjs/index.js:55:30"
+            ],
+            "events": [
+              "xml2js/lib/parser.js:11:12",
+              "xml2js/lib/parser.js:385:4",
+              "xml2js/lib/xml2js.js:12:12",
+              "xml2js/lib/xml2js.js:39:4",
+              "parse-bmfont-xml/lib/index.js:1:14",
+              "@jimp/plugin-print/dist/commonjs/load-bitmap-font.js:11:44",
+              "@jimp/plugin-print/dist/commonjs/load-font.js:4:31",
+              "jimp/dist/commonjs/index.js:207:19"
+            ],
+            "timers": [
+              "xml2js/lib/parser.js:17:18",
+              "xml2js/lib/parser.js:385:4",
+              "xml2js/lib/xml2js.js:12:12",
+              "xml2js/lib/xml2js.js:39:4",
+              "parse-bmfont-xml/lib/index.js:1:14",
+              "@jimp/plugin-print/dist/commonjs/load-bitmap-font.js:11:44",
+              "@jimp/plugin-print/dist/commonjs/load-font.js:4:31",
+              "jimp/dist/commonjs/index.js:207:19"
+            ],
+            "path": [
+              "@jimp/plugin-print/dist/commonjs/load-bitmap-font.js:15:32",
+              "@jimp/plugin-print/dist/commonjs/load-font.js:4:31",
+              "jimp/dist/commonjs/index.js:207:19"
+            ],
+            "tty": [
+              "debug/src/node.js:5:13",
+              "debug/src/index.js:9:19",
+              "@jimp/core/dist/commonjs/index.js:100:36",
+              "@jimp/core/dist/commonjs/index.js:176:23",
+              "@jimp/core/dist/commonjs/index.js:469:28"
+            ],
+            "util": [
+              "debug/src/node.js:6:14",
+              "debug/src/index.js:9:19",
+              "@jimp/core/dist/commonjs/index.js:100:36",
+              "@jimp/core/dist/commonjs/index.js:176:23",
+              "@jimp/core/dist/commonjs/index.js:469:28"
+            ]
+          },
+          "globals": {
+            "setImmediate": [
+              "image-q/dist/cjs/image-q.cjs:2537:24",
+              "@jimp/js-bmp/dist/commonjs/index.js:40:19",
+              "jimp/dist/commonjs/index.js:44:31"
+            ],
+            "navigator": [
+              "zod/v4/core/util.cjs:294:5",
+              "zod/v4/core/util.cjs:111:27",
+              "zod/v4/core/schemas.cjs:1240:43",
+              "zod/v4/core/core.cjs:70:9",
+              "zod/v4/classic/schemas.cjs:976:24",
+              "zod/v4/core/core.cjs:70:9",
+              "zod/v4/core/core.cjs:101:9",
+              "zod/v4/classic/schemas.cjs:1031:12",
+              "@jimp/utils/dist/commonjs/gradient.js:12:13",
+              "@jimp/utils/dist/commonjs/index.js:33:14",
+              "@jimp/js-bmp/dist/commonjs/index.js:41:17",
+              "jimp/dist/commonjs/index.js:44:31"
+            ],
+            "TextDecoder": [
+              "@jimp/pngjs/dist/commonjs/text.js:30:21",
+              "@jimp/pngjs/dist/commonjs/read.js:7:19",
+              "@jimp/pngjs/dist/commonjs/decode.js:9:19",
+              "@jimp/pngjs/dist/commonjs/index.js:4:19",
+              "@jimp/js-png/dist/commonjs/index.js:18:17",
+              "@jimp/js-ico/dist/commonjs/index.js:41:31",
+              "jimp/dist/commonjs/index.js:46:31"
+            ],
+            "TextEncoder": [
+              "@jimp/pngjs/dist/commonjs/text.js:31:21",
+              "@jimp/pngjs/dist/commonjs/read.js:7:19",
+              "@jimp/pngjs/dist/commonjs/decode.js:9:19",
+              "@jimp/pngjs/dist/commonjs/index.js:4:19",
+              "@jimp/js-png/dist/commonjs/index.js:18:17",
+              "@jimp/js-ico/dist/commonjs/index.js:41:31",
+              "jimp/dist/commonjs/index.js:46:31"
+            ],
+            "queueMicrotask": [
+              "fflate/lib/node.cjs:2665:10",
+              "@jimp/core/dist/commonjs/utils/icc.js:7:18",
+              "@jimp/core/dist/commonjs/index.js:32:18",
+              "@jimp/plugin-contain/dist/commonjs/index.js:4:16",
+              "jimp/dist/commonjs/index.js:55:30"
+            ]
+          },
+          "textDecoderLabels": ["undefined", "utf8"]
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/past-jimp/probe.png 160 107\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 206,
+        "execMs": 5420,
+        "outBytes": 21702,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 21702
+        },
+        "minMemoryLimitMb": 100
+      }
+    },
+    {
+      "lib": "past-jose",
+      "file": "past-jose.cjs",
+      "pkg": "jose",
+      "version": "6.3.1",
+      "ext": "txt",
+      "state": 13,
+      "outcome": "guest-stops",
+      "same": {
+        "exitCode": false,
+        "stdout": false,
+        "stderr": false,
+        "files": false,
+        "valid": false
+      },
+      "files": [
+        {
+          "file": "probe.txt",
+          "only": "node"
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 170,
+        "maxRssMb": 60,
+        "stdout": "wrote out/past-jose/probe.txt report.pdf\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 116
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"]
+          },
+          "globals": {
+            "TextEncoder": ["jose/dist/webapi/lib/buffer_utils.js:1:17"],
+            "TextDecoder": ["jose/dist/webapi/lib/buffer_utils.js:1:46"],
+            "navigator": ["jose/dist/webapi/jwks/remote.js:8:1"],
+            "btoa": [
+              "jose/dist/webapi/lib/buffer_utils.js:44:19",
+              "jose/dist/webapi/util/base64url.js:11:10",
+              "jose/dist/webapi/lib/jws_sign.js:11:63",
+              "jose/dist/webapi/lib/jws_sign.js:40:23",
+              "jose/dist/webapi/jwt/sign.js:12:12"
+            ],
+            "crypto": [
+              "jose/dist/webapi/lib/key.js:140:52",
+              "jose/dist/webapi/lib/jws_sign.js:31:28",
+              "jose/dist/webapi/lib/jws_sign.js:40:17"
+            ],
+            "atob": [
+              "jose/dist/webapi/lib/buffer_utils.js:55:18",
+              "jose/dist/webapi/util/base64url.js:5:12",
+              "jose/dist/webapi/lib/validate.js:49:46",
+              "jose/dist/webapi/lib/jws_verify.js:27:51",
+              "jose/dist/webapi/lib/jws_verify.js:45:122",
+              "jose/dist/webapi/lib/jws_verify.js:80:10",
+              "jose/dist/webapi/jwt/verify.js:5:33"
+            ]
+          },
+          "textDecoderLabels": ["undefined", "utf-8"]
+        }
+      },
+      "guest": {
+        "stdout": "",
+        "stderr": "NotImplementedError: Not implemented: isolate-host.crypto.subtle (not available in the rifty isolate host, ADR-0557)\n    at Module.rawKey (/workspace/node_modules/jose/dist/webapi/lib/key.js:145:59)\n    at createSignature (/workspace/node_modules/jose/dist/webapi/lib/jws_sign.js:36:43)\n    at async Module.createCompactSignature (/workspace/node_modules/jose/dist/webapi/lib/jws_sign.js:45:17)\n\nNode.js v24.0.0\n",
+        "exitCode": 1,
+        "memoryLimitMb": 130,
+        "execMs": 1214,
+        "verdict": {
+          "ok": false
+        }
+      }
+    },
+    {
+      "lib": "past-jsdom",
+      "file": "past-jsdom.cjs",
+      "pkg": "jsdom",
+      "version": "31.0.1",
+      "ext": "html",
+      "state": 16,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.html",
+          "bytes": [1074, 1074],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 1300,
+        "maxRssMb": 124,
+        "stdout": "wrote out/past-jsdom/probe.html Quarterly report 6\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 1074
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"],
+            "worker_threads": ["(generator)"],
+            "path": ["jsdom/lib/api.js:3:14"],
+            "url": ["jsdom/lib/api.js:4:27"],
+            "vm": ["jsdom/lib/api.js:5:12"],
+            "buffer (import())": [
+              "html-encoding-sniffer/lib/html-encoding-sniffer.js:2:41",
+              "jsdom/lib/api.js:7:27"
+            ],
+            "punycode/": [
+              "tr46/index.js:3:18",
+              "whatwg-url/lib/url-miscellaneous.js:3:14",
+              "whatwg-url/lib/url-state-machine.js:21:5",
+              "whatwg-url/lib/URL-impl.js:2:13",
+              "whatwg-url/lib/URL.js:401:14",
+              "whatwg-url/webidl2js-wrapper.js:3:13",
+              "whatwg-url/index.js:3:34",
+              "jsdom/lib/api.js:8:19"
+            ],
+            "assert": [
+              "undici/lib/dispatcher/client.js:3:16",
+              "undici/index.js:3:16",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "net": [
+              "undici/lib/dispatcher/client.js:4:13",
+              "undici/index.js:3:16",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "http": [
+              "undici/lib/dispatcher/client.js:5:14",
+              "undici/index.js:3:16",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "stream": [
+              "undici/lib/core/util.js:6:16",
+              "undici/lib/dispatcher/client.js:6:14",
+              "undici/index.js:3:16",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "querystring": [
+              "undici/lib/core/util.js:8:23",
+              "undici/lib/dispatcher/client.js:6:14",
+              "undici/index.js:3:16",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "events": [
+              "undici/lib/core/util.js:9:72",
+              "undici/lib/dispatcher/client.js:6:14",
+              "undici/index.js:3:16",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "diagnostics_channel": [
+              "undici/lib/core/diagnostics.js:3:28",
+              "undici/lib/dispatcher/client.js:8:22",
+              "undici/index.js:3:16",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "util": [
+              "undici/lib/core/diagnostics.js:4:14",
+              "undici/lib/dispatcher/client.js:8:22",
+              "undici/index.js:3:16",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "buffer": [
+              "undici/lib/dispatcher/dispatcher-base.js:3:16",
+              "undici/lib/dispatcher/client.js:10:24",
+              "undici/index.js:3:16",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "http2": [
+              "undici/lib/dispatcher/client-h2.js:79:11",
+              "undici/lib/dispatcher/client.js:62:19",
+              "undici/index.js:3:16",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "async_hooks": [
+              "undici/lib/dispatcher/pool-base.js:3:27",
+              "undici/lib/dispatcher/pool.js:15:5",
+              "undici/index.js:5:14",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "console": [
+              "undici/lib/mock/pending-interceptors-formatter.js:4:21",
+              "undici/lib/mock/mock-agent.js:28:38",
+              "undici/index.js:22:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "fs/promises": [
+              "undici/lib/mock/snapshot-recorder.js:3:40",
+              "undici/lib/mock/snapshot-agent.js:5:30",
+              "undici/index.js:24:23",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "timers": [
+              "undici/lib/mock/snapshot-recorder.js:5:38",
+              "undici/lib/mock/snapshot-agent.js:5:30",
+              "undici/index.js:24:23",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "crypto": [
+              "undici/lib/util/runtime-features.js:8:24",
+              "undici/lib/util/runtime-features.js:18:28",
+              "undici/lib/util/runtime-features.js:38:12",
+              "undici/lib/util/runtime-features.js:84:20",
+              "undici/lib/util/runtime-features.js:64:59",
+              "undici/lib/mock/snapshot-utils.js:30:32",
+              "undici/lib/mock/snapshot-recorder.js:8:81",
+              "undici/lib/mock/snapshot-agent.js:5:30",
+              "undici/index.js:24:23",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "dns": [
+              "undici/lib/interceptor/dns.js:3:20",
+              "undici/index.js:54:8",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "zlib": [
+              "undici/lib/interceptor/decompress.js:3:98",
+              "undici/index.js:56:15",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "perf_hooks": [
+              "undici/lib/web/fetch/util.js:8:25",
+              "undici/lib/web/fetch/headers.js:11:5",
+              "undici/lib/web/fetch/response.js:3:90",
+              "undici/lib/web/fetch/index.js:12:5",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "util/types": [
+              "undici/lib/web/fetch/util.js:11:26",
+              "undici/lib/web/fetch/headers.js:11:5",
+              "undici/lib/web/fetch/response.js:3:90",
+              "undici/lib/web/fetch/index.js:12:5",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "stream/web": [
+              "undici/lib/web/fetch/body.js:18:31",
+              "undici/lib/web/fetch/response.js:4:77",
+              "undici/lib/web/fetch/index.js:12:5",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "stream (import())": [
+              "jsdom/lib/jsdom/browser/parser/html.js:4:26",
+              "jsdom/lib/jsdom/browser/parser/index.js:4:20",
+              "jsdom/lib/jsdom/living/nodes/Element-impl.js:10:27",
+              "jsdom/lib/generated/idl/Element.js:2931:14",
+              "jsdom/lib/jsdom/living/interfaces.js:21:12",
+              "jsdom/lib/jsdom/browser/Window.js:6:31",
+              "jsdom/lib/api.js:15:26"
+            ],
+            "os": [
+              "jsdom/lib/jsdom/living/navigator/NavigatorConcurrentHardware-impl.js:2:12",
+              "jsdom/lib/jsdom/living/navigator/Navigator-impl.js:11:3",
+              "jsdom/lib/generated/idl/Navigator.js:221:14",
+              "jsdom/lib/jsdom/living/interfaces.js:207:14",
+              "jsdom/lib/jsdom/browser/Window.js:6:31",
+              "jsdom/lib/api.js:15:26"
+            ]
+          },
+          "globals": {
+            "TextEncoder": [
+              "@exodus/bytes/fallback/platform.native.js:14:23",
+              "@exodus/bytes/fallback/platform.native.js:14:63",
+              "html-encoding-sniffer/lib/html-encoding-sniffer.js:2:41",
+              "jsdom/lib/api.js:7:27"
+            ],
+            "TextDecoder": [
+              "@exodus/bytes/fallback/platform.native.js:16:23",
+              "@exodus/bytes/fallback/platform.native.js:16:91",
+              "html-encoding-sniffer/lib/html-encoding-sniffer.js:2:41",
+              "jsdom/lib/api.js:7:27"
+            ],
+            "atob": [
+              "@exodus/bytes/fallback/latin1.js:12:48",
+              "@exodus/bytes/fallback/latin1.js:12:53",
+              "html-encoding-sniffer/lib/html-encoding-sniffer.js:2:41",
+              "jsdom/lib/api.js:7:27"
+            ],
+            "btoa": [
+              "@exodus/bytes/base64.js:12:23",
+              "whatwg-url/lib/url-state-machine.js:2:1",
+              "whatwg-url/lib/URL-impl.js:2:13",
+              "whatwg-url/lib/URL.js:401:14",
+              "whatwg-url/webidl2js-wrapper.js:3:13",
+              "whatwg-url/index.js:3:34",
+              "jsdom/lib/api.js:8:19"
+            ],
+            "ReadableStream": [
+              "undici/lib/web/webidl/index.js:520:58",
+              "undici/lib/web/fetch/util.js:12:20",
+              "undici/lib/web/fetch/headers.js:11:5",
+              "undici/lib/web/fetch/response.js:3:90",
+              "undici/lib/web/fetch/index.js:12:5",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "Blob": [
+              "undici/lib/web/webidl/index.js:521:48",
+              "undici/lib/web/fetch/util.js:12:20",
+              "undici/lib/web/fetch/headers.js:11:5",
+              "undici/lib/web/fetch/response.js:3:90",
+              "undici/lib/web/fetch/index.js:12:5",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "URLSearchParams": [
+              "undici/lib/web/webidl/index.js:522:59",
+              "undici/lib/web/fetch/util.js:12:20",
+              "undici/lib/web/fetch/headers.js:11:5",
+              "undici/lib/web/fetch/response.js:3:90",
+              "undici/lib/web/fetch/index.js:12:5",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "File": [
+              "undici/lib/web/webidl/index.js:523:48",
+              "undici/lib/web/fetch/util.js:12:20",
+              "undici/lib/web/fetch/headers.js:11:5",
+              "undici/lib/web/fetch/response.js:3:90",
+              "undici/lib/web/fetch/index.js:12:5",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "URL": [
+              "undici/lib/web/webidl/index.js:524:47",
+              "undici/lib/web/fetch/util.js:12:20",
+              "undici/lib/web/fetch/headers.js:11:5",
+              "undici/lib/web/fetch/response.js:3:90",
+              "undici/lib/web/fetch/index.js:12:5",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "AbortSignal": [
+              "undici/lib/web/webidl/index.js:525:55",
+              "undici/lib/web/fetch/util.js:12:20",
+              "undici/lib/web/fetch/headers.js:11:5",
+              "undici/lib/web/fetch/response.js:3:90",
+              "undici/lib/web/fetch/index.js:12:5",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "MessagePort": [
+              "undici/lib/web/webidl/index.js:526:55",
+              "undici/lib/web/fetch/util.js:12:20",
+              "undici/lib/web/fetch/headers.js:11:5",
+              "undici/lib/web/fetch/response.js:3:90",
+              "undici/lib/web/fetch/index.js:12:5",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "FinalizationRegistry": [
+              "undici/lib/web/fetch/body.js:23:24",
+              "undici/lib/web/fetch/response.js:4:77",
+              "undici/lib/web/fetch/index.js:12:5",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "performance": [
+              "undici/lib/web/fetch/index.js:366:28",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "Event": [
+              "undici/lib/web/websocket/events.js:12:28",
+              "undici/index.js:194:50",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "EventTarget": [
+              "undici/lib/web/websocket/websocket.js:65:25",
+              "undici/index.js:195:29",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "WeakRef": ["jsdom/lib/jsdom/browser/Window.js:77:58", "jsdom/lib/api.js:44:20"],
+            "AbortController": [
+              "jsdom/lib/jsdom/living/nodes/Document-impl.js:170:22",
+              "jsdom/lib/jsdom/living/nodes/Document-impl.js:203:5",
+              "jsdom/lib/generated/idl/Document.js:128:16",
+              "jsdom/lib/generated/idl/Document.js:74:18",
+              "jsdom/lib/generated/idl/Document.js:78:27",
+              "jsdom/lib/jsdom/living/documents.js:9:19",
+              "jsdom/lib/jsdom/browser/Window.js:180:32",
+              "jsdom/lib/jsdom/browser/Window.js:124:3",
+              "jsdom/lib/api.js:44:20"
+            ],
+            "setImmediate": [
+              "jsdom/lib/jsdom/living/nodes/Document-impl.js:830:7",
+              "jsdom/lib/jsdom/living/nodes/Document-impl.js:829:12",
+              "jsdom/lib/jsdom/living/nodes/HTMLStyleElement-impl.js:160:42",
+              "jsdom/lib/jsdom/living/nodes/HTMLStyleElement-impl.js:125:29",
+              "jsdom/lib/jsdom/living/nodes/HTMLStyleElement-impl.js:106:23",
+              "jsdom/lib/jsdom/living/nodes/HTMLStyleElement-impl.js:68:28",
+              "jsdom/lib/jsdom/browser/parser/html.js:241:43",
+              "parse5/dist/parser/index.js:198:90",
+              "parse5/dist/parser/open-element-stack.js:379:22",
+              "parse5/dist/parser/index.js:2412:20",
+              "parse5/dist/parser/index.js:1051:17",
+              "parse5/dist/parser/index.js:1016:18",
+              "parse5/dist/tokenizer/index.js:612:26",
+              "parse5/dist/tokenizer/index.js:1307:22",
+              "parse5/dist/tokenizer/index.js:1355:18",
+              "parse5/dist/tokenizer/index.js:1344:18",
+              "parse5/dist/tokenizer/index.js:791:22",
+              "parse5/dist/tokenizer/index.js:234:22",
+              "parse5/dist/tokenizer/index.js:352:14",
+              "parse5-parser-stream/dist/index.js:98:31"
+            ]
+          },
+          "textDecoderLabels": ["utf-8", "latin1", "utf-16le", "utf-16be", "undefined"]
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/past-jsdom/probe.html Quarterly report 6\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 174,
+        "execMs": 11996,
+        "outBytes": 1074,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 1074
+        },
+        "minMemoryLimitMb": 96
+      }
+    },
+    {
+      "lib": "pngjs",
+      "file": "pngjs.cjs",
+      "pkg": "pngjs",
+      "version": "7.0.0",
+      "ext": "png",
+      "state": 22,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe-chart.png",
+          "bytes": [315, 315],
+          "ok": true,
+          "equal": true
+        },
+        {
+          "file": "probe.png",
+          "bytes": [250, 250],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 140,
+        "maxRssMb": 59,
+        "stdout": "wrote out/pngjs/probe.png 64 48 12288 315\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 250
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"],
+            "util": ["pngjs/lib/png.js:3:12"],
+            "stream": ["pngjs/lib/png.js:4:14"],
+            "zlib": ["pngjs/lib/parser-async.js:4:12", "pngjs/lib/png.js:5:14"],
+            "assert": [
+              "pngjs/lib/sync-inflate.js:3:14",
+              "pngjs/lib/parser-sync.js:5:19",
+              "pngjs/lib/png-sync.js:3:13",
+              "pngjs/lib/png.js:7:15"
+            ],
+            "buffer": [
+              "pngjs/lib/sync-inflate.js:7:18",
+              "pngjs/lib/parser-sync.js:5:19",
+              "pngjs/lib/png-sync.js:3:13",
+              "pngjs/lib/png.js:7:15"
+            ]
+          },
+          "globals": {},
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/pngjs/probe.png 64 48 12288 315\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 130,
+        "execMs": 529,
+        "outBytes": 250,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 250
+        },
+        "minMemoryLimitMb": 15
+      }
+    },
+    {
+      "lib": "qrcode",
+      "file": "qrcode.cjs",
+      "pkg": "qrcode",
+      "version": "1.5.4",
+      "ext": "png",
+      "state": 23,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe-utf8.png",
+          "bytes": [990, 990],
+          "ok": true,
+          "equal": true
+        },
+        {
+          "file": "probe.png",
+          "bytes": [3306, 3306],
+          "ok": true,
+          "equal": true
+        },
+        {
+          "file": "probe.svg",
+          "bytes": [1995, 1995],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 260,
+        "maxRssMb": 61,
+        "stdout": "wrote out/qrcode/probe.png 4 33 data:image/png;base64,iVBORw0KGgoAAAANSU 1074 15\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 3306
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"],
+            "util": [
+              "pngjs/lib/png.js:3:12",
+              "qrcode/lib/renderer/png.js:2:13",
+              "qrcode/lib/server.js:3:21",
+              "qrcode/lib/index.js:12:18"
+            ],
+            "stream": [
+              "pngjs/lib/png.js:4:14",
+              "qrcode/lib/renderer/png.js:2:13",
+              "qrcode/lib/server.js:3:21",
+              "qrcode/lib/index.js:12:18"
+            ],
+            "zlib": [
+              "pngjs/lib/parser-async.js:4:12",
+              "pngjs/lib/png.js:5:14",
+              "qrcode/lib/renderer/png.js:2:13",
+              "qrcode/lib/server.js:3:21",
+              "qrcode/lib/index.js:12:18"
+            ],
+            "assert": [
+              "pngjs/lib/sync-inflate.js:3:14",
+              "pngjs/lib/parser-sync.js:5:19",
+              "pngjs/lib/png-sync.js:3:13",
+              "pngjs/lib/png.js:7:15",
+              "qrcode/lib/renderer/png.js:2:13",
+              "qrcode/lib/server.js:3:21",
+              "qrcode/lib/index.js:12:18"
+            ],
+            "buffer": [
+              "pngjs/lib/sync-inflate.js:7:18",
+              "pngjs/lib/parser-sync.js:5:19",
+              "pngjs/lib/png-sync.js:3:13",
+              "pngjs/lib/png.js:7:15",
+              "qrcode/lib/renderer/png.js:2:13",
+              "qrcode/lib/server.js:3:21",
+              "qrcode/lib/index.js:12:18"
+            ]
+          },
+          "globals": {
+            "TextEncoder": [
+              "qrcode/lib/core/byte-data.js:6:21",
+              "qrcode/lib/core/segments.js:262:14",
+              "qrcode/lib/core/segments.js:286:16",
+              "qrcode/lib/core/segments.js:282:16",
+              "qrcode/lib/core/segments.js:327:18",
+              "qrcode/lib/core/qrcode.js:387:36",
+              "qrcode/lib/core/qrcode.js:494:10",
+              "qrcode/lib/server.js:71:29",
+              "qrcode/lib/server.js:69:12",
+              "qrcode/lib/server.js:126:10"
+            ]
+          },
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/qrcode/probe.png 4 33 data:image/png;base64,iVBORw0KGgoAAAANSU 1074 15\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 134,
+        "execMs": 873,
+        "outBytes": 3306,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 3306
+        },
+        "minMemoryLimitMb": 19
+      }
+    },
+    {
+      "lib": "react-pdf",
+      "file": "react-pdf.cjs",
+      "pkg": "@react-pdf/renderer react",
+      "version": "4.9.2",
+      "ext": "pdf",
+      "state": 24,
+      "outcome": "guest-stops",
+      "same": {
+        "exitCode": false,
+        "stdout": false,
+        "stderr": false,
+        "files": false,
+        "valid": false
+      },
+      "files": [
+        {
+          "file": "probe.pdf",
+          "only": "node"
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 680,
+        "maxRssMb": 107,
+        "stdout": "wrote out/react-pdf/probe.pdf\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "pdf",
+          "pages": 2,
+          "encrypted": false
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs (import())": ["(generator)"],
+            "buffer (import())": ["(generator)"],
+            "zlib (import())": ["(generator)"],
+            "module (import())": ["(generator)"],
+            "stream (import())": ["(generator)"],
+            "url (import())": ["(generator)"],
+            "path (import())": ["(generator)"]
+          },
+          "globals": {
+            "queueMicrotask": [
+              "react/cjs/react.development.js:824:9",
+              "react/cjs/react.development.js:1330:5",
+              "react/index.js:6:20"
+            ],
+            "URL": [
+              "unicode-properties/binaryTrie.node.js:4:27",
+              "unicode-properties/index.js:5:30"
+            ],
+            "TextEncoder": ["restructure/src/EncodeStream.js:3:21"],
+            "TextDecoder": ["fontkit/dist/node/chunks/utils-geqkccKP.js:20:22"],
+            "performance": [
+              "scheduler/cjs/scheduler.development.js:180:5",
+              "scheduler/cjs/scheduler.development.js:364:5",
+              "scheduler/index.js:6:20"
+            ],
+            "setImmediate": [
+              "scheduler/cjs/scheduler.development.js:207:9",
+              "scheduler/cjs/scheduler.development.js:364:5",
+              "scheduler/index.js:6:20"
+            ],
+            "AbortController": [
+              "@react-pdf/reconciler/lib/reconciler-33.js:10:255890",
+              "@react-pdf/reconciler/lib/reconciler-33.js:19:1068",
+              "@react-pdf/renderer/lib/react-pdf.js:160:7",
+              "@react-pdf/renderer/lib/react-pdf.js:198:26",
+              "@react-pdf/renderer/lib/react-pdf.js:364:20",
+              "@react-pdf/renderer/lib/react-pdf.js:375:24"
+            ],
+            "document (absent in Node too)": [
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:10:150",
+              "yoga-layout/dist/src/load.js:14:29",
+              "@react-pdf/layout/lib/index.js:603:49",
+              "@react-pdf/layout/lib/index.js:611:24",
+              "@react-pdf/fns/lib/index.js:29:30",
+              "@react-pdf/renderer/lib/react-pdf.js:255:26",
+              "@react-pdf/renderer/lib/react-pdf.js:299:15",
+              "@react-pdf/renderer/lib/react-pdf.js:365:33",
+              "@react-pdf/renderer/lib/react-pdf.js:375:24"
+            ],
+            "atob": [
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:44:8",
+              "yoga-layout/dist/src/load.js:14:29",
+              "@react-pdf/layout/lib/index.js:603:49",
+              "@react-pdf/layout/lib/index.js:611:24",
+              "@react-pdf/fns/lib/index.js:29:30",
+              "@react-pdf/renderer/lib/react-pdf.js:255:26",
+              "@react-pdf/renderer/lib/react-pdf.js:299:15",
+              "@react-pdf/renderer/lib/react-pdf.js:365:33",
+              "@react-pdf/renderer/lib/react-pdf.js:375:24"
+            ],
+            "fetch": [
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:15:15",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:63:264",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:64:185",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:64:411",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:64:434",
+              "yoga-layout/dist/src/load.js:14:29",
+              "@react-pdf/layout/lib/index.js:603:49",
+              "@react-pdf/layout/lib/index.js:611:24",
+              "@react-pdf/fns/lib/index.js:29:30",
+              "@react-pdf/renderer/lib/react-pdf.js:255:26",
+              "@react-pdf/renderer/lib/react-pdf.js:299:15",
+              "@react-pdf/renderer/lib/react-pdf.js:365:33",
+              "@react-pdf/renderer/lib/react-pdf.js:375:24"
+            ],
+            "ReadableStream": [
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:15:98",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:63:264",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:64:185",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:64:411",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:64:434",
+              "yoga-layout/dist/src/load.js:14:29",
+              "@react-pdf/layout/lib/index.js:603:49",
+              "@react-pdf/layout/lib/index.js:611:24",
+              "@react-pdf/fns/lib/index.js:29:30",
+              "@react-pdf/renderer/lib/react-pdf.js:255:26",
+              "@react-pdf/renderer/lib/react-pdf.js:299:15",
+              "@react-pdf/renderer/lib/react-pdf.js:365:33",
+              "@react-pdf/renderer/lib/react-pdf.js:375:24"
+            ],
+            "WeakRef": ["(generator)"],
+            "FinalizationRegistry": [
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:19:264",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:19:216",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:42:469",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:33:169",
+              "@react-pdf/layout/lib/index.js:604:36",
+              "@react-pdf/layout/lib/index.js:611:18",
+              "@react-pdf/fns/lib/index.js:29:18",
+              "@react-pdf/renderer/lib/react-pdf.js:255:20",
+              "@react-pdf/renderer/lib/react-pdf.js:299:9",
+              "@react-pdf/renderer/lib/react-pdf.js:365:18",
+              "@react-pdf/renderer/lib/react-pdf.js:375:18"
+            ],
+            "Blob": [
+              "@react-pdf/image/lib/index.js:147:5",
+              "@react-pdf/image/lib/index.js:285:9",
+              "@react-pdf/image/lib/index.js:293:22",
+              "@react-pdf/layout/lib/index.js:915:28",
+              "@react-pdf/layout/lib/index.js:992:5",
+              "@react-pdf/fns/lib/index.js:29:18",
+              "@react-pdf/renderer/lib/react-pdf.js:255:20",
+              "@react-pdf/renderer/lib/react-pdf.js:299:9",
+              "@react-pdf/renderer/lib/react-pdf.js:365:18",
+              "@react-pdf/renderer/lib/react-pdf.js:375:18"
+            ]
+          },
+          "textDecoderLabels": ["ascii", "utf-8"]
+        }
+      },
+      "guest": {
+        "stdout": "",
+        "stderr": "ReferenceError: Invalid left-hand side in assignment\n    at l (/workspace/node_modules/@react-pdf/reconciler/lib/reconciler-23.js:6:328)\n    at eval (/workspace/node_modules/@react-pdf/reconciler/lib/reconciler-23.js:6:602)\n\nNode.js v24.0.0\n",
+        "exitCode": 1,
+        "memoryLimitMb": 176,
+        "execMs": 5055,
+        "verdict": {
+          "ok": false
+        }
+      }
+    },
+    {
+      "lib": "react-pdf-esm",
+      "file": "react-pdf-esm.mjs",
+      "pkg": "@react-pdf/renderer react",
+      "version": "4.9.2",
+      "ext": "pdf",
+      "state": 24,
+      "outcome": "guest-stops",
+      "same": {
+        "exitCode": false,
+        "stdout": false,
+        "stderr": false,
+        "files": false,
+        "valid": false
+      },
+      "files": [
+        {
+          "file": "probe.pdf",
+          "only": "node"
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 570,
+        "maxRssMb": 98,
+        "stdout": "wrote out/react-pdf-esm/probe.pdf true\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "pdf",
+          "pages": 1,
+          "encrypted": false
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs (import())": ["(generator)"],
+            "buffer (import())": ["(generator)"],
+            "zlib (import())": ["(generator)"],
+            "module (import())": ["(generator)"],
+            "stream (import())": ["(generator)"],
+            "url (import())": ["(generator)"],
+            "path (import())": ["(generator)"]
+          },
+          "globals": {
+            "URL": [
+              "unicode-properties/binaryTrie.node.js:4:27",
+              "unicode-properties/index.js:5:30"
+            ],
+            "TextEncoder": ["restructure/src/EncodeStream.js:3:21"],
+            "TextDecoder": ["fontkit/dist/node/chunks/utils-geqkccKP.js:20:22"],
+            "queueMicrotask": [
+              "react/cjs/react.development.js:824:9",
+              "react/cjs/react.development.js:1330:5",
+              "react/index.js:6:20"
+            ],
+            "performance": [
+              "scheduler/cjs/scheduler.development.js:180:5",
+              "scheduler/cjs/scheduler.development.js:364:5",
+              "scheduler/index.js:6:20"
+            ],
+            "setImmediate": [
+              "scheduler/cjs/scheduler.development.js:207:9",
+              "scheduler/cjs/scheduler.development.js:364:5",
+              "scheduler/index.js:6:20"
+            ],
+            "AbortController": [
+              "@react-pdf/reconciler/lib/reconciler-33.js:10:255890",
+              "@react-pdf/reconciler/lib/reconciler-33.js:19:1068",
+              "@react-pdf/renderer/lib/react-pdf.js:160:7",
+              "@react-pdf/renderer/lib/react-pdf.js:198:26",
+              "@react-pdf/renderer/lib/react-pdf.js:364:20",
+              "@react-pdf/renderer/lib/react-pdf.js:391:35"
+            ],
+            "document (absent in Node too)": [
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:10:150",
+              "yoga-layout/dist/src/load.js:14:29",
+              "@react-pdf/layout/lib/index.js:603:49",
+              "@react-pdf/layout/lib/index.js:611:24",
+              "@react-pdf/fns/lib/index.js:29:30",
+              "@react-pdf/renderer/lib/react-pdf.js:255:26",
+              "@react-pdf/renderer/lib/react-pdf.js:299:15",
+              "@react-pdf/renderer/lib/react-pdf.js:365:33",
+              "@react-pdf/renderer/lib/react-pdf.js:391:35"
+            ],
+            "atob": [
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:44:8",
+              "yoga-layout/dist/src/load.js:14:29",
+              "@react-pdf/layout/lib/index.js:603:49",
+              "@react-pdf/layout/lib/index.js:611:24",
+              "@react-pdf/fns/lib/index.js:29:30",
+              "@react-pdf/renderer/lib/react-pdf.js:255:26",
+              "@react-pdf/renderer/lib/react-pdf.js:299:15",
+              "@react-pdf/renderer/lib/react-pdf.js:365:33",
+              "@react-pdf/renderer/lib/react-pdf.js:391:35"
+            ],
+            "fetch": [
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:15:15",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:63:264",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:64:185",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:64:411",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:64:434",
+              "yoga-layout/dist/src/load.js:14:29",
+              "@react-pdf/layout/lib/index.js:603:49",
+              "@react-pdf/layout/lib/index.js:611:24",
+              "@react-pdf/fns/lib/index.js:29:30",
+              "@react-pdf/renderer/lib/react-pdf.js:255:26",
+              "@react-pdf/renderer/lib/react-pdf.js:299:15",
+              "@react-pdf/renderer/lib/react-pdf.js:365:33",
+              "@react-pdf/renderer/lib/react-pdf.js:391:35"
+            ],
+            "ReadableStream": [
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:15:98",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:63:264",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:64:185",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:64:411",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:64:434",
+              "yoga-layout/dist/src/load.js:14:29",
+              "@react-pdf/layout/lib/index.js:603:49",
+              "@react-pdf/layout/lib/index.js:611:24",
+              "@react-pdf/fns/lib/index.js:29:30",
+              "@react-pdf/renderer/lib/react-pdf.js:255:26",
+              "@react-pdf/renderer/lib/react-pdf.js:299:15",
+              "@react-pdf/renderer/lib/react-pdf.js:365:33",
+              "@react-pdf/renderer/lib/react-pdf.js:391:35"
+            ],
+            "WeakRef": ["(generator)"],
+            "FinalizationRegistry": [
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:19:264",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:19:216",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:42:469",
+              "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:33:169",
+              "@react-pdf/layout/lib/index.js:604:36",
+              "@react-pdf/layout/lib/index.js:611:18",
+              "@react-pdf/fns/lib/index.js:29:18",
+              "@react-pdf/renderer/lib/react-pdf.js:255:20",
+              "@react-pdf/renderer/lib/react-pdf.js:299:9",
+              "@react-pdf/renderer/lib/react-pdf.js:365:18"
+            ]
+          },
+          "textDecoderLabels": ["ascii", "utf-8"]
+        }
+      },
+      "guest": {
+        "stdout": "",
+        "stderr": "ReferenceError: Invalid left-hand side in assignment\n    at l (/workspace/node_modules/@react-pdf/reconciler/lib/reconciler-23.js:6:328)\n    at eval (/workspace/node_modules/@react-pdf/reconciler/lib/reconciler-23.js:6:602)\n\nNode.js v24.0.0\n",
+        "exitCode": 1,
+        "memoryLimitMb": 176,
+        "execMs": 5253,
+        "verdict": {
+          "ok": false
+        }
+      }
+    },
+    {
+      "lib": "turndown",
+      "file": "turndown.cjs",
+      "pkg": "turndown",
+      "version": "7.2.5",
+      "ext": "md",
+      "state": 25,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.md",
+          "bytes": [618, 618],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 140,
+        "maxRssMb": 59,
+        "stdout": "wrote out/turndown/probe.md 31\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 618
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"]
+          },
+          "globals": {
+            "window (absent in Node too)": ["turndown/lib/turndown.cjs.js:445:12"],
+            "Event": [
+              "@mixmark-io/domino/lib/events.js:3:58",
+              "@mixmark-io/domino/lib/EventTarget.js:2:14",
+              "@mixmark-io/domino/lib/Node.js:4:19",
+              "@mixmark-io/domino/lib/Document.js:4:12",
+              "@mixmark-io/domino/lib/DOMImplementation.js:4:16",
+              "@mixmark-io/domino/lib/index.js:2:25",
+              "turndown/lib/turndown.cjs.js:468:18",
+              "turndown/lib/turndown.cjs.js:475:60"
+            ],
+            "CustomEvent": [
+              "@mixmark-io/domino/lib/events.js:7:64",
+              "@mixmark-io/domino/lib/EventTarget.js:2:14",
+              "@mixmark-io/domino/lib/Node.js:4:19",
+              "@mixmark-io/domino/lib/Document.js:4:12",
+              "@mixmark-io/domino/lib/DOMImplementation.js:4:16",
+              "@mixmark-io/domino/lib/index.js:2:25",
+              "turndown/lib/turndown.cjs.js:468:18",
+              "turndown/lib/turndown.cjs.js:475:60"
+            ]
+          },
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/turndown/probe.md 31\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 130,
+        "execMs": 1012,
+        "outBytes": 618,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 618
+        },
+        "minMemoryLimitMb": 19
+      }
+    },
+    {
+      "lib": "uuid",
+      "file": "uuid.cjs",
+      "pkg": "uuid",
+      "version": "14.0.3",
+      "ext": "json",
+      "state": 26,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.json",
+          "bytes": [882, 882],
+          "ok": true,
+          "equal": false,
+          "node": "\"name\": \"cover\",\n      \"id\": \"f07daf2f-eb4d-4c41-b6cc-5f1d3fad6c8f\",\n ",
+          "guest": "\"name\": \"cover\",\n      \"id\": \"c19d81af-9e61-4959-9722-b3b23def48ea\",\n ",
+          "selfEqualIds": true,
+          "equalIds": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 110,
+        "maxRssMb": 57,
+        "stdout": "wrote out/uuid/probe.json true 0d35e2d9-d7e0-5baa-a6f0-59a8140508b1 335acd7a-b8ca-57b3-9c99-e64213d4fa7c a9e81178-8a6b-5f59-a2cf-22ff1aa96efe 064b292c-01a3-50d1-b1e7-4b243b7bff07 true true true\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 882
+        },
+        "selfDiffers": [
+          {
+            "file": "probe.json",
+            "against": "out-run2/uuid",
+            "ok": true,
+            "equal": false,
+            "node": "\"name\": \"cover\",\n      \"id\": \"f07daf2f-eb4d-4c41-b6cc-5f1d3fad6c8f\",\n ",
+            "guest": "\"name\": \"cover\",\n      \"id\": \"8a6245c7-8eba-42cb-a9d2-edb6bd799e81\",\n "
+          },
+          {
+            "file": "probe.json",
+            "against": "out-run3/uuid",
+            "ok": true,
+            "equal": false,
+            "node": "\"name\": \"cover\",\n      \"id\": \"f07daf2f-eb4d-4c41-b6cc-5f1d3fad6c8f\",\n ",
+            "guest": "\"name\": \"cover\",\n      \"id\": \"261b1575-41e7-4375-afc6-6c034d883a15\",\n "
+          },
+          {
+            "file": "probe.json",
+            "against": "out-run4/uuid",
+            "ok": true,
+            "equal": false,
+            "node": "\"name\": \"cover\",\n      \"id\": \"f07daf2f-eb4d-4c41-b6cc-5f1d3fad6c8f\",\n ",
+            "guest": "\"name\": \"cover\",\n      \"id\": \"a792fd39-ac1c-48b0-b3fd-e2a1c5a76833\",\n "
+          },
+          {
+            "file": "probe.json",
+            "against": "out-run5/uuid",
+            "ok": true,
+            "equal": false,
+            "node": "\"name\": \"cover\",\n      \"id\": \"f07daf2f-eb4d-4c41-b6cc-5f1d3fad6c8f\",\n ",
+            "guest": "\"name\": \"cover\",\n      \"id\": \"3e019c83-e70f-45ef-9b53-297d5e9a603d\",\n "
+          }
+        ],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"],
+            "crypto (import())": ["(generator)"]
+          },
+          "globals": {
+            "crypto": ["uuid/dist-node/v4.js:4:29"]
+          },
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/uuid/probe.json true 0d35e2d9-d7e0-5baa-a6f0-59a8140508b1 335acd7a-b8ca-57b3-9c99-e64213d4fa7c a9e81178-8a6b-5f59-a2cf-22ff1aa96efe 064b292c-01a3-50d1-b1e7-4b243b7bff07 true true true\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 130,
+        "execMs": 316,
+        "outBytes": 882,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 882
+        },
+        "minMemoryLimitMb": 15
+      }
+    },
+    {
+      "lib": "uuid-esm",
+      "file": "uuid-esm.mjs",
+      "pkg": "uuid",
+      "version": "14.0.3",
+      "ext": "json",
+      "state": 26,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.json",
+          "bytes": [94, 94],
+          "ok": true,
+          "equal": false,
+          "node": "{\"id\":\"5c28f04a-ea1c-431d-a38e-6e7eca3a375b\",\"s",
+          "guest": "{\"id\":\"38191fd6-5a52-49af-93cd-6662a13567df\",\"s",
+          "selfEqualIds": true,
+          "equalIds": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 50,
+        "maxRssMb": 57,
+        "stdout": "wrote out/uuid-esm/probe.json true\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 94
+        },
+        "selfDiffers": [
+          {
+            "file": "probe.json",
+            "against": "out-run2/uuid-esm",
+            "ok": true,
+            "equal": false,
+            "node": "{\"id\":\"5c28f04a-ea1c-431d-a38e-6e7eca3a375b\",\"s",
+            "guest": "{\"id\":\"8986a338-350e-4b4e-a8e2-ab72ed2390d6\",\"s"
+          },
+          {
+            "file": "probe.json",
+            "against": "out-run3/uuid-esm",
+            "ok": true,
+            "equal": false,
+            "node": "{\"id\":\"5c28f04a-ea1c-431d-a38e-6e7eca3a375b\",\"s",
+            "guest": "{\"id\":\"6e190eea-a02f-4c9d-b871-153149dd9691\",\"s"
+          },
+          {
+            "file": "probe.json",
+            "against": "out-run4/uuid-esm",
+            "ok": true,
+            "equal": false,
+            "node": "{\"id\":\"5c28f04a-ea1c-431d-a38e-6e7eca3a375b\",\"s",
+            "guest": "{\"id\":\"04d97453-0e8f-4a1a-829f-cbe012741c14\",\"s"
+          },
+          {
+            "file": "probe.json",
+            "against": "out-run5/uuid-esm",
+            "ok": true,
+            "equal": false,
+            "node": "{\"id\":\"5c28f04a-ea1c-431d-a38e-6e7eca3a375b\",\"s",
+            "guest": "{\"id\":\"1b4c52ba-9d0a-4f6b-8112-63394c90fa4f\",\"s"
+          }
+        ],
+        "trace": {
+          "modules": {
+            "fs (import())": ["(generator)"],
+            "crypto (import())": ["(generator)"]
+          },
+          "globals": {
+            "crypto": ["uuid/dist-node/v4.js:4:29"]
+          },
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/uuid-esm/probe.json true\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 130,
+        "execMs": 176,
+        "outBytes": 94,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 94
+        },
+        "minMemoryLimitMb": 15
+      }
+    },
+    {
+      "lib": "xmlbuilder",
+      "file": "xmlbuilder.cjs",
+      "pkg": "xmlbuilder",
+      "version": "15.1.1",
+      "ext": "xml",
+      "state": 27,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.xml",
+          "bytes": [798, 798],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 40,
+        "maxRssMb": 54,
+        "stdout": "wrote out/xmlbuilder/probe.xml 697 90\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 798
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"]
+          },
+          "globals": {},
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/xmlbuilder/probe.xml 697 90\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 130,
+        "execMs": 466,
+        "outBytes": 798,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 798
+        },
+        "minMemoryLimitMb": 15
+      }
+    },
+    {
+      "lib": "yaml",
+      "file": "yaml.cjs",
+      "pkg": "yaml",
+      "version": "2.9.1",
+      "ext": "yaml",
+      "state": 28,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.yaml",
+          "bytes": [589, 589],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 110,
+        "maxRssMb": 57,
+        "stdout": "wrote out/yaml/probe.yaml Helvetica 3 0\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 589
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"],
+            "process": ["yaml/dist/compose/composer.js:3:20", "yaml/dist/index.js:3:16"],
+            "buffer": [
+              "yaml/dist/schema/yaml-1.1/binary.js:3:19",
+              "yaml/dist/schema/tags.js:12:14",
+              "yaml/dist/schema/Schema.js:7:12",
+              "yaml/dist/doc/Document.js:8:14",
+              "yaml/dist/compose/composer.js:5:16",
+              "yaml/dist/index.js:3:16"
+            ]
+          },
+          "globals": {},
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/yaml/probe.yaml Helvetica 3 0\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 132,
+        "execMs": 436,
+        "outBytes": 589,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 589
+        },
+        "minMemoryLimitMb": 15
+      }
+    },
+    {
+      "lib": "echarts-esm@512",
+      "file": "echarts-esm.mjs",
+      "pkg": "echarts",
+      "version": "6.1.0",
+      "ext": "svg",
+      "state": 29,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.svg",
+          "bytes": [3347, 3347],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 1040,
+        "maxRssMb": 139,
+        "stdout": "wrote out/echarts-esm/probe.svg 11\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 3347
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs (import())": ["(generator)"]
+          },
+          "globals": {
+            "window (absent in Node too)": [
+              "zrender/lib/core/env.js:23:9",
+              "zrender/lib/core/env.js:27:11"
+            ],
+            "document (absent in Node too)": ["zrender/lib/core/env.js:32:6"],
+            "self (absent in Node too)": ["zrender/lib/core/env.js:32:26"],
+            "navigator": ["echarts/lib/model/globalDefault.js:48:1"]
+          },
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/echarts-esm/probe.svg 11\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 512,
+        "execMs": 4626,
+        "outBytes": 3347,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 3347
+        }
+      },
+      "note": "echarts-esm with memoryLimitMb 512 (main run: 258, state-refused)"
+    }
+  ],
+  "run": {
+    "commit": "59468b802",
+    "node": "v24.16.0",
+    "platform": "linux-x64 (WSL2, 20 cores)",
+    "date": "2026-12-09",
+    "nodeRuns": 5,
+    "loadAverage1m": "11.7-26.0"
+  }
+}

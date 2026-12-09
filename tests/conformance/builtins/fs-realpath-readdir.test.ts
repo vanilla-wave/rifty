@@ -113,10 +113,15 @@ describe('node:fs stat/lstat callback — options arg', () => {
     expect(lst.isFile()).toBe(true);
   });
 
-  it('bigint Stats are a loud ceiling, not a silent normal Stats object', async () => {
+  // Node v24.16.0: a BigIntStats (parity `fs/stats-bigint`).
+  it('bigint Stats are BigIntStats', async () => {
     writeFileSync('/bigint-stat.txt', '1');
-    await expect(fsp.stat('/bigint-stat.txt', { bigint: true })).rejects.toThrow(
-      /Not implemented: fs\.promises\.stat\.bigint/,
-    );
+    const st = await fsp.stat('/bigint-stat.txt', { bigint: true });
+    expect([st.constructor.name, st.size, typeof st.mtimeNs, st.isFile()]).toEqual([
+      'BigIntStats',
+      1n,
+      'bigint',
+      true,
+    ]);
   });
 });
