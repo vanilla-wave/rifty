@@ -1,9 +1,11 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { Readable } from '../../../packages/io/src/streams/readable.ts';
 import { globalProcessManager } from '../../../packages/kernel/src/process-manager.ts';
+import { installChildCommandExecutor } from '../../../packages/runtime-js/src/builtins/child_process-commands.ts';
 import { exec, fork, spawn } from '../../../packages/runtime-js/src/builtins/child_process.ts';
 import { resetSyncMirror } from '../../../packages/runtime-js/src/builtins/fs-sync-mirror.ts';
 import { writeFileSync } from '../../../packages/runtime-js/src/builtins/fs.ts';
+import { createShellChildCommands } from '../../../packages/shell/src/child-commands.ts';
 
 interface PublicChildShape {
   readonly stdin: unknown;
@@ -20,7 +22,8 @@ function readExec(
   command: string,
 ): Promise<{ error: (Error & { code?: number }) | null; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    exec(command, (error, stdout, stderr) => {
+    // cwd: the test host's process.cwd() is not in the VFS.
+    exec(command, { cwd: '/' }, (error, stdout, stderr) => {
       resolve({ error: error as (Error & { code?: number }) | null, stdout, stderr });
     });
   });
@@ -120,6 +123,10 @@ describe('child_process validated stdio + optional default-JSON IPC plan', () =>
 });
 
 describe('child_process finite ps/kill gap siblings', () => {
+  // exec runs `/bin/sh -c`: the shell a host installs (Workbench, parity harness).
+  beforeAll(() => installChildCommandExecutor(createShellChildCommands()));
+  afterAll(() => installChildCommandExecutor(null));
+
   it.each(['ps -ef', 'ps -A -o pid,ppid', 'ps aux'])(
     'keeps unsupported exec form %s loud instead of reporting ENOENT',
     async (command) => {
@@ -158,11 +165,12 @@ describe('child_process finite ps/kill gap siblings', () => {
     },
   );
 
-  it('preserves the existing unknown-executable ENOENT-127 sibling', async () => {
+  it("a missing command under exec is the shell's 127, as Node", async () => {
     const result = await readExec('definitely-not-a-command');
 
+    // Node (dash): 127, `/bin/sh: 1: definitely-not-a-command: not found`; wording: backlog shell/sh-not-found-diagnostic.
     expect(result.error?.code).toBe(127);
-    expect(result.stderr).toBe('spawn definitely-not-a-command ENOENT\n');
+    expect(result.stderr).toContain('definitely-not-a-command');
     expect(result.error?.message).not.toMatch(/NotImplementedError/i);
   });
 });

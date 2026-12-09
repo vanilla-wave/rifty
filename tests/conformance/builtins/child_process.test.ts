@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
   SabRing,
   SyncRpcDispatcher,
@@ -6,6 +6,7 @@ import {
   decodeReply,
   encodeRequest,
 } from '../../../packages/kernel/src/index.ts';
+import { installChildCommandExecutor } from '../../../packages/runtime-js/src/builtins/child_process-commands.ts';
 import {
   exec,
   execSync,
@@ -16,6 +17,7 @@ import { resetSyncMirror } from '../../../packages/runtime-js/src/builtins/fs-sy
 import { writeFileSync } from '../../../packages/runtime-js/src/builtins/fs.ts';
 import { installRuntimeJsExecSyncHandler } from '../../../packages/runtime-js/src/ipc/handlers.ts';
 import { makeInProcessNodeEntryRunner } from '../../../packages/runtime-js/src/ipc/in-process-node-entry-runner.ts';
+import { createShellChildCommands } from '../../../packages/shell/src/child-commands.ts';
 
 afterEach(() => resetSyncMirror());
 
@@ -48,25 +50,30 @@ describe('child_process.spawn', () => {
     expect(err).toContain('boom');
   });
 
-  it('spawn with unknown command emits ENOENT-like stderr + exit 127', async () => {
+  it('spawn with unknown command emits ENOENT and closes -2, as Node', async () => {
     const child = spawn('not-a-command');
-    let err = '';
-    child.stderr.on('data', (c) => {
-      err += typeof c === 'string' ? c : new TextDecoder().decode(c as Uint8Array);
-    });
+    const error = await new Promise<Error & { code?: string }>((resolve) =>
+      child.on('error', (e) => resolve(e as Error & { code?: string })),
+    );
     const code = await new Promise<number | null>((resolve) =>
       child.on('close', (c) => resolve(c as number | null)),
     );
-    expect(code).toBe(127);
-    expect(err).toMatch(/ENOENT/);
+    expect(error.code).toBe('ENOENT');
+    expect(error.message).toBe('spawn not-a-command ENOENT');
+    expect(code).toBe(-2);
   });
 });
 
 describe('child_process.exec', () => {
+  // exec runs `/bin/sh -c`: the shell a host installs (Workbench, parity harness).
+  beforeAll(() => installChildCommandExecutor(createShellChildCommands()));
+  afterAll(() => installChildCommandExecutor(null));
+
   it('buffers stdout/stderr into callback', async () => {
     writeFileSync('/say.js', "__stdout_write('ok');");
     await new Promise<void>((resolve, reject) => {
-      exec('node /say.js', (err, stdout, stderr) => {
+      // cwd: the test host's process.cwd() is not in the VFS.
+      exec('node /say.js', { cwd: '/' }, (err, stdout, stderr) => {
         if (err) reject(err);
         try {
           expect(stdout).toBe('ok');
