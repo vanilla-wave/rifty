@@ -17,6 +17,7 @@ import {
   deferTick,
   normalizeEncoding,
   unknownEncodingError,
+  unpooledFromString,
 } from '@riftydev/io';
 import {
   GLOBAL_AGENT_TIMEOUT_MS,
@@ -59,7 +60,8 @@ function chunkBytes(chunk: unknown, encoding: unknown): Uint8Array {
   if (typeof chunk === 'string') {
     const enc = encoding === undefined || encoding === null ? 'utf8' : normalizeEncoding(encoding);
     if (enc === undefined) throw unknownEncodingError(encoding);
-    return Buffer.from(chunk, enc);
+    // Node writes the string itself (`decodeStrings: false`): never the pool.
+    return unpooledFromString(chunk, enc);
   }
   if (chunk instanceof Uint8Array) return chunk;
   throw invalidArgType('chunk', 'of type string or an instance of Buffer or Uint8Array', chunk);
