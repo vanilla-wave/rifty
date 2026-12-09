@@ -13,3 +13,4 @@
 - `open` with `O_NOFOLLOW|O_DIRECTORY` on a link is `ENOTDIR`, as Linux (was `ELOOP`).
 - `mkdir` drops setuid/setgid from its mode, keeping the sticky bit (`0o7777` → `0o1755` under umask 0o022), as `mkdir(2)` (was `0o7755`).
 - `copyFile` with `COPYFILE_EXCL` names `copyfile` and both paths on an error of the walk to its destination (`ELOOP`; was a bare error).
+- `rmSync` (and `rm`, `promises.rm`) is Node's: `lstat` first unless `force` with `recursive` (a trailing slash follows a link: `rm("link/")` `ERR_FS_EISDIR`/`ENOTDIR`, was: the link removed), then libstdc++ `remove_all` — a directory's entries removed where it is, the path itself by name (`rm -rf "link/.."` empties the link's parent, as Node), a walk error other than a missing name reported as Node does (`ELOOP` → `Unknown error`, syscall `rm`).

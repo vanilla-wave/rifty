@@ -7,6 +7,7 @@ import { VfsError, type VfsErrorCode, dirname } from '@riftydev/vfs';
 import { invalidArgType } from '../internal/node-received.ts';
 import { withSyscall } from './fs-errors.ts';
 import { lstatOrNull } from './fs-fd-sync.ts';
+import { lstatImpl } from './fs-links.ts';
 import { followedPath, pathToString, resolvePath, slashed, slashedDir } from './fs-path.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { masked, parseFileMode } from './process-umask.ts';
@@ -120,30 +121,132 @@ function rmOptionsOf(opts: unknown): void {
 
 export function rmSync(p: string, opts?: RmOptions): void {
   rmOptionsOf(opts);
-  const np = resolvePath(p);
-  // Node's rm refuses ANY directory without `recursive` — ERR_FS_EISDIR, a
-  // JS-layer SystemError (POSITIVE errno, message embeds the path AS PASSED).
-  // `force` does not suppress it, and a non-empty dir is the SAME error, not
-  // ENOTEMPTY (probed v24). Parity: fs/error-shape-errno-syscall.
-  if (!opts?.recursive && lstatOrNull(np)?.isDirectory) {
-    const ps = pathToString(p);
-    throw Object.assign(
-      new Error(`Path is a directory: rm returned EISDIR (is a directory) ${ps}`),
-      { name: 'SystemError', code: 'ERR_FS_EISDIR', errno: 21, syscall: 'rm', path: ps },
-    );
+  const force = opts?.force === true;
+  const recursive = opts?.recursive === true;
+  const ps = pathToString(p);
+  // Node's `validateRmOptionsSync`: `lstatSync` (a trailing slash follows), missing tolerated with
+  // `force`, a directory refused without `recursive` — skipped for `force` with `recursive`.
+  if (!force || !recursive) {
+    if (lstatImpl(p, { throwIfNoEntry: !force })?.isDirectory() && !recursive)
+      throw Object.assign(
+        new Error(`Path is a directory: rm returned EISDIR (is a directory) ${ps}`),
+        { name: 'SystemError', code: 'ERR_FS_EISDIR', errno: 21, syscall: 'rm', path: ps },
+      );
   }
-  // Node's rm stats the target before removing — a missing path (without
-  // `force`) reports syscall 'lstat', not 'unlink'.
+  const code = removed(resolvePath(p), slashed(p), recursive);
+  if (code !== null) throw rmError(code, ps);
+}
+
+type Code = VfsErrorCode;
+
+/** The code of a VFS call's error, or `null`; anything not a `VfsError` thrown on. */
+function codeOf(call: () => void): Code | null {
   try {
-    withSyscall('lstat', p, () =>
-      syncMirror().rmSync(np, { recursive: opts?.recursive, force: opts?.force }),
-    );
-  } catch (err) {
-    if (opts?.recursive && opts?.force && (err as { code?: string } | null)?.code === 'ENOTDIR') {
-      return;
-    }
-    throw err;
+    call();
+    return null;
+  } catch (error) {
+    if (error instanceof VfsError) return error.code;
+    throw error;
   }
+}
+
+/** A path ending in a `..` after a name: its walk differs once names before it go. */
+const climbs = (np: string): boolean => np.split('/').includes('..');
+
+/**
+ * Node's `binding.rmSync` (src/node_file.cc): `symlink_status` (a walk's `ENOENT`/`ENOTDIR` is
+ * nothing to remove; any other error still goes on to the removal, which meets it), then libstdc++
+ * `remove_all` or `remove`; `ENOENT` from them is done too.
+ */
+function removed(np: string, dirNamed: boolean, recursive: boolean): Code | null {
+  const status = codeOf(() => {
+    if (dirNamed) slashedDir(np);
+    else syncMirror().lstatSync(np);
+  });
+  if (status === 'ENOENT' || status === 'ENOTDIR') return null;
+  let code: Code | null;
+  if (!recursive) code = removeOne(np, dirNamed);
+  else if (dirNamed || status !== null || climbs(np)) code = removeAll(np, dirNamed);
+  // A plain path: the store's own walk removes the same entries.
+  else code = codeOf(() => syncMirror().rmSync(np, { recursive: true }));
+  return code === 'ENOENT' ? null : code;
+}
+
+/**
+ * libstdc++ `remove_all`: the path opened as a directory without following its final link (a
+ * trailing slash follows it) — `ENOTDIR`/`ELOOP` there mean "not a directory" — its entries
+ * removed relative to the directory opened (`unlinkat` on its fd: where it is, not its name), then
+ * the path itself by name, walked again.
+ */
+function removeAll(path: string, dirNamed: boolean): Code | null {
+  let opened: string | null = null;
+  const code = codeOf(() => {
+    const st = dirNamed ? syncMirror().statSync(path) : syncMirror().lstatSync(path);
+    if (st.isDirectory) opened = syncMirror().realpathSync(path);
+  });
+  if (code === 'ENOENT') return null;
+  if (code !== null && code !== 'ENOTDIR' && code !== 'ELOOP') return code;
+  if (opened !== null) {
+    const dir: string = opened;
+    for (const entry of syncMirror().readdirSync(dir)) {
+      const child = dir === '/' ? `/${entry.name}` : `${dir}/${entry.name}`;
+      const failed = codeOf(() => syncMirror().rmSync(child, { recursive: true }));
+      if (failed !== null && failed !== 'ENOENT') return failed;
+    }
+  }
+  return removeOne(path, dirNamed);
+}
+
+/** C `remove(3)`: `unlink(2)`, a directory then `rmdir(2)`. */
+function removeOne(path: string, dirNamed: boolean): Code | null {
+  const unlinked = codeOf(() => {
+    const last = path.slice(path.lastIndexOf('/') + 1);
+    const st = syncMirror().lstatSync(path);
+    if (st.isDirectory || last === '..') throw new VfsError('EISDIR', path);
+    if (dirNamed) throw new VfsError('ENOTDIR', path);
+    syncMirror().rmSync(path, {});
+  });
+  if (unlinked !== 'EISDIR') return unlinked;
+  return codeOf(() => {
+    // `rmdir(2)` of a final `..`: `ENOTEMPTY` once its walk holds.
+    if (path.endsWith('/..')) {
+      syncMirror().statSync(path);
+      throw new VfsError('ENOTEMPTY', path);
+    }
+    syncMirror().rmSync(path, {});
+  });
+}
+
+/** glibc's `strerror`, for the codes `rm` reports as Node's "Unknown error". */
+const STRERROR: Partial<Record<Code, string>> = {
+  ELOOP: 'Too many levels of symbolic links',
+  EBUSY: 'Device or resource busy',
+  EINVAL: 'Invalid argument',
+  EISDIR: 'Is a directory',
+  EEXIST: 'File exists',
+  EIO: 'Input/output error',
+  EROFS: 'Read-only file system',
+  EXDEV: 'Invalid cross-device link',
+  EDQUOT: 'Disk quota exceeded',
+};
+
+/** `env->ThrowErrnoException(errno, "rm", message, path)` as `binding.rmSync` raises it. */
+function rmError(code: Code, ps: string): Error {
+  const known: Partial<Record<Code, [number, string]>> = {
+    EPERM: [1, 'Operation not permitted'],
+    ENOTEMPTY: [39, 'Directory not empty'],
+    ENOTDIR: [20, 'Not a directory'],
+    EACCES: [13, 'Permission denied'],
+  };
+  const [errno, name, message] = known[code]
+    ? [known[code][0], code, `${known[code][1]}: ${ps}`]
+    : [-4094, '', `Unknown error: ${STRERROR[code] ?? code}`];
+  return Object.assign(new Error(`${name}, ${message} '${ps}'`), {
+    errno,
+    code: name,
+    syscall: 'rm',
+    path: ps,
+  });
 }
 
 export function rmdirSync(p: string, opts?: { recursive?: boolean }): void {
