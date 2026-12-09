@@ -64,7 +64,7 @@ interface WriteStreamOptions {
   flags?: string;
   encoding?: string;
   fd?: unknown;
-  mode?: number;
+  mode?: number | string;
   autoClose?: boolean;
   emitClose?: boolean;
   start?: number;
@@ -545,7 +545,8 @@ class FileWriteStream extends EventEmitter {
   private pendingErrorAfterOpen: unknown | null = null;
   private readonly pendingWriteCallbacks: Array<(err?: unknown) => void> = [];
   private readonly finishCallbacks: Array<(err?: unknown) => void> = [];
-  private readonly mode: number;
+  /** Node's: the option as given (default 0o666); parsed and masked at open. */
+  readonly mode: unknown;
 
   constructor(path: string, optsOrEncoding: WriteStreamOptions | string | null = {}) {
     super();
@@ -554,7 +555,7 @@ class FileWriteStream extends EventEmitter {
     validatedPath(path);
     assertStreamRange('highWaterMark', opts.highWaterMark);
     this.flags = parseWriteFlags(opts.flags ?? 'w', 'fs.createWriteStream');
-    this.mode = masked(parseFileMode(opts.mode, 'mode', 0o666));
+    this.mode = opts.mode === undefined ? 0o666 : opts.mode;
     this.emitCloseOpt = opts.emitClose ?? true;
     this.highWaterMark = opts.highWaterMark ?? 64 * 1024;
     // Node: the stream-level encoding is the DEFAULT for string writes —
@@ -594,6 +595,7 @@ class FileWriteStream extends EventEmitter {
     // 'error' (probed v24; see destroy()).
     this.openTurn = true;
     try {
+      const mode = masked(parseFileMode(this.mode, 'mode', 0o666));
       const stat = statStrictOrNull(np);
       const exists = stat !== null;
       if (exists && this.flags.exclusive) {
@@ -614,7 +616,7 @@ class FileWriteStream extends EventEmitter {
       // targets are created immediately, but append/r+ on an existing file do
       // not rewrite the file before the first write.
       if (this.flags.truncate || !exists) {
-        syncMirror().writeFileSync(np, new Uint8Array(), this.mode);
+        syncMirror().writeFileSync(np, new Uint8Array(), mode);
       }
       // The open binds the file a link names then: a link re-pointed later does not move it.
       this.np = syncMirror().realpathSync(np);

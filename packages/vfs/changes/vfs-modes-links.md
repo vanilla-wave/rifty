@@ -6,3 +6,4 @@
 - A call whose path has `..` after a link and a missing name after the last `..` (`mkdir -p lc/../new/dir`, a new file) reaches the physical place (was `ENOENT`).
 - `syncMirror()`/`asyncVfs()` return the link views, no longer the installed store: `instanceof OpfsFsSync`, `flush()`, `closeAll()` go through `syncStore()`, now public (was internal).
 - `writeFileRangeSync`/`readFileRangeSync`/`syncFile` through a link reach its target.
+- An OPFS replica `chmod` to the bits a node already has persists nothing (was: a record rewrite on every repeat install's bin `chmod`).

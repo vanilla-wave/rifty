@@ -10,11 +10,11 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { type FsStat, type FsSync, VfsError, dirname } from '@riftydev/vfs';
+import { type FsStat, type FsSync, dirname } from '@riftydev/vfs';
 import type { CommandContext, ShellCommand } from '../types.ts';
 import { packColumns } from './_columns.ts';
 import { colorize } from './_sgr.ts';
-import { commandFileSystem, resolve, strerror } from './_shared.ts';
+import { commandFileSystem, isWalkErrno, resolve, strerror } from './_shared.ts';
 
 type ColorMode = 'auto' | 'always' | 'never';
 
@@ -263,7 +263,7 @@ export const ls: ShellCommand = async (args, ctx) => {
       else if (own.isSymbolicLink && !opts.long) stat = fs.statSyncOrNull(abs) ?? own;
       else stat = own;
     } catch (e) {
-      if (e instanceof VfsError) {
+      if (isWalkErrno(e)) {
         ctx.stderr.write(`ls: cannot access '${p}': ${strerror(e)}\n`);
         exit = 1;
         continue;

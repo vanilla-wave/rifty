@@ -7,3 +7,4 @@
 - The runtime worker's fs receipts drain the OPFS store under the link view (were reported `memory`, the drain skipped).
 - `chmod`/`fchmod` (sync, callback, promise) and `FileHandle.chmod` set bits (were `NotImplementedError`); `access` answers `R_OK`/`W_OK`/`X_OK` from the owner's bits (`EACCES`). `fs.promises.open`/`FileHandle` through a link opens its target, a dangling one created by `w`, refused by `r`/`wx`/`O_NOFOLLOW` as Node.
 - Runtime host fs `readdir` entries (`spawnRuntime(...).fs`, the toolchain project `fs`) carry `isSymbolicLink` (`RuntimeFsDirent`).
+- `fs.WriteStream.mode` is the option as given (default 0o666), parsed and masked at open; a bad `mode` is an `error` event (was: masked at construction, thrown synchronously).

@@ -3,7 +3,7 @@
  * Text{En,De}coder instances. Kept allocation-free across commands.
  */
 
-import { type VfsError, isAbsolute, joinPath, normalizePath, syncMirror } from '@riftydev/vfs';
+import { VfsError, isAbsolute, joinPath, normalizePath, syncMirror } from '@riftydev/vfs';
 import { type LinkResolvingFsSync, linkView } from '@riftydev/vfs/internal';
 import type { CommandContext, StdinReader } from '../types.ts';
 
@@ -50,6 +50,13 @@ export async function readAllStdin(ctx: { stdin?: StdinReader }): Promise<Uint8A
   }
   return out;
 }
+
+/**
+ * An errno a path walk (`stat(2)`, `realpath(3)`) gives: reported as GNU does. Any other
+ * `VfsError` (a namespace refusal with its own message) propagates, loud.
+ */
+export const isWalkErrno = (e: unknown): e is VfsError =>
+  e instanceof VfsError && ['ENOENT', 'ENOTDIR', 'ELOOP', 'EACCES'].includes(e.code);
 
 /**
  * Map a {@link VfsError} code to the GNU `strerror` text the file builtins print

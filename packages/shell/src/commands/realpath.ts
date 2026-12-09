@@ -18,7 +18,7 @@ import { NotImplementedError } from '@riftydev/io';
 import { VfsError, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
 import type { LinkResolvingFsSync } from '@riftydev/vfs/internal';
 import type { ShellCommand } from '../types.ts';
-import { commandFileSystem, strerror } from './_shared.ts';
+import { commandFileSystem, isWalkErrno, strerror } from './_shared.ts';
 
 const USAGE = 'usage: realpath [-e] [-m] [-P] [-q] NAME...\n';
 
@@ -94,7 +94,7 @@ export const realpath: ShellCommand = async (args, ctx) => {
     try {
       ctx.stdout.write(`${opts.mustExist ? fs.realpathSync(abs) : canonicalMissing(fs, abs)}\n`);
     } catch (e) {
-      if (!(e instanceof VfsError)) throw e;
+      if (!isWalkErrno(e)) throw e;
       if (!opts.quiet) ctx.stderr.write(`realpath: ${name}: ${strerror(e)}\n`);
       exit = 1;
     }

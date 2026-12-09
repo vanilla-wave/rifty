@@ -8,6 +8,7 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
+import { VfsError } from '@riftydev/vfs';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { ls } from '../src/commands/ls.ts';
@@ -89,6 +90,17 @@ it('missing path: stderr cannot-access, exit 1, no stdout', async () => {
   expect(code).toBe(1);
   expect(out()).toBe('');
   expect(err()).toBe("ls: cannot access '/nope': No such file or directory\n");
+});
+
+it('an error stat(2) cannot give (a namespace collision) propagates with its own message', async () => {
+  // Failure mode: printing it as an errno ("File exists"), losing why the path is refused.
+  const fs = seed({ dirs: ['/tmp'] });
+  const refused = new VfsError('EEXIST', '/tmp', 'EEXIST: the project tree has its own /tmp');
+  fs.lstatSync = () => {
+    throw refused;
+  };
+  const { ctx } = makeCtx();
+  await expect(ls(['/tmp'], ctx)).rejects.toBe(refused);
 });
 
 it('-R (and any unimplemented flag) throws NotImplementedError', async () => {

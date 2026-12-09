@@ -817,9 +817,12 @@ export class OpfsFsSync implements FsSync {
     const entry = followed(this.index.get(normalized), normalized);
     if (!entry) assertMissWalk(this.index, normalized, path);
     if (!entry) throw new VfsError('ENOENT', path);
-    entry.mode = mode & PERMISSION_BITS;
+    const bits = mode & PERMISSION_BITS;
+    const changed = entry.mode !== bits;
+    entry.mode = bits;
     entry.metadata.ctime = Date.now();
-    if (this.replica)
+    // The replica keeps bits, not ctime: the same bits again persist nothing new.
+    if (this.replica && changed)
       this.scheduler.enqueue(entry.kind === 'dir' ? 'mkdir' : 'write', [normalized]);
   }
 
