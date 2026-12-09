@@ -60,10 +60,7 @@
       "files": [
         {
           "file": "probe.pdf",
-          "bytes": [
-            9867,
-            9867
-          ],
+          "bytes": [9867, 9867],
           "ok": true,
           "equal": true
         }
@@ -85,27 +82,13 @@
         "selfDiffers": [],
         "trace": {
           "modules": {
-            "fs (import())": [
-              "(generator)"
-            ],
-            "buffer (import())": [
-              "(generator)"
-            ],
-            "zlib (import())": [
-              "(generator)"
-            ],
-            "module (import())": [
-              "(generator)"
-            ],
-            "stream (import())": [
-              "(generator)"
-            ],
-            "url (import())": [
-              "(generator)"
-            ],
-            "path (import())": [
-              "(generator)"
-            ]
+            "fs (import())": ["(generator)"],
+            "buffer (import())": ["(generator)"],
+            "zlib (import())": ["(generator)"],
+            "module (import())": ["(generator)"],
+            "stream (import())": ["(generator)"],
+            "url (import())": ["(generator)"],
+            "path (import())": ["(generator)"]
           },
           "globals": {
             "queueMicrotask": [
@@ -117,12 +100,8 @@
               "unicode-properties/binaryTrie.node.js:4:27",
               "unicode-properties/index.js:5:30"
             ],
-            "TextEncoder": [
-              "restructure/src/EncodeStream.js:3:21"
-            ],
-            "TextDecoder": [
-              "fontkit/dist/node/chunks/utils-geqkccKP.js:20:22"
-            ],
+            "TextEncoder": ["restructure/src/EncodeStream.js:3:21"],
+            "TextDecoder": ["fontkit/dist/node/chunks/utils-geqkccKP.js:20:22"],
             "performance": [
               "scheduler/cjs/scheduler.development.js:180:5",
               "scheduler/cjs/scheduler.development.js:364:5",
@@ -193,9 +172,7 @@
               "@react-pdf/renderer/lib/react-pdf.js:365:33",
               "@react-pdf/renderer/lib/react-pdf.js:375:24"
             ],
-            "WeakRef": [
-              "(generator)"
-            ],
+            "WeakRef": ["(generator)"],
             "FinalizationRegistry": [
               "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:19:264",
               "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:19:216",
@@ -222,10 +199,7 @@
               "@react-pdf/renderer/lib/react-pdf.js:375:18"
             ]
           },
-          "textDecoderLabels": [
-            "ascii",
-            "utf-8"
-          ]
+          "textDecoderLabels": ["ascii", "utf-8"]
         }
       },
       "guest": {
@@ -262,10 +236,7 @@
       "files": [
         {
           "file": "probe.pdf",
-          "bytes": [
-            1534,
-            1534
-          ],
+          "bytes": [1534, 1534],
           "ok": true,
           "equal": true
         }
@@ -287,39 +258,21 @@
         "selfDiffers": [],
         "trace": {
           "modules": {
-            "fs (import())": [
-              "(generator)"
-            ],
-            "buffer (import())": [
-              "(generator)"
-            ],
-            "zlib (import())": [
-              "(generator)"
-            ],
-            "module (import())": [
-              "(generator)"
-            ],
-            "stream (import())": [
-              "(generator)"
-            ],
-            "url (import())": [
-              "(generator)"
-            ],
-            "path (import())": [
-              "(generator)"
-            ]
+            "fs (import())": ["(generator)"],
+            "buffer (import())": ["(generator)"],
+            "zlib (import())": ["(generator)"],
+            "module (import())": ["(generator)"],
+            "stream (import())": ["(generator)"],
+            "url (import())": ["(generator)"],
+            "path (import())": ["(generator)"]
           },
           "globals": {
             "URL": [
               "unicode-properties/binaryTrie.node.js:4:27",
               "unicode-properties/index.js:5:30"
             ],
-            "TextEncoder": [
-              "restructure/src/EncodeStream.js:3:21"
-            ],
-            "TextDecoder": [
-              "fontkit/dist/node/chunks/utils-geqkccKP.js:20:22"
-            ],
+            "TextEncoder": ["restructure/src/EncodeStream.js:3:21"],
+            "TextDecoder": ["fontkit/dist/node/chunks/utils-geqkccKP.js:20:22"],
             "queueMicrotask": [
               "react/cjs/react.development.js:824:9",
               "react/cjs/react.development.js:1330:5",
@@ -395,9 +348,7 @@
               "@react-pdf/renderer/lib/react-pdf.js:365:33",
               "@react-pdf/renderer/lib/react-pdf.js:391:35"
             ],
-            "WeakRef": [
-              "(generator)"
-            ],
+            "WeakRef": ["(generator)"],
             "FinalizationRegistry": [
               "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:19:264",
               "yoga-layout/dist/binaries/yoga-wasm-base64-esm.js:19:216",
@@ -411,10 +362,7 @@
               "@react-pdf/renderer/lib/react-pdf.js:365:18"
             ]
           },
-          "textDecoderLabels": [
-            "ascii",
-            "utf-8"
-          ]
+          "textDecoderLabels": ["ascii", "utf-8"]
         }
       },
       "guest": {
@@ -451,10 +399,7 @@
       "files": [
         {
           "file": "probe.json",
-          "bytes": [
-            239,
-            239
-          ],
+          "bytes": [239, 239],
           "ok": true,
           "equal": true
         }
@@ -475,15 +420,10 @@
         "selfDiffers": [],
         "trace": {
           "modules": {
-            "fs": [
-              "(generator)"
-            ]
+            "fs": ["(generator)"]
           },
           "globals": {
-            "crypto": [
-              "nanoid/index.js:11:5",
-              "nanoid/index.js:97:9"
-            ]
+            "crypto": ["nanoid/index.js:11:5", "nanoid/index.js:97:9"]
           },
           "textDecoderLabels": []
         }
@@ -521,10 +461,7 @@
       "files": [
         {
           "file": "probe.json",
-          "bytes": [
-            28,
-            28
-          ],
+          "bytes": [28, 28],
           "ok": true,
           "equal": true
         }
@@ -545,15 +482,10 @@
         "selfDiffers": [],
         "trace": {
           "modules": {
-            "fs (import())": [
-              "(generator)"
-            ]
+            "fs (import())": ["(generator)"]
           },
           "globals": {
-            "crypto": [
-              "nanoid/index.js:11:5",
-              "nanoid/index.js:97:9"
-            ]
+            "crypto": ["nanoid/index.js:11:5", "nanoid/index.js:97:9"]
           },
           "textDecoderLabels": []
         }
