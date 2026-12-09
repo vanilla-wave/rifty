@@ -159,8 +159,10 @@ export class ClientRequest extends EventEmitter {
   outputData: { readonly callback: ((err?: Error) => void) | undefined }[] = [];
   /** Own only when the `timeout` option was given, as in Node. */
   declare timeout: number;
-  [kError]: Error | undefined = undefined;
-  readonly [kAgentTimeout]: number | null;
+  // Set in the constructor: a computed field key is a side effect to a bundler, which then keeps
+  // this class (and `@riftydev/io` under it) in every bundle importing `@riftydev/net`.
+  declare [kError]: Error | undefined;
+  declare readonly [kAgentTimeout]: number | null;
 
   readonly #url: string;
   readonly #transport: ClientTransport;
@@ -183,6 +185,7 @@ export class ClientRequest extends EventEmitter {
     cb?: (res: IncomingMessageFromFetch) => void,
   ) {
     super();
+    this[kError] = undefined;
     const method = init.method;
     if (method !== null && method !== undefined && typeof method !== 'string') {
       throw invalidArgType('options.method', 'of type string', method);
