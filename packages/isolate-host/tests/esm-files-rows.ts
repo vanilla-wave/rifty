@@ -59,7 +59,7 @@ export interface EsmRow {
 // What an imported name means (scope, writes, ASI): the whole generated corpus, both forms, in
 // slices within a sandbox's defaults (all at once: 29 MB of modules, `termination: 'memory'` at
 // 256 MiB) and printing under 1 MiB (`maxOutputBytes`, and spawnSync's buffer on Node's side).
-const CORPUS_SLICES = 16;
+const CORPUS_SLICES = 24;
 const corpusRows: EsmRow[] = [];
 for (let k = 0; k < CORPUS_SLICES; k++) {
   const per = Math.ceil(CORPUS.length / CORPUS_SLICES);
