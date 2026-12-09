@@ -37,8 +37,8 @@ export function lstatImpl(
     );
     return shapeStats(new Stats(vs), options);
   } catch (err) {
-    const code = (err as { code?: string } | null)?.code;
-    if (options?.throwIfNoEntry === false && (code === 'ENOENT' || code === 'ENOTDIR'))
+    // Node 24: `lstat` swallows `ENOENT` only (`stat` `ENOTDIR` too).
+    if (options?.throwIfNoEntry === false && (err as { code?: string } | null)?.code === 'ENOENT')
       return undefined;
     throw err;
   }
