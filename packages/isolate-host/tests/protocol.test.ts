@@ -33,7 +33,9 @@ afterAll(() => rmSync(work, { recursive: true, force: true }));
  */
 const HOSTILE: Readonly<Record<string, string>> = {
   'garbage bytes': 'raw([0xff, 0x0f, 0x99, 0x99, 0x99, 0x42, 0x42, 0x42, 0x42])',
-  'unknown kind': 'f(9, [])',
+  'unknown kind': 'f(10, [])',
+  // A host call (ADR-0591) for a run given no functions.
+  'call frame for a run given no functions': 'f(9, [0, 0, 0, 1, 0, 0, 0, 0, 0])',
   'kind zero': 'f(0, [1])',
   'frame announcing 4 GiB': 'raw([0xff, 0xff, 0xff, 0xf0, 1, ...C])',
   'output announcing past the cap': 'raw([0, 0, 0x10, 0, 1, ...C])',
@@ -489,6 +491,94 @@ describe('consumer treats the child channel as hostile', () => {
     // physical: observed 474 ms (whole row; max of 11 CI jobs), margin 10.5× (EPYC 7763, 2026-12-06/07)
     expect(Date.now() - started).toBeLessThan(5000);
     expect(report.ms).toBeLessThan(1000);
+  });
+});
+
+/**
+ * Host calls (ADR-0591) from a hostile worker, for a run given `f`: `call(id, index, value)` writes a
+ * `call` frame, `U` is `undefined`'s encoding. Each must end the worker as hostile and start nothing
+ * it did not ask for; `calls` are the values `f` was started with.
+ */
+const HOSTILE_CALLS: Readonly<Record<string, { body: string; calls: unknown[] }>> = {
+  'an index past the names': { body: 'hostCall(1, 1, U)', calls: [] },
+  'a first id that is not 1': { body: 'hostCall(2, 0, U)', calls: [] },
+  'an id repeated': { body: 'hostCall(1, 0, U); hostCall(1, 0, U)', calls: [undefined] },
+  'a payload shorter than its ids and a value': {
+    body: 'f(9, [0, 0, 0, 1, 0, 0, 0, 0])',
+    calls: [],
+  },
+  'a value of an unknown tag': { body: 'hostCall(1, 0, [0xff])', calls: [] },
+  'a value with trailing bytes': { body: 'hostCall(1, 0, [0, 0])', calls: [] },
+  'a string longer than the frame': { body: 'hostCall(1, 0, [5, 9, 0, 0, 0, 65])', calls: [] },
+  'an object with a duplicate key': {
+    body: 'hostCall(1, 0, [9, 2, 0, 0, 0, 5, 1, 0, 0, 0, 97, 0, 5, 1, 0, 0, 0, 97, 0])',
+    calls: [],
+  },
+  'nesting past 64': {
+    body: 'hostCall(1, 0, [...new Array(65).fill([8, 1, 0, 0, 0]).flat(), 0])',
+    calls: [],
+  },
+  'a 65th call in flight': {
+    body: 'for (let i = 1; i <= 65; i++) hostCall(i, 0, U)',
+    calls: new Array(64).fill(undefined),
+  },
+  'a call announcing past 32 MiB': {
+    body: 'raw([...u32(8 + 32 * 2 ** 20 + 1), 9, ...C])',
+    calls: [],
+  },
+  'a call for another run': {
+    body: 'C = [0, 0, 0x7f, 0x7f]; hostCall(1, 0, U)',
+    calls: [],
+  },
+};
+
+describe('a hostile worker reaches no host function wrongly (ADR-0591)', () => {
+  const calls = `globalThis.calls = [];
+    Object.defineProperty(globalThis, 'held', { get: () => new Promise((r) => setTimeout(() => r(globalThis.calls), 100)) });`;
+  const options =
+    '{ timeoutMs: 5000, maxOutputBytes: 1024, hostFunctions: { f: (v) => { globalThis.calls.push(v); return new Promise(() => {}); } } }';
+  const helpers = `const u32 = (n) => [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+    const U = [0];
+    const hostCall = (id, index, value) => f(9, [...u32(id), ...u32(index), ...value]);`;
+  for (const [label, { body, calls: started }] of Object.entries(HOSTILE_CALLS)) {
+    it(label, async () => {
+      const report = (await consume(
+        hostilePackage(`call ${label}`, `${helpers} ${body}`),
+        options,
+        [],
+        calls,
+      )) as { rejected?: string; ms?: number; held?: unknown[] };
+      expect(report.rejected).toMatch(/^isolate-host child protocol violation: /);
+      expect(report.ms).toBeLessThan(1000);
+      // Undefined values print as null in the report's JSON.
+      expect(report.held).toEqual(started.map(() => null));
+    });
+  }
+
+  it('a call frame after the run ended starts nothing; the result stands', async () => {
+    const report = (await consume(
+      hostilePackage('call after the end', `${helpers} f(2, [0]); f(8, []); hostCall(1, 0, U)`),
+      options,
+      [],
+      calls,
+    )) as { resolved?: { exitCode: number }; held?: unknown[] };
+    expect(report.resolved?.exitCode).toBe(0);
+    expect(report.held).toEqual([]);
+  });
+
+  it('a call frame of a run the consumer already settled is judged and dropped: nothing starts', async () => {
+    const report = (await consume(
+      hostilePackage(
+        'call after the deadline',
+        // Sent as the cancel arrives: the consumer settled the run before reading it.
+        `${helpers} process.stdin.on('data', (d) => { if (String(d).includes('"cancel"')) { hostCall(1, 0, U); f(2, [1]); f(8, []); } })`,
+      ),
+      options.replace('timeoutMs: 5000', 'timeoutMs: 300'),
+      [],
+      calls,
+    )) as { resolved?: { termination: string }; held?: unknown[] };
+    expect(report.resolved?.termination).toBe('timeout');
+    expect(report.held).toEqual([]);
   });
 });
 

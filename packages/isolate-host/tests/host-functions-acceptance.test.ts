@@ -863,17 +863,18 @@ describe('giving functions weakens no guarantee (I8)', () => {
         'const m = new WebAssembly.Memory({ initial: 1, maximum: 65536 }); let k = 0; const step = () => { if (k++ >= 400) return; m.grow(160); const u = new Uint8Array(m.buffer); for (let i = 0; i < u.length; i += 4096) u[i] = 1; setTimeout(step, 10) }; step()',
         { memoryLimitMb: 64, timeoutMs: 60_000 },
       );
+      // ~5 s of calls: the culprit exhausts its worker (~1.5 s) while this run still calls.
       const run = runCode(
-        `const host = require('rifty:host'); let n = 0; const tick = () => host.echo(n++).then(() => n < 20 ? setTimeout(tick, 50) : console.log('done', n)); tick();`,
+        `const host = require('rifty:host'); let n = 0; const tick = () => host.echo(n++).then(() => n < 100 ? setTimeout(tick, 50) : console.log('done', n)); tick();`,
         { hostFunctions: functions, timeoutMs: 60_000 } as never,
       );
       const [c, r] = await Promise.all([culprit, run]);
       expect(c.termination).toBe('memory');
       expect({ stdout: r.stdout, exitCode: r.exitCode }).toEqual({
-        stdout: 'done 20\n',
+        stdout: 'done 100\n',
         exitCode: 0,
       });
-      expect(calls.length).toBe(20);
+      expect(calls.length).toBe(100);
     },
   );
 });
