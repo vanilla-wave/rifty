@@ -715,17 +715,25 @@
     "tla-message-channel-native-sender": "node",
     "tla-worker-port-unref": {
       "stdout": "",
-      "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at new Worker (<runtime>/packages/runtime-js/src/builtins/worker_threads.ts)\n    at eval (<root>/main.mjs:8:11)\n    at eval (<root>/main.mjs:15:3)\n    at <runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts\n    at withStackRemapping (<runtime>/packages/runtime-js/src/module-loader/source-maps.ts)\n    at invokeAsyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateBody (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateAsyncJob (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluatePreparedAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/esm-job.ts\n",
+      "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at new Worker (<runtime>/packages/runtime-js/src/builtins/worker_threads.ts)\n    at eval (<root>/main.mjs:8:11)\n    at eval (<root>/main.mjs:13:3)\n    at <runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts\n    at withStackRemapping (<runtime>/packages/runtime-js/src/module-loader/source-maps.ts)\n    at invokeAsyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateBody (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateAsyncJob (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluatePreparedAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/esm-job.ts\n",
       "exitCode": null
     },
     "tla-worker-received-port-unref": {
       "stdout": "",
-      "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at new Worker (<runtime>/packages/runtime-js/src/builtins/worker_threads.ts)\n    at eval (<root>/main.mjs:8:11)\n    at eval (<root>/main.mjs:17:3)\n    at <runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts\n    at withStackRemapping (<runtime>/packages/runtime-js/src/module-loader/source-maps.ts)\n    at invokeAsyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateBody (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateAsyncJob (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluatePreparedAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/esm-job.ts\n",
+      "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at new Worker (<runtime>/packages/runtime-js/src/builtins/worker_threads.ts)\n    at eval (<root>/main.mjs:8:11)\n    at eval (<root>/main.mjs:13:3)\n    at <runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts\n    at withStackRemapping (<runtime>/packages/runtime-js/src/module-loader/source-maps.ts)\n    at invokeAsyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateBody (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateAsyncJob (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluatePreparedAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/esm-job.ts\n",
       "exitCode": null
     },
     "tla-fs-read-stream": "node",
-    "tla-frame-await-line": "node",
-    "tla-frame-next-line": "node",
+    "tla-frame-await-line": {
+      "stdout": "at eval (<root>/main.mjs:8:19)\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "tla-frame-next-line": {
+      "stdout": "at eval (<root>/main.mjs:8:13)\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "buffer-pool-slices": "node",
     "buffer-pool-spent-by-modules": "node",
     "fs-read-write-buffer-pool": "node"
@@ -1533,8 +1541,16 @@
       "stderr": "Warning: Detected unsettled top-level await at file://<root>/main.mjs:1\nlet r; process.on('beforeExit', () => { console.log('be'); r(); }); await new Promise((x) => { r = x; }); console.log('after');\n                                                                    ^\n\n\n\n",
       "exitCode": 13
     },
-    "tla-frame-await-line": "node",
-    "tla-frame-next-line": "node",
+    "tla-frame-await-line": {
+      "stdout": "at eval (<root>/main.mjs:8:28)\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "tla-frame-next-line": {
+      "stdout": "at eval (<root>/main.mjs:8:13)\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "buffer-pool-slices": "node",
     "buffer-pool-spent-by-modules": "node",
     "fs-read-write-buffer-pool": "node",
