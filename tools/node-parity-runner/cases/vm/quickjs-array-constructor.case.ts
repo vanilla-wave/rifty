@@ -20,6 +20,9 @@ const b = vm.runInContext('[1, [2]]', ctx);
 const c = vm.runInContext('[1, [2]]', ctx);
 console.log(util.isDeepStrictEqual(b, c), b.constructor === c.constructor, b[1].constructor === b.constructor);
 console.log(util.isDeepStrictEqual(vm.runInNewContext('[1]'), vm.runInNewContext('[1]')));
+const own = vm.runInNewContext('[1]');
+own.constructor = 1;
+console.log(own.constructor, Object.keys(own).join());
 console.log(JSON.stringify(vm.runInNewContext('[1, 2]').map((x) => x * 2)), vm.runInNewContext('[3, 1]').slice().sort().join());
 `,
 };

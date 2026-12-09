@@ -1036,7 +1036,7 @@ export class Membrane {
       getPrototypeOf: () => null,
       // `constructor` is the context's (Node: realms differ); the rest runs off the target.
       get: (t, key, r) =>
-        key !== 'constructor'
+        key !== 'constructor' || Object.hasOwn(t, key)
           ? Reflect.get(t, key, r)
           : Scope.withScope((s) => this.wrapGuestToHost(s.manage(ctx.getProp(guest, key)))),
     });
