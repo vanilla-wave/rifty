@@ -380,7 +380,7 @@ const held = (code: string): string =>
   code.replace(/^(\s*)\(async \(\) => \{/m, '$1globalThis.__held = (async () => {');
 describe('every parity cases/stream case', async () => {
   const names = readdirSync(CASES).filter((n) => n.endsWith('.case.ts') && !NOT_RUN.includes(n));
-  it('is run or listed', () => expect([names.length, NOT_RUN.length]).toEqual([70, 1]));
+  it('is run or listed', () => expect([names.length, NOT_RUN.length]).toEqual([71, 1]));
   const cases = await Promise.all(
     names.map(
       async (name) =>
