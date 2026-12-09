@@ -4,6 +4,7 @@ import type { ParityCase } from '../../src/types.ts';
  * `require('node:buffer')`'s own keys in Node's order, each one's `typeof` and descriptor shape;
  * `constants` (a plain object, read-only members) = `kMaxLength` / `kStringMaxLength`; the engine
  * holds a string of exactly `kStringMaxLength` units, not one more (`repeat` builds a rope: no copy).
+ * `kMaxLength` restored after its write: a later no-COI `node` shares the realm (compat process.md).
  */
 const c: ParityCase = {
   code: `
@@ -28,8 +29,10 @@ const c: ParityCase = {
     c.MAX_LENGTH = 1;
     console.log('sloppy write', c.MAX_LENGTH, delete b.constants, b.constants === c);
     try { (() => { 'use strict'; c.MAX_STRING_LENGTH = 1; })(); } catch (e) { console.log('strict write', e.name, e.message); }
+    const kMaxLength = b.kMaxLength;
     b.kMaxLength = 64;
     console.log('kMaxLength writable', b.kMaxLength, c.MAX_LENGTH, b.Buffer.alloc(100).length);
+    b.kMaxLength = kMaxLength;
   `,
 };
 
