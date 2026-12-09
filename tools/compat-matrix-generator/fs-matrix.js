@@ -8,7 +8,7 @@ export const fsMatrix = {
     [
       '`readFileSync` / `writeFileSync`',
       '⚠️',
-      "A small `readFileSync` result is its own `ArrayBuffer` at offset 0 (Node: a pool slice; `backlog/runtime-js/buffer-alloc-unsafe-pool`). utf8 strings; any TypedArray/DataView (incl. offset and SharedArrayBuffer views) writes its raw bytes, copied: the file never shares memory with a program buffer, written or read (`fs/write-read-buffer-ownership`, `fs/write-array-buffer-view-kinds`); a view's memory and length as Node reads them (`fs/write-view-bytes-intrinsics`). The copy is one memcpy: on the no-COI SDK, whose store copies too, `writeFileSync` of 16 MiB takes 4.8 ms (was 3.3); Workbench, in-process and isolate within noise",
+      "A small `readFileSync` result is a pool slice as Node (`Buffer.allocUnsafe(size)`; an empty file spends 8 KiB of it, a `'utf8'` read none, another encoding as Node); callback/promise `readFile` and stream chunks are their own stores, as Node (parity `fs/read-write-buffer-pool`). utf8 strings; any TypedArray/DataView (incl. offset and SharedArrayBuffer views) writes its raw bytes, copied: the file never shares memory with a program buffer, written or read (`fs/write-read-buffer-ownership`, `fs/write-array-buffer-view-kinds`); a view's memory and length as Node reads them (`fs/write-view-bytes-intrinsics`). The copy is one memcpy: on the no-COI SDK, whose store copies too, `writeFileSync` of 16 MiB takes 4.8 ms (was 3.3); Workbench, in-process and isolate within noise",
     ],
     [
       'a path that is neither a string, a `Buffer` nor a `URL`',

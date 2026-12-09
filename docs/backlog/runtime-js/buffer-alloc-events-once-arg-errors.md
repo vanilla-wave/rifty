@@ -19,7 +19,8 @@ rifty's error shapes), `runCode` vs `node -e`, Node v24.16.0, 2026-11-24:
 | `require('querystring').unescapeBuffer(1)` (also `true`, `{}`, `Symbol()`; `unescape(Symbol())`) | `TypeError [ERR_INVALID_ARG_TYPE]` (Node's `Buffer.allocUnsafe(s.length)` with `undefined`) | `Buffer(0) []` / `''`: rifty's `Buffer.allocUnsafe(undefined)` is an empty buffer (PR #444 review round 1; runtime-js lane, 2026-11-24) |
 
 2026-12-06 (PR t3/buffer-legacy-ctor-slice-view): `Buffer.alloc` validates `size` as Node (the legacy
-`new Buffer(n)` is `Buffer.alloc(n)`; parity `buffer/legacy-constructor`); `allocUnsafe`/`allocUnsafeSlow` still do not.
+`new Buffer(n)` is `Buffer.alloc(n)`; parity `buffer/legacy-constructor`); 2026-12-09 (PR buffer-pool-as-node)
+`allocUnsafe`/`allocUnsafeSlow` too (an unvalidated size could corrupt the pool), and `Buffer.concat` its `list`/`length`.
 
 Buffer `write`/`fill`/`toString`/`byteLength`, in-process `@riftydev/io` vs Node v24.16.0
 (unit `runtime-js/buffer-encoding-names`, 2026-11-25):

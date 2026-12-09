@@ -9,7 +9,7 @@
  * pushed individually so chunked uploads work end-to-end.
  */
 
-import { Buffer, EventEmitter, NotImplementedError, Readable } from '@riftydev/io';
+import { EventEmitter, NotImplementedError, Readable, unpooledCopy } from '@riftydev/io';
 
 /**
  * Install `headers` as a lazy, WRITABLE data property (#9, gate G2).
@@ -172,7 +172,7 @@ async function pipeBodyStream(
       // body chunks as `Buffer`s, so the canonical `let b=''; res.on('data', c => b
       // += c)` client idiom decodes utf8 — a bare `Uint8Array` would stringify to
       // CSV byte values. `Buffer.from` over the chunk (a fresh per-read view) is safe.
-      if (value && value.byteLength > 0 && !target.push(Buffer.from(value))) {
+      if (value && value.byteLength > 0 && !target.push(unpooledCopy(value))) {
         await waitForReadableDemand(target);
       }
     }

@@ -15,7 +15,8 @@ export function bindPortAsWritable(
           return;
         }
         if (chunk instanceof Uint8Array) {
-          port.postMessage(chunk);
+          // Its own bytes: cloning a view sends its whole ArrayBuffer (a pooled Buffer: the slab).
+          port.postMessage(new Uint8Array(chunk));
         } else if (typeof chunk === 'string') {
           port.postMessage(new TextEncoder().encode(chunk));
         } else {

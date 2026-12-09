@@ -1,0 +1,99 @@
+{
+  "versions": {
+    "pptxgenjs": "4.0.1",
+    "pdf-lib": "1.17.1",
+    "docx": "9.15.3",
+    "exceljs": "4.4.0",
+    "pdfkit": "0.17.2",
+    "mammoth": "1.13.1",
+    "xlsx": "0.18.5",
+    "pdf-parse": "2.4.5",
+    "jszip": "3.10.2",
+    "jspdf": "4.2.1",
+    "pdfmake": "0.3.16",
+    "docxtemplater": "3.71.1"
+  },
+  "measures": {
+    "emptySandboxNoopExecMedianMs": 50,
+    "rootNodeModules": "42"
+  },
+  "states": [
+    {
+      "state": 0,
+      "packages": 5,
+      "files": 1652,
+      "bytes": 22008684,
+      "skippedLinks": 0,
+      "budget": 24816640,
+      "snapshotBytes": 22306919,
+      "snapshotGzipBytes": 5187436,
+      "snapshotMs": 27,
+      "maxFsBytes": 58720256,
+      "memoryLimitMb": 176,
+      "createMs": 63,
+      "noopExecMs": 558,
+      "minMemoryLimitMbNoop": 55
+    }
+  ],
+  "results": [
+    {
+      "lib": "pdf-jpg-pooled",
+      "file": "pdf-jpg-pooled.cjs",
+      "pkg": "pdf-lib",
+      "version": "1.17.1",
+      "state": 0,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.pdf",
+          "bytes": [581, 581],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 100,
+        "maxRssMb": 63,
+        "stdout": "byteOffset 0 168 8192\nrefused SOI not found in JPEG\n",
+        "stderr": "",
+        "verdict": {
+          "ok": true,
+          "type": "pdf",
+          "pages": 1,
+          "encrypted": false
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"]
+          },
+          "globals": {},
+          "textDecoderLabels": []
+        }
+      },
+      "guest": {
+        "stdout": "byteOffset 0 168 8192\nrefused SOI not found in JPEG\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 176,
+        "execMs": 1054,
+        "outBytes": 581,
+        "verdict": {
+          "ok": true,
+          "type": "pdf",
+          "pages": 1,
+          "encrypted": false
+        },
+        "minMemoryLimitMb": 60
+      }
+    }
+  ]
+}

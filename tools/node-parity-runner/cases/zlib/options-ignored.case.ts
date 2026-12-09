@@ -7,7 +7,8 @@ import type { ParityCase } from '../../src/types.ts';
 // does — proves rifty does not throw where Node accepts these and that the output
 // stays decodable. (`flush`/`finishFlush`/`windowBits`/`dictionary`/truthy-`info`
 // THROW in rifty and so diverge from Node by design — exercised rifty-only in the
-// conformance suite, not here.)
+// conformance suite, not here.) `chunkSize` also shapes the result's store and is
+// validated as Node: `zlib/pool-spend`.
 const c: ParityCase = {
   kind: 'esm',
   code: `

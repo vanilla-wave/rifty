@@ -9,7 +9,7 @@
  * Node.
  */
 
-import { NotImplementedError, bytesToString, deferPool } from '@riftydev/io';
+import { NotImplementedError, bytesToString, deferPool, unpooledFromString } from '@riftydev/io';
 import { VfsError } from '@riftydev/vfs';
 import { invalidArgType, outOfRange } from '../internal/node-received.ts';
 import { Buffer, type Encoding } from './buffer.ts';
@@ -188,7 +188,12 @@ function decodeResult(bytes: Uint8Array, encoding: Encoding | null): Uint8Array 
  * Other object: its elements, copied; primitive: as given (Node refuses both: fs-write-data-argument-types).
  */
 function encodeData(data: Uint8Array | string, encoding: Encoding | null): Uint8Array {
-  if (typeof data === 'string') return Buffer.from(data, encoding ?? 'utf8');
+  // Node: a utf8 string is written natively (no pool); another encoding is `Buffer.from` (pool).
+  if (typeof data === 'string') {
+    return isUtf8Name(encoding)
+      ? unpooledFromString(data, 'utf8')
+      : Buffer.from(data, encoding as Encoding);
+  }
   if (isView(data)) return bytesOf(data, 0, data.byteLength);
   if (isAnyArrayBuffer(data)) {
     const expected = 'of type string or an instance of Buffer, TypedArray, or DataView';
@@ -384,6 +389,30 @@ function randomMkdtempSuffix(): string {
   return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
 }
 
+/** Node's `options.encoding === 'utf8' || … === 'utf-8'` (option absent: utf8). */
+function isUtf8Name(encoding: Encoding | null): boolean {
+  return encoding === null || encoding === 'utf8' || (encoding as string) === 'utf-8';
+}
+
+/**
+ * Node's `readFileSync` result: `Buffer.allocUnsafe(size)` (a pool slice when small) filled; an
+ * empty file is `Buffer.concat([], 0)` after one `Buffer.allocUnsafe(8192)` read; a non-utf8
+ * encoding decodes that Buffer (the pool spent as Node's), utf8 reads natively.
+ */
+function poolRead(bytes: Uint8Array, encoding: Encoding | null): Uint8Array | string {
+  if (encoding === STORE_BYTES) return bytes;
+  if (encoding !== null && isUtf8Name(encoding)) return bytesToString(bytes, 'utf8');
+  let buffer: Buffer;
+  if (bytes.length === 0) {
+    Buffer.allocUnsafe(8192);
+    buffer = Buffer.concat([], 0);
+  } else {
+    buffer = Buffer.allocUnsafe(bytes.length);
+    buffer.set(bytes);
+  }
+  return encoding ? buffer.toString(encoding) : buffer;
+}
+
 function flagOf(opts: ReadFileOptions | Encoding | null | undefined): string | undefined {
   return opts !== null && typeof opts === 'object' ? opts.flag : undefined;
 }
@@ -395,13 +424,18 @@ export function readFileSync(
   const enc = toEncodingOrNull(opts);
   if (typeof p === 'number') {
     const chunks: Uint8Array[] = [];
+    let total = 0;
     for (;;) {
-      const buffer = Buffer.alloc(16 * 1024);
+      const buffer = new Uint8Array(16 * 1024);
       const count = readSync(p, buffer, 0, buffer.length, null);
       if (count === 0) break;
       chunks.push(buffer.subarray(0, count));
+      total += count;
     }
-    return decodeResult(Buffer.concat(chunks), enc);
+    const bytes = new Uint8Array(total);
+    for (let i = 0, at = 0; i < chunks.length; at += (chunks[i] as Uint8Array).length, i++)
+      bytes.set(chunks[i] as Uint8Array, at);
+    return poolRead(bytes, enc);
   }
   const np = resolvePath(p);
   const ps = pathToString(p);
@@ -417,7 +451,7 @@ export function readFileSync(
   const bytes = withSyscall({ default: 'open', EISDIR: 'read' }, p, () =>
     syncMirror().readFileBytesSync(np),
   );
-  return decodeResult(bytes, enc);
+  return poolRead(bytes, enc);
 }
 
 export function writeFileSync(
@@ -457,10 +491,10 @@ function writeFileImpl(
   const flag = flagOf(opts) ?? defaultFlag;
   const parsed = parseOpenFlags(flag);
   const next = encodeData(data, enc);
-  // A store may keep what it is given (`MemoryFsSync`), never a guest's memory: one copy of a
-  // view; merged writes build their own bytes. A truncating write copies before open's side
-  // effects, so a refused copy leaves no file.
-  const copy = () => (isView(data) ? copyBytes(next) : next);
+  // A store may keep what it is given (`MemoryFsSync`), never a guest's memory nor the Buffer
+  // pool: one copy of a view or of a `Buffer.from` string; merged writes build their own bytes. A
+  // truncating write copies before open's side effects, so a refused copy leaves no file.
+  const copy = () => (isView(data) || !isUtf8Name(enc) ? copyBytes(next) : next);
   const own = parsed.truncate && !parsed.append ? copy() : undefined;
   // 'w'/'w+' fast path: plain overwrite, one mirror call (errors open-shaped).
   // Keep behavioral gates here in sync with openPreflight: numeric flags can
@@ -850,7 +884,8 @@ export function writeSync(
   if (typeof data === 'string') {
     const pos = writePositionOf(offsetOrPosition);
     const enc = typeof lengthOrEncoding === 'string' ? lengthOrEncoding : 'utf8';
-    const bytes = Buffer.from(data, enc);
+    // Node writes a string natively (`binding.writeString`): no pool.
+    const bytes = unpooledFromString(data, enc);
     return record === null ? writeStdio(fd, bytes, pos) : writeBytesAt(record, bytes, pos);
   }
   if (!isView(data)) throw new TypeError('data must be a string or Uint8Array');
