@@ -44,9 +44,15 @@ Residuals:
    Node v24.16.0 (tsx) `s0,s1,ra,rb` 5/5, also with an async `load` hook
    delaying ra 4–30 ms; rifty `s0,s1,rb,ra` (main and PR
    esm-tla-cycle-and-exit alike, 10/10): the root prepared first evaluates
-   first. Where Node takes import order from is not established. Importers
-   of a module already started resume in the order they reached it
-   (unit `esm-job-concurrency`, parity g11).
+   first. Node loads a graph's modules synchronously in its link
+   (`ModuleJobBase.syncLink`), so only root loads interleave; rifty prepares
+   every module asynchronously. Delivered part: an `import()` of a module
+   another graph prepares evaluates after that graph (matrix
+   `diamond+<m>@6ms`). Open: an `import()` of a module a slower graph
+   reaches only later evaluates first (`diamond+d@6ms
+   [c:tla-throw,d:tla-throw]`, declared; 2–18 of 24 orders on head and
+   main, timing-dependent). Importers of a module already started resume
+   in the order they reached it (unit `esm-job-concurrency`, parity g11).
 6. Resume order after an awaiting module settles. Node runs the gathered
    ancestors sorted by `[[AsyncEvaluationOrder]]`, synchronously, and
    settles `import()` promises after them: `R → G, B`, `G → A → s`, `B → s`,
@@ -62,12 +68,21 @@ Residuals:
    rifty drops the failed graph and walks it again. `R → a → b → c → a, d`,
    `b → missing-b`, `c → missing-c`: `import(R)`, `(a)`, `(b)` all
    `missing-c` on both; then `import(c)`: Node `missing-c` (a kept), rifty
-   `missing-b` (main alike). The 5 groups of the ESM graph matrix
-   (`pnpm test:esm-graph-matrix`) declared in `esm-graph-matrix-cli.ts`.
-   Node's state after such a partial link is unsound: in 105 matrix groups
-   (cycles re-imported after a failed link or a refused `require`) Node
-   v24.16.0 throws `ERR_INTERNAL_ASSERTION`, an internal `TypeError`, or
-   aborts in V8 (`Module::Evaluate` check); the matrix excludes them.
+   `missing-b` (main alike). 16 cycle groups of the ESM graph matrix
+   (`pnpm test:esm-graph-matrix`), declared in `esm-graph-matrix-cli.ts`.
+   Main matches Node by accident in some cells (it keeps other jobs, wrong
+   in the rest of the class): `diamond-cycle [a:missing,b:missing]` 12 of 24
+   orders (`import(b)`: Node `missing:b`, head `missing:a`, main `missing:b`
+   with `R=missing:b` where Node `missing:a`); `diamond-cycle+require-c`
+   `[a:missing,b:missing]` and `[b:syntax,c:missing]` (`require(c)` then
+   `import(R)`: Node `syntax:b`, head `missing:c`). Matching needs a mark
+   that survives the failed graph's rollback (linked: skip its subtree when
+   selecting a later graph's error). Node's state after such a partial
+   link is unsound: from the operation after it Node v24.16.0 throws
+   `ERR_INTERNAL_ASSERTION` or an internal `TypeError` (the matrix compares
+   operations up to there), and in 8 groups aborts in V8
+   (`Module::Evaluate` check, `import(b)` after a TLA-throw cycle failed;
+   excluded).
 
 Namespace reflection over TDZ bindings (`Object.keys(ns)`) is owned by
 `runtime-js/cjs-esm-static-named-exports`. Compat `modules.md` "ESM cycles"

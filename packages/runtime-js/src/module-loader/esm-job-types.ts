@@ -89,6 +89,11 @@ export interface EsmJob {
   readonly rejectPromise: (error: unknown) => void;
   settled: boolean;
   asyncOwner?: symbol;
+  /**
+   * Until the graph preparing this job has linked or failed: Node links a graph at once, so an
+   * import() reaching one of its modules never evaluates ahead of it.
+   */
+  ownerLinked?: Promise<void>;
   readonly preparedPromise: Promise<void>;
   readonly resolvePrepared: () => void;
   readonly rejectPrepared: (error: unknown) => void;
@@ -117,6 +122,8 @@ export interface AsyncGraph {
   readonly observed: Set<EsmJob>;
   /** This graph's job per module id: the one its outcome is selected from, failed ones included. */
   readonly jobs: Map<string, EsmJob>;
+  /** Settles when this graph has linked or failed (`EsmJob.ownerLinked` of the jobs it owns). */
+  readonly linked: Promise<void>;
 }
 
 export interface SyncGraph {

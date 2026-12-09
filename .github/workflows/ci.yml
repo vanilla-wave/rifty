@@ -191,7 +191,7 @@ jobs:
         run: pnpm exec node tools/ci/run-vitest-shard.mjs isolate-host ${{ matrix.shard }}/${{ matrix.shardTotal }} --project isolate-host
       - if: matrix.suite == 'parity'
         run: pnpm test:parity
-      # ESM graph outcome matrix vs Node across preparation completion orders (~4 min, 9849 cells).
+      # ESM graph outcome matrix vs Node across preparation completion orders (~2 min, 25257 cells).
       - if: ${{ !cancelled() && matrix.suite == 'parity' }}
         timeout-minutes: 20
         run: pnpm test:esm-graph-matrix

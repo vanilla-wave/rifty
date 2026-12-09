@@ -1,8 +1,8 @@
 /**
- * `pnpm -s test:esm-graph-matrix [--shape <name>] [--json <file>] [--node-cache <file>]`: runs the ESM graph outcome
- * matrix (`esm-graph-matrix.ts`) on Node (twice) and on rifty; prints counts, Node-unstable
- * groups (excluded) and red cells. `RIFTY_LOADER` = path of another `module-loader/loader.ts`
- * (e.g. main's), to count its red cells.
+ * `pnpm -s test:esm-graph-matrix [--shape <name>] [--json <file>] [--node-cache <file>]`: runs the
+ * ESM graph outcome matrix (`esm-graph-matrix.ts`) on Node (twice, once per group) and on rifty;
+ * prints counts, excluded operations and red cells. `RIFTY_LOADER` = path of another
+ * `module-loader/loader.ts` (e.g. main's), to count its red cells.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
@@ -12,7 +12,6 @@ import {
   type Cell,
   OP_TIMEOUT_MS,
   SHAPES,
-  cellSignature,
   cellSources,
   generateCells,
   outcomeToken,
@@ -33,16 +32,40 @@ async function loadRifty(): Promise<CreateModuleLoader> {
 const NODE_PROCESSES = 8;
 
 /**
- * Groups rifty answers differently, on purpose of record: after a failed link Node keeps the jobs
- * whose own link finished (an ancestor still on the stack counted as fine) and a later import
- * skips them. Backlog runtime-js/esm-module-job-graph-parity residual 7.
+ * Node 24.16.0's own failures (tokens): a cycle re-imported after a failed link or a refused
+ * `require()`. An operation from one on is not compared; any other Node failure fails the run.
+ */
+const NODE_INTERNAL = [
+  /=other:ERR_INTERNAL_ASSERTION:/,
+  /=other:TypeError:Cannot_read_properties_of_undefined_\(reading_'length'\)$/,
+];
+
+/**
+ * Groups rifty answers differently, on purpose of record (red on main too). Node's partial link
+ * cache: after a failed link Node keeps the jobs whose own link finished (an ancestor still on
+ * the stack counted as fine) and a later import skips them — backlog
+ * runtime-js/esm-module-job-graph-parity residual 7 (`diamond-cycle [a:missing,b:missing]` and
+ * two `diamond-cycle+require-c` cells: main matches Node there by accident, see the backlog).
+ * Residual 5: an import() of a module a slower graph reaches only later (`diamond+d@6ms`).
  */
 const DECLARED = new Set([
+  'cycle [a:missing,b:missing]',
   'cycle [b:missing,c:missing]',
   'cycle [b:missing,d:syntax]',
   'cycle [b:missing,d:missing]',
+  'diamond-cycle [a:missing,b:missing]',
+  'diamond-cycle [b:missing,d:syntax]',
+  'diamond-cycle [b:missing,d:missing]',
+  'cycle+require-a [a:missing,b:missing]',
+  'cycle+require-a [b:missing,c:missing]',
   'cycle+require-a [b:missing,d:syntax]',
   'cycle+require-a [b:missing,d:missing]',
+  'cycle+require-b [a:missing,b:missing]',
+  'diamond-cycle+require-c [a:missing,b:missing]',
+  'diamond-cycle+require-c [b:syntax,c:missing]',
+  'diamond-cycle+require-c [b:missing,d:syntax]',
+  'diamond-cycle+require-c [b:missing,d:missing]',
+  'diamond+d@6ms [c:tla-throw,d:tla-throw]',
 ]);
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -81,7 +104,12 @@ async function runCellInRifty(createModuleLoader: CreateModuleLoader, cell: Cell
       out.push(`${op.mod}=${token}`);
     } else {
       const tokens = await Promise.all(
-        op.mods.map((m) => settle(loader.import(`./${m}.${ext}`, '/work/main.mjs'))),
+        op.mods.map((m, i) => {
+          const start = (): Promise<string> =>
+            settle(loader.import(`./${m}.${ext}`, '/work/main.mjs'));
+          const after = i * (op.stagger ?? 0);
+          return after ? sleep(after).then(start) : start();
+        }),
       );
       op.mods.forEach((m, i) => out.push(`${m}=${tokens[i]}`));
     }
@@ -107,49 +135,42 @@ async function main(): Promise<void> {
   const nodeCache = args.includes('--node-cache')
     ? args[args.indexOf('--node-cache') + 1]
     : undefined;
-  // Cached answers are keyed by cell signature; any cell missing from the cache reruns Node.
+  const groups = new Map<string, Cell[]>();
+  for (const cell of cells)
+    groups.set(groupKey(cell), [...(groups.get(groupKey(cell)) ?? []), cell]);
+  // Node's answer per group key, per run; a cached run missing any group reruns Node.
   const cached =
     nodeCache && existsSync(nodeCache)
       ? (JSON.parse(readFileSync(nodeCache, 'utf8')) as [string, string][][]).map(
           (run) => new Map(run),
         )
       : undefined;
-  const complete = cached?.every((run) => cells.every((cell) => run.has(cellSignature(cell))));
-  const nodeRuns: Map<number, string>[] = complete
-    ? (cached ?? []).map(
-        (run) => new Map(cells.map((cell) => [cell.id, run.get(cellSignature(cell)) as string])),
-      )
-    : [];
-  const groups = new Map<string, Cell[]>();
-  for (const cell of cells)
-    groups.set(groupKey(cell), [...(groups.get(groupKey(cell)) ?? []), cell]);
+  const complete = cached?.every((run) => [...groups.keys()].every((key) => run.has(key)));
+  const nodeRuns: Map<string, string>[] = complete ? (cached ?? []) : [];
   for (let run = nodeRuns.length; run < 2; run++) {
-    const answers = new Map<number, string>();
-    // One process per group: Node 24.16.0 aborts in some (V8 `Module::Evaluate` check failed),
-    // which marks the whole group, not its neighbours.
-    const pending = [...groups.values()];
+    const answers = new Map<string, string>();
+    // One process per group: Node 24.16.0 aborts in some (V8 `Module::Evaluate` check failed).
+    const pending = [...groups.entries()];
     await Promise.all(
       Array.from({ length: NODE_PROCESSES }, async () => {
-        for (let members = pending.shift(); members; members = pending.shift()) {
+        for (let next = pending.shift(); next; next = pending.shift()) {
+          const [key, members] = next;
+          const cell = members[0] as Cell;
           // Any failure but Node's own abort rejects here and fails the run.
-          const result = await runCellsInNode(node, members, !members[0]?.sync);
-          for (const cell of members) {
-            const answer = result.get(cell.id);
-            if (answer === undefined)
-              throw new Error(`Node gave no answer for ${cellSignature(cell)}`);
-            answers.set(cell.id, answer);
+          const answer = (await runCellsInNode(node, [cell])).get(cell.id);
+          if (answer === undefined) throw new Error(`Node gave no answer for ${key}`);
+          for (const token of answer.split(' ')) {
+            if (token.includes('=other:') && !NODE_INTERNAL.some((r) => r.test(token)))
+              throw new Error(`Node failed unexpectedly in ${key}: ${token}`);
           }
+          answers.set(key, answer);
         }
       }),
     );
     nodeRuns.push(answers);
   }
-  if (nodeCache && !complete) {
-    const bySignature = nodeRuns.map((run) =>
-      cells.map((cell) => [cellSignature(cell), run.get(cell.id)]),
-    );
-    await writeFile(nodeCache, JSON.stringify(bySignature));
-  }
+  if (nodeCache && !complete)
+    await writeFile(nodeCache, JSON.stringify(nodeRuns.map((r) => [...r])));
   const createModuleLoader = await loadRifty();
   // A guest's unhandled rejection the loader leaked: a run failure, not a crash of this runner.
   const unhandled: string[] = [];
@@ -158,25 +179,32 @@ async function main(): Promise<void> {
   );
   const rifty = await pooled(cells, (cell) => runCellInRifty(createModuleLoader, cell));
 
-  // A group (shape × failures) is trusted when Node answers it the same in every order and run,
-  // without failing inside Node itself.
-  const unstable: string[] = [];
+  // A group is compared when Node answers it the same in both runs and does not abort; within a
+  // cell, operations are compared up to Node's first internal failure.
+  const excluded: string[] = [];
   const red: { group: string; delays: string; node: string; rifty: string }[] = [];
-  let trusted = 0;
+  let compared = 0;
+  let skippedOps = 0;
   for (const [key, members] of groups) {
-    const answers = new Set(members.flatMap((c) => nodeRuns.map((r) => r.get(c.id))));
-    // Node's own internal assertion or abort is a Node bug, not an answer to match.
-    const broken = [...answers].some((a) => !a || /=other:|NODE-CRASH/.test(a));
-    if (answers.size !== 1 || broken) {
-      unstable.push(`${key}: ${[...answers].join(' | ')}`);
+    const [first, second] = nodeRuns.map((r) => r.get(key) as string);
+    if (first !== second || first === 'NODE-CRASH') {
+      excluded.push(`${key}: ${first === second ? first : `${first} | ${second}`}`);
       continue;
     }
-    const expected = [...answers][0] as string;
+    const expected = (first as string).split(' ');
+    const cut = expected.findIndex((t) => NODE_INTERNAL.some((r) => r.test(t)));
+    const valid = cut === -1 ? expected : expected.slice(0, cut);
     for (const cell of members) {
-      trusted++;
-      const got = rifty[cell.id] as string;
-      if (got !== expected) {
-        red.push({ group: key, delays: JSON.stringify(cell.delays), node: expected, rifty: got });
+      compared += valid.length;
+      skippedOps += expected.length - valid.length;
+      const got = (rifty[cell.id] as string).split(' ').slice(0, valid.length).join(' ');
+      if (got !== valid.join(' ')) {
+        red.push({
+          group: key,
+          delays: JSON.stringify(cell.delays),
+          node: valid.join(' '),
+          rifty: got,
+        });
       }
     }
   }
@@ -184,8 +212,10 @@ async function main(): Promise<void> {
   for (const r of red) redGroups.set(r.group, [...(redGroups.get(r.group) ?? []), r]);
   const stale = [...DECLARED].filter((key) => groups.has(key) && !redGroups.has(key));
   const undeclared = [...redGroups.keys()].filter((key) => !DECLARED.has(key));
-  console.log(`cells ${cells.length}, trusted ${trusted}, Node-unstable groups ${unstable.length}`);
-  for (const u of unstable) console.log(`  unstable ${u}`);
+  console.log(
+    `cells ${cells.length} in ${groups.size} groups; operations compared ${compared}, past a Node internal failure ${skippedOps}; groups excluded ${excluded.length}`,
+  );
+  for (const u of excluded) console.log(`  excluded ${u}`);
   console.log(
     `red cells ${red.length} in ${redGroups.size} groups, ${undeclared.length} undeclared`,
   );
@@ -202,7 +232,7 @@ async function main(): Promise<void> {
   if (jsonOut)
     await writeFile(
       jsonOut,
-      JSON.stringify({ cells: cells.length, trusted, unstable, red }, null, 1),
+      JSON.stringify({ cells: cells.length, compared, skippedOps, excluded, red }, null, 1),
     );
   const ok = undeclared.length === 0 && stale.length === 0 && unhandled.length === 0;
   process.exit(ok ? 0 : 1);

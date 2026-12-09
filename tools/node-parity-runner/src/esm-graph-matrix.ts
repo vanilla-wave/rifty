@@ -1,9 +1,10 @@
 /**
- * ESM graph outcome matrix: graph shapes × failing modules × every completion order of the
- * modules' asynchronous preparations, each cell run on real Node and on rifty's loader. A cell
- * compares the settled value or error of every import()/require() it makes. Node's preparation
- * order is set by a `load` hook delay, rifty's by a `transformSource` delay (the seam where its
- * preparation is asynchronous).
+ * ESM graph outcome matrix: graph shapes × failing modules × every completion order of rifty's
+ * asynchronous preparations (a `transformSource` delay per module), each compared with real Node
+ * on the settled value or error of every import()/require() a cell makes. Node answers once per
+ * group (shape × failures): its link loads every module synchronously in DFS order
+ * (`ModuleJobBase.syncLink`, `assert(!isPromise(job))`, lib/internal/modules/esm/module_job.js
+ * v24.16.0), so no completion order exists on its side.
  */
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -12,7 +13,8 @@ import { join } from 'node:path';
 
 export type Failure = 'syntax' | 'missing' | 'tla-throw';
 export type Op =
-  | { readonly kind: 'import'; readonly mods: readonly string[] }
+  /** The i-th module is imported `i × stagger` ms after the first (0: the same tick). */
+  | { readonly kind: 'import'; readonly mods: readonly string[]; readonly stagger?: number }
   | { readonly kind: 'require'; readonly mod: string };
 
 export interface Shape {
@@ -23,6 +25,10 @@ export interface Shape {
   readonly members: readonly string[];
   /** A require() reaching this member before the roots are imported (no delays: sync). */
   readonly requireFirst?: string;
+  /** A member imported with the roots, `afterMs` after them (while their graph prepares). */
+  readonly alongside?: { readonly mod: string; readonly afterMs: number };
+  /** Modules that may fail; default `members`. */
+  readonly failing?: readonly string[];
 }
 
 export interface Cell {
@@ -84,6 +90,24 @@ export const SHAPES: readonly Shape[] = [
     members: ['a', 'b', 'c', 'd'],
     requireFirst: 'c',
   },
+  {
+    name: 'diamond+root-fails',
+    roots: ['R'],
+    edges: DIAMOND,
+    members: ['a', 'b', 'c', 'd'],
+    failing: ['R', 'a', 'b', 'c', 'd'],
+  },
+  // A member imported while a root's graph prepares it (6 ms: between delay steps) or in the
+  // same tick: it settles on its own graph, never on the root's failure past it.
+  ...['a', 'b', 'c', 'd'].flatMap((mod) =>
+    [0, 6].map((afterMs) => ({
+      name: `diamond+${mod}@${afterMs}ms`,
+      roots: ['R'],
+      edges: DIAMOND,
+      members: ['a', 'b', 'c', 'd'],
+      alongside: { mod, afterMs },
+    })),
+  ),
 ];
 
 const FAILURES: readonly Failure[] = ['syntax', 'missing', 'tla-throw'];
@@ -117,12 +141,19 @@ export function generateCells(shapes: readonly Shape[] = SHAPES): Cell[] {
     const orders = sync
       ? [shape.members.map(() => 0)]
       : permutations(shape.members.map((_, i) => i * DELAY_STEP_MS));
+    const first: Op = shape.alongside
+      ? {
+          kind: 'import',
+          mods: [...shape.roots, shape.alongside.mod],
+          stagger: shape.alongside.afterMs,
+        }
+      : { kind: 'import', mods: shape.roots };
     const ops: Op[] = [
       ...(shape.requireFirst ? [{ kind: 'require', mod: shape.requireFirst } as const] : []),
-      { kind: 'import', mods: shape.roots },
+      first,
       ...shape.members.map((mod) => ({ kind: 'import', mods: [mod] }) as const),
     ];
-    for (const failures of failureAssignments(shape.members)) {
+    for (const failures of failureAssignments(shape.failing ?? shape.members)) {
       for (const order of orders) {
         const delays = Object.fromEntries(shape.members.map((m, i) => [m, order[i] ?? 0]));
         cells.push({
@@ -174,7 +205,8 @@ export function outcomeToken(error: unknown, value?: unknown): string {
   const riftySyntax = message.match(/Failed to parse ESM source for \/work\/(\w+)\./);
   if (riftySyntax) return `syntax:${riftySyntax[1]}`;
   if (typeof e?.code === 'string' && e.code.startsWith('ERR_REQUIRE')) return e.code;
-  return `other:${String(e?.code ?? e?.name)}:${message.slice(0, 80)}`;
+  // No spaces: a cell's answer is its tokens joined by spaces.
+  return `other:${String(e?.code ?? e?.name)}:${message.slice(0, 80).replace(/\s+/g, '_')}`;
 }
 
 export const OP_TIMEOUT_MS = 1500;
@@ -199,30 +231,16 @@ export async function pooled<T>(
   return out;
 }
 
-const NODE_HOOKS = `
-let delays = {};
-export function initialize(data) { delays = data; }
-export async function load(url, context, next) {
-  const m = url.match(/\\/c(\\d+)\\/(\\w+)\\.mjs$/);
-  const d = m && delays[m[1]]?.[m[2]];
-  if (d) await new Promise((resolve) => setTimeout(resolve, d));
-  return next(url, context);
-}
-`;
-
 const NODE_DRIVER = `
 import { readFileSync } from 'node:fs';
-import { createRequire, register } from 'node:module';
+import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-const [base, withHooks] = [process.argv[2], process.argv[3] === '1'];
+const base = process.argv[2];
 const cells = JSON.parse(readFileSync(base + '/cells.json', 'utf8'));
-if (withHooks) {
-  const delays = Object.fromEntries(cells.map((c) => [c.id, c.delays]));
-  register(pathToFileURL(base + '/hooks.mjs'), { data: delays });
-}
 const { outcomeToken } = await import(pathToFileURL(base + '/token.mjs'));
 const timeout = (p) => Promise.race([p, new Promise((r) => setTimeout(() => r('HANG'), ${OP_TIMEOUT_MS}))]);
 const settle = (p) => timeout(p.then((v) => outcomeToken(undefined, v), (e) => outcomeToken(e)));
+const later = (ms, start) => (ms ? new Promise((r) => setTimeout(r, ms)).then(start) : start());
 async function run(cell) {
   const dir = base + '/c' + cell.id;
   const require = createRequire(dir + '/main.cjs');
@@ -233,7 +251,7 @@ async function run(cell) {
       try { token = outcomeToken(undefined, require('./' + op.mod + '.mjs')); } catch (e) { token = outcomeToken(e); }
       out.push(op.mod + '=' + token);
     } else {
-      const tokens = await Promise.all(op.mods.map((m) => settle(import(pathToFileURL(dir + '/' + m + '.mjs').href))));
+      const tokens = await Promise.all(op.mods.map((m, i) => later(i * (op.stagger ?? 0), () => settle(import(pathToFileURL(dir + '/' + m + '.mjs').href)))));
       op.mods.forEach((m, i) => out.push(m + '=' + tokens[i]));
     }
   }
@@ -250,21 +268,14 @@ process.exit(0);
 
 const NODE_ABORTED = '\0aborted';
 
-/** A cell's identity across runs: its ids restart with every `--shape`. */
-export function cellSignature(cell: Cell): string {
-  return `${cell.shape}|${JSON.stringify(cell.failures)}|${JSON.stringify(cell.delays)}`;
-}
-
-/** Real Node, one process per call: `cells` all sync, or all delayed through the load hook. */
+/** Real Node, one process per call. */
 export async function runCellsInNode(
   nodeBinary: string,
   cells: readonly Cell[],
-  withHooks: boolean,
 ): Promise<Map<number, string>> {
   const base = await mkdtemp(join(tmpdir(), 'rifty-esm-matrix-'));
   try {
     await writeFile(join(base, 'cells.json'), JSON.stringify(cells));
-    await writeFile(join(base, 'hooks.mjs'), NODE_HOOKS);
     await writeFile(join(base, 'driver.mjs'), NODE_DRIVER);
     await writeFile(join(base, 'token.mjs'), `export ${outcomeToken.toString()}\n`);
     await writeFile(join(base, 'package.json'), '{"type":"module"}');
@@ -276,7 +287,7 @@ export async function runCellsInNode(
       }
     }
     const stdout = await new Promise<string>((resolve, reject) => {
-      const child = spawn(nodeBinary, [join(base, 'driver.mjs'), base, withHooks ? '1' : '0']);
+      const child = spawn(nodeBinary, [join(base, 'driver.mjs'), base]);
       let out = '';
       let err = '';
       child.stdout.on('data', (chunk: Buffer) => {

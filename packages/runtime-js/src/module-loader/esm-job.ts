@@ -255,6 +255,7 @@ function joinDependencyJob(
       found.job.asyncOwner === undefined);
   if (adopted) {
     found.job.asyncOwner = graph.token;
+    found.job.ownerLinked = graph.linked;
     graph.owned.add(found.job);
   }
   return found.job;
@@ -265,13 +266,25 @@ function joinDependencyJob(
  * new and this graph prepares it; else it observes a job another graph prepares.
  */
 async function runAsyncGraph(root: EsmJob, deps: EsmLoaderDeps, own: boolean): Promise<void> {
+  let endLink!: () => void;
   const graph: AsyncGraph = {
     token: Symbol(root.resolved.id),
     owned: new Set(own ? [root] : []),
     observed: new Set(),
     jobs: new Map([[root.resolved.id, root]]),
+    linked: new Promise<void>((resolve) => {
+      endLink = () => {
+        for (const job of graph.owned) {
+          if (job.ownerLinked === graph.linked) job.ownerLinked = undefined;
+        }
+        resolve();
+      };
+    }),
   };
-  if (own) root.asyncOwner = graph.token;
+  if (own) {
+    root.asyncOwner = graph.token;
+    root.ownerLinked = graph.linked;
+  }
   observeAsyncJob(graph, root);
   let crossedAsyncBoundary = false;
   try {
@@ -297,12 +310,21 @@ async function runAsyncGraph(root: EsmJob, deps: EsmLoaderDeps, own: boolean): P
     instantiateAsyncGraph(root, deps);
   } catch (error) {
     rollbackAsyncGraph(graph, deps, error);
+    endLink();
     // The import of `root` fails with its own graph's error, even when an observing graph keeps
     // the job (that graph fails on the same closure, never with another error for this root).
     if (root.phase === 'preparing' || root.phase === 'prepared') settleJobFailure(root, error);
     return;
   }
+  endLink();
+  // An import() of a module another graph prepares: Node's link of that graph is synchronous,
+  // so it was linked when this import() came and evaluates first.
+  const owner = own ? undefined : root.ownerLinked;
   try {
+    if (owner) {
+      crossedAsyncBoundary = true;
+      await owner;
+    }
     if (!crossedAsyncBoundary) await Promise.resolve();
     await evaluatePreparedAsyncGraph(root, deps, graph);
   } finally {
