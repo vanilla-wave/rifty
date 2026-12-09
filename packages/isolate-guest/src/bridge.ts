@@ -49,8 +49,11 @@ export interface HostHooks {
   fire(id: number): unknown;
   /** The guest's `exhausted()`: end the run as out of memory (the embedder's `termination`). */
   exhausted(): void;
-  /** A host-function call (`HostFunctions.call`), its arguments checked as to type: its id, or 0. */
-  call(index: number, bytes: Uint8Array): number;
+  /**
+   * A host-function call (`HostFunctions.call`, ADR-0591), its arguments checked as to type: its id,
+   * or 0. Omitted: the embedder gives no functions, and a call is refused.
+   */
+  call?(index: number, bytes: Uint8Array): number;
 }
 
 export interface HostBridge {
@@ -143,6 +146,7 @@ export function createHostBridge(hooks: HostHooks): HostBridge {
     call: guard('call', (index: unknown, bytes: unknown) => {
       if (!isInt(index, 0, MAX_TIMER)) refuse('call: index must be an integer in 0..2^31-1');
       if (!(bytes instanceof Uint8Array)) refuse('call: bytes must be a Uint8Array');
+      if (hooks.call === undefined) refuse('call: no host functions');
       return hooks.call(index, bytes);
     }),
     random: guard('random', (n: unknown) => {
