@@ -41,12 +41,12 @@ const NODE_INTERNAL = [
 ];
 
 /**
- * Groups rifty answers differently, on purpose of record (red on main too). Node's partial link
+ * Groups rifty answers differently in every cell, on purpose of record (red on main too); a cell
+ * of one that matches Node fails the run. Node's partial link
  * cache: after a failed link Node keeps the jobs whose own link finished (an ancestor still on
  * the stack counted as fine) and a later import skips them — backlog
  * runtime-js/esm-module-job-graph-parity residual 7 (`diamond-cycle [a:missing,b:missing]` and
  * two `diamond-cycle+require-c` cells: main matches Node there by accident, see the backlog).
- * Residual 5: an import() of a module a slower graph reaches only later (`diamond+d@6ms`).
  */
 const DECLARED = new Set([
   'cycle [a:missing,b:missing]',
@@ -65,8 +65,12 @@ const DECLARED = new Set([
   'diamond-cycle+require-c [b:syntax,c:missing]',
   'diamond-cycle+require-c [b:missing,d:syntax]',
   'diamond-cycle+require-c [b:missing,d:missing]',
-  'diamond+d@6ms [c:tla-throw,d:tla-throw]',
 ]);
+/**
+ * Groups whose cells are red or not by timing (rifty's timers): any subset may be red, none is
+ * asserted. Residual 5: an import() of a module a slower graph reaches only later.
+ */
+const DECLARED_TIMING = new Set(['diamond+d@6ms [c:tla-throw,d:tla-throw]']);
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function runCellInRifty(createModuleLoader: CreateModuleLoader, cell: Cell): Promise<string> {
@@ -210,8 +214,12 @@ async function main(): Promise<void> {
   }
   const redGroups = new Map<string, typeof red>();
   for (const r of red) redGroups.set(r.group, [...(redGroups.get(r.group) ?? []), r]);
-  const stale = [...DECLARED].filter((key) => groups.has(key) && !redGroups.has(key));
-  const undeclared = [...redGroups.keys()].filter((key) => !DECLARED.has(key));
+  const stale = [...DECLARED].filter(
+    (key) => groups.has(key) && redGroups.get(key)?.length !== groups.get(key)?.length,
+  );
+  const undeclared = [...redGroups.keys()].filter(
+    (key) => !DECLARED.has(key) && !DECLARED_TIMING.has(key),
+  );
   console.log(
     `cells ${cells.length} in ${groups.size} groups; operations compared ${compared}, past a Node internal failure ${skippedOps}; groups excluded ${excluded.length}`,
   );
@@ -222,12 +230,12 @@ async function main(): Promise<void> {
   for (const [key, rows] of redGroups) {
     const first = rows[0];
     if (!first) continue;
-    const tag = DECLARED.has(key) ? 'declared' : 'RED';
+    const tag = DECLARED.has(key) ? 'declared' : DECLARED_TIMING.has(key) ? 'timing' : 'RED';
     console.log(
       `  ${tag} ${key} ×${rows.length} e.g. ${first.delays}\n    node  ${first.node}\n    rifty ${first.rifty}`,
     );
   }
-  for (const key of stale) console.log(`  STALE declared group now matches Node: ${key}`);
+  for (const key of stale) console.log(`  STALE declared cell now equals Node — remove it: ${key}`);
   if (unhandled.length > 0) console.log(`unhandled rejections in rifty ${unhandled.length}`);
   if (jsonOut)
     await writeFile(

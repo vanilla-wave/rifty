@@ -50,8 +50,8 @@ Residuals:
    another graph prepares evaluates after that graph (matrix
    `diamond+<m>@6ms`). Open: an `import()` of a module a slower graph
    reaches only later evaluates first (`diamond+d@6ms
-   [c:tla-throw,d:tla-throw]`, declared; 2–18 of 24 orders on head and
-   main, timing-dependent). Importers of a module already started resume
+   [c:tla-throw,d:tla-throw]`: head 2–18 of 24 orders, main 18; red or not
+   by rifty's timers, so declared as a set, no cell asserted). Importers of a module already started resume
    in the order they reached it (unit `esm-job-concurrency`, parity g11).
 6. Resume order after an awaiting module settles. Node runs the gathered
    ancestors sorted by `[[AsyncEvaluationOrder]]`, synchronously, and
@@ -70,14 +70,22 @@ Residuals:
    `missing-c` on both; then `import(c)`: Node `missing-c` (a kept), rifty
    `missing-b` (main alike). 16 cycle groups of the ESM graph matrix
    (`pnpm test:esm-graph-matrix`), declared in `esm-graph-matrix-cli.ts`.
-   Main matches Node by accident in some cells (it keeps other jobs, wrong
-   in the rest of the class): `diamond-cycle [a:missing,b:missing]` 12 of 24
-   orders (`import(b)`: Node `missing:b`, head `missing:a`, main `missing:b`
-   with `R=missing:b` where Node `missing:a`); `diamond-cycle+require-c`
-   `[a:missing,b:missing]` and `[b:syntax,c:missing]` (`require(c)` then
-   `import(R)`: Node `syntax:b`, head `missing:c`). Matching needs a mark
-   that survives the failed graph's rollback (linked: skip its subtree when
-   selecting a later graph's error). Node's state after such a partial
+   **Right on main in these orders, wrong since PR esm-tla-cycle-and-exit**
+   (14 cells; main is order-dependent and wrong in the other orders and
+   neighbouring cells of the class, which the PR removes; manager decision
+   2026-12-09: declared, not fixed there):
+   - `diamond-cycle [a:missing,b:missing]`, the 12 orders where a's
+     preparation finishes before b's (a0,b4,c8,d12; a0,b4,c12,d8;
+     a0,b8,c4,d12; a0,b8,c12,d4; a0,b12,c4,d8; a0,b12,c8,d4; a4,b8,c0,d12;
+     a4,b8,c12,d0; a4,b12,c0,d8; a4,b12,c8,d0; a8,b12,c0,d4; a8,b12,c4,d0):
+     Node `R=missing:a a=missing:a b=missing:b`, head `… b=missing:a`
+     (main in the other 12: `R=missing:b`).
+   - `diamond-cycle+require-c [a:missing,b:missing]` (sync): Node
+     `c=missing:a R=missing:a a=missing:a b=missing:b`, head `… b=missing:a`.
+   - `diamond-cycle+require-c [b:syntax,c:missing]` (sync): Node
+     `c=missing:c R=syntax:b`, head `c=missing:c R=missing:c`.
+   Matching needs a mark that survives the failed graph's rollback (linked:
+   skip its subtree when selecting a later graph's error). Node's state after such a partial
    link is unsound: from the operation after it Node v24.16.0 throws
    `ERR_INTERNAL_ASSERTION` or an internal `TypeError` (the matrix compares
    operations up to there), and in 8 groups aborts in V8
