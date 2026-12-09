@@ -340,9 +340,9 @@ function fatal(error: unknown): void {
 /**
  * One run of the runtime: `launch` starts the entry, then the drain and the
  * natural `exit()`, as `node` does. Resolves with the status, a primitive only.
- * A file's drain runs from launch (`drainFromLaunch`): an ES module entry in top-level
- * await is a pending handle of Node's loop, not a wall before it, so an `exit()` or a
- * fatal while it waits ends the run; the natural exit still waits for the entry.
+ * A file's drain runs from launch (`drainFromLaunch`): an ES module entry's evaluation
+ * is no handle of Node's loop (ADR-0594), so an `exit()` or a fatal while it awaits ends
+ * the run, and a drained loop with it unsettled is the natural exit that reports it (13).
  */
 function runToExit(
   launch: () => Promise<void>,
@@ -362,9 +362,9 @@ function runToExit(
       if (phase === 'running') phase = 'ended';
       resolve(settle(caught));
     };
-    const drain = (entryPending: () => boolean): void =>
+    const drain = (): void =>
       onSettled(
-        awaitDrain({ capMs: Number.POSITIVE_INFINITY, hasRef: entryPending }),
+        awaitDrain({ capMs: Number.POSITIVE_INFINITY }),
         () => {
           if (over) return;
           over = true;
@@ -389,18 +389,11 @@ function runToExit(
       // Guest code has run from here: no `await`, which looks up the guest's
       // `constructor`/`then` (`onSettled`).
       if (!drainFromLaunch) {
-        onSettled(entry, () => drain(() => false), finish);
+        onSettled(entry, drain, finish);
         return;
       }
-      let entryPending = true;
-      onSettled(
-        entry,
-        () => {
-          entryPending = false;
-        },
-        finish,
-      );
-      drain(() => entryPending);
+      onSettled(entry, () => {}, finish);
+      drain();
     } catch (caught) {
       finish(caught);
     }

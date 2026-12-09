@@ -1,0 +1,1 @@
+- `sandbox.exec(<file>)`: an unsettled top-level await ends with Node's warning and status 13 instead of at `timeoutMs`; an await on only unref'd work no longer exits 0 with its effects (ADR-0594).

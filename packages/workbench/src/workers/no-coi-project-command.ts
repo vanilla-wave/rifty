@@ -136,23 +136,35 @@ export async function runNoCoiProjectCommand(
     };
     ctx.signal?.addEventListener('abort', abort, { once: true });
     try {
-      try {
-        await runNodeEntry(entry);
-      } catch (error) {
-        executionFailed = true;
-        // ADR-0445 (2026-11-18): Node prints a no-listener entry/eval throw and
-        // exits inside TriggerUncaughtException. The runtime fatal terminal
-        // prints it now, to the invocation's stderr as Node writes fd 2 (not a
-        // guest-patched `process.stderr.write`); none of its timers runs after.
-        const fatal = processExitCode(error) === null && isNodeProcessExiting(riftyProcess);
-        if (fatal) Reflect.set(riftyProcess.stderr, 'write', writeStderr);
-        executionError = fatal ? (terminateFatal(error) ?? error) : error;
-        if (processExitCode(executionError) !== null) invocation.clearTimers();
-      }
+      let entryPending = true;
+      const ran = (async () => {
+        try {
+          await runNodeEntry(entry);
+        } catch (error) {
+          executionFailed = true;
+          // ADR-0445 (2026-11-18): Node prints a no-listener entry/eval throw and
+          // exits inside TriggerUncaughtException. The runtime fatal terminal
+          // prints it now, to the invocation's stderr as Node writes fd 2 (not a
+          // guest-patched `process.stderr.write`); none of its timers runs after.
+          const fatal = processExitCode(error) === null && isNodeProcessExiting(riftyProcess);
+          if (fatal) Reflect.set(riftyProcess.stderr, 'write', writeStderr);
+          executionError = fatal ? (terminateFatal(error) ?? error) : error;
+          if (processExitCode(executionError) !== null) invocation.clearTimers();
+        } finally {
+          entryPending = false;
+        }
+      })();
+      // ADR-0594: a program's drain runs from launch (its evaluation holds no handle);
+      // `-e` drains after its run, which owns that drain.
+      if (entry.kind === 'eval') await ran;
       // The drain settles with the terminal, else runs the entry's scheduled work.
       let terminal: number | null = null;
       try {
-        await awaitDrain({ capMs: 600_000, hasRef: () => listPorts().length > 0 });
+        await awaitDrain({
+          capMs: 600_000,
+          hasRef: () => listPorts().length > 0,
+          entryPending: () => entryPending,
+        });
       } catch (error) {
         terminal = terminalExitCode(error, invocation);
         if (terminal === null) {

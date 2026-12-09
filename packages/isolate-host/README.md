@@ -703,3 +703,6 @@ engine starts at the first parse, medians of 20: `new URL` 14.7 ms in `runCode` 
 already used `node:zlib`), 15.0 ms in an `exec` (its startup parses none), then 0.2 ms (Node: 0.021 ms first); 1e5 × `new URL`
 173 ms (Node 49). After the first parse, one embedder isolate after GC: heap +~50 KB over a run without it, external (wasm) memory
 +0.2–0.5 MB, process RSS +7.9–9.7 MB (compiled ada and zlib code, their memories; +0.5–0.8 without a parse).
+An unsettled top-level await ends as Node (ADR-0594), 2026-12-09, linux-x64, load ~10, approximate: `guest.js` 8 151 870 →
+8 159 509 B (+7.6 KB: the `__tla` marker and the report), `gzip -9` 1 849 418 → 1 851 245; an empty `runCode`, median of 40, three
+alternating series: 43.7–80.6 → 40.7–47.0 ms, an empty `.mjs` `exec`, median of 20: 60.8–106.6 → 57.0–67.1 ms (no cost above the noise).

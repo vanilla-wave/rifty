@@ -15,7 +15,7 @@ import { exitNodeProcessNaturally } from '../builtins/process-lifecycle-events.t
 import { type NodeProcess, bindNodeProcessDescendantAuthority } from '../builtins/process.ts';
 import { installTimerGlobals } from '../builtins/timers.ts';
 import { setVmEngineOverride } from '../builtins/vm/engine-config.ts';
-import { awaitDrain, installEventLoopKeepalive } from '../internal/event-loop-keepalive.ts';
+import { drainProgramEntry, installEventLoopKeepalive } from '../internal/event-loop-keepalive.ts';
 import { installConsole } from '../repl/console.ts';
 import { installNodeRuntime } from './install-process.ts';
 import {
@@ -100,8 +100,10 @@ export function installNoCoiChildWorker(): void {
       });
       const entryPath = init.argv[1];
       if (entryPath === undefined) throw new Error('child entry is missing');
-      await runNodeEntry({ vfs, entryPath, cwd: init.cwd });
-      await awaitDrain({ capMs: 600_000 });
+      // ADR-0594: the drain runs from launch; a stalled ES module entry ends at it.
+      await drainProgramEntry(runNodeEntry({ vfs, entryPath, cwd: init.cwd }), {
+        capMs: 600_000,
+      });
       exitNodeProcessNaturally(proc);
     })().catch((error: unknown) => {
       const exit = error as { code?: unknown; exitCode?: unknown };

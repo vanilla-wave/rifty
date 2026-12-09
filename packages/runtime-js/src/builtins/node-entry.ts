@@ -30,6 +30,7 @@ import {
   projectNodeEvalError,
 } from '../module-loader/loader.ts';
 import { formatNodeEvalPrintValue, formatNodeEvalPrintValueNow } from '../repl/inspect.ts';
+import { forgetEntryEvaluation } from './entry-unsettled-await.ts';
 import { setFatalEvalRejection, setFatalEvalSource } from './fatal-report.ts';
 import { refreshRuntimeJsProcessBuiltin } from './index.ts';
 import { importNodeMain } from './node-entry-main.ts';
@@ -220,6 +221,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   if (process !== undefined) reflectDeletePropertyPrimordial(process, 'mainModule');
   setFatalEvalSource(null);
   forgetNodeProcessFatal();
+  forgetEntryEvaluation();
   if (opts.kind === 'eval') {
     // Capture the installed process capabilities before guest code can replace
     // `process`, its streams, or their methods. Late eval terminals are runtime

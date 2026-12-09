@@ -41,6 +41,7 @@ import {
   planEsmDeclarations,
   renderImportBinding,
 } from './esm-declaration-plan.ts';
+import { topLevelAwaitEdits, topLevelAwaitSites } from './esm-tla-sites.ts';
 
 export type {
   LinkedExports,
@@ -605,6 +606,7 @@ function createHelperNames(source: string): TransformHelperNames {
     assetPath: uniqueHelperName(source, used, '__assetPath'),
     metaResolve: uniqueHelperName(source, used, '__metaResolve'),
     runtimeObject: uniqueHelperName(source, used, RUNTIME_OBJECT_BINDING),
+    topLevelAwait: uniqueHelperName(source, used, '__tla'),
   };
 }
 
@@ -639,6 +641,11 @@ export function transformEsm(source: string, id: string): TransformResult {
   );
   const edits = declarationPlan.edits;
   collectRewrites(program, source, declarationPlan.importedBindings, edits, helpers);
+  if (declarationPlan.hasTopLevelAwait) {
+    edits.push(
+      ...topLevelAwaitEdits(topLevelAwaitSites(program, source), source, helpers.topLevelAwait),
+    );
+  }
 
   const applied = applyEdits(source, edits);
   const body = `${helpers.rebuildExports}();\n${applied.body}`;

@@ -61,6 +61,7 @@ import {
   nextTickCoiNodeFilePrograms,
   nextTickNodeFilePrograms,
 } from './next-tick-order-programs.ts';
+import { unsettledTlaPrograms } from './unsettled-tla-programs.ts';
 import { workerDataPrograms } from './worker-data-programs.ts';
 import { workerErrorInvariants, workerErrorPrograms } from './worker-error-programs.ts';
 import { workerExitTerminatePrograms } from './worker-exit-terminate-programs.ts';
@@ -325,6 +326,7 @@ console.log(JSON.stringify({
     argv: ['main.mjs'],
     nodeStdout: 'false 2\n',
   },
+  ...unsettledTlaPrograms,
 ];
 
 /**

@@ -418,6 +418,7 @@ class FileReadStream extends EventEmitter {
 
     const vfs = asyncVfs();
     if (vfs) {
+      keepaliveRef(); // Node's open and reads are pool requests: held until the stream ends.
       vfs
         .openReadable(np, {
           chunkSize: hwm,
@@ -462,12 +463,11 @@ class FileReadStream extends EventEmitter {
             return;
           }
           this.emitError(err);
-        });
+        })
+        .finally(keepaliveUnref);
       return;
     }
-
-    // No async surface: serve from the sync mirror, still chunked over
-    // microtasks to preserve stream event order.
+    // No async surface: the sync mirror, chunked over microtasks (stream event order).
     try {
       this.emitOpenReady();
       if (this.destroyed) return;

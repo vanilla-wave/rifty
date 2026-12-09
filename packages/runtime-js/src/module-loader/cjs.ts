@@ -2,7 +2,6 @@ import { NotImplementedError } from '@riftydev/io';
 import { basename, dirname, joinPath } from '@riftydev/vfs';
 import type { ImportExpression, Program } from 'acorn';
 import { parse as acornParse } from 'acorn';
-import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { compileCjsFactory } from './cjs-factory.ts';
 import {
   type Edit,
@@ -1738,14 +1737,10 @@ function compileCjsSource(
   deps: CjsLoaderDeps,
 ): void {
   const require = deps.makeRequire(filename, moduleObject);
+  // ADR-0594: the import holds the loop only through its loading host work.
   const dynamicImport = async (specifier: unknown): Promise<Record<string, unknown>> => {
-    keepaliveRef();
-    try {
-      const dep = deps.resolve(toDynamicImportSpecifier(specifier), filename, true);
-      return (await deps.loadAsync(dep.id)).namespace;
-    } finally {
-      keepaliveUnref();
-    }
+    const dep = deps.resolve(toDynamicImportSpecifier(specifier), filename, true);
+    return (await deps.loadAsync(dep.id)).namespace;
   };
 
   type CjsFactory = (

@@ -1,0 +1,125 @@
+import type { NodeFileProgram } from './node-file-programs.ts';
+
+// ADR-0594: an ES module entry whose evaluation is the only pending work ends as `node <file>`
+// (warning + 13, `exitCode`, `'exit'`), and one awaiting real host work ends as before. Node's side:
+// one answer in 20 plain runs and 20 beside a busy loop (2026-12-09).
+export const unsettledTlaPrograms: readonly NodeFileProgram[] = [
+  {
+    name: 'tla-unsettled-entry',
+    files: {
+      'main.mjs': `import fs from 'node:fs'; console.log('a'); await new Promise(() => {}); fs.writeFileSync('after.txt', 'x');`,
+    },
+    argv: ['main.mjs'],
+    witness: 'after.txt',
+  },
+  {
+    name: 'tla-unsettled-dependency',
+    files: {
+      'main.mjs': `import './d.mjs'; console.log('main');`,
+      'd.mjs': `console.log('d');\nawait new Promise(() => {});`,
+    },
+    argv: ['main.mjs'],
+  },
+  {
+    name: 'tla-unref-timer',
+    files: {
+      'main.mjs': `import fs from 'node:fs'; console.log('a'); await new Promise((r) => setTimeout(r, 200).unref()); fs.writeFileSync('after.txt', 'x'); console.log('b');`,
+    },
+    argv: ['main.mjs'],
+    witness: 'after.txt',
+  },
+  {
+    name: 'tla-abort-signal-timeout',
+    files: {
+      // Nothing after the await: on no-COI the native timer still fires once the run ended, in the
+      // shared realm (backlog runtime-js/no-coi-ended-run-native-timer-continuation).
+      'main.mjs': `console.log('a'); await new Promise((r) => { AbortSignal.timeout(200).onabort = r; });`,
+    },
+    argv: ['main.mjs'],
+  },
+  {
+    name: 'tla-exit-code-first',
+    files: { 'main.mjs': `process.exitCode = 3; console.log('a'); await new Promise(() => {});` },
+    argv: ['main.mjs'],
+  },
+  {
+    name: 'tla-exit-listener',
+    files: {
+      'main.mjs': `process.on('exit', (c) => console.log('exit', c, process.exitCode)); await new Promise(() => {});`,
+    },
+    argv: ['main.mjs'],
+  },
+  {
+    name: 'tla-cjs-import-never-settles',
+    files: {
+      'main.js': `import('./d.mjs').then(() => require('fs').writeFileSync('after.txt', 'x')); console.log('sync end');`,
+      'd.mjs': 'await new Promise(() => {});',
+    },
+    argv: ['main.js'],
+    witness: 'after.txt',
+  },
+  {
+    name: 'tla-unsettled-shell-line',
+    files: { 'main.mjs': 'await new Promise(() => {});' },
+    argv: ['main.mjs'],
+    line: 'main.mjs',
+  },
+  // Must not break: awaits on real pending work.
+  {
+    name: 'tla-timer',
+    files: { 'main.mjs': `await new Promise((r) => setTimeout(r, 20)); console.log('after');` },
+    argv: ['main.mjs'],
+  },
+  {
+    name: 'tla-zlib',
+    files: {
+      'main.mjs': `import zlib from 'node:zlib'; import { promisify } from 'node:util'; import { pipeline } from 'node:stream/promises'; import { Readable, Writable } from 'node:stream';
+const packed = await promisify(zlib.gzip)('hello');
+console.log(String(await promisify(zlib.gunzip)(packed)));
+const parts = [];
+await pipeline(Readable.from(['a', 'b']), zlib.createGzip(), new Writable({ write(c, e, cb) { parts.push(c); cb(); } }));
+console.log(String(await promisify(zlib.gunzip)(Buffer.concat(parts))));`,
+    },
+    argv: ['main.mjs'],
+  },
+  {
+    name: 'tla-compression-stream',
+    files: {
+      'main.mjs': `const source = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('hello')); c.close(); } });
+const packed = source.pipeThrough(new CompressionStream('gzip'));
+const text = await new Response(packed.pipeThrough(new DecompressionStream('gzip'))).text();
+console.log(text);`,
+    },
+    argv: ['main.mjs'],
+  },
+  {
+    name: 'tla-message-channel',
+    files: {
+      'main.mjs': `const { port1, port2 } = new MessageChannel();
+const got = new Promise((r) => { port1.onmessage = (e) => r(e.data); });
+port2.postMessage('m');
+console.log(await got);
+port1.close();`,
+    },
+    argv: ['main.mjs'],
+  },
+  {
+    name: 'tla-fs-read-stream',
+    files: {
+      'main.mjs': `import fs from 'node:fs'; import { once } from 'node:events';
+fs.writeFileSync('in.txt', 'data');
+let text = '';
+const s = fs.createReadStream('in.txt', 'utf8').on('data', (c) => { text += c; });
+await once(s, 'close');
+console.log(text);`,
+    },
+    argv: ['main.mjs'],
+  },
+  {
+    name: 'tla-before-exit',
+    files: {
+      'main.mjs': `let r; process.on('beforeExit', () => { console.log('be'); r(); }); await new Promise((x) => { r = x; }); console.log('after');`,
+    },
+    argv: ['main.mjs'],
+  },
+];

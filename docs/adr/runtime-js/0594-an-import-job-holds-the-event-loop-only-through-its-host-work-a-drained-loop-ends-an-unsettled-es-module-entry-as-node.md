@@ -1,0 +1,73 @@
+# ADR 0594: An import job holds the event loop only through its host work; a drained loop ends an unsettled ES module entry as Node
+
+Status: Accepted
+Date: 2026-12
+
+> TL;DR: an import job refs the loop only around its async load step (the transform); the
+> evaluation itself holds nothing, so a drained loop with the entry still evaluating ends the
+> program as Node: `Warning: Detected unsettled top-level await …` and status 13.
+
+## Context
+
+`node <file>` v24.16.0: when the loop drains and the entry's evaluation is still pending, Node
+prints V8's stalled-TLA report (`GetStalledTopLevelAwaitMessages`: static graph pre-order, a module
+suspended in its own body) and ends with 13; a non-zero `process.exitCode` set first wins, without
+the warning; `'exit'` listeners see 13 and may change it. A CommonJS entry's never-settling
+`import()` just ends 0.
+
+Rifty refed the loop for the whole `import()`/`nodeMainImports` job (ADR-0152 §1). A job suspended
+forever held the realm until the host cap (isolate `timeout`, Workbench hang); a job awaiting only
+unref'd work (`setTimeout().unref()`, `AbortSignal.timeout`, `timers/promises` `ref:false`) ran it
+to completion: exit 0 with effects Node never produces.
+
+## Decision
+
+1. **Hold = host work only.** `cachedTransform` refs around `transformSource` (esbuild's strip:
+   the one load step that leaves the microtask queue). `loader.import`, `nodeMainImports`, ESM and
+   CJS `dynamicImport` hold nothing of their own.
+2. **Where the evaluation stalls.** The ESM rewrite wraps each top-level `await` operand (and each
+   `for await` target/body) in a `__tla(site, value)` marker recording the job's last await site;
+   columns are kept (a newline + indent after the inserted text). `esm-unsettled-report.ts`
+   rebuilds V8's walk over the job registry and Node's `FormatErrorMessage` text (line by V8 line
+   terminators, UTF-8 caret rules) from the pre-rewrite source.
+3. **One pending entry per realm.** `entry-unsettled-await.ts` keeps the entry's report in a
+   `Symbol.for` realm slot (several bundles share a realm), cleared when the entry settles and
+   forgotten at `runNodeEntry`'s start. `NodeProcessExit.beginNatural` takes it after submitted
+   I/O and before `'exit'`: exit code unset or 0 → stderr warning, `exitCode = 13`.
+4. **Hosts drain from launch.** A file/bin entry's drain runs alongside its evaluation
+   (`drainProgramEntry`; the cap counts from the entry's end): isolate `runToExit`, kernel Worker
+   (`runEntryToDrain`, serve lifecycle `drainFromLaunch`), no-COI child, toolchain bin, project
+   command, parity runner. `-e` keeps its sequential drain: its ESM form (top-level await) is a
+   loud gap of its own (`node-cli-esm-eval-context`); its CommonJS `import()` holds nothing now.
+5. **Host work found unheld once the job's hold went** (sweep below) now holds as Node's pool
+   request does: zlib one-shot calls until their callback, a `Gzip` stream's final block,
+   `fs.createReadStream` over an async VFS (no-COI owner realm on OPFS) from open to end.
+
+### Mechanism sweep (`fault-classes.md` §Class-kill)
+
+No new coordination mechanism: the hold is ADR-0152's refcount, the natural ending is the existing
+`beginNatural` chokepoint, the realm slot mirrors `nodeEvalLifecycle`. Inventory of host-async work
+a guest can await (2026-12-09): fs callbacks/promises/watch/streams, timers, fetch, async wasm,
+SubtleCrypto, WebSocket, BroadcastChannel, stdin/IPC ports, workers/children, http (remote and
+in-realm) hold; crypto random/dns/readline-without-stdin are microtask-only. Unheld: zlib and the
+async-VFS read stream (fixed here); `MessagePort` listeners (ADR-0447 "Listener referencing" gap:
+same-realm delivery precedes the drain's macrotask samples; a message from another realm with no
+held handle is open, `message-port-listener-holds-esm-await`); global `CompressionStream` (browser
+row `tla-compression-stream`).
+
+## Consequences
+
+- Every host: an unsettled entry/dependency TLA, unref'd-only awaits and a CJS entry's stalled
+  `import()` end as Node (isolate `esm-files` rows, parity runner, browser-unit and no-COI
+  node-file rows).
+- `'beforeExit'` is never emitted (owner `process-before-exit-event`): a TLA only a `beforeExit`
+  listener settles ends 13, Node 0 — pinned row.
+- A `for await` closed early whose `return()` never settles: Node's caret is at the `for` or at a
+  `break`/`throw` directly in the body, rifty's at the loop target
+  (`esm-unsettled-tla-for-await-close-position`).
+- Plain-ESM stack lines shift by the marker's inserted lines after top-level awaits
+  (`esm-stack-positions`, already rifty's own numbering).
+- An unref'd timer due within the drain's idle confirmation (≈ a few ms) can still fire
+  (`node-eval-unref-timer-fires-during-drain`).
+- no-COI runs programs in one realm: a native timer an ended run armed (`AbortSignal.timeout`) still
+  fires, its continuation running into a later run (`no-coi-ended-run-native-timer-continuation`).

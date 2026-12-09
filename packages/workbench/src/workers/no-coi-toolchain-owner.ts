@@ -9,7 +9,7 @@ import { dispatchToPort, serveCrossRealmPreview } from '@riftydev/net';
 import { registerNetBuiltins } from '@riftydev/net/register-builtins';
 import {
   type SerializedRuntimeError,
-  awaitDrain,
+  drainProgramEntry,
   installEventLoopKeepalive,
   installFetchKeepalive,
   installHostAsyncKeepalive,
@@ -216,13 +216,11 @@ async function runInstalledBin(
   const invocation = openNoCoiInvocationScope();
   let exitCode = 0;
   try {
-    await runNodeEntry({
-      vfs: syncMirror(),
-      entryPath: input.binPath,
-      cwd: input.cwd,
-      bin: true,
-    });
-    await awaitDrain({ capMs: 600_000 });
+    // ADR-0594: the drain runs from launch; a stalled ES module entry ends at it.
+    await drainProgramEntry(
+      runNodeEntry({ vfs: syncMirror(), entryPath: input.binPath, cwd: input.cwd, bin: true }),
+      { capMs: 600_000 },
+    );
     // Natural exit (ADR-0445 rule 6): `'exit'` once, then `exitCode ?? 0`; it throws its signal.
     exitNodeProcessNaturally(riftyProcess);
   } catch (error) {

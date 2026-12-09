@@ -689,6 +689,24 @@
       "stdout": "NotImplementedError Not implemented: module.register\n",
       "stderr": "",
       "exitCode": 0
+    },
+    "tla-unsettled-entry": "node",
+    "tla-unsettled-dependency": "node",
+    "tla-unref-timer": "node",
+    "tla-abort-signal-timeout": "node",
+    "tla-exit-code-first": "node",
+    "tla-exit-listener": "node",
+    "tla-cjs-import-never-settles": "node",
+    "tla-unsettled-shell-line": "node",
+    "tla-timer": "node",
+    "tla-zlib": "node",
+    "tla-compression-stream": "node",
+    "tla-message-channel": "node",
+    "tla-fs-read-stream": "node",
+    "tla-before-exit": {
+      "stdout": "",
+      "stderr": "Warning: Detected unsettled top-level await at file://<root>/main.mjs:1\nlet r; process.on('beforeExit', () => { console.log('be'); r(); }); await new Promise((x) => { r = x; }); console.log('after');\n                                                                    ^\n\n\n\n",
+      "exitCode": 13
     }
   },
   "COI": {
@@ -1464,6 +1482,24 @@
       "stdout": "ctor NotImplementedError Not implemented: worker_threads.Worker.transferList.TransformStream (Node moves a web stream to the other thread; rifty does not carry it)\nparent NotImplementedError Not implemented: worker_threads.Worker.postMessage.transferList.ReadableStream (Node moves a web stream to the other thread; rifty does not carry it)\nparent got thread NotImplementedError Not implemented: worker_threads.parentPort.postMessage.transferList.WritableStream (Node moves a web stream to the other thread; rifty does not carry it)\nexit 0\n",
       "stderr": "",
       "exitCode": 0
+    },
+    "tla-unsettled-entry": "node",
+    "tla-unsettled-dependency": "node",
+    "tla-unref-timer": "node",
+    "tla-abort-signal-timeout": "node",
+    "tla-exit-code-first": "node",
+    "tla-exit-listener": "node",
+    "tla-cjs-import-never-settles": "node",
+    "tla-unsettled-shell-line": "node",
+    "tla-timer": "node",
+    "tla-zlib": "node",
+    "tla-compression-stream": "node",
+    "tla-message-channel": "node",
+    "tla-fs-read-stream": "node",
+    "tla-before-exit": {
+      "stdout": "",
+      "stderr": "Warning: Detected unsettled top-level await at file://<root>/main.mjs:1\nlet r; process.on('beforeExit', () => { console.log('be'); r(); }); await new Promise((x) => { r = x; }); console.log('after');\n                                                                    ^\n\n\n\n",
+      "exitCode": 13
     }
   },
   "isolate": {

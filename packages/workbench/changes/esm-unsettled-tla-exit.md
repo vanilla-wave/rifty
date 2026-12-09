@@ -1,0 +1,1 @@
+- `node <file>` (kernel Worker, no-COI child, toolchain bin, project command) drains alongside the entry's evaluation: an unsettled top-level await ends with Node's warning and 13 instead of running until stopped (ADR-0594).
