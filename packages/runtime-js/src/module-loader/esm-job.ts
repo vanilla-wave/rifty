@@ -26,7 +26,6 @@ import {
   rollbackAsyncGraph,
   rollbackJobs,
   settleJobFailure,
-  settlePreparationFailure,
   settlePreparationSuccess,
   syncTransformCeiling,
 } from './esm-job-state.ts';
@@ -68,8 +67,8 @@ async function prepareAsyncGraph(
       const prepared = prepareLocalAsync(job.resolved, deps);
       job.prepared = prepared instanceof Promise ? await prepared : prepared;
     } catch (error) {
-      // Graphs observing `job` wait on its `preparedPromise`; nobody else prepares it.
-      settlePreparationFailure(job, error);
+      // Dead, whoever observes it: its waiters fail, a later import prepares it again.
+      rollbackJobs([job], deps, error);
       throw error;
     }
     predeclareLinkedExports(job);
@@ -77,15 +76,26 @@ async function prepareAsyncGraph(
     job.phase = 'prepared';
     settlePreparationSuccess(job);
     // Every dependency job exists once `job` settles prepared: a closure walk woken by it finds them.
-    const childPreparations: Promise<void>[] = [];
+    const children: EsmJob[] = [];
+    const ownPreparations = new Map<EsmJob, Promise<void>>();
     for (const dependency of job.prepared.dependencies) {
       if (dependency.resolved.kind !== 'esm') continue;
       const child = joinDependencyJob(dependency.resolved, deps, graph).job;
-      if (graph.owned.has(child)) childPreparations.push(prepareAsyncGraph(child, deps, graph));
+      children.push(child);
+      if (graph.owned.has(child)) ownPreparations.set(child, prepareAsyncGraph(child, deps, graph));
     }
-    // Started together, failed in DFS order: the first failing dependency names the error.
-    for (const preparation of childPreparations) void preparation.catch(() => undefined);
-    for (const preparation of childPreparations) await preparation;
+    // Started together, failed in DFS order: the first failing dependency names the error,
+    // also one another graph prepares (its closure, waited for on failure only).
+    for (const preparation of ownPreparations.values()) void preparation.catch(() => undefined);
+    try {
+      for (const preparation of ownPreparations.values()) await preparation;
+    } catch (error) {
+      for (const child of children) {
+        await (ownPreparations.get(child) ??
+          awaitPreparedClosure(child, deps, graph, new Set([job])));
+      }
+      throw error;
+    }
   } finally {
     graph.visiting.delete(job);
   }
@@ -221,7 +231,7 @@ async function runAsyncGraph(root: EsmJob, deps: EsmLoaderDeps): Promise<void> {
       const source = typeof sourceOrPromise === 'string' ? sourceOrPromise : await sourceOrPromise;
       root.prepared = finishPreparation(root.resolved, deps, source, 'async');
     } catch (error) {
-      settlePreparationFailure(root, error);
+      rollbackJobs([root], deps, error);
       throw error;
     }
     predeclareLinkedExports(root);

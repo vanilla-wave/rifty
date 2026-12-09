@@ -210,7 +210,8 @@ export function evaluateSyncJob(
         if (!child) throw new Error(`Linked ESM job disappeared: ${dependency.resolved.id}`);
         if (stack.has(child)) {
           lowerCycleIndex(dfs, job, dfs.index.get(child));
-        } else if (child.phase === 'loaded' && !child.cycleRoot) {
+        } else if (child.phase === 'loaded' && !child.cycleRoot && !dfs.low.has(child)) {
+          // Open in another, enclosing DFS (an import's body requiring it), not this one.
           throw requireCycleError(child.resolved.id);
         } else if (child.phase === 'loaded' && child.cycleRoot?.phase === 'errored') {
           throw child.cycleRoot.error;

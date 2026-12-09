@@ -224,4 +224,61 @@ describe('ESM job concurrency', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(settled).toBe('pending');
   });
+  // A module whose own preparation fails is dead for every graph observing it: their imports
+  // reject with its error (they waited forever), and a later import prepares it again
+  // (ADR-0348 D1), also where the graph that started it was already rolled back.
+  it.each([
+    { bad: 2, rb: 0, s: 5 },
+    { bad: 1, rb: 0, s: 3 },
+    { bad: 3, rb: 1, s: 8 },
+  ])(
+    'retries a module that failed under a rolled-back graph (delays $bad/$rb/$s)',
+    async (delay) => {
+      const vfs = new MemoryFsSync();
+      vfs.loadFixture({
+        '/work/package.json': '{"type":"module"}',
+        '/work/ra.ts': "import './bad.ts'; import './s.ts';",
+        '/work/bad.ts': 'export const = 1;',
+        '/work/rb.ts': "import { s } from './s.ts'; export const rb = 'rb' + s;",
+        '/work/s.ts': "import { x } from './x.ts'; export const s = 's' + x;",
+        '/work/x.ts': 'export const = 2;',
+      });
+      const loader = createModuleLoader(vfs, {
+        cwd: '/work',
+        transformSource: staggered({
+          '/work/bad.ts': delay.bad,
+          '/work/rb.ts': delay.rb,
+          '/work/s.ts': delay.s,
+        }),
+      });
+      const code = (promise: Promise<unknown>) =>
+        promise.then(
+          () => 'ok',
+          (error: { code?: string }) => error.code,
+        );
+      const first = await Promise.all([
+        code(loader.import('./ra.ts', '/work/e.mjs')),
+        code(loader.import('./rb.ts', '/work/e.mjs')),
+      ]);
+      expect(first).toEqual(['SYNTAX_ERROR', 'SYNTAX_ERROR']);
+      vfs.writeFileSync('/work/x.ts', new TextEncoder().encode("export const x = 'x';"));
+      expect((await loader.import('./rb.ts', '/work/e.mjs')).rb).toBe('rbsx');
+      expect((await loader.import('./x.ts', '/work/e.mjs')).x).toBe('x');
+    },
+  );
+  it('fails a graph observing a root whose own preparation fails', async () => {
+    const loader = loaderWith(
+      { '/work/r.ts': 'export const = 1;', '/work/q.ts': "import './r.ts';" },
+      staggered({ '/work/r.ts': 5 }),
+    );
+    const code = (promise: Promise<unknown>) =>
+      promise.then(
+        () => 'ok',
+        (error: { code?: string }) => error.code,
+      );
+    const r = code(loader.import('./r.ts', '/work/e.mjs'));
+    await ticks(1);
+    const q = code(loader.import('./q.ts', '/work/e.mjs'));
+    expect([await r, await q]).toEqual(['SYNTAX_ERROR', 'SYNTAX_ERROR']);
+  });
 });

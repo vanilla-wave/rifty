@@ -56,6 +56,12 @@ Residuals:
    Node in call order, rifty the root's first (a member settles a tick
    after its root). Rifty resumes each importer on a promise reaction in the
    order it reached the module (PR esm-tla-cycle-and-exit review, 2026-12-09).
+7. A module's own unresolvable import wins over an earlier, deeper failure:
+   rifty resolves every specifier of a module in its own preparation.
+   `R → m`; `m → a → a1 → missing-x`, `m → missing-y` → Node `missing-x`,
+   rifty `missing-y` (`a1` a syntax error: Node `SyntaxError`, rifty
+   `missing-y`; main alike). Failures in dependencies themselves come in DFS
+   order (parity `modules/esm-preparation-errors`).
 
 Namespace reflection over TDZ bindings (`Object.keys(ns)`) is owned by
 `runtime-js/cjs-esm-static-named-exports`. Compat `modules.md` "ESM cycles"
@@ -66,4 +72,4 @@ root's error shared by every member, `[[CycleRoot]]`) is delivered: parity
 ## Question
 
 Which link-error texts are in scope? Settled at PICKUP with Node RED parity
-for residual 2; 3–6 need a recorded decision before any parity claim.
+for residual 2; 3–7 need a recorded decision before any parity claim.

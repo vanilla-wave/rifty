@@ -75,6 +75,15 @@ const c: ParityCase = {
         try { require('./b.mjs'); __log.push('a:ok'); } catch (e) { __log.push('a:' + e.code); }
         await null;`,
       'k11/b.mjs': "import './a.mjs'; export const b = 1;",
+      // k12: require() of a synchronous graph whose cycle a sibling reaches while it is open.
+      'k12/a.mjs':
+        "import './b.mjs'; import { vd } from './d.mjs'; __log.push('a:' + vd); export const va = 'A';",
+      'k12/b.mjs': "import './a.mjs'; __log.push('b'); export const vb = 'B';",
+      'k12/d.mjs': "import { vb } from './b.mjs'; __log.push('d'); export const vd = 'D' + vb;",
+      'k12/p.mjs': "import './q.mjs'; import './s.mjs'; __log.push('p');",
+      'k12/q.mjs': "import './r.mjs'; __log.push('q');",
+      'k12/r.mjs': "import './p.mjs'; __log.push('r'); export const vr = 1;",
+      'k12/s.mjs': "import { vr } from './r.mjs'; __log.push('s' + vr);",
     },
   },
   code: `
@@ -135,6 +144,12 @@ const c: ParityCase = {
     globalThis.__log = [];
     await import('./k11/a.mjs');
     out.push('k11 ' + __log.join(','));
+    for (const entry of ['a', 'p']) {
+      globalThis.__log = [];
+      let got;
+      try { got = 'ok:' + Object.keys(require('./k12/' + entry + '.mjs')).join('+'); } catch (e) { got = e.code; }
+      out.push('k12 ' + entry + ' ' + got + ' ' + __log.join(','));
+    }
     console.log(out.join('\\n'));
   `,
   expected: [
@@ -149,6 +164,8 @@ const c: ParityCase = {
     'k9 a-fail,a-fail,a-fail same=true ran=',
     'k10 a:ERR_REQUIRE_CYCLE_MODULE,ERR_REQUIRE_CYCLE_MODULE',
     'k11 a:ERR_REQUIRE_ASYNC_MODULE',
+    'k12 a ok:va b,d,a:DB',
+    'k12 p ok: r,q,s1,p',
     '',
   ].join('\n'),
 };
