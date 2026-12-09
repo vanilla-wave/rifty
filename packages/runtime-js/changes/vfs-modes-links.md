@@ -18,3 +18,4 @@
 - `promises.utimes` with a trailing slash follows the link and must be a directory, as the sync and callback forms (was: the slash dropped).
 - `mkdir(p, {recursive: true}, cb)` and `promises.mkdir` are Node's `MKDirpAsync`: the error names the step's path, and a dangling link where a directory goes is `ENOTDIR` (`mkdir -p link/x`: `ENOTDIR`, path `link`; the sync form keeps `ENOENT` on the whole path, as Node).
 - `rm` and `promises.rm` are Node's async path, not the sync one: `validateRmOptions` `lstat`s even with `force` + `recursive` (`rm("file-link/", {recursive, force})` `ENOTDIR`, a loop `ELOOP`; was: removed / `Unknown error`), then its JS `rimraf` (`rm -rf "dir-link/"` succeeds, removing nothing, as Node).
+- `node:path` `dirname`/`basename`/`extname`/`parse`/`format` are Node's posix string cuts, nothing normalized (was: `path.dirname(".")` `"/"`, `path.dirname("a/b/..")` `"."`, `path.extname("..")` `"."`, `path.format({dir: "x/", base: "a"})` `"x/a"`).
