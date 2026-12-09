@@ -51,7 +51,7 @@ test('every instant preset identifies cold preparation and reaches its real Vite
       ).toHaveCount(0);
       await expect(page.locator('.rf-toast[data-tone="error"]')).toHaveCount(0);
 
-      const viteVersion = preset.id === 'vite8' ? '8.0.16' : '7.3.6';
+      const viteVersion = preset.id === 'vite8' ? '8.4.1' : '7.3.6';
       const terminal = await terminalBuffer(page);
       expect(terminal).toMatch(new RegExp(`VITE v${viteVersion}\\s+ready`, 'u'));
       expect(terminal).not.toContain('npm: +');

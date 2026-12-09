@@ -1,3 +1,4 @@
+import { isNodeBuiltinSpecifier } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { basename, dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
 import { ensureRuntimeJsBuiltinsRegistered, isBuiltinSpecifier } from '../builtins/index.ts';
@@ -136,8 +137,10 @@ export function createResolver(vfs: FsSync, resolverOpts: ResolverOptions = {}):
 
       ensureRuntimeJsBuiltinsRegistered();
       if (specifier.startsWith('node:') || isBuiltinSpecifier(specifier)) {
-        const name = specifier.startsWith('node:') ? specifier.slice(5) : specifier;
-        if (!isBuiltinSpecifier(name)) {
+        const prefixed = specifier.startsWith('node:');
+        const name = prefixed ? specifier.slice(5) : specifier;
+        // `node:` names Node's builtins only, never an embedder's own module (`rifty:host`).
+        if (!(prefixed ? isNodeBuiltinSpecifier(specifier) : isBuiltinSpecifier(name))) {
           throw new ModuleLoadError(
             'MODULE_NOT_FOUND',
             specifier,

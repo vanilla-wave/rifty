@@ -1457,6 +1457,13 @@ function projectDefinitionMismatch(id: string): ProjectDefinitionMismatchError {
   return new ProjectDefinitionMismatchError(id);
 }
 
+/** Save of a Scratch whose Starter moved: the target id names no saved project yet (ADR-0592). */
+function scratchSaveMismatch(id: string): ProjectDefinitionMismatchError {
+  const error = new ProjectDefinitionMismatchError(id);
+  error.message = `ProjectDefinitionMismatchError: this scratch cannot be saved as project ${JSON.stringify(id)}: the starter it was created from has changed since (e.g. a new default Vite version). The scratch and its edits stay as they are and keep working; resetting it to the starter discards them.`;
+  return error;
+}
+
 /** One owner FIFO owns catalog, materialization, adoption, and live-session admission. */
 export async function createPlaygroundProjectAuthority(
   options: PlaygroundProjectAuthorityOptions,
@@ -1941,7 +1948,7 @@ export async function createPlaygroundProjectAuthority(
         if (stored.scratch === null) throw new TypeError('Scratch is absent');
         const definition = inspectDefinition(input.definition);
         if (definition.id !== id) throw projectDefinitionMismatch(id);
-        if (!baselineMatches(stored.scratch, definition)) throw projectDefinitionMismatch(id);
+        if (!baselineMatches(stored.scratch, definition)) throw scratchSaveMismatch(id);
         const editedAt = now();
         const nextProject: StoredProject = Object.freeze({
           id,

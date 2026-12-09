@@ -18,12 +18,14 @@ interface Functions {
   now(): number;
   random(n: unknown): Uint8Array;
   exhausted(): void;
+  call(index: unknown, bytes: unknown): number;
 }
 interface Export {
   createHostBridge(hooks: {
     write(fd: 1 | 2, bytes: Uint8Array): void;
     fire(id: number): unknown;
     exhausted?(): void;
+    call?(index: number, bytes: Uint8Array): number;
   }): {
     functions: Functions;
     timeOrigin: number;
@@ -78,6 +80,8 @@ const VALID: Readonly<Record<string, (v: unknown) => boolean>> = {
   'timerClear(id)': (v) =>
     Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 2 ** 31 - 1,
   'random(n)': (v) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 65536,
+  'call(index)': (v) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 2 ** 31 - 1,
+  'call(bytes)': (v) => v instanceof Uint8Array,
 };
 
 /** Live host timers of this process. */
@@ -96,9 +100,11 @@ describe('createHostBridge argument validation (ADR-0558 §3)', () => {
         write: (fd, bytes) => written.push([fd, bytes]),
         fire: () => {},
         exhausted: () => void exhausted++,
+        call: () => 1,
       });
       // Nothing guest-callable beyond the contract.
       expect(Object.keys(functions).sort()).toEqual([
+        'call',
         'exhausted',
         'now',
         'random',
@@ -114,6 +120,8 @@ describe('createHostBridge argument validation (ADR-0558 §3)', () => {
         ['timerStart(repeat)', (g) => functions.timerStart(8, 0, g)],
         ['timerClear(id)', (g) => functions.timerClear(g)],
         ['random(n)', (g) => functions.random(g)],
+        ['call(index)', (g) => functions.call(g, Uint8Array.of(0))],
+        ['call(bytes)', (g) => functions.call(0, g)],
       ];
       const bad: string[] = [];
       for (const g of GARBAGE) {

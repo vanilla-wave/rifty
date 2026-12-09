@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
-import { serializePackageJson } from '@riftydev/npm-client';
 import { createMemoryFs } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { toPlaygroundProjectPlan } from '../../apps/playground/src/adapters/playground-project-plan.ts';
@@ -21,9 +20,6 @@ const URL_CONTEXT = Object.freeze({
   apiBaseUrl: 'https://playground.test/npm-registry/',
   clientUrl: 'https://playground.test/',
 });
-const PROVEN_VITE8_WASI_RUNTIME_OVERRIDE = {
-  '@napi-rs/wasm-runtime': 'npm:@napi-rs/wasm-runtime@1.1.6',
-} as const;
 const decoder = new TextDecoder();
 
 function artifactPath(url: string): string {
@@ -81,31 +77,9 @@ describe('Vite snapshot final-manifest policy', () => {
     );
 
     if (spec.id !== 'vite8') return;
-    expect(JSON.parse(workbenchPackageJson)).toMatchObject({
-      dependencies: { vite: '8.0.16' },
-      overrides: PROVEN_VITE8_WASI_RUNTIME_OVERRIDE,
-    });
-
-    const rawPackageJson = plan.files['/package.json'];
-    if (rawPackageJson === undefined) throw new Error('Vite 8 plan package.json missing');
-    const explicitManifest = JSON.parse(
-      typeof rawPackageJson === 'string' ? rawPackageJson : decoder.decode(rawPackageJson),
-    ) as Record<string, unknown>;
-    explicitManifest.overrides = PROVEN_VITE8_WASI_RUNTIME_OVERRIDE;
-    const explicitDefinition = definePlaygroundProject(
-      {
-        ...plan,
-        files: {
-          ...plan.files,
-          '/package.json': serializePackageJson(explicitManifest),
-        },
-      },
-      URL_CONTEXT,
-    );
-    const explicit = inspectPlaygroundProjectDefinition(explicitDefinition, URL_CONTEXT);
-    expect(explicit.identity).toBe(inspected.identity);
-    expect(decoder.decode(explicit.files['/package.json'] as Uint8Array)).toBe(
-      workbenchPackageJson,
-    );
+    // The default 8.4.1 carries no runtime override (ADR-0336: it is exact 8.0.16's).
+    const manifest = JSON.parse(workbenchPackageJson) as Record<string, unknown>;
+    expect(manifest.dependencies).toEqual({ vite: '8.4.1' });
+    expect(manifest.overrides).toBeUndefined();
   });
 });

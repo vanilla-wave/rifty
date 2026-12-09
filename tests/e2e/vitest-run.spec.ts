@@ -16,7 +16,7 @@ const MANIFEST = {
   type: 'module',
   scripts: { test: 'vitest run' },
   devDependencies: { vitest: '4.1.11' },
-  overrides: { vite: '8.0.16' },
+  overrides: { vite: '8.4.1' },
 };
 
 const CONFIG = [
@@ -181,7 +181,7 @@ const RUNS = [
   { line: 'vitest run --pool=threads --reporter=verbose', verbose: true },
 ] as const;
 
-test.describe('vitest 4.1.11 on vite 8.0.16 in the browser shell', () => {
+test.describe('vitest 4.1.11 on vite 8.4.1 in the browser shell', () => {
   test('npm install + vitest run report Node results and exit codes on both pools', async ({
     page,
     browserName,
@@ -191,13 +191,13 @@ test.describe('vitest 4.1.11 on vite 8.0.16 in the browser shell', () => {
 
     await bootScenario(page, MANIFEST, 'e2e-vitest-4.1.11');
     const installed = await install(page);
-    expect(installed).toContain('lightningcss-wasm@1.32.0');
+    expect(installed).toContain('lightningcss-wasm@1.33.0');
     expect(installed).toContain('substituted from shadow registry');
     expect(await exitOf(page, TREE_PROBE, 60_000)).toBe(0);
     const buffer = await terminalBuffer(page);
     const tree = buffer.slice(buffer.lastIndexOf('VITE-DIRS='));
-    expect(tree).toContain('VITE-DIRS=["node_modules/vite@8.0.16"]');
-    expect(tree).toContain('LOCK-VITE=["node_modules/vite@8.0.16"]');
+    expect(tree).toContain('VITE-DIRS=["node_modules/vite@8.4.1"]');
+    expect(tree).toContain('LOCK-VITE=["node_modules/vite@8.4.1"]');
     expect(tree).toContain('VITEST=4.1.11');
     expect(tree).toContain('WASM32=true');
 

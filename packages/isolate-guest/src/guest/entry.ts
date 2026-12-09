@@ -42,6 +42,8 @@ import {
   installWebAssemblyHold,
   invalidArgTypeMessage,
   isNodeProcessExiting,
+  maskSource,
+  proxyIdentity,
   readNodeProcessTerminal,
   setDefaultProcessOutputSink,
   setFileBackedBlobScope,
@@ -62,6 +64,8 @@ import { type PortGlobals, createChildProcess, createWorkerThreads } from './cei
 import type { Base } from './egress-gaps.ts';
 import { createHttp } from './egress-http.ts';
 import { createNet } from './egress-net.ts';
+import { bridge } from './host-bridge.ts';
+import { installHostModule, settleHostCall } from './host-module.ts';
 import { bindNotImplemented } from './loud.ts';
 import { createBlobClasses } from './node-blob/bindings.ts';
 // Evaluated before every runtime module: the build injects it first (scripts/build-runtime.mjs).
@@ -310,6 +314,18 @@ function writeDiagnostic(error: unknown): void {
 let phase: 'running' | 'natural' | 'ended' = 'running';
 /** No rejection was delivered since the last `status` call at a natural exit. */
 let quiet = false;
+/** A natural end's `'exit'` listeners returned: no host call starts any more (ADR-0591 §9). */
+let callsClosed = false;
+
+/**
+ * The run still starts host calls: before its first `exit()` or fatal, or in a natural end's
+ * `'exit'` listeners (Node runs I/O started there; it never completes).
+ */
+function callsOpen(): boolean {
+  if (callsClosed) return false;
+  if (phase === 'natural') return readNodeProcessTerminal(riftyProcess) === null;
+  return phase === 'running' && !isNodeProcessExiting(riftyProcess);
+}
 
 /** Whether the runtime took an uncaught error; its own throw there is no claim: the run still fails. */
 function claimedUncaught(error: unknown): boolean {
@@ -372,7 +388,11 @@ function runToExit(
             // Node's natural exit: `'exit'` behind `_exiting`; the status is read
             // later (`status`), by the runtime's own terminate, never `exit()`.
             phase = 'natural';
-            beginNodeProcessNaturalExit(riftyProcess);
+            try {
+              beginNodeProcessNaturalExit(riftyProcess);
+            } finally {
+              callsClosed = true;
+            }
             resolve(NATURAL_EXIT);
           } catch (caught) {
             // Node: an uncaught exception; a handled one ends the process with no drain.
@@ -468,6 +488,8 @@ function setUp(): void {
   installRealmStackHook();
   installProcessGlobals();
   installTimerGlobals();
+  installProxyIdentity();
+  installHostModule(bridge.functions ?? [], callsOpen);
   (globalThis as { Buffer?: unknown }).Buffer = Buffer;
   // Node writes nothing after exit(); work this realm already queued still runs
   // (backlog runtime-js/node-eval-work-queued-at-exit-runs), its output is dropped.
@@ -545,6 +567,19 @@ function setUp(): void {
 }
 
 /**
+ * rifty's record of the Proxies this realm makes (`proxyIdentity`), in every run: the host-value codec
+ * tells a guest's Proxy by it before any trap runs (ADR-0591 §5). `Proxy` and `Proxy.revocable` are
+ * wrappers from here on, their source text the natives' (`installToStringMask`).
+ */
+function installProxyIdentity(): void {
+  const NativeProxy = Proxy;
+  const nativeRevocable = Proxy.revocable;
+  proxyIdentity();
+  maskSource(globalThis.Proxy, NativeProxy);
+  maskSource(NativeProxy.revocable, nativeRevocable);
+}
+
+/**
  * Node's `Blob`/`File` (ADR-0578): loaded with the runtime (their Node sources need its inspect,
  * timers and codec), globals before guest code; `buffer.Blob`/`buffer.File`, which `buffer.ts`
  * read at load (`undefined` here), bound to the same classes.
@@ -601,6 +636,10 @@ const deliveries = {
       return;
     quiet = false;
     unhandledRejection(reason);
+  },
+  // A result reaches a running process only: past it Node's request never completes.
+  settle: (id: number, ok: boolean, value: unknown): void => {
+    if (phase === 'running') settleHostCall(id, ok, value);
   },
 };
 
@@ -663,6 +702,7 @@ Object.defineProperty(globalThis, '__riftyGuest', {
     restoreLayered,
     fire: deliveries.fire,
     rejection: deliveries.rejection,
+    settle: deliveries.settle,
   }),
   configurable: true,
 });
