@@ -413,6 +413,42 @@ console.log(code('node:rifty:host') === code('node:nope'));`,
     expect(calls).toEqual([]);
   });
 
+  it('a file run reaches the module by every ES module form; given none, not found', async () => {
+    const { functions, calls } = recorded({ echo: (v) => v });
+    const sb = await createSandbox();
+    try {
+      const files: Record<string, string> = {
+        'default.mjs': `import host from 'rifty:host'; console.log(await host.echo('default'));`,
+        'named.mjs': `import { echo } from 'rifty:host'; console.log(await echo('named'));`,
+        'ns.mjs': `import * as ns from 'rifty:host'; const d = await import('rifty:host'); console.log(Object.keys(ns).join(), ns.default === d.default, ns.echo === ns.default.echo, await d.echo('dynamic'));`,
+        'missing.mjs': `import { nope } from 'rifty:host'; console.log(nope);`,
+        'prefixed.mjs': `try { await import('node:rifty:host'); } catch (e) { console.log(e.code); }`,
+      };
+      for (const [name, source] of Object.entries(files))
+        await sb.writeFile(`/workspace/${name}`, source);
+      const out: string[] = [];
+      for (const name of Object.keys(files)) {
+        const r = await sb.exec(name, { hostFunctions: functions } as never);
+        out.push(
+          `${r.exitCode} ${r.stdout.trim()}${/SyntaxError: [^\n]*'nope'/.test(r.stderr) ? ' SyntaxError' : ''}`,
+        );
+      }
+      const none = await sb.exec('default.mjs');
+      out.push(`${none.exitCode} ${/MODULE_NOT_FOUND/.test(none.stderr)}`);
+      expect(out).toEqual([
+        '0 default',
+        '0 named',
+        '0 default,echo true true dynamic',
+        '1  SyntaxError',
+        '0 MODULE_NOT_FOUND',
+        '1 true',
+      ]);
+      expect(calls.map((c) => c.value)).toEqual(['default', 'named', 'dynamic']);
+    } finally {
+      await sb.destroy();
+    }
+  });
+
   it('a run given no functions: the module is not there, as in Node', async () => {
     const r = await runCode(`try { require('rifty:host'); } catch (e) { console.log(e.code); }`);
     expect(r.stdout).toBe('MODULE_NOT_FOUND\n');

@@ -38,8 +38,8 @@ none is the user's words.
    says `ERR_UNKNOWN_BUILTIN_MODULE` (an existing gap, not this module's). A run given no functions has
    no such module (`MODULE_NOT_FOUND`, as Node). The module resolves as a builtin (`kind: 'builtin'`,
    id `node:rifty:host`): an ES module loader's `import host from 'rifty:host'`, `import { name }`
-   and `import()` reach it by the same path, unchanged (PR #664; until then the host has no ES module
-   loader at all — compat «ES module»).
+   and `import()` reach it by the same path, unchanged (PR #664; a file run's ES modules since
+   2026-12-07, `runCode` has no `import()` — compat).
    Another name, `constructor`/`__proto__` included, is `undefined`: calling it is V8's
    `TypeError … is not a function`, nothing is called. No global: a module touches no guest
    name and no parity row of `globalThis`.

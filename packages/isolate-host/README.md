@@ -182,8 +182,9 @@ host.quarterSales({ quarter: 'Q1' }).then((q1) => { /* … */ }); // settles as 
 - `hostFunctions` of `runCode` and `exec`: an object of functions; anything else rejects
   `ERR_INVALID_ARG_TYPE` before guest code runs. `require('rifty:host')` is a frozen object with
   exactly those names (no prototype); a run given none has no such module (`MODULE_NOT_FOUND`).
-  Not a Node builtin: not in `builtinModules`, `isBuiltin` false. `import` forms reach it the same
-  way once the host has ES modules (PR #664; today none: compat).
+  Not a Node builtin: not in `builtinModules`, `isBuiltin` false. In a file run the `import` forms
+  reach it too (`import host from 'rifty:host'`, `import { name }`, `import()`); `runCode` has no
+  `import()` (compat).
 - One value each way, `fn(value, { signal })`; several ride one object. What crosses, exactly:
   `undefined`, `null`, booleans, numbers (`-0`, `NaN`), strings (lone surrogates too), `Uint8Array`
   (a `Buffer` arrives as a plain `Uint8Array` of its own bytes), dense arrays and plain objects of

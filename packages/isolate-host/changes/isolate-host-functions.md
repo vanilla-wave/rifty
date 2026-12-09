@@ -2,3 +2,4 @@
 - `scripts/measure-template.mjs --host-call`; concurrent rows count the workers seen.
 - Trust model §Isolate host names host functions; README and compat name a value's decoded cost in your process (memory, event loop).
 - The packed package loads again: the consumer side takes the host-value codec from `dist/codec.js`, not `@riftydev/isolate-guest` (not a dependency of the packed host).
+- In a file run the ES module forms reach `rifty:host` (`import host from`, `import { name }`, `import * as`, `import()`).
