@@ -11,6 +11,7 @@
 
 import type { Program } from 'acorn';
 import { parse as acornParse } from 'acorn';
+import { uniqueHelperName as freeHelperName } from './cjs-source-rewrite.ts';
 import { ModuleLoadError } from './errors.ts';
 import {
   type EsmAstEdit as Edit,
@@ -64,14 +65,9 @@ export interface TransformResult {
 }
 
 function uniqueHelperName(source: string, used: Set<string>, base: string): string {
-  let candidate = base;
-  let suffix = 0;
-  while (used.has(candidate) || source.includes(candidate)) {
-    suffix++;
-    candidate = `${base}${suffix}`;
-  }
-  used.add(candidate);
-  return candidate;
+  const name = freeHelperName(source, base, used);
+  used.add(name);
+  return name;
 }
 
 function createHelperNames(source: string): TransformHelperNames {

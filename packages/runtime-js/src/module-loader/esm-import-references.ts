@@ -256,6 +256,7 @@ function rewriteWrite(ctx: Ctx, node: AnyNode, target: Identifier, binding: Impo
     const assignment = node as unknown as AssignmentExpression;
     if (assignment.operator === '=') {
       emit(ctx, target.start, target.end, constTarget);
+      keepName(ctx, assignment.right as unknown as AnyNode, target.name);
       return;
     }
     if (
@@ -267,6 +268,7 @@ function rewriteWrite(ctx: Ctx, node: AnyNode, target: Identifier, binding: Impo
       emit(ctx, target.start, target.end, box);
       const at = operatorEnd(ctx.source, target.end, assignment.operator);
       emit(ctx, at, at, ` ${constTarget} =`);
+      keepName(ctx, assignment.right as unknown as AnyNode, target.name);
       return;
     }
   } else if (node.type !== 'UpdateExpression') {
@@ -277,6 +279,20 @@ function rewriteWrite(ctx: Ctx, node: AnyNode, target: Identifier, binding: Impo
   emit(ctx, node.start, node.start, `(${constTarget} = `);
   emit(ctx, target.start, target.end, box);
   emit(ctx, node.end, node.end, ')');
+}
+
+/**
+ * NamedEvaluation: an anonymous function or class written to `name` is named `name` before the
+ * write throws (a class's static code sees it); a computed key names it the same way.
+ */
+function keepName(ctx: Ctx, value: AnyNode, name: string): void {
+  const anonymous =
+    value.type === 'ArrowFunctionExpression' ||
+    ((value.type === 'FunctionExpression' || value.type === 'ClassExpression') && !value.id);
+  if (!anonymous) return;
+  const key = `[${JSON.stringify(name)}]`;
+  emit(ctx, value.start, value.start, `({ ${key}: `);
+  emit(ctx, value.end, value.end, ` })${key}`);
 }
 
 // --- walk -----------------------------------------------------------------------------------
@@ -582,6 +598,8 @@ function walkTarget(target: Pattern, write: AnyNode, ctx: Ctx): void {
       return;
     case 'AssignmentPattern':
       walkTarget(target.left, write, ctx);
+      if (target.left.type === 'Identifier' && importAt(ctx, target.left.name))
+        keepName(ctx, target.right as unknown as AnyNode, target.left.name);
       walk(target.right, ctx);
       return;
     default:
