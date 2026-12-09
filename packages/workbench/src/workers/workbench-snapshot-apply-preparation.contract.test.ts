@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { type Lockfile, extractTarGz, serializePackageJson } from '@riftydev/npm-client';
+import { extractTarGz, serializePackageJson } from '@riftydev/npm-client';
 import {
   finalizeToolchainInstallFiles,
   preparePackageEntryRuntime,
@@ -234,36 +234,52 @@ const originalEmnapiCore = {
   integrity:
     'sha512-yq6OkJ4p82CAfPl0u9mQebQHKPJkY7WrIuk205cTYnYe+k2Z8YBh11FrbRG/H6ihirqcacOgl2BIO8oyMQLeXw==',
 } as const;
+// The real closure of Vite 8.0.16's rolldown WASI binding (npm pins, upstream tarball bytes). The
+// Vite 8 snapshot carried it until the default moved to 8.4.1 (ADR-0592), whose binding bundles it.
+const realEmnapiClosure = [
+  {
+    name: '@emnapi/core',
+    tarball: 'emnapi-core-1.10.0.tgz',
+    pin: {
+      ...originalEmnapiCore,
+      dependencies: { tslib: '^2.4.0', '@emnapi/wasi-threads': '1.2.1' },
+    },
+  },
+  {
+    name: '@emnapi/wasi-threads',
+    tarball: 'emnapi-wasi-threads-1.2.1.tgz',
+    pin: {
+      version: '1.2.1',
+      dependencies: { tslib: '^2.4.0' },
+      resolved: 'https://registry.npmjs.org/@emnapi/wasi-threads/-/wasi-threads-1.2.1.tgz',
+      integrity:
+        'sha512-uTII7OYF+/Mes/MrcIOYp5yOtSMLBWSIoLPpcgwipoiKbli6k322tcoFsxoIIxPDqW01SQGAgko4EzZi2BNv2w==',
+    },
+  },
+  {
+    name: 'tslib',
+    tarball: 'tslib-2.8.1.tgz',
+    pin: {
+      version: '2.8.1',
+      dependencies: {},
+      resolved: 'https://registry.npmjs.org/tslib/-/tslib-2.8.1.tgz',
+      integrity:
+        'sha512-oJFu94HQb+KVduSUQL7wnpmqnfmLsOA/nAh6b6EH0wCEoK0/mPeXU6c3wKDV83MkOuHPRHtSXKKU99IBazS/2w==',
+    },
+  },
+] as const;
 
 async function realEmnapiFixture(): Promise<SavedSnapshotFixture> {
-  const baked = parseDepSnapshot(
-    gunzipSync(
-      await readFile(
-        new URL(
-          '../../../../apps/playground/public/snapshots/vite8-node-modules.json.gz',
-          import.meta.url,
-        ),
-      ),
-    ).toString(),
-  );
-  const original = JSON.parse(baked.lockfile) as Lockfile;
-  expect(original.packages['node_modules/@emnapi/core']).toMatchObject(originalEmnapiCore);
-  const tarball = await readFile(
-    new URL('./test-fixtures/emnapi-core-1.10.0.tgz', import.meta.url),
-  );
-  expect(`sha512-${createHash('sha512').update(tarball).digest('base64')}`).toBe(
-    originalEmnapiCore.integrity,
-  );
-  const upstream = await extractTarGz(tarball);
+  const members = new Map<string, Record<string, Uint8Array>>();
+  for (const { name, tarball, pin } of realEmnapiClosure) {
+    const bytes = await readFile(new URL(`./test-fixtures/${tarball}`, import.meta.url));
+    expect(`sha512-${createHash('sha512').update(bytes).digest('base64')}`).toBe(pin.integrity);
+    members.set(name, await extractTarGz(bytes));
+  }
   const dependencies = { '@emnapi/core': '1.10.0' };
   const manifest = { name: 'snapshot-emnapi', version: '1.0.0', dependencies };
-  const packageNames = ['@emnapi/core', '@emnapi/wasi-threads', 'tslib'];
   const packages = Object.fromEntries(
-    packageNames.map((name) => {
-      const pin = original.packages[`node_modules/${name}`];
-      if (pin === undefined) throw new Error(`Committed real emnapi closure lacks ${name}`);
-      return [`node_modules/${name}`, pin];
-    }),
+    realEmnapiClosure.map(({ name, pin }) => [`node_modules/${name}`, pin]),
   );
   // A retained nested copy uses the same real package/pin, not invented patch-anchor files.
   const nested = emnapiCopies[1];
@@ -282,26 +298,21 @@ async function realEmnapiFixture(): Promise<SavedSnapshotFixture> {
         packages: {
           '': manifest,
           ...packages,
-          [`node_modules/${nested}`]: original.packages['node_modules/@emnapi/core'],
+          [`node_modules/${nested}`]: packages['node_modules/@emnapi/core'],
         },
       }),
     ),
   );
-  for (const file of baked.nodeModules.files) {
-    if (!packageNames.some((name) => file.path.startsWith(`${name}/`))) continue;
-    const paths = [file.path];
-    let bytes = Buffer.from(file.content, 'base64');
-    if (file.path.startsWith('@emnapi/core/')) {
-      // Baked payloads are prepared; the negative fixture owns original npm bytes.
-      const member = upstream[file.path.slice('@emnapi/core/'.length)];
-      if (member === undefined) throw new Error(`Original emnapi tarball lacks ${file.path}`);
-      bytes = Buffer.from(member);
-      paths.push(`${nested}/${file.path.slice('@emnapi/core/'.length)}`);
-    }
-    for (const relative of paths) {
-      const path = `${root}/node_modules/${relative}`;
-      memory.fsSync.mkdirSync(path.slice(0, path.lastIndexOf('/')), { recursive: true });
-      memory.fsSync.writeFileSync(path, bytes);
+  // Original npm bytes: the negative fixture owns unprepared sources (baked payloads are prepared).
+  for (const [name, files] of members) {
+    for (const [relative, bytes] of Object.entries(files)) {
+      const paths = [`${name}/${relative}`];
+      if (name === '@emnapi/core') paths.push(`${nested}/${relative}`);
+      for (const member of paths) {
+        const path = `${root}/node_modules/${member}`;
+        memory.fsSync.mkdirSync(path.slice(0, path.lastIndexOf('/')), { recursive: true });
+        memory.fsSync.writeFileSync(path, bytes);
+      }
     }
   }
   return fixture(

@@ -31,7 +31,6 @@ import {
 } from '@riftydev/runtime-js/builtins/timers';
 import {
   beginNodeProcessNaturalExit,
-  declareNoEsmLoader,
   describeReceived,
   fatalReportText,
   fatalStatusAfterReport,
@@ -93,14 +92,6 @@ bindNotImplemented(NotImplementedError);
 bindEncodingRuntime({ inspect, invalidArgTypeMessage });
 // Node's URL and its error texts load before the runtime (ADR-0590); these they read at use.
 bindErrorsRuntime({ inspect, describeReceived });
-// No ES module loader here: every ES module load throws this gap, and `require` is Node's
-// with `--no-require-module` until one exists.
-const esmGap = (): NotImplementedError =>
-  new NotImplementedError(
-    'isolate-host.esm',
-    'the rifty isolate host has no ES module loader; use CommonJS require(), ADR-0568',
-  );
-declareNoEsmLoader(esmGap);
 
 const CWD = '/workspace';
 // The realm's FS exists from load, so a restore before `run` is the tree `run` sees (ADR-0567 §6).
@@ -365,50 +356,71 @@ function fatal(error: unknown): void {
 /**
  * One run of the runtime: `launch` starts the entry, then the drain and the
  * natural `exit()`, as `node` does. Resolves with the status, a primitive only.
+ * A file's drain runs from launch (`drainFromLaunch`): an ES module entry in top-level
+ * await is a pending handle of Node's loop, not a wall before it, so an `exit()` or a
+ * fatal while it waits ends the run; the natural exit still waits for the entry.
  */
-function runToExit(launch: () => Promise<void>): Promise<number | typeof NATURAL_EXIT> {
+function runToExit(
+  launch: () => Promise<void>,
+  drainFromLaunch = false,
+): Promise<number | typeof NATURAL_EXIT> {
   refuseIfBroken();
   started = true;
   // Resolved with a primitive only, so resolving it does no lookup the guest
   // can poison (the thenable check runs only for objects). The child judges
   // the number in its own realm (ADR-0557 §6).
   return new Promise<number | typeof NATURAL_EXIT>((resolve) => {
+    // The entry and the drain both end the run; the first one does.
+    let over = false;
     const finish = (caught: unknown): void => {
+      if (over) return;
+      over = true;
       if (phase === 'running') phase = 'ended';
       resolve(settle(caught));
     };
+    const drain = (entryPending: () => boolean): void =>
+      onSettled(
+        awaitDrain({ capMs: Number.POSITIVE_INFINITY, hasRef: entryPending }),
+        () => {
+          if (over) return;
+          over = true;
+          try {
+            // Node's natural exit: `'exit'` behind `_exiting`; the status is read
+            // later (`status`), by the runtime's own terminate, never `exit()`.
+            phase = 'natural';
+            try {
+              beginNodeProcessNaturalExit(riftyProcess);
+            } finally {
+              callsClosed = true;
+            }
+            resolve(NATURAL_EXIT);
+          } catch (caught) {
+            // Node: an uncaught exception; a handled one ends the process with no drain.
+            const signal = claimedUncaught(caught) ? endNaturally() : caught;
+            phase = 'ended';
+            resolve(settle(signal));
+          }
+        },
+        finish,
+      );
     try {
       setUp();
       const entry = launch();
       // Guest code has run from here: no `await`, which looks up the guest's
       // `constructor`/`then` (`onSettled`).
+      if (!drainFromLaunch) {
+        onSettled(entry, () => drain(() => false), finish);
+        return;
+      }
+      let entryPending = true;
       onSettled(
         entry,
-        () =>
-          onSettled(
-            awaitDrain({ capMs: Number.POSITIVE_INFINITY }),
-            () => {
-              try {
-                // Node's natural exit: `'exit'` behind `_exiting`; the status is read
-                // later (`status`), by the runtime's own terminate, never `exit()`.
-                phase = 'natural';
-                try {
-                  beginNodeProcessNaturalExit(riftyProcess);
-                } finally {
-                  callsClosed = true;
-                }
-                resolve(NATURAL_EXIT);
-              } catch (caught) {
-                // Node: an uncaught exception; a handled one ends the process with no drain.
-                const signal = claimedUncaught(caught) ? endNaturally() : caught;
-                phase = 'ended';
-                resolve(settle(signal));
-              }
-            },
-            finish,
-          ),
+        () => {
+          entryPending = false;
+        },
         finish,
       );
+      drain(() => entryPending);
     } catch (caught) {
       finish(caught);
     }
@@ -456,16 +468,13 @@ function run(source: string): Promise<number | typeof NATURAL_EXIT> {
   });
 }
 
-/**
- * `node <path> [args]` (ADR-0568): rifty's program entry over this realm's
- * FS. An ES module entry throws the declared gap (`declareNoEsmLoader`).
- */
+/** `node <path> [args]` (ADR-0568): rifty's program entry over this realm's FS, CommonJS or ES module. */
 function runFile(path: string, args: readonly string[]): Promise<number | typeof NATURAL_EXIT> {
   return runToExit(() => {
     const entryPath = resolvePosix(CWD, path);
     riftyProcess.argv = [riftyProcess.execPath, entryPath, ...args];
     return runNodeEntry({ vfs: syncMirror(), entryPath, cwd: CWD });
-  });
+  }, true);
 }
 
 /** POSIX `path.resolve(base, p)` for an absolute `base`. */

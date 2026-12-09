@@ -3,11 +3,11 @@ area: playground
 status: draft
 title: "Why rifty makes rolldown's WASI threads park more often than Node does (binding ≤ 1.3.3 park panic, #565)"
 created: 2026-12-06
-why: 7 CI jobs (2026-11-26..12-07, main twice, one merge-queue ejection of #601) hung `vite build` to the 300 s test budget where it passes in 27.6–42.1 s; a probe (2026-12-07) showed a wasm trap in a rolldown WASI thread that rifty turned into a hang (no Worker `'error'`) — the hang half is fixed; the trap is the binding's wasm parker panicking on any park (≤ 1.3.3; fixed at 1.3.4: containment runs it since 2026-12-09, the product default 8.0.16 still links it); open: why rifty reaches a park ~1 in 45 CI builds and Node 0 in ~3196
-user_story: As a developer building a Vite 8 project on rolldown's WASI binding ≤ 1.3.3 (the product default 8.0.16 included) in the Workbench, I want `vite build` to succeed as often as on Node, but rifty's threads park where Node's do not and the build fails
+why: 7 CI jobs (2026-11-26..12-07, main twice, one merge-queue ejection of #601) hung `vite build` to the 300 s test budget where it passes in 27.6–42.1 s; a probe (2026-12-07) showed a wasm trap in a rolldown WASI thread that rifty turned into a hang (no Worker `'error'`) — the hang half is fixed; the trap is the binding's wasm parker panicking on any park (≤ 1.3.3; fixed at 1.3.4: the product default 8.4.1 runs it since 2026-12-09, ADR-0592; two e2e rows still build 1.0.3); open: why rifty reaches a park ~1 in 45 CI builds and Node 0 in ~3196
+user_story: As a developer building a Vite 8 project on rolldown's WASI binding ≤ 1.3.3 (e.g. a project declaring Vite 8.0.16, the default until 2026-12-09) in the Workbench, I want `vite build` to succeed as often as on Node, but rifty's threads park where Node's do not and the build fails
 epic: ci-throughput-5x
 sources: [issue 565, CI jobs 139675035408 141246603543 141268850813 141613618291 142446833975 146193292355 146329038345, probe runs 47736570014 47741276485, Node oracle runs 47746266684 47749003063]
-code: [tests/browser-unit/vite-build-failure-containment.fault.spec.ts, tests/browser-unit/fixtures/hang-snapshot.ts, tests/registry-locks/bu-vite8/package-lock.json, tools/shadow-registry/src/runtime/project-defaults.ts]
+code: [tests/browser-unit/vite-build-failure-containment.fault.spec.ts, tests/browser-unit/fixtures/hang-snapshot.ts, tests/registry-locks/bu-vite8/package-lock.json]
 ---
 
 ## Context
@@ -110,9 +110,9 @@ Open, one line each:
 PR #671 (2026-12-08) left the gate on binding 1.0.3: on 1.3.4 a kernel worker outlived `vite build`
 (3 of 15 probes). Cause (2026-12-09): 1.3.4's `'exit'` listener `terminate()`s its threads and Chromium
 dropped their termination notices (ADR-0548 Correction 2026-12-09, which fixes it). Containment runs
-`bu-vite-8.4.1` since (closes #565). Left: Workbench lifecycle and the Vite-helper base-`./` row on
-`bu-vite8`, which proves the product default `DEFAULT_VITE8_VERSION` 8.0.16; next: the default (seed,
-baked vite8 snapshot).
+`bu-vite-8.4.1` since (closes #565); Workbench lifecycle since #688; the default `DEFAULT_VITE8_VERSION`
+moved to 8.4.1 with the Vite-helper row and the baked vite8 snapshot (ADR-0592). Still on binding 1.0.3
+in the gate: e2e `npm-lock-replay` #254 and `vitest-run` (other scenarios; move is a follow-up).
 
 ## The trap named (2026-12-07/08)
 
@@ -136,7 +136,7 @@ supported on this platform`, then `worker (tid = 45) sent an error! unreachable`
   `poll_oneoff` never called under either. Node with rifty's median put after each such call: 0 in 100;
   with the p99: 0 in 100; p99 + no-op yield: 0 in 100.
 - Open (the item stays for it): what makes rifty reach a park (about 1 in 45 CI builds; 0 in ~225 local
-  rifty builds) — a scheduling difference other WASI guests may meet. The gate still meets it (containment on 1.0.3).
+  rifty builds) — a scheduling difference other WASI guests may meet. The gate meets it only in the two e2e rows above; a user who pins a binding ≤ 1.3.3 does, and so does every Vite 8 playground project saved before 2026-12-09 (it keeps 8.0.16 until Reset).
 
 Upstream: fixed in binding 1.3.4; a draft for the older lines lives outside the repo, not posted.
 

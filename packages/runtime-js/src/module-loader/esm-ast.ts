@@ -77,6 +77,11 @@ interface Ctx {
    * already-replaced import declaration). Sorted by start.
    */
   readonly forbiddenSpans: Array<readonly [number, number]>;
+  /**
+   * Starts of expression statements in a statement list: a binding rewritten to `(ns().x)` there
+   * would continue a previous line that has no `;` (ASI), so it gets one.
+   */
+  readonly listStatementStarts: Set<number>;
 }
 
 function pushScope(ctx: Ctx): void {
@@ -174,6 +179,7 @@ function collectRewrites(
     helpers,
     scopes: [new Map()],
     forbiddenSpans,
+    listStatementStarts: new Set(),
   };
 
   // Pre-declare top-level names into module scope before walking, so forward
@@ -213,7 +219,18 @@ function walk(node: unknown, ctx: Ctx): void {
 
   switch (n.type) {
     case 'Program':
-      for (const child of (n as unknown as Program).body) walk(child, ctx);
+      walkList((n as unknown as { body: AnyNodeShape[] }).body, ctx);
+      return;
+
+    case 'SwitchCase': {
+      const sc = n as unknown as { test: AnyNodeShape | null; consequent: AnyNodeShape[] };
+      if (sc.test) walk(sc.test, ctx);
+      walkList(sc.consequent, ctx);
+      return;
+    }
+
+    case 'StaticBlock':
+      walkList((n as unknown as { body: AnyNodeShape[] }).body, ctx);
       return;
 
     case 'ImportDeclaration':
@@ -245,7 +262,8 @@ function walk(node: unknown, ctx: Ctx): void {
       const binding = ctx.imports.get(id.name);
       if (!binding) return;
       if (isShadowed(ctx, id.name)) return;
-      emitEdit(ctx, id.start, id.end, replacementFor(binding));
+      const asi = ctx.listStatementStarts.has(id.start) ? ';' : '';
+      emitEdit(ctx, id.start, id.end, asi + replacementFor(binding));
       return;
     }
 
@@ -442,8 +460,15 @@ function walkBlock(block: { body: AnyNodeShape[] }, ctx: Ctx): void {
       declareVarDecl(ctx, child as unknown as VariableDeclaration);
     }
   }
-  for (const child of block.body) walk(child, ctx);
+  walkList(block.body, ctx);
   popScope(ctx);
+}
+
+function walkList(body: AnyNodeShape[], ctx: Ctx): void {
+  for (const child of body) {
+    if (child.type === 'ExpressionStatement') ctx.listStatementStarts.add(child.start);
+    walk(child, ctx);
+  }
 }
 
 function walkFor(fs: ForStatement, ctx: Ctx): void {

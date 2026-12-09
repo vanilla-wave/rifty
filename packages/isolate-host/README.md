@@ -344,6 +344,14 @@ its own but its files were not kept. What survives a run:
 | `stateRefused` (`ERR_FS_SNAPSHOT_TOO_LARGE`: the run's files are over `maxFsBytes` (write fewer or smaller files, or raise `maxFsBytes` with `memoryLimitMb`); `ERR_ISOLATE_HOST_SANDBOX_CAPTURE`: the end state could not be captured — most often the files did not fit the run's isolate memory (same remedies), else the run hit the `import()` gap or broke its own capture (rewrite that code); another `ERR_FS_SNAPSHOT_*`: the consumer's codec refused the bytes; `ERR_ISOLATE_HOST_SANDBOX_RESTORE`: the files did not fit the run's isolate or its worker, no guest code ran, `exitCode: null`; an isolate too small for the runtime itself is `termination: 'memory'`, as for `runCode`) | as before the run |
 
 Each run is a fresh isolate, like a new `node` process: only files carry over.
+
+The file runs as `node <path>` of Node v24.16.0: CommonJS or an ES module (`.mjs`, `"type":
+"module"`, ESM syntax in a typeless `.js`) with `import`, `import()`, top-level `await`,
+`import.meta` and `require(esm)`. A top-level `await` that never settles runs until `timeoutMs`
+(Node exits 13); one whose only pending work is an unref'd timer (`setTimeout(…).unref()`,
+`AbortSignal.timeout`, `timers/promises` with `ref: false`) runs on and exits 0 where Node stops
+with 13. `data:` and `.wasm` imports and loader hooks (`module.register`) throw named
+errors; where module loading differs from Node: compat `isolate-host.md`, `modules.md`.
 **`exitCode: 0` with `stateRefused` means the run's writes were lost.** Check
 `stateRefused` before you trust the files.
 

@@ -77,7 +77,9 @@ test('public Workbench keeps one ephemeral owner across exact Vite A to B to A l
     updatedHmrMarker: UPDATED_HMR_MARKER,
     hmrEventType: HMR_EVENT_TYPE,
     lockA: registryLockFile('/package-lock.json', 'bu-vite-7.3.6-dev'),
-    lockB: registryLockFile('/package-lock.json', 'bu-vite8'),
+    // B: the implicit default, Vite 8.4.1 (binding 1.3.4). B ends by SIGTERM (no `'exit'` listener
+    // runs; ADR-0548's latch, not its Correction); every kernel worker must still leave.
+    lockB: registryLockFile('/package-lock.json', 'bu-vite-8.4.1'),
   });
   const result = await page.evaluate(async (serializedInput) => {
     const { retainedBytes, initialHmrMarker, updatedHmrMarker, hmrEventType, lockA, lockB } =

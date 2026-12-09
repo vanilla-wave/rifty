@@ -1,8 +1,6 @@
 /**
- * The runtime's default, no host-declared ESM loader gap (unit
- * PR #440, ADR-0557 2026-11-24 line): what the isolate guest turns
- * off stays Node 24's on every other host. The switched-off side is proven in the isolate against live Node
- * (`packages/isolate-host/tests/require-esm.test.ts`).
+ * `require(esm)` as Node 24's default, the only mode rifty has (every host; the isolate guest's
+ * against live Node: `packages/isolate-host/tests/require-esm.test.ts`).
  */
 import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import { createModuleLoader } from '@riftydev/runtime-js/loader';

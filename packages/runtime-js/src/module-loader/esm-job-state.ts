@@ -7,6 +7,7 @@ import {
   type EsmLoaderDeps,
   UNINITIALIZED_EXPORT,
 } from './esm-job-types.ts';
+import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
 import type { ModuleRecord } from './registry.ts';
 import type { ResolvedModule } from './resolver.ts';
 
@@ -23,11 +24,11 @@ export function createEsmJob(
   resolved: ResolvedModule,
   mode: 'async' | 'sync',
 ): EsmJob {
-  let resolvePromise!: (namespace: Record<string, unknown>) => void;
+  let resolvePromise!: (box: NamespaceBox) => void;
   let rejectPromise!: (error: unknown) => void;
   let resolvePrepared!: () => void;
   let rejectPrepared!: (error: unknown) => void;
-  const promise = new Promise<Record<string, unknown>>((resolve, reject) => {
+  const promise = new Promise<NamespaceBox>((resolve, reject) => {
     resolvePromise = resolve;
     rejectPromise = reject;
   });
@@ -102,7 +103,7 @@ export function settlePreparationFailure(job: EsmJob, error: unknown): void {
 export function settleJobSuccess(job: EsmJob): void {
   if (job.settled) return;
   job.settled = true;
-  job.resolvePromise(job.record.exports);
+  job.resolvePromise(boxNamespace(job.record.exports));
 }
 
 export function settleJobFailure(job: EsmJob, error: unknown): void {

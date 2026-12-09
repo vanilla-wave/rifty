@@ -70,3 +70,9 @@ With a listener (isolate `runCode`, 20 runs each, main `4f5ef7884` and PR #482 a
 #482 13), `imm` / `uR 1` / `t0` / `t5` (5, 6), `t0` / `imm` / `uR 1` / `t5` (0, 1): `uR` after the
 immediate, its place among the 0–1 ms timers varies; after longer synchronous work it comes after a
 10 ms timer too (`events/poison-all` settles 200 ms for it).
+
+2026-12-07 (ES module files, ADR-0557), ES module shape, isolate `sandbox.exec` vs Node v24.16.0: `main.mjs`
+`const p = import('./t.mjs'); await new Promise((r) => setTimeout(r, 1)); try { await p } catch (e) { console.log('late', e.message) }`
+with `t.mjs` throwing → Node exit 1, `Error: inner`, stdout empty (20 plain + 20 beside a busy loop); the guest exit 1,
+`Error: inner`, stdout `late inner\n` or empty — the `catch` may run before the report. Pinned row of
+`packages/isolate-host/tests/esm-files-rows.ts` (both guest outcomes), owner this item.

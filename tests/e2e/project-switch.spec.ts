@@ -289,6 +289,13 @@ test.describe('Project activation/open compensation', () => {
       timeout: PROJECT_TRANSITION_TIMEOUT,
     });
     await expect(mismatch).toContainText('has a different definition');
+    // The message says what happened and what Reset costs. The mismatch is forced (persisted identity
+    // swapped): a default Vite move does not reach a saved playground project's open (ADR-0592; proof:
+    // workbench-snapshot-saved-state.contract); it reaches a scratch's Save and an embedder's open.
+    await expect(mismatch).toContainText('than the one it was saved with');
+    await expect(mismatch).toContainText(
+      'deleting the project, or resetting it to the new definition where the host offers Reset',
+    );
 
     expect(await firstMismatchToastState(page)).toEqual({
       chip: betaName,

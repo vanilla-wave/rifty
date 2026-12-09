@@ -105,7 +105,7 @@ export const NODES: Record<NodeId, NodeDef> = {
     label: 'vite dev server',
     realm: 'worker',
     compat: 'warn',
-    role: 'Exact Vite 7.3.6 dev + HMR; opt-in Vite 8.0.16 dev/build/preview uses Rolldown with HMR disabled.',
+    role: 'Exact Vite 7.3.6 dev + HMR; opt-in Vite 8.4.1 dev/build/preview uses Rolldown with HMR disabled.',
   },
   kernel: {
     label: 'kernel',

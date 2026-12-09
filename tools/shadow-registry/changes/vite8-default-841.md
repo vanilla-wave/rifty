@@ -1,0 +1,1 @@
+- The `@napi-rs/wasm-runtime` 1.1.6 override (ADR-0336) is keyed on exact Vite 8.0.16, where it is proven, instead of on `DEFAULT_VITE8_VERSION`; today the same versions get it.

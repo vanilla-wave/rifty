@@ -13,6 +13,7 @@ import {
 import {
   KERNEL_PROCESS_SPEC_KEY,
   KERNEL_SYNC_CALL_KEY,
+  markRealmExiting,
   publishKernelProcessSpec,
   publishKernelSyncApi,
 } from '../src/shared-globals.ts';
@@ -1633,7 +1634,7 @@ describe('ProcessManager ending-realm cascade (ADR-0548)', () => {
   });
 
   // Correction 2026-12-09: `exit()`'s `'exit'` listeners end Workers (rolldown WASI ≥ 1.3.4).
-  it('releases Workers ended while the realm exits; an exit called off terminates them', async () => {
+  it('releases Workers ended while the realm exits; an exit called off terminates them, a finished one too', async () => {
     const manager = new ProcessManager();
     const workers: BoundaryWorker[] = [];
     setWorkerFactoryForTests(() => {
@@ -1643,21 +1644,57 @@ describe('ProcessManager ending-realm cascade (ADR-0548)', () => {
     });
     const first = manager.spawnWorker('node', { ...workerSpec('first'), serve: true });
     const second = manager.spawnWorker('node', { ...workerSpec('second'), serve: true });
+    const quiet = manager.spawnWorker('node', { ...workerSpec('quiet'), serve: true });
+    const exits: unknown[] = [];
+    quiet.on('exit', (code, signal) => exits.push([code, signal]));
     // The exit is marked by another kernel copy of this realm (the kernel bundle's `process`).
     vi.resetModules();
     const other = await import('../src/shared-globals.ts');
     try {
       other.markRealmExiting(true);
       expect(first.kill('SIGKILL')).toBe(true);
+      // `child.kill()`: a quiet child's SIGTERM drains and finishes its terminal inside the exit.
+      expect(quiet.kill('SIGTERM')).toBe(true);
+      expect(exits).toEqual([[null, 'SIGTERM']]);
       expect(workers[0]?.terminate).not.toHaveBeenCalled();
+      expect(workers[2]?.terminate).not.toHaveBeenCalled();
       expect(workers[0]?.listenerTypes()).toEqual(['error']);
 
       other.markRealmExiting(false);
+      expect(workers[0]?.terminate).toHaveBeenCalledTimes(1);
+      expect(workers[2]?.terminate).toHaveBeenCalledTimes(1);
+      await new Promise((resolve) => first.once('exit', resolve));
       expect(workers[0]?.terminate).toHaveBeenCalledTimes(1);
       expect(second.kill('SIGKILL')).toBe(true);
       expect(workers[1]?.terminate).toHaveBeenCalledTimes(1);
     } finally {
       other.markRealmExiting(false);
+    }
+  });
+
+  it('keeps an exit-released Worker released when an ancestor kill ends the realm before the call-off', async () => {
+    const manager = new ProcessManager();
+    const workers: BoundaryWorker[] = [];
+    setWorkerFactoryForTests(() => {
+      const worker = new BoundaryWorker();
+      workers.push(worker);
+      return worker;
+    });
+    const first = manager.spawnWorker('node', { ...workerSpec('first'), serve: true });
+    const second = manager.spawnWorker('node', { ...workerSpec('second'), serve: true });
+    try {
+      // The call-off and the terminal's finish (a task later, 'exit') each decide again.
+      const finished = new Promise((resolve) => first.once('exit', resolve));
+      markRealmExiting(true);
+      expect(first.kill('SIGKILL')).toBe(true);
+      expect(manager.kill(second.pid, 'SIGTERM', true)).toBe(true);
+
+      markRealmExiting(false);
+      await finished;
+      expect(workers[0]?.terminate).not.toHaveBeenCalled();
+      expect(workers[1]?.terminate).not.toHaveBeenCalled();
+    } finally {
+      markRealmExiting(false);
     }
   });
 });

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
+import { builtinRecipeById } from './internal/recipe-selection.ts';
 import {
   type CheckedDepSnapshot,
   type SnapshotArtifactExpectation,
@@ -141,6 +142,47 @@ describe('snapshot artifact drift check', () => {
     expect(() => assertSnapshotArtifactCurrent(input)).toThrow(
       /native\/main\.js.*pnpm snapshots:bake/,
     );
+  });
+
+  // A COI bake (Vite 8.4.1's `lightningcss ^1.33.0`, ADR-0592): the range twin's files carry the
+  // version the lock applied, not the legacy fixed recipe's.
+  it.each([
+    ['1.33.0', true],
+    ['1.32.0', false],
+  ])('expects a range recipe shim at the applied version (tree at %s)', (treeVersion, accepted) => {
+    const id = 'rifty.shadow-substitution.lightningcss.wasm.v1';
+    const recipe = builtinRecipeById(id, '1.33.0');
+    const tree = builtinRecipeById(id, treeVersion);
+    if (recipe === undefined || tree === undefined) throw new Error(`${id} missing`);
+    const value = snapshot();
+    const fact = { substitutionId: id, trigger: { name: 'lightningcss', version: '1.33.0' } };
+    const files = [
+      ...value.nodeModules.files,
+      {
+        path: 'lightningcss-wasm/package.json',
+        encoding: 'base64' as const,
+        content: base64('{}'),
+      },
+      ...tree.materialization.files.map((file) => ({
+        path: `lightningcss/${file.path}`,
+        encoding: 'base64' as const,
+        content: base64(file.content),
+      })),
+    ];
+    const input = {
+      ...expectation({
+        ...value,
+        lockfile: JSON.stringify({ rifty: { shadowSubstitutions: { applied: [fact] } } }),
+        nodeModules: { ...value.nodeModules, files },
+      }),
+      shims: {
+        ...expectation().shims,
+        'lightningcss-wasm': { into: 'lightningcss', files: { 'package.json': 'legacy' } },
+      },
+    };
+    if (accepted) expect(() => assertSnapshotArtifactCurrent(input)).not.toThrow();
+    else expect(() => assertSnapshotArtifactCurrent(input)).toThrow(/lightningcss\/package\.json/);
+    expect(recipe.materialization.version).toBe('1.33.0');
   });
 
   it('runs installed-tree transform proof before accepting current metadata', () => {

@@ -1,7 +1,9 @@
 /**
- * PR #440 (ADR-0557 2026-11-24 line): with no ES module loader the guest's
- * `require` behaves as Node 24 launched with `--no-require-module` — the oracle here, live,
- * over the same files. `<root>` = the oracle's cwd (realpath) and the guest's `/workspace`.
+ * `require(esm)` and ES module files in the guest as Node 24's default (`--require-module`,
+ * `process.features.require_module === true`), against live Node over the same files; ADR-0557's
+ * 2026-11-24 `--no-require-module` line is withdrawn (§Corrections 2026-12-07). `<root>` = the
+ * oracle's cwd (realpath) and the guest's `/workspace`. Each pinned row names its owner and is
+ * built from Node's row, so a fix turns it red.
  */
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,8 +13,6 @@ import { describe, expect, it } from 'vitest';
 import { runCode } from '../src/index.ts';
 import { closureFiles, inNode, inSandbox } from './package-closure.ts';
 import { nodeRun } from './support.ts';
-
-const FLAG = '--no-require-module';
 
 const FILES: Readonly<Record<string, string>> = {
   'm.mjs': 'export const a = 1;',
@@ -42,7 +42,7 @@ const FILES: Readonly<Record<string, string>> = {
   'node_modules/dual/i.js': 'module.exports = "cjs";',
 };
 
-const ESM_ROWS = [
+const ROWS = [
   './m.mjs',
   './pk/m.mjs',
   './n.mjs',
@@ -52,15 +52,19 @@ const ESM_ROWS = [
   './tm/m.mjs',
   './tm/bad.js',
   'esmpkg',
+  './s.js',
+  './b.js',
+  './d.js',
+  './a.cjs',
+  './e.cjs',
+  './i.js',
+  './im.js',
+  'dual',
 ];
-const SYNTAX_ROWS = ['./s.js', './b.js', './d.js', './a.cjs', './e.cjs'];
-/** Rejected by rifty's own CJS parse first (acorn's message): row → acorn's text. */
-const PARSE_ROWS: Readonly<Record<string, string>> = {
-  './i.js': "'import' and 'export' may appear only with 'sourceType: module' (1:0)",
-  './im.js': "Cannot use 'import.meta' outside a module (1:12)",
-};
+/** CommonJS files Node fails to compile (and warns "Failed to load the ES module" for). */
+const CJS_SYNTAX_ROWS = ['./a.cjs', './e.cjs'];
 
-/** Run by `require` from `-e` and from `probe.js`: one JSON row per case. */
+/** Run by `require` from `-e` and from `probe.js`; its last stdout line is one JSON row per case. */
 const PROBE = `
 const path = require('path');
 const show = (e) => e === null || typeof e !== 'object' ? ['thrown', String(e)] : [
@@ -68,12 +72,11 @@ const show = (e) => e === null || typeof e !== 'object' ? ['thrown', String(e)] 
   String(e.stack).split('\\n')[0], Object.getOwnPropertyNames(e), String(e).split('\\n')[0],
 ];
 const rows = [['features', process.features.require_module]];
-for (const f of ${JSON.stringify([...ESM_ROWS, ...SYNTAX_ROWS, ...Object.keys(PARSE_ROWS), 'dual'])}) {
+for (const f of ${JSON.stringify(ROWS)}) {
   try { rows.push([f, 'value', JSON.stringify(require(f))]); } catch (e) { rows.push([f, show(e)]); }
 }
 rows.push(['resolve', require.resolve('dual')]);
-// The default .js hook called directly with no parent module (rifty cannot build a Module
-// with one: backlog/runtime-js/node-module-builtin-module-class).
+// The default .js hook called directly with a plain object for a module.
 for (const f of ['./tm/v.js', './tm/x.js', './m.mjs']) {
   const abs = path.resolve(f);
   try { require.extensions['.js']({}, abs); rows.push(['hook', f, 'loaded']); }
@@ -93,206 +96,171 @@ type Row = readonly unknown[];
 
 const writeFiles = `const fs = require('fs'); for (const [p, c] of Object.entries(${JSON.stringify(FILES)})) { fs.mkdirSync(require('path').dirname(p), { recursive: true }); fs.writeFileSync(p, c); }`;
 
-async function nodeEvalIn(
-  code: string,
-): Promise<{ stdout: string; stderr: string; exitCode: number | null }> {
+interface Run {
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly exitCode: number | null;
+}
+
+/** `node -e code` in a fresh dir, that dir printed as `<root>`. */
+async function nodeEvalIn(code: string): Promise<Run> {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'isolate-require-esm-')));
   try {
-    const r = await nodeRun([FLAG, '-e', code], { cwd: root, env: {} });
-    return { stdout: r.stdout, stderr: r.stderr.split(root).join('<root>'), exitCode: r.status };
+    const r = await nodeRun(['-e', code], { cwd: root, env: {} });
+    const at = (text: string): string => text.split(root).join('<root>');
+    return { stdout: at(r.stdout), stderr: at(r.stderr), exitCode: r.status };
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
 }
 
+/** `node <entry>` over `files` (`inNode`), its dir printed as `/workspace` (the guest's). */
+function nodeFile(files: Map<string, Uint8Array>, entry: string): Run {
+  const r = inNode(files, entry, 'out/none');
+  // `inNode`'s temp dir: the one absolute path in its output that is not the guest's.
+  const at = (text: string): string =>
+    text.replace(/\/tmp\/isolate-host-library-oracle-[^/\s'"]+/g, '/workspace');
+  return { stdout: at(r.stdout), stderr: at(r.stderr), exitCode: r.exitCode };
+}
+
 const fileMap = (extra: Readonly<Record<string, string>> = {}): Map<string, Uint8Array> =>
   new Map(Object.entries({ ...FILES, ...extra }).map(([p, c]) => [p, new TextEncoder().encode(c)]));
 
-/**
- * The CJS compile error stays rifty's `ModuleLoadError` wrapper around V8's message on every
- * host (`backlog/runtime-js/module-compile-error-node-syntax-error`, user-deferred): the pin
- * built from Node's row, so a fix of that unit turns it red.
- */
-function pinSyntaxRow(row: Row): Row {
-  const [f, e] = row as [string, unknown[]];
-  expect(e.slice(0, 3)).toEqual(['SyntaxError', 'SyntaxError', null]);
-  return [
-    f,
-    [
-      'ModuleLoadError',
-      'ModuleLoadError',
-      'SYNTAX_ERROR',
-      `Failed to compile CJS module <root>/${f.slice(2)}: ${e[3] as string}`,
-    ],
-  ];
-}
-
-/** Rifty's CJS parse rejects these before V8 does: the acorn message, pinned likewise. */
-function pinParseRow(row: Row): Row {
-  const [f, e] = row as [string, unknown[]];
-  expect(e.slice(0, 3)).toEqual(['SyntaxError', 'SyntaxError', null]);
-  expect(e[3]).toMatch(/^Cannot use (?:import statement|'import\.meta') outside a module$/);
-  return [
-    f,
-    [
-      'ModuleLoadError',
-      'ModuleLoadError',
-      'SYNTAX_ERROR',
-      `Failed to parse CJS source for <root>/${f.slice(2)}: ${PARSE_ROWS[f] as string}`,
-    ],
-  ];
-}
+const loaderError = (code: string, message: string): unknown[] => [
+  'ModuleLoadError',
+  'ModuleLoadError',
+  code,
+  message,
+];
 
 /**
- * A `"type": "module"` `.js` that fails to parse: Node reads "has ESM syntax" off V8's CJS
- * compile error (`Unexpected token 'export'`) and gives the in-parent variant; rifty needs
- * the whole file to parse as a module and gives the treated-as variant (pinned,
- * `backlog/runtime-js/esm-syntax-detection-v8-error-classification`).
+ * A module that fails to compile is rifty's `ModuleLoadError` (`SYNTAX_ERROR`) around the
+ * parser's message on every host, not V8's `SyntaxError`
+ * (`backlog/runtime-js/module-compile-error-node-syntax-error`, user-deferred).
  */
-function pinUnparsableVariant(row: Row): Row {
+function pinRow(row: Row): Row {
   const [f, e] = row as [string, unknown[]];
-  const message = e[3] as string;
-  const head = message.slice(0, message.indexOf('\n'));
-  expect(message).toBe(
-    `${head}\nInstead change the require of bad.js in <root>/[eval] to a dynamic import() which is available in all CommonJS modules.`.replace(
-      '<root>/[eval]',
-      /from (\S+) not supported/.exec(head)?.[1] ?? '',
-    ),
-  );
-  const treated = `${head}\nbad.js is treated as an ES module file as it is a .js file whose nearest parent package.json contains "type": "module" which declares all .js files in that package scope as ES modules.\nInstead either rename bad.js to end in .cjs, change the requiring code to use dynamic import() which is available in all CommonJS modules, or change "type": "module" to "type": "commonjs" in <root>/tm/package.json to treat all .js files as CommonJS (using .mjs for all ES modules instead).\n`;
-  return [f, [...e.slice(0, 3), treated, ...e.slice(4)]];
+  if (CJS_SYNTAX_ROWS.includes(f)) {
+    expect(e.slice(0, 3)).toEqual(['SyntaxError', 'SyntaxError', null]);
+    return [
+      f,
+      loaderError('SYNTAX_ERROR', `Failed to compile CJS module <root>/${f.slice(2)}: ${e[3]}`),
+    ];
+  }
+  if (f === './tm/bad.js') {
+    expect(e.slice(0, 4)).toEqual(['SyntaxError', 'SyntaxError', null, "Unexpected token '='"]);
+    return [
+      f,
+      loaderError(
+        'SYNTAX_ERROR',
+        'Failed to parse ESM source for <root>/tm/bad.js: Unexpected token (1:13)',
+      ),
+    ];
+  }
+  // The default `.js` hook given a plain object for an ES module file: Node calls its
+  // `_compile` (TypeError), rifty loads the file (`backlog/runtime-js/esm-loader-node-divergences`).
+  if (row[0] === 'hook') {
+    expect(row[2]).toEqual([
+      'TypeError',
+      'TypeError',
+      null,
+      'module._compile is not a function',
+      'TypeError: module._compile is not a function',
+      ['stack', 'message'],
+      'TypeError: module._compile is not a function',
+    ]);
+    return [row[0], row[1], 'loaded'];
+  }
+  return row;
 }
 
-function compare(node: Row[], guest: Row[]): void {
-  const syntax = new Set(SYNTAX_ROWS);
+/** Rows: Node's, pinned rows projected to the four fields rifty's error carries. */
+function compare(nodeStdout: string, guestStdout: string): void {
+  const last = (out: string): Row[] => JSON.parse(out.trimEnd().split('\n').at(-1) ?? '') as Row[];
+  const pinned = new Set([...CJS_SYNTAX_ROWS, './tm/bad.js']);
   const project = (row: Row): Row =>
-    syntax.has(row[0] as string) || PARSE_ROWS[row[0] as string] !== undefined
-      ? [row[0], (row[1] as unknown[]).slice(0, 4)]
-      : row;
-  expect(guest.map(project)).toEqual(
-    node.map((row) => {
-      const f = row[0] as string;
-      if (syntax.has(f)) return pinSyntaxRow(row);
-      if (PARSE_ROWS[f] !== undefined) return pinParseRow(row);
-      if (f === './tm/bad.js') return pinUnparsableVariant(row);
-      return row;
-    }),
-  );
+    pinned.has(row[0] as string) ? [row[0], (row[1] as unknown[]).slice(0, 4)] : row;
+  expect(last(guestStdout).map(project)).toEqual(last(nodeStdout).map(pinRow));
+  // Before the rows: what the required modules print (`im.js`: its `import.meta.url`).
+  const head = (out: string): string[] => out.trimEnd().split('\n').slice(0, -1);
+  expect(head(guestStdout)).toEqual(head(nodeStdout));
 }
 
 /** Node's "Failed to load the ES module" warning: absent in rifty (`backlog/runtime-js/cjs-esm-syntax-load-warning`). */
-function expectNodeWarnings(stderr: string): void {
-  for (const f of SYNTAX_ROWS) {
+function expectNodeWarnings(stderr: string, root: string): void {
+  for (const f of CJS_SYNTAX_ROWS) {
     expect(stderr).toContain(
-      `Warning: Failed to load the ES module: <root>/${f.slice(2)}. Make sure to set "type": "module" in the nearest package.json file or use the .mjs extension.`,
+      `Warning: Failed to load the ES module: ${root}/${f.slice(2)}. Make sure to set "type": "module" in the nearest package.json file or use the .mjs extension.`,
     );
   }
 }
 
-describe('isolate require as Node --no-require-module', () => {
-  it('from -e: features, ERR_REQUIRE_ESM rows, SyntaxError rows, module-sync, the .js hook without a parent', async () => {
+describe('isolate require as Node 24 (require(esm) on)', () => {
+  it('from -e: features, require(esm) and syntax detection rows, module-sync, the .js hook', async () => {
     const code = `${writeFiles}\n${PROBE}`;
     const node = await nodeEvalIn(code);
     expect(node.exitCode, node.stderr).toBe(0);
-    expectNodeWarnings(node.stderr);
+    expectNodeWarnings(node.stderr, '<root>');
     const guest = await runCode(code);
-    expect(guest.stderr).not.toContain('URLConstructor');
     expect({ exitCode: guest.exitCode, stderr: guest.stderr }).toEqual({ exitCode: 0, stderr: '' });
-    compare(JSON.parse(node.stdout) as Row[], JSON.parse(guest.stdout) as Row[]);
+    compare(node.stdout, guest.stdout.split('/workspace').join('<root>'));
   });
 
   it('from a file (node probe.js)', { timeout: 60_000 }, async () => {
     const files = fileMap({ 'probe.js': PROBE });
-    const node = inNode(files, 'probe.js', 'out/none', [FLAG]);
+    const node = nodeFile(files, 'probe.js');
     expect(node.exitCode, node.stderr).toBe(0);
+    expectNodeWarnings(node.stderr, '/workspace');
     const guest = await inSandbox(files, 'probe.js', 'out/none');
     expect({ exitCode: guest.exitCode, stderr: guest.stderr }).toEqual({ exitCode: 0, stderr: '' });
-    compare(JSON.parse(node.stdout) as Row[], JSON.parse(guest.stdout) as Row[]);
-  });
-
-  it('an uncaught ERR_REQUIRE_ESM prints Node’s head and code', { timeout: 60_000 }, async () => {
-    const files = fileMap({ 'main.js': "require('./tm/x.js');" });
-    const node = inNode(files, 'main.js', 'out/none', [FLAG]);
-    const head =
-      'Error [ERR_REQUIRE_ESM]: require() of ES Module /workspace/tm/x.js from /workspace/main.js not supported.';
-    expect(node.exitCode).toBe(1);
-    expect(node.stderr).toMatch(
-      /Error \[ERR_REQUIRE_ESM\]: require\(\) of ES Module .*tm\/x\.js from /,
+    compare(
+      node.stdout.split('/workspace').join('<root>'),
+      guest.stdout.split('/workspace').join('<root>'),
     );
-    expect(node.stderr).toContain("code: 'ERR_REQUIRE_ESM'");
-    const guest = await inSandbox(files, 'main.js', 'out/none');
-    expect(guest.exitCode).toBe(1);
-    expect(guest.stderr.startsWith(head), guest.stderr).toBe(true);
-    expect(guest.stderr).toContain("code: 'ERR_REQUIRE_ESM'");
   });
 });
 
-describe('isolate ES modules stay named gaps, no URLConstructor', () => {
-  for (const entry of ['m.mjs', 'tm/x.js', 'b.js']) {
+describe('ES module entries and import() run as in Node', () => {
+  for (const entry of ['m.mjs', 'tm/x.js', 's.js', 'i.js', 'im.js']) {
     it(`node ${entry}`, { timeout: 60_000 }, async () => {
       const files = fileMap();
-      expect(inNode(files, entry, 'out/none', [FLAG]).exitCode).toBe(0);
+      const node = nodeFile(files, entry);
+      expect(node.exitCode, node.stderr).toBe(0);
       const guest = await inSandbox(files, entry, 'out/none');
-      expect(guest.exitCode).toBe(1);
-      expect(guest.stderr).toMatch(/^NotImplementedError: Not implemented: isolate-host\.esm /);
-      expect(guest.stderr).not.toContain('URLConstructor');
+      expect({ stdout: guest.stdout, stderr: guest.stderr, exitCode: guest.exitCode }).toEqual(
+        node,
+      );
     });
   }
 
   it(
-    'import() from a file: an ES module rejects with the gap, CommonJS and builtins load',
+    'import() from a file: ES modules, syntax-detected .js, CommonJS and builtins',
     { timeout: 60_000 },
     async () => {
       const files = fileMap({
         'imp.js': `const rows = [];
 (async () => {
   for (const f of ['./s.js', './b.js', './m.mjs', './tm/x.js', './c.cjs', 'node:path']) {
-    try { const m = await import(f); rows.push([f, 'ok', typeof m.default]); }
+    // A builtin's namespace keys: backlog runtime-js/builtin-esm-namespace-key-order.
+    try { const m = await import(f); rows.push([f, 'ok', typeof m.default, f.startsWith('node:') ? '' : Object.keys(m).join()]); }
     catch (e) { rows.push([f, e.name, e.message.split(' (')[0]]); }
     try { require(f); rows.push([f, 'req ok']); } catch (e) { rows.push([f, 'req', e.code ?? null]); }
   }
   console.log(JSON.stringify(rows));
 })();`,
       });
-      const node = inNode(files, 'imp.js', 'out/none', [FLAG]);
-      expect(JSON.parse(node.stdout)).toEqual([
-        ['./s.js', 'ok', 'undefined'],
-        ['./s.js', 'req', null],
-        ['./b.js', 'ok', 'undefined'],
-        ['./b.js', 'req', null],
-        ['./m.mjs', 'ok', 'undefined'],
-        ['./m.mjs', 'req', 'ERR_REQUIRE_ESM'],
-        ['./tm/x.js', 'ok', 'undefined'],
-        ['./tm/x.js', 'req', 'ERR_REQUIRE_ESM'],
-        ['./c.cjs', 'ok', 'object'],
-        ['./c.cjs', 'req ok'],
-        ['node:path', 'ok', 'object'],
-        ['node:path', 'req ok'],
-      ]);
+      const node = nodeFile(files, 'imp.js');
+      expect(node.exitCode, node.stderr).toBe(0);
+      expect(JSON.parse(node.stdout)).toContainEqual(['./tm/x.js', 'req ok']);
       const guest = await inSandbox(files, 'imp.js', 'out/none');
-      expect(guest.stderr).toBe('');
-      const gap = ['NotImplementedError', 'Not implemented: isolate-host.esm'];
-      // require after the rejected import: Node's rows (a typeless file's compile error is the
-      // pinned `ModuleLoadError` SYNTAX_ERROR).
-      expect(JSON.parse(guest.stdout)).toEqual([
-        ['./s.js', ...gap],
-        ['./s.js', 'req', 'SYNTAX_ERROR'],
-        ['./b.js', ...gap],
-        ['./b.js', 'req', 'SYNTAX_ERROR'],
-        ['./m.mjs', ...gap],
-        ['./m.mjs', 'req', 'ERR_REQUIRE_ESM'],
-        ['./tm/x.js', ...gap],
-        ['./tm/x.js', 'req', 'ERR_REQUIRE_ESM'],
-        ['./c.cjs', 'ok', 'object'],
-        ['./c.cjs', 'req ok'],
-        ['node:path', 'ok', 'object'],
-        ['node:path', 'req ok'],
-      ]);
+      expect({ stdout: guest.stdout, stderr: guest.stderr, exitCode: guest.exitCode }).toEqual(
+        node,
+      );
     },
   );
 
   it(
-    'import() by file: URL (ADR-0590: Node URL before the runtime): CommonJS loads, an ES module rejects with the gap',
+    'import() by file: URL string and URL object (ADR-0590), CommonJS and ES module',
     { timeout: 60_000 },
     async () => {
       const files = fileMap({
@@ -301,37 +269,31 @@ const rows = [];
 (async () => {
   for (const f of ['c.cjs', 'm.mjs']) {
     for (const spec of [pathToFileURL(require('path').resolve(f)).href, new URL(f, pathToFileURL(__filename))]) {
-      try { const m = await import(spec); rows.push([f, typeof spec, 'ok', typeof m.default]); }
+      try { const m = await import(spec); rows.push([f, typeof spec, 'ok', Object.keys(m).join()]); }
       catch (e) { rows.push([f, typeof spec, e.name, e.message.split(' (')[0]]); }
     }
   }
   console.log(JSON.stringify(rows));
 })();`,
       });
-      const node = inNode(files, 'imp-url.js', 'out/none', [FLAG]);
+      const node = nodeFile(files, 'imp-url.js');
       expect(JSON.parse(node.stdout)).toEqual([
-        ['c.cjs', 'string', 'ok', 'object'],
-        ['c.cjs', 'object', 'ok', 'object'],
-        ['m.mjs', 'string', 'ok', 'undefined'],
-        ['m.mjs', 'object', 'ok', 'undefined'],
+        ['c.cjs', 'string', 'ok', 'default,module.exports'],
+        ['c.cjs', 'object', 'ok', 'default,module.exports'],
+        ['m.mjs', 'string', 'ok', 'a'],
+        ['m.mjs', 'object', 'ok', 'a'],
       ]);
       const guest = await inSandbox(files, 'imp-url.js', 'out/none');
-      expect(guest.stderr).toBe('');
-      const gap = ['NotImplementedError', 'Not implemented: isolate-host.esm'];
-      expect(JSON.parse(guest.stdout)).toEqual([
-        ['c.cjs', 'string', 'ok', 'object'],
-        ['c.cjs', 'object', 'ok', 'object'],
-        ['m.mjs', 'string', ...gap],
-        ['m.mjs', 'object', ...gap],
-      ]);
+      expect({ stdout: guest.stdout, stderr: guest.stderr, exitCode: guest.exitCode }).toEqual(
+        node,
+      );
     },
   );
 
-  it('import() from -e', async () => {
+  it('import() from -e stays the named gap (string-source ES modules: runtime-js/node-cli-esm-eval-context)', async () => {
     const guest = await runCode(`${writeFiles}\nimport('./m.mjs').then((m) => console.log(m.a));`);
     expect(guest.exitCode).toBe(1);
     expect(guest.stderr).toMatch(/Not implemented: isolate-host\.dynamic-import /);
-    expect(guest.stderr).not.toContain('URLConstructor');
   });
 });
 
@@ -349,13 +311,11 @@ describe('module-sync dual packages load their CommonJS entry (user scenario)', 
       ]).set('gen.cjs', readFileSync(join(here, 'fixtures/require-esm/gen.cjs')));
       const expected =
         'is-generator-function true false false false\nis-async-function false true false false\n';
-      for (const flags of [[], [FLAG]]) {
-        expect(inNode(files, 'gen.cjs', 'out/none', flags)).toMatchObject({
-          exitCode: 0,
-          stdout: expected,
-          stderr: '',
-        });
-      }
+      expect(inNode(files, 'gen.cjs', 'out/none')).toMatchObject({
+        exitCode: 0,
+        stdout: expected,
+        stderr: '',
+      });
       const guest = await inSandbox(files, 'gen.cjs', 'out/none');
       expect(guest).toEqual({ stdout: expected, stderr: '', exitCode: 0 });
     },

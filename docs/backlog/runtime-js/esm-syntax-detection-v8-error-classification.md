@@ -5,7 +5,7 @@ title: "Whether source has ESM syntax is decided as Node decides it, from V8's C
 created: 2026-11-24
 why: Node's `containsModuleSyntax` reads V8's CJS compile error (`Unexpected token 'export'`, `Cannot use import statement outside a module`, a redeclared wrapper name → module parse); rifty requires the whole file to parse as a module, so source that fails to parse is classified differently
 sources: [PR-440]
-code: [packages/runtime-js/src/module-loader/resolver-profile.ts, packages/runtime-js/src/module-loader/require-esm-refusal.ts]
+code: [packages/runtime-js/src/module-loader/resolver-profile.ts]
 ---
 
 ## Context

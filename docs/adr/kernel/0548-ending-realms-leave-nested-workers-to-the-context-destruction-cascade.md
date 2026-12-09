@@ -79,7 +79,10 @@ ended ~60–110 ms later. Vite 8.4.1, local: 15 of 52 builds kept the `vite` rea
   production realm holds two kernel copies). A process whose parent ends its realm after its exit
   (`awaitTermination`) sets it when its end begins (`exit()`, natural, fatal) and clears it when the
   end is called off (a throwing `'exit'` listener makes `exit()` throw, Node; a canceled fatal
-  report). While set, `endWorker` releases; clearing it terminates what it released.
+  report). While set, `endWorker` releases and the mark keeps it; the call-off runs each kept
+  `endWorker` again, which terminates unless an ancestor kill ended the realm meanwhile. Kept in the
+  mark, not left to the terminal's finish: a quiet child's SIGTERM (`child.kill()`) finishes inside
+  the exit (#688 review).
 - Cost: a released Worker's JS runs until the realm ends; rifty's channels are cut, its
   `SharedArrayBuffer` writes and browser APIs are not (Node stops it at `terminate()`).
 - Inputs of `endWorker`: this ADR's latch (an ancestor kill, one-way) and the mark (the realm's own
@@ -89,5 +92,8 @@ ended ~60–110 ms later. Vite 8.4.1, local: 15 of 52 builds kept the `vite` rea
   in rifty (no listener but `SIGUSR2`), so it ends no Worker first.
 - Proof: browser-unit `worker-end-at-process-exit.fault` (red on main: `exit()` 3/3, a Worker's own
   `exit()` 3/3), e2e-prod `worker-exit-shapes` `exl.cjs` (red on main), kernel
-  `process-manager-tree.fault` (the mark set by another kernel copy), node-file
+  `process-manager-tree.fault` (the mark set by another kernel copy; a SIGTERM finished inside the
+  exit; an ancestor kill before the call-off keeps the release), browser-unit
+  `worker-end-at-process-exit.fault` called-off row (parked threads and a parked `fork` child killed
+  with `kill()` end while the process lives on), node-file
   `worker-threads-terminate-in-exit-listener-*` (the released Worker writes, prints and posts nothing).

@@ -107,4 +107,4 @@ export const GUEST_DIRS: readonly string[] = ['/workspace', '/tmp'];
 
 /** The stderr line (prefixed `Error: `) a guest `import()` ends its run with. */
 export const IMPORT_GAP =
-  'Not implemented: isolate-host.dynamic-import (import() is not available in the rifty isolate host; use require(), ADR-0557)';
+  'Not implemented: isolate-host.dynamic-import (import() in -e code or vm-compiled source is not available in the rifty isolate host; run a file with sandbox.exec, or use require(), ADR-0557)';

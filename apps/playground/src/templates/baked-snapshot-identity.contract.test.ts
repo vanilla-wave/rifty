@@ -17,10 +17,6 @@ interface BakedSnapshotIdentityManifest {
   readonly snapshots: Readonly<Record<string, string>>;
 }
 
-const PROVEN_VITE8_WASI_RUNTIME_OVERRIDE = {
-  '@napi-rs/wasm-runtime': 'npm:@napi-rs/wasm-runtime@1.1.6',
-} as const;
-
 function artifactPath(url: string): string {
   return join(PUBLIC_ROOT, ...url.replace(/^\/+/, '').split('/'));
 }
@@ -35,22 +31,28 @@ function readGeneratedManifest(): BakedSnapshotIdentityManifest {
 }
 
 describe('baked snapshot identity contract', () => {
-  it('bakes exact Vite 8 from the visible proven WASI runtime override', () => {
+  // ADR-0336 Correction 2026-12-09: the default 8.4.1's binding 1.3.4 bundles its WASI runtime, so
+  // the 8.0.16 runtime override is neither in the manifest nor the lock.
+  it('bakes Vite 8.4.1 with rolldown binding 1.3.4 and no runtime override', () => {
     const spec = allProjectSpecs().find((candidate) => candidate.id === 'vite8');
     if (spec?.bakedNodeModulesUrl === undefined) {
       throw new Error('vite8 baked snapshot descriptor missing');
     }
     const snapshot = JSON.parse(
       gunzipSync(readFileSync(artifactPath(spec.bakedNodeModulesUrl))).toString('utf8'),
-    ) as { readonly packageJsonText?: unknown };
-    if (typeof snapshot.packageJsonText !== 'string') {
-      throw new Error('vite8 snapshot package.json missing');
+    ) as { readonly packageJsonText?: unknown; readonly lockfile?: unknown };
+    if (typeof snapshot.packageJsonText !== 'string' || typeof snapshot.lockfile !== 'string') {
+      throw new Error('vite8 snapshot package.json or lockfile missing');
     }
+    const manifest = JSON.parse(snapshot.packageJsonText) as Record<string, unknown>;
+    const lock = JSON.parse(snapshot.lockfile) as {
+      readonly packages: Readonly<Record<string, { readonly version?: string }>>;
+    };
 
-    expect(JSON.parse(snapshot.packageJsonText)).toMatchObject({
-      dependencies: { vite: '8.0.16' },
-      overrides: PROVEN_VITE8_WASI_RUNTIME_OVERRIDE,
-    });
+    expect(manifest.dependencies).toEqual({ vite: '8.4.1' });
+    expect(manifest.overrides).toBeUndefined();
+    expect(lock.packages['node_modules/@rolldown/binding-wasm32-wasi']?.version).toBe('1.3.4');
+    expect(lock.packages['node_modules/@napi-rs/wasm-runtime']).toBeUndefined();
   });
 
   it.each(allProjectSpecs().map((spec) => [spec.id, spec] as const))(
