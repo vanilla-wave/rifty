@@ -7,6 +7,19 @@ Date: 2026-05
 > output is no longer unconditionally wrapped in an async arrow. Synchronous
 > plain-JS graphs required by Node 24 also receive a synchronous evaluator.
 
+> Correction 2026-12-09: the walker's scopes were block-only (a `var` in a nested
+> block, a parameter's TDZ missed: silent reads of the import, react-pdf's loud
+> stop) and a write to an import was ignored. Now `esm-import-references.ts`:
+> ECMA-262's scopes for module code (var vs lexical declarations, parameter
+> scope before the body's, class/catch/for-head scopes, no Annex B), tracking
+> imported names only. A write assigns the generated `const` bound before module
+> code (`helpers.runtimeObject`): the engine's own `TypeError: Assignment to
+> constant variable.`, in the same frame, after the right-hand side;
+> compound/update/logical forms read the import first (`({ v: <access> }).v op=
+> …`), as V8 does. Rejected: a throwing setter (an extra stack frame), a
+> generated `TypeError` (shadowable, not the engine's message). Proof: generated
+> corpus `tools/node-parity-runner/cases/modules/esm-import-binding-corpus.ts`.
+
 > TL;DR: ESM rewriter parses with `acorn` and a hand-rolled scope-stack walker so imported bindings shadowed by params/locals stay untouched, replacing the regex zone-scanner
 
 ## Context

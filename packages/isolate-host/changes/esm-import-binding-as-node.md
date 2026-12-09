@@ -1,0 +1,1 @@
+- `sandbox.exec` / `runCode` of ES modules: imported names resolve and reject writes as in Node (see `@riftydev/runtime-js`); @react-pdf/renderer 4.9.2 loads and renders as in Node (both document-generator-probe routes).
