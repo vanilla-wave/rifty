@@ -1,6 +1,10 @@
 import { NotImplementedError } from '@riftydev/io';
 import { readRootProcessSnapshot } from '@riftydev/kernel';
-import { NODE_PROCESS_IDENTITY } from '@riftydev/runtime-js';
+import {
+  NODE_PROCESS_IDENTITY,
+  RIFTY_LOGIN_ENV,
+  classifyNodeInvocation,
+} from '@riftydev/runtime-js';
 import { binNameOf, createPreviewScope } from '@riftydev/shadow-registry/runtime/common';
 import {
   type BinExecutor,
@@ -18,13 +22,8 @@ import type { NodeServerPackageConfig } from '../workbench/internal/project-pack
 import { toProjectPath } from '../workbench/project-file-boundary.ts';
 import { isBinShimPath } from './bin-entry-path.ts';
 import { createDevServerController } from './dev-server-controller.ts';
-import {
-  GUEST_HOME,
-  type GuestRoots,
-  createGuestLayout,
-  resolveGuestPath,
-} from './guest-layout.ts';
-import { classifyNodeInvocation, resolveNodeEntry } from './node-entry-resolve.ts';
+import { type GuestRoots, createGuestLayout, resolveGuestPath } from './guest-layout.ts';
+import { resolveNodeEntry } from './node-entry-resolve.ts';
 import { readNodeWorkerRuntimeConfig } from './node-worker-runtime-config.ts';
 import { createOwnerChildBinExecutor } from './owner-child-bin-executor.ts';
 import { createOwnerChildDevServer } from './owner-child-dev-server.ts';
@@ -87,7 +86,7 @@ interface CloseFailure {
 }
 
 /** Login-shell defaults a restored terminal seed may override (ADR-0531 §6). */
-const LOGIN_ENV: Readonly<Record<string, string>> = Object.freeze({ HOME: GUEST_HOME });
+const LOGIN_ENV = RIFTY_LOGIN_ENV;
 
 const CLOSE_PHASE_ORDER: Readonly<Record<CloseFailure['phase'], number>> = Object.freeze({
   pty: 0,
@@ -415,6 +414,10 @@ export function createWorkbenchProjectRuntime(
             ctx,
           );
         case 'entry': {
+          // TODO(backlog: runtime-js/node-cli-preload-import-flags)
+          if (invocation.execArgv !== undefined) {
+            throw new NotImplementedError('workbench.node.preload-context');
+          }
           const resolved = resolveNodeEntry(ctx.cwd, invocation.arg);
           if (!resolved.ok) {
             ctx.stderr.write(resolved.message);

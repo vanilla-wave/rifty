@@ -15,7 +15,11 @@ import { exitNodeProcessNaturally } from '../builtins/process-lifecycle-events.t
 import { type NodeProcess, bindNodeProcessDescendantAuthority } from '../builtins/process.ts';
 import { installTimerGlobals } from '../builtins/timers.ts';
 import { setVmEngineOverride } from '../builtins/vm/engine-config.ts';
-import { drainProgramEntry, installEventLoopKeepalive } from '../internal/event-loop-keepalive.ts';
+import {
+  awaitDrain,
+  drainProgramEntry,
+  installEventLoopKeepalive,
+} from '../internal/event-loop-keepalive.ts';
 import { installConsole } from '../repl/console.ts';
 import { installNodeRuntime } from './install-process.ts';
 import {
@@ -35,6 +39,12 @@ export interface NoCoiChildInit {
   readonly env: Readonly<Record<string, string>>;
   readonly ipc: 'none' | 'json' | 'advanced';
   readonly execArgv: readonly string[];
+  /** `node -e/-p`: run this source instead of `argv[1]`. */
+  readonly eval?: {
+    readonly source: string;
+    readonly print: boolean;
+    readonly execArgv: readonly string[];
+  };
   readonly vmEngine: 'quickjs' | 'rewrite';
 }
 
@@ -61,14 +71,23 @@ export function installNoCoiChildWorker(): void {
       const entry = buildNodeEntryWorkerEntry(
         init.transport.workerUrl,
         { RIFTY_CHILD_TRANSPORT: 'service-worker' },
-        {
-          kind: 'program',
-          bin: false,
-          remoteFs: true,
-          nodeServe: false,
-          ipc: init.ipc,
-          execArgv: init.execArgv,
-        },
+        // An eval child's launch carries its `-e/-p <source>` as `process.execArgv`, as Node's.
+        init.eval === undefined
+          ? {
+              kind: 'program',
+              bin: false,
+              remoteFs: true,
+              nodeServe: false,
+              ipc: init.ipc,
+              execArgv: init.execArgv,
+            }
+          : {
+              kind: 'eval',
+              source: init.eval.source,
+              print: init.eval.print,
+              execArgv: init.eval.execArgv,
+              remoteFs: true,
+            },
       );
       publishKernelEntryBootstrap(entry.bootstrap ?? null);
       const spec: KernelProcessSpec = {
@@ -98,12 +117,24 @@ export function installNoCoiChildWorker(): void {
         stdout: (text) => proc.stdout.write(text),
         stderr: (text) => proc.stderr.write(text),
       });
-      const entryPath = init.argv[1];
-      if (entryPath === undefined) throw new Error('child entry is missing');
-      // ADR-0594: the drain runs from launch; a stalled ES module entry ends at it.
-      await drainProgramEntry(runNodeEntry({ vfs, entryPath, cwd: init.cwd }), {
-        capMs: 600_000,
-      });
+      if (init.eval !== undefined) {
+        await runNodeEntry({
+          kind: 'eval',
+          vfs,
+          cwd: init.cwd,
+          source: init.eval.source,
+          print: init.eval.print,
+          explicitCommonJs: init.eval.execArgv[0] === '--input-type=commonjs',
+        });
+        await awaitDrain({ capMs: 600_000 });
+      } else {
+        const entryPath = init.argv[1];
+        if (entryPath === undefined) throw new Error('child entry is missing');
+        // ADR-0594: the drain runs from launch; a stalled ES module entry ends at it.
+        await drainProgramEntry(runNodeEntry({ vfs, entryPath, cwd: init.cwd }), {
+          capMs: 600_000,
+        });
+      }
       exitNodeProcessNaturally(proc);
     })().catch((error: unknown) => {
       const exit = error as { code?: unknown; exitCode?: unknown };

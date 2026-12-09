@@ -29,6 +29,24 @@ export type { BuiltinFactory } from './builtins/index.ts';
 // Exposed so the host (e.g. the playground's `node -v`) reports the SAME version
 // the child's `process.version` does, never a drifting hardcode.
 export { NODE_PROCESS_IDENTITY } from './builtins/process-identity.ts';
+export { RIFTY_ACCOUNT, RIFTY_LOGIN_ENV } from './builtins/account.ts';
+export {
+  type EngineHeapReading,
+  installEngineHeapStatistics,
+} from './builtins/v8-heap-statistics.ts';
+export {
+  type ChildCommandExecutor,
+  type ChildCommandExit,
+  type ChildCommandIo,
+  type ChildCommandLookup,
+  type ChildCommandProgram,
+  type ChildCommandStdio,
+  installChildCommandExecutor,
+} from './builtins/child_process-commands.ts';
+export {
+  classifyNodeInvocation,
+  type NodeInvocation,
+} from './node-cli-invocation.ts';
 export { installRuntimeJsFsHandlers } from './ipc/fs-handlers.ts';
 export {
   type ReadFileHeadSource,

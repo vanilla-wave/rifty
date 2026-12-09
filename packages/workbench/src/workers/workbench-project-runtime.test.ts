@@ -11,7 +11,7 @@ import {
   RegistryClient,
   install as installPackages,
 } from '@riftydev/npm-client';
-import { NODE_PROCESS_IDENTITY } from '@riftydev/runtime-js';
+import { NODE_PROCESS_IDENTITY, RIFTY_ACCOUNT } from '@riftydev/runtime-js';
 import {
   NODE_ENTRY_BOOTSTRAP_PROTOCOL,
   type NodeEntryBootstrapPayload,
@@ -933,7 +933,8 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
     h.authority.mkdirSync(`${ROOT}/scripts`, { recursive: true });
     h.authority.writeFileSync(
       `${ROOT}/scripts/nodemon`,
-      new TextEncoder().encode('console.log("direct nodemon");\n'),
+      // A file runs by its `#!` line (execvp): this one names node.
+      new TextEncoder().encode('#!/usr/bin/env node\nconsole.log("direct nodemon");\n'),
     );
     h.runtime.handlePtyFrame({
       type: 'pty:open',
@@ -1000,6 +1001,19 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
     };
     h.runtime.handlePtyFrame({ type: 'pty:open', sid: 'login-plain', env: { KEEP: '1' } });
     expect(await exitEnv('login-plain', 'r1', 'pwd')).toEqual({ KEEP: '1' });
+    // The login defaults are the account os.userInfo() reports, plus a PATH.
+    await exitEnv('login-plain', 'r1-env', 'echo $USER $HOME $SHELL $PATH');
+    const loginLine = h.frames
+      .filter(
+        (frame): frame is Extract<OwnerToPageFrame, { type: 'pty:chunk' }> =>
+          frame.type === 'pty:chunk' && frame.rid === 'r1-env',
+      )
+      .map((frame) => new TextDecoder().decode(frame.data))
+      .join('');
+    const account = RIFTY_ACCOUNT;
+    expect(loginLine.trim()).toBe(
+      `${account.username} ${account.homedir} ${account.shell} /usr/local/bin:/usr/bin:/bin`,
+    );
     expect(await exitEnv('login-plain', 'r2', 'HOME=/elsewhere')).toEqual({
       KEEP: '1',
       HOME: '/elsewhere',

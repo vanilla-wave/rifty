@@ -72,6 +72,7 @@ test('a direct workspace module runs in the real owner child with argv and exit 
     page,
     '/scratch/scripts/tool.mjs',
     [
+      '#!/usr/bin/env node',
       'const args = process.argv.slice(2);',
       "console.log('DIRECT_ENTRY:' + process.argv[1]);",
       "console.log('DIRECT_ARGS:' + args.join(','));",
@@ -87,6 +88,14 @@ test('a direct workspace module runs in the real owner child with argv and exit 
   expect(direct.exit, direct.out).toBe(0);
   expect(direct.out).toContain('DIRECT_ENTRY:/home/project/scripts/tool.mjs');
   expect(direct.out).toContain('DIRECT_ARGS:first,second');
+
+  // No `#!`: execve's ENOEXEC hands the file to sh as a script (Node's execvp,
+  // bash) — rifty's sh runs no script files, so a named refusal, never node.
+  await writeOwnerFile(page, '/scratch/scripts/plain.mjs', "console.log('PLAIN_RAN');\n");
+  const plain = await execLine(page, '/home/project/scripts/plain.mjs');
+  expect(plain.exit, plain.out).not.toBe(0);
+  expect(plain.out).toContain('shell.script-file');
+  expect(plain.out).not.toContain('PLAIN_RAN');
 });
 
 test('an explicitly addressed installed .bin launcher runs in the owner child', async ({

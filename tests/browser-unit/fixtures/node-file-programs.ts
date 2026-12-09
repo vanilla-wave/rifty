@@ -493,7 +493,6 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
     nodeStdout: cpIdentityNode,
   },
   {
-    // no-COI pinned: a newline per write (runtime-js/default-realm-stdout-console-sink).
     name: 'fs-write-stdio-position-values',
     files: {
       'main.js': `const fs = require('node:fs');

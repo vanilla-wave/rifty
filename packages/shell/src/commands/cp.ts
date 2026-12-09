@@ -111,6 +111,7 @@ export const cp: ShellCommand = async (args, ctx) => {
 
   const copies = sources.map((source) => {
     const sourcePath = resolve(ctx.cwd, source);
+    // TODO(backlog: shell/cp-recursive-dot-source) `src/.` names the contents.
     // Into-directory form: copy as DIR/basename(src). Single-operand dst that is
     // itself a dir also lands inside it (GNU behavior).
     const targetPath = destIsDir ? resolve(destResolved, basename(sourcePath)) : destResolved;

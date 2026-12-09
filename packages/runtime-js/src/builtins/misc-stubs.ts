@@ -5,6 +5,7 @@
  */
 import { NotImplementedError } from '@riftydev/io';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
+import { getHeapStatistics } from './v8-heap-statistics.ts';
 
 function loudProxy(name: string): Record<string, unknown> {
   return runtimeProxy(
@@ -23,9 +24,7 @@ function loudProxy(name: string): Record<string, unknown> {
 }
 
 export const v8 = {
-  getHeapStatistics(): never {
-    throw new NotImplementedError('v8.getHeapStatistics');
-  },
+  getHeapStatistics,
   serialize(_value: unknown): never {
     throw new NotImplementedError('v8.serialize');
   },

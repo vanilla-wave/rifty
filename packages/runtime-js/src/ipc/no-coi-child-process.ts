@@ -22,10 +22,20 @@ export function spawnNoCoiChild(
   inbound: EventEmitter;
 } {
   const parent = activeChildProcessContext();
-  const plan = buildChildExecutionPlan(parent.cwd, options.cwd, args[0]);
-  if (plan.entryPath === undefined) throw new Error('child entry path is missing');
-  const entryPath = plan.entryPath;
-  const argv = ['node', entryPath, ...args.slice(1)];
+  const evaluation = options.eval;
+  const plan = buildChildExecutionPlan(
+    parent.cwd,
+    options.cwd,
+    evaluation === undefined ? args[0] : undefined,
+  );
+  if (evaluation === undefined && plan.entryPath === undefined) {
+    throw new Error('child entry path is missing');
+  }
+  // An eval child's argv is Node's `[execPath, ...scriptArgs]`.
+  const argv =
+    evaluation === undefined || plan.entryPath !== undefined
+      ? ['node', plan.entryPath as string, ...args.slice(1)]
+      : ['node', ...args];
   const env = snapshotChildEnvironment(options.env, parent.env);
   const vmEngine = resolveVmEngineName();
   const route = openNoCoiChildRoute(parent.federated);
@@ -138,6 +148,7 @@ export function spawnNoCoiChild(
                   env,
                   ipc: options.ipc,
                   execArgv: options.execArgv ?? [],
+                  ...(evaluation === undefined ? {} : { eval: evaluation }),
                   vmEngine,
                 } satisfies NoCoiChildInit,
                 [control.port2, input.port2],

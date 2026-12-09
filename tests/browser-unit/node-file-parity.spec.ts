@@ -100,8 +100,8 @@ function carrier(title: string, workspaceId: string, programs: readonly NodeFile
         if (program.line !== undefined) {
           if (program.witness !== undefined)
             throw new Error(`${program.name}: a shell row reads no witness`);
-          // A spawned `node -e` loads `-e` as a module here (backlog
-          // runtime-js/coi-spawn-node-eval-flag): run the line in the shell. Without
+          // A shell row runs its line in the terminal (a spawned `node -e` runs too
+          // since PR #729; the carrier is unchanged). Without
           // `2>` its output is one stream, so such a row writes nothing to stdout.
           expect(oracle.stdout, `${program.name}: a shell row writes stderr only`).toBe('');
           const root = `/home/project/nf/${name}`;

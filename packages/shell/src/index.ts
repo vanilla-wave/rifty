@@ -14,9 +14,9 @@
 export { coreCommandNames } from './builtins.ts';
 export { img } from './commands/img.ts';
 export { mouseDemo } from './commands/mouse-demo.ts';
+export { ShellCommandLifecycleError } from './lifecycle-error.ts';
 export {
   Shell,
-  ShellCommandLifecycleError,
   type BinExecutor,
   type ChunkStream,
   type RunOptions,

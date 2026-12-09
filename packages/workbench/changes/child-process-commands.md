@@ -1,0 +1,4 @@
+- Guest Workers (COI node entry, no-COI toolchain owner and child) install the shell as `/bin/sh` for `child_process` (ADR-0595); the shell loads on the first `sh`.
+- The terminal's login env adds `USER`, `SHELL` and `PATH=/usr/local/bin:/usr/bin:/bin` beside `HOME`.
+- No-COI project command: fd 1/2 bytes (`fs.writeSync(1, …)`, a child with `stdio: 'inherit'`) reach the command output as written; before, each write became a console line (an extra `\n`).
+- Production build: `exec`/`sh -c` in a COI node entry calls back. The program now runs off the entry module's top-level await (`node-entry-main.ts`); before, the lazily loaded shell chunk waited on the entry module, so `exec` never returned.

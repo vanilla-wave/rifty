@@ -27,7 +27,7 @@
     "fs-file-signal": "node",
     "fs-signal-child-directory": {
       "stdout": "",
-      "stderr": "NotImplementedError: Not implemented: child_process.spawn.service-worker (no-COI Node children require a controlling rifty Service Worker)\n    at noCoiChildTransport (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at openNoCoiChildRoute (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at spawnNoCoiChild (<runtime>/packages/runtime-js/src/ipc/no-coi-child-process.ts)\n    at spawn (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at Object.<anonymous> (<root>/main.js:2:15)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.value (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
+      "stderr": "NotImplementedError: Not implemented: child_process.spawn.service-worker (no-COI Node children require a controlling rifty Service Worker)\n    at noCoiChildTransport (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at openNoCoiChildRoute (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at spawnNoCoiChild (<runtime>/packages/runtime-js/src/ipc/no-coi-child-process.ts)\n    at spawnNodeEntry (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawnProcess (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawnCommand (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawnProcess (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawn (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at Object.<anonymous> (<root>/main.js:2:15)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n",
       "exitCode": null
     },
     "fs-no-signal-altered-globals": "node",
@@ -43,7 +43,7 @@
     },
     "fs-signal-exit": {
       "stdout": "",
-      "stderr": "NotImplementedError: Not implemented: child_process.spawn.service-worker (no-COI Node children require a controlling rifty Service Worker)\n    at noCoiChildTransport (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at openNoCoiChildRoute (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at spawnNoCoiChild (<runtime>/packages/runtime-js/src/ipc/no-coi-child-process.ts)\n    at spawn (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at Object.<anonymous> (<root>/main.js:3:15)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.value (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
+      "stderr": "NotImplementedError: Not implemented: child_process.spawn.service-worker (no-COI Node children require a controlling rifty Service Worker)\n    at noCoiChildTransport (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at openNoCoiChildRoute (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at spawnNoCoiChild (<runtime>/packages/runtime-js/src/ipc/no-coi-child-process.ts)\n    at spawnNodeEntry (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawnProcess (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawnCommand (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawnProcess (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawn (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at Object.<anonymous> (<root>/main.js:3:15)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n",
       "exitCode": null
     },
     "fs-signal-exit-listener": "node",
@@ -413,7 +413,7 @@
     "fs-promises-esm-await-loop": "node",
     "fs-exit-completes-submitted": {
       "stdout": "",
-      "stderr": "NotImplementedError: Not implemented: child_process.spawn.service-worker (no-COI Node children require a controlling rifty Service Worker)\n    at noCoiChildTransport (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at openNoCoiChildRoute (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at spawnNoCoiChild (<runtime>/packages/runtime-js/src/ipc/no-coi-child-process.ts)\n    at spawn (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at eval (<root>/main.js:4:17)\n    at new Promise (<anonymous>)\n    at run (<root>/main.js:3:23)\n    at eval (<root>/main.js:15:86)\n    at Object.<anonymous> (<root>/main.js:16:3)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n",
+      "stderr": "NotImplementedError: Not implemented: child_process.spawn.service-worker (no-COI Node children require a controlling rifty Service Worker)\n    at noCoiChildTransport (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at openNoCoiChildRoute (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at spawnNoCoiChild (<runtime>/packages/runtime-js/src/ipc/no-coi-child-process.ts)\n    at spawnNodeEntry (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawnProcess (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawnCommand (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawnProcess (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawn (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at eval (<root>/main.js:4:17)\n    at new Promise (<anonymous>)\n",
       "exitCode": null
     },
     "fs-worker-terminate-in-flight": {
@@ -662,11 +662,7 @@
     "fs-fd-position-values": "node",
     "fs-fd-append-positional-write": "node",
     "fs-cp-replaces-file": "node",
-    "fs-write-stdio-position-values": {
-      "stdout": "undefined\n\nnull\n\nNaN\n\n-5\n\n1.5\n\n1\n\n1\n\nESPIPE\nESPIPE\nlast\n\nnull 5\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "fs-write-stdio-position-values": "node",
     "fs-cp-replaced-fd": {
       "stdout": "cpSync file [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"0\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\",\"undefined\"] [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\"] NEW true\ncpSync tree filter [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"0\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\",\"undefined\"] [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\"] NEW true\npromises.cp file [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"0\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\",\"undefined\"] [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\"] NEW true\npromises.cp tree [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"0\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\",\"undefined\"] [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\"] NEW true\nidentical bytes ENOENT read\n",
       "stderr": "",
@@ -1162,7 +1158,7 @@
     },
     "esm-syntax-error": {
       "stdout": "",
-      "stderr": "ModuleLoadError: Failed to parse ESM source for <root>/main.mjs: Unexpected token (2:8)\n    at transformEsm (<runtime>/packages/runtime-js/src/module-loader/esm-ast.ts)\n    at cachedTransformEsm (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at finishPreparation (<runtime>/packages/runtime-js/src/module-loader/esm-job-preparation.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at executeEsm (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at importNodeMain (<runtime>/packages/runtime-js/src/builtins/node-entry-main.ts)\n    at runNodeEntry (<runtime>/packages/runtime-js/src/builtins/node-entry.ts)\n    at Object.runEntry (<runtime>/packages/workbench/src/workers/node-entry-bootstrap.ts)\n",
+      "stderr": "ModuleLoadError: Failed to parse ESM source for <root>/main.mjs: Unexpected token (2:8)\n    at transformEsm (<runtime>/packages/runtime-js/src/module-loader/esm-ast.ts)\n    at cachedTransformEsm (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at finishPreparation (<runtime>/packages/runtime-js/src/module-loader/esm-job-preparation.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at executeEsm (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at importNodeMain (<runtime>/packages/runtime-js/src/builtins/node-entry-main.ts)\n    at runNodeEntry (<runtime>/packages/runtime-js/src/builtins/node-entry.ts)\n    at Object.runEntry (<runtime>/packages/workbench/src/workers/node-entry-main.ts)\n",
       "exitCode": 1
     },
     "fs-callback-turn-order": "node",

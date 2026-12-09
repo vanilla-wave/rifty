@@ -14,7 +14,7 @@ function seed(label: string): MemoryFsSync {
   fs.mkdirSync('/work/node_modules/.bin', { recursive: true });
   fs.writeFileSync('/work/shared.txt', enc.encode(`${label}\n`));
   fs.writeFileSync(`/work/${label}.only`, enc.encode(label));
-  fs.writeFileSync('/work/node_modules/.bin/tool', enc.encode(label));
+  fs.writeFileSync('/work/node_modules/.bin/tool', enc.encode(`#!/usr/bin/env node\n${label}`));
   return fs;
 }
 
