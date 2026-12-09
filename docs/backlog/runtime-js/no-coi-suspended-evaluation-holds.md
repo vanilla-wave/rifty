@@ -20,7 +20,9 @@ evaluation (a detached `import()`'s) hold the loop — `main`'s outcome, declare
 
 - never-settling await (`await new Promise(() => {})`, a dependency's): Node prints the warning
   and exits 13; no-COI does not end (the entry's evaluation is awaited before the drain). A
-  CommonJS entry's never-settling `import()`: Node 0, no warning; no-COI ends at the 600 s drain cap.
+  CommonJS entry's never-settling `import()`: Node 0, no warning; no-COI ends at the 600 s drain cap
+  (by the code; not measured). An `exit(n)` from a timer while such an await is suspended: Node n;
+  no-COI does not end either, as `main` (review round 3, Opus and Sol probes, both trees).
   Rows `tla-unsettled-*`, `tla-exit-*`, `tla-cjs-import-never-settles`, `tla-before-exit` are left
   out of the no-COI `node-file-parity` run (`noCoiNeverEnding`): a hang has no race-free row.
 - await on unref'd work only (`setTimeout(r, 200).unref()`, `AbortSignal.timeout(200)`): Node 13,
