@@ -276,8 +276,8 @@ async function read(
   const view = count === 0 ? new Uint8Array(0) : jsViewBytes(buffer);
   checkReadArguments(view, from, count, at);
   if (count === 0) return { __proto__: null, bytesRead: 0, buffer } as unknown as ReadResult;
-  const bytes = heldAtCall(view, 'fs.FileHandle.read');
-  const bytesRead = await ioTurn(() => readSync(fd, bytes(), from, count, at));
+  const bytes = heldAtCall(view, from, count, 'fs.FileHandle.read');
+  const bytesRead = await ioTurn(() => readSync(fd, bytes(), 0, count, at));
   return { __proto__: null, bytesRead, buffer } as unknown as ReadResult;
 }
 interface ReadResult {
@@ -319,8 +319,8 @@ async function write(
     const at = typeof position === 'number' ? position : null;
     const view = jsViewBytes(buffer);
     checkedSliceBounds(view, from, count);
-    const bytes = heldAtCall(view, 'fs.FileHandle.write');
-    bytesWritten = await ioTurn(() => writeSync(fd, bytes(), from, count, at));
+    const bytes = heldAtCall(view, from, count, 'fs.FileHandle.write');
+    bytesWritten = await ioTurn(() => writeSync(fd, bytes(), 0, count, at));
   } else {
     if (typeof buffer !== 'string')
       throw invalidArgType(
@@ -464,15 +464,16 @@ export async function writeFile(
   // Node's `writeFileHandle`: a view checks the signal before each write, an iterable's item after each;
   // `handle.fd` read at each write.
   const writeAll = async (view: ArrayBufferView, checkBefore: boolean): Promise<void> => {
-    const whole = heldAtCall(jsViewBytes(view), 'fs.FileHandle.writeFile');
-    let bytes = whole();
-    while (bytes.byteLength > 0) {
+    const all = jsViewBytes(view);
+    const size = all.byteLength;
+    const whole = heldAtCall(all, 0, size, 'fs.FileHandle.writeFile');
+    let done = 0;
+    while (done < size) {
       if (checkBefore) stop();
-      const chunk = whole() && bytes.subarray(0, CHUNK);
+      const from = done;
+      const want = Math.min(CHUNK, size - done);
       const fd = handle.fd;
-      const size = chunk.byteLength;
-      const n = await ioTurn(() => writeSync(fd, whole() && chunk, 0, size, null));
-      bytes = bytes.subarray(n);
+      done += await ioTurn(() => writeSync(fd, whole(), from, want, null));
       if (!checkBefore) stop();
     }
   };

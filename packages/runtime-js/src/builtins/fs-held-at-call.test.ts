@@ -1,7 +1,7 @@
 /**
- * A buffer detached or shrunk between an async fd call and its I/O: Node uses the memory its binding took at
- * the call (Node v24.16.0: `fh.write` of 3 bytes then `transfer()` writes 3; `fh.read` fills the moved
- * memory). rifty cannot follow moved memory: each entry refuses by name, never writes or reads 0 bytes.
+ * A buffer detached or shrunk below the request between an async fd call and its I/O (Node v24.16.0: a plain buffer's `transfer()` keeps the memory (the bytes written, the moved buffer filled), a resizable one's races (`EFAULT` or stale bytes), a `resize()` writes zeros past the new length, `writeFile` writes its first 512 KiB chunk then rejects `RangeError`).
+ * rifty cannot follow moved memory: each entry refuses by name, never writes or reads 0 bytes. A range left
+ * intact: parity `fs/fd-arguments-mutated-after-call`.
  */
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, expect, it } from 'vitest';

@@ -5,7 +5,8 @@ import type { ParityCase } from '../../src/types.ts';
  * changed right after the call: an options object's fields, a params object's buffer, a buffer list, a
  * `Date`, an iterable of chunks. Node takes them at the call (an iterable: item by item). Not reachable here:
  * a buffer's contents changed after the call (Node races its threadpool: 38/40 mutated, 2/40 not); a buffer
- * detached or shrunk in flight (Node uses the memory taken at the call; rifty refuses, compat ⚠️); a handle's
+ * detached or shrunk below the request in flight (Node: the memory kept, `EFAULT` or zeros by the buffer's kind;
+ * rifty refuses, compat ⚠️; a range left intact or a zero-length request is a row here); a handle's
  * streams in-process (`fs.createReadStream.fd` refused; the guest's row: isolate-host
  * `fixtures/fs-streams/filehandle.cjs`); `truncate`'s `len` and a string written (immutable); `chmod`/`chown`
  * (refused).
@@ -97,6 +98,28 @@ const times = (name) => { const st = fs.statSync(name); return st.atimeMs + ' ' 
   const f2 = arr[0];
   n = await new Promise((done) => { fs.readv(fd, arr, 2, (e, k, bufs) => done([k, bufs === arr])); arr[0] = Buffer.alloc(2); arr.push(Buffer.alloc(3)); });
   say('readv list', n[0], n[1], f2.toString('latin1'), arr[1].toString('latin1'), arr.length);
+  // A buffer changed in flight, its requested range intact: a zero-length request, a grown buffer, one shrunk
+  // above the range, and a DataView.
+  fs.writeFileSync('t', 'abcdefgh');
+  b = new Uint8Array(4);
+  n = await new Promise((done) => { fs.write(fd, b, 0, 0, 0, (e, k) => done(e ? e.name : k)); b.buffer.transfer(); });
+  say('zero-length write, transferred', n, text('t'));
+  b = new Uint8Array(4);
+  n = await new Promise((done) => { fs.read(fd, b, 0, 0, 0, (e, k) => done(e ? e.name : k)); b.buffer.transfer(); });
+  say('zero-length read, transferred', n);
+  let ab = new ArrayBuffer(4, { maxByteLength: 8 });
+  b = new Uint8Array(ab);
+  n = await new Promise((done) => { fs.read(fd, b, 0, 2, 0, (e, k) => done(e ? e.name : k)); ab.resize(8); });
+  say('read, buffer grown', n, Buffer.from(ab).toString('latin1'));
+  ab = new ArrayBuffer(8, { maxByteLength: 8 });
+  b = new Uint8Array(ab); b.set([81, 82]);
+  fh = await fsp.open('t', 'r+');
+  p = fh.write(b, 0, 2, 0); ab.resize(4);
+  say('handle write, shrunk above the range', await p.then((r) => r.bytesWritten, (e) => e.name), text('t'));
+  const dv = new DataView(new ArrayBuffer(4));
+  n = await new Promise((done) => { fs.read(fd, dv, 0, 4, 4, (e, k) => done(e ? e.name : k)); });
+  say('read into a DataView', n, Buffer.from(dv.buffer).toString('latin1'));
+  await fh.close();
   fs.closeSync(fd);
 })();
 `,

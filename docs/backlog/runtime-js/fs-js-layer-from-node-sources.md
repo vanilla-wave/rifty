@@ -67,6 +67,8 @@ flags (paragraph above).
 | `port.postMessage(fh, [fh])` | transfers (`fh.fd` -1 after) | `DataCloneError` (not declared) |
 | `fstatSync(1)`, `futimesSync(1, 1, 1)` (stdout a pipe) | a `Stats`; ok | `EBADF` |
 | `ftruncateSync(1)` (a pipe) | `EINVAL` | `EBADF` |
+| `readSync(fd, new Float64Array(1), 0, 8, 0)` (any view but a `Uint8Array`) | reads 8 | `TypeError('buffer must be a Uint8Array')`, no named refusal |
+| `fh.writev([d])`, `fh.readv([d])`, `fs.writev(fd, [d], cb)`, `d` a view of a detached buffer | 0 | `TypeError: Cannot perform Construct on a detached ArrayBuffer` (`viewsOf`; `fs.writev` at the call) |
 
 Code reads, not probed: a `FileHandle` collected open whose close fails stays silent (Node: its destructor's
 close error is an uncaught exception); a handle's streams take `fs.ReadStream`/`WriteStream` off the realm's `fs`

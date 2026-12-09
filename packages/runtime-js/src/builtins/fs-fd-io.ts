@@ -13,7 +13,7 @@ import { getFd, validatedFd } from './fs-fd.ts';
 import { ioTurn } from './fs-io-turn.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { runNodeCallback } from './process-lifecycle-events.ts';
-import { byteLengthOf } from './view-bytes.ts';
+import { byteLengthOf, bytesOf, isView } from './view-bytes.ts';
 const { Uint8Array } = globalThis;
 type Callback = (...args: unknown[]) => unknown;
 
@@ -63,23 +63,32 @@ export function fdatasync(fd: number, cb: unknown): void {
 }
 
 /**
- * An async call's memory, as Node's binding takes a view's (pointer, length) at the call; its bytes are read
- * at the I/O. A buffer detached or shrunk since is refused: Node uses the memory it took (moved by a
- * `transfer()`, still mapped past a `resize()`), rifty cannot follow it.
+ * The `length` bytes at `start` of an async call's view, as Node's binding takes (pointer, length) at the call;
+ * read or filled at the I/O, at offset 0. That range gone since (its buffer detached, or shrunk below it) is
+ * refused: rifty cannot follow moved memory (Node: a plain buffer's `transfer()` keeps it; a resizable one's
+ * races, `EFAULT` or stale bytes; a `resize()` leaves zeros). A zero-length request holds nothing; a non-view
+ * passes through to the Sync form's own type check.
  */
-export function heldAtCall(bytes: Uint8Array, feature: string): () => Uint8Array {
-  const length = byteLengthOf(bytes);
+export function heldAtCall(
+  view: unknown,
+  start: number,
+  length: number,
+  feature: string,
+): () => Uint8Array {
+  if (length === 0) return () => new Uint8Array(0);
+  if (!isView(view)) return () => view as Uint8Array;
+  const bytes = bytesOf(view, start, length);
   return () => {
     if (byteLengthOf(bytes) !== length)
       throw new NotImplementedError(
         `${feature}.bufferDetachedInFlight`,
-        'a buffer detached or shrunk between the call and its I/O; Node uses the memory taken at the call',
+        'a buffer detached or shrunk below the request between the call and its I/O',
       );
     return bytes;
   };
 }
 export const heldViews = (views: readonly Uint8Array[], feature: string): (() => Uint8Array[]) => {
-  const all = views.map((v) => heldAtCall(v, feature));
+  const all = views.map((v) => heldAtCall(v, 0, byteLengthOf(v), feature));
   return () => all.map((at) => at());
 };
 

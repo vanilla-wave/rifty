@@ -820,8 +820,8 @@ export function read(fd: number, ...args: unknown[]): void {
     }
     return;
   }
-  const bytes = heldAtCall(view, 'fs.read');
-  ioTurn(() => readSync(fd, bytes(), options)).then(
+  const bytes = heldAtCall(view, options.offset, options.length, 'fs.read');
+  ioTurn(() => readSync(fd, bytes(), 0, options.length, options.position)).then(
     (bytesRead) => runNodeCallback(done, null, bytesRead, view),
     (e) => runNodeCallback(done, e as NodeJS.ErrnoException),
   );
@@ -853,8 +853,8 @@ export function write(fd: number, data: Uint8Array | string, ...args: unknown[])
     const len = typeof length === 'number' ? length : data.byteLength - at;
     const pos = writePositionOf(position);
     checkedSliceBounds(data, at, len);
-    const bytes = heldAtCall(bytesOf(data), 'fs.write');
-    run = () => writeSync(fd, bytes(), at, len, pos);
+    const bytes = heldAtCall(data, at, len, 'fs.write');
+    run = () => writeSync(fd, bytes(), 0, len, pos);
   } else {
     if (typeof position !== 'function') {
       if (typeof offset === 'function') [position, offset] = [offset, null];
