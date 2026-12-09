@@ -192,13 +192,12 @@ describe('ProjectDefinition', () => {
       private: false,
       scripts: { test: 'node test.mjs' },
       custom: { retained: true },
-      overrides: PROVEN_VITE8_WASI_RUNTIME_OVERRIDE,
       dependencies: { keep: '1.0.0', override: 'new', added: '3.0.0' },
       devDependencies: {
         devKeep: '2.0.0',
         devOverride: 'new',
         devAdded: '4.0.0',
-        vite: '8.0.16',
+        vite: '8.4.1',
       },
     });
   });
@@ -263,7 +262,7 @@ describe('ProjectDefinition', () => {
 
   it('adds pinned Vite 8 only when neither final dependency section declares Vite', () => {
     const defaulted = packageManifest(projects.vite({ id: 'default-vite', files: {} }));
-    expect(defaulted.devDependencies).toEqual({ vite: '8.0.16' });
+    expect(defaulted.devDependencies).toEqual({ vite: '8.4.1' });
 
     const dependencyOwned = packageManifest(
       projects.vite({
@@ -287,6 +286,10 @@ describe('ProjectDefinition', () => {
   });
 
   it.each([
+    [
+      'implicit default (8.4.1)',
+      { files: { '/package.json': '{"overrides":{"kleur":"npm:kleur@4.1.5"}}' } },
+    ],
     [
       'viteVersion option',
       {
@@ -336,7 +339,6 @@ describe('ProjectDefinition', () => {
   );
 
   it.each([
-    ['implicit default', { files: {} }],
     ['viteVersion option', { files: {}, viteVersion: '8.0.16' }],
     ['manifest dependency', { files: { '/package.json': '{"dependencies":{"vite":"8.0.16"}}' } }],
     [
@@ -364,6 +366,63 @@ describe('ProjectDefinition', () => {
       '{"devDependencies":{"vite":"8.0.16"},"overrides":{"@napi-rs/wasm-runtime":"npm:@napi-rs/wasm-runtime@1.1.6"}}\n',
     );
     expect(manifest('8.4.1')).toBe('{"devDependencies":{"vite":"8.4.1"}}\n');
+  });
+
+  // ADR-0592: a durable project defined with no Vite before 2026-12-09 had these files (the default
+  // 8.0.16 + override, and the generated config). Naming 8.0.16 alone drops the config (the explicit
+  // version owns no default config), so the recovery also passes the config: same files, same identity.
+  it('restores a pre-move implicit-default definition from 8.0.16 plus its generated config', () => {
+    const preMoveConfig =
+      'export default {\n  server: { hmr: false },\n  optimizeDeps: { noDiscovery: true, include: [] },\n};\n';
+    const recovered = snapshot({
+      id: 'pre-move',
+      files: { '/vite.config.js': preMoveConfig },
+      viteVersion: '8.0.16',
+    });
+    expect(Object.keys(recovered.files).sort()).toEqual(['/package.json', '/vite.config.js']);
+    expect(fileText(recovered, '/package.json')).toBe(
+      '{"devDependencies":{"vite":"8.0.16"},"overrides":{"@napi-rs/wasm-runtime":"npm:@napi-rs/wasm-runtime@1.1.6"}}\n',
+    );
+    expect(fileText(recovered, '/vite.config.js')).toBe(preMoveConfig);
+    const implicit = snapshot({ id: 'pre-move', files: {} });
+    expect(fileText(implicit, '/vite.config.js')).toBe(preMoveConfig);
+    expect(snapshot({ id: 'pre-move', files: {}, viteVersion: '8.0.16' }).identity).not.toBe(
+      recovered.identity,
+    );
+  });
+
+  // Default move 2026-12-09: a project that names no Vite but brings a lock written under the old
+  // default (vite 8.0.16) now declares 8.4.1; the lock passes as brought, so the install re-resolves
+  // Vite to 8.4.1 and rewrites the lock, as npm 11.17.0 does with this manifest (stale-pin parity:
+  // npm-client `installer-npm-lock-trigger-pin`; end to end: browser-unit esbuild-vite-contract
+  // «a lock pinning the old default», nightly). Keeping 8.0.16 means declaring it.
+  it('declares the default 8.4.1 over a brought lock that pins the old default', () => {
+    const lock = `${JSON.stringify({
+      lockfileVersion: 3,
+      packages: {
+        '': { devDependencies: { vite: '8.0.16' } },
+        'node_modules/vite': { version: '8.0.16' },
+      },
+    })}\n`;
+    const definition = snapshot({
+      id: 'old-default-lock',
+      files: { '/package.json': '{"private":true}', '/package-lock.json': lock },
+    });
+    expect(fileText(definition, '/package.json')).toBe(
+      '{"devDependencies":{"vite":"8.4.1"},"private":true}\n',
+    );
+    expect(fileText(definition, '/package-lock.json')).toBe(lock);
+    const declared = snapshot({
+      id: 'old-default-lock',
+      files: {
+        '/package.json': '{"private":true,"devDependencies":{"vite":"8.0.16"}}',
+        '/package-lock.json': lock,
+      },
+    });
+    expect(JSON.parse(fileText(declared, '/package.json'))).toMatchObject({
+      devDependencies: { vite: '8.0.16' },
+      overrides: PROVEN_VITE8_WASI_RUNTIME_OVERRIDE,
+    });
   });
 
   it('merges unrelated overrides while caller ownership of the runtime override wins', () => {

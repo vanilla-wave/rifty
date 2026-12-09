@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { type Page, expect, test } from '@playwright/test';
@@ -1472,7 +1473,7 @@ test('committed Vite 8 instant snapshot replays its registry shadow from cache',
     expect(lightning?.acquisition).toMatchObject({
       kind: 'registry',
       name: 'lightningcss-wasm',
-      version: '1.32.0',
+      version: '1.33.0',
     });
 
     const replay = await execLine(page, 'npm install');
@@ -1544,10 +1545,61 @@ test(
   },
 );
 
-// The optional Vite helper runs the product default (8.0.16, DEFAULT_VITE8_VERSION: its runtime
-// override, binding 1.0.3, #565 exposure kept); an ordinary npm project runs 8.4.1 (binding 1.3.4).
+// Default move 2026-12-09: a project naming no Vite that brings a lock written under the old default
+// (vite 8.0.16). Workbench declares 8.4.1; the stale lock re-resolves. Node oracle, npm 11.17.0 on
+// Node v24.16.0, 2026-12-09: `{"devDependencies":{"vite":"8.4.1"}}` + this lock, `npm install` →
+// vite 8.4.1, binding 1.3.4, lock root `{"devDependencies":{"vite":"8.4.1"}}`. Live packuments only.
+test(
+  'a lock pinning the old default Vite re-resolves to the default 8.4.1, as npm does',
+  { tag: '@registry-nightly' },
+  async ({ page }) => {
+    test.setTimeout(180_000);
+    await gotoHarness(page);
+    await bootOwner(page, {
+      workspaceId: 'bu-vite8-old-default-lock',
+      persistence: 'ephemeral',
+      plan: {
+        kind: 'vite',
+        id: 'scratch',
+        starterId: 'vite8-old-default-lock',
+        templateId: 'browser-unit:vite8-old-default-lock',
+        files: {
+          '/package.json': JSON.stringify({ private: true, type: 'module' }),
+          '/package-lock.json': readFileSync(
+            new URL('../registry-locks/bu-vite8/package-lock.json', import.meta.url),
+            'utf8',
+          ),
+          '/index.html': '<div id="app"></div>',
+        },
+        firstMaterialization: { kind: 'install' },
+        port: 5174,
+      },
+    });
+
+    try {
+      const install = await execLine(page, 'npm install');
+      expect(install.exit, install.out).toBe(0);
+      expect(await installedPackageVersion(page, 'vite')).toBe('8.4.1');
+      expect(await installedPackageVersion(page, '@rolldown/binding-wasm32-wasi')).toBe('1.3.4');
+      const lock = await readOwnerFile(page, '/scratch/package-lock.json');
+      expect(lock.ok, lock.error).toBe(true);
+      const packages = (
+        JSON.parse(lock.text) as {
+          readonly packages: Readonly<Record<string, Record<string, unknown>>>;
+        }
+      ).packages;
+      expect(packages['']?.devDependencies).toEqual({ vite: '8.4.1' });
+      expect(packages['node_modules/vite']?.version).toBe('8.4.1');
+    } finally {
+      await closeOwner(page);
+    }
+  },
+);
+
+// The optional Vite helper runs the product default (no `viteVersion`: DEFAULT_VITE8_VERSION 8.4.1
+// since 2026-12-09); an ordinary npm project declares 8.4.1. Both: binding 1.3.4, no runtime override.
 for (const ordinary of [false, true]) {
-  const viteVersion = ordinary ? '8.4.1' : '8.0.16';
+  const viteVersion = '8.4.1';
   test(`Vite ${viteVersion} base "./" build/preview without esbuild — ${ordinary ? 'ordinary npm project' : 'optional Vite helper'}`, async ({
     context,
     page,
@@ -1561,9 +1613,7 @@ for (const ordinary of [false, true]) {
       workspaceId: 'bu-vite8-empty-esbuild-plan',
       persistence: 'ephemeral',
       plan: {
-        ...(ordinary
-          ? { kind: 'npm-dev-server' as const }
-          : { kind: 'vite' as const, viteVersion, port: 5174 }),
+        ...(ordinary ? { kind: 'npm-dev-server' as const } : { kind: 'vite' as const, port: 5174 }),
         id: 'scratch',
         starterId: 'vite8-empty-esbuild-plan',
         templateId: 'browser-unit:vite8-empty-esbuild-plan',
@@ -1578,7 +1628,7 @@ for (const ordinary of [false, true]) {
                 }),
               }
             : {}),
-          ...registryLockFile('/package-lock.json', ordinary ? 'bu-vite-8.4.1' : 'bu-vite8'),
+          ...registryLockFile('/package-lock.json', 'bu-vite-8.4.1'),
           '/index.html': '<div id="app"></div><script type="module" src="/src/main.js"></script>',
           '/src/main.js': "document.getElementById('app').textContent = 'vite8';\n",
           '/vite.config.js': DEFAULT_VITE8_CONFIG_JS.replace(
@@ -1593,21 +1643,11 @@ for (const ordinary of [false, true]) {
     try {
       const install = await execLine(page, 'npm install');
       expect(install.exit, install.out).toBe(0);
-      if (ordinary) {
-        // 1.3.4 carries its own WASI runtime: no @napi-rs/wasm-runtime / @emnapi in the tree.
-        expect(await installedPackageVersion(page, '@rolldown/binding-wasm32-wasi')).toBe('1.3.4');
-        for (const absent of ['@napi-rs/wasm-runtime', '@emnapi/core', '@emnapi/runtime']) {
-          const manifest = await readOwnerFile(
-            page,
-            `/scratch/node_modules/${absent}/package.json`,
-          );
-          expect(manifest.ok, absent).toBe(false);
-        }
-      } else {
-        expect(await installedPackageVersion(page, '@napi-rs/wasm-runtime')).toBe('1.1.6');
-        expect(await installedPackageVersion(page, '@rolldown/binding-wasm32-wasi')).toBe('1.0.3');
-        expect(await installedPackageVersion(page, '@emnapi/core')).toBe('1.10.0');
-        expect(await installedPackageVersion(page, '@emnapi/runtime')).toBe('1.10.0');
+      // 1.3.4 carries its own WASI runtime: no @napi-rs/wasm-runtime / @emnapi in the tree.
+      expect(await installedPackageVersion(page, '@rolldown/binding-wasm32-wasi')).toBe('1.3.4');
+      for (const absent of ['@napi-rs/wasm-runtime', '@emnapi/core', '@emnapi/runtime']) {
+        const manifest = await readOwnerFile(page, `/scratch/node_modules/${absent}/package.json`);
+        expect(manifest.ok, absent).toBe(false);
       }
 
       const version = await execLine(page, 'vite --version');

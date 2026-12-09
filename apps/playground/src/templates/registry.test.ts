@@ -35,7 +35,7 @@ describe('resolveProjectSpec', () => {
     const vite8 = resolveProjectSpec('vite8');
     expect(vite8.id).toBe('vite8');
     expect(vite8.runtime).toBe('vite');
-    expect(vite8.install).toEqual({ vite: '8.0.16' });
+    expect(vite8.install).toEqual({ vite: '8.4.1' });
     expect(vite.install).not.toEqual(vite8.install);
     expect(vite.bakedNodeModulesUrl).not.toBe(vite8.bakedNodeModulesUrl);
   });

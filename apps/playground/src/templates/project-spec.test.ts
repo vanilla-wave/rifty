@@ -301,7 +301,7 @@ describe('vite8 opt-in preset', () => {
   it('is a distinct vite spec pinned to Vite 8 with its own baked snapshot', () => {
     expect(VITE8_TEMPLATE.id).toBe('vite8');
     expect(VITE8_TEMPLATE.runtime).toBe('vite');
-    expect(VITE8_TEMPLATE.install).toEqual({ vite: '8.0.16' });
+    expect(VITE8_TEMPLATE.install).toEqual({ vite: '8.4.1' });
     expect(VITE8_TEMPLATE.bakedNodeModulesUrl).toBe('/snapshots/vite8-node-modules.json.gz');
     expect(VITE_TEMPLATE.bakedNodeModulesUrl).not.toBe(VITE8_TEMPLATE.bakedNodeModulesUrl);
   });
