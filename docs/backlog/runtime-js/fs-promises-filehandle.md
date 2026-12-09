@@ -17,6 +17,13 @@ callback and sync forms, plus `promises.mkdtemp`, `promises.opendir`, and
 that returns a long-lived `FileHandle` object with async methods, lifetime rules,
 and Node-specific disposal behavior.
 
+2026-12-09, consumer (document-generator probe, isolate guest, Node v24.16.0): image-size 2.3.0
+`imageSizeFromFile(path)` (`image-size/fromFile`, 40.3 M weekly package) stops at
+`fs.promises.open` (`dist/cjs/fromFile.js:52`, `dist/esm/fromFile.js:22`) with `TypeError:
+fs.promises.open is not a function` — the export reads `undefined`, not a loud
+`NotImplementedError` (repro: `console.log(typeof require('fs').promises.open)` — Node `function`,
+guest `undefined`). `imageSize(buffer)` equals Node on the same route up to that call.
+
 ## Options or Next
 
 - Add `fs.promises.open()` only when a package actually needs `FileHandle`.
