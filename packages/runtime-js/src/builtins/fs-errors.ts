@@ -68,10 +68,11 @@ export function fsError(
       : '';
   const message = info ? `${code}: ${info.description}${suffix}` : `${code}${suffix}`;
   const err = new Error(message) as NodeJS.ErrnoException & { dest?: string };
-  err.code = code;
+  // Node's own-key order (`uvException`): errno, code, syscall, path, dest.
   if (info) err.errno = info.errno;
-  if (path !== undefined) err.path = path;
+  err.code = code;
   err.syscall = syscall;
+  if (path !== undefined) err.path = path;
   if (dest !== undefined) err.dest = dest;
   return err;
 }
