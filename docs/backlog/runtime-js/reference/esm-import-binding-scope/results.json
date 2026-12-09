@@ -1,0 +1,1026 @@
+[
+  {
+    "group": "S-a",
+    "title": "var in nested block, read after",
+    "file": "c00.mjs",
+    "verdict": "silent",
+    "node": "r=1",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "var in nested block, read after",
+    "file": "c00.cjs",
+    "verdict": "silent",
+    "node": "r=1",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "var in if-branch not taken, read",
+    "file": "c01.mjs",
+    "verdict": "silent",
+    "node": "r=undefined",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "var in if-branch not taken, read",
+    "file": "c01.cjs",
+    "verdict": "silent",
+    "node": "r=undefined",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "var in if-branch, write in else",
+    "file": "c02.mjs",
+    "verdict": "silent",
+    "node": "r=2",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "var in if-branch, write in else",
+    "file": "c02.cjs",
+    "verdict": "silent",
+    "node": "r=2",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "namespace: var in if-branch, write in else (react-pdf)",
+    "file": "c03.mjs",
+    "verdict": "loud",
+    "node": "r=object ns=string",
+    "guest": "r!ReferenceError ns=string"
+  },
+  {
+    "group": "S-a",
+    "title": "namespace: var in if-branch, write in else (react-pdf)",
+    "file": "c03.cjs",
+    "verdict": "loud",
+    "node": "r=object ns=string",
+    "guest": "r!ReferenceError ns=string"
+  },
+  {
+    "group": "S-a",
+    "title": "namespace: var in if-branch not taken, read",
+    "file": "c04.mjs",
+    "verdict": "silent",
+    "node": "r=undefined",
+    "guest": "r=object"
+  },
+  {
+    "group": "S-a",
+    "title": "namespace: var in if-branch not taken, read",
+    "file": "c04.cjs",
+    "verdict": "silent",
+    "node": "r=undefined",
+    "guest": "r=object"
+  },
+  {
+    "group": "S-a",
+    "title": "var in for head",
+    "file": "c05.mjs",
+    "verdict": "silent",
+    "node": "r=2",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "var in for head",
+    "file": "c05.cjs",
+    "verdict": "silent",
+    "node": "r=2",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "for (var … in)",
+    "file": "c06.mjs",
+    "verdict": "silent",
+    "node": "r=a",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "for (var … in)",
+    "file": "c06.cjs",
+    "verdict": "silent",
+    "node": "r=a",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "for (var … of)",
+    "file": "c07.mjs",
+    "verdict": "silent",
+    "node": "r=7",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "for (var … of)",
+    "file": "c07.cjs",
+    "verdict": "silent",
+    "node": "r=7",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "for (var [x] of …) destructuring",
+    "file": "c08.mjs",
+    "verdict": "silent",
+    "node": "r=23",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "for (var [x] of …) destructuring",
+    "file": "c08.cjs",
+    "verdict": "silent",
+    "node": "r=23",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "var in while body",
+    "file": "c09.mjs",
+    "verdict": "silent",
+    "node": "r=3",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "var in while body",
+    "file": "c09.cjs",
+    "verdict": "silent",
+    "node": "r=3",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "var in switch case, write in default",
+    "file": "c10.mjs",
+    "verdict": "= Node",
+    "node": "r=5",
+    "guest": "r=5"
+  },
+  {
+    "group": "S-a",
+    "title": "var in switch case, write in default",
+    "file": "c10.cjs",
+    "verdict": "= Node",
+    "node": "r=5",
+    "guest": "r=5"
+  },
+  {
+    "group": "S-a",
+    "title": "var in try block",
+    "file": "c11.mjs",
+    "verdict": "silent",
+    "node": "r=6",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "var in try block",
+    "file": "c11.cjs",
+    "verdict": "silent",
+    "node": "r=6",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "var in catch block",
+    "file": "c12.mjs",
+    "verdict": "silent",
+    "node": "r=7",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "var in catch block",
+    "file": "c12.cjs",
+    "verdict": "silent",
+    "node": "r=7",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "var in finally block",
+    "file": "c13.mjs",
+    "verdict": "silent",
+    "node": "r=8",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "var in finally block",
+    "file": "c13.cjs",
+    "verdict": "silent",
+    "node": "r=8",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "var after its use (hoisting), read",
+    "file": "c14.mjs",
+    "verdict": "= Node",
+    "node": "r=undefined,9",
+    "guest": "r=undefined,9"
+  },
+  {
+    "group": "S-a",
+    "title": "var after its use (hoisting), read",
+    "file": "c14.cjs",
+    "verdict": "= Node",
+    "node": "r=undefined,9",
+    "guest": "r=undefined,9"
+  },
+  {
+    "group": "S-a",
+    "title": "var after its use (hoisting), write",
+    "file": "c15.mjs",
+    "verdict": "= Node",
+    "node": "r=10 import=IMPORT",
+    "guest": "r=10 import=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "var after its use (hoisting), write",
+    "file": "c15.cjs",
+    "verdict": "= Node",
+    "node": "r=10 import=IMPORT",
+    "guest": "r=10 import=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "function declaration in a block, read outside (strict: block-scoped)",
+    "file": "c16.mjs",
+    "verdict": "= Node",
+    "node": "r=string",
+    "guest": "r=string"
+  },
+  {
+    "group": "S-a",
+    "title": "function declaration in a block, read outside (strict: block-scoped)",
+    "file": "c16.cjs",
+    "verdict": "= Node",
+    "node": "r=string",
+    "guest": "r=string"
+  },
+  {
+    "group": "S-a",
+    "title": "function declaration in a block, call inside",
+    "file": "c17.mjs",
+    "verdict": "= Node",
+    "node": "r=11",
+    "guest": "r=11"
+  },
+  {
+    "group": "S-a",
+    "title": "function declaration in a block, call inside",
+    "file": "c17.cjs",
+    "verdict": "= Node",
+    "node": "r=11",
+    "guest": "r=11"
+  },
+  {
+    "group": "S-a",
+    "title": "function declaration hoisted in its function",
+    "file": "c18.mjs",
+    "verdict": "= Node",
+    "node": "r=12",
+    "guest": "r=12"
+  },
+  {
+    "group": "S-a",
+    "title": "function declaration hoisted in its function",
+    "file": "c18.cjs",
+    "verdict": "= Node",
+    "node": "r=12",
+    "guest": "r=12"
+  },
+  {
+    "group": "S-a",
+    "title": "catch parameter",
+    "file": "c19.mjs",
+    "verdict": "= Node",
+    "node": "r=13",
+    "guest": "r=13"
+  },
+  {
+    "group": "S-a",
+    "title": "catch parameter",
+    "file": "c19.cjs",
+    "verdict": "= Node",
+    "node": "r=13",
+    "guest": "r=13"
+  },
+  {
+    "group": "S-a",
+    "title": "catch parameter, destructured",
+    "file": "c20.mjs",
+    "verdict": "= Node",
+    "node": "r=14",
+    "guest": "r=14"
+  },
+  {
+    "group": "S-a",
+    "title": "catch parameter, destructured",
+    "file": "c20.cjs",
+    "verdict": "= Node",
+    "node": "r=14",
+    "guest": "r=14"
+  },
+  {
+    "group": "S-a",
+    "title": "class declaration",
+    "file": "c21.mjs",
+    "verdict": "= Node",
+    "node": "r=15",
+    "guest": "r=15"
+  },
+  {
+    "group": "S-a",
+    "title": "class declaration",
+    "file": "c21.cjs",
+    "verdict": "= Node",
+    "node": "r=15",
+    "guest": "r=15"
+  },
+  {
+    "group": "S-a",
+    "title": "class declaration in a block, read outside",
+    "file": "c22.mjs",
+    "verdict": "= Node",
+    "node": "r=string",
+    "guest": "r=string"
+  },
+  {
+    "group": "S-a",
+    "title": "class declaration in a block, read outside",
+    "file": "c22.cjs",
+    "verdict": "= Node",
+    "node": "r=string",
+    "guest": "r=string"
+  },
+  {
+    "group": "S-a",
+    "title": "class expression inner name",
+    "file": "c23.mjs",
+    "verdict": "= Node",
+    "node": "r=function",
+    "guest": "r=function"
+  },
+  {
+    "group": "S-a",
+    "title": "class expression inner name",
+    "file": "c23.cjs",
+    "verdict": "= Node",
+    "node": "r=function",
+    "guest": "r=function"
+  },
+  {
+    "group": "S-a",
+    "title": "named function expression own name",
+    "file": "c24.mjs",
+    "verdict": "= Node",
+    "node": "r=function",
+    "guest": "r=function"
+  },
+  {
+    "group": "S-a",
+    "title": "named function expression own name",
+    "file": "c24.cjs",
+    "verdict": "= Node",
+    "node": "r=function",
+    "guest": "r=function"
+  },
+  {
+    "group": "S-a",
+    "title": "parameter",
+    "file": "c25.mjs",
+    "verdict": "= Node",
+    "node": "r=18",
+    "guest": "r=18"
+  },
+  {
+    "group": "S-a",
+    "title": "parameter",
+    "file": "c25.cjs",
+    "verdict": "= Node",
+    "node": "r=18",
+    "guest": "r=18"
+  },
+  {
+    "group": "S-a",
+    "title": "default parameter reads a later parameter (TDZ)",
+    "file": "c26.mjs",
+    "verdict": "silent",
+    "node": "r!ReferenceError",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "default parameter reads a later parameter (TDZ)",
+    "file": "c26.cjs",
+    "verdict": "silent",
+    "node": "r!ReferenceError",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "default parameter vs body var (separate scopes)",
+    "file": "c27.mjs",
+    "verdict": "= Node",
+    "node": "r=IMPORT,1",
+    "guest": "r=IMPORT,1"
+  },
+  {
+    "group": "S-a",
+    "title": "default parameter vs body var (separate scopes)",
+    "file": "c27.cjs",
+    "verdict": "= Node",
+    "node": "r=IMPORT,1",
+    "guest": "r=IMPORT,1"
+  },
+  {
+    "group": "S-a",
+    "title": "arrow default parameter",
+    "file": "c28.mjs",
+    "verdict": "= Node",
+    "node": "r=36",
+    "guest": "r=36"
+  },
+  {
+    "group": "S-a",
+    "title": "arrow default parameter",
+    "file": "c28.cjs",
+    "verdict": "= Node",
+    "node": "r=36",
+    "guest": "r=36"
+  },
+  {
+    "group": "S-a",
+    "title": "destructured parameter",
+    "file": "c29.mjs",
+    "verdict": "= Node",
+    "node": "r=20",
+    "guest": "r=20"
+  },
+  {
+    "group": "S-a",
+    "title": "destructured parameter",
+    "file": "c29.cjs",
+    "verdict": "= Node",
+    "node": "r=20",
+    "guest": "r=20"
+  },
+  {
+    "group": "S-a",
+    "title": "rest parameter",
+    "file": "c30.mjs",
+    "verdict": "= Node",
+    "node": "r=2",
+    "guest": "r=2"
+  },
+  {
+    "group": "S-a",
+    "title": "rest parameter",
+    "file": "c30.cjs",
+    "verdict": "= Node",
+    "node": "r=2",
+    "guest": "r=2"
+  },
+  {
+    "group": "S-a",
+    "title": "var array destructuring in block",
+    "file": "c31.mjs",
+    "verdict": "silent",
+    "node": "r=21",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "var array destructuring in block",
+    "file": "c31.cjs",
+    "verdict": "silent",
+    "node": "r=21",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "var object pattern with default in block",
+    "file": "c32.mjs",
+    "verdict": "silent",
+    "node": "r=39",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "var object pattern with default in block",
+    "file": "c32.cjs",
+    "verdict": "silent",
+    "node": "r=39",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "let destructuring in block, read outside",
+    "file": "c33.mjs",
+    "verdict": "= Node",
+    "node": "r=IMPORT",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "let destructuring in block, read outside",
+    "file": "c33.cjs",
+    "verdict": "= Node",
+    "node": "r=IMPORT",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "const in a block, read outside",
+    "file": "c34.mjs",
+    "verdict": "= Node",
+    "node": "r=IMPORT",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "const in a block, read outside",
+    "file": "c34.cjs",
+    "verdict": "= Node",
+    "node": "r=IMPORT",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "let in for-of head, read outside",
+    "file": "c35.mjs",
+    "verdict": "= Node",
+    "node": "r=IMPORT",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "let in for-of head, read outside",
+    "file": "c35.cjs",
+    "verdict": "= Node",
+    "node": "r=IMPORT",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "label of the same name",
+    "file": "c36.mjs",
+    "verdict": "= Node",
+    "node": "r=IMPORT",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "label of the same name",
+    "file": "c36.cjs",
+    "verdict": "= Node",
+    "node": "r=IMPORT",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "arguments vs a parameter (strict: unmapped; sloppy-mode item)",
+    "file": "c37.mjs",
+    "verdict": "silent",
+    "node": "r=25,1",
+    "guest": "r=0,1"
+  },
+  {
+    "group": "S-a",
+    "title": "arguments vs a parameter (strict: unmapped; sloppy-mode item)",
+    "file": "c37.cjs",
+    "verdict": "silent",
+    "node": "r=25,1",
+    "guest": "r=0,1"
+  },
+  {
+    "group": "S-a",
+    "title": "let in a block, TDZ typeof",
+    "file": "c38.mjs",
+    "verdict": "= Node",
+    "node": "r!ReferenceError",
+    "guest": "r!ReferenceError"
+  },
+  {
+    "group": "S-a",
+    "title": "let in a block, TDZ typeof",
+    "file": "c38.cjs",
+    "verdict": "= Node",
+    "node": "r!ReferenceError",
+    "guest": "r!ReferenceError"
+  },
+  {
+    "group": "S-a",
+    "title": "nested arrow reads a block var of its function",
+    "file": "c39.mjs",
+    "verdict": "silent",
+    "node": "r=undefined",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "nested arrow reads a block var of its function",
+    "file": "c39.cjs",
+    "verdict": "silent",
+    "node": "r=undefined",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "nested arrow: var in block in the arrow",
+    "file": "c40.mjs",
+    "verdict": "silent",
+    "node": "r=26",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "nested arrow: var in block in the arrow",
+    "file": "c40.cjs",
+    "verdict": "silent",
+    "node": "r=26",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "nested function: inner var in block, outer read",
+    "file": "c41.mjs",
+    "verdict": "silent",
+    "node": "r=32,string",
+    "guest": "r=IMPORT,string"
+  },
+  {
+    "group": "S-a",
+    "title": "nested function: inner var in block, outer read",
+    "file": "c41.cjs",
+    "verdict": "silent",
+    "node": "r=32,string",
+    "guest": "r=IMPORT,string"
+  },
+  {
+    "group": "S-a",
+    "title": "object method: var in block",
+    "file": "c42.mjs",
+    "verdict": "silent",
+    "node": "r=28",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "object method: var in block",
+    "file": "c42.cjs",
+    "verdict": "silent",
+    "node": "r=28",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "class field initializer: var in block",
+    "file": "c43.mjs",
+    "verdict": "silent",
+    "node": "r=30",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "class field initializer: var in block",
+    "file": "c43.cjs",
+    "verdict": "silent",
+    "node": "r=30",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "class static block: var in block",
+    "file": "c44.mjs",
+    "verdict": "silent",
+    "node": "r=31",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "class static block: var in block",
+    "file": "c44.cjs",
+    "verdict": "silent",
+    "node": "r=31",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "generator: var in block",
+    "file": "c45.mjs",
+    "verdict": "silent",
+    "node": "r=35",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "generator: var in block",
+    "file": "c45.cjs",
+    "verdict": "silent",
+    "node": "r=35",
+    "guest": "r=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "async function: var in block",
+    "file": "c46.mjs",
+    "verdict": "silent",
+    "node": "async=37",
+    "guest": "async=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "async function: var in block",
+    "file": "c46.cjs",
+    "verdict": "silent",
+    "node": "async=37",
+    "guest": "async=IMPORT"
+  },
+  {
+    "group": "S-a",
+    "title": "module top level: var redeclaring an import",
+    "file": "c47.mjs",
+    "verdict": "= Node",
+    "node": "exit 1: SyntaxError: Identifier 'x' has already been declared",
+    "guest": "exit 1: ModuleLoadError: Failed to parse ESM source for /workspace/c47.mjs: Identifier 'x' has already been declared (5:6) {"
+  },
+  {
+    "group": "S-a",
+    "title": "module top level: var redeclaring an import",
+    "file": "c47.cjs",
+    "verdict": "= Node",
+    "node": "exit 1: SyntaxError: Identifier 'x' has already been declared",
+    "guest": "exit 1: ModuleLoadError: Failed to parse ESM source for /workspace/c47.mjs: Identifier 'x' has already been declared (5:6)"
+  },
+  {
+    "group": "S-b",
+    "title": "= (named)",
+    "file": "c48.mjs",
+    "verdict": "silent",
+    "node": "r!TypeError import=IMPORT",
+    "guest": "r=no throw import=IMPORT"
+  },
+  {
+    "group": "S-b",
+    "title": "= (named)",
+    "file": "c48.cjs",
+    "verdict": "silent",
+    "node": "r!TypeError import=IMPORT",
+    "guest": "r=no throw import=IMPORT"
+  },
+  {
+    "group": "S-b",
+    "title": "= (namespace binding)",
+    "file": "c49.mjs",
+    "verdict": "loud",
+    "node": "r!TypeError import=object",
+    "guest": "r!ReferenceError import=object"
+  },
+  {
+    "group": "S-b",
+    "title": "= (namespace binding)",
+    "file": "c49.cjs",
+    "verdict": "loud",
+    "node": "r!TypeError import=object",
+    "guest": "r!ReferenceError import=object"
+  },
+  {
+    "group": "S-b",
+    "title": "namespace member =",
+    "file": "c50.mjs",
+    "verdict": "silent",
+    "node": "r!TypeError import=IMPORT",
+    "guest": "r=no throw import=IMPORT"
+  },
+  {
+    "group": "S-b",
+    "title": "namespace member =",
+    "file": "c50.cjs",
+    "verdict": "silent",
+    "node": "r!TypeError import=IMPORT",
+    "guest": "r=no throw import=IMPORT"
+  },
+  {
+    "group": "S-b",
+    "title": "compound +=",
+    "file": "c51.mjs",
+    "verdict": "silent",
+    "node": "r!TypeError import=IMPORT",
+    "guest": "r=no throw import=IMPORT"
+  },
+  {
+    "group": "S-b",
+    "title": "compound +=",
+    "file": "c51.cjs",
+    "verdict": "silent",
+    "node": "r!TypeError import=IMPORT",
+    "guest": "r=no throw import=IMPORT"
+  },
+  {
+    "group": "S-b",
+    "title": "||= on a truthy import (no write)",
+    "file": "c52.mjs",
+    "verdict": "= Node",
+    "node": "r=no throw import=IMPORT",
+    "guest": "r=no throw import=IMPORT"
+  },
+  {
+    "group": "S-b",
+    "title": "||= on a truthy import (no write)",
+    "file": "c52.cjs",
+    "verdict": "= Node",
+    "node": "r=no throw import=IMPORT",
+    "guest": "r=no throw import=IMPORT"
+  },
+  {
+    "group": "S-b",
+    "title": "??= on a non-nullish import (no write)",
+    "file": "c53.mjs",
+    "verdict": "= Node",
+    "node": "r=no throw import=IMPORT",
+    "guest": "r=no throw import=IMPORT"
+  },
+  {
+    "group": "S-b",
+    "title": "??= on a non-nullish import (no write)",
+    "file": "c53.cjs",
+    "verdict": "= Node",
+    "node": "r=no throw import=IMPORT",
+    "guest": "r=no throw import=IMPORT"
+  },
+  {
+    "group": "S-b",
+    "title": "&&= (writes)",
+    "file": "c54.mjs",
+    "verdict": "silent",
+    "node": "r!TypeError import=IMPORT",
+    "guest": "r=no throw import=IMPORT"
+  },
+  {
+    "group": "S-b",
+    "title": "&&= (writes)",
+    "file": "c54.cjs",
+    "verdict": "silent",
+    "node": "r!TypeError import=IMPORT",
+    "guest": "r=no throw import=IMPORT"
+  },
+  {
+    "group": "S-b",
+    "title": "++ postfix",
+    "file": "c55.mjs",
+    "verdict": "silent",
+    "node": "r!TypeError import=IMPORT",
+    "guest": "r=no throw import=IMPORT"
+  },
+  {
+    "group": "S-b",
+    "title": "++ postfix",
+    "file": "c55.cjs",
+    "verdict": "silent",
+    "node": "r!TypeError import=IMPORT",
+    "guest": "r=no throw import=IMPORT"
+  },
+  {
+    "group": "S-b",
+    "title": "-- prefix",
+    "file": "c56.mjs",
+    "verdict": "silent",
+    "node": "r!TypeError import=IMPORT",
+    "guest": "r=no throw import=IMPORT"
+  },
+  {
+    "group": "S-b",
+    "title": "-- prefix",
+    "file": "c56.cjs",
+    "verdict": "silent",
+    "node": "r!TypeError import=IMPORT",
+    "guest": "r=no throw import=IMPORT"
+  },
+  {
+    "group": "S-b",
+    "title": "array destructuring target",
+    "file": "c57.mjs",
+    "verdict": "silent",
+    "node": "r!TypeError import=IMPORT",
+    "guest": "r=no throw import=IMPORT"
+  },
+  {
+    "group": "S-b",
+    "title": "array destructuring target",
+    "file": "c57.cjs",
+    "verdict": "silent",
+    "node": "r!TypeError import=IMPORT",
+    "guest": "r=no throw import=IMPORT"
+  },
+  {
+    "group": "S-b",
+    "title": "object destructuring target",
+    "file": "c58.mjs",
+    "verdict": "silent",
+    "node": "r!TypeError import=IMPORT",
+    "guest": "r=no throw import=IMPORT"
+  },
+  {
+    "group": "S-b",
+    "title": "object destructuring target",
+    "file": "c58.cjs",
+    "verdict": "silent",
+    "node": "r!TypeError import=IMPORT",
+    "guest": "r=no throw import=IMPORT"
+  },
+  {
+    "group": "S-b",
+    "title": "for (… of) target",
+    "file": "c59.mjs",
+    "verdict": "silent",
+    "node": "r!TypeError import=IMPORT",
+    "guest": "r=no throw import=IMPORT"
+  },
+  {
+    "group": "S-b",
+    "title": "for (… of) target",
+    "file": "c59.cjs",
+    "verdict": "silent",
+    "node": "r!TypeError import=IMPORT",
+    "guest": "r=no throw import=IMPORT"
+  },
+  {
+    "group": "S-b",
+    "title": "for (… in) target",
+    "file": "c60.mjs",
+    "verdict": "silent",
+    "node": "r!TypeError import=IMPORT",
+    "guest": "r=no throw import=IMPORT"
+  },
+  {
+    "group": "S-b",
+    "title": "for (… in) target",
+    "file": "c60.cjs",
+    "verdict": "silent",
+    "node": "r!TypeError import=IMPORT",
+    "guest": "r=no throw import=IMPORT"
+  },
+  {
+    "group": "S-b",
+    "title": "delete of the binding (strict: SyntaxError at parse)",
+    "file": "c61.mjs",
+    "verdict": "= Node",
+    "node": "exit 1: SyntaxError: Delete of an unqualified identifier in strict mode.",
+    "guest": "exit 1: ModuleLoadError: Failed to parse ESM source for /workspace/c61.mjs: Deleting local variable in strict mode (5:15) {"
+  },
+  {
+    "group": "S-b",
+    "title": "delete of the binding (strict: SyntaxError at parse)",
+    "file": "c61.cjs",
+    "verdict": "= Node",
+    "node": "exit 1: SyntaxError: Delete of an unqualified identifier in strict mode.",
+    "guest": "exit 1: ModuleLoadError: Failed to parse ESM source for /workspace/c61.mjs: Deleting local variable in strict mode (5:15)"
+  },
+  {
+    "group": "S-b",
+    "title": "write inside a nested function",
+    "file": "c62.mjs",
+    "verdict": "silent",
+    "node": "r!TypeError import=IMPORT",
+    "guest": "r=no throw import=IMPORT"
+  },
+  {
+    "group": "S-b",
+    "title": "write inside a nested function",
+    "file": "c62.cjs",
+    "verdict": "silent",
+    "node": "r!TypeError import=IMPORT",
+    "guest": "r=no throw import=IMPORT"
+  },
+  {
+    "group": "S-b",
+    "title": "write at module top level (no try)",
+    "file": "c63.mjs",
+    "verdict": "silent",
+    "node": "exit 1: TypeError: Assignment to constant variable.",
+    "guest": "import=IMPORT"
+  },
+  {
+    "group": "S-b",
+    "title": "write at module top level (no try)",
+    "file": "c63.cjs",
+    "verdict": "silent",
+    "node": "exit 1: TypeError: Assignment to constant variable.",
+    "guest": "import=IMPORT"
+  }
+]

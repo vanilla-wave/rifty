@@ -1,0 +1,172 @@
+{
+  "versions": {
+    "image-size": "2.3.0"
+  },
+  "measures": {
+    "emptySandboxNoopExecMedianMs": 99,
+    "rootNodeModules": "42"
+  },
+  "states": [
+    {
+      "state": 0,
+      "packages": 1,
+      "files": 142,
+      "bytes": 130264,
+      "skippedLinks": 0,
+      "budget": 357376,
+      "snapshotBytes": 153684,
+      "snapshotGzipBytes": 42453,
+      "snapshotMs": 1,
+      "maxFsBytes": 34603008,
+      "memoryLimitMb": 130,
+      "createMs": 14,
+      "noopExecMs": 574,
+      "minMemoryLimitMbNoop": 15
+    }
+  ],
+  "results": [
+    {
+      "lib": "image-size",
+      "file": "image-size.cjs",
+      "pkg": "image-size",
+      "version": "2.3.0",
+      "ext": "json",
+      "state": 0,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.json",
+          "bytes": [850, 850],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 160,
+        "maxRssMb": 50,
+        "stdout": "wrote out/image-size/probe.json 6\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 850
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"],
+            "path": ["image-size/dist/cjs/fromFile.js:38:27"]
+          },
+          "globals": {
+            "TextDecoder": [
+              "image-size/dist/cjs/types/view.js:4:17",
+              "image-size/dist/cjs/types/jpg.js:5:16",
+              "image-size/dist/cjs/types/index.js:13:15",
+              "image-size/dist/cjs/detector.js:4:17",
+              "image-size/dist/cjs/lookup.js:5:20",
+              "image-size/dist/cjs/index.js:4:16"
+            ]
+          },
+          "textDecoderLabels": ["undefined"]
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/image-size/probe.json 6\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 130,
+        "execMs": 503,
+        "outBytes": 850,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 850
+        },
+        "minMemoryLimitMb": 15
+      }
+    },
+    {
+      "lib": "image-size-esm",
+      "file": "image-size-esm.mjs",
+      "pkg": "image-size",
+      "version": "2.3.0",
+      "ext": "json",
+      "state": 0,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.json",
+          "bytes": [354, 354],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 140,
+        "maxRssMb": 56,
+        "stdout": "wrote out/image-size-esm/probe.json 3\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 354
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs (import())": ["(generator)"],
+            "path (import())": ["(generator)"]
+          },
+          "globals": {
+            "TextDecoder": ["image-size/dist/esm/types/view.js:1:17"]
+          },
+          "textDecoderLabels": ["undefined"]
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/image-size-esm/probe.json 3\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 130,
+        "execMs": 393,
+        "outBytes": 354,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 354
+        },
+        "minMemoryLimitMb": 15
+      }
+    }
+  ],
+  "run": {
+    "commit": "4d05ca04e",
+    "runtime": "main f769ad2c6 (PR #728 merged)",
+    "node": "v24.16.0",
+    "platform": "linux-x64 (WSL2, 20 cores)",
+    "date": "2026-12-09",
+    "nodeRuns": 5,
+    "loadAverage1m": "14.0-21.4",
+    "routes": "image-size, image-size-esm only"
+  }
+}
