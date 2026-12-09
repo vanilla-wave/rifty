@@ -9,6 +9,7 @@
  * - `param`: function kind × parameter form × reference position × access.
  * - `write`: access (every write form) × enclosing var scope × nesting construct, no local `x`.
  * - `asi`: token ending the previous line × statement list × imported name's statement form.
+ * - `receiver`: imported function's kind × call form (`this` of a call through an import).
  * Every case runs under each import kind (`named`, `default`, `namespace`, `aliased` string name),
  * and the files run as a `.mjs` entry, as modules it imports, and by `require(esm)` from a `.cjs`.
  */
@@ -17,7 +18,7 @@ export const IMPORT_KINDS = ['named', 'default', 'namespace', 'aliased'] as cons
 export type ImportKind = (typeof IMPORT_KINDS)[number];
 
 export interface CorpusCase {
-  readonly family: 'scope' | 'param' | 'write' | 'context' | 'tdz' | 'asi' | 'seed';
+  readonly family: 'scope' | 'param' | 'write' | 'context' | 'tdz' | 'asi' | 'receiver' | 'seed';
   /** Axis name → value; `label` joins them. */
   readonly axes: Readonly<Record<string, string>>;
   /** Statements placed in a `try` block of the chunk module; `ID` is replaced by the row id. */
@@ -26,6 +27,8 @@ export interface CorpusCase {
   readonly topLevel?: true;
   /** Runs while the imported module is still evaluating (its bindings in TDZ): `corpusFiles`. */
   readonly tdz?: true;
+  /** One more import, in the import kind of its chunk: local name and module. */
+  readonly extraImport?: { readonly local: string; readonly from: string };
 }
 
 // Access forms at a reference site: the expression whose value (or throw) is recorded.
@@ -48,6 +51,8 @@ const ACCESS: Readonly<Record<string, string>> = {
   'for-of-target': `rec('ID', (() => { for (x of ['W']); return x; })());`,
   'for-in-target': `rec('ID', (() => { for (x in { W: 1 }); return x; })());`,
   'rhs-order': `rec('ID', (x = (rec('ID.rhs', 'ran'), 'W'), x));`,
+  // Destructuring stops at the first import target: no later target or value is evaluated.
+  'array-target-stops': `rec('ID', ([({}).a, x, (rec('ID.after', 'ran'), {}).b] = ['W', 'W', 'W'], x));`,
   // An anonymous class written to `x` is named `x` (NamedEvaluation) before the write throws.
   'assign-class': `rec('ID', (x = class { static { rec('ID.name', this.name); } }, x));`,
   'logical-and-class': `rec('ID', (x &&= class { static { rec('ID.name', this.name); } }, x));`,
@@ -381,6 +386,58 @@ function asiCases(): CorpusCase[] {
   return out;
 }
 
+// Receiver: an imported function called with no receiver (`this` undefined, or the callee's own
+// binding), a member call through it keeps its object. Each module exports `f` as `x`, `default`
+// and `'x y'`, with `f.x = f`; `desc` names the receiver. An ESM function without its own
+// `'use strict'` is out: rifty compiles module code sloppy (`runtime-js/esm-module-code-sloppy-mode`).
+const DESC = `const desc = (t) => t === undefined ? 'undefined' : t === globalThis ? 'global' : typeof t === 'function' ? 'function' : Object.prototype.toString.call(t);`;
+const CJS_EXPORTS = `module.exports = f;\nmodule.exports.x = f;\nmodule.exports['x y'] = f;`;
+const CALLEES: Readonly<Record<string, string>> = {
+  'esm-strict.mjs': `${DESC}\nfunction f() { 'use strict'; return desc(this); }\nf.x = f;\nexport { f as x, f as default, f as 'x y' };`,
+  'esm-class-static.mjs': `${DESC}\nconst f = class { static m() { return desc(this); } }.m;\nf.x = f;\nexport { f as x, f as default, f as 'x y' };`,
+  'esm-bound.mjs': `${DESC}\nconst f = function () { return desc(this); }.bind({ [Symbol.toStringTag]: 'Bound' });\nf.x = f;\nexport { f as x, f as default, f as 'x y' };`,
+  'cjs-strict.cjs': `'use strict';\n${DESC}\nfunction f() { return desc(this); }\n${CJS_EXPORTS}`,
+  'cjs-sloppy.cjs': `${DESC}\nfunction f() { return desc(this); }\n${CJS_EXPORTS}`,
+  'cjs-arrow.cjs': `${DESC}\nconst f = () => desc(this);\n${CJS_EXPORTS}`,
+  // TypeScript's re-export shape: a getter per name, `default` is `exports` itself.
+  'cjs-getter.cjs': `'use strict';\n${DESC}\nfunction f() { return desc(this); }\nf.x = f;\nObject.defineProperty(exports, 'x', { enumerable: true, get: function () { return f; } });\nObject.defineProperty(exports, 'x y', { enumerable: true, get: function () { return f; } });`,
+};
+const CALL_FORMS: Readonly<Record<string, string>> = {
+  call: 'F()',
+  'parenthesized-call': '(F)()',
+  'optional-call': 'F?.()',
+  tag: 'F`t`',
+  new: 'typeof new F()',
+  'member-call': 'F.x()',
+};
+
+function receiverCases(): CorpusCase[] {
+  const out: CorpusCase[] = [];
+  for (const file of Object.keys(CALLEES))
+    for (const form of [...Object.keys(CALL_FORMS), 'statement-after-no-semicolon']) {
+      const local = `F_${file.replace(/\W/g, '_')}`;
+      const call = CALL_FORMS[form]?.replaceAll('F', local);
+      const code = call
+        ? `try { rec('ID', ${call}); } catch (e) { errNamed('ID', e); }`
+        : `try {\nlet a_ = 0\n${local}()\nrec('ID', 'ok');\n} catch (e) { errNamed('ID', e); }`;
+      const callee = file.replace(/\.[mc]js$/, '');
+      out.push({
+        family: 'receiver',
+        axes: { callee, form },
+        code,
+        extraImport: { local, from: `./${file}` },
+      });
+    }
+  // A local named `__proto__`: shorthand `{ __proto__ }` is an own property, not the prototype.
+  out.push({
+    family: 'receiver',
+    axes: { callee: 'proto-local', form: 'shorthand' },
+    code: `const o_ = { __proto__ }; rec('ID', Object.keys(o_).join() + ' ' + (Object.getPrototypeOf(o_) === Object.prototype));`,
+    extraImport: { local: '__proto__', from: './x.mjs' },
+  });
+  return out;
+}
+
 // Seed: the forms the backlog table measured (2026-12-09), `n` read as `x`. Out of this corpus:
 // `arguments` mapping and a namespace member write (module code strictness,
 // `runtime-js/esm-module-code-sloppy-mode`), parse errors (`module-compile-error-node-syntax-error`),
@@ -573,7 +630,7 @@ function buildCorpus(): CorpusCase[] {
         const c = scopeCase('none', construct, enclosing, 'inside', access);
         if (c) out.push({ ...c, family: 'write', axes: { access, enclosing, construct } });
       }
-  out.push(...contextCases(), ...tdzCases(), ...asiCases());
+  out.push(...contextCases(), ...tdzCases(), ...asiCases(), ...receiverCases());
   for (const [form, body] of Object.entries(SEED))
     out.push({ family: 'seed', axes: { form }, code: `${SEED_OUT}\n${body}` });
   return out;
@@ -616,6 +673,13 @@ const IMPORT_LINE: Readonly<Record<ImportKind, string>> = {
   namespace: `import * as x from './x.mjs';`,
   aliased: `import { 'x y' as x } from './x.mjs';`,
 };
+const importLine = (kind: ImportKind, local: string, from: string): string =>
+  ({
+    named: `import { x as ${local} } from '${from}';`,
+    default: `import ${local} from '${from}';`,
+    namespace: `import * as ${local} from '${from}';`,
+    aliased: `import { 'x y' as ${local} } from '${from}';`,
+  })[kind];
 
 const X_MODULE = `export const x = 'IMPORT';\nexport default 'DEFAULT';\nconst aliased = 'ALIASED';\nexport { aliased as 'x y' };\n`;
 
@@ -650,7 +714,7 @@ export interface CorpusFiles {
 
 /** Chunk modules: per import kind, `perChunk` cases each; rows are `<kind><n> <label> <value>`. */
 export function corpusFiles(cases: readonly CorpusCase[], perChunk = 400): CorpusFiles {
-  const files: Record<string, string> = { 'x.mjs': X_MODULE, 'rec.mjs': REC_MODULE };
+  const files: Record<string, string> = { 'x.mjs': X_MODULE, 'rec.mjs': REC_MODULE, ...CALLEES };
   const chunks: string[] = [];
   const header = `import { rec, err, errNamed, wait, report } from './rec.mjs';\n`;
   const tdz = cases.flatMap((c, i) => (c.tdz ? [[c, i] as const] : []));
@@ -675,7 +739,9 @@ ${tdz
   for (const kind of IMPORT_KINDS) {
     for (let at = 0; at < kept.length; at += perChunk) {
       const parts: string[] = [];
+      const imports = new Set([IMPORT_LINE[kind]]);
       for (const c of kept.slice(at, at + perChunk)) {
+        if (c.extraImport) imports.add(importLine(kind, c.extraImport.local, c.extraImport.from));
         const n = index.get(c) ?? -1;
         const id = `${kind}${String(n).padStart(5, '0')}|${label(c)}`;
         const code = c.code
@@ -685,7 +751,7 @@ ${tdz
         parts.push(c.topLevel ? code : `try {\n${code}\n} catch (e) { err('${id}', e); }`);
       }
       const name = `c-${kind}-${chunks.length}.mjs`;
-      files[name] = `${IMPORT_LINE[kind]}\n${header}${parts.join('\n')}\n`;
+      files[name] = `${[...imports].join('\n')}\n${header}${parts.join('\n')}\n`;
       chunks.push(name);
     }
   }
