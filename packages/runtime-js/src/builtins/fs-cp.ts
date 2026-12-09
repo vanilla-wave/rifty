@@ -9,7 +9,7 @@ import { VfsError, normalizePath } from '@riftydev/vfs';
 import { mkdirSync } from './fs-entry-ops.ts';
 import { fsError, toNodeFsError, withSyscall } from './fs-errors.ts';
 import { replacingFiles } from './fs-fd.ts';
-import { resolvePath, slashed, slashedDir, trailingSlashesCut } from './fs-path.ts';
+import { resolvePath, slashed, slashedCreate, slashedDir, trailingSlashesCut } from './fs-path.ts';
 import { joinPath, syncMirror } from './fs-sync-mirror.ts';
 import { dirname, join } from './path.ts';
 import { currentUmask } from './process-umask.ts';
@@ -279,6 +279,16 @@ function statOf(abs: string, display: string, opts: CpOptions): Kind {
   );
 }
 
+/** The dest as Node's walk stats it, by its name (`x/` follows); none there → null. */
+function namedOrNull(abs: string, display: string, opts: CpOptions): Kind | null {
+  try {
+    return statOf(abs, display, opts);
+  } catch (error) {
+    if ((error as { code?: string }).code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
 function cpEntry(
   srcAbs: string,
   dstAbs: string,
@@ -355,6 +365,9 @@ function cpEntry(
     copyLink(srcAbs, dstAbs, dstDisplay, opts, walk.native);
     return;
   }
+  // A dest named as a directory with no entry there: Node's `copyFile` open(O_CREAT) refuses it.
+  if (top && slashed(dstDisplay) && namedOrNull(dstAbs, dstDisplay, opts) === null)
+    withSyscall('copyfile', srcDisplay, () => slashedCreate(dstAbs), dstDisplay);
   // Node's JS walk takes the dest as it takes the source (`lstat`, `stat` with `dereference`: a
   // dangling link is then no dest, written through) and unlinks a link it found before it copies;
   // its C++ walk writes through one (parity: fs/cp-symlinks, fs/cp-onto-links).
