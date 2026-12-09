@@ -111,8 +111,8 @@ PR #671 (2026-12-08) left the gate on binding 1.0.3: on 1.3.4 a kernel worker ou
 (3 of 15 probes). Cause (2026-12-09): 1.3.4's `'exit'` listener `terminate()`s its threads and Chromium
 dropped their termination notices (ADR-0548 Correction 2026-12-09, which fixes it). Containment runs
 `bu-vite-8.4.1` since (closes #565); Workbench lifecycle since #688; the default `DEFAULT_VITE8_VERSION`
-moved to 8.4.1 with the Vite-helper row and the baked vite8 snapshot (ADR-0592). Still on binding 1.0.3
-in the gate: e2e `npm-lock-replay` #254 and `vitest-run` (other scenarios; move is a follow-up).
+moved to 8.4.1 with the Vite-helper row and the baked vite8 snapshot (ADR-0592). e2e `npm-lock-replay`
+#254 and `vitest-run` moved to 8.4.1 after (2026-12-09): no gate row builds binding ≤ 1.3.3.
 
 ## The trap named (2026-12-07/08)
 
