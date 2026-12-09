@@ -232,6 +232,7 @@ async function evaluatePreparedAsyncGraph(
   deps: EsmLoaderDeps,
   graph: AsyncGraph,
 ): Promise<void> {
+  if (root.phase !== 'evaluating') root.importEvaluates = true;
   try {
     await evaluateAsyncJob(root, deps, new Set());
   } catch (error) {
@@ -354,8 +355,12 @@ export function forgetRefusedRequires(registry: EsmLoaderDeps['registry'], id?: 
   else requiredIdsByRegistry.get(registry)?.delete(id);
 }
 
-/** `ModuleJobSync.run` past instantiation: the module's own namespace or error, at once. */
+/**
+ * `ModuleJobSync.run` past instantiation: the module's own namespace or error, at once; an
+ * evaluation an import() of this module started is awaited.
+ */
 function ownStatusResult(job: EsmJob): Promise<NamespaceBox> | undefined {
+  if (job.phase === 'evaluating' && job.importEvaluates) return job.promise;
   if (job.phase === 'loaded' || job.phase === 'evaluating') {
     return Promise.resolve(boxNamespace(job.record.exports));
   }

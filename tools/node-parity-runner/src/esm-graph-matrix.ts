@@ -23,10 +23,12 @@ export interface Shape {
   readonly edges: Readonly<Record<string, readonly string[]>>;
   /** Non-root modules: the ones that fail and whose preparation is delayed. */
   readonly members: readonly string[];
-  /** A require() reaching this member before the roots are imported (no delays: sync). */
+  /** A require() reaching this module before the roots are imported (no delays: sync). */
   readonly requireFirst?: string;
-  /** A member imported with the roots, `afterMs` after them (while their graph prepares). */
+  /** A module imported with the roots, `afterMs` after them (while their graph prepares). */
   readonly alongside?: { readonly mod: string; readonly afterMs: number };
+  /** A module whose body awaits `SLOW_MS` before its exports: a read before then is `early`. */
+  readonly slow?: string;
   /** Modules that may fail; default `members`. */
   readonly failing?: readonly string[];
 }
@@ -40,6 +42,7 @@ export interface Cell {
   readonly sync: boolean;
   readonly ops: readonly Op[];
   readonly edges: Readonly<Record<string, readonly string[]>>;
+  readonly slow?: string;
 }
 
 const DIAMOND = { R: ['a', 'b'], a: ['c', 'd'], b: ['c'] };
@@ -108,7 +111,22 @@ export const SHAPES: readonly Shape[] = [
       alongside: { mod, afterMs },
     })),
   ),
+  // A refused require() first, then its module imported again while the import() of the roots
+  // evaluates a slow module: the later import() waits for that evaluation, as the first does.
+  ...['R', 'a', 'c'].flatMap((mod) =>
+    ['R', 'a', 'c', 'd'].map((slow) => ({
+      name: `diamond+require-${mod}+slow-${slow}`,
+      roots: ['R'],
+      edges: DIAMOND,
+      members: ['a', 'b', 'c', 'd'],
+      requireFirst: mod,
+      alongside: { mod, afterMs: 10 },
+      slow,
+    })),
+  ),
 ];
+
+export const SLOW_MS = 200;
 
 const FAILURES: readonly Failure[] = ['syntax', 'missing', 'tla-throw'];
 const DELAY_STEP_MS = 4;
@@ -164,6 +182,7 @@ export function generateCells(shapes: readonly Shape[] = SHAPES): Cell[] {
           sync,
           ops,
           edges: shape.edges,
+          ...(shape.slow ? { slow: shape.slow } : {}),
         });
       }
     }
@@ -179,6 +198,7 @@ export function cellSources(cell: Cell, ext: 'mjs' | 'ts'): Record<string, strin
     const lines = (cell.edges[mod] ?? []).map((dep) => `import './${dep}.${ext}';`);
     const failure = cell.failures[mod];
     if (failure === 'missing') lines.push(`import './missing-${mod}.${ext}';`);
+    if (mod === cell.slow) lines.push(`await new Promise((r) => setTimeout(r, ${SLOW_MS}));`);
     lines.push(`export const v = '${mod}';`);
     // Node names neither file nor position in a SyntaxError: the identifier names the module.
     if (failure === 'syntax') lines.push(`${mod}${mod} ${mod}${mod};`);
@@ -191,8 +211,12 @@ export function cellSources(cell: Cell, ext: 'mjs' | 'ts'): Record<string, strin
 /** One settled import()/require() as a runtime-neutral token. */
 export function outcomeToken(error: unknown, value?: unknown): string {
   if (error === undefined) {
-    const v = (value as { v?: unknown } | undefined)?.v;
-    return `ok:${String(v)}`;
+    try {
+      return `ok:${String((value as { v?: unknown } | undefined)?.v)}`;
+    } catch {
+      // A namespace whose module has not evaluated yet: its export still in TDZ.
+      return 'early';
+    }
   }
   const e = error as { message?: unknown; code?: unknown; name?: unknown };
   const message = String(e?.message);

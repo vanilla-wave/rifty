@@ -97,6 +97,8 @@ export interface EsmJob {
    * import() reaching one of its modules never evaluates ahead of it.
    */
   ownerLinked?: Promise<void>;
+  /** An import() of this module started its evaluation (Node `ModuleJobSync.evaluationPromise`). */
+  importEvaluates?: boolean;
   readonly preparedPromise: Promise<void>;
   readonly resolvePrepared: () => void;
   readonly rejectPrepared: (error: unknown) => void;
