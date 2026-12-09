@@ -445,8 +445,9 @@ describe('http.request — Node ClientRequest call shapes', () => {
       );
       req.on('error', reject);
       req.on('drain', () => drains.push('drain'));
+      // Node's 64 KiB high-water mark (parity: client-write-backpressure).
       expect(req.write('a')).toBe(true);
-      expect(req.write('b')).toBe(false);
+      expect(req.write('b'.repeat(64 * 1024))).toBe(false);
       void waitFor(() => drains.length === 1)
         .then(() => req.end())
         .catch(reject);
@@ -782,6 +783,21 @@ describe('ClientRequest — socket controls the transport cannot apply are refus
         }),
       );
     }
+  });
+});
+
+describe('options.agent', () => {
+  it('an Agent-like object is refused loud, never bypassed (parity: client-request-agent-option)', () => {
+    let taken = false;
+    const agent = {
+      addRequest: () => {
+        taken = true;
+      },
+    };
+    expect(() => request({ hostname: 'example.com', agent })).toThrow(
+      expect.objectContaining({ name: 'NotImplementedError', feature: 'http.request.agent' }),
+    );
+    expect(taken).toBe(false);
   });
 });
 

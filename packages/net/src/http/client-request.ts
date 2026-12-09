@@ -43,9 +43,13 @@ import {
   closedByPeer,
   loopTask,
   socketRefusal,
+  systemCause,
   timerDuration,
 } from './client-socket.ts';
 import { IncomingMessageFromFetch } from './request.ts';
+
+/** OutgoingMessage's `kHighWaterMark`: `getDefaultHighWaterMark()`; `options.highWaterMark` unread. */
+const HIGH_WATER_MARK = 64 * 1024;
 
 type WriteCallback = (err?: Error | null) => void;
 type Chunk = Uint8Array | string;
@@ -470,6 +474,11 @@ export class ClientRequest extends EventEmitter {
     return this;
   }
 
+  /** `_http_client.js:1084` */
+  clearTimeout(cb?: () => void): void {
+    this.setTimeout(0, cb);
+  }
+
   /** `_http_client.js:1049` */
   setTimeout(msecs: unknown, callback?: () => void): this {
     if (this._ended) return this;
@@ -497,19 +506,22 @@ export class ClientRequest extends EventEmitter {
 
   #ensureBody(): ReadableStream<Uint8Array> {
     if (this.#body !== null) return this.#body;
-    this.#body = new ReadableStream<Uint8Array>({
-      start: (controller) => {
-        this.#bodyController = controller;
+    this.#body = new ReadableStream<Uint8Array>(
+      {
+        start: (controller) => {
+          this.#bodyController = controller;
+        },
+        pull: () => {
+          if (!this.#needDrain) return;
+          this.#needDrain = false;
+          deferTask(() => this.emit('drain'));
+        },
+        cancel: () => {
+          this.#bodyClosed = true;
+        },
       },
-      pull: () => {
-        if (!this.#needDrain) return;
-        this.#needDrain = false;
-        deferTask(() => this.emit('drain'));
-      },
-      cancel: () => {
-        this.#bodyClosed = true;
-      },
-    });
+      new ByteLengthQueuingStrategy({ highWaterMark: HIGH_WATER_MARK }),
+    );
     return this.#body;
   }
 
@@ -532,9 +544,9 @@ export class ClientRequest extends EventEmitter {
     if (ctrl === null || this.#bodyClosed) return false;
     if (buf.byteLength === 0) return true;
     this.socket?.activity();
-    const desiredSize = ctrl.desiredSize;
     ctrl.enqueue(buf);
-    if (desiredSize !== null && desiredSize <= 0) {
+    // `_writeRaw`: `outputSize < kHighWaterMark` with this chunk queued.
+    if ((ctrl.desiredSize ?? 1) <= 0) {
       this.#needDrain = true;
       return false;
     }
@@ -584,7 +596,7 @@ export class ClientRequest extends EventEmitter {
       // socket's `'end'` (its read, a tick); any other failure its error.
       if (socket.destroyed) return;
       if (closedByPeer(err)) deferTick(() => socket.peerEnded());
-      else socket.destroy(err as Error);
+      else socket.destroy(systemCause(err) ?? (err as Error));
       return;
     }
     if ('upgrade' in result) {

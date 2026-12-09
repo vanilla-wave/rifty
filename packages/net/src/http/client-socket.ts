@@ -54,6 +54,18 @@ export function closedByPeer(err: unknown): boolean {
   return cause?.code === 'UND_ERR_SOCKET' && cause.message === 'other side closed';
 }
 
+/**
+ * The host fetch's connect failure (undici's `cause`): the socket's own system
+ * error (`connect ECONNREFUSED …`, `code`, `syscall`), the one Node's socket
+ * emits. Chromium names no cause (compat `http.md`).
+ */
+export function systemCause(err: unknown): Error | undefined {
+  const cause = (err as { cause?: { code?: unknown; syscall?: unknown } } | null)?.cause;
+  return typeof cause?.code === 'string' && typeof cause.syscall === 'string'
+    ? (cause as Error)
+    : undefined;
+}
+
 /** A handle's completion: a later turn of the loop, after every tick queued now. */
 export function loopTask(run: () => void): void {
   setTimeout(() => deferTask(run), 0);

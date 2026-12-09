@@ -165,6 +165,11 @@ type HttpClientImpl = (
   maybeCb?: HttpsCallback,
 ) => ClientRequest;
 
+/** `globalAgent` is the default pool: to the http client, no agent given. */
+function defaultAgent<T extends { agent?: unknown }>(opts: T): T {
+  return opts.agent === globalAgent ? { ...opts, agent: undefined } : opts;
+}
+
 /**
  * Shared `request`/`get` dispatch: refuse the TLS ceiling + loopback, then hand
  * off to the http client machinery with `protocol: 'https:'` forced.
@@ -188,14 +193,14 @@ function dispatchHttps(
   if (typeof urlOrOpts === 'string' || urlOrOpts instanceof URL) {
     const url = validateHttpsUrl(urlOrOpts);
     if (overrides) {
-      const forced = { ...overrides, protocol: 'https:' };
+      const forced = { ...defaultAgent(overrides), protocol: 'https:' };
       guardLoopback(buildRequestUrl({ ...optionsFromUrl(url), ...forced }));
       return impl(url, forced, cb);
     }
     guardLoopback(url);
     return impl(url, cb);
   }
-  const forced = { ...urlOrOpts, protocol: 'https:' };
+  const forced = { ...defaultAgent(urlOrOpts), protocol: 'https:' };
   guardLoopback(buildRequestUrl(forced));
   return impl(forced, cb);
 }

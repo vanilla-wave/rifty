@@ -372,6 +372,8 @@ export class IncomingMessageFromFetch extends Readable {
   /** Request-only fields, `''`/`null` on a client response as in Node. */
   url = '';
   method: string | null = null;
+  /** The parser's: an upgrade's response is the transport's, never this one. */
+  upgrade = false;
   /** Nulled when the body completes on a keep-alive request (Node frees the socket to its pool). */
   socket: IncomingMessageSocket | ClientSocket | null;
   /** The `ClientRequest` this answers (`null` without a link). */

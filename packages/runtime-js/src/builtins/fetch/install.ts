@@ -26,7 +26,7 @@ function nodeFetchClasses(): FetchClasses {
   );
 }
 
-/** The `node:http` egress `installNodeFetch` puts at `NODE_NETWORK_FETCH`, for a realm that mirrors it. */
+/** The `node:http` egress `installNodeFetch` puts at `NODE_NETWORK_FETCH`, for a realm that mirrors it (the parity runner's in-realm cases). */
 export function createNodeNetworkTransport(nativeFetch: typeof fetch): NodeNetworkFetch {
   return createNodeNetworkFetch(nodeFetchClasses(), nativeFetch);
 }

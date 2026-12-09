@@ -147,6 +147,11 @@ response's error with `w` healthy — rifty's callback inside the response's `'e
 the pipeline's (Node after both closes). Cells `*/{at-response,mid-body}/pipeline→late-fail/*`,
 `*/at-response/pipeline→ok/*`, `*/mid-body/pipeline→ok/*#late` are declared on it.
 
+Parity `http/client-member-names` (PR #726) declares under this item the client response's Readable
+members the hand-written core lacks (`closed`, `compose`, `errored`, `isPaused`, `readableAborted`,
+`readableBuffer`, `readableDidRead`, `readableFlowing`, `unshift`) and its internals under public names
+(`flow`, `maybeRead`, `scheduleReadable`… 15); the core's removal closes both.
+
 Which row goes red for each (by mutant): `finished(req.socket)` throwing → `g-http` `req.socket` `finished`;
 2001 reads → `g-http` unread-response row (`1<=reads<=700`); the `pipeline(src, res)` callback after the
 response or with other arguments → its `g-http` row; `ClientRequest`, `ServerResponse`, upgrade/`net` sockets

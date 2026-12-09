@@ -36,6 +36,9 @@ Scope: map `node-streams-as-in-node` §Out of scope names these objects as the n
 `net/http-module-export-list` (missing exports), `net/net-framed-socket-*` (the `net` socket),
 `net/preview-websocket-bridge` (preview WS proofs) — none covers these lifecycle rows.
 
+The client request's missing Writable/Stream members (`closed`, `cork`, `errored`, `pipe`, `uncork`,
+`writable*`) are declared under this item in parity `http/client-member-names` (PR #726).
+
 ## Next
 
 Owner net; trigger: the next goal (Node's http objects as streams) or a consumer hitting a missing

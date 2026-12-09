@@ -9,10 +9,10 @@
  * cannot get the wire bytes on this transport (compat `http.md`). A length the
  * transport cannot vouch for (CORS hid the coding) is not shown.
  */
-import { fetchNodeNetwork } from '@riftydev/io';
+import { NotImplementedError, fetchNodeNetwork } from '@riftydev/io';
 import { dispatchCrossRealmLoopback } from '../cross-realm/preview-port.ts';
 import { dispatchToPort, getHandler } from '../registry.ts';
-import type { OutgoingHeaderValue } from './client-headers.ts';
+import { type OutgoingHeaderValue, invalidArgType } from './client-headers.ts';
 import { ClientRequest, type ClientTransport, type TransportResult } from './client-request.ts';
 import type { IncomingMessageFromFetch } from './request.ts';
 import {
@@ -232,6 +232,7 @@ export function request(
   const opts: RequestOptions = fromUrl
     ? { ...optionsFromUrl(urlOrOpts), ...overrides }
     : { ...urlOrOpts, ...overrides };
+  assertAgent(opts.agent);
   const url = fromUrl && !overrides ? withoutCredentials(urlOrOpts) : buildRequestUrl(opts);
   const protocol = opts.protocol ?? 'http:';
   const host = unbracket(opts.hostname ?? opts.host ?? 'localhost');
@@ -257,6 +258,18 @@ export function request(
     },
     transport,
     cb,
+  );
+}
+
+/** `_http_client.js`: `false`/nullish, or an Agent-like object, which takes the request itself. */
+function assertAgent(agent: unknown): void {
+  if (agent == null || agent === false) return;
+  if (typeof (agent as { addRequest?: unknown }).addRequest !== 'function') {
+    throw invalidArgType('options.agent', 'one of Agent-like Object, undefined, or false', agent);
+  }
+  throw new NotImplementedError(
+    'http.request.agent',
+    'an Agent-like object (a proxy agent, a pool) puts the request on its own sockets; the browser runtime has none to hand it',
   );
 }
 

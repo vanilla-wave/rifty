@@ -11,7 +11,7 @@ code: [packages/net/src/http/client.ts]
 ## Context
 
 `request()` in `packages/net/src/http/client.ts` reads `method`, `host`, `hostname`, `port`, `path`,
-`headers`, `protocol`, `agent` (only `false`/`globalAgent`), `setHost`, `timeout`, `auth`, `signal`
+`headers`, `protocol`, `agent` (`false`/nullish; any other value without `addRequest` throws `ERR_INVALID_ARG_TYPE`, an Agent-like one `NotImplementedError('http.request.agent')`; `https` maps its `globalAgent` to none), `setHost`, `timeout`, `auth`, `signal`
 (`https` adds a guard over TLS material, `rejectUnauthorized: false` and a custom agent). Every other
 Node `http.request` option is dropped without a trace. The connection options have no carrier on the
 fetch or port-registry routes (no socket the guest can choose), so the honest form is likely a
