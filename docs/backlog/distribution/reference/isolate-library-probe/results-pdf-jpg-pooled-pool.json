@@ -53,10 +53,7 @@
       "files": [
         {
           "file": "probe.pdf",
-          "bytes": [
-            581,
-            581
-          ],
+          "bytes": [581, 581],
           "ok": true,
           "equal": true
         }
@@ -76,9 +73,7 @@
         "selfDiffers": [],
         "trace": {
           "modules": {
-            "fs": [
-              "(generator)"
-            ]
+            "fs": ["(generator)"]
           },
           "globals": {},
           "textDecoderLabels": []
