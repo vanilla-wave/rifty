@@ -6,7 +6,7 @@
  * its own path handling instead of importing this kit recreates that bug.
  */
 
-import { type FsStat, VfsError, isAbsolute, normalizePath } from '@riftydev/vfs';
+import { type FsStat, LINK_HOPS, VfsError, isAbsolute, normalizePath } from '@riftydev/vfs';
 import { type PathLike, pathToString } from './fs-path-like.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { getProcessCwd } from './process.ts';
@@ -96,8 +96,6 @@ function refuseDirNamedBody(np: string): void {
     at = next;
   }
 }
-
-const LINK_HOPS = 40;
 
 /**
  * Resolve a user-facing fs path: relative names anchor at the runtime's cwd

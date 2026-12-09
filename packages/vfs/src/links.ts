@@ -13,13 +13,13 @@ import { NotImplementedError, VfsError } from './errors.ts';
 import type { FsSync } from './fs-sync.ts';
 import { dirnameNormalized, normalizeAbsolute } from './path.ts';
 import { type FsStat, LINK_HOPS } from './stat-metadata.ts';
+import type { Vfs, VfsDirent, VfsStat } from './types.ts';
 
 /** The links one path walk has followed (Linux: at most {@link LINK_HOPS}, then `ELOOP`). */
-export interface Walk {
+interface Walk {
   hops: number;
 }
 const newWalk = (): Walk => ({ hops: 0 });
-import type { Vfs, VfsDirent, VfsStat } from './types.ts';
 
 const isLink = (error: unknown): error is VfsError =>
   error instanceof VfsError && error.code === 'ELINK';

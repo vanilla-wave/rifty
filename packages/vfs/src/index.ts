@@ -37,3 +37,4 @@ export {
 } from './mutation-intent.ts';
 
 export type { FsStat, StatMetadata } from './stat-metadata.ts';
+export { LINK_HOPS } from './stat-metadata.ts';

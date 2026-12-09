@@ -13,5 +13,6 @@
 - OPFS replica: renaming a link, a directory holding links, or a link over an existing file persists the link at its new path. Was: until the next compaction a reload lost the renamed link (and every link under a renamed directory) and, for a link renamed over a file, brought the replaced file's old bytes back.
 - Replica layout: the async view's `stat` reports `mode` (the committed record's bits, also after reload); was absent.
 - One path walk follows at most 40 links, a `..` after a link included (the links before the `..` and after it shared one count; was: a fresh 40 after each `..`).
-- The link view takes a final `.` and a link target ending in `/` as naming a directory: the name before them followed and required to be one (was: the name itself, a link or a file).
+- The link view takes a final `.` and a link target ending in `/` as naming a directory: the name before them followed and required to be one (was: the name itself, a link or a file). A realm view's `canonical` not yet (`backlog/vfs/one-path-walk-for-consumers`).
 - `joinPath` takes no `RegExp` method (a guest may replace them).
+- `LINK_HOPS` (40) exported.
