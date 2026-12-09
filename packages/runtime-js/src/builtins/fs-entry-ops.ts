@@ -334,6 +334,13 @@ function rmError(code: Code, ps: string): Error {
 }
 
 export function rmdirSync(p: string, opts?: { recursive?: boolean }): void {
+  // Node 24 (deprecated `recursive`): `validateRmOptionsSync(…, expectDir)` — `lstat` (a trailing
+  // slash follows) — then a directory goes as `rm -r`, anything else on to `rmdir(2)`.
+  if (opts?.recursive && lstatImpl(p, undefined)?.isDirectory()) {
+    const code = removed(resolvePath(p), slashed(p), true);
+    if (code !== null) throw rmError(code, pathToString(p));
+    return;
+  }
   withSyscall('rmdir', p, () => {
     const np = resolvePath(p);
     // Node parity: rmdir on a non-directory is ENOTDIR — the shared rmSync
@@ -345,7 +352,7 @@ export function rmdirSync(p: string, opts?: { recursive?: boolean }): void {
       syncMirror().statSync(np);
       throw new VfsError('EINVAL', np);
     }
-    syncMirror().rmSync(np, { recursive: opts?.recursive });
+    syncMirror().rmSync(np, {});
   });
 }
 
