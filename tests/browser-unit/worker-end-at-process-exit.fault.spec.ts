@@ -48,6 +48,9 @@ const PARK = `import { parentPort } from 'node:worker_threads';
 parentPort.postMessage('up');
 Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
 `;
+const PARK_CHILD = `process.send('up');
+Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
+`;
 // A Worker's own process.exit(): its nested Workers ended in its 'exit' listener go with it.
 const MID = `import { Worker } from 'node:worker_threads';
 const leaves = [];
@@ -63,8 +66,12 @@ process.exit(0);
 `;
 // An exit called off (`exit()` throws, Node): the Workers its listener ended are released while the
 // end runs, then must still end while the process lives on. Parked threads: a released idle one ends
-// by itself once its channels are cut, a parked one only by terminate(). Each step waits for a file.
-const HOLD = `import { existsSync, writeFileSync } from 'node:fs';
+// by itself once its channels are cut, a parked one only by terminate(). The quiet child's SIGTERM
+// (`kill()`) finishes inside the exit; a thread's terminate() (SIGKILL) a task later. Each step
+// waits for a file.
+const HOLD = `import { fork } from 'node:child_process';
+import { existsSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 const until = (file) => new Promise((resolve) => {
   const poll = setInterval(() => { if (existsSync(file)) { clearInterval(poll); resolve(); } }, 20);
@@ -75,8 +82,11 @@ for (let i = 0; i < 2; i += 1) {
   await new Promise((resolve) => thread.once('message', resolve));
   threads.push(thread);
 }
+const child = fork(fileURLToPath(new URL('./park-child.mjs', import.meta.url)));
+await new Promise((resolve) => child.once('message', resolve));
 process.once('exit', () => {
   for (const thread of threads) void thread.terminate();
+  child.kill();
   throw new Error('called off');
 });
 writeFileSync('spawned', '');
@@ -149,6 +159,7 @@ test('an exit called off still ends the Workers its listeners ended, while the p
   try {
     await writeOwnerFile(page, '/scratch/hold.mjs', HOLD);
     await writeOwnerFile(page, '/scratch/park.mjs', PARK);
+    await writeOwnerFile(page, '/scratch/park-child.mjs', PARK_CHILD);
     const baseline = page.workers();
     const exists = async (path: string) => (await readOwnerFile(page, path)).ok;
     const run = execLineOutcome(page, 'node hold.mjs');
@@ -163,7 +174,7 @@ test('an exit called off still ends the Workers its listeners ended, while the p
         message: 'the Workers an exit called off released are still alive',
         timeout: 10_000,
       })
-      .toBe(alive - 2);
+      .toBe(alive - 3);
     await writeOwnerFile(page, '/scratch/done', '');
     const outcome = await run;
     expect(outcome.exitCode, outcome.out).toBe(3);

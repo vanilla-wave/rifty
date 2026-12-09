@@ -1,1 +1,1 @@
-- Gate: `workbench-vite-lifecycle` project B runs Vite 8.4.1 (`bu-vite-8.4.1`, binding 1.3.4); the Vite helper's base-`./` row keeps the default 8.0.16. `worker-end-at-process-exit.fault` gains a called-off row (parked Workers end while the process lives on).
+- Gate: `workbench-vite-lifecycle` project B runs Vite 8.4.1 (`bu-vite-8.4.1`, binding 1.3.4); the Vite helper's base-`./` row keeps the default 8.0.16. `worker-end-at-process-exit.fault` gains a called-off row (parked threads and a parked `fork` child killed with `kill()` end while the process lives on).

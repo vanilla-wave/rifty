@@ -78,8 +78,9 @@ test('public Workbench keeps one ephemeral owner across exact Vite A to B to A l
     updatedHmrMarker: UPDATED_HMR_MARKER,
     hmrEventType: HMR_EVENT_TYPE,
     lockA: registryLockFile('/package-lock.json', 'bu-vite-7.3.6-dev'),
-    // Vite 8.4.1 (binding 1.3.4): its `'exit'` listener ends its threads (ADR-0548 Correction
-    // 2026-12-09), and the kernel workers must still leave. The default 8.0.16 is the Vite helper's.
+    // Vite 8.4.1 (binding 1.3.4): the A→B→A lifecycle on the version the default moves to. B ends by
+    // SIGTERM (no `'exit'` listener runs; ADR-0548's latch, not its Correction). The default 8.0.16:
+    // the Vite helper's base-`./` row.
     lockB: registryLockFile('/package-lock.json', 'bu-vite-8.4.1'),
     viteConfigB: DEFAULT_VITE8_CONFIG_JS,
   });

@@ -355,8 +355,9 @@ describe('ProjectDefinition', () => {
   );
 
   // ADR-0336: the pin belongs to exact 8.0.16 (binding 1.0.3), whatever the default; a saved
-  // 8.0.16 project's manifest, hence its definition identity, must not move with the default.
-  it('keys the runtime pin on exact 8.0.16, not on the default', () => {
+  // 8.0.16 project's manifest, hence its definition identity, must not move with the default. A pin
+  // keyed on the default passes while the default is 8.0.16: this row guards the default's move.
+  it('pins the runtime for exact 8.0.16 only, byte-for-byte', () => {
     const manifest = (viteVersion: string) =>
       fileText(snapshot({ id: 'vite8-runtime-key', files: {}, viteVersion }), '/package.json');
     expect(manifest('8.0.16')).toBe(

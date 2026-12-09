@@ -22,7 +22,11 @@ import {
   rpcRecord,
   ttyDimension,
 } from './process-control-frame.ts';
-import { readKernelProcessSpec, readKernelSyncApi, realmExiting } from './shared-globals.ts';
+import {
+  readKernelProcessSpec,
+  readKernelSyncApi,
+  releaseIfRealmExiting,
+} from './shared-globals.ts';
 import { type SpawnWorkerSpec, spawnKernelWorker } from './spawn-worker.ts';
 import type { WorkerStdioPorts } from './worker-entry.ts';
 import { bindPortAsWritable } from './worker-stdin-writer.ts';
@@ -641,11 +645,11 @@ export class ProcessManager {
     const abortController = new AbortController();
     const ports = spawnResult.ports;
     // ADR-0548: an ending realm's own termination retires its nested Workers.
-    // Correction 2026-12-09: so does the end of the process it is exiting with. Called again at the
-    // terminal's finish: after an exit called off, that terminates a Worker released here.
+    // Correction 2026-12-09: so does the end of the process it is exiting with; an exit called off
+    // calls this again, which terminates unless an ancestor kill ended the realm meanwhile.
     const endWorker = (): void => {
-      if (this.realmEnding || realmExiting()) spawnResult.release();
-      else spawnResult.terminate();
+      if (this.realmEnding) spawnResult.release();
+      else if (!releaseIfRealmExiting(spawnResult.release, endWorker)) spawnResult.terminate();
     };
 
     const record: ProcessRecord = {
