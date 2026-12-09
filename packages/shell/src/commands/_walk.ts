@@ -6,7 +6,7 @@
  * only; pulling the legacy runtime-js walker here would be a reverse-import.
  */
 
-import { type FsSync, joinPath, syncMirror } from '@riftydev/vfs';
+import { type FsSync, syncMirror } from '@riftydev/vfs';
 
 /** One visited node. `root` itself is never yielded; direct children are depth 1. */
 export interface WalkEntry {
@@ -58,7 +58,8 @@ export function* walk(
     open.add(real);
     const entries = [...fs.readdirSync(dir)].sort((a, b) => (a.name < b.name ? -1 : 1));
     for (const entry of entries) {
-      const path = joinPath(dir, entry.name);
+      // Appended, never normalized: a `..` in `root` stays for the view to take physically.
+      const path = dir === '/' ? `/${entry.name}` : `${dir}/${entry.name}`;
       const isSymbolicLink = entry.isSymbolicLink === true;
       const isDirectory =
         isSymbolicLink && follow

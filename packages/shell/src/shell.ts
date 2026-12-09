@@ -3,10 +3,9 @@
 import { NotImplementedError } from '@riftydev/io';
 import {
   type FsSync,
+  VfsError,
   type VfsMutationGuard,
   guardVfsMutations,
-  isAbsolute,
-  joinPath,
   normalizePath,
   syncMirror,
 } from '@riftydev/vfs';
@@ -15,7 +14,7 @@ import { builtinCommands } from './builtins.ts';
 import { CommandResolver } from './command-resolver.ts';
 import { suggestCommandName } from './command-suggestion.ts';
 import { hasGlobMeta, matchSegment } from './commands/_glob.ts';
-import { resolve } from './commands/_shared.ts';
+import { resolve, strerror } from './commands/_shared.ts';
 import type { ShellJobListItem } from './commands/jobs.ts';
 import { npx } from './commands/npx.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
@@ -815,14 +814,11 @@ export class Shell {
     let stageStdin = stdin;
     if (redirectFrom !== null) {
       try {
-        const inPath = normalizePath(
-          isAbsolute(redirectFrom) ? redirectFrom : joinPath(this._cwd, redirectFrom),
-        );
+        const inPath = resolve(this._cwd, redirectFrom);
         stageStdin = bufferStdin(this.activeFileSystem().readFileBytesSync(inPath));
       } catch (err) {
-        const code = (err as { code?: string }).code;
-        const reason = code === 'EISDIR' ? 'Is a directory' : 'No such file or directory';
-        emit(`${cmd}: ${redirectFrom}: ${reason}\n`, 'stderr');
+        if (!(err instanceof VfsError)) throw err;
+        emit(`${cmd}: ${redirectFrom}: ${strerror(err)}\n`, 'stderr');
         return result(1);
       }
     }
@@ -936,9 +932,7 @@ export class Shell {
     // f. Skip only on a SIGINT abort: don't persist a partial buffer.
     if (redirectTo && (exitCodeOverride ?? shellCommandExitCode(commandResult)) !== SIGINT_EXIT) {
       try {
-        const path = normalizePath(
-          isAbsolute(redirectTo.path) ? redirectTo.path : joinPath(this._cwd, redirectTo.path),
-        );
+        const path = resolve(this._cwd, redirectTo.path);
         const fs = this.activeFileSystem();
         // The captured BYTES flow to the file verbatim (ADR-0198) — encoding
         // the display string minted U+FFFD into binary payloads.

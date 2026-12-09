@@ -510,6 +510,33 @@ function projectIntent(layout: GuestLayout, intent: VfsMutationIntent): VfsMutat
   }
 }
 
+/**
+ * `intent` with each `..` after a name taken physically in the guest namespace (ADR-0596: `rm
+ * link/../x` removes where the link leads, maybe in another mount), or `null` when that walk
+ * fails — the call fails the same, nothing to publish.
+ */
+function guestPhysical(
+  fileSystem: LinkResolvingFsSync,
+  intent: VfsMutationIntent,
+): VfsMutationIntent | null {
+  const physical = (path: string): string | null => {
+    try {
+      return fileSystem.physical(path);
+    } catch (error) {
+      if (error instanceof VfsError && ['ENOENT', 'ENOTDIR', 'ELOOP'].includes(error.code))
+        return null;
+      throw error;
+    }
+  };
+  if ('path' in intent) {
+    const path = physical(intent.path);
+    return path === null ? null : { ...intent, path };
+  }
+  const sourcePath = physical(intent.sourcePath);
+  const targetPath = physical(intent.targetPath);
+  return sourcePath === null || targetPath === null ? null : { ...intent, sourcePath, targetPath };
+}
+
 export interface ProjectTerminalNamespace {
   readonly layout: GuestLayout;
   /** The guest namespace, links followed in it (ADR-0596). */
@@ -560,7 +587,8 @@ export function createProjectTerminalNamespace(options: {
       : (intents, apply) => {
           try {
             const project = intents
-              .map((intent) => projectIntent(layout, intent))
+              .map((intent) => guestPhysical(fileSystem, intent))
+              .map((intent) => (intent === null ? null : projectIntent(layout, intent)))
               .filter((intent): intent is VfsMutationIntent => intent !== null);
             // Private areas persist in the owner authority without project publication.
             if (project.length === 0) return apply();

@@ -3,8 +3,8 @@
  * Text{En,De}coder instances. Kept allocation-free across commands.
  */
 
-import { VfsError, isAbsolute, joinPath, normalizePath, syncMirror } from '@riftydev/vfs';
-import { type LinkResolvingFsSync, linkView } from '@riftydev/vfs/internal';
+import { VfsError, isAbsolute, syncMirror } from '@riftydev/vfs';
+import { type LinkResolvingFsSync, linkView, walkPath } from '@riftydev/vfs/internal';
 import type { CommandContext, StdinReader } from '../types.ts';
 
 /**
@@ -18,9 +18,12 @@ export function commandFileSystem(ctx: Pick<CommandContext, 'fileSystem'>): Link
 /** Linux default umask: the shell's commands create as a login shell does. */
 export const SHELL_UMASK = 0o022;
 
-/** Absolutize `p` against `cwd` (no-op if already absolute) and normalize. */
+/**
+ * Absolutize `p` against `cwd` (no-op if already absolute) for the namespace to walk: a `..` after a
+ * name stays for the link view to take physically, as Linux does (`cat link/../f`, ADR-0596).
+ */
 export function resolve(cwd: string, p: string): string {
-  return normalizePath(isAbsolute(p) ? p : joinPath(cwd, p));
+  return walkPath(isAbsolute(p) ? p : `${cwd}/${p}`);
 }
 
 export const enc = new TextEncoder();

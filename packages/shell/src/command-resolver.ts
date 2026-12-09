@@ -10,6 +10,7 @@
  */
 
 import { type FsSync, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
+import { walkPath } from '@riftydev/vfs/internal';
 import type { ShellCommand } from './types.ts';
 
 export type CommandResolution =
@@ -89,7 +90,8 @@ export class CommandResolver {
   }
 
   private resolveDirect(name: string, cwd: string): CommandResolution {
-    const path = normalizePath(isAbsolute(name) ? name : joinPath(cwd, name));
+    // `./link/../bin` as execve(2) takes it: `..` after a link physically (ADR-0596).
+    const path = walkPath(isAbsolute(name) ? name : `${cwd}/${name}`);
     try {
       const stat = this.fileSystem().statSync(path);
       if (stat.isFile) return { kind: 'file', path, source: 'direct' };

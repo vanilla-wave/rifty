@@ -9,9 +9,9 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import type { FsSync } from '@riftydev/vfs';
+import { type FsSync, VfsError } from '@riftydev/vfs';
 import type { ShellCommand } from '../types.ts';
-import { commandFileSystem, dec, readAllStdin, resolve } from './_shared.ts';
+import { commandFileSystem, dec, readAllStdin, resolve, strerror } from './_shared.ts';
 
 type Unit = 'lines' | 'bytes';
 /** `from > 0` ⇒ start at 1-based index `from` (the `+N` form); else take last `count`. */
@@ -132,11 +132,7 @@ function tailLines(data: Uint8Array, c: Count): Uint8Array {
 
 function readFile(fs: FsSync, path: string): Uint8Array {
   const st = fs.statSync(path);
-  if (st.isDirectory) {
-    const e = new Error('EISDIR') as Error & { code: string };
-    e.code = 'EISDIR';
-    throw e;
-  }
+  if (st.isDirectory) throw new VfsError('EISDIR', path);
   return fs.readFileBytesSync(path);
 }
 
@@ -170,11 +166,11 @@ export const tail: ShellCommand = async (args, ctx) => {
       try {
         data = readFile(fs, resolve(ctx.cwd, name));
       } catch (e) {
-        const code = (e as { code?: string }).code;
+        if (!(e instanceof VfsError)) throw e;
         const reason =
-          code === 'EISDIR'
+          e.code === 'EISDIR'
             ? `error reading '${name}': Is a directory`
-            : `cannot open '${name}' for reading: No such file or directory`;
+            : `cannot open '${name}' for reading: ${strerror(e)}`;
         ctx.stderr.write(`tail: ${reason}\n`);
         status = 1;
         continue;

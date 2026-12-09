@@ -7,7 +7,7 @@ import {
   joinPath,
   normalizePath,
 } from '@riftydev/vfs';
-import { linkView } from '@riftydev/vfs/internal';
+import { linkView, walkPath } from '@riftydev/vfs/internal';
 import type {
   PackageAcquisitionAuthority,
   PackageAcquisitionProject,
@@ -339,22 +339,43 @@ function mutationScanPaths(intent: VfsMutationIntent): readonly string[] {
 }
 
 /**
- * The entry a mutation of `path` reaches: links before its final name followed (ADR-0596), so
- * claims are found where the bytes live (`node_modules/y/x` with `y` a pnpm link). A missing
- * directory on the way leaves `path` as written: nothing there to scan.
+ * The entry a mutation of `path` reaches: links before its final name followed and a `..` after
+ * a name taken physically (ADR-0596), so claims are found where the bytes live (`node_modules/y/x`
+ * with `y` a pnpm link); the final link too for `follow` (a write(2) opens through it). A missing
+ * name the call creates stays as written; a walk that fails (dangling, loop, a file as a
+ * directory) is `null`: the call fails the same, nothing to route.
  */
-function physicalPath(fs: FsSync, path: string): string {
-  const normalized = normalizePath(path);
-  if (normalized === '/') return normalized;
+function physicalPath(fs: FsSync, path: string, follow: boolean): string | null {
+  if (normalizePath(path) === '/') return '/';
   try {
-    // `fs`'s own walk (a guest's link read where it was written, ADR-0596 §2): its parent's real path.
-    const parent = linkView(fs).realpathSync(dirname(normalized));
-    return parent === '/' ? `/${basename(normalized)}` : `${parent}/${basename(normalized)}`;
+    // `fs`'s own walk (a guest's link read where it was written, ADR-0596 §2).
+    return linkView(fs).canonical(walkPath(path), follow, true);
   } catch (error) {
     if (error instanceof VfsError && ['ENOENT', 'ENOTDIR', 'ELOOP'].includes(error.code))
-      return normalizePath(path);
+      return null;
     throw error;
   }
+}
+
+/** Intent kinds whose call follows a final link (open/utimes/chmod/copy onto it). */
+const FOLLOWS_FINAL: ReadonlySet<VfsMutationIntent['kind']> = new Set([
+  'write',
+  'utimes',
+  'chmod',
+  'copy',
+]);
+
+/** `intent` at the entries it reaches, or `null` when a path's walk fails. */
+function physicalIntent(fs: FsSync, intent: VfsMutationIntent): VfsMutationIntent | null {
+  const follow = FOLLOWS_FINAL.has(intent.kind);
+  if ('path' in intent) {
+    const path = physicalPath(fs, intent.path, follow);
+    return path === null ? null : { ...intent, path };
+  }
+  // A copy reads its source through a final link; a rename moves the link itself.
+  const sourcePath = physicalPath(fs, intent.sourcePath, follow);
+  const targetPath = physicalPath(fs, intent.targetPath, follow);
+  return sourcePath === null || targetPath === null ? null : { ...intent, sourcePath, targetPath };
 }
 
 /** Discover current claims from known live projects plus markers in affected scopes. */
@@ -370,16 +391,9 @@ export function discoverPackageMutationTransitions(
     projects.set(root, { ...project, root });
     candidateRoots.add(root);
   }
-  const intents = requested.map(
-    (intent): VfsMutationIntent =>
-      'path' in intent
-        ? { ...intent, path: physicalPath(fs, intent.path) }
-        : {
-            ...intent,
-            sourcePath: physicalPath(fs, intent.sourcePath),
-            targetPath: physicalPath(fs, intent.targetPath),
-          },
-  );
+  const intents = requested
+    .map((intent) => physicalIntent(fs, intent))
+    .filter((intent): intent is VfsMutationIntent => intent !== null);
   for (const intent of intents) {
     for (const path of mutationPaths(intent)) addPathDerivedStampRoots(path, candidateRoots);
     for (const path of mutationScanPaths(intent)) scanStampRoots(fs, path, candidateRoots);

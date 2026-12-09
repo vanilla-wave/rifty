@@ -52,6 +52,12 @@ export const rm: ShellCommand = async (args, ctx) => {
           // missing — rmSync reports authoritatively (or -f ignores it).
         }
         let refusal: string | null = own?.isDirectory && !recursive ? 'Is a directory' : null;
+        // POSIX (coreutils remove.c): a directory operand whose last name is `.` or `..` is skipped.
+        if (own?.isDirectory && recursive && /(?:^|\/)\.\.?\/*$/.test(path)) {
+          ctx.stderr.write(`rm: refusing to remove '.' or '..' directory: skipping '${path}'\n`);
+          exit = 1;
+          continue;
+        }
         if (own?.isSymbolicLink && path.endsWith('/')) {
           const dir = fs.statSyncOrNull(absolute)?.isDirectory && !recursive;
           refusal = dir ? 'Is a directory' : 'Not a directory';
@@ -65,7 +71,9 @@ export const rm: ShellCommand = async (args, ctx) => {
         try {
           fs.rmSync(absolute, { recursive, force });
         } catch (err) {
-          if (force) continue; // -f suppresses errors (e.g. ENOENT).
+          // -f ignores a missing operand only (coreutils `ignorable_missing`: ENOENT, ENOTDIR).
+          if (force && err instanceof VfsError && (err.code === 'ENOENT' || err.code === 'ENOTDIR'))
+            continue;
           const msg = err instanceof VfsError ? strerror(err) : (err as Error).message;
           ctx.stderr.write(`rm: cannot remove '${path}': ${msg}\n`);
           exit = 1;

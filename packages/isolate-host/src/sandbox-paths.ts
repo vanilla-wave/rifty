@@ -42,8 +42,7 @@ export function vfs<T>(syscall: string, path: string, fn: () => T): T {
   }
 }
 
-/** POSIX `path.resolve('/workspace', p)`; a NUL or a non-string is refused as Node does. */
-export function sandboxPath(p: unknown, name = 'path'): string {
+function checked(p: unknown, name: string): string {
   if (typeof p !== 'string')
     throw coded(
       new TypeError(`The "${name}" argument must be of type string`),
@@ -54,8 +53,16 @@ export function sandboxPath(p: unknown, name = 'path'): string {
       new TypeError(`The argument '${name}' must be a non-empty string without null bytes`),
       'ERR_INVALID_ARG_VALUE',
     );
+  return `${p.startsWith('/') ? '' : WORKSPACE}/${p}`;
+}
+
+/**
+ * POSIX `path.resolve('/workspace', p)` (lexical: how `node <path>` takes its entry); a NUL or a
+ * non-string is refused as Node does.
+ */
+export function sandboxPath(p: unknown, name = 'path'): string {
   const parts: string[] = [];
-  for (const seg of `${p.startsWith('/') ? '' : WORKSPACE}/${p}`.split('/')) {
+  for (const seg of checked(p, name).split('/')) {
     if (seg === '' || seg === '.') continue;
     if (seg === '..') parts.pop();
     else parts.push(seg);
@@ -63,12 +70,20 @@ export function sandboxPath(p: unknown, name = 'path'): string {
   return `/${parts.join('/')}`;
 }
 
-/** A sandbox path for `syscall`; a name the snapshot cannot hold is Node's `ENAMETOOLONG`. */
-export function opPath(p: unknown, syscall: string): string {
-  const path = sandboxPath(p);
-  if (path.split('/').some((name) => name.length > MAX_NAME))
-    throw fsError('ENAMETOOLONG', syscall, path);
-  return path;
+/**
+ * A host op's path: `at` as Node's `fs` hands it to the kernel — a `..` after a name kept for the
+ * walk to take physically (after a link, ADR-0596) — and `name`, its {@link sandboxPath}, what
+ * errors report. A name the snapshot cannot hold is Node's `ENAMETOOLONG`.
+ */
+export function opPath(p: unknown, syscall: string): { at: string; name: string } {
+  const parts: string[] = [];
+  for (const seg of checked(p, 'path').split('/')) {
+    if (seg === '' || seg === '.' || (seg === '..' && parts.length === 0)) continue;
+    parts.push(seg);
+  }
+  const name = sandboxPath(p);
+  if (parts.some((part) => part.length > MAX_NAME)) throw fsError('ENAMETOOLONG', syscall, name);
+  return { at: `/${parts.join('/')}`, name };
 }
 
 /** An entry at `path`, a link not followed; a walk to it that fails is that walk's error. */
@@ -82,18 +97,41 @@ export function present(view: LinkView, path: string): boolean {
   }
 }
 
+const child = (dir: string, name: string): string => (dir === '/' ? `/${name}` : `${dir}/${name}`);
+
 /**
- * Where a host write of `path` lands, every link on it followed as Node's `mkdir -p` then
- * `writeFile` would: a link-free path.
+ * Where a host write of `path` lands, as Node's `mkdir -p dirname(path)` then `writeFile` would:
+ * the directories that creates, in order, and the target — all link-free (links followed, a `..`
+ * taken after the directory before it, a created one included). A dangling link or a loop where a
+ * directory is needed is the stat's error, a file there `ENOTDIR` (`EEXIST` when it is the
+ * directory itself), as Node's `mkdir -p`.
  */
-export function landing(view: LinkView, path: string): string {
-  const missing = firstMissingDir(view, path.slice(0, path.lastIndexOf('/')) || '/');
-  if (missing === undefined) return view.canonical(path, true);
-  // A dangling link where a directory would be made: Node's error (`ENOENT`, `ELOOP`).
-  if (present(view, missing)) view.statSync(missing);
-  const base = missing.slice(0, missing.lastIndexOf('/')) || '/';
-  const real = view.canonical(base, true);
-  return `${real === '/' ? '' : real}${path.slice(base === '/' ? 0 : base.length)}`;
+export function landing(view: LinkView, path: string): { target: string; created: string[] } {
+  const slash = path.lastIndexOf('/');
+  const names = path.slice(0, slash).split('/');
+  const created: string[] = [];
+  let dir = '/';
+  for (let i = 0; i < names.length; i++) {
+    const name = names[i] as string;
+    if (name === '' || name === '.') continue;
+    if (name === '..') {
+      dir = dir.slice(0, dir.lastIndexOf('/')) || '/';
+      continue;
+    }
+    const next = child(dir, name);
+    if (created.includes(next) || !present(view, next)) {
+      if (!created.includes(next)) created.push(next);
+      dir = next;
+      continue;
+    }
+    if (!view.statSync(next).isDirectory)
+      throw Object.assign(new Error(), {
+        code: names.slice(i + 1).some((n) => n !== '' && n !== '.') ? 'ENOTDIR' : 'EEXIST',
+      });
+    dir = view.canonical(next, true);
+  }
+  const target = child(dir, path.slice(slash + 1));
+  return { target: created.includes(dir) ? target : view.canonical(target, true), created };
 }
 
 /** `/`, each existing directory down to `path`, and `path` itself when it exists. */
@@ -119,22 +157,4 @@ export function timesOf(fs: Fs, path: string): EntryTimes {
     ctimeMs: metadata.ctime,
     birthtimeMs: metadata.birthtime,
   };
-}
-
-/**
- * The highest directory `mkdir -p dir` would create, if any. Existence along a
- * path is monotone (present, then absent), so a binary search keeps a deep
- * path at O(depth · log depth) VFS lookups instead of O(depth²).
- */
-export function firstMissingDir(fs: Fs, dir: string): string | undefined {
-  const parts = dir.split('/').filter(Boolean);
-  const at = (n: number): string => `/${parts.slice(0, n).join('/')}`;
-  let lo = 0; // at(lo) exists ('/' always does)
-  let hi = parts.length + 1; // at(hi) does not exist, or past the end
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1;
-    if (fs.existsSync(at(mid))) lo = mid;
-    else hi = mid;
-  }
-  return hi <= parts.length ? at(hi) : undefined;
 }

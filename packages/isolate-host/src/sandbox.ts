@@ -20,7 +20,6 @@ import {
   WORKSPACE,
   coded,
   existingChain,
-  firstMissingDir,
   fsError,
   landing,
   opPath,
@@ -396,28 +395,31 @@ class LiveSandbox implements Sandbox {
       return this.#refused(error);
     }
     return this.#op(({ fs }) => {
-      const asked = opPath(path, 'open');
-      const parent = asked.slice(0, asked.lastIndexOf('/')) || '/';
+      const { at: asked, name } = opPath(path, 'open');
+      const parent = name.slice(0, name.lastIndexOf('/')) || '/';
       // From here on the path the write lands at: no link on it, so the store takes it as is.
-      const target = vfs('open', asked, () => landing(this.#codec.linkView(fs), asked));
-      const real = target.slice(0, target.lastIndexOf('/')) || '/';
+      const { target, created } = vfs('open', name, () => landing(this.#codec.linkView(fs), asked));
       // A refused write leaves the state as it was, times included: those of the target and
-      // of every existing directory above it, taken before anything reads or writes.
-      const kept = existingChain(fs, target).map((p) => [p, timesOf(fs, p)] as const);
+      // of every existing directory above it or above a created one, taken before anything
+      // reads or writes.
+      const above = [target, ...created].map((p) => p.slice(0, p.lastIndexOf('/')) || '/');
+      const chain = new Set([target, ...above].flatMap((p) => existingChain(fs, p)));
+      const kept = [...chain].map((p) => [p, timesOf(fs, p)] as const);
       const previous =
         fs.existsSync(target) && fs.statSync(target).isFile
           ? fs.readFileBytesSync(target)
           : undefined;
-      const created = firstMissingDir(fs, real);
-      vfs('mkdir', parent, () => fs.mkdirSync(real, { recursive: true }));
-      vfs('open', asked, () => fs.writeFileSync(target, bytes));
+      vfs('mkdir', parent, () => {
+        for (const dir of created) fs.mkdirSync(dir, {});
+      });
+      vfs('open', name, () => fs.writeFileSync(target, bytes));
       try {
         this.#fits(fs);
       } catch (error) {
         // Over the state cap: undo, then refuse.
         if (previous === undefined) fs.rmSync(target, { force: true });
         else fs.writeFileSync(target, previous);
-        if (created !== undefined) fs.rmSync(created, { recursive: true, force: true });
+        for (const dir of [...created].reverse()) fs.rmSync(dir, { recursive: true, force: true });
         for (const [p, times] of kept) fs.restoreStatSync(p, times);
         if (isCodec(error) && error.code === REFUSED[2])
           throw coded(
@@ -439,12 +441,12 @@ class LiveSandbox implements Sandbox {
       return this.#refused(error);
     }
     return this.#op(({ fs }) => {
-      const target = opPath(path, 'open');
+      const { at: target, name } = opPath(path, 'open');
       const view = this.#codec.linkView(fs);
-      const stat = vfs('open', target, () => view.statSync(target));
-      if (stat.isDirectory) throw fsError('EISDIR', 'read', target);
+      const stat = vfs('open', name, () => view.statSync(target));
+      if (stat.isDirectory) throw fsError('EISDIR', 'read', name);
       if ((stat.size ?? 0) > this.#maxFileBytes) throw tooLarge(stat.size ?? 0, this.#maxFileBytes);
-      return copyOf(vfs('open', target, () => view.readFileBytesSync(target)));
+      return copyOf(vfs('open', name, () => view.readFileBytesSync(target)));
     }, signal);
   }
 
@@ -456,9 +458,9 @@ class LiveSandbox implements Sandbox {
       return this.#refused(error);
     }
     return this.#op(({ fs }) => {
-      const dir = opPath(path, 'scandir');
+      const { at: dir, name: label } = opPath(path, 'scandir');
       const view = this.#codec.linkView(fs);
-      const entries = vfs('scandir', dir, () => view.readdirSync(dir));
+      const entries = vfs('scandir', label, () => view.readdirSync(dir));
       return entries
         .map(({ name, isDirectory, isSymbolicLink }): SandboxEntry => {
           const at = `${dir === '/' ? '' : dir}/${name}`;
@@ -487,11 +489,11 @@ class LiveSandbox implements Sandbox {
       return this.#refused(error);
     }
     return this.#op(({ fs }) => {
-      const target = opPath(path, 'rm');
+      const { at: target, name } = opPath(path, 'rm');
       const view = this.#codec.linkView(fs);
       // A link is removed itself, a dangling one too (Node's `fs.rm`).
-      if (!vfs('rm', target, () => present(view, target))) throw fsError('ENOENT', 'rm', target);
-      vfs('rm', target, () => view.rmSync(target, { recursive: true }));
+      if (!vfs('rm', name, () => present(view, target))) throw fsError('ENOENT', 'rm', name);
+      vfs('rm', name, () => view.rmSync(target, { recursive: true }));
     }, signal);
   }
 

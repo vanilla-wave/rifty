@@ -2,3 +2,5 @@
 - A `node_modules/.bin/<name>` link (as npm writes it) runs and is listed as a command; the executor gets the `.bin` path, as bash passes a PATH hit.
 - An injected `fileSystem` is wrapped in a link-following view, so a raw store never answers `ELINK` to a command.
 - `ls`/`realpath` print only a path walk's errno (`ENOENT`, `ENOTDIR`, `ELOOP`, `EACCES`); any other VFS error (a project mount collision) propagates with its own message.
+- A `..` after a link is taken physically, as Linux: `cat link/../f`, `> link/../f`, `< link/../f`, `cp`/`mv`/`rm`/`touch`/`mkdir`/`ls`/`find`/`grep`/`head`/`tail`/`wc`, globs, tab completion and `./link/../bin` reach the link target's parent (were collapsed lexically: the link's own directory). `cd` keeps bash's logical PWD (`cd link/..` stays put) but, as bash, refuses `cd dangling/..`, `loop/..`, `file/..` with the walk's errno.
+- `rm -r x/..` / `rm -r .` refuse as coreutils ("refusing to remove '.' or '..' directory"); `rm -f` ignores only a missing operand (`ENOENT`/`ENOTDIR`), a link loop is reported; `head`/`tail`/`< file`/`find` print the walk's errno (`ELOOP`, `ENOTDIR`), not always "No such file or directory".

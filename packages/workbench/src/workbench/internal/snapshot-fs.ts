@@ -28,6 +28,8 @@ interface Node {
   readonly target?: string;
 }
 
+const ANCESTOR: Node = { kind: 'dir', size: 0 };
+
 /** Links one read follows before ELOOP (Linux MAXSYMLINKS). */
 const LINK_HOPS = 40;
 
@@ -202,7 +204,8 @@ export class SnapshotFs {
 
   /**
    * The node `path` names, a final link followed inside this tree. An absolute target is a guest
-   * path this owner-rooted view cannot place: loud, never guessed.
+   * path this owner-rooted view cannot place: loud, never guessed. A name the walk goes on from must
+   * be a directory, as Linux's: missing `ENOENT`, a file `ENOTDIR` (`f/../x` included).
    */
   #followed(path: string): Node | undefined {
     const pending = path.split('/').reverse();
@@ -216,8 +219,13 @@ export class SnapshotFs {
         continue;
       }
       const next = current === '/' ? `/${name}` : `${current}/${name}`;
-      const node = this.#nodes.get(next);
+      // The root's ancestors are directories this tree does not list.
+      const node =
+        this.#nodes.get(next) ?? (this.#root.startsWith(`${next}/`) ? ANCESTOR : undefined);
       if (node?.kind !== 'link') {
+        if (node?.kind !== 'dir' && pending.some((s) => s !== '' && s !== '.')) {
+          throw new VfsError(node === undefined ? 'ENOENT' : 'ENOTDIR', path);
+        }
         current = next;
         continue;
       }

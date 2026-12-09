@@ -1,8 +1,8 @@
 import { NotImplementedError } from '@riftydev/io';
-import { type FsSync, VfsError } from '@riftydev/vfs';
+import type { FsSync } from '@riftydev/vfs';
 import type { ShellCommand } from '../types.ts';
 import { matchSegment } from './_glob.ts';
-import { commandFileSystem, resolve } from './_shared.ts';
+import { commandFileSystem, isWalkErrno, resolve, strerror } from './_shared.ts';
 import { walk } from './_walk.ts';
 
 type TypeFilter = 'f' | 'd' | 'l';
@@ -136,8 +136,8 @@ function walkOne(
   try {
     rootKind = kindOf(/\/$/.test(startPath) ? fs.statSync(root) : fs.lstatSync(root));
   } catch (e) {
-    if (e instanceof VfsError && e.code === 'ENOENT') {
-      stderr.write(`find: '${startPath}': No such file or directory\n`);
+    if (isWalkErrno(e)) {
+      stderr.write(`find: '${startPath}': ${strerror(e)}\n`);
       return 1;
     }
     throw e;
