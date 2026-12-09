@@ -29,7 +29,7 @@ Reviewer's nit (PR #517; no code change): in the dirty-directory walk (`layered-
 
 ## Question
 
-Owner: user for whether the growth of `exec` and of the writes stays inside the bound accepted 2026-11-29 (the manager asks; answer's place: ADR-0572 §The user's words); owner: agent for N and M:
+Owner: user for whether the growth of `exec` and of the writes stays inside the bound accepted 2026-11-29 — answered 2026-12-09 «вроде ок» (verbatim, with the question: ADR-0572 §Open for the user; the manager's reading: a declared ceiling at the measured numbers, nothing built now); owner: agent for N and M:
 proposed N = 20 000 touched + marked entries in one sandbox (a host write ≈ 20 ms, inferred) and M = 16 MiB idle per sandbox — the agent's numbers.
 Candidates, none chosen: a count kept per sandbox; ADR-0572's directory delta with per-entry lookup, checked by probe G's generator and mutants.
 

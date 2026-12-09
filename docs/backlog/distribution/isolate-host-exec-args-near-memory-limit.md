@@ -40,7 +40,7 @@ kept): 3 of 8 and 8 of 8 rounds lost, head beside it 7 of 8 and 8 of 8: it does 
 Observed: a call that exited 0 ends `memory`, and calls beside it run twice (no host function: a rerun repeats no outside effect).
 Whether that is acceptable: the user's to answer (PR #504's manager declared it; the manager asks, 2026-12-01). Compat row «A worker lost with no culprit known» is the public text.
 
-**User's answer (verbatim, with what it answered to): none recorded yet.**
+**User's answer (verbatim, with what it answered to):** «вроде ок», 2026-12-09, to the manager's (verbatim, its list on one line) «❓ Три старых ответа всё ещё не записаны; по каждому рекомендую принять как есть, «ок» закрывает все три: обход тронутых файлов шаблона стоит 37–43 мс и 3,7 МиБ на песочницу; `maxFsBytes` считает шаблон так же, как до слоя; `exec` с аргументами около 120 МиБ у самого лимита памяти чаще теряет воркер.» The manager's reading: all three accepted as declared ceilings at the measured numbers; nothing built for them now.
 
 Related: `distribution/isolate-host-sandbox-state-past-worker-string-limit` (`args` still inside one line).
 
