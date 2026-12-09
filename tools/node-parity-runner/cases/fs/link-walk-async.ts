@@ -52,7 +52,7 @@ const FORMS={
 const openClose=async(form,p,f,m)=>{const call=FORMS[form];
  if(form==='pr'){const fh=await fs.promises.open(p,f,m);try{return await fh.stat();}finally{await fh.close();}}
  const fd=await call('open',p,f,m);try{return await call('fstat',fd);}finally{await call('close',fd);}};
-const written=(p,o)=>new Promise((res,rej)=>{const s=fs.createWriteStream(p,o);s.on('error',rej);s.end('S',res);});
+const written=(p,o)=>new Promise((res,rej)=>{const s=fs.createWriteStream(p,o);s.on('error',rej);s.on('finish',()=>res());s.end('S');});
 const OPS={
  stat:(c,p)=>c('stat',p),lstat:(c,p)=>c('lstat',p),access:(c,p)=>c('access',p),
  exists:(c,p,d,form)=>form==='cb'?new Promise((res)=>fs.exists(p,res)):null,
