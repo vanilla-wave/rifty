@@ -1,25 +1,29 @@
 /**
  * CI-only packed JS ceilings; min bytes / sum of separately gzipped chunks.
- * 2026-09-13, Node24.16/esbuild0.28/Chromium148, merged main @db50e46b2:
- * Rebaseline after segmented OPFS and SDK/toolchain growth (PR #299 follow-up).
- * User accepted renewed 50% headroom; preserve lazy default-vfs entry/provenance.
+ * 2026-12-09, Node24.16/esbuild0.28/Chromium148, PR #735 head @9532cedce (main @69a8785 + #735):
+ * Rebaseline: generic gzip cap exhausted by cumulative runtime growth, no single leak. Generic
+ * gzip per merged PR: 316309 (#643) … 317865 (#664) → 323883 (#721) → 323956 (#725) → 324436
+ * (#730) → 326013 (#736) → 331878 (#728) → 333426 (#735) > 332000. Inbound, each alone vs main
+ * @69a8785: #729 +4373/+8096, #732 +6268/?, #733 +5912/+6938, #726 +201/+5210 (generic/toolchain
+ * gzip); all landed ≈350/≈406 KB gzip vs the new 501000/569000.
+ * User accepted this rebaseline 2026-12-09; size reduction is the user's, later (sandbox
+ * capability atomicity) — no trimming or size mechanism now.
  * artifact    cleaned min/gzip    reintroduced io/compiler leak min/gzip
- * main        85184/26630      140987/42351
- * sw          15220/5327       70693/20898
- * generic     748921/220937     4301313/1242200
- * toolchain   855453/256720     4407688/1277813
+ * main        96062/30047       204107/62717
+ * sw          17339/6094        125502/38769
+ * generic     1084915/333426    4637393/1354725
+ * toolchain   1219763/379215    4772082/1400345
  * Ceilings: cleaned ×1.5 rounded up to 1000 B; every remeasured leak crosses both.
- * The original 2026-09-07 main leak is now below the main cap; today's equivalent
- * leak is remeasured, while the independent SDK io-provenance guard stays intact.
+ * Previous rebaseline 2026-09-13 @db50e46b2 (PR #299 follow-up); lazy default-vfs entry kept.
  * Bumps require remeasurement + cause here in the same PR. Absolute caps:
  * cumulative small growth can cross one; this is not a shrink-only ratchet.
  * Raw reports/requests: docs/backlog/toolchain-build/reference/client-bundle-budget-evidence.json.
  */
 export const CLIENT_BUNDLE_BUDGETS = {
-  main: { min: 128_000, gzip: 40_000 },
-  sw: { min: 23_000, gzip: 8_000 },
-  generic: { min: 1_124_000, gzip: 332_000 },
-  toolchain: { min: 1_284_000, gzip: 386_000 },
+  main: { min: 145_000, gzip: 46_000 },
+  sw: { min: 27_000, gzip: 10_000 },
+  generic: { min: 1_628_000, gzip: 501_000 },
+  toolchain: { min: 1_830_000, gzip: 569_000 },
 };
 
 /** The report must already include all readiness-joined JS requests. */
