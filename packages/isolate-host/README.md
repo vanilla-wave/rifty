@@ -540,8 +540,10 @@ Known differences:
 - An unhandled rejection is lost when a GC an allocation triggers collects its promise before the
   task ends (isolated-vm keeps it by weak handle,
   https://github.com/laverdet/isolated-vm/issues/589): `Promise.reject(err)`
-  or an un-awaited `async` call followed by allocating work (a few ms can be enough) gives
-  `exitCode: 0` and an empty stderr where Node exits 1. Nothing in the result
+  or an un-awaited `async` call followed, in the same turn, by more allocation than the isolate's
+  young generation has left (each isolate gets Node's 16 MiB semi-spaces: past about 8 MiB from a
+  fresh start at the default limit, less near the floors; a smaller window in about window ÷ 16 MiB
+  of runs, by the heap's phase) gives `exitCode: 0` and an empty stderr where Node exits 1. Nothing in the result
   tells it from a clean exit, and an `unhandledRejection` listener does not
   fire. In guest code, handle every promise: end each chain and the async
   entry point with `.catch((e) => { console.error(e); process.exitCode = 1 })`.

@@ -16,6 +16,11 @@
  *   pool, every state alive at once: backlog runtime-js/isolate-guest-no-thread-pool), median of 3.
  * - register: the longest event-loop gap while `registerTemplate` decodes a template of 12 000 levels
  *   (README §Sandbox template, Intake; one synchronous decode), the most of 3 processes.
+ * - room / lost: an unhandled rejection's report a young GC takes (compat «Unhandled rejection whose
+ *   promise the GC collects»): the most a program allocates after its rejection, in its turn, and keeps
+ *   it (MiB, 256 KiB steps, sandbox `exec`, default limit); the reports lost by seven ordinary crash
+ *   shapes after 0–2.4 MB of prior work, 4 concurrent `exec`s
+ *   (`docs/backlog/distribution/reference/isolate-host-unhandled-rejection-lost-to-gc/user.mjs`, n 1).
  *
  * Prints a markdown table (the `nightly` workflow puts it in its run summary) and exits 1 when a value
  * is further than its tolerance from what the README states: then the README changes, with this
@@ -34,12 +39,14 @@ const STATED = {
   s: 500,
   zlib500: 0.5,
   register: 3,
+  room: 8,
+  lost: 0,
 };
 /**
  * How far a measurement may sit from it before it is drift (Q: half a copy of the line; S: 100 MiB;
  * zlib: a fivefold worsening; register: twofold).
  */
-const TOLERANCE = { floor: 1, q: 0.5, s: 100, zlib: 2, register: 3 };
+const TOLERANCE = { floor: 1, q: 0.5, s: 100, zlib: 2, register: 3, room: 1, lost: 3 };
 const RUNS = 20;
 const MiB = 2 ** 20;
 
@@ -198,6 +205,46 @@ const sb = await createSandbox();
 await sb.writeFile('a.js', 'console.log(1)');
 const execFloor = await floor(async (mb) => ok(await sb.exec('a.js', { memoryLimitMb: mb })));
 await sb.destroy();
+const garbage = (kb) =>
+  `for (let i = 0, x; i < ${kb * 8}; i++) { x = new Array(14).fill(i); globalThis.__x = x; }`;
+const isLost = (r) => r.exitCode === 0 && r.stderr === '';
+let roomMb = 0;
+const roomBox = await createSandbox();
+for (let kb = 4096; kb <= 16384; kb += 256) {
+  await roomBox.writeFile('r.js', `(async () => { throw new Error('crash'); })(); ${garbage(kb)}`);
+  if (isLost(await roomBox.exec('r.js'))) break;
+  roomMb = kb / 1024;
+}
+await roomBox.destroy();
+const SHAPES = [
+  (pre) => `async function main() { ${pre} throw new Error('crash'); } main();`,
+  (pre) =>
+    `async function main() { ${pre} throw new Error('crash'); } main(); console.log('started');`,
+  (pre) =>
+    `async function main() { ${pre} await null; const c = JSON.parse('{"a":1}'); if (!c.b) throw new Error('missing b'); } main();`,
+  (pre) => `Promise.resolve().then(() => { ${pre} }).then(() => { throw new Error('crash'); });`,
+  (pre) =>
+    `const fs = require('fs'); (async () => { ${pre} console.log(await fs.promises.readFile('missing.json', 'utf8')); })();`,
+  (pre) => `setTimeout(() => { ${pre} Promise.reject(new Error('crash')); }, 1);`,
+  (pre) => `${pre} (async () => { throw new Error('crash'); })(); ${garbage(512)}`,
+];
+const programs = SHAPES.flatMap((shape) =>
+  Array.from({ length: 51 }, (_, i) =>
+    shape(i === 0 ? '' : `${garbage(i * 48)} globalThis.__x = null;`),
+  ),
+);
+let lostCount = 0;
+let nextProgram = 0;
+await Promise.all(
+  Array.from({ length: 4 }, async () => {
+    for (let j = nextProgram++; j < programs.length; j = nextProgram++) {
+      const box = await createSandbox();
+      await box.writeFile('main.js', programs[j]);
+      if (isLost(await box.exec('main.js', { timeoutMs: 30_000 }))) lostCount++;
+      await box.destroy();
+    }
+  }),
+);
 const zlib = await createSandbox();
 await zlib.writeFile(
   'z.js',
@@ -280,6 +327,20 @@ const rows = [
     Math.max(...register),
     TOLERANCE.register,
     register.map((x) => x.toFixed(2)).join(', '),
+  ],
+  [
+    'room: MiB a program allocates after its unhandled rejection and keeps the report',
+    STATED.room,
+    roomMb,
+    TOLERANCE.room,
+    '',
+  ],
+  [
+    `lost: reports of ${programs.length} ordinary crashing programs lost (exit 0, empty stderr)`,
+    STATED.lost,
+    lostCount,
+    TOLERANCE.lost,
+    '',
   ],
 ];
 let drift = false;

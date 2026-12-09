@@ -1,15 +1,50 @@
 ---
 area: distribution
 status: draft
-title: Isolate host — an unhandled rejection whose promise the GC collects before its task ends exits 0 with no diagnostic
+title: Isolate host — an unhandled rejection whose promise a young GC collects before its task ends still exits 0 with no diagnostic past the young generation's room
 created: 2026-11-19
 why: A silent false success in merged code: Node exits 1 with the rejection's report; runCode and the README embedder exit 0, stderr empty.
-user_story: As a service running model-generated code that rejects a promise and then does a few ms of allocating work, I want Node's exit 1 and the error so the model can fix it, but today runCode reports a clean exit 0.
+user_story: As a service running model-generated code that rejects a promise and then allocates more than about 8 MiB in that turn (or crosses a young GC by its phase), I want Node's exit 1 and the error so the model can fix it, but today runCode reports a clean exit 0.
 sources: [docs/backlog/distribution/reference/isolate-host-unhandled-rejection-lost-to-gc/README.md, docs/public/compat/isolate-host.md, docs/adr/distribution/0557-run-guest-code-in-a-disposable-child-process-holding-a-rifty-v8-isolate-isolated-vm.md]
 code: [packages/isolate-host/src/child/main.ts, packages/isolate-guest/README.md]
 ---
 
 ## Context
+
+What is left, 2026-12-09 (PR «lost-rejection mitigation»; linux-x64 WSL, 20 CPUs, Node v24.16.0, isolated-vm 7.0.2; `main` `0295d0daa`
+before → the PR's head; probes in `reference/isolate-host-unhandled-rejection-lost-to-gc/`, one run per cell, load beside each in its README).
+The worker gives each isolate Node's own young generation — 16 MiB semi-spaces where the heap holds six, else a sixth of the heap —
+carved from the old generation, so the heap size isolated-vm derives from `memoryLimitMb` is unchanged (`child/main.ts` `youngRoom`;
+V8 flags set before each isolate). A young GC then comes after about 16 MiB of allocation, not 2 (default limit). Still lost:
+- a rejection followed, in its turn (rifty's natural exit included), by more allocation than the young generation has left: every
+  time past about 8 MiB after a fresh start at the default limit (`exec` and sandbox over a template 7.75 MiB kept, 8 lost; `runCode`
+  8.0 / 8.25), 4 MiB at limit 64, about 2.2 MiB (`exec`) / 1.25 MiB (`runCode`) at 16; before: about 1 MiB at the default (`room.mjs`);
+- a smaller window that a young GC falls into by the heap's phase — about window / 16 MiB of runs: an async throw after 0–40 MB of
+  prior work then 64 / 512 KB, `exec`: 5 / 42 of 1001 (before 50 / 360); with nothing after it 0 of 1001 (before 6) (`wide.mjs`);
+- the user rate (`user.mjs`, seven ordinary crash shapes after 0–2.4 MB of prior work, 714 runs a cell, `exec` / `runCode` / sandbox
+  over a template × 1 / 4 / 8 concurrent): default limit 0 of 6 426 (before 428: «512 KB allocated after the rejection» 43–49 of 102
+  a cell, the six others 0–5 of 612); near the floors (`exec`, template at 16, `runCode` at 12; a sixth of the heap: 3 / 2 MiB
+  semi-spaces) 23–40 a cell (before 78–86);
+- `lost.mjs`: `form` 0 of 600 (before 40: `duplex-web-bridge` 40 of 40), `sweep` 0 of 2010 (before 7), `ordinary` 0 of 1344 (0);
+- every embedder of `@riftydev/isolate-guest` without the flags (its README §isolated-vm versions and other embedders).
+Rows: `tests/rejection-allocation-gc.test.ts` (three programs × three lanes, 3 MiB after the rejection: red without `youngRoom`).
+Watched: `scripts/measure-edges.mjs` (room, and the seven shapes' losses). Costs: compat row and README §API.
+
+Mechanism sweep (`fault-classes.md` §Class-kill), 2026-12-09: what on rifty's side could keep the report —
+- hold the promise: the guest sees no promise V8 makes (async functions, `then`, `await`); `Context::SetPromiseHooks` is native only
+  (a native module: the 2026-11-19 decision); `--allow-natives-syntax` would expose `%` runtime calls to guest code (refused);
+  the inspector (`Debugger.setPauseOnExceptions('uncaught')`, `Runtime.queryObjects(Promise.prototype)` at each pause, the 2026-12-01
+  spike's «px» variant; `inspector.mjs`, bare isolated-vm, load 6–9): closes it — an async throw then 512 KB after 0–2.4 MB, 0 of 51
+  lost (pause alone 34, no inspector 36) — but an isolate with an inspector session crashed its process (SIGSEGV, exit 139) in 5 of 5
+  processes beside 1 M live objects (without the inspector 0 of 2), and each pause pins every promise of the heap until the group is
+  released (a full heap walk each time; a long run keeps them all). Not shippable: a lost worker for a lost report;
+- no GC in the window: a young generation the size of Node's (this PR; residue above); `--single-generation` is not settable in this
+  build (no effect, a report still lost); `--max-old-space-size` does not override isolated-vm's constraints, `--max-heap-size` does
+  (used to keep the heap size);
+- shorten the window: a nested isolated-vm epilogue (a synchronous host call, the spike's «fl») reports before the turn's handlers are
+  attached — reports a rejection handled later in the turn, Node's opposite; and did not lower the counts (spike, 8 vs 5–7);
+- detect the loss: the record is gone, nothing is left to read.
+History below: the cause and every earlier count.
 
 Cause found and removed for runs without allocation, 2026-11-30 (PR #486 round 6, linux-x64, Node v24.16.0, isolated-vm 7.0.2, load 1–4).
 V8 posts its young-generation GC as a platform task once the young heap reaches 80 % (`--minor-gc-task`); isolated-vm runs
@@ -120,8 +155,8 @@ reports stock, 12/12 without `SetWeak()`, Node 24 12/12 on the same code. Also f
 - #553 checked 2026-12-06: not this ceiling — a race with the late delivery (`runtime-js/node-eval-unhandled-rejection-timing`).
 
 No guest-realm or host-JS fix is causal: V8 creates the promises (async functions, `then`), only
-the embedder's `PromiseRejectCallback` sees them, and isolated-vm owns it. The fix is that one line
-in isolated-vm, shipped to consumers. Every isolated-vm embedder of `@riftydev/isolate-guest` has it.
+the embedder's `PromiseRejectCallback` sees them, and isolated-vm owns it; rifty narrows the window (sweep above).
+Every isolated-vm embedder of `@riftydev/isolate-guest` has it.
 
 Neighbours checked, different causes (no report is lost to a GC; the lifecycle after it misbehaves):
 `isolate-host-uncaught-throw-waits-for-microtask-checkpoint`; `runtime-js/node-eval-unhandled-rejection-timing`
