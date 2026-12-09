@@ -227,6 +227,22 @@ function isForbidden(ctx: Ctx, start: number, end: number): boolean {
   return false;
 }
 
+/**
+ * The one emitter of an opener/closer pair. Edits are emitted in output order at equal offsets
+ * (the sort keeps emission order), so what `inside` emits, ending where the pair ends, closes first.
+ */
+function wrap(
+  ctx: Ctx,
+  span: { readonly start: number; readonly end: number },
+  open: string,
+  close: string,
+  inside: () => void,
+): void {
+  emit(ctx, span.start, span.start, open);
+  inside();
+  emit(ctx, span.end, span.end, close);
+}
+
 function emit(ctx: Ctx, start: number, end: number, text: string): void {
   if (isForbidden(ctx, start, end)) return;
   // The first rewrite at a statement start that opens with `(` gets the `;` ASI would have put
@@ -248,42 +264,48 @@ function operatorEnd(source: string, from: number, op: string): number {
   return i + op.length;
 }
 
-/** A write to an import: `x op= e`, `x++` / `--x`, a destructuring or for-in/of target. */
+const isNaming = (operator: string): boolean =>
+  operator === '=' || operator === '&&=' || operator === '||=' || operator === '??=';
+
+/** Reads the import once, as the operand of a compound, update or logical write. */
+const importBox = (binding: ImportBinding): string => `({ v: ${renderImportBinding(binding)} }).v`;
+
+/**
+ * Compound `x op= e` and update `x++` / `--x` of an import: read, operate (ToNumeric/ToPrimitive
+ * as the operator does), then assign the generated `const`, which throws.
+ */
+function rewriteReadWrite(
+  ctx: Ctx,
+  node: AnyNode,
+  target: Identifier,
+  binding: ImportBinding,
+  value: AnyNode | null,
+): void {
+  wrap(ctx, node, `(${ctx.helpers.runtimeObject} = `, ')', () => {
+    emit(ctx, target.start, target.end, importBox(binding));
+    walk(value, ctx);
+  });
+}
+
+/** Any other write to an import: `x = e`, a logical form, a destructuring or for-in/of target. */
 function rewriteWrite(ctx: Ctx, node: AnyNode, target: Identifier, binding: ImportBinding): void {
   const constTarget = ctx.helpers.runtimeObject;
-  const box = `({ v: ${renderImportBinding(binding)} }).v`;
-  if (node.type === 'AssignmentExpression') {
-    const assignment = node as unknown as AssignmentExpression;
-    if (assignment.operator === '=') {
-      emit(ctx, target.start, target.end, constTarget);
-      return;
-    }
-    if (
-      assignment.operator === '&&=' ||
-      assignment.operator === '||=' ||
-      assignment.operator === '??='
-    ) {
-      // Reads the import; writes (and throws) only when the operator would assign.
-      emit(ctx, target.start, target.end, box);
-      const at = operatorEnd(ctx.source, target.end, assignment.operator);
-      emit(ctx, at, at, ` ${constTarget} =`);
-      return;
-    }
-  } else if (node.type !== 'UpdateExpression') {
+  const operator = node.type === 'AssignmentExpression' ? (node.operator as string) : '=';
+  if (operator === '=') {
     emit(ctx, target.start, target.end, constTarget);
     return;
   }
-  // Compound and update: read, operate (ToNumeric/ToPrimitive as the operator does), then throw.
-  emit(ctx, node.start, node.start, `(${constTarget} = `);
-  emit(ctx, target.start, target.end, box);
-  emit(ctx, node.end, node.end, ')');
+  // Logical: reads the import; writes (and throws) only when the operator would assign.
+  emit(ctx, target.start, target.end, importBox(binding));
+  const at = operatorEnd(ctx.source, target.end, operator);
+  emit(ctx, at, at, ` ${constTarget} =`);
 }
 
 /**
  * Walks `value`, written to the import `name` when a single-name target of `=`, a logical form
  * or a default (NamedEvaluation): an anonymous function or class is named `name` before the write
- * throws (a class's static code sees it), here by a computed key. Its closing text goes after
- * the value's own edits, which may end at the same offset (an arrow's concise body).
+ * throws (a class's static code sees it), here by a literal key (a computed one overrides a
+ * class's own static `name`; `__proto__` stays computed: `runtime-js/esm-import-proto-class-own-name`).
  */
 function walkNamed(value: AnyNode, name: string | undefined, ctx: Ctx): void {
   const anonymous =
@@ -293,10 +315,8 @@ function walkNamed(value: AnyNode, name: string | undefined, ctx: Ctx): void {
     walk(value, ctx);
     return;
   }
-  const key = `[${JSON.stringify(name)}]`;
-  emit(ctx, value.start, value.start, `({ ${key}: `);
-  walk(value, ctx);
-  emit(ctx, value.end, value.end, ` })${key}`);
+  const key = name === '__proto__' ? '["__proto__"]' : JSON.stringify(name);
+  wrap(ctx, value, `({ ${key}: `, ` })[${JSON.stringify(name)}]`, () => walk(value, ctx));
 }
 
 /** The import `target` names when it is an assignment's single-name target. */
@@ -417,9 +437,13 @@ function walk(node: unknown, ctx: Ctx): void {
 
     case 'AssignmentExpression': {
       const a = n as unknown as AssignmentExpression;
-      const names =
-        a.operator === '=' || a.operator === '&&=' || a.operator === '||=' || a.operator === '??=';
-      const name = names ? namedTarget(a.left as unknown as AnyNode, ctx) : undefined;
+      const left = a.left as unknown as AnyNode;
+      const name = namedTarget(left, ctx);
+      const binding = name === undefined ? undefined : importAt(ctx, name);
+      if (binding && !isNaming(a.operator)) {
+        rewriteReadWrite(ctx, n, a.left as Identifier, binding, a.right as unknown as AnyNode);
+        return;
+      }
       walkTarget(a.left as Pattern, n, ctx);
       walkNamed(a.right as unknown as AnyNode, name, ctx);
       return;
@@ -427,7 +451,11 @@ function walk(node: unknown, ctx: Ctx): void {
 
     case 'UpdateExpression': {
       const u = n as unknown as UpdateExpression;
-      walkTarget(u.argument as Pattern, n, ctx);
+      const arg = u.argument as unknown as AnyNode;
+      const name = namedTarget(arg, ctx);
+      const binding = name === undefined ? undefined : importAt(ctx, name);
+      if (binding) rewriteReadWrite(ctx, n, u.argument as Identifier, binding, null);
+      else walk(arg, ctx);
       return;
     }
 

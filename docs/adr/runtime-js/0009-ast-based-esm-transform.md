@@ -17,7 +17,9 @@ Date: 2026-05
 > constant variable.`, in the same frame, after the right-hand side;
 > compound/update/logical forms read the import first (`({ v: <access> }).v op=
 > …`), as V8 does; an anonymous function/class written keeps the import's name
-> (`({ ["x"]: … })["x"]`: NamedEvaluation, single-name targets only). Helper names avoid escaped spellings.
+> (`({ "x": … })["x"]`: NamedEvaluation, single-name targets only; `__proto__`
+> computed, residual `esm-import-proto-class-own-name`). Opener/closer pairs come
+> from one emitter (`wrap`), in output order at equal offsets. Helper names avoid escaped spellings.
 > A callee/tag import renders `(0, …)`: no namespace receiver; `{ __proto__ }`
 > expands to a computed key (own property).
 > Rejected: a throwing setter (an extra stack frame), a

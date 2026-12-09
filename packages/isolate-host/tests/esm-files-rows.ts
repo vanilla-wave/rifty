@@ -463,6 +463,21 @@ console.log(a, box.n)
   },
   ...corpusRows,
   {
+    name: 'an anonymous class with its own static name written to an import named __proto__',
+    files: {
+      'main.mjs': `import { x as __proto__ } from './x.mjs';\ntry { __proto__ = class { static name() {} static { console.log(typeof this.name); } }; } catch (e) { console.log(e.name); }\n`,
+      'x.mjs': 'export const x = 1;',
+    },
+    entry: 'main.mjs',
+    compare: 'all',
+    pin: {
+      owner:
+        'backlog runtime-js/esm-import-proto-class-own-name; compat modules.md "Identifier rewriter"',
+      node: { stdout: 'function\nTypeError\n', stderr: '', exitCode: 0 },
+      guest: { stdout: 'string\nTypeError\n', stderr: '', exitCode: 0 },
+    },
+  },
+  {
     name: 'a write to an import at the top level ends the run with TypeError',
     files: {
       'main.mjs': `import { x } from './x.mjs';\nconsole.log('before');\nx = 5;\nconsole.log('never');\n`,

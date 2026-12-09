@@ -92,7 +92,9 @@ Hand-maintained (the `pnpm compat:generate` data-driven sink isn't wired yet —
   browser hosts `node-file-parity` rows `esm-import-binding-corpus-sample*` (a sample covering
   every axis value). Not Node's: ⚠️ a V8 message naming an import (`x()` of a non-function) names the
   rewrite (`(0 , __m0(...).x) is not a function`; Node `x is not a function`;
-  `backlog/runtime-js/esm-import-binding-message-names`); ❌ a direct `eval` in an ES module does not
+  `backlog/runtime-js/esm-import-binding-message-names`); ⚠️ an anonymous class with its own static
+  `name` written to an import named `__proto__` sees `"__proto__"` in its static code (Node: its own
+  member; `backlog/runtime-js/esm-import-proto-class-own-name`); ❌ a direct `eval` in an ES module does not
   see imports (`ReferenceError: x is not defined`;
   `backlog/runtime-js/esm-direct-eval-import-bindings`); strict-only rows (`n.x = 5`, mapped
   `arguments`, a function expression's own-name write) follow the "ESM module code strict mode" row.
