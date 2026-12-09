@@ -200,7 +200,7 @@ Changed since 2026-12-07:
   apart: 6.1 s vs 2.1 s, `= Node`, 100 000 rows); the empty file on the same state 0.17–2.5 s
   (`states[].noopExecMs`), 54 ms median on an empty sandbox. Routes with an unchanged verdict:
   median 1.6× their 2026-12-07 guest time (0.65–4.0×), in line with the load.
-- `memoryLimitMb`: still set by the state — CommonJS routes 0–17 MiB above their state's empty file
+- `memoryLimitMb`: still set by the state — CommonJS routes 4–17 MiB above their state's empty file
   (pptxgenjs 29 / 33; pdf-lib 55 / 60, fonts 63 / 79; docx 57 / 65; exceljs 95 / 99–112; pdfkit
   0.17.2 47 / 52–54; jszip 15 / 19). ES module entries cost more on three closures: `docx-esm` 97
   (CJS 65), `pptx-esm` 50 (33), `pdfkit-esm` 64 (52); `pdf-esm` 60 and `xlsx-esm` 105 as CJS.
