@@ -112,6 +112,12 @@ const SETTLE_MS = 60;
 const OPEN_READ_MS = 300;
 /** A cell whose stage never comes (an earlier error) is read after this. */
 const STAGE_DEADLINE_MS = 400;
+/**
+ * A cell's request is destroyed this long after its log was read (`END`), so no
+ * 5 s timer (the agent's idle timeout, the server's `keepAliveTimeout`) lands
+ * in the late window, however long the batch.
+ */
+const LATE_WINDOW_MS = 1000;
 
 interface HandlerRequest {
   readonly url?: string;
@@ -125,7 +131,7 @@ interface HandlerResponse {
   setHeader(name: string, value: string): unknown;
   writeHead(status: number, headers: Record<string, number>): unknown;
   write(chunk: string): unknown;
-  end(chunk?: string): unknown;
+  end(chunk?: string, cb?: () => void): unknown;
 }
 
 /**
@@ -151,8 +157,10 @@ export function serverHandler(
       return;
     }
     if (u.pathname === '/kill') {
-      sockets.get(u.searchParams.get('target') ?? '')?.destroy();
-      res.end('killed');
+      // After its own answer: a client transport that reused the target's
+      // connection for `/kill` still gets it.
+      const target = sockets.get(u.searchParams.get('target') ?? '');
+      res.end('killed', () => target?.destroy());
       return;
     }
     if (u.pathname === '/slow') {
@@ -191,6 +199,8 @@ const CELLS = ${JSON.stringify(cells)};
 const SETTLE = ${SETTLE_MS};
 const OPEN_READ = ${OPEN_READ_MS};
 const DEADLINE = ${STAGE_DEADLINE_MS};
+const LATE_WINDOW = ${LATE_WINDOW_MS};
+const ends = [];
 let current = null;
 const orphan = [];
 // A cell's events after its log was read.
@@ -224,7 +234,20 @@ function runCell(c, base) {
     const done = () => {
       if (read) return;
       read = true;
-      const finish = () => { snapped = true; if (current === ev) current = null; resolve('CELL ' + c.id + ' | ' + ev.join(', ') + ' | req.destroyed=' + req.destroyed + (res ? ' res.destroyed=' + res.destroyed : '')); };
+      const finish = () => {
+        if (snapped) return;
+        snapped = true;
+        if (current === ev) current = null;
+        // The cell's own teardown: an error nobody listens for would be uncaught in whatever cell runs then.
+        const end = () => {
+          log('END');
+          if (!c.reqError) req.on('error', (x) => log('UNCAUGHT req:error' + text(x)));
+          if (res && !c.resError) res.on('error', (x) => log('UNCAUGHT res:error' + text(x)));
+          req.destroy();
+        };
+        ends.push(new Promise((r) => setTimeout(() => { end(); r(); }, LATE_WINDOW)));
+        resolve('CELL ' + c.id + ' | ' + ev.join(', ') + ' | req.destroyed=' + req.destroyed + (res ? ' res.destroyed=' + res.destroyed : ''));
+      };
       let timer = setTimeout(finish, OPEN_READ);
       whenClosed(() => { clearTimeout(timer); timer = setTimeout(finish, SETTLE); });
     };
@@ -240,7 +263,8 @@ function runCell(c, base) {
         case 'req.abort()': req.abort(); break;
         case 'signal': ac.abort(); break;
         case 'timeout': req.setTimeout(10, () => { log('timeout-cb'); req.destroy(); }); break;
-        case 'server-close': http.get('http://' + base.host + ':' + base.port + '/kill?target=' + encodeURIComponent(c.id), (r) => r.resume()); break;
+        // Its own connection: the agent's pool would hand it the cell's freed socket.
+        case 'server-close': http.get('http://' + base.host + ':' + base.port + '/kill?target=' + encodeURIComponent(c.id), { agent: false }, (r) => r.resume()); break;
         case 'pipeline': break;
         case 'res.destroy()+aborted→req.destroy(err)':
           res.on('aborted', () => req.destroy(new Error('E2')));
@@ -258,7 +282,13 @@ function runCell(c, base) {
     tag('req', req, ['socket', 'finish', 'abort', 'close', 'timeout']);
     if (c.reqError) tag('req', req, ['error']);
     req.on('socket', (s) => {
-      tag('socket', s, ['close', 'free']);
+      // A freed socket is the pool's: after the read, its events are not the cell's.
+      let freed = false;
+      for (const n of ['close', 'free'])
+        s.on(n, () => {
+          if (!(snapped && freed)) log('socket:' + n);
+          if (n === 'free') freed = true;
+        });
       if (c.stage === 'pre-response') setTimeout(act, 20);
     });
     req.on('response', (r) => {
@@ -306,28 +336,33 @@ function runCell(c, base) {
   }
   for (const c of CELLS) console.log(await runCell(c, base));
   current = null;
+  await Promise.all(ends);
+  await new Promise((r) => setTimeout(r, SETTLE));
   await new Promise((r) => http.get('http://' + base.host + ':' + base.port + '/release', (x) => { x.resume(); x.on('end', r); }).on('error', r));
   http.globalAgent?.destroy?.();
   if (server) server.close();
   // What is thrown after a cell was read, cleanup included.
   await new Promise((r) => setTimeout(r, SETTLE));
-  for (const c of CELLS) if (late.has(c.id)) orphan.push('LATE ' + c.id + ': ' + late.get(c.id).join('; '));
+  for (const c of CELLS) console.log('LATE ' + c.id + ' | ' + (late.get(c.id) ?? []).join(', '));
   console.log('ORPHAN | ' + (orphan.join(', ') || '(none)'));
 })();
 `;
 }
 
-/** `CELL <id> | <log>` lines → id → log; the `ORPHAN | <log>` line → {@link ORPHAN}. */
+/** `CELL <id> | <log>` lines → id → log; `LATE <id> | <log>` → id + {@link LATE}; the `ORPHAN | <log>` line → {@link ORPHAN}. */
 export function parseCells(stdout: string): Map<string, string> {
   const out = new Map<string, string>();
   for (const line of stdout.split('\n')) {
     if (line.startsWith('ORPHAN | ')) out.set(ORPHAN, line.slice('ORPHAN | '.length));
-    if (!line.startsWith('CELL ')) continue;
+    const late = line.startsWith('LATE ');
+    if (!late && !line.startsWith('CELL ')) continue;
     const bar = line.indexOf(' | ');
-    out.set(line.slice(5, bar), line.slice(bar + 3));
+    out.set(line.slice(5, bar) + (late ? LATE : ''), line.slice(bar + 3));
   }
   return out;
 }
 
 /** The key of a program's uncaught errors after its cells were read. */
 export const ORPHAN = 'ORPHAN';
+/** A cell's events after its log was read, its own teardown (`END`) included: key `<id>#late`. */
+export const LATE = '#late';

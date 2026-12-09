@@ -5,6 +5,8 @@
  * must give; anything else is red.
  */
 
+import { LATE } from './client-teardown-matrix.ts';
+
 export interface Declared {
   readonly why: string;
   readonly rifty: (node: string, id: string) => string;
@@ -41,11 +43,16 @@ const POOLED_SOCKET: Declared = {
   rifty: events((list) => list.filter((e) => e !== 'socket:close')),
 };
 const POOLED_UNREAD: Declared = {
-  why: "a response nobody reads: the host fetch has its whole body and takes the connection back to its pool; the server closing it is not seen, and the next request (here the `/kill` itself, no 'error' listener) gets it (Node: the socket stays the response's and closes)",
+  why: "a response nobody reads: the host fetch has its whole body and takes the connection back to its pool; the server closing it is not seen (Node: the socket stays the response's and closes)",
   rifty: events(
-    (list) => [...list.slice(0, list.indexOf('ACT') + 1), 'UNCAUGHT ECONNRESET:socket hang up'],
+    (list) => list.slice(0, list.indexOf('ACT') + 1),
     'req.destroyed=false res.destroyed=false',
   ),
+};
+/** {@link POOLED_UNREAD}'s late row: the request is still open at `END`, whose destroy runs as Node's cell `unread/req.destroy()` (its pooled close: {@link POOLED_SOCKET}). */
+const POOLED_UNREAD_LATE: Declared = {
+  why: POOLED_UNREAD.why,
+  rifty: (node) => [node, 'res:end', 'req:close', 'socket:free', 'res:close'].join(', '),
 };
 const LOST_AFTER_RESPONSE: Declared = {
   why: "the connection lost after the response ended, the request body still open: the host fetch reports nothing, the request finishes and is freed (Node: the socket closes, no 'finish')",
@@ -79,34 +86,6 @@ const END_AFTER_DESTROY: Declared = {
   rifty: events((list) => list.filter((e) => e !== 'res:end')),
 };
 
-/**
- * A program's errors and late events after its cells were read (`ORPHAN after <id>` rows). The
- * program's cleanup calls `http.globalAgent.destroy()`: Node closes every pooled and in-use socket
- * there; rifty exports no `http.globalAgent` (backlog net/http-module-export-list) and keeps no
- * pool, so those late closes do not come. Nothing else may differ.
- */
-export const ORPHAN_LATE: Declared = {
-  why: "the cleanup's `http.globalAgent.destroy()` closes Node's pooled and in-use sockets; rifty has no `http.globalAgent` (backlog net/http-module-export-list) and no pool",
-  rifty: (node) => {
-    if (node === '(none)') return node;
-    const items = node.split(', ').flatMap((item) => {
-      if (!item.startsWith('LATE ')) return [item];
-      const at = item.indexOf(': ');
-      let list = item.slice(at + 2).split('; ');
-      const free = list.indexOf('socket:free');
-      if (free !== -1)
-        list = [
-          ...list.slice(0, free + 1),
-          ...list.slice(free + 1).filter((e) => e !== 'socket:close'),
-        ];
-      else if (list.join() === 'socket:close' || list.join() === 'req:close,socket:close')
-        list = [];
-      return list.length === 0 ? [] : [`${item.slice(0, at)}: ${list.join('; ')}`];
-    });
-    return items.join(', ') || '(none)';
-  },
-};
-
 function declare(ids: string[], declared: Declared): [string, Declared][] {
   return ids.map((id) => [id, declared]);
 }
@@ -116,8 +95,13 @@ export const DECLARED: ReadonlyMap<string, Declared> = new Map<string, Declared>
   ...declare(cells('loopback', 'mid-body', 'pipeline', ['keep-alive', 'close']), PIPELINE_ORDER),
   ...declare(cells('egress', 'pre-socket', 'server-close', ['keep-alive']), POOLED_SOCKET),
   ...declare(cells('egress', 'unread', 'server-close', ['keep-alive']), POOLED_UNREAD),
+  ...declare(
+    cells('egress', 'unread', 'server-close', ['keep-alive']).map((id) => id + LATE),
+    POOLED_UNREAD_LATE,
+  ),
   ...declare(cells('egress', 'early', 'server-close', ['keep-alive']), LOST_AFTER_RESPONSE),
   ...declare(cells('egress', 'at-response', 'server-close', ['keep-alive']), POOLED_SOCKET),
+  ...declare(cells('egress', 'after-both', 'server-close', ['keep-alive']), POOLED_SOCKET),
   ...['req.destroy()', 'req.destroy(err)', 'req.abort()', 'signal', 'req.destroy()+res.destroy()']
     .flatMap((action) => cells('egress', 'at-response', action, ['keep-alive', 'close']))
     .map((id): [string, Declared] => [id, BODY_IN_HEADER_READ]),

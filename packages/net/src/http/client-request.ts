@@ -40,6 +40,7 @@ import {
   assertKeepAlive,
   assertNoDelay,
   closedByPeer,
+  loopTask,
   socketRefusal,
   timerDuration,
 } from './client-socket.ts';
@@ -123,6 +124,12 @@ function streamDestroyedError(method: string): Error {
   });
 }
 
+function socketClosedBeforeConnectionError(): Error {
+  return Object.assign(new Error('Socket closed before the connection was established'), {
+    code: 'ERR_SOCKET_CLOSED_BEFORE_CONNECTION',
+  });
+}
+
 function streamAlreadyFinishedError(method: string): Error {
   return Object.assign(new Error(`Cannot call ${method} after a stream was finished`), {
     code: 'ERR_STREAM_ALREADY_FINISHED',
@@ -149,7 +156,7 @@ export class ClientRequest extends EventEmitter {
   _closed = false;
   timeoutCb: (() => void) | null = null;
   /** Writes not yet handed to the socket (their callbacks; the bytes are in the body stream). */
-  outputData: { readonly callback: (() => void) | undefined }[] = [];
+  outputData: { readonly callback: ((err?: Error) => void) | undefined }[] = [];
   /** Own only when the `timeout` option was given, as in Node. */
   declare timeout: number;
   [kError]: Error | undefined = undefined;
@@ -160,6 +167,10 @@ export class ClientRequest extends EventEmitter {
   readonly #headers = new OutgoingHeaders();
   #wire: [string, string][] | null = null;
   #dispatchStarted = false;
+  /** Write callbacks the socket holds while it connects (`#connect`); `null` once connected. */
+  #connectWrites: ((err?: Error) => void)[] | null = [];
+  /** Node `outputSize`: what `outputData` held until `_flush`; the close's drop leaves it. */
+  #outputHeld = false;
   #body: ReadableStream<Uint8Array> | null = null;
   #bodyController: ReadableStreamDefaultController<Uint8Array> | null = null;
   #bodyClosed = false;
@@ -213,7 +224,9 @@ export class ClientRequest extends EventEmitter {
     socket.onWritableEnd(() => this.#closeBody());
     socket.signal.addEventListener('abort', () => this.#failBody(), { once: true });
     const agentTimeout = this[kAgentTimeout];
-    const timeout = agentTimeout === null ? this.timeout : this.timeout || agentTimeout;
+    // `_http_agent.js:609` `setRequestSocket`: a given request timeout wins, `0` included.
+    const timeout =
+      agentTimeout === null || this.timeout !== undefined ? this.timeout : agentTimeout;
     if (timeout) socket.setTimeout(timeout);
     onSocket(this, socket);
   }
@@ -252,7 +265,7 @@ export class ClientRequest extends EventEmitter {
 
   /** Node: ended, and everything written is with the socket. */
   get writableFinished(): boolean {
-    return this.finished && this.outputData.length === 0;
+    return this.finished && !this.#outputHeld && !this.#connectWrites?.length;
   }
 
   setHeader(name: string, value: OutgoingHeaderValue): this {
@@ -313,11 +326,13 @@ export class ClientRequest extends EventEmitter {
     }
     this.#renderHeaders();
     const ok = this.#enqueue(bytes);
-    // A destroy before the socket's write completion drops the callback.
+    // A destroy before the socket's write completion drops the callback; a close
+    // before its connect fails it.
     this.#send(
       done
-        ? () => {
-            if (!this.destroyed) done(null);
+        ? (err?: Error) => {
+            if (err) done(err);
+            else if (!this.destroyed) done(null);
           }
         : undefined,
     );
@@ -377,24 +392,56 @@ export class ClientRequest extends EventEmitter {
   }
 
   /** `_http_outgoing.js` `_writeRaw`: to the socket, or buffered until it is assigned. */
-  #send(callback: (() => void) | undefined): void {
+  #send(callback: ((err?: Error) => void) | undefined): void {
     const socket = this.socket;
     // The socket was destroyed: the data goes nowhere.
     if (socket?.destroyed) return;
     if (socket && socket._httpMessage === this && socket.writable) {
-      if (callback) deferTask(callback);
+      if (callback) this.#toSocket(callback);
       return;
     }
     this.outputData.push({ callback });
+    this.#outputHeld = true;
   }
 
   /** `_http_outgoing.js:1142`: the socket is assigned; what was buffered goes to it. */
   _flush(): void {
-    if (!this.socket?.writable) return;
+    const socket = this.socket;
+    if (!socket?.writable) return;
     const output = this.outputData;
     this.outputData = [];
-    for (const { callback } of output) if (callback) deferTask(callback);
+    this.#outputHeld = false;
+    for (const { callback } of output) if (callback) this.#toSocket(callback);
+    this.#connect(socket);
     this.#startDispatch();
+  }
+
+  /** The socket's write completion: once it has connected. */
+  #toSocket(callback: (err?: Error) => void): void {
+    if (this.#connectWrites) this.#connectWrites.push(callback);
+    else deferTask(callback);
+  }
+
+  /**
+   * `net.js` `_writeGeneric` while connecting: the writes go out at `'connect'`
+   * (an I/O completion, after every tick queued now), or fail at a `'close'`
+   * before it, after the request's own `'close'` handling.
+   */
+  #connect(socket: ClientSocket): void {
+    const take = (): ((err?: Error) => void)[] => {
+      const writes = this.#connectWrites ?? [];
+      this.#connectWrites = null;
+      return writes;
+    };
+    const onClose = (): void => {
+      for (const callback of take()) callback(socketClosedBeforeConnectionError());
+    };
+    socket.once('close', onClose);
+    loopTask(() => {
+      if (socket.destroyed) return;
+      socket.off('close', onClose);
+      for (const callback of take()) callback();
+    });
   }
 
   /** `_http_client.js:501` */
@@ -515,8 +562,8 @@ export class ClientRequest extends EventEmitter {
   }
 
   async #dispatch(socket: ClientSocket): Promise<void> {
-    // One task: listeners attached after write()/end() still see what follows.
-    await new Promise<void>((go) => deferTask(go));
+    // The exchange goes out once the socket has connected (`#connect`).
+    await new Promise<void>((go) => loopTask(go));
     if (socket.destroyed) return;
     let result: TransportResult;
     try {

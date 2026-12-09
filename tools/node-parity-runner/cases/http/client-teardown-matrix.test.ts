@@ -2,8 +2,9 @@
  * The client teardown matrix (`client-teardown-matrix.ts`) run on Node and on
  * rifty. Node runs it {@link NODE_RUNS} times concurrently first, each run
  * against its own server: a cell whose Node log differs between those runs has
- * no stable answer and is listed, not judged. Every other cell, and each
- * program's errors thrown after its cells were read, must match Node, or differ
+ * no stable answer and is listed, not judged. Every other cell, its late events
+ * (after its log was read, its own teardown included: `<id>#late`) and each
+ * program's uncaught errors after its cells were read must match Node, or differ
  * exactly as `client-teardown-matrix.declared.ts` declares (a declared cell that
  * now matches fails too: the declaration is stale).
  * `RIFTY_MATRIX_REPORT=<file>` writes the full comparison as JSON.
@@ -14,9 +15,10 @@ import { networkInterfaces } from 'node:os';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runInNode } from '../../src/run-in-node.ts';
 import { runInRifty } from '../../src/run-in-rifty.ts';
-import { DECLARED, ORPHAN_LATE } from './client-teardown-matrix.declared.ts';
+import { DECLARED } from './client-teardown-matrix.declared.ts';
 import {
   type Cell,
+  LATE,
   ORPHAN,
   matrixCells,
   matrixProgram,
@@ -110,7 +112,7 @@ async function runRifty(cells: readonly Cell[], host: Host): Promise<Map<string,
       collect(out, batch, await runInRifty(program(batch, host)));
     } catch (err) {
       // A realm that hangs or throws fails its cells, which the report shows.
-      for (const id of [...batch.map((c) => c.id), orphanKey(batch)])
+      for (const id of [...batch.flatMap((c) => [c.id, c.id + LATE]), orphanKey(batch)])
         if (!out.has(id)) out.set(id, `(rifty run failed: ${(err as Error).message})`);
     }
   }
@@ -120,7 +122,7 @@ async function runRifty(cells: readonly Cell[], host: Host): Promise<Map<string,
 describe('client teardown matrix: rifty against Node 24', () => {
   it('every cell with a stable Node answer matches it or is declared', async () => {
     const cells = matrixCells();
-    const ids = [...cells.map((c) => c.id), ...batches(cells).map(orphanKey)];
+    const ids = [...cells.flatMap((c) => [c.id, c.id + LATE]), ...batches(cells).map(orphanKey)];
     const nodeRuns = await Promise.all(hosts.map((host) => runNode(cells, host)));
     const rifty = await runRifty(cells, hosts[0] as Host);
     // Every Node run answers every cell: a missing answer is a harness failure, never a match.
@@ -135,7 +137,7 @@ describe('client teardown matrix: rifty against Node 24', () => {
       }
       const node = [...answers][0] as string;
       const got = rifty.get(id) ?? '(missing)';
-      const declared = id.startsWith(ORPHAN) ? ORPHAN_LATE : DECLARED.get(id);
+      const declared = DECLARED.get(id);
       if (got !== node) red.push({ id, node, rifty: got, declared: declared?.rifty(node, id) });
     }
     const report = { cells: ids.length, missing, unstable, red };
