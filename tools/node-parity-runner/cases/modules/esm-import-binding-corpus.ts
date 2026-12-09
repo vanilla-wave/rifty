@@ -9,6 +9,7 @@
  * - `param`: function kind × parameter form × reference position × access.
  * - `write`: access (every write form) × enclosing var scope × nesting construct, no local `x`.
  * - `asi`: token ending the previous line × statement list × imported name's statement form.
+ * - `write-value`: write form × the value written (NamedEvaluation, nested rewrites in it).
  * - `receiver`: imported function's kind × call form (`this` of a call through an import).
  * Every case runs under each import kind (`named`, `default`, `namespace`, `aliased` string name),
  * and the files run as a `.mjs` entry, as modules it imports, and by `require(esm)` from a `.cjs`.
@@ -18,7 +19,16 @@ export const IMPORT_KINDS = ['named', 'default', 'namespace', 'aliased'] as cons
 export type ImportKind = (typeof IMPORT_KINDS)[number];
 
 export interface CorpusCase {
-  readonly family: 'scope' | 'param' | 'write' | 'context' | 'tdz' | 'asi' | 'receiver' | 'seed';
+  readonly family:
+    | 'scope'
+    | 'param'
+    | 'write'
+    | 'write-value'
+    | 'context'
+    | 'tdz'
+    | 'asi'
+    | 'receiver'
+    | 'seed';
   /** Axis name → value; `label` joins them. */
   readonly axes: Readonly<Record<string, string>>;
   /** Statements placed in a `try` block of the chunk module; `ID` is replaced by the row id. */
@@ -386,6 +396,47 @@ function asiCases(): CorpusCase[] {
   return out;
 }
 
+// Write × value: `V` is what is written (or the destructuring source). Only a single-name target
+// of `=`, a logical form or a default names an anonymous function/class; values are iterable for
+// array targets, and arrow tails hold rewritten writes to `x` (never called).
+const NAME_REC = `static { rec('ID.name', this.name); } static *[Symbol.iterator]() { yield 1; yield 2; yield 3; }`;
+const WRITE_VALUE_FORMS: Readonly<Record<string, string>> = {
+  assign: 'x = V',
+  'logical-and': 'x &&= V',
+  'logical-or-skipped': 'x ||= V',
+  'logical-nullish-skipped': 'x ??= V',
+  compound: 'x += V',
+  'array-target-source': '[x] = V',
+  'array-targets-around': `[{ set a(v) { rec('ID.a', v); } }.a, x, x] = V`,
+  'array-default': '[x = V] = []',
+  'object-default': '({ k: x = V } = {})',
+  'shorthand-default': '({ x = V } = {})',
+  'nested-default': '[{ k: [x = V] }] = [{ k: [] }]',
+};
+const WRITE_VALUES: Readonly<Record<string, string>> = {
+  'anonymous-class': `class { ${NAME_REC} }`,
+  'parenthesized-class': `(class { ${NAME_REC} })`,
+  'named-class': `class N_ { ${NAME_REC} }`,
+  'anonymous-function': 'function () { return x; }',
+  'arrow-update-tail': '() => ++x',
+  'arrow-compound-tail': `() => x += 'T'`,
+  'arrow-logical-tail': `() => x ||= 'T'`,
+  'async-arrow-await-tail': 'async () => x += await 1',
+  'arrow-read-tail': '() => x',
+};
+
+function writeValueCases(): CorpusCase[] {
+  const out: CorpusCase[] = [];
+  for (const [form, write] of Object.entries(WRITE_VALUE_FORMS))
+    for (const [value, v] of Object.entries(WRITE_VALUES))
+      out.push({
+        family: 'write-value',
+        axes: { form, value },
+        code: `rec('ID', (${write.replace('V', v)}, typeof x));`,
+      });
+  return out;
+}
+
 // Receiver: an imported function called with no receiver (`this` undefined, or the callee's own
 // binding), a member call through it keeps its object. Each module exports `f` as `x`, `default`
 // and `'x y'`, with `f.x = f`; `desc` names the receiver. An ESM function without its own
@@ -630,7 +681,13 @@ function buildCorpus(): CorpusCase[] {
         const c = scopeCase('none', construct, enclosing, 'inside', access);
         if (c) out.push({ ...c, family: 'write', axes: { access, enclosing, construct } });
       }
-  out.push(...contextCases(), ...tdzCases(), ...asiCases(), ...receiverCases());
+  out.push(
+    ...contextCases(),
+    ...tdzCases(),
+    ...asiCases(),
+    ...writeValueCases(),
+    ...receiverCases(),
+  );
   for (const [form, body] of Object.entries(SEED))
     out.push({ family: 'seed', axes: { form }, code: `${SEED_OUT}\n${body}` });
   return out;
