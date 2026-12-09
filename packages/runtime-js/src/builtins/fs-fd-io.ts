@@ -8,7 +8,7 @@ import { invalidArgType } from '../internal/node-received.ts';
 import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
 import { cbOf } from './fs-callback.ts';
 import { withSyscall } from './fs-errors.ts';
-import { getFd } from './fs-fd.ts';
+import { getFd, validatedFd } from './fs-fd.ts';
 import { ioTurn } from './fs-io-turn.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { readSync, writeSync } from './fs.ts';
@@ -41,6 +41,7 @@ function syncNow(fd: number, syscall: 'fsync' | 'fdatasync'): void {
 
 function syncLater(fd: number, syscall: 'fsync' | 'fdatasync', cb: unknown): void {
   const done = cbOf(cb) as unknown as Callback;
+  validatedFd(fd);
   ioTurn(() => durability(fd, syscall)).then(
     () => runNodeCallback(done, null),
     (error: unknown) => runNodeCallback(done, error),
@@ -90,6 +91,7 @@ export function writevSync(fd: number, buffers: unknown, position?: unknown): nu
 
 export function readvSync(fd: number, buffers: unknown, position?: unknown): number {
   const views = viewsOf(buffers);
+  validatedFd(fd);
   const all = new Uint8Array(views.reduce((n, v) => n + v.byteLength, 0));
   const count =
     all.byteLength === 0 ? 0 : readSync(fd, all, 0, all.byteLength, positionOf(position));
@@ -103,6 +105,7 @@ export function readvSync(fd: number, buffers: unknown, position?: unknown): num
 }
 
 export function writev(fd: number, buffers: unknown, position: unknown, cb?: unknown): void {
+  validatedFd(fd);
   const done = cbOf(typeof position === 'function' ? position : cb) as unknown as Callback;
   const views = viewsOf(buffers);
   const at = positionOf(position);
@@ -114,6 +117,7 @@ export function writev(fd: number, buffers: unknown, position: unknown, cb?: unk
 }
 
 export function readv(fd: number, buffers: unknown, position: unknown, cb?: unknown): void {
+  validatedFd(fd);
   const done = cbOf(typeof position === 'function' ? position : cb) as unknown as Callback;
   viewsOf(buffers);
   const at = positionOf(position);

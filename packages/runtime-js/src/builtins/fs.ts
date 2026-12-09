@@ -29,7 +29,7 @@ import {
   writev,
   writevSync,
 } from './fs-fd-io.ts';
-import { type FdRecord, fdTable, getFd, onFdFile } from './fs-fd.ts';
+import { type FdRecord, fdTable, getFd, onFdFile, validatedFd } from './fs-fd.ts';
 import { fileBackedBlob } from './fs-file-backed-blob.ts';
 import {
   FileHandle,
@@ -732,6 +732,7 @@ export function openSync(p: PathLike, flags: OpenFlags = 'r', _mode?: number): n
 }
 
 export function closeSync(fd: number): void {
+  validatedFd(fd);
   if (fd === 0) {
     closeStdin();
     return;
@@ -914,6 +915,7 @@ export function futimesSync(fd: number, atime: number | Date, mtime: number | Da
 export function futimes(fd: number, atime: unknown, mtime: unknown, cb: unknown) {
   const times = utimesArgs(atime as number, mtime as number);
   const done = cbOf(cb);
+  validatedFd(fd);
   deliver(
     done,
     ioTurn(() => onFdFile(getFd(fd, 'futime'), 'futime', (path) => setTimes(path, times))),
@@ -1100,7 +1102,9 @@ export function open(p: PathLike, ...rest: unknown[]): void {
 
 export function close(fd: number, cb?: unknown): void {
   // Node's `close(fd)` takes a default callback.
-  deliver(cb === undefined ? () => {} : cbOf(cb), inTurn(closeSync)(fd), true);
+  const done = cb === undefined ? () => {} : cbOf(cb);
+  validatedFd(fd);
+  deliver(done, inTurn(closeSync)(fd), true);
 }
 
 /** Node's `fs.read` argument forms; the position and lengths are fixed at the call. */
@@ -1114,6 +1118,7 @@ export function read(
 ): void;
 export function read(fd: number, ...args: unknown[]): void;
 export function read(fd: number, ...args: unknown[]): void {
+  validatedFd(fd);
   let [buffer, offset, length, position, callback] = args;
   if (args.length <= 3) {
     let params = null as (FdReadOptions & { buffer?: Uint8Array }) | null;
@@ -1167,6 +1172,7 @@ export function write(
 ): void;
 export function write(fd: number, data: Uint8Array | string, ...args: unknown[]): void;
 export function write(fd: number, data: Uint8Array | string, ...args: unknown[]): void {
+  validatedFd(fd);
   let [offset, length, position, callback] = args;
   let run: () => number;
   if (typeof data !== 'string') {
@@ -1204,6 +1210,7 @@ export function fstat(fd: number, options: unknown, cb?: unknown): void {
     typeof options === 'function' ? [{}, options] : [(options ?? {}) as Options, cb];
   const bigint = readTwice(o as Options, 'bigint');
   cbOf(done);
+  validatedFd(fd);
   deliver(
     done as AnyCallback,
     ioTurn(() => fstatSync(fd, { bigint: bigint === true })),
@@ -1212,6 +1219,7 @@ export function fstat(fd: number, options: unknown, cb?: unknown): void {
 
 export function ftruncate(fd: number, lenOrCb?: unknown, cb?: unknown): void {
   const [len, done] = optional(lenOrCb, cb);
+  validatedFd(fd);
   deliver(done, inTurn(ftruncateSync)(fd, typeof len === 'number' ? len : 0), true);
 }
 

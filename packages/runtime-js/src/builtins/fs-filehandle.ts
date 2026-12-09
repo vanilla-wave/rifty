@@ -33,8 +33,9 @@ const { Uint8Array } = globalThis;
 export const kRef: unique symbol = Symbol('kRef');
 export const kUnref: unique symbol = Symbol('kUnref');
 
-/** Node's `kReadFileBufferLength` / `kWriteFileMaxChunkSize`. */
+/** Node's `kReadFileBufferLength` / `kWriteFileMaxChunkSize`; `kReadFileUnknownBufferLength`. */
 const CHUNK = 512 * 1024;
+const UNKNOWN_CHUNK = 64 * 1024;
 const kRefs = Symbol('kRefs');
 
 interface Process {
@@ -353,18 +354,17 @@ async function fchown(_handle: FileHandle, _uid: unknown, _gid: unknown): Promis
 }
 
 /**
- * Node's `readFileHandle`: the encoding refused first; `fstat`, then reads in turns until EOF or the size
- * `fstat` gave, the signal checked before each, `handle.fd` read at each call (a close begun meanwhile: -1).
+ * Node's `readFileHandle`: `signal`/`encoding` read at the call, the encoding refused first; `fstat`, then
+ * reads in turns, the signal checked before each, `handle.fd` read at each (a close begun meanwhile: -1).
+ * Its lengths: a file's size in ≤ `CHUNK` reads, stopping there; with an encoding (or no size) a fixed
+ * length per read, stopping at a short read — a file grown since `fstat` is read to its new end.
  */
 async function readFile(handle: FileHandle, options?: unknown): Promise<Uint8Array | string> {
-  const o = getOptions(options, { flag: 'r' }) as {
-    encoding?: Encoding | null;
-    signal?: unknown;
-  };
-  if (o.encoding && normalizeEncoding(o.encoding) === undefined)
-    throw unknownEncodingError(o.encoding);
+  const o = getOptions(options, { flag: 'r' }) as { encoding?: Encoding | null; signal?: unknown };
+  const { signal, encoding } = o;
+  if (encoding && normalizeEncoding(encoding) === undefined) throw unknownEncodingError(encoding);
   const stop = (): void => {
-    const error = abortErrorOf(o.signal);
+    const error = abortErrorOf(signal);
     if (error) throw error;
   };
   stop();
@@ -372,20 +372,22 @@ async function readFile(handle: FileHandle, options?: unknown): Promise<Uint8Arr
   const st = await ioTurn(() => fstatSync(statFd) as Stats);
   stop();
   const size = st.isFile() ? st.size : 0;
+  let length = (encoding ? Math.min(size, CHUNK) : size) || UNKNOWN_CHUNK;
+  const chunked = length > CHUNK;
   const chunks: Uint8Array[] = [];
   let total = 0;
   for (;;) {
     stop();
-    const want = size === 0 ? CHUNK : Math.min(size - total, CHUNK);
-    const chunk = Buffer.allocUnsafe(want);
-    const fd = handle.fd;
+    if (chunked) length = Math.min(size - total, CHUNK);
+    const chunk = Buffer.allocUnsafe(length);
+    const [fd, want] = [handle.fd, length];
     const n = await ioTurn(() => readSync(fd, chunk, 0, want, null));
     total += n;
     chunks.push(chunk.subarray(0, n));
-    if (n === 0 || total === size || (n !== want && size !== 0 && size <= CHUNK)) break;
+    if (n === 0 || total === size || (n !== want && !chunked && size !== 0)) break;
   }
   const bytes = Buffer.concat(chunks);
-  return o.encoding ? bytes.toString(o.encoding) : bytes;
+  return encoding ? bytes.toString(encoding) : bytes;
 }
 
 /** Node's `writeFile` given a `FileHandle`: all of `data` from the handle's offset, no truncation. */
@@ -401,6 +403,7 @@ export async function writeFile(
     signal?: unknown;
   };
   validateBoolean(o.flush ?? false, 'options.flush');
+  const { signal, encoding } = o; // read at the call, as Node's `writeFileHandle` arguments
   const iterable =
     data !== null &&
     typeof data === 'object' &&
@@ -417,10 +420,10 @@ export async function writeFile(
         'of type string or an instance of Buffer, TypedArray, or DataView',
         data,
       );
-    data = Buffer.from(data, o.encoding || 'utf8');
+    data = Buffer.from(data, encoding || 'utf8');
   }
   const stop = (): void => {
-    const error = abortErrorOf(o.signal);
+    const error = abortErrorOf(signal);
     if (error) throw error;
   };
   stop();
@@ -440,7 +443,7 @@ export async function writeFile(
   if (isView(data)) return writeAll(data, true);
   for await (const item of data as AsyncIterable<unknown>) {
     stop();
-    await writeAll(isView(item) ? item : Buffer.from(item as string, o.encoding || 'utf8'), false);
+    await writeAll(isView(item) ? item : Buffer.from(item as string, encoding || 'utf8'), false);
   }
 }
 
