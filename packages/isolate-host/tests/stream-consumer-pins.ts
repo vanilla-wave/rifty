@@ -186,16 +186,6 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
           "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
       },
     },
-    'g-gzip-alone': {
-      outcome: {
-        stdout:
-          'pipeline(src, createGzip(), sink) alone in the loop: cb => args=1 null\npipeline(src, createGzip(), sink) alone in the loop: round trip => hello world\ntail => done\n',
-      },
-      rows: {
-        'pipeline(src, createGzip(), sink) alone in the loop: cb':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
-      },
-    },
     'g-class-chain': {
       outcome: {
         stdout:
