@@ -64,7 +64,6 @@ export const BASELINE = [
   { file: 'apps/playground/src/glue/ts-ls-monaco-providers.ts', max: 1414 },
   { file: 'packages/ts-language-service/src/service.ts', max: 1377 },
   { file: 'packages/workbench/src/workers/package-acquisition-authority.ts', max: 1374 },
-  { file: 'packages/runtime-js/src/builtins/fs.ts', max: 1158 },
   { file: 'apps/playground/src/components/editor-host-core.ts', max: 1270 },
   {
     file: 'packages/workbench/src/workbench/internal/playground-session-tools-transport.ts',
@@ -72,6 +71,7 @@ export const BASELINE = [
   },
   { file: 'packages/workbench/src/workbench/workbench-browser-owner.ts', max: 1190 },
   { file: 'packages/vfs/src/opfs-sync.ts', max: 1190 },
+  { file: 'packages/runtime-js/src/builtins/fs.ts', max: 1158 },
   { file: 'packages/shell/src/shell.ts', max: 1144 },
   { file: 'packages/npm-client/src/internal/shadow/planner.ts', max: 1123 },
   { file: 'packages/git/src/git.ts', max: 1118 },
