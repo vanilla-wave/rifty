@@ -3,7 +3,7 @@
  * Text{En,De}coder instances. Kept allocation-free across commands.
  */
 
-import { VfsError, isAbsolute, syncMirror } from '@riftydev/vfs';
+import { type FsSync, VfsError, isAbsolute, syncMirror } from '@riftydev/vfs';
 import { type LinkResolvingFsSync, linkView, walkPath } from '@riftydev/vfs/internal';
 import type { CommandContext, StdinReader } from '../types.ts';
 
@@ -60,6 +60,17 @@ export async function readAllStdin(ctx: { stdin?: StdinReader }): Promise<Uint8A
  */
 export const isWalkErrno = (e: unknown): e is VfsError =>
   e instanceof VfsError && ['ENOENT', 'ENOTDIR', 'ELOOP', 'EACCES'].includes(e.code);
+
+/** An entry at `path`, a final link not followed (lstat(2)); a failed walk is no entry. */
+export function present(fs: Pick<FsSync, 'lstatSync'>, path: string): boolean {
+  try {
+    fs.lstatSync(path);
+    return true;
+  } catch (error) {
+    if (isWalkErrno(error)) return false;
+    throw error;
+  }
+}
 
 /**
  * Map a {@link VfsError} code to the GNU `strerror` text the file builtins print

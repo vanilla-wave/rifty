@@ -45,6 +45,7 @@ import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-erro
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
 import { doSwitch } from './_git-switch.ts';
 import { hasGlobMeta } from './_glob.ts';
+import { commandFileSystem, present } from './_shared.ts';
 import { gitFs, syncVfs } from './_sync-vfs.ts';
 
 /** Async VFS used by the `git` builtin (never undefined past the guard). */
@@ -461,7 +462,6 @@ async function doAdd(
   g: Git,
   args: string[],
   ctx: CommandContext,
-  vfs: Vfs,
   root: string,
   mapPathspec: PathspecMapper = identityPathspec,
 ): Promise<number> {
@@ -506,8 +506,10 @@ async function doAdd(
   const [tracked, changed] = await Promise.all([g.listFiles(), strictStatus(g)]);
   const surfaced = (spec: string): boolean => changed.some((e) => pathspecMatch(e.filepath, spec));
   const resolved: { spec: string; exists: boolean }[] = [];
+  const namespace = commandFileSystem(ctx);
   for (const spec of pathspecs) {
-    const exists = await vfs.exists(normalizePath(joinPath(root, spec)));
+    // lstat(2), as git's: a dangling link is an entry (added as 120000), not a miss.
+    const exists = present(namespace, normalizePath(joinPath(root, spec)));
     const isTracked = tracked.some((p) => pathspecMatch(p, spec));
     if (plan.update && !isTracked) {
       ctx.stderr.write(`error: pathspec '${spec}' did not match any file(s) known to git\n`);
@@ -2947,7 +2949,7 @@ async function runGit(
       case 'status':
         return doStatus(g, args, ctx);
       case 'add':
-        return doAdd(g, args, ctx, vfs, root, mapPathspec);
+        return doAdd(g, args, ctx, root, mapPathspec);
       case 'commit':
         return doCommit(g, args, ctx);
       case 'log':
