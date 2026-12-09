@@ -43,6 +43,10 @@ describe('path_create_directory', () => {
       readFileRangeSync: () => {
         throw new Error('unused');
       },
+      writeFileRangeSync: () => {
+        throw new Error('unused');
+      },
+      syncFile: () => undefined,
       writeFileSync: () => {},
       readdirSync: () => [],
       mkdirSync: () => {
@@ -73,6 +77,10 @@ describe('path_create_directory', () => {
       readFileRangeSync: () => {
         throw new Error('unused');
       },
+      writeFileRangeSync: () => {
+        throw new Error('unused');
+      },
+      syncFile: () => undefined,
       writeFileSync: () => {},
       readdirSync: () => [],
       mkdirSync: () => {
@@ -103,6 +111,10 @@ describe('path_create_directory', () => {
       readFileRangeSync: () => {
         throw new Error('unused');
       },
+      writeFileRangeSync: () => {
+        throw new Error('unused');
+      },
+      syncFile: () => undefined,
       writeFileSync: () => {},
       readdirSync: () => [],
       mkdirSync: () => {
@@ -137,6 +149,10 @@ describe('path_create_directory', () => {
       readFileRangeSync: () => {
         throw new Error('unused');
       },
+      writeFileRangeSync: () => {
+        throw new Error('unused');
+      },
+      syncFile: () => undefined,
       writeFileSync: () => {},
       readdirSync: () => [],
       mkdirSync: () => {

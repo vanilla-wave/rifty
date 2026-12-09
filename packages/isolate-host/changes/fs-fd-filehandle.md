@@ -1,0 +1,1 @@
+- A guest's `fs` has `FileHandle`, `writev`/`fsync` and fd writes by range (runtime-js); streams made from a `FileHandle` equal Node but `for await` over `readLines` (rows in `fs-streams.test.ts`).

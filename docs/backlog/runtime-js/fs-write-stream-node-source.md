@@ -50,3 +50,5 @@ challenge: 2026-11-25 — none (child of a goal; premise in goal §Challenge)
 
 Isolate, unit 9-i (2026-12-01, unit 9-i, PR #516): the isolate's rows of this item are delivered there, with
 9r's; what is left here is the browser hosts'. Its lifecycle table (4085 cells) and `batches.cjs` are host-free programs.
+
+FileHandle (2026-12-09): `fh.createReadStream`/`createWriteStream`/`readLines` reach `fs.ReadStream`/`WriteStream` with `{ fd: handle }`; on browser hosts that is `NotImplementedError('fs.create*Stream.fd')` until this item lands (listed in `runtime-js/fs-filehandle-named-gaps`).

@@ -524,6 +524,8 @@ superseded.
 | 0585 Consequences «Not seen: … runner-level `retries`» | note 2026-12-08 (§Corrections) | `check:test-oracles` refuses runner retries other than 0 (PR #672) |
 | 0586 §Nightly «gate's retries … `--retries=0`» | note 2026-12-08 (§Corrections) | gate and nightly Playwright lanes run retries 0; hosted flag removed (PR #672) |
 | 0588 §Decision 4 «non-PR → hold on its incident, enqueue again once the fix is on `main`» | note 2026-12-08 (§Corrections) | a candidate red not from the diff is enqueued again at once; the root fix is assigned apart (user) |
+| 0153 §3 «`COPYFILE_FICLONE_FORCE` → `NotImplementedError`» | note 2026-12-09 (§Corrections) | `ENOTSUP`, destination removed, as Node on ext4 |
+| 0576 §2 «Open» (pieces, staging) and the FsSync method set | note 2026-12-09 (§Corrections) | delivered: pieces with a prefix visible mid-write; `syncFile` added; OPFS persist residual |
 | 0576 §2 (fs.ts's side) and Consequences «rename-over … sees the new file», for `cp` | notes 2026-12-05 (§Corrections) | zero-length and append-fd writes as Linux; `cp` over an open file leaves the realm's fd `ENOENT`, never the new file (PR #520) |
 | 0532 §1 «`report.json.gz` (producer report, immutable)» | 0583 / note 2026-12-03 | immutable bar redaction of internal names and developer-machine listings; previous hash kept in ADR-0583 |
 | 0424 §1 «Export only `src/index.ts`» | note 2026-12-03 | plus `@riftydev/agent/project-tools` (patch/glob/grep, no Pi, no session; issue #521; ADR-0582) |

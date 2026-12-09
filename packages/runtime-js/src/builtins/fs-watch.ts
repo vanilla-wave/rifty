@@ -16,7 +16,7 @@ import { Buffer } from './buffer.ts';
 import { EventEmitter } from './events.ts';
 import { toNodeFsError } from './fs-errors.ts';
 import { resolvePath } from './fs-path.ts';
-import { Stats } from './fs-stats.ts';
+import { type BigIntStats, Stats, shapeStats } from './fs-stats.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { onTimerScopeDispose } from './timers.ts';
 
@@ -340,13 +340,16 @@ export function watch(
 
 export interface WatchFileOptions {
   interval?: number;
-  /** BigIntStats are not implemented yet; loud gap beats number-shaped lies. */
+  /** The first watcher of a path decides, as in Node (one StatWatcher per path). */
   bigint?: boolean;
   /** `false` unrefs the poll timer (Node parity) — an ignored field would lie. */
   persistent?: boolean;
 }
 
-type WatchFileListener = (curr: Stats, prev: Stats) => void;
+type WatchFileListener = (curr: Stats | BigIntStats, prev: Stats | BigIntStats) => void;
+type AnyWatchFileListener =
+  | ((curr: Stats, prev: Stats) => void)
+  | ((curr: BigIntStats, prev: BigIntStats) => void);
 
 function invalidWatchFileListener(value: unknown): TypeError {
   return Object.assign(
@@ -359,8 +362,6 @@ function invalidWatchFileListener(value: unknown): TypeError {
 
 function assertWatchFileOptions(opts: WatchFileOptions): void {
   assertInterval(opts.interval);
-  // TODO(backlog: runtime-js/fs-watchfile-bigint-stats)
-  if (opts.bigint === true) throw new NotImplementedError('fs.watchFile.bigint');
 }
 
 interface PollEntry {
@@ -369,6 +370,7 @@ interface PollEntry {
   last: FileSnapshot;
   /** Node ENOENT contract: a missing-at-start target gets ONE zeroed listener call. */
   notifyMissingOnce: boolean;
+  bigint: boolean;
 }
 
 interface PollListener {
@@ -382,14 +384,15 @@ interface PollListener {
  * stat surface returns — the previous bespoke `StatsLike` twin drifted
  * (number `mtime`, no `mtimeMs`/`isSymbolicLink`; review 2026-07-06).
  */
-function toStats(snap: FileSnapshot): Stats {
-  return new Stats({
+function toStats(snap: FileSnapshot, bigint: boolean): Stats | BigIntStats {
+  const stats = new Stats({
     ...snap,
     isFile: snap.isFile,
     isDirectory: snap.isDirectory,
     size: snap.size,
     mtime: snap.mtime,
   });
+  return shapeStats(stats, { bigint });
 }
 
 const pollers = new Map<string, PollEntry>();
@@ -406,23 +409,35 @@ function addPollListener(target: string, entry: PollEntry, callback: WatchFileLi
   });
 }
 
+export function watchFile(path: string, listener: (curr: Stats, prev: Stats) => void): void;
 export function watchFile(
   path: string,
-  optionsOrListener?: WatchFileOptions | WatchFileListener | null,
-  listener?: WatchFileListener,
+  options: WatchFileOptions & { bigint: true },
+  listener: (curr: BigIntStats, prev: BigIntStats) => void,
+): void;
+export function watchFile(
+  path: string,
+  options: WatchFileOptions | null | undefined,
+  listener: (curr: Stats, prev: Stats) => void,
+): void;
+export function watchFile(
+  path: string,
+  optionsOrListener?: WatchFileOptions | AnyWatchFileListener | null,
+  listener?: AnyWatchFileListener,
 ): void {
   let opts: WatchFileOptions;
   let cb: WatchFileListener;
   if (typeof optionsOrListener === 'function') {
     opts = {};
-    cb = optionsOrListener;
+    cb = optionsOrListener as WatchFileListener;
   } else {
     if (!optionsOrListener || typeof optionsOrListener !== 'object') {
       throw invalidWatchFileListener(optionsOrListener);
     }
     if (typeof listener !== 'function') throw invalidWatchFileListener(listener);
     opts = optionsOrListener;
-    cb = listener;
+    // The path's first watcher picks the shape for every listener (Node).
+    cb = listener as WatchFileListener;
   }
   assertWatchFileOptions(opts);
   const target = resolvePath(path);
@@ -441,7 +456,7 @@ export function watchFile(
         // listener ONCE with all fields zeroed (curr === prev === zeros).
         entry.notifyMissingOnce = false;
         for (const { callback } of entry.listeners.slice())
-          callback(toStats(next), toStats(entry.last));
+          callback(toStats(next, entry.bigint), toStats(entry.last, entry.bigint));
         entry.last = next;
         return;
       }
@@ -449,12 +464,14 @@ export function watchFile(
       if (snapshotChanged(entry.last, next)) {
         const prev = entry.last;
         entry.last = next;
-        for (const { callback } of entry.listeners.slice()) callback(toStats(next), toStats(prev));
+        for (const { callback } of entry.listeners.slice())
+          callback(toStats(next, entry.bigint), toStats(prev, entry.bigint));
       }
     }, interval),
     listeners: [],
     last: initial,
     notifyMissingOnce: !initial.exists,
+    bigint: opts.bigint === true,
   };
   if (opts.persistent === false) {
     (entry.timer as { unref?: () => unknown }).unref?.();

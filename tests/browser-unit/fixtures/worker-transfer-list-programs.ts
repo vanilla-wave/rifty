@@ -135,4 +135,36 @@ if (workerData === 'post') parentPort.once('message', async (m) => {
     nodeStdout:
       'ctor constructed\nparent posted, locked true\nparent got thread read chunk\nparent got a WritableStream\nparent got thread posted\nexit 0\n',
   },
+  {
+    // The Buffer pool slab is untransferable, as Node's (`markAsUntransferable` in `createPool`): every
+    // surface that would detach it refuses, and the pool's other Buffers live on.
+    name: 'worker-transfer-pooled-buffer',
+    files: {
+      'main.js': `const { Worker, MessageChannel, isMarkedAsUntransferable } = require('node:worker_threads');
+const { Buffer } = require('node:buffer');
+const show = (e) => [e.constructor.name, e.name, e.code, JSON.stringify(e.message)].join(' ');
+const t = (label, f) => { try { console.log(label, 'ok', f()); } catch (e) { console.log(label, show(e)); } };
+const b = Buffer.from('ab');
+console.log('marked', isMarkedAsUntransferable(b.buffer), isMarkedAsUntransferable(Buffer.allocUnsafeSlow(2).buffer));
+const w = new Worker(require('node:path').join(__dirname, 'thread.js'));
+w.on('exit', (code) => console.log('exit', code));
+t('worker postMessage', () => w.postMessage(b, [b.buffer]));
+const { port1 } = new MessageChannel();
+t('port postMessage', () => port1.postMessage(b, [b.buffer]));
+t('structuredClone', () => structuredClone(b, { transfer: [b.buffer] }).length);
+t('transfer()', () => b.buffer.transfer().byteLength);
+t('transferToFixedLength()', () => b.buffer.transferToFixedLength().byteLength);
+t('byte stream enqueue', () => { new ReadableStream({ type: 'bytes', start(c) { c.enqueue(b); } }); });
+const reader = new ReadableStream({ type: 'bytes' }).getReader({ mode: 'byob' });
+reader.read(Buffer.from('yz')).then(() => console.log('byob read ok'), (e) => console.log('byob read', show(e))).then(() => {
+  console.log('pool intact', b.toString(), b.buffer.byteLength, Buffer.from('cd').toString());
+  port1.close();
+  w.postMessage('bye');
+});
+`,
+      'thread.js': `require('node:worker_threads').parentPort.once('message', () => process.exit(0));
+`,
+    },
+    argv: ['main.js'],
+  },
 ];

@@ -8,7 +8,7 @@ import type { ParityCase } from '../../src/types.ts';
  * many times each field was read. Stable by construction (the reads are synchronous at the call or
  * after a fixed step). Then a string encoding checked at the call (`getOptions`), a `Buffer` path
  * changed after the call (a `URL` is the in-process runner's Node class; the isolate has none), and
- * the arities (`fs.rmdir`/`cp`/`utimes`/`lutimes` are missing: `runtime-js/fs-module-export-list`).
+ * the arities.
  * Not here, declared: `encoding: 'buffer'` for names, `opendir` `recursive` and its getter read
  * counts, `cp`'s `ERR_FS_EISDIR` (`runtime-js/fs-async-option-corners`).
  */
@@ -91,9 +91,9 @@ const c: ParityCase = {
       bufferPath.write('pb');
       console.log('readFile, Buffer path changed after the call => ' + (await r1));
       const arity = (o, names) => names.map((k) => k + '=' + o[k].length).join(' ');
-      console.log('arity ' + arity(fs, ['symlink', 'readFile', 'writeFile', 'appendFile', 'readdir', 'mkdir', 'rm', 'unlink', 'stat', 'lstat', 'fstat', 'readlink', 'realpath', 'access', 'copyFile', 'rename', 'truncate', 'ftruncate', 'mkdtemp', 'opendir', 'futimes', 'open', 'close', 'read', 'write']));
+      console.log('arity ' + arity(fs, ['symlink', 'readFile', 'writeFile', 'appendFile', 'readdir', 'mkdir', 'rm', 'unlink', 'stat', 'lstat', 'fstat', 'readlink', 'realpath', 'access', 'copyFile', 'rename', 'truncate', 'ftruncate', 'mkdtemp', 'opendir', 'futimes', 'open', 'close', 'read', 'write', 'rmdir', 'cp', 'utimes', 'lutimes', 'exists', 'fsync', 'fdatasync', 'writev', 'readv', 'accessSync', 'fsyncSync', 'fdatasyncSync', 'writevSync', 'readvSync', 'mkdtempDisposableSync', '_toUnixTimestamp']));
       console.log('arity Dir ' + fs.Dir.length + ' realpath.native ' + fs.realpath.native.length);
-      console.log('arity promises ' + arity(fs.promises, ['symlink', 'readFile', 'writeFile', 'appendFile', 'readdir', 'mkdir', 'rm', 'rmdir', 'unlink', 'stat', 'lstat', 'readlink', 'realpath', 'access', 'copyFile', 'rename', 'cp', 'truncate', 'mkdtemp', 'opendir', 'utimes', 'lutimes']));
+      console.log('arity promises ' + arity(fs.promises, ['symlink', 'readFile', 'writeFile', 'appendFile', 'readdir', 'mkdir', 'rm', 'rmdir', 'unlink', 'stat', 'lstat', 'readlink', 'realpath', 'access', 'copyFile', 'rename', 'cp', 'truncate', 'mkdtemp', 'opendir', 'utimes', 'lutimes', 'open', 'mkdtempDisposable', 'lchmod']));
     })();
   `,
 };

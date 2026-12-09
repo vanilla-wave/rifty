@@ -15,9 +15,10 @@
  * its bytes before Node's late reads; a store failure other than a directory's `EISDIR` is reported
  * even when aborted.
  */
+import { unpooledCopy } from '@riftydev/io';
 import { AbortError } from '../internal/abort-error.ts';
 import { Buffer, type Encoding } from './buffer.ts';
-import { type Checks, type Outcome, apply, valueOf } from './fs-io-turn.ts';
+import { type Checks, type Outcome, valueOf } from './fs-io-turn.ts';
 import { StringDecoder } from './string_decoder.ts';
 import { byteLengthOf } from './view-bytes.ts';
 
@@ -32,11 +33,9 @@ export function abortErrorOf(signal: unknown): AbortError | null {
 /** `readFileSync`'s internal `encoding` (no program reaches it): the store's own bytes, undecoded. */
 export const STORE_BYTES = Symbol('store bytes') as unknown as Encoding;
 
-const bufferFrom = Buffer.from;
-
-/** An owned `Buffer` of `bytes` (`Buffer.from` as at load). */
+/** An owned `Buffer` of `bytes`, never the pool: Node's `readFile` result (`Buffer.allocUnsafeSlow(size)`). */
 export function ownedBuffer(bytes: Uint8Array): Buffer {
-  return apply(bufferFrom, Buffer, [bytes]) as Buffer;
+  return unpooledCopy(bytes);
 }
 
 type Read = {

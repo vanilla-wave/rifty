@@ -22,6 +22,7 @@ import {
   base64ToBytes,
   decodeFsPathRequest,
   decodeFsReadRangeRequest,
+  decodeFsWriteRangeRequest,
 } from './fs-rpc-protocol.ts';
 import { readFileHeadReplyOf } from './sync-rpc-fs.ts';
 
@@ -103,8 +104,8 @@ export function installRuntimeJsFsHandlers(
     { decodeBinaryRequest: decodeFsReadRangeRequest },
   );
 
-  // Write: truncate creates/replaces; subsequent chunks append.
-  // TODO(backlog: perf/fs-rpc-chunk-perf) — append reads prev+concat+writes per chunk → O(N²); base64 inflation
+  // Write: truncate creates/replaces; later chunks append their bytes alone (ADR-0576 §2).
+  // TODO(backlog: perf/fs-rpc-chunk-perf) — base64 inflation
   dispatcher.register(FS_METHODS.writeChunk, (p): null | Promise<null> => {
     const r = obj(p);
     const path = str(r, 'path');
@@ -114,15 +115,35 @@ export function installRuntimeJsFsHandlers(
       const vfs = getVfs();
       if (truncate) {
         vfs.writeFileSync(path, incoming);
+      } else if (vfs.existsSync(path)) {
+        vfs.writeFileRangeSync(path, incoming, null);
       } else {
-        const prev = vfs.existsSync(path) ? vfs.readFileBytesSync(path) : new Uint8Array(0);
-        const merged = new Uint8Array(prev.length + incoming.length);
-        merged.set(prev);
-        merged.set(incoming, prev.length);
-        vfs.writeFileSync(path, merged);
+        vfs.writeFileSync(path, incoming);
       }
     });
   });
+
+  // ADR-0576 §2: one positional store call per exchange; replies the offset after the bytes.
+  dispatcher.register(
+    FS_METHODS.writeRange,
+    (p): number | Promise<number> => {
+      const { path, position, data } = p as ReturnType<typeof decodeFsWriteRangeRequest>;
+      return guardVfsMutations(mutationGuard, [{ kind: 'write', path }], () =>
+        getVfs().writeFileRangeSync(path, data, position),
+      );
+    },
+    { decodeBinaryRequest: decodeFsWriteRangeRequest },
+  );
+
+  // `fsync`: the caller blocks until the store's durability promise settles (a rejection is its error).
+  dispatcher.register(
+    FS_METHODS.fsync,
+    async (p): Promise<null> => {
+      await getVfs().syncFile(str(obj(p), 'path'));
+      return null;
+    },
+    { decodeBinaryRequest: decodeFsPathRequest },
+  );
 
   dispatcher.register(FS_METHODS.mkdir, (p): null | Promise<null> => {
     const r = obj(p);
