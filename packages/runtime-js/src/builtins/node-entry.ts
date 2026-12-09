@@ -19,6 +19,7 @@
 
 import { NotImplementedError } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
+import { forgetEvaluations } from '../internal/esm-evaluations.ts';
 import { registerNodeEvalDrainLifecycle } from '../internal/event-loop-keepalive.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { ModuleLoadError } from '../module-loader/errors.ts';
@@ -30,7 +31,6 @@ import {
   projectNodeEvalError,
 } from '../module-loader/loader.ts';
 import { formatNodeEvalPrintValue, formatNodeEvalPrintValueNow } from '../repl/inspect.ts';
-import { forgetEvaluations } from '../internal/esm-evaluations.ts';
 import { forgetEntryEvaluation } from './entry-unsettled-await.ts';
 import { setFatalEvalRejection, setFatalEvalSource } from './fatal-report.ts';
 import { refreshRuntimeJsProcessBuiltin } from './index.ts';

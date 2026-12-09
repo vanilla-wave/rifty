@@ -108,7 +108,9 @@ describe('the natural ending of an ES module entry', () => {
 
   it('a source made while the evaluation is suspended holds it until it settles, then nothing', async () => {
     const g = unseen(80);
-    const run = entry('await null; globalThis.mark(); await globalThis.unseen; globalThis.after = true;');
+    const run = entry(
+      'await null; globalThis.mark(); await globalThis.unseen; globalThis.after = true;',
+    );
     await drainProgramEntry(run, { capMs: 5_000 });
     expect(g.after).toBe(true);
     expect(ending()).toEqual(['', undefined]);
