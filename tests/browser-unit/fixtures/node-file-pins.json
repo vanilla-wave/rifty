@@ -700,6 +700,10 @@
     },
     "buffer-pool-slices": "node",
     "buffer-pool-spent-by-modules": "node",
+    "buffer-module-export-list": "node",
+    "buffer-module-export-list-esm": "node",
+    "buffer-transcode": "node",
+    "buffer-alloc-max-length": "node",
     "fs-read-write-buffer-pool": "node"
   },
   "COI": {
@@ -1486,6 +1490,10 @@
     },
     "buffer-pool-slices": "node",
     "buffer-pool-spent-by-modules": "node",
+    "buffer-module-export-list": "node",
+    "buffer-module-export-list-esm": "node",
+    "buffer-transcode": "node",
+    "buffer-alloc-max-length": "node",
     "fs-read-write-buffer-pool": "node",
     "worker-transfer-pooled-buffer": "node"
   },
