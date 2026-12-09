@@ -1,6 +1,6 @@
 /**
  * ES module files in the isolate guest against live `node <entry>` v24.16.0 over the same files
- * (backlog `runtime-js/isolate-esm-files`): the one table of `esm-files.test.ts`. Node's side of
+ * (ADR-0557): the one table of `esm-files.test.ts`. Node's side of
  * every row gave one answer in 20 plain runs and 20 beside a busy loop (2026-12-07).
  */
 

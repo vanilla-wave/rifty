@@ -22,7 +22,7 @@ None: the `owner: user` question on behavior divergences was answered 2026-11-23
 
 - The library template: the template goal (closed, PR #460).
 - Web API shims (`URL`, `structuredClone`, web streams, `AbortController`, `EventTarget`): loud ceilings as in `runCode`; their own ROADMAP direction.
-- ESM: since 2026-12-07 (`runtime-js/isolate-esm-files`) an ESM entry or module runs as Node; `-e` ES modules stay loud (goal `isolate-guest-modern-code`).
+- ESM: since 2026-12-07 (ADR-0557) an ESM entry or module runs as Node; `-e` ES modules stay loud (goal `isolate-guest-modern-code`).
 - `exec` options `env`, `cwd`, `stdin` → `NotImplementedError('isolate-host.sandbox-exec-<option>')`; shell syntax (the path is one file path, never parsed).
 - Keeping a killed run's partial writes (whole-run rollback, compat ⚠️); a host-disk directory model (not built, ADR critic only).
 - Text of `node file.js` diagnostics (positions, header, caret, footer, `SyntaxError` shape, `Cannot find module` header): the runtime-js diagnostics goal; pinned ⚠️ here.

@@ -3,7 +3,7 @@ area: runtime-js
 status: draft
 title: The shared ES module loader resolves, shapes and reports several module forms unlike Node 24
 created: 2026-12-07
-why: with ES module files on in the isolate guest (`runtime-js/isolate-esm-files`) the loader's rows against live Node v24.16.0 show silent differences (a module loads or prints where Node throws or prints otherwise) and loud ones (a throw where Node loads, or Node's error with another text)
+why: with ES module files on in the isolate guest (ADR-0557, 2026-12-07) the loader's rows against live Node v24.16.0 show silent differences (a module loads or prints where Node throws or prints otherwise) and loud ones (a throw where Node loads, or Node's error with another text)
 sources: [packages/isolate-host/tests/esm-files-rows.ts, packages/isolate-host/tests/require-esm.test.ts, docs/public/compat/modules.md]
 code: [packages/runtime-js/src/module-loader/resolver.ts, packages/runtime-js/src/module-loader/interop.ts, packages/runtime-js/src/module-loader/esm-job-preparation.ts, packages/runtime-js/src/module-loader/loader.ts]
 ---

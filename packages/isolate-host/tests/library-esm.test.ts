@@ -1,5 +1,5 @@
 /**
- * ES module files and `require(esm)` with real packages (backlog `runtime-js/isolate-esm-files`):
+ * ES module files and `require(esm)` with real packages (ADR-0557):
  * the library probe's canonical programs as `.mjs` (`fixtures/esm/*-esm.mjs`, byte for byte the
  * probe's `gen/`), `require('pdfkit')` of pdfkit 0.21.0 (fontkit 3, `"type": "module"`, loaded by
  * `require(esm)`) and pdfmake 0.3.16, and the goal's scenario on nanoid 5 (ESM only). Each runs as

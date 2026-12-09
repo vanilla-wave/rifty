@@ -41,7 +41,7 @@ Stops (first stop, `out/summary-canonical.txt`):
 - `isolate-host.esm`: `pdfjs-dist@6.5.438` legacy, `unpdf@2.2.3`, `pdf.js-extract@1.0.1`,
   `mupdf@1.28.6` (AGPL-3.0-or-later; `"type": "module"`, top-level `await` — lock and
   `dist/mupdf.js`, probe README);
-  since 2026-12-07 the guest runs ES modules (`runtime-js/isolate-esm-files`): these stops are
+  since 2026-12-07 the guest runs ES modules (ADR-0557): these stops are
   stale until re-measured;
 - `isolate-host.URLSearchParams` at `require` (before ADR-0590): `pdf-parse@2.4.5` (pdfjs-dist 5.4.296 inside),
   `pdfjs-dist@3.11.174`. pdf-parse 2.4.5 fails under node too in this probe: installed without

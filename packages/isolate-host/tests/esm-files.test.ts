@@ -1,5 +1,5 @@
 /**
- * ES module files in the isolate guest (backlog `runtime-js/isolate-esm-files`): each row of
+ * ES module files in the isolate guest (ADR-0557): each row of
  * `esm-files-rows.ts` as `sandbox.exec(entry)` and as live `node <entry>` over the same files (a
  * temp dir printed as `/workspace`). An unpinned row is Node's projection; a pinned one states
  * Node's (checked live) and the guest's, with its owner.

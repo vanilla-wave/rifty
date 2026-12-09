@@ -286,7 +286,7 @@ describe('snapshot round trip (scenario 9, I9)', () => {
   });
 });
 
-describe('ESM entries run as in Node (I2; backlog runtime-js/isolate-esm-files)', () => {
+describe('ESM entries run as in Node (I2; ADR-0557)', () => {
   const FORMS: Record<string, Record<string, string>> = {
     '.mjs': { 'main.mjs': 'console.log(1)' },
     '"type": "module"': { 'main.js': 'console.log(1)', 'package.json': '{"type":"module"}' },

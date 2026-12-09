@@ -294,7 +294,7 @@ console.log(JSON.stringify({
     files: { 'main.js': functionImportBaseCase.code, ...functionImportBaseCase.setup?.files },
     argv: ['main.js'],
   },
-  // Shared-loader rows of backlog runtime-js/isolate-esm-files: an imported binding after a line without `;`.
+  // Shared-loader rows of the isolate ES module files work (ADR-0557): an imported binding after a line without `;`.
   {
     name: 'esm-import-binding-asi',
     files: { 'main.mjs': importBindingAsiCase.code, ...importBindingAsiCase.setup?.files },
