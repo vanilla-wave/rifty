@@ -28,7 +28,7 @@ describe('node:https client request/get over the page fetch (ADR-0181)', () => {
     const result = await new Promise<{
       statusCode: number;
       statusMessage: string;
-      headers: Record<string, string>;
+      headers: Record<string, string | string[]>;
       body: string;
       isReadable: boolean;
     }>((resolve, reject) => {

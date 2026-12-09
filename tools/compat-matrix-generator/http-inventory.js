@@ -37,6 +37,31 @@ export const httpMatrix = {
     ['Missing port dispatch', '✅', 'Returns 502 through registry dispatch'],
     ['`http.get` loopback', '✅', 'Client request to own registered port'],
     [
+      '`ClientRequest` members',
+      '⚠️',
+      "Node's: header members (`setHeader`…`setHeaders`, `getRawHeaderNames`, validation codes, `ERR_HTTP_HEADERS_SENT`), raw array headers, `Host`, `auth`/URL credentials → `Authorization`, `signal`, `timeout`, `setTimeout`, `method`/`path`/`host`/`protocol`, `headersSent`, `destroyed`/`aborted`, `'socket'` before `'finish'`, `write`/`end` argument forms, destroy/abort events at each stage (parity `http/client-request-*`). Differs: `reusedSocket` always `false` (the transport's connection reuse is not observable; Node `true` on a reused keep-alive socket); `flushHeaders()` sends a GET/HEAD/DELETE/OPTIONS/TRACE/CONNECT at once, any other method with its first `write`/`end` (fetch takes headers and body together), and a `write` after a flushed bodyless request emits `NotImplementedError('http.ClientRequest.write')`; `setNoDelay(false)`/`setSocketKeepAlive(false)` throw `NotImplementedError` (the transport holds no-delay and keep-alive on), `setSocketKeepAlive(true, delay)` does not apply `delay`; `lookup`/`family`/`localAddress` options are not applied (backlog `net/http-client-socket-options`)",
+    ],
+    [
+      'Client socket (`req.socket` / `res.socket`)',
+      '⚠️',
+      "An `EventEmitter` per request: idle `setTimeout` (`'timeout'`, re-armed by body activity), `destroy()` destroys the request; after the body ends it leaves `res` (`null`, Node's default keep-alive agent; kept with `agent: false`). No addresses: `remoteAddress`/`remotePort`/`localAddress`/`localPort` are `undefined`; not a `net.Socket` stream (backlog `net/net-socket-not-a-duplex`)",
+    ],
+    [
+      'Client `IncomingMessage`',
+      '⚠️',
+      "`aborted` + `'aborted'` then `ECONNRESET` `aborted` on a mid-body destroy, `socket`/`connection`, `req`, `url` `''`, `method` `null`, `trailers` `{}`/`rawTrailers` `[]`, `headersDistinct`/`trailersDistinct` (parity `http/client-incoming-message-shape`). Trailers never arrive: fetch drops them. `set-cookie` an array of every value. Other repeated response headers arrive comma-joined in one value (fetch `Headers`), also where Node keeps the first or makes an array; Chromium never shows `set-cookie`; `httpVersion` is always `1.1`",
+    ],
+    [
+      'Response body the host `fetch` decoded',
+      '⚠️',
+      'A guest request to the outside goes through the host `fetch`, which decodes `gzip`/`x-gzip`/`deflate`/`br`/`zstd`; the guest gets that body without `content-encoding` and without the coded `content-length`, so a client decodes once (axios, got, minipass-fetch, node-fetch honour the headers). The wire coding is not visible to the guest; Node shows the coded bytes and both headers. Headers stay as sent where the body was not decoded: `HEAD`, `101`/`103`/`204`/`205`/`304`, no body, any coding outside that list, the port-registry and cross-realm loopback routes. Chromium hides `content-encoding` of a cross-origin response without CORS exposure while `content-length` stays visible: there the guest sees the coded length beside the decoded body. Test `http/client-decoded-body.test.ts` (real host server, Node host)',
+    ],
+    [
+      'Request headers the host `fetch` changes',
+      '⚠️',
+      "A request to the outside goes through the host `fetch` (`http` and `https` alike; ADR-0181): the guest's headers are passed to it unfiltered, and the host decides. Chromium drops the Fetch forbidden request headers without an error (`accept-charset`, `accept-encoding`, `access-control-request-headers`/`-method`, `connection`, `content-length`, `cookie`, `cookie2`, `date`, `dnt`, `expect`, `host`, `keep-alive`, `origin`, `referer`, `set-cookie`, `te`, `trailer`, `transfer-encoding`, `upgrade`, `via`, `proxy-*`, `sec-*`) and `user-agent` (Chromium 148 `Request`), and sends its own. The Node host (undici, Node 24.16.0) sends its own `host`, `content-length` and `connection` (`close` passes) and fails the request (`'error'`, `fetch failed`) on `keep-alive`, `transfer-encoding`, `upgrade`, `expect`; the rest pass. Not refused: npm clients (axios, got, node-fetch, minipass-fetch) set `user-agent`/`accept-encoding`/`connection` on every request",
+    ],
+    [
       'Cross-realm `http.request` loopback',
       '✅',
       'A loopback request to a port owned by ANOTHER Worker realm reaches it via the preview broker — an `accept` ownership probe over the per-port BroadcastChannel separates a live owner from no-listener; streamed replies (SSE/NDJSON) stay live chunk-by-chunk; no owner → Node `ECONNREFUSED`; the same-realm registry is consulted first (ADR-0180)',

@@ -17,11 +17,11 @@ v24.16.0 against rifty, main `d57f31f18`, in-process (parity runner, seeded proc
 | row | Node | rifty |
 |---|---|---|
 | client `res.destroy()` mid-body: server `res` | `close writableFinished=false` | no `'close'` (row `TIMEOUT`) |
-| `ClientRequest.destroy(err)` before `end()` | `destroyed=true`, `error`, `close` | `destroyed=undefined`, `error`, no `'close'` |
+| `ClientRequest.destroy(err)` before `end()` | `destroyed=true`, `error`, `close` | `destroyed=true`, `error`, no `'close'` (`destroyed` since `t3/http-client-response-shape`) |
 | `pipeline(src, ClientRequest)`, then the response | `finish`, `close` | `finish`, no `'close'` |
 | `Readable.pipe(res)` | `finish`, `close` | `finish`, no `'close'` |
 | a GET `req` nobody reads, after `res.end()` | `end`, `close` (Node dumps it) | no `'end'`/`'close'`; `finished(req)` never calls back |
-| `req.socket`, client `res.socket` (`PortRegistrySocket`) | `finish`/`close`, `finished` → `ERR_STREAM_PREMATURE_CLOSE` | no events; `finished` never calls back |
+| `req.socket` (`PortRegistrySocket`), client `req.socket`/`res.socket` (`ClientSocket`, an `EventEmitter`) | `finish`/`close`, `finished` → `ERR_STREAM_PREMATURE_CLOSE` | no events; `finished` never calls back |
 | `addAbortSignal` + abort on `res` | `destroyed=true`, `close`, client `ECONNRESET` | uncaught `TypeError: stream.destroy is not a function`; client `200` |
 | `addAbortSignal` + abort on `req.socket` | `destroyed=true`, `ABORT_ERR`, `close` | uncaught `NotImplementedError` `http.IncomingMessage.socket.destroy` |
 | `addAbortSignal` + abort on `ClientRequest` | `ABORT_ERR`, `close`; server `req close` | `ABORT_ERR`, no `'close'`; server sees nothing |

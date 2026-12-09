@@ -21,7 +21,7 @@ import {
   request as httpRequest,
   isLoopbackHost,
   optionsFromUrl,
-} from './http/server.ts';
+} from './http/client.ts';
 
 type HttpsCallback = (res: ClientResponse) => void;
 type HttpsUrlInput = string | URL;

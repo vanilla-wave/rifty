@@ -104,9 +104,9 @@ function startGitServer(
         PATH_INFO: url.pathname,
         QUERY_STRING: url.searchParams.toString(),
         REQUEST_METHOD: req.method,
-        CONTENT_TYPE: req.headers['content-type'] ?? '',
+        CONTENT_TYPE: String(req.headers['content-type'] ?? ''),
         CONTENT_LENGTH: String(body.byteLength),
-        GIT_PROTOCOL: req.headers['git-protocol'] ?? '',
+        GIT_PROTOCOL: String(req.headers['git-protocol'] ?? ''),
       });
       const stdin = cgi.stdin;
       const stdout = cgi.stdout;
