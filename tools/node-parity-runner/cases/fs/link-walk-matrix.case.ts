@@ -10,6 +10,9 @@ import type { ParityCase } from '../../src/types.ts';
  *   "cannot check file equivalence") copying onto a link loop.
  * - `realDir L/.. cpFrom|cpFromDeref` (and `L/..//`): a directory copied into its own subtree; Node recurses
  *   until ENAMETOOLONG, how deep depending on the length of the absolute work directory.
+ * - `realDir L/g/ renameOntoL` (`rename("L/g/", "L")`, `g` a file, `L` its non-empty parent):
+ *   Node 24.16 answers by kernel — ENOTEMPTY on the CI runner (ubuntu-24.04), ENOTDIR on WSL
+ *   Linux 6.18; which check `rename(2)` takes first is the kernel's.
  */
 export default {
   cwd: '/project',
@@ -72,7 +75,7 @@ const OPS={
  cpFromDeref:(p,d)=>fs.cpSync(p,d+'/out',{recursive:true,dereference:true}),
 };
 // No oracle (see the case's header).
-const SKIP=new Set(['loop * cpTo','realDir L/.. cpFrom','realDir L/.. cpFromDeref','realDir L/..// cpFrom','realDir L/..// cpFromDeref']);
+const SKIP=new Set(['loop * cpTo','realDir L/.. cpFrom','realDir L/.. cpFromDeref','realDir L/..// cpFrom','realDir L/..// cpFromDeref','realDir L/g/ renameOntoL']);
 const lines=[];let n=0;
 for(const kind of Object.keys(KINDS))for(const shape of SHAPES)for(const op of Object.keys(OPS)){
  if(SKIP.has(kind+' * '+op)||SKIP.has(kind+' '+shape+' '+op))continue;
