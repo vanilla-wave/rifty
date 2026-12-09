@@ -33,6 +33,12 @@ Isolate host, 2026-11-29 (PR #482 review round 1, nit 13; isolate `runCode` at P
 `process.on('beforeExit', c => console.log('beforeExit', c)); process.on('exit', c => console.log('exit', c))`
 → Node v24.16.0 `node -e`: `beforeExit 0` / `exit 0`; isolate: `exit 0` only. Same gap, `-e` path.
 
+An ES module top-level await settled only by a `'beforeExit'` listener (2026-12-09, ADR-0594):
+Node `be` / `after`, exit 0; rifty (every host) `Warning: Detected unsettled top-level await …` and 13 —
+the drain judges the entry unsettled with no `'beforeExit'` turn first. Pinned isolate row
+`esm-files-rows.ts` "a top-level await a 'beforeExit' listener settles"; emitting it belongs before
+`endUnsettledEntry` in `NodeProcessExit.beginNatural` (a listener's new work resumes the drain).
+
 ## Next
 
 Owner runtime-js (process lifecycle, ADR-0445 dispatch + ADR-0152 drain).

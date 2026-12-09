@@ -127,6 +127,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0581 | One realm owner of Error.prepareStackTrace: Node's default hook and one kIsNodeError per realm |
 | 0590 | Node's own URL over a wasm build of Node's deps/ada in the isolate guest |
 | 0593 | Deep equality is Node's own internal/util/comparisons |
+| 0594 | An import job holds the event loop only through its host work; a drained loop ends an unsettled ES module entry as Node |
 
 ### runtime-wasi
 

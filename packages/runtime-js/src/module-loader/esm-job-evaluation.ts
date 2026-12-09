@@ -1,5 +1,5 @@
 import { dirname } from '@riftydev/vfs';
-import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
+import { importSettled, importStarted } from '../internal/pending-imports.ts';
 import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { hasURLScheme } from '../internal/url-scheme.ts';
 import { ModuleLoadError } from './errors.ts';
@@ -242,13 +242,14 @@ function factoryArguments(
     }
     return namespace;
   };
+  // ADR-0594: pending until it settles (it holds the loop only where rifty keeps main's outcome).
   const dynamicImport = async (specifier: unknown): Promise<Record<string, unknown>> => {
-    keepaliveRef();
+    importStarted();
     try {
       const dependency = deps.resolve(toDynamicImportSpecifier(specifier), resolved.id, true);
       return (await deps.loadAsyncResolved(dependency)).namespace;
     } finally {
-      keepaliveUnref();
+      importSettled();
     }
   };
   const assetPath = (specifier: string): string => deps.resolve(specifier, resolved.id, true).id;
@@ -280,6 +281,10 @@ function factoryArguments(
       'module-loader.esm-global-function-assignment',
       `ESM module ${resolved.id} writes, calls or constructs the global Function property through a runtime key; rifty cannot emulate that without mutating or handing out the host constructor`,
     ),
+    (site: number, value?: unknown): unknown => {
+      job.awaitSite = site;
+      return value;
+    },
   ];
 }
 

@@ -181,7 +181,7 @@ export const SITES = [
     file: 'packages/runtime-js/src/builtins/zlib.ts',
     site: 'async codec callbacks',
     node: 'the pool',
-    gates: 2,
+    gates: 1,
     unreachable: OTHER_HOSTS,
   },
   {

@@ -1,7 +1,8 @@
 /**
  * ES module files in the isolate guest against live `node <entry>` v24.16.0 over the same files
  * (ADR-0557): the one table of `esm-files.test.ts`. Node's side of
- * every row gave one answer in 20 plain runs and 20 beside a busy loop (2026-12-07).
+ * every row gave one answer in 20 plain runs and 20 beside a busy loop (2026-12-07; ADR-0594 rows
+ * 2026-12-09).
  */
 
 import {
@@ -53,8 +54,8 @@ export interface EsmRow {
   };
 }
 
-const UNSETTLED_OWNER =
-  'backlog runtime-js/esm-unsettled-top-level-await; compat isolate-host.md and modules.md "Top-level await that never settles"';
+const BEFORE_EXIT_OWNER =
+  'backlog runtime-js/process-before-exit-event; compat process.md "`\'beforeExit\'` event"';
 const DIVERGENCE_OWNER =
   'backlog runtime-js/esm-loader-node-divergences; compat modules.md "ES module resolution and shapes Node differs on"';
 
@@ -936,6 +937,7 @@ console.log(fs.readFileSync(fileURLToPath(new URL('r.txt', out)), 'utf8'), pathT
       },
     },
   },
+  // ADR-0594: an evaluation pending only on itself ends as Node: warning + 13 (rows below).
   {
     name: 'an entry top-level await that never settles',
     files: {
@@ -945,24 +947,6 @@ console.log(fs.readFileSync(fileURLToPath(new URL('r.txt', out)), 'utf8'), pathT
     entry: 'main.mjs',
     compare: 'all',
     out: true,
-    timeoutMs: 3000,
-    pin: {
-      owner: UNSETTLED_OWNER,
-      node: {
-        stdout: 'a\n',
-        stderr:
-          "Warning: Detected unsettled top-level await at file:///workspace/main.mjs:1\nimport fs from 'node:fs'; console.log('a'); await new Promise(() => {}); fs.writeFileSync('out/after.txt', 'x');\n                                            ^\n\n\n\n",
-        exitCode: 13,
-        out: { '.keep': '' },
-      },
-      guest: {
-        stdout: 'a\n',
-        stderr: '',
-        exitCode: null,
-        termination: 'timeout',
-        out: { '.keep': '' },
-      },
-    },
   },
   {
     name: 'a dependency top-level await that never settles',
@@ -974,27 +958,19 @@ console.log(fs.readFileSync(fileURLToPath(new URL('r.txt', out)), 'utf8'), pathT
     entry: 'main.mjs',
     compare: 'all',
     out: true,
-    timeoutMs: 3000,
-    pin: {
-      owner: UNSETTLED_OWNER,
-      node: {
-        stdout: 'd\n',
-        stderr:
-          "Warning: Detected unsettled top-level await at file:///workspace/d.mjs:1\nconsole.log('d'); await new Promise(() => {});\n                  ^\n\n\n\n",
-        exitCode: 13,
-        out: { '.keep': '' },
-      },
-      guest: {
-        stdout: 'd\n',
-        stderr: '',
-        exitCode: null,
-        termination: 'timeout',
-        out: { '.keep': '' },
-      },
-    },
   },
   {
-    name: 'an entry top-level await on an unref()ed timer (false success: the timer keeps the run)',
+    name: 'two dependencies whose top-level awaits never settle',
+    files: {
+      'main.mjs': `import './a.mjs'; import './b.mjs'; console.log('main');`,
+      'a.mjs': 'await new Promise(() => {});',
+      'b.mjs': `console.log('b');\nawait new Promise(() => {});`,
+    },
+    entry: 'main.mjs',
+    compare: 'all',
+  },
+  {
+    name: 'an entry top-level await on an unref()ed timer',
     files: {
       'main.mjs': `import fs from 'node:fs'; console.log('a'); await new Promise((r) => setTimeout(r, 200).unref()); fs.writeFileSync('out/after.txt', 'x'); console.log('b');`,
       'out/.keep': '',
@@ -1002,22 +978,81 @@ console.log(fs.readFileSync(fileURLToPath(new URL('r.txt', out)), 'utf8'), pathT
     entry: 'main.mjs',
     compare: 'all',
     out: true,
-    pin: {
-      owner: UNSETTLED_OWNER,
-      node: {
-        stdout: 'a\n',
-        stderr:
-          "Warning: Detected unsettled top-level await at file:///workspace/main.mjs:1\nimport fs from 'node:fs'; console.log('a'); await new Promise((r) => setTimeout(r, 200).unref()); fs.writeFileSync('out/after.txt', 'x'); console.log('b');\n                                            ^\n\n\n\n",
-        exitCode: 13,
-        out: { '.keep': '' },
-      },
-      guest: {
-        stdout: 'a\nb\n',
-        stderr: '',
-        exitCode: 0,
-        out: { '.keep': '', 'after.txt': 'x' },
-      },
+  },
+  {
+    name: 'a top-level await on AbortSignal.timeout',
+    files: {
+      'main.mjs': `await new Promise((r) => { AbortSignal.timeout(200).onabort = r; }); console.log('after');`,
     },
+    entry: 'main.mjs',
+    compare: 'all',
+  },
+  {
+    name: 'a top-level await on timers/promises with ref: false',
+    files: {
+      'main.mjs': `import { setTimeout as sleep } from 'node:timers/promises';\nawait sleep(200, 0, { ref: false });\nconsole.log('after');`,
+    },
+    entry: 'main.mjs',
+    compare: 'all',
+  },
+  {
+    name: 'a top-level events.once on an unref()ed setInterval',
+    files: {
+      'main.mjs': `import { EventEmitter, once } from 'node:events';\nconst e = new EventEmitter();\nsetInterval(() => e.emit('t'), 200).unref();\nawait once(e, 't');\nconsole.log('after');`,
+    },
+    entry: 'main.mjs',
+    compare: 'all',
+  },
+  {
+    name: 'an unsettled top-level await after one that settled',
+    files: { 'main.mjs': `await 1;\nconsole.log('a');\n  await new Promise(() => {});` },
+    entry: 'main.mjs',
+    compare: 'all',
+  },
+  {
+    name: 'an entry awaiting import() of a module that never settles',
+    files: {
+      'main.mjs': `console.log('a');\nawait import('./d.mjs');\nconsole.log('b');`,
+      'd.mjs': 'await new Promise(() => {});',
+    },
+    entry: 'main.mjs',
+    compare: 'all',
+  },
+  {
+    name: 'an unsettled top-level await with process.exitCode set first: that code, no warning',
+    files: { 'main.mjs': `process.exitCode = 3; console.log('a'); await new Promise(() => {});` },
+    entry: 'main.mjs',
+    compare: 'all',
+  },
+  {
+    name: 'an unsettled top-level await with process.exitCode = 0: warning and 13',
+    files: { 'main.mjs': 'process.exitCode = 0; await new Promise(() => {});' },
+    entry: 'main.mjs',
+    compare: 'all',
+  },
+  {
+    name: "an unsettled top-level await: an 'exit' listener sees 13",
+    files: {
+      'main.mjs': `process.on('exit', (c) => console.log('exit', c, process.exitCode)); await new Promise(() => {});`,
+    },
+    entry: 'main.mjs',
+    compare: 'all',
+  },
+  {
+    name: "an unsettled top-level await: an 'exit' listener's exitCode is the status",
+    files: {
+      'main.mjs': `process.on('exit', () => { process.exitCode = 5; }); await new Promise(() => {});`,
+    },
+    entry: 'main.mjs',
+    compare: 'all',
+  },
+  {
+    name: "an unsettled top-level await: process.exit() in an 'exit' listener",
+    files: {
+      'main.mjs': `process.on('exit', (c) => { console.log('exit', c); process.exit(7); }); await new Promise(() => {});`,
+    },
+    entry: 'main.mjs',
+    compare: 'all',
   },
   {
     name: 'a CommonJS entry whose import() never settles',
@@ -1029,16 +1064,76 @@ console.log(fs.readFileSync(fileURLToPath(new URL('r.txt', out)), 'utf8'), pathT
     entry: 'main.js',
     compare: 'all',
     out: true,
-    timeoutMs: 3000,
+  },
+  // Must not break: a top-level await on real pending work ends as before.
+  {
+    name: 'a top-level await on a timer',
+    files: { 'main.mjs': `await new Promise((r) => setTimeout(r, 20)); console.log('after');` },
+    entry: 'main.mjs',
+    compare: 'all',
+  },
+  {
+    name: 'a top-level await on fs promises',
+    files: {
+      'main.mjs': `import fs from 'node:fs/promises'; await fs.writeFile('out/x.txt', 'x'); console.log(await fs.readFile('out/x.txt', 'utf8'));`,
+      'out/.keep': '',
+    },
+    entry: 'main.mjs',
+    compare: 'all',
+    out: true,
+  },
+  {
+    name: 'a top-level await on zlib one-shot calls and a gzip stream',
+    files: {
+      'main.mjs': `import zlib from 'node:zlib'; import { promisify } from 'node:util'; import { pipeline } from 'node:stream/promises'; import { Readable, Writable } from 'node:stream';
+const packed = await promisify(zlib.gzip)('hello');
+console.log(String(await promisify(zlib.gunzip)(packed)));
+const parts = [];
+await pipeline(Readable.from(['a', 'b']), zlib.createGzip(), new Writable({ write(c, e, cb) { parts.push(c); cb(); } }));
+console.log(zlib.gunzipSync(Buffer.concat(parts)).toString());`,
+    },
+    entry: 'main.mjs',
+    compare: 'all',
+  },
+  {
+    name: 'import() inside an import() evaluation, both awaiting',
+    files: {
+      'main.mjs': `const m = await import('./a.mjs'); console.log(m.v);`,
+      'a.mjs': `export const v = (await import('./b.mjs')).w;`,
+      'b.mjs': 'await new Promise((r) => setTimeout(r, 10)); export const w = 1;',
+    },
+    entry: 'main.mjs',
+    compare: 'all',
+  },
+  {
+    name: 'a top-level await that rejects',
+    files: { 'main.mjs': `console.log('a'); await Promise.reject(new Error('boom'));` },
+    entry: 'main.mjs',
+    compare: 'fatal',
+  },
+  {
+    name: 'process.exit() while a top-level await never settles',
+    files: {
+      'main.mjs': `process.on('exit', (c) => console.log('exit', c)); setTimeout(() => process.exit(4), 10); await new Promise(() => {});`,
+    },
+    entry: 'main.mjs',
+    compare: 'all',
+  },
+  {
+    name: "a top-level await a 'beforeExit' listener settles",
+    files: {
+      'main.mjs': `let r; process.on('beforeExit', () => { console.log('be'); r(); }); await new Promise((x) => { r = x; }); console.log('after');`,
+    },
+    entry: 'main.mjs',
+    compare: 'all',
     pin: {
-      owner: UNSETTLED_OWNER,
-      node: { stdout: 'sync end\n', stderr: '', exitCode: 0, out: { '.keep': '' } },
+      owner: BEFORE_EXIT_OWNER,
+      node: { stdout: 'be\nafter\n', stderr: '', exitCode: 0 },
       guest: {
-        stdout: 'sync end\n',
-        stderr: '',
-        exitCode: null,
-        termination: 'timeout',
-        out: { '.keep': '' },
+        stdout: '',
+        stderr:
+          "Warning: Detected unsettled top-level await at file:///workspace/main.mjs:1\nlet r; process.on('beforeExit', () => { console.log('be'); r(); }); await new Promise((x) => { r = x; }); console.log('after');\n                                                                    ^\n\n\n\n",
+        exitCode: 13,
       },
     },
   },

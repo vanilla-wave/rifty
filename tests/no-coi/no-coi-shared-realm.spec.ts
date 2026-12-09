@@ -111,6 +111,44 @@ console.log('L|prototypeFrozen ' + Object.isFrozen(Error.prototype));
 for (const name of ['hook-freeze.mjs', 'later-stack.mjs']) process.stdout.write(execFileSync(process.execPath, [name]));
 `,
   'sealed-global.mjs': 'Object.preventExtensions(globalThis);\n',
+  // ADR-0594 §7: an await only on unref'd work (Node: 13, nothing after it runs).
+  'late-entry.mjs': `import fs from 'node:fs';
+await new Promise((r) => { AbortSignal.timeout(200).onabort = r; });
+fs.writeFileSync('late.out', 'x');
+console.log('L|late');
+`,
+  'late-import.mjs': `import fs from 'node:fs';
+import('./late-dep.mjs').then(() => { fs.writeFileSync('late.out', 'x'); console.log('L|late'); });
+`,
+  'late-dep.mjs': 'await new Promise((r) => { AbortSignal.timeout(200).onabort = r; });\n',
+  // Review r3 (F1): an import() rejects while a module of its graph stays suspended.
+  'f1-main.mjs':
+    "import('./f1-a.mjs').then(() => {}, (e) => console.log('L|caught ' + e.message));\n",
+  'f1-a.mjs': "import './f1-b.mjs';\nimport './f1-c.mjs';\n",
+  'f1-b.mjs': `import fs from 'node:fs';
+await new Promise((r) => { AbortSignal.timeout(200).onabort = r; });
+fs.writeFileSync('late.out', 'x');
+console.log('L|late');
+`,
+  'f1-c.mjs': "throw new Error('c');\n",
+  'exit-late.mjs': `import fs from 'node:fs';
+setTimeout(() => process.exit(7), 50);
+await new Promise((r) => { AbortSignal.timeout(300).onabort = r; });
+fs.writeFileSync('late.out', 'x');
+console.log('L|late');
+`,
+  'slow-next.mjs': `import fs from 'node:fs';
+console.log('L|next-start');
+await new Promise((r) => setTimeout(r, 600));
+console.log('L|late.out ' + fs.existsSync('late.out'));
+`,
+  'save-channel.mjs': "globalThis.savedChannel = new MessageChannel();\nconsole.log('L|saved');\n",
+  'use-channel.mjs': `const { port1, port2 } = globalThis.savedChannel;
+const got = new Promise((r) => { port1.onmessage = (e) => r(e.data); });
+AbortSignal.timeout(200).onabort = () => port2.postMessage('m');
+console.log('L|' + (await got));
+port1.close();
+`,
   'claim-require.mjs': "globalThis.require = 'guest';\n",
   'frozen-guest.mjs':
     "Object.defineProperty(globalThis, '__dirname', { value: 'frozen', writable: false, configurable: false });\n",
@@ -639,4 +677,131 @@ test('Error shapes the restore does not cover reach the next node', async ({ pag
     'L|guestStatic number',
     'L|prototypeFrozen true',
   ]);
+});
+
+// Declared ceiling (ADR-0594 §7, owner backlog runtime-js/no-coi-suspended-evaluation-holds;
+// kill: a realm per run): the shared realm cannot make sure an ended run's code never runs
+// again, so a suspended evaluation holds the loop, as on main. Node ends the first run with 13
+// and nothing after the await; here it runs on. Red when that lands: pinned to today's outcome.
+for (const first of ['late-entry.mjs', 'late-import.mjs']) {
+  test(`${first}: an await on unref'd work runs on and exits 0, as on main (Node: 13)`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const steps = [file(first), file('slow-next.mjs')];
+    const rifty = await runRifty(page, steps);
+    const label = JSON.stringify(rifty, null, 2);
+    expect({ status: rifty[0]!.status, exitCode: rifty[0]!.exitCode }, label).toEqual({
+      status: 'exited',
+      exitCode: 0,
+    });
+    expect(rifty[0]!.worker, label).toBe('retained');
+    expect(rows(rifty[0]!.stdout), label).toEqual(['L|late']);
+    expect(rows(rifty[1]!.stdout), label).toEqual(['L|next-start', 'L|late.out true']);
+  });
+}
+
+// Review r3 (Sol): an exit() while the evaluation is suspended still waits for it, as on main
+// (Node: 7, nothing after the await); it never resumes in the next run.
+test('exit() during a suspended evaluation: its continuation runs before the run ends, as on main', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const rifty = await runRifty(page, [file('exit-late.mjs'), file('slow-next.mjs')]);
+  const label = JSON.stringify(rifty, null, 2);
+  expect(rifty[0]!.exitCode, label).toBe(7);
+  expect(rows(rifty[0]!.stdout), label).toEqual(['L|late']);
+  expect(rows(rifty[1]!.stdout), label).toEqual(['L|next-start', 'L|late.out true']);
+});
+
+// main's defect, kept (owner backlog runtime-js/no-coi-suspended-evaluation-holds): the run ends
+// when its import() settles; the suspended module resumes inside the next run (Node: none of it).
+test("an import() rejected while its graph's module is suspended: that module resumes in the next run, as on main", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const rifty = await runRifty(page, [file('f1-main.mjs'), file('slow-next.mjs')]);
+  const label = JSON.stringify(rifty, null, 2);
+  expect(
+    rifty.map((run) => run.exitCode),
+    label,
+  ).toEqual([0, 0]);
+  expect(rows(rifty[0]!.stdout), label).toEqual(['L|caught c']);
+  expect(rows(rifty[1]!.stdout), label).toEqual(['L|next-start', 'L|late', 'L|late.out true']);
+});
+
+test('runBin: exit() during a suspended evaluation, then the next run, as on main', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('/no-coi-harness.html');
+  const runs = await page.evaluate(
+    async ({ root, files }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        skipServiceWorker: true,
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      let stdout = '';
+      const off = sandbox.runtime.on((event: { type: string; chunk?: string }) => {
+        if (event.type === 'stdout') stdout += event.chunk ?? '';
+      });
+      try {
+        const out: { exitCode: number; stdout: string }[] = [];
+        for (const name of ['exit-late.mjs', 'slow-next.mjs']) {
+          await sandbox.fs.writeFile(`/bin-late/${name}`, files[name] ?? '');
+          // An installed bin (runBin's admission) that imports the program.
+          const binPath = `/bin-late/node_modules/.bin/${name.replace('.mjs', '')}`;
+          await sandbox.fs.writeFile(binPath, `#!/usr/bin/env node\nimport('../../${name}');\n`);
+          stdout = '';
+          const { exitCode } = await sandbox.toolchain.runBin({
+            cwd: '/bin-late',
+            binPath,
+            args: [],
+          });
+          out.push({ exitCode, stdout });
+        }
+        return out;
+      } finally {
+        off();
+        sandbox.dispose();
+      }
+    },
+    { root: process.cwd().replaceAll('\\', '/'), files },
+  );
+  const label = JSON.stringify(runs, null, 2);
+  expect(
+    runs.map((run) => run.exitCode),
+    label,
+  ).toEqual([7, 0]);
+  expect(rows(runs[0]!.stdout), label).toEqual(['L|late']);
+  expect(rows(runs[1]!.stdout), label).toEqual(['L|next-start', 'L|late.out true']);
+});
+
+test("in one shell line the next node starts after the first one's await ran, as on main", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const steps: Step[] = [
+    { argv: ['late-entry.mjs'], line: 'node late-entry.mjs; node slow-next.mjs' },
+  ];
+  const rifty = await runRifty(page, steps);
+  const label = JSON.stringify(rifty, null, 2);
+  expect(rifty[0]!.exitCode, label).toBe(0);
+  expect(rows(rifty[0]!.stdout), label).toEqual(['L|late', 'L|next-start', 'L|late.out true']);
+});
+
+// Review r2: a channel an earlier run left on the realm marks nothing; the hold does not need it.
+test('an await on a message from a channel an earlier run made runs on', async ({ page }) => {
+  test.setTimeout(120_000);
+  const rifty = await runRifty(page, [file('save-channel.mjs'), file('use-channel.mjs')]);
+  const label = JSON.stringify(rifty, null, 2);
+  expect(
+    rifty.map((run) => run.exitCode),
+    label,
+  ).toEqual([0, 0]);
+  expect(rows(rifty[1]!.stdout), label).toEqual(['L|m']);
 });
