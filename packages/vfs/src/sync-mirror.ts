@@ -243,8 +243,8 @@ export function installMemoryFs(): MemoryBackend {
  * Install OPFS as both the async {@link Vfs} surface and the sync
  * {@link FsSync} surface (ADR-0013). Must be called from a Worker realm
  * where `FileSystemSyncAccessHandle` is available. After this call,
- * `syncMirror()` returns an `OpfsFsSync` and `asyncVfs()` returns the
- * paired `OpfsVfs`.
+ * `syncStore()` returns the `OpfsFsSync`; `syncMirror()`/`asyncVfs()` are the link views
+ * over it and the paired `OpfsVfs` (ADR-0596).
  */
 export function installOpfsFs(
   root?: FileSystemDirectoryHandle,

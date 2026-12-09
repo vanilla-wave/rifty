@@ -21,7 +21,7 @@ export {
   isAbsolute,
   segments,
 } from './path.ts';
-export { syncMirror, asyncVfs } from './sync-mirror.ts';
+export { syncMirror, syncStore, asyncVfs } from './sync-mirror.ts';
 export type { FsSync } from './sync-mirror.ts';
 export {
   detectVfsBackend,

@@ -31,6 +31,7 @@ export {
   type LinkMount,
   type LinkRealm,
   LinkResolvingFsSync,
+  LinkResolvingVfs,
   type LinkViewOptions,
   linkStore,
   linkView,

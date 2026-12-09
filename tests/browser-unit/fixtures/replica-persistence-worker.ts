@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { OpfsFsSync, type PersistFailureReport, initBackend, syncMirror } from '@riftydev/vfs';
+import { OpfsFsSync, type PersistFailureReport, initBackend, syncStore } from '@riftydev/vfs';
 import { installOpfsFs } from '@riftydev/vfs/internal';
 import { installWorkbenchOwnerStorageAuthority } from '../../../packages/workbench/src/workers/workbench-owner-storage.ts';
 import { settleOpfsSetup } from './opfs-setup.ts';
@@ -151,7 +151,7 @@ async function run(input: Input) {
     const authority = await installWorkbenchOwnerStorageAuthority(input.policy ?? 'required', {
       namespace: input.namespace,
     });
-    const raw = syncMirror();
+    const raw = syncStore();
     if (!(raw instanceof OpfsFsSync)) throw new Error('owner is not using OpfsFsSync');
     await seed(raw);
     const root = await (await navigator.storage.getDirectory()).getDirectoryHandle(input.namespace);
@@ -189,7 +189,7 @@ async function run(input: Input) {
   }
   if (input.kind === 'configured') {
     const backend = await initBackend({ persistence: 'required', namespace: input.namespace });
-    const raw = syncMirror();
+    const raw = syncStore();
     if (!(raw instanceof OpfsFsSync)) throw new Error('configured storage lost OpfsFsSync');
     await seed(raw);
     raw.closeAll();
