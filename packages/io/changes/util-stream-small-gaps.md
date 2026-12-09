@@ -1,2 +1,3 @@
 - Callback `stream.pipeline(...streams, cb)` returns the last stream and calls back `(undefined, undefined)` / `(err, undefined)`; `finished`'s success callback gets no arguments (Node's).
 - `finished`/`pipeline` over a WHATWG web stream throw `NotImplementedError('stream.finished.webStream' | 'stream.pipeline.webStream')` instead of a `TypeError`.
+- `pipelinePromise` (`stream/promises.pipeline`) takes no callback: a trailing function is a stage, refused with the `TypeError` every function stage gets (it was called as a callback and the Promise never settled).

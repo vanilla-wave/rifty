@@ -75,7 +75,7 @@ export const streamsMatrix = {
     [
       '`pipeline`',
       '⚠️',
-      "Multi-stage, destroy-on-error parity. With a callback it returns the last stream and calls back `(undefined, undefined)` / `(err, undefined)`; `stream/promises.pipeline` returns a Promise (parity `stream/pipeline-callback-return`). Browser hosts and in-process until Node's core there (the isolate runs Node's): `stream.pipeline` without a callback returns a Promise (Node throws `ERR_INVALID_ARG_TYPE`); async iterables, generator functions and other non-stream stages are refused with a `TypeError`; the order between concurrent pipelines is the hand-written core's — backlog `runtime-js/stream-core-node-sources`",
+      "Multi-stage, destroy-on-error parity. With a callback it returns the last stream and calls back `(undefined, undefined)` / `(err, undefined)`; `stream/promises.pipeline` takes no callback and returns a Promise (parity `stream/pipeline-callback-return`). Browser hosts and in-process until Node's core there (the isolate runs Node's): `stream.pipeline` without a callback returns a Promise (Node throws `ERR_INVALID_ARG_TYPE`); async iterables, generator functions and other non-stream stages (a trailing `async` sink of `stream/promises.pipeline` too) are refused with a `TypeError`; the order between concurrent pipelines is the hand-written core's — backlog `runtime-js/stream-core-node-sources`",
     ],
     [
       '`finished`',

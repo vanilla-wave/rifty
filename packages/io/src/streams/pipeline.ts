@@ -48,7 +48,7 @@ function isPipelineStreamShape(v: unknown): v is PipelineStage {
 
 type PipelineCallback = (err: Error | undefined, value: undefined) => void;
 
-/** With a callback Node returns the last stream; without one (`stream/promises`), a Promise. */
+/** With a callback Node returns the last stream; without one, a Promise. */
 export function pipeline(...args: [...unknown[], PipelineCallback]): unknown;
 export function pipeline(...streams: unknown[]): Promise<void>;
 export function pipeline(...streams: unknown[]): unknown {
@@ -56,6 +56,15 @@ export function pipeline(...streams: unknown[]): unknown {
     typeof streams[streams.length - 1] === 'function'
       ? (streams.pop() as PipelineCallback)
       : undefined;
+  return run(streams, cb);
+}
+
+/** `stream/promises.pipeline`: never a callback — a trailing function is a stage, as in Node. */
+export function pipelinePromise(...streams: unknown[]): Promise<void> {
+  return run(streams, undefined) as Promise<void>;
+}
+
+function run(streams: unknown[], cb: PipelineCallback | undefined): unknown {
   for (let i = 0; i < streams.length; i++) {
     if (isWebStream(streams[i])) throw new NotImplementedError('stream.pipeline.webStream');
     if (!isPipelineStreamShape(streams[i])) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { finished, pipeline } from './pipeline.ts';
+import { finished, pipeline, pipelinePromise } from './pipeline.ts';
 import { Readable } from './readable.ts';
 import { Transform } from './transform.ts';
 import { Writable } from './writable.ts';
@@ -92,6 +92,19 @@ describe('pipeline()', () => {
     await new Promise<void>((resolve, reject) => {
       pipeline(src, sink, (err?: Error | null) => (err ? reject(err) : resolve()));
     });
+  });
+
+  // Node's `stream/promises.pipeline` takes no callback: a trailing function is a stage (an
+  // async sink), refused here as every function stage (compat streams.md `pipeline`), never called.
+  it('stream/promises form: a trailing function is a stage, not a callback', () => {
+    let called = false;
+    const sinkFn = async (): Promise<void> => {
+      called = true;
+    };
+    expect(() => pipelinePromise(Readable.from(['x']), sinkFn)).toThrow(
+      'pipeline: argument must be a stream (index 1 received a non-stream value)',
+    );
+    expect(called).toBe(false);
   });
 });
 
