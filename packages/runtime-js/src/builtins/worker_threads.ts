@@ -27,8 +27,8 @@ import {
   markAsUncloneable,
   markAsUntransferable,
 } from '../internal/clone-marks.ts';
-import { markUncountedSource } from '../internal/esm-evaluations.ts';
 import { cloneTransferring, nodeMessageChannel } from '../internal/message-port-ref.ts';
+import { markUncountedSource } from '../internal/pending-imports.ts';
 import { fileURLToPathPosix, isNodeUrl } from '../internal/posix-file-url.ts';
 import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts';
 import {

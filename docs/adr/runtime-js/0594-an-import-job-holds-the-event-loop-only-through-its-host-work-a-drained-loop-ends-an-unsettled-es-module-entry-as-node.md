@@ -25,12 +25,14 @@ to completion: exit 0 with effects Node never produces.
 
 1. **Hold = host work only.** `cachedTransform` refs around `transformSource` (esbuild's strip:
    the one load step that leaves the microtask queue). `loader.import`, `nodeMainImports`, ESM and
-   CJS `dynamicImport` hold nothing of their own.
+   CJS `dynamicImport` count as pending imports from their start until their promise settles
+   (`internal/pending-imports.ts`); the count holds the loop only where §6 keeps `main`'s outcome.
 2. **Where the evaluation stalls.** The ESM rewrite wraps each top-level `await` operand in a
    `__tla(site, value)` marker recording the job's last await site (a `for await`: a `{__tla(site);`
    block around the statement and its labels, and its body, never its iterable, whose text V8
-   names in `… is not async iterable`);
-   columns are kept (a newline + indent after the inserted text). `esm-unsettled-report.ts`
+   names in `… is not async iterable`); every insertion stays on its line: no line moves, a token
+   after it on that line moves right by its length (declared, `esm-tla-marker-columns`). A shared
+   realm (§7) marks no site. `esm-unsettled-report.ts`
    rebuilds V8's walk over the job registry and Node's `FormatErrorMessage` text (line by V8 line
    terminators, UTF-8 caret rules) from the pre-rewrite source.
 3. **One pending entry per realm.** `entry-unsettled-await.ts` keeps the entry's report in a
@@ -42,15 +44,17 @@ to completion: exit 0 with effects Node never produces.
    (`runEntryToDrain`, serve lifecycle `drainFromLaunch`), no-COI child, parity runner. The no-COI
    toolchain realm (project command, toolchain bin) keeps `main`'s sequential drain, the entry's
    evaluation first (§7): a drain that ends the run (an `exit()`) while the evaluation is
-   suspended would let it resume in a later run (review round 3). `-e` keeps its sequential drain: its ESM form (top-level await) is a
+   suspended would let it resume in a later run (review round 3). `-e` keeps its sequential
+   drain: its ESM form (top-level await) is a
    loud gap of its own (`node-cli-esm-eval-context`); its CommonJS `import()` holds nothing now.
 5. **Host work found unheld once the job's hold went** (sweep below) now holds as Node's pool
    request does: zlib one-shot calls until their callback, a `Gzip` stream's final block,
    `fs.createReadStream` over an async VFS (no-COI owner realm on OPFS) from open to end.
 6. **Rule: a host reports a run ended only if it can make sure that run's code never runs again.**
-   Where it cannot, or cannot tell the loop is drained, every ES module evaluation suspended at a
-   top-level await holds the loop (`internal/esm-evaluations.ts`), as each import job did before
-   this ADR: that program keeps `main`'s outcome, never ends earlier than on `main`.
+   Where it cannot, or cannot tell the loop is drained, rifty keeps `main`'s outcome by running
+   `main`'s hold — the same sites, the same lifetime, not a model of it: a pending import (an
+   `import()`, the entry) holds the loop from its start until its promise settles
+   (`internal/pending-imports.ts`: held iff `(shared || uncounted) && pending > 0`).
 
    | Host | Run ends with 13 | Why |
    |---|---|---|
@@ -58,19 +62,20 @@ to completion: exit 0 with effects Node never produces.
    | COI Workbench (kernel Worker) | yes | the Worker is terminated with the process |
    | no-COI child (`no-coi-child-worker`) | yes | its own Worker, terminated with it |
    | parity runner | yes | one realm per run |
-   | no-COI toolchain realm (project command, `runBin`) | no — held (§7) | shared realm outlives its runs |
-   | any host, program that started a child process, a `Worker` or a `MessageChannel` | no — held | rifty cannot count Node's port listener ref (ADR-0447 gap) |
+   | no-COI toolchain realm (project command, `runBin`) | no — `main`'s hold (§7) | shared realm outlives its runs |
+   | any host, program that started a child process, a `Worker` or a `MessageChannel` | no — `main`'s hold | rifty cannot count Node's port listener ref (ADR-0447 gap) |
 
 7. **Declared ceilings.**
-   - No-COI shared realm: `holdSuspendedEvaluations()` at owner init (a detached `import()`'s
-     evaluation; the entry's is awaited before the drain, §4). Ended there, an evaluation
-     suspended on a native timer or message resumed after the run (in the same shell line:
-     effects after the end, or a hang — review round 2). Kill condition: a realm per run
-     (`distribution/no-coi-node-process-realm`); owner `no-coi-suspended-evaluation-holds`.
-   - Uncounted port refs: the ADR-0447 Proxy (and `worker_threads.Worker`) mark the realm. A
-     child process marks it too (rifty's spawn makes a channel through the guest constructor).
-     Kill condition: Node's per-port listener ref counted and rifty's own channels unmarked;
-     owner `message-port-listener-holds-esm-await`.
+   - No-COI shared realm (`markSharedRealm()` at owner init): `main`'s hold, `main`'s sequential
+     drain, no site markers — `main`'s outcome for every program (no-COI pins equal `main`'s; new
+     rows only). Ending a run as Node there let a suspended evaluation resume after the run (review
+     rounds 1–3). Kill condition: a realm per run (`distribution/no-coi-node-process-realm`); owner
+     `no-coi-suspended-evaluation-holds`, which also holds what D first enables (an `exit(n)` during
+     a suspended evaluation ends with n and retires the realm).
+   - Uncounted port refs: the ADR-0447 Proxy (and `worker_threads.Worker`) mark the realm; a child
+     process too (rifty's spawn makes a channel through the guest constructor). Kill condition:
+     Node's per-port listener ref counted and rifty's own channels unmarked; owner
+     `message-port-listener-holds-esm-await`.
 
 ### Mechanism sweep (`fault-classes.md` §Class-kill)
 
@@ -82,8 +87,9 @@ in-realm) hold; crypto random/dns/readline-without-stdin are microtask-only. Unh
 async-VFS read stream (fixed here); `MessagePort` listeners (ADR-0447 "Listener referencing" gap;
 review round 1 measured a same-realm port fed by a native timer and Worker ports with
 `worker.unref()` ending 13 where Node and `main` printed: §6); global `CompressionStream` (browser
-row `tla-compression-stream`, 32 MiB measured equal on both browser hosts). The realm slot of §6–7 is
-one more ADR-0152 ref, no new mechanism.
+row `tla-compression-stream`, 32 MiB measured equal on both browser hosts). The pending-import
+count of §6–7 is `main`'s per-import ref at its sites, kept as one ADR-0152 ref while it holds: no
+new mechanism.
 
 ## Consequences
 
@@ -97,8 +103,9 @@ one more ADR-0152 ref, no new mechanism.
 - A `for await` closed early whose `return()` never settles: Node's caret is at the `for` or at a
   `break`/`throw` directly in the body, rifty's at the loop target
   (`esm-unsettled-tla-for-await-close-position`).
-- Plain-ESM stack lines shift by the marker's inserted lines after top-level awaits
-  (`esm-stack-positions`, already rifty's own numbering).
+- A stack frame on a line with a top-level await, after the `await` keyword, reports a column
+  further right by the marker text before it (isolate, COI, parity; no-COI marks nothing); a frame
+  on any other line is `main`'s (`esm-tla-marker-columns`; rows `tla-frame-*`).
 - An unref'd timer due within the drain's idle confirmation (≈ a few ms) can still fire
   (`node-eval-unref-timer-fires-during-drain`).
 - A program that started a child process, a `Worker` or a `MessageChannel` keeps `main`'s outcome

@@ -1,5 +1,5 @@
 import { dirname } from '@riftydev/vfs';
-import { evaluationSuspended } from '../internal/esm-evaluations.ts';
+import { importSettled, importStarted } from '../internal/pending-imports.ts';
 import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { hasURLScheme } from '../internal/url-scheme.ts';
 import { ModuleLoadError } from './errors.ts';
@@ -242,10 +242,15 @@ function factoryArguments(
     }
     return namespace;
   };
-  // ADR-0594: the import holds the loop only through its loading host work.
+  // ADR-0594: pending until it settles (it holds the loop only where rifty keeps main's outcome).
   const dynamicImport = async (specifier: unknown): Promise<Record<string, unknown>> => {
-    const dependency = deps.resolve(toDynamicImportSpecifier(specifier), resolved.id, true);
-    return (await deps.loadAsyncResolved(dependency)).namespace;
+    importStarted();
+    try {
+      const dependency = deps.resolve(toDynamicImportSpecifier(specifier), resolved.id, true);
+      return (await deps.loadAsyncResolved(dependency)).namespace;
+    } finally {
+      importSettled();
+    }
   };
   const assetPath = (specifier: string): string => deps.resolve(specifier, resolved.id, true).id;
   const metaResolve = (specifier: string, ...parent: unknown[]): string => {
@@ -278,7 +283,6 @@ function factoryArguments(
     ),
     (site: number, value?: unknown): unknown => {
       job.awaitSite = site;
-      evaluationSuspended(job);
       return value;
     },
   ];

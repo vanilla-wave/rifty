@@ -11,6 +11,7 @@ import { setSameRealmWorkerModuleImporter } from '../builtins/worker_threads.ts'
 import { createRequirePath } from '../internal/create-require-path.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { NODE_EVAL_CJS_BINDINGS } from '../internal/node-process-globals.ts';
+import { importSettled, importStarted, isSharedRealm } from '../internal/pending-imports.ts';
 import { createCjsInteropAuthority } from './cjs-interop-authority.ts';
 import {
   type CjsExtensionHook,
@@ -505,7 +506,7 @@ function createModuleLoaderCore(
   const cachedTransformEsm = (source: string, id: string): TransformResult => {
     const hit = esmAstCache.get(id);
     if (hit?.source === source) return hit.result;
-    const out = transformEsm(source, id);
+    const out = transformEsm(source, id, !isSharedRealm());
     esmAstCache.set(id, { source, result: out });
     return out;
   };
@@ -637,8 +638,13 @@ function createModuleLoaderCore(
       return deps.loadSync(resolved);
     },
     async import(specifier, from = cwd) {
-      const resolved = resolver.resolve(specifier, { fromFile: from, esm: true });
-      return (await deps.loadAsyncResolved(resolved)).namespace;
+      importStarted();
+      try {
+        const resolved = resolver.resolve(specifier, { fromFile: from, esm: true });
+        return (await deps.loadAsyncResolved(resolved)).namespace;
+      } finally {
+        importSettled();
+      }
     },
     loadById(id, esm = false) {
       const resolved = resolver.resolve(id, { fromFile: id, esm });
@@ -674,9 +680,10 @@ function createModuleLoaderCore(
     resolver,
   };
 
-  // ADR-0594: the entry holds the loop only through its loading host work; an ES module
-  // entry still evaluating when the loop drained ends with Node's warnings and 13.
+  // ADR-0594: an ES module entry still evaluating when the loop drained ends with Node's
+  // warnings and 13; the entry is a pending import until it settles, as before.
   nodeMainImports.set(loader, (specifier, from, onMain) => {
+    importStarted();
     try {
       const resolved = resolver.resolve(specifier, { fromFile: from, esm: true });
       // Claimed synchronously by the CJS execution; an ES module entry never is.
@@ -684,21 +691,23 @@ function createModuleLoaderCore(
       if (resolved.kind === 'esm') mainEsm = resolved.id;
       const loaded = deps.loadAsyncResolved(resolved);
       pendingMain = undefined;
-      if (resolved.kind !== 'esm') return loaded;
-      const settled = trackEntryEvaluation(() => {
-        const record = registry.get(resolved.id);
-        const job = record === undefined ? undefined : currentJob(record, deps);
-        return job === undefined ? '' : unsettledTopLevelAwaitWarnings(job, deps);
-      });
-      // Node imports an ES module entry with `import()`: its namespace's `then` export runs
-      // once, a throw there is an unhandled rejection; nothing waits on it (`namespace-box.ts`).
-      void loaded.then((box) => {
-        settled();
-        return box.namespace;
-      }, settled);
-      return loaded;
+      if (resolved.kind === 'esm') {
+        const settled = trackEntryEvaluation(() => {
+          const record = registry.get(resolved.id);
+          const job = record === undefined ? undefined : currentJob(record, deps);
+          return job === undefined ? '' : unsettledTopLevelAwaitWarnings(job, deps);
+        });
+        // Node imports an ES module entry with `import()`: its namespace's `then` export runs
+        // once, a throw there is an unhandled rejection; nothing waits on it (`namespace-box.ts`).
+        void loaded.then((box) => {
+          settled();
+          return box.namespace;
+        }, settled);
+      }
+      return loaded.finally(importSettled);
     } catch (error) {
       pendingMain = undefined;
+      importSettled();
       throw error;
     }
   });

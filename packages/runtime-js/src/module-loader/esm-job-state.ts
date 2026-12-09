@@ -1,5 +1,4 @@
 import { NotImplementedError } from '@riftydev/io';
-import { evaluationEnded } from '../internal/esm-evaluations.ts';
 import { ModuleLoadError } from './errors.ts';
 import {
   type AsyncEvaluationGroup,
@@ -222,7 +221,6 @@ export function rollbackAsyncGraph(graph: AsyncGraph, deps: EsmLoaderDeps, error
 }
 
 export function failEvaluation(job: EsmJob, error: unknown): void {
-  evaluationEnded(job);
   job.phase = 'errored';
   job.error = error;
   Object.defineProperty(job.record, 'error', {
@@ -236,7 +234,6 @@ export function failEvaluation(job: EsmJob, error: unknown): void {
 }
 
 export function finishEvaluation(job: EsmJob): Record<string, unknown> {
-  evaluationEnded(job);
   rebuildExports(job.record);
   job.record.state = 'loaded';
   job.phase = 'loaded';

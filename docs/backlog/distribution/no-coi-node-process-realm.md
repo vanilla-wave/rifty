@@ -91,7 +91,7 @@ bindings still fail the command when they cannot go back (probe on main
 `null`; Node exits 0) — the shape the compat row declares.
 
 2026-12-09 (PR #735, ADR-0594 §7): the shared realm cannot make sure an ended run's code never
-runs again, so on no-COI a suspended ES module evaluation holds the loop as on `main` — an
+runs again, so on no-COI a pending import holds the loop as on `main` — an
 unsettled top-level await never ends and one on unref'd work runs on to exit 0, where Node ends
 13. A realm per run is that ceiling's kill condition (`runtime-js/no-coi-suspended-evaluation-holds`).
 

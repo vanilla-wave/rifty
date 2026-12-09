@@ -2,6 +2,7 @@ import { NotImplementedError } from '@riftydev/io';
 import { basename, dirname, joinPath } from '@riftydev/vfs';
 import type { ImportExpression, Program } from 'acorn';
 import { parse as acornParse } from 'acorn';
+import { importSettled, importStarted } from '../internal/pending-imports.ts';
 import { compileCjsFactory } from './cjs-factory.ts';
 import {
   type Edit,
@@ -1737,10 +1738,15 @@ function compileCjsSource(
   deps: CjsLoaderDeps,
 ): void {
   const require = deps.makeRequire(filename, moduleObject);
-  // ADR-0594: the import holds the loop only through its loading host work.
+  // ADR-0594: pending until it settles (it holds the loop only where rifty keeps main's outcome).
   const dynamicImport = async (specifier: unknown): Promise<Record<string, unknown>> => {
-    const dep = deps.resolve(toDynamicImportSpecifier(specifier), filename, true);
-    return (await deps.loadAsync(dep.id)).namespace;
+    importStarted();
+    try {
+      const dep = deps.resolve(toDynamicImportSpecifier(specifier), filename, true);
+      return (await deps.loadAsync(dep.id)).namespace;
+    } finally {
+      importSettled();
+    }
   };
 
   type CjsFactory = (

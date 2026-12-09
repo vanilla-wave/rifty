@@ -32,10 +32,10 @@ import {
   claimSandboxToolchainResidentTransition,
   exitNodeProcessNaturally,
   handleWorkerFsRequest,
-  holdSuspendedEvaluations,
   installNoCoiChildFsOwner,
   installRealmStackHook,
   invalidateRuntimeWorkerModules,
+  markSharedRealm,
   releaseSandboxToolchainResidentTransition,
   serializeRuntimeError,
   setRuntimeWorkerFsComposition,
@@ -63,9 +63,8 @@ Object.defineProperty(globalThis, TOOLCHAIN_REALM, {
 });
 installRealmStackHook();
 installEventLoopKeepalive();
-// ADR-0594 §7: this realm outlives its runs; a suspended evaluation (a detached `import()`'s)
-// holds the loop, as on main.
-holdSuspendedEvaluations();
+// ADR-0594 §7: this realm outlives its runs; a pending import holds the loop, as on main.
+markSharedRealm();
 registerNetBuiltins();
 const closeToolchainWorker = installToolchainCloseSignal();
 

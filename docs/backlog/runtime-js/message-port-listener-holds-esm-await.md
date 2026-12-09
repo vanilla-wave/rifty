@@ -1,11 +1,11 @@
 ---
 area: runtime-js
 status: draft
-title: A program that started a child process, a Worker or a MessageChannel keeps the pre-ADR-0594 hold on its suspended ES module evaluations, because rifty cannot count Node's MessagePort listener refs
+title: A program that started a child process, a Worker or a MessageChannel keeps the pre-ADR-0594 hold of its pending imports, because rifty cannot count Node's MessagePort listener refs
 created: 2026-12-09
 why: Node refs a MessagePort while it has a 'message' listener; rifty cannot (ADR-0447 gap), so such a program's unsettled top-level await hangs or runs on to exit 0 as on main, where Node ends 13
 sources: [docs/adr/runtime-js/0447-count-referenced-messageports-in-child-realm-keepalive.md, docs/adr/runtime-js/0594-an-import-job-holds-the-event-loop-only-through-its-host-work-a-drained-loop-ends-an-unsettled-es-module-entry-as-node.md]
-code: [packages/runtime-js/src/internal/esm-evaluations.ts, packages/runtime-js/src/internal/message-port-ref.ts]
+code: [packages/runtime-js/src/internal/pending-imports.ts, packages/runtime-js/src/internal/message-port-ref.ts]
 ---
 
 ## Context
@@ -20,7 +20,8 @@ busy loop); `main` printed (the job's hold); the head before §6 ended 13 before
 - a port received from a `Worker`, then `worker.unref()` (COI).
 
 ADR-0594 §6 keeps `main`'s outcome: once a program started a child process, a `Worker` or a
-`MessageChannel`, every suspended ES module evaluation holds the loop. A child process counts
+`MessageChannel`, a pending import (the entry, an `import()`) holds the loop until its promise
+settles, as on `main` (`internal/pending-imports.ts`). A child process counts
 because rifty's own spawn path makes a `MessageChannel` through the guest-visible constructor (COI
 kernel spawn; review round 2, Opus: `execFile(...)` then an unsettled await hangs on the head and
 on `main`, Node 13). Rows `tla-message-channel-native-sender`,

@@ -159,6 +159,23 @@ console.log(text);`,
     },
     argv: ['main.mjs'],
   },
+  // Declared (backlog runtime-js/esm-tla-marker-columns): the site marker sits on the await's
+  // line, so a frame there after the `await` keyword reports a column further right; a frame on
+  // another line is main's. no-COI marks no site.
+  {
+    name: 'tla-frame-await-line',
+    files: {
+      'main.mjs': `const at = () => new Error().stack.split('\\n')[2].trim();\nawait null;\nconsole.log(await at());`,
+    },
+    argv: ['main.mjs'],
+  },
+  {
+    name: 'tla-frame-next-line',
+    files: {
+      'main.mjs': `const at = () => new Error().stack.split('\\n')[2].trim();\nawait null;\nconsole.log(at());`,
+    },
+    argv: ['main.mjs'],
+  },
   {
     name: 'tla-before-exit',
     files: {

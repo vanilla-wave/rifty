@@ -7,9 +7,9 @@
  * target: `forAwaitPosition`). `__tla(i, (X))` runs after an await's operand `X` is
  * evaluated, right before the suspension, and returns `X`. A `for await` is recorded by
  * a statement before it (labels included), never around its iterable: V8 names that
- * expression's text in `… is not async iterable`. Each insertion ends with a newline
- * plus the original column, so the source after it keeps its column (the line map
- * absorbs the new lines).
+ * expression's text in `… is not async iterable`. Insertions stay on their line: no line
+ * moves; a token after one on its line moves right by its length (declared, backlog
+ * runtime-js/esm-tla-marker-columns).
  */
 import type { Program } from 'acorn';
 import type { EsmAstEdit as Edit } from './esm-declaration-plan.ts';
@@ -113,30 +113,16 @@ interface Insertion {
 }
 
 /** Zero-length edits recording each site; `helper` is the factory's marker parameter. */
-export function topLevelAwaitEdits(
-  sites: readonly TopLevelAwaitSite[],
-  source: string,
-  helper: string,
-): Edit[] {
+export function topLevelAwaitEdits(sites: readonly TopLevelAwaitSite[], helper: string): Edit[] {
   const insertions: Insertion[] = [];
-  const keepColumn = (at: number): string => {
-    let start = at;
-    while (start > 0 && !isLineTerminator(source.charCodeAt(start - 1))) start--;
-    return `\n${' '.repeat(at - start)}`;
-  };
   const wrap = (
     span: { readonly start: number; readonly end: number },
     depth: number,
     open: string,
     close: string,
   ): void => {
-    insertions.push({
-      at: span.start,
-      text: `${open}${keepColumn(span.start)}`,
-      depth,
-      closes: false,
-    });
-    insertions.push({ at: span.end, text: `${close}${keepColumn(span.end)}`, depth, closes: true });
+    insertions.push({ at: span.start, text: open, depth, closes: false });
+    insertions.push({ at: span.end, text: close, depth, closes: true });
   };
   sites.forEach((site, index) => {
     const { node, depth } = site;

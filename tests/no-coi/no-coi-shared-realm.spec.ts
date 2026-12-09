@@ -121,6 +121,16 @@ console.log('L|late');
 import('./late-dep.mjs').then(() => { fs.writeFileSync('late.out', 'x'); console.log('L|late'); });
 `,
   'late-dep.mjs': 'await new Promise((r) => { AbortSignal.timeout(200).onabort = r; });\n',
+  // Review r3 (F1): an import() rejects while a module of its graph stays suspended.
+  'f1-main.mjs':
+    "import('./f1-a.mjs').then(() => {}, (e) => console.log('L|caught ' + e.message));\n",
+  'f1-a.mjs': "import './f1-b.mjs';\nimport './f1-c.mjs';\n",
+  'f1-b.mjs': `import fs from 'node:fs';
+await new Promise((r) => { AbortSignal.timeout(200).onabort = r; });
+fs.writeFileSync('late.out', 'x');
+console.log('L|late');
+`,
+  'f1-c.mjs': "throw new Error('c');\n",
   'exit-late.mjs': `import fs from 'node:fs';
 setTimeout(() => process.exit(7), 50);
 await new Promise((r) => { AbortSignal.timeout(300).onabort = r; });
@@ -702,6 +712,22 @@ test('exit() during a suspended evaluation: its continuation runs before the run
   expect(rifty[0]!.exitCode, label).toBe(7);
   expect(rows(rifty[0]!.stdout), label).toEqual(['L|late']);
   expect(rows(rifty[1]!.stdout), label).toEqual(['L|next-start', 'L|late.out true']);
+});
+
+// main's defect, kept (owner backlog runtime-js/no-coi-suspended-evaluation-holds): the run ends
+// when its import() settles; the suspended module resumes inside the next run (Node: none of it).
+test("an import() rejected while its graph's module is suspended: that module resumes in the next run, as on main", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const rifty = await runRifty(page, [file('f1-main.mjs'), file('slow-next.mjs')]);
+  const label = JSON.stringify(rifty, null, 2);
+  expect(
+    rifty.map((run) => run.exitCode),
+    label,
+  ).toEqual([0, 0]);
+  expect(rows(rifty[0]!.stdout), label).toEqual(['L|caught c']);
+  expect(rows(rifty[1]!.stdout), label).toEqual(['L|next-start', 'L|late', 'L|late.out true']);
 });
 
 test('runBin: exit() during a suspended evaluation, then the next run, as on main', async ({

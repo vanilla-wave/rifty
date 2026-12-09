@@ -1,14 +1,12 @@
 /**
  * ADR-0594 faults: what may reach the natural ending of an ES module entry. A settled or
  * rejected evaluation is never reported as unsettled; host work the entry awaits holds the
- * drain past the await; the drain's cap counts from the entry's end; a source rifty cannot
- * count makes a suspended evaluation hold, only while it is suspended. Mutants red each row.
+ * drain past the await; the drain's cap counts from the entry's end. Mutants red each row.
+ * Where rifty keeps main's hold: `entry-uncounted-hold`, `entry-shared-realm-hold`.
  */
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it } from 'vitest';
-import { forgetEvaluations, markUncountedSource } from '../internal/esm-evaluations.ts';
 import {
-  activeRefs,
   drainProgramEntry,
   ref as keepaliveRef,
   unref as keepaliveUnref,
@@ -21,7 +19,6 @@ import zlib from './zlib.ts';
 
 afterEach(() => {
   forgetEntryEvaluation();
-  forgetEvaluations();
   resetKeepalive();
 });
 
@@ -93,38 +90,27 @@ describe('the natural ending of an ES module entry', () => {
     expect(ending()).toEqual(['', undefined]);
   });
 
-  // A host timer stands in for a port message: rifty counts neither (ADR-0447 gap).
-  const unseen = (ms: number) => {
-    const g = globalThis as { unseen?: Promise<void>; mark?: () => void; after?: boolean };
-    g.unseen = new Promise<void>((resolve) => setTimeout(resolve, ms));
-    g.mark = markUncountedSource;
-    g.after = undefined;
-    return g;
+  // Declared (backlog runtime-js/esm-tla-marker-columns): the marker stays on the await's line.
+  const frame = async (body: string): Promise<string | undefined> => {
+    const g = globalThis as { frame?: string };
+    g.frame = undefined;
+    const head = "const at = () => new Error().stack.split('\\n')[2].trim();\n";
+    await drainProgramEntry(entry(`${head}${body}`), { capMs: 5_000 });
+    return g.frame;
   };
 
-  it('a source made while the evaluation is suspended holds it until it settles, then nothing', async () => {
-    const g = unseen(80);
-    const run = entry(
-      'await null; globalThis.mark(); await globalThis.unseen; globalThis.after = true;',
-    );
-    await drainProgramEntry(run, { capMs: 5_000 });
-    expect(g.after).toBe(true);
-    expect(ending()).toEqual(['', undefined]);
-    expect(activeRefs()).toBe(0);
+  it('a site marker moves no line: a frame on the next line is the one without the await', async () => {
+    const marked = await frame('await null;\nglobalThis.frame = at();');
+    expect(marked).toBe(await frame('void null;\nglobalThis.frame = at();'));
   });
 
-  it('without such a source the same await is unsettled', async () => {
-    const g = unseen(80);
-    const run = entry('await globalThis.unseen; globalThis.after = true;');
-    await drainProgramEntry(run, { capMs: 5_000 });
-    expect(g.after).toBeUndefined();
-    expect(ending()[1]).toBe(13);
-  });
-
-  it('a held evaluation that then throws releases its hold with the run’s error', async () => {
-    unseen(0);
-    const run = entry(`await null; globalThis.mark(); throw new Error('late');`);
-    await expect(drainProgramEntry(run, { capMs: 5_000 })).rejects.toThrow('late');
-    expect(activeRefs()).toBe(0);
+  it('a frame on the await line after the keyword moves right by the marker', async () => {
+    const marked = await frame('await 0; globalThis.frame = await at();');
+    // `await ` against six spaces: the same column without a marker.
+    const plain = await frame('void 0;  globalThis.frame =       at();');
+    const column = (at?: string) => Number(/:(\d+)\)?$/.exec(at ?? '')?.[1]);
+    expect(marked?.replace(/:\d+\)?$/, '')).toBe(plain?.replace(/:\d+\)?$/, ''));
+    // The line's two markers before the call: `__tla(0,(0))` and `__tla(1,(`.
+    expect(column(marked) - column(plain)).toBe('__tla(0,())__tla(1,('.length);
   });
 });

@@ -59,6 +59,5 @@ the next change to the ESM rewrite.
 
 ## Observation — 2026-12-09 (ADR-0594)
 
-The top-level-await marker inserts one line after each top-level `await` operand (and `for await`
-target/body), columns kept: a frame after such an await on a plain (untransformed) module is one more
-line down per marker above it. Same numbering class; a fix mapping generated lines back covers it.
+The top-level-await site marker stays on its line: no line moves; a frame after the `await`
+keyword on that line reports a column further right (`runtime-js/esm-tla-marker-columns`).

@@ -9,8 +9,8 @@ import { runtimeProxy } from './proxy-identity.ts';
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { markUncountedSource } from './esm-evaluations.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from './event-loop-keepalive.ts';
+import { markUncountedSource } from './pending-imports.ts';
 
 interface PortRecord {
   referenced: boolean;
