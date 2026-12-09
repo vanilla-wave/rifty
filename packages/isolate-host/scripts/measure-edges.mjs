@@ -50,7 +50,17 @@ const STATED = {
  * How far a measurement may sit from it before it is drift (Q: half a copy of the line; S: 100 MiB;
  * zlib: a fivefold worsening; register: twofold).
  */
-const TOLERANCE = { floor: 1, q: 0.5, s: 100, zlib: 2, register: 3, room: 1, lost: 3, over: 12, under: 2 };
+const TOLERANCE = {
+  floor: 1,
+  q: 0.5,
+  s: 100,
+  zlib: 2,
+  register: 3,
+  room: 1,
+  lost: 3,
+  over: 12,
+  under: 2,
+};
 const RUNS = 20;
 const MiB = 2 ** 20;
 
@@ -260,8 +270,8 @@ const keeping = async (mib) => {
       else if (r.termination === 'memory') out.memory++;
   return out;
 };
-const over = await keeping(200);
-const under = await keeping(88);
+const admitOver = await keeping(200);
+const admitUnder = await keeping(88);
 const zlib = await createSandbox();
 await zlib.writeFile(
   'z.js',
@@ -362,16 +372,16 @@ const rows = [
   [
     'over: of 40 `runCode`s keeping 200 MiB at limit 128, completed',
     STATED.over,
-    over.ok,
+    admitOver.ok,
     TOLERANCE.over,
-    `memory ${over.memory}`,
+    `memory ${admitOver.memory}`,
   ],
   [
     'under: of 40 `runCode`s keeping 88 MiB at limit 128, ended `memory`',
     STATED.under,
-    under.memory,
+    admitUnder.memory,
     TOLERANCE.under,
-    `completed ${under.ok}`,
+    `completed ${admitUnder.ok}`,
   ],
 ];
 let drift = false;

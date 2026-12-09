@@ -61,7 +61,10 @@ const young = (semiMb: number, heapMb: number): void => {
  * limit — there isolated-vm's own sizing. Flags are read as an isolate is made; only this thread makes them.
  */
 const youngRoom = (limitMb: number): void => {
-  if (limitMb < 128) return young(0, 0);
+  if (limitMb < 128) {
+    young(0, 0);
+    return;
+  }
   let heapMb = heapSizes.get(limitMb);
   if (heapMb === undefined) {
     young(0, 0);
