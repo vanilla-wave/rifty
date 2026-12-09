@@ -350,7 +350,10 @@ export class IncomingMessageFromFetch extends Readable {
         link?.complete(this);
       },
       chunk: link ? () => link.activity() : undefined,
-      failure: responseAbortedError,
+      failure: () => {
+        this.#transportError = responseAbortedError();
+        return this.#transportError;
+      },
     });
   }
 
@@ -398,16 +401,23 @@ export class IncomingMessageFromFetch extends Readable {
   /** Node: destroyed before the body completed → `aborted`, `'aborted'`; the request's transport is aborted. */
   override destroy(err?: Error): this {
     if (this.destroyed) return this;
-    if (!this.readableEnded || !this.complete) {
+    const aborted = !this.readableEnded || !this.complete;
+    if (err) this.#destroyError = err;
+    // Only the guest's own error reaches the request (its `'error'` before this
+    // response's `'close'`, as Node); the connection's loss does not.
+    if (aborted) this.#link?.aborted(err === this.#transportError ? undefined : err);
+    // Node: destroyed before `'aborted'` is heard.
+    super.destroy(err);
+    if (aborted) {
       this.aborted = true;
       this.emit('aborted');
-      this.#link?.aborted(err);
     }
-    if (err) this.#destroyError = err;
-    return super.destroy(err);
+    return this;
   }
 
   #destroyError: Error | undefined;
+  /** The error the body stream's failure made (the connection broke mid-body). */
+  #transportError: Error | undefined;
 
   /** Node `IncomingMessage` `onError`: the destroy error reaches only a listener there at emit time. */
   override emit(event: string | symbol, ...args: unknown[]): boolean {

@@ -55,6 +55,51 @@ const c: ParityCase = {
         });
       }
 
+      await new Promise((done) => {
+        const ev = [];
+        const req = http.get({ port, path: '/hold' }, (res) => {
+          let n = 0;
+          res.on('aborted', () => {
+            ev.push('aborted ' + ++n + ' destroyed=' + res.destroyed);
+            if (n < 3) res.destroy();
+          });
+          res.once('data', () => res.destroy());
+        });
+        req.on('error', (x) => ev.push('req ' + errText(x)));
+        setTimeout(() => {
+          console.log('destroy inside aborted', ev.join(', '));
+          done();
+        }, 40);
+      });
+
+      await new Promise((done) => {
+        const ev = [];
+        const req = http.get({ port, path: '/' });
+        req.on('socket', () => req.abort());
+        for (const n of ['abort', 'error', 'response']) req.on(n, (x) => ev.push(n === 'error' ? errText(x) : n));
+        setTimeout(() => {
+          console.log('abort after socket', ev.join(', '));
+          done();
+        }, 40);
+      });
+
+      await new Promise((done) => {
+        const ev = [];
+        const req = http.get({ port, path: '/' }, (res) => {
+          res.resume();
+          res.on('end', () => {
+            ev.push('end destroyed=' + req.destroyed);
+            ev.push('write returned ' + req.write('x', (x) => ev.push('write-cb ' + (x && x.code))));
+            req.end('y', (x) => ev.push('end-cb ' + (x && x.code)));
+          });
+        });
+        req.on('error', (x) => ev.push('req ' + errText(x)));
+        setTimeout(() => {
+          console.log('write after a completed response', ev.join(', '));
+          done();
+        }, 40);
+      });
+
       for (const signal of [null, false, 0, '']) {
         const req = http.get({ port, path: '/', signal });
         await new Promise((done) => req.on('response', (res) => { res.resume(); res.on('end', done); }));

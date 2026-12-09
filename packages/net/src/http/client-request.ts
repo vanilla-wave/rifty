@@ -284,17 +284,11 @@ export class ClientRequest extends EventEmitter {
   write(chunk: Chunk, encodingOrCb?: string | null | WriteCallback, cb?: WriteCallback): boolean {
     const done = typeof encodingOrCb === 'function' ? encodingOrCb : cb;
     const bytes = chunkBytes(chunk, typeof encodingOrCb === 'function' ? null : encodingOrCb);
-    if (this.finished) {
-      const err = streamWriteAfterEndError();
-      deferTick(() => {
-        this.emit('error', err);
-        done?.(err);
-      });
-      return false;
-    }
-    if (this.destroyed) {
-      const err = streamDestroyedError('write');
-      if (done) deferTick(() => done(err));
+    if (this.finished || this.destroyed) {
+      this.#writeError(
+        this.finished ? streamWriteAfterEndError() : streamDestroyedError('write'),
+        done,
+      );
       return false;
     }
     this.#renderHeaders();
@@ -322,8 +316,9 @@ export class ClientRequest extends EventEmitter {
     // Node: a falsy chunk (`null`, `''`) writes nothing.
     const chunk = typeof chunkOrCb === 'function' || !chunkOrCb ? undefined : chunkOrCb;
     if (this.finished) {
-      // Node: data after end errors; a bare repeated end() is a no-op.
-      if (chunk !== undefined) deferTick(() => this.emit('error', streamWriteAfterEndError()));
+      // Node: data after end errors (nothing once destroyed); a bare repeated end() is a no-op.
+      if (chunk !== undefined && !this.destroyed)
+        this.#writeError(streamWriteAfterEndError(), finishCb);
       return this;
     }
     const bytes =
@@ -345,6 +340,15 @@ export class ClientRequest extends EventEmitter {
     return this;
   }
 
+  /** Node `write_`'s refusal: the callback, then `'error'` unless the request is destroyed. */
+  #writeError(err: Error, done: WriteCallback | undefined): void {
+    const destroyed = this.destroyed;
+    deferTick(() => {
+      done?.(err);
+      if (!destroyed && !this.destroyed) this.emit('error', err);
+    });
+  }
+
   abort(): void {
     if (this.aborted) return;
     this.aborted = true;
@@ -362,12 +366,14 @@ export class ClientRequest extends EventEmitter {
     this.#upgrade?.cleanup();
     this.#upgrade?.socket.destroy(err);
     const res = this.res;
-    // Node: a destroy before the response is a hang-up unless `abort()` asked for it.
-    const error =
-      err ??
-      (res === null && !this.aborted && !this.#failed
-        ? connResetError('socket hang up')
-        : undefined);
+    // Node: a destroy before the response is a hang-up unless `abort()` came before
+    // the socket; a failed connection already reported its one error.
+    const error = this.#failed
+      ? undefined
+      : (err ??
+        (res === null && !(this.aborted && this.socket === null)
+          ? connResetError('socket hang up')
+          : undefined));
     if (error) deferTick(() => this.emit('error', error));
     // The connection under a body still arriving is gone (after `'abort'`, as in Node).
     if (res !== null) {
@@ -558,18 +564,29 @@ export class ClientRequest extends EventEmitter {
         this.#ended = true;
         socket.off('timeout', onTimeout);
         socket.release();
-        // Node's default agent keeps the connection alive: the socket goes back
-        // to its pool and leaves the response before 'end'.
+        // Node's default agent keeps the connection alive: once the request has
+        // finished too, the socket goes back to its pool and leaves the response.
         if (this.#keepsAlive(response)) {
-          this.destroyed = true;
-          this.#dropSignal?.();
-          done.socket = null;
+          const free = (): void => {
+            if (this.destroyed) return;
+            this.destroyed = true;
+            this.#dropSignal?.();
+            done.socket = null;
+          };
+          if (this.#finishEmitted) free();
+          else this.once('finish', free);
           return;
         }
         // Not kept alive (`agent: false`, `Connection: close`): the response keeps
-        // its socket, which ends with the body and then closes, destroying the request.
+        // its socket, which ends with the body (an unfinished request body ends
+        // there, Node's `destroySoon`), then closes, destroying the request.
         socket.writable = false;
-        done.once('end', () => deferTask(() => socket.destroy()));
+        done.once('end', () =>
+          deferTask(() => {
+            this.#closeBody();
+            socket.destroy();
+          }),
+        );
       },
       aborted: (err) => {
         // The guest destroyed the response mid-body: Node destroys the connection

@@ -785,6 +785,32 @@ describe('ClientRequest — socket controls the transport cannot apply are refus
   });
 });
 
+describe('a fetch-egress connection lost mid-body', () => {
+  // The network boundary: the host fetch's body stream errors after one chunk.
+  it("is 'aborted' on the response and no 'error' on the request (Node)", async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('first'));
+            setTimeout(() => controller.error(new TypeError('network error')), 10);
+          },
+        }),
+      ),
+    );
+    const events: string[] = [];
+    const req = get({ hostname: 'example.com', path: '/drop' }, (res) => {
+      for (const name of ['aborted', 'close']) res.on(name, () => events.push(`res ${name}`));
+      res.resume();
+    });
+    req.on('error', (err) => events.push(`req error ${(err as { code?: string }).code}`));
+    // A request 'error' would come before the response's 'close' (Node's order).
+    await waitFor(() => events.includes('res close'));
+    expect(events).toEqual(['res aborted', 'res close']);
+    expect(req.destroyed).toBe(true);
+  });
+});
+
 describe('ClientRequest.flushHeaders over fetch', () => {
   it('a bodyless method goes out at once; a later write is refused by name', async () => {
     // The response stays pending: a write after a completed response meets a destroyed request.

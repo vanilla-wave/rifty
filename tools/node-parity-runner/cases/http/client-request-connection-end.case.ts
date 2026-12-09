@@ -26,6 +26,16 @@ const c: ParityCase = {
     server.listen(0, async () => {
       const port = server.address().port;
 
+      const forwarded = new Promise((done) => {
+        let errors = 0;
+        const req = http.get({ host: '127.0.0.1', port: 1 });
+        req.on('error', (x) => {
+          errors++;
+          req.destroy(x);
+        });
+        setTimeout(() => done('errors=' + errors + ' destroyed=' + req.destroyed), 650);
+      });
+
       await new Promise((done) => {
         const ac = new AbortController();
         const ev = [];
@@ -44,6 +54,8 @@ const c: ParityCase = {
           }, 30);
         });
       });
+
+      console.log('refused, error forwarded to destroy(err):', await forwarded);
 
       for (const [name, opts] of [['connection: close', { path: '/close' }], ['agent: false', { path: '/', agent: false }]]) {
         await new Promise((done) => {
