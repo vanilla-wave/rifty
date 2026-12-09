@@ -163,15 +163,9 @@ function rifty(id: string): Mod {
 const MODULES = {
   __proto__: null,
   async_hooks: () => rifty('async_hooks'),
-  // `Buffer` read from the live module at each read, as Node's core reads its `buffer` (a guest's patch
-  // reaches it). `kMaxLength` (zlib.js): Node's on 64-bit, V8's TypedArray maximum 2^53 - 1; rifty's
-  // `buffer` has none (backlog runtime-js/buffer-pending-statics).
-  buffer: () => ({
-    get Buffer() {
-      return rifty('buffer').Buffer;
-    },
-    kMaxLength: 9007199254740991,
-  }),
+  // The live module, as Node's core reads its `buffer`: a guest's patch made before zlib.js loads
+  // (`kMaxLength`, `Buffer`) reaches it.
+  buffer: () => rifty('buffer'),
   events: () => rifty('events'),
   fs: () => rifty('fs'),
   // ADR-0581: this realm's `kIsNodeError`, in place of `internal/errors`' module-local one.

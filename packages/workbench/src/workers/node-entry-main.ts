@@ -34,7 +34,12 @@ import { getKernelDispatcher, globalProcessManager, readKernelSyncApi } from '@r
 import { dispatchToPort, listPorts, onRegistryChange, serveCrossRealmPreview } from '@riftydev/net';
 import { registerNetBuiltins } from '@riftydev/net/register-builtins';
 import { registerSqliteBuiltin } from '@riftydev/net/sqlite/register-builtins';
-import { awaitDrain, installChildCommandExecutor, installConsole } from '@riftydev/runtime-js';
+import {
+  awaitDrain,
+  drainProgramEntry,
+  installChildCommandExecutor,
+  installConsole,
+} from '@riftydev/runtime-js';
 import { runNodeEntry } from '@riftydev/runtime-js/builtins/node-entry';
 import { readNodeEntryBootstrap } from '@riftydev/runtime-js/builtins/node-entry-url';
 import {
@@ -149,6 +154,15 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     });
   }
 
+  /**
+   * The entry, then its loop's drain (ADR-0594): a program's drain runs from launch, so an
+   * ES module entry whose evaluation stalls ends; `-e` drains after its run, which owns it.
+   */
+  const runEntryToDrain = (options?: Parameters<typeof awaitDrain>[0]): Promise<void> =>
+    launch.kind === 'eval'
+      ? runEntry().then(() => awaitDrain(options))
+      : drainProgramEntry(runEntry(), options);
+
   const runEntry = (): Promise<void> =>
     launch.kind === 'eval'
       ? runNodeEntry({
@@ -193,6 +207,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
       // A serve-capable foreground process may be a real long-lived supervisor
       // (nodemon) whose referenced watcher/timer handles are its Node lifetime.
       // The owner signal/peer boundary remains the physical stop authority.
+      drainFromLaunch: launch.kind !== 'eval',
       awaitDrain: () =>
         awaitDrain({ capMs: Number.POSITIVE_INFINITY, hasRef: () => listPorts().length > 0 }),
       servePreview: (port) =>
@@ -208,14 +223,12 @@ export async function runNodeEntryBootstrap(): Promise<void> {
   } else if (launch.kind === 'worker-thread') {
     // ADR-0446 §5: a worker thread ends when its loop drains — no cap, as in Node
     // (a referenced `parentPort` keeps it until terminate()) — then Node's exit.
-    await runEntry();
-    await awaitDrain({ capMs: Number.POSITIVE_INFINITY });
+    await runEntryToDrain({ capMs: Number.POSITIVE_INFINITY });
     exitNodeProcessNaturally(proc);
   } else {
     // execSync `node <script>` child: Node's natural exit after the loop drains —
     // `'exit'` once, then `exitCode ?? 0` (ADR-0445 rule 6). The throw carries the code.
-    await runEntry();
-    await awaitDrain();
+    await runEntryToDrain();
     exitNodeProcessNaturally(proc);
   }
 }

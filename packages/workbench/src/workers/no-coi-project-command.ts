@@ -146,6 +146,8 @@ export async function runNoCoiProjectCommand(
     ctx.signal?.addEventListener('abort', abort, { once: true });
     try {
       try {
+        // ADR-0594 §7: this shared realm keeps main's sequential drain (the entry's evaluation
+        // first): ended at its drain, the evaluation could resume in a later run.
         await runNodeEntry(entry);
       } catch (error) {
         executionFailed = true;

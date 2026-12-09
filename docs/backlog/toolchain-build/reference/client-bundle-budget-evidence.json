@@ -156,6 +156,191 @@
     }
   },
   "cleaned": {
+    "source": "9532cedce28b5b8d69657d65bf6c86afa9a4dc9b",
+    "report": {
+      "node": "v24.16.0",
+      "esbuild": "0.28.0",
+      "rows": [
+        {
+          "name": "main",
+          "min": 96062,
+          "gzip": 30047,
+          "eager": [
+            "/measure/main/stdin.js",
+            "/measure/main/chunk-GHSE4DV3.js",
+            "/measure/main/chunk-7GMAZYYB.js"
+          ],
+          "compiler": ["/measure/main/chunk-24PQ5KRX.js"]
+        },
+        {
+          "name": "sw",
+          "min": 17339,
+          "gzip": 6094,
+          "eager": ["/measure/sw/stdin.js"],
+          "compiler": []
+        },
+        {
+          "name": "generic",
+          "min": 1084915,
+          "gzip": 333426,
+          "eager": [
+            "/measure/generic/stdin.js",
+            "/measure/generic/chunk-Z7GHRMI3.js",
+            "/measure/generic/chunk-YQNX3F3R.js",
+            "/measure/generic/chunk-GID5H76B.js",
+            "/measure/generic/emscripten-module.browser-NHFZ7RXK.js",
+            "/measure/generic/ffi-RQMBT53F.js",
+            "/measure/generic/module-ES6BEMUI-TCFOUELZ.js"
+          ],
+          "compiler": ["/measure/generic/chunk-24PQ5KRX.js"]
+        },
+        {
+          "name": "toolchain",
+          "min": 1219763,
+          "gzip": 379215,
+          "eager": [
+            "/measure/toolchain/worker-BPQZPQC2.js",
+            "/measure/toolchain/chunk-EK7ODJWE.js",
+            "/measure/toolchain/chunk-ZWB6IAA5.js",
+            "/measure/toolchain/chunk-SXG7X77Y.js",
+            "/measure/toolchain/chunk-7GMAZYYB.js",
+            "/measure/toolchain/chunk-YQNX3F3R.js",
+            "/measure/toolchain/chunk-GID5H76B.js",
+            "/measure/toolchain/chunk-Q5DR4X74.js",
+            "/measure/toolchain/stdin.js",
+            "/measure/toolchain/chunk-EY7NJ6PF.js",
+            "/measure/toolchain/chunk-4QIQHIYO.js",
+            "/measure/toolchain/chunk-DKV6ILFG.js",
+            "/measure/toolchain/no-coi-toolchain-owner-MFF7NU4Y-CFYTKMMB.js",
+            "/measure/toolchain/chunk-OBHGS3HI.js",
+            "/measure/toolchain/chunk-YEOLGJ7R.js",
+            "/measure/toolchain/chunk-6DFNGFSS.js"
+          ],
+          "compiler": ["/measure/toolchain/chunk-24PQ5KRX.js"]
+        }
+      ]
+    },
+    "boot": {
+      "chromium": "148.0.7778.96",
+      "rows": [
+        {
+          "name": "generic",
+          "sample": 0,
+          "requests": [
+            "/",
+            "/measure/generic/stdin.js",
+            "/measure/generic/chunk-GID5H76B.js",
+            "/measure/generic/chunk-YQNX3F3R.js",
+            "/measure/generic/chunk-Z7GHRMI3.js",
+            "/measure/generic/emscripten-module.browser-NHFZ7RXK.js",
+            "/measure/generic/ffi-RQMBT53F.js",
+            "/measure/generic/module-ES6BEMUI-TCFOUELZ.js",
+            "/quickjs.wasm"
+          ]
+        },
+        {
+          "name": "generic",
+          "sample": 1,
+          "requests": [
+            "/",
+            "/measure/generic/stdin.js",
+            "/measure/generic/chunk-GID5H76B.js",
+            "/measure/generic/chunk-YQNX3F3R.js",
+            "/measure/generic/chunk-Z7GHRMI3.js",
+            "/measure/generic/emscripten-module.browser-NHFZ7RXK.js",
+            "/measure/generic/ffi-RQMBT53F.js",
+            "/measure/generic/module-ES6BEMUI-TCFOUELZ.js",
+            "/quickjs.wasm"
+          ]
+        },
+        {
+          "name": "generic",
+          "sample": 2,
+          "requests": [
+            "/",
+            "/measure/generic/stdin.js",
+            "/measure/generic/chunk-GID5H76B.js",
+            "/measure/generic/chunk-YQNX3F3R.js",
+            "/measure/generic/chunk-Z7GHRMI3.js",
+            "/measure/generic/emscripten-module.browser-NHFZ7RXK.js",
+            "/measure/generic/ffi-RQMBT53F.js",
+            "/measure/generic/module-ES6BEMUI-TCFOUELZ.js",
+            "/quickjs.wasm"
+          ]
+        },
+        {
+          "name": "toolchain",
+          "sample": 0,
+          "requests": [
+            "/",
+            "/measure/toolchain/stdin.js",
+            "/measure/toolchain/chunk-DKV6ILFG.js",
+            "/measure/toolchain/chunk-4QIQHIYO.js",
+            "/measure/toolchain/chunk-Q5DR4X74.js",
+            "/measure/toolchain/chunk-GID5H76B.js",
+            "/measure/toolchain/chunk-YQNX3F3R.js",
+            "/measure/toolchain/chunk-7GMAZYYB.js",
+            "/measure/toolchain/chunk-EY7NJ6PF.js",
+            "/measure/toolchain/chunk-SXG7X77Y.js",
+            "/measure/toolchain/chunk-ZWB6IAA5.js",
+            "/measure/toolchain/chunk-EK7ODJWE.js",
+            "/measure/toolchain/no-coi-toolchain-owner-MFF7NU4Y-CFYTKMMB.js",
+            "/measure/toolchain/chunk-OBHGS3HI.js",
+            "/measure/toolchain/chunk-YEOLGJ7R.js",
+            "/measure/toolchain/chunk-6DFNGFSS.js",
+            "/measure/toolchain/worker-BPQZPQC2.js"
+          ]
+        },
+        {
+          "name": "toolchain",
+          "sample": 1,
+          "requests": [
+            "/",
+            "/measure/toolchain/stdin.js",
+            "/measure/toolchain/chunk-DKV6ILFG.js",
+            "/measure/toolchain/chunk-4QIQHIYO.js",
+            "/measure/toolchain/chunk-Q5DR4X74.js",
+            "/measure/toolchain/chunk-GID5H76B.js",
+            "/measure/toolchain/chunk-YQNX3F3R.js",
+            "/measure/toolchain/chunk-7GMAZYYB.js",
+            "/measure/toolchain/chunk-EY7NJ6PF.js",
+            "/measure/toolchain/chunk-SXG7X77Y.js",
+            "/measure/toolchain/chunk-ZWB6IAA5.js",
+            "/measure/toolchain/chunk-EK7ODJWE.js",
+            "/measure/toolchain/no-coi-toolchain-owner-MFF7NU4Y-CFYTKMMB.js",
+            "/measure/toolchain/chunk-OBHGS3HI.js",
+            "/measure/toolchain/chunk-YEOLGJ7R.js",
+            "/measure/toolchain/chunk-6DFNGFSS.js",
+            "/measure/toolchain/worker-BPQZPQC2.js"
+          ]
+        },
+        {
+          "name": "toolchain",
+          "sample": 2,
+          "requests": [
+            "/",
+            "/measure/toolchain/stdin.js",
+            "/measure/toolchain/chunk-DKV6ILFG.js",
+            "/measure/toolchain/chunk-4QIQHIYO.js",
+            "/measure/toolchain/chunk-Q5DR4X74.js",
+            "/measure/toolchain/chunk-GID5H76B.js",
+            "/measure/toolchain/chunk-YQNX3F3R.js",
+            "/measure/toolchain/chunk-7GMAZYYB.js",
+            "/measure/toolchain/chunk-EY7NJ6PF.js",
+            "/measure/toolchain/chunk-SXG7X77Y.js",
+            "/measure/toolchain/chunk-ZWB6IAA5.js",
+            "/measure/toolchain/chunk-EK7ODJWE.js",
+            "/measure/toolchain/no-coi-toolchain-owner-MFF7NU4Y-CFYTKMMB.js",
+            "/measure/toolchain/chunk-OBHGS3HI.js",
+            "/measure/toolchain/chunk-YEOLGJ7R.js",
+            "/measure/toolchain/chunk-6DFNGFSS.js",
+            "/measure/toolchain/worker-BPQZPQC2.js"
+          ]
+        }
+      ]
+    }
+  },
+  "previousCleaned": {
     "source": "db50e46b24ac82a0c77514c44bf888b3c99c5c1e",
     "report": {
       "node": "v24.16.0",
@@ -324,225 +509,72 @@
       ]
     }
   },
-  "previousCleaned": {
-    "source": "974cc355ecdd5cad59a967e2c9ed5327f2e60e5f",
-    "report": {
-      "node": "v24.16.0",
-      "esbuild": "0.28.0",
-      "rows": [
-        {
-          "name": "main",
-          "min": 56861,
-          "gzip": 18033,
-          "eager": [
-            "/measure/main/stdin.js",
-            "/measure/main/chunk-UDIYDBBL.js",
-            "/measure/main/chunk-BLCNZBVE.js"
-          ],
-          "compiler": ["/measure/main/chunk-OCLRNQS4.js"]
-        },
-        {
-          "name": "sw",
-          "min": 14056,
-          "gzip": 4828,
-          "eager": ["/measure/sw/stdin.js"],
-          "compiler": []
-        },
-        {
-          "name": "generic",
-          "min": 725778,
-          "gzip": 213598,
-          "eager": [
-            "/measure/generic/stdin.js",
-            "/measure/generic/chunk-OCFBCI5O.js",
-            "/measure/generic/chunk-YQNX3F3R.js",
-            "/measure/generic/chunk-GID5H76B.js",
-            "/measure/generic/emscripten-module.browser-NHFZ7RXK.js",
-            "/measure/generic/ffi-RQMBT53F.js",
-            "/measure/generic/module-ES6BEMUI-TCFOUELZ.js"
-          ],
-          "compiler": ["/measure/generic/chunk-OCLRNQS4.js"]
-        },
-        {
-          "name": "toolchain",
-          "min": 796895,
-          "gzip": 236199,
-          "eager": [
-            "/measure/toolchain/worker-3F3CROL3.js",
-            "/measure/toolchain/chunk-YKICEWO4.js",
-            "/measure/toolchain/chunk-YQNX3F3R.js",
-            "/measure/toolchain/chunk-GID5H76B.js",
-            "/measure/toolchain/chunk-S74RQEHQ.js",
-            "/measure/toolchain/chunk-BLCNZBVE.js",
-            "/measure/toolchain/chunk-LXBJEKG2.js",
-            "/measure/toolchain/stdin.js",
-            "/measure/toolchain/chunk-EJ62BJY5.js"
-          ],
-          "compiler": ["/measure/toolchain/chunk-OCLRNQS4.js"]
-        }
-      ]
-    },
-    "boot": {
-      "chromium": "148.0.7778.96",
-      "rows": [
-        {
-          "name": "generic",
-          "sample": 0,
-          "requests": [
-            "/",
-            "/measure/generic/stdin.js",
-            "/measure/generic/chunk-GID5H76B.js",
-            "/measure/generic/chunk-YQNX3F3R.js",
-            "/measure/generic/chunk-OCFBCI5O.js",
-            "/measure/generic/emscripten-module.browser-NHFZ7RXK.js",
-            "/measure/generic/ffi-RQMBT53F.js",
-            "/measure/generic/module-ES6BEMUI-TCFOUELZ.js",
-            "/quickjs.wasm"
-          ]
-        },
-        {
-          "name": "generic",
-          "sample": 1,
-          "requests": [
-            "/",
-            "/measure/generic/stdin.js",
-            "/measure/generic/chunk-GID5H76B.js",
-            "/measure/generic/chunk-YQNX3F3R.js",
-            "/measure/generic/chunk-OCFBCI5O.js",
-            "/measure/generic/emscripten-module.browser-NHFZ7RXK.js",
-            "/measure/generic/ffi-RQMBT53F.js",
-            "/measure/generic/module-ES6BEMUI-TCFOUELZ.js",
-            "/quickjs.wasm"
-          ]
-        },
-        {
-          "name": "generic",
-          "sample": 2,
-          "requests": [
-            "/",
-            "/measure/generic/stdin.js",
-            "/measure/generic/chunk-GID5H76B.js",
-            "/measure/generic/chunk-YQNX3F3R.js",
-            "/measure/generic/chunk-OCFBCI5O.js",
-            "/measure/generic/emscripten-module.browser-NHFZ7RXK.js",
-            "/measure/generic/ffi-RQMBT53F.js",
-            "/measure/generic/module-ES6BEMUI-TCFOUELZ.js",
-            "/quickjs.wasm"
-          ]
-        },
-        {
-          "name": "toolchain",
-          "sample": 0,
-          "requests": [
-            "/",
-            "/measure/toolchain/stdin.js",
-            "/measure/toolchain/chunk-LXBJEKG2.js",
-            "/measure/toolchain/chunk-BLCNZBVE.js",
-            "/measure/toolchain/chunk-EJ62BJY5.js",
-            "/measure/toolchain/chunk-S74RQEHQ.js",
-            "/measure/toolchain/chunk-GID5H76B.js",
-            "/measure/toolchain/chunk-YQNX3F3R.js",
-            "/measure/toolchain/chunk-YKICEWO4.js",
-            "/measure/toolchain/worker-3F3CROL3.js"
-          ]
-        },
-        {
-          "name": "toolchain",
-          "sample": 1,
-          "requests": [
-            "/",
-            "/measure/toolchain/stdin.js",
-            "/measure/toolchain/chunk-LXBJEKG2.js",
-            "/measure/toolchain/chunk-BLCNZBVE.js",
-            "/measure/toolchain/chunk-EJ62BJY5.js",
-            "/measure/toolchain/chunk-S74RQEHQ.js",
-            "/measure/toolchain/chunk-GID5H76B.js",
-            "/measure/toolchain/chunk-YQNX3F3R.js",
-            "/measure/toolchain/chunk-YKICEWO4.js",
-            "/measure/toolchain/worker-3F3CROL3.js"
-          ]
-        },
-        {
-          "name": "toolchain",
-          "sample": 2,
-          "requests": [
-            "/",
-            "/measure/toolchain/stdin.js",
-            "/measure/toolchain/chunk-LXBJEKG2.js",
-            "/measure/toolchain/chunk-BLCNZBVE.js",
-            "/measure/toolchain/chunk-EJ62BJY5.js",
-            "/measure/toolchain/chunk-S74RQEHQ.js",
-            "/measure/toolchain/chunk-GID5H76B.js",
-            "/measure/toolchain/chunk-YQNX3F3R.js",
-            "/measure/toolchain/chunk-YKICEWO4.js",
-            "/measure/toolchain/worker-3F3CROL3.js"
-          ]
-        }
-      ]
-    }
-  },
   "leaked": {
-    "source": "db50e46b24ac82a0c77514c44bf888b3c99c5c1e",
+    "source": "9532cedce28b5b8d69657d65bf6c86afa9a4dc9b",
     "report": {
       "node": "v24.16.0",
       "esbuild": "0.28.0",
       "rows": [
         {
           "name": "main",
-          "min": 140987,
-          "gzip": 42351,
+          "min": 204107,
+          "gzip": 62717,
           "eager": [
             "/measure/main/stdin.js",
             "/measure/main/chunk-WOT6VMZA.js",
-            "/measure/main/chunk-333BCAIP.js",
-            "/measure/main/chunk-BLCNZBVE.js"
+            "/measure/main/chunk-GHSE4DV3.js",
+            "/measure/main/chunk-7GMAZYYB.js"
           ],
-          "compiler": ["/measure/main/chunk-OCLRNQS4.js"]
+          "compiler": ["/measure/main/chunk-24PQ5KRX.js"]
         },
         {
           "name": "sw",
-          "min": 70693,
-          "gzip": 20898,
+          "min": 125502,
+          "gzip": 38769,
           "eager": ["/measure/sw/stdin.js"],
           "compiler": []
         },
         {
           "name": "generic",
-          "min": 4301313,
-          "gzip": 1242200,
+          "min": 4637393,
+          "gzip": 1354725,
           "eager": [
             "/measure/generic/stdin.js",
             "/measure/generic/chunk-WOT6VMZA.js",
-            "/measure/generic/chunk-TJTFNWTD.js",
-            "/measure/generic/chunk-IWJJVU43.js",
+            "/measure/generic/chunk-5YFJLLZ7.js",
+            "/measure/generic/chunk-Z7GHRMI3.js",
             "/measure/generic/chunk-YQNX3F3R.js",
             "/measure/generic/chunk-GID5H76B.js",
             "/measure/generic/emscripten-module.browser-7TOVWGAC.js",
             "/measure/generic/ffi-I4Z3HZNR.js",
             "/measure/generic/module-ES6BEMUI-I5OH6OYC.js"
           ],
-          "compiler": ["/measure/generic/chunk-TJTFNWTD.js"]
+          "compiler": ["/measure/generic/chunk-5YFJLLZ7.js"]
         },
         {
           "name": "toolchain",
-          "min": 4407688,
-          "gzip": 1277813,
+          "min": 4772082,
+          "gzip": 1400345,
           "eager": [
-            "/measure/toolchain/worker-JW27SQMY.js",
+            "/measure/toolchain/worker-HLNGYIUF.js",
             "/measure/toolchain/chunk-5TBO732O.js",
-            "/measure/toolchain/chunk-5E37VJ76.js",
-            "/measure/toolchain/chunk-BLCNZBVE.js",
+            "/measure/toolchain/chunk-ZWB6IAA5.js",
+            "/measure/toolchain/chunk-SXG7X77Y.js",
+            "/measure/toolchain/chunk-7GMAZYYB.js",
             "/measure/toolchain/chunk-YQNX3F3R.js",
             "/measure/toolchain/chunk-GID5H76B.js",
-            "/measure/toolchain/chunk-2YW2V7LV.js",
-            "/measure/toolchain/chunk-LWOVUXCD.js",
+            "/measure/toolchain/chunk-5RJOSKYB.js",
             "/measure/toolchain/stdin.js",
-            "/measure/toolchain/chunk-OZ4P5IIY.js",
-            "/measure/toolchain/chunk-TATKXQW3.js",
-            "/measure/toolchain/chunk-SZMME4C4.js",
-            "/measure/toolchain/chunk-NJPNAX27.js"
+            "/measure/toolchain/chunk-EY7NJ6PF.js",
+            "/measure/toolchain/chunk-UDRFHQPF.js",
+            "/measure/toolchain/chunk-PUM3KT5F.js",
+            "/measure/toolchain/chunk-DKV6ILFG.js",
+            "/measure/toolchain/no-coi-toolchain-owner-MFF7NU4Y-4BK4KJAW.js",
+            "/measure/toolchain/chunk-KVYVPBDB.js",
+            "/measure/toolchain/chunk-YEOLGJ7R.js",
+            "/measure/toolchain/chunk-6DFNGFSS.js"
           ],
-          "compiler": ["/measure/toolchain/chunk-TATKXQW3.js"]
+          "compiler": ["/measure/toolchain/chunk-UDRFHQPF.js"]
         }
       ]
     },
@@ -557,8 +589,8 @@
             "/measure/generic/stdin.js",
             "/measure/generic/chunk-GID5H76B.js",
             "/measure/generic/chunk-YQNX3F3R.js",
-            "/measure/generic/chunk-IWJJVU43.js",
-            "/measure/generic/chunk-TJTFNWTD.js",
+            "/measure/generic/chunk-Z7GHRMI3.js",
+            "/measure/generic/chunk-5YFJLLZ7.js",
             "/measure/generic/chunk-WOT6VMZA.js",
             "/measure/generic/emscripten-module.browser-7TOVWGAC.js",
             "/measure/generic/ffi-I4Z3HZNR.js",
@@ -574,8 +606,8 @@
             "/measure/generic/stdin.js",
             "/measure/generic/chunk-GID5H76B.js",
             "/measure/generic/chunk-YQNX3F3R.js",
-            "/measure/generic/chunk-IWJJVU43.js",
-            "/measure/generic/chunk-TJTFNWTD.js",
+            "/measure/generic/chunk-Z7GHRMI3.js",
+            "/measure/generic/chunk-5YFJLLZ7.js",
             "/measure/generic/chunk-WOT6VMZA.js",
             "/measure/generic/emscripten-module.browser-7TOVWGAC.js",
             "/measure/generic/ffi-I4Z3HZNR.js",
@@ -591,8 +623,8 @@
             "/measure/generic/stdin.js",
             "/measure/generic/chunk-GID5H76B.js",
             "/measure/generic/chunk-YQNX3F3R.js",
-            "/measure/generic/chunk-IWJJVU43.js",
-            "/measure/generic/chunk-TJTFNWTD.js",
+            "/measure/generic/chunk-Z7GHRMI3.js",
+            "/measure/generic/chunk-5YFJLLZ7.js",
             "/measure/generic/chunk-WOT6VMZA.js",
             "/measure/generic/emscripten-module.browser-7TOVWGAC.js",
             "/measure/generic/ffi-I4Z3HZNR.js",
@@ -606,18 +638,22 @@
           "requests": [
             "/",
             "/measure/toolchain/stdin.js",
-            "/measure/toolchain/chunk-NJPNAX27.js",
-            "/measure/toolchain/chunk-SZMME4C4.js",
-            "/measure/toolchain/chunk-TATKXQW3.js",
-            "/measure/toolchain/chunk-OZ4P5IIY.js",
-            "/measure/toolchain/chunk-LWOVUXCD.js",
-            "/measure/toolchain/chunk-2YW2V7LV.js",
+            "/measure/toolchain/chunk-DKV6ILFG.js",
+            "/measure/toolchain/chunk-PUM3KT5F.js",
+            "/measure/toolchain/chunk-5RJOSKYB.js",
             "/measure/toolchain/chunk-GID5H76B.js",
             "/measure/toolchain/chunk-YQNX3F3R.js",
-            "/measure/toolchain/chunk-BLCNZBVE.js",
-            "/measure/toolchain/chunk-5E37VJ76.js",
+            "/measure/toolchain/chunk-7GMAZYYB.js",
+            "/measure/toolchain/chunk-UDRFHQPF.js",
+            "/measure/toolchain/chunk-EY7NJ6PF.js",
+            "/measure/toolchain/chunk-SXG7X77Y.js",
+            "/measure/toolchain/chunk-ZWB6IAA5.js",
             "/measure/toolchain/chunk-5TBO732O.js",
-            "/measure/toolchain/worker-JW27SQMY.js"
+            "/measure/toolchain/no-coi-toolchain-owner-MFF7NU4Y-4BK4KJAW.js",
+            "/measure/toolchain/chunk-KVYVPBDB.js",
+            "/measure/toolchain/chunk-YEOLGJ7R.js",
+            "/measure/toolchain/chunk-6DFNGFSS.js",
+            "/measure/toolchain/worker-HLNGYIUF.js"
           ]
         },
         {
@@ -626,18 +662,22 @@
           "requests": [
             "/",
             "/measure/toolchain/stdin.js",
-            "/measure/toolchain/chunk-NJPNAX27.js",
-            "/measure/toolchain/chunk-SZMME4C4.js",
-            "/measure/toolchain/chunk-TATKXQW3.js",
-            "/measure/toolchain/chunk-OZ4P5IIY.js",
-            "/measure/toolchain/chunk-LWOVUXCD.js",
-            "/measure/toolchain/chunk-2YW2V7LV.js",
+            "/measure/toolchain/chunk-DKV6ILFG.js",
+            "/measure/toolchain/chunk-PUM3KT5F.js",
+            "/measure/toolchain/chunk-5RJOSKYB.js",
             "/measure/toolchain/chunk-GID5H76B.js",
             "/measure/toolchain/chunk-YQNX3F3R.js",
-            "/measure/toolchain/chunk-BLCNZBVE.js",
-            "/measure/toolchain/chunk-5E37VJ76.js",
+            "/measure/toolchain/chunk-7GMAZYYB.js",
+            "/measure/toolchain/chunk-UDRFHQPF.js",
+            "/measure/toolchain/chunk-EY7NJ6PF.js",
+            "/measure/toolchain/chunk-SXG7X77Y.js",
+            "/measure/toolchain/chunk-ZWB6IAA5.js",
             "/measure/toolchain/chunk-5TBO732O.js",
-            "/measure/toolchain/worker-JW27SQMY.js"
+            "/measure/toolchain/no-coi-toolchain-owner-MFF7NU4Y-4BK4KJAW.js",
+            "/measure/toolchain/chunk-KVYVPBDB.js",
+            "/measure/toolchain/chunk-YEOLGJ7R.js",
+            "/measure/toolchain/chunk-6DFNGFSS.js",
+            "/measure/toolchain/worker-HLNGYIUF.js"
           ]
         },
         {
@@ -646,18 +686,22 @@
           "requests": [
             "/",
             "/measure/toolchain/stdin.js",
-            "/measure/toolchain/chunk-NJPNAX27.js",
-            "/measure/toolchain/chunk-SZMME4C4.js",
-            "/measure/toolchain/chunk-TATKXQW3.js",
-            "/measure/toolchain/chunk-OZ4P5IIY.js",
-            "/measure/toolchain/chunk-LWOVUXCD.js",
-            "/measure/toolchain/chunk-2YW2V7LV.js",
+            "/measure/toolchain/chunk-DKV6ILFG.js",
+            "/measure/toolchain/chunk-PUM3KT5F.js",
+            "/measure/toolchain/chunk-5RJOSKYB.js",
             "/measure/toolchain/chunk-GID5H76B.js",
             "/measure/toolchain/chunk-YQNX3F3R.js",
-            "/measure/toolchain/chunk-BLCNZBVE.js",
-            "/measure/toolchain/chunk-5E37VJ76.js",
+            "/measure/toolchain/chunk-7GMAZYYB.js",
+            "/measure/toolchain/chunk-UDRFHQPF.js",
+            "/measure/toolchain/chunk-EY7NJ6PF.js",
+            "/measure/toolchain/chunk-SXG7X77Y.js",
+            "/measure/toolchain/chunk-ZWB6IAA5.js",
             "/measure/toolchain/chunk-5TBO732O.js",
-            "/measure/toolchain/worker-JW27SQMY.js"
+            "/measure/toolchain/no-coi-toolchain-owner-MFF7NU4Y-4BK4KJAW.js",
+            "/measure/toolchain/chunk-KVYVPBDB.js",
+            "/measure/toolchain/chunk-YEOLGJ7R.js",
+            "/measure/toolchain/chunk-6DFNGFSS.js",
+            "/measure/toolchain/worker-HLNGYIUF.js"
           ]
         }
       ]
