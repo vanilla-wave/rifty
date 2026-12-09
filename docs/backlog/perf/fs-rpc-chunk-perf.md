@@ -1,9 +1,9 @@
 ---
 area: perf
 status: draft
-title: P6a child fs.* RPC chunk perf — O(N²) large-file reads + base64 write inflation
+title: P6a child fs.* RPC chunk perf — base64 write inflation
 created: 2026-06-16
-why: ADR-0150 v1 accepts these; large-file reads/writes over the per-chunk fs.* RPC are quadratic and writes carry base64 inflation; P6b's dev-server child amplifies them through large bundles, WASM, sourcemaps, and install writes
+why: ADR-0150 v1 accepts it; writes over the per-chunk fs.* RPC carry base64 inflation (the quadratic read and append halves are done, ADR-0576); P6b's dev-server child amplifies it through large bundles, WASM, sourcemaps, and install writes
 user_story: As a dev running a CLI that reads or writes large files, I want fs.* RPC to stay linear without losing owner-as-SSoT coherence.
 sources: [ADR-0150, ADR-0084, ADR-0072, ADR-0365, ADR-0392, docs/backlog/distribution/reference/pr-384-no-coi-resource-prototype-evidence.md]
 code: [packages/runtime-js/src/ipc/fs-handlers.ts, packages/runtime-js/src/ipc/sync-rpc-fs.ts, packages/runtime-js/src/ipc/fs-rpc-protocol.ts, packages/vfs/src/fs-sync.ts, packages/workbench/src/workers/install-claim-fs.ts, packages/workbench/src/workers/no-coi-project-fs.ts]
@@ -13,7 +13,7 @@ code: [packages/runtime-js/src/ipc/fs-handlers.ts, packages/runtime-js/src/ipc/s
 
 Goal `node-streams-as-in-node` absorbs half of this draft:
 - its read half (1) is done: `FsSync.readFileRangeSync` (ADR-0576, unit 4b); `fs.readChunk` reads only its range on the owner;
-- its `writeChunk` append half (2) goes to unit 4c, `runtime-js/fs-fd-write-by-range`, with ADR-0576's `writeFileRangeSync`.
+- its `writeChunk` append half (2) is done (unit 4c, branch `t3/fs-fd-filehandle`): a later chunk is one `writeFileRangeSync(path, bytes, null)` on the owner, which reads nothing (`sync-rpc-fs-write-range.test.ts`); through a relay the parent forwards it as a binary `fs.writeRange`.
 
 The base64 write inflation stays here.
 
@@ -25,9 +25,8 @@ read/write plus base64 write inflation.
 2026-11-17: the relay amplification (a nested Worker's chunk re-read the whole
 file upstream through its parent realm: N×N owner requests) is fixed by relay
 forwarding (ADR-0365 correction). The owner-side whole-file re-read per chunk
-(N in-memory copies, ~0.15 s for 14 MB locally) was removed by ADR-0576 (owner `fs.readChunk` = `readFileRangeSync`). The write direction is still
-amplified through a relay: an append `writeChunk` re-reads the previous bytes
-and rewrites them upstream per chunk (unmeasured; no CI failure attributed).
+(N in-memory copies, ~0.15 s for 14 MB locally) was removed by ADR-0576 (owner `fs.readChunk` = `readFileRangeSync`). The write direction through a relay
+was fixed with (2) (2026-12-09).
 
 ADR-0150 Consequences flag these as accepted-for-v1; concrete record here. (1) was: `fs.readChunk` on a non-forwarding store re-read the WHOLE file per chunk → O(N²); done by ADR-0576. (2) `writeChunk` append reads prev+concat+writes per chunk → O(N²) multi-chunk writes; plus base64 ~33% inflation on every write request.
 

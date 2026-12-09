@@ -9,7 +9,13 @@
  * preview `BroadcastChannel` (`cross-realm/preview-port.ts`, ADR-0180).
  */
 
-import { Buffer, EventEmitter, NotImplementedError, openHostBroadcastChannel } from '@riftydev/io';
+import {
+  Buffer,
+  EventEmitter,
+  NotImplementedError,
+  openHostBroadcastChannel,
+  unpooledFromString,
+} from '@riftydev/io';
 import { claimPort, releasePort } from '../cross-realm/port-claim.ts';
 import {
   addrInUseError,
@@ -579,7 +585,7 @@ function splitHeaderList(value: string | undefined): readonly string[] {
 function isValidWebSocketKey(key: string | undefined): key is string {
   if (!key) return false;
   try {
-    return Buffer.from(key, 'base64').byteLength === 16;
+    return unpooledFromString(key, 'base64').byteLength === 16;
   } catch {
     return false;
   }

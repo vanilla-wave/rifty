@@ -2,16 +2,17 @@
  * `process.stdout`/`process.stderr` writers + TTY control shape for
  * `NodeProcess` (`process.ts`); split out of it by concern.
  */
-import { bytesToString, deferTick } from '@riftydev/io';
+import { bytesToString, deferTick, unpooledFromString } from '@riftydev/io';
 import type { KernelStdioOutputWriter } from '@riftydev/kernel';
-import { Buffer, type Encoding } from './buffer.ts';
+import type { Encoding } from './buffer.ts';
 import { EventEmitter } from './events.ts';
 import { OUTPUT_FD, type OutputFdSource } from './stdio-fd-source.ts';
 
 // --- stdio plumbing (shared by spec + no-spec processes) ---
 
+/** Node's stdout/stderr on a pipe or TTY write a string natively: never the pool. */
 function encodeChunk(chunk: string | Uint8Array, encoding: Encoding = 'utf8'): Uint8Array {
-  return typeof chunk === 'string' ? Buffer.from(chunk, encoding) : chunk;
+  return typeof chunk === 'string' ? unpooledFromString(chunk, encoding) : chunk;
 }
 
 type StdioCallback = () => void;

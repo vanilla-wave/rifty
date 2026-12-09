@@ -39,7 +39,6 @@ Runtime/project fidelity follow-ups:
 - `runtime-js/zlib-web-compression-subset` — remaining `node:zlib` follow-ups
   after the first honest one-shot subset (ADR-0159).
 - `runtime-js/platform-arch-adoption-friction` — ADR-0026 reconsideration gate.
-- `runtime-js/fs-promises-filehandle` — `fs.promises.open()` / FileHandle.
 - `runtime-js/vm-unwired-seams` — expose explicit `disposeContext` (defined and
   typed in the ADR-0142 vm work, no production caller yet; WASM URL wiring shipped
   in ADR-0352).

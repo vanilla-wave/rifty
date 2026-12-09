@@ -515,9 +515,9 @@ export function serveCrossRealmPreview(
         if (done) break;
         if (!value || value.byteLength === 0) continue;
         for (let off = 0; off < value.byteLength; off += MAX_CHUNK_BYTES) {
-          // `subarray` is a view; postMessage's structured clone copies only
-          // the covered bytes (honours byteOffset/byteLength), so reuse is safe.
-          const part = value.subarray(off, Math.min(off + MAX_CHUNK_BYTES, value.byteLength));
+          // Exact copy: cloning a view sends its whole ArrayBuffer (a pooled Buffer: the slab).
+          const end = Math.min(off + MAX_CHUNK_BYTES, value.byteLength);
+          const part = new Uint8Array(value.subarray(off, end));
           channel.postMessage({
             type: 'reply-stream-chunk',
             v: PREVIEW_PORT_FRAME_VERSION,

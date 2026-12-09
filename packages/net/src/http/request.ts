@@ -9,7 +9,7 @@
  * pushed individually so chunked uploads work end-to-end.
  */
 
-import { Buffer, EventEmitter, NotImplementedError, Readable, deferTick } from '@riftydev/io';
+import { EventEmitter, NotImplementedError, Readable, deferTick, unpooledCopy } from '@riftydev/io';
 import type { ClientSocket } from './client-socket.ts';
 
 /**
@@ -188,7 +188,7 @@ async function pipeBodyStream(
       // body chunks as `Buffer`s, so the canonical `let b=''; res.on('data', c => b
       // += c)` client idiom decodes utf8 — a bare `Uint8Array` would stringify to
       // CSV byte values. `Buffer.from` over the chunk (a fresh per-read view) is safe.
-      if (value && value.byteLength > 0 && !target.push(Buffer.from(value))) {
+      if (value && value.byteLength > 0 && !target.push(unpooledCopy(value))) {
         await waitForReadableDemand(target);
       }
     }

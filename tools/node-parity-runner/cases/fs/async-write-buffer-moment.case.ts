@@ -10,7 +10,7 @@ import type { ParityCase } from '../../src/types.ts';
  * rifty reads at the call; owner backlog runtime-js/fs-write-stream-node-source).
  * The caller-tick row of promises.writeFile/appendFile and writeFile/appendFile cb
  * equals Node since runtime-js/fs-callbacks-io-turn (the bytes are read when the
- * write runs; Node v24.16.0 240/240). FileHandle: missing (fs-promises-filehandle).
+ * write runs; Node v24.16.0 240/240). `FileHandle.write`/`writeFile`: after completion only.
  */
 const c: ParityCase = {
   code: `
@@ -27,6 +27,12 @@ const c: ParityCase = {
         fs.write(fd, b, (e) => { fs.closeSync(fd); e ? rej(e) : res(); });
         s();
       }),
+      'FileHandle.write': async (p, b, s) => {
+        const fh = await fs.promises.open(p, 'w'); const r = fh.write(b); s(); await r; await fh.close();
+      },
+      'FileHandle.writeFile': async (p, b, s) => {
+        const fh = await fs.promises.open(p, 'w'); const r = fh.writeFile(b); s(); await r; await fh.close();
+      },
       'WriteStream before open': (p, b, s) => new Promise((res) => {
         const ws = fs.createWriteStream(p); ws.write(b); s(); ws.end(res);
       }),

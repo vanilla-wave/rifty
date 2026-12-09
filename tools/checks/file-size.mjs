@@ -60,11 +60,11 @@ export const BASELINE = [
   { file: 'apps/playground/src/adapters/playground-app.tsx', max: 1874 },
   { file: 'tools/shadow-registry/src/esbuild-contract-probe.ts', max: 1753 },
   { file: 'packages/io/src/streams/readable.ts', max: 1667 },
-  { file: 'packages/runtime-js/src/builtins/fs.ts', max: 1648 },
   { file: 'packages/runtime-js/src/module-loader/esm.ts', max: 1568 },
   { file: 'apps/playground/src/glue/ts-ls-monaco-providers.ts', max: 1414 },
   { file: 'packages/ts-language-service/src/service.ts', max: 1377 },
   { file: 'packages/workbench/src/workers/package-acquisition-authority.ts', max: 1374 },
+  { file: 'packages/runtime-js/src/builtins/fs.ts', max: 1318 },
   { file: 'apps/playground/src/components/editor-host-core.ts', max: 1270 },
   {
     file: 'packages/workbench/src/workbench/internal/playground-session-tools-transport.ts',

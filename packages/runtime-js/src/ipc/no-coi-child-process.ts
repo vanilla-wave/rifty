@@ -50,7 +50,8 @@ export function spawnNoCoiChild(
   const stdin = new Writable({
     write(chunk, _encoding, callback) {
       try {
-        input.port1.postMessage(chunk);
+        // Its own bytes: cloning a view sends its whole ArrayBuffer (a pooled Buffer: the slab).
+        input.port1.postMessage(chunk instanceof Uint8Array ? new Uint8Array(chunk) : chunk);
         callback();
       } catch (error) {
         callback(error instanceof Error ? error : new Error(String(error)));

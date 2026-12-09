@@ -776,7 +776,7 @@ Node's fs streams (ADR-0575 §3, unit 9-i, 2026-12-01, linux-x64, 20 cores, unde
 sync call by descriptor checks that its file is still at its path, +0.6 µs: 200 000 × 16-byte `readSync` over one descriptor 0.75 → 1.38 µs
 a call (1.8×, the worst realistic shape), `writeSync` into a 64 B file 2.41 → 3.08, `fstatSync` 0.65 → 1.29; an async `fs.read` (~105 µs) does not
 show it. 30 000 writes of 100 B through a write stream 6.9 s → 24 ms, with `drain` 6.7 s → 80 ms; 10 MiB in 64 KiB chunks 221 → 296 ms, 50 MiB
-7.9 → 8.4 s (a write by descriptor copies the file, `runtime-js/fs-fd-write-by-range`). A batch's bytes are joined: 40 MiB unthrottled
+7.9 → 8.4 s (then a write by descriptor copied the file; by range since 2026-12-09, ADR-0576 correction, not re-measured here). A batch's bytes are joined: 40 MiB unthrottled
 needs `memoryLimitMb` 130 (128 before), the same with `drain` 89 (89). `guest.js` −25 KB; warm `runCode('1')` 35.4–35.7 → 35.6–36.3 ms.
 On main 52651805a: `guest.js` 7 599 810 → 7 749 335 B with Node's stream core and fs streams (8c-i and 9-i); floors ×100, under the lock:
 `runCode` 9: 0, 10 and 11: 100; `exec` 11 to 14: 100 (two CPUs: `exec` 11 83, 12 to 14 100).
@@ -810,3 +810,8 @@ Node: ~30 ms (Node 2–8 ms). Two equal `Buffer`s, `util.isDeepStrictEqual`, med
 16 MiB 13 → 38 ms (Node 0.03 / 1.5); 4M-element arrays 29 → 16 ms; an array or typed array of 4096 elements 0.07–0.13 → 0.2–0.4 ms
 (its own string keys are listed up to that length, ~0.12 µs per typed-array element, ~0.24 per array element; longer: own symbols
 only). Watched nightly (`scripts/measure-edges.mjs`: 1 MiB about 3 ms, 16 MiB about 40).
+Node's `Buffer` pool (small `allocUnsafe`/`from`/`concat`/`readFileSync` results are views into one 8 KiB slab, branch
+`t3/buffer-pool-as-node`), 2026-12-09, linux-x64, load 10–14, approximate, base `393e456d8` → this: `guest.js` 8 209 720 →
+8 217 875 B (+8 KB), `gzip -9` 1 860 418 → 1 863 401; floors ×20 unchanged (`runCode` 9: 0, 10: 20; `exec` 11: 0, 12: 19 → 20,
+13: 20); an empty `runCode`, medians of 40 alternating base/after three times: 50–57 → 52–55 ms (no cost above the noise). Each
+run has its own pool (a fresh isolate per run); bytes rifty keeps or sends are copied out of it.

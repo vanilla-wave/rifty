@@ -42,6 +42,12 @@ in globalThis` false) lets a guest listen to `error`/`unhandledrejection` — it
 across no-COI commands (`distribution/no-coi-node-process-realm`). Not checked: COI kernel Worker children (same Worker
 global scope expected).
 
+2026-12-09 (PR #736 review): the WebCodecs constructors (`VideoFrame`, `AudioData`,
+`EncodedVideoChunk`, `EncodedAudioChunk`; Playwright 1.60.0 Chromium dedicated Worker) detach every
+buffer in their init's `transfer` list, past the Buffer pool's untransferable mark (rifty guards
+only `ArrayBuffer#transfer`, byte streams and `postMessage`): a guest that lists `b.buffer` detaches
+its process's pool slab. Node has none of them.
+
 ## Question
 
 Which browser-only globals may a guest Node program observe, and which must be
