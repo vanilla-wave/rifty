@@ -32,7 +32,7 @@ import {
   claimSandboxToolchainResidentTransition,
   exitNodeProcessNaturally,
   handleWorkerFsRequest,
-  installMessageChannelMark,
+  holdSuspendedEvaluations,
   installNoCoiChildFsOwner,
   installRealmStackHook,
   invalidateRuntimeWorkerModules,
@@ -63,7 +63,8 @@ Object.defineProperty(globalThis, TOOLCHAIN_REALM, {
 });
 installRealmStackHook();
 installEventLoopKeepalive();
-installMessageChannelMark();
+// ADR-0594 §7: this realm outlives its runs; a suspended evaluation holds the loop, as on main.
+holdSuspendedEvaluations();
 registerNetBuiltins();
 const closeToolchainWorker = installToolchainCloseSignal();
 

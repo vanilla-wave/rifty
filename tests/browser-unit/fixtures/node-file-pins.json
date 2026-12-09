@@ -690,14 +690,16 @@
       "stderr": "",
       "exitCode": 0
     },
-    "tla-unsettled-entry": "node",
-    "tla-unsettled-dependency": "node",
-    "tla-unref-timer": "node",
-    "tla-abort-signal-timeout": "node",
-    "tla-exit-code-first": "node",
-    "tla-exit-listener": "node",
-    "tla-cjs-import-never-settles": "node",
-    "tla-unsettled-shell-line": "node",
+    "tla-unref-timer": {
+      "stdout": "a\nb\nwitness=x\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "tla-abort-signal-timeout": {
+      "stdout": "a\nb\nwitness=x\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "tla-timer": "node",
     "tla-zlib": "node",
     "tla-compression-stream": "node",
@@ -713,12 +715,7 @@
       "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at new Worker (<runtime>/packages/runtime-js/src/builtins/worker_threads.ts)\n    at eval (<root>/main.mjs:8:11)\n    at eval (<root>/main.mjs:17:3)\n    at <runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts\n    at withStackRemapping (<runtime>/packages/runtime-js/src/module-loader/source-maps.ts)\n    at invokeAsyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateBody (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateAsyncJob (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluatePreparedAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/esm-job.ts\n",
       "exitCode": null
     },
-    "tla-fs-read-stream": "node",
-    "tla-before-exit": {
-      "stdout": "",
-      "stderr": "Warning: Detected unsettled top-level await at file://<root>/main.mjs:1\nlet r; process.on('beforeExit', () => { console.log('be'); r(); }); await new Promise((x) => { r = x; }); console.log('after');\n                                                                    ^\n\n\n\n",
-      "exitCode": 13
-    }
+    "tla-fs-read-stream": "node"
   },
   "COI": {
     "entry-facts": "node",

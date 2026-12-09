@@ -6,11 +6,7 @@
  */
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  evaluationsPending,
-  forgetEvaluations,
-  markUncountedSource,
-} from '../internal/esm-evaluations.ts';
+import { forgetEvaluations, markUncountedSource } from '../internal/esm-evaluations.ts';
 import {
   activeRefs,
   drainProgramEntry,
@@ -125,13 +121,10 @@ describe('the natural ending of an ES module entry', () => {
     expect(ending()[1]).toBe(13);
   });
 
-  it('an import() still suspended after its importer ended is pending evaluation work', async () => {
-    const run = entry(`import('./d.mjs'); globalThis.after = true;`, {
-      '/work/d.mjs': 'await new Promise(() => {});',
-    });
-    await drainProgramEntry(run, { capMs: 5_000 });
-    expect(evaluationsPending()).toBe(true);
-    forgetEvaluations();
-    expect(evaluationsPending()).toBe(false);
+  it('a held evaluation that then throws releases its hold with the run’s error', async () => {
+    unseen(0);
+    const run = entry(`await null; globalThis.mark(); throw new Error('late');`);
+    await expect(drainProgramEntry(run, { capMs: 5_000 })).rejects.toThrow('late');
+    expect(activeRefs()).toBe(0);
   });
 });

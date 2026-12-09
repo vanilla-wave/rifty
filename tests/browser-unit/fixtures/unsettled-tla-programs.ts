@@ -103,7 +103,7 @@ port1.close();`,
     argv: ['main.mjs'],
   },
   // Node refs a port while it has a 'message' listener; rifty cannot count that (ADR-0447), so a
-  // program that made a MessageChannel or a Worker keeps its suspended evaluation held.
+  // program that made a MessageChannel or a Worker keeps its suspended evaluation held (§6).
   {
     name: 'tla-message-channel-native-sender',
     files: {
@@ -167,3 +167,18 @@ console.log(text);`,
     argv: ['main.mjs'],
   },
 ];
+
+/**
+ * ADR-0594 §7 (declared, owner backlog runtime-js/no-coi-suspended-evaluation-holds): the no-COI
+ * shared realm holds a suspended evaluation, as on main, so these never end there. Their record
+ * is the compat line and the item; the unref'd shapes stay, pinned to their outcome.
+ */
+export const noCoiNeverEnding: ReadonlySet<string> = new Set([
+  'tla-unsettled-entry',
+  'tla-unsettled-dependency',
+  'tla-exit-code-first',
+  'tla-exit-listener',
+  'tla-cjs-import-never-settles',
+  'tla-unsettled-shell-line',
+  'tla-before-exit',
+]);

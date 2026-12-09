@@ -5,7 +5,8 @@ Date: 2026-12
 
 > TL;DR: an import job refs the loop only around its async load step (the transform); the
 > evaluation itself holds nothing, so a drained loop with the entry still evaluating ends the
-> program as Node: `Warning: Detected unsettled top-level await …` and status 13.
+> program as Node: `Warning: Detected unsettled top-level await …` and status 13 — on hosts that
+> can make sure the ended run's code never runs again (not the no-COI shared realm: §6–7).
 
 ## Context
 
@@ -44,18 +45,29 @@ to completion: exit 0 with effects Node never produces.
 5. **Host work found unheld once the job's hold went** (sweep below) now holds as Node's pool
    request does: zlib one-shot calls until their callback, a `Gzip` stream's final block,
    `fs.createReadStream` over an async VFS (no-COI owner realm on OPFS) from open to end.
-6. **A source rifty cannot count keeps the old hold.** Node refs a `MessagePort` while it has a
-   `'message'` listener; rifty cannot (ADR-0447 gap). Once a program made a `MessageChannel` (the
-   ADR-0447 Proxy; no-COI: a marking Proxy) or a `Worker` (its ports reach the guest), every ES module
-   evaluation suspended at a top-level await holds the loop (`internal/esm-evaluations.ts`), as
-   each import job did before this ADR. Such a program never ends earlier than on `main`; its
-   unsettled await is `main`'s outcome, not Node's (`message-port-listener-holds-esm-await`).
-7. **no-COI retires a realm an evaluation outlives.** A project-command `node` that ends with an ES
-   module evaluation still suspended (its entry's or an `import()`'s, by 13, `exitCode`, `exit()`
-   or a fatal) retires the toolchain realm (ADR-0581 `retire`): its status and flushed effects
-   stand, the Worker is replaced, a later `node` in the same command is refused
-   (`no-coi.nodeAfterRetiredRealm`). Node's process is gone; here a native timer or message could
-   resume the evaluation into a later run.
+6. **Rule: a host reports a run ended only if it can make sure that run's code never runs again.**
+   Where it cannot, or cannot tell the loop is drained, every ES module evaluation suspended at a
+   top-level await holds the loop (`internal/esm-evaluations.ts`), as each import job did before
+   this ADR: that program keeps `main`'s outcome, never ends earlier than on `main`.
+
+   | Host | Run ends with 13 | Why |
+   |---|---|---|
+   | isolate guest | yes | the isolate is disposed with the run |
+   | COI Workbench (kernel Worker) | yes | the Worker is terminated with the process |
+   | no-COI child (`no-coi-child-worker`) | yes | its own Worker, terminated with it |
+   | parity runner | yes | one realm per run |
+   | no-COI toolchain realm (project command, `runBin`) | no — held (§7) | shared realm outlives its runs |
+   | any host, program that started a child process, a `Worker` or a `MessageChannel` | no — held | rifty cannot count Node's port listener ref (ADR-0447 gap) |
+
+7. **Declared ceilings.**
+   - No-COI shared realm: `holdSuspendedEvaluations()` at owner init. Ended there, an evaluation
+     suspended on a native timer or message resumed after the run (in the same shell line:
+     effects after the end, or a hang — review round 2). Kill condition: a realm per run
+     (`distribution/no-coi-node-process-realm`); owner `no-coi-suspended-evaluation-holds`.
+   - Uncounted port refs: the ADR-0447 Proxy (and `worker_threads.Worker`) mark the realm. A
+     child process marks it too (rifty's spawn makes a channel through the guest constructor).
+     Kill condition: Node's per-port listener ref counted and rifty's own channels unmarked;
+     owner `message-port-listener-holds-esm-await`.
 
 ### Mechanism sweep (`fault-classes.md` §Class-kill)
 
@@ -72,9 +84,11 @@ one more ADR-0152 ref, no new mechanism.
 
 ## Consequences
 
-- Every host: an unsettled entry/dependency TLA, unref'd-only awaits and a CJS entry's stalled
-  `import()` end as Node (isolate `esm-files` rows, parity runner, browser-unit and no-COI
+- Isolate, COI and the parity runner: an unsettled entry/dependency TLA, unref'd-only awaits and a
+  CJS entry's stalled `import()` end as Node (isolate `esm-files` rows, parity runner, browser-unit
   node-file rows).
+- no-COI toolchain realm: `main`'s outcome (§7) — a never-settling await does not end, one on
+  unref'd work runs on and exits 0; Node ends 13 (no-COI node-file and shared-realm pinned rows).
 - `'beforeExit'` is never emitted (owner `process-before-exit-event`): a TLA only a `beforeExit`
   listener settles ends 13, Node 0 — pinned row.
 - A `for await` closed early whose `return()` never settles: Node's caret is at the `for` or at a
@@ -84,9 +98,8 @@ one more ADR-0152 ref, no new mechanism.
   (`esm-stack-positions`, already rifty's own numbering).
 - An unref'd timer due within the drain's idle confirmation (≈ a few ms) can still fire
   (`node-eval-unref-timer-fires-during-drain`).
-- A program that made a `MessageChannel` or `Worker` keeps `main`'s outcome for an unsettled await
-  (held until the cap, or run on to exit 0 over unref'd work), Node ends 13
+- A program that started a child process, a `Worker` or a `MessageChannel` keeps `main`'s outcome
+  for an unsettled await (a hang, or run on to exit 0 over unref'd work), Node ends 13
   (`message-port-listener-holds-esm-await`).
 - no-COI: a CommonJS callback on a native timer an ended run armed (`AbortSignal.timeout`) still
-  runs in the shared realm, as on `main`; `toolchain.runBin` does not retire
-  (`no-coi-ended-run-native-timer-continuation`).
+  runs in the shared realm, as on `main` (`no-coi-ended-run-native-timer-continuation`).
