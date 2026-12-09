@@ -34,5 +34,7 @@ implemented or loud. Commands themselves (builtins, VFS bins, `node`,
 | Command substitution `$(…)`, backticks, `$((…))` | ❌ | `NotImplementedError('shell.command-substitution')`; single-quoted forms stay literal. `shell.test.ts` |
 | `${VAR:-x}`, `${#VAR}` and other parameter forms | ❌ | Throw `shell.tokenize: unsupported variable expansion form`: `backlog/shell/parameter-expansion` |
 | `export`, `exit`, `test` / `[`, `source` | ❌ | Not shell builtins here: `command not found`, exit 127 |
+| Finding a command | ⚠️ | Registered builtins, then a name with `/` as a VFS file, then the command env's `PATH` (prefix assignments included; an empty entry is the cwd), then rifty's upward `node_modules/.bin` (kept last; bash has none). `child_process` uses the same `PATH` search without the upward `.bin` (process.md, ADR-0595). `packages/shell/tests/path-and-exec-file.test.ts` |
+| Running a file | ⚠️ | By its `#!` line: `node`, `/usr/bin/env node`, any `…/node` run it with node; `/usr/bin/env <missing>` → env's message, exit 127; another interpreter → `bad interpreter`, exit 127 (dash); `#!/bin/sh` or no `#!` → `NotImplementedError('shell.script-file')`, as positional parameters are missing. No executable bit (every file counts as executable); a typed `.bin` launcher from rifty's npm carries `#!/usr/bin/env node` |
 
 Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-version ceiling · ❌ not implemented (throws `NotImplementedError` or `UNSUPPORTED_PROTOCOL`).

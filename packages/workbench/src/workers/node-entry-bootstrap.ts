@@ -34,7 +34,7 @@ import { getKernelDispatcher, globalProcessManager, readKernelSyncApi } from '@r
 import { dispatchToPort, listPorts, onRegistryChange, serveCrossRealmPreview } from '@riftydev/net';
 import { registerNetBuiltins } from '@riftydev/net/register-builtins';
 import { registerSqliteBuiltin } from '@riftydev/net/sqlite/register-builtins';
-import { awaitDrain, installConsole } from '@riftydev/runtime-js';
+import { awaitDrain, installChildCommandExecutor, installConsole } from '@riftydev/runtime-js';
 import { runNodeEntry } from '@riftydev/runtime-js/builtins/node-entry';
 import { readNodeEntryBootstrap } from '@riftydev/runtime-js/builtins/node-entry-url';
 import {
@@ -42,6 +42,7 @@ import {
   postNodeProcessListeningControl,
 } from '@riftydev/runtime-js/builtins/process';
 import { exitNodeProcessNaturally } from '@riftydev/runtime-js/internal';
+import { createShellChildCommands } from '@riftydev/shell/child-commands';
 import { syncMirror } from '@riftydev/vfs';
 import { installOwnerSyncRuntimeHandlers } from '../glue/owner-sync-runtime-handlers.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
@@ -117,6 +118,10 @@ if (launch.remoteFs) {
     getVfs: () => syncMirror(),
   });
 }
+
+// This machine's `/bin/sh` is the rifty shell over this realm's sync mirror (ADR-0595);
+// the Shell itself loads on the first `sh` a guest runs.
+installChildCommandExecutor(createShellChildCommands());
 
 // Every recursive Node entry gets the same host-provided sqlite engine source.
 // Install before Vite prep and both run/serve branches: user code may require

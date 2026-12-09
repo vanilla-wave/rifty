@@ -185,7 +185,7 @@ export const SITES = [
     unreachable: OTHER_HOSTS,
   },
   {
-    file: 'packages/runtime-js/src/builtins/child_process.ts',
+    file: 'packages/runtime-js/src/builtins/child_process-child.ts',
     site: "a failed spawn's events; a same-realm child's 'close'",
     node: 'process.nextTick(onErrorNT); the child’s handle',
     gates: 2,

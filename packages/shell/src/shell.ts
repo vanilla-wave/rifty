@@ -17,7 +17,9 @@ import { hasGlobMeta, matchSegment } from './commands/_glob.ts';
 import { resolve } from './commands/_shared.ts';
 import type { ShellJobListItem } from './commands/jobs.ts';
 import { npx } from './commands/npx.ts';
+import { classifyExecutable, shellScriptFileRefusal } from './executable-file.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
+import { ShellCommandLifecycleError } from './lifecycle-error.ts';
 import { type Token, assertSimpleCommands, isOp, tokenize } from './tokenize.ts';
 import type {
   CommandContext,
@@ -70,11 +72,6 @@ export interface RunResult {
   stderr: string;
 }
 
-/** Host process-control failure: terminal ownership is lost, so no exit can be invented. */
-export class ShellCommandLifecycleError extends Error {
-  override readonly name = 'ShellCommandLifecycleError';
-}
-
 function isShellCommandLifecycleFailure(error: unknown): boolean {
   if (error instanceof ShellCommandLifecycleError) return true;
   return (
@@ -96,6 +93,8 @@ export type ChunkStream = 'stdout' | 'stderr';
  */
 export interface RunOptions {
   readonly onChunk?: (chunk: string, stream: ChunkStream) => void;
+  /** The same output as {@link onChunk}, as the exact bytes written (a pipe to a process). */
+  readonly onOutput?: (bytes: Uint8Array, stream: ChunkStream) => void;
   /**
    * Host-supplied cancellation (Ctrl+C / SIGINT). When it fires, `run` aborts
    * its internal per-run controller and resolves with exit `130` even if a
@@ -288,7 +287,7 @@ export class Shell {
         this._cwd = p;
       },
       // `which` projects the same live result used by execution and discovery.
-      (n) => this.commandResolver.resolve(n, this._cwd),
+      (n) => this.commandResolver.resolve(n, this._cwd, this.env),
       () => this.listBackgroundJobs(),
       // `help` is a synopsis of the registered registry, not installed bins.
       () => this.registeredCommandNames(),
@@ -322,7 +321,7 @@ export class Shell {
   }
 
   hasCommand(name: string): boolean {
-    return this.commandResolver.resolve(name, this._cwd).kind !== 'miss';
+    return this.commandResolver.resolve(name, this._cwd, this.env).kind !== 'miss';
   }
 
   commandNames(): readonly string[] {
@@ -751,7 +750,8 @@ export class Shell {
     // Command-name token (rest[0]) stays literal; only ARGUMENTS glob-expand.
     const args = this.expandArgs(rest.slice(1));
     this.assertCommand?.(cmd, args);
-    const resolution = this.commandResolver.resolve(cmd, this._cwd);
+    // POSIX: a prefix assignment (`PATH=… cmd`) is in force for the lookup too.
+    const resolution = this.commandResolver.resolve(cmd, this._cwd, { ...this.env, ...overrides });
 
     const streamDisplayStdout = streamStdout && redirectTo === null;
     // Data plane = BYTES (ADR-0198): stdout captures Uint8Array chunks (strings
@@ -776,11 +776,15 @@ export class Shell {
       const bytes = typeof chunk === 'string' ? encoder.encode(chunk) : new Uint8Array(chunk);
       if (stream === 'stdout') {
         const text = stdoutTap.decode(bytes, { stream: true });
-        if (streamDisplayStdout) options.onChunk?.(text, 'stdout');
+        if (streamDisplayStdout) {
+          options.onChunk?.(text, 'stdout');
+          options.onOutput?.(bytes, 'stdout');
+        }
         stdoutChunks.push(bytes);
       } else {
         const text = stderrTap.decode(bytes, { stream: true });
         options.onChunk?.(text, 'stderr');
+        options.onOutput?.(bytes, 'stderr');
         stderr += text;
       }
     };
@@ -894,7 +898,7 @@ export class Shell {
     const handler: ShellCommand =
       resolution.kind === 'registered'
         ? resolution.command
-        : (a, c) => this.execBin!(resolution.path, a, c);
+        : (a, c) => this.runFile(cmd, resolution.path, a, c);
 
     let commandResult: ShellCommandResult = 0;
     let exitCodeOverride: number | undefined;
@@ -967,6 +971,31 @@ export class Shell {
     }
 
     return result(commandResult, exitCodeOverride);
+  }
+
+  /** Run a resolved file as the kernel would: by its `#!` line (executable-file.ts). */
+  private async runFile(
+    cmd: string,
+    path: string,
+    args: string[],
+    ctx: CommandContext,
+  ): Promise<ShellCommandResult> {
+    const executable = classifyExecutable(this.activeFileSystem().readFileBytesSync(path));
+    switch (executable.kind) {
+      case 'node':
+        return this.execBin!(path, args, ctx);
+      case 'sh-script':
+        throw shellScriptFileRefusal(path);
+      case 'env-miss':
+        ctx.stderr.write(`/usr/bin/env: '${executable.program}': No such file or directory\n`);
+        return 127;
+      case 'bad-interpreter':
+        // `/bin/sh` (dash) reports the failed execve as a miss: 127.
+        ctx.stderr.write(
+          `${cmd}: ${executable.interpreter}: bad interpreter: No such file or directory\n`,
+        );
+        return 127;
+    }
   }
 
   /**

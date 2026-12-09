@@ -78,9 +78,14 @@ export const ALLOWED = [
     'a message to another process in this realm: the receiver’s loop, not the sender’s',
   ],
   [
+    'packages/runtime-js/src/builtins/child_process-child.ts',
+    2,
+    'a message or signal to another process in this realm: the receiver’s loop, not the sender’s',
+  ],
+  [
     'packages/runtime-js/src/builtins/child_process.ts',
-    3,
-    'a message, signal or disconnect to another process in this realm: the receiver’s loop, not the sender’s',
+    1,
+    'a disconnect to another process in this realm: the receiver’s loop, not the sender’s',
   ],
   [
     'packages/runtime-js/src/builtins/diagnostics_channel.ts',

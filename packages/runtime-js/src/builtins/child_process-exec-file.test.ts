@@ -17,12 +17,7 @@ describe('child_process.execFile option boundary', () => {
   });
 
   it('keeps unsupported process carriers loud', () => {
-    expect(() => execFile('node', { shell: true })).toThrow(
-      expect.objectContaining({
-        name: 'NotImplementedError',
-        feature: 'child_process.execFile.shell',
-      }) as Error,
-    );
+    // `shell` runs through the host's sh: cases/child_process/shell-command.
     expect(() => execFile('node', [], { signal: new AbortController().signal })).toThrow(
       expect.objectContaining({
         name: 'NotImplementedError',

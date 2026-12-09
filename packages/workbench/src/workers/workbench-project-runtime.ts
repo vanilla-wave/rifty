@@ -1,6 +1,6 @@
 import { NotImplementedError } from '@riftydev/io';
 import { readRootProcessSnapshot } from '@riftydev/kernel';
-import { NODE_PROCESS_IDENTITY } from '@riftydev/runtime-js';
+import { NODE_PROCESS_IDENTITY, RIFTY_ACCOUNT, classifyNodeInvocation } from '@riftydev/runtime-js';
 import { binNameOf, createPreviewScope } from '@riftydev/shadow-registry/runtime/common';
 import {
   type BinExecutor,
@@ -24,7 +24,7 @@ import {
   createGuestLayout,
   resolveGuestPath,
 } from './guest-layout.ts';
-import { classifyNodeInvocation, resolveNodeEntry } from './node-entry-resolve.ts';
+import { resolveNodeEntry } from './node-entry-resolve.ts';
 import { readNodeWorkerRuntimeConfig } from './node-worker-runtime-config.ts';
 import { createOwnerChildBinExecutor } from './owner-child-bin-executor.ts';
 import { createOwnerChildDevServer } from './owner-child-dev-server.ts';
@@ -86,8 +86,16 @@ interface CloseFailure {
   readonly error: unknown;
 }
 
-/** Login-shell defaults a restored terminal seed may override (ADR-0531 §6). */
-const LOGIN_ENV: Readonly<Record<string, string>> = Object.freeze({ HOME: GUEST_HOME });
+/**
+ * Login-shell defaults a restored terminal seed may override (ADR-0531 §6):
+ * the account `os.userInfo()` reports, and a `PATH` the shell and spawn resolve by.
+ */
+const LOGIN_ENV: Readonly<Record<string, string>> = Object.freeze({
+  HOME: GUEST_HOME,
+  USER: RIFTY_ACCOUNT.username,
+  SHELL: RIFTY_ACCOUNT.shell,
+  PATH: '/usr/local/bin:/usr/bin:/bin',
+});
 
 const CLOSE_PHASE_ORDER: Readonly<Record<CloseFailure['phase'], number>> = Object.freeze({
   pty: 0,
@@ -415,6 +423,10 @@ export function createWorkbenchProjectRuntime(
             ctx,
           );
         case 'entry': {
+          // TODO(backlog: runtime-js/node-cli-preload-import-flags)
+          if (invocation.execArgv !== undefined) {
+            throw new NotImplementedError('workbench.node.preload-context');
+          }
           const resolved = resolveNodeEntry(ctx.cwd, invocation.arg);
           if (!resolved.ok) {
             ctx.stderr.write(resolved.message);

@@ -2,8 +2,10 @@
  * One command-selection authority for execution and live discovery (ADR-0362).
  *
  * Registered commands win. Explicit paths address regular VFS files directly;
- * bare names walk ancestor `node_modules/.bin` directories. Every lookup reads
- * the current filesystem — installs and cwd changes are visible immediately.
+ * bare names search the `PATH` of the command's environment (POSIX), then the
+ * ancestor `node_modules/.bin` directories (rifty's older lookup, kept last so
+ * a typed command resolves as before). Every lookup reads the current
+ * filesystem — installs and cwd changes are visible immediately.
  */
 
 import { type FsSync, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
@@ -11,7 +13,11 @@ import type { ShellCommand } from './types.ts';
 
 export type CommandResolution =
   | { readonly kind: 'registered'; readonly command: ShellCommand }
-  | { readonly kind: 'file'; readonly path: string; readonly source: 'direct' | 'bin' }
+  | {
+      readonly kind: 'file';
+      readonly path: string;
+      readonly source: 'direct' | 'path' | 'bin';
+    }
   | {
       readonly kind: 'miss';
       readonly reason: 'bare' | 'missing-path' | 'not-directory' | 'directory';
@@ -28,18 +34,58 @@ function parentPath(path: string): string {
   return slash <= 0 ? '/' : path.slice(0, slash);
 }
 
+/** `PATH` entries as absolute directories; an empty entry is the cwd (POSIX). */
+export function pathDirectories(path: string, cwd: string): readonly string[] {
+  return path
+    .split(':')
+    .map((entry) =>
+      normalizePath(entry === '' ? cwd : isAbsolute(entry) ? entry : joinPath(cwd, entry)),
+    );
+}
+
+/** A regular file is at `path` (absent or a non-file: `false`). */
+function regularFile(fs: FsSync, path: string): boolean {
+  try {
+    return fs.statSync(path).isFile;
+  } catch (error) {
+    const code = errorCode(error);
+    if (code === 'ENOENT' || code === 'ENOTDIR') return false;
+    throw error;
+  }
+}
+
 export class CommandResolver {
   constructor(
     private readonly registered: ReadonlyMap<string, ShellCommand>,
     private readonly fileSystem: () => FsSync,
   ) {}
 
-  resolve(name: string, cwd: string): CommandResolution {
+  resolve(
+    name: string,
+    cwd: string,
+    env: Readonly<Record<string, string>> = {},
+  ): CommandResolution {
     const command = this.registered.get(name);
     if (command) return { kind: 'registered', command };
 
     if (name.includes('/')) return this.resolveDirect(name, cwd);
-    return this.resolveBin(name, cwd);
+    return this.resolvePath(name, cwd, env) ?? this.resolveBin(name, cwd);
+  }
+
+  /** POSIX `PATH` search; `null` when `PATH` is unset or holds no such file. */
+  resolvePath(
+    name: string,
+    cwd: string,
+    env: Readonly<Record<string, string>>,
+  ): CommandResolution | null {
+    const path = env.PATH;
+    if (name === '' || path === undefined) return null;
+    const fs = this.fileSystem();
+    for (const dir of pathDirectories(path, cwd)) {
+      const candidate = joinPath(dir, name);
+      if (regularFile(fs, candidate)) return { kind: 'file', path: candidate, source: 'path' };
+    }
+    return null;
   }
 
   resolveBin(name: string, cwd: string): CommandResolution {
@@ -49,14 +95,7 @@ export class CommandResolver {
     let dir = normalizePath(cwd);
     for (;;) {
       const candidate = joinPath(dir, 'node_modules', '.bin', name);
-      try {
-        if (fs.statSync(candidate).isFile) {
-          return { kind: 'file', path: candidate, source: 'bin' };
-        }
-      } catch (error) {
-        const code = errorCode(error);
-        if (code !== 'ENOENT' && code !== 'ENOTDIR') throw error;
-      }
+      if (regularFile(fs, candidate)) return { kind: 'file', path: candidate, source: 'bin' };
       if (dir === '/') return { kind: 'miss', reason: 'bare' };
       dir = parentPath(dir);
     }

@@ -1,0 +1,60 @@
+import type { ParityCase } from '../../src/types.ts';
+
+/**
+ * A command the machine does not have never becomes a process: Node reports
+ * `'error'` ENOENT (errno −2, `syscall: 'spawn <cmd>'`, `path`, `spawnargs`),
+ * then `close` −2, no pid, nothing on stderr. Tools branch on
+ * `error.code === 'ENOENT'` (`@npmcli/promise-spawn`, `which`-style probes), so
+ * an exit 127 with a stderr line is a different program outcome.
+ */
+export default {
+  code: `
+const cp = require('node:child_process');
+const { promisify } = require('node:util');
+const show = (value) => JSON.stringify(value, (_key, v) => (v === undefined ? '<undefined>' : v));
+const pick = (e) => e && {
+  name: e.name, message: e.message, code: e.code, errno: e.errno, syscall: e.syscall,
+  path: e.path, spawnargs: e.spawnargs, cmd: e.cmd, killed: e.killed, signal: e.signal,
+  stdout: e.stdout, stderr: e.stderr, status: e.status, keys: Object.keys(e),
+};
+const seen = [];
+const child = cp.spawn('definitely-missing-cmd', ['a', 'b']);
+let out = '';
+let err = '';
+child.stdout.on('data', (d) => { out += d; });
+child.stderr.on('data', (d) => { err += d; });
+seen.push(['sync', child.pid, child.exitCode, child.spawnfile, child.spawnargs, child.stdin.write('x')]);
+// execa-style callers wait for every stdio stream to close (the order is Node's own).
+const closed = [];
+for (const name of ['stdin', 'stdout', 'stderr']) child[name].on('close', () => closed.push(name));
+child.on('spawn', () => seen.push(['spawn']));
+child.on('error', (e) => seen.push(['error', pick(e)]));
+child.on('exit', (code, signal) => seen.push(['exit', code, signal]));
+child.on('close', (code, signal) => {
+  seen.push(['close', code, signal, out, err, child.exitCode, child.signalCode, child.killed]);
+  setTimeout(() => console.log(show(seen), closed.sort()), 20);
+  setTimeout(() => cp.execFile('definitely-missing-cmd', ['x'], (error, stdout, stderr) => {
+    console.log('execFile', show([pick(error), stdout, stderr]));
+    promisify(cp.execFile)('definitely-missing-cmd', ['y']).catch((e) => {
+      console.log('promise', show(pick(e)));
+      const r = cp.spawnSync('definitely-missing-cmd', ['z']);
+      console.log('spawnSync', show({ ...r, error: pick(r.error) }));
+      try {
+        cp.execFileSync('definitely-missing-cmd', ['w']);
+      } catch (e2) {
+        console.log('execFileSync', show(pick(e2)));
+      }
+      // No reader at all: each pipe still ends, then closes (get-stream/execa settle on 'end').
+      const idle = cp.spawn('definitely-missing-cmd', []);
+      const events = [];
+      for (const name of ['stdout', 'stderr']) {
+        for (const ev of ['end', 'close']) idle[name].on(ev, () => events.push(name + ':' + ev));
+      }
+      idle.on('error', () => {});
+      setTimeout(() => console.log('idle', events.sort()), 40);
+    });
+  }), 40);
+});
+`,
+  kind: 'cjs',
+} satisfies ParityCase;

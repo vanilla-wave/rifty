@@ -50,6 +50,7 @@ import {
   type PhysicalWorkerProgress,
   isPhysicalWorkerProgress,
 } from './case-bounds.ts';
+import * as hostMachine from './host-machine.ts';
 import { kernelWorkerBundle, kernelWorkerEnv } from './kernel-worker-bundle.ts';
 import {
   NODE_CLI_EVAL_CHILD_LOCAL_VFS_AUDIT,
@@ -773,12 +774,6 @@ async function installPhysicalWorkerMode(
           return [...plan.sequential, ...plan.concurrent];
         })()
       : [];
-  const expectedLaunchKind =
-    testCase.kind === 'child-worker'
-      ? 'program'
-      : testCase.kind === 'node-cli-eval'
-        ? 'eval'
-        : 'worker-thread';
   const expectedWorkers = expectedPhysicalWorkerCount(testCase);
   const clock = new PhysicalWorkerClock(expectedWorkers, onProgress);
   const workerVfsFault =
@@ -807,7 +802,7 @@ async function installPhysicalWorkerMode(
     const payload = envelope.payload as Partial<NodeEntryBootstrapPayload> | null;
     const launch = payload?.launch as unknown as Record<string, unknown> | undefined;
     if (
-      launch?.kind !== expectedLaunchKind ||
+      !hostMachine.isExpectedLaunch(testCase.kind, launch) ||
       payload?.hostRuntime?.RIFTY_PARITY_HOST_BOOTSTRAP !== 'host-only'
     ) {
       throw new TypeError('physical-worker parity init has wrong launch or host marker');
@@ -1002,6 +997,7 @@ async function installPhysicalWorkerMode(
     });
     setKernelWorkerUrl('parity://kernel-worker');
     configureNodeEntryWorker(PHYSICAL_NODE_ENTRY_URL, PHYSICAL_NODE_ENTRY_HOST_RUNTIME);
+    if (testCase.kind === 'child-worker') hostMachine.serveStoreToEvalChildren();
     setWorkerFactoryForTests(() => new NativeKernelWorkerAdapter());
   } catch (error) {
     failure = error;
@@ -1645,6 +1641,7 @@ export async function runInRiftyInCurrentRealm(
       setSyncMirror(priorSyncMirror, priorAsyncVfs ? { async: priorAsyncVfs } : {}),
     );
     setSyncMirror(fsMirror);
+    cleanups.defer(hostMachine.installHarnessHostMachine());
 
     // Mirror Node's view: process.cwd() = ParityCase.cwd (default '/'). Important
     // so `fs.readFileSync('a.txt')` resolves against the same anchor as the Node

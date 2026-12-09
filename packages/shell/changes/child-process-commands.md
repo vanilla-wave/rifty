@@ -1,0 +1,4 @@
+- `@riftydev/shell/child-commands`: `createShellChildCommands()`, the executor a host installs into runtime-js (ADR-0595): `sh -c <line>` runs this shell, other names are found as `execvp` finds them.
+- A bare command name is searched on the command env's `PATH` before the upward `node_modules/.bin`.
+- A file runs by its `#!` line: node (`env node`, `…/node`); `env <missing>` and an absent interpreter exit 127; a `#!/bin/sh` or `#!`-less file throws `NotImplementedError('shell.script-file')` (was: run as a Node entry).
+- `ShellCommandLifecycleError` lives in its own module (same export).

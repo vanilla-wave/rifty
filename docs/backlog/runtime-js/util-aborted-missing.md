@@ -17,6 +17,11 @@ host by source (`builtins/util.ts` exports no `aborted`). Node's is in `lib/util
 a package calling it, or the isolate `AbortController` unit (`node-streams-as-in-node` unit 7)
 bringing Node's `abort_controller.js`.
 
+Consumer seen 2026-12-09 (branch `t3/child-process-commands`, Node v24.16.0): execa@9.6.0 does not load in
+rifty — `SyntaxError: The requested module 'node:util' does not provide an export named 'aborted'
+(imported by /project/node_modules/execa/lib/pipe/abort.js)`; Node runs it. execa@5.1.1 (pnpm's bundled
+copy) loads.
+
 ## Challenge
 
 challenge: 2026-11-25 — not run (factual capture)

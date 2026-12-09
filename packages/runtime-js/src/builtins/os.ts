@@ -7,6 +7,7 @@
  */
 import { NotImplementedError } from '@riftydev/io';
 import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts';
+import { RIFTY_ACCOUNT } from './account.ts';
 
 export const EOL = '\n';
 
@@ -25,7 +26,7 @@ export function tmpdir(): string {
 }
 
 /** The guest account's home (passwd entry; project-owned, ADR-0531). */
-const ACCOUNT_HOME = '/home/rifty';
+const ACCOUNT_HOME = RIFTY_ACCOUNT.homedir;
 
 /** libuv `uv_os_homedir`: `$HOME` (an empty one too), else the account's home. */
 export function homedir(): string {
@@ -124,7 +125,7 @@ export function userInfo(): {
   homedir: string;
 } {
   // passwd data: `$HOME` does not move it (Node `uv_os_get_passwd`).
-  return { username: 'rifty', uid: 1000, gid: 1000, shell: '/bin/sh', homedir: ACCOUNT_HOME };
+  return { ...RIFTY_ACCOUNT };
 }
 
 export const constants = {

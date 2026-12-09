@@ -35,6 +35,7 @@ import {
 } from '../internal/node-ipc-serialization.ts';
 import { invalidCallback } from '../internal/node-received.ts';
 import { installGlobalAlias } from '../ipc/worker-realm-compat.ts';
+import { getegid, geteuid, getgid, getgroups, getuid } from './account.ts';
 import { EventEmitter } from './events.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { memoryUsage } from './loud-members.ts';
@@ -363,6 +364,12 @@ export class NodeProcess extends EventEmitter {
   umask = wrappedUmask;
   // Named-loud (ADR-0443): vitest pool workers bind it at load; every call throws.
   memoryUsage = memoryUsage;
+  // The account os.userInfo() reports (account.ts).
+  getuid = getuid;
+  geteuid = geteuid;
+  getgid = getgid;
+  getegid = getegid;
+  getgroups = getgroups;
 
   /** Fork-IPC (ADR-0045) — present only when seeded with a spec ipc port. */
   send?: (message: unknown, ...unsupported: unknown[]) => boolean;

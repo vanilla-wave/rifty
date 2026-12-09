@@ -153,10 +153,15 @@ let defaultOutputSink: DefaultOutputSink | null = null;
 /**
  * Byte sink for the no-spec process's fd 1/2. Unset: the REPL console fallback
  * (one console line per write). An embedding host without a kernel spec (the
- * isolate host, ADR-0557) routes the exact bytes instead.
+ * isolate host, ADR-0557; a no-COI project command) routes the exact bytes
+ * instead. Returns the sink it replaces.
  */
-export function setDefaultProcessOutputSink(sink: DefaultOutputSink | null): void {
+export function setDefaultProcessOutputSink(
+  sink: DefaultOutputSink | null,
+): DefaultOutputSink | null {
+  const previous = defaultOutputSink;
   defaultOutputSink = sink;
+  return previous;
 }
 
 /** The no-spec process's stdout/stderr writer, resolving its sink per write. */

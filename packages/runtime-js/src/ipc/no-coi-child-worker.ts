@@ -35,6 +35,12 @@ export interface NoCoiChildInit {
   readonly env: Readonly<Record<string, string>>;
   readonly ipc: 'none' | 'json' | 'advanced';
   readonly execArgv: readonly string[];
+  /** `node -e/-p`: run this source instead of `argv[1]`. */
+  readonly eval?: {
+    readonly source: string;
+    readonly print: boolean;
+    readonly execArgv: readonly string[];
+  };
   readonly vmEngine: 'quickjs' | 'rewrite';
 }
 
@@ -98,9 +104,20 @@ export function installNoCoiChildWorker(): void {
         stdout: (text) => proc.stdout.write(text),
         stderr: (text) => proc.stderr.write(text),
       });
-      const entryPath = init.argv[1];
-      if (entryPath === undefined) throw new Error('child entry is missing');
-      await runNodeEntry({ vfs, entryPath, cwd: init.cwd });
+      if (init.eval !== undefined) {
+        await runNodeEntry({
+          kind: 'eval',
+          vfs,
+          cwd: init.cwd,
+          source: init.eval.source,
+          print: init.eval.print,
+          explicitCommonJs: init.eval.execArgv[0] === '--input-type=commonjs',
+        });
+      } else {
+        const entryPath = init.argv[1];
+        if (entryPath === undefined) throw new Error('child entry is missing');
+        await runNodeEntry({ vfs, entryPath, cwd: init.cwd });
+      }
       await awaitDrain({ capMs: 600_000 });
       exitNodeProcessNaturally(proc);
     })().catch((error: unknown) => {

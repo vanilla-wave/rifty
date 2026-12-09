@@ -3,7 +3,7 @@ import hostProcess from 'node:process';
 import { parentPort, workerData } from 'node:worker_threads';
 import { dispatchToPort, listPorts, onRegistryChange, serveCrossRealmPreview } from '@riftydev/net';
 import { registerNetBuiltins } from '@riftydev/net/register-builtins';
-import { SyncRpcFsSync, awaitDrain } from '@riftydev/runtime-js';
+import { SyncRpcFsSync, awaitDrain, installConsole } from '@riftydev/runtime-js';
 import { readNodeEntryBootstrap } from '@riftydev/runtime-js/builtins/node-entry-url';
 import { postNodeProcessListeningControl } from '@riftydev/runtime-js/builtins/process';
 import { installTimerGlobals } from '@riftydev/runtime-js/builtins/timers';
@@ -168,7 +168,8 @@ function createSyncCall(spec: WorkerSpawnSpec): (method: string, payload: unknow
 }
 
 function reportChildLocalVfsAudit(syncCall: (method: string, payload: unknown) => unknown): void {
-  if (childLocalVfsAuditReported) return;
+  // Only the node-cli-eval mode audits; a child_process eval child has no audit lane.
+  if (childLocalVfsAuditReported || !request.nodeCliEvalVfsAudit) return;
   syncCall(NODE_CLI_EVAL_CHILD_LOCAL_VFS_AUDIT, {
     actor: 'child-local',
     audit: vfs.audit([]),
@@ -298,6 +299,12 @@ async function runConfiguredNodeEntry(spec: WorkerSpawnSpec): Promise<void> {
   }
   const entryPath = spec.argv[1];
   if (entryPath === undefined) throw new Error('worker-env parity child has no argv[1]');
+  // As node-entry-bootstrap.ts does: a program's console.log is its stdout.
+  const proc = globalThis.process;
+  installConsole({
+    stdout: (chunk) => proc.stdout.write(chunk),
+    stderr: (chunk) => proc.stderr.write(chunk),
+  });
   const runEntry = () =>
     runNodeEntry({
       vfs,
@@ -311,7 +318,6 @@ async function runConfiguredNodeEntry(spec: WorkerSpawnSpec): Promise<void> {
   }
 
   registerNetBuiltins();
-  const proc = globalThis.process;
   // ADR-0446 §6: natural exit never calls a user-reassigned `process.exit`.
   const nodeExit = proc.exit;
   await runNodeProgramLifecycle({
