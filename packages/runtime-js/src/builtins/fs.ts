@@ -17,7 +17,7 @@ import { type AnyCallback, cbOf, deliver } from './fs-callback.ts';
 import { copyFileSync } from './fs-copy-file.ts';
 import { type CpOptions, copyPaths, cpSync } from './fs-cp.ts';
 import { Dir } from './fs-dir.ts';
-import { mkdirSync, renameSync, rmSync, rmdirSync, unlinkSync } from './fs-entry-ops.ts';
+import { mkdirSync, renameSync, rmLater, rmSync, rmdirSync, unlinkSync } from './fs-entry-ops.ts';
 import { fsError, withSyscall } from './fs-errors.ts';
 import {
   fdatasync,
@@ -568,7 +568,7 @@ const op = {
   },
   readdir: (r: ReturnType<typeof at.readdir>) => () => readdirSync(r.path, r),
   mkdir: (r: ReturnType<typeof at.mkdir>) => () => mkdirSync(r.path, r, true),
-  rm: (r: ReturnType<typeof at.rm>) => () => rmSync(r.path, r),
+  rm: (r: ReturnType<typeof at.rm>) => () => rmLater(r.path, r),
   rmdir: (r: ReturnType<typeof at.rmdir>) => () => rmdirSync(r.path, r),
   stat: (r: ReturnType<typeof at.stat>) => () => {
     const stats = r.lstat ? lstatImpl(r.path, r) : statImpl(r.path, r);

@@ -145,14 +145,79 @@ export function rmSync(p: string, opts?: RmOptions): void {
   // Node's `validateRmOptionsSync`: `lstatSync` (a trailing slash follows), missing tolerated with
   // `force`, a directory refused without `recursive` — skipped for `force` with `recursive`.
   if (!force || !recursive) {
-    if (lstatImpl(p, { throwIfNoEntry: !force })?.isDirectory() && !recursive)
-      throw Object.assign(
-        new Error(`Path is a directory: rm returned EISDIR (is a directory) ${ps}`),
-        { name: 'SystemError', code: 'ERR_FS_EISDIR', errno: 21, syscall: 'rm', path: ps },
-      );
+    if (lstatImpl(p, { throwIfNoEntry: !force })?.isDirectory() && !recursive) throw isDir(ps);
   }
   const code = removed(resolvePath(p), slashed(p), recursive);
   if (code !== null) throw rmError(code, ps);
+}
+
+const isDir = (ps: string): Error =>
+  Object.assign(new Error(`Path is a directory: rm returned EISDIR (is a directory) ${ps}`), {
+    name: 'SystemError',
+    code: 'ERR_FS_EISDIR',
+    errno: 21,
+    syscall: 'rm',
+    path: ps,
+  });
+
+const codeOfNode = (error: unknown): unknown => (error as { code?: unknown } | null)?.code;
+
+/**
+ * `rm`/`promises.rm`: Node's `validateRmOptions` (`lstat` always, `force` tolerating only a
+ * missing name), then its JS `rimraf` (lib/internal/fs/rimraf.js) — each step a call of its own.
+ */
+export function rmLater(p: string, opts?: RmOptions): void {
+  rmOptionsOf(opts);
+  const ps = pathToString(p);
+  let dir = false;
+  try {
+    dir = lstatImpl(p, {})?.isDirectory() === true;
+  } catch (error) {
+    if (!(opts?.force === true && codeOfNode(error) === 'ENOENT')) throw error;
+  }
+  if (dir && opts?.recursive !== true) throw isDir(ps);
+  rimraf(ps);
+}
+
+function rimraf(path: string): void {
+  try {
+    let dir = false;
+    try {
+      dir = lstatImpl(path, {})?.isDirectory() === true;
+    } catch (error) {
+      if (codeOfNode(error) === 'ENOENT') return;
+    }
+    if (dir) {
+      rimrafDir(path, null);
+      return;
+    }
+    try {
+      unlinkSync(path);
+    } catch (error) {
+      const code = codeOfNode(error);
+      if (code !== 'EISDIR' && code !== 'EPERM') throw error;
+      rimrafDir(path, error);
+    }
+  } catch (error) {
+    if (codeOfNode(error) !== 'ENOENT') throw error;
+  }
+}
+
+/** `_rmdir`: not empty → its children first; `ENOTDIR` → the error that led here, if any. */
+function rimrafDir(path: string, original: unknown): void {
+  try {
+    rmdirSync(path);
+  } catch (error) {
+    const code = codeOfNode(error);
+    if (code === 'ENOTDIR') {
+      if (original !== null) throw original;
+      return;
+    }
+    if (code !== 'ENOTEMPTY' && code !== 'EEXIST' && code !== 'EPERM') throw error;
+    const names = withSyscall('scandir', path, () => syncMirror().readdirSync(resolvePath(path)));
+    for (const { name } of names) rimraf(`${path}/${name}`);
+    rmdirSync(path);
+  }
 }
 
 type Code = VfsErrorCode;
