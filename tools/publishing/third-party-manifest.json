@@ -35,6 +35,15 @@
       "changes": "lib/url.js, lib/querystring.js, lib/internal/{querystring,constants}.js and the internal/url protocol sets bundled and minified by esbuild, tools/publishing/generate-url-legacy.mjs",
       "sourcesKey": "node"
     },
+    "packages/runtime-js/src/builtins/path-node/generated": {
+      "files": ["path.js", "node.LICENSE"],
+      "name": "node",
+      "version": "v24.16.0",
+      "license": "MIT",
+      "licenseFiles": ["packages/runtime-js/src/builtins/path-node/generated/node.LICENSE"],
+      "changes": "lib/path.js and lib/internal/constants.js bundled and minified by esbuild over rifty validator bindings, tools/publishing/generate-node-path.mjs",
+      "sourcesKey": "node"
+    },
     "packages/io/src/events/generated": {
       "files": ["node-events.js", "node.LICENSE"],
       "name": "node",
@@ -133,6 +142,8 @@
     }
   },
   "firstParty": [
+    "packages/runtime-js/src/builtins/path-node/generated/path.d.ts",
+    "packages/runtime-js/src/builtins/path-node/generated/sources.json",
     "packages/io/src/streams/node/generated/node-streams.d.ts",
     "packages/io/src/streams/node/generated/sources.json",
     "packages/isolate-guest/src/guest/exodus-bytes/generated/sources.json",
