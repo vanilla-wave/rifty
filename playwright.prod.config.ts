@@ -7,7 +7,7 @@ import {
 
 // `/npm-registry` for this lane (ADR-0586): lock — presets open on committed locks
 // (`openPresetForLane`); any other registry request is red.
-registryLaneEnv('lock');
+registryLaneEnv('lock', { tier: 'coi' });
 
 /**
  * PRODUCTION-build acceptance config. The default `playwright.config.ts` runs every
@@ -30,20 +30,14 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 1 : 0,
+  retries: 0, // as playwright.config.ts
   // Fail-fast on CI: the prod suite is serial against a fresh build —
   // stop after 2 failures rather than re-booting the heavy preview artifact.
   maxFailures: process.env.CI ? 2 : undefined,
-  reporter: process.env.CI
-    ? [
-        ['github'],
-        ['json', { outputFile: 'playwright-report/prod-results.json' }],
-        [REGISTRY_REPORTER],
-      ]
-    : [['list'], [REGISTRY_REPORTER]],
+  reporter: process.env.CI ? [['github'], [REGISTRY_REPORTER]] : [['list'], [REGISTRY_REPORTER]],
   use: {
     baseURL: `http://localhost:${port}`,
-    trace: 'on-first-retry',
+    trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
   webServer: {

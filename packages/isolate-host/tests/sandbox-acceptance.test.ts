@@ -559,13 +559,11 @@ describe('declared: work queued at exit (compat ⚠️)', () => {
   // Thread #416: work already queued when `process.exit()` runs still runs here
   // (backlog runtime-js/node-eval-work-queued-at-exit-runs); in a sandbox it can write
   // a file Node never writes, and that file is kept.
+  // A timer queued beside the exiting one runs nothing, as Node: row below.
   const QUEUED: Record<string, string> = {
     'a microtask queued beside the exiting one': `const fs = require('fs');
 Promise.resolve().then(() => process.exit(0));
 Promise.resolve().then(() => fs.writeFileSync('late', '1'));`,
-    'a timer queued beside the exiting one': `const fs = require('fs');
-setTimeout(() => process.exit(0), 0);
-setTimeout(() => fs.writeFileSync('late', '1'), 0);`,
   };
   for (const [label, code] of Object.entries(QUEUED)) {
     carrier(`${label} still writes its file (Node: never)`, async () => {
@@ -581,6 +579,24 @@ setTimeout(() => fs.writeFileSync('late', '1'), 0);`,
       }
     });
   }
+});
+
+describe('a timer due beside an exit() never runs', () => {
+  carrier('a timer queued beside the exiting one writes nothing, as Node', async () => {
+    const code = `const fs = require('fs');
+setTimeout(() => process.exit(0), 0);
+setTimeout(() => fs.writeFileSync('late', '1'), 0);`;
+    const o = (await nodeSequence([{ files: { 'q.js': code }, run: ['q.js'] }]))[0];
+    expect(Object.keys(o?.files ?? {})).toEqual([`${W}/q.js`]);
+    const sb = await createSandbox();
+    try {
+      await sb.writeFile('q.js', code);
+      expect(await sb.exec('q.js')).toEqual({ stdout: '', stderr: '', exitCode: 0 });
+      expect((await sb.list()).map((e) => e.name)).toEqual(['q.js']);
+    } finally {
+      await sb.destroy();
+    }
+  });
 });
 
 describe('declared: an exit-listener microtask after an explicit exit() (compat ⚠️)', () => {

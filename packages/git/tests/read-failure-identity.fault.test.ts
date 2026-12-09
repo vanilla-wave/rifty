@@ -727,7 +727,8 @@ it('[fault: observable-order][fault: provenance-lie] an abandoned parallel read 
   });
 
   const diffRejection = await rejectedValue(g.diff({ kind: 'refs', oldRef: c1, newRef: c2 }));
-  expect.soft([failureA, failureB]).toContain(diffRejection);
+  // B is gated until status runs, so the diff's window holds A alone.
+  expect.soft(diffRejection).toBe(failureA);
   inStatus = true;
   const statusAfter = await settlement(g.status());
   expect(statusAfter.rejected).toBe(false);

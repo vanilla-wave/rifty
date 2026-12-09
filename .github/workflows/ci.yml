@@ -31,7 +31,9 @@ jobs:
   # Stages: change-scope + lint-and-typecheck (static) → heavy lanes (node; browser off `pull_request`). A static
   # stage that is not green withholds every heavy lane (skipped, no runner) and
   # `CI gate` reads red (ADR-0323 correction 2026-12-06). Waiting, not
-  # cancelling: a cancel would end the gate `cancelled`, not red.
+  # cancelling: a cancel would end the gate `cancelled`, not red. A merge_group
+  # candidate passed the static stage on its PR: there it runs beside the lanes
+  # (`static-queue`), which do not wait (correction 2026-12-07).
   # `build` runs beside the static stage; only e2e-deploy, which serves its
   # playground-dist, waits on it. A non-green build reds `CI gate` and withholds
   # e2e-deploy; the other heavy lanes never read its output (correction 2026-12-06b).
@@ -65,12 +67,22 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: node tools/checks/ci-change-scope.mjs "$EVENT_NAME" "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
 
+  # The static stage. PR and push runs: the lanes wait for it (`needs`, ADR-0323 correction
+  # 2026-12-06). A merge_group candidate already passed it on its PR: `static-queue` runs the
+  # same steps (the `static-steps` anchor, one definition) beside the lanes, and this job skips;
+  # `CI gate` requires the one its event runs (correction 2026-12-07).
   lint-and-typecheck:
+    if: github.event_name != 'merge_group'
     runs-on: ubuntu-24.04
-    steps:
+    steps: &static-steps
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0 # check:test-oracles compares against the origin/main merge-base
+          # Git readers here: check:test-oracles (merge-base, ls-tree, diff --name-only; `git show`
+          # of base pins/modules — a blob HEAD lacks is fetched on demand), check:compat-drift
+          # (worktree vs index), internal-hosts/lockfile-registry (ls-files). Commits + trees
+          # suffice: blob:none, as the run lane.
+          fetch-depth: 0
+          filter: blob:none
       - uses: pnpm/action-setup@v4 # version from package.json `packageManager`
       - uses: actions/setup-node@v4
         with:
@@ -81,6 +93,11 @@ jobs:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1' # launches no browser
       # One lane list for this job, `build` and the local gate: STAGES in tools/checks/pr-check.mjs.
       - run: pnpm pr:check --stage static
+
+  static-queue:
+    if: github.event_name == 'merge_group'
+    runs-on: ubuntu-24.04
+    steps: *static-steps
 
   build:
     runs-on: ubuntu-24.04
@@ -115,16 +132,17 @@ jobs:
     needs: [change-scope, lint-and-typecheck]
     # bare needs.* implies success() and would skip the heavy suite when
     # change-scope dies; fail open to the full gate instead (ADR-0323 §2).
-    # Static stage not green → withheld (ADR-0323 correction 2026-12-06).
+    # Static stage not green → withheld (ADR-0323 correction 2026-12-06); merge_group: its
+    # static stage runs beside the lanes, `skipped` here is a go (correction 2026-12-07).
     # Node lane: every PR run (draft or ready) and the queue's candidate; a push the queue
     # proved (`proof`) skips it (ADR-0588).
-    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && needs.change-scope.outputs.proof == '' }}
+    if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || github.event_name == 'merge_group' && needs.lint-and-typecheck.result == 'skipped') && needs.change-scope.outputs.code != 'false' && needs.change-scope.outputs.proof == '' }}
     runs-on: ubuntu-24.04
     # run / isolate-host / parity as parallel matrix jobs: wall-clock = max(suite), not sum.
     # isolate-host (ADR-0557: real child processes + isolated-vm) carries ~31 of the run's
     # ~66 file-minutes (CI 2026-12-04..06) and isolate-* branches 38.6% of runner-hours:
     # its own job takes it off the `run` critical path (27–30 min → about half each).
-    # `run` excludes exactly the isolate-host project's roots (vitest.workspace.ts); a new
+    # `run` excludes exactly the isolate-host project's roots (vitest.config.ts `projects`); a new
     # project lands in `run` by default. `run` (test step 19–20 min after the isolate-host
     # split) and isolate-host are each sharded across 2 machines by recorded file durations (LPT,
     # tools/ci/run-vitest-shard.mjs); `CI gate` checks each lane's shards ran its full file list
@@ -163,7 +181,7 @@ jobs:
       # (pnpm_config_verify_deps_before_run; tests/integration/pr-check.test.ts).
       - if: matrix.suite == 'run'
         run: pnpm exec node tools/ci/run-vitest-shard.mjs node-run ${{ matrix.shard }}/${{ matrix.shardTotal }} --exclude 'packages/isolate-host/**' --exclude 'packages/isolate-guest/**' --exclude 'tests/integration/pr-check.test.ts'
-      # host-load project (vitest.workspace.ts): alone, after the pool, once per run, on shard 1;
+      # host-load project (vitest.config.ts `projects`): alone, after the pool, once per run, on shard 1;
       # as its own lane (`CI gate` checks its ids). 35–47 s in CI (16 jobs, 2026-12-07).
       # Shard 1: the shorter when #631 placed it (median 468 vs 513 s); the plan omits these ≈ 40 s.
       - if: ${{ !cancelled() && matrix.suite == 'run' && matrix.shard == 1 }}
@@ -186,10 +204,11 @@ jobs:
     needs: [change-scope, lint-and-typecheck]
     # bare needs.* implies success() and would skip the heavy suite when
     # change-scope dies; fail open to the full gate instead (ADR-0323 §2).
-    # Static stage not green → withheld (ADR-0323 correction 2026-12-06).
+    # Static stage not green → withheld (ADR-0323 correction 2026-12-06); merge_group: its
+    # static stage runs beside the lanes, `skipped` here is a go (correction 2026-12-07).
     # Browser lane: never on a PR — the merge queue's candidate runs it; a push the queue
     # proved skips it (ADR-0588).
-    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}
+    if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || github.event_name == 'merge_group' && needs.lint-and-typecheck.result == 'skipped') && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}
     runs-on: ubuntu-24.04
     # Lanes as PARALLEL matrix jobs (separate runners): e2e wall-clock = max(job), not sum,
     # and heavy↔light never contend. heavy/light are sharded across machines, --workers=1
@@ -199,8 +218,7 @@ jobs:
     # --test-list; `CI gate` checks the shards executed the full --list, each test once.
     # Sizes from CI 2026-12-04..06: light 21.4 test-min → 4 shards ≈ 5.8 min max (8 shards
     # spent ~40% of their time on ~1.2 min setup each); heavy 15.0 → 2 ≈ 7.6. packed =
-    # the packed Workbench consumer (~9.5 min, was inside light shard 1) + the packed
-    # client budgets (~2.4, was in no-coi). The deploy lane is e2e-deploy: it waits on `build`.
+    # the packed Workbench consumer + the packed client budgets, one build + pack for both. The deploy lane is e2e-deploy: it waits on `build`.
     strategy:
       fail-fast: false
       matrix:
@@ -257,25 +275,20 @@ jobs:
       # → all pass; the heavy lane already proves single-boot-at-a-time is reliable.
       # Local runs keep parallel (beefy machines don't oversubscribe). Re-enabling
       # light parallelism for speed needs the owner to survive concurrent boots.
-      - id: e2e
-        if: matrix.lane == 'heavy' || matrix.lane == 'light'
+      - if: matrix.lane == 'heavy' || matrix.lane == 'light'
         run: node tools/ci/run-shard.mjs e2e-${{ matrix.lane }} ${{ matrix.shard }}/${{ matrix.shardTotal }} pnpm test:e2e:${{ matrix.lane }} --workers=1
-      - name: Packed Workbench consumer
+      # Both packed proofs from one build + pack (`--with-budgets`): toolchain surface + client
+      # bundle budgets, then the Workbench consumer journey. Each installs its own fixture from
+      # its own closure's registry (the bytes it measured alone) and keeps its own verdict: one
+      # throwing still runs the other; a hang in either trips the one step bound, ≥2× the step on
+      # EPYC 7763 (~820 s).
+      - name: Packed consumer + client bundle budgets
         if: matrix.lane == 'packed'
-        run: pnpm test:packed-consumer
-      - name: Packed client bundle budgets
-        if: ${{ !cancelled() && matrix.lane == 'packed' }}
-        run: pnpm test:client-bundles
-      # Counting week before e2e retries go to 0 (retries unchanged here):
-      # heavy/light (retries 2) and prod (retries 1, e2e-deploy) write a JSON report;
-      # hosted runs retries 0.
-      - name: Count tests that passed only on retry
-        if: ${{ !cancelled() && (steps.e2e.outcome == 'success' || steps.e2e.outcome == 'failure') }}
-        run: >-
-          node tools/checks/e2e-retry-summary.mjs playwright-report/coi-results.json
-          "e2e ${{ matrix.lane }} ${{ matrix.shard }}/${{ matrix.shardTotal }}"
-          >> "$GITHUB_STEP_SUMMARY"
-      - if: ${{ !cancelled() }} # every finished run: the report carries the retry count
+        timeout-minutes: 28
+        env:
+          COREPACK_ENABLE_NETWORK: '0'
+        run: node tests/integration/workbench-packed-consumer.mjs --with-budgets
+      - if: ${{ !cancelled() }} # every finished run: a red's traces and screenshots
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report-${{ matrix.lane }}${{ matrix.shardTotal && format('-{0}', matrix.shard) || '' }}
@@ -297,7 +310,7 @@ jobs:
     # As e2e-chromium, and it serves this run's playground-dist: a non-green build withholds it
     # (`CI gate` reds the build by name). prod + hosted + landing + cold-start smoke (~6 min
     # together; one setup instead of two). The only heavy lane that waits on `build`.
-    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.build.result == 'success' && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}
+    if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || github.event_name == 'merge_group' && needs.lint-and-typecheck.result == 'skipped') && needs.build.result == 'success' && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}
     runs-on: ubuntu-24.04
     steps:
       # VM class (EPYC 9V45/9V74/7763, Xeon 8573C/8370C/6973P; 7763 slowest): budgets trace to it
@@ -329,13 +342,9 @@ jobs:
         with:
           name: playground-dist
           path: apps/playground/dist
-      - id: prod
-        run: node tools/ci/run-shard.mjs e2e-prod 1/1 pnpm test:e2e:prod --output test-results/prod
+      - run: node tools/ci/run-shard.mjs e2e-prod 1/1 pnpm test:e2e:prod --output test-results/prod
         env:
           RIFTY_PLAYGROUND_PREBUILT: '1'
-      - name: Count tests that passed only on retry
-        if: ${{ !cancelled() && (steps.prod.outcome == 'success' || steps.prod.outcome == 'failure') }}
-        run: node tools/checks/e2e-retry-summary.mjs playwright-report/prod-results.json "e2e prod" >> "$GITHUB_STEP_SUMMARY"
       # Every Playwright lane here runs even when another failed: each reports its test ids. Own
       # --output each: a playwright run clears its outputDir, which would wipe a red lane's traces.
       - name: Hosted HTTPS journey
@@ -381,7 +390,7 @@ jobs:
             }
             console.log(`bench artifact OK: cold median ${cold.median}ms, install=${install.status}, presetBoot[${pb[0].presetId}]=${pb[0].status}${pb[0].median ? ` ${pb[0].median}ms` : ""}`);
           '
-      - if: ${{ !cancelled() }} # every finished run: the report carries the retry count
+      - if: ${{ !cancelled() }} # every finished run: a red's traces and screenshots
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report-deploy
@@ -402,10 +411,11 @@ jobs:
     needs: [change-scope, lint-and-typecheck]
     # bare needs.* implies success() and would skip the heavy suite when
     # change-scope dies; fail open to the full gate instead (ADR-0323 §2).
-    # Static stage not green → withheld (ADR-0323 correction 2026-12-06).
+    # Static stage not green → withheld (ADR-0323 correction 2026-12-06); merge_group: its
+    # static stage runs beside the lanes, `skipped` here is a go (correction 2026-12-07).
     # Browser lane: never on a PR — the merge queue's candidate runs it; a push the queue
     # proved skips it (ADR-0588).
-    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}
+    if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || github.event_name == 'merge_group' && needs.lint-and-typecheck.result == 'skipped') && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}
     # Browser-unit lane (ADR-0196): worker-side playground modules behaviorally
     # tested against the REAL owner worker under COI — thin harness page, no App
     # boot. Own job (not an e2e matrix lane): different tier, different config.
@@ -462,7 +472,7 @@ jobs:
 
   no-coi-chromium:
     needs: [change-scope, lint-and-typecheck]
-    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}
+    if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || github.event_name == 'merge_group' && needs.lint-and-typecheck.result == 'skipped') && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}
     runs-on: ubuntu-24.04
     # Sharded as browser-unit-chromium: 19.8 test-min (streams-scenario 7.1) → 2 × ≈ 9.9.
     strategy:
@@ -520,6 +530,7 @@ jobs:
     needs:
       - change-scope
       - lint-and-typecheck
+      - static-queue
       - build
       - unit-and-conformance
       - e2e-chromium
@@ -530,7 +541,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # Every shard's executed ids (tools/ci/run-shard.mjs, run-vitest-shard.mjs); none on a withheld run.
-      - uses: actions/download-artifact@v4
+      # Bound: the step takes 1–2 s (9 of 10 candidates, 2026-12-07); once the action hung 175 s
+      # after «Download artifact has finished successfully» (job 146723191374). A trip here is
+      # the artifact service, not the PR: the gate step below does not run, `CI gate` is red.
+      - name: Download executed test ids
+        uses: actions/download-artifact@v4
+        timeout-minutes: 5
         with:
           pattern: test-ids-*
           path: test-ids
@@ -539,6 +555,7 @@ jobs:
           CODE: ${{ needs.change-scope.outputs.code }}
           CHANGE_SCOPE_RESULT: ${{ needs.change-scope.result }}
           LINT_RESULT: ${{ needs.lint-and-typecheck.result }}
+          STATIC_QUEUE_RESULT: ${{ needs.static-queue.result }}
           BUILD_RESULT: ${{ needs.build.result }}
           UNIT_RESULT: ${{ needs.unit-and-conformance.result }}
           E2E_RESULT: ${{ needs.e2e-chromium.result }}

@@ -29,6 +29,11 @@ child                                              node v24.16.0                
 
 PR #486 round 7 (isolate host, exit differential `thrown:exitExplicit/*:listeners`): a throw in an `'exit'` listener of `process.exit(0)`
 with an `'uncaughtException'` listener runs it twice in Node (`UE` `UE`, status 0), once here and on `main`.
+2026-12-07 (#635): twice here too — `exit()` whose `'exit'` emit throws, with no terminal, no fatal begun and no
+exit-shaped value, leaves `exiting` as before, so the natural exit emits `'exit'` again (Node never reaches
+`reallyExit`). Exit differential: 29 `thrown:exitExplicit/*:listeners` cells now Node's, pins dropped; `trapped [file]`
+re-pinned (`UE` twice, its trap read once more than Node); `forged*` as before. Parity `timers/fatal-queued-timer`
+`exit-listener-throws`.
 
 Isolate host (ADR-0557) @ 1d3fc3c43, `node -e` v24.16.0:
 `process.on('exit', () => { process.exitCode = 0 }); throw new Error('x')` →
@@ -48,6 +53,12 @@ and `main` 4; review round 5, not re-measured here).
 Compat ⚠️ `docs/public/compat/process.md` "Throw from an `'exit'` listener"
 and "Fatal throw with an `'exit'` listener that sets `exitCode`" (a
 rejection already honours it).
+
+2026-12-07, seen again in the #635 review (parity runner, one process, in-process kernel `node -e` vs live Node v24.16.0, merge-base `1f4e313a7`): `process.on('exit', () => { throw new Error('x') });
+process.exit(2)` → Node: the report, exit 2; rifty: exit 1 (the isolate exits with the `exit()`'s
+code, corpus `exit-listener-throw-after-exit`). Compat process.md "Throw from an `'exit'` listener" now says so.
+Re-measured at #637's merge of #635 (ee06b95b6), same probe: unchanged (#635 lets an `exit()` live on only
+when an `'uncaughtException'` listener takes the throw; this probe has none).
 
 ## Next
 

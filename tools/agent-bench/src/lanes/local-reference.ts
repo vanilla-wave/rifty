@@ -25,8 +25,10 @@ import type { Input, Observation, Prepared } from './types.ts';
  * would serve the lane's and the agent's installs and write its host into recorded locks. npm
  * reads `npm_config_*` in any case and the last spelling in env order wins: every spelling of the
  * registry key goes, then the one pin. Scoped `@scope:registry` stays the user's (declared).
+ * Inside a gate lock lane (ADR-0586) the lane's registry stays: a live pin would bypass its guard.
  */
 export function nativeLaneEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  if (env.RIFTY_REGISTRY === 'lock') return { ...env, NODE_PATH: undefined };
   const kept = Object.entries(env).filter(([key]) => !/^npm_config_registry$/iu.test(key));
   return {
     ...Object.fromEntries(kept),

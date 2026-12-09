@@ -529,6 +529,8 @@ export function installWorkerEntry(
 ): void {
   if (installedTargets.has(target)) return;
   installedTargets.add(target);
+  // Bound before guest code: a guest's replaced `postMessage` never sees the attested exit.
+  const postToParent = target.postMessage.bind(target);
 
   const onMessage = async (ev: MessageEvent): Promise<void> => {
     const msg = ev.data as WorkerInitMessage | undefined;
@@ -577,7 +579,7 @@ export function installWorkerEntry(
     // before the realm dies.)
     finalizeWorkerEntry(
       {
-        postMessage: (message) => target.postMessage(message),
+        postMessage: postToParent,
         close: closeAfterExit,
       },
       spec,

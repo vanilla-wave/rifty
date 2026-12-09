@@ -157,8 +157,17 @@ describe('CI change scope', () => {
     // The job runs the pr:check stages: its lanes are STAGES (pr-check.test.ts pins the steps).
     expect(lint).toContain('pnpm pr:check --stage static');
     expect(lint).not.toContain('pnpm pr:check --stage build');
-    // Unconditional jobs: a docs-only PR (PR #443's lock leak) still runs the lockfile guard.
-    expect(lint).not.toMatch(/^ {4}if:/mu);
+    // One of the pair runs the static stage on every event, docs-only too (PR #443's lock leak
+    // still meets the lockfile guard): the PR/push job, or on a merge_group candidate its sibling
+    // with the same steps by anchor (ADR-0323 correction 2026-12-07).
+    expect(lint).toContain("    if: github.event_name != 'merge_group'\n");
+    expect(lint).toContain('    steps: &static-steps\n');
+    const queueStatic = jobBlock(workflow, 'static-queue');
+    expect(queueStatic.trimEnd().split('\n')).toEqual([
+      "    if: github.event_name == 'merge_group'",
+      '    runs-on: ubuntu-24.04',
+      '    steps: *static-steps',
+    ]);
     const build = jobBlock(workflow, 'build');
     expect(build).toContain('pnpm pr:check --stage build');
     expect(build).not.toMatch(/^ {4}(if|needs):/mu); // beside the static stage, every event
@@ -200,8 +209,10 @@ describe('CI change scope', () => {
     // non-green static stage withholds them (correction 2026-12-06): the gate reads red.
     // Lanes by event (ADR-0588): node on every PR run and candidate; browser never on a PR;
     // both skip on a push the queue proved.
-    const common =
-      "if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false'";
+    // merge_group: the static stage runs beside them, the skipped PR job is a go (2026-12-07).
+    const waited =
+      "(needs.lint-and-typecheck.result == 'success' || github.event_name == 'merge_group' && needs.lint-and-typecheck.result == 'skipped')";
+    const common = `if: \${{ !cancelled() && ${waited} && needs.change-scope.outputs.code != 'false'`;
     const browser =
       "github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}";
     expect(jobBlock(workflow, 'unit-and-conformance')).toContain(
@@ -229,7 +240,7 @@ describe('CI change scope', () => {
     const deploy = jobBlock(workflow, 'e2e-deploy');
     expect(deploy).toContain('needs: [change-scope, lint-and-typecheck, build]');
     expect(deploy).toContain(
-      `if: \${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.build.result == 'success' && needs.change-scope.outputs.code != 'false' && ${browser}`,
+      `if: \${{ !cancelled() && ${waited} && needs.build.result == 'success' && needs.change-scope.outputs.code != 'false' && ${browser}`,
     );
     expect(jobBlock(workflow, 'build')).toContain(
       "- if: ${{ github.event_name != 'pull_request' }}\n        uses: actions/upload-artifact@v4",
@@ -245,12 +256,13 @@ describe('CI change scope', () => {
     expect(gate).toContain('node tools/checks/ci-gate.mjs');
     expect(gate).toContain('EVENT: ${{ github.event_name }}');
     expect(gate).toContain('PROOF: ${{ needs.change-scope.outputs.proof }}');
-    for (const light of ['change-scope', 'lint-and-typecheck', 'build']) {
+    for (const light of ['change-scope', 'build']) {
       expect(jobBlock(workflow, light), light).not.toMatch(/^ {4}if:/mu);
     }
     for (const dependency of [
       'change-scope',
       'lint-and-typecheck',
+      'static-queue',
       'build',
       'unit-and-conformance',
       'e2e-chromium',
@@ -262,9 +274,9 @@ describe('CI change scope', () => {
     }
     // a push's queue proof reads exactly the gate's dependencies (a lane added to one is in both)
     const needs = [...gate.matchAll(/^ {6}- ([a-z0-9-]+)$/gmu)].map((m) => m[1]);
-    expect([...QUEUE_PROOF_JOBS.light, ...QUEUE_PROOF_JOBS.heavy].sort()).toEqual(
-      [...needs.filter((n) => n !== 'change-scope'), 'CI gate'].sort(),
-    );
+    expect(
+      [...QUEUE_PROOF_JOBS.light, ...QUEUE_PROOF_JOBS.skipped, ...QUEUE_PROOF_JOBS.heavy].sort(),
+    ).toEqual([...needs.filter((n) => n !== 'change-scope'), 'CI gate'].sort());
   });
 });
 
@@ -321,7 +333,8 @@ describe('CI change scope: merge queue (ADR-0588)', () => {
   type Job = { name: string; conclusion: string | null };
   const green: Job[] = [
     { name: 'Change scope', conclusion: 'success' },
-    { name: 'lint-and-typecheck', conclusion: 'success' },
+    { name: 'lint-and-typecheck', conclusion: 'skipped' },
+    { name: 'static-queue', conclusion: 'success' },
     { name: 'build', conclusion: 'success' },
     { name: 'unit-and-conformance (run, 1, 2)', conclusion: 'success' },
     { name: 'unit-and-conformance (parity)', conclusion: 'success' },
@@ -355,10 +368,12 @@ describe('CI change scope: merge queue (ADR-0588)', () => {
     ])
       expect((await prove([other], green)).run, JSON.stringify(other)).toBeNull();
     expect((await prove([], green)).why).toEqual([`no merge_group run of ${PATH} at ${SHA}`]);
-    // every proof job: failed, cancelled, skipped, missing → no proof; one matrix child is enough
+    // every proof job: failed, cancelled, skipped, missing → no proof; one matrix child is enough;
+    // the PR-run static job on a candidate: any conclusion but skipped → no proof
     for (const [i, j] of green.entries()) {
       if (j.name === 'Change scope') continue;
-      for (const conclusion of ['failure', 'cancelled', 'skipped', null]) {
+      const off = (QUEUE_PROOF_JOBS.skipped as string[]).includes(j.name) ? 'success' : 'skipped';
+      for (const conclusion of ['failure', 'cancelled', off, null]) {
         const jobs = green.map((x, k) => (k === i ? { ...x, conclusion } : x));
         expect((await prove([run], jobs)).run, `${j.name} ${conclusion}`).toBeNull();
       }

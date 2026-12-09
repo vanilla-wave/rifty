@@ -44,16 +44,36 @@ describe('lock-capable Playwright lanes', () => {
 
   // Gate lanes install from committed locks (#654: the e2e lane was `live`, a spec resolved fresh).
   // The config's mode shows only when no env names one (`??=`); this worker's is the vitest lane's `live`.
-  it.each(configs)('%s: a gate lane installs from committed locks (`lock`)', async (file) => {
-    const saved = process.env.RIFTY_REGISTRY;
-    Reflect.deleteProperty(process.env, 'RIFTY_REGISTRY');
-    vi.resetModules();
-    try {
-      await import(join(REPO_ROOT, file));
-      expect(process.env.RIFTY_REGISTRY).toBe('lock');
-    } finally {
-      if (saved === undefined) Reflect.deleteProperty(process.env, 'RIFTY_REGISTRY');
-      else process.env.RIFTY_REGISTRY = saved;
-    }
-  });
+  // The runtime tier its guests run in, declared in the config: the tier its rifty locks are written in.
+  const TIER: Record<string, string> = {
+    'playwright.browser-unit.config.ts': 'coi',
+    'playwright.config.ts': 'coi',
+    'playwright.hosted.config.ts': 'coi',
+    'playwright.no-coi.config.ts': 'no-coi',
+    'playwright.prod.config.ts': 'coi',
+  };
+  it.each(configs)(
+    '%s: a gate lane installs from committed locks (`lock`) of its tier',
+    async (file) => {
+      const saved = { mode: process.env.RIFTY_REGISTRY, tier: process.env.RIFTY_LANE_TIER };
+      Reflect.deleteProperty(process.env, 'RIFTY_REGISTRY');
+      Reflect.deleteProperty(process.env, 'RIFTY_LANE_TIER');
+      vi.resetModules();
+      try {
+        await import(join(REPO_ROOT, file));
+        expect([process.env.RIFTY_REGISTRY, process.env.RIFTY_LANE_TIER]).toEqual([
+          'lock',
+          TIER[file],
+        ]);
+      } finally {
+        for (const [key, value] of [
+          ['RIFTY_REGISTRY', saved.mode],
+          ['RIFTY_LANE_TIER', saved.tier],
+        ] as const) {
+          if (value === undefined) Reflect.deleteProperty(process.env, key);
+          else process.env[key] = value;
+        }
+      }
+    },
+  );
 });

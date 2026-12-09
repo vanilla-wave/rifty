@@ -1,0 +1,16 @@
+:root {
+  color: lab(29.2345% 39.3825 20.0664);
+  background: linear-gradient(to right, oklch(70% 0.1 200), #ff000080);
+}
+#app {
+  inset: 0;
+  user-select: none;
+  &:is(:hover, :focus-visible) {
+    color: color-mix(in srgb, red 40%, blue);
+  }
+}
+@media (width >= 600px) {
+  #app {
+    margin-inline: auto;
+  }
+}

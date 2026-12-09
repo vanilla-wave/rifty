@@ -1,0 +1,1 @@
+- `registerTemplate` of a deep template no longer holds the event loop for tens of seconds: 12 000 levels 28–31 s → about 3 s (the decode walked its tree by path, each step re-resolving it from `/`). The rest grows with the pack, whose records hold whole paths (backlog `distribution/isolate-host-template-pack-quadratic-in-depth`); watched daily by `scripts/measure-edges.mjs`.

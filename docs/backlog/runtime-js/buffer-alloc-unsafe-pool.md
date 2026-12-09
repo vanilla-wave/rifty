@@ -43,6 +43,12 @@ alone leaves S1 as is. Round 2 of that review, Node v24.16.0: `concat`, `copyByt
 pool slices too, rifty's are not; `alloc`, callback `readFile` and `fs.promises.readFile` are
 unpooled in Node as well. Acceptance includes `gen/pdf-jpg-pooled.cjs` equal to Node.
 
+Kernel `worker_threads` `transferList` moves for real since 2026-12-08 (PR #673), so a second
+consumer: `w.postMessage(b, [b.buffer])` with `b = Buffer.from('ab')` — Node v24.16.0 refuses
+(`DataCloneError` `Cannot transfer object of unsupported type.`: Node marks the pool slab
+untransferable); rifty, by reading (unrun), detaches `b`'s own unpooled buffer and sends it. A pool must keep
+Node's untransferable mark (`markAsUntransferable` on the slab).
+
 ## Challenge
 
 challenge: 2026-11-26 — finding capture; no premise critic (README §Challenge)

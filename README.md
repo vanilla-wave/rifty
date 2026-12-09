@@ -122,7 +122,7 @@ For active checks before COI Workbench or non-COI toolchain opening, use
 [`checkSandboxSupport`](./docs/public/sandbox-support.md) from `@riftydev/workbench`.
 It probes real browser operations and reports each composition separately.
 
-**Browser support** (ADR-0469): target `es2022`; Chromium supported (gating CI); Firefox verified and WebKit capability-verified, both record-only (manual dispatch, non-gating). Versions, modes, persistence and traffic share: [`docs/public/compat/browsers.md`](./docs/public/compat/browsers.md).
+**Browser support** (ADR-0469): target `es2022`; Chromium supported (gating CI); Firefox verified and WebKit capability-verified, both record-only (manual dispatch, non-gating); Firefox's last lane reading 2026-09-27 (no-COI 109/110), the lane is not run. Versions, modes, persistence and traffic share: [`docs/public/compat/browsers.md`](./docs/public/compat/browsers.md).
 
 ## Develop (monorepo)
 

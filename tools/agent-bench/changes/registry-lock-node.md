@@ -1,0 +1,1 @@
+- Native lane inside a gate lock lane (ADR-0586, `RIFTY_REGISTRY=lock`): keeps the lane's registry (the native guard) instead of pinning the live npmjs one, so a native install there cannot read live metadata unseen.

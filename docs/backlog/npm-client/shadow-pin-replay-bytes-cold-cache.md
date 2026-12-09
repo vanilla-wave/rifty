@@ -80,15 +80,13 @@ exit; no registry: configure one or provide the tarball — the lockless exit ne
 0 packuments, lock unchanged (`reference/npm-11-cold-cache-lock-replay-probe.mjs`).
 Built and carried: ADR-0547 §Decisions/§Consequences 2026-12-07 (amends ADR-0346/0361).
 
-## Remaining (CI-throughput PR 2)
+## Done in CI-throughput PR 2 (2026-12-07)
 
-Not built here: CI lock lanes (ADR-0586) switch the trees with registry shadow
-acquisitions to rifty-written locks; lane start prefetches the substitute tarballs
-those locks record (their `rifty.shadowSubstitutions` acquisitions, not only
-`packages` entries); `tools/registry/metadata-allowlist.json` shrinks to the one
-entry an npm-lock replay test needs (`lightningcss-wasm`, manager 2026-12-07). Done
-2026-12-07 (PR 2a): `real-vite`'s rifty-written preset lock replays, the e2e lane is
-`lock`, the five `@registry-lock-ceiling` tests run on it (ADR-0586 §Presets).
+2a: `real-vite`'s rifty-written preset lock replays, the e2e lane is `lock`, the five
+`@registry-lock-ceiling` tests run on it (ADR-0586 §Presets). 2b: the 13 gate locks naming a
+trigger are rifty-written in their lane's tier; each recorded acquisition is a `packages` entry
+lane start already prefetches (contract row, no new prefetch path); the allowlist keeps 4 reads
+for 2 npm-lock subjects, held to them by the lane reporter (ADR-0586 §Allowlist).
 
 Owner: npm-client (decision), toolchain-build (PR 2).
 

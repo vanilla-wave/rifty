@@ -11,6 +11,8 @@ import { tapWorkerStdout } from './run-stdout.ts';
 import type { ParityCase } from './types.ts';
 
 interface WorkerRequest {
+  /** The kernel Worker bundle (`kernel-worker-bundle.ts`), for a physical Worker case. */
+  readonly kernelWorkerUrl?: string;
   readonly testCase: ParityCase;
   readonly stdinTimeoutMs: number;
   readonly nodeCliEvalVfsProbe?: NodeCliEvalVfsProbe;
@@ -54,6 +56,7 @@ try {
     },
     // Heartbeat: re-arms the parent's case deadline (case-bounds.ts).
     (progress) => port.postMessage(progress),
+    request.kernelWorkerUrl,
   );
   parentPort.postMessage({ ok: true, stdout });
 } catch (error) {

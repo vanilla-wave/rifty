@@ -12,7 +12,8 @@
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { GATE_JOB, gatingLane, isTestLane, parseTestLog } from './lanes.mjs';
+import { GATE_JOB, gatingLane, isTestLane } from './lanes.mjs';
+import { readLogBody } from './log-reader.mjs';
 import { LABEL, cleaner, githubIssues, stateOf } from './sentry-issues.mjs';
 
 export const MAX_AGE_H = 48;
@@ -39,7 +40,7 @@ const RED = new Set(['failure', 'timed_out', 'cancelled']);
  *   run(id: number): Promise<Run>,
  *   headRuns(sha: string, workflow: string): Promise<number[]>,
  *   jobs(runId: number, attempt: number): Promise<Job[]>,
- *   log(jobId: number): Promise<string | null>,
+ *   log(jobId: number): Promise<import('./log-reader.mjs').LogDigest | null>,
  *   rerun(jobId: number): Promise<void>,
  * }} Actions
  * @typedef {import('./sentry-issues.mjs').IssueStore} IssueStore
@@ -89,7 +90,7 @@ export async function check({ pr: n, jobId, workflow, now }, gh, issues) {
       `run ${run.id} has ${reds.length} red jobs (${reds.map((j) => `'${j.name}'`).join(', ')}): one job's re-run cannot turn its gate green`,
     );
   const log = await gh.log(job.id);
-  const ids = log === null ? [] : parseTestLog(log).failed;
+  const ids = log?.failed ?? [];
   if (!ids.length)
     refuse(
       `job ${jobId}: ${log === null ? 'log gone' : 'no failing test id in the log'} — an unclassified red's signature spans the whole lane, no incident proves this one; the manager's route`,
@@ -288,7 +289,8 @@ export function githubActions({ apiUrl, token, repo, fetch = globalThis.fetch })
       const res = await call('GET', `/actions/jobs/${jobId}/logs`);
       if (res.status === 404 || res.status === 410) return null;
       if (!res.ok) throw new Error(`GET logs of job ${jobId}: HTTP ${res.status}`);
-      return res.text();
+      // as source.mjs: a job log can pass the longest string V8 makes
+      return readLogBody(res);
     },
     async rerun(jobId) {
       const res = await call('POST', `/actions/jobs/${jobId}/rerun`);

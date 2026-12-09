@@ -95,17 +95,21 @@ row('fs.read callback vs a timer due now', async (L) => {
   const fd = fs.openSync(f, 'r');
   setTimeout(() => L.push('timer'), 0);
   await new Promise((r) => setTimeout(r, 2));
-  fs.read(fd, Buffer.alloc(3), 0, 3, 0, () => L.push('read cb'));
-  setImmediate(() => L.push('immediate'));
-  await settle(20);
+  // This row and the next end on their callbacks, not a timer: a contended pool outlasts one (Node read
+  // w.txt before both callbacks, 5 of 1200 on one shared core, 2026-12-07).
+  await Promise.all([
+    new Promise((r) => fs.read(fd, Buffer.alloc(3), 0, 3, 0, () => r(L.push('read cb')))),
+    new Promise((r) => setImmediate(() => r(L.push('immediate')))),
+  ]);
   fs.closeSync(fd);
 });
 row('fs.write then fs.close in the same tick: bytes land', async (L) => {
   const f = path.join(__dirname, 'w.txt');
   const fd = fs.openSync(f, 'w');
-  fs.write(fd, 'data', (e) => L.push(`write cb ${e ? e2s(e) : 'ok'}`));
-  fs.close(fd, (e) => L.push(`close cb ${e ? e2s(e) : 'ok'}`));
-  await settle(20);
+  await Promise.all([
+    new Promise((r) => fs.write(fd, 'data', (e) => r(L.push(`write cb ${e ? e2s(e) : 'ok'}`)))),
+    new Promise((r) => fs.close(fd, (e) => r(L.push(`close cb ${e ? e2s(e) : 'ok'}`)))),
+  ]);
   L.push(JSON.stringify(fs.readFileSync(f, 'utf8')));
 });
 (async () => {

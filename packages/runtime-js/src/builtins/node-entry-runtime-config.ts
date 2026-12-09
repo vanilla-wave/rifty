@@ -64,7 +64,8 @@ export interface NodeEntryWorkerThreadLaunch {
   /** Inherited guest mount point of that project (ADR-0531). */
   readonly publicRoot?: string;
   readonly threadId: number;
-  readonly workerDataJson?: string;
+  /** `structuredClone` of the parent's `workerData`; opaque here, never copied or frozen (Node). */
+  readonly workerData?: unknown;
   readonly runtimeBindings?: readonly NodeEntryRuntimeBinding[];
   /** Exact Node startup tokens (ADR-0449); omitted ≡ `[]`. */
   readonly execArgv?: readonly string[];
@@ -422,7 +423,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
         'remoteFsRoot',
         'publicRoot',
         'threadId',
-        'workerDataJson',
+        'workerData',
         'runtimeBindings',
         'execArgv',
       ],
@@ -435,26 +436,16 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
       requiredOwnField(record, 'threadId', 'node-entry bootstrap launch'),
       'node-entry bootstrap launch.threadId',
     );
-    const workerDataJson = optionalOwnField(record, 'workerDataJson');
+    const workerData = optionalOwnField(record, 'workerData');
     const runtimeBindings = optionalOwnField(record, 'runtimeBindings');
     const execArgv = startupExecArgvValue(optionalOwnField(record, 'execArgv'));
-    if (workerDataJson !== undefined) {
-      if (typeof workerDataJson !== 'string') {
-        throw new TypeError('node-entry bootstrap launch.workerDataJson must be a string');
-      }
-      try {
-        JSON.parse(workerDataJson);
-      } catch {
-        throw new TypeError('node-entry bootstrap launch.workerDataJson must contain valid JSON');
-      }
-    }
     return Object.freeze({
       kind: 'worker-thread',
       remoteFs,
       ...(remoteFsRoot === undefined ? {} : { remoteFsRoot }),
       ...(publicRoot === undefined ? {} : { publicRoot }),
       threadId,
-      ...(workerDataJson === undefined ? {} : { workerDataJson }),
+      ...(workerData === undefined ? {} : { workerData }),
       ...(runtimeBindings === undefined
         ? {}
         : { runtimeBindings: snapshotNodeEntryRuntimeBindings(runtimeBindings) }),

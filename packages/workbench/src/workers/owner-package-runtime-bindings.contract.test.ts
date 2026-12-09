@@ -362,7 +362,7 @@ it('carries the real bindingless LightningCSS plan through owner child admission
     bindings: [],
     substitutions: [
       {
-        substitutionId: 'rifty.shadow-substitution.lightningcss.v2',
+        substitutionId: 'rifty.shadow-substitution.lightningcss.wasm.v1',
         acquisition: { kind: 'registry', name: 'lightningcss-wasm', version: '1.32.0' },
       },
     ],

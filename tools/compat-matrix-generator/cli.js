@@ -125,7 +125,7 @@ const viteCommandMatrix = {
   title: 'Compatibility matrix — installed Vite command',
   intro:
     'COI runs the installed Vite CLI without a version gate (ADR-0543). Verified: Vite 7.3.6 and 8.0.16. Every other Vite version: ⚠️ not verified; Vite 6.4.4 npm install/npx build is tested only for reaching its own CLI. No-COI behavior and exact 0.28.0 esbuild admission remain unchanged. ' +
-    "Vite 8.0.16 needs the `@napi-rs/wasm-runtime@1.1.6` override that the Vite project definition adds (a hand-written manifest must declare it); other 8.x run unclaimed, and ≥ 8.2 fails `npm install` on `lightningcss ^1.33.0` (`NotImplementedError('lightningcss.version')`). Past that (lightningcss overridden to 1.32.0), 8.4.1 `vite --version` did not return within ≈5 min (1 run, measured 2026-12-07; 8.2+ inferred: a fresh install resolves a rolldown WASI binding that does the same). Measured on `require` of that binding (1.3.4): it passes SharedArrayBuffer `workerData` to its thread Worker, the kernel Worker refuses it (`worker_threads.workerData.structuredClone`, printed as a stack) and the require hangs. Real Node with a refused Worker spawn also hangs and prints a Rolldown panic; rifty prints none, and where rifty then hangs is not yet explained (backlog `runtime-js/worker-threads-kernel-workerdata-structured-clone`).",
+    'Vite 8.0.16 needs the `@napi-rs/wasm-runtime@1.1.6` override that the Vite project definition adds (a hand-written manifest must declare it); other 8.x run unclaimed. ≥ 8.2 (`lightningcss ^1.33.0`) installs in COI through the lightningcss range twin (`lightningcss.md`); 8.4.1 builds real CSS (row below). 8.4.1 `vite --version` returns `vite/8.4.1` in ≈3.1–3.7 s (3 of 3 runs; Node v24.16.0 on the same tree ≈0.2 s, native or WASI binding) and `vite build` of a one-file project builds (≈4 s, 1 run), measured 2026-12-08 with lightningcss overridden to 1.32.0: its rolldown WASI binding (1.3.4) creates its threads, passing SharedArrayBuffer `workerData` that the kernel Worker now carries shared. Until then the kernel Worker refused that `workerData` and `vite --version` did not return within ≈5 min (vite 8.2+ inferred). No-COI: `require` of that binding exits 1 at load (`ReferenceError: SharedArrayBuffer is not defined`) and `vite --version` exits 1 (`Cannot find native binding`), before and after.',
   rows: [
     [
       'Installed `.bin/vite` dispatch',
@@ -163,19 +163,24 @@ const viteCommandMatrix = {
       'Chromium runs exact Vite 7.3.6 over owner VFS; a real CJS dependency prebundle and source map are written and consumed.',
     ],
     [
-      'Vite 8.0.16 build and preview',
+      'Vite 8.0.16 and 8.4.1 build and preview',
       '⚠️',
-      'Chromium runs the installed CLI, executes a real hashed Rolldown bundle, and renders it through the routed production preview iframe. HMR remains disabled.',
+      'Chromium runs the installed CLI, executes a real hashed Rolldown bundle, and renders it through the routed production preview iframe: 8.0.16 (the product default) through the Vite helper, 8.4.1 as an ordinary npm project. HMR remains disabled.',
     ],
     [
-      'Vite 8.0.16 build: rolldown WASI thread trap',
+      'Vite 8 build on rolldown WASI binding ≤ 1.3.3: a thread panics when it must park',
       '⚠️',
-      'Rarely a rolldown WASI thread traps; `vite build` then exits 1 with `worker (tid = N) sent an error! <trap>`, as Node does with a trap (was: a hang). Cause open: the one trap captured in rifty is `unreachable` (a Rust panic, its line lost); Node 24.16.0 on the same lock traps too, with another signature (`memory access out of bounds`, 4 in ~3196 builds on CI runners; vite 8.4.1 / rolldown 1.3.4: 0 in 6000). Draft `backlog/playground/vite-build-rolldown-wasi-hang`',
+      "Rarely a rolldown WASI thread panics `Parking not supported on this platform` (`parking_lot_core-0.9.12/src/thread_parker/wasm.rs:26`); `vite build` then exits 1 with `worker (tid = N) sent an error! unreachable`, as Node does with a thread trap (was: a hang). The guest binary's own defect: `@rolldown/binding-wasm32-wasi` ≤ 1.3.3 (Vite 8.0.16 (binding 1.0.3), 8.1–8.3 at any resolution, 8.4.0 with a lock pinning rolldown 1.3.2–1.3.3) links parking_lot_core 0.9.12, whose wasm parker panics on every park; 1.3.4 (Vite 8.4.1, or 8.4.0 freshly resolved) links only 0.10.0's pthread parker. About 1 in 15 gate runs of a 3-build spec on CI runners (2026-12-01..07); Node 24.16.0 on the same lock: this panic 0 in ~3196 CI and ~2000 local builds (its 4 CI traps were `memory access out of bounds`). Why rifty reaches a park more often is open: rifty's no-op `sched_yield` and its thread fs latency (100–400× Node's), each put into Node, gave 0 panics. Fixed at binding ≥ 1.3.4 (#565's build-failure containment runs it since 2026-12-09: 1.3.4's `'exit'` listener ends its threads, which kept the build's realm alive until ADR-0548's Correction 2026-12-09), but still exposed: the product default 8.0.16 (binding 1.0.3) and the gate rows that build it. Draft `backlog/playground/vite-build-rolldown-wasi-hang`",
     ],
     [
-      'Vite 8.0.16 esbuild isolation',
+      'Vite 8.0.16 and 8.4.1 esbuild isolation',
       '⚠️',
       'A cold Chromium install has no esbuild package/asset request, no installed esbuild delegate, and no published esbuild runtime before the Vite 8 entry; Rolldown owns its path.',
+    ],
+    [
+      'Vite 8.4.1 COI build with lightningcss CSS',
+      '⚠️',
+      "`npm install` replays the scenario lock: npm's lock (lightningcss 1.33.0) installed once in COI, so it is rifty-traced (lightningcss-wasm 1.33.0); an npm-written lock's lightningcss pin replays in contract rows; `vite build` with `css.transformer: 'lightningcss'`, a `.module.css` and lightningcss CSS minify gives a dist byte-equal to Node 24's when the CSS-module pattern has no `[hash]`. With the default `[hash]_[local]` pattern, class names and content-hashed asset names differ from a native build: lightningcss-wasm ignores `projectRoot` (declared ceiling, `lightningcss.md`). No-COI: not run (Vite 8's rolldown WASI binding fails at load).",
     ],
     [
       "Vite at project root `/` (`publicProjectRoot: '/'`)",
@@ -196,6 +201,7 @@ const viteCommandMatrix = {
     '`tests/browser-unit/owner-publish-and-persistence.spec.ts`',
     '`tests/browser-unit/esbuild-vite-contract.spec.ts`',
     '`tests/browser-unit/vite-at-root.spec.ts`',
+    '`tests/browser-unit/vite-css-build.spec.ts`',
     '`tests/e2e/vite-command-honesty.spec.ts`',
     '`tests/e2e/vite7-build-preview.spec.ts`',
     '`tests/e2e/m7-preview-sw.spec.ts`',

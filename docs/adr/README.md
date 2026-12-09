@@ -515,6 +515,10 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0469 §Decision «verified — Firefox: … lanes run by manual dispatch» | note 2026-12-08 (§Corrections) | the lane is not run (user); the tier rests on the 2026-09-27 reading, no-COI 109/110 |
+| 0585 Consequences «Not seen: … runner-level `retries`» | note 2026-12-08 (§Corrections) | `check:test-oracles` refuses runner retries other than 0 (PR #672) |
+| 0586 §Nightly «gate's retries … `--retries=0`» | note 2026-12-08 (§Corrections) | gate and nightly Playwright lanes run retries 0; hosted flag removed (PR #672) |
+| 0588 §Decision 4 «non-PR → hold on its incident, enqueue again once the fix is on `main`» | note 2026-12-08 (§Corrections) | a candidate red not from the diff is enqueued again at once; the root fix is assigned apart (user) |
 | 0576 §2 (fs.ts's side) and Consequences «rename-over … sees the new file», for `cp` | notes 2026-12-05 (§Corrections) | zero-length and append-fd writes as Linux; `cp` over an open file leaves the realm's fd `ENOENT`, never the new file (PR #520) |
 | 0532 §1 «`report.json.gz` (producer report, immutable)» | 0583 / note 2026-12-03 | immutable bar redaction of internal names and developer-machine listings; previous hash kept in ADR-0583 |
 | 0424 §1 «Export only `src/index.ts`» | note 2026-12-03 | plus `@riftydev/agent/project-tools` (patch/glob/grep, no Pi, no session; issue #521; ADR-0582) |
@@ -528,6 +532,7 @@ superseded.
 | 0574 §4 DEP0169 caller detection (`isInsideNodeModules` walk) | note 2026-11-24 | removed, the user's choice: `url.parse` never emits DEP0169 (declared); DEP0170 unchanged |
 | 0391 TypeScript worker exact-bytes pin, "pin update stays explicit" | note 2026-11-24 | worker pin excludes its leading built sibling-chunk imports (esbuild form, ≤2048 bytes), sibling hashes zeroed; linkage no longer pinned; runtime edits no longer re-pin, no per-re-pin ADR line; `chunk-EMDIREKY.js` whole-file |
 | 0323 §3/§4 browser lanes on every ready PR push; drafts node-free | note 2026-12-06c | review rounds (draft) run static + node; any push to a ready PR (or a PR opened ready) withholds the browser lanes and returns it to draft (`ready-push.yml`); the ready run's `CI gate` is the only merge verdict |
+| 0323 note 2026-12-06 «heavy lanes wait for green `lint-and-typecheck`» on a merge_group candidate | note 2026-12-07 | candidate lanes start beside `static-queue` (same steps, anchor); PR/push runs still wait; `CI gate` requires the event's job of the pair |
 | 0323 §3/§4 heavy lanes start beside lint | note 2026-12-06 | heavy lanes wait for green `lint-and-typecheck`; red/timed-out static → heavy skipped, `CI gate` red, never cancelled |
 | 0323 note 2026-12-06 «heavy lanes wait for this job» (build inside `lint-and-typecheck`) | note 2026-12-06b | `build` its own job beside static; heavy lanes wait on static only, `e2e-deploy` also on `build`; non-green build → `CI gate` red |
 | 0323 §3 heavy lanes on every code-affecting PR push | note 2026-11-24 | draft PR → only change-scope/lint/gate; code-affecting draft gate red by design; `ready_for_review` runs the full gate |

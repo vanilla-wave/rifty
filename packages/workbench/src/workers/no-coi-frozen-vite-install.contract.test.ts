@@ -167,7 +167,7 @@ const SUBSTITUTE_URL = `${registryUrl}/esbuild-wasm/-/esbuild-wasm-0.28.0.tgz`;
 const refusal = {
   code: 'EBROKENLOCK',
   reason: 'shadow-replay-cache-miss',
-  message: `EBROKENLOCK: package-lock.json installs esbuild@0.28.0 from its substitute esbuild-wasm@0.28.0 (shadow recipe rifty.shadow-substitution.esbuild.v2), but the tarball cache holds no intact copy of it. Downloading it from ${SUBSTITUTE_URL} failed (Failed to fetch tarball: 404). The lockfile is unchanged: run install again once that URL serves the tarball. If it no longer will, delete package-lock.json and run install again: it re-resolves through the registry, and installed versions may change.`,
+  message: `EBROKENLOCK: package-lock.json installs esbuild@0.28.0 from its substitute esbuild-wasm@0.28.0 (shadow recipe rifty.shadow-substitution.esbuild.v2), but the tarball cache holds no intact copy of it. Downloading it from ${SUBSTITUTE_URL} failed (Failed to fetch tarball ${SUBSTITUTE_URL}: 404). The lockfile is unchanged: run install again once that URL serves the tarball. If it no longer will, delete package-lock.json and run install again: it re-resolves through the registry, and installed versions may change.`,
 };
 
 const packuments = (requests: readonly string[]) =>

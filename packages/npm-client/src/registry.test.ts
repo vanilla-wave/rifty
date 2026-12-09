@@ -270,4 +270,13 @@ describe('RegistryClient — transient-failure retry (429/5xx/network)', () => {
     expect(Array.from(bytes)).toEqual([1, 2, 3]);
     expect(i).toBe(2);
   });
+
+  it('a tarball 404 names the tarball URL (npm E404 names it too)', async () => {
+    const { fetch, count } = makeFetch([{ status: 404 }]);
+    const client = new RegistryClient({ baseUrl: 'https://r', fetch, sleep: async () => {} });
+    await expect(client.getTarball('https://r/x/-/x-1.tgz')).rejects.toThrow(
+      'Failed to fetch tarball https://r/x/-/x-1.tgz: 404',
+    );
+    expect(count()).toBe(1);
+  });
 });

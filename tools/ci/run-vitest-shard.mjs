@@ -10,11 +10,16 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { cpus } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { planShards, vitestUnit } from './shard-plan.mjs';
 
 const REPORTER = fileURLToPath(new URL('./vitest-ids-reporter.mjs', import.meta.url));
+/** CLI reporters replace the config's: the registry lane reporter (ADR-0586) is named here too. */
+const REGISTRY_REPORTER = fileURLToPath(
+  new URL('../registry/src/vitest-lane-reporter.ts', import.meta.url),
+);
 const DURATIONS = fileURLToPath(new URL('./test-durations.json', import.meta.url));
 /** The vitest CLI of this repo (its package `exports` hides `vitest.mjs`, the `bin`). */
 function vitestCli() {
@@ -77,13 +82,14 @@ function main() {
   } else {
     // Absolute paths: vitest matches an absolute filter by prefix, a relative one by substring.
     const selected = [...new Set(mine.map((u) => fileOf.get(u)))];
-    status = vitest(['run', ...args, '--reporter=default', `--reporter=${REPORTER}`, ...selected], {
+    const reporters = ['default', REPORTER, REGISTRY_REPORTER].map((r) => `--reporter=${r}`);
+    status = vitest(['run', ...args, ...reporters, ...selected], {
       RIFTY_TEST_IDS_OUT: runOut,
     });
     if (!existsSync(runOut)) {
       errors.push('test-ids reporter wrote nothing');
     } else {
-      /** @type {{ files: { file: string, project: string, tests: number, seconds: number }[] }} */
+      /** @type {{ files: { file: string, project: string, tests: number, seconds: number, hooks?: { suite: string, beforeAll: number, afterAll: number }[], loopGap?: number }[] }} */
       const run = JSON.parse(readFileSync(runOut, 'utf8'));
       const ran = run.files.map((f) => vitestUnit(cwd, f.file, f.project));
       errors.push(...vitestShardErrors(mine, ran));
@@ -97,6 +103,15 @@ function main() {
           executed: [...new Set(ran)].sort(),
           tests: run.files.reduce((n, f) => n + f.tests, 0),
           durations: Object.fromEntries(run.files.map((f, i) => [ran[i], f.seconds])),
+          hooks: Object.fromEntries(
+            run.files.flatMap((f, i) => (f.hooks?.length ? [[ran[i], f.hooks]] : [])),
+          ),
+          loopGaps: Object.fromEntries(
+            run.files.flatMap((f, i) =>
+              typeof f.loopGap === 'number' ? [[ran[i], f.loopGap]] : [],
+            ),
+          ),
+          cpu: cpus()[0]?.model.trim() ?? '',
         })}\n`,
       );
     }

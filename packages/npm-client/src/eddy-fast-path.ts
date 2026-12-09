@@ -33,6 +33,7 @@ import {
   pinnedEntryForParent,
 } from './installer-lockfile-reader.ts';
 import { hasEffectiveTopLevelNameCollision, hasParentScopedOverride } from './installer-peers.ts';
+import { lockedTriggerPin } from './installer-sources.ts';
 import {
   type ResolveContext,
   lockfileReuseDecision,
@@ -510,7 +511,9 @@ function declineEddy(
   return { kind: 'declined', reason, cause };
 }
 
-type LockfileRequestOwnership = 'replay' | 'metadata' | 'broken';
+/** `pinned`: a metadata edge whose version the lock fixes (ADR-0361 trigger pin): it preempts a
+ * fresh bundle, and a bundle needing it is not a full replay. */
+type LockfileRequestOwnership = 'replay' | 'pinned' | 'metadata' | 'broken';
 
 function mergeLockfileRequestOwnership(
   left: LockfileRequestOwnership,
@@ -518,6 +521,7 @@ function mergeLockfileRequestOwnership(
 ): LockfileRequestOwnership {
   if (left === 'broken' || right === 'broken') return 'broken';
   if (left === 'metadata' || right === 'metadata') return 'metadata';
+  if (left === 'pinned' || right === 'pinned') return 'pinned';
   return 'replay';
 }
 
@@ -559,7 +563,13 @@ function analyzeLockfileRequest(
       runtimeTier,
     );
     if (decision.kind === 'miss') {
-      recordOwnership(registryOwnsIncrementalMiss(decision, ctx) ? 'metadata' : 'broken');
+      recordOwnership(
+        !registryOwnsIncrementalMiss(decision, ctx)
+          ? 'broken'
+          : lockedTriggerPin(lockfile, name, range, ctx, { overrides, runtimeTier }) === undefined
+            ? 'metadata'
+            : 'pinned',
+      );
       return;
     }
     const { effectiveName, installName = effectiveName } = resolveEffectivePackageRequest(

@@ -5,7 +5,8 @@
  * Threat model: locks written by package managers, not a hand-crafted bypass — a further
  * "hand-written form no manager writes passes" finding is one more declared limit below.
  * Runs in `pnpm pr:check` (not a SOURCE_LANE: docs-only trees keep it) and CI
- * `lint-and-typecheck` (unconditional job: docs-only PRs too; PR #443 leaked under docs/).
+ * static stage (`lint-and-typecheck`, `static-queue` on a candidate: every event, docs-only PRs
+ * too; PR #443 leaked under docs/).
  * Scope: tracked paths only (`git ls-files --cached`, staged included, never a disk walk) —
  * untracked agent junk would make local red while CI is green. Regular files only.
  * Lock carriers — one rule, by content form, never a path list:
@@ -494,9 +495,18 @@ export function repoPaths(root = process.cwd()) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const root = process.cwd();
-  const { violations, carriers } = checkLockfileRegistry(root, repoPaths(root));
+  // The whole repository from any cwd: from a subdirectory `git ls-files` lists only its subtree.
+  const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
+  const paths = repoPaths(root);
+  const { violations, carriers } = checkLockfileRegistry(root, paths);
   const summary = `${carriers} lock carrier(s) scanned`;
+  // The tree has ≈ 350: none read (an empty listing) would leave ADR-0583 unchecked, green.
+  if (carriers === 0) {
+    console.error(
+      `✗ lockfile-registry: ${summary} of ${paths.length} tracked path(s) — a scan that read no lock proves nothing`,
+    );
+    process.exit(1);
+  }
   if (violations.length) {
     console.error(`✗ lockfile-registry: ${violations.length} violation(s); ${summary}`);
     for (const v of violations) console.error(`  ${v}`);

@@ -6,6 +6,8 @@ import RegistryLaneReporter from '../../registry/src/lane-reporter.ts';
 // @ts-expect-error plain .mjs module without type declarations
 import { IncompleteDataError } from './github.mjs';
 // @ts-expect-error plain .mjs module without type declarations
+import { readLog } from './log-reader.mjs';
+// @ts-expect-error plain .mjs module without type declarations
 import { fileOccurrences, stateOf } from './sentry-issues.mjs';
 // @ts-expect-error plain .mjs module without type declarations
 import { collect, introducer } from './sentry.mjs';
@@ -124,7 +126,10 @@ function world() {
   const source = {
     runs: async () => runs,
     jobs: async (r: { id: number }) => jobs.get(r.id) ?? null,
-    log: async (j: number) => (logs.has(j) ? (logs.get(j) ?? null) : null),
+    log: async (j: number) => {
+      const t = logs.get(j);
+      return t == null ? null : readLog(t);
+    },
     compare: async (a: string, b: string) => {
       const of = (x: string) => anc[x] ?? [];
       const common = of(a).filter((x) => of(b).includes(x));

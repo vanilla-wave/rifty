@@ -1,0 +1,2 @@
+- The COI owner reprojects a no-COI lightningcss snapshot fact to the COI range recipe at the baked pin, as it does for esbuild. Install-artifact identity regenerated for the new shadow catalog.
+- A dependency snapshot produced by another rifty build is refused by its install-artifact identity before its lock trace is read: "…identity mismatch: it was produced by another rifty build; produce the snapshot again with this rifty". Before, an older catalog's trace reached the lock-trace EBROKENLOCK, whose "delete package-lock.json" exit does not apply to a snapshot.

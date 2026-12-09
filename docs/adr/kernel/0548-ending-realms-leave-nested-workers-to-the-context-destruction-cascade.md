@@ -66,3 +66,28 @@ closing a Workbench over a live Vite run retained two Workers 6/10 locally.
 - Proof: `tests/browser-unit/nested-worker-retirement.spec.ts` (RED 21 retained
   Workers per run; green) and the unchanged zero-Worker assertion in
   `workbench-vite-lifecycle.spec.ts`.
+
+## Correction — 2026-12-09 (a realm's own exit)
+
+A process's `'exit'` listeners that `terminate()` its Workers hit the same drop: rolldown's WASI
+binding ≥ 1.3.4 does so at every `vite build` exit (`__disposeWasiBindingAtExit`), and the realm is
+ended ~60–110 ms later. Vite 8.4.1, local: 15 of 52 builds kept the `vite` realm (CDP: no answer to
+`Runtime.evaluate`/`Debugger.enable`); the same binding with that listener cut 0 of 12; plain guest
+(two idle `worker_threads` Workers, `terminate()` in `'exit'`, `exit()`) 20 of 20.
+
+- Kernel: a realm-wide exit mark (`markRealmExiting`, a `globalThis` key like #614's spawn latch: a
+  production realm holds two kernel copies). A process whose parent ends its realm after its exit
+  (`awaitTermination`) sets it when its end begins (`exit()`, natural, fatal) and clears it when the
+  end is called off (a throwing `'exit'` listener makes `exit()` throw, Node; a canceled fatal
+  report). While set, `endWorker` releases; clearing it terminates what it released.
+- Cost: a released Worker's JS runs until the realm ends; rifty's channels are cut, its
+  `SharedArrayBuffer` writes and browser APIs are not (Node stops it at `terminate()`).
+- Inputs of `endWorker`: this ADR's latch (an ancestor kill, one-way) and the mark (the realm's own
+  process, reversible). One chokepoint; no other caller decides release.
+- Not covered (residual, `backlog/kernel/nested-worker-notice-drop-residuals`): a Worker ended, or one
+  that exits by itself, shortly before the end begins. A signal's default action runs no guest code
+  in rifty (no listener but `SIGUSR2`), so it ends no Worker first.
+- Proof: browser-unit `worker-end-at-process-exit.fault` (red on main: `exit()` 3/3, a Worker's own
+  `exit()` 3/3), e2e-prod `worker-exit-shapes` `exl.cjs` (red on main), kernel
+  `process-manager-tree.fault` (the mark set by another kernel copy), node-file
+  `worker-threads-terminate-in-exit-listener-*` (the released Worker writes, prints and posts nothing).

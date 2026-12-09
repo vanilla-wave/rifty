@@ -32,7 +32,8 @@ Only choices the summary the user approved does not make (goal Decisions).
   queue (unit 10, ADR-0588) is the candidate route, no own train.
 - M3. The oracle ratchet blocks new violations from day one; existing ones pinned.
 - M4. The summary's «без догоняющих merge» gets one exception: a merge that brings
-  the `main` fix closing a non-PR red's flake-sentry issue (the PR waits for it) —
+  the `main` fix closing a non-PR red's flake-sentry issue (a PR run's red: the PR waits
+  for it; a queue red is enqueued again at once, flake-incidents §A queue red) —
   without it such a PR has no allowed path once `ci:rerun` refuses or its re-run reds.
 - M6. A `ci:rerun` attempt (attempt 2 re-running only the job its journal marker names) is
   the re-run the user allowed (goal Decisions), not an unjustified re-roll: `audit.mjs`
@@ -98,6 +99,27 @@ In flight (one PR each):
     they only balance; membership is checkTestIds') — units without a record, records no shard ran,
     units past 2× and 60 s.
 
+22. `t3/candidate-critical-path` — candidate 47851003515 (main 5ae0ee6b5): 1217 s, lanes waited
+    for `lint-and-typecheck` (+226 s, its full-blob checkout 91 s); last job `e2e-chromium (packed)`
+    979 s on 7763, whose budgets step rebuilt + repacked (124 s) what the consumer step had built.
+    Fix: lint checkout `blob:none` (test-oracles fetches a base blob on demand); one build + pack
+    for both packed proofs, each its own install and verdict; durations recorded from that
+    candidate, `CI gate` notes shrink (about 0.7: between 0.78 class spread and 0.64 streams-scenario)
+    and growth (about ×1.43: between 1.28 and 1.56), both 60 s; gate download bounded 5 min
+    (`toolchain-build/ci-test-jobs-no-timeout`). Est. 7763 ≈ 1217 → ~1005 s; next last:
+    browser-unit (streams-scenario 772 s, one file). → I3
+
+23. `t3/candidate-lanes-early` — after 22, candidate ≈ 16.8 min: lanes still start after the static
+    stage, which the candidate's PR already passed (0 static reds of 45 candidates). Fix: on
+    `merge_group` the static steps run as `static-queue` beside the lanes (one anchor definition),
+    `CI gate` requires the job its event runs; trade-off: a static red ejects at ≈ 14.6 min, not
+    ≈ 2.5 — `pnpm ci:report` counts them, revisit at 2 a week (ADR-0323 2026-12-07). streams-scenario
+    split into 3 files by row family (same 37 ids): after #644 it is 638–751 s on 9V74 vs
+    node-file-parity 606–632 s (5 candidates 47934397538…47947592442), so the browser-unit floor
+    moves to node-file-parity. After #645 (candidate 47966679294, 15.9 min: lint ends 116 s, packed
+    547 s, last browser-unit (2) with streams 704 s): ≈ 106 s + ≈ 50–120 s → est. ≈ 12.7–13.7 min;
+    next floor: browser-unit's total (≈ 648 s / shard) and no-coi (1). → I3
+
 Next, in order (each its own item when started):
 
 8. **Acceptance carrier** (README §FIT 5 first unit: precedes every unit not yet in
@@ -126,14 +148,17 @@ Next, in order (each its own item when started):
     whose new test flakes, < 72 h old, unfixed in 24 h, is reverted; MTTR ≤ 2 h);
     rewrites the rerun advice in `traps.md` ci-cancelled-vs-timeout and
     ci-draft-light-run (and the latter's stale "ruleset disabled"). → I2, I5
-13. e2e `retries` 2 → 0 after the counting week; `trace: retain-on-failure`. → I5
+13. `t3/playwright-gate-retries-zero` (#672) — e2e `retries` 2 → 0 (prod 1 → 0, gate and nightly) after the counting week (30 candidates, 0 passed only on retry); `trace: retain-on-failure` (local: ≈ +10–20% e2e test time, n=2; watched: the first queue candidates' e2e shard times vs `test-durations.json`); `check:test-oracles` refuses runner retries (the I5 audit's rule). Unreachable since, kept: one test id twice in a shard's attempts (`run-shard.mjs` `executed` dedupe, reporter comment; `shard-plan.mjs` «summed, retries included» sums one) — only `--repeat-each`, which no lane uses. → I5
 14. Declared-race rows → Node invariant with parity reference, or a product fix; from 3's pin
-    list. → I5 Today: the detector finds 14, plus 2 it does not see. #614 took 2 off the list
-    (mechanism: work queued at `exit()`): node-file COI `next-tick-exit-in-tick`, parity row 18
-    under `node -e`. Left: 4 with a different rifty mechanism (`nodeFileRacy.fatal-with-queued-timer`,
-    isolate pool-faults timeout|memory, git read-failure A|B, workbench install-stamp
-    absent|pending), 2 where Node itself varies (`nodeRaces` in file-signal-too-late). The other 10
-    are static value lists, not races.
+    list. → I5 Done before: #614 (work queued at `exit()`: node-file COI `next-tick-exit-in-tick`,
+    parity row 18 under `node -e`), `t3/fatal-queued-timer` (`nodeFileRacy.fatal-with-queued-timer`,
+    product fix: a dying process runs no due timer), #635 (`nodeFileRacy` gone). #637: git
+    read-failure and workbench install-stamp assert the determined value; file-signal-too-late
+    `sibling-*` and COI `worker-error-terminate-race`/`-thread-listeners` assert Node's invariant on
+    live Node and rifty, rifty pinned; stream `RACES` keep Node's variance, rifty pinned
+    (`write-close`/`win-4` by call order, `read-vs-timer` by its loop-phase gap); `destroy-timers`
+    gone (FIFO timers). Today the detector finds 11: isolate pool-faults timeout|memory (#633), the
+    one race left, and 10 static value lists, not races (`toolchain-build/test-oracles-race-value-sets`).
 15. Count-based perf rows proven by mutation (#397 O(N²) relay must red); only then
     wall-clock thresholds (`opfs-parallel-drain`, `child-fs`) leave the blocking
     gate for a trend lane (PB-6, `perf/reference/speed-benchmarks.md`). → I2
@@ -146,7 +171,7 @@ Next, in order (each its own item when started):
 17. Nightly: non-blocking stress lane (finds R5) + perf trend; reports, not a gate. → I2
     `.github/workflows/nightly.yml` exists (PR #576: job `isolate-host-edges`, README's measured
     edges); lanes join it as jobs. Gap: its red reaches no agent — flake-sentry files only `CI`'s
-    pull_request/push test-lane reds (`tools/ci/src/model.mjs` gating, `lanes.mjs` test ids). To take
+    pull_request/push test-lane reds (`tools/ci/src/model.mjs` gating, `log-reader.mjs` test ids). To take
     it: `workflow_run` on `nightly` too; its scheduled runs on main as non-PR reds by definition; a
     signature for a red that is no test id (job + first failing line, e.g. a drift row). Until then a
     red nightly run is the signal.
@@ -156,6 +181,9 @@ Product bugs load reveals (R5), owned in their areas → I2:
 
 - `kernel/coi-page-wasm-out-of-memory-after-many-children` (C3, 6 jobs)
 - `playground/vite-build-rolldown-wasi-hang` (C4, 5 jobs; new)
+- ~~`kernel/vite-build-kernel-worker-outlives-exit`~~ (found moving #565's row to Vite 8.4.1, PR #671): fixed
+  (`t3/vite-build-worker-retire`, ADR-0548 Correction 2026-12-09) — rolldown's `'exit'` listener ended its threads
+  just before the realm ended; containment runs 8.4.1
 - ~~`runtime-js/captured-rejection-push-row-timing-flake`~~ (node-events-rows, 4 jobs): fixed, #553 — the row's
   print timer raced the late `unhandledRejection`; the class's other rows: `runtime-js/node-eval-unhandled-rejection-timing`
 - ~~`runtime-js/worker-natural-exit-message-lost`~~ (C7): fixed, #649 (`t3/worker-error-before-exit`) — the Worker's
@@ -189,18 +217,26 @@ image is a lane input; drift = a non-PR class).
   candidate) saves a full run per extra PR but a red no longer names its PR — not
   built; flake-sentry's base for a candidate is `main`'s tip at its creation, right only
   at concurrency 1 (raise ⇒ use the candidate's first parent); a re-enqueue without a
-  change is no I5 signal yet (the report counts it apart).
-- Merge queue (ADR-0588): does `ci:rerun`'s one re-run (user 2026-12-06, goal Decisions)
-  extend to re-enqueueing a PR a non-PR red ejected, without the fix on `main` (it re-rolls
-  every lane, not one job)? A re-run of the candidate's red job merges nothing — the PR is
-  already out of the queue — so `ci:rerun` refuses a `merge_group` run. Until answered, none:
-  the PR holds on its incident. — owner: user — the user's answer.
+  change is no I5 signal (goal Decisions 2026-12-08; the report counts it apart).
+- Merge queue (ADR-0588): a PR a red not from its diff ejected — answered by the user
+  2026-12-08: «давай не устраивать бюрократии и сливать ПРы если красное не по их вине».
+  The agent that enqueued it reads the log first-hand, enqueues it again at once at the
+  same head, sees the red has a record (its flake-sentry issue, else one filed by hand) and
+  assigns the root fix apart; no hold (`docs/process/rules/flake-incidents.md` §A queue
+  red). `ci:rerun` still refuses a `merge_group` run: a re-run of the candidate's job merges
+  nothing.
+- Automatic route (in-job re-execution verdict, automatic re-enqueue, an owner thread per
+  incident, an alarm when flake-sentry fails) — not built, user 2026-12-08: «давай пока не
+  строить систему. Считаем у каждого теста есть агент … который ведет его до мержа. Поживем
+  так и посмотрим как оно. Опыт конечно подсказывает что надо будет строить более сложную
+  систему слежения за здоровьем теста.» Evidence of where the hand route fails: issue #674.
 - Agent-session RAM at 5×: out of scope by the user 2026-12-06; separate tasks.
 - A non-PR red with no removable input and no failing test id (runner lost, OOM, GitHub
   outage: `unclassified`, e.g. #569–#571) — `ci:rerun` refuses it (M7), a hand re-run or an
   empty push is an I5 signal, and no fix reaches `main` to end the hold: the PR waits. The
   user's 2026-12-06 answer bounds the re-run to an open incident; it does not name this case.
-  What may such a PR do? — owner: user — the user's answer.
+  A queue red of this kind: answered 2026-12-08 (above, enqueue again). A PR run's: what may
+  such a PR do? — owner: user — the user's answer.
 - Goal I2 clause 2 counts as non-PR evidence a red of another branch carrying the same change (a recreated branch) or a second PR breaking the same test (a freshness check): flake-sentry files such a PR-caused red as `flake:` (rules step 1 still fixes it first). Narrow the clause? — owner: user — the user's answer.
   Evidence (sentry-housekeeping triage, 2026-12-07; filing is per failing id, each on its own
   red elsewhere): narrowed to "another PR branch's red is no evidence", the sentry would not

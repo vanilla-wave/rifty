@@ -1,0 +1,1 @@
+- Tests: `read-failure-identity.fault.test.ts`'s abandoned parallel read asserts the diff's rejection is `failureA` exactly (the sibling's is gated until the next operation).

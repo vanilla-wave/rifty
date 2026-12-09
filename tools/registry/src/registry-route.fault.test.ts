@@ -101,7 +101,9 @@ function allowlist(names: string[]) {
   const path = join(dir, 'allowlist.json');
   writeFileSync(
     path,
-    JSON.stringify({ packuments: Object.fromEntries(names.map((n) => [n, 'test'])) }),
+    JSON.stringify({
+      packuments: Object.fromEntries(names.map((n) => [n, { why: 'test', subjects: [] }])),
+    }),
   );
   return path;
 }
@@ -423,7 +425,10 @@ describe('lock lane: metadata is red unless allowlisted', () => {
     answers.set('/allowed', 503);
     const url = await lockLane();
     expect((await fetch(`${url}allowed`)).status).toBe(503);
-    expect(events()).toEqual([expect.objectContaining({ kind: 'upstream', key: 'GET /allowed' })]);
+    expect(events()).toEqual([
+      expect.objectContaining({ kind: 'allowlisted', key: 'GET /allowed', name: 'allowed' }),
+      expect.objectContaining({ kind: 'upstream', key: 'GET /allowed' }),
+    ]);
   });
 
   it('a residue answer cut mid-body ends the client response unfinished and is logged as an outage', async () => {
@@ -446,6 +451,7 @@ describe('lock lane: metadata is red unless allowlisted', () => {
     });
     expect(complete).toBe(false);
     expect(events()).toEqual([
+      expect.objectContaining({ kind: 'allowlisted', key: 'GET /allowed' }),
       expect.objectContaining({
         kind: 'upstream',
         key: 'GET /allowed',
@@ -482,9 +488,9 @@ describe('lock lane: metadata is red unless allowlisted', () => {
     await reached;
     client.destroy();
     await closed;
-    // Barrier: a full route → upstream round trip after the abort; its 503 must be the only event.
+    // Barrier: a full route → upstream round trip after the abort; its 503 must be the only outage.
     expect((await fetch(`${registry.url}allowed`)).status).toBe(503);
-    expect(events()).toEqual([
+    expect(events().filter((event) => event.kind !== 'allowlisted')).toEqual([
       expect.objectContaining({
         kind: 'upstream',
         message: 'registry upstream answered 503 for GET /allowed',
@@ -494,15 +500,24 @@ describe('lock lane: metadata is red unless allowlisted', () => {
 });
 
 describe('lane reporter', () => {
-  const test = (title: string) => ({ titlePath: () => ['', 'chromium', 'a.spec.ts', title] });
-  const withLog = <T>(run: () => T): T => {
-    const previous = process.env.RIFTY_REGISTRY_REFUSALS;
+  const test = (title: string, project = 'chromium') => ({
+    titlePath: () => ['', project, 'a.spec.ts', title],
+  });
+  /** The reporter as a lane of `mode` constructs it (the vitest lane itself is `live`). */
+  const withLog = <T>(run: () => T, mode = 'lock'): T => {
+    const previous = {
+      RIFTY_REGISTRY_REFUSALS: process.env.RIFTY_REGISTRY_REFUSALS,
+      RIFTY_REGISTRY: process.env.RIFTY_REGISTRY,
+    };
     process.env.RIFTY_REGISTRY_REFUSALS = refusals();
+    process.env.RIFTY_REGISTRY = mode;
     try {
       return run();
     } finally {
-      if (previous === undefined) Reflect.deleteProperty(process.env, 'RIFTY_REGISTRY_REFUSALS');
-      else process.env.RIFTY_REGISTRY_REFUSALS = previous;
+      for (const [key, value] of Object.entries(previous)) {
+        if (value === undefined) Reflect.deleteProperty(process.env, key);
+        else process.env[key] = value;
+      }
     }
   };
 
@@ -527,10 +542,123 @@ describe('lane reporter', () => {
     expect(errors.join('\n')).not.toContain('first');
   });
 
+  describe('an allowlisted live read is held to its subjects', () => {
+    const subjectAllowlist = () => {
+      const path = join(dir, 'allowlist-subjects.json');
+      writeFileSync(
+        path,
+        JSON.stringify({
+          packuments: { allowed: { why: 'test', subjects: ['a.spec.ts › replays the npm lock'] } },
+        }),
+      );
+      return path;
+    };
+    const run = async (
+      title: string,
+      read: boolean,
+      status = 'passed',
+      project = 'chromium',
+      mode = 'lock',
+    ) => {
+      const allowlistPath = subjectAllowlist();
+      const url = await lockLane({ allowlistPath });
+      const reporter = withLog(() => new RegistryLaneReporter({ allowlistPath }), mode);
+      reporter.onTestBegin(test(title, project));
+      if (read) await (await fetch(`${url}allowed`)).arrayBuffer();
+      reporter.onTestEnd(test(title, project), { status });
+      const errors: string[] = [];
+      const original = console.error;
+      console.error = (message: string) => errors.push(message);
+      try {
+        return { verdict: reporter.onEnd(), printed: errors.join('\n') };
+      } finally {
+        console.error = original;
+      }
+    };
+
+    it('read by its subject: counted, the run stays green', async () => {
+      const { verdict, printed } = await run('replays the npm lock', true);
+      expect(verdict).toBeUndefined();
+      expect(printed).toContain('1 allowlisted live read(s): allowed ×1');
+    });
+
+    it('a lane without named projects (browser-unit) matches its subject the same way', async () => {
+      const { verdict, printed } = await run('replays the npm lock', true, 'passed', '');
+      expect(verdict).toBeUndefined();
+      expect(printed).not.toContain('outside');
+      expect((await run('replays the npm lock', false, 'passed', '')).printed).toContain(
+        'allowed was not read by its subject a.spec.ts › replays the npm lock',
+      );
+    });
+
+    it('a known key read by a test outside its subjects is red, naming the read and the test', async () => {
+      const { verdict, printed } = await run('installs from a rifty lock', true);
+      expect(verdict).toEqual({ status: 'failed' });
+      expect(printed).toContain("allowlisted read(s) outside the entry's subjects");
+      expect(printed).toContain('GET /allowed passed live (allowlisted allowed)');
+      expect(printed).toContain('during: chromium › a.spec.ts › installs from a rifty lock');
+    });
+
+    it('a subject that passed without reading it: the unused entry is red', async () => {
+      const { verdict, printed } = await run('replays the npm lock', false);
+      expect(verdict).toEqual({ status: 'failed' });
+      expect(printed).toContain(
+        'allowed was not read by its subject chromium › a.spec.ts › replays the npm lock',
+      );
+    });
+
+    it('a subject that failed is not asked to have read it (its own red says why)', async () => {
+      expect((await run('replays the npm lock', false, 'failed')).verdict).toBeUndefined();
+    });
+
+    it('a read beside a running non-subject has no owner: red, though a subject also runs and passes', async () => {
+      const allowlistPath = subjectAllowlist();
+      const url = await lockLane({ allowlistPath });
+      const reporter = withLog(() => new RegistryLaneReporter({ allowlistPath }));
+      reporter.onTestBegin(test('replays the npm lock'));
+      reporter.onTestBegin(test('installs from a rifty lock'));
+      await (await fetch(`${url}allowed`)).arrayBuffer();
+      reporter.onTestEnd(test('installs from a rifty lock'), { status: 'passed' });
+      reporter.onTestEnd(test('replays the npm lock'), { status: 'passed' });
+      const errors: string[] = [];
+      const original = console.error;
+      console.error = (message: string) => errors.push(message);
+      try {
+        expect(reporter.onEnd()).toEqual({ status: 'failed' });
+      } finally {
+        console.error = original;
+      }
+      expect(errors.join('\n')).toContain("allowlisted read(s) outside the entry's subjects");
+      expect(errors.join('\n')).toContain('run subjects on one worker, --workers=1');
+      expect(errors.join('\n')).toContain(
+        'during: chromium › a.spec.ts › replays the npm lock | chromium › a.spec.ts › installs from a rifty lock',
+      );
+    });
+
+    it('a live lane (nightly) logs no allowlisted read: a subject that passed without one stays green', async () => {
+      const { verdict, printed } = await run(
+        'replays the npm lock',
+        false,
+        'passed',
+        'chromium',
+        'live',
+      );
+      expect(verdict).toBeUndefined();
+      expect(printed).toBe('');
+    });
+  });
+
   it('an outage of the residue is named as the registry, and alone does not fail the run', async () => {
     answers.set('/allowed', 502);
-    const url = await lockLane();
-    const reporter = withLog(() => new RegistryLaneReporter());
+    const allowlistPath = join(dir, 'allowlist-outage.json');
+    writeFileSync(
+      allowlistPath,
+      JSON.stringify({
+        packuments: { allowed: { why: 'test', subjects: ['a.spec.ts › installs'] } },
+      }),
+    );
+    const url = await lockLane({ allowlistPath });
+    const reporter = withLog(() => new RegistryLaneReporter({ allowlistPath }));
     reporter.onTestBegin(test('installs'));
     await fetch(`${url}allowed`);
     reporter.onTestEnd(test('installs'));
@@ -542,7 +670,13 @@ describe('lane reporter', () => {
     } finally {
       console.error = original;
     }
-    expect(errors.join('\n')).toContain('registry outage, not the test');
+    // the red names the registry and the key, so an ejection by a live read is classified at a look
+    expect(errors.join('\n')).toBe(
+      [
+        'npm-registry lock lane: 1 allowlisted live read(s): allowed ×1',
+        'npm-registry: upstream failed — registry outage, not the test:\n  - registry upstream answered 502 for GET /allowed\n    during: chromium › a.spec.ts › installs',
+      ].join('\n'),
+    );
   });
 });
 
@@ -553,7 +687,7 @@ describe('native package managers in a lock lane', () => {
     env.NPM_CONFIG_REGISTRY = `${upstreamOrigin}/`;
     env.PNPM_CONFIG_REGISTRY = `${upstreamOrigin}/`;
     env['npm_config_fetch-retry-mintimeout'] = '60000';
-    registryLaneEnv('lock', env);
+    registryLaneEnv('lock', { tier: 'coi', env });
     return env;
   };
   const project = (lock?: object) => {
@@ -636,9 +770,15 @@ describe('native package managers in a lock lane', () => {
     },
   );
 
+  it('a lock lane without its runtime tier fails at lane start', () => {
+    expect(() => registryLaneEnv('lock', { env: {} })).toThrow(
+      'a lock lane names its runtime tier: registryLaneEnv(mode, { tier })',
+    );
+  });
+
   it('a live lane keeps the configured registry', () => {
     const env: NodeJS.ProcessEnv = { npm_config_registry: 'x' };
-    registryLaneEnv('live', env);
+    registryLaneEnv('live', { env });
     expect([env.RIFTY_REGISTRY, env.npm_config_registry]).toEqual(['live', 'x']);
   });
 });
@@ -647,7 +787,7 @@ describe('nightly selection', () => {
   it('the gate drops `@registry-nightly`; the nightly keeps it', () => {
     expect(registryNightlyGrepInvert({})?.test('t @registry-nightly')).toBe(true);
     const nightly = { GITHUB_WORKFLOW: 'nightly', RIFTY_NIGHTLY: '1', RIFTY_REGISTRY: 'live' };
-    registryLaneEnv('lock', nightly);
+    registryLaneEnv('lock', { tier: 'coi', env: nightly });
     expect([nightly.RIFTY_REGISTRY, registryNightlyGrepInvert(nightly)]).toEqual([
       'live',
       undefined,
@@ -660,9 +800,9 @@ describe('nightly selection', () => {
       { RIFTY_NIGHTLY: '1' }, // the lane's own `lock` would replay the gate's locks
       { RIFTY_NIGHTLY: 'lock', RIFTY_REGISTRY: 'lock' }, // the deleted lock job: the gate's own replay
     ]) {
-      expect(() => registryLaneEnv('lock', { GITHUB_WORKFLOW: 'nightly', ...env })).toThrow(
-        /nightly workflow needs RIFTY_REGISTRY=live and RIFTY_NIGHTLY=1/,
-      );
+      expect(() =>
+        registryLaneEnv('lock', { tier: 'coi', env: { GITHUB_WORKFLOW: 'nightly', ...env } }),
+      ).toThrow(/nightly workflow needs RIFTY_REGISTRY=live and RIFTY_NIGHTLY=1/);
     }
   });
 });
@@ -883,7 +1023,11 @@ describe('the forwarded target never leaves the upstream (any mode)', () => {
       expect([answer.status, answer.refused]).toEqual([410, 'refused-malformed']);
       expect((await fetch(`${url}allowed`)).status).toBe(200);
       expect(hits).toEqual(['GET /allowed']);
-      expect(events().map((e) => [e.kind, e.key])).toEqual([['malformed', 'GET /allowed%zz']]);
+      expect(
+        events()
+          .filter((e) => e.kind !== 'allowlisted')
+          .map((e) => [e.kind, e.key]),
+      ).toEqual([['malformed', 'GET /allowed%zz']]);
     },
   );
 

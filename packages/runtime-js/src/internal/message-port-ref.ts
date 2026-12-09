@@ -21,6 +21,10 @@ interface PortRecord {
 
 interface MessagePortRefState {
   readonly channel: typeof MessageChannel;
+  /** The realm's `structuredClone` with this module's transfer bookkeeping, as installed. */
+  readonly structuredClone: typeof structuredClone;
+  /** A port closed by its own `close()`, or a recorded port moved away. */
+  readonly detached: (port: object) => boolean;
 }
 
 type NativeMethod = (this: unknown, ...args: unknown[]) => unknown;
@@ -175,6 +179,21 @@ export function nodeMessageChannel(): typeof MessageChannel | undefined {
   return state?.channel ?? globalThis.MessageChannel;
 }
 
+const nativeStructuredClone = globalThis.structuredClone;
+
+/** `structuredClone(value, { transfer })` that keeps the moved ports' records (a moved pair releases). */
+export function cloneTransferring(value: unknown, transfer: readonly unknown[]): unknown {
+  const state = (globalThis as { [STATE]?: MessagePortRefState })[STATE];
+  return (state?.structuredClone ?? nativeStructuredClone)(value, {
+    transfer: copyList(transfer) as Transferable[],
+  });
+}
+
+/** Node's "already detached" port: its own `close()` ran, or (recorded ports) an earlier transfer moved it. */
+export function isDetachedMessagePort(port: object): boolean {
+  return (globalThis as { [STATE]?: MessagePortRefState })[STATE]?.detached(port) === true;
+}
+
 /**
  * Install ADR-0447 in this realm (Node child realms, pre-entry). Skipped where
  * ports already have `ref` (the Node host, or a second bundle in the realm).
@@ -248,9 +267,12 @@ export function installMessagePortReference(): void {
     });
   }
 
+  // Node detaches only the end closed (or moved), never its peer.
+  const closedEnds = new WeakSet<object>();
   // Node: closing either end closes the pair. A moved end's close is a native no-op.
   wrapMethod(Port.prototype, 'close', (native, receiver, args) => {
     const result = Reflect.apply(native, receiver, args);
+    if (isObject(receiver)) closedEnds.add(receiver);
     const record = records.get(receiver as object);
     if (record !== undefined && !record.moved) {
       release(record);
@@ -342,5 +364,13 @@ export function installMessagePortReference(): void {
   });
   const globalChannel = Object.getOwnPropertyDescriptor(realm, 'MessageChannel');
   Object.defineProperty(realm, 'MessageChannel', { ...globalChannel, value: channel });
-  Object.defineProperty(realm, STATE, { value: { channel } satisfies MessagePortRefState });
+  const detached = (port: object): boolean =>
+    closedEnds.has(port) || records.get(port)?.moved === true;
+  Object.defineProperty(realm, STATE, {
+    value: {
+      channel,
+      structuredClone: realm.structuredClone,
+      detached,
+    } satisfies MessagePortRefState,
+  });
 }

@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain .mjs module without type declarations
-import { assertionLines, gatingLane, parseTestLog, reportLane } from './lanes.mjs';
+import { gatingLane, reportLane } from './lanes.mjs';
+// @ts-expect-error plain .mjs module without type declarations
+import { LINE_MAX, linesOf, readLog } from './log-reader.mjs';
+
+const parseTestLog = (text: string) => {
+  const { failed, flaky } = readLog(text);
+  return { failed, flaky };
+};
+const assertionLines = (text: string) => new Map(Object.entries(readLog(text).assertions));
 
 // Excerpts of real CI job logs (runner timestamps and ANSI kept as GitHub serves them).
 const VITEST = [
@@ -36,6 +44,46 @@ describe('parseTestLog', () => {
       ],
       flaky: [],
     });
+  });
+
+  // vitest 3.2.7 (main since #647) prints the project as a colour badge, no `|…|`: jobs
+  // 146778742800 and 146842479614 (run 47861314856 / 47879318661), kept as served
+  it('reads vitest 3 FAIL lines whose project is a badge, and the assertion under each', () => {
+    const log = [
+      '2026-12-07T16:13:07.6245046Z \x1b[41m\x1b[1m FAIL \x1b[22m\x1b[49m \x1b[30m\x1b[42m conformance \x1b[49m\x1b[39m tests/conformance/builtins/event-loop.test.ts\x1b[2m > \x1b[22mevent loop\x1b[2m > \x1b[22mthen-wrapper drains every pending nextTick before its callback (gate preserved)',
+      "2026-12-07T16:13:07.6261224Z \x1b[31m\x1b[1mAssertionError\x1b[22m: expected [ 'promise' ] to deeply equal [ 'tickA', 'tickB', 'promise' ]\x1b[39m",
+      '2026-12-07T17:41:23.4098646Z \x1b[41m\x1b[1m FAIL \x1b[22m\x1b[49m \x1b[30m\x1b[42m unit \x1b[49m\x1b[39m packages/workbench/src/workers/workbench-snapshot-apply-validation.contract.test.ts\x1b[2m [ packages/workbench/src/workers/workbench-snapshot-apply-validation.contract.test.ts ]\x1b[22m',
+      '2026-12-07T17:41:23.4118676Z \x1b[31m\x1b[1mError\x1b[22m: Hook timed out in 30000ms.',
+    ].join('\n');
+    const conformance =
+      'tests/conformance/builtins/event-loop.test.ts > event loop > then-wrapper drains every pending nextTick before its callback (gate preserved)';
+    const file =
+      'packages/workbench/src/workers/workbench-snapshot-apply-validation.contract.test.ts';
+    expect(parseTestLog(log).failed).toEqual([file, conformance]);
+    expect(assertionLines(log)).toEqual(
+      new Map([
+        [
+          conformance,
+          "AssertionError: expected [ 'promise' ] to deeply equal [ 'tickA', 'tickB', 'promise' ]",
+        ],
+        [file, 'Error: Hook timed out in 30000ms.'],
+      ]),
+    );
+  });
+
+  it('reads a badge whatever the project name: spaces, scope, colon', () => {
+    const log = [
+      ' FAIL   browser (chromium)  a.test.ts > t',
+      ' FAIL   @rifty/vfs  b.test.ts > t',
+      ' FAIL   node:unit  c.test.ts [ c.test.ts ]',
+      ' FAIL  d.test.ts > mentions e.test.ts',
+    ].join('\n');
+    expect(parseTestLog(log).failed).toEqual([
+      'a.test.ts > t',
+      'b.test.ts > t',
+      'c.test.ts',
+      'd.test.ts > mentions e.test.ts',
+    ]);
   });
 
   it('keeps a test title ending in brackets: `[e]` and `[file]` stay two ids (exit-differential lanes)', () => {
@@ -137,5 +185,29 @@ describe('assertionLines: the one log line a public record of a red carries', ()
       'error: Error: child realm exceeded keepalive drain cap (10000ms)',
     );
     expect(m.get('packages/a/tests/long.test.ts > t')).toHaveLength(200);
+  });
+});
+
+describe('linesOf: a job log as lines, never one string', () => {
+  const collect = async (chunks: Uint8Array[]) => {
+    const out: string[] = [];
+    for await (const l of linesOf(chunks)) out.push(l);
+    return out;
+  };
+  const enc = new TextEncoder();
+
+  it('decodes a UTF-8 char split across chunks and keeps a last line without its newline', async () => {
+    const b = enc.encode('a ›\nb');
+    const at = b.indexOf(0x80); // inside the 3-byte `›`
+    expect(await collect([b.slice(0, at), b.slice(at)])).toEqual(['a ›', 'b']);
+  });
+
+  it('cuts a line past LINE_MAX there, and reads the next line whole', async () => {
+    const long = 'x'.repeat(LINE_MAX + 10);
+    expect(
+      (
+        await collect([enc.encode(`${long.slice(0, 100)}`), enc.encode(`${long.slice(100)}\nok\n`)])
+      ).map((l) => l.length),
+    ).toEqual([LINE_MAX, 2]);
   });
 });

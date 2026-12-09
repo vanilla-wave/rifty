@@ -93,9 +93,15 @@ export function checkTestIds(reports, lanes = TEST_ID_LANES) {
  * browser lane's stale record would surface only on the queue candidate (an ejection for a
  * weight line). Per lane: units with no record (they weigh the mean), records no shard ran
  * (renamed, split, deleted or moved out of the lane; judged only for a lane whose reports are
- * complete) and units over 2× and 60 s past their record. A record or report it cannot read is
- * one more notice, never a throw.
+ * complete) and units off their record by a ratio past SHRINK and by 60 s (either way misweighs
+ * the plan). A record or report it cannot read is one more notice, never a throw. Seen as
+ * `::notice::` annotations of the `CI gate` job, run summary page.
  */
+// About 0.7: between 0.78 (runner-class spread ≈ ×1.28) and 0.64 (no-coi streams-scenario, recorded
+// 428 s, ran 274 s). Growth mirrors it, about ×1.43: between 1.28 and 1/0.64 ≈ 1.56. The 3-class
+// extreme (≈ ×1.45, map 19) can still note a class change. Watched, moved by data.
+const SHRINK = 0.7;
+
 export function durationNotes(reports, readRecord) {
   try {
     return judgeDurations(reports, JSON.parse(readRecord()));
@@ -118,9 +124,12 @@ function judgeDurations(reports, recorded) {
       checkTestIds(reports, [lane]).length > 0
         ? []
         : Object.keys(rec).filter((u) => !(u in seconds));
-    const grown = Object.entries(seconds)
-      .filter(([u, s]) => u in rec && s > 2 * rec[u] && s - rec[u] > 60)
-      .map(([u, s]) => `${u} ${Math.round(s)} s (recorded ${rec[u]})`);
+    const off = (past) =>
+      Object.entries(seconds)
+        .filter(([u, s]) => u in rec && past(s, rec[u]) && Math.abs(s - rec[u]) > 60)
+        .map(([u, s]) => `${u} ${Math.round(s)} s (recorded ${rec[u]})`);
+    const grown = off((s, r) => s > r / SHRINK);
+    const shrunk = off((s, r) => s < r * SHRINK);
     if (missing.length > 0)
       notes.push(
         `${lane}: ${missing.length} units without a recorded duration: ${sample(missing)}`,
@@ -128,20 +137,47 @@ function judgeDurations(reports, recorded) {
     if (gone.length > 0)
       notes.push(`${lane}: ${gone.length} recorded units no shard ran: ${sample(gone)}`);
     if (grown.length > 0)
-      notes.push(`${lane}: ${grown.length} units past 2× their record: ${sample(grown)}`);
+      notes.push(`${lane}: ${grown.length} units past about ×1.43 their record: ${sample(grown)}`);
+    if (shrunk.length > 0)
+      notes.push(
+        `${lane}: ${shrunk.length} units under about 0.7 of their record: ${sample(shrunk)}`,
+      );
   }
   if (notes.length > 0)
     notes.push('refresh: node tools/ci/shard-plan.mjs record <downloaded test-ids-* dir>');
   return notes;
 }
 
+/** A worker's event loop blocked this long sits within ×1.5 of Vitest 3.2's fixed 60 s RPC timer. */
+export const LOOP_GAP_NOTICE_SECONDS = 40;
+
+/**
+ * Vitest files whose worker's event loop stood still over LOOP_GAP_NOTICE_SECONDS (report
+ * `loopGaps`, tools/ci/vitest-loop-gap.ts), with the shard's CPU: notices, never red. Past 60 s
+ * Vitest itself fails the run with `Timeout calling "onTaskUpdate"` and names no file (trap
+ * vitest-worker-blocked-60s); this names it before then.
+ */
+export function loopGapNotes(reports) {
+  return reports.flatMap((r) =>
+    Object.entries(r.loopGaps ?? {})
+      .filter(([, s]) => s > LOOP_GAP_NOTICE_SECONDS)
+      .map(
+        ([u, s]) =>
+          `${r.lane} ${r.shard}/${r.total}: ${u} blocked its worker's event loop ${s} s (CPU ${r.cpu || 'unknown'}); Vitest's worker RPC fails the run at 60 s (trap vitest-worker-blocked-60s)`,
+      ),
+  );
+}
+
 /**
  * Jobs a `merge_group` run must have concluded for its proof of a push to main (ci-change-scope.mjs
- * `queueProof`): `light` success; `heavy` all success, or all skipped (a docs-only candidate).
+ * `queueProof`): `light` success; `skipped` skipped; `heavy` all success, or all skipped (a
+ * docs-only candidate).
  * The gate job's `needs` minus change-scope (ci-change-scope.test.ts pins it).
  */
 export const QUEUE_PROOF_JOBS = {
-  light: ['lint-and-typecheck', 'build', 'CI gate'],
+  light: ['static-queue', 'build', 'CI gate'],
+  // the PR-run static job: a candidate runs `static-queue` instead (ADR-0323 correction 2026-12-07)
+  skipped: ['lint-and-typecheck'],
   heavy: [
     'unit-and-conformance',
     'e2e-chromium',
@@ -167,6 +203,7 @@ export function evaluateGate({
   code,
   changeScope,
   lint,
+  staticQueue,
   build,
   unit,
   e2e,
@@ -180,7 +217,14 @@ export function evaluateGate({
   const require = (name, actual, expected) => {
     if (actual !== expected) errors.push(`${name} concluded '${actual}'; expected '${expected}'`);
   };
-  require('lint-and-typecheck', lint, 'success');
+  // The static stage: `lint-and-typecheck`, which the lanes wait for; on a merge_group candidate
+  // `static-queue` runs it beside the lanes instead (ADR-0323 correction 2026-12-07). The other
+  // job of the pair must be skipped: one that ran, or a skipped/cancelled required one, is red.
+  const queue = event === 'merge_group';
+  require('lint-and-typecheck', lint, queue ? 'skipped' : 'success');
+  require('static-queue', staticQueue, queue ? 'success' : 'skipped');
+  // the lanes' own `if`: a static stage they wait for withholds them when not green
+  const waited = queue ? 'success' : lint;
   require('build', build, 'success');
   const pr = event === 'pull_request';
 
@@ -194,7 +238,7 @@ export function evaluateGate({
     errors.push(`change-scope emitted invalid code='${code}'`);
   } else {
     const next =
-      lint !== 'success'
+      waited !== 'success'
         ? 'heavy lanes withheld behind the static stage — fix it and push'
         : "heavy suite fails open; a red your diff doesn't explain → docs/process/rules/flake-incidents.md";
     errors.push(`change-scope concluded '${changeScope}' before classifying; ${next}`);
@@ -211,7 +255,7 @@ export function evaluateGate({
     );
   else if (proof) heavyExpected = 'skipped';
 
-  if (lint !== 'success' && heavyExpected === 'success') {
+  if (waited !== 'success' && heavyExpected === 'success') {
     heavyExpected = 'skipped';
     errors.push(
       'heavy lanes withheld behind non-green static stage — fix lint-and-typecheck and push',
@@ -256,6 +300,7 @@ function main() {
     code: process.env.CODE ?? '',
     changeScope: process.env.CHANGE_SCOPE_RESULT ?? '',
     lint: process.env.LINT_RESULT ?? '',
+    staticQueue: process.env.STATIC_QUEUE_RESULT ?? '',
     build: process.env.BUILD_RESULT ?? '',
     unit: process.env.UNIT_RESULT ?? '',
     e2e: process.env.E2E_RESULT ?? '',
@@ -265,7 +310,7 @@ function main() {
     proof,
     testIds,
   });
-  for (const note of durationNotes(testIds, readRecord))
+  for (const note of [...loopGapNotes(testIds), ...durationNotes(testIds, readRecord)])
     process.stdout.write(`::notice::${note}\n`);
   for (const error of errors) process.stdout.write(`::error::${error}\n`);
   if (errors.length > 0) process.exit(1);

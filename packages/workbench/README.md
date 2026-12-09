@@ -245,7 +245,7 @@ lockfile kept, install fetches each substituted pin's tarball exactly as the loc
 (`resolved`, integrity checked; no metadata, lockfile unchanged). When the registry cannot serve
 it (here a 404), Vite 7.3.6's substituted `esbuild` makes terminal `npm install` print:
 
-> npm: EBROKENLOCK: package-lock.json installs esbuild@0.28.0 from its substitute esbuild-wasm@0.28.0 (shadow recipe rifty.shadow-substitution.esbuild.v2), but the tarball cache holds no intact copy of it. Downloading it from https://registry.npmjs.org/esbuild-wasm/-/esbuild-wasm-0.28.0.tgz failed (Failed to fetch tarball: 404). The lockfile is unchanged: run install again once that URL serves the tarball. If it no longer will, delete package-lock.json and run install again: it re-resolves through the registry, and installed versions may change.
+> npm: EBROKENLOCK: package-lock.json installs esbuild@0.28.0 from its substitute esbuild-wasm@0.28.0 (shadow recipe rifty.shadow-substitution.esbuild.v2), but the tarball cache holds no intact copy of it. Downloading it from https://registry.npmjs.org/esbuild-wasm/-/esbuild-wasm-0.28.0.tgz failed (Failed to fetch tarball https://registry.npmjs.org/esbuild-wasm/-/esbuild-wasm-0.28.0.tgz: 404). The lockfile is unchanged: run install again once that URL serves the tarball. If it no longer will, delete package-lock.json and run install again: it re-resolves through the registry, and installed versions may change.
 
 `toolchain.install` rejects with the same text without `npm: `. The exact-reinstall route:
 ADR-0547 §Consequences.
@@ -255,9 +255,13 @@ For Brotli, pass `encoding: 'br'` to the same call and save `archive` as
 `encoding` keeps gzip. Both representations decode to identical TAR and
 snapshotId. The producer works in Node and Chromium; Brotli lazily loads its
 bundled WASM encoder (about 1.36 MB JS), with no codec/asset supplied by the
-caller. Quality 11 encoding measured about 1.5 s/MB of TAR in Node on the Vite
-fixture (host-dependent). It consumes CPU synchronously inside the async call
-and blocks a browser UI; run browser production in a Worker. Codec/registry
+caller. Quality 11 encoding measured about 2.2–2.9 s/MiB of TAR in Node on the
+Vite fixture (i5-13600KF at load average 3–16; host- and load-dependent). It runs on the caller's thread in steps
+with a posted-message turn between them: the longest hold is one encoder metablock,
+about 6 s on the Vite fixture (i5-13600KF, Node 24), not the whole encode. A browser
+UI still stutters that long; run browser production in a Worker. Concurrent calls
+are safe among themselves; other code in the same realm loading `brotli-compress`
+cold at the same moment can break a running encode (ADR-0546). Codec/registry
 failures reject.
 
 Host Brotli as an **HTTP representation of TAR**, not an undecoded download:

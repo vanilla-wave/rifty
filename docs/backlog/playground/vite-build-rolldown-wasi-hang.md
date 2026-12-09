@@ -1,13 +1,13 @@
 ---
 area: playground
 status: draft
-title: "`vite build` (Vite 8 + rolldown WASI) in a Workbench page sometimes never finishes"
+title: "Why rifty makes rolldown's WASI threads park more often than Node does (binding ≤ 1.3.3 park panic, #565)"
 created: 2026-12-06
-why: 7 CI jobs (2026-11-26..12-07, main twice, one merge-queue ejection of #601) hung `vite build` to the 300 s test budget where it passes in 27.6–42.1 s; a probe (2026-12-07) showed a wasm trap in a rolldown WASI thread that rifty turned into a hang (no Worker `'error'`) — the hang half is fixed; the trap's cause (upstream or rifty) is open
-user_story: As a developer building a Vite 8 project in the Workbench, I want `vite build` to finish or fail, but today it sometimes never returns
+why: 7 CI jobs (2026-11-26..12-07, main twice, one merge-queue ejection of #601) hung `vite build` to the 300 s test budget where it passes in 27.6–42.1 s; a probe (2026-12-07) showed a wasm trap in a rolldown WASI thread that rifty turned into a hang (no Worker `'error'`) — the hang half is fixed; the trap is the binding's wasm parker panicking on any park (≤ 1.3.3; fixed at 1.3.4: containment runs it since 2026-12-09, the product default 8.0.16 still links it); open: why rifty reaches a park ~1 in 45 CI builds and Node 0 in ~3196
+user_story: As a developer building a Vite 8 project on rolldown's WASI binding ≤ 1.3.3 (the product default 8.0.16 included) in the Workbench, I want `vite build` to succeed as often as on Node, but rifty's threads park where Node's do not and the build fails
 epic: ci-throughput-5x
 sources: [issue 565, CI jobs 139675035408 141246603543 141268850813 141613618291 142446833975 146193292355 146329038345, probe runs 47736570014 47741276485, Node oracle runs 47746266684 47749003063]
-code: [tests/browser-unit/vite-build-failure-containment.fault.spec.ts, tests/browser-unit/fixtures/hang-snapshot.ts, tests/registry-locks/bu-vite8/package-lock.json]
+code: [tests/browser-unit/vite-build-failure-containment.fault.spec.ts, tests/browser-unit/fixtures/hang-snapshot.ts, tests/registry-locks/bu-vite8/package-lock.json, tools/shadow-registry/src/runtime/project-defaults.ts]
 ---
 
 ## Context
@@ -107,19 +107,38 @@ Open, one line each:
 - rifty's one stack differs from Node's four: rifty's trap may be rifty-caused; its panic line
   (lost to `runtime-wasi/node-wasi-stdio-fd-routing`) would name it.
 
-Next: bump `bu-vite8` to the newest versions in a follow-up PR (8.0.16 stays the compat
-affected range, vite-command.md). A red that prints `sent an error!` after it = the trap remains.
+PR #671 (2026-12-08) left the gate on binding 1.0.3: on 1.3.4 a kernel worker outlived `vite build`
+(3 of 15 probes). Cause (2026-12-09): 1.3.4's `'exit'` listener `terminate()`s its threads and Chromium
+dropped their termination notices (ADR-0548 Correction 2026-12-09, which fixes it). Containment runs
+`bu-vite-8.4.1` since (closes #565). Left: Workbench lifecycle and the Vite-helper base-`./` row on
+`bu-vite8`, which proves the product default `DEFAULT_VITE8_VERSION` 8.0.16; next: the default (seed,
+baked vite8 snapshot).
 
-### Draft upstream report (not posted; the user decides)
+## The trap named (2026-12-07/08)
 
-> rolldown WASI binding: rare wasm trap in a worker thread during `vite build` (Node 24.16.0,
-> linux x64, `@rolldown/binding-wasm32-wasi` 1.0.3 via vite 8.0.16). 4 in ~3196 sequential builds
-> in one process on GitHub-hosted runners (AMD EPYC 7763 / 9V74), 0 in 1300 on an Intel desktop.
-> `worker (tid = 43) sent an error! RuntimeError: memory access out of bounds at
-> wasm-function[15114]:0x829c1d …[12149] …[21780] …[33426] …[2240] …[232]`. Repro: the scripts in
-> `reference/rolldown-wasi-node-oracle/`. Not reproduced on 1.3.4 (0 in 6000), so possibly fixed.
-> (A different signature, `unreachable` after a panic, was seen once in a browser runtime; not
-> claimed here.)
+The first red carrying the guest's stderr (queue candidate 47924109563, #635): `thread '<unnamed>' (4)` and
+`'tokio-rt-worker' (3)` panicked at `parking_lot_core-0.9.12/src/thread_parker/wasm.rs:26:9: Parking not
+supported on this platform`, then `worker (tid = 45) sent an error! unreachable`.
+
+- Guest defect: parking_lot_core 0.9.12 on `wasm32-wasip1-threads` (stable, no `nightly`) compiles
+  `wasm.rs`, whose `prepare_park` panics; any lock still held after the spin (3 `spin_loop` + 7
+  `sched_yield`), and any `Condvar::wait`, panics. 0.10.0 (2026-10-21) routes `target_os = "wasi"` to the
+  pthread parker. Parker per binding (`strings` of the `.wasm`): ≤ 1.2.15 (incl. 1.0.3 = Vite 8.0.16)
+  only 0.9.12 `wasm.rs`; 1.2.16–1.3.3 (Vite ≤ 8.4.0) both; 1.3.4 (Vite 8.4.1), 1.4.0 only 0.10.0 `unix.rs`.
+  Fix = binding ≥ 1.3.4 (Vite 8.4.1; 8.4.0 freshly resolved: its `rolldown ~1.3.2` reaches 1.3.4); the
+  gate runs it since 2026-12-09.
+- Not rifty's `sched_yield` (local, i5-13600KF ×20, WSL2, load 1–8, one process): under rifty the
+  rolldown threads call it 0–2 times per build, never 7 in a row (25 builds); under Node about 35 per
+  build, 57 spin exhaustions in 30 builds, none panics. Node with only `sched_yield` made rifty's `() => 0`:
+  0 panics in 300 builds on 4 CPUs and 300 on 1 CPU.
+- Not the thread's fs latency alone: per-call wall time under rifty (6 builds; I/O thread) —
+  `path_filestat_get` median 320 µs (Node 2.4), `path_open` 580 (7.2), `fd_filestat_get` 275 (0.8);
+  `poll_oneoff` never called under either. Node with rifty's median put after each such call: 0 in 100;
+  with the p99: 0 in 100; p99 + no-op yield: 0 in 100.
+- Open (the item stays for it): what makes rifty reach a park (about 1 in 45 CI builds; 0 in ~225 local
+  rifty builds) — a scheduling difference other WASI guests may meet. The gate still meets it (containment on 1.0.3).
+
+Upstream: fixed in binding 1.3.4; a draft for the older lines lives outside the repo, not posted.
 
 ## Observability
 

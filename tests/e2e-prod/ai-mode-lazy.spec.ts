@@ -46,6 +46,11 @@ test('production loads Monaco for the project and agent/Pi only for chat', async
     await page.getByRole('button', { name: '+chat', exact: true }).click();
     const panel = page.getByTestId('ai-panel');
     await expect(panel).toBeVisible();
+    // the panel opens at the click, `loading` until the chunk arrives (no latency bound: ADR-0427)
+    await expect(panel).not.toHaveAttribute('data-status', 'loading', {
+      timeout: test.info().timeout,
+    });
+    await expect(panel).not.toHaveAttribute('data-status', 'load-failed');
     expect(fetched.length).toBeGreaterThan(0);
     await panel.getByRole('button', { name: 'Settings', exact: true }).click();
     await panel.getByLabel('Base URL', { exact: true }).fill(model.baseUrl);

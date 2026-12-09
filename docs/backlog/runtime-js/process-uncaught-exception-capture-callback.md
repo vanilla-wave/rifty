@@ -26,6 +26,12 @@ Compat ❌ `docs/public/compat/process.md`
 "`process.setUncaughtExceptionCaptureCallback` /
 `hasUncaughtExceptionCaptureCallback`".
 
+2026-12-07, seen again in the #635 review (parity runner, one process, in-process kernel `node -e` vs live Node v24.16.0, merge-base `1f4e313a7`):
+`process.setUncaughtExceptionCaptureCallback(e => out('cap:' + e.message))`, then a throwing timer and a
+queued one. Node: `cap:a`, `queued`, exit 0. rifty: stderr `TypeError:
+process.setUncaughtExceptionCaptureCallback is not a function`, exit 1. Still the absent member of
+ADR-0443 §2 (below); a `NotImplementedError` member needs §1's claimed consumer.
+
 ## Next
 
 Owner runtime-js (ADR-0445 dispatch). Trigger: a claimed consumer (REPLs,

@@ -3,9 +3,11 @@
  * Acceptance fixture for vfs/opfs-parallel-write-through-drain (issue #256,
  * epic project-open-drain-latency invariant I3, ADR-0358): on the REAL
  * gravity-ui node_modules manifest (26 811 files / 166.8 MB — paths+sizes
- * from a real npm install, bytes procedural) the product drain must complete
- * ≥2.5x faster than a faithful serial baseline measured in the SAME run on
- * the same machine. The baseline is serial BY CONSTRUCTION — per-op awaited
+ * from a real npm install, bytes procedural). Phase 'parallel' (the gate): the
+ * product drain on every 8th file, counted, no clock asserted. Phase
+ * 'acceptance' (nightly): the product drain must complete ≥2.5x faster than a
+ * faithful serial baseline measured in the SAME run on the same machine. The
+ * baseline is serial BY CONSTRUCTION — per-op awaited
  * flush ⇒ completion order == call order (the superseded FIFO contract)
  * whatever the drain internals — so it stays a valid same-run serial
  * baseline after parallelization; its per-op-flush inflation is bounded by
@@ -15,9 +17,15 @@
  * and an EXACT-ENTRY dir-set match (stray empty dirs fail).
  */
 import { OpfsFsSync, OpfsVfs, type PersistFailureReport } from '@riftydev/vfs';
-import type { PendingProbeRound } from './opfs-drain-overhead.ts';
+import { OpfsCallObserver, type PhaseCalls } from './opfs-call-observer.ts';
+import type { TimedPendingProbeRound } from './opfs-drain-overhead.ts';
 
 const scope = globalThis as unknown as DedicatedWorkerGlobalScope;
+
+/** Counts every native OPFS call per phase (count rows of the spec); times
+ * only the probe windows. */
+const opfsCalls = new OpfsCallObserver();
+opfsCalls.install();
 
 /** Shape of tests/browser-unit/fixtures/real-tree-manifest.json. */
 interface RealTreeManifest {
@@ -65,9 +73,21 @@ interface AcceptanceResult {
    *     OPFS cost, flush machinery amortized (the product's own shape);
    * (c) { mkdirSync(fresh dir); await flush() } — exact per-mkdir shape;
    * (d) K fresh-dir mkdirs drained by ONE awaited flush.
-   * The spec gates the MEDIAN over rounds (opfs-drain-overhead.ts). */
-  readonly pendingProbeRounds: ReadonlyArray<PendingProbeRound>;
-  /** RAW unrounded faithful/product ratio — the asserted I3 gate. */
+   * Each window also carries its native-await mean (opfs-call-observer.ts);
+   * the spec prints both median projections (opfs-drain-overhead.ts) and
+   * gates their call counts. */
+  readonly pendingProbeRounds: ReadonlyArray<TimedPendingProbeRound>;
+  /** Native OPFS calls per phase: faithful, empty-flush, probe-{a,b,c,d},
+   * product (opfs-call-observer.ts). */
+  readonly opfsCalls: Record<string, PhaseCalls>;
+  /** getDirectoryHandle calls the manifest implies — each persist walks its
+   * path from the OPFS root: product = ns mkdir + every distinct dir's chain +
+   * every file's parent chain; faithful = every file's parent chain twice
+   * (mkdir before write). */
+  readonly expectedProductDirWalks: number;
+  readonly expectedFaithfulDirWalks: number;
+  /** RAW unrounded faithful/product ratio — printed; the nightly asserts the
+   * spec's speedupNet. */
   readonly speedupRaw: number;
   /** Log convenience only (2-decimal rounding of speedupRaw) — never asserted. */
   readonly speedup: number;
@@ -77,6 +97,25 @@ interface AcceptanceResult {
   readonly faithfulTreeFiles: number;
   readonly faithfulTreeDirs: number;
   readonly faithfulTreeMismatch: string | null;
+  readonly productTreeVerified: boolean;
+  readonly productTreeFiles: number;
+  readonly productTreeDirs: number;
+  readonly productTreeMismatch: string | null;
+}
+
+/** The gate's exact proof on a slice of the real tree (GATE_SLICE_STRIDE):
+ * the product drain only — counts, peak, ledger, tree — plus one round of the
+ * flush probes for their call counts. Wall numbers are printed, never gated. */
+interface ParallelProofResult {
+  readonly files: number;
+  readonly totalBytes: number;
+  readonly dirCount: number;
+  readonly productMs: number;
+  readonly emptyFlushMeanMs: number;
+  readonly pendingProbeRounds: ReadonlyArray<TimedPendingProbeRound>;
+  readonly opfsCalls: Record<string, PhaseCalls>;
+  readonly expectedProductDirWalks: number;
+  readonly productReportTotal: number;
   readonly productTreeVerified: boolean;
   readonly productTreeFiles: number;
   readonly productTreeDirs: number;
@@ -109,27 +148,34 @@ const FILL_STRIDE = 251;
  * would inflate faithfulMs (~2×files awaited flushes) and manufacture speedup.
  * After the faithful variant fully drains, N empty awaited flush() calls on
  * the SAME instance measure the SHIPPED per-flush overhead every run; the
- * spec gates emptyFlushMeanMs × faithfulOpCount ≤ 0.1 × faithfulMs. This
- * probe bounds the EMPTY shape ONLY — pending-only overhead is closed by the
- * SINGLE_PENDING_PROBE_K delta probes below (write + mkdir); together the
- * three sweep the faithful loop's entire flush population — empty,
- * pending-write, pending-mkdir — and the batched shape is the product's own. */
+ * nightly asserts emptyFlushMeanMs × faithfulOpCount ≤ 0.1 × faithfulMs (the
+ * gate: its observed-method calls are none). This
+ * probe bounds the EMPTY shape ONLY — pending-only overhead is covered by the
+ * SINGLE_PENDING_PROBE_K probes below (write + mkdir): their observed-method
+ * call counts in the gate, the rest (CPU, timers, unobserved APIs) under
+ * RIFTY_NIGHTLY only (spec header). */
 const EMPTY_FLUSH_PROBE_N = 2000;
 
 /** Same-directory serial probes isolate per-shape flush placement: K awaited
  * single-op flushes versus one batched flush, for writes and mkdirs separately.
- * Both shapes retain the scheduler's sibling order. Their positive per-call
- * deltas are weighted by their actual faithful-loop populations and SUMMED
- * under one10% bound; empty-flush overhead has its separate guard above. */
+ * Both shapes retain the scheduler's sibling order. The spec gates their
+ * observed-method call counts (equal ⇒ flush() calls none of them); their
+ * positive per-call deltas, weighted by the faithful-loop populations and
+ * summed, are printed —
+ * wall-clock and rifty's own share (wall − native); empty-flush overhead has
+ * its separate guard above. */
 const SINGLE_PENDING_PROBE_K = 200;
 
-/** Rounds of the four pending-shape windows. One window is ~0.6 s; a runner
- * stall inside it shifts that round's mean by ~1 ms, which the ×26 811
- * projection turns into ~27 s of phantom overhead (red main runs
- * 39375394764, 39888233973 with vfs unchanged vs the neighbouring green run).
- * The gate takes the median over rounds: up to two disturbed rounds are
- * ignored, a cost present in every round is not. Odd, so no tie. */
+/** Rounds of the four pending-shape windows. A native OPFS stall (100–440 ms,
+ * #650) inside one window shifts that round's wall mean by ~1 ms, ×26 811 in
+ * the projection; the printed projections take the median over rounds. Odd,
+ * so no tie. */
 const PENDING_PROBE_ROUNDS = 5;
+
+/** The gate's slice: every 8th manifest file — 3 352 files in 1 400 dirs of
+ * the real tree (paths and sizes), 38 MB, enough to fill all 16 lanes; the
+ * 26 811-file run with its serial baseline is the nightly's (ratio). */
+const GATE_SLICE_STRIDE = 8;
 
 /** Tiny payload for the single-pending probe — probe cost must be flush
  * machinery, not bytes. */
@@ -160,10 +206,39 @@ function distinctDirs(files: ReadonlyArray<readonly [string, number]>): string[]
   return [...dirs].sort();
 }
 
-/** Fetch + validate the manifest, build the byte specs ONCE (~167 MB). */
+/** Path segments of a ns-relative dir ('' = the ns root itself). */
+function depth(rel: string): number {
+  return rel === '' ? 0 : rel.split('/').length;
+}
+
+/** getDirectoryHandle calls each variant's persists imply (see
+ * AcceptanceResult.expectedProductDirWalks): +1 per walk for the ns segment. */
+function expectedDirWalks(
+  files: ReadonlyArray<readonly [string, number]>,
+  sortedDirs: ReadonlyArray<string>,
+): { expectedProductDirWalks: number; expectedFaithfulDirWalks: number } {
+  let parentWalks = 0;
+  for (const [rel] of files)
+    parentWalks += 1 + depth(rel.slice(0, Math.max(0, rel.lastIndexOf('/'))));
+  let dirWalks = 1; // the ns root mkdir
+  for (const dir of sortedDirs) dirWalks += 1 + depth(dir);
+  return {
+    expectedProductDirWalks: dirWalks + parentWalks,
+    expectedFaithfulDirWalks: 2 * parentWalks,
+  };
+}
+
+/** Fetch + validate the manifest, build the byte specs ONCE (~167 MB) — or of
+ * every `stride`-th file (the gate's slice; bytes keyed by manifest index). */
 async function loadSpecs(
   manifestUrl: string,
-): Promise<{ manifest: RealTreeManifest; specs: FileSpec[]; totalBytes: number }> {
+  stride = 1,
+): Promise<{
+  manifest: RealTreeManifest;
+  files: ReadonlyArray<readonly [string, number]>;
+  specs: FileSpec[];
+  totalBytes: number;
+}> {
   const response = await fetch(manifestUrl);
   if (!response.ok) throw new Error(`manifest fetch failed: ${response.status}`);
   const manifest = (await response.json()) as RealTreeManifest;
@@ -171,11 +246,15 @@ async function loadSpecs(
     throw new Error('manifest missing stats/files');
   }
   let totalBytes = 0;
-  const specs: FileSpec[] = manifest.files.map(([rel, size], index) => {
+  const files: Array<readonly [string, number]> = [];
+  const specs: FileSpec[] = [];
+  for (let index = 0; index < manifest.files.length; index += stride) {
+    const [rel, size] = manifest.files[index] as readonly [string, number];
     totalBytes += size;
-    return { rel, bytes: buildBytes(index, size) };
-  });
-  return { manifest, specs, totalBytes };
+    files.push([rel, size]);
+    specs.push({ rel, bytes: buildBytes(index, size) });
+  }
+  return { manifest, files, specs, totalBytes };
 }
 
 async function removeNamespace(ns: string): Promise<void> {
@@ -287,16 +366,117 @@ async function verifyTree(
   };
 }
 
+/** The flush probes on a DRAINED instance, outside every timed window: the
+ * empty-flush probe (EMPTY_FLUSH_PROBE_N) and `rounds` rounds of the four
+ * pending-shape windows (SINGLE_PENDING_PROBE_K), counted and timed by
+ * `opfsCalls` per window. */
+async function runFlushProbes(
+  fs: OpfsFsSync,
+  rounds: number,
+): Promise<{ emptyFlushMeanMs: number; pendingProbeRounds: TimedPendingProbeRound[] }> {
+  // Same-run flush-overhead probe (see EMPTY_FLUSH_PROBE_N): on the fully
+  // drained instance, OUTSIDE the timed window — times the SHIPPED empty
+  // flush() call itself.
+  opfsCalls.enter('empty-flush');
+  const p0 = performance.now();
+  for (let i = 0; i < EMPTY_FLUSH_PROBE_N; i++) await fs.flush();
+  const emptyFlushMeanMs = (performance.now() - p0) / EMPTY_FLUSH_PROBE_N;
+
+  // Single-pending delta probe (see SINGLE_PENDING_PROBE_K): SAME drained
+  // fs instance, outside all timed windows. Scratch lives OUTSIDE the
+  // verified namespace (root-level sibling): verifyTree walks ONLY `ns`, so
+  // the exact-entry oracle stays unaffected BY CONSTRUCTION — cleaning a
+  // scratch inside `ns` would need rm+flush machinery mutating the verified
+  // tree between drain and proof.
+  opfsCalls.enter('probe-setup');
+  const probeNs = `/pd256-probe-${crypto.randomUUID()}`;
+  fs.mkdirSync(probeNs, { recursive: true });
+  await fs.flush();
+  const pendingProbeRounds: TimedPendingProbeRound[] = [];
+  for (let r = 0; r < rounds; r++) {
+    // (a) single-pending shape — the faithful loop's exact per-op shape:
+    // ONE pending op per awaited flush, fresh path each iteration.
+    let lastProbe: PersistFailureReport | null = null;
+    opfsCalls.enter('probe-a');
+    opfsCalls.startTiming();
+    const a0 = performance.now();
+    for (let i = 0; i < SINGLE_PENDING_PROBE_K; i++) {
+      fs.writeFileSync(`${probeNs}/sp-${r}-${i}`, PROBE_BYTES);
+      lastProbe = await fs.flush();
+    }
+    const singlePendingFlushMeanMs = (performance.now() - a0) / SINGLE_PENDING_PROBE_K;
+    const singlePendingNativeMeanMs = opfsCalls.stopTiming() / SINGLE_PENDING_PROBE_K;
+    opfsCalls.enter('probe-b');
+    opfsCalls.startTiming();
+    // (b) batched shape — K fresh-path writes, ONE awaited flush: raw per-op
+    // OPFS cost with flush machinery amortized to one call (the product's
+    // own shape).
+    const b0 = performance.now();
+    for (let i = 0; i < SINGLE_PENDING_PROBE_K; i++) {
+      fs.writeFileSync(`${probeNs}/bp-${r}-${i}`, PROBE_BYTES);
+    }
+    const batchedReport = await fs.flush();
+    const batchedPerOpMeanMs = (performance.now() - b0) / SINGLE_PENDING_PROBE_K;
+    const batchedNativeMeanMs = opfsCalls.stopTiming() / SINGLE_PENDING_PROBE_K;
+    // Ledger `total` is the WHOLE cumulative unhealed set — dirty here means
+    // the probes timed error paths, not flush machinery: fail loudly.
+    if (lastProbe === null || lastProbe.total !== 0 || batchedReport.total !== 0) {
+      throw new Error('single-pending probe flush ledger dirty');
+    }
+    // (c) single-pending MKDIR shape — the faithful loop's exact per-mkdir
+    // shape: ONE pending mkdir per awaited flush, fresh scratch dir each
+    // iteration, same scratch namespace outside the verified tree.
+    let lastMkdirProbe: PersistFailureReport | null = null;
+    opfsCalls.enter('probe-c');
+    opfsCalls.startTiming();
+    const c0 = performance.now();
+    for (let i = 0; i < SINGLE_PENDING_PROBE_K; i++) {
+      fs.mkdirSync(`${probeNs}/spm-${r}-${i}`, { recursive: true });
+      lastMkdirProbe = await fs.flush();
+    }
+    const singlePendingMkdirFlushMeanMs = (performance.now() - c0) / SINGLE_PENDING_PROBE_K;
+    const singlePendingMkdirNativeMeanMs = opfsCalls.stopTiming() / SINGLE_PENDING_PROBE_K;
+    opfsCalls.enter('probe-d');
+    opfsCalls.startTiming();
+    // (d) batched mkdir shape — K fresh-dir mkdirs, ONE awaited flush: raw
+    // per-op OPFS mkdir cost with flush machinery amortized to one call (the
+    // product's own shape).
+    const d0 = performance.now();
+    for (let i = 0; i < SINGLE_PENDING_PROBE_K; i++) {
+      fs.mkdirSync(`${probeNs}/bpm-${r}-${i}`, { recursive: true });
+    }
+    const batchedMkdirReport = await fs.flush();
+    const batchedMkdirPerOpMeanMs = (performance.now() - d0) / SINGLE_PENDING_PROBE_K;
+    const batchedMkdirNativeMeanMs = opfsCalls.stopTiming() / SINGLE_PENDING_PROBE_K;
+    opfsCalls.enter('other');
+    if (lastMkdirProbe === null || lastMkdirProbe.total !== 0 || batchedMkdirReport.total !== 0) {
+      throw new Error('single-pending mkdir probe flush ledger dirty');
+    }
+    pendingProbeRounds.push({
+      singlePendingFlushMeanMs,
+      batchedPerOpMeanMs,
+      singlePendingMkdirFlushMeanMs,
+      batchedMkdirPerOpMeanMs,
+      singlePendingNativeMeanMs,
+      batchedNativeMeanMs,
+      singlePendingMkdirNativeMeanMs,
+      batchedMkdirNativeMeanMs,
+    });
+  }
+  await removeNamespace(probeNs);
+  return { emptyFlushMeanMs, pendingProbeRounds };
+}
+
 interface VariantOutcome {
   /** Raw, unrounded — speedupRaw divides these; rounding is report-only. */
   readonly ms: number;
   readonly reportTotal: number;
-  /** Faithful only (null on product): same-run empty-flush probe mean, see
-   * EMPTY_FLUSH_PROBE_N. */
+  /** Null when the variant ran no probes (`probeRounds` 0): empty-flush
+   * probe mean, see EMPTY_FLUSH_PROBE_N. */
   readonly emptyFlushMeanMs: number | null;
-  /** Faithful only (null on product): PENDING_PROBE_ROUNDS rounds of the
-   * four pending-shape windows, see SINGLE_PENDING_PROBE_K. */
-  readonly pendingProbeRounds: ReadonlyArray<PendingProbeRound> | null;
+  /** Null when the variant ran no probes: the four pending-shape windows per
+   * round, see SINGLE_PENDING_PROBE_K. */
+  readonly pendingProbeRounds: ReadonlyArray<TimedPendingProbeRound> | null;
   readonly tree: TreeProof;
 }
 
@@ -308,7 +488,9 @@ async function runVariant(
   label: 'faithful' | 'product',
   specs: ReadonlyArray<FileSpec>,
   sortedDirs: ReadonlyArray<string>,
+  probeRounds: number,
 ): Promise<VariantOutcome> {
+  opfsCalls.enter('other');
   const ns = `/pd256-${label}-${crypto.randomUUID()}`;
   const surface = new OpfsVfs();
   await surface.init();
@@ -318,11 +500,12 @@ async function runVariant(
   let ms: number;
   let report: PersistFailureReport;
   let emptyFlushMeanMs: number | null = null;
-  let pendingProbeRounds: PendingProbeRound[] | null = null;
+  let pendingProbeRounds: ReadonlyArray<TimedPendingProbeRound> | null = null;
   if (label === 'faithful') {
     // Faithful serial — the epic's baseline, the pre-dedup #256 regime
     // (mkdir before EVERY write, ~2 persist ops/file), serialized by the
     // per-op awaited flush regardless of drain internals.
+    opfsCalls.enter('faithful');
     const t0 = performance.now();
     let last: PersistFailureReport | null = null;
     for (const spec of specs) {
@@ -335,82 +518,12 @@ async function runVariant(
     ms = performance.now() - t0;
     if (last === null) throw new Error('faithful variant drained no files');
     report = last;
-    // Same-run flush-overhead probe (see EMPTY_FLUSH_PROBE_N): on the fully
-    // drained instance, OUTSIDE the timed window — times the SHIPPED empty
-    // flush() call itself.
-    const p0 = performance.now();
-    for (let i = 0; i < EMPTY_FLUSH_PROBE_N; i++) await fs.flush();
-    emptyFlushMeanMs = (performance.now() - p0) / EMPTY_FLUSH_PROBE_N;
-
-    // Single-pending delta probe (see SINGLE_PENDING_PROBE_K): SAME drained
-    // fs instance, outside all timed windows. Scratch lives OUTSIDE the
-    // verified namespace (root-level sibling): verifyTree walks ONLY `ns`, so
-    // the exact-entry oracle stays unaffected BY CONSTRUCTION — cleaning a
-    // scratch inside `ns` would need rm+flush machinery mutating the verified
-    // tree between drain and proof.
-    const probeNs = `/pd256-probe-${crypto.randomUUID()}`;
-    fs.mkdirSync(probeNs, { recursive: true });
-    await fs.flush();
-    pendingProbeRounds = [];
-    for (let r = 0; r < PENDING_PROBE_ROUNDS; r++) {
-      // (a) single-pending shape — the faithful loop's exact per-op shape:
-      // ONE pending op per awaited flush, fresh path each iteration.
-      let lastProbe: PersistFailureReport | null = null;
-      const a0 = performance.now();
-      for (let i = 0; i < SINGLE_PENDING_PROBE_K; i++) {
-        fs.writeFileSync(`${probeNs}/sp-${r}-${i}`, PROBE_BYTES);
-        lastProbe = await fs.flush();
-      }
-      const singlePendingFlushMeanMs = (performance.now() - a0) / SINGLE_PENDING_PROBE_K;
-      // (b) batched shape — K fresh-path writes, ONE awaited flush: raw per-op
-      // OPFS cost with flush machinery amortized to one call (the product's
-      // own shape).
-      const b0 = performance.now();
-      for (let i = 0; i < SINGLE_PENDING_PROBE_K; i++) {
-        fs.writeFileSync(`${probeNs}/bp-${r}-${i}`, PROBE_BYTES);
-      }
-      const batchedReport = await fs.flush();
-      const batchedPerOpMeanMs = (performance.now() - b0) / SINGLE_PENDING_PROBE_K;
-      // Ledger `total` is the WHOLE cumulative unhealed set — dirty here means
-      // the probes timed error paths, not flush machinery: fail loudly.
-      if (lastProbe === null || lastProbe.total !== 0 || batchedReport.total !== 0) {
-        throw new Error('single-pending probe flush ledger dirty');
-      }
-      // (c) single-pending MKDIR shape — the faithful loop's exact per-mkdir
-      // shape: ONE pending mkdir per awaited flush, fresh scratch dir each
-      // iteration, same scratch namespace outside the verified tree.
-      let lastMkdirProbe: PersistFailureReport | null = null;
-      const c0 = performance.now();
-      for (let i = 0; i < SINGLE_PENDING_PROBE_K; i++) {
-        fs.mkdirSync(`${probeNs}/spm-${r}-${i}`, { recursive: true });
-        lastMkdirProbe = await fs.flush();
-      }
-      const singlePendingMkdirFlushMeanMs = (performance.now() - c0) / SINGLE_PENDING_PROBE_K;
-      // (d) batched mkdir shape — K fresh-dir mkdirs, ONE awaited flush: raw
-      // per-op OPFS mkdir cost with flush machinery amortized to one call (the
-      // product's own shape).
-      const d0 = performance.now();
-      for (let i = 0; i < SINGLE_PENDING_PROBE_K; i++) {
-        fs.mkdirSync(`${probeNs}/bpm-${r}-${i}`, { recursive: true });
-      }
-      const batchedMkdirReport = await fs.flush();
-      const batchedMkdirPerOpMeanMs = (performance.now() - d0) / SINGLE_PENDING_PROBE_K;
-      if (lastMkdirProbe === null || lastMkdirProbe.total !== 0 || batchedMkdirReport.total !== 0) {
-        throw new Error('single-pending mkdir probe flush ledger dirty');
-      }
-      pendingProbeRounds.push({
-        singlePendingFlushMeanMs,
-        batchedPerOpMeanMs,
-        singlePendingMkdirFlushMeanMs,
-        batchedMkdirPerOpMeanMs,
-      });
-    }
-    await removeNamespace(probeNs);
   } else {
     // Product drain — the CURRENT landed caller shape (slice-1 deduped):
     // one mkdir per distinct dir (sorted, recursive), one write per file,
     // ONE flush. On main this drains the serial FIFO; post-ADR-0358 through
     // ~16 per-path lanes.
+    opfsCalls.enter('product');
     const t0 = performance.now();
     fs.mkdirSync(ns, { recursive: true }); // apply()'s root mkdir, once
     for (const dir of sortedDirs) {
@@ -422,6 +535,9 @@ async function runVariant(
     report = await fs.flush();
     ms = performance.now() - t0;
   }
+  if (probeRounds > 0)
+    ({ emptyFlushMeanMs, pendingProbeRounds } = await runFlushProbes(fs, probeRounds));
+  opfsCalls.enter('other');
 
   // Whole-tree durability proven through a FRESH surface, never the writing
   // one — outside the timed window.
@@ -442,8 +558,8 @@ async function runAcceptance(manifestUrl: string): Promise<AcceptanceResult> {
   const { manifest, specs, totalBytes } = await loadSpecs(manifestUrl);
   const sortedDirs = distinctDirs(manifest.files);
 
-  const faithful = await runVariant('faithful', specs, sortedDirs);
-  const product = await runVariant('product', specs, sortedDirs);
+  const faithful = await runVariant('faithful', specs, sortedDirs, PENDING_PROBE_ROUNDS);
+  const product = await runVariant('product', specs, sortedDirs, 0);
   const speedupRaw = faithful.ms / product.ms;
   if (faithful.emptyFlushMeanMs === null) {
     throw new Error('faithful variant returned no empty-flush probe');
@@ -458,14 +574,17 @@ async function runAcceptance(manifestUrl: string): Promise<AcceptanceResult> {
     dirCount: sortedDirs.length,
     statsFiles: manifest.stats.files,
     statsTotalBytes: manifest.stats.totalBytes,
-    faithfulMs: Math.round(faithful.ms),
-    productMs: Math.round(product.ms),
+    // Raw: speedupNet divides these.
+    faithfulMs: faithful.ms,
+    productMs: product.ms,
     // Flushes actually awaited by the faithful loop: mkdir+write per file.
     faithfulOpCount: 2 * specs.length,
     emptyFlushMeanMs: faithful.emptyFlushMeanMs,
     // Mkdir flushes awaited by the faithful loop: one per file.
     faithfulMkdirCount: specs.length,
     pendingProbeRounds: faithful.pendingProbeRounds,
+    opfsCalls: opfsCalls.snapshot(),
+    ...expectedDirWalks(manifest.files, sortedDirs),
     speedupRaw,
     speedup: Math.round(speedupRaw * 100) / 100,
     faithfulReportTotal: faithful.reportTotal,
@@ -474,6 +593,30 @@ async function runAcceptance(manifestUrl: string): Promise<AcceptanceResult> {
     faithfulTreeFiles: faithful.tree.treeFiles,
     faithfulTreeDirs: faithful.tree.treeDirs,
     faithfulTreeMismatch: faithful.tree.treeMismatch,
+    productTreeVerified: product.tree.treeVerified,
+    productTreeFiles: product.tree.treeFiles,
+    productTreeDirs: product.tree.treeDirs,
+    productTreeMismatch: product.tree.treeMismatch,
+  };
+}
+
+async function runParallelProof(manifestUrl: string): Promise<ParallelProofResult> {
+  const { files, specs, totalBytes } = await loadSpecs(manifestUrl, GATE_SLICE_STRIDE);
+  const sortedDirs = distinctDirs(files);
+  const product = await runVariant('product', specs, sortedDirs, 1);
+  if (product.emptyFlushMeanMs === null || product.pendingProbeRounds === null) {
+    throw new Error('product variant returned no flush probes');
+  }
+  return {
+    files: specs.length,
+    totalBytes,
+    dirCount: sortedDirs.length,
+    productMs: Math.round(product.ms),
+    emptyFlushMeanMs: product.emptyFlushMeanMs,
+    pendingProbeRounds: product.pendingProbeRounds,
+    opfsCalls: opfsCalls.snapshot(),
+    expectedProductDirWalks: expectedDirWalks(files, sortedDirs).expectedProductDirWalks,
+    productReportTotal: product.reportTotal,
     productTreeVerified: product.tree.treeVerified,
     productTreeFiles: product.tree.treeFiles,
     productTreeDirs: product.tree.treeDirs,
@@ -556,11 +699,13 @@ scope.addEventListener(
   (event: MessageEvent<{ phase?: string; manifestUrl?: string }>) => {
     const { phase, manifestUrl } = event.data ?? {};
     const run =
-      phase === 'acceptance' && manifestUrl
-        ? runAcceptance(manifestUrl)
-        : phase === 'calibrate' && manifestUrl
-          ? runCalibration(manifestUrl)
-          : Promise.reject(new Error(`unknown phase: ${String(phase)}`));
+      phase === 'parallel' && manifestUrl
+        ? runParallelProof(manifestUrl)
+        : phase === 'acceptance' && manifestUrl
+          ? runAcceptance(manifestUrl)
+          : phase === 'calibrate' && manifestUrl
+            ? runCalibration(manifestUrl)
+            : Promise.reject(new Error(`unknown phase: ${String(phase)}`));
     void run
       .then((result) => scope.postMessage({ ok: true, result }))
       .catch((err: unknown) => {

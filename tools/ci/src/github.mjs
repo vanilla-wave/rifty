@@ -27,7 +27,7 @@ const PER_PAGE = 100;
 const MAX_TRIES = 5;
 
 /**
- * @typedef {{ status: number, headers: { get(name: string): string | null }, text(): Promise<string> }} FetchResponse
+ * @typedef {{ status: number, headers: { get(name: string): string | null }, text(): Promise<string>, body?: AsyncIterable<Uint8Array> | null }} FetchResponse
  * @typedef {(url: string, init: { headers: Record<string, string> }) => Promise<FetchResponse>} Fetch
  * @typedef {{
  *   apiUrl: string, token: string, cacheDir: string, scope: string,
@@ -35,10 +35,13 @@ const MAX_TRIES = 5;
  *   maxWaitMs?: number, onWait?: (msg: string) => void, quotaFloor?: number,
  * }} ClientOptions
  * @typedef {{ volatile?: boolean }} GetOptions volatile = a list that changes over time
+ * @typedef {{ path: string, status: number, body: string, link: string | null, date?: string | null }} Entry
  */
 
 /** Calls/h the report leaves to the other agents sharing the token (5000/h for a user token). */
 export const QUOTA_FLOOR = 1000;
+/** One quota hour's reset differs by ~1 s across replies (06:09:14 vs /rate_limit's :15); hours are 3600 s apart. */
+const RESET_SKEW_S = 60;
 
 /** @param {ClientOptions} options */
 export function createClient(options) {
@@ -109,7 +112,9 @@ export function createClient(options) {
 
   /**
    * A response's count, less the other requests still reserved, only lowers the budget (a late
-   * reply never returns any), unless it belongs to a newer quota hour.
+   * reply never returns any), unless it belongs to a newer quota hour; a reply from an hour
+   * already over (sent before the reset, answered after) never lowers it, and gives back the
+   * reservation the new hour's budget held for it.
    * @param {FetchResponse} res
    */
   function noteQuota(res) {
@@ -117,10 +122,15 @@ export function createClient(options) {
     const reset = Number(res.headers.get('x-ratelimit-reset') ?? Number.NaN);
     if (!Number.isFinite(left)) return;
     const budget = left - (inflight - 1);
-    if (Number.isFinite(reset) && reset > quota.reset) {
+    if (!Number.isFinite(reset) || Math.abs(reset - quota.reset) < RESET_SKEW_S)
+      quota.remaining = Math.min(quota.remaining, budget);
+    else if (reset > quota.reset) {
       quota.remaining = budget;
       quota.reset = reset;
-    } else quota.remaining = Math.min(quota.remaining, budget);
+    }
+    // an hour already over: its call was charged there, yet the new hour's budget held it as
+    // reserved while it was out — give that back
+    else quota.remaining++;
   }
 
   const headers = () => ({
@@ -133,13 +143,41 @@ export function createClient(options) {
    * One GET; 404/410 → MissingError (cached: a deleted resource stays deleted in the snapshot).
    * @param {string} path API path with query, leading `/`
    * @param {GetOptions} [opts]
-   * @returns {Promise<{ body: string, link: string | null }>}
+   * @returns {Promise<{ body: string, link: string | null, date: string | null }>} date: when GitHub
+   *   served it (its `date` header, ISO); null for a snapshot entry kept before dates were recorded
    */
   async function get(path, opts = {}) {
-    const key = opts.volatile ? `${scope}\n${path}` : path;
+    return request(path, opts.volatile ? `${scope}\n${path}` : path, opts, (res) => res.text());
+  }
+
+  /**
+   * One GET whose body `read` consumes as a stream (never one string: a body of any size) into a
+   * JSON value. The snapshot keeps the value, keyed by path + `version` (`read`'s rules). A throw
+   * from `read` (a body cut short or erroring mid-stream) is a failed try (retried, then
+   * IncompleteDataError), never a cached value.
+   * @template T
+   * @param {string} path
+   * @param {string} version
+   * @param {(res: FetchResponse) => Promise<T>} read
+   * @returns {Promise<T>}
+   */
+  async function reduce(path, version, read) {
+    const { body } = await request(path, `${path}\n${version}`, {}, async (res) =>
+      JSON.stringify(await read(res)),
+    );
+    return JSON.parse(body);
+  }
+
+  /**
+   * @param {string} path
+   * @param {string} key cache key
+   * @param {GetOptions} opts
+   * @param {(res: FetchResponse) => Promise<string>} read a 200's body as the cached string
+   */
+  async function request(path, key, opts, read) {
     const file = cacheFile(key);
     if (!(refresh && opts.volatile)) {
-      /** @type {{ path: string, status: number, body: string, link: string | null } | null} */
+      /** @type {Entry | null} */
       let hit = null;
       try {
         hit = JSON.parse(gunzipSync(readFileSync(file)).toString('utf8'));
@@ -157,7 +195,7 @@ export function createClient(options) {
         res = await fetch(`${apiUrl}${path}`, { headers: headers() });
         noteQuota(res);
         // the body can drop after the headers: same retry as a failed request
-        if (res.status === 200) body = await res.text();
+        if (res.status === 200) body = await read(res);
       } catch (error) {
         if (attempt >= MAX_TRIES) throw new IncompleteDataError(`${path}: ${String(error)}`);
         await sleep(1000 * 2 ** attempt);
@@ -167,7 +205,15 @@ export function createClient(options) {
       }
       const status = res.status;
       if (status === 200 || status === 404 || status === 410) {
-        const entry = { path: key, status, body, link: res.headers.get('link') };
+        const served = Date.parse(res.headers.get('date') ?? '');
+        /** @type {Entry} */
+        const entry = {
+          path: key,
+          status,
+          body,
+          link: res.headers.get('link'),
+          date: Number.isFinite(served) ? new Date(served).toISOString() : null,
+        };
         // tmp + rename: worktrees share the cache; a reader never sees half a file
         const tmp = `${file}.${process.pid}.tmp`;
         writeFileSync(tmp, gzipSync(JSON.stringify(entry)));
@@ -189,14 +235,16 @@ export function createClient(options) {
     }
   }
 
-  /** @param {{ path: string, status: number, body: string, link: string | null }} entry */
+  /** @param {Entry} entry */
   function settle(entry) {
     used.set(
       entry.path,
-      createHash('sha256').update(`${entry.status}\n${entry.body}`).digest('hex'),
+      createHash('sha256')
+        .update(`${entry.status}\n${entry.date ?? ''}\n${entry.body}`)
+        .digest('hex'),
     );
     if (entry.status !== 200) throw new MissingError(entry.path, entry.status);
-    return { body: entry.body, link: entry.link };
+    return { body: entry.body, link: entry.link, date: entry.date ?? null };
   }
 
   /**
@@ -235,13 +283,31 @@ export function createClient(options) {
    * @returns {Promise<Array<Record<string, unknown>>>}
    */
   async function list(path, field, opts = {}) {
+    return (await listServed(path, field, opts)).items;
+  }
+
+  /**
+   * `list`, with when GitHub served it: its earliest page's `date` (null when a page has none).
+   * @param {string} path
+   * @param {string} [field]
+   * @param {GetOptions} [opts]
+   * @returns {Promise<{ items: Array<Record<string, unknown>>, served: string | null }>}
+   */
+  async function listServed(path, field, opts = {}) {
+    /** @type {string | null | undefined} */
+    let served;
     const sep = path.includes('?') ? '&' : '?';
     /** @type {Map<unknown, Record<string, unknown>>} */
     const byId = new Map();
     /** @type {number | null} */
     let total = null;
     for (let page = 1; ; page++) {
-      const { body, link } = await get(`${path}${sep}per_page=${PER_PAGE}&page=${page}`, opts);
+      const { body, link, date } = await get(
+        `${path}${sep}per_page=${PER_PAGE}&page=${page}`,
+        opts,
+      );
+      served =
+        served === undefined || date === null || (served !== null && date < served) ? date : served;
       const json = JSON.parse(body);
       const items = field ? json[field] : json;
       if (!Array.isArray(items))
@@ -277,7 +343,7 @@ export function createClient(options) {
     if (field && byId.size !== total) {
       throw new IncompleteDataError(`${path}: ${byId.size} unique items, total_count ${total}`);
     }
-    return [...byId.values()];
+    return { items: [...byId.values()], served: served ?? null };
   }
 
   /** sha256 over every response the report read: the snapshot's identity. */
@@ -287,7 +353,7 @@ export function createClient(options) {
     return h.digest('hex').slice(0, 16);
   }
 
-  return { get, list, fingerprint, requests: () => used.size };
+  return { get, reduce, list, listServed, fingerprint, requests: () => used.size };
 }
 
 /** @typedef {ReturnType<typeof createClient>} Client */

@@ -5,7 +5,7 @@
 import { IncompleteDataError } from './github.mjs';
 import { ancestry, loadMain } from './history.mjs';
 import { classifyReds, loadReds } from './invariants.mjs';
-import { RED, assertionLines, parseOutage, parseTestLog } from './lanes.mjs';
+import { RED } from './lanes.mjs';
 import { loadModel } from './model.mjs';
 
 /**
@@ -91,8 +91,8 @@ export async function collect(source, { repo, to, runId, all }) {
   const assertion = async (/** @type {JobX} */ job, /** @type {string} */ id) => {
     let m = lines.get(job.id);
     if (!m) {
-      const text = await source.log(job.id); // cached by loadReds' read
-      m = text === null ? new Map() : assertionLines(text);
+      const log = await source.log(job.id); // cached by loadReds' read
+      m = new Map(Object.entries(log?.assertions ?? {}));
       lines.set(job.id, m);
     }
     return m.get(id) ?? null;
@@ -155,12 +155,12 @@ export async function collect(source, { repo, to, runId, all }) {
         RED.has(String(job.conclusion)) ||
         (job.conclusion === 'cancelled' && job.runner_name !== null);
       if (!red || job.duplicate) continue;
-      const text = await source.log(job.id);
+      const log = await source.log(job.id);
       const name = unsharded(job.name);
       // a failing test the reporter names as running during a registry outage is the outage's
       // (one job-level issue); every other failing id is filed as itself
-      const outage = text === null ? null : parseOutage(text);
-      const failed = text === null ? [] : parseTestLog(text).failed;
+      const outage = log?.outage ?? null;
+      const failed = log?.failed ?? [];
       // Playwright's summary appends a test's tags to its title; the reporter's titlePath has none
       const inOutage = (/** @type {string} */ id) => {
         const bare = id.replace(/(?:\s+@[\w-]+)+$/, '');
@@ -201,7 +201,7 @@ export async function collect(source, { repo, to, runId, all }) {
       rows.push({
         ...base(run, job),
         what: '—',
-        outcome: `filed: nightly red, ${text === null ? 'log gone' : 'no failing test id'}`,
+        outcome: `filed: nightly red, ${log === null ? 'log gone' : 'no failing test id'}`,
       });
     }
 

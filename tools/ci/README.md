@@ -13,22 +13,40 @@ or not computed, 2 = the window's runs/jobs incomplete (no verdict at all), 3 = 
 
 - Snapshot: one cache for every worktree, `$RIFTY_CI_CACHE` or `~/.cache/rifty/ci-throughput`
   (`--cache`). When a commit reached main is GitHub's activity log of `main` (each push or merge
-  with its before/after), never a commit date or a run's creation. Finished resources (a completed attempt's jobs, logs, merged diffs, commits, files
-  at a SHA) are fetched once, ever. Lists that change (runs, PRs, main, runs of a SHA, an open
+  with its before/after), never a commit date or a run's creation. Finished resources (a completed attempt's jobs, merged diffs, commits, files at a SHA)
+  are fetched once, ever. A job log is kept as its digest (`src/log-reader.mjs`), keyed by that
+  file's source: a change to its rules re-reads the logs once. Lists that change (runs, PRs, main, runs of a SHA, an open
   PR's files, an unfinished attempt) are keyed by window; `--refresh` re-reads only those. The
   report prints the snapshot's fingerprint; same snapshot → same report. Re-run attempts that
   started after `--to` are ignored.
 - Shared token: a cold 14-day window costs ~2–3k calls. No request is sent while the token has
   ≤ `--quota-floor` (default 1000 of 5000/h) left: the report stops with exit 2 and the next run
-  resumes from the snapshot. Rate limits wait (`retry-after`, reset, secondary ≥ 1 min) up to
+  resumes from the snapshot. A reply from a quota hour already over (sent before the reset, answered
+  after; one hour's reset varies by ~1 s, hours are 3600 s apart) never lowers the new hour's count
+  and gives back the reservation that count held for it.
+  Rate limits wait (`retry-after`, reset, secondary ≥ 1 min) up to
   `--max-wait`, then exit 2.
 - Loud: a main activity log with a gap (an update's `before` ≠ the older `after`), a rewrite
   (force push: a first-parent walk that never reaches `before`) or that stops short of the window, a page short of `total_count`, a run whose jobs are gone, a job with a runner but no
   times, a job of the gating workflow with no lane rule (`src/lanes.mjs` `GATING_LANES`), an
-  in-progress run → exit 2. A file/diff/run one invariant needs and the API does not serve (a
+  in-progress run → exit 2. Except records GitHub left unfinished whose own fields show they are
+  over, printed under «Read as final»: a job whose record carries its `conclusion`, runner,
+  `started_at` and `completed_at` while `status` still says otherwise; a run `queued` with no job
+  whose record and job list GitHub each served ≥ 24 h after its `updated_at`, read as not started
+  (0 h) — an inference: GitHub states no bound for a queued run without jobs (a run's is 35
+  days). Served = the reply's `date`, kept in the snapshot; an entry kept before dates were →
+  incomplete until `--refresh`. A file/diff/run one invariant needs and the API does not serve (a
   patch GitHub omits for a large file, an expired run) → that invariant reads not computed, never
   green, and lists it as `! missing`. Never a shorter list, never a zero.
-- Rules are code: lanes and failing test ids (`src/lanes.mjs`), non-PR reds (`src/invariants.mjs`
+- A run is named by its workflow's `name:` (`GET /actions/workflows`), not its `run-name:`
+  (flake-sentry's names the CI run it reads).
+- I3 counts the candidate's run only: `merge_group` (ADR-0588); green heavy `pull_request` runs
+  (full runs before the queue) are counted apart in a caveat.
+- I1's S: `--slots`, default the goal's recorded 20 (measured 2026-12-05/06, before the repo moved
+  to the org); the org's cap is unmeasured (no saturation probe; its runner limits need
+  `admin:org`). I1 prints the observed peak of jobs at once and, when above S, the bound at it —
+  information, never the verdict.
+- Rules are code: lanes (`src/lanes.mjs`), failing test ids (`src/log-reader.mjs`), non-PR reds (`src/invariants.mjs`
   `classifyReds`), I5 signals (`src/audit.mjs`, merged diffs `src/diff-audit.mjs`). Each invariant
   prints its method's caveats.
 - `added bound` (a runner budget added where the default applied) known limits — regex over the
@@ -45,7 +63,8 @@ or not computed, 2 = the window's runs/jobs incomplete (no verdict at all), 3 = 
 
 Not yet: I2's clause 1 (in-job re-execution step, a `ci.yml` change) — until it lands every red
 test job counts non-PR (goal fail-closed) and the clause-2-only figure is printed beside it; the
-saturation probe measuring S; I5's widened-outcome-list rule — I5 reads red or not computed,
+saturation probe measuring S; I5's flake-sentry exception (a next run bringing the `main` commits
+that closed its red's issues); I5's widened-outcome-list rule — I5 reads red or not computed,
 never green, until it lands.
 
 ## Baseline vs the goal's figures

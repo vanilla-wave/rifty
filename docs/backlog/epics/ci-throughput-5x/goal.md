@@ -136,6 +136,14 @@ green; the user reads it, nothing else.
   resolution on live metadata is checked only by the nightly run": «я бы сказал, что пока так».
 - user 2026-12-06: local `pr:check` — decision delegated («реши сам»); the manager's
   choice is recorded in `map.md`.
+- user 2026-12-08, a PR that a red not from its diff ejected from the merge queue: «давай не
+  устраивать бюрократии и сливать ПРы если красное не по их вине». It is enqueued again at
+  once, at the same head; the root fix is assigned separately and does not gate the PR. For
+  I5 that re-enqueue is not an unjustified signal (the report counts it apart: map).
+- user 2026-12-08, the OPFS speed proof (a wall-clock measurement, documented as about
+  3.2×, #676), on moving it to the nightly: «перенести не против». It runs in the nightly
+  lane only; its `test.skip` outside the nightly is the user's decision. For I5 that skip is
+  not an unjustified signal.
 - `tier: robust` — the gate is fail-closed: every reachable gate/lane/store fault
   (cancel, skip, timeout, cache miss, partial record) ends red or loud with a fault
   test; nothing spans crash/reload, so `production` buys nothing.

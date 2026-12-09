@@ -110,7 +110,7 @@ for (const [name, source] of Object.entries(allProbes)) {
     const nodeOracle = JSON.parse(readFileSync(join(root, 'result.json'), 'utf8'));
     rmSync(root, { recursive: true, force: true });
     const syncRouteGaps = {
-      worker: ['NotImplementedError', 'worker_threads.workerData.structuredClone'],
+      worker: ['NotImplementedError', 'worker_threads.Worker.transferList.MessagePort'],
       exec: ['NotImplementedError', 'child_process.execFileSync'],
     };
     if (name === 'unsupported sync routes') expect(nodeOracle).toEqual({});

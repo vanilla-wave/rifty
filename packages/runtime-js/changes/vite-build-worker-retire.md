@@ -1,0 +1,1 @@
+- A Worker-hosted process marks its realm exiting while its end runs (`exit()`, natural, fatal) and clears the mark when the end is called off, so Workers its `'exit'` listeners end go with the realm (kernel `markRealmExiting`, ADR-0548 Correction 2026-12-09).

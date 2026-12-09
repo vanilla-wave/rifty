@@ -116,6 +116,7 @@ export {
   type KernelSyncBinaryCall,
   type KernelSyncCall,
   hasSpawnedWorker,
+  markRealmExiting,
   publishKernelEntryBootstrap,
   publishKernelProcessSpec,
   publishKernelSyncApi,

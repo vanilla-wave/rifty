@@ -7,7 +7,7 @@ import {
 } from './tools/registry/src/lane-env.ts';
 
 // `/npm-registry` for this lane (ADR-0586): tests install from committed locks.
-registryLaneEnv('lock');
+registryLaneEnv('lock', { tier: 'coi' });
 
 // Overridable so parallel checkouts (git worktrees) can run e2e side by side
 // without fighting over the strict default port; `pnpm dev` honours the same
@@ -56,10 +56,11 @@ export default defineConfig({
   // with --workers=1 (package.json `test:e2e:heavy`); `chromium-light` uses
   // Playwright's default worker count (`test:e2e:light`).
   forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 2 : 0,
+  // A flake reds its shard (flake-sentry files it); a retry would turn it green unseen.
+  retries: 0,
   // Fail-fast budget on CI: stop a broadly-broken run before it burns every
-  // cold-boot cycle. Tolerates a handful of retried flakes without finishing the
-  // whole suite when something is fundamentally broken.
+  // cold-boot cycle, without finishing the whole suite when something is
+  // fundamentally broken.
   maxFailures: process.env.CI ? 12 : undefined,
   reporter: process.env.CI
     ? [
@@ -71,7 +72,7 @@ export default defineConfig({
     : [['list'], [REGISTRY_REPORTER]],
   use: {
     baseURL: `http://localhost:${port}`,
-    trace: 'on-first-retry',
+    trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
   webServer: {

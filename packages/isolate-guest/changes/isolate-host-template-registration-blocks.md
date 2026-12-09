@@ -1,0 +1,1 @@
+- The snapshot codec walks a tree through `SnapshotFs.describe` (no path resolved per entry): `snapshotFs` / `snapshotBudget` of a chain of N levels no longer cost N² path resolutions. Refusals, their texts and their order unchanged. `packTemplate` copies a child's path from its parent's record.

@@ -1,0 +1,1 @@
+- Tests: `stream-core.test.ts` `m1-hooks-matrix` has no declared race (its two timers ordered by FIFO); `abort-event-target.test.ts`'s racing file-signal-too-late rows assert their invariant of live Node and rifty.

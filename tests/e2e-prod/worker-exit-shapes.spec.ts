@@ -37,6 +37,12 @@ const FILES: readonly (readonly [string, string])[] = [
   ['c.cjs', 'process.stdout.write("child");'],
   ['live.cjs', `${SPAWN}w.once("message", () => { ${LATE} process.exit(5); });`],
   ['start.cjs', `${SPAWN}w.once("online", () => { ${LATE} process.exit(6); });`],
+  // Its 'exit' listener ends the Worker (rolldown WASI ≥ 1.3.4): kept the realm on main (ADR-0548
+  // Correction 2026-12-09, a realm-wide mark for the same dual copy).
+  [
+    'exl.cjs',
+    `${SPAWN}w.once("message", () => { process.once("exit", () => { void w.terminate(); }); process.exit(4); });`,
+  ],
   [
     'inth.cjs',
     'const { Worker } = require("node:worker_threads"); const w = new Worker("./te.cjs"); ' +
@@ -56,6 +62,7 @@ const SHAPES: readonly {
 }[] = [
   { file: 'live.cjs', exit: 5, rows: [], latched: true },
   { file: 'start.cjs', exit: 6, rows: [], latched: true },
+  { file: 'exl.cjs', exit: 4, rows: [], latched: true },
   // The thread's own realm created no Worker: it blocks, its queued `TX|late` never prints.
   { file: 'inth.cjs', exit: 0, rows: ['TX|thread3'], latched: false },
   { file: 'exs.cjs', exit: 7, rows: ['TX|child'], latched: false },

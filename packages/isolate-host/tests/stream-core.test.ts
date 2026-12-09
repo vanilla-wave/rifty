@@ -173,18 +173,7 @@ const fixture = (id: string, more: Partial<Item> = {}): Item =>
 describe('the goal’s matrices on plain streams', () => {
   all([
     fixture('m1-lifecycle'),
-    one('m1-hooks-matrix', program('m1-hooks-matrix.cjs'), {
-      races: [
-        {
-          id: 'destroy-timers',
-          why: 'a 1 ms and a 3 ms timer fire in one loop turn or two (8a’s differential)',
-          outcomes: [
-            'D,sync errored=e,t1,Dcb,error e,close',
-            'D,sync errored=e,Dcb,error e,close,t1',
-          ].map((v) => ({ lines: [`Writable async _destroy callback => ${v}`] })),
-        },
-      ],
-    }),
+    one('m1-hooks-matrix', program('m1-hooks-matrix.cjs')),
     fixture('m2-core-members'),
     fixture('m3-legacy-stream'),
     fixture('m4-readstream'),
