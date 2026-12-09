@@ -11,3 +11,4 @@
 - `rename` through the link view (memory and OPFS stores) as `rename(2)`: a link named by one path and on the way of the other is replaced on that way only (was: `rename("dir/link/f", "dir/link")` `EISDIR`); a final `.`/`..` `EBUSY`; the target an ancestor of the source `ENOTEMPTY`; `rename(missing, missing)` `ENOENT` (was a no-op).
 - The link view's `cpSync` walks a directory itself, entry by entry, so a link already in the destination tree is written through, as a copy onto a link is (was: the store's walk failed on it).
 - OPFS replica: renaming a link, a directory holding links, or a link over an existing file persists the link at its new path. Was: until the next compaction a reload lost the renamed link (and every link under a renamed directory) and, for a link renamed over a file, brought the replaced file's old bytes back.
+- Replica layout: the async view's `stat` reports `mode` (the committed record's bits, also after reload); was absent.

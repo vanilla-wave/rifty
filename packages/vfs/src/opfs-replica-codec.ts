@@ -300,6 +300,8 @@ export interface CommittedReplicaEntry {
   readonly path: string;
   readonly atime: number;
   readonly mtime: number;
+  /** Permission bits of a file or directory (a link has none of its own). */
+  readonly mode?: number;
   readonly location: ReplicaLocation | null;
 }
 
@@ -331,6 +333,7 @@ export function applyReplicaRecords(
       path: record.path,
       atime: record.atime,
       mtime: record.mtime,
+      ...(record.kind === 'link' ? {} : { mode: record.mode }),
       location,
     });
     content?.set(record.path, record);
@@ -338,5 +341,7 @@ export function applyReplicaRecords(
 }
 
 export function emptyReplicaEntries(): Map<string, CommittedReplicaEntry> {
-  return new Map([['/', { kind: 'dir', path: '/', atime: 0, mtime: 0, location: null }]]);
+  return new Map([
+    ['/', { kind: 'dir', path: '/', atime: 0, mtime: 0, mode: 0o755, location: null }],
+  ]);
 }

@@ -378,6 +378,7 @@ export class OpfsReplicaStore implements ReplicaPersistence {
         isDirectory: entry.kind === 'dir',
         size: entry.location?.size ?? 0,
         mtime: entry.mtime,
+        ...(entry.mode === undefined ? {} : { mode: entry.mode }),
       };
     });
   }

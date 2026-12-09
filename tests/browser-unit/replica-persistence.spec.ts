@@ -172,6 +172,41 @@ test('replica keeps renamed links, links under a renamed directory, a link renam
   expect(result.actual).toEqual(result.expected);
 });
 
+test('replica async stat reports the permission bits the sync view keeps (and after reload)', async ({
+  page,
+}) => {
+  await gotoHarness(page);
+  const result = await page.evaluate(async (url) => {
+    const module = await import(/* @vite-ignore */ url);
+    const worker = new Worker(module.default, { type: 'module' });
+    try {
+      return await new Promise<{
+        clean: { total: number };
+        sync: string[];
+        before: string[];
+        after: string[];
+      }>((resolve, reject) => {
+        worker.onmessage = ({ data }) =>
+          data.ok ? resolve(data.result) : reject(new Error(data.error));
+        worker.onerror = (event) => reject(new Error(event.message));
+        worker.postMessage({ kind: 'stat-modes', namespace: crypto.randomUUID() });
+      });
+    } finally {
+      worker.terminate();
+    }
+  }, workerModuleUrl);
+  expect(result.clean.total).toBe(0);
+  expect(result.sync).toEqual([
+    '/tree 755',
+    '/tree/private 700',
+    '/tree/run.sh 755',
+    '/tree/secret 600',
+    '/tree/a.txt 640',
+  ]);
+  expect(result.before).toEqual(result.sync);
+  expect(result.after).toEqual(result.sync);
+});
+
 test('quota in one physical batch reports every logical path and heals only repaired paths', async ({
   page,
 }) => {

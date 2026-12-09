@@ -17,7 +17,10 @@ replica. Reached by SDK `initBackend()` (`default-vfs.ts`) and `worker-entry.ts`
 Per-file layout: `chmodSync` sets the index entry only; the index rebuilt on reload
 (`opfs-preload.ts` `walkOpfsTree`) gives every file 0o644, every dir 0o755. `symlinkSync` →
 `NotImplementedError('opfs.files.symlink')`; async `OpfsVfs.chmod` keeps bits in its own
-in-memory table (`opfs.ts`), lost on reload as well. Compat
+in-memory table (`opfs.ts`), lost on reload as well. Two tables also split one session: a
+`chmodSync` is not in the paired `asyncVfs().stat(...).mode` (0o644), an async `chmod` not in
+`statSync`. Fix shape: one table — the paired `OpfsVfs` reads/sets bits through the
+`OpfsFsSync` index (`installOpfsFs` builds both); a standalone `OpfsVfs` keeps its own. Compat
 fs.md ⚠️. Not built now: manager decision 2026-12-09 "B". Same class (metadata not persisted
 by the per-file layout): `vfs/opfs-mtime-atime-cross-reload-persistence`.
 

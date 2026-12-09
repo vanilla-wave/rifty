@@ -12,6 +12,7 @@ interface Input {
     | 'spin'
     | 'roundtrip'
     | 'rename-links'
+    | 'stat-modes'
     | 'quota'
     | 'hold'
     | 'contend'
@@ -496,6 +497,25 @@ async function run(input: Input) {
     current.closeAll();
     const fresh = await open(input.namespace);
     return { clean: report(clean), expected, actual: linkSnapshot(fresh.fsSync) };
+  }
+  if (input.kind === 'stat-modes') {
+    // ADR-0596: the async view's `stat` reports the permission bits the sync view keeps.
+    current.mkdirSync('/tree/private', { recursive: true });
+    current.chmodSync('/tree/private', 0o700);
+    current.writeFileSync('/tree/run.sh', encoder.encode('x'), 0o755);
+    current.writeFileSync('/tree/secret', encoder.encode('s'), 0o600);
+    current.chmodSync('/tree/a.txt', 0o640);
+    const clean = await current.flush();
+    const paths = ['/tree', '/tree/private', '/tree/run.sh', '/tree/secret', '/tree/a.txt'];
+    const bits = (mode: number | undefined) =>
+      mode === undefined ? 'none' : (mode & 0o7777).toString(8);
+    const asyncModes = async (vfs: typeof pair.vfs) =>
+      Promise.all(paths.map(async (path) => `${path} ${bits((await vfs.stat(path)).mode)}`));
+    const sync = paths.map((path) => `${path} ${bits(current.statSync(path).mode)}`);
+    const before = await asyncModes(pair.vfs);
+    current.closeAll();
+    const fresh = await open(input.namespace);
+    return { clean: report(clean), sync, before, after: await asyncModes(fresh.vfs) };
   }
   if (input.kind === 'quota') {
     let failed = false;
