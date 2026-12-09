@@ -567,9 +567,7 @@ const op = {
     }, checks);
   },
   readdir: (r: ReturnType<typeof at.readdir>) => () => readdirSync(r.path, r),
-  mkdir: (r: ReturnType<typeof at.mkdir>) => () => {
-    mkdirSync(r.path, r);
-  },
+  mkdir: (r: ReturnType<typeof at.mkdir>) => () => mkdirSync(r.path, r),
   rm: (r: ReturnType<typeof at.rm>) => () => rmSync(r.path, r),
   rmdir: (r: ReturnType<typeof at.rmdir>) => () => rmdirSync(r.path, r),
   stat: (r: ReturnType<typeof at.stat>) => () => {
@@ -846,10 +844,9 @@ export function readdir(p: unknown, options: unknown, cb?: unknown): void {
 }
 
 export function mkdir(p: unknown, options: unknown, cb?: unknown): void {
-  const operation = op.mkdir(
-    at.mkdir(p, typeof options === 'function' ? undefined : options, false),
-  );
-  deliver(cbOf(typeof options === 'function' ? options : cb), ioTurn(operation), true);
+  const r = at.mkdir(p, typeof options === 'function' ? undefined : options, false);
+  // `recursive`: the first directory made (or `undefined`) is the callback's value.
+  deliver(cbOf(typeof options === 'function' ? options : cb), ioTurn(op.mkdir(r)), !r.recursive);
 }
 
 export function stat(p: unknown, options: unknown, cb?: unknown): void {

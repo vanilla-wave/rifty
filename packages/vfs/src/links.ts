@@ -281,8 +281,12 @@ export class LinkResolvingFsSync implements FsSync {
     return this.#through(path, link);
   }
 
-  /** Run `call` on `paths`, following each `ELINK` the store answers. */
-  #run<T>(paths: readonly string[], call: (...paths: string[]) => T): T {
+  /** Run `call` on `paths`, following each `ELINK` the store answers; `onLink` sees each link first. */
+  #run<T>(
+    paths: readonly string[],
+    call: (...paths: string[]) => T,
+    onLink?: (link: string) => void,
+  ): T {
     const at = paths.map((p) => (p.includes('..') && dotDotAfterName(p) ? this.#collapse(p) : p));
     for (let hops = 0; ; hops++) {
       try {
@@ -291,6 +295,7 @@ export class LinkResolvingFsSync implements FsSync {
         if (!isLink(error)) throw error;
         if (hops >= LINK_HOPS) throw new VfsError('ELOOP', paths[0] as string);
         const link = error.path;
+        onLink?.(link);
         let moved = false;
         for (let i = 0; i < at.length; i++) {
           const p = normalizeAbsolute(at[i] as string);
@@ -305,14 +310,24 @@ export class LinkResolvingFsSync implements FsSync {
   }
 
   /** One path: a link-free call allocates nothing beyond the store's own work. */
-  #one<T>(path: string, call: (path: string) => T): T {
+  #one<T>(path: string, call: (path: string) => T, onLink?: (link: string) => void): T {
     const dotted = path.includes('..') && dotDotAfterName(path);
     try {
       return call(dotted ? this.#collapse(path) : path);
     } catch (error) {
       if (!isLink(error)) throw error;
-      return this.#run([path], (p) => call(p as string));
+      return this.#run([path], (p) => call(p as string), onLink);
     }
+  }
+
+  /**
+   * `mkdir -p` meets a link: one to a directory is gone through, a dangling one (or a loop) is
+   * `ENOENT` naming `path` — never its target made (Node's `MKDirpSync` `stat`s what exists).
+   */
+  danglingStop(path: string): (link: string) => void {
+    return (link) => {
+      if (this.statSyncOrNull(link) === null) throw new VfsError('ENOENT', path);
+    };
   }
 
   existsSync(path: string): boolean {
@@ -351,7 +366,11 @@ export class LinkResolvingFsSync implements FsSync {
     return this.#one(path, (p) => this.store.readdirSync(p));
   }
   mkdirSync(path: string, options: { recursive?: boolean; mode?: number }): void {
-    this.#one(path, (p) => this.store.mkdirSync(p, options));
+    this.#one(
+      path,
+      (p) => this.store.mkdirSync(p, options),
+      options.recursive ? this.danglingStop(path) : undefined,
+    );
   }
   rmSync(path: string, options: { recursive?: boolean; force?: boolean }): void {
     this.#one(path, (p) => this.store.rmSync(p, options));
@@ -418,7 +437,11 @@ export class LinkResolvingVfs implements Vfs {
 
   /** As the sync view's walk: the store names the link it met (the final one only where the call
    * follows it), that link alone is replaced, `..` physical. */
-  async #at<T>(path: string, call: (path: string) => Promise<T>): Promise<T> {
+  async #at<T>(
+    path: string,
+    call: (path: string) => Promise<T>,
+    onLink?: (link: string) => void,
+  ): Promise<T> {
     let at = this.links.physical(path);
     for (let hops = 0; ; hops++) {
       try {
@@ -426,6 +449,7 @@ export class LinkResolvingVfs implements Vfs {
       } catch (error) {
         if (!isLink(error)) throw error;
         if (hops >= LINK_HOPS) throw new VfsError('ELOOP', path);
+        onLink?.(error.path);
         const p = normalizeAbsolute(at);
         if (p !== error.path && !p.startsWith(`${error.path}/`)) throw error;
         at = this.links.followed(p, error.path);
@@ -445,7 +469,11 @@ export class LinkResolvingVfs implements Vfs {
     return this.#at(path, (p) => this.store.readdir(p));
   }
   mkdir(path: string, options?: { recursive?: boolean }): Promise<void> {
-    return this.#at(path, (p) => this.store.mkdir(p, options));
+    return this.#at(
+      path,
+      (p) => this.store.mkdir(p, options),
+      options?.recursive ? this.links.danglingStop(path) : undefined,
+    );
   }
   rm(path: string, options?: { recursive?: boolean; force?: boolean }): Promise<void> {
     return this.#at(path, (p) => this.store.rm(p, options));
