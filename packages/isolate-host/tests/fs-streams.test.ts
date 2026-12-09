@@ -233,7 +233,7 @@ describe('the classes', () => {
 
   it('streams made from a FileHandle', { timeout: 120_000 }, () =>
     check(
-      { text: fixture('filehandle'), rows: 9 },
+      { text: fixture('filehandle'), rows: 10 },
       {
         'readLines, for await': {
           owner: 'runtime-js/readline-interface-async-iterator',

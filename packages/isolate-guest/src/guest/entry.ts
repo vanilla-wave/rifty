@@ -18,7 +18,7 @@ import {
 import { awaitDrain, registerBuiltin } from '@riftydev/runtime-js';
 import nodeBuffer, { Buffer } from '@riftydev/runtime-js/builtins/buffer';
 import nodeConsole from '@riftydev/runtime-js/builtins/console';
-import { FileHandle, kRef, kUnref } from '@riftydev/runtime-js/builtins/fs-filehandle';
+import { FileHandle, kRef, kUnref } from '@riftydev/runtime-js/builtins/fs';
 import { runNodeEntry } from '@riftydev/runtime-js/builtins/node-entry';
 import {
   installProcessGlobals,

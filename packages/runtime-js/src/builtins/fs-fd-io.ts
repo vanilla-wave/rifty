@@ -8,11 +8,12 @@ import { invalidArgType } from '../internal/node-received.ts';
 import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
 import { cbOf } from './fs-callback.ts';
 import { withSyscall } from './fs-errors.ts';
+import { readSync, writeSync } from './fs-fd-sync.ts';
 import { getFd, validatedFd } from './fs-fd.ts';
 import { ioTurn } from './fs-io-turn.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
-import { readSync, writeSync } from './fs.ts';
 import { runNodeCallback } from './process-lifecycle-events.ts';
+import { byteLengthOf } from './view-bytes.ts';
 const { Uint8Array } = globalThis;
 type Callback = (...args: unknown[]) => unknown;
 
@@ -60,6 +61,27 @@ export function fsync(fd: number, cb: unknown): void {
 export function fdatasync(fd: number, cb: unknown): void {
   syncLater(fd, 'fdatasync', cb);
 }
+
+/**
+ * An async call's memory, as Node's binding takes a view's (pointer, length) at the call; its bytes are read
+ * at the I/O. A buffer detached or shrunk since is refused: Node uses the memory it took (moved by a
+ * `transfer()`, still mapped past a `resize()`), rifty cannot follow it.
+ */
+export function heldAtCall(bytes: Uint8Array, feature: string): () => Uint8Array {
+  const length = byteLengthOf(bytes);
+  return () => {
+    if (byteLengthOf(bytes) !== length)
+      throw new NotImplementedError(
+        `${feature}.bufferDetachedInFlight`,
+        'a buffer detached or shrunk between the call and its I/O; Node uses the memory taken at the call',
+      );
+    return bytes;
+  };
+}
+export const heldViews = (views: readonly Uint8Array[], feature: string): (() => Uint8Array[]) => {
+  const all = views.map((v) => heldAtCall(v, feature));
+  return () => all.map((at) => at());
+};
 
 /** Node's `validateBufferArray`; the list as it is now (a binding takes it at the call). */
 export function viewsOf(buffers: unknown): Uint8Array[] {
@@ -117,11 +139,14 @@ export function readViewsSync(fd: number, views: readonly Uint8Array[], position
 
 export function writev(fd: number, buffers: unknown, position: unknown, cb?: unknown): void {
   validatedFd(fd);
-  const views = viewsOf(buffers);
+  const views = heldViews(viewsOf(buffers), 'fs.writev');
   const done = cbOf(cb || position) as unknown as Callback;
   const at = positionOf(position);
   // The bytes as they are when the write runs, as Node's request reads the buffers.
-  ioTurn(() => (views.length === 0 ? 0 : writeViewsSync(fd, views, at))).then(
+  ioTurn(() => {
+    const now = views();
+    return now.length === 0 ? 0 : writeViewsSync(fd, now, at);
+  }).then(
     (n) => runNodeCallback(done, null, n, buffers),
     (error: unknown) => runNodeCallback(done, error),
   );
@@ -129,10 +154,10 @@ export function writev(fd: number, buffers: unknown, position: unknown, cb?: unk
 
 export function readv(fd: number, buffers: unknown, position: unknown, cb?: unknown): void {
   validatedFd(fd);
-  const views = viewsOf(buffers);
+  const views = heldViews(viewsOf(buffers), 'fs.readv');
   const done = cbOf(cb || position) as unknown as Callback;
   const at = positionOf(position);
-  ioTurn(() => readViewsSync(fd, views, at)).then(
+  ioTurn(() => readViewsSync(fd, views(), at)).then(
     (n) => runNodeCallback(done, null, n, buffers),
     (error: unknown) => runNodeCallback(done, error),
   );

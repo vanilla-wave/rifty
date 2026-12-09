@@ -15,19 +15,30 @@ import { invalidArgType } from '../internal/node-received.ts';
 import { Buffer, type Encoding } from './buffer.ts';
 import { EventEmitter } from './events.ts';
 import { getOptions, validateBoolean, validatedInteger, validatedPath } from './fs-arguments.ts';
-import { fdatasync, fsync, readViewsSync, viewsOf, writeViewsSync } from './fs-fd-io.ts';
-import { ioTurn } from './fs-io-turn.ts';
-import { abortErrorOf } from './fs-signal.ts';
-import type { Stats } from './fs-stats.ts';
+import {
+  fdatasync,
+  fsync,
+  heldAtCall,
+  heldViews,
+  readViewsSync,
+  viewsOf,
+  writeViewsSync,
+} from './fs-fd-io.ts';
 import {
   closeSync,
   fstatSync,
   ftruncateSync,
-  futimesSync,
+  futimesAt,
   openSync,
   readSync,
   writeSync,
-} from './fs.ts';
+} from './fs-fd-sync.ts';
+import { ioTurn } from './fs-io-turn.ts';
+import { checkReadArguments, checkedSliceBounds } from './fs-read-arguments.ts';
+import { abortErrorOf } from './fs-signal.ts';
+import type { Stats } from './fs-stats.ts';
+import { utimesArgs } from './fs-times.ts';
+import { isView, jsViewBytes } from './view-bytes.ts';
 const { Uint8Array } = globalThis;
 
 export const kRef: unique symbol = Symbol('kRef');
@@ -37,6 +48,8 @@ export const kUnref: unique symbol = Symbol('kUnref');
 const CHUNK = 512 * 1024;
 const UNKNOWN_CHUNK = 64 * 1024;
 const kRefs = Symbol('kRefs');
+/** A plain `symbol`: the published d.ts stays ES2022 (`published-dts.test.ts`). */
+const asyncDispose: symbol = Symbol.asyncDispose;
 
 interface Process {
   emitWarning(message: string, type?: string, code?: string): void;
@@ -177,7 +190,7 @@ export class FileHandle extends EventEmitter {
     return this.#closePromise;
   };
 
-  async [Symbol.asyncDispose](): Promise<void> {
+  async [asyncDispose](): Promise<void> {
     await this.close();
   }
 
@@ -216,10 +229,10 @@ export async function open(path: unknown, flags?: unknown, mode?: unknown): Prom
   return new FileHandle(fd);
 }
 
-const isView = (v: unknown): v is ArrayBufferView => ArrayBuffer.isView(v);
-const bytesOfView = (v: ArrayBufferView): Uint8Array =>
-  new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
-
+/**
+ * Every member below takes its arguments at the call, as Node's: the fd, a view's memory (`heldAtCall`), a
+ * buffer list, an options object's fields, times; checked there (a throw rejects), the I/O in its turn.
+ */
 async function read(
   handle: FileHandle,
   bufferOrParams?: unknown,
@@ -228,7 +241,9 @@ async function read(
   positionArg?: unknown,
 ) {
   let buffer = bufferOrParams as ArrayBufferView;
-  let [offset, length, position] = [offsetArg, lengthArg, positionArg];
+  let offset = offsetArg;
+  let length = lengthArg;
+  let position = positionArg;
   if (!isView(buffer)) {
     // fh.read(params)
     // Node's `validateObject(…, kValidateObjectAllowNullable)`.
@@ -255,10 +270,14 @@ async function read(
   }
   const from = (offset ?? 0) as number;
   const count = (length ?? buffer.byteLength - from) as number;
+  const at = (position ?? null) as number | null;
+  const fd = handle.fd;
+  // A zero-length read touches no memory (a detached buffer included).
+  const view = count === 0 ? new Uint8Array(0) : jsViewBytes(buffer);
+  checkReadArguments(view, from, count, at);
   if (count === 0) return { __proto__: null, bytesRead: 0, buffer } as unknown as ReadResult;
-  const bytesRead = await ioTurn(() =>
-    readSync(handle.fd, bytesOfView(buffer), from, count, (position ?? null) as number | null),
-  );
+  const bytes = heldAtCall(view, 'fs.FileHandle.read');
+  const bytesRead = await ioTurn(() => readSync(fd, bytes(), from, count, at));
   return { __proto__: null, bytesRead, buffer } as unknown as ReadResult;
 }
 interface ReadResult {
@@ -268,8 +287,9 @@ interface ReadResult {
 
 /** Node's `readv`/`writev`: the list and the fd taken at the call (its binding's moment). */
 async function readv(handle: FileHandle, buffers: unknown, position?: unknown) {
-  const [fd, views] = [handle.fd, viewsOf(buffers)];
-  const bytesRead = await ioTurn(() => readViewsSync(fd, views, position));
+  const fd = handle.fd;
+  const views = heldViews(viewsOf(buffers), 'fs.FileHandle.readv');
+  const bytesRead = await ioTurn(() => readViewsSync(fd, views(), position));
   return { __proto__: null, bytesRead, buffers } as unknown as { bytesRead: number };
 }
 
@@ -285,7 +305,9 @@ async function write(
   const fd = handle.fd;
   let bytesWritten: number;
   if (isView(buffer)) {
-    let [offset, length, position] = [offsetOrOptions, lengthArg, positionArg];
+    let offset = offsetOrOptions;
+    let length = lengthArg;
+    let position = positionArg;
     if (typeof offset === 'object') {
       const o = (offsetOrOptions ?? {}) as Record<string, unknown>;
       offset = o.offset ?? 0;
@@ -295,7 +317,10 @@ async function write(
     const from = (offset ?? 0) as number;
     const count = typeof length === 'number' ? length : buffer.byteLength - from;
     const at = typeof position === 'number' ? position : null;
-    bytesWritten = await ioTurn(() => writeSync(fd, bytesOfView(buffer), from, count, at));
+    const view = jsViewBytes(buffer);
+    checkedSliceBounds(view, from, count);
+    const bytes = heldAtCall(view, 'fs.FileHandle.write');
+    bytesWritten = await ioTurn(() => writeSync(fd, bytes(), from, count, at));
   } else {
     if (typeof buffer !== 'string')
       throw invalidArgType(
@@ -303,10 +328,10 @@ async function write(
         'of type string or an instance of Buffer, TypedArray, or DataView',
         buffer,
       );
-    // fh.write(string, position, encoding)
+    // fh.write(string, position, encoding): encoded at the call, as Node's binding.
     const at = (offsetOrOptions ?? null) as number | null;
-    const encoding = (lengthArg ?? 'utf8') as Encoding;
-    bytesWritten = await ioTurn(() => writeSync(fd, buffer, at, encoding));
+    const bytes = Buffer.from(buffer, (lengthArg ?? 'utf8') as Encoding);
+    bytesWritten = await ioTurn(() => writeSync(fd, bytes, 0, bytes.byteLength, at));
   }
   return { __proto__: null, bytesWritten, buffer } as unknown as WriteResult;
 }
@@ -316,10 +341,12 @@ interface WriteResult {
 }
 
 async function writev(handle: FileHandle, buffers: unknown, position?: unknown) {
-  const [fd, views] = [handle.fd, viewsOf(buffers)];
-  if (views.length === 0)
+  const fd = handle.fd;
+  const list = viewsOf(buffers);
+  if (list.length === 0)
     return { __proto__: null, bytesWritten: 0, buffers } as unknown as { bytesWritten: number };
-  const bytesWritten = await ioTurn(() => writeViewsSync(fd, views, position));
+  const views = heldViews(list, 'fs.FileHandle.writev');
+  const bytesWritten = await ioTurn(() => writeViewsSync(fd, views(), position));
   return { __proto__: null, bytesWritten, buffers } as unknown as { bytesWritten: number };
 }
 
@@ -336,8 +363,9 @@ async function ftruncate(handle: FileHandle, len: unknown = 0): Promise<void> {
 }
 
 async function futimes(handle: FileHandle, atime: unknown, mtime: unknown): Promise<void> {
+  const times = utimesArgs(atime as number, mtime as number);
   const fd = handle.fd;
-  return ioTurn(() => futimesSync(fd, atime as number, mtime as number));
+  return ioTurn(() => futimesAt(fd, times));
 }
 
 const callbackPromise = (call: (cb: (error: unknown) => void) => void): Promise<void> =>
@@ -385,7 +413,8 @@ async function readFile(handle: FileHandle, options?: unknown): Promise<Uint8Arr
     stop();
     if (chunked) length = Math.min(size - total, CHUNK);
     const chunk = Buffer.allocUnsafe(length);
-    const [fd, want] = [handle.fd, length];
+    const fd = handle.fd;
+    const want = length;
     const n = await ioTurn(() => readSync(fd, chunk, 0, want, null));
     total += n;
     chunks.push(chunk.subarray(0, n));
@@ -435,12 +464,14 @@ export async function writeFile(
   // Node's `writeFileHandle`: a view checks the signal before each write, an iterable's item after each;
   // `handle.fd` read at each write.
   const writeAll = async (view: ArrayBufferView, checkBefore: boolean): Promise<void> => {
-    let bytes = bytesOfView(view);
+    const whole = heldAtCall(jsViewBytes(view), 'fs.FileHandle.writeFile');
+    let bytes = whole();
     while (bytes.byteLength > 0) {
       if (checkBefore) stop();
-      const chunk = bytes.subarray(0, CHUNK);
+      const chunk = whole() && bytes.subarray(0, CHUNK);
       const fd = handle.fd;
-      const n = await ioTurn(() => writeSync(fd, chunk, 0, chunk.byteLength, null));
+      const size = chunk.byteLength;
+      const n = await ioTurn(() => writeSync(fd, whole() && chunk, 0, size, null));
       bytes = bytes.subarray(n);
       if (!checkBefore) stop();
     }

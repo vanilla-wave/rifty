@@ -36,10 +36,17 @@ t('mkdtempDisposableSync', () => [Object.keys(d).join(','), typeof d.remove, typ
 d.remove(); t('removed', () => fs.existsSync(d.path));
 t('lchmod', () => [fs.lchmod, fs.lchmodSync, 'lchmod' in fs]);
 const seq = [];
-fs.exists('f', (a) => seq.push(\`exists \${a}\`));
-fs.exists('nope', (a) => seq.push(\`exists missing \${a}\`));
+// One request at a time: two threadpool requests in flight complete in either order (Node 1/40 swapped).
+fs.exists('f', (a) => {
+  seq.push(\`exists \${a}\`);
+  fs.exists('nope', (b) => {
+    seq.push(\`exists missing \${b}\`);
+    rest();
+  });
+});
 fs.exists(123, (a) => seq.push(\`exists bad \${a}\`));
 seq.push('after exists calls');
+const rest = () => {
 fs.mkdirSync('rd');
 fs.rmdir('rd', (e) => {
   seq.push(\`rmdir \${err(e)} \${fs.existsSync('rd')}\`);
@@ -76,6 +83,7 @@ fs.rmdir('rd', (e) => {
     });
   });
 });
+};
 `,
 };
 

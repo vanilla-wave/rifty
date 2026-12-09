@@ -1,5 +1,5 @@
 // Streams made from a `FileHandle` (`fh.createReadStream`/`createWriteStream`/`readLines`): bytes, the handle's
-// refs and 'close', `autoClose:false`, a closed handle. `<row> => <value>`.
+// refs and 'close', `autoClose:false`, options taken at the call, a closed handle. `<row> => <value>`.
 const fs = require('node:fs');
 const { open } = fs.promises;
 const say = (name, v) => console.log(`${name} => ${v}`);
@@ -22,8 +22,8 @@ const turns = async (n = 3) => {
     data += d;
   });
   rs.on('close', () => events.push('rs close'));
-  await new Promise((r) => rs.on('end', r));
-  await turns();
+  // The stream's 'close' follows its fd's close (a threadpool close in Node): no count of turns waits for it.
+  await new Promise((r) => rs.on('close', r));
   say('read stream', `${JSON.stringify(data)} ${fh.fd} ${events}`);
 
   const w = await open('out', 'w');
@@ -57,6 +57,23 @@ const turns = async (n = 3) => {
   await turns();
   say('readLines options', `${JSON.stringify(got)} ${l2.fd}`);
 
+  // Options changed right after the call: the stream took them at the call.
+  const m = await open('f');
+  const mo = { encoding: 'latin1', start: 2, end: 4 };
+  const ms = m.createReadStream(mo);
+  mo.start = 0;
+  mo.end = 9;
+  mo.encoding = 'hex';
+  let mread = '';
+  for await (const d of ms) mread += d;
+  const lo = { encoding: 'latin1', start: 6 };
+  const ml = (await open('f')).readLines(lo);
+  lo.start = 0;
+  const mlines = [];
+  ml.on('line', (x) => mlines.push(x));
+  await new Promise((r) => ml.on('close', r));
+  say('options changed after the call', `${JSON.stringify(mread)} ${JSON.stringify(mlines)}`);
+
   const c = await open('f');
   await c.close();
   try {
@@ -70,9 +87,10 @@ const turns = async (n = 3) => {
   const seen = [];
   rs2.on('error', (e) => seen.push(`error ${e.code}`)).on('close', () => seen.push('close'));
   rs2.on('data', (d) => seen.push(`data ${d.length}`));
+  const rs2Closed = new Promise((r) => rs2.on('close', r));
   await c2.close();
   seen.push('handle closed');
-  await turns(5);
+  await rs2Closed;
   say('handle closed under a stream', seen);
   try {
     fs.createReadStream(null, { fd: fh, fs: {} });

@@ -6,23 +6,14 @@
 import { NotImplementedError, loadBuiltin } from '@riftydev/io';
 import { invalidArgType } from '../internal/node-received.ts';
 import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
-import { at, getOptions, validatedPath } from './fs-arguments.ts';
+import { at, validatedPath } from './fs-arguments.ts';
 import { cbOf, deliver } from './fs-callback.ts';
 import { type CpOptions, copyPaths } from './fs-cp.ts';
 import { fsError, withSyscall } from './fs-errors.ts';
+import { statStrictOrNull } from './fs-fd-sync.ts';
 import { ioTurn } from './fs-io-turn.ts';
 import { pathToString, resolvePath } from './fs-path.ts';
 import { setTimes } from './fs-times.ts';
-import {
-  existsSync,
-  mkdtempSync,
-  promises,
-  read,
-  rmSync,
-  rmdirSync,
-  statStrictOrNull,
-  write,
-} from './fs.ts';
 
 const MODES = 'file modes and owners are not modelled by the rifty VFS yet (W10)';
 const refuse = (name: string, why?: string) =>
@@ -86,36 +77,6 @@ export function accessSync(path: unknown, mode?: unknown): void {
   accessProbe(path, mode)();
 }
 
-/** `fs.exists(path, cb)`: `cb(boolean)`; a path Node's `access` refuses is `false` at the call. */
-export function exists(path: unknown, cb: unknown): void {
-  const done = cbOf(cb) as unknown as (found: boolean) => void;
-  let p: string;
-  try {
-    p = validatedPath(path);
-  } catch {
-    done(false);
-    return;
-  }
-  ioTurn(() => existsSync(p)).then(done, () => done(false));
-}
-Object.defineProperty(exists, Symbol.for('nodejs.util.promisify.custom'), {
-  value: function exists(path: unknown): Promise<boolean> {
-    const fs = loadBuiltin('fs') as unknown as { exists: (p: unknown, cb: unknown) => void };
-    return new Promise((resolve) => fs.exists(path, resolve));
-  },
-});
-
-export function rmdir(path: unknown, options: unknown, cb?: unknown): void {
-  const [o, done] = typeof options === 'function' ? [undefined, options] : [options, cb];
-  const callback = cbOf(done);
-  const r = at.rmdir(path, o, false);
-  deliver(
-    callback,
-    ioTurn(() => rmdirSync(r.path, r)),
-    true,
-  );
-}
-
 function setTimesLater(
   syscall: string,
   path: unknown,
@@ -158,29 +119,6 @@ export function _toUnixTimestamp(time: unknown, name = 'time'): number {
   throw invalidArgType(`"${name}" argument`, 'an instance of Date or an Time in seconds', time);
 }
 
-/** `fs.mkdtempDisposableSync`: the directory, and its removal as `Symbol.dispose`. */
-export function mkdtempDisposableSync(prefix: unknown, options?: unknown) {
-  const path = mkdtempSync(prefix as string, getOptions(options) as never);
-  const full = resolvePath(path);
-  const remove = () => rmSync(full, { recursive: true, force: true });
-  return { __proto__: null, path, remove, [Symbol.dispose]: remove };
-}
-export async function mkdtempDisposable(prefix: unknown, options?: unknown) {
-  const path = (await promises.mkdtemp(prefix, options)) as string;
-  const full = resolvePath(path);
-  const remove = async () => {
-    await promises.rm(full, { recursive: true, force: true });
-  };
-  return {
-    __proto__: null,
-    path,
-    remove,
-    async [Symbol.asyncDispose]() {
-      await remove();
-    },
-  };
-}
-
 export const promisesMembers = {
   chmod: refuseAsync('fs.promises.chmod', MODES),
   chown: refuseAsync('fs.promises.chown', MODES),
@@ -198,7 +136,6 @@ export const promisesMembers = {
     'fs.promises.watch',
     "Node's async watch iterates its own FSEvent handle; rifty's fs.watch has no such engine",
   ),
-  mkdtempDisposable,
 };
 
 let accessConstantWarned = false;
@@ -212,8 +149,8 @@ type Fs = Record<string, unknown>;
 export function shapeAsNode(fs: Fs, constants: Readonly<Record<string, number>>): void {
   const hidden = { enumerable: true, configurable: true } as const;
   for (const [fn, names] of [
-    [read, ['bytesRead', 'buffer']],
-    [write, ['bytesWritten', 'buffer']],
+    [fs.read, ['bytesRead', 'buffer']],
+    [fs.write, ['bytesWritten', 'buffer']],
   ] as const)
     Object.defineProperty(fn, kCustomPromisifyArgs, { value: names, enumerable: false });
   Object.defineProperty(fs, 'constants', { writable: false, configurable: false });
