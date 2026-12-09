@@ -54,7 +54,8 @@ Open streams (state alive in Node too), reviewer's runs: 2000 `createGzip()` + `
 churns its GC. Its own line below.
 
 Goal `node-zlib-on-every-host`'s declared residual said (computed, not run): «≈ 3000 at 256 —
-outcome `termination: 'memory'`»; measured: no `memory` termination, minutes of slowness or a `timeout`.
+outcome `termination: 'memory'`»; measured: no `memory` termination, minutes of slowness or a `timeout`
+(the computed ceiling itself was reached in no run: none at 64, none past 2000 open streams).
 The goal carries the measured outcome since 2026-12-09 (user's «ок»).
 
 Kill paths, in order (manager, 2026-12-06; none built):

@@ -63,8 +63,9 @@ own `lib/zlib.js` also runs on each engine via a swapped `binding.Zlib`.
   - Isolate host: the worker RSS ceiling comes first — computed ≈ 1400 deflate streams at
     `memoryLimitMb: 64` (448 MiB ceiling), ≈ 3000 at 256; outcome `termination: 'memory'` (or a rerun of
     the neighbours, ADR-0563 §6). Computed, not run with the engine. Correction 2026-12-09: measured since
-    (PR #586 review, `backlog/runtime-js/isolate-guest-no-thread-pool`) — time comes first: 2000 open
-    streams 16–39 s at 512, 99 s at 256; a long run ends `termination: 'timeout'`, no `memory` seen.
+    (PR #586 review, `backlog/runtime-js/isolate-guest-no-thread-pool`) — slowness comes first: 2000 open
+    streams 16–39 s at 512, 99 s at 256; 5000 concurrent one-shots at 512 end `termination: 'timeout'`.
+    No run reached this ceiling (none at 64, none past 2000 open streams): it stays computed.
   - Chromium: not measured (its per-tab wasm memory limit is unknown here).
 - Node's own `lib/zlib.js`, loaded verbatim from the pinned tarball over the probe handle
   (`zlib-diff.mjs`; that file equals the binary's builtin source): over Node's `Transform` it equals
