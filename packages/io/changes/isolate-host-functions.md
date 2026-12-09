@@ -1,0 +1,1 @@
+- A builtin name with `:` is an embedder's own module (`rifty:host`): `listBuiltins` leaves it out; new `isNodeBuiltinSpecifier` (a Node builtin's specifier only).

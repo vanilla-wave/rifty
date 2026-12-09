@@ -237,6 +237,7 @@ const EXEC_OPTIONS = new Set([
   'memoryLimitMb',
   'maxOutputBytes',
   'allowSharedArrayBuffer',
+  'hostFunctions',
   'env',
   'cwd',
   'stdin',
@@ -567,11 +568,16 @@ class LiveSandbox implements Sandbox {
         const fs = box.fs;
         const state = (): Uint8Array => this.#encode(fs);
         const template = this.#template;
+        const { hostFunctions: option, ...rest } = limits;
+        // The sandbox's codec, at hand: an await here would place the run after an abort or
+        // destroy() of this turn, which then could not cancel it.
+        const hostFunctions = option === undefined ? undefined : { ...option, codec: this.#codec };
         const result = await sharedPool()
           .run(
             {
               code: '',
-              ...limits,
+              ...rest,
+              ...(hostFunctions === undefined ? {} : { hostFunctions }),
               sandbox: {
                 path: entry,
                 args,

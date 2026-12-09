@@ -56,6 +56,9 @@ import {
   URL_INSTANCE_FILES,
   WASM_IMPORT_FILES,
 } from '../../../tools/node-parity-runner/cases/modules/loader-gap-programs.ts';
+import utilAbortedCase from '../../../tools/node-parity-runner/cases/util/aborted.case.ts';
+import isNativeErrorCase from '../../../tools/node-parity-runner/cases/util/types-is-native-error.case.ts';
+import isProxyCase from '../../../tools/node-parity-runner/cases/util/types-is-proxy.case.ts';
 import { fsIoTurnPrograms } from './fs-io-turn-programs.ts';
 import {
   nextTickCoiNodeFilePrograms,
@@ -568,6 +571,27 @@ ac.abort();
 console.log('after abort');
 `,
     },
+    argv: ['main.js'],
+  },
+  { name: 'util-aborted', files: { 'main.js': utilAbortedCase.code }, argv: ['main.js'] },
+  {
+    // A host `EventTarget` ignores Node's `kResistStopPropagation`: pinned, owner
+    // runtime-js/stream-core-abort-listeners-host-event-target.
+    name: 'util-aborted-stop-propagation',
+    files: {
+      'main.js': `const ac = new AbortController();
+ac.signal.addEventListener('abort', (event) => event.stopImmediatePropagation());
+require('node:util').aborted(ac.signal, {}).then((event) => console.log('resolved', event.type));
+ac.abort();
+setTimeout(() => console.log('done'), 10);
+`,
+    },
+    argv: ['main.js'],
+  },
+  { name: 'util-types-is-proxy', files: { 'main.js': isProxyCase.code }, argv: ['main.js'] },
+  {
+    name: 'util-types-is-native-error',
+    files: { 'main.js': isNativeErrorCase.code },
     argv: ['main.js'],
   },
 ];

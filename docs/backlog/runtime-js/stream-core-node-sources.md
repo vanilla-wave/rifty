@@ -86,7 +86,7 @@ Acceptance:
   stop condition (map §Open questions, the caps).
 
 Rows found by PR #486 rounds 7 to 10 (Node v24.16.0, isolate): `stream.finished(stream, 5)` and `stream.finished(new EventEmitter(), cb)` are accepted
-(Node `ERR_INVALID_ARG_TYPE`; rifty's own sockets are emitters with no `write` / `pipe`; an error of that emitter: Node throws at the call, exit 1; `main` 1; here the callback alone, 0), and a `destroy()` without an error calls the callback with `null` (Node `Premature close`). Node's `'resume'` on `on('data')`'s tick is missing (93 + 4 exit
+(Node `ERR_INVALID_ARG_TYPE`; rifty's own sockets are emitters with no `write` / `pipe`; an error of that emitter: Node throws at the call, exit 1; `main` 1; here the callback alone, 0), and a `destroy()` without an error calls the callback with no error (Node `Premature close`). Node's `'resume'` on `on('data')`'s tick is missing (93 + 4 exit
 differential pins). A returned async iterator nobody asked leaves the stream paused (48 pins). (In the isolate all of these equal Node since 8c-i, `stream-core.test.ts` `members`; the before-exit column is live Node's.) Emulation to drop with
 this unit: `packages/io/src/streams/node-flowing.ts`, `once-exiting.ts`.
 
@@ -127,6 +127,11 @@ once ordered it after the response. Node's core accepts a plain `EventEmitter` w
 (`ClientRequest`, `ServerResponse`, `process.stdout`, the upgrade sockets) and throws only without
 `write`/`pipe` (`PortRegistrySocket`); there a regression is a callback that never fires (`TIMEOUT`),
 fires early, or a warning (review probe: more than 10 `'close'` listeners, `MaxListenersExceededWarning`).
+
+Failed `pipeline` order (PR #726, 2026-12-09; rifty in the Node host after #730): `pipeline(<Readable>, <Writable
+failing its first write>, cb)` logging both `'close'`s and the callback — Node v24.16.0 `w:close, src:close, cb W`,
+rifty `cb W, w:close, src:close` (Node calls back once every stream closed). Cells `*/mid-body/pipeline/*` of
+`tools/node-parity-runner/cases/http/client-teardown-matrix` are declared on it; they go stale here.
 
 Which row goes red for each (by mutant): `finished(req.socket)` throwing → `g-http` `req.socket` `finished`;
 2001 reads → `g-http` unread-response row (`1<=reads<=700`); the `pipeline(src, res)` callback after the

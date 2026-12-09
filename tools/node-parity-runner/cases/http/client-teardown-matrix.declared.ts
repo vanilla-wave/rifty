@@ -10,7 +10,7 @@ function cells(route: string, stage: string, action: string, closes: readonly st
 }
 
 const PIPELINE_ORDER =
-  '`stream.pipeline` calls back at the first error; Node after every stream closed (backlog runtime-js/stream-pipeline-finished-callback-args)';
+  '`stream.pipeline` calls back at the first error; Node after every stream closed (backlog runtime-js/stream-core-node-sources)';
 const POOLED_SOCKET =
   "a socket freed to the keep-alive pool never closes: the host fetch pools the connection out of sight (Node: the pooled socket's 'close' when the server ends it)";
 const POOLED_UNREAD =

@@ -43,6 +43,7 @@ import {
   awaitDrain,
   resetKeepalive,
 } from '../../../packages/runtime-js/src/internal/event-loop-keepalive.ts';
+import { proxyIdentity } from '../../../packages/runtime-js/src/internal/proxy-identity.ts';
 import { formatArgs } from '../../../packages/runtime-js/src/repl/inspect.ts';
 import {
   CaseDeadline,
@@ -67,15 +68,16 @@ import {
   nodeCliEvalPreviewScope,
   runNodeCliEvalMatrix,
 } from './node-cli-eval.ts';
-import type {
-  NodeCliEvalBootstrapFault,
-  NodeCliEvalPreEntryFault,
-  NodeCliEvalPreviewExpectation,
-  NodeCliEvalPreviewProbe,
-  NodeCliEvalVfsFault,
-  NodeCliEvalVfsProbe,
-  PhysicalStdioDeliveryFault,
-  RunInRiftyOptions,
+import {
+  NODE_CLI_EVAL_ONLY_OPTIONS,
+  type NodeCliEvalBootstrapFault,
+  type NodeCliEvalPreEntryFault,
+  type NodeCliEvalPreviewExpectation,
+  type NodeCliEvalPreviewProbe,
+  type NodeCliEvalVfsFault,
+  type NodeCliEvalVfsProbe,
+  type PhysicalStdioDeliveryFault,
+  type RunInRiftyOptions,
 } from './run-in-rifty-options.ts';
 import { runInRiftyWorker, tapStdout, tapStdoutText } from './run-stdout.ts';
 import { buildTsTransform } from './ts-esm-transform.ts';
@@ -1547,17 +1549,11 @@ export async function runInRiftyInCurrentRealm(
   onPhysicalWorkerProgress: (progress: PhysicalWorkerProgress) => void = () => {},
   kernelWorkerUrl?: string,
 ): Promise<string> {
-  if (options.nodeCliEvalVfsProbe !== undefined && testCase.kind !== 'node-cli-eval') {
-    throw new TypeError('RunInRiftyOptions.nodeCliEvalVfsProbe requires kind node-cli-eval');
-  }
-  if (options.nodeCliEvalPreviewProbe !== undefined && testCase.kind !== 'node-cli-eval') {
-    throw new TypeError('RunInRiftyOptions.nodeCliEvalPreviewProbe requires kind node-cli-eval');
-  }
-  if (options.nodeCliEvalBootstrapFault !== undefined && testCase.kind !== 'node-cli-eval') {
-    throw new TypeError('RunInRiftyOptions.nodeCliEvalBootstrapFault requires kind node-cli-eval');
-  }
-  if (options.nodeCliEvalPreEntryFault !== undefined && testCase.kind !== 'node-cli-eval') {
-    throw new TypeError('RunInRiftyOptions.nodeCliEvalPreEntryFault requires kind node-cli-eval');
+  proxyIdentity(); // Before guest code, as every product realm does (`util.types.isProxy`).
+  for (const key of NODE_CLI_EVAL_ONLY_OPTIONS) {
+    if (options[key] !== undefined && testCase.kind !== 'node-cli-eval') {
+      throw new TypeError(`RunInRiftyOptions.${key} requires kind node-cli-eval`);
+    }
   }
   if (options.physicalStdioDeliveryFault !== undefined && !isPhysicalWorkerCase(testCase)) {
     throw new TypeError(

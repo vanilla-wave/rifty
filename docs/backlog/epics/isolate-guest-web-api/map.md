@@ -78,7 +78,7 @@ pdfkit's font load.
   (`require('crypto').subtle`, `stream/web.*`): `distribution/isolate-guest-ceiling-module-exports-silent`.
 - `fs.createReadStream` reads: `node-streams-as-in-node` unit 9-i (PR #516, done).
 - Every-host gaps found by `reference/today`: `events.addAbortListener` (`node-streams-as-in-node`
-  unit 3), `util.aborted` (`runtime-js/util-aborted-missing`), `stream.addAbortSignal` argument
+  unit 3), `util.aborted` (PR #730, done), `stream.addAbortSignal` argument
   check (`io/src/streams/readable.ts:1399`) and `stream/promises.pipeline` with a generator stage —
   the stream core goal's (Node's own `lib/internal/streams`).
 - Browser hosts' Web globals (native there); browser-host `navigator`/browser-only globals.

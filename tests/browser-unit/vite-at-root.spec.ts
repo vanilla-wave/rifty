@@ -32,9 +32,9 @@ const VITE7_UPSTREAM_CONFIG = execFileSync(
   ],
   { encoding: 'utf8', maxBuffer: 1 << 28 },
 );
-// `npm pack vite@8.0.16` → `tar -xOzf … package/dist/node/chunks/node.js | shasum -a 256`.
+// `npm pack vite@8.4.1` → `tar -xOzf … package/dist/node/chunks/node.js | sha256sum` (2026-12-09).
 const VITE8_UPSTREAM_NODE_CHUNK_SHA256 =
-  'c3dd49d14b140acd79ce8f76d3b9c191dbe76713a47e15947c2efc65f453588b';
+  '85c902207e6849bcc8e81849c75aaadb959db1f6547fb4801f0df5a0b622989f';
 
 for (const variant of [
   { template: 'vite', chunk: 'config.js', upstream: sha256(VITE7_UPSTREAM_CONFIG) },

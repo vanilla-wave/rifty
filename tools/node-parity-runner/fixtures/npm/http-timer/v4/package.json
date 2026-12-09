@@ -1,0 +1,8 @@
+{
+  "name": "http-timer-v4-tree",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "@szmarczak/http-timer": "4.0.6"
+  }
+}

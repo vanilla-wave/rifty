@@ -17,7 +17,7 @@ v24.16.0 against rifty, main `d57f31f18`, in-process (parity runner, seeded proc
 | row | Node | rifty |
 |---|---|---|
 | client `res.destroy()` mid-body: server `res` | `close writableFinished=false` | no `'close'` (row `TIMEOUT`) |
-| `pipeline(src, ClientRequest)`, then the response | `finish`, `close` | as Node (since `t3/http-client-response-shape`; the callback's arguments: `runtime-js/stream-pipeline-finished-callback-args`) |
+| `pipeline(src, ClientRequest)`, then the response | `finish`, `close` | as Node (since `t3/http-client-response-shape`) |
 | `Readable.pipe(res)` | `finish`, `close` | `finish`, no `'close'` |
 | a GET `req` nobody reads, after `res.end()` | `end`, `close` (Node dumps it) | no `'end'`/`'close'`; `finished(req)` never calls back |
 | `req.socket` (`PortRegistrySocket`), client `req.socket`/`res.socket` (`ClientSocket`, an `EventEmitter`) | `finish`/`close`, `finished` → `ERR_STREAM_PREMATURE_CLOSE` | server: no events, `finished` never calls back; client: `'close'`/`'free'` as Node (client teardown matrix, PR #726), `finished` calls back with `null` (Node `ERR_STREAM_PREMATURE_CLOSE`) |

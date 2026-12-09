@@ -1,0 +1,51 @@
+---
+area: runtime-js
+status: draft
+title: A same-realm `worker_threads.Worker` shares its parent's `process`, so the worker's `process.exit(0)` ends the whole program
+created: 2026-12-09
+why: Node ends only the worker thread; rifty's same-realm fallback runs the worker in the parent realm, so `pnpm install` (whose pool worker exits with `process.exit(0)`) exits 0 having done nothing — a silent wrong result
+sources: [/home/user/rifty-npm-pnpm-research/real-pnpm-in-rifty.md]
+code: [packages/runtime-js/src/builtins/worker_threads-launch.ts:51, packages/runtime-js/src/builtins/worker_threads.ts:300]
+---
+
+## Context
+
+Report W5 (real pnpm 11.5.2, `pnpm install`, probe harness without a kernel Worker URL): the pool worker's
+`process.exit(0)` on shutdown (pnpm's `worker.js:12259`) ended the main program, exit 0, nothing installed.
+
+Repro (this branch, 2026-12-09, Node v24.16.0; in-process parity runner, the same-realm route):
+`/app/w.mjs` = `import { parentPort } from 'node:worker_threads'; parentPort.postMessage('hi'); setTimeout(() => process.exit(0), 20);`,
+main = `new Worker(path.resolve('w.mjs'))` + `'message'`/`'exit'` listeners + a 200 ms timer printing
+`main still running`. Node: `message hi`, `worker exit 0`, `main still running`, `main exit 0`. rifty: the
+runner process itself ends at the worker's `exit(0)`, nothing after it printed.
+Same route, CommonJS worker scripts (compiled with `new Function('parentPort', 'workerData', source)`):
+`const { parentPort } = require('node:worker_threads')` → `SyntaxError: Identifier 'parentPort' has already
+been declared`; any `require(…)` → `ReferenceError: require is not defined`.
+
+Where the product reaches the fallback (from the code): `resolveWorkerLaunch` picks it when not
+`isSabIpcSupported() && getKernelWorkerUrl() && getNodeEntryWorkerUrl()`
+(`worker_threads-launch.ts:51`).
+- Workbench: requires cross-origin isolation (`open-workbench.ts:709`) and configures both URLs for its node
+  workers (`node-worker-runtime-config.ts`) → kernel-backed, never the fallback.
+- no-COI toolchain (SDK `createSandbox({ toolchain, requireCrossOriginIsolation: false })`) and its no-COI
+  children: the realm is claimed as the toolchain realm (`no-coi-toolchain-owner.ts:56`,
+  `no-coi-child-worker.ts:54`) → `new Worker` throws `NotImplementedError('worker_threads.Worker')` (compat
+  process.md row 18), never the fallback.
+- Isolate host: `worker_threads` is a ceiling module (`isolate-guest` `ceiling-threads.ts`).
+- Generic SDK sandbox (`createSandbox({ workerUrl })`, the `@riftydev/runtime-js/worker` realm,
+  `worker-entry.ts`): sets neither URL and is not a toolchain realm → **the fallback**, with or without
+  cross-origin isolation. Not run in a browser for this item (the generic sandbox's `new Worker` path).
+- In-process (Node realm: the parity runner, unit tests): the fallback.
+
+Compat: no row says a same-realm Worker shares `process`; the `worker_threads` rows describe the
+kernel-backed and no-COI paths.
+
+## Question
+
+The generic SDK sandbox: a kernel-backed Worker there, a loud `NotImplementedError` (as the no-COI
+toolchain), or a same-realm Worker whose `process` is its own — which one the generic sandbox's contract
+admits is open.
+
+## Challenge
+
+challenge: 2026-12-09 — not run (factual capture)
