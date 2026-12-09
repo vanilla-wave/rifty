@@ -37,6 +37,10 @@ const attempt = (label, f) => {
   const pre = new AbortController();
   pre.abort(new Error('early'));
   console.log('pre-aborted', await watch(cp.spawn('node', ['-e', LONG], { signal: pre.signal })));
+  // A kill's exit is reported from the loop: until then the process is unreaped.
+  const killed = cp.spawn('node', ['-e', LONG]);
+  const state = [killed.kill(), killed.exitCode, killed.signalCode, killed.killed, killed.kill()];
+  console.log('kill-state', state.join(' '), await watch(killed));
   console.log('finished-first', await watch(cp.spawn('node', ['-e', '0'], { timeout: 5000, signal: new AbortController().signal })));
   const gone = new AbortController();
   gone.abort();
@@ -57,5 +61,5 @@ const attempt = (label, f) => {
 })();
 `,
   kind: 'child-worker',
-  expectedPhysicalWorkers: 7,
+  expectedPhysicalWorkers: 8,
 } satisfies ParityCase;

@@ -54,7 +54,7 @@ describe('Shell PATH resolution', () => {
 
   // Node 24.16.0 (dash): `exec('onlybin')` beside node_modules/.bin/onlybin, `.bin` not on PATH
   // → 127 `sh: 1: onlybin: not found`.
-  it('upwardBin: false (child_process sh -c) finds a bare name on PATH only', async () => {
+  it('binSh (child_process sh -c) finds a bare name on PATH only', async () => {
     const fileSystem = new MemoryFsSync();
     fileSystem.loadFixture({ '/proj/node_modules/.bin/tool': NODE_BIN, '/tools/tool2': NODE_BIN });
     const { calls, execBin } = recording();
@@ -63,7 +63,7 @@ describe('Shell PATH resolution', () => {
       env: { PATH: '/tools' },
       fileSystem,
       execBin,
-      upwardBin: false,
+      binSh: true,
     });
 
     expect((await shell.run('tool')).exitCode).toBe(127);
@@ -121,6 +121,35 @@ describe('Shell runs a file by its #! line', () => {
     expect(await shell.run('./bad')).toMatchObject({
       exitCode: 127,
       stderr: './bad: /no/such/interp: bad interpreter: No such file or directory\n',
+    });
+  });
+  // Node 24.16.0 (dash + GNU env): env finds its program on PATH past an absent interpreter
+  // (parity child_process/command-identity).
+  it('#!/usr/bin/env <program> runs the program found on PATH with the file as its argument', async () => {
+    const fileSystem = new MemoryFsSync();
+    fileSystem.loadFixture({
+      '/first/tool': '#!/absent/interp\n',
+      '/second/tool': NODE_BIN,
+      '/p/alias': '#!/usr/bin/env tool\n',
+    });
+    const { calls, execBin } = recording();
+    const shell = new Shell({ cwd: '/p', env: { PATH: '/first:/second' }, fileSystem, execBin });
+    expect(await shell.run('./alias a')).toMatchObject({ exitCode: 0 });
+    expect(calls).toEqual(['/second/tool /p/alias a']);
+  });
+
+  it('as /bin/sh a PATH search goes past a file whose interpreter is absent; the terminal reports it', async () => {
+    const fileSystem = new MemoryFsSync();
+    fileSystem.loadFixture({ '/first/tool': '#!/absent/interp\n', '/second/tool': NODE_BIN });
+    const env = { PATH: '/first:/second' };
+    const sh = recording();
+    const binSh = new Shell({ cwd: '/', env, fileSystem, execBin: sh.execBin, binSh: true });
+    expect(await binSh.run('tool')).toMatchObject({ exitCode: 0 });
+    expect(sh.calls).toEqual(['/second/tool']);
+    const terminal = new Shell({ cwd: '/', env, fileSystem, execBin: recording().execBin });
+    expect(await terminal.run('tool')).toMatchObject({
+      exitCode: 127,
+      stderr: 'tool: /absent/interp: bad interpreter: No such file or directory\n',
     });
   });
 });
@@ -186,6 +215,43 @@ describe('child_process lookup (execvp)', () => {
     expect(kind(commands.lookup('script', [], at({ PATH: '/b' })))).toBe('refusal');
     expect(kind(commands.lookup('bad', [], at({ PATH: '/b' })))).toBe('ENOENT');
     expect(kind(commands.lookup('./missing', [], at()))).toBe('ENOENT');
+    // `#!/usr/bin/env tool`: env's own PATH search, the file as the program's argument.
+    fs.loadFixture({ '/e/alias': '#!/usr/bin/env tool\n' });
+    expect(commands.lookup('/e/alias', ['x'], at({ PATH: '/a:/b' }))).toEqual({
+      kind: 'node',
+      argv: ['/b/tool', '/e/alias', 'x'],
+    });
+  });
+
+  // Node 24.16.0 (dash): `exec('sh s.sh')` runs the script; rifty's sh names its gap, never 127.
+  it('sh in the line is the executor again: a form it refuses fails loudly by name', async () => {
+    const fs = new MemoryFsSync();
+    fs.loadFixture({ '/p/s.sh': '#!/bin/sh\necho hi\n' });
+    const commands = createShellChildCommands({ fileSystem: () => fs });
+    for (const line of ['sh s.sh', '/bin/sh s.sh']) {
+      const lookup = commands.lookup('sh', ['-c', line], at());
+      if (lookup.kind !== 'program') throw new Error('expected a program');
+      let err = '';
+      const exit = await lookup.run({
+        cwd: '/p',
+        env: {},
+        stdout: { write: () => {} },
+        stderr: {
+          write: (chunk) => {
+            err += typeof chunk === 'string' ? chunk : new TextDecoder().decode(chunk);
+          },
+        },
+        programs: [],
+        // As runtime-js's spawn: a refused lookup throws its error.
+        spawn: async (file, argv) => {
+          const found = commands.lookup(file, argv, at());
+          if (found.kind === 'refusal') throw found.error;
+          throw new Error(`unexpected ${found.kind}`);
+        },
+      });
+      expect(exit).toEqual({ code: 1, signal: null });
+      expect(err).toContain('child_process.sh.invocation');
+    }
   });
 
   it('sh -c runs the line in a fresh shell with the given cwd and env', async () => {

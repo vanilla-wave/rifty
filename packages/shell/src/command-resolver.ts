@@ -9,6 +9,7 @@
  */
 
 import { type FsSync, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
+import { lacksInterpreter, pathDirectories } from './executable-file.ts';
 import type { ShellCommand } from './types.ts';
 
 export type CommandResolution =
@@ -34,15 +35,6 @@ function parentPath(path: string): string {
   return slash <= 0 ? '/' : path.slice(0, slash);
 }
 
-/** `PATH` entries as absolute directories; an empty entry is the cwd (POSIX). */
-export function pathDirectories(path: string, cwd: string): readonly string[] {
-  return path
-    .split(':')
-    .map((entry) =>
-      normalizePath(entry === '' ? cwd : isAbsolute(entry) ? entry : joinPath(cwd, entry)),
-    );
-}
-
 /** A regular file is at `path` (absent or a non-file: `false`). */
 function regularFile(fs: FsSync, path: string): boolean {
   try {
@@ -58,8 +50,8 @@ export class CommandResolver {
   constructor(
     private readonly registered: ReadonlyMap<string, ShellCommand>,
     private readonly fileSystem: () => FsSync,
-    /** rifty's terminal convenience; `/bin/sh` has none. */
-    private readonly upwardBin = true,
+    /** `/bin/sh`'s search (dash `execvp`): `PATH` only, past a file whose interpreter is absent. */
+    private readonly binSh = false,
   ) {}
 
   resolve(
@@ -73,7 +65,7 @@ export class CommandResolver {
     if (name.includes('/')) return this.resolveDirect(name, cwd);
     const found = this.resolvePath(name, cwd, env);
     if (found !== null) return found;
-    return this.upwardBin ? this.resolveBin(name, cwd) : { kind: 'miss', reason: 'bare' };
+    return this.binSh ? { kind: 'miss', reason: 'bare' } : this.resolveBin(name, cwd);
   }
 
   /** POSIX `PATH` search; `null` when `PATH` is unset or holds no such file. */
@@ -87,7 +79,9 @@ export class CommandResolver {
     const fs = this.fileSystem();
     for (const dir of pathDirectories(path, cwd)) {
       const candidate = joinPath(dir, name);
-      if (regularFile(fs, candidate)) return { kind: 'file', path: candidate, source: 'path' };
+      if (!regularFile(fs, candidate)) continue;
+      if (this.binSh && lacksInterpreter(fs, candidate)) continue;
+      return { kind: 'file', path: candidate, source: 'path' };
     }
     return null;
   }

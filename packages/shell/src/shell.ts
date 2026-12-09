@@ -18,7 +18,7 @@ import { hasGlobMeta, matchSegment } from './commands/_glob.ts';
 import { resolve } from './commands/_shared.ts';
 import type { ShellJobListItem } from './commands/jobs.ts';
 import { npx } from './commands/npx.ts';
-import { classifyExecutable, shellScriptFileRefusal } from './executable-file.ts';
+import { startFile } from './executable-file.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
 import { ShellCommandLifecycleError } from './lifecycle-error.ts';
 import { type Token, assertSimpleCommands, isOp, tokenize } from './tokenize.ts';
@@ -63,8 +63,13 @@ export interface ShellOptions {
   assertCommand?: (name: string, args: readonly string[]) => void;
   /** False rejects every background operator before any command starts. */
   allowBackground?: boolean;
-  /** False: a bare name is `PATH` only, as `/bin/sh` finds it (no upward `node_modules/.bin`). */
-  upwardBin?: boolean;
+  /**
+   * True: this Shell is `/bin/sh` (child_process `sh -c`) and finds a bare name
+   * as dash's `execvp`: `PATH` only, past a file whose interpreter is absent.
+   * The terminal (default) adds the upward `node_modules/.bin` and, as bash,
+   * reports the first `PATH` hit's bad interpreter.
+   */
+  binSh?: boolean;
 }
 
 export interface RunResult {
@@ -245,7 +250,7 @@ export class Shell {
   private readonly assertPortablePaths?: (absolutePaths: readonly string[]) => void;
   private readonly assertCommand?: ShellOptions['assertCommand'];
   private readonly allowBackground: boolean;
-  private readonly upwardBin: boolean;
+  private readonly binSh: boolean;
 
   constructor(options: ShellOptions = {}) {
     this._cwd = normalizePath(options.cwd ?? '/');
@@ -256,11 +261,11 @@ export class Shell {
     this.assertPortablePaths = options.assertPortablePaths;
     this.assertCommand = options.assertCommand;
     this.allowBackground = options.allowBackground ?? true;
-    this.upwardBin = options.upwardBin ?? true;
+    this.binSh = options.binSh ?? false;
     this.commandResolver = new CommandResolver(
       this.commands,
       () => this.activeFileSystem(),
-      this.upwardBin,
+      this.binSh,
     );
     const builtins = builtinCommands(
       (p) => {
@@ -585,7 +590,7 @@ export class Shell {
       assertPortablePaths: this.assertPortablePaths,
       assertCommand: this.assertCommand,
       allowBackground: this.allowBackground,
-      upwardBin: this.upwardBin,
+      binSh: this.binSh,
     });
     for (const [name, command] of this.customCommands) shell.registerCommand(name, command);
     return shell;
@@ -961,19 +966,17 @@ export class Shell {
     args: string[],
     ctx: CommandContext,
   ): Promise<ShellCommandResult> {
-    const executable = classifyExecutable(this.activeFileSystem().readFileBytesSync(path));
-    switch (executable.kind) {
+    const started = startFile(this.activeFileSystem(), path, args, ctx);
+    switch (started.kind) {
       case 'node':
-        return this.execBin!(path, args, ctx);
-      case 'sh-script':
-        throw shellScriptFileRefusal(path);
+        return this.execBin!(started.argv[0]!, started.argv.slice(1), ctx);
       case 'env-miss':
-        ctx.stderr.write(`/usr/bin/env: '${executable.program}': No such file or directory\n`);
+        ctx.stderr.write(`/usr/bin/env: '${started.program}': No such file or directory\n`);
         return 127;
-      case 'bad-interpreter':
+      case 'no-interpreter':
         // `/bin/sh` (dash) reports the failed execve as a miss: 127.
         ctx.stderr.write(
-          `${cmd}: ${executable.interpreter}: bad interpreter: No such file or directory\n`,
+          `${cmd}: ${started.interpreter}: bad interpreter: No such file or directory\n`,
         );
         return 127;
     }

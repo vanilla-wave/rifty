@@ -10,8 +10,7 @@
 import { NotImplementedError } from '@riftydev/io';
 import { type FsSync, isAbsolute, joinPath, normalizePath, syncMirror } from '@riftydev/vfs';
 import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
-import { pathDirectories } from './command-resolver.ts';
-import { classifyExecutable, shellScriptFileRefusal } from './executable-file.ts';
+import { DEFAULT_PATH, pathDirectories, startFile } from './executable-file.ts';
 import type { CommandContext, ProcessExit, StdinReader } from './types.ts';
 
 export interface ChildCommandOutput {
@@ -64,8 +63,6 @@ export interface ShellChildCommandOptions {
 const SH_PATHS = new Set(['/bin/sh', '/usr/bin/sh']);
 /** Where a POSIX machine keeps the programs this shell runs as its own commands. */
 const PROGRAM_DIRS = new Set(['/bin', '/usr/bin', '/usr/local/bin']);
-/** `execvp`'s search path when the environment has no `PATH` (glibc `_CS_PATH`). */
-const DEFAULT_PATH = '/bin:/usr/bin';
 const SIGNAL_NUMBERS: Readonly<Record<string, number>> = {
   SIGHUP: 1,
   SIGINT: 2,
@@ -120,11 +117,12 @@ function shellProgram(args: readonly string[], fileSystem: ShellChildCommandOpti
       ...(fileSystem === undefined ? {} : { fileSystem: fileSystem() }),
       // A background job would outlive this sh; the kernel ends sh's tree with it.
       allowBackground: false,
-      upwardBin: false,
+      binSh: true,
       execBin: async (path, argv, ctx) =>
         shellExit(await io.spawn('node', [path, ...argv], stdioOf(ctx))),
     });
-    for (const name of ['node', ...io.programs]) {
+    // `sh` in the line is this machine's sh again (any form the executor runs or refuses by name).
+    for (const name of ['node', 'sh', ...SH_PATHS, ...io.programs]) {
       shell.registerCommand(name, async (argv, ctx) =>
         shellExit(await io.spawn(name, argv, stdioOf(ctx))),
       );
@@ -163,28 +161,31 @@ function shellLookup(
   return { kind: 'program', run: shellProgram(args, fileSystem) };
 }
 
-function fileLookup(fs: FsSync, path: string, args: readonly string[]): ChildCommandLookup {
-  let kind: ReturnType<typeof classifyExecutable>;
+function fileLookup(
+  fs: FsSync,
+  path: string,
+  args: readonly string[],
+  at: Parameters<ChildCommandExecutor['lookup']>[2],
+): ChildCommandLookup {
+  let started: ReturnType<typeof startFile>;
   try {
-    kind = classifyExecutable(fs.readFileBytesSync(path));
+    started = startFile(fs, path, args, at);
   } catch (error) {
     if (error instanceof NotImplementedError) return { kind: 'refusal', error };
     throw error;
   }
-  switch (kind.kind) {
+  switch (started.kind) {
     case 'node':
-      return { kind: 'node', argv: [path, ...args] };
-    case 'sh-script':
-      return { kind: 'refusal', error: shellScriptFileRefusal(path) };
+      return { kind: 'node', argv: started.argv };
     case 'env-miss':
       return {
         kind: 'program',
         run: async (io) => {
-          io.stderr.write(`/usr/bin/env: '${kind.program}': No such file or directory\n`);
+          io.stderr.write(`/usr/bin/env: '${started.program}': No such file or directory\n`);
           return { code: 127, signal: null };
         },
       };
-    case 'bad-interpreter':
+    case 'no-interpreter':
       return { kind: 'error', code: 'ENOENT' };
   }
 }
@@ -226,7 +227,7 @@ export function createShellChildCommands(
         const path = normalizePath(isAbsolute(file) ? file : joinPath(at.cwd, file));
         if (SH_PATHS.has(path)) return shellLookup(args, fileSystem);
         const stat = statLookup(fs, path);
-        if (stat === 'file') return fileLookup(fs, path, args);
+        if (stat === 'file') return fileLookup(fs, path, args, at);
         const slash = path.lastIndexOf('/');
         if (
           stat === 'ENOENT' &&
@@ -245,7 +246,7 @@ export function createShellChildCommands(
         if (SH_PATHS.has(path)) return shellLookup(args, fileSystem);
         const stat = statLookup(fs, path);
         if (stat === 'file') {
-          const found = fileLookup(fs, path, args);
+          const found = fileLookup(fs, path, args, at);
           // execvp: an `execve` ENOENT (an interpreter this machine lacks) goes on searching.
           if (found.kind !== 'error') return found;
           continue;

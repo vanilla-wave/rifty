@@ -224,6 +224,7 @@ function expandVarAt(
       return { value: line.slice(i), next: line.length };
     }
     const name = line.slice(j + 1, end);
+    if (/^(?:[?$#@*!-]|\d+)$/u.test(name)) throwGap('shell.special-parameter', `\${${name}}`);
     if (!VAR_NAME_RE.test(name) || name.length !== VAR_NAME_RE.exec(name)![0].length) {
       // Reject ${VAR:-default}, ${#VAR}, etc. — only plain ${NAME}.
       throw new Error(

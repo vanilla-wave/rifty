@@ -36,7 +36,7 @@ import { installRuntimeJsExecSyncHandler } from '../ipc/handlers.ts';
 import { spawnNoCoiChild } from '../ipc/no-coi-child-process.ts';
 import { type NodeInvocation, classifyNodeInvocation } from '../node-cli-invocation.ts';
 import { inspect } from '../repl/inspect.ts';
-import { ChildProcess, failedSpawn } from './child_process-child.ts';
+import { ChildProcess, failedSpawn, releaseOwnerLoop } from './child_process-child.ts';
 import {
   type ChildCommandExit,
   type ChildCommandProgram,
@@ -175,6 +175,13 @@ function spawnProcess(executable: string, args: string[], opts: SpawnOptions): C
     case 'missing':
       return spawnNodeEntry(args, { ...opts, serialization }, stdio, ipc, []);
     case 'eval':
+      // Node 24: `-p` with no (or an empty) source reads the program from stdin.
+      if (invocation.print && invocation.source === '') {
+        throw new NotImplementedError(
+          'child_process.spawn.node-print-stdin',
+          `node ${args.join(' ')}: rifty's launcher does not read a --print program from stdin`,
+        );
+      }
       return spawnNodeEval(invocation, opts, stdio, ipc);
     case 'version':
       return spawnHostProgram('node', opts, stdio, ipc, async (io) => {
@@ -286,6 +293,7 @@ function spawnUnder(
   const child = withChildParent(ppid, () =>
     spawn(file, [...argv], { cwd: stdio.cwd, env: { ...stdio.env }, stdio: 'pipe' }),
   );
+  releaseOwnerLoop(child);
   return new Promise((resolve) => {
     let closed = false;
     const kill = (): void => {

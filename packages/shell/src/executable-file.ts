@@ -9,13 +9,14 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
+import { type FsSync, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
 
 export type ExecutableKind =
   | { readonly kind: 'node' }
   /** `#!/bin/sh`, `#!/usr/bin/env sh`, or no `#!` (ENOEXEC → `sh file`). */
   | { readonly kind: 'sh-script' }
-  /** `#!/usr/bin/env <program>` this machine lacks: env runs and exits 127. */
-  | { readonly kind: 'env-miss'; readonly program: string }
+  /** `#!/usr/bin/env <program>`: env finds `program` on `PATH` (startFile). */
+  | { readonly kind: 'env'; readonly program: string }
   /** An absolute interpreter this machine lacks: `execve` fails with ENOENT. */
   | { readonly kind: 'bad-interpreter'; readonly interpreter: string };
 
@@ -46,7 +47,7 @@ export function classifyExecutable(bytes: Uint8Array): ExecutableKind {
     }
     if (argument === 'node') return { kind: 'node' };
     if (argument === 'sh') return { kind: 'sh-script' };
-    return { kind: 'env-miss', program: argument };
+    return { kind: 'env', program: argument };
   }
   if (SH.has(interpreter) || isNode(interpreter)) {
     if (argument !== '') {
@@ -66,4 +67,85 @@ export function shellScriptFileRefusal(path: string): NotImplementedError {
     'shell.script-file',
     `${path} is a shell script; rifty's sh runs typed lines and 'sh -c', not script files (no positional parameters)`,
   );
+}
+
+/** `PATH` entries as absolute directories; an empty entry is the cwd (POSIX). */
+export function pathDirectories(path: string, cwd: string): readonly string[] {
+  return path
+    .split(':')
+    .map((entry) =>
+      normalizePath(entry === '' ? cwd : isAbsolute(entry) ? entry : joinPath(cwd, entry)),
+    );
+}
+
+/** `execvp`'s search path when the environment has no `PATH` (glibc `_CS_PATH`). */
+export const DEFAULT_PATH = '/bin:/usr/bin';
+/** Interpreter files one start may pass through (an `env` loop would never end). */
+const MAX_INTERPRETERS = 8;
+
+/** What `execve(path, [path, ...args])` starts on this machine. */
+export type FileStart =
+  /** `node <argv>`: one process, as Node's `execve` of a `#!…node` file. */
+  | { readonly kind: 'node'; readonly argv: readonly string[] }
+  /** `execve` fails with ENOENT: the `#!` interpreter is absent. */
+  | { readonly kind: 'no-interpreter'; readonly interpreter: string }
+  /** env ran; its `execvp` found no `program`: it exits 127. */
+  | { readonly kind: 'env-miss'; readonly program: string };
+
+function isRegularFile(fs: FsSync, path: string): boolean {
+  try {
+    return fs.statSync(path).isFile;
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return false;
+    throw error;
+  }
+}
+
+/**
+ * Start a file as `execve` does; `#!/usr/bin/env <program>` searches the
+ * environment's `PATH` as env's `execvp` does (past a file whose interpreter
+ * is absent). A form rifty cannot run throws its named refusal.
+ */
+export function startFile(
+  fs: FsSync,
+  path: string,
+  args: readonly string[],
+  at: { readonly cwd: string; readonly env: Readonly<Record<string, string>> },
+  depth = 0,
+): FileStart {
+  if (depth === MAX_INTERPRETERS) {
+    throw new NotImplementedError(
+      'shell.exec.interpreter-chain',
+      `${path}: more than ${MAX_INTERPRETERS} '#!/usr/bin/env' interpreters in one start`,
+    );
+  }
+  const kind = classifyExecutable(fs.readFileBytesSync(path));
+  switch (kind.kind) {
+    case 'node':
+      return { kind: 'node', argv: [path, ...args] };
+    case 'sh-script':
+      throw shellScriptFileRefusal(path);
+    case 'bad-interpreter':
+      return { kind: 'no-interpreter', interpreter: kind.interpreter };
+    case 'env':
+      for (const dir of pathDirectories(at.env.PATH ?? DEFAULT_PATH, at.cwd)) {
+        const candidate = joinPath(dir, kind.program);
+        if (!isRegularFile(fs, candidate)) continue;
+        const started = startFile(fs, candidate, [path, ...args], at, depth + 1);
+        if (started.kind !== 'no-interpreter') return started;
+      }
+      return { kind: 'env-miss', program: kind.program };
+  }
+}
+
+/** A file `execve` cannot start (absent interpreter): `execvp` searches on past it. */
+export function lacksInterpreter(fs: FsSync, path: string): boolean {
+  try {
+    return classifyExecutable(fs.readFileBytesSync(path)).kind === 'bad-interpreter';
+  } catch (error) {
+    // A form rifty refuses still has its interpreter: the search stops there.
+    if (error instanceof NotImplementedError) return false;
+    throw error;
+  }
 }

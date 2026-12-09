@@ -25,6 +25,13 @@ import {
 } from './process-bootstrap-identity.ts';
 import { readNodeProcessTerminal } from './process-lifecycle-events.ts';
 
+/**
+ * A process a host program started (`sh -c` running `node`) is that program's
+ * child, not the caller's: only the program's own ChildProcess holds the
+ * caller's loop, so its `unref()` lets the caller end (Node's sh child).
+ */
+export let releaseOwnerLoop: (child: ChildProcess) => void;
+
 export class ChildProcess extends EventEmitter {
   /** Allocated by `ProcessManager` — PID space is unified across the runtime. */
   readonly pid: number;
@@ -45,6 +52,8 @@ export class ChildProcess extends EventEmitter {
   #ipcClosedByParent = false;
   #spawned = false;
   #killing = false;
+  /** Node's `exitCode`/`signalCode`: set as 'exit' is reported, not when the handle dies. */
+  #status: { readonly code: number | null; readonly signal: string | null } | null = null;
   /** Bus the child's script subscribes to for parent-sent `'childMessage'`
    * events. Exposed to the spawner via `internalIpc()`. */
   readonly inboundIpc: EventEmitter = new EventEmitter();
@@ -107,6 +116,7 @@ export class ChildProcess extends EventEmitter {
       this.#announceSpawn();
       this.finishIpc();
       streams.stdin.destroy();
+      this.#status = { code: code as number | null, signal: signal as string | null };
       this.emitToOwner('exit', code, signal);
       settle();
     };
@@ -205,6 +215,13 @@ export class ChildProcess extends EventEmitter {
     }
   }
 
+  static {
+    // A failed spawn's stand-in holds nothing.
+    releaseOwnerLoop = (child) => {
+      if (#reference in child) child.#releaseKeepalive();
+    };
+  }
+
   #releaseKeepalive(): void {
     WorkerReference.dispose(this.#reference);
     for (const reference of this.#pipeReferences) WorkerReference.dispose(reference);
@@ -219,10 +236,10 @@ export class ChildProcess extends EventEmitter {
   }
 
   get exitCode(): number | null {
-    return this.handle.exitCode;
+    return this.#status?.code ?? null;
   }
   get signalCode(): string | null {
-    return this.handle.signalCode;
+    return this.#status?.signal ?? null;
   }
   /** Per-ADR-0019: cwd is owned by the kernel record. */
   get cwd(): string {
@@ -230,8 +247,10 @@ export class ChildProcess extends EventEmitter {
   }
 
   kill(signal = 'SIGTERM'): boolean {
-    if (this.handle.exitCode !== null || this.handle.signalCode !== null) return false;
+    if (this.#status !== null) return false;
     this.killed = true;
+    // Ended but its exit not yet reported: kill(2) on an unreaped process succeeds.
+    if (this.handle.exitCode !== null || this.handle.signalCode !== null) return true;
     if (this.handle.kind === 'same-realm') {
       queueMicrotask(() => {
         if (signal === 'SIGUSR2' && this.inboundIpc.emit('signal', signal)) return;

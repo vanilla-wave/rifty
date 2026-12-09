@@ -124,7 +124,15 @@ describe('Shell — builtins', () => {
       });
     }
     // Node 24.16.0 (dash): `exec('echo "[$?]" "[$1]" "[$@]"')` → `[0] [] []`; never the literal.
-    for (const line of ['echo "[$?]"', 'echo $1', 'node -e x $#', 'echo "$@|"', 'echo $$']) {
+    for (const line of [
+      'echo "[$?]"',
+      'echo $1',
+      'node -e x $#',
+      'echo "$@|"',
+      'echo $$',
+      'echo ${?}',
+      'echo "${10}"',
+    ]) {
       await expect(sh.run(line)).rejects.toMatchObject({ feature: 'shell.special-parameter' });
     }
     expect((await sh.run("echo '$?' $ a$")).stdout).toBe('$? $ a$\n');
