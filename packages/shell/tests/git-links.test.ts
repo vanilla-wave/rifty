@@ -35,3 +35,60 @@ describe('git add over links', () => {
     expect((await sh.run('git status --porcelain')).stdout).toBe('');
   });
 });
+
+/**
+ * `git revert` restores each entry as the parent's tree holds it — a link as a link, an executable
+ * as one — probed with git 2.43: deleting `l -> f`, `dangling -> nope`, `x` (100755) and reverting
+ * gives back `120000 l`, `120000 dangling`, `100755 x`; reverting `ln -sf other l` reads `f` again;
+ * reverting the add of a link removes it.
+ */
+describe('git revert over links and modes', () => {
+  async function based(): Promise<{ fs: MemoryFsSync; sh: Shell }> {
+    const { fs, sh } = repo();
+    expect((await sh.run('git init')).exitCode).toBe(0);
+    fs.writeFileSync('/repo/f', new TextEncoder().encode('t\n'));
+    fs.symlinkSync('f', '/repo/l');
+    fs.symlinkSync('nope', '/repo/dangling');
+    fs.writeFileSync('/repo/x', new TextEncoder().encode('#!/bin/sh\n'));
+    fs.chmodSync('/repo/x', 0o755);
+    for (const p of ['f', 'l', 'dangling', 'x'])
+      expect((await sh.run(`git add ${p}`)).exitCode).toBe(0);
+    expect((await sh.run('git commit -m base')).exitCode).toBe(0);
+    return { fs, sh };
+  }
+  const tree = async (sh: Shell): Promise<string> =>
+    (await sh.run('git ls-tree HEAD')).stdout.replace(/ blob [0-9a-f]{40}/g, '');
+
+  it('a deleted link, dangling link and executable come back as they were', async () => {
+    const { fs, sh } = await based();
+    const before = await tree(sh);
+    for (const p of ['l', 'dangling', 'x']) fs.rmSync(`/repo/${p}`, {});
+    for (const p of ['l', 'dangling', 'x'])
+      expect((await sh.run(`git rm --cached ${p}`)).exitCode).toBe(0);
+    expect((await sh.run('git commit -m del')).exitCode).toBe(0);
+    const revert = await sh.run('git revert HEAD');
+    expect([revert.exitCode, revert.stderr]).toEqual([0, '']);
+    expect(await tree(sh)).toBe(before);
+    expect([fs.readlinkSync('/repo/l'), fs.readlinkSync('/repo/dangling')]).toEqual(['f', 'nope']);
+    expect((fs.statSync('/repo/x').mode ?? 0) & 0o777).toBe(0o755);
+    expect((await sh.run('git status --porcelain')).stdout).toBe('');
+  });
+
+  it('a retargeted link points back; an added link is removed', async () => {
+    const { fs, sh } = await based();
+    fs.rmSync('/repo/l', {});
+    fs.symlinkSync('other', '/repo/l');
+    expect((await sh.run('git add l')).exitCode).toBe(0);
+    expect((await sh.run('git commit -m mod')).exitCode).toBe(0);
+    const back = await sh.run('git revert HEAD');
+    expect([back.exitCode, back.stderr]).toEqual([0, '']);
+    expect(fs.readlinkSync('/repo/l')).toBe('f');
+    fs.symlinkSync('nowhere', '/repo/added');
+    expect((await sh.run('git add added')).exitCode).toBe(0);
+    expect((await sh.run('git commit -m add')).exitCode).toBe(0);
+    const gone = await sh.run('git revert HEAD');
+    expect([gone.exitCode, gone.stderr]).toEqual([0, '']);
+    expect(() => fs.lstatSync('/repo/added')).toThrow();
+    expect((await sh.run('git status --porcelain')).stdout).toBe('');
+  });
+});
