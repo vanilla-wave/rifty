@@ -48,7 +48,7 @@ import {
   writeSync,
 } from './fs-fd-sync.ts';
 import { validatedFd } from './fs-fd.ts';
-import { fileBackedBlob } from './fs-file-backed-blob.ts';
+import { openAsBlob } from './fs-file-backed-blob.ts';
 import {
   FileHandle,
   open as openHandle,
@@ -480,25 +480,6 @@ export function futimes(fd: number, atime: unknown, mtime: unknown, cb: unknown)
     ioTurn(() => futimesAt(fd, times)),
     true,
   );
-}
-
-/**
- * `fs.openAsBlob(path[, options])` (v19.8) — read the VFS bytes into a resolved
- * `Blob` (default `type` is `''`). Eager read: not Node's lazy file-backed Blob (a later change of the
- * file leaves it readable; Node: `NotReadableError`) — backlog runtime-js/fs-open-as-blob-eager-read.
- */
-export async function openAsBlob(p: PathLike, options?: { type?: string }): Promise<Blob> {
-  let bytes: Uint8Array;
-  try {
-    bytes = syncMirror().readFileBytesSync(resolvePath(p));
-  } catch {
-    // Node wraps an unopenable path (missing file / directory) as a generic
-    // ERR_INVALID_ARG_VALUE, NOT the raw ENOENT — match that observable rejection.
-    throw Object.assign(new Error('Unable to open file as blob'), {
-      code: 'ERR_INVALID_ARG_VALUE',
-    });
-  }
-  return fileBackedBlob(bytes, options?.type ?? '');
 }
 
 /** A promise form: Node's synchronous part (a throw rejects) at the call, its operation in its turn. */
