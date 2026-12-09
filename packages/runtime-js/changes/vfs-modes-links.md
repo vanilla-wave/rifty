@@ -27,3 +27,4 @@
 - node:fs WriteStream: `write`/`end` callbacks get `null` on success, as Node's.
 - `createWriteStream`/`createReadStream` open as `openSync` does: `wx` refuses any entry at the name, a dangling or looping link included (was: created the link's target / `ELOOP`); a name ending in `/` is `EISDIR` for a write stream, `ENOTDIR` for a read stream of a file (was: wrote / read the file).
 - Native `cpSync` (a directory, no `filter`) gives a copied link Node's target: `weakly_canonical` of the link's target (links in its existing part resolved, an absolute one too; was the lexical join).
+- The host's recovery image follows a link target's `..` as the realm walks it: after a link inside the target, not lexically (`t -> lx/../f` with `lx -> x/sub` writes `x/f`; the image had `f`).

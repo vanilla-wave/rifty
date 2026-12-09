@@ -1,6 +1,8 @@
+import { MemoryFsSync, linkView } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { applyRecoveryFsOperation } from './host-fs-recovery.ts';
-import type { ToolchainActivationState } from './protocol.ts';
+import type { FsOperation, ToolchainActivationState } from './protocol.ts';
+import { handleWorkerFsRequest } from './worker-fs-rpc.ts';
 
 const enc = (s: string) => new TextEncoder().encode(s);
 const base: ToolchainActivationState = {
@@ -53,5 +55,30 @@ describe('recovery image: links and modes follow host fs operations (ADR-0596)',
       targetPath: '/p/nm',
     } as never);
     expect(moved?.links?.map((l) => l.path)).toEqual(['/p/lx', '/p/nm/.bin/x']);
+  });
+
+  it('a link target with `..` after a link in it resolves as the realm walks it', async () => {
+    // /p/t -> lx/../f: lx is a link to x/sub, so its `..` is /p/x, not /p.
+    const state: ToolchainActivationState = {
+      ...base,
+      directories: [...(base.directories ?? []), '/p/x/sub'],
+      links: [
+        { path: '/p/lx', target: 'x/sub' },
+        { path: '/p/t', target: 'lx/../f' },
+      ],
+    };
+    const realm = linkView(new MemoryFsSync());
+    for (const dir of state.directories ?? []) realm.mkdirSync(dir, { recursive: true });
+    for (const file of state.files) realm.writeFileSync(file.path, file.data);
+    for (const link of state.links ?? []) realm.symlinkSync(link.target, link.path);
+    const op = { op: 'writeFile', path: '/p/t', data: enc('W') } as const;
+    const result = await handleWorkerFsRequest(
+      { ...op, id: 1 },
+      { fs: realm, invalidate: () => {} },
+    );
+    expect(result.ok).toBe(true);
+    const next = applyRecoveryFsOperation(state, op as FsOperation);
+    const written = next?.files.find((file) => new TextDecoder().decode(file.data) === 'W')?.path;
+    expect(written).toBe(realm.realpathSync('/p/t'));
   });
 });

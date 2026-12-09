@@ -5,22 +5,28 @@ const absolute = (path: string): string => normalizePath(path.startsWith('/') ? 
 const contains = (parent: string, path: string): boolean =>
   parent === '/' || parent === path || path.startsWith(`${parent}/`);
 
-/** `path` with each recorded link before or at it followed (a host write goes through links). */
+/** `path` with each recorded link on it followed, name by name: a `..` after a link leaves its target. */
 function through(links: ReadonlyMap<string, string>, path: string): string {
-  let current = path;
-  for (let hops = 0; hops <= 40; hops++) {
-    let next: string | null = null;
-    for (let at = current; at !== '/'; at = dirname(at)) {
-      const target = links.get(at);
-      if (target === undefined) continue;
-      const base = target.startsWith('/') ? target : `${dirname(at)}/${target}`;
-      next = absolute(base + current.slice(at.length));
-      break;
+  const pending = path.split('/').filter(Boolean);
+  let walked: string[] = [];
+  for (let hops = 0; pending.length > 0; ) {
+    const name = pending.shift() as string;
+    if (name === '.') continue;
+    if (name === '..') {
+      walked.pop();
+      continue;
     }
-    if (next === null) return current;
-    current = next;
+    const target = links.get(`/${[...walked, name].join('/')}`);
+    if (target === undefined) {
+      walked.push(name);
+      continue;
+    }
+    // A loop: the realm answered ELOOP, the operation did not succeed.
+    if (++hops > 40) return `/${[...walked, name, ...pending].join('/')}`;
+    if (target.startsWith('/')) walked = [];
+    pending.unshift(...target.split('/').filter(Boolean));
   }
-  return current; // a loop: the realm answered ELOOP, the operation did not succeed
+  return `/${walked.join('/')}`;
 }
 
 /** Update the existing acknowledged recovery image, never infer failed effects. */
