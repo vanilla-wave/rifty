@@ -6,7 +6,7 @@
  * a view's data bytes reaches the operation.
  */
 import { bytesToString } from '@riftydev/io';
-import { invalidArgType } from '../internal/node-received.ts';
+import { invalidArgType, outOfRange } from '../internal/node-received.ts';
 import { Buffer } from './buffer.ts';
 import { type PathLike, pathToString } from './fs-path.ts';
 import { abortErrorOf } from './fs-signal.ts';
@@ -286,4 +286,14 @@ function encodeRealpathResult(result: string, options: Options): string | Buffer
   const asBuffer = Buffer.from(result);
   if (options.encoding === 'buffer') return asBuffer;
   return asBuffer.toString(options.encoding as 'hex');
+}
+
+/** Node's `validateInteger(value, name)`: a number, an integer, a safe one. */
+export function validatedInteger(value: unknown, name: string): number {
+  if (typeof value !== 'number')
+    throw invalidArgType(`"${name}" argument`, 'of type number', value);
+  if (!Number.isInteger(value)) throw outOfRange(name, 'an integer', value);
+  if (!Number.isSafeInteger(value))
+    throw outOfRange(name, `>= ${Number.MIN_SAFE_INTEGER} && <= ${Number.MAX_SAFE_INTEGER}`, value);
+  return value;
 }

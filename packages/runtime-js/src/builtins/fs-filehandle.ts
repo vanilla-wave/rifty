@@ -11,11 +11,11 @@ import {
   normalizeEncoding,
   unknownEncodingError,
 } from '@riftydev/io';
-import { invalidArgType, outOfRange } from '../internal/node-received.ts';
+import { invalidArgType } from '../internal/node-received.ts';
 import { Buffer, type Encoding } from './buffer.ts';
 import { EventEmitter } from './events.ts';
-import { getOptions, validateBoolean, validatedPath } from './fs-arguments.ts';
-import { fdatasync, fsync, readvSync, writevSync } from './fs-fd-io.ts';
+import { getOptions, validateBoolean, validatedInteger, validatedPath } from './fs-arguments.ts';
+import { fdatasync, fsync, readViewsSync, viewsOf, writeViewsSync } from './fs-fd-io.ts';
 import { ioTurn } from './fs-io-turn.ts';
 import { abortErrorOf } from './fs-signal.ts';
 import type { Stats } from './fs-stats.ts';
@@ -266,8 +266,10 @@ interface ReadResult {
   readonly buffer: ArrayBufferView;
 }
 
+/** Node's `readv`/`writev`: the list and the fd taken at the call (its binding's moment). */
 async function readv(handle: FileHandle, buffers: unknown, position?: unknown) {
-  const bytesRead = await ioTurn(() => readvSync(handle.fd, buffers, position));
+  const [fd, views] = [handle.fd, viewsOf(buffers)];
+  const bytesRead = await ioTurn(() => readViewsSync(fd, views, position));
   return { __proto__: null, bytesRead, buffers } as unknown as { bytesRead: number };
 }
 
@@ -314,20 +316,23 @@ interface WriteResult {
 }
 
 async function writev(handle: FileHandle, buffers: unknown, position?: unknown) {
-  const bytesWritten = await ioTurn(() => writevSync(handle.fd, buffers, position));
+  const [fd, views] = [handle.fd, viewsOf(buffers)];
+  if (views.length === 0)
+    return { __proto__: null, bytesWritten: 0, buffers } as unknown as { bytesWritten: number };
+  const bytesWritten = await ioTurn(() => writeViewsSync(fd, views, position));
   return { __proto__: null, bytesWritten, buffers } as unknown as { bytesWritten: number };
 }
 
 async function fstat(handle: FileHandle, options?: unknown): Promise<Stats> {
-  const o = (options ?? { bigint: false }) as { bigint?: boolean };
-  return ioTurn(() => fstatSync(handle.fd, o));
+  const { bigint } = (options ?? { bigint: false }) as { bigint?: boolean };
+  const fd = handle.fd;
+  return ioTurn(() => fstatSync(fd, { bigint }));
 }
 
 async function ftruncate(handle: FileHandle, len: unknown = 0): Promise<void> {
-  if (typeof len !== 'number') throw invalidArgType('"len" argument', 'of type number', len);
-  if (!Number.isInteger(len)) throw outOfRange('len', 'an integer', len);
+  const size = Math.max(0, validatedInteger(len, 'len'));
   const fd = handle.fd;
-  return ioTurn(() => ftruncateSync(fd, Math.max(0, len)));
+  return ioTurn(() => ftruncateSync(fd, size));
 }
 
 async function futimes(handle: FileHandle, atime: unknown, mtime: unknown): Promise<void> {
@@ -356,8 +361,8 @@ async function fchown(_handle: FileHandle, _uid: unknown, _gid: unknown): Promis
 /**
  * Node's `readFileHandle`: `signal`/`encoding` read at the call, the encoding refused first; `fstat`, then
  * reads in turns, the signal checked before each, `handle.fd` read at each (a close begun meanwhile: -1).
- * Its lengths: a file's size in ≤ `CHUNK` reads, stopping there; with an encoding (or no size) a fixed
- * length per read, stopping at a short read — a file grown since `fstat` is read to its new end.
+ * Its lengths: a file's size in ≤ `CHUNK` reads, stopping there; with an encoding (or no size) reads of
+ * min(size, `CHUNK`) (`UNKNOWN_CHUNK`), stopping at a short read or at the size.
  */
 async function readFile(handle: FileHandle, options?: unknown): Promise<Uint8Array | string> {
   const o = getOptions(options, { flag: 'r' }) as { encoding?: Encoding | null; signal?: unknown };

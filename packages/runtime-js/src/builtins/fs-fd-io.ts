@@ -61,8 +61,8 @@ export function fdatasync(fd: number, cb: unknown): void {
   syncLater(fd, 'fdatasync', cb);
 }
 
-/** Node's `validateBufferArray`. */
-function viewsOf(buffers: unknown): Uint8Array[] {
+/** Node's `validateBufferArray`; the list as it is now (a binding takes it at the call). */
+export function viewsOf(buffers: unknown): Uint8Array[] {
   if (!Array.isArray(buffers) || !buffers.every((b) => ArrayBuffer.isView(b)))
     throw invalidArgType('"buffers" argument', 'an ArrayBufferView[]', buffers);
   return buffers.map((b: ArrayBufferView) => new Uint8Array(b.buffer, b.byteOffset, b.byteLength));
@@ -84,13 +84,24 @@ function joined(views: readonly Uint8Array[]): Uint8Array {
 
 export function writevSync(fd: number, buffers: unknown, position?: unknown): number {
   const views = viewsOf(buffers);
-  if (views.length === 0) return 0;
+  return views.length === 0 ? 0 : writeViewsSync(fd, views, position);
+}
+
+/** The views' bytes as they are now, one write. */
+export function writeViewsSync(
+  fd: number,
+  views: readonly Uint8Array[],
+  position: unknown,
+): number {
   const all = joined(views);
   return writeSync(fd, all, 0, all.byteLength, positionOf(position));
 }
 
 export function readvSync(fd: number, buffers: unknown, position?: unknown): number {
-  const views = viewsOf(buffers);
+  return readViewsSync(fd, viewsOf(buffers), position);
+}
+
+export function readViewsSync(fd: number, views: readonly Uint8Array[], position: unknown): number {
   validatedFd(fd);
   const all = new Uint8Array(views.reduce((n, v) => n + v.byteLength, 0));
   const count =
@@ -106,11 +117,11 @@ export function readvSync(fd: number, buffers: unknown, position?: unknown): num
 
 export function writev(fd: number, buffers: unknown, position: unknown, cb?: unknown): void {
   validatedFd(fd);
-  const done = cbOf(typeof position === 'function' ? position : cb) as unknown as Callback;
   const views = viewsOf(buffers);
+  const done = cbOf(cb || position) as unknown as Callback;
   const at = positionOf(position);
   // The bytes as they are when the write runs, as Node's request reads the buffers.
-  ioTurn(() => (views.length === 0 ? 0 : writeSync(fd, joined(views), 0, undefined, at))).then(
+  ioTurn(() => (views.length === 0 ? 0 : writeViewsSync(fd, views, at))).then(
     (n) => runNodeCallback(done, null, n, buffers),
     (error: unknown) => runNodeCallback(done, error),
   );
@@ -118,10 +129,10 @@ export function writev(fd: number, buffers: unknown, position: unknown, cb?: unk
 
 export function readv(fd: number, buffers: unknown, position: unknown, cb?: unknown): void {
   validatedFd(fd);
-  const done = cbOf(typeof position === 'function' ? position : cb) as unknown as Callback;
-  viewsOf(buffers);
+  const views = viewsOf(buffers);
+  const done = cbOf(cb || position) as unknown as Callback;
   const at = positionOf(position);
-  ioTurn(() => readvSync(fd, buffers, at)).then(
+  ioTurn(() => readViewsSync(fd, views, at)).then(
     (n) => runNodeCallback(done, null, n, buffers),
     (error: unknown) => runNodeCallback(done, error),
   );

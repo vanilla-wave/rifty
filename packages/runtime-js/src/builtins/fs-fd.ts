@@ -18,7 +18,7 @@ export const fdTable = new Map<number, FdRecord>();
 
 // Node attributes a bad-fd EBADF to the FAILING op's syscall ('read'/'write'/
 // 'ftruncate'/'fstat'…), never a synthetic 'fd' (review 2026-07-05 handoff #3).
-/** Node's `getValidatedFd` (its binding's too): thrown at the call, a closed `FileHandle`'s -1 included. */
+/** Node's JS `getValidatedFd`, thrown at the call (a closed `FileHandle`'s -1 included); its binding's texts for -1.5 or a bigint differ. */
 export function validatedFd(fd: unknown): number {
   if (Object.is(fd, -0)) return 0;
   if (typeof fd !== 'number') throw invalidArgType('"fd" argument', 'of type number', fd);

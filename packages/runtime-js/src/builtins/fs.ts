@@ -13,8 +13,8 @@ import { NotImplementedError, bytesToString, deferPool } from '@riftydev/io';
 import { VfsError } from '@riftydev/vfs';
 import { invalidArgType, outOfRange } from '../internal/node-received.ts';
 import { Buffer, type Encoding } from './buffer.ts';
-import { at, getOptions, readTwice, validatedPath } from './fs-arguments.ts';
-import { type AnyCallback, cbOf, deliver, optional } from './fs-callback.ts';
+import { at, getOptions, readTwice, validatedInteger, validatedPath } from './fs-arguments.ts';
+import { type AnyCallback, cbOf, deliver } from './fs-callback.ts';
 import { copyFileSync } from './fs-copy-file.ts';
 import { type CpOptions, copyPaths, cpSync } from './fs-cp.ts';
 import { Dir } from './fs-dir.ts';
@@ -836,12 +836,14 @@ export function fstatSync(fd: number, options?: StatOptions): Stats | BigIntStat
   return shapeStats(new Stats(vs), options);
 }
 
-export function ftruncateSync(fd: number, len = 0): void {
+/** Node's: `len` an integer, below 0 is 0. */
+export function ftruncateSync(fd: number, len: unknown = 0): void {
+  const size = Math.max(0, validatedInteger(len, 'len'));
   const record = getFd(fd, 'ftruncate');
   // Node: ftruncate on a non-writable fd (read-only file OR directory) is
   // EINVAL, not EBADF (probed v24, review 2026-07-05 handoff #3).
   if (!record.writable) throw fsError('EINVAL', undefined, 'ftruncate');
-  onFdFile(record, 'ftruncate', (path) => resizeFile(path, len));
+  onFdFile(record, 'ftruncate', (path) => resizeFile(path, size));
 }
 
 export function truncateSync(p: PathLike, len = 0): void {
@@ -1217,10 +1219,12 @@ export function fstat(fd: number, options: unknown, cb?: unknown): void {
   );
 }
 
-export function ftruncate(fd: number, lenOrCb?: unknown, cb?: unknown): void {
-  const [len, done] = optional(lenOrCb, cb);
+export function ftruncate(fd: number, lenOrCb: unknown = 0, cb?: unknown): void {
+  const [len, callback] = typeof lenOrCb === 'function' ? [0, lenOrCb] : [lenOrCb, cb];
+  const size = Math.max(0, validatedInteger(len, 'len'));
+  const done = cbOf(callback);
   validatedFd(fd);
-  deliver(done, inTurn(ftruncateSync)(fd, typeof len === 'number' ? len : 0), true);
+  deliver(done, inTurn(ftruncateSync)(fd, size), true);
 }
 
 export function writeFile(p: unknown, data: unknown, options: unknown, cb?: unknown) {
