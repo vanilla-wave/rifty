@@ -15,13 +15,6 @@ export function cbOf(cb: unknown, name = 'cb'): AnyCallback {
   return cb as AnyCallback;
 }
 
-/** `[argument, callback]` of an optional-argument call: a function in its slot is the callback. */
-export function optional(argOrCb: unknown, cb: unknown, name = 'cb'): [unknown, AnyCallback] {
-  return typeof argOrCb === 'function'
-    ? [undefined, cbOf(argOrCb, name)]
-    : [argOrCb, cbOf(cb, name)];
-}
-
 /** `cb(null, value)` (`cb(null)` when `voided`) or `cb(error)` once `run` settles. */
 export function deliver(cb: AnyCallback, run: Promise<unknown>, voided = false): void {
   const callback = cb as unknown as Delivered;

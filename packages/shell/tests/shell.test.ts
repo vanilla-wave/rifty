@@ -477,6 +477,10 @@ describe('Shell — redirect write failure surfaces loudly', () => {
       readFileRangeSync: () => {
         throw new Error('no read');
       },
+      writeFileRangeSync: () => {
+        throw new Error('boom: backend refused write');
+      },
+      syncFile: () => undefined,
       writeFileSync: () => {
         throw new Error('boom: backend refused write');
       },
@@ -598,6 +602,10 @@ describe('Shell — onChunk streaming writer', () => {
       readFileRangeSync: () => {
         throw new Error('no read');
       },
+      writeFileRangeSync: () => {
+        throw new Error('boom: backend refused write');
+      },
+      syncFile: () => undefined,
       writeFileSync: () => {
         throw new Error('disk full');
       },

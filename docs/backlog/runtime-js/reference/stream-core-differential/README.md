@@ -28,9 +28,9 @@ here names the binding's owner, since the differential bypasses the wiring.
 |---|---|
 | in-process `m1`, hook matrix, `m2`, `m3`, `m6`, `m7`, `m8` | equal |
 | in-process `m4`, `w1`, `c-*` (10 programs) | equal (`w1` `win-4.out`: a race) |
-| `m5` | equal but «member types»; its 16 MiB row runs as `m5b-write-16mib` |
+| `m5` | equal (`member types` since `fs.writev` landed, 2026-12-09); its 16 MiB row runs as `m5b-write-16mib` |
 | `m10` | 2 rows pinned: the program counts through `process.getBuiltinModule` |
-| `b1` | equal but «fs.writev / fs.fsync …» (pinned) and fs.read vs timer (pinned in its race) |
+| `b1` | equal but fs.read vs timer (pinned in its race); «fs.writev / fs.fsync …» equal since 2026-12-09 |
 | `m9` | 3 «stopping listener» rows pinned; `map`, `reduce` equal |
 | parity `cases/stream` (70), `cases/fs` stream cases (7) | 76 run, equal; 1 not run (node-cli-eval) |
 | isolate rows, Workbench `chromium-fd`/`chromium-d` rows | not here: Node's bindings exist only in a Node process |
@@ -57,7 +57,7 @@ Each says in its head what it runs; here, what it found.
 
 ## Pins by owner
 
-46 rows and one race outcome, 2026-12-01.
+46 rows and one race outcome, 2026-12-01; 44 since `fs.writev`/`fsync` landed (2026-12-09).
 
 | owner | rows |
 |---|---|
@@ -65,7 +65,6 @@ Each says in its head what it runs; here, what it found.
 | `runtime-js/next-tick-order-as-node` | 4 (`t1`) |
 | `runtime-js/browser-host-realm-uncaught-fatal-report` | 4 (`e1`, `e2`, `p1` shift, splice) |
 | `runtime-js/stream-core-abort-listeners-host-event-target` | 3 (`m9`) |
-| `runtime-js/fs-writev-fsync` | 2 (`b1`, `m5`) |
 | `runtime-js/process-get-builtin-module` | 2 (`m10`) |
 | `runtime-js/process-versions-node-honesty` | 2 (`p4`, `e3`) |
 | `runtime-js/inspect-default-format-gaps` | 2 (`p3`) |
