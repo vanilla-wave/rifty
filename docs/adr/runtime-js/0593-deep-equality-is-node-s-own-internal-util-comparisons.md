@@ -61,6 +61,9 @@ Probe (2026-12-09): the file reads `primordials`, `internalBinding('buffer').com
   realms), but declared: a host web class whose Node class keeps state in own enumerable symbol
   keys compares by the host's own keys — on browser hosts `new Blob(['a'])` vs `new Blob(['bb'])`
   is equal (Node: not; the isolate's `Blob` is Node's) (`backlog/runtime-js/deep-equal-host-web-classes`).
+- Declared, found in review: a `node:vm` context array's `constructor` is the host's `Array` (membrane),
+  so Node's `constructor` check finds the realms equal — `util.isDeepStrictEqual(vm.runInNewContext('[1]'), [1])`
+  → `true` (Node and main: `false`) (`backlog/runtime-js/vm-membrane-array-host-constructor`).
 - Costs (2026-12-09, linux-x64, Node v24.16.0, esbuild 0.28.0, approximate): generated file 41.6 KB
   unminified; isolate `guest.js` 8 152 755 → 8 198 568 B (+45 813; `gzip -9` 1 849 712 → 1 857 715,
   +8 003); runtime-js builtins bundled for the browser, minified 664 212 → 680 365 B (+16 153; gzip

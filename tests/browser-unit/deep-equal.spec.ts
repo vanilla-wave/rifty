@@ -7,7 +7,8 @@ import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './
 // (`runtime-js/tests/fixtures/deep-equal/shapes.cjs`; in-process lane: parity
 // `assert/deep-equal-shapes`; isolate: `isolate-host/tests/deep-equal.test.ts`) against live Node
 // over the same file. The host's own classes: `URL` (Chromium's) equals Node; `Blob` and
-// `CryptoKey` are declared rows, pinned and each still unlike Node. The declared rows of every host
+// `CryptoKey` are declared rows, pinned and each still unlike Node, as is a `node:vm` context array
+// (its `constructor` is the host's). The declared rows of every host
 // (`declared.cjs`): each side as pinned in `declared.json`. Two equal 64 MiB `Buffer`s compare.
 
 const SHAPES_FILE = new URL(
@@ -20,6 +21,14 @@ const PINNED = JSON.parse(readFileSync(new URL('declared.json', SHAPES_FILE), 'u
   node: string[];
   rifty: string[];
 };
+/** Declared (`backlog/runtime-js/vm-membrane-array-host-constructor`): a context array's `constructor` is the host's. */
+const VM_ARRAY = `const vm = require('vm');
+const util = require('util');
+const a = vm.runInNewContext('[1]');
+console.log(a.constructor === Array, util.isDeepStrictEqual(a, [1]));
+const ctx = vm.createContext();
+console.log(util.isDeepStrictEqual(vm.runInContext('[1]', ctx), vm.runInContext('[1]', ctx)));
+`;
 const LONG = `const a = Buffer.alloc(64 * 1024 * 1024, 7);
 const b = Buffer.alloc(64 * 1024 * 1024, 7);
 require('assert').deepStrictEqual(a, b);
@@ -67,6 +76,7 @@ test('deep equality: the shapes table and the host classes (COI Workbench)', asy
   const node = live(SHAPES);
   const nodeKey = live(CRYPTO_KEY);
   const nodeDeclared = live(DECLARED);
+  const nodeVmArray = live(VM_ARRAY);
   await gotoHarness(page);
   await bootOwner(page, {
     workspaceId: 'bu-deep-equal',
@@ -83,6 +93,7 @@ test('deep equality: the shapes table and the host classes (COI Workbench)', asy
   let cryptoKey: Awaited<ReturnType<typeof run>>;
   let declared: Awaited<ReturnType<typeof run>>;
   let long: Awaited<ReturnType<typeof run>>;
+  let vmArray: Awaited<ReturnType<typeof run>>;
   try {
     await writeOwnerFile(page, '/scratch/de-runner.cjs', RUNNER);
     await writeOwnerFile(page, '/scratch/de/shapes.cjs', SHAPES);
@@ -90,9 +101,11 @@ test('deep equality: the shapes table and the host classes (COI Workbench)', asy
     shapes = await run('shapes.cjs');
     await writeOwnerFile(page, '/scratch/de/declared.cjs', DECLARED);
     await writeOwnerFile(page, '/scratch/de/long.cjs', LONG);
+    await writeOwnerFile(page, '/scratch/de/vm-array.cjs', VM_ARRAY);
     cryptoKey = await run('crypto-key.cjs');
     declared = await run('declared.cjs');
     long = await run('long.cjs');
+    vmArray = await run('vm-array.cjs');
   } finally {
     await closeOwner(page);
   }
@@ -122,4 +135,6 @@ test('deep equality: the shapes table and the host classes (COI Workbench)', asy
     exitCode: 0,
   });
   expect(long).toEqual({ stdout: 'buffer-64MiB true\n', stderr: '', exitCode: 0 });
+  expect(nodeVmArray).toEqual({ stdout: 'false false\ntrue\n', exitCode: 0 });
+  expect(vmArray).toEqual({ stdout: 'true true\ntrue\n', stderr: '', exitCode: 0 });
 });
