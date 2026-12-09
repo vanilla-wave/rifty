@@ -84,7 +84,8 @@ none is the user's words.
    - a value's encoded size ≤ 32 MiB, each way (Cloudflare RPC's per-call bound; images and
      documents fit; the result must fit the isolate too — `memoryLimitMb`);
    - the arguments of one run's calls in flight ≤ 32 MiB in total (what the consumer holds for a
-     guest at once is bounded, not 64 × 32 MiB);
+     guest at once is bounded, not 64 × 32 MiB — encoded: decoded in the consumer, 32 MiB of tiny
+     items is up to ~0.6 GiB RSS and seconds of its event loop, README §Host functions);
    - ≤ 64 calls in flight per run;
    - nesting ≤ 64 objects/arrays (decoders recurse; JSON data is far shallower).
    Not limited by rifty: calls per run, a call's duration (it counts against `timeoutMs`), the

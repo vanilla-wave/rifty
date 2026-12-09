@@ -295,16 +295,13 @@ export function decodeHostValue(bytes: Uint8Array, build = true): unknown {
           return out;
         }
         const out: Record<string, unknown> = {};
-        const seen = new Set<string>();
         for (let i = 0; i < n; i++) {
           need(1);
           const keyTag = bytes[at++] as number;
           if (keyTag !== 5 && keyTag !== 6) throw new HostValueMalformed('key not a string');
           const key = string(keyTag);
-          if (build) {
-            if (seen.has(key)) throw new HostValueMalformed('duplicate key');
-            seen.add(key);
-          }
+          // Its own keys, not a `Set` beside them: a third of the time for millions of keys.
+          if (build && hasOwn(out, key)) throw new HostValueMalformed('duplicate key');
           const item = read(depth + 1);
           // Defined, never set: `__proto__` is an ordinary own key.
           if (build)

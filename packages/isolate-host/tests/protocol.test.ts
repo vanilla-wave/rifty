@@ -530,16 +530,28 @@ const HOSTILE_CALLS: Readonly<Record<string, { body: string; calls: unknown[] }>
     body: 'C = [0, 0, 0x7f, 0x7f]; hostCall(1, 0, U)',
     calls: [],
   },
+  // 16 MiB encoded, then 16 MiB + 1 while the first is in flight.
+  'calls past 32 MiB encoded in flight together': {
+    body: 'bytesCall(1, 16 * 2 ** 20 - 5); bytesCall(2, 16 * 2 ** 20 - 4)',
+    calls: [16 * 2 ** 20 - 5],
+  },
 };
 
 describe('a hostile worker reaches no host function wrongly (ADR-0591)', () => {
   const calls = `globalThis.calls = [];
     Object.defineProperty(globalThis, 'held', { get: () => new Promise((r) => setTimeout(() => r(globalThis.calls), 100)) });`;
   const options =
-    '{ timeoutMs: 5000, maxOutputBytes: 1024, hostFunctions: { f: (v) => { globalThis.calls.push(v); return new Promise(() => {}); } } }';
+    '{ timeoutMs: 5000, maxOutputBytes: 1024, hostFunctions: { f: (v) => { globalThis.calls.push(v instanceof Uint8Array ? v.byteLength : v); return new Promise(() => {}); } } }';
   const helpers = `const u32 = (n) => [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
     const U = [0];
-    const hostCall = (id, index, value) => f(9, [...u32(id), ...u32(index), ...value]);`;
+    const hostCall = (id, index, value) => f(9, [...u32(id), ...u32(index), ...value]);
+    const all = (b) => { for (let o = 0; o < b.length; ) { try { o += writeSync(3, b, o); } catch (e) { if (e.code !== 'EAGAIN') throw e; } } };
+    const bytesCall = (id, n) => {
+      const p = new Uint8Array(13 + n), v = new DataView(p.buffer);
+      v.setUint32(0, id); p[8] = 7; v.setUint32(9, n, true);
+      const h = new Uint8Array(9); new DataView(h.buffer).setUint32(0, p.length); h[4] = 9; h.set(C, 5);
+      all(h); all(p);
+    };`;
   for (const [label, { body, calls: started }] of Object.entries(HOSTILE_CALLS)) {
     it(label, async () => {
       const report = (await consume(
@@ -549,11 +561,25 @@ describe('a hostile worker reaches no host function wrongly (ADR-0591)', () => {
         calls,
       )) as { rejected?: string; ms?: number; held?: unknown[] };
       expect(report.rejected).toMatch(/^isolate-host child protocol violation: /);
+      // Once a function started, the rejection says so (ADR-0591 §10).
+      if (started.length > 0) expect(report.rejected).toMatch(/; a host function was called/);
+      else expect(report.rejected).not.toMatch(/host function was called/);
       expect(report.ms).toBeLessThan(1000);
       // Undefined values print as null in the report's JSON.
-      expect(report.held).toEqual(started.map(() => null));
+      expect(report.held).toEqual(started.map((v) => v ?? null));
     });
   }
+
+  it('an error frame after a call started: the rejection says a function was called', async () => {
+    const report = (await consume(
+      hostilePackage('error after a call', `${helpers} hostCall(1, 0, U); f(4, [120])`),
+      options,
+      [],
+      calls,
+    )) as { rejected?: string; held?: unknown[] };
+    expect(report.rejected).toMatch(/^isolate-host child failed: x; a host function was called/);
+    expect(report.held).toEqual([null]);
+  });
 
   it('a call frame after the run ended starts nothing; the result stands', async () => {
     const report = (await consume(

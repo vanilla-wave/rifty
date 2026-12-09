@@ -125,6 +125,12 @@ function workers(): number[] {
   }
   return pids;
 }
+/** This process's child processes, reaped or not: a killed worker the pool has not seen exit counts. */
+function children(): number {
+  const out = execFileSync('ps', ['-A', '-o', 'ppid='], { encoding: 'utf8' });
+  // `ps` itself is one.
+  return out.split('\n').filter((l) => Number(l.trim()) === process.pid).length - 1;
+}
 const killWorkers = (): void => {
   for (const pid of workers()) {
     try {
@@ -691,13 +697,15 @@ describe('every ending of a run settles the calls in flight (I5, scenario 5–6)
       const code = `require('fs').writeFileSync('w', '1'); require('rifty:host').late(); require('rifty:host').hang(); console.log('called');`;
       let r: { termination?: string; stdout: string };
       let files: string[] = [];
+      // The deadline covers a fresh worker's start and the restore before the calls: 500 ms was
+      // passed before `called` under load 39.
       if (entry === 'runCode')
-        r = await runCode(code, { hostFunctions: s.functions, timeoutMs: 500 } as never);
+        r = await runCode(code, { hostFunctions: s.functions, timeoutMs: 3000 } as never);
       else {
         const sb = await createSandbox();
         try {
           await sb.writeFile('/workspace/main.js', code);
-          r = await sb.exec('main.js', { hostFunctions: s.functions, timeoutMs: 500 } as never);
+          r = await sb.exec('main.js', { hostFunctions: s.functions, timeoutMs: 3000 } as never);
           files = (await sb.list()).map((e) => e.name);
         } finally {
           await sb.destroy();
@@ -778,6 +786,20 @@ describe('every ending of a run settles the calls in flight (I5, scenario 5–6)
     } as never);
     expect(r.exitCode).toBe(0);
     expect(calls.map((c) => [c.value, c.signal.aborted])).toEqual([['x', true]]);
+  });
+
+  it("a call queued behind a natural end's last exit listener starts nothing", async () => {
+    const { functions, calls } = recorded({ echo: (v) => v });
+    // Node runs the microtask after the listener returns: its I/O starts and never completes.
+    const r = await runCode(
+      `const host = require('rifty:host'); process.on('exit', () => { Promise.resolve().then(() => host.echo('queued')); console.log('listener'); });`,
+      { hostFunctions: functions } as never,
+    );
+    expect({ stdout: r.stdout, exitCode: r.exitCode }).toEqual({
+      stdout: 'listener\n',
+      exitCode: 0,
+    });
+    expect(calls).toEqual([]);
   });
 
   it('a function that never settles holds no slot or sandbox past its run', async () => {
@@ -864,6 +886,28 @@ describe('no guest call reaches a function twice (I6, scenario 7)', () => {
     const { error } = await run;
     expect(error?.code).toBe('ERR_ISOLATE_HOST_FUNCTION_CALLED');
   });
+
+  it('in a rerun: out of time after a call, said so', async () => {
+    const signals: AbortSignal[] = [];
+    const run = settle(
+      runCode(`setTimeout(() => require('rifty:host').report(), 1500);`, {
+        hostFunctions: {
+          report: (_v: unknown, { signal }: { signal: AbortSignal }) => {
+            signals.push(signal);
+            return pending();
+          },
+        },
+        timeoutMs: 6000,
+      } as never),
+    );
+    // Lost before its call (at 1500 ms): its rerun calls, then runs out of the first deadline.
+    for (let i = 0; i < 500 && workers().length === 0; i++) await sleep(10);
+    killWorkers();
+    const { error } = await run;
+    expect(error?.code).toBe('ERR_ISOLATE_HOST_FUNCTION_CALLED');
+    expect(error?.message).toMatch(/did not finish within timeoutMs; a host function was called/);
+    expect(signals.map((s) => s.aborted)).toEqual([true]);
+  });
 });
 
 // ── I8: placement keeps every guarantee ───────────────────────────────────────────────────────
@@ -887,6 +931,11 @@ describe('giving functions weakens no guarantee (I8)', () => {
     { timeout: 120_000 },
     async () => {
       const { functions, calls } = recorded({ echo: (v) => v });
+      // No worker of an earlier row: a run with functions packed as any other would join the
+      // culprit's fresh worker, and the culprit's exhaustion would end it.
+      killWorkers();
+      for (let i = 0; i < 500 && children() > 0; i++) await sleep(10);
+      expect(children()).toBe(0);
       const culprit = runCode(
         'const m = new WebAssembly.Memory({ initial: 1, maximum: 65536 }); let k = 0; const step = () => { if (k++ >= 400) return; m.grow(160); const u = new Uint8Array(m.buffer); for (let i = 0; i < u.length; i += 4096) u[i] = 1; setTimeout(step, 10) }; step()',
         { memoryLimitMb: 64, timeoutMs: 60_000 },

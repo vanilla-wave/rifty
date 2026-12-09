@@ -197,6 +197,13 @@ host.quarterSales({ quarter: 'Q1' }).then((q1) => { /* … */ }); // settles as 
   +5 bytes a value, +4 a key), 32 MiB of arguments in flight per run, 64 calls in flight per run,
   nesting 64. Calls per run and your function's duration are not limited (it counts against
   `timeoutMs`): rate-limit in your function.
+- Decoded in your process, on your event loop, a value costs more than its encoded size: a guest
+  can make one 32 MiB value of tiny items about 0.3–0.6 GiB of your memory (6.7 M empty objects:
+  heap +434 MiB, RSS +0.6 GiB) and seconds of your event loop (3.4 M keys of one object: 7–11 s,
+  6.7 M empty objects 1.5–2 s; 2026-12-09, linux-x64 WSL2, load 30–43, approximate, not pinned).
+  Each run has at most 32 MiB encoded in flight: bound how many runs with functions you run at
+  once, and in one process a stalled event loop delays every other run's result — past its deadline, a
+  `timeout` (compat row «A consumer whose event loop is starved past a call's deadline»).
 - Your function's error reaches the guest as `new Error(message)` with its `code` (string or
   number), `stack` `Error: <message>` — no frame, path or other field of yours. A throw that is not
   an `Error` (`util.types.isNativeError`) gives `The host function "<name>" failed`. The message is
@@ -673,7 +680,9 @@ itself. Each frame names its call, and a frame for a call that is not in
 flight on that worker is a violation; a host call is judged against its run (its functions,
 its next id, 64 and 32 MiB in flight, the codec's format) before anything starts, and one for a
 run already settled starts nothing. What your process keeps is bounded by the output cap
-(about 2× the cap while a frame is in flight). Transient RSS can reach several
+(about 2× the cap while a frame is in flight) and, for a run with host functions, by the values
+its calls in flight decode to (§Host functions: up to about 0.6 GiB and seconds of your event loop
+for 32 MiB encoded). Transient RSS can reach several
 times the cap: ~6.5× for one cap-sized frame, ~100 MiB for a flood of tiny
 frames at the default 1 MiB cap. A malformed or
 out-of-protocol frame kills the worker, and its calls reject with
