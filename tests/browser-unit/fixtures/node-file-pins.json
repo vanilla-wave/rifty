@@ -16,6 +16,14 @@
       "exitCode": 0
     },
     "events-once-signal": "node",
+    "util-aborted": "node",
+    "util-aborted-stop-propagation": {
+      "stdout": "done\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "util-types-is-proxy": "node",
+    "util-types-is-native-error": "node",
     "fs-file-signal": "node",
     "fs-signal-child-directory": {
       "stdout": "",
@@ -717,7 +725,10 @@
     },
     "tla-fs-read-stream": "node",
     "tla-frame-await-line": "node",
-    "tla-frame-next-line": "node"
+    "tla-frame-next-line": "node",
+    "buffer-pool-slices": "node",
+    "buffer-pool-spent-by-modules": "node",
+    "fs-read-write-buffer-pool": "node"
   },
   "COI": {
     "entry-facts": "node",
@@ -736,6 +747,14 @@
       "exitCode": 0
     },
     "events-once-signal": "node",
+    "util-aborted": "node",
+    "util-aborted-stop-propagation": {
+      "stdout": "done\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "util-types-is-proxy": "node",
+    "util-types-is-native-error": "node",
     "fs-file-signal": "node",
     "fs-signal-child-directory": "node",
     "fs-no-signal-altered-globals": "node",
@@ -1515,7 +1534,11 @@
       "exitCode": 13
     },
     "tla-frame-await-line": "node",
-    "tla-frame-next-line": "node"
+    "tla-frame-next-line": "node",
+    "buffer-pool-slices": "node",
+    "buffer-pool-spent-by-modules": "node",
+    "fs-read-write-buffer-pool": "node",
+    "worker-transfer-pooled-buffer": "node"
   },
   "isolate": {
     "first-line-html-close": "node",

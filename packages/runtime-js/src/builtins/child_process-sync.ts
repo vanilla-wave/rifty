@@ -5,7 +5,7 @@
  * SAB-vs-loud-throw branch for synchronous child execution.
  */
 
-import { Buffer, NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, unpooledCopy } from '@riftydev/io';
 import { getKernelWorkerUrl, isSabIpcSupported, readKernelSyncApi } from '@riftydev/kernel';
 import { requireNodeProcessContext, snapshotProcessEnv } from './process-context.ts';
 
@@ -66,7 +66,8 @@ export function execSync(cmd: string, opts?: ExecSyncOptions): Uint8Array | stri
       );
     }
     // Node's spawnSync: any `encoding` but `'buffer'` decodes stdout.
-    const out = Buffer.from(stdout);
+    // Node's spawnSync output is native: never the pool.
+    const out = unpooledCopy(stdout);
     const encoding = opts?.encoding;
     return encoding && encoding !== 'buffer' ? out.toString(encoding as BufferEncoding) : out;
   }

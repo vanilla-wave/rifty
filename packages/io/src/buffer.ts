@@ -13,6 +13,7 @@
  */
 
 import {
+  type CanonicalEncoding,
   type Encoding,
   bufferEncoding,
   byteLengthOf,
@@ -24,6 +25,7 @@ import {
   resolveEncoding,
 } from './buffer-codec.ts';
 import { installCoreMethods, installExtraMethods, installIntMethods } from './buffer-prototype.ts';
+import { markAsUntransferable } from './untransferable.ts';
 
 export type { Encoding };
 
@@ -44,6 +46,13 @@ const BUFFER_BRAND = Symbol.for('@riftydev/io.Buffer');
 const K_MAX_LENGTH = 2 ** 53 - 1;
 // Node's `TypedArrayPrototypeSet` primordial: a guest patch of `%TypedArray%.prototype.set` reaches no `from`.
 const typedArraySet = Uint8Array.prototype.set;
+const typedArraySubarray = Uint8Array.prototype.subarray;
+const typedArrayFill = Uint8Array.prototype.fill;
+const typedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype) as object;
+const typedArrayByteLength = Object.getOwnPropertyDescriptor(typedArrayPrototype, 'byteLength')
+  ?.get as (this: Uint8Array) => number;
+const typedArrayTag = Object.getOwnPropertyDescriptor(typedArrayPrototype, Symbol.toStringTag)
+  ?.get as (this: unknown) => string | undefined;
 const reflectApply = Reflect.apply;
 
 /** Node's `FastBuffer`: the class of every Buffer; its prototype is `Buffer.prototype`. */
@@ -145,6 +154,81 @@ export function bufferView(buffer: ArrayBufferLike, byteOffset: number, length: 
   return new FastBuffer(buffer as ArrayBuffer, byteOffset, length);
 }
 
+/**
+ * Node's pool (`lib/buffer.js` `createPool`/`allocate`/`alignPool`): small `allocUnsafe`, `from` of a
+ * string / array-like / view, `concat` and `copyBytesFrom` are views into one slab, untransferable
+ * as Node's. One per realm (this module instance). Node makes the first slab at load, 8 KiB, before
+ * any `poolSize` write; here at the first pooled call, at that same size.
+ */
+const INITIAL_POOL_SIZE = 8192;
+let poolSize = 0;
+let poolOffset = 0;
+let allocPool: ArrayBuffer | undefined;
+let allocBuffer: FastBuffer;
+
+function createPool(size: number): void {
+  poolSize = size;
+  allocBuffer = new FastBuffer(size);
+  allocPool = allocBuffer.buffer as ArrayBuffer;
+  markAsUntransferable(allocPool);
+  poolOffset = 0;
+}
+
+/** Node's `if (size > (poolSize - poolOffset)) createPool()`, after the load-time slab. */
+function reserve(size: number): ArrayBuffer {
+  if (allocPool === undefined) createPool(INITIAL_POOL_SIZE);
+  if (size > poolSize - poolOffset) createPool(Buffer.poolSize);
+  return allocPool as ArrayBuffer;
+}
+
+/** Node's `alignPool`: the next slice starts on 8 bytes. */
+function alignPool(): void {
+  if (poolOffset & 0x7) {
+    poolOffset |= 0x7;
+    poolOffset++;
+  }
+}
+
+/** Node's `allocate`: a slab slice below half a pool, else its own store (`createUnsafeBuffer`). */
+function allocate(size: number): Buffer {
+  if (size <= 0) return new FastBuffer();
+  if (size < Buffer.poolSize >>> 1) {
+    const b = new FastBuffer(reserve(size), poolOffset, size);
+    poolOffset += size;
+    alignPool();
+    return b;
+  }
+  return new FastBuffer(size);
+}
+
+/** io-internal: an own-store copy, as Node's native-made Buffers (`readFile`, sockets, hashes): never the pool. */
+export function unpooledCopy(bytes: ArrayLike<number>): Buffer {
+  const out = new FastBuffer(bytes.length);
+  reflectApply(typedArraySet, out, [bytes]);
+  return out;
+}
+
+/** io-internal: the parts' bytes in one own store, never the pool (Node's native joins: blobs, socket frames). */
+export function unpooledConcat(list: readonly Uint8Array[]): Buffer {
+  let length = 0;
+  for (const part of list) length += part.byteLength;
+  const out = new FastBuffer(length);
+  let at = 0;
+  for (const part of list) {
+    reflectApply(typedArraySet, out, [part, at]);
+    at += part.byteLength;
+  }
+  return out;
+}
+
+/** io-internal: a string's bytes in their own store, as Node's native string writes (`writeSync`, sockets): never the pool. */
+export function unpooledFromString(value: string, encoding: string): Buffer {
+  const bytes = encode(value, resolveEncoding(encoding));
+  return bytes.byteLength === bytes.buffer.byteLength
+    ? new FastBuffer(bytes.buffer as ArrayBuffer, bytes.byteOffset, bytes.byteLength)
+    : unpooledCopy(bytes);
+}
+
 function validateSize(size: unknown): asserts size is number {
   if (typeof size !== 'number') throw invalidArgType('size', 'of type number', size);
   if (!(size >= 0 && size <= K_MAX_LENGTH)) {
@@ -161,40 +245,63 @@ function alloc(size: number, fill?: number | string | Uint8Array, encoding?: Enc
   return buf;
 }
 
-// TODO(backlog: runtime-js/buffer-alloc-events-once-arg-errors) — Node validates `size` here as in `alloc`.
 function allocUnsafe(size: number): Buffer {
-  return new FastBuffer(size);
+  validateSize(size);
+  return allocate(size);
 }
 
-/**
- * Node's `Buffer.allocUnsafeSlow` — never drawn from the shared pool. We
- * don't pool, so it's identical to {@link allocUnsafe}. Present so
- * `safe-buffer` detects a "real" Buffer: it gates on
- * `from && alloc && allocUnsafe && allocUnsafeSlow` before re-exporting the
- * full surface (incl. {@link isBuffer}), which express's `res.send` needs.
- */
+/** Node's `Buffer.allocUnsafeSlow`: never the pool. */
 function allocUnsafeSlow(size: number): Buffer {
+  validateSize(size);
   return new FastBuffer(size);
 }
 
 /** Node's `fromString`: a falsy or non-string encoding is utf8. */
 function fromString(value: string, encoding: unknown): Buffer {
   const enc = !encoding || typeof encoding !== 'string' ? 'utf8' : resolveEncoding(encoding);
-  const bytes = encode(value, enc);
-  const buf = new FastBuffer(bytes.length);
-  reflectApply(typedArraySet, buf, [bytes]);
-  return buf;
+  return value.length === 0 ? new FastBuffer() : fromStringFast(value, enc);
 }
 
-/** Node's `fromArrayLike` (pool aside): copies `length` elements, each `ToUint8`. */
+/** Node's `fromStringFast`: the worst case (`length * 4`, then the byte length) decides pool or own store. */
+function fromStringFast(value: string, enc: CanonicalEncoding): Buffer {
+  const maxLength = Buffer.poolSize >>> 1;
+  let length = value.length;
+  if (length >= maxLength) return createFromString(value, enc, byteLengthOf(value, enc));
+  length *= 4;
+  if (length >= maxLength) length = byteLengthOf(value, enc);
+  if (length >= maxLength) return createFromString(value, enc, length);
+  const pool = reserve(length);
+  const bytes = encode(value, enc);
+  const actual = Math.min(bytes.length, length);
+  reflectApply(typedArraySet, allocBuffer, [
+    reflectApply(typedArraySubarray, bytes, [0, actual]),
+    poolOffset,
+  ]);
+  const b = new FastBuffer(pool, poolOffset, actual);
+  poolOffset += actual;
+  alignPool();
+  return b;
+}
+
+/** Node's `createFromString`: `Buffer.allocUnsafeSlow(length)`, a view of it when fewer bytes came out. */
+function createFromString(value: string, enc: CanonicalEncoding, length: number): Buffer {
+  const buf = Buffer.allocUnsafeSlow(length);
+  const bytes = encode(value, enc);
+  const actual = Math.min(bytes.length, length);
+  reflectApply(typedArraySet, buf, [reflectApply(typedArraySubarray, bytes, [0, actual])]);
+  return actual < length ? new FastBuffer(buf.buffer as ArrayBuffer, 0, actual) : buf;
+}
+
+/** Node's `fromArrayLike`: a slab slice below half a pool (`TypedArrayPrototypeSet`), else its own copy. */
 function fromArrayLike(obj: ArrayLike<number>): Buffer {
   const length = obj.length;
   if (length <= 0) return new FastBuffer();
-  // Node fills a pool slice with `TypedArrayPrototypeSet` below half a pool, else `new FastBuffer(obj)`.
-  if (length < 4096) {
-    const buf = new FastBuffer(length);
-    reflectApply(typedArraySet, buf, [obj, 0]);
-    return buf;
+  if (length < Buffer.poolSize >>> 1) {
+    const b = new FastBuffer(reserve(length), poolOffset, length);
+    reflectApply(typedArraySet, b, [obj, 0]);
+    poolOffset += length;
+    alignPool();
+    return b;
   }
   return new FastBuffer(obj);
 }
@@ -251,22 +358,52 @@ const of = (...items: number[]): Buffer => {
   return buf;
 };
 
+/** Node's `Buffer.concat`: `allocate(length)` (a slab slice when small), the tail past the parts zeroed. */
 function concat(list: readonly Uint8Array[], totalLength?: number): Buffer {
-  let len = totalLength;
-  if (len === undefined) {
-    len = 0;
-    for (const a of list) len += a.length;
+  if (!Array.isArray(list)) throw invalidArgType('list', 'an instance of Array', list);
+  if (list.length === 0) return new FastBuffer();
+  let length = 0;
+  if (totalLength === undefined) {
+    for (let i = 0; i < list.length; i++) length += uint8ByteLength(list[i], i);
+  } else {
+    validateOffset(totalLength, 'length');
+    for (let i = 0; i < list.length; i++) uint8ByteLength(list[i], i);
+    length = totalLength;
   }
-  const out = new FastBuffer(len);
-  let offset = 0;
-  for (const a of list) {
-    const remaining = len - offset;
-    const take = a.subarray(0, Math.min(a.length, remaining));
-    out.set(take, offset);
-    offset += take.length;
-    if (offset >= len) break;
+  const buffer = allocate(length);
+  let pos = 0;
+  for (let i = 0; i < list.length; i++) {
+    const buf = list[i] as Uint8Array;
+    const bufLength = reflectApply(typedArrayByteLength, buf, []);
+    if (pos + bufLength > length) {
+      reflectApply(typedArraySet, buffer, [
+        reflectApply(typedArraySubarray, buf, [0, length - pos]),
+        pos,
+      ]);
+      pos = length;
+      break;
+    }
+    reflectApply(typedArraySet, buffer, [buf, pos]);
+    pos += bufLength;
   }
-  return out;
+  if (pos < length) reflectApply(typedArrayFill, buffer, [0, pos, length]);
+  return buffer;
+}
+
+/** Node's `isUint8Array` check of a `concat` part (by tag: any realm), then its byte length. */
+function uint8ByteLength(buf: unknown, i: number): number {
+  if (!ArrayBuffer.isView(buf) || reflectApply(typedArrayTag, buf, []) !== 'Uint8Array') {
+    throw invalidArgType(`list[${i}]`, 'an instance of Buffer or Uint8Array', buf);
+  }
+  return reflectApply(typedArrayByteLength, buf, []) as number;
+}
+
+/** Node's `validateOffset`: an integer in `[0, kMaxLength]`. */
+function validateOffset(value: unknown, name: string): asserts value is number {
+  if (typeof value !== 'number') throw invalidArgType(name, 'of type number', value);
+  if (!Number.isInteger(value)) throw outOfRange(name, 'an integer', value);
+  if (value < 0 || value > K_MAX_LENGTH)
+    throw outOfRange(name, `>= 0 && <= ${K_MAX_LENGTH}`, value);
 }
 
 function byteLength(s: string | ArrayBufferView | ArrayBufferLike, encoding?: Encoding): number {
@@ -362,10 +499,8 @@ function copyBytesFrom(
   const win = (
     view as unknown as { subarray(begin: number, end?: number): ArrayBufferView }
   ).subarray(offset, length === undefined ? undefined : offset + length);
-  const src = new Uint8Array(win.buffer as ArrayBuffer, win.byteOffset, win.byteLength);
-  const out = new FastBuffer(src.length);
-  out.set(src);
-  return out;
+  // Node: `fromArrayLike` of the window's bytes (a slab slice when small).
+  return fromArrayLike(new Uint8Array(win.buffer as ArrayBuffer, win.byteOffset, win.byteLength));
 }
 
 const arrayBufferByteLength = /* @__PURE__ */ Object.getOwnPropertyDescriptor(

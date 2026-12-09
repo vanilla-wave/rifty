@@ -810,6 +810,11 @@ Node: ~30 ms (Node 2–8 ms). Two equal `Buffer`s, `util.isDeepStrictEqual`, med
 16 MiB 13 → 38 ms (Node 0.03 / 1.5); 4M-element arrays 29 → 16 ms; an array or typed array of 4096 elements 0.07–0.13 → 0.2–0.4 ms
 (its own string keys are listed up to that length, ~0.12 µs per typed-array element, ~0.24 per array element; longer: own symbols
 only). Watched nightly (`scripts/measure-edges.mjs`: 1 MiB about 3 ms, 16 MiB about 40).
+Node's `Buffer` pool (small `allocUnsafe`/`from`/`concat`/`readFileSync` results are views into one 8 KiB slab, branch
+`t3/buffer-pool-as-node`), 2026-12-09, linux-x64, load 10–14, approximate, base `393e456d8` → this: `guest.js` 8 209 720 →
+8 217 875 B (+8 KB), `gzip -9` 1 860 418 → 1 863 401; floors ×20 unchanged (`runCode` 9: 0, 10: 20; `exec` 11: 0, 12: 19 → 20,
+13: 20); an empty `runCode`, medians of 40 alternating base/after three times: 50–57 → 52–55 ms (no cost above the noise). Each
+run has its own pool (a fresh isolate per run); bytes rifty keeps or sends are copied out of it.
 An unsettled top-level await ends as Node (ADR-0594), 2026-12-09, linux-x64, load ~10, approximate: `guest.js` 8 151 870 →
 8 159 509 B (+7.6 KB: the `__tla` marker and the report), `gzip -9` 1 849 418 → 1 851 245; an empty `runCode`, median of 40, three
 alternating series: 43.7–80.6 → 40.7–47.0 ms, an empty `.mjs` `exec`, median of 20: 60.8–106.6 → 57.0–67.1 ms (no cost above the noise).

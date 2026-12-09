@@ -1,0 +1,1 @@
+- A child process stdin write of a view crosses its port as exactly its bytes (structured clone of a view copied its whole `ArrayBuffer` — with the Buffer pool, the parent's other small Buffers); the no-COI child transport likewise.

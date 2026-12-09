@@ -267,6 +267,11 @@ const matrices = [
         'Honored — output reader aborts early and throws `RangeError [ERR_BUFFER_TOO_LARGE]` (decompression-bomb guard, matches Node)',
       ],
       [
+        'One-shot result `Buffer` (async)',
+        '✅',
+        "Node's `zlibBufferOnEnd`: one output chunk is a view of a `chunkSize` store (16 KiB by default; `chunkSize` honoured for this and validated as Node: `ERR_OUT_OF_RANGE` under 64 or infinite, `ERR_INVALID_ARG_TYPE` for a non-number, checked before the store is taken, the callback after), several are `Buffer.concat` — a zlib/gzip header is a chunk of its own, so a small `deflate`/`gzip` result is a `Buffer` pool slice; pool offsets after each call as Node (parity `zlib/pool-spend`)",
+      ],
+      [
         'Compression `level` / `strategy` options',
         '⚠️',
         'Accepted but not applied (Web API has no level control); output stays valid and round-trips, bytes differ from Node',

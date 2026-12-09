@@ -22,7 +22,7 @@
  * waits for `end()`.
  */
 
-import { Buffer, EventEmitter, NotImplementedError } from '@riftydev/io';
+import { EventEmitter, NotImplementedError, unpooledFromString } from '@riftydev/io';
 
 type Chunk = Uint8Array | string;
 
@@ -337,6 +337,7 @@ export class ServerResponse extends EventEmitter {
 }
 
 function normalise(chunk: Chunk): Uint8Array {
-  if (typeof chunk === 'string') return Buffer.from(chunk);
+  // Node's response writes a string natively: never the pool.
+  if (typeof chunk === 'string') return unpooledFromString(chunk, 'utf8');
   return chunk;
 }

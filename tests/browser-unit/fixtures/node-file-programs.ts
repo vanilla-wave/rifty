@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import legacyConstructorNodeModulesCase from '../../../tools/node-parity-runner/cases/buffer/legacy-constructor-node-modules.case.ts';
 import legacyConstructorCase from '../../../tools/node-parity-runner/cases/buffer/legacy-constructor.case.ts';
+import poolSlicesCase from '../../../tools/node-parity-runner/cases/buffer/pool-slices.case.ts';
+import poolSpentByModulesCase from '../../../tools/node-parity-runner/cases/buffer/pool-spent-by-modules.case.ts';
 import sliceViewCase from '../../../tools/node-parity-runner/cases/buffer/slice-view.case.ts';
 import addAbortListenerCase from '../../../tools/node-parity-runner/cases/events/add-abort-listener.case.ts';
 import onceSignalCase from '../../../tools/node-parity-runner/cases/events/once-signal.case.ts';
@@ -40,6 +42,7 @@ import {
 import { noSignalAlteredGlobals } from '../../../tools/node-parity-runner/cases/fs/no-signal-altered-globals-program.ts';
 import { NO_SIGNAL_STACKS_PROGRAM } from '../../../tools/node-parity-runner/cases/fs/no-signal-stacks-program.ts';
 import readStreamChunkOwnershipCase from '../../../tools/node-parity-runner/cases/fs/read-stream-chunk-ownership.case.ts';
+import readWriteBufferPoolCase from '../../../tools/node-parity-runner/cases/fs/read-write-buffer-pool.case.ts';
 import { signalChildDirectory } from '../../../tools/node-parity-runner/cases/fs/signal-child-directory-program.ts';
 import storeBytesNotSharedCase from '../../../tools/node-parity-runner/cases/fs/store-bytes-not-shared.case.ts';
 import writeArrayBufferViewKindsCase from '../../../tools/node-parity-runner/cases/fs/write-array-buffer-view-kinds.case.ts';
@@ -56,6 +59,9 @@ import {
   URL_INSTANCE_FILES,
   WASM_IMPORT_FILES,
 } from '../../../tools/node-parity-runner/cases/modules/loader-gap-programs.ts';
+import utilAbortedCase from '../../../tools/node-parity-runner/cases/util/aborted.case.ts';
+import isNativeErrorCase from '../../../tools/node-parity-runner/cases/util/types-is-native-error.case.ts';
+import isProxyCase from '../../../tools/node-parity-runner/cases/util/types-is-proxy.case.ts';
 import { fsIoTurnPrograms } from './fs-io-turn-programs.ts';
 import {
   nextTickCoiNodeFilePrograms,
@@ -380,6 +386,21 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
     argv: ['main.js'],
   },
   {
+    name: 'buffer-pool-slices',
+    files: { 'main.js': poolSlicesCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'buffer-pool-spent-by-modules',
+    files: { 'main.js': poolSpentByModulesCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'fs-read-write-buffer-pool',
+    files: { 'main.js': readWriteBufferPoolCase.code },
+    argv: ['main.js'],
+  },
+  {
     name: 'fs-store-bytes-not-shared',
     files: { 'main.js': storeBytesNotSharedCase.code },
     argv: ['main.js'],
@@ -570,6 +591,27 @@ ac.abort();
 console.log('after abort');
 `,
     },
+    argv: ['main.js'],
+  },
+  { name: 'util-aborted', files: { 'main.js': utilAbortedCase.code }, argv: ['main.js'] },
+  {
+    // A host `EventTarget` ignores Node's `kResistStopPropagation`: pinned, owner
+    // runtime-js/stream-core-abort-listeners-host-event-target.
+    name: 'util-aborted-stop-propagation',
+    files: {
+      'main.js': `const ac = new AbortController();
+ac.signal.addEventListener('abort', (event) => event.stopImmediatePropagation());
+require('node:util').aborted(ac.signal, {}).then((event) => console.log('resolved', event.type));
+ac.abort();
+setTimeout(() => console.log('done'), 10);
+`,
+    },
+    argv: ['main.js'],
+  },
+  { name: 'util-types-is-proxy', files: { 'main.js': isProxyCase.code }, argv: ['main.js'] },
+  {
+    name: 'util-types-is-native-error',
+    files: { 'main.js': isNativeErrorCase.code },
     argv: ['main.js'],
   },
 ];

@@ -41,3 +41,11 @@ challenge: 2026-11-25 — none (child of a goal; premise in goal §Challenge)
 
 Isolate, unit 9-i (2026-12-01, unit 9-i, PR #516): the isolate's rows of this item are delivered there, with
 9w's; what is left here is the browser hosts'.
+
+Evidence, real pnpm 11.5.2 (report W13, `/home/user/rifty-npm-pnpm-research/real-pnpm-in-rifty.md`; 2026-12-09):
+pnpm's `streamReadFirstYamlDocument` (`dist/pnpm.mjs:129536`) iterates `createReadStream(lockfile)`.
+Program `probe/readstream-iter.mjs` (missing file, `it = stream[Symbol.asyncIterator](); await it.next()`,
+an `'uncaughtException'` listener): Node v24.16.0 `next rejected ENOENT`, `still alive`; rifty in-process
+(this branch) `TypeError: stream[Symbol.asyncIterator] is not a function`, and in pnpm the stream's
+ENOENT `'error'` then escapes as an uncaught exception (exit 1 after "done"). This unit's Node class
+delivers both on browser hosts.

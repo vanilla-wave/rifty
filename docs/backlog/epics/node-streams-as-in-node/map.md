@@ -281,13 +281,13 @@ So the graph (8c unsplit) is:
 
 ## Absorption
 
-There are 37 stream drafts on main: 26 inside the goal, 11 outside. Nothing is deleted here; each
+There are 36 stream drafts on main: 25 inside the goal, 11 outside (`stream-pipeline-finished-callback-args` went with PR #730). Nothing is deleted here; each
 goes when its unit lands. Under route B a core draft closes by construction, so its repro becomes a
 row of unit 8's acceptance; these repros have not yet been run on route B one by one.
 
 | unit | drafts |
 |---|---|
-| 8 Core (21) | the earlier lifecycle and member drafts: `stream-destroy-construct-hooks`, `stream-hook-multiple-callback`, `duplex-end-finish-close-order`, `readable-flowing-property`, `writable-sync-dispatch-state`, `stream-classes-skip-legacy-stream`, `transform-readable-backpressure`, `duplex-writable-surface-gaps`, `stream-pipeline-finished-callback-args`; the core residuals route A left outside: `pipe-unpipe-destination-events`, `readable-flow-new-listener-hook`, `readable-from-iterator-lifecycle`, `readable-pipe-ended-source`, `readable-read-option-non-function`, `readable-set-encoding-string-decoder-residue` (with 1), `readable-sized-read-hwm-growth`, `stream-byte-chunk-kinds`, `stream-internal-listener-registration`, `duplex-from-source-ownership`, `add-abort-signal-reason-identity`; with Node's web adapters (ADR-0575 §5): `web-stream-adapter-terminal-lifecycle` |
+| 8 Core (20) | the earlier lifecycle and member drafts: `stream-destroy-construct-hooks`, `stream-hook-multiple-callback`, `duplex-end-finish-close-order`, `readable-flowing-property`, `writable-sync-dispatch-state`, `stream-classes-skip-legacy-stream`, `transform-readable-backpressure`, `duplex-writable-surface-gaps`; the core residuals route A left outside: `pipe-unpipe-destination-events`, `readable-flow-new-listener-hook`, `readable-from-iterator-lifecycle`, `readable-pipe-ended-source`, `readable-read-option-non-function`, `readable-set-encoding-string-decoder-residue` (with 1), `readable-sized-read-hwm-growth`, `stream-byte-chunk-kinds`, `stream-internal-listener-registration`, `duplex-from-source-ownership`, `add-abort-signal-reason-identity`; with Node's web adapters (ADR-0575 §5): `web-stream-adapter-terminal-lifecycle` |
 | 9r read (3 + 2 halves) | `fs-readstream-pipe-node-options`, `fs-readstream-set-encoding`, ~~`distribution/isolate-host-fs-read-stream-needs-web-readablestream`~~ (9-i, deleted); read half of `fs-stream-class-call-shape` and `fs-stream-close-method-missing` |
 | 9w write (2 halves) | write half of `fs-stream-class-call-shape` and `fs-stream-close-method-missing` |
 

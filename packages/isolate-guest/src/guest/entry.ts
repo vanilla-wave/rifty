@@ -12,6 +12,7 @@ import {
   NotImplementedError,
   bindNodeEventTarget,
   bindNodeEventTargetSymbols,
+  installTransferGuard,
   loadBuiltin,
   primordials,
 } from '@riftydev/io';
@@ -31,6 +32,7 @@ import {
 } from '@riftydev/runtime-js/builtins/timers';
 import {
   beginNodeProcessNaturalExit,
+  bindNodeAborted,
   describeReceived,
   fatalReportText,
   fatalStatusAfterReport,
@@ -490,6 +492,8 @@ function setUp(): void {
   installTimerGlobals();
   installProxyIdentity();
   installHostModule(bridge.functions ?? [], callsOpen);
+  // The Buffer pool slab is untransferable, as Node's (`b.buffer.transfer()` throws).
+  installTransferGuard();
   (globalThis as { Buffer?: unknown }).Buffer = Buffer;
   // Node writes nothing after exit(); work this realm already queued still runs
   // (backlog runtime-js/node-eval-work-queued-at-exit-runs), its output is dropped.
@@ -527,6 +531,10 @@ function setUp(): void {
   // `internal/webidl` as `Blob`, as in Node.
   const events = createEventClasses(webidl);
   bindEventClasses(events);
+  // Node's `util.aborted` (`internal/abort_controller`), over these classes.
+  bindNodeAborted(
+    events.abortController.aborted as (signal: unknown, resource: unknown) => Promise<unknown>,
+  );
   // The runtime's own abort listeners (`events.addAbortListener`) resist stopPropagation, as Node's.
   bindNodeEventTargetSymbols({
     kResistStopPropagation: events.eventTarget.kResistStopPropagation as symbol,

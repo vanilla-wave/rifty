@@ -5,11 +5,12 @@
  * Here: `lib/fs.js`'s own statements for them — one binding a class, read by `create*Stream`, written by
  * a program's `fs.ReadStream = …` (graceful-fs).
  */
-import { primordials } from '@riftydev/io';
-import { Buffer } from '@riftydev/runtime-js/builtins/buffer';
+import { primordials, unpooledConcat } from '@riftydev/io';
 
 /** Captured before guest code: a program that replaces `Reflect`'s members reaches none of these. */
 const { ReflectApply } = primordials as unknown as { ReflectApply: typeof Reflect.apply };
+/** The engine's, before `setUp` wraps the realm's: `util.types.isProxy` answers `false` for this wrapper. */
+const NativeProxy = Proxy;
 
 type Class = new (path: unknown, options?: unknown) => object;
 
@@ -62,7 +63,8 @@ export function fsForStreams(fs: Fs, codes: () => Codes): object {
           throw new (codes().ERR_INVALID_ARG_TYPE)('buffers', 'ArrayBufferView[]', buffers);
         return new Uint8Array(b.buffer, b.byteOffset, b.byteLength);
       });
-      const all = Buffer.concat(views);
+      // Node's `writev` is native: one own store, never the pool.
+      const all = unpooledConcat(views);
       fs.write(fd, all, 0, all.length, position, (error, count = 0) => cb(error, count, buffers));
     },
     fsync(fd: number, cb: Done): void {
@@ -82,7 +84,7 @@ export function fsForStreams(fs: Fs, codes: () => Codes): object {
   };
   // Over an object of its own (a frozen `fs`'s members bind what a get of them answers): the program's member as
   // it is at the get, the streams' call of it a call on `fs`, as Node's; one not a function as it is, for Node's check.
-  return new Proxy(
+  return new NativeProxy(
     {} as Fs,
     {
       __proto__: null as never,
