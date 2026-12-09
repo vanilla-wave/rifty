@@ -58,6 +58,8 @@ export let PassThrough: unknown;
 export let Stream: unknown;
 export let pipeline: unknown;
 export let finished: unknown;
+/** io's `stream/promises.pipeline`: here Node's own. */
+export let pipelinePromise: unknown;
 export let compose: unknown;
 export let addAbortSignal: unknown;
 export let getDefaultHighWaterMark: unknown;
@@ -149,5 +151,7 @@ export function createStreamCore(eventTarget: object, zlibTurns: ZlibTurns): Mod
     isDisturbed,
   } = Stream as Module);
   defineFsStreams(fs, core('internal/fs/streams') as Module);
-  return core('stream/promises') as Module;
+  const promises = core('stream/promises') as Module;
+  pipelinePromise = promises.pipeline;
+  return promises;
 }

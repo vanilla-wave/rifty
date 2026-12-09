@@ -652,3 +652,8 @@ Measured status after each (2026-11-29, Chromium).
 ## Challenge
 
 challenge: 2026-11-25 — none (child of a goal; premise in goal §Challenge)
+
+`util.aborted(signal, resource)` (2026-12-09, PR t3/util-stream-small-gaps): browser hosts and in-process
+attach its listener with `resistingOnceOptions()` too, so a guest listener calling
+`stopImmediatePropagation()` before it hides the abort (the promise stays pending; Node resolves it). The
+isolate binds Node's own `aborted` (row `util-aborted-resists-stop-propagation`, `isolate-host/tests/corpus.ts`).

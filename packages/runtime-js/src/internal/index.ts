@@ -91,3 +91,4 @@ export {
   wrapFunction,
   wrapMethod,
 } from '../builtins/host-async-hold.ts';
+export { bindNodeAborted } from '../builtins/util-aborted.ts';

@@ -59,6 +59,7 @@ export {
   PassThrough,
   Stream,
   pipeline,
+  pipelinePromise,
   finished,
   compose,
   addAbortSignal,

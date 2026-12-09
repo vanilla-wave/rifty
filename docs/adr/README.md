@@ -518,6 +518,7 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0541 §2 «Do not claim general public `util.types.isProxy` support for arbitrary pre-bootstrap host objects» | note 2026-12-09 (§Corrections) | public `isProxy` answers from the tracker, never throws; what it cannot know is a declared compat row per host (manager) |
 | 0469 §Decision «verified — Firefox: … lanes run by manual dispatch» | note 2026-12-08 (§Corrections) | the lane is not run (user); the tier rests on the 2026-09-27 reading, no-COI 109/110 |
 | 0585 Consequences «Not seen: … runner-level `retries`» | note 2026-12-08 (§Corrections) | `check:test-oracles` refuses runner retries other than 0 (PR #672) |
 | 0586 §Nightly «gate's retries … `--retries=0`» | note 2026-12-08 (§Corrections) | gate and nightly Playwright lanes run retries 0; hosted flag removed (PR #672) |
