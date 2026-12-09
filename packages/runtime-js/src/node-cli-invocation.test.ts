@@ -145,6 +145,7 @@ function buildTerminatedClassifierCases(): readonly {
                 kind: 'eval',
                 source: '',
                 print: spelling.print,
+                fromStdin: true,
                 execArgv: [spelling.option],
                 scriptArgs: [],
               },
@@ -159,6 +160,7 @@ function buildTerminatedClassifierCases(): readonly {
             kind: 'eval',
             source: '',
             print: spelling.print,
+            fromStdin: true,
             execArgv: [spelling.option],
             scriptArgs: ['', '--', 'x'],
           },
@@ -294,6 +296,7 @@ describe('classifyNodeInvocation', () => {
           kind: 'eval',
           source: '',
           print: true,
+          fromStdin: true,
           execArgv: [option],
           scriptArgs: [],
         },
@@ -301,6 +304,7 @@ describe('classifyNodeInvocation', () => {
           kind: 'eval',
           source: '',
           print: true,
+          fromStdin: true,
           execArgv: [option],
           scriptArgs: [''],
         },
@@ -318,6 +322,7 @@ describe('classifyNodeInvocation', () => {
         kind: 'eval',
         source: '',
         print: true,
+        fromStdin: true,
         execArgv: [option],
         scriptArgs: ['', 'alpha', '-x'],
       });
@@ -342,11 +347,35 @@ describe('classifyNodeInvocation', () => {
         kind: 'eval',
         source: '',
         print: true,
+        fromStdin: true,
         execArgv: [option],
         scriptArgs: [],
       });
     },
   );
+
+  // Node 24.16.0: `-p -e 1+2` → 3; `-p --no-warnings 7` → 7 is the entry; `echo 9 | node -p - 3` → 9.
+  it('-p takes no option as its source', () => {
+    expect(classifyNodeInvocation(['-p', '-e', '1+2', 'a'])).toEqual({
+      kind: 'eval',
+      source: '1+2',
+      print: true,
+      execArgv: ['-p', '-e', '1+2'],
+      scriptArgs: ['a'],
+    });
+    expect(classifyNodeInvocation(['-p', '--no-warnings', '7'])).toEqual({
+      kind: 'badOption',
+      flag: '--no-warnings',
+    });
+    expect(classifyNodeInvocation(['-p', '-', '3'])).toEqual({
+      kind: 'eval',
+      source: '',
+      print: true,
+      fromStdin: true,
+      execArgv: ['-p'],
+      scriptArgs: ['3'],
+    });
+  });
 
   it('-pe is accepted but the reversed -ep spelling is not', () => {
     expect(classifyNodeInvocation(['-pe', '1+1', 'alpha'])).toEqual({
@@ -362,11 +391,12 @@ describe('classifyNodeInvocation', () => {
     });
   });
 
-  it('bare -p/--print evaluate an empty script and preserve the lone option', () => {
+  it('bare -p/--print read the program from stdin (Node) and preserve the lone option', () => {
     expect(classifyNodeInvocation(['-p'])).toEqual({
       kind: 'eval',
       source: '',
       print: true,
+      fromStdin: true,
       execArgv: ['-p'],
       scriptArgs: [],
     });
@@ -374,6 +404,7 @@ describe('classifyNodeInvocation', () => {
       kind: 'eval',
       source: '',
       print: true,
+      fromStdin: true,
       execArgv: ['--print'],
       scriptArgs: [],
     });
@@ -505,6 +536,7 @@ describe('classifyNodeInvocation', () => {
       kind: 'eval',
       source: '',
       print: true,
+      fromStdin: true,
       execArgv: ['--input-type=commonjs', '-p'],
       scriptArgs: [],
     });
@@ -512,6 +544,7 @@ describe('classifyNodeInvocation', () => {
       kind: 'eval',
       source: '',
       print: true,
+      fromStdin: true,
       execArgv: ['--input-type=commonjs', '-p'],
       scriptArgs: ['', 'gamma'],
     });
@@ -613,6 +646,7 @@ describe('classifyNodeInvocation', () => {
         kind: 'eval',
         source: '',
         print: true,
+        fromStdin: true,
         execArgv: ['--input-type=commonjs', option],
         scriptArgs: [''],
       });

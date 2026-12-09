@@ -10,6 +10,8 @@
 
 import { NotImplementedError } from '@riftydev/io';
 import { type FsSync, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
+import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
+import type { CommandContext, ShellCommandResult } from './types.ts';
 
 export type ExecutableKind =
   | { readonly kind: 'node' }
@@ -78,6 +80,8 @@ export function pathDirectories(path: string, cwd: string): readonly string[] {
     );
 }
 
+/** Where a POSIX machine keeps the programs this shell runs as its own commands. */
+export const PROGRAM_DIRS = new Set(['/bin', '/usr/bin', '/usr/local/bin']);
 /** `execvp`'s search path when the environment has no `PATH` (glibc `_CS_PATH`). */
 export const DEFAULT_PATH = '/bin:/usr/bin';
 /** Interpreter files one start may pass through (an `env` loop would never end). */
@@ -90,7 +94,9 @@ export type FileStart =
   /** `execve` fails with ENOENT: the `#!` interpreter is absent. */
   | { readonly kind: 'no-interpreter'; readonly interpreter: string }
   /** env ran; its `execvp` found no `program`: it exits 127. */
-  | { readonly kind: 'env-miss'; readonly program: string };
+  | { readonly kind: 'env-miss'; readonly program: string }
+  /** env's `program` is a command of rifty's sh (`cat`, `ls` …), not a program file. */
+  | { readonly kind: 'shell-command'; readonly program: string };
 
 function isRegularFile(fs: FsSync, path: string): boolean {
   try {
@@ -128,14 +134,18 @@ export function startFile(
       throw shellScriptFileRefusal(path);
     case 'bad-interpreter':
       return { kind: 'no-interpreter', interpreter: kind.interpreter };
-    case 'env':
-      for (const dir of pathDirectories(at.env.PATH ?? DEFAULT_PATH, at.cwd)) {
+    case 'env': {
+      const dirs = pathDirectories(at.env.PATH ?? DEFAULT_PATH, at.cwd);
+      for (const dir of dirs) {
         const candidate = joinPath(dir, kind.program);
         if (!isRegularFile(fs, candidate)) continue;
         const started = startFile(fs, candidate, [path, ...args], at, depth + 1);
         if (started.kind !== 'no-interpreter') return started;
       }
-      return { kind: 'env-miss', program: kind.program };
+      return SHELL_RUN_PROGRAM_NAMES.has(kind.program) && dirs.some((dir) => PROGRAM_DIRS.has(dir))
+        ? { kind: 'shell-command', program: kind.program }
+        : { kind: 'env-miss', program: kind.program };
+    }
   }
 }
 
@@ -147,5 +157,35 @@ export function lacksInterpreter(fs: FsSync, path: string): boolean {
     // A form rifty refuses still has its interpreter: the search stops there.
     if (error instanceof NotImplementedError) return false;
     throw error;
+  }
+}
+
+/** Run a resolved file as the kernel would: by its `#!` line; node via `execBin`. */
+export async function runFile(
+  fs: FsSync,
+  execBin: (path: string, args: string[], ctx: CommandContext) => Promise<ShellCommandResult>,
+  cmd: string,
+  path: string,
+  args: string[],
+  ctx: CommandContext,
+): Promise<ShellCommandResult> {
+  const started = startFile(fs, path, args, ctx);
+  switch (started.kind) {
+    case 'node':
+      return execBin(started.argv[0]!, started.argv.slice(1), ctx);
+    case 'env-miss':
+      ctx.stderr.write(`/usr/bin/env: '${started.program}': No such file or directory\n`);
+      return 127;
+    case 'no-interpreter':
+      // `/bin/sh` (dash) reports the failed execve as a miss: 127.
+      ctx.stderr.write(
+        `${cmd}: ${started.interpreter}: bad interpreter: No such file or directory\n`,
+      );
+      return 127;
+    case 'shell-command':
+      throw new NotImplementedError(
+        'shell.exec.env-command',
+        `${path}: '#!/usr/bin/env ${started.program}' names a command of rifty's sh, not a program file`,
+      );
   }
 }

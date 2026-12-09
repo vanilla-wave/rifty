@@ -10,7 +10,7 @@
 import { NotImplementedError } from '@riftydev/io';
 import { type FsSync, isAbsolute, joinPath, normalizePath, syncMirror } from '@riftydev/vfs';
 import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
-import { DEFAULT_PATH, pathDirectories, startFile } from './executable-file.ts';
+import { DEFAULT_PATH, PROGRAM_DIRS, pathDirectories, startFile } from './executable-file.ts';
 import type { CommandContext, ProcessExit, StdinReader } from './types.ts';
 
 export interface ChildCommandOutput {
@@ -61,8 +61,6 @@ export interface ShellChildCommandOptions {
 }
 
 const SH_PATHS = new Set(['/bin/sh', '/usr/bin/sh']);
-/** Where a POSIX machine keeps the programs this shell runs as its own commands. */
-const PROGRAM_DIRS = new Set(['/bin', '/usr/bin', '/usr/local/bin']);
 const SIGNAL_NUMBERS: Readonly<Record<string, number>> = {
   SIGHUP: 1,
   SIGINT: 2,
@@ -187,6 +185,8 @@ function fileLookup(
       };
     case 'no-interpreter':
       return { kind: 'error', code: 'ENOENT' };
+    case 'shell-command':
+      return shellCommandRefusal(started.program);
   }
 }
 

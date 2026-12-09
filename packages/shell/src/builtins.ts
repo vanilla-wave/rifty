@@ -20,7 +20,6 @@ import { clear } from './commands/clear.ts';
 import { cp } from './commands/cp.ts';
 import { dirname } from './commands/dirname.ts';
 import { echo } from './commands/echo.ts';
-import { envCmd } from './commands/env.ts';
 import { find } from './commands/find.ts';
 import { git } from './commands/git.ts';
 import { grep } from './commands/grep.ts';
@@ -61,7 +60,6 @@ export function builtinCommands(
     cat,
     mkdir,
     rm,
-    env: envCmd,
     find,
     grep,
     git,

@@ -20,7 +20,16 @@ Related, not duplicate: `shell/parameter-expansion` (`${VAR:-…}` forms that
 throw loudly); `$?` is a special parameter that passes through silently.
 
 Since PR #729 (`exec` / `shell: true` reach the shell) these refuse loudly:
-`NotImplementedError('shell.special-parameter')` before the line runs.
+`NotImplementedError('shell.special-parameter')` before the line runs, braced
+forms too (`${?}`, `${10}`). Oracle, Node 24.16.0 `exec` (`/bin/sh` = dash),
+2026-12-09:
+
+```console
+echo "[$?]" "[$1]" "[${?}]"   → [0] [] [0]
+```
+
+rifty (parity harness, `exec`, head 385e362df): exit 1, stderr
+`sh: Not implemented: shell.special-parameter (`$?`: …)`, nothing printed.
 
 ## Question
 

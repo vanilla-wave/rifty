@@ -9,3 +9,4 @@
 - `RIFTY_LOGIN_ENV` (exported): the login environment (`HOME`, `USER`, `SHELL`, `PATH`) a process started without an explicit env gets.
 - child_process: a started child ends as Node's on every route: stdin destroyed at exit, stdout/stderr flow to `'end'` and close before `'close'`; a kill's `'exit'` is reported after `kill()` returns, and until then `exitCode`/`signalCode` stay `null` and `kill()` still succeeds. A process a host program (`sh -c`) starts holds only that program's loop reference: an unref'd sh child lets the caller end. A missing command's pending stdin write calls back EPIPE.
 - `execFile` takes `signal` (was `NotImplementedError('child_process.execFile.signal')`); a no-COI `node -e/-p` child's `process.execArgv` is its `['-e', source]`.
+- `node -p` takes no option as its source (`-p -e <src>` prints `<src>`, was: ran '-e' as the program); `-pe ''` runs the empty program (`fromStdin` marks the `-p` forms that read stdin).

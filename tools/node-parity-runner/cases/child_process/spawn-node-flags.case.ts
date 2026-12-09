@@ -37,6 +37,9 @@ const run = (file, args) => new Promise((resolve) => {
   console.log('-pe', JSON.stringify(await run('node', ['-pe', '[1, 2].length'])));
   console.log('-r', JSON.stringify(await run('node', ['-r', './pre.js', 'main.js', 'x'])));
   console.log('-e usage', JSON.stringify(await run('node', ['-e'])));
+  // \`-pe ''\` evaluates the empty program; \`-p -e <src>\`: -p takes no option as its source.
+  console.log('-pe empty', JSON.stringify(await run('node', ['-pe', ''])));
+  console.log('-p -e', JSON.stringify(await run('node', ['-p', '-e', '1 + 2'])));
   await new Promise((resolve) => cp.execFile(process.execPath, ['-p', 'process.argv.length'], (error, stdout) => {
     console.log('execFile', error, JSON.stringify(stdout));
     resolve();
@@ -44,5 +47,5 @@ const run = (file, args) => new Promise((resolve) => {
 })();
 `,
   kind: 'child-worker',
-  expectedPhysicalWorkers: 6,
+  expectedPhysicalWorkers: 8,
 } satisfies ParityCase;

@@ -176,7 +176,7 @@ function spawnProcess(executable: string, args: string[], opts: SpawnOptions): C
       return spawnNodeEntry(args, { ...opts, serialization }, stdio, ipc, []);
     case 'eval':
       // Node 24: `-p` with no (or an empty) source reads the program from stdin.
-      if (invocation.print && invocation.source === '') {
+      if (invocation.fromStdin === true) {
         throw new NotImplementedError(
           'child_process.spawn.node-print-stdin',
           `node ${args.join(' ')}: rifty's launcher does not read a --print program from stdin`,

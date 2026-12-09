@@ -154,6 +154,74 @@ describe('Shell runs a file by its #! line', () => {
   });
 });
 
+describe('env and an unset PATH (GNU env, dash; parity child_process/sh-env-command)', () => {
+  it('env [-i] [-u NAME] [NAME=value]… [command] runs the command with that environment', async () => {
+    const fileSystem = new MemoryFsSync();
+    fileSystem.loadFixture({ '/bin/tool': NODE_BIN });
+    const seen: Record<string, string>[] = [];
+    const shell = new Shell({
+      cwd: '/',
+      env: { PATH: '/bin', HOME: '/h' },
+      fileSystem,
+      execBin: async (_path, _args, ctx) => {
+        seen.push({ ...ctx.env });
+        return 0;
+      },
+    });
+    expect((await shell.run('env -i FOO=1 env')).stdout).toBe('FOO=1\n');
+    await shell.run('env -u HOME BAR=2 tool');
+    expect(seen).toEqual([{ PATH: '/bin', BAR: '2' }]);
+    expect(await shell.run('env no-such-tool')).toMatchObject({
+      exitCode: 127,
+      stderr: "env: 'no-such-tool': No such file or directory\n",
+    });
+    expect((await shell.run('env -u')).exitCode).toBe(125);
+    expect(await shell.run('env -C / ls')).toMatchObject({
+      exitCode: 1,
+      stderr: expect.stringContaining('shell.env.option'),
+    });
+  });
+
+  it("an unset PATH reads dash's default in /bin/sh only, and is not exported", async () => {
+    const seen: Record<string, string>[] = [];
+    const execBin = recording().execBin;
+    const binSh = new Shell({ cwd: '/', env: {}, binSh: true, execBin });
+    binSh.registerCommand('node', async (_args, ctx) => {
+      seen.push({ ...ctx.env });
+      return 0;
+    });
+    expect((await binSh.run('echo "[$PATH]"')).stdout).toBe(
+      '[/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin]\n',
+    );
+    await binSh.run('node x');
+    expect(seen).toEqual([{}]);
+    expect((await new Shell({ cwd: '/', env: {} }).run('echo "[$PATH]"')).stdout).toBe('[]\n');
+  });
+
+  it('#!/usr/bin/env <a command of this shell> is a named refusal, never a miss', async () => {
+    const fileSystem = new MemoryFsSync();
+    fileSystem.loadFixture({ '/p/catself': '#!/usr/bin/env cat\nhi\n' });
+    const shell = new Shell({
+      cwd: '/p',
+      env: { PATH: '/bin' },
+      fileSystem,
+      execBin: recording().execBin,
+    });
+    expect(await shell.run('./catself')).toMatchObject({
+      exitCode: 1,
+      stderr: expect.stringContaining('shell.exec.env-command'),
+    });
+    const lookup = createShellChildCommands({ fileSystem: () => fileSystem }).lookup(
+      '/p/catself',
+      [],
+      { cwd: '/p', env: { PATH: '/usr/bin' } },
+    );
+    expect(lookup.kind === 'refusal' && lookup.error.message).toMatch(
+      /child_process\.spawn\.shell-command/,
+    );
+  });
+});
+
 describe('child_process lookup (execvp)', () => {
   const at = (env: Record<string, string> = {}) => ({ cwd: '/p', env });
   const kind = (lookup: ChildCommandLookup) =>

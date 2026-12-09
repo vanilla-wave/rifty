@@ -25,6 +25,8 @@ export type NodeInvocation =
       readonly kind: 'eval';
       readonly source: string;
       readonly print: boolean;
+      /** `-p` with no source: Node reads the program from stdin (`source` is ''). */
+      readonly fromStdin?: true;
       readonly execArgv: readonly string[];
       readonly scriptArgs: readonly string[];
     }
@@ -162,35 +164,31 @@ function classifyAfterStartupOptions(args: readonly string[]): NodeInvocation {
   }
 
   if (first === '-p' || first === '--print' || first.startsWith('--print=')) {
+    // `--print` is a flag: the next token is its source unless it is an option.
     const source = args[1];
-    if (source === undefined) {
-      return {
-        kind: 'eval',
-        source: '',
-        print: true,
-        execArgv: [first],
-        scriptArgs: [],
-      };
-    }
+    const fromStdin = (scriptArgs: readonly string[]): NodeInvocation => ({
+      kind: 'eval',
+      source: '',
+      print: true,
+      fromStdin: true,
+      execArgv: [first],
+      scriptArgs,
+    });
+    if (source === undefined) return fromStdin([]);
     if (source === '--') {
       const entry = args[2];
       if (entry !== undefined && entry !== '') return { kind: 'printProgram' };
-      return {
-        kind: 'eval',
-        source: '',
-        print: true,
-        execArgv: [first],
-        scriptArgs: args.slice(2),
-      };
+      return fromStdin(args.slice(2));
     }
-    if (source === '') {
-      return {
-        kind: 'eval',
-        source: '',
-        print: true,
-        execArgv: [first],
-        scriptArgs: args.slice(1),
-      };
+    if (source === '' || source === '-') return fromStdin(args.slice(source === '' ? 1 : 2));
+    if (source.startsWith('-')) {
+      // `-p -e <src>`: the eval option's source, printed.
+      if (isEvalOption(source)) {
+        const nested = classifyAfterStartupOptions(args.slice(1));
+        if (nested.kind !== 'eval') return nested;
+        return { ...nested, print: true, execArgv: [first, ...nested.execArgv] };
+      }
+      return { kind: 'badOption', flag: source };
     }
     const option = optionAfterSource(args, 2);
     if (option !== null) return option;

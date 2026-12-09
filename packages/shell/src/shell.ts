@@ -16,9 +16,10 @@ import { CommandResolver } from './command-resolver.ts';
 import { suggestCommandName } from './command-suggestion.ts';
 import { hasGlobMeta, matchSegment } from './commands/_glob.ts';
 import { resolve } from './commands/_shared.ts';
+import { envCmd } from './commands/env.ts';
 import type { ShellJobListItem } from './commands/jobs.ts';
 import { npx } from './commands/npx.ts';
-import { startFile } from './executable-file.ts';
+import { runFile } from './executable-file.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
 import { ShellCommandLifecycleError } from './lifecycle-error.ts';
 import { type Token, assertSimpleCommands, isOp, tokenize } from './tokenize.ts';
@@ -272,12 +273,16 @@ export class Shell {
         this._cwd = p;
       },
       // `which` projects the same live result used by execution and discovery.
-      (n) => this.commandResolver.resolve(n, this._cwd, this.env),
+      (n) => this.commandResolver.resolve(n, this._cwd, this.vars()),
       () => this.listBackgroundJobs(),
       // `help` is a synopsis of the registered registry, not installed bins.
       () => this.registeredCommandNames(),
     );
     for (const [name, cmd] of Object.entries(builtins)) this.commands.set(name, cmd);
+    this.commands.set(
+      'env',
+      envCmd((name, args, ctx) => this.runNamed(name, args, ctx)),
+    );
     this.commands.set(
       'npx',
       npx(
@@ -296,6 +301,12 @@ export class Shell {
     return this.fileSystem ?? syncMirror();
   }
 
+  /** The variables a line reads: dash gives an unset `PATH` its default, not exported. */
+  private vars(): Readonly<Record<string, string>> {
+    if (!this.binSh || this.env.PATH !== undefined) return this.env;
+    return { PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', ...this.env };
+  }
+
   envSnapshot(): Record<string, string> {
     return { ...this.env };
   }
@@ -306,7 +317,7 @@ export class Shell {
   }
 
   hasCommand(name: string): boolean {
-    return this.commandResolver.resolve(name, this._cwd, this.env).kind !== 'miss';
+    return this.commandResolver.resolve(name, this._cwd, this.vars()).kind !== 'miss';
   }
 
   commandNames(): readonly string[] {
@@ -347,7 +358,7 @@ export class Shell {
   async run(line: string, options: RunOptions = {}): Promise<RunResult> {
     // Inline env overrides (`FOO=bar cmd $FOO`) apply to the command, NOT to its
     // own expansion — POSIX: `FOO=bar echo $FOO` prints the OUTER FOO.
-    const tokens = tokenize(line, this.env);
+    const tokens = tokenize(line, this.vars());
     if (tokens.length === 0) return runResult(0, '', '');
     assertSimpleCommands(line);
     if (!this.allowBackground && tokens.some((token) => isOp(token) && token.op === '&')) {
@@ -377,7 +388,7 @@ export class Shell {
         return foreground;
       }
       // Expanded after its foreground prefix ran, like every later segment.
-      const job = this.trailingBackground(line, tokenize(line, this.env))!;
+      const job = this.trailingBackground(line, tokenize(line, this.vars()))!;
       const started = await this.startBackgroundJob(job.line, job.backgroundTokens, options);
       return {
         exitCode: started.exitCode,
@@ -432,7 +443,7 @@ export class Shell {
         const seg =
           line === undefined || idx === 0
             ? segments[idx]!
-            : splitOnJoiners(tokenize(line, this.env).slice(0, tokens.length))[idx]!;
+            : splitOnJoiners(tokenize(line, this.vars()).slice(0, tokens.length))[idx]!;
 
         // An empty segment (e.g. the tail of a trailing `;` or `echo a ;`) is a
         // no-op: skip it entirely so it cannot overwrite lastExitCode with 0
@@ -737,7 +748,10 @@ export class Shell {
     const args = this.expandArgs(rest.slice(1));
     this.assertCommand?.(cmd, args);
     // POSIX: a prefix assignment (`PATH=… cmd`) is in force for the lookup too.
-    const resolution = this.commandResolver.resolve(cmd, this._cwd, { ...this.env, ...overrides });
+    const resolution = this.commandResolver.resolve(cmd, this._cwd, {
+      ...this.vars(),
+      ...overrides,
+    });
 
     const streamDisplayStdout = streamStdout && redirectTo === null;
     // Data plane = BYTES (ADR-0198): stdout captures Uint8Array chunks (strings
@@ -884,7 +898,7 @@ export class Shell {
     const handler: ShellCommand =
       resolution.kind === 'registered'
         ? resolution.command
-        : (a, c) => this.runFile(cmd, resolution.path, a, c);
+        : (a, c) => runFile(this.activeFileSystem(), this.execBin!, cmd, resolution.path, a, c);
 
     let commandResult: ShellCommandResult = 0;
     let exitCodeOverride: number | undefined;
@@ -959,27 +973,24 @@ export class Shell {
     return result(commandResult, exitCodeOverride);
   }
 
-  /** Run a resolved file as the kernel would: by its `#!` line (executable-file.ts). */
-  private async runFile(
-    cmd: string,
-    path: string,
+  /** `env`'s exec: `name` found with `ctx`'s env and run in `ctx` (env's `execvp`). */
+  private async runNamed(
+    name: string,
     args: string[],
     ctx: CommandContext,
   ): Promise<ShellCommandResult> {
-    const started = startFile(this.activeFileSystem(), path, args, ctx);
-    switch (started.kind) {
-      case 'node':
-        return this.execBin!(started.argv[0]!, started.argv.slice(1), ctx);
-      case 'env-miss':
-        ctx.stderr.write(`/usr/bin/env: '${started.program}': No such file or directory\n`);
-        return 127;
-      case 'no-interpreter':
-        // `/bin/sh` (dash) reports the failed execve as a miss: 127.
-        ctx.stderr.write(
-          `${cmd}: ${started.interpreter}: bad interpreter: No such file or directory\n`,
-        );
-        return 127;
+    this.assertCommand?.(name, args);
+    const resolution = this.commandResolver.resolve(name, ctx.cwd, ctx.env);
+    if (resolution.kind === 'registered') return resolution.command(args, ctx);
+    if (resolution.kind === 'file') {
+      if (this.execBin) {
+        return runFile(this.activeFileSystem(), this.execBin, name, resolution.path, args, ctx);
+      }
+      ctx.stderr.write(`env: '${name}': no Node executor configured\n`);
+      return 126;
     }
+    ctx.stderr.write(`env: '${name}': No such file or directory\n`);
+    return 127;
   }
 
   /**
