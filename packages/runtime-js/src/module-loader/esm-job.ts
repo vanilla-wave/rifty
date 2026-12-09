@@ -91,59 +91,75 @@ function startPreparation(job: EsmJob, deps: EsmLoaderDeps): void {
 }
 
 /**
- * Settles once `job` and all it reaches are prepared or failed; never rejects. Preparations run
- * concurrently: nothing here decides the outcome (`firstPreparationFailure` does).
+ * Starts the preparation of `job` and, as each settles, of all it reaches: concurrently, in any
+ * completion order. Nothing here decides the outcome (`firstPreparationFailure` does).
  */
-function gatherClosure(job: EsmJob, deps: EsmLoaderDeps, graph: AsyncGraph): void | Promise<void> {
+function gatherClosure(job: EsmJob, deps: EsmLoaderDeps, graph: AsyncGraph): void {
   if (graph.owned.has(job) && !job.preparationSettled && job.phase === 'preparing') {
     startPreparation(job, deps);
   }
-  if (job.preparationSettled) return gatherDependencies(job, deps, graph);
-  const gather = (): void | Promise<void> => gatherDependencies(job, deps, graph);
-  return job.preparedPromise.then(gather, gather);
+  const gather = (): void => gatherDependencies(job, deps, graph);
+  if (job.preparationSettled) {
+    gather();
+    return;
+  }
+  void job.preparedPromise.then(gather, gather);
 }
 
-function gatherDependencies(
-  job: EsmJob,
-  deps: EsmLoaderDeps,
-  graph: AsyncGraph,
-): void | Promise<void> {
+function gatherDependencies(job: EsmJob, deps: EsmLoaderDeps, graph: AsyncGraph): void {
   if (job.phase === 'errored') return;
-  const pending: Promise<void>[] = [];
   for (const dependency of job.prepared?.dependencies ?? []) {
     if (dependency.resolved.kind !== 'esm') continue;
     if (graph.jobs.has(dependency.resolved.id)) continue;
-    const gathering = gatherClosure(
-      joinDependencyJob(dependency.resolved, deps, graph),
-      deps,
-      graph,
-    );
-    if (gathering) pending.push(gathering);
+    gatherClosure(joinDependencyJob(dependency.resolved, deps, graph), deps, graph);
   }
-  if (pending.length > 0) return Promise.all(pending).then(() => undefined);
 }
 
+type Failure = { readonly error: unknown } | undefined;
+
 /**
- * The graph's outcome, as Node's: the first failure in a source-order DFS over the prepared
- * closure, whatever order preparations completed in.
+ * The graph's outcome, as Node's `ModuleJob.syncLink`: the first failure in a source-order DFS,
+ * whatever order preparations complete in. Waits for a module's preparation only when the walk
+ * reaches it, so a failure is final before later modules finish (Node stops linking there).
  */
 function firstPreparationFailure(
   job: EsmJob,
   graph: AsyncGraph,
   seen: Set<EsmJob>,
-): { readonly error: unknown } | undefined {
+): Failure | Promise<Failure> {
   if (seen.has(job)) return undefined;
   seen.add(job);
+  // `gatherClosure` reacted first: the job's dependencies are joined when this runs.
+  if (!job.preparationSettled) {
+    const settled = (): Failure | Promise<Failure> => settledFailure(job, graph, seen);
+    return job.preparedPromise.then(settled, settled);
+  }
+  return settledFailure(job, graph, seen);
+}
+
+function settledFailure(
+  job: EsmJob,
+  graph: AsyncGraph,
+  seen: Set<EsmJob>,
+): Failure | Promise<Failure> {
   // A module whose evaluation threw links fine (Node): its error comes at evaluation.
   if (job.phase === 'errored') return job.prepared ? undefined : { error: job.error };
+  const children: EsmJob[] = [];
   for (const dependency of job.prepared?.dependencies ?? []) {
-    if (dependency.resolved.kind !== 'esm') continue;
-    const child = graph.jobs.get(dependency.resolved.id);
-    const failure = child && firstPreparationFailure(child, graph, seen);
-    if (failure) return failure;
+    const child =
+      dependency.resolved.kind === 'esm' ? graph.jobs.get(dependency.resolved.id) : undefined;
+    if (child) children.push(child);
   }
-  // After the imports resolved before it, for an unresolvable one (`PreparedEsm.unresolved`).
-  return job.preparationError;
+  const walk = (from: number): Failure | Promise<Failure> => {
+    for (let i = from; i < children.length; i++) {
+      const failure = firstPreparationFailure(children[i] as EsmJob, graph, seen);
+      if (failure instanceof Promise) return failure.then((found) => found ?? walk(i + 1));
+      if (failure) return failure;
+    }
+    // After the imports resolved before it, for an unresolvable one (`PreparedEsm.unresolved`).
+    return job.preparationError;
+  };
+  return walk(0);
 }
 
 function prepareSyncGraph(job: EsmJob, deps: EsmLoaderDeps, graph: SyncGraph): void {
@@ -270,13 +286,12 @@ async function runAsyncGraph(root: EsmJob, deps: EsmLoaderDeps, own: boolean): P
         preparationFailed(root, deps, error);
       }
     }
-    const gathering = gatherClosure(root, deps, graph);
-    if (gathering) {
+    gatherClosure(root, deps, graph);
+    let failure = firstPreparationFailure(root, graph, new Set());
+    if (failure instanceof Promise) {
       crossedAsyncBoundary = true;
-      await gathering;
+      failure = await failure;
     }
-    // Selected only now: a graph's error never depends on which preparation finished first.
-    const failure = firstPreparationFailure(root, graph, new Set());
     if (failure) throw failure.error;
     linkPreparedGraph(root, deps);
     instantiateAsyncGraph(root, deps);

@@ -248,6 +248,13 @@ process.stdout.write(JSON.stringify(results));
 process.exit(0);
 `;
 
+const NODE_ABORTED = '\0aborted';
+
+/** A cell's identity across runs: its ids restart with every `--shape`. */
+export function cellSignature(cell: Cell): string {
+  return `${cell.shape}|${JSON.stringify(cell.failures)}|${JSON.stringify(cell.delays)}`;
+}
+
 /** Real Node, one process per call: `cells` all sync, or all delayed through the load hook. */
 export async function runCellsInNode(
   nodeBinary: string,
@@ -279,10 +286,14 @@ export async function runCellsInNode(
         err += chunk.toString();
       });
       child.on('error', reject);
-      child.on('close', (code) =>
-        code === 0 ? resolve(out) : reject(new Error(`node ${code}: ${err}`)),
-      );
+      child.on('close', (code) => {
+        if (code === 0) resolve(out);
+        // V8's own abort (`# Fatal error … Check failed`): Node failing, not this harness.
+        else if (err.includes('# Fatal error')) resolve(NODE_ABORTED);
+        else reject(new Error(`node ${code}: ${err}`));
+      });
     });
+    if (stdout === NODE_ABORTED) return new Map(cells.map((cell) => [cell.id, 'NODE-CRASH']));
     const parsed = JSON.parse(stdout) as Record<string, string>;
     return new Map(Object.entries(parsed).map(([id, answer]) => [Number(id), answer]));
   } finally {

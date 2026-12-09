@@ -12,6 +12,7 @@ import {
   type Cell,
   OP_TIMEOUT_MS,
   SHAPES,
+  cellSignature,
   cellSources,
   generateCells,
   outcomeToken,
@@ -106,11 +107,19 @@ async function main(): Promise<void> {
   const nodeCache = args.includes('--node-cache')
     ? args[args.indexOf('--node-cache') + 1]
     : undefined;
+  // Cached answers are keyed by cell signature; any cell missing from the cache reruns Node.
   const cached =
     nodeCache && existsSync(nodeCache)
-      ? (JSON.parse(readFileSync(nodeCache, 'utf8')) as [number, string][][])
+      ? (JSON.parse(readFileSync(nodeCache, 'utf8')) as [string, string][][]).map(
+          (run) => new Map(run),
+        )
       : undefined;
-  const nodeRuns: Map<number, string>[] = cached ? cached.map((run) => new Map(run)) : [];
+  const complete = cached?.every((run) => cells.every((cell) => run.has(cellSignature(cell))));
+  const nodeRuns: Map<number, string>[] = complete
+    ? (cached ?? []).map(
+        (run) => new Map(cells.map((cell) => [cell.id, run.get(cellSignature(cell)) as string])),
+      )
+    : [];
   const groups = new Map<string, Cell[]>();
   for (const cell of cells)
     groups.set(groupKey(cell), [...(groups.get(groupKey(cell)) ?? []), cell]);
@@ -122,16 +131,25 @@ async function main(): Promise<void> {
     await Promise.all(
       Array.from({ length: NODE_PROCESSES }, async () => {
         for (let members = pending.shift(); members; members = pending.shift()) {
-          const result = await runCellsInNode(node, members, !members[0]?.sync).catch(
-            () => undefined,
-          );
-          for (const cell of members) answers.set(cell.id, result?.get(cell.id) ?? 'NODE-CRASH');
+          // Any failure but Node's own abort rejects here and fails the run.
+          const result = await runCellsInNode(node, members, !members[0]?.sync);
+          for (const cell of members) {
+            const answer = result.get(cell.id);
+            if (answer === undefined)
+              throw new Error(`Node gave no answer for ${cellSignature(cell)}`);
+            answers.set(cell.id, answer);
+          }
         }
       }),
     );
     nodeRuns.push(answers);
   }
-  if (nodeCache && !cached) await writeFile(nodeCache, JSON.stringify(nodeRuns.map((r) => [...r])));
+  if (nodeCache && !complete) {
+    const bySignature = nodeRuns.map((run) =>
+      cells.map((cell) => [cellSignature(cell), run.get(cell.id)]),
+    );
+    await writeFile(nodeCache, JSON.stringify(bySignature));
+  }
   const createModuleLoader = await loadRifty();
   // A guest's unhandled rejection the loader leaked: a run failure, not a crash of this runner.
   const unhandled: string[] = [];

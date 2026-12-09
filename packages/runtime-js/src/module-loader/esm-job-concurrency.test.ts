@@ -281,4 +281,21 @@ describe('ESM job concurrency', () => {
     const q = code(loader.import('./q.ts', '/work/e.mjs'));
     expect([await r, await q]).toEqual(['SYNTAX_ERROR', 'SYNTAX_ERROR']);
   });
+  it('fails with an earlier failure while a later module is still preparing, as Node', async () => {
+    // Node 24.16.0, a `load` hook never settling b.mjs: `SyntaxError` for a (link stops there).
+    const loader = loaderWith(
+      {
+        '/work/r.ts': "import './a.ts'; import './b.ts';",
+        '/work/a.ts': 'aa aa;',
+        '/work/b.ts': '',
+      },
+      async ({ source, id }) => (id === '/work/b.ts' ? new Promise<string>(() => {}) : source),
+    );
+    const outcome = loader.import('./r.ts', '/work/e.mjs').then(
+      () => 'ok',
+      (error: { code?: string }) => error.code,
+    );
+    // A wait on b never settles: a hang reds by the test timeout.
+    expect(await outcome).toBe('SYNTAX_ERROR');
+  });
 });
