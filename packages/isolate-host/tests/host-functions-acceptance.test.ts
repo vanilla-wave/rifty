@@ -494,6 +494,10 @@ const show = (p) => p.then(() => 'ok', (e) => [e.name, e.code].join(' '));
       release = r;
     });
     let started = 0;
+    let allStarted = (): void => {};
+    const sixtyFour = new Promise<void>((r) => {
+      allStarted = r;
+    });
     const r = runCode(
       `const host = require('rifty:host'); const all = [];
 for (let i = 0; i < ${MAX_IN_FLIGHT}; i++) all.push(host.wait(i));
@@ -504,6 +508,7 @@ Promise.all(all).then((v) => { console.log(v.length); return host.wait(0); }).th
         hostFunctions: {
           wait: async (v: unknown) => {
             started++;
+            if (started === MAX_IN_FLIGHT) allStarted();
             if (v === 0 && started > MAX_IN_FLIGHT) return v;
             await gate;
             return v;
@@ -511,7 +516,8 @@ Promise.all(all).then((v) => { console.log(v.length); return host.wait(0); }).th
         },
       } as never,
     );
-    await sleep(500);
+    // The 65th was refused in the guest's same turn, before any of the 64 frames left it.
+    await sixtyFour;
     expect(started).toBe(MAX_IN_FLIGHT);
     release();
     const done = await r;
@@ -530,6 +536,10 @@ Promise.all(all).then((v) => { console.log(v.length); return host.wait(0); }).th
       const gate = new Promise<void>((r) => {
         release = r;
       });
+      let bothHeld = (): void => {};
+      const held = new Promise<void>((r) => {
+        bothHeld = r;
+      });
       const r = runCode(
         `const host = require('rifty:host'); const half = ${MAX_VALUE_BYTES / 2};
 const a = host.hold(new Uint8Array(half - 5)), b = host.hold(new Uint8Array(half - 5));
@@ -542,12 +552,13 @@ Promise.all([a, b]).then(() => host.hold(undefined)).then(() => console.log('fre
             hold: async (v: unknown) => {
               calls.push(v instanceof Uint8Array ? v.byteLength : -1);
               if (v === undefined) return;
+              if (calls.length === 2) bothHeld();
               await gate;
             },
           },
         } as never,
       );
-      await sleep(1000);
+      await held;
       release();
       expect((await r).stdout).toBe('RangeError ERR_ISOLATE_HOST_FUNCTION_LIMIT\nfreed\n');
       expect(calls).toEqual([MAX_VALUE_BYTES / 2 - 5, MAX_VALUE_BYTES / 2 - 5, -1]);
@@ -646,13 +657,28 @@ describe('every ending of a run settles the calls in flight (I5, scenario 5–6)
       // Settles (rejects) after the run's end: reaches nobody, no unhandled rejection here.
       late: (_v, { signal }) => {
         signals.push(signal);
+        let rejected = (): void => {};
+        lates.push(
+          new Promise<void>((r) => {
+            rejected = r;
+          }),
+        );
         return new Promise((_, reject) =>
-          signal.addEventListener('abort', () => setTimeout(() => reject(new Error('late')), 50)),
+          signal.addEventListener('abort', () =>
+            setTimeout(() => {
+              reject(new Error('late'));
+              rejected();
+            }, 50),
+          ),
         );
       },
     };
+    const lates: Promise<void>[] = [];
+    /** Once every late rejection is out and Node had its turn to report it unhandled. */
     const done = async () => {
-      await sleep(200);
+      await Promise.all(lates);
+      await new Promise((r) => setImmediate(r));
+      await new Promise((r) => setImmediate(r));
       process.off('unhandledRejection', onUnhandled);
       return unhandled;
     };
@@ -806,7 +832,8 @@ describe('no guest call reaches a function twice (I6, scenario 7)', () => {
         timeoutMs: 20_000,
       } as never,
     );
-    await sleep(600);
+    // Lost before its call (at 1500 ms): as soon as its worker is up.
+    for (let i = 0; i < 500 && workers().length === 0; i++) await sleep(10);
     killWorkers();
     const r = await run;
     expect(r.stdout).toBe('once\n');
@@ -831,7 +858,8 @@ describe('no guest call reaches a function twice (I6, scenario 7)', () => {
         timeoutMs: 20_000,
       } as never),
     );
-    await sleep(600);
+    // Lost before its call (at 1500 ms): as soon as its worker is up.
+    for (let i = 0; i < 500 && workers().length === 0; i++) await sleep(10);
     killWorkers();
     const { error } = await run;
     expect(error?.code).toBe('ERR_ISOLATE_HOST_FUNCTION_CALLED');
