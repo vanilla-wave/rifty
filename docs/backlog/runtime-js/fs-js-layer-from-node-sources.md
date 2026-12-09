@@ -70,7 +70,9 @@ flags (paragraph above).
 | `readSync(fd, new Float64Array(1), 0, 8, 0)` (any view but a `Uint8Array`) | reads 8 | `TypeError('buffer must be a Uint8Array')`, no named refusal |
 | `fh.writev([d])`, `fh.readv([d])`, `fs.writev(fd, [d], cb)`, `d` a view of a detached buffer | 0 | `TypeError: Cannot perform Construct on a detached ArrayBuffer` (`viewsOf`; `fs.writev` at the call) |
 | `readFile(fd, cb)` of an 8-byte file, the result (after PR #736's pool; `fs/fd-arguments-mutated-after-call` leaves it out) | its own store (`ReadFileContext`: `allocUnsafeSlow(size)`), no pool | a pool slice (`readFileSync` underneath) |
-| `readFile(fd, cb)` / `readFileSync(fd)` at the fd's end, 8-byte file | an empty view of a store of the file's size (`allocUnsafeSlow(8)` / pool `allocUnsafe(8)`, 8 spent) | an empty own store, no pool |
+| `readFile(fd, cb)` / `readFileSync(fd)` from an offset: a 5000-byte file at 4999, and at its end | a view of what is left over a store of the file's size (5000: no pool; 8 bytes: callback its own, sync the pool's `allocUnsafe(size)`) | a pool slice of what is left (8 spent); at the end an empty own store |
+| `fh.readFile()` of a file over 2 GiB − 1 (any encoding) | `ERR_FS_FILE_TOO_LARGE` before allocating | allocates the size (`RangeError` or memory) |
+| `fh.readFile(enc)` over several reads | decodes each read (`StringDecoder.write`, then `end`: a patched prototype sees the calls) | joins the reads, decodes once (same text) |
 
 Code reads, not probed: a `FileHandle` collected open whose close fails stays silent (Node: its destructor's
 close error is an uncaught exception); a handle's streams take `fs.ReadStream`/`WriteStream` off the realm's `fs`

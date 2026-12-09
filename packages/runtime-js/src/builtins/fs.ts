@@ -129,13 +129,10 @@ function decodeResult(bytes: Uint8Array, encoding: Encoding | null): Uint8Array 
  * lib/fs reads it (the caller copies a view the store keeps). (Shared)ArrayBuffer: Node's refusal.
  * Other object: its elements, copied; primitive: as given (Node refuses both: fs-write-data-argument-types).
  */
-function encodeData(data: Uint8Array | string, encoding: Encoding | null): Uint8Array {
-  // Node: a utf8 string is written natively (no pool); another encoding is `Buffer.from` (pool).
-  if (typeof data === 'string') {
-    return isUtf8Name(encoding)
-      ? unpooledFromString(data, 'utf8')
-      : Buffer.from(data, encoding as Encoding);
-  }
+function encodeData(data: Uint8Array | string, enc: Encoding | null, native: boolean): Uint8Array {
+  // Node: a utf8 string is written natively (no pool); otherwise `Buffer.from` (pool).
+  if (typeof data === 'string')
+    return native ? unpooledFromString(data, 'utf8') : Buffer.from(data, enc ?? 'utf8');
   if (isView(data)) return bytesOf(data, 0, data.byteLength);
   if (isAnyArrayBuffer(data)) {
     const expected = 'of type string or an instance of Buffer, TypedArray, or DataView';
@@ -256,9 +253,11 @@ function writeFileImpl(
   defaultFlag: 'w' | 'a',
 ): void {
   const enc = toEncodingOrNull(opts);
+  // Node's native path: `getOptions`' encoding exactly 'utf8'/'utf-8' (no options: its default; `{}`: none).
+  const native = opts == null || (enc !== null && isUtf8Name(enc));
   // Node's `isFd`: no open, no flag; the whole data at the fd's offset (`O_APPEND`: its end).
   if (typeof p === 'number') {
-    const bytes = encodeData(data, enc);
+    const bytes = encodeData(data, enc, native);
     for (let at = 0; at < bytes.byteLength; ) at += writeSync(p, bytes, at, bytes.byteLength - at);
     return;
   }
@@ -266,11 +265,11 @@ function writeFileImpl(
   const ps = pathToString(p);
   const flag = flagOf(opts) ?? defaultFlag;
   const parsed = parseOpenFlags(flag);
-  const next = encodeData(data, enc);
+  const next = encodeData(data, enc, native);
   // A store may keep what it is given (`MemoryFsSync`), never a guest's memory nor the Buffer
   // pool: one copy of a view or of a `Buffer.from` string; merged writes build their own bytes. A
   // truncating write copies before open's side effects, so a refused copy leaves no file.
-  const copy = () => (isView(data) || !isUtf8Name(enc) ? copyBytes(next) : next);
+  const copy = () => (isView(data) || !native ? copyBytes(next) : next);
   const own = parsed.truncate && !parsed.append ? copy() : undefined;
   // 'w'/'w+' fast path: plain overwrite, one mirror call (errors open-shaped).
   // Keep behavioral gates here in sync with openPreflight: numeric flags can

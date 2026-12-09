@@ -12,7 +12,7 @@ import type { ParityCase } from '../../src/types.ts';
  * (refused).
  * Pooled buffers: an allocation after the call (never a held range) and each member's pool spend; a pooled
  * buffer's contents changed after the call races as any other. Not here: callback `readFile` of an fd and
- * `readFileSync` of an fd at its end (their stores, main's: backlog `runtime-js/fs-js-layer-from-node-sources`).
+ * `readFileSync` of an fd from an offset (their stores, main's: backlog `runtime-js/fs-js-layer-from-node-sources`).
  */
 const c: ParityCase = {
   code: `
@@ -172,6 +172,11 @@ const times = (name) => { const st = fs.statSync(name); return st.atimeMs + ' ' 
   const rfd = fs.openSync('t', 'r');
   await spent('readFileSync fd', () => shape(fs.readFileSync(rfd)));
   fs.closeSync(rfd);
+  for (const [name, o] of [['no options', undefined], ['{}', {}], ['encoding null', { encoding: null }], ["'utf-8'", 'utf-8'], ['latin1', 'latin1']]) {
+    await spent('writeFileSync fd string, ' + name, () => fs.writeFileSync(fd, 'a', o));
+    await spent('appendFileSync fd string, ' + name, () => fs.appendFileSync(fd, 'a', o));
+    await spent('writeFileSync path string, ' + name, () => fs.writeFileSync('u', 'a', o));
+  }
   await spent('writeFile fd string', () => new Promise((done) => fs.writeFile(fd, 'gh', () => done())));
   await spent('handle write string', async () => (await fh.write('ij', 0)).bytesWritten);
   await spent('handle write string latin1', async () => (await fh.write('kl', 0, 'latin1')).bytesWritten);
