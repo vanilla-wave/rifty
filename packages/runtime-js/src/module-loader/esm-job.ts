@@ -28,8 +28,6 @@ import {
   rollbackJobs,
   settlePreparationSuccess,
   syncTransformCeiling,
-  unionEvaluationGroups,
-  withEvaluationGroupLock,
 } from './esm-job-state.ts';
 import type { AsyncGraph, EsmJob, EsmLoaderDeps, SyncGraph } from './esm-job-types.ts';
 import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
@@ -75,7 +73,6 @@ async function prepareAsyncGraph(
       if (dependency.resolved.kind !== 'esm') continue;
       const found = getOrCreateDependencyJob(dependency.resolved, deps, 'async');
       observeAsyncJob(graph, found.job);
-      unionEvaluationGroups(job, found.job);
       if (
         found.created ||
         (found.job.phase === 'preparing' &&
@@ -219,7 +216,6 @@ async function runAsyncGraph(root: EsmJob, deps: EsmLoaderDeps): Promise<void> {
       if (dependency.resolved.kind !== 'esm') continue;
       const found = getOrCreateDependencyJob(dependency.resolved, deps, 'async');
       observeAsyncJob(graph, found.job);
-      unionEvaluationGroups(root, found.job);
       if (
         found.created ||
         (found.job.phase === 'preparing' &&
@@ -266,7 +262,7 @@ async function runAsyncGraph(root: EsmJob, deps: EsmLoaderDeps): Promise<void> {
   }
   try {
     if (!crossedAsyncBoundary) await Promise.resolve();
-    await withEvaluationGroupLock(root, () => evaluatePreparedAsyncGraph(root, deps, graph));
+    await evaluatePreparedAsyncGraph(root, deps, graph);
   } finally {
     releaseAsyncGraph(graph);
   }

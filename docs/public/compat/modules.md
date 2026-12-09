@@ -51,7 +51,7 @@ Hand-maintained (the `pnpm compat:generate` data-driven sink isn't wired yet —
 | ESM `export * from` | ✅ | |
 | ESM `export * as ns from` | ✅ | |
 | ESM dynamic `import()` | ✅ | |
-| ESM top-level `await` | ✅ | |
+| ESM top-level `await` | ✅ | A module reached by `import()` while an ancestor awaits waits only for its own dependencies, not for that ancestor (parity `modules/esm-tla-dynamic-import-cycle`). Concurrent roots over a shared awaiting module with a Promise-based TS/JSX transform may resume out of import order: `backlog/runtime-js/esm-module-job-graph-parity` residual 5 |
 | ESM live bindings (named import + re-export) | ✅ | Via member access into source-module namespace |
 | ESM module code strict mode | ❌ | Module bodies run sloppy: undeclared writes create globals (Node: `ReferenceError`), top-level and plain-call `this` is an object (Node: `undefined`), and a call of an imported function gets the source namespace as `this`. Tracked in `backlog/runtime-js/esm-module-code-sloppy-mode` |
 | CJS cycles (half-populated exports visible) | ✅ | |

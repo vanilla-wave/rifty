@@ -44,6 +44,20 @@ Residuals:
 4. Repeat import after a link error: Node import path rethrows the cached
    error; rifty retries (ADR-0348 D1 "link failures remain retryable"). An
    ADR-0348 question, not this item's to flip silently.
+5. Resume order of concurrent roots over a shared top-level-await module when
+   their preparation ends at different times (Promise-based TS/JSX
+   `transformSource`). `ra.ts`, `rb.ts` both `import './s.ts'` (s awaits a
+   5 ms timer); `Promise.all([import ra, import rb])`, rb's transform 3 ms
+   later than ra's: rifty `s0,s1,rb,ra` — the root that starts `s` waits on
+   s's body chain, a later root on s's job promise, which settles a tick
+   earlier. Node appends importers to `[[AsyncParentModules]]` in the order
+   they begin waiting → `ra,rb`. Plain JS (synchronous preparation) matches
+   Node (parity `modules/esm-tla-dynamic-import-cycle` g11). Making both
+   wait on the job promise flips the plain-JS order instead: which root
+   evaluates first then depends on preparation tick counts, not import order
+   (PR t3/esm-tla-cycle-and-exit probe, 2026-12-09). Before that PR the
+   cross-graph evaluation lock got 3 of the 5 probed delays wrong and
+   plain JS too.
 
 Namespace reflection over TDZ bindings (`Object.keys(ns)`) is owned by
 `runtime-js/cjs-esm-static-named-exports`. Compat `modules.md` "ESM cycles"

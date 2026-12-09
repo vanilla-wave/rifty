@@ -70,12 +70,6 @@ export interface PreparedEsm {
 
 export type EsmJobPhase = 'preparing' | 'prepared' | 'evaluating' | 'loaded' | 'errored';
 
-export interface AsyncEvaluationGroup {
-  parent?: AsyncEvaluationGroup;
-  tail: Promise<void>;
-  pendingLocks: number;
-}
-
 export interface EsmJob {
   readonly record: ModuleRecord;
   readonly resolved: ResolvedModule;
@@ -94,7 +88,6 @@ export interface EsmJob {
   readonly resolvePrepared: () => void;
   readonly rejectPrepared: (error: unknown) => void;
   preparationSettled: boolean;
-  evaluationGroup?: AsyncEvaluationGroup;
   asyncObservers?: Set<symbol>;
   evaluationIterator?: EsmEvaluationIterator;
   importNamespaces?: Map<string, Record<string, unknown>>;

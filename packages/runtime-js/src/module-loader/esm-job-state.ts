@@ -1,7 +1,6 @@
 import { NotImplementedError } from '@riftydev/io';
 import { ModuleLoadError } from './errors.ts';
 import {
-  type AsyncEvaluationGroup,
   type AsyncGraph,
   type EsmJob,
   type EsmLoaderDeps,
@@ -54,7 +53,6 @@ export function createEsmJob(
     resolvePrepared,
     rejectPrepared,
     preparationSettled: false,
-    evaluationGroup: mode === 'async' ? { tail: Promise.resolve(), pendingLocks: 0 } : undefined,
     suspended: false,
     generatorStepActive: false,
   };
@@ -123,43 +121,6 @@ export function withActiveEvaluation<T>(job: EsmJob, fn: () => T): T {
 
 export function isActivelyEvaluating(job: EsmJob): boolean {
   return job.generatorStepActive || activeEsmEvaluations.includes(job);
-}
-
-function evaluationGroupRoot(group: AsyncEvaluationGroup): AsyncEvaluationGroup {
-  if (!group.parent) return group;
-  group.parent = evaluationGroupRoot(group.parent);
-  return group.parent;
-}
-
-export function unionEvaluationGroups(left: EsmJob, right: EsmJob): void {
-  if (!left.evaluationGroup || !right.evaluationGroup) return;
-  const leftRoot = evaluationGroupRoot(left.evaluationGroup);
-  const rightRoot = evaluationGroupRoot(right.evaluationGroup);
-  if (leftRoot === rightRoot) return;
-  rightRoot.parent = leftRoot;
-  leftRoot.tail = Promise.all([leftRoot.tail, rightRoot.tail]).then(() => undefined);
-  leftRoot.pendingLocks += rightRoot.pendingLocks;
-}
-
-export async function withEvaluationGroupLock<T>(job: EsmJob, fn: () => Promise<T>): Promise<T> {
-  const initial = job.evaluationGroup;
-  if (!initial) return fn();
-  const group = evaluationGroupRoot(initial);
-  const prior = group.tail;
-  const canEnterImmediately = group.pendingLocks === 0;
-  let release!: () => void;
-  const ticket = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  group.tail = prior.then(() => ticket);
-  group.pendingLocks++;
-  if (!canEnterImmediately) await prior;
-  try {
-    return await fn();
-  } finally {
-    evaluationGroupRoot(group).pendingLocks--;
-    release();
-  }
 }
 
 export function requireAsyncModuleError(id: string): ModuleLoadError {
