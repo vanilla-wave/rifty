@@ -32,11 +32,12 @@ export function evaluateAsyncJob(
   job: EsmJob,
   deps: EsmLoaderDeps,
   stack: Set<EsmJob>,
-): Promise<Record<string, unknown>> {
-  if (job.phase === 'loaded') return Promise.resolve(job.record.exports);
+): Promise<unknown> {
+  // Settles with no namespace: a dependent reads `record.exports` (`namespace-box.ts`).
+  if (job.phase === 'loaded') return Promise.resolve();
   if (job.phase === 'errored') return Promise.reject(job.error);
   if (job.phase === 'evaluating') {
-    if (stack.has(job)) return Promise.resolve(job.record.exports);
+    if (stack.has(job)) return Promise.resolve();
     return job.promise;
   }
   const prepared = job.prepared;
@@ -72,8 +73,8 @@ export function evaluateAsyncJob(
         }
         markJobSuspended(job);
         suspendedDependencies.push(
-          pending.then((namespace) => {
-            publishImportNamespace(job, dependency.specifier, namespace);
+          pending.then(() => {
+            publishImportNamespace(job, dependency.specifier, child.record.exports);
           }),
         );
       } else {
@@ -84,20 +85,23 @@ export function evaluateAsyncJob(
       }
     }
 
-    const evaluateBody = (): Record<string, unknown> | Promise<Record<string, unknown>> => {
+    const evaluateBody = (): undefined | Promise<void> => {
       resolveOpaqueStarExports(job, prepared, importNamespaces);
       const invocation = invokeAsyncFactory(job, prepared, deps, importNamespaces);
       if (invocation instanceof Promise) {
         markJobSuspended(job);
         return invocation.then(
-          () => finishEvaluation(job),
+          () => {
+            finishEvaluation(job);
+          },
           (error: unknown) => {
             failEvaluation(job, error);
             throw error;
           },
         );
       }
-      return finishEvaluation(job);
+      finishEvaluation(job);
+      return undefined;
     };
 
     if (suspendedDependencies.length > 0) {
@@ -109,7 +113,7 @@ export function evaluateAsyncJob(
         });
     }
     const result = evaluateBody();
-    return result instanceof Promise ? result : Promise.resolve(result);
+    return result instanceof Promise ? result : Promise.resolve();
   } catch (error) {
     failEvaluation(job, error);
     return Promise.reject(error);
@@ -242,7 +246,7 @@ function factoryArguments(
     keepaliveRef();
     try {
       const dependency = deps.resolve(toDynamicImportSpecifier(specifier), resolved.id, true);
-      return await deps.loadAsyncResolved(dependency);
+      return (await deps.loadAsyncResolved(dependency)).namespace;
     } finally {
       keepaliveUnref();
     }

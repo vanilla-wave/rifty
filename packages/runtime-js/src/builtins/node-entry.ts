@@ -303,8 +303,8 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
       }
       entrySpecifier = target;
       // Resolve the launcher target against the shim's own path, then run it.
-      const ns = await importNodeMain(loader, target, opts.entryPath, publishMainModule);
-      const pending = exportedPromise(ns);
+      const { namespace } = await importNodeMain(loader, target, opts.entryPath, publishMainModule);
+      const pending = exportedPromise(namespace);
       if (pending) await pending;
       return;
     }

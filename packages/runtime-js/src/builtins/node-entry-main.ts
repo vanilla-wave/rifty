@@ -1,11 +1,12 @@
 import type { ModuleLoader } from '../module-loader/loader.ts';
+import type { NamespaceBox } from '../module-loader/namespace-box.ts';
 import type { CjsModule } from '../module-loader/registry.ts';
 
 type NodeMainImport = (
   specifier: string,
   from: string,
   onMain: (module: CjsModule) => void,
-) => Promise<Record<string, unknown>>;
+) => Promise<NamespaceBox>;
 export const nodeMainImports = new WeakMap<ModuleLoader, NodeMainImport>();
 
 /**
@@ -18,7 +19,7 @@ export function importNodeMain(
   specifier: string,
   from: string,
   onMain: (module: CjsModule) => void,
-): Promise<Record<string, unknown>> {
+): Promise<NamespaceBox> {
   const run = nodeMainImports.get(loader);
   if (run === undefined) throw new TypeError('importNodeMain needs a createModuleLoader loader');
   return run(specifier, from, onMain);

@@ -22,11 +22,12 @@ import {
 import { ModuleLoadError } from './errors.ts';
 import { type TransformResult, transformEsm } from './esm-ast.ts';
 import { type TransformSourceHook, executeEsm, requireEsm } from './esm-job.ts';
+import type { NamespaceBox } from './namespace-box.ts';
 import { type CjsModule, ModuleRegistry, createModuleRecord } from './registry.ts';
-import { refuseRequireEsm } from './require-esm-refusal.ts';
 import type { PathAliases, ResolvedModule } from './resolver.ts';
 import { type Resolver, createResolver } from './resolver.ts';
 import { SourceMapRegistry, extractInlineSourceMap } from './source-maps.ts';
+import { refuseWasmImport } from './wasm-import-gap.ts';
 
 export type { TransformSourceHook } from './esm-job.ts';
 export type { PathAliases } from './resolver.ts';
@@ -437,8 +438,7 @@ function createModuleLoaderCore(
     loadBuiltin: loadBuiltinForLoader,
   });
   const cjsExtensions = Object.create(null) as CjsExtensions;
-  const loadDefaultEsm = (resolved: ResolvedModule, parent?: CjsModule): unknown => {
-    refuseRequireEsm(resolved, parent);
+  const loadDefaultEsm = (resolved: ResolvedModule): unknown => {
     const value = requireEsm(resolved, { ...deps });
     if (stringEndsWith(resolved.id, '.js')) defaultRequiredEsm.add(resolved.id);
     return value;
@@ -446,7 +446,6 @@ function createModuleLoaderCore(
   const defaultJsExtension: CjsExtensionHook = (module, filename) => {
     const resolved = readResolvedById(filename);
     if (resolved.kind === 'esm') {
-      refuseRequireEsm(resolved, module.parent);
       // A replaced `.js` hook may delegate to the captured Node default. The
       // hook's CJS projection stays cached independently while the default
       // translator enters the primary ESM job.
@@ -548,7 +547,7 @@ function createModuleLoaderCore(
         );
       }
       if (resolved.kind === 'esm') {
-        return loadDefaultEsm(resolved, parent);
+        return loadDefaultEsm(resolved);
       }
       return executeCjs(
         resolved,
@@ -564,7 +563,7 @@ function createModuleLoaderCore(
     primeSyncImport(resolved: ResolvedModule): Record<string, unknown> {
       return cjsInterop.primeSyncImport(resolved);
     },
-    async loadAsync(id: string): Promise<Record<string, unknown>> {
+    async loadAsync(id: string): Promise<NamespaceBox> {
       if (id.startsWith('node:')) {
         return cjsInterop.importBuiltin(id);
       }
@@ -578,13 +577,14 @@ function createModuleLoaderCore(
     },
     // Async load of an ALREADY-RESOLVED module — skips re-resolving (perf #14).
     // ESM job ownership below supplies deduplication and cycle handling.
-    async loadAsyncResolved(resolved: ResolvedModule): Promise<Record<string, unknown>> {
+    async loadAsyncResolved(resolved: ResolvedModule): Promise<NamespaceBox> {
       // A `node:` builtin reaches here when an ESM module statically imports it
       // (the preload carries the resolved `{kind:'builtin'}` record). Mirror the
       // id-path's `node:` short-circuit — builtins have no source to execute.
       if (resolved.kind === 'builtin') {
         return cjsInterop.importBuiltin(resolved.id);
       }
+      refuseWasmImport(resolved);
       if (resolved.kind === 'esm') {
         return executeEsm(resolved, { ...deps });
       }
@@ -630,14 +630,14 @@ function createModuleLoaderCore(
       keepaliveRef();
       try {
         const resolved = resolver.resolve(specifier, { fromFile: from, esm: true });
-        return await deps.loadAsyncResolved(resolved);
+        return (await deps.loadAsyncResolved(resolved)).namespace;
       } finally {
         keepaliveUnref();
       }
     },
     loadById(id, esm = false) {
       const resolved = resolver.resolve(id, { fromFile: id, esm });
-      return deps.loadAsyncResolved(resolved);
+      return deps.loadAsyncResolved(resolved).then((box) => box.namespace);
     },
     invalidate(id) {
       registry.invalidate(id);
@@ -678,6 +678,13 @@ function createModuleLoaderCore(
       if (resolved.kind === 'esm') mainEsm = resolved.id;
       const loaded = deps.loadAsyncResolved(resolved);
       pendingMain = undefined;
+      // Node imports an ES module entry with `import()`: its namespace's `then` export runs
+      // once, a throw there is an unhandled rejection; nothing waits on it (`namespace-box.ts`).
+      if (resolved.kind === 'esm')
+        void loaded.then(
+          (box) => box.namespace,
+          () => undefined,
+        );
       return loaded.finally(keepaliveUnref);
     } catch (error) {
       pendingMain = undefined;

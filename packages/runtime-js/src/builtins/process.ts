@@ -22,7 +22,6 @@ import {
   markRealmExiting,
 } from '@riftydev/kernel';
 import { NotImplementedError, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
-import { requireModuleEnabled } from '../internal/esm-loader.ts';
 import {
   beginNodeEvalExplicitExit,
   ref as refEventLoop,
@@ -298,10 +297,10 @@ export class NodeProcess extends EventEmitter {
   readonly version = NODE_PROCESS_IDENTITY.version;
   // Each process owns mutable version fields (ADR-0150).
   readonly versions: Record<string, string> = { ...NODE_PROCESS_IDENTITY.versions };
-  // Node's accessor: the realm's `--[no-]require-module`.
+  // Node's accessor (`--[no-]require-module`; rifty has only Node 24's default).
   readonly features = {
     get require_module(): boolean {
-      return requireModuleEnabled();
+      return true;
     },
   };
   declare readonly release: NodeProcessRelease;
