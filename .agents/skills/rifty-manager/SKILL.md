@@ -15,8 +15,14 @@ be undone, and set the rest up so threads settle it between themselves.
 ## Threads
 
 - One PR, one T3 thread (Claude Opus 5.5, effort high, unless the user names a model). It
-  stops at a pushed **draft** PR, starts its review thread from your brief and reports
-  the head SHA and that thread, without waiting for CI.
+  stops at a pushed **draft** PR with a green `CI gate`, starts its review thread from
+  your brief and reports the head SHA and that thread.
+- Both threads work by [`THREAD-RULES.md`](THREAD-RULES.md); your brief points at it and
+  adds what the run owns. A thread holds the text it started with: a rule you change
+  mid-run goes to every running thread by message.
+- A brief that changes Node-observable behaviour over a space (members × forms × states)
+  names its **enumerated proof**: a generated matrix against Node, or Node's own test
+  files for the module. One such space is one PR.
 - Subagents take research and wide checks.
 - Verify a thread's key claim yourself before you merge on it or bring the user a decision
   that rests on it.
@@ -34,19 +40,24 @@ be undone, and set the rest up so threads settle it between themselves.
 - Every PR gets an outside review: a separate `cross-review` thread the author starts
   with your brief (the head SHA, the boundary and the surfaces to attack), never the
   author's conclusions. From that head the branch is its to fix.
-- The review of a head starts the moment the author pushes it, beside that head's CI.
+- The first round starts on a green `CI gate`; a later round runs beside its head's CI
+  and reports that gate.
 - Review rounds push to the draft: its CI runs static + build + node, and reviewers read
   that CI rather than rebuild a head. Browser lanes run only in the merge queue, so the
-  review rules ask for the browser specs covering the diff run locally (single spec
-  files) before the ready mark. At most 4 rounds: a fourth that still holds a confirmed
-  finding stops and reports to you what is open.
+  thread rules ask for the browser set run locally before the ready mark. At most 4
+  rounds: a fourth that still holds a confirmed finding stops and reports to you what is
+  open.
+- A PR is reviewed when a whole-diff round is clean: every changed file read in full by
+  a reviewer, the report naming the files read. A round on a fix delta leaves that open.
 - The branch merges `main` only on a conflict (a red static stage on the merge with
   current `main` counts, below) or to bring a `main` fix its red waits on;
   `pull_request` CI tests the head against `main` as of its run.
 - CI is yours to read on the head you enqueue only: its `CI gate`, by state
   (`docs/process/traps.md` ci-draft-light-run, ci-cancelled-vs-timeout).
-- A class that returns is a design problem and comes to you: one chokepoint
-  (`docs/process/rules/fault-classes.md` §Class-kill), not another patch.
+- The second confirmed finding of one class stops point fixes in that round: the review
+  thread puts one generated case over the class's members and tells you in one line. A
+  class that case leaves open is a design problem and comes to you: one chokepoint
+  (`docs/process/rules/fault-classes.md` §Class-kill).
 - After a clean review with no open red the review thread pushes the deletion: the
   finished goal/item docs, with the referrer edits `pnpm docs:check` asks for (traps
   refs-check-docs-prefix). Then it marks the PR ready, once per candidate, and reports

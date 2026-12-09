@@ -1,0 +1,4 @@
+- Process: the rules a PR's author and review threads work by are a tracked file, `.agents/skills/rifty-manager/THREAD-RULES.md`; until now each manager session wrote its own. Measured on six PRs of 2026-12-09 (four hit the review round cap): 114 of 236 confirmed findings were in the first reviewed head, all six of which went to review with a red `CI gate`.
+  - The author hands over a head with a green `CI gate`, its browser set run, and the enumerated proof its brief names (a generated matrix against Node, or Node's own test files).
+  - A PR is reviewed when a whole-diff round is clean, every changed file read in full by a reviewer; a round on a fix delta does not close it.
+  - A fix lands with the row that was red without it. The second finding of one class stops point fixes in that round: one generated case over the class.
