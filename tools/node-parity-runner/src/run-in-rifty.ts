@@ -1906,7 +1906,7 @@ export async function runInRiftyInCurrentRealm(
     // hold the keepalive refcount until every scheduled callback has fired.
     // A physical child's run is the case's work: the cap reads parent-only time.
     await awaitDrain({
-      capMs: isPhysicalWorkerCase(testCase) ? 10_000 : 1_000,
+      capMs: isPhysicalWorkerCase(testCase) ? 10_000 : (testCase.drainCapMs ?? 1_000),
       now: physicalWorkerMode?.parentClock,
     });
     await seededProcess?.drainStdio();

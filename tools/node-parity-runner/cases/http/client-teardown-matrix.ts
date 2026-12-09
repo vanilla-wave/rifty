@@ -1,0 +1,310 @@
+/**
+ * The client teardown matrix: every way a guest ends an `http.request` early,
+ * at every stage of the exchange, with and without `'error'` listeners, over a
+ * kept-alive and a closing connection, on both rifty routes. Each cell is one
+ * request; its ordered event log (request, response, socket, what is thrown
+ * uncaught) is compared with Node's. Cells are generated from the axes, not
+ * picked; a cell rifty cannot run says why in {@link excluded}.
+ */
+
+export const ACTIONS = [
+  'none',
+  'req.destroy()',
+  'req.destroy(err)',
+  'res.destroy()',
+  'res.destroy(err)',
+  'req.abort()',
+  'signal',
+  'timeout',
+  'server-close',
+  // `stream.pipeline(res, w)`, `w` failing its first write: the response is the consumer's.
+  'pipeline',
+  // `res.destroy()`, its `'aborted'` listener destroying the request with an error.
+  'res.destroy()+aborted→req.destroy(err)',
+  // `req.end(chunk, cb)` and `req.destroy()` in one tick.
+  'req.end()+req.destroy()',
+  // `req.end(cb)` once more.
+  'req.end(cb)',
+] as const;
+export const STAGES = [
+  // `req.end()` and the action in the same tick: no socket yet.
+  'pre-socket',
+  // 20 ms after `'socket'`; the server holds the response.
+  'pre-response',
+  // The response's first body chunk; the server holds the rest.
+  'mid-body',
+  // A PUT the server answers (413) before the request body ends: the action at
+  // the response's `'end'`, `req.end()` 10 ms later.
+  'early',
+  // 10 ms after the response's `'end'`, the request's `'finish'` and its `'close'`.
+  'after-both',
+  // A response whose body nobody reads (complete, not ended): 30 ms after
+  // `'response'`; on a closing connection 10 ms after the request's `'close'`.
+  'unread',
+] as const;
+export const ROUTES = [
+  // A real Node server on this host at a non-loopback address: rifty's host fetch.
+  'egress',
+  // A server in the guest itself: rifty's port registry.
+  'loopback',
+] as const;
+
+export type Action = (typeof ACTIONS)[number];
+export type Stage = (typeof STAGES)[number];
+export type Route = (typeof ROUTES)[number];
+
+export interface Cell {
+  readonly id: string;
+  readonly route: Route;
+  readonly stage: Stage;
+  readonly action: Action;
+  /** An `'error'` listener on the request / on the response. */
+  readonly reqError: boolean;
+  readonly resError: boolean;
+  /** The server answers `Connection: close`. */
+  readonly close: boolean;
+}
+
+/** Axis points rifty cannot run, and why; they are not cells. */
+export function excluded(route: Route, stage: Stage, action: Action): string | null {
+  if (action.startsWith('res.') && (stage === 'pre-socket' || stage === 'pre-response'))
+    return 'no response exists yet';
+  if (action === 'pipeline' && stage !== 'mid-body')
+    return 'the failing write needs a body chunk the server has sent and not ended';
+  if (action === 'timeout' && (stage === 'pre-socket' || stage === 'early'))
+    return 'its 10 ms timer races the exchange (a timer against I/O has no stable answer)';
+  if (action === 'req.end()+req.destroy()' && stage !== 'early')
+    return 'the request has ended at every other stage (req.end(cb) and req.destroy() cover it)';
+  if (route === 'loopback' && action === 'server-close')
+    return "rifty's own server cannot close a connection (IncomingMessage.socket.destroy: NotImplementedError)";
+  return null;
+}
+
+export function matrixCells(): Cell[] {
+  const cells: Cell[] = [];
+  for (const route of ROUTES)
+    for (const stage of STAGES)
+      for (const action of ACTIONS) {
+        if (excluded(route, stage, action) !== null) continue;
+        for (const reqError of [true, false])
+          for (const resError of [true, false])
+            for (const close of [false, true]) {
+              const id = `${route}/${stage}/${action}/${reqError ? 'R' : 'r'}${resError ? 'S' : 's'}/${close ? 'close' : 'keep-alive'}`;
+              cells.push({ id, route, stage, action, reqError, resError, close });
+            }
+      }
+  return cells;
+}
+
+/** The ms a cell waits after its action and the request's `'close'` before its log is read. */
+const SETTLE_MS = 60;
+/** A request that never closes (a response kept unread) is read this long after the action. */
+const OPEN_READ_MS = 300;
+/** A cell whose stage never comes (an earlier error) is read after this. */
+const STAGE_DEADLINE_MS = 400;
+
+interface HandlerRequest {
+  readonly url?: string;
+  readonly socket: { destroy(): void };
+  resume(): void;
+  on(event: 'end', listener: () => void): unknown;
+}
+
+interface HandlerResponse {
+  statusCode: number;
+  setHeader(name: string, value: string): unknown;
+  writeHead(status: number, headers: Record<string, number>): unknown;
+  write(chunk: string): unknown;
+  end(chunk?: string): unknown;
+}
+
+/**
+ * Server behaviour, the same on the host (egress) and in the guest (loopback,
+ * its source text). No named inner functions: the text runs untranspiled.
+ */
+export function serverHandler(
+  held: (() => void)[],
+  sockets: Map<string, { destroy(): void }>,
+): (req: HandlerRequest, res: HandlerResponse) => void {
+  return (req, res) => {
+    const u = new URL(req.url ?? '/', 'http://x');
+    const id = u.searchParams.get('id');
+    if (id !== null) sockets.set(id, req.socket);
+    if (u.searchParams.has('close')) res.setHeader('connection', 'close');
+    if (u.pathname === '/release') {
+      for (const end of held.splice(0)) {
+        try {
+          end();
+        } catch {}
+      }
+      res.end('released');
+      return;
+    }
+    if (u.pathname === '/kill') {
+      sockets.get(u.searchParams.get('target') ?? '')?.destroy();
+      res.end('killed');
+      return;
+    }
+    if (u.pathname === '/slow') {
+      held.push(() => res.end('late'));
+      req.resume();
+      return;
+    }
+    if (u.pathname === '/hold') {
+      res.writeHead(200, { 'content-length': 10 });
+      res.write('first');
+      held.push(() => res.end('rest!'));
+      req.resume();
+      return;
+    }
+    if (u.pathname === '/early') {
+      res.statusCode = 413;
+      res.end('no');
+      req.resume();
+      return;
+    }
+    req.resume();
+    req.on('end', () => res.end('ok'));
+  };
+}
+
+/**
+ * One guest program running `cells` in order. `egress`: the host server's
+ * `host:port`; `null` starts the server in the guest (loopback). Prints one
+ * `CELL <id> | <events>` line per cell.
+ */
+export function matrixProgram(cells: readonly Cell[], egress: string | null): string {
+  return `
+const http = require('node:http');
+const stream = require('node:stream');
+const CELLS = ${JSON.stringify(cells)};
+const SETTLE = ${SETTLE_MS};
+const OPEN_READ = ${OPEN_READ_MS};
+const DEADLINE = ${STAGE_DEADLINE_MS};
+let current = null;
+const orphan = [];
+process.on('uncaughtException', (e) => (current ?? orphan).push('UNCAUGHT ' + (e && e.code) + ':' + (e && e.message)));
+const text = (x) => (x instanceof Error ? ' ' + x.code + ':' + x.message : '');
+const held = [];
+
+function runCell(c, base) {
+  return new Promise((resolve) => {
+    const ev = [];
+    current = ev;
+    const tag = (who, obj, names) => {
+      for (const n of names) obj.on(n, (x) => ev.push(who + ':' + n + text(x)));
+    };
+    const ac = c.action === 'signal' ? new AbortController() : null;
+    const path = c.stage === 'early' ? '/early' : c.stage === 'pre-response' ? '/slow' : c.stage === 'mid-body' ? '/hold' : '/ok';
+    const query = '?id=' + encodeURIComponent(c.id) + (c.close ? '&close=1' : '');
+    const opts = { host: base.host, port: base.port, path: path + query, method: c.stage === 'early' ? 'PUT' : 'GET' };
+    if (ac) opts.signal = ac.signal;
+    const req = http.request(opts);
+    let res = null;
+    let acted = false;
+    let read = false;
+    let closed = false;
+    const afterClose = [];
+    req.on('close', () => { closed = true; for (const f of afterClose.splice(0)) f(); });
+    const whenClosed = (f) => (closed ? f() : afterClose.push(f));
+    const done = () => {
+      if (read) return;
+      read = true;
+      const finish = () => resolve('CELL ' + c.id + ' | ' + ev.join(', ') + ' | req.destroyed=' + req.destroyed + (res ? ' res.destroyed=' + res.destroyed : ''));
+      let timer = setTimeout(finish, OPEN_READ);
+      whenClosed(() => { clearTimeout(timer); timer = setTimeout(finish, SETTLE); });
+    };
+    const act = () => {
+      if (acted) return;
+      acted = true;
+      ev.push('ACT');
+      switch (c.action) {
+        case 'req.destroy()': req.destroy(); break;
+        case 'req.destroy(err)': req.destroy(new Error('E')); break;
+        case 'res.destroy()': res.destroy(); break;
+        case 'res.destroy(err)': res.destroy(new Error('E')); break;
+        case 'req.abort()': req.abort(); break;
+        case 'signal': ac.abort(); break;
+        case 'timeout': req.setTimeout(10, () => { ev.push('timeout-cb'); req.destroy(); }); break;
+        case 'server-close': http.get('http://' + base.host + ':' + base.port + '/kill?target=' + encodeURIComponent(c.id), (r) => r.resume()); break;
+        case 'pipeline': break;
+        case 'res.destroy()+aborted→req.destroy(err)':
+          res.on('aborted', () => req.destroy(new Error('E2')));
+          res.destroy();
+          break;
+        case 'req.end()+req.destroy()':
+          req.end('y', (e) => ev.push('act-end-cb' + text(e)));
+          req.destroy();
+          break;
+        case 'req.end(cb)': req.end((e) => ev.push('act-end-cb' + text(e))); break;
+      }
+      done();
+    };
+    tag('req', req, ['socket', 'finish', 'abort', 'close', 'timeout']);
+    if (c.reqError) tag('req', req, ['error']);
+    req.on('socket', (s) => {
+      tag('socket', s, ['close', 'free']);
+      if (c.stage === 'pre-response') setTimeout(act, 20);
+    });
+    req.on('response', (r) => {
+      res = r;
+      ev.push('req:response ' + r.statusCode);
+      tag('res', r, ['aborted', 'end', 'close', 'timeout']);
+      if (c.resError) tag('res', r, ['error']);
+      if (c.stage === 'mid-body') r.once('data', act);
+      if (c.stage === 'unread') {
+        if (c.close) whenClosed(() => setTimeout(act, 10));
+        else setTimeout(act, 30);
+      }
+      if (c.stage === 'early') r.on('end', () => { act(); setTimeout(() => req.end('z', () => ev.push('req:end-cb')), 10); });
+      if (c.stage === 'after-both') {
+        let ended = false;
+        let finished = req.writableFinished;
+        const both = () => { if (ended && finished) whenClosed(() => setTimeout(act, 10)); };
+        r.on('end', () => { ended = true; both(); });
+        if (!finished) req.on('finish', () => { finished = true; both(); });
+      }
+      if (c.action === 'pipeline') {
+        const w = new stream.Writable({ write(chunk, enc, cb) { cb(new Error('W')); } });
+        stream.pipeline(r, w, (err) => ev.push('pipeline-cb' + text(err)));
+      } else if (c.stage !== 'unread') r.resume();
+    });
+    if (c.stage === 'early') req.write('a');
+    else req.end();
+    if (c.stage === 'pre-socket') act();
+    setTimeout(() => { if (!acted) { ev.push('NO-STAGE'); done(); } }, DEADLINE);
+  });
+}
+
+(async () => {
+  let base;
+  let server = null;
+  const sockets = new Map();
+  if (${JSON.stringify(egress)} === null) {
+    server = http.createServer((${serverHandler.toString()})(held, sockets));
+    await new Promise((r) => server.listen(0, r));
+    base = { host: '127.0.0.1', port: server.address().port };
+  } else {
+    const [host, port] = ${JSON.stringify(egress)}.split(':');
+    base = { host, port: Number(port) };
+  }
+  for (const c of CELLS) console.log(await runCell(c, base));
+  current = null;
+  if (orphan.length > 0) console.log('ORPHAN | ' + orphan.join(', '));
+  await new Promise((r) => http.get('http://' + base.host + ':' + base.port + '/release', (x) => { x.resume(); x.on('end', r); }).on('error', r));
+  http.globalAgent?.destroy?.();
+  if (server) server.close();
+})();
+`;
+}
+
+/** `CELL <id> | <log>` lines → id → log. */
+export function parseCells(stdout: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const line of stdout.split('\n')) {
+    if (!line.startsWith('CELL ')) continue;
+    const bar = line.indexOf(' | ');
+    out.set(line.slice(5, bar), line.slice(bar + 3));
+  }
+  return out;
+}

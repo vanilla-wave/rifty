@@ -1,12 +1,13 @@
 /**
  * Node's client `ClientRequest` over rifty's transports (port registry, sibling
  * realm, host `fetch`). The class owns what Node's request owns — outgoing
- * headers, body stream, socket view (`client-socket.ts`), destroy/abort — and
- * hands one rendered request to the transport (`client.ts`).
+ * headers, body stream, destroy/abort — and hands one rendered request to the
+ * transport (`client.ts`). Its socket (`client-socket.ts`) drives the teardown
+ * of request and response (`client-connection.ts`, Node's `_http_client.js`).
  *
  * The transport has no socket the guest can tune: `setNoDelay`/`setSocketKeepAlive`
  * accept the state both transports already hold and refuse any other by name
- * (ADR-0181 D3). Writable-stream members and `'close'` are
+ * (ADR-0181 D3). Writable-stream members (it is no `Stream`) are
  * `net/http-objects-stream-lifecycle`'s.
  */
 import {
@@ -18,6 +19,16 @@ import {
   unknownEncodingError,
 } from '@riftydev/io';
 import {
+  GLOBAL_AGENT_TIMEOUT_MS,
+  connResetException,
+  kAgentTimeout,
+  kError,
+  listenSocketTimeout,
+  onSocket,
+  parserOnIncomingClient,
+  responseComplete,
+} from './client-connection.ts';
+import {
   type OutgoingHeaderValue,
   OutgoingHeaders,
   invalidArgType,
@@ -28,14 +39,11 @@ import {
   ClientSocket,
   assertKeepAlive,
   assertNoDelay,
+  closedByPeer,
   socketRefusal,
   timerDuration,
 } from './client-socket.ts';
-import {
-  type ClientResponseLink,
-  IncomingMessageFromFetch,
-  responseAbortedError,
-} from './request.ts';
+import { IncomingMessageFromFetch } from './request.ts';
 
 type WriteCallback = (err?: Error | null) => void;
 type Chunk = Uint8Array | string;
@@ -105,10 +113,6 @@ function abortError(cause: unknown): Error {
   });
 }
 
-function connResetError(message: string): Error {
-  return Object.assign(new Error(message), { code: 'ECONNRESET' });
-}
-
 function streamWriteAfterEndError(): Error {
   return Object.assign(new Error('write after end'), { code: 'ERR_STREAM_WRITE_AFTER_END' });
 }
@@ -116,6 +120,12 @@ function streamWriteAfterEndError(): Error {
 function streamDestroyedError(method: string): Error {
   return Object.assign(new Error(`Cannot call ${method} after a stream was destroyed`), {
     code: 'ERR_STREAM_DESTROYED',
+  });
+}
+
+function streamAlreadyFinishedError(method: string): Error {
+  return Object.assign(new Error(`Cannot call ${method} after a stream was finished`), {
+    code: 'ERR_STREAM_ALREADY_FINISHED',
   });
 }
 
@@ -132,29 +142,29 @@ export class ClientRequest extends EventEmitter {
   finished = false;
   socket: ClientSocket | null = null;
   res: IncomingMessageFromFetch | null = null;
+  /** Node: the connection stays for the agent's next request. */
+  shouldKeepAlive: boolean;
+  /** The response ended. */
+  _ended = false;
+  _closed = false;
+  timeoutCb: (() => void) | null = null;
+  /** Writes not yet handed to the socket (their callbacks; the bytes are in the body stream). */
+  outputData: { readonly callback: (() => void) | undefined }[] = [];
   /** Own only when the `timeout` option was given, as in Node. */
   declare timeout: number;
+  [kError]: Error | undefined = undefined;
+  readonly [kAgentTimeout]: number | null;
 
   readonly #url: string;
   readonly #transport: ClientTransport;
   readonly #headers = new OutgoingHeaders();
-  readonly #agentFalse: boolean;
-  readonly #abort = new AbortController();
   #wire: [string, string][] | null = null;
-  #finishEmitted = false;
   #dispatchStarted = false;
-  #ended = false;
   #body: ReadableStream<Uint8Array> | null = null;
   #bodyController: ReadableStreamDefaultController<Uint8Array> | null = null;
   #bodyClosed = false;
   #needDrain = false;
   #upgrade: Extract<TransportResult, { upgrade: unknown }>['upgrade'] | null = null;
-  /** Node's `listenSocketTimeout`: the socket's first `'timeout'` is also the request's. */
-  #listensTimeout = false;
-  #pendingTimeout: number | undefined;
-  #dropSignal: (() => void) | null = null;
-  /** The transport failed: its `'error'` was the request's one error. */
-  #failed = false;
 
   constructor(
     init: ClientRequestInit,
@@ -175,12 +185,9 @@ export class ClientRequest extends EventEmitter {
     this.protocol = init.protocol;
     this.#url = init.url;
     this.#transport = transport;
-    this.#agentFalse = init.agentFalse;
-    if (init.timeout !== undefined) {
-      this.timeout = timerDuration(init.timeout, 'timeout');
-      this.#listensTimeout = true;
-      this.#pendingTimeout = this.timeout;
-    }
+    this.shouldKeepAlive = !init.agentFalse;
+    this[kAgentTimeout] = init.agentFalse ? null : GLOBAL_AGENT_TIMEOUT_MS;
+    if (init.timeout !== undefined) this.timeout = timerDuration(init.timeout, 'timeout');
     if (cb) this.once('response', cb as (...args: unknown[]) => void);
     if (Array.isArray(init.headers)) {
       // Node renders array (raw-pair) headers at once: sent, none to introspect, no Host added.
@@ -199,13 +206,23 @@ export class ClientRequest extends EventEmitter {
         );
       }
     }
-    // Node: `if (options.signal)` — a falsy signal is none.
+    // Node: `if (options.signal)`: a falsy signal is none.
     if (init.signal) this.#listenSignal(init.signal);
-    // Node `onSocket` → nextTick.
-    deferTick(() => this.#assignSocket());
+    // Node `agent.addRequest` → `createConnection` (its `timeout`: the request's, else the agent's).
+    const socket = new ClientSocket();
+    socket.onWritableEnd(() => this.#closeBody());
+    socket.signal.addEventListener('abort', () => this.#failBody(), { once: true });
+    const agentTimeout = this[kAgentTimeout];
+    const timeout = agentTimeout === null ? this.timeout : this.timeout || agentTimeout;
+    if (timeout) socket.setTimeout(timeout);
+    onSocket(this, socket);
   }
 
-  /** Node `addAbortSignal`: an abort destroys the request until it is destroyed. */
+  /**
+   * Node `addAbortSignal`: an abort destroys the request. Its `finished()`
+   * listens for `'error'` (so an error is never uncaught) and drops the abort
+   * listener then or at `'close'`.
+   */
   #listenSignal(signal: unknown): void {
     if (signal === null || typeof signal !== 'object' || !('aborted' in signal)) {
       throw invalidArgType('signal', 'an instance of AbortSignal', signal);
@@ -216,7 +233,9 @@ export class ClientRequest extends EventEmitter {
     };
     if (s.aborted) return void onAbort();
     s.addEventListener('abort', onAbort, { once: true });
-    this.#dropSignal = () => s.removeEventListener('abort', onAbort);
+    const drop = (): void => s.removeEventListener('abort', onAbort);
+    this.on('error', drop);
+    this.on('close', drop);
   }
 
   get headersSent(): boolean {
@@ -231,8 +250,9 @@ export class ClientRequest extends EventEmitter {
     return this.finished;
   }
 
+  /** Node: ended, and everything written is with the socket. */
   get writableFinished(): boolean {
-    return this.#finishEmitted;
+    return this.finished && this.outputData.length === 0;
   }
 
   setHeader(name: string, value: OutgoingHeaderValue): this {
@@ -293,19 +313,23 @@ export class ClientRequest extends EventEmitter {
     }
     this.#renderHeaders();
     const ok = this.#enqueue(bytes);
-    // Node: the socket's write completion; a destroy before it drops the callback.
-    if (done)
-      deferTask(() => {
-        if (!this.destroyed) done(null);
-      });
+    // A destroy before the socket's write completion drops the callback.
+    this.#send(
+      done
+        ? () => {
+            if (!this.destroyed) done(null);
+          }
+        : undefined,
+    );
     this.#startDispatch();
     return ok;
   }
 
+  /** `_http_outgoing.js:1034` */
   end(
-    chunkOrCb?: Chunk | null | (() => void),
-    encodingOrCb?: string | null | (() => void),
-    endCb?: () => void,
+    chunkOrCb?: Chunk | null | WriteCallback,
+    encodingOrCb?: string | null | WriteCallback,
+    endCb?: WriteCallback,
   ): this {
     const finishCb =
       typeof chunkOrCb === 'function'
@@ -315,27 +339,30 @@ export class ClientRequest extends EventEmitter {
           : endCb;
     // Node: a falsy chunk (`null`, `''`) writes nothing.
     const chunk = typeof chunkOrCb === 'function' || !chunkOrCb ? undefined : chunkOrCb;
-    if (this.finished) {
-      // Node: data after end errors (nothing once destroyed); a bare repeated end() is a no-op.
-      if (chunk !== undefined && !this.destroyed)
-        this.#writeError(streamWriteAfterEndError(), finishCb);
+    let bytes: Uint8Array | undefined;
+    if (chunk !== undefined) {
+      if (this.finished) {
+        // `onError`: nothing once destroyed.
+        if (!this.destroyed) this.#writeError(streamWriteAfterEndError(), finishCb);
+        return this;
+      }
+      bytes = chunkBytes(chunk, typeof encodingOrCb === 'function' ? null : encodingOrCb);
+    } else if (this.finished) {
+      if (finishCb) {
+        if (!this.writableFinished) this.on('finish', finishCb as () => void);
+        else finishCb(streamAlreadyFinishedError('end'));
+      }
       return this;
     }
-    const bytes =
-      chunk === undefined
-        ? undefined
-        : chunkBytes(chunk, typeof encodingOrCb === 'function' ? null : encodingOrCb);
-    this.finished = true;
     this.#renderHeaders();
-    if (bytes !== undefined) this.#enqueue(bytes);
+    if (bytes !== undefined && !this.destroyed) this.#enqueue(bytes);
+    if (finishCb) this.once('finish', finishCb as () => void);
     this.#closeBody();
-    if (finishCb) this.once('finish', finishCb);
-    // Node: 'finish' follows the socket's write completion; none after a destroy.
-    deferTask(() => {
-      if (this.destroyed) return;
-      this.#finishEmitted = true;
-      this.emit('finish');
+    // `onFinish`: 'finish' with the socket's write completion, unless the socket errored.
+    this.#send(() => {
+      if (!this.socket?._hadError) this.emit('finish');
     });
+    this.finished = true;
     this.#startDispatch();
     return this;
   }
@@ -349,6 +376,28 @@ export class ClientRequest extends EventEmitter {
     });
   }
 
+  /** `_http_outgoing.js` `_writeRaw`: to the socket, or buffered until it is assigned. */
+  #send(callback: (() => void) | undefined): void {
+    const socket = this.socket;
+    // The socket was destroyed: the data goes nowhere.
+    if (socket?.destroyed) return;
+    if (socket && socket._httpMessage === this && socket.writable) {
+      if (callback) deferTask(callback);
+      return;
+    }
+    this.outputData.push({ callback });
+  }
+
+  /** `_http_outgoing.js:1142`: the socket is assigned; what was buffered goes to it. */
+  _flush(): void {
+    if (!this.socket?.writable) return;
+    const output = this.outputData;
+    this.outputData = [];
+    for (const { callback } of output) if (callback) deferTask(callback);
+    this.#startDispatch();
+  }
+
+  /** `_http_client.js:501` */
   abort(): void {
     if (this.aborted) return;
     this.aborted = true;
@@ -356,45 +405,27 @@ export class ClientRequest extends EventEmitter {
     this.destroy();
   }
 
+  /** `_http_client.js:510` */
   destroy(err?: Error): this {
     if (this.destroyed) return this;
     this.destroyed = true;
-    this.#dropSignal?.();
-    this.#abort.abort();
+    // Aborting: no more response data matters.
+    this.res?._dump();
+    this[kError] = err;
     this.socket?.destroy(err);
-    this.#failBody(err ?? new Error('request destroyed'));
     this.#upgrade?.cleanup();
     this.#upgrade?.socket.destroy(err);
-    const res = this.res;
-    // Node: a destroy before the response is a hang-up unless `abort()` came before
-    // the socket; a failed connection already reported its one error.
-    const error = this.#failed
-      ? undefined
-      : (err ??
-        (res === null && !(this.aborted && this.socket === null)
-          ? connResetError('socket hang up')
-          : undefined));
-    if (error) deferTick(() => this.emit('error', error));
-    // The connection under a body still arriving is gone (after `'abort'`, as in Node).
-    if (res !== null) {
-      // Node: the response hears the socket's close.
-      deferTask(() => {
-        if (!res.complete && !res.destroyed) res.destroy(responseAbortedError());
-      });
-    }
     return this;
   }
 
+  /** `_http_client.js:1049` */
   setTimeout(msecs: unknown, callback?: () => void): this {
-    if (this.#ended) return this;
-    this.#listensTimeout = true;
+    if (this._ended) return this;
+    listenSocketTimeout(this);
     const ms = timerDuration(msecs, 'msecs');
     if (callback) this.once('timeout', callback);
-    if (this.socket === null) this.#pendingTimeout = ms;
-    else {
-      this.#listenSocketTimeout(this.socket);
-      this.socket.setTimeout(ms);
-    }
+    if (this.socket) this.socket.setTimeout(ms);
+    else this.once('socket', (socket) => (socket as ClientSocket).setTimeout(ms));
     return this;
   }
 
@@ -404,26 +435,6 @@ export class ClientRequest extends EventEmitter {
 
   setSocketKeepAlive(enable?: unknown, _initialDelay?: unknown): void {
     assertKeepAlive('setSocketKeepAlive', enable);
-  }
-
-  #assignSocket(): void {
-    if (this.destroyed) return;
-    const socket = new ClientSocket((err) => this.destroy(err));
-    this.socket = socket;
-    this.emit('socket', socket);
-    if (this.#listensTimeout) this.#listenSocketTimeout(socket);
-    if (this.#pendingTimeout !== undefined) {
-      socket.setTimeout(this.#pendingTimeout);
-      this.#pendingTimeout = undefined;
-    }
-  }
-
-  #socketTimeoutListened = false;
-
-  #listenSocketTimeout(socket: ClientSocket): void {
-    if (this.#socketTimeoutListened) return;
-    this.#socketTimeoutListened = true;
-    socket.once('timeout', () => this.emit('timeout'));
   }
 
   #renderHeaders(): void {
@@ -463,6 +474,7 @@ export class ClientRequest extends EventEmitter {
       );
       return false;
     }
+    if (this.socket?.destroyed) return false;
     this.#ensureBody();
     const ctrl = this.#bodyController;
     if (ctrl === null || this.#bodyClosed) return false;
@@ -483,27 +495,29 @@ export class ClientRequest extends EventEmitter {
     this.#bodyController?.close();
   }
 
-  #failBody(err: Error): void {
+  /** The socket is destroyed: the body the transport reads breaks off. */
+  #failBody(): void {
     if (this.#bodyClosed) return;
     this.#bodyClosed = true;
     try {
-      this.#bodyController?.error(err);
+      this.#bodyController?.error(this[kError] ?? connResetException('socket hang up'));
     } catch {
       /* controller already closed */
     }
   }
 
+  /** The exchange starts once the socket is assigned and the head is rendered. */
   #startDispatch(): void {
-    if (this.#dispatchStarted) return;
+    const socket = this.socket;
+    if (this.#dispatchStarted || socket === null || this.#wire === null) return;
     this.#dispatchStarted = true;
-    void this.#dispatch();
+    void this.#dispatch(socket);
   }
 
-  async #dispatch(): Promise<void> {
-    // One microtask: listeners attached after write()/end() — the standard Node
-    // pattern — still see 'finish'/'error'/'response'.
-    await new Promise<void>((connected) => deferTask(connected));
-    if (this.destroyed) return;
+  async #dispatch(socket: ClientSocket): Promise<void> {
+    // One task: listeners attached after write()/end() still see what follows.
+    await new Promise<void>((go) => deferTask(go));
+    if (socket.destroyed) return;
     let result: TransportResult;
     try {
       result = await this.#transport(this, {
@@ -511,95 +525,48 @@ export class ClientRequest extends EventEmitter {
         method: this.method,
         headers: this.#wire ?? [],
         body: this.#body,
-        signal: this.#abort.signal,
+        signal: socket.signal,
       });
     } catch (err) {
-      // After destroy() the transport's abort is ours; destroy() already reported it.
-      if (!this.destroyed) {
-        // Node: one 'error' (the socket's), then the socket closes and the request is destroyed.
-        this.#failed = true;
-        this.#dropSignal?.();
-        this.socket?.release();
-        this.#failBody(err as Error);
-        this.emit('error', err);
-        deferTask(() => this.socket?.destroy());
-      }
+      // After the socket's destroy the abort is ours. The server's close is the
+      // socket's `'end'` (its read, a tick); any other failure its error.
+      if (socket.destroyed) return;
+      if (closedByPeer(err)) deferTick(() => socket.peerEnded());
+      else socket.destroy(err as Error);
       return;
     }
     if ('upgrade' in result) {
       this.#upgrade = result.upgrade;
+      // `_http_client.js:665` detaches the socket for the guest; here the guest
+      // gets the upgrade's own socket, so this one's idle timer ends with its role.
+      socket.setTimeout(0);
       if (this.destroyed) {
         result.upgrade.cleanup();
         result.upgrade.socket.destroy();
       }
       return;
     }
-    if (this.destroyed) return;
-    this.#respond(result.response, result.headers);
+    if (socket.destroyed) return;
+    const res = new IncomingMessageFromFetch(result.response, {
+      req: this,
+      socket,
+      headers: result.headers,
+      activity: () => socket.activity(),
+      complete: () => responseComplete(socket),
+      broken: () => deferTick(() => socket.peerEnded()),
+    });
+    socket.activity();
+    parserOnIncomingClient(socket, res, this.#keepsAlive(result.response));
   }
 
-  /** Node `shouldKeepAlive` under the default keep-alive agent. */
+  /** The server's and the request's `Connection` header (Node's parser `shouldKeepAlive`). */
   #keepsAlive(response: Response): boolean {
-    if (this.#agentFalse) return false;
     const close = (value: string | null | undefined): boolean =>
       value !== null && value !== undefined && /(?:^|,)\s*close\s*(?:,|$)/i.test(value);
     if (close(response.headers.get('connection'))) return false;
     return !(this.#wire ?? []).some(
       ([name, value]) => name.toLowerCase() === 'connection' && close(value),
     );
-  }
-
-  #respond(response: Response, headers: Headers | undefined): void {
-    const socket = this.socket ?? new ClientSocket((err) => this.destroy(err));
-    // Node: every socket 'timeout' while the response is open is also the response's.
-    const onTimeout = (): void => {
-      res.emit('timeout');
-    };
-    const link: ClientResponseLink = {
-      req: this,
-      socket,
-      headers,
-      activity: () => socket.activity(),
-      complete: (done) => {
-        this.#ended = true;
-        socket.off('timeout', onTimeout);
-        socket.release();
-        // Node's default agent keeps the connection alive: once the request has
-        // finished too, the socket goes back to its pool and leaves the response.
-        if (this.#keepsAlive(response)) {
-          const free = (): void => {
-            if (this.destroyed) return;
-            this.destroyed = true;
-            this.#dropSignal?.();
-            done.socket = null;
-          };
-          if (this.#finishEmitted) free();
-          else this.once('finish', free);
-          return;
-        }
-        // Not kept alive (`agent: false`, `Connection: close`): the response keeps
-        // its socket, which ends with the body (an unfinished request body ends
-        // there, Node's `destroySoon`), then closes, destroying the request.
-        socket.writable = false;
-        done.once('end', () =>
-          deferTask(() => {
-            this.#closeBody();
-            socket.destroy();
-          }),
-        );
-      },
-      aborted: (err) => {
-        // The guest destroyed the response mid-body: Node destroys the connection
-        // with its error, and the request with it.
-        socket.off('timeout', onTimeout);
-        this.destroy(err);
-      },
-    };
-    const res = new IncomingMessageFromFetch(response, link);
-    socket.on('timeout', onTimeout);
-    this.res = res;
-    socket.activity();
-    this.emit('response', res);
   }
 }
 

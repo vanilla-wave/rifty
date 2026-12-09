@@ -1,12 +1,14 @@
 /**
  * The socket a client `ClientRequest` reports (`'socket'`, `req.socket`,
- * `res.socket`). No TCP socket is the guest's: the transport (port registry,
- * host `fetch`) owns the connection. What is real here: the idle timer
- * (`setTimeout`, re-armed by body chunks either way), `destroy` (destroys the
- * request), and the TCP options the transports already hold. Its addresses are
- * not known to rifty: `undefined` (compat `http.md`).
+ * `res.socket`): `net.Socket`'s part in Node's `_http_client.js`, played by one
+ * transport exchange (port registry, sibling realm, host `fetch`). Its
+ * `destroy` aborts the exchange; the exchange failing is its `'error'`, the
+ * response body breaking off is its `'end'` (a FIN: fetch tells no RST apart).
+ * What is real here: those events, the idle timer (`setTimeout`, re-armed by
+ * body chunks), and the TCP options the transports already hold. Its addresses
+ * are not known to rifty: `undefined` (compat `http.md`).
  */
-import { EventEmitter, NotImplementedError, deferTask } from '@riftydev/io';
+import { EventEmitter, NotImplementedError, deferTask, deferTick } from '@riftydev/io';
 import { invalidArgType, outOfRange } from './client-headers.ts';
 
 export function timerDuration(value: unknown, name: string): number {
@@ -42,31 +44,52 @@ export function assertKeepAlive(member: string, enable: unknown): void {
   );
 }
 
+/**
+ * The host fetch's report that the server closed the connection (its FIN):
+ * undici's `other side closed`. Chromium names no cause: its failure stays the
+ * socket's `'error'` (compat `http.md`).
+ */
+export function closedByPeer(err: unknown): boolean {
+  const cause = (err as { cause?: { code?: unknown; message?: unknown } } | null)?.cause;
+  return cause?.code === 'UND_ERR_SOCKET' && cause.message === 'other side closed';
+}
+
+/** A handle's completion: a later turn of the loop, after every tick queued now. */
+export function loopTask(run: () => void): void {
+  setTimeout(() => deferTask(run), 0);
+}
+
 export class ClientSocket extends EventEmitter {
   readonly remoteAddress: string | undefined = undefined;
   readonly remotePort: number | undefined = undefined;
   readonly localAddress: string | undefined = undefined;
   readonly localPort: number | undefined = undefined;
+  /** The transport does not report its connect: no `'connect'` comes. */
   readonly connecting = false;
   readable = true;
   writable = true;
   destroyed = false;
-  readonly #onDestroy: (err?: Error) => void;
-  #timeoutMs = 0;
+  /** `_http_client.js`: the request already heard this socket's error. */
+  _hadError = false;
+  /** The `ClientRequest` this socket carries (`_http_client.js` `tickOnSocket`). */
+  _httpMessage: EventEmitter | null = null;
+  /** `net.Socket.timeout`: the idle timeout armed, ms. */
+  timeout = 0;
+  readonly #exchange = new AbortController();
   #timer: ReturnType<typeof setTimeout> | undefined;
-  #released = false;
+  #error: Error | null = null;
+  #onWritableEnd: (() => void) | null = null;
 
-  /** `onDestroy`: the request this socket carries is destroyed with it. */
-  constructor(onDestroy: (err?: Error) => void) {
-    super();
-    this.#onDestroy = onDestroy;
+  /** Aborted when the socket is destroyed: the transport exchange's signal. */
+  get signal(): AbortSignal {
+    return this.#exchange.signal;
   }
 
-  /** Node `socket.setTimeout`: `'timeout'` after `msecs` without activity; 0 disables. */
+  /** `net.Socket.setTimeout`: `'timeout'` after `msecs` without activity; 0 disables. */
   setTimeout(msecs: unknown, callback?: () => void): this {
-    this.#timeoutMs = timerDuration(msecs, 'msecs');
+    this.timeout = timerDuration(msecs, 'msecs');
     if (callback) {
-      if (this.#timeoutMs === 0) this.removeListener('timeout', callback);
+      if (this.timeout === 0) this.removeListener('timeout', callback);
       else this.once('timeout', callback);
     }
     this.activity();
@@ -83,32 +106,68 @@ export class ClientSocket extends EventEmitter {
     return this;
   }
 
+  /**
+   * `net.Socket.destroy`: aborts the exchange; `'error'` (with `err`) on the
+   * next tick, `'close'` when the handle has closed: a later task.
+   */
   destroy(err?: Error): this {
     if (this.destroyed) return this;
     this.destroyed = true;
     this.readable = false;
     this.writable = false;
     this.#clear();
-    this.#onDestroy(err);
-    // Node: the handle's close callback.
-    deferTask(() => this.emit('close', err !== undefined));
+    this.#exchange.abort();
+    if (err) {
+      this.#error = err;
+      deferTick(() => this.emit('error', err));
+    }
+    // The handle's close callback.
+    loopTask(() => this.emit('close', err !== undefined));
     return this;
+  }
+
+  /** `net.Socket.destroySoon`: the writable side (the request body) ends, then the socket closes. */
+  destroySoon(): void {
+    if (this.destroyed) return;
+    if (this.writable) {
+      this.writable = false;
+      this.#onWritableEnd?.();
+    }
+    deferTask(() => this.destroy());
+  }
+
+  /** The request body's end, which `destroySoon` performs. */
+  onWritableEnd(end: () => void): void {
+    this.#onWritableEnd = end;
+  }
+
+  /**
+   * The peer ended the connection (its FIN): `'end'`; then, as a `net.Socket`
+   * without `allowHalfOpen`, this side ends too and the socket closes.
+   */
+  peerEnded(): void {
+    if (this.destroyed || !this.readable) return;
+    this.readable = false;
+    this.emit('end');
+    this.destroySoon();
+  }
+
+  /**
+   * `stream.finished(socket, cb)` on a destroyed socket: `cb` on the next tick
+   * with its error (a premature close, which callers drop, as `null`).
+   */
+  finished(cb: (err: Error | null) => void): void {
+    deferTick(() => cb(this.#error));
   }
 
   /** Bytes moved for the request: restart the idle timer. */
   activity(): void {
     this.#clear();
-    if (this.#timeoutMs === 0 || this.destroyed || this.#released) return;
+    if (this.timeout === 0 || this.destroyed) return;
     this.#timer = setTimeout(() => {
       this.#timer = undefined;
       this.emit('timeout');
-    }, this.#timeoutMs);
-  }
-
-  /** The request is done with the connection: no more idle timeouts for it. */
-  release(): void {
-    this.#released = true;
-    this.#clear();
+    }, this.timeout);
   }
 
   #clear(): void {

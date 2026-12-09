@@ -45,6 +45,24 @@ function isPipelineStreamShape(v: unknown): v is PipelineStage {
   return typeof candidate.on === 'function';
 }
 
+interface Abortable {
+  abort(): void;
+}
+
+/** Node `isRequest`: an http `ClientRequest` (or the `request` package's). */
+function isRequest(value: unknown): value is Abortable {
+  const v = value as { setHeader?: unknown; abort?: unknown } | null | undefined;
+  return typeof v?.setHeader === 'function' && typeof v.abort === 'function';
+}
+
+/** Node `destroyer` (`internal/streams/destroy.js`): a client request, or a response's, is aborted. */
+function destroyer(stage: PipelineStage, err: Error): void {
+  const req = (stage as { req?: unknown }).req;
+  if (isRequest(stage)) stage.abort();
+  else if (isRequest(req)) req.abort();
+  else stage.destroy?.(err);
+}
+
 export function pipeline(...streams: unknown[]): Promise<void> {
   const cb =
     typeof streams[streams.length - 1] === 'function'
@@ -75,7 +93,7 @@ export function pipeline(...streams: unknown[]): Promise<void> {
       for (const stage of chain as PipelineStage[]) {
         if (stage === except) continue;
         try {
-          stage.destroy?.(err);
+          destroyer(stage, err);
         } catch {
           // destroy() throwing mid-cleanup must not mask the original error
         }

@@ -31,6 +31,12 @@ export interface ParityCase {
    * harness never reads its child through the patched intrinsics.
    */
   readonly patchesSharedRealm?: true;
+  /**
+   * Rifty-side keepalive drain cap (default 1 s): how long the program may keep
+   * work pending after its entry ran. A long generated matrix raises it; a hang
+   * still fails at the cap.
+   */
+  readonly drainCapMs?: number;
   /** Optional stdin chunks written to both runtimes after the entry attaches listeners. */
   readonly stdin?: readonly Uint8Array[];
   /** Source to evaluate as CJS in /work/main.js (or ESM in /work/main.mjs). */

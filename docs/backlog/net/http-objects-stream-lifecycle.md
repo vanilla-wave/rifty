@@ -1,9 +1,9 @@
 ---
 area: net
 status: draft
-title: rifty's http objects miss Node's stream lifecycle — ServerResponse has no 'close' on a client abort, ClientRequest.destroy() emits no 'close'
+title: rifty's http objects miss Node's stream lifecycle — ServerResponse has no 'close' on a client abort and no destroy()
 created: 2026-11-29
-why: ServerResponse, ClientRequest, the request sockets and the upgrade sockets are hand-written EventEmitters; code that waits for 'close' (on-finished, Express, proxies) or destroys a request never hears back, and Node's stream functions on them hang or throw
+why: ServerResponse, the request sockets and the upgrade sockets are hand-written EventEmitters (ClientRequest too, by its class chain); code that waits for their 'close' (on-finished, Express, proxies) never hears back, a server res.destroy() throws TypeError, and Node's stream functions on them hang or throw
 sources: [docs/backlog/runtime-js/reference/stream-core-consumer-guard-rows/README.md, docs/backlog/epics/node-streams-as-in-node/map.md]
 code: [packages/net/src/http/response.ts, packages/net/src/http/server.ts, packages/net/src/http/request.ts, packages/net/src/http/upgrade-socket.ts]
 ---
@@ -17,14 +17,14 @@ v24.16.0 against rifty, main `d57f31f18`, in-process (parity runner, seeded proc
 | row | Node | rifty |
 |---|---|---|
 | client `res.destroy()` mid-body: server `res` | `close writableFinished=false` | no `'close'` (row `TIMEOUT`) |
-| `ClientRequest.destroy(err)` before `end()` | `destroyed=true`, `error`, `close` | `destroyed=true`, `error`, no `'close'` (`destroyed` since `t3/http-client-response-shape`) |
-| `pipeline(src, ClientRequest)`, then the response | `finish`, `close` | `finish`, no `'close'` |
+| `pipeline(src, ClientRequest)`, then the response | `finish`, `close` | as Node (since `t3/http-client-response-shape`; the callback's arguments: `runtime-js/stream-pipeline-finished-callback-args`) |
 | `Readable.pipe(res)` | `finish`, `close` | `finish`, no `'close'` |
 | a GET `req` nobody reads, after `res.end()` | `end`, `close` (Node dumps it) | no `'end'`/`'close'`; `finished(req)` never calls back |
-| `req.socket` (`PortRegistrySocket`), client `req.socket`/`res.socket` (`ClientSocket`, an `EventEmitter`) | `finish`/`close`, `finished` → `ERR_STREAM_PREMATURE_CLOSE` | no events; `finished` never calls back |
+| `req.socket` (`PortRegistrySocket`), client `req.socket`/`res.socket` (`ClientSocket`, an `EventEmitter`) | `finish`/`close`, `finished` → `ERR_STREAM_PREMATURE_CLOSE` | server: no events, `finished` never calls back; client: `'close'`/`'free'` as Node (client teardown matrix, PR #726), `finished` calls back with `null` (Node `ERR_STREAM_PREMATURE_CLOSE`) |
 | `addAbortSignal` + abort on `res` | `destroyed=true`, `close`, client `ECONNRESET` | uncaught `TypeError: stream.destroy is not a function`; client `200` |
 | `addAbortSignal` + abort on `req.socket` | `destroyed=true`, `ABORT_ERR`, `close` | uncaught `NotImplementedError` `http.IncomingMessage.socket.destroy` |
-| `addAbortSignal` + abort on `ClientRequest` | `ABORT_ERR`, `close`; server `req close` | `ABORT_ERR`, no `'close'`; server sees nothing |
+| `addAbortSignal` + abort on `ClientRequest` | `ABORT_ERR`, `close`; server `req close` | client as Node (since `t3/http-client-response-shape`); server sees nothing |
+| server `res.destroy()` / `res.destroy(err)` (2026-12-09, PR #726 review) | socket destroyed, `'close'` | `ServerResponse` has no `destroy` (`TypeError`) |
 | upgrade: handshake + one frame through `Readable.pipe(socket)` | client gets the bytes, `'end'` | client gets no bytes, no `'end'` |
 | upgrade: client `socket.destroy(err)` after the handshake | client `error`, `close`; server `'end'` | client the same; server gets no `'end'` |
 | class chain | `instanceof Stream`, `isWritable` true | `EventEmitter`: `instanceof Stream` false, `isWritable` null |

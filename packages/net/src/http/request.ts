@@ -9,7 +9,7 @@
  * pushed individually so chunked uploads work end-to-end.
  */
 
-import { Buffer, EventEmitter, NotImplementedError, Readable } from '@riftydev/io';
+import { Buffer, EventEmitter, NotImplementedError, Readable, deferTick } from '@riftydev/io';
 import type { ClientSocket } from './client-socket.ts';
 
 /**
@@ -136,8 +136,8 @@ interface BodyHooks {
   readonly complete: () => void;
   /** Each chunk the transport delivered (the client's idle-timeout activity). */
   readonly chunk?: () => void;
-  /** The error `target` is destroyed with when the body fails mid-stream. */
-  readonly failure?: (err: unknown) => Error;
+  /** The error `target` is destroyed with when the body fails mid-stream; `null`: not destroyed here. */
+  readonly failure?: (err: unknown) => Error | null;
 }
 
 async function pipeBodyStream(
@@ -197,7 +197,10 @@ async function pipeBodyStream(
     onComplete();
     target.push(null);
   } catch (err) {
-    if (!target.destroyed) target.destroy(hooks.failure ? hooks.failure(err) : (err as Error));
+    if (!target.destroyed) {
+      const failure = hooks.failure ? hooks.failure(err) : (err as Error);
+      if (failure !== null) target.destroy(failure);
+    }
   } finally {
     reader.releaseLock();
   }
@@ -248,6 +251,8 @@ export class IncomingMessage extends Readable {
   method: string;
   url: string;
   complete = false;
+  /** Node: the connection was lost before the body completed. */
+  aborted = false;
   // Installed lazily (writable data property) by defineLazyHeaders — no field
   // initializer, which would clobber the accessor at construction.
   declare headers: IncomingHeaders;
@@ -285,6 +290,12 @@ export class IncomingMessage extends Readable {
       complete: () => {
         this.complete = true;
       },
+      // The client's connection is gone (`_http_server.js` `abortIncoming`): the
+      // error is Node's `'aborted'` and reaches only a listener.
+      failure: () => {
+        destroyIncoming(this, responseAbortedError(), null);
+        return null;
+      },
     });
   }
 }
@@ -297,15 +308,50 @@ export interface ClientResponseLink {
   readonly headers?: Headers;
   /** A body chunk arrived (idle-timeout activity). */
   activity(): void;
-  /** The body is complete, before `'end'`: the request releases its socket here. */
-  complete(res: IncomingMessageFromFetch): void;
-  /** The response was destroyed before its body completed (`err`: the guest's). */
-  aborted(err?: Error): void;
+  /** The body is complete, before its end is pushed. */
+  complete(): void;
+  /** The body broke off before its end: the connection ended (`socketOnEnd`). */
+  broken(): void;
 }
 
-/** Node's error on a response whose connection ended before the body did. */
+/** Node's error on a message whose connection ended before the body did. */
 export function responseAbortedError(): Error {
   return Object.assign(new Error('aborted'), { code: 'ECONNRESET' });
+}
+
+/**
+ * Node `IncomingMessage` `destroy` (`_http_incoming.js:241` `_destroy`, `:471`
+ * `onError`): destroyed before its body completed it is `aborted`
+ * (`'aborted'` at once); a live socket under it is destroyed and awaited; the
+ * error then reaches only a listener present at that tick; `'close'` follows.
+ */
+function destroyIncoming(
+  msg: Readable & { aborted: boolean; complete: boolean },
+  err: Error | undefined,
+  socket: ClientSocket | null,
+): void {
+  const state = msg._readableState;
+  state.destroyed = true;
+  state.disturbed = true;
+  if (err) state.errored = err;
+  if (!msg.readableEnded || !msg.complete) {
+    msg.aborted = true;
+    msg.emit('aborted');
+  }
+  const onError = (error: Error | null | undefined): void => {
+    const emitted = msg.listenerCount('error') === 0 ? undefined : (error ?? undefined);
+    // Readable `emitErrorCloseNT`.
+    deferTick(() => {
+      if (emitted) msg.emit('error', emitted);
+      msg.emit('close');
+    });
+  };
+  if (socket && !socket.destroyed && msg.aborted) {
+    socket.destroy(err);
+    socket.finished((e) => deferTick(() => onError(e ?? err)));
+  } else {
+    deferTick(() => onError(err));
+  }
 }
 
 /**
@@ -332,6 +378,8 @@ export class IncomingMessageFromFetch extends Readable {
   req: object | null;
   /** Trailers are not exposed by fetch: none arrive, as for a response that sends none. */
   rawTrailers: string[] = [];
+  /** Node: nobody can read the body; it is discarded. */
+  _dumped = false;
   readonly #link: ClientResponseLink | undefined;
   #trailers: Record<string, string> | undefined;
   /** `pipeBodyStream` pushes independently of pull demand. */
@@ -347,13 +395,16 @@ export class IncomingMessageFromFetch extends Readable {
     void pipeBodyStream(response.body, this, {
       complete: () => {
         this.complete = true;
-        link?.complete(this);
+        link?.complete();
       },
       chunk: link ? () => link.activity() : undefined,
-      failure: () => {
-        this.#transportError = responseAbortedError();
-        return this.#transportError;
-      },
+      // The connection's end tears the response down (`socketOnEnd`); unlinked, it is ours.
+      failure: link
+        ? () => {
+            link.broken();
+            return null;
+          }
+        : () => responseAbortedError(),
     });
   }
 
@@ -398,32 +449,26 @@ export class IncomingMessageFromFetch extends Readable {
     return this;
   }
 
-  /** Node: destroyed before the body completed → `aborted`, `'aborted'`; the request's transport is aborted. */
+  /** `_http_incoming.js:461` */
+  _dump(): void {
+    if (this._dumped) return;
+    this._dumped = true;
+    this.removeAllListeners('data');
+    this.resume();
+  }
+
   override destroy(err?: Error): this {
     if (this.destroyed) return this;
-    const aborted = !this.readableEnded || !this.complete;
-    if (err) this.#destroyError = err;
-    // Only the guest's own error reaches the request (its `'error'` before this
-    // response's `'close'`, as Node); the connection's loss does not.
-    if (aborted) this.#link?.aborted(err === this.#transportError ? undefined : err);
-    // Node: destroyed before `'aborted'` is heard.
-    super.destroy(err);
-    if (aborted) {
-      this.aborted = true;
-      this.emit('aborted');
-    }
+    const socket = this.#link && this.socket === this.#link.socket ? this.#link.socket : null;
+    destroyIncoming(this, err, socket);
     return this;
   }
 
-  #destroyError: Error | undefined;
-  /** The error the body stream's failure made (the connection broke mid-body). */
-  #transportError: Error | undefined;
-
-  /** Node `IncomingMessage` `onError`: the destroy error reaches only a listener there at emit time. */
+  /** Readable `autoDestroy`: destroyed once `'end'` was emitted. */
   override emit(event: string | symbol, ...args: unknown[]): boolean {
-    if (event === 'error' && args[0] === this.#destroyError && this.listenerCount('error') === 0)
-      return false;
-    return super.emit(event, ...args);
+    const result = super.emit(event, ...args);
+    if (event === 'end') this.destroy();
+    return result;
   }
 }
 
