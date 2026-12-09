@@ -4,7 +4,8 @@ import type { NodeFileProgram } from './node-file-programs.ts';
 // `vite build` exit), then wakes the Worker, which tries to write a file, print and post. Node: the
 // Worker does none of it, and the creator sees no Worker `'exit'` and no settled `terminate()`
 // before it is gone. rifty leaves such a Worker to its realm's end (ADR-0548 Correction
-// 2026-12-09): these rows show it acts on nothing meanwhile. `called-off`: the listener throws, so
+// 2026-12-09): these rows show it acts on nothing through rifty's channels meanwhile (its
+// `SharedArrayBuffer` writes and browser APIs are not cut: compat process.md). `called-off`: the listener throws, so
 // `exit()` throws to its caller and the process lives on (Node), and the Worker still ends.
 const LATE = `const { parentPort, workerData } = require('node:worker_threads');
 const flag = new Int32Array(workerData);

@@ -80,6 +80,8 @@ ended ~60–110 ms later. Vite 8.4.1, local: 15 of 52 builds kept the `vite` rea
   (`awaitTermination`) sets it when its end begins (`exit()`, natural, fatal) and clears it when the
   end is called off (a throwing `'exit'` listener makes `exit()` throw, Node; a canceled fatal
   report). While set, `endWorker` releases; clearing it terminates what it released.
+- Cost: a released Worker's JS runs until the realm ends; rifty's channels are cut, its
+  `SharedArrayBuffer` writes and browser APIs are not (Node stops it at `terminate()`).
 - Inputs of `endWorker`: this ADR's latch (an ancestor kill, one-way) and the mark (the realm's own
   process, reversible). One chokepoint; no other caller decides release.
 - Not covered (residual, `backlog/kernel/nested-worker-notice-drop-residuals`): a Worker ended, or one
