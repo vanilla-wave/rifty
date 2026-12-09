@@ -2,3 +2,4 @@
 - A file written from a string never keeps a slab view: the store copies a `Buffer.from` string, so writing every pooled byte through `.buffer` leaves files intact.
 - A `markAsUntransferable` buffer (the pool slab included) in a `MessagePort`/`Worker`/`structuredClone`/realm `postMessage` transfer list is refused with Node's `DataCloneError` (only `worker_threads` refused before).
 - One-shot async `zlib` results are Node's `zlibBufferOnEnd`: a small `deflate`/`gzip` result is a pool slice (`Buffer.concat` of the header chunk and the rest), a one-chunk result a view of a `chunkSize` store (16 KiB; `chunkSize` honoured for this). Parity `zlib/pool-spend`.
+- Async `zlib` one-shot calls validate `chunkSize` as Node (`ERR_OUT_OF_RANGE` under 64 or infinite, `ERR_INVALID_ARG_TYPE` for a non-number; it was silently ignored) and a missing callback throws Node's `ERR_INVALID_ARG_TYPE` after the engine's store is taken. Parity `zlib/pool-spend`.

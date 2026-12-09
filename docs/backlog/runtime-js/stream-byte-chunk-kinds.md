@@ -47,3 +47,9 @@ Refinement must pin Node's copy-versus-shared-backing behavior for each view.
 
 Isolate, unit 8c-i (2026-12-01): this repro equals live Node (`isolate-host/tests/stream-core.test.ts`, row of this
 name in `fixtures/stream-core/absorbed-drafts.cjs`). The other hosts: 8c-b.
+2026-12-09 (PR #736 review r2, in-process parity runner = `io/src/streams/readable.ts`, Node v24.16.0): string
+chunks ignore the `push` encoding argument and the `defaultEncoding` option (always utf8) — wrong bytes:
+`push('ff00', 'hex')` → Node `ff 00`, rifty `66 66 30 30`; `{ defaultEncoding: 'base64' }` + `push('AAEC')` →
+Node `00 01 02`, rifty `41 41 45 43`. Node (`readableAddChunkPushByteMode`): `encoding ||= defaultEncoding`;
+a string whose encoding `!==` `state.encoding` (raw `options.encoding`, or `setEncoding`'s normalized one) is
+`Buffer.from(chunk, encoding)` — a pool slice when small — else kept as a string.

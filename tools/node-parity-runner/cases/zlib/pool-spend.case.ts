@@ -16,7 +16,25 @@ const c: ParityCase = {
     const deflated = Buffer.from('789ccb48cdc9c90700062c0215', 'hex');
     const big = Buffer.alloc(20000, 97);
     let last = Buffer.allocUnsafe(1).byteOffset;
+    // Node checks \`chunkSize\` before taking the engine's store, the callback after.
+    const throwing = [
+      ['chunkSize 10', () => zlib.deflate(Buffer.from('a'), { chunkSize: 10 }, () => {})],
+      ['chunkSize string', () => zlib.deflate(Buffer.from('a'), { chunkSize: '64' }, () => {})],
+      ['chunkSize Infinity', () => zlib.inflate(deflated, { chunkSize: Infinity }, () => {})],
+      ['no callback, chunkSize 64', () => zlib.deflate(Buffer.from('a'), { chunkSize: 64 })],
+    ];
+    for (const [name, call] of throwing) {
+      try {
+        call();
+        console.log(name, 'did not throw');
+      } catch (error) {
+        const at = Buffer.allocUnsafe(1).byteOffset;
+        console.log(name, error.name, error.code, error.message, 'spends', at - last - 8);
+        last = at;
+      }
+    }
     const steps = [
+      ['inflate chunkSize NaN', (cb) => zlib.inflate(deflated, { chunkSize: NaN }, cb)],
       ['deflate', (cb) => zlib.deflate(Buffer.from('hello'), cb)],
       ['gzip string', (cb) => zlib.gzip('abc', cb)],
       ['deflateRaw', (cb) => zlib.deflateRaw(Buffer.from('abc'), cb)],

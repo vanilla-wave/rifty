@@ -31,6 +31,7 @@ import {
   unpooledConcat,
   unpooledCopy,
 } from '@riftydev/io';
+import { invalidArgTypeMessage, invalidCallback, outOfRange } from '../internal/node-received.ts';
 import { Buffer } from './buffer.ts';
 import { runNodeCallback } from './process-lifecycle-events.ts';
 import { ZLIB_CODES, ZLIB_CONSTANTS } from './zlib-constants.ts';
@@ -151,13 +152,11 @@ function toError(error: unknown): Error {
 }
 
 function parseArgs(
-  feature: string,
   optionsOrCallback: ZlibOptions | ZlibCallback,
   callback: ZlibCallback | undefined,
-): { options: ZlibOptions | undefined; cb: ZlibCallback } {
+): { options: ZlibOptions | undefined; cb: unknown } {
   const cb = typeof optionsOrCallback === 'function' ? optionsOrCallback : callback;
   const options = typeof optionsOrCallback === 'function' ? undefined : optionsOrCallback;
-  if (typeof cb !== 'function') throw new TypeError(`${feature}: callback is not a function`);
   return { options, cb };
 }
 
@@ -208,10 +207,18 @@ async function runStream(
   return { chunks, total };
 }
 
-/** Node's `Z_DEFAULT_CHUNK`; an option below `Z_MIN_CHUNK` or not a finite number keeps it (accepted no-op). */
+/** Node's engine `chunkSize` (`validateFiniteNumber`, then `>= Z_MIN_CHUNK`); absent or NaN → `Z_DEFAULT_CHUNK`. */
 function chunkSizeOf(options: ZlibOptions | undefined): number {
-  const size = options?.chunkSize;
-  return typeof size === 'number' && Number.isFinite(size) && size >= 64 ? size : 16 * 1024;
+  const size: unknown = options?.chunkSize;
+  if (size === undefined || Number.isNaN(size)) return 16 * 1024;
+  if (typeof size !== 'number') {
+    throw Object.assign(new TypeError(invalidArgTypeMessage('options.chunkSize', 'number', size)), {
+      code: 'ERR_INVALID_ARG_TYPE',
+    });
+  }
+  if (!Number.isFinite(size)) throw outOfRange('options.chunkSize', 'a finite number', size);
+  if (size < 64) throw outOfRange('options.chunkSize', '>= 64', size);
+  return size;
 }
 
 /**
@@ -245,11 +252,12 @@ function makeAsync(
   mode: 'compress' | 'decompress',
 ): AsyncZlibFn {
   return (data, optionsOrCallback, callback) => {
-    const { options, cb } = parseArgs(feature, optionsOrCallback, callback);
+    const { options, cb } = parseArgs(optionsOrCallback, callback);
     assertSupportedOptions(feature, options);
     const chunkSize = chunkSizeOf(options);
-    // Node's engine takes its first output store at the call.
+    // Node builds the engine (its first output store) before it checks the callback.
     const store = Buffer.allocUnsafe(chunkSize);
+    if (typeof cb !== 'function') throw invalidCallback(cb);
     if (typeof CompressionStream !== 'function' || typeof DecompressionStream !== 'function') {
       throw new NotImplementedError(
         feature,
