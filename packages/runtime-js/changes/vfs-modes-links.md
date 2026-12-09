@@ -29,3 +29,4 @@
 - Native `cpSync` (a directory, no `filter`) gives a copied link Node's target: `weakly_canonical` of the link's target (links in its existing part resolved, an absolute one too; was the lexical join).
 - The host's recovery image follows a link target's `..` as the realm walks it: after a link inside the target, not lexically (`t -> lx/../f` with `lx -> x/sub` writes `x/f`; the image had `f`).
 - `fs.watch` reports a chmod as `change` (a watched file, a directory's entry; was: nothing), and a directory's watch takes its entries as they are: a write to a link's target outside it is no event there (was: `change` for the link).
+- `restoreToolchainState` (and every activation state the host takes) refuses a link that would erase or retarget the image's own entries: a second link at one path, a link at or above a file, directory or another link, a mode at or under a link (was: the restore's `rm -rf` erased them, the last duplicate won).

@@ -1,4 +1,4 @@
-import { normalizePath } from '@riftydev/vfs';
+import { dirname, normalizePath } from '@riftydev/vfs';
 import type {
   ToolchainActivationState,
   ToolchainApplySnapshotRequest,
@@ -275,17 +275,47 @@ export function validateActivationState(input: unknown, label: string): Toolchai
     }
     return Object.freeze({ path, data: new Uint8Array(file.data) });
   });
+  const directories =
+    record.directories === undefined ? undefined : validateDirectories(record.directories, label);
+  const links = record.links === undefined ? undefined : validateLinks(record.links, label);
+  const modes = record.modes === undefined ? undefined : validateModes(record.modes, label);
+  if (links !== undefined) {
+    const named = [...files.map((file) => file.path), ...(directories ?? [])];
+    refuseLinkOverlap(links, [...named, ...Object.keys(modes ?? {})], label);
+  }
   return Object.freeze({
     cwd,
     bindings: Object.freeze(bindings),
     vfsBackend: record.vfsBackend,
-    ...(record.directories === undefined
-      ? {}
-      : { directories: validateDirectories(record.directories, label) }),
-    ...(record.links === undefined ? {} : { links: validateLinks(record.links, label) }),
-    ...(record.modes === undefined ? {} : { modes: validateModes(record.modes, label) }),
+    ...(directories === undefined ? {} : { directories }),
+    ...(links === undefined ? {} : { links }),
+    ...(modes === undefined ? {} : { modes }),
     files: Object.freeze([...files].sort((left, right) => left.path.localeCompare(right.path))),
   });
+}
+
+/**
+ * A restore makes each link over whatever is at its path (`rm -rf`, then `symlink`): one link per
+ * path, none at or above another entry of the image (it would erase it) or a mode (it would go to the target).
+ */
+function refuseLinkOverlap(
+  links: readonly ToolchainRecoveryLink[],
+  entries: readonly string[],
+  label: string,
+): void {
+  const paths = new Set<string>();
+  for (const link of links) {
+    if (paths.has(link.path)) throw new TypeError(`${label} has duplicate link ${link.path}`);
+    paths.add(link.path);
+  }
+  const linkAtOrAbove = (path: string): string | undefined => {
+    for (let at = path; at !== '/'; at = dirname(at)) if (paths.has(at)) return at;
+    return undefined;
+  };
+  for (const path of [...entries, ...links.map((link) => dirname(link.path))]) {
+    const link = linkAtOrAbove(path);
+    if (link !== undefined) throw new TypeError(`${label} has ${path} at or under link ${link}`);
+  }
 }
 
 function validateLinks(value: unknown, label: string): readonly ToolchainRecoveryLink[] {
