@@ -60,6 +60,10 @@ import {
 } from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-corpus-files.ts';
 import { CORPUS as IMPORT_BINDING_CORPUS } from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-corpus.ts';
 import thenExportCase from '../../../tools/node-parity-runner/cases/modules/esm-then-export.case.ts';
+import {
+  TLA_DECLARATION_END_ENTRY,
+  TLA_DECLARATION_END_FILES,
+} from '../../../tools/node-parity-runner/cases/modules/esm-tla-declaration-end-programs.ts';
 import functionIdentityCjsCase from '../../../tools/node-parity-runner/cases/modules/function-identity-across-modules-cjs.case.ts';
 import functionIdentityEsmCase from '../../../tools/node-parity-runner/cases/modules/function-identity-across-modules-esm.case.ts';
 import functionImportBaseCase from '../../../tools/node-parity-runner/cases/modules/function-import-base-across-modules.case.ts';
@@ -333,6 +337,12 @@ console.log(JSON.stringify({
     files: { 'main.cjs': importBindingSample.cjsEntry, ...importBindingSample.files },
     argv: ['main.cjs'],
     nodeDeclared: importBindingSample.nodeAsMain,
+  },
+  // A top-level await ending where an export declaration ends (generated forms): marked hosts.
+  {
+    name: 'esm-tla-declaration-end',
+    files: { 'main.mjs': TLA_DECLARATION_END_ENTRY, ...TLA_DECLARATION_END_FILES },
+    argv: ['main.mjs'],
   },
   // An exported `then`: never called by a static import, once by `import()` (namespace-box.ts).
   {
