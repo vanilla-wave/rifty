@@ -79,7 +79,17 @@ Hand-maintained (the `pnpm compat:generate` data-driven sink isn't wired yet —
 
 ## Known limitations (M2)
 
-- Identifier rewriter for live bindings is AST-based (acorn + scope-tracking walker — ADR 0009). Same-name local shadowing of imported bindings is handled correctly.
+- Identifier rewriter for live bindings is AST-based (acorn + scope-tracking walker — ADR 0009).
+  Same-name local shadowing of an imported binding follows JavaScript for parameters,
+  `let`/`const`/class/function declarations, `catch` parameters, labels, a `switch`-case `var` and
+  a function-level `var`; not for a `var` declared inside a nested block (an `if` branch, loop body
+  or head, `for (var … in|of)`, a `try`/`catch`/`finally` block, `var` destructuring in a block) of
+  a function, arrow, method, class field or static block, nor for a default parameter reading a
+  later one: there the import is read (silent), and a write goes to the import — ignored for a named
+  import, `ReferenceError` for a namespace import (2026-12-09: 47 forms, 23 silent, 1 loud;
+  @react-pdf/renderer 4.9.2 stops at load; `backlog/runtime-js/esm-import-binding-scope`). A write
+  to an import binding does not throw (Node: `TypeError`; 16 forms, 12 silent;
+  `backlog/runtime-js/esm-import-binding-write-no-throw`).
 - Function-constructor `import()` routing is loader-scoped (ADR-0171 and its
   §Corrections 2026-12-07): every CJS/ESM module of a realm sees one `Function` value
   (`===`, `instanceof`, Map keys across modules as in Node; parity

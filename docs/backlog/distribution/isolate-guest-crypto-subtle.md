@@ -22,6 +22,15 @@ the browser bundle) stops at `require` (`exceljs.min.js:22`, its bundled crypto-
 low for that route (Node users take exceljs's main entry, `= Node`); not measured: libraries that
 use WebCrypto for real (JWT/JOSE, hashing via `subtle.digest`).
 
+Measured consumer 2026-12-09 (document-generator probe): jose 6.3.1 (261.5 M weekly, WebCrypto
+only) — an HS256 JWT first stops in the constructor `new SignJWT(claims)` at `structuredClone`
+(`distribution/isolate-guest-structured-clone`); with it supplied by the program (diagnostic route
+`past-jose`) `.sign(secret)` stops at `crypto.subtle` in `lib/key.js:145` (`rawKey`, importing the
+HMAC key). Measured: sign; verify not reached (by source it imports keys the same way). No other package of that probe that runs to its end
+(itself or past its first stop) reaches it — nanoid 6, uuid 14, @noble/hashes 2 included
+(`crypto.getRandomValues`/plain JS, `= Node`); @react-pdf/renderer's path past its stop is not
+measured.
+
 Compat: `isolate-host.md` row "`structuredClone`, web streams, … `crypto.subtle`" ❌, its successor
 named as ROADMAP M14 direction E — a direction, not fitted, whose list does not name it. Not owned: goal `isolate-guest-web-api`
 puts it out of scope (`map.md` §Out of scope) with no owner;
