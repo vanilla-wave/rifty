@@ -38,37 +38,37 @@ process.chdir(ROOT);console.log('w/b',JSON.stringify(fs.readdirSync('w/b')));`,
 describe('declared: a removed or renamed cwd is walked from by Linux, not by rifty', () => {
   it('rm -rf .. from inside, then the cwd', async () => {
     expect(await runInNode(removedCwd)).toBe(
-      [
+      `${[
         'rm -rf .. ENOTEMPTY|rm|..',
         'cwd ENOENT|uv_cwd|undefined',
         'stat . true',
         'mkdir ../n ok',
         'w ["n"]',
-      ].join('\n') + '\n',
+      ].join('\n')}\n`,
     );
     expect(await runInRifty(removedCwd)).toBe(
-      [
+      `${[
         'rm -rf .. ok',
         'cwd "R/w/a"',
         'stat . ENOENT|stat|.',
         'mkdir ../n ENOENT|mkdir|../n',
         'w []',
-      ].join('\n') + '\n',
+      ].join('\n')}\n`,
     );
   }, 30_000);
 
   it('the cwd renamed', async () => {
     expect(await runInNode(renamedCwd)).toBe(
-      ['mv ok', 'cwd "R/w/b"', 'write x ok', 'readdir . ["x"]', 'w/b ["x"]'].join('\n') + '\n',
+      `${['mv ok', 'cwd "R/w/b"', 'write x ok', 'readdir . ["x"]', 'w/b ["x"]'].join('\n')}\n`,
     );
     expect(await runInRifty(renamedCwd)).toBe(
-      [
+      `${[
         'mv ok',
         'cwd "R/w/a"',
         'write x ENOENT|open|x',
         'readdir . ENOENT|scandir|.',
         'w/b []',
-      ].join('\n') + '\n',
+      ].join('\n')}\n`,
     );
   }, 30_000);
 });

@@ -44,6 +44,7 @@ import { doConfig } from './_git-config.ts';
 import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-errors.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
 import { doSwitch } from './_git-switch.ts';
+import { entryAt, sameEntry } from './_git-tree-entry.ts';
 import { hasGlobMeta } from './_glob.ts';
 import { commandFileSystem, present } from './_shared.ts';
 import { gitFs, syncVfs } from './_sync-vfs.ts';
@@ -1453,12 +1454,6 @@ function parseRevert(args: string[]): RevertPlan {
   return { rev: operands[0] as string };
 }
 
-function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.byteLength !== b.byteLength) return false;
-  for (let i = 0; i < a.byteLength; i++) if (a[i] !== b[i]) return false;
-  return true;
-}
-
 async function writeRepoFile(
   vfs: Vfs,
   root: string,
@@ -1473,36 +1468,6 @@ async function writeRepoFile(
 async function removeRepoFile(vfs: Vfs, root: string, filepath: string): Promise<void> {
   await vfs.rm(normalizePath(joinPath(root, filepath)), { force: true });
 }
-
-/** `filepath` in the tree `treeOid` as git holds it — bytes and mode (a link: its target) — or null. */
-async function entryAt(
-  g: Git,
-  treeOid: string,
-  filepath: string,
-): Promise<{ bytes: Uint8Array; mode: string } | null> {
-  const names = filepath.split('/');
-  let oid = treeOid;
-  for (let i = 0; i < names.length; i++) {
-    const tree = await g.show(oid);
-    if (tree.type !== 'tree') return null;
-    const entry = tree.entries.find((e) => e.path === names[i]);
-    if (entry === undefined) return null;
-    if (i < names.length - 1) {
-      oid = entry.oid;
-      continue;
-    }
-    const blob = await g.show(entry.oid);
-    if (blob.type !== 'blob') throw new NotImplementedError('git.revert.non-blob');
-    return { bytes: blob.content, mode: entry.mode };
-  }
-  return null;
-}
-
-const sameEntry = (
-  a: { bytes: Uint8Array; mode: string } | null,
-  b: { bytes: Uint8Array; mode: string } | null,
-): boolean =>
-  a === null || b === null ? a === b : a.mode === b.mode && bytesEqual(a.bytes, b.bytes);
 
 async function assertCleanForRevert(g: Git): Promise<void> {
   const dirty = (await strictStatus(g)).filter((e) => e.status !== '111');
