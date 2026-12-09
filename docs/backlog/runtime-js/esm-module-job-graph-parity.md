@@ -91,6 +91,10 @@ Residuals:
    operations up to there), and in 8 groups aborts in V8
    (`Module::Evaluate` check, `import(b)` after a TLA-throw cycle failed;
    excluded).
+8. Open, no repro: a job a rolled-back graph hands to another observing
+   graph (`rollbackAsyncGraph`) gets no `ownerLinked` from its new owner, so
+   an `import()` of it would not wait for that owner's link. No matrix cell
+   reds it (PR esm-tla-cycle-and-exit review, 2026-12-09).
 
 Namespace reflection over TDZ bindings (`Object.keys(ns)`) is owned by
 `runtime-js/cjs-esm-static-named-exports`. Compat `modules.md` "ESM cycles"
@@ -98,9 +102,11 @@ row is ⚠️ for the TDZ naming in residual 2. Delivered: a cycle root's error
 shared by every member (`[[CycleRoot]]`, parity `modules/esm-cycle-root-async`);
 a graph's error chosen by Node's link order whatever order preparations
 finish in, an unresolvable import counted at its place in its module's
-imports, an evaluation error failing waiting importers at once (ESM graph
-matrix; parity `modules/esm-preparation-errors`,
-`modules/esm-evaluation-rejection-order`).
+imports, an evaluation error failing waiting importers at once, importers
+before the module's own `import()`s (ESM graph matrix; parity
+`modules/esm-preparation-errors`, `modules/esm-evaluation-rejection-order`);
+a re-`import()` of a refused `require()`'s module waits for the evaluation
+its own first `import()` started (matrix `diamond+require-*+slow-*`).
 
 ## Question
 
