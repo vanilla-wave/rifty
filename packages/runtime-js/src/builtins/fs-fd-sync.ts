@@ -10,7 +10,14 @@ import type { Encoding } from './buffer.ts';
 import { validatedInteger } from './fs-arguments.ts';
 import { fsError, withSyscall } from './fs-errors.ts';
 import { type FdRecord, fdTable, getFd, onFdFile, validatedFd } from './fs-fd.ts';
-import { type PathLike, pathToString, resolvePath, slashed, slashedCreate } from './fs-path.ts';
+import {
+  type PathLike,
+  pathToString,
+  refusingLinkBodyCreate,
+  resolvePath,
+  slashed,
+  slashedCreate,
+} from './fs-path.ts';
 import {
   type FdReadOptions,
   type ReadPosition,
@@ -249,7 +256,12 @@ export function openPreflight(
   // With O_DIRECTORY the lookup's own demand for a directory refuses the link first.
   if (parsed.noFollow && !dirNamed && withSyscall('open', p, () => lstatOrNull(np))?.isSymbolicLink)
     throw fsError(parsed.directory ? 'ENOTDIR' : 'ELOOP', ps, 'open');
-  const stat = withSyscall('open', p, () => statStrictOrNull(np));
+  // A create follows a final link: a body naming a directory refuses it (asked on a refusal only).
+  const opening = <T>(call: () => T): T =>
+    withSyscall('open', p, () =>
+      parsed.create && !parsed.exclusive ? refusingLinkBodyCreate(np, call) : call(),
+    );
+  const stat = opening(() => statStrictOrNull(np));
   if (stat) {
     if ((parsed.directory || dirNamed) && !stat.isDirectory) throw fsError('ENOTDIR', ps, 'open');
     if (stat.isDirectory && (parsed.writable || parsed.truncate)) {
@@ -260,7 +272,7 @@ export function openPreflight(
     }
   } else {
     if (!parsed.create || parsed.directory) throw fsError('ENOENT', ps, 'open');
-    withSyscall('open', p, () => syncMirror().writeFileSync(np, new Uint8Array(), mode));
+    opening(() => syncMirror().writeFileSync(np, new Uint8Array(), mode));
   }
   return { existed: stat !== null };
 }

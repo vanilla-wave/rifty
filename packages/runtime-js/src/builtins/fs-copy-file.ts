@@ -7,7 +7,13 @@
 import { VfsError, dirname } from '@riftydev/vfs';
 import { fsError, withSyscall } from './fs-errors.ts';
 import { lstatOrNull } from './fs-fd-sync.ts';
-import { followedPath, resolvePath, slashed, slashedCreate } from './fs-path.ts';
+import {
+  followedPath,
+  refusingLinkBodyCreate,
+  resolvePath,
+  slashed,
+  slashedCreate,
+} from './fs-path.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 
 const EXCL = 1;
@@ -31,7 +37,7 @@ export function copyFileSync(src: string, dst: string, mode = 0): void {
     throw fsError('EEXIST', src, 'copyfile', dst);
   if ((mode & FICLONE_FORCE) === 0) {
     // ADR-0090: native VFS copy (single regular file; dst mtime=now).
-    at(() => store.copyFileSync(srcAbs, dstAbs));
+    at(() => refusingLinkBodyCreate(dstAbs, () => store.copyFileSync(srcAbs, dstAbs)));
     return;
   }
   const cloned = at(() => {

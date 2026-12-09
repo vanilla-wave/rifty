@@ -166,9 +166,13 @@ export class LinkResolvingFsSync implements FsSync {
    */
   #through(path: string, link: string, walk: Walk): string {
     const rest = normalizeAbsolute(path).slice(link.length);
-    const { path: base, realm } = this.#targetIn(link, this.store.readlinkSync(link));
+    const target = this.store.readlinkSync(link);
+    const { path: base, realm } = this.#targetIn(link, target);
     let next = rest === '' ? base : `${base}${rest}`;
-    if (dotDotAfterName(next)) next = this.#collapse(next, walk);
+    // A target ending in `/` (or `/.`) names a directory, as a path given so does.
+    if (rest === '' && /(^|\/)\.?\/*$/.test(target) && !next.endsWith('/.'))
+      next = `${next.replace(/\/+$/, '')}/.`;
+    next = this.physical(next, walk);
     if (realm?.hides?.(next)) throw new VfsError('ENOENT', path);
     return next;
   }
@@ -197,7 +201,8 @@ export class LinkResolvingFsSync implements FsSync {
         current = dirnameNormalized(current);
         continue;
       }
-      const last = pending.every((s) => s === '' || s === '.');
+      // A `/` or `.` after the name makes it a directory to go through, not the final name.
+      const last = pending.length === 0;
       const next = join(current, name);
       if (entered?.hides?.(next)) throw new VfsError('ENOENT', path);
       if (last && !follow) return next;
@@ -278,6 +283,8 @@ export class LinkResolvingFsSync implements FsSync {
 
   /** `path` with each `..` after a name taken physically; a path without one is returned as is. */
   physical(path: string, walk: Walk = newWalk()): string {
+    // A final `.`: the directory the walk reached, its name gone through (it must be one).
+    if (path.endsWith('/.')) return this.canonical(path, true, false, walk);
     return path.includes('..') && dotDotAfterName(path) ? this.#collapse(path, walk) : path;
   }
 

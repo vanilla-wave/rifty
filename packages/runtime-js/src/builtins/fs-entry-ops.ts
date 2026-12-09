@@ -249,7 +249,8 @@ function removed(np: string, dirNamed: boolean, recursive: boolean): Code | null
   if (status === 'ENOENT' || status === 'ENOTDIR') return null;
   let code: Code | null;
   if (!recursive) code = removeOne(np, dirNamed);
-  else if (dirNamed || status !== null || climbs(np)) code = removeAll(np, dirNamed);
+  else if (dirNamed || status !== null || climbs(np) || np.endsWith('/.'))
+    code = removeAll(np, dirNamed);
   // A plain path: the store's own walk removes the same entries.
   else code = codeOf(() => syncMirror().rmSync(np, { recursive: true }));
   return code === 'ENOENT' ? null : code;
@@ -291,10 +292,10 @@ function removeOne(path: string, dirNamed: boolean): Code | null {
   });
   if (unlinked !== 'EISDIR') return unlinked;
   return codeOf(() => {
-    // `rmdir(2)` of a final `..`: `ENOTEMPTY` once its walk holds.
-    if (path.endsWith('/..')) {
+    // `rmdir(2)` of a final `..`: `ENOTEMPTY`, of a final `.`: `EINVAL`, once its walk holds.
+    if (path.endsWith('/..') || path.endsWith('/.')) {
       syncMirror().statSync(path);
-      throw new VfsError('ENOTEMPTY', path);
+      throw new VfsError(path.endsWith('/.') ? 'EINVAL' : 'ENOTEMPTY', path);
     }
     syncMirror().rmSync(path, {});
   });
@@ -339,6 +340,11 @@ export function rmdirSync(p: string, opts?: { recursive?: boolean }): void {
     // backend happily unlinks files, which would silently DELETE them here.
     const st = lstatOrNull(np);
     if (st && !st.isDirectory) throw new VfsError('ENOTDIR', np);
+    // `rmdir(2)` of a final `.`: `EINVAL` once its walk holds.
+    if (np.endsWith('/.')) {
+      syncMirror().statSync(np);
+      throw new VfsError('EINVAL', np);
+    }
     syncMirror().rmSync(np, { recursive: opts?.recursive });
   });
 }

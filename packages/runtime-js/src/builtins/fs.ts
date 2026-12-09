@@ -68,7 +68,14 @@ import {
   symlinkSync,
 } from './fs-links.ts';
 import * as members from './fs-members.ts';
-import { type PathLike, followedPath, pathToString, resolvePath, slashed } from './fs-path.ts';
+import {
+  type PathLike,
+  followedPath,
+  pathToString,
+  refusingLinkBodyCreate,
+  resolvePath,
+  slashed,
+} from './fs-path.ts';
 import {
   type FdReadOptions,
   type ReadPosition,
@@ -289,7 +296,9 @@ function writeFileImpl(
     !parsed.directory &&
     !slashed(p)
   ) {
-    withSyscall('open', p, () => syncMirror().writeFileSync(np, own ?? copy(), mode));
+    withSyscall('open', p, () =>
+      refusingLinkBodyCreate(np, () => syncMirror().writeFileSync(np, own ?? copy(), mode)),
+    );
     return;
   }
   const { existed } = openPreflight(p, parsed, mode);

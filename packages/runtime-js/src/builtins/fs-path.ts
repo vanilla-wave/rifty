@@ -43,7 +43,8 @@ function pathText(p: PathLike): string {
  */
 export function slashed(p: PathLike): boolean {
   const str = pathToString(p);
-  return str.endsWith('/') && /[^/]/.test(str);
+  // After a final `.`/`..` a slash changes nothing: that name is a directory already.
+  return str.endsWith('/') && /[^/]/.test(str) && !/(^|\/)\.\.?\/+$/.test(str);
 }
 
 /** A slashed path's final name followed: a directory's stat, else `ENOTDIR` (the walk's own errors as they are). */
@@ -71,14 +72,57 @@ export function slashedCreate(np: string): never {
 }
 
 /**
+ * `open(O_CREAT)` without `O_EXCL` follows a final link; when the body of the last one names a
+ * directory (`file/`, `x/.`) Linux refuses the create ({@link slashedCreate} at that body). Asked
+ * only once the store refused the open (`ENOTDIR`/`ENOENT` at the body): no call on success.
+ */
+export function refusingLinkBodyCreate<T>(np: string, call: () => T): T {
+  try {
+    return call();
+  } catch (error) {
+    refuseDirNamedBody(np);
+    throw error;
+  }
+}
+
+function refuseDirNamedBody(np: string): void {
+  let at = np;
+  for (let hops = 0; hops < LINK_HOPS; hops++) {
+    let st: FsStat;
+    try {
+      st = syncMirror().lstatSync(at);
+    } catch {
+      return; // the open's own error stands
+    }
+    if (!st.isSymbolicLink) return;
+    const body = syncMirror().readlinkSync(at);
+    const up = at.slice(0, Math.max(at.lastIndexOf('/'), 1));
+    const next = resolvePath(
+      body.startsWith('/') ? body : `${syncMirror().realpathSync(up)}/${body}`,
+    );
+    if (body.endsWith('/') || body === '.' || body.endsWith('/.')) slashedCreate(next);
+    at = next;
+  }
+}
+
+const LINK_HOPS = 40;
+
+/**
  * Resolve a user-facing fs path: relative names anchor at the runtime's cwd
  * (process.cwd(), default '/workspace'). `.`, empty parts and a `..` at the root
  * go; a `..` after a name stays — the kernel resolves it after the links before
- * it (the VFS link view does, ADR-0596). The syncMirror always sees absolute paths.
+ * it (the VFS link view does, ADR-0596) — and so does a final `.` (`x/.`: the directory
+ * `x` names, which it must be). The syncMirror always sees absolute paths.
  */
 export function resolvePath(p: PathLike): string {
   const str = pathToString(p);
-  const absolute = isAbsolute(str) ? str : `${getProcessCwd()}/${str}`;
+  const resolved = walkedPath(isAbsolute(str) ? str : `${getProcessCwd()}/${str}`);
+  return resolved !== '/' && DOT_FINAL.test(str) ? `${resolved}/.` : resolved;
+}
+
+const DOT_FINAL = /(^|\/)\.\/*$/;
+
+function walkedPath(absolute: string): string {
   // Fast path: no `..` part — the lexical form is the physical one.
   if (!absolute.includes('..')) return normalizePath(absolute);
   const kept: string[] = [];
