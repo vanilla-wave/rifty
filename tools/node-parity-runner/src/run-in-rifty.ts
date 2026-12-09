@@ -51,6 +51,7 @@ import {
   type PhysicalWorkerProgress,
   isPhysicalWorkerProgress,
 } from './case-bounds.ts';
+import { installCaseNetworkTransport } from './case-network-transport.ts';
 import { kernelWorkerBundle, kernelWorkerEnv } from './kernel-worker-bundle.ts';
 import {
   NODE_CLI_EVAL_CHILD_LOCAL_VFS_AUDIT,
@@ -1830,9 +1831,8 @@ export async function runInRiftyInCurrentRealm(
         )
       : null;
     if (seededProcess) cleanups.defer(() => seededProcess.teardown());
-
-    const restoreTimerGlobals = installCaseTimerGlobals();
-    cleanups.defer(restoreTimerGlobals);
+    cleanups.defer(installCaseTimerGlobals());
+    cleanups.defer(installCaseNetworkTransport());
 
     const captured: string[] = [];
     const writeStdout = (...args: unknown[]) => {
