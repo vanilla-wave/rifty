@@ -549,6 +549,6 @@ Each outcome must still be honest, never a silent truncation. Durability after `
   - `fs-promises-filehandle` (FileHandle: a named gap in 9r/9w's bindings until it lands);
   - `readline-chunk-stateful-decode`;
   - `builtin-function-names`, `guest-builtin-names`;
-  - `fs-mode-arguments-ignored` (the VFS has no modes).
+  - `fs-mode-arguments-ignored` (the VFS has no modes) — delivered by PR #733 (ADR-0596).
 - **Compat fact**: `docs/public/compat/streams.md` «Legacy streams ✅» contradicts `m3` 0/4. It is
   corrected to ⚠️ with this goal's link; the proof is unit 8.

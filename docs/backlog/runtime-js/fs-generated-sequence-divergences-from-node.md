@@ -4,7 +4,7 @@ status: draft
 title: rifty's fs diverges from Node in rename, cpSync and copyFileSync codes and outcomes, with two silent successes
 created: 2026-11-25
 why: A seeded generator of fs call sequences (template probe G) finds rifty's `fs` — no template involved — giving other error codes than `node:fs`, and in two calls succeeding where Node throws: a silent difference a model's program can rely on.
-sources: [docs/backlog/distribution/reference/isolate-host-sandbox-template-probes/gen.mjs, docs/backlog/distribution/reference/isolate-host-sandbox-template-probes/gen.out.txt, docs/backlog/runtime-js/fs-cp-type-mismatch-error-codes.md]
+sources: [docs/backlog/distribution/reference/isolate-host-sandbox-template-probes/gen.mjs, docs/backlog/distribution/reference/isolate-host-sandbox-template-probes/gen.out.txt]
 code: [packages/runtime-js/src/builtins/fs.ts, packages/vfs/src/memory-backend.ts]
 ---
 
@@ -30,10 +30,8 @@ Minimal calls (Node v24.16.0 verified 2026-11-25; rifty from `gen.out.txt` and t
   exceeded` after copying, Node `ERR_FS_CP_EINVAL` at once.
 - `copyFileSync` of a directory: rifty `EISDIR`, Node `ENOTSUP` (`ENOENT` when the destination's
   parent is missing).
-- `cpSync(..., { recursive: true })` type mismatches: rifty `EISDIR` / `EEXIST`, Node
-  `ERR_FS_CP_NON_DIR_TO_DIR` / `ERR_FS_CP_DIR_TO_NON_DIR` (known:
-  `runtime-js/fs-cp-type-mismatch-error-codes`); a file inside the source tree landing on a
-  directory of the destination: rifty `EISDIR`, Node `ENOTSUP` (both after copying the entries
+- `cpSync(..., { recursive: true })`: a file inside the source tree landing on a
+  directory of the destination (the top-level type mismatches match Node since PR #733): rifty `EISDIR`, Node `ENOTSUP` (both after copying the entries
   before it).
 - `renameSync` of a directory into its own subtree whose parent is a file or missing
   (`rename('/a', '/a/x/y')`): rifty `EINVAL`, Node `ENOTDIR` / `ENOENT` (Node's `EINVAL` only when
