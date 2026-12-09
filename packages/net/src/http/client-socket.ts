@@ -154,7 +154,9 @@ export class ClientSocket extends EventEmitter {
 
   /**
    * `stream.finished(socket, cb)` on a destroyed socket: `cb` on the next tick
-   * with its error (a premature close, which callers drop, as `null`).
+   * with its error (a premature close, which callers drop, as `null`). Not at
+   * its `'close'`: Node's response `'close'` precedes the socket's (matrix
+   * cells `mid-body/res.destroy()`).
    */
   finished(cb: (err: Error | null) => void): void {
     deferTick(() => cb(this.#error));

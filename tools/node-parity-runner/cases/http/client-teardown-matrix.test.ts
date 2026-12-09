@@ -1,11 +1,12 @@
 /**
  * The client teardown matrix (`client-teardown-matrix.ts`) run on Node and on
- * rifty. Node runs it {@link NODE_RUNS} times concurrently first: a cell whose
- * Node log differs between those runs has no stable answer and is listed, not
- * judged. Every other cell must match Node or be declared in
- * `client-teardown-matrix.declared.ts` (a declared cell that now matches fails
- * too: the declaration is stale). `RIFTY_MATRIX_REPORT=<file>` writes the full
- * comparison as JSON.
+ * rifty. Node runs it {@link NODE_RUNS} times concurrently first, each run
+ * against its own server: a cell whose Node log differs between those runs has
+ * no stable answer and is listed, not judged. Every other cell, and each
+ * program's errors thrown after its cells were read, must match Node, or differ
+ * exactly as `client-teardown-matrix.declared.ts` declares (a declared cell that
+ * now matches fails too: the declaration is stale).
+ * `RIFTY_MATRIX_REPORT=<file>` writes the full comparison as JSON.
  */
 import { writeFileSync } from 'node:fs';
 import { type Server, createServer } from 'node:http';
@@ -16,6 +17,7 @@ import { runInRifty } from '../../src/run-in-rifty.ts';
 import { DECLARED } from './client-teardown-matrix.declared.ts';
 import {
   type Cell,
+  ORPHAN,
   matrixCells,
   matrixProgram,
   parseCells,
@@ -35,23 +37,33 @@ function hostAddress(): string {
   throw new Error('no non-loopback IPv4 interface: the egress route needs one');
 }
 
-let server: Server;
-let egress: string;
-const held: (() => void)[] = [];
+interface Host {
+  readonly server: Server;
+  readonly held: (() => void)[];
+  readonly egress: string;
+}
+
+/** One per Node run (`/kill`, `/release` and held responses are a run's own); rifty takes the first. */
+const hosts: Host[] = [];
 
 beforeAll(async () => {
-  // The guest's own handler: both routes answer alike.
-  server = createServer(serverHandler(held, new Map()) as never);
-  await new Promise<void>((resolve) => server.listen(0, '0.0.0.0', resolve));
-  const address = server.address();
-  if (address === null || typeof address === 'string') throw new Error('server has no port');
-  egress = `${hostAddress()}:${address.port}`;
+  for (let i = 0; i < NODE_RUNS; i++) {
+    const held: (() => void)[] = [];
+    // The guest's own handler: both routes answer alike.
+    const server = createServer(serverHandler(held, new Map()) as never);
+    await new Promise<void>((resolve) => server.listen(0, '0.0.0.0', resolve));
+    const address = server.address();
+    if (address === null || typeof address === 'string') throw new Error('server has no port');
+    hosts.push({ server, held, egress: `${hostAddress()}:${address.port}` });
+  }
 });
 
 afterAll(async () => {
-  for (const end of held.splice(0)) end();
-  server.closeAllConnections();
-  await new Promise<void>((resolve) => server.close(() => resolve()));
+  for (const { server, held } of hosts) {
+    for (const end of held.splice(0)) end();
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });
 
 function batches(cells: readonly Cell[]): Cell[][] {
@@ -63,33 +75,43 @@ function batches(cells: readonly Cell[]): Cell[][] {
   return out;
 }
 
-function program(batch: readonly Cell[]): { kind: 'http'; code: string; drainCapMs: number } {
+function program(
+  batch: readonly Cell[],
+  host: Host,
+): { kind: 'http'; code: string; drainCapMs: number } {
   const route = batch[0]?.route;
   return {
     kind: 'http',
-    code: matrixProgram(batch, route === 'egress' ? egress : null),
+    code: matrixProgram(batch, route === 'egress' ? host.egress : null),
     drainCapMs: batch.length * 600 + 2_000,
   };
 }
 
-async function runNode(cells: readonly Cell[]): Promise<Map<string, string>> {
+/** A batch's errors thrown after its cells were read: one key per batch. */
+function orphanKey(batch: readonly Cell[]): string {
+  return `${ORPHAN} after ${batch[0]?.id}`;
+}
+
+function collect(out: Map<string, string>, batch: readonly Cell[], stdout: string): void {
+  for (const [id, log] of parseCells(stdout)) out.set(id === ORPHAN ? orphanKey(batch) : id, log);
+}
+
+async function runNode(cells: readonly Cell[], host: Host): Promise<Map<string, string>> {
   const out = new Map<string, string>();
-  for (const batch of batches(cells)) {
-    for (const [id, log] of parseCells(await runInNode(program(batch), { timeoutMs: 120_000 })))
-      out.set(id, log);
-  }
+  for (const batch of batches(cells))
+    collect(out, batch, await runInNode(program(batch, host), { timeoutMs: 120_000 }));
   return out;
 }
 
-async function runRifty(cells: readonly Cell[]): Promise<Map<string, string>> {
+async function runRifty(cells: readonly Cell[], host: Host): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   for (const batch of batches(cells)) {
     try {
-      for (const [id, log] of parseCells(await runInRifty(program(batch)))) out.set(id, log);
+      collect(out, batch, await runInRifty(program(batch, host)));
     } catch (err) {
       // A realm that hangs or throws fails its cells, which the report shows.
-      for (const cell of batch)
-        if (!out.has(cell.id)) out.set(cell.id, `(rifty run failed: ${(err as Error).message})`);
+      for (const id of [...batch.map((c) => c.id), orphanKey(batch)])
+        if (!out.has(id)) out.set(id, `(rifty run failed: ${(err as Error).message})`);
     }
   }
   return out;
@@ -98,27 +120,33 @@ async function runRifty(cells: readonly Cell[]): Promise<Map<string, string>> {
 describe('client teardown matrix: rifty against Node 24', () => {
   it('every cell with a stable Node answer matches it or is declared', async () => {
     const cells = matrixCells();
-    const nodeRuns = await Promise.all(Array.from({ length: NODE_RUNS }, () => runNode(cells)));
-    const rifty = await runRifty(cells);
+    const ids = [...cells.map((c) => c.id), ...batches(cells).map(orphanKey)];
+    const nodeRuns = await Promise.all(hosts.map((host) => runNode(cells, host)));
+    const rifty = await runRifty(cells, hosts[0] as Host);
+    // Every Node run answers every cell: a missing answer is a harness failure, never a match.
+    const missing = ids.filter((id) => nodeRuns.some((run) => !run.has(id)));
     const unstable: string[] = [];
-    const red: { id: string; node: string; rifty: string }[] = [];
-    for (const cell of cells) {
-      const answers = new Set(nodeRuns.map((run) => run.get(cell.id) ?? '(missing)'));
+    const red: { id: string; node: string; rifty: string; declared?: string }[] = [];
+    for (const id of ids) {
+      const answers = new Set(nodeRuns.map((run) => run.get(id)));
       if (answers.size > 1) {
-        unstable.push(cell.id);
+        unstable.push(id);
         continue;
       }
       const node = [...answers][0] as string;
-      const got = rifty.get(cell.id) ?? '(missing)';
-      if (got !== node) red.push({ id: cell.id, node, rifty: got });
+      const got = rifty.get(id) ?? '(missing)';
+      if (got !== node)
+        red.push({ id, node, rifty: got, declared: DECLARED.get(id)?.rifty(node, id) });
     }
-    const report = { cells: cells.length, unstable, red };
+    const report = { cells: ids.length, missing, unstable, red };
     if (process.env.RIFTY_MATRIX_REPORT)
       writeFileSync(process.env.RIFTY_MATRIX_REPORT, JSON.stringify(report, null, 2));
-    const undeclared = red.filter((r) => !DECLARED.has(r.id));
+    // A declared cell differs from Node exactly as declared, nothing else.
+    const undeclared = red.filter((r) => r.rifty !== r.declared);
     const stale = [...DECLARED.keys()].filter(
       (id) => !red.some((r) => r.id === id) && !unstable.includes(id),
     );
+    expect(missing).toEqual([]);
     expect(undeclared).toEqual([]);
     expect(stale).toEqual([]);
   }, 1_800_000);

@@ -56,8 +56,23 @@ function isRequest(value: unknown): value is Abortable {
   return typeof v?.setHeader === 'function' && typeof v.abort === 'function';
 }
 
+/** Node `isDestroyed` (`internal/streams/utils.js`). */
+function isDestroyed(stage: PipelineStage): boolean {
+  const s = stage as {
+    destroyed?: unknown;
+    _readableState?: { destroyed?: unknown };
+    _writableState?: { destroyed?: unknown };
+  };
+  return (
+    s.destroyed === true ||
+    s._readableState?.destroyed === true ||
+    s._writableState?.destroyed === true
+  );
+}
+
 /** Node `destroyer` (`internal/streams/destroy.js`): a client request, or a response's, is aborted. */
 function destroyer(stage: PipelineStage, err: Error): void {
+  if (isDestroyed(stage)) return;
   const req = (stage as { req?: unknown }).req;
   if (isRequest(stage)) stage.abort();
   else if (isRequest(req)) req.abort();
@@ -122,13 +137,18 @@ function run(streams: unknown[], cb: PipelineCallback | undefined): unknown {
      * stream with no listener.
      */
     const absorbers: Array<{ stage: PipelineStage; handler: (err: unknown) => void }> = [];
+    // `pipeline.js` `destroyer`: a stage that has closed is not destroyed again.
+    const closed = new Set<PipelineStage>();
+    const onClose: Array<{ stage: PipelineStage; handler: () => void }> = [];
     const detachAbsorbers = (): void => {
       for (const { stage, handler } of absorbers) stage.removeListener('error', handler);
       absorbers.length = 0;
+      for (const { stage, handler } of onClose) stage.removeListener('close', handler);
+      onClose.length = 0;
     };
     const destroyAll = (err: Error, except?: PipelineStage): void => {
       for (const stage of chain as PipelineStage[]) {
-        if (stage === except) continue;
+        if (stage === except || closed.has(stage)) continue;
         try {
           destroyer(stage, err);
         } catch {
@@ -161,6 +181,11 @@ function run(streams: unknown[], cb: PipelineCallback | undefined): unknown {
       const handler = (err: unknown): void => onError(err, stage);
       stage.on('error', handler);
       absorbers.push({ stage, handler });
+      const close = (): void => {
+        closed.add(stage);
+      };
+      stage.on('close', close);
+      onClose.push({ stage, handler: close });
     }
     for (let i = 0; i < chain.length - 1; i++) {
       const src = chain[i];

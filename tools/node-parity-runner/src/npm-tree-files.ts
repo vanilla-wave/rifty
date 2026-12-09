@@ -68,8 +68,9 @@ export function npmTreeFiles(fixture: URL, tree: string): Record<string, string>
       }
       const out = join(scratch, source.file);
       mkdirSync(out);
-      execFileSync('tar', ['-xzf', archive, '-C', out]);
-      collect(join(out, 'package'), path, files);
+      // npm drops the archive's top directory, whatever its name (`package/`, `node/` for @types).
+      execFileSync('tar', ['-xzf', archive, '-C', out, '--strip-components=1']);
+      collect(out, path, files);
     }
   } finally {
     rmSync(scratch, { recursive: true, force: true });

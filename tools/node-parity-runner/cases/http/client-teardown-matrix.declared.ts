@@ -1,7 +1,14 @@
 /**
  * Matrix cells where rifty's answer differs from Node's and the difference is
- * declared (compat `http.md`, backlog), keyed by cell id; the value names why.
+ * declared (compat `http.md`, backlog), keyed by cell id. Each names why and
+ * the one difference: `rifty(node, id)` turns Node's log into the log rifty
+ * must give; anything else is red.
  */
+
+export interface Declared {
+  readonly why: string;
+  readonly rifty: (node: string, id: string) => string;
+}
 
 const LISTENERS = ['RS', 'Rs', 'rS', 'rs'] as const;
 
@@ -9,32 +16,91 @@ function cells(route: string, stage: string, action: string, closes: readonly st
   return LISTENERS.flatMap((l) => closes.map((c) => `${route}/${stage}/${action}/${l}/${c}`));
 }
 
-const PIPELINE_ORDER =
-  '`stream.pipeline` calls back at the first error; Node after every stream closed (backlog runtime-js/stream-core-node-sources)';
-const POOLED_SOCKET =
-  "a socket freed to the keep-alive pool never closes: the host fetch pools the connection out of sight (Node: the pooled socket's 'close' when the server ends it)";
-const POOLED_UNREAD =
-  "a response nobody reads: the host fetch has its whole body and takes the connection back to its pool; the server closing it is not seen, and the next request may get it (Node: the socket stays the response's and closes)";
-const LOST_AFTER_RESPONSE =
-  "the connection lost after the response ended, the request body still open: the host fetch reports nothing, the request finishes and is freed (Node: the socket closes, no 'finish')";
+/** A log `<events> | <state>`: `edit` changes the events; `state`, if given, replaces the state. */
+function events(
+  edit: (list: string[], id: string) => string[],
+  state?: string,
+): (node: string, id: string) => string {
+  return (node, id) => {
+    const bar = node.lastIndexOf(' | ');
+    return `${edit(node.slice(0, bar).split(', '), id).join(', ')} | ${state ?? node.slice(bar + 3)}`;
+  };
+}
 
-export const DECLARED: ReadonlyMap<string, string> = new Map<string, string>([
-  ...cells('egress', 'mid-body', 'pipeline', ['keep-alive', 'close']).map(
-    (id): [string, string] => [id, PIPELINE_ORDER],
+const PIPELINE_ORDER: Declared = {
+  why: '`stream.pipeline` calls back at the first error; Node after every stream closed (backlog runtime-js/stream-core-node-sources)',
+  rifty: events((list) => {
+    const cb = list.filter((e) => e.startsWith('pipeline-cb'));
+    const rest = list.filter((e) => !e.startsWith('pipeline-cb'));
+    rest.splice(rest.indexOf('ACT') + 1, 0, ...cb);
+    return rest;
+  }),
+};
+const POOLED_SOCKET: Declared = {
+  why: "a socket freed to the keep-alive pool never closes: the host fetch pools the connection out of sight (Node: the pooled socket's 'close' when the server ends it, or when the agent's idle timeout — the server's Keep-Alive hint less 1 s, else 5 s — destroys it)",
+  rifty: events((list) => list.filter((e) => e !== 'socket:close')),
+};
+const POOLED_UNREAD: Declared = {
+  why: "a response nobody reads: the host fetch has its whole body and takes the connection back to its pool; the server closing it is not seen, and the next request (here the `/kill` itself, no 'error' listener) gets it (Node: the socket stays the response's and closes)",
+  rifty: events(
+    (list) => [...list.slice(0, list.indexOf('ACT') + 1), 'UNCAUGHT ECONNRESET:socket hang up'],
+    'req.destroyed=false res.destroyed=false',
   ),
-  ...cells('loopback', 'mid-body', 'pipeline', ['keep-alive', 'close']).map(
-    (id): [string, string] => [id, PIPELINE_ORDER],
+};
+const LOST_AFTER_RESPONSE: Declared = {
+  why: "the connection lost after the response ended, the request body still open: the host fetch reports nothing, the request finishes and is freed (Node: the socket closes, no 'finish')",
+  rifty: events((list) =>
+    list.flatMap((e) =>
+      e === 'req:close'
+        ? ['req:finish', 'req:end-cb', 'req:close']
+        : e === 'socket:close'
+          ? ['socket:free']
+          : [e],
+    ),
   ),
-  ...cells('egress', 'pre-socket', 'server-close', ['keep-alive']).map((id): [string, string] => [
-    id,
-    POOLED_SOCKET,
-  ]),
-  ...cells('egress', 'unread', 'server-close', ['keep-alive']).map((id): [string, string] => [
-    id,
-    POOLED_UNREAD,
-  ]),
-  ...cells('egress', 'early', 'server-close', ['keep-alive']).map((id): [string, string] => [
-    id,
-    LOST_AFTER_RESPONSE,
-  ]),
+};
+const BODY_IN_HEADER_READ: Declared = {
+  why: "the request or response destroyed in the 'response' listener: Node's parser completes a body that came in the same read as the head before the destroy takes effect ('end', the socket freed); the host fetch delivers the body after 'response', so it is aborted (backlog net/http-client-body-in-header-read)",
+  rifty: events((list, id) => {
+    if (list.includes('res:aborted')) return list.filter((e) => e !== 'res:end');
+    const resError = id.split('/')[3]?.[1] === 'S';
+    return [
+      ...list.slice(0, list.indexOf('res:end')),
+      'res:aborted',
+      'req:close',
+      'socket:close',
+      ...(resError ? ['res:error ECONNRESET:aborted'] : []),
+      'res:close',
+    ];
+  }),
+};
+const END_AFTER_DESTROY: Declared = {
+  why: "a destroyed response whose body is buffered: Node's Readable still emits 'end' while its `_destroy` is pending (the request's destroy resumed it); rifty's hand-written Readable does not (backlog runtime-js/stream-core-node-sources)",
+  rifty: events((list) => list.filter((e) => e !== 'res:end')),
+};
+
+function declare(ids: string[], declared: Declared): [string, Declared][] {
+  return ids.map((id) => [id, declared]);
+}
+
+export const DECLARED: ReadonlyMap<string, Declared> = new Map<string, Declared>([
+  ...declare(cells('egress', 'mid-body', 'pipeline', ['keep-alive', 'close']), PIPELINE_ORDER),
+  ...declare(cells('loopback', 'mid-body', 'pipeline', ['keep-alive', 'close']), PIPELINE_ORDER),
+  ...declare(cells('egress', 'pre-socket', 'server-close', ['keep-alive']), POOLED_SOCKET),
+  ...declare(cells('egress', 'unread', 'server-close', ['keep-alive']), POOLED_UNREAD),
+  ...declare(cells('egress', 'early', 'server-close', ['keep-alive']), LOST_AFTER_RESPONSE),
+  ...declare(cells('egress', 'at-response', 'server-close', ['keep-alive']), POOLED_SOCKET),
+  ...['req.destroy()', 'req.destroy(err)', 'req.abort()', 'signal', 'req.destroy()+res.destroy()']
+    .flatMap((action) => cells('egress', 'at-response', action, ['keep-alive', 'close']))
+    .map((id): [string, Declared] => [id, BODY_IN_HEADER_READ]),
+  ...declare(
+    cells('loopback', 'at-response', 'req.destroy()+res.destroy()', ['keep-alive', 'close']),
+    END_AFTER_DESTROY,
+  ),
+  ...(['egress', 'loopback'] as const).flatMap((route) =>
+    declare(
+      cells(route, 'unread', 'req.destroy()+res.destroy()', ['keep-alive']),
+      END_AFTER_DESTROY,
+    ),
+  ),
 ]);

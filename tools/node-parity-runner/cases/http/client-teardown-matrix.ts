@@ -25,12 +25,16 @@ export const ACTIONS = [
   'req.end()+req.destroy()',
   // `req.end(cb)` once more.
   'req.end(cb)',
+  // follow-redirects (axios's Node transport) on a 3xx: `req.destroy()`, then `res.destroy()`.
+  'req.destroy()+res.destroy()',
 ] as const;
 export const STAGES = [
   // `req.end()` and the action in the same tick: no socket yet.
   'pre-socket',
   // 20 ms after `'socket'`; the server holds the response.
   'pre-response',
+  // In the request's `'response'` listener (follow-redirects on a 3xx).
+  'at-response',
   // The response's first body chunk; the server holds the rest.
   'mid-body',
   // A PUT the server answers (413) before the request body ends: the action at
@@ -67,11 +71,17 @@ export interface Cell {
 
 /** Axis points rifty cannot run, and why; they are not cells. */
 export function excluded(route: Route, stage: Stage, action: Action): string | null {
-  if (action.startsWith('res.') && (stage === 'pre-socket' || stage === 'pre-response'))
+  if (
+    (action.startsWith('res.') || action === 'req.destroy()+res.destroy()') &&
+    (stage === 'pre-socket' || stage === 'pre-response')
+  )
     return 'no response exists yet';
   if (action === 'pipeline' && stage !== 'mid-body')
     return 'the failing write needs a body chunk the server has sent and not ended';
-  if (action === 'timeout' && (stage === 'pre-socket' || stage === 'early'))
+  if (
+    action === 'timeout' &&
+    (stage === 'pre-socket' || stage === 'early' || stage === 'at-response')
+  )
     return 'its 10 ms timer races the exchange (a timer against I/O has no stable answer)';
   if (action === 'req.end()+req.destroy()' && stage !== 'early')
     return 'the request has ended at every other stage (req.end(cb) and req.destroy() cover it)';
@@ -210,7 +220,7 @@ function runCell(c, base) {
     const done = () => {
       if (read) return;
       read = true;
-      const finish = () => resolve('CELL ' + c.id + ' | ' + ev.join(', ') + ' | req.destroyed=' + req.destroyed + (res ? ' res.destroyed=' + res.destroyed : ''));
+      const finish = () => { if (current === ev) current = null; resolve('CELL ' + c.id + ' | ' + ev.join(', ') + ' | req.destroyed=' + req.destroyed + (res ? ' res.destroyed=' + res.destroyed : '')); };
       let timer = setTimeout(finish, OPEN_READ);
       whenClosed(() => { clearTimeout(timer); timer = setTimeout(finish, SETTLE); });
     };
@@ -237,6 +247,7 @@ function runCell(c, base) {
           req.destroy();
           break;
         case 'req.end(cb)': req.end((e) => ev.push('act-end-cb' + text(e))); break;
+        case 'req.destroy()+res.destroy()': req.destroy(); res.destroy(); break;
       }
       done();
     };
@@ -251,6 +262,7 @@ function runCell(c, base) {
       ev.push('req:response ' + r.statusCode);
       tag('res', r, ['aborted', 'end', 'close', 'timeout']);
       if (c.resError) tag('res', r, ['error']);
+      if (c.stage === 'at-response') act();
       if (c.stage === 'mid-body') r.once('data', act);
       if (c.stage === 'unread') {
         if (c.close) whenClosed(() => setTimeout(act, 10));
@@ -290,21 +302,27 @@ function runCell(c, base) {
   }
   for (const c of CELLS) console.log(await runCell(c, base));
   current = null;
-  if (orphan.length > 0) console.log('ORPHAN | ' + orphan.join(', '));
   await new Promise((r) => http.get('http://' + base.host + ':' + base.port + '/release', (x) => { x.resume(); x.on('end', r); }).on('error', r));
   http.globalAgent?.destroy?.();
   if (server) server.close();
+  // What is thrown after a cell was read, cleanup included.
+  await new Promise((r) => setTimeout(r, SETTLE));
+  console.log('ORPHAN | ' + (orphan.join(', ') || '(none)'));
 })();
 `;
 }
 
-/** `CELL <id> | <log>` lines → id → log. */
+/** `CELL <id> | <log>` lines → id → log; the `ORPHAN | <log>` line → {@link ORPHAN}. */
 export function parseCells(stdout: string): Map<string, string> {
   const out = new Map<string, string>();
   for (const line of stdout.split('\n')) {
+    if (line.startsWith('ORPHAN | ')) out.set(ORPHAN, line.slice('ORPHAN | '.length));
     if (!line.startsWith('CELL ')) continue;
     const bar = line.indexOf(' | ');
     out.set(line.slice(5, bar), line.slice(bar + 3));
   }
   return out;
 }
+
+/** The key of a program's uncaught errors after its cells were read. */
+export const ORPHAN = 'ORPHAN';

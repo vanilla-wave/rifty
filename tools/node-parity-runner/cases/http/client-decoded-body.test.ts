@@ -6,7 +6,9 @@
  * real HTTP server on this host, reached at a non-loopback address (loopback
  * stays in the port registry), from the same guest program in Node and in rifty
  * on the Node host. A declared difference, not parity: Node gets the coded bytes.
- * The npm-shaped guest: npm's own fetcher, original minipass-fetch 4.0.1 tarballs.
+ * The npm-shaped guests: npm's own fetcher (original minipass-fetch 4.0.1
+ * tarballs) and got 11.8.6, whose `@szmarczak/http-timer` reads the request's
+ * `'socket'` (`util.types.isProxy(socket)`) and times every phase.
  */
 import { type Server, createServer } from 'node:http';
 import { networkInterfaces } from 'node:os';
@@ -133,6 +135,29 @@ function minipassFetchGuest(url: string): ParityCase {
   };
 }
 
+const GOT = new URL('../../fixtures/npm/got/', import.meta.url);
+
+function gotGuest(url: string): ParityCase {
+  return {
+    kind: 'http',
+    setup: { files: npmTreeFiles(GOT, 'tree') },
+    code: `
+      const got = require('got');
+      (async () => {
+        for (const path of ['/gzip', '/plain']) {
+          try {
+            const res = await got(${JSON.stringify(url)} + path, { retry: 0 });
+            const json = JSON.parse(res.body);
+            console.log(path, res.statusCode, 'hello.length=' + json.hello.length, 'total=' + typeof res.timings.phases.total);
+          } catch (e) {
+            console.log(path, 'error', e.code, e.message);
+          }
+        }
+      })();
+    `,
+  };
+}
+
 describe('guest http.request over the host fetch: a decoded body is not announced as coded', () => {
   it('Node gets the coded bytes; rifty gets the decoded body without content-encoding/content-length', async () => {
     const program = guest(base);
@@ -159,6 +184,18 @@ describe('npm-shaped guest over the host fetch: minipass-fetch decodes once', ()
   it('reads a gzip and a plain JSON body as Node does', async () => {
     const program = minipassFetchGuest(base);
     const expected = ['/gzip 200 hello.length=400', '/plain 200 hello.length=400'];
+    expect((await runInNode(program)).trim().split('\n')).toEqual(expected);
+    expect((await runInRifty(program)).trim().split('\n')).toEqual(expected);
+  });
+});
+
+describe('npm-shaped guest over the host fetch: got 11 decodes once', () => {
+  it('reads a gzip and a plain JSON body as Node does, with its phase timings', async () => {
+    const program = gotGuest(base);
+    const expected = [
+      '/gzip 200 hello.length=400 total=number',
+      '/plain 200 hello.length=400 total=number',
+    ];
     expect((await runInNode(program)).trim().split('\n')).toEqual(expected);
     expect((await runInRifty(program)).trim().split('\n')).toEqual(expected);
   });

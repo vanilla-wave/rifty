@@ -132,6 +132,8 @@ Failed `pipeline` order (PR #726, 2026-12-09; rifty in the Node host after #730)
 failing its first write>, cb)` logging both `'close'`s and the callback — Node v24.16.0 `w:close, src:close, cb W`,
 rifty `cb W, w:close, src:close` (Node calls back once every stream closed). Cells `*/mid-body/pipeline/*` of
 `tools/node-parity-runner/cases/http/client-teardown-matrix` are declared on it; they go stale here.
+`'end'` after `destroy()` (same PR): a `Readable` with its body pushed and ended, `resume()`, then `destroy()` with an async
+`_destroy` — Node `end, close`, rifty `close`. Cells `*/unread/req.destroy()+res.destroy()/*/keep-alive` are declared on it.
 
 Which row goes red for each (by mutant): `finished(req.socket)` throwing → `g-http` `req.socket` `finished`;
 2001 reads → `g-http` unread-response row (`1<=reads<=700`); the `pipeline(src, res)` callback after the
