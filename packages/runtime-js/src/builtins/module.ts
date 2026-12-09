@@ -11,7 +11,7 @@
  * the time of the call (so net's `node:http` shows up once @riftydev/net has
  * registered itself).
  */
-import { NotImplementedError, isBuiltinSpecifier, listBuiltins } from '@riftydev/io';
+import { NotImplementedError, isNodeBuiltinSpecifier, listBuiltins } from '@riftydev/io';
 import { createRequirePath } from '../internal/create-require-path.ts';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
 import { publishRuntimeGlobal, readRuntimeGlobal } from '../internal/worker-globals.ts';
@@ -81,8 +81,7 @@ export function getCompileCacheDir(): string | undefined {
 }
 
 export function isBuiltin(specifier: string): boolean {
-  const name = specifier.startsWith('node:') ? specifier.slice(5) : specifier;
-  return isBuiltinSpecifier(name);
+  return isNodeBuiltinSpecifier(specifier);
 }
 
 /** Node's off-thread loader hooks (`--import` + `register`): rifty runs no customization hooks. */

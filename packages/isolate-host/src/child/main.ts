@@ -15,9 +15,12 @@ import { Socket } from 'node:net';
 import { setFlagsFromString } from 'node:v8';
 import {
   IMPORT_GAP,
+  MAX_HOST_CALLS,
+  MAX_HOST_VALUE_BYTES,
   NATURAL_EXIT,
   UNCOPYABLE_REJECTION,
   createHostBridge,
+  decodeHostValue,
   exitStatus,
 } from '@riftydev/isolate-guest';
 import ivm from 'isolated-vm';
@@ -27,6 +30,7 @@ import {
   MAX_ERROR_TEXT,
   RECYCLE_RSS_BYTES,
   RequestReader,
+  type ResultRequest,
   type RunRequest,
   STUCK_GRACE_MS,
   frame,
@@ -91,6 +95,8 @@ interface Live {
   refuse(reason: number): void;
   /** A sandbox run's state fate (a `state` or `refused` frame) went out. */
   stateSent: boolean;
+  /** The consumer settled one of its host calls (ADR-0591 §7). */
+  result(request: ResultRequest, bytes: Uint8Array | undefined): void;
 }
 const live = new Map<number, Live>();
 /** Largest sum of live calls' `memoryLimitMb` since the worker was last idle. */
@@ -221,6 +227,13 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
   };
 
   let rejection: ivm.Reference<(reason: unknown) => void> | undefined;
+  // Host calls (ADR-0591): the run's function names, its calls in flight (id → bytes).
+  const functions = request.functions ?? [];
+  const hostCalls = new Map<number, number>();
+  let hostBytes = 0;
+  let nextHostCall = 1;
+  const guestSettle: { ref?: ivm.Reference<(id: number, ok: boolean, value: unknown) => void> } =
+    {};
   const isolate = new ivm.Isolate({
     memoryLimit: request.memoryLimitMb,
     // V8 cannot recover this process: report the culprit, then the consumer reruns the rest.
@@ -280,6 +293,17 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
     holdsState: request.sandbox !== undefined,
     status: 1,
     stateSent: false,
+    result(request, bytes) {
+      const size = hostCalls.get(request.id);
+      if (size === undefined || state.reported) return;
+      hostCalls.delete(request.id);
+      hostBytes -= size;
+      const value = request.ok ? decodeHostValue(bytes as Uint8Array) : request.error;
+      // Its own host task into the isolate (ADR-0591 §8); the isolate may be gone meanwhile.
+      guestSettle.ref
+        ?.apply(undefined, [request.id, request.ok, value], { arguments: { copy: true } })
+        .catch(() => {});
+    },
     refuse(reason) {
       if (state.reported) return;
       flush();
@@ -371,6 +395,26 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
         if (state.stateWork === undefined) state.report(KIND.memory, new Uint8Array(0));
         else state.refuse(state.stateWork);
       },
+      // The guest bundle checked all this; checked again: an escaped guest is not trusted here.
+      call: (index, bytes) => {
+        if (state.reported || state.cancelled || state.stateWork !== undefined) return 0;
+        if (index >= functions.length) throw new Error('no such host function');
+        if (hostCalls.size >= MAX_HOST_CALLS || hostBytes + bytes.byteLength > MAX_HOST_VALUE_BYTES)
+          throw new Error('host call past a limit');
+        decodeHostValue(bytes, false);
+        const callId = nextHostCall++;
+        hostCalls.set(callId, bytes.byteLength);
+        hostBytes += bytes.byteLength;
+        // What the guest wrote before the call reaches the consumer first.
+        flush();
+        const payload = new Uint8Array(8 + bytes.byteLength);
+        const view = new DataView(payload.buffer);
+        view.setUint32(0, callId);
+        view.setUint32(4, index);
+        payload.set(bytes, 8);
+        send(KIND.call, id, payload);
+        return callId;
+      },
     });
     closeBridge = bridge.close;
     if (state.reported) closeBridge();
@@ -379,7 +423,7 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
       await jail.set(`__riftyHost_${name}`, new ivm.Callback(fn));
     }
     await context.eval(`{
-      const bridge = { timeOrigin: ${bridge.timeOrigin}, allowSharedArrayBuffer: ${request.allowSharedArrayBuffer !== false} };
+      const bridge = { timeOrigin: ${bridge.timeOrigin}, allowSharedArrayBuffer: ${request.allowSharedArrayBuffer !== false}, functions: Object.freeze(${JSON.stringify(functions)}) };
       for (const name of ${JSON.stringify(names)}) {
         bridge[name] = globalThis['__riftyHost_' + name];
         delete globalThis['__riftyHost_' + name];
@@ -400,6 +444,7 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
     await script.run(context);
     const guest = await jail.get('__riftyGuest', { reference: true });
     guestFire.ref = await guest.get('fire', { reference: true });
+    if (functions.length > 0) guestSettle.ref = await guest.get('settle', { reference: true });
     rejection = await guest.get('rejection', { reference: true });
     const sandbox = request.sandbox;
     const start = await guest.get(sandbox ? 'runFile' : 'run', { reference: true });
@@ -521,6 +566,8 @@ function cancel(id: number): void {
 const requests = new RequestReader((request, bytes) => {
   if (request.type === 'run') void run(request, bytes);
   else if (request.type === 'cancel') cancel(request.call);
+  // A run that left the worker drops its results.
+  else if (request.type === 'result') live.get(request.call)?.result(request, bytes);
   else if (bytes !== undefined && !templates.has(request.key)) {
     // Counted first: the move below detaches the buffer.
     heldBytes += bytes.byteLength;

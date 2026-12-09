@@ -1,0 +1,101 @@
+{
+  "node": "v24.16.0",
+  "esbuild": "0.28.0",
+  "sha256": "d731ef99932bc15c03f599ad5498dc4af7e3268ec6a1b00a77c095b528398e1b",
+  "sources": {
+    "lib/internal/util/comparisons.js": "8d25370ef0f4b066b9b0004a80ce3cc88dceb7fad22fb44e1fefe3b2d20fcd53",
+    "lib/internal/assert.js": "03940c9b646255b631d3a95cf2a9ad156d587db8b0ac223d1a87f3fd5531a807",
+    "lib/internal/util/types.js": "9fee21497045f91bb4501c8e915b2f2b79da06e24b8970e26d559584ec9f2da9",
+    "lib/internal/util.js": "a6a3fed1d2de1050cb8b119a2d792246e37abdea4099d90d6994d894f506c429",
+    "lib/internal/url.js": "35896c160c4b0b8b8b47c4382c13d475350d26554e2f403c224e2b0e99e984a7",
+    "LICENSE": "4573185d56580da2b890ba34a85a409257640f1c5632eade4300137266194d18"
+  },
+  "modules": {
+    "internal/assert": "whole",
+    "internal/url": "selected",
+    "internal/util": "selected",
+    "internal/util/comparisons": "whole",
+    "internal/util/types": "whole"
+  },
+  "bindings": {
+    "buffer": [
+      "Buffer"
+    ],
+    "internal/crypto/keys": [
+      "isCryptoKey",
+      "isKeyObject",
+      "kAlgorithm",
+      "kExtractable",
+      "kKeyUsages"
+    ],
+    "internal/crypto/util": [
+      "kKeyObject"
+    ],
+    "internal/errors": [
+      "codes"
+    ]
+  },
+  "internalBindings": [
+    "buffer",
+    "types",
+    "util"
+  ],
+  "hostGlobals": [
+    "undefined"
+  ],
+  "primordials": [
+    "Array",
+    "ArrayBuffer",
+    "ArrayBufferIsView",
+    "ArrayIsArray",
+    "ArrayPrototypePush",
+    "BigInt",
+    "BigInt64Array",
+    "BigIntPrototypeValueOf",
+    "BigUint64Array",
+    "Boolean",
+    "BooleanPrototypeValueOf",
+    "DataView",
+    "Date",
+    "DatePrototypeGetTime",
+    "Error",
+    "Float32Array",
+    "Float64Array",
+    "Function",
+    "FunctionPrototypeSymbolHasInstance",
+    "Int16Array",
+    "Int32Array",
+    "Int8Array",
+    "Map",
+    "Number",
+    "NumberPrototypeValueOf",
+    "Object",
+    "ObjectDefineProperties",
+    "ObjectGetOwnPropertyDescriptor",
+    "ObjectGetOwnPropertySymbols",
+    "ObjectGetPrototypeOf",
+    "ObjectIs",
+    "ObjectKeys",
+    "ObjectPrototypeHasOwnProperty",
+    "ObjectPrototypePropertyIsEnumerable",
+    "ObjectPrototypeToString",
+    "Promise",
+    "RegExp",
+    "SafeSet",
+    "Set",
+    "String",
+    "StringPrototypeValueOf",
+    "Symbol",
+    "SymbolPrototypeValueOf",
+    "SymbolToStringTag",
+    "TypedArrayPrototypeGetByteLength",
+    "TypedArrayPrototypeGetSymbolToStringTag",
+    "Uint16Array",
+    "Uint32Array",
+    "Uint8Array",
+    "Uint8ClampedArray",
+    "WeakMap",
+    "WeakSet",
+    "globalThis"
+  ]
+}

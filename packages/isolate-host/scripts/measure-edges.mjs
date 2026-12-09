@@ -16,6 +16,8 @@
  *   pool, every state alive at once: backlog runtime-js/isolate-guest-no-thread-pool), median of 3.
  * - register: the longest event-loop gap while `registerTemplate` decodes a template of 12 000 levels
  *   (README §Sandbox template, Intake; one synchronous decode), the most of 3 processes.
+ * - deep equality: ms one `util.isDeepStrictEqual` of two equal `Buffer`s of 1 MiB and of 16 MiB
+ *   takes in a `runCode` guest (README §Cost; ADR-0593), median of 20 in one run, warm.
  *
  * Prints a markdown table (the `nightly` workflow puts it in its run summary) and exits 1 when a value
  * is further than its tolerance from what the README states: then the README changes, with this
@@ -34,12 +36,22 @@ const STATED = {
   s: 500,
   zlib500: 0.5,
   register: 3,
+  deepEqual1MiB: 3,
+  deepEqual16MiB: 40,
 };
 /**
  * How far a measurement may sit from it before it is drift (Q: half a copy of the line; S: 100 MiB;
  * zlib: a fivefold worsening; register: twofold).
  */
-const TOLERANCE = { floor: 1, q: 0.5, s: 100, zlib: 2, register: 3 };
+const TOLERANCE = {
+  floor: 1,
+  q: 0.5,
+  s: 100,
+  zlib: 2,
+  register: 3,
+  deepEqual1MiB: 12,
+  deepEqual16MiB: 160,
+};
 const RUNS = 20;
 const MiB = 2 ** 20;
 
@@ -231,6 +243,28 @@ const register = Array.from({ length: 3 }, () =>
   ),
 );
 
+/** Median ms of 20 warm comparisons of two equal `Buffer`s of `bytes` in one `runCode` guest. */
+async function deepEqualMs(bytes) {
+  const r = await runCode(
+    `const util = require('util');
+const a = Buffer.alloc(${bytes}, 7);
+const b = Buffer.alloc(${bytes}, 7);
+util.isDeepStrictEqual(a, b);
+const ms = [];
+for (let i = 0; i < 20; i++) {
+  const t = performance.now();
+  if (!util.isDeepStrictEqual(a, b)) throw new Error('not equal');
+  ms.push(performance.now() - t);
+}
+console.log(ms.sort((x, y) => x - y)[10]);
+`,
+  );
+  if (r.exitCode !== 0) throw new Error(`measure-edges: deep equality ${JSON.stringify(r)}`);
+  return Number(r.stdout);
+}
+const deepEqual1MiB = await deepEqualMs(MiB);
+const deepEqual16MiB = await deepEqualMs(16 * MiB);
+
 const rows = [
   [
     '`runCode` floor, MiB',
@@ -281,6 +315,14 @@ const rows = [
     TOLERANCE.register,
     register.map((x) => x.toFixed(2)).join(', '),
   ],
+  [
+    '`util.isDeepStrictEqual` of two equal 1 MiB `Buffer`s in `runCode`, ms (median of 20)',
+    STATED.deepEqual1MiB,
+    deepEqual1MiB,
+    TOLERANCE.deepEqual1MiB,
+    '',
+  ],
+  ['the same, 16 MiB, ms', STATED.deepEqual16MiB, deepEqual16MiB, TOLERANCE.deepEqual16MiB, ''],
 ];
 let drift = false;
 console.log(

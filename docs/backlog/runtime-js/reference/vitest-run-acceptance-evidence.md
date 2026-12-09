@@ -6,6 +6,39 @@ Node v24.16.0, npm 11.17.0, Darwin arm64, live registry.npmjs.org
 packument, `latest` 8.2.2 vs live 8.3.0). Transcripts below are ANSI-stripped
 (`perl -pe 's/\e\[[0-9;?]*[A-Za-z]//g; s/\r//g'`); nothing else edited.
 
+## Re-recorded on Vite 8.4.1 (2026-12-09) — the claim moved from 8.0.16
+
+The claim follows the Vite 8 default (ADR-0592; 8.0.16's rolldown WASI binding 1.0.3 carries the
+park panic, `compat/vite-command.md`). Host: Node v24.16.0, `npx -y npm@11.17.0`, Linux x64 (WSL2),
+live registry.npmjs.org, agent markers unset as below. The spec's seed files, with
+`"overrides":{"vite":"8.4.1"}`; `npm install --prefer-online --no-audit --no-fund` (fresh cache) →
+`added 44 packages`, `npm ls vite` → `vite@8.4.1 overridden` (+ `@vitest/mocker`'s `deduped`), lock:
+`node_modules/vite@8.4.1`, `rolldown@1.3.4`, `lightningcss@1.33.0`, `vitest@4.1.11`.
+
+Every claimed line below ("Stable (claimed, I4)") reads the same on 8.4.1. Failing state: `npx vitest
+run`, `npm test` (+ `> test` / `> vitest run`), `--reporter=verbose`, `--pool=forks`, `--pool=threads`,
+`--pool=threads --reporter=verbose` → each `[exit 1]` with `❯ src/sum.test.ts (2 tests | 1 failed)`
+/ `✓ first sum` / `× second sum` (verbose: `✓ src/sum.test.ts > first sum`, `× src/sum.test.ts >
+second sum`, `→ expected 3 to be 4 // Object.is equality`), `FAIL  src/sum.test.ts > second sum`,
+`AssertionError: expected 3 to be 4 // Object.is equality`, `- Expected`/`+ Received`/`- 4`/`+ 3`,
+`❯ src/sum.test.ts:9:21` + the `9|   expect(sum(1, 2)).toBe(4);` frame, `Test Files  1 failed (1)`,
+`Tests  1 failed | 1 passed (2)`. Fixed state: the same six + bare `npx vitest < /dev/null` → each
+`[exit 0]`, `✓ src/sum.test.ts (2 tests)` (verbose: both `✓ src/sum.test.ts > …` lines), `Test Files
+1 passed (1)`, `Tests  2 passed (2)`. Config moved away → `❯ test/decoy.test.ts (1 test | 1 failed)`,
+`Test Files  1 failed | 1 passed (2)`, `Tests  1 failed | 2 passed (3)`, `[exit 1]`.
+
+Ceiling manifest (+ `jsdom@30.0.1 happy-dom@20.0.0 @vitest/coverage-v8@4.1.11
+@vitest/browser-playwright@4.1.11 playwright@1.60.0`, `--ignore-scripts`, 118 packages):
+`--environment=jsdom`, `--environment=happy-dom`, `--pool=vmThreads`, `--pool=vmForks` → `Test Files
+1 passed (1)` `[exit 0]`; `--coverage` → same + `% Coverage report from v8` `[exit 0]` — as on 8.0.16.
+
+Gate locks `tests/registry-locks/e2e-vitest-4.1.11` / `e2e-vitest-ceilings`: npm's lock first
+(`npx -y npm@11.17.0 install --package-lock-only --ignore-scripts --no-audit --no-fund` on the
+scenario's `package.json`), then `tsx tests/registry-locks/write-locks.ts <scenario>` (COI). Tree
+diff vs the 8.0.16 locks: vite/rolldown/binding, `lightningcss(-wasm)` 1.32.0 → 1.33.0, the binding's
+@emnapi/@napi-rs/@tybys/tslib closure gone, `tinyexec` 1.5.0 → 1.5.1, `@babel/parser`/`types`
+7.29.17 → 7.29.18 (fresh resolution). The sections below are the 2026-09 record on 8.0.16.
+
 ## Host-harness artifact: agent markers change vitest's default reporter
 
 std-env 4 `isAgent` (env `AI_AGENT`, `CLAUDECODE`, `CODEX_THREAD_ID`,

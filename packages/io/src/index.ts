@@ -91,6 +91,7 @@ export {
 export {
   registerBuiltin,
   isBuiltinSpecifier,
+  isNodeBuiltinSpecifier,
   loadBuiltin,
   listBuiltins,
   type BuiltinFactory,

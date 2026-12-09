@@ -102,3 +102,26 @@ it('the packed tarball runs the README sandbox snippet (ADR-0568)', async () => 
     pdf: '%PDF-1.4',
   });
 }, 240_000);
+
+it('the packed tarball gives runCode and exec host functions (ADR-0591)', async () => {
+  // Reuses the install of the first case.
+  const app = join(work, 'app');
+  writeFileSync(
+    join(app, 'host.js'),
+    `import { createSandbox, runCode } from '@riftydev/isolate-host';
+const hostFunctions = { double: async (n) => n * 2 };
+const call = "require('rifty:host').double(21).then((v) => console.log(v))";
+const r = await runCode(call, { hostFunctions });
+const sb = await createSandbox();
+await sb.writeFile('/workspace/main.js', call);
+const e = await sb.exec('main.js', { hostFunctions });
+await sb.destroy();
+console.log(JSON.stringify([r.stdout, r.exitCode, e.stdout, e.exitCode]));
+`,
+  );
+  const out = await childOut(process.execPath, ['host.js'], {
+    cwd: app,
+    env: { PATH: process.env.PATH ?? '' },
+  });
+  expect(JSON.parse(out)).toEqual(['42\n', 0, '42\n', 0]);
+}, 240_000);

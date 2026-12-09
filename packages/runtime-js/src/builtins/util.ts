@@ -6,7 +6,7 @@ import { admitTick } from '@riftydev/io';
 import { invalidArgTypeMessage } from '../internal/node-received.ts';
 import { withCode } from '../internal/primordial-error.ts';
 import { type InspectOptions, inspect as inspectImpl } from '../repl/inspect.ts';
-import { deepStrictEqual } from './assert.ts';
+import { isDeepStrictEqual as nodeIsDeepStrictEqual } from './deep-equal/bindings.ts';
 import { runNodeCallback } from './process-lifecycle-events.ts';
 import { NodeProcess, riftyProcess } from './process.ts';
 import { aborted } from './util-aborted.ts';
@@ -504,13 +504,9 @@ export function parseEnv(input: unknown): Record<string, string> {
   return result;
 }
 
-export function isDeepStrictEqual(val1: unknown, val2: unknown): boolean {
-  try {
-    deepStrictEqual(val1, val2);
-    return true;
-  } catch {
-    return false;
-  }
+/** Node v24.16.0's: `skipPrototype` compares no prototypes; a throwing getter propagates. */
+export function isDeepStrictEqual(val1: unknown, val2: unknown, skipPrototype?: unknown): boolean {
+  return nodeIsDeepStrictEqual(val1, val2, skipPrototype);
 }
 
 /**
