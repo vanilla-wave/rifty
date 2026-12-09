@@ -15,8 +15,8 @@ f769ad2c6), load 14–21: `results-2026-12-09-image-size-rerun.json`; their rows
 are that run's, the first run's (stop F) in `results-2026-12-09.json`. `jimp` and `jimp-esm` re-run
 with branch `t3/node-buffer-exports` (stop B fixed), main 81ee83da4 merged, load 16–19:
 `results-2026-12-09-jimp-rerun.json`; their rows below are that run's. `react-pdf`, `react-pdf-esm`,
-`nanoid`, `nanoid-esm` re-run on branch `t3/esm-import-binding-as-node` (runtime = `main` c2e4e7466 +
-the import-binding fix): `results-2026-12-09-react-pdf-rerun.json`; the react-pdf rows and
+`nanoid`, `nanoid-esm` re-run on branch `t3/esm-import-binding-as-node` (PR #746; runtime = `main`
+a419b6702 + the import-binding scope fix, writes to an import as on `main`), load 6–10: `results-2026-12-09-react-pdf-rerun.json`; the react-pdf rows and
 stop S-a below are that run's (nanoid unchanged), the first run's (stop S-a) in `results-2026-12-09.json`.
 
 ## Run
@@ -141,8 +141,8 @@ Columns: guest `exec` wall ms / Node ms (process start included; Node: first of 
 | `jose-esm.mjs` | jose@6.3.1 | HS256 `SignJWT`, `jwtVerify` as `.mjs` | stop C, then K | 607 / 160 | — / 15 | 60 | 1 |
 | `noble-hashes.cjs` | @noble/hashes@2.5.0 (166.5 M) | sha256/512, sha3, blake3, hmac, pbkdf2 checksums — by `require` (ESM-only) | = Node | 683 / 100 | 23 / 15 | 62 | 1 |
 | `noble-hashes-esm.mjs` | @noble/hashes@2.5.0 | sha256 as `.mjs` | = Node | 324 / 70 | 15 / 15 | 56 | 1 |
-| `react-pdf.cjs` | @react-pdf/renderer@4.9.2 (10.8 M), react@19.3.1 | `createElement` tree, `StyleSheet`, image by path, page numbers, `renderToFile` — by `require` (ESM-only) | = Node (re-run after the import-binding fix; first run: stop S-a) | 2082 / 290 | 152 / 55 | 104 | 1 |
-| `react-pdf-esm.mjs` | same | `renderToBuffer` as `.mjs` | = Node (re-run after the import-binding fix; first run: stop S-a) | 1955 / 230 | 149 / 55 | 100 | 1 |
+| `react-pdf.cjs` | @react-pdf/renderer@4.9.2 (10.8 M), react@19.3.1 | `createElement` tree, `StyleSheet`, image by path, page numbers, `renderToFile` — by `require` (ESM-only) | = Node (re-run after the import-binding scope fix; first run: stop S-a) | 1960 / 230 | 152 / 55 | 104 | 1 |
+| `react-pdf-esm.mjs` | same | `renderToBuffer` as `.mjs` | = Node (re-run after the import-binding scope fix; first run: stop S-a) | 1717 / 210 | 149 / 55 | 99 | 1 |
 | `html-to-docx.cjs` | html-to-docx@2.0.0 (0.41 M) | `HTMLtoDOCX(html, header, options, footer)`, data-URL image, page numbers | stop C (`structuredClone`, at load) | 1383 / 250 | — / 29 | 81 | 1 |
 | `html-to-docx-esm.mjs` | html-to-docx@2.0.0 | `HTMLtoDOCX(html)` as `.mjs` | stop C | 1430 / 230 | — / 29 | 81 | 1 |
 | `epub-gen-memory.cjs` | epub-gen-memory@1.1.2 (0.22 M) | `epub(options, chapters)` EPUB 3, cover as a `File`, three chapters | = Node (ids normalized) | 1000 / 180 | 28 / 20 | 84 | 1 |
@@ -155,7 +155,7 @@ v24's values; read, resize, `getBuffer`) = Node; `past-jose` (`structuredClone` 
 `new SignJWT`, then stops in `.sign` at `crypto.subtle` (`lib/key.js:145`, `rawKey`); verify not
 reached.
 
-**Totals**: 47 routes over 29 packages and `Intl` — **40 `= Node`** (3 with ids normalized; image-size's 2 re-run after PR #728, jimp's 2 with stop B fixed, @react-pdf/renderer's 2 after the import-binding fix),
+**Totals**: 47 routes over 29 packages and `Intl` — **40 `= Node`** (3 with ids normalized; image-size's 2 re-run after PR #728, jimp's 2 with stop B fixed, @react-pdf/renderer's 2 after the import-binding scope fix),
 **0 silent, 0 hang, 0 `node-fails`, 0 `node-unstable`**, 6 `guest-stops` (all loud), 1
 `state-refused` (`echarts-esm`, `= Node` with `memoryLimitMb` 512). By package: 25 run every route
 as in Node (pngjs, image-size, jpeg-js, jimp, d3-shape, d3-scale, qrcode, echarts, ejs, handlebars, parse5, marked,

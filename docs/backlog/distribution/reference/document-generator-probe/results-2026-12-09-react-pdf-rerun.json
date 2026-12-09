@@ -4,7 +4,7 @@
     "nanoid": "6.0.2"
   },
   "measures": {
-    "emptySandboxNoopExecMedianMs": 57,
+    "emptySandboxNoopExecMedianMs": 45,
     "rootNodeModules": "42"
   },
   "states": [
@@ -16,12 +16,12 @@
       "skippedLinks": 0,
       "budget": 24740864,
       "snapshotBytes": 22749407,
-      "snapshotGzipBytes": 5151487,
-      "snapshotMs": 40,
+      "snapshotGzipBytes": 5151649,
+      "snapshotMs": 29,
       "maxFsBytes": 58720256,
       "memoryLimitMb": 176,
-      "createMs": 68,
-      "noopExecMs": 542,
+      "createMs": 55,
+      "noopExecMs": 517,
       "minMemoryLimitMbNoop": 55
     },
     {
@@ -32,12 +32,12 @@
       "skippedLinks": 0,
       "budget": 62464,
       "snapshotBytes": 33273,
-      "snapshotGzipBytes": 18420,
+      "snapshotGzipBytes": 18421,
       "snapshotMs": 0,
       "maxFsBytes": 34603008,
       "memoryLimitMb": 130,
       "createMs": 1,
-      "noopExecMs": 320,
+      "noopExecMs": 275,
       "minMemoryLimitMbNoop": 15
     }
   ],
@@ -67,7 +67,7 @@
       ],
       "node": {
         "exitCode": 0,
-        "ms": 290,
+        "ms": 230,
         "maxRssMb": 104,
         "stdout": "wrote out/react-pdf/probe.pdf\n",
         "stderr": "",
@@ -207,7 +207,7 @@
         "stderr": "",
         "exitCode": 0,
         "memoryLimitMb": 176,
-        "execMs": 2082,
+        "execMs": 1960,
         "outBytes": 9867,
         "verdict": {
           "ok": true,
@@ -243,8 +243,8 @@
       ],
       "node": {
         "exitCode": 0,
-        "ms": 230,
-        "maxRssMb": 100,
+        "ms": 210,
+        "maxRssMb": 99,
         "stdout": "wrote out/react-pdf-esm/probe.pdf true\n",
         "stderr": "",
         "runs": 5,
@@ -370,7 +370,7 @@
         "stderr": "",
         "exitCode": 0,
         "memoryLimitMb": 176,
-        "execMs": 1955,
+        "execMs": 1717,
         "outBytes": 1534,
         "verdict": {
           "ok": true,
@@ -433,7 +433,7 @@
         "stderr": "",
         "exitCode": 0,
         "memoryLimitMb": 130,
-        "execMs": 106,
+        "execMs": 98,
         "outBytes": 239,
         "verdict": {
           "ok": true,
@@ -469,7 +469,7 @@
       "node": {
         "exitCode": 0,
         "ms": 30,
-        "maxRssMb": 49,
+        "maxRssMb": 50,
         "stdout": "wrote out/nanoid-esm/probe.json true\n",
         "stderr": "",
         "runs": 5,
@@ -495,7 +495,7 @@
         "stderr": "",
         "exitCode": 0,
         "memoryLimitMb": 130,
-        "execMs": 101,
+        "execMs": 86,
         "outBytes": 28,
         "verdict": {
           "ok": true,

@@ -88,9 +88,9 @@ Hand-maintained (the `pnpm compat:generate` data-driven sink isn't wired yet —
   rules (parameters, `var` in any nested block, `let`/`const`/class/function, `catch`, class and
   function-expression names, static blocks); an import starting a line after a line without `;`
   stays its own statement; a call or tag through an import passes no receiver. A write to it: row
-  "ESM import binding writes" ❌. Generated corpus (ROWS rows over 4 import kinds, every value
+  "ESM import binding writes" ❌. Generated corpus (99 523 rows over 4 import kinds, every value
   from live Node, the writes mapped as that row declares): parity
-  `modules/esm-import-binding-corpus-{mjs,require}`, isolate `esm-files.test.ts` (SLICES slices),
+  `modules/esm-import-binding-corpus-{mjs,require}`, isolate `esm-files.test.ts` (24 slices),
   browser hosts `node-file-parity` rows `esm-import-binding-corpus-sample*` (a sample covering
   every axis value). Not Node's: ⚠️ a V8 message naming an import (`x()` of a non-function) names the
   rewrite (`(0 , __m0(...).x) is not a function`; Node `x is not a function`;
