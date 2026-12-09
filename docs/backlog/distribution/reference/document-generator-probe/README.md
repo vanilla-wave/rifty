@@ -12,7 +12,9 @@ threads' work): wall times are inflated. `echarts-esm` re-run alone with `--memo
 `results-2026-12-09.json` (scratch paths read `$TMPDIR/`). `image-size` and `image-size-esm` re-run
 after PR #728 (`fs.promises.open`/`FileHandle`) merged, branch at 4d05ca04e (runtime = `main`
 f769ad2c6), load 14–21: `results-2026-12-09-image-size-rerun.json`; their rows and stop F below
-are that run's, the first run's (stop F) in `results-2026-12-09.json`.
+are that run's, the first run's (stop F) in `results-2026-12-09.json`. `jimp` and `jimp-esm` re-run
+with branch `t3/node-buffer-exports` (stop B fixed), main 81ee83da4 merged, load 16–19:
+`results-2026-12-09-jimp-rerun.json`; their rows below are that run's.
 
 ## Run
 
@@ -98,8 +100,8 @@ Columns: guest `exec` wall ms / Node ms (process start included; Node: first of 
 | `image-size.cjs` | image-size@2.3.0 (40.3 M) | `imageSize(buffer)` PNG/JPEG/SVG/GIF, `imageSizeFromFile` | = Node (re-run after PR #728; first run: stop F) | 503 / 160 | 15 / 15 | 50 | 1 |
 | `image-size-esm.mjs` | image-size@2.3.0 | same as `.mjs` | = Node (re-run after PR #728; first run: stop F) | 393 / 140 | 15 / 15 | 56 | 1 |
 | `jpeg-js.cjs` | jpeg-js@0.4.4 (26.2 M) | `decode` (typed array), pixels edited, `encode` q85 | = Node | 510 / 200 | 26 / 15 | 84 | 1 |
-| `jimp.cjs` | jimp@2.3.0 (4.6 M) | `Jimp.read` JPEG/PNG, resize, crop, greyscale, composite, bitmap font `print`, `write`, `getBuffer('image/jpeg')` | stop B (`buffer.constants`) | 3330 / 340 | — / 82 | 92 | 2 |
-| `jimp-esm.mjs` | jimp@2.3.0 | read, resize, composite, `write` as `.mjs` | stop B (link error) | 4373 / 580 | — / 82 | 84 | 1 |
+| `jimp.cjs` | jimp@2.3.0 (4.6 M) | `Jimp.read` JPEG/PNG, resize, crop, greyscale, composite, bitmap font `print`, `write`, `getBuffer('image/jpeg')` | = Node (re-run, stop B fixed; first run: stop B) | 3307 / 530 | 100 / 82 | 98 | 2 |
+| `jimp-esm.mjs` | jimp@2.3.0 | read, resize, composite, `write` as `.mjs` | = Node (re-run, stop B fixed; first run: stop B, link error) | 3623 / 330 | 184 / 82 | 85 | 1 |
 | `d3-chart.cjs` | d3-shape@3.2.1 (145.8 M), d3-scale@4.0.3 (112.3 M) | line/area/stacked bars/pie as an SVG string; time, band, ordinal scales, ticks — by `require` (ESM-only) | = Node | 437 / 50 | 23 / 15 | 51 | 1 |
 | `d3-chart-esm.mjs` | same | line + pie as `.mjs` | = Node | 379 / 60 | 23 / 15 | 51 | 1 |
 | `qrcode.cjs` | qrcode@1.5.4 (46.6 M) | `toFile` PNG, `toString` SVG/utf8, `toDataURL` segments, `toBuffer` UTF-8, `create` | = Node | 873 / 260 | 19 / 15 | 61 | 3 |
@@ -150,13 +152,13 @@ v24's values; read, resize, `getBuffer`) = Node; `past-jose` (`structuredClone` 
 `new SignJWT`, then stops in `.sign` at `crypto.subtle` (`lib/key.js:145`, `rawKey`); verify not
 reached.
 
-**Totals**: 47 routes over 29 packages and `Intl` — **36 `= Node`** (3 with ids normalized; image-size's 2 re-run after PR #728),
-**0 silent, 0 hang, 0 `node-fails`, 0 `node-unstable`**, 10 `guest-stops` (all loud), 1
-`state-refused` (`echarts-esm`, `= Node` with `memoryLimitMb` 512). By package: 23 run every route
-as in Node (pngjs, image-size, jpeg-js, d3-shape, d3-scale, qrcode, echarts, ejs, handlebars, parse5, marked,
+**Totals**: 47 routes over 29 packages and `Intl` — **38 `= Node`** (3 with ids normalized; image-size's 2 re-run after PR #728, jimp's 2 with stop B fixed),
+**0 silent, 0 hang, 0 `node-fails`, 0 `node-unstable`**, 8 `guest-stops` (all loud), 1
+`state-refused` (`echarts-esm`, `= Node` with `memoryLimitMb` 512). By package: 24 run every route
+as in Node (pngjs, image-size, jpeg-js, jimp, d3-shape, d3-scale, qrcode, echarts, ejs, handlebars, parse5, marked,
 turndown, js-yaml, yaml, xmlbuilder, fast-csv, date-fns, dayjs, pako, nanoid, uuid, @noble/hashes,
 epub-gen-memory) — echarts's `.mjs` with a larger `memoryLimitMb`; fflate's synchronous API as in
-Node, its callback API stopped; 5 stopped: jose, jsdom, @react-pdf/renderer, jimp, html-to-docx. Every `= Node` route's main output passes `verify any`
+Node, its callback API stopped; 4 stopped: jose, jsdom, @react-pdf/renderer, html-to-docx. Every `= Node` route's main output passes `verify any`
 on both sides. Node's five runs agree on exit code, stdout and stderr on every route; files differ
 between Node runs only by random ids (uuid, EPUB book id: normalized) and, in html-to-docx's
 docx, a random 32-hex image name per run (that route stops in the guest, so nothing compared).
@@ -172,7 +174,7 @@ repro run on live Node v24.16.0 and in the guest (sandbox `exec`, same commit).
 | K | `crypto.subtle` | 1, behind C: jose (261.5 M) — every JWT/JWS sign or verify | `isolate-host.md` "`structuredClone`, … `crypto.subtle`" ❌ | `distribution/isolate-guest-crypto-subtle` (consumer added) |
 | F | `fs.promises.open` read `undefined` — fixed by PR #728, re-run: image-size both routes = Node | 0 (first run: image-size, 40.3 M) | `fs.md` "`fs.promises.open` / `FileHandle`" ⚠️ | done (`runtime-js/fs-promises-filehandle`, PR #728) |
 | S-a | ESM import-binding rewriter: a `var` in a nested block does not shadow an import (silent class; loud form here) | 1: @react-pdf/renderer (10.8 M), 2 routes | none (`modules.md` §Known limitations claimed it handled: corrected) | `runtime-js/esm-import-binding-scope` (filed now; table: 47 forms, 23 silent, 1 loud) |
-| B | `require('buffer').constants` reads `undefined` | 1: jimp (4.6 M) — every PNG read; beyond this probe tar@8 (132.2 M, not run here) `extractSync` of a gzip (owner item) | `buffer.md` "`Buffer.poolSize`, `Buffer.constants`" ⚠️ (notes: `constants` is `undefined`, tar@8 `extractSync`) | `runtime-js/buffer-pending-statics` (consumer added) |
+| B | `require('buffer').constants` read `undefined` — fixed by branch `t3/node-buffer-exports`, re-run: jimp both routes = Node | 0 (first run: jimp, 4.6 M; beyond this probe tar@8 `extractSync` of a gzip, now = Node in `isolate-host/tests/buffer-exports.test.ts`) | `buffer.md` "`node:buffer` `kMaxLength`, `kStringMaxLength`, `constants`" ✅ | done (`runtime-js/buffer-pending-statics`) |
 | W | `worker_threads.Worker` | 0 packages whole: fflate's callback API (its sync API = Node) | `isolate-host.md` "Child processes, worker threads" ❌ | `distribution/isolate-guest-worker-threads` (filed now: no owner) |
 | R | end state not captured at the probe's `memoryLimitMb` (258) | 0: echarts as `.mjs` (`= Node` at 512; CommonJS 148) | `isolate-host.md` "End state over `maxFsBytes`, too large to capture, …" ⚠️ | consumer setting (`memoryLimitMb`) |
 

@@ -1,0 +1,373 @@
+{
+  "versions": {
+    "jimp": "2.3.0"
+  },
+  "measures": {
+    "emptySandboxNoopExecMedianMs": 84,
+    "rootNodeModules": "42"
+  },
+  "states": [
+    {
+      "state": 0,
+      "packages": 72,
+      "files": 2887,
+      "bytes": 35848665,
+      "skippedLinks": 0,
+      "budget": 40772608,
+      "snapshotBytes": 36365624,
+      "snapshotGzipBytes": 10127245,
+      "snapshotMs": 85,
+      "maxFsBytes": 74448896,
+      "memoryLimitMb": 206,
+      "createMs": 138,
+      "noopExecMs": 1090,
+      "minMemoryLimitMbNoop": 82
+    }
+  ],
+  "results": [
+    {
+      "lib": "jimp",
+      "file": "jimp.cjs",
+      "pkg": "jimp",
+      "version": "2.3.0",
+      "ext": "png",
+      "state": 0,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe-thumb.jpg",
+          "bytes": [
+            3145,
+            3145
+          ],
+          "ok": true,
+          "equal": true
+        },
+        {
+          "file": "probe.png",
+          "bytes": [
+            35824,
+            35824
+          ],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 530,
+        "maxRssMb": 98,
+        "stdout": "wrote out/jimp/probe.png 320 200 128 true\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 35824
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs": [
+              "(generator)"
+            ],
+            "buffer": [
+              "@jimp/utils/dist/commonjs/index.js:29:18",
+              "@jimp/js-bmp/dist/commonjs/index.js:41:17",
+              "jimp/dist/commonjs/index.js:44:31"
+            ],
+            "zlib": [
+              "@jimp/pngjs/dist/commonjs/zlib.js:41:27",
+              "@jimp/pngjs/dist/commonjs/zlib-stream.js:5:19",
+              "@jimp/pngjs/dist/commonjs/pixels.js:8:26",
+              "@jimp/pngjs/dist/commonjs/decode.js:8:21",
+              "@jimp/pngjs/dist/commonjs/index.js:4:19",
+              "@jimp/js-png/dist/commonjs/index.js:18:17",
+              "@jimp/js-ico/dist/commonjs/index.js:41:31",
+              "jimp/dist/commonjs/index.js:46:31"
+            ],
+            "stream": [
+              "@jimp/pngjs/dist/commonjs/stream-base.js:6:21",
+              "@jimp/pngjs/dist/commonjs/png.js:9:26",
+              "@jimp/pngjs/dist/commonjs/index.js:17:16",
+              "@jimp/js-png/dist/commonjs/index.js:18:17",
+              "@jimp/js-ico/dist/commonjs/index.js:41:31",
+              "jimp/dist/commonjs/index.js:46:31"
+            ],
+            "worker_threads": [
+              "fflate/lib/node.cjs:41:11",
+              "@jimp/core/dist/commonjs/utils/icc.js:7:18",
+              "@jimp/core/dist/commonjs/index.js:32:18",
+              "@jimp/plugin-contain/dist/commonjs/index.js:4:16",
+              "jimp/dist/commonjs/index.js:55:30"
+            ],
+            "events": [
+              "xml2js/lib/parser.js:11:12",
+              "xml2js/lib/parser.js:385:4",
+              "xml2js/lib/xml2js.js:12:12",
+              "xml2js/lib/xml2js.js:39:4",
+              "parse-bmfont-xml/lib/index.js:1:14",
+              "@jimp/plugin-print/dist/commonjs/load-bitmap-font.js:11:44",
+              "@jimp/plugin-print/dist/commonjs/load-font.js:4:31",
+              "jimp/dist/commonjs/index.js:207:19"
+            ],
+            "timers": [
+              "xml2js/lib/parser.js:17:18",
+              "xml2js/lib/parser.js:385:4",
+              "xml2js/lib/xml2js.js:12:12",
+              "xml2js/lib/xml2js.js:39:4",
+              "parse-bmfont-xml/lib/index.js:1:14",
+              "@jimp/plugin-print/dist/commonjs/load-bitmap-font.js:11:44",
+              "@jimp/plugin-print/dist/commonjs/load-font.js:4:31",
+              "jimp/dist/commonjs/index.js:207:19"
+            ],
+            "path": [
+              "@jimp/plugin-print/dist/commonjs/load-bitmap-font.js:15:32",
+              "@jimp/plugin-print/dist/commonjs/load-font.js:4:31",
+              "jimp/dist/commonjs/index.js:207:19"
+            ],
+            "tty": [
+              "debug/src/node.js:5:13",
+              "debug/src/index.js:9:19",
+              "@jimp/core/dist/commonjs/index.js:100:36",
+              "@jimp/core/dist/commonjs/index.js:176:23",
+              "@jimp/core/dist/commonjs/index.js:469:28"
+            ],
+            "util": [
+              "debug/src/node.js:6:14",
+              "debug/src/index.js:9:19",
+              "@jimp/core/dist/commonjs/index.js:100:36",
+              "@jimp/core/dist/commonjs/index.js:176:23",
+              "@jimp/core/dist/commonjs/index.js:469:28"
+            ],
+            "fs (import())": [
+              "@jimp/plugin-print/dist/commonjs/load-font.js:45:46"
+            ]
+          },
+          "globals": {
+            "setImmediate": [
+              "image-q/dist/cjs/image-q.cjs:2537:24",
+              "@jimp/js-bmp/dist/commonjs/index.js:40:19",
+              "jimp/dist/commonjs/index.js:44:31"
+            ],
+            "navigator": [
+              "zod/v4/core/util.cjs:294:5",
+              "zod/v4/core/util.cjs:111:27",
+              "zod/v4/core/schemas.cjs:1240:43",
+              "zod/v4/core/core.cjs:70:9",
+              "zod/v4/classic/schemas.cjs:976:24",
+              "zod/v4/core/core.cjs:70:9",
+              "zod/v4/core/core.cjs:101:9",
+              "zod/v4/classic/schemas.cjs:1031:12",
+              "@jimp/utils/dist/commonjs/gradient.js:12:13",
+              "@jimp/utils/dist/commonjs/index.js:33:14",
+              "@jimp/js-bmp/dist/commonjs/index.js:41:17",
+              "jimp/dist/commonjs/index.js:44:31"
+            ],
+            "TextDecoder": [
+              "@jimp/pngjs/dist/commonjs/text.js:30:21",
+              "@jimp/pngjs/dist/commonjs/read.js:7:19",
+              "@jimp/pngjs/dist/commonjs/decode.js:9:19",
+              "@jimp/pngjs/dist/commonjs/index.js:4:19",
+              "@jimp/js-png/dist/commonjs/index.js:18:17",
+              "@jimp/js-ico/dist/commonjs/index.js:41:31",
+              "jimp/dist/commonjs/index.js:46:31"
+            ],
+            "TextEncoder": [
+              "@jimp/pngjs/dist/commonjs/text.js:31:21",
+              "@jimp/pngjs/dist/commonjs/read.js:7:19",
+              "@jimp/pngjs/dist/commonjs/decode.js:9:19",
+              "@jimp/pngjs/dist/commonjs/index.js:4:19",
+              "@jimp/js-png/dist/commonjs/index.js:18:17",
+              "@jimp/js-ico/dist/commonjs/index.js:41:31",
+              "jimp/dist/commonjs/index.js:46:31"
+            ],
+            "queueMicrotask": [
+              "fflate/lib/node.cjs:2665:10",
+              "@jimp/core/dist/commonjs/utils/icc.js:7:18",
+              "@jimp/core/dist/commonjs/index.js:32:18",
+              "@jimp/plugin-contain/dist/commonjs/index.js:4:16",
+              "jimp/dist/commonjs/index.js:55:30"
+            ],
+            "window (absent in Node too)": [
+              "@jimp/plugin-print/dist/commonjs/load-font.js:44:5"
+            ]
+          },
+          "textDecoderLabels": [
+            "undefined",
+            "utf8"
+          ]
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/jimp/probe.png 320 200 128 true\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 206,
+        "execMs": 3307,
+        "outBytes": 35824,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 35824
+        },
+        "minMemoryLimitMb": 100
+      }
+    },
+    {
+      "lib": "jimp-esm",
+      "file": "jimp-esm.mjs",
+      "pkg": "jimp",
+      "version": "2.3.0",
+      "ext": "png",
+      "state": 0,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.png",
+          "bytes": [
+            21702,
+            21702
+          ],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 330,
+        "maxRssMb": 85,
+        "stdout": "wrote out/jimp-esm/probe.png 160 107\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 21702
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "buffer (import())": [
+              "(generator)"
+            ],
+            "zlib (import())": [
+              "(generator)"
+            ],
+            "stream (import())": [
+              "(generator)"
+            ],
+            "fs (import())": [
+              "(generator)"
+            ],
+            "module (import())": [
+              "(generator)"
+            ],
+            "path (import())": [
+              "(generator)"
+            ],
+            "worker_threads": [
+              "fflate/esm/index.mjs:18:11"
+            ],
+            "stream": [
+              "sax/lib/sax.js:197:14",
+              "sax/lib/sax.js:1866:3",
+              "xml2js/lib/parser.js:9:9",
+              "xml2js/lib/parser.js:385:4",
+              "xml2js/lib/xml2js.js:12:12",
+              "xml2js/lib/xml2js.js:39:4",
+              "parse-bmfont-xml/lib/index.js:1:14"
+            ],
+            "events": [
+              "xml2js/lib/parser.js:11:12",
+              "xml2js/lib/parser.js:385:4",
+              "xml2js/lib/xml2js.js:12:12",
+              "xml2js/lib/xml2js.js:39:4",
+              "parse-bmfont-xml/lib/index.js:1:14"
+            ],
+            "timers": [
+              "xml2js/lib/parser.js:17:18",
+              "xml2js/lib/parser.js:385:4",
+              "xml2js/lib/xml2js.js:12:12",
+              "xml2js/lib/xml2js.js:39:4",
+              "parse-bmfont-xml/lib/index.js:1:14"
+            ],
+            "tty": [
+              "debug/src/node.js:5:13",
+              "debug/src/index.js:9:19",
+              "@jimp/core/dist/esm/index.js:79:36",
+              "@jimp/core/dist/esm/index.js:153:23",
+              "@jimp/core/dist/esm/index.js:446:28"
+            ],
+            "util": [
+              "debug/src/node.js:6:14",
+              "debug/src/index.js:9:19",
+              "@jimp/core/dist/esm/index.js:79:36",
+              "@jimp/core/dist/esm/index.js:153:23",
+              "@jimp/core/dist/esm/index.js:446:28"
+            ]
+          },
+          "globals": {
+            "setImmediate": [
+              "image-q/dist/esm/image-q.mjs:2504:24"
+            ],
+            "navigator": [
+              "zod/v4/core/util.js:224:5",
+              "zod/v4/core/util.js:41:27",
+              "zod/v4/core/schemas.js:1196:43",
+              "zod/v4/core/core.js:65:9",
+              "zod/v4/classic/schemas.js:851:24",
+              "zod/v4/core/core.js:65:9",
+              "zod/v4/core/core.js:96:9",
+              "zod/v4/classic/schemas.js:906:12",
+              "@jimp/utils/dist/esm/gradient.js:6:7"
+            ],
+            "TextDecoder": [
+              "@jimp/pngjs/dist/esm/text.js:24:21"
+            ],
+            "TextEncoder": [
+              "@jimp/pngjs/dist/esm/text.js:25:21"
+            ],
+            "queueMicrotask": [
+              "fflate/esm/index.mjs:2642:10"
+            ]
+          },
+          "textDecoderLabels": [
+            "undefined",
+            "utf8"
+          ]
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/jimp-esm/probe.png 160 107\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 206,
+        "execMs": 3623,
+        "outBytes": 21702,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 21702
+        },
+        "minMemoryLimitMb": 184
+      }
+    }
+  ]
+}
