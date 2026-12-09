@@ -2,6 +2,8 @@
  * The ES module transform's output over the import-binding corpus and the top-level-await rows,
  * hashed per module: a change to it shows in the snapshot diff, by module. Recorded on `main`
  * 6bfbb30 before the edit model (`esm-edits.ts`); `vitest -u` re-records an intended change.
+ * A hash hides the output: a re-record's PR lists each changed module with its `transformEsm`
+ * output before and after (base vs head), and why.
  */
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
