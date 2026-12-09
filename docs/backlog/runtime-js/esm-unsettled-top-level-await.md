@@ -26,7 +26,9 @@ rifty:
 - isolate, false success (PR #664 review round 2): the entry awaits `setTimeout(r, 200).unref()` →
   the loader's hold keeps the loop, the unref'd timer fires, the rest runs and writes `out/after.txt`,
   exit 0 (Node: warning, exit 13, no file): the program runs on and exits 0 where Node stops with 13.
-  Pinned row (it states today's guest outcome, so the lifecycle change turns it red). A TLA only a
+  Pinned row (it states today's guest outcome, so the lifecycle change turns it red). Same outcome,
+  measured (round 3): `AbortSignal.timeout(100)`, `timers/promises` `setTimeout(100, null, { ref: false })`,
+  an unref'd `setInterval` + `events.once`. An `'exit'` listener Node runs with 13 does not run here. A TLA only a
   `'beforeExit'` listener would settle ends at `timeoutMs` (`'beforeExit'` never emitted, process.md);
   Node runs the listener and goes on.
 - COI Workbench (browser-unit, throwaway spec over `tests/browser-unit/fixtures.ts`, 2026-12-07): the

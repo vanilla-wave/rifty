@@ -262,7 +262,9 @@ Each run is a fresh isolate, like a new `node` process: only files carry over.
 The file runs as `node <path>` of Node v24.16.0: CommonJS or an ES module (`.mjs`, `"type":
 "module"`, ESM syntax in a typeless `.js`) with `import`, `import()`, top-level `await`,
 `import.meta` and `require(esm)`. A top-level `await` that never settles runs until `timeoutMs`
-(Node exits 13). `data:` and `.wasm` imports and loader hooks (`module.register`) throw named
+(Node exits 13); one whose only pending work is an unref'd timer (`setTimeout(…).unref()`,
+`AbortSignal.timeout`, `timers/promises` with `ref: false`) runs on and exits 0 where Node stops
+with 13. `data:` and `.wasm` imports and loader hooks (`module.register`) throw named
 errors; where module loading differs from Node: compat `isolate-host.md`, `modules.md`.
 **`exitCode: 0` with `stateRefused` means the run's writes were lost.** Check
 `stateRefused` before you trust the files.

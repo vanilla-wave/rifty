@@ -32,6 +32,8 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
   resolver (PR #664 review round 1) also threw for entry paths holding `#`/`?` and for
   `import.meta.resolve` (round 2): reverted.
   Per-URL identity: `runtime-js/esm-per-url-module-identity`.
+- a trailing slash: `import('./m.mjs/')` loads `m.mjs` (Node `ERR_UNSUPPORTED_DIR_IMPORT`),
+  `require('./c.js/')` loads `c.js` (Node `MODULE_NOT_FOUND`).
 - `import('./dep%20name.mjs')`: the file named `dep%20name.mjs` (Node decodes: `dep name.mjs`).
 - `require.extensions['.js']({}, file)` over an ES module file loads; Node `TypeError:
   module._compile is not a function` (`require-esm.test.ts` hook rows).
@@ -47,7 +49,8 @@ Loud (throws where Node loads, or Node's error under another text):
 - texts: `ERR_PACKAGE_PATH_NOT_EXPORTED` (quotes, no `imported from`), missing named export
   (absolute path, `(imported by …)`), named import the CJS lexer does not see (rifty's generic
   missing-export text instead of Node's CommonJS hint), `ERR_REQUIRE_ASYNC_MODULE` (path instead of
-  Node's `Use import() instead…` text), `ERR_REQUIRE_CYCLE_MODULE` (no `(from <parent>) A cycle
+  Node's `Use import() instead…` text), `ERR_UNKNOWN_BUILTIN_MODULE` (`import('node:nope')`) and `ERR_UNSUPPORTED_ESM_URL_SCHEME`
+  (`import('nope:x')`) are `MODULE_NOT_FOUND`, `ERR_REQUIRE_CYCLE_MODULE` (no `(from <parent>) A cycle
   involving require(esm) is not allowed…` tail).
 
 None blocks the PR's carriers (office `.mjs` programs, pdfkit 0.21.0, pdfmake 0.3.16, nanoid 5).
