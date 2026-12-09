@@ -17,13 +17,15 @@ export const IMPORT_KINDS = ['named', 'default', 'namespace', 'aliased'] as cons
 export type ImportKind = (typeof IMPORT_KINDS)[number];
 
 export interface CorpusCase {
-  readonly family: 'scope' | 'param' | 'write' | 'asi' | 'seed';
+  readonly family: 'scope' | 'param' | 'write' | 'context' | 'tdz' | 'asi' | 'seed';
   /** Axis name → value; `label` joins them. */
   readonly axes: Readonly<Record<string, string>>;
   /** Statements placed in a `try` block of the chunk module; `ID` is replaced by the row id. */
   readonly code: string;
   /** Code that must sit directly in the module's statement list (no `try`): reads only. */
   readonly topLevel?: true;
+  /** Runs while the imported module is still evaluating (its bindings in TDZ): `corpusFiles`. */
+  readonly tdz?: true;
 }
 
 // Access forms at a reference site: the expression whose value (or throw) is recorded.
@@ -195,6 +197,9 @@ function scopeCase(
   if (c.bare && (!d.statement || position === 'inside-before' || position === 'inside'))
     return null;
   if (position === 'own' && !d.own) return null;
+  // A write to a function expression's own name: strict code throws, sloppy ignores it — module
+  // code strictness (`runtime-js/esm-module-code-sloppy-mode`), not the import.
+  if (decl === 'function-expression-name' && position === 'own' && access !== 'read') return null;
   if (construct === 'body' && position === 'inside-before') return null;
   if (construct === 'body' && position === 'inside' && decl !== 'none') return null;
   if (decl === 'none' && position !== 'inside' && position !== 'after') return null;
@@ -438,6 +443,98 @@ const SEED: Readonly<Record<string, string>> = {
   'write inside a nested function': `function f() { x = 5; } out('r', () => { f(); return 'no throw'; }); out('import', () => x);`,
 };
 
+// Context: the reference inside an expression (no local `x`). `E` is the access expression;
+// contexts that take only a unary/member operand hold reads only.
+const CONTEXT_ACCESS: Readonly<Record<string, string>> = {
+  read: 'x',
+  assign: `x = 'W'`,
+  compound: `x += '+'`,
+  'update-postfix': 'x++',
+  'update-prefix': '++x',
+  'logical-and': `x &&= 'W'`,
+  'logical-nullish': `x ??= 'W'`,
+  'array-target': `[x] = ['W']`,
+  'shorthand-target': `({ x } = { x: 'W' })`,
+};
+const CONTEXTS: Readonly<Record<string, { text: string; readOnly?: true }>> = {
+  argument: { text: `rec('ID', E);` },
+  'arrow-concise': { text: `rec('ID', (() => E)());` },
+  conditional: { text: `rec('ID', 1 ? E : 0);` },
+  comma: { text: `rec('ID', (0, E));` },
+  template: { text: 'rec(`ID`, `${E}`);' },
+  array: { text: `rec('ID', [E][0]);` },
+  spread: { text: `rec('ID', [...[E]][0]);` },
+  'object-value': { text: `rec('ID', ({ k: E }).k);` },
+  'computed-key': { text: `rec('ID', Object.keys({ [E]: 1 })[0]);` },
+  'class-computed-key': {
+    text: `rec('ID', Object.getOwnPropertyNames(class { static [E]() {} })[3]);`,
+  },
+  'class-field': { text: `rec('ID', new (class { v = E; })().v);` },
+  'default-param': { text: `rec('ID', ((a = E) => a)());` },
+  'destructuring-default': { text: `rec('ID', (({ a = E }) => a)({}));` },
+  'for-update': {
+    text: `rec('ID', (() => { for (let i = 0; i < 1; i++, E); return 'loop'; })());`,
+  },
+  'expression-statement': { text: `E\nrec('ID', 'statement');` },
+  yield: { text: `rec('ID', (function* () { return yield E; })().next().value);` },
+  await: { text: `wait('ID', (async () => rec('ID', await (E)))());` },
+  typeof: { text: `rec('ID', typeof x);`, readOnly: true },
+  member: { text: `rec('ID', x.length);`, readOnly: true },
+  'computed-member': { text: `rec('ID', x['length']);`, readOnly: true },
+  'optional-member': { text: `rec('ID', x?.length);`, readOnly: true },
+  'method-call': {
+    text: `try { rec('ID', x.toString()); } catch (e) { errNamed('ID', e); }`,
+    readOnly: true,
+  },
+  callee: { text: `try { rec('ID', x()); } catch (e) { errNamed('ID', e); }`, readOnly: true },
+  'optional-call': {
+    text: `try { rec('ID', x?.()); } catch (e) { errNamed('ID', e); }`,
+    readOnly: true,
+  },
+  'template-tag': {
+    text: 'try { rec(`ID`, x`t`); } catch (e) { errNamed(`ID`, e); }',
+    readOnly: true,
+  },
+  new: { text: `try { rec('ID', new x()); } catch (e) { errNamed('ID', e); }`, readOnly: true },
+  in: { text: `rec('ID', 'length' in Object(x));`, readOnly: true },
+  instanceof: { text: `rec('ID', x instanceof Object);`, readOnly: true },
+  'class-extends': { text: `rec('ID', typeof class extends x {});`, readOnly: true },
+  'export-like-object-key': { text: `rec('ID', ({ x: 'K' }).x);`, readOnly: true },
+  'object-method-name': { text: `rec('ID', ({ x() { return 'M'; } }).x());`, readOnly: true },
+  'getter-name': { text: `rec('ID', ({ get x() { return 'G'; } }).x);`, readOnly: true },
+  'class-field-name': { text: `rec('ID', new (class { x = 'F'; })().x);`, readOnly: true },
+  'class-method-name': {
+    text: `rec('ID', (class { static x() { return 'S'; } }).x());`,
+    readOnly: true,
+  },
+  'member-property': { text: `rec('ID', ({ x: 'P' }).x);`, readOnly: true },
+  'optional-property': { text: `rec('ID', ({ x: 'O' })?.x);`, readOnly: true },
+  'private-name': {
+    text: `rec('ID', new (class { #x = 'H'; g() { return this.#x; } })().g());`,
+    readOnly: true,
+  },
+};
+
+function contextCases(): CorpusCase[] {
+  const out: CorpusCase[] = [];
+  for (const [context, c] of Object.entries(CONTEXTS))
+    for (const [access, e] of Object.entries(CONTEXT_ACCESS)) {
+      if (c.readOnly && access !== 'read') continue;
+      out.push({ family: 'context', axes: { context, access }, code: c.text.replace('E', e) });
+    }
+  return out;
+}
+
+// TDZ: every access while the imported module is still evaluating (an import cycle).
+function tdzCases(): CorpusCase[] {
+  return Object.entries(ACCESS).map(([access, ref]) => ({
+    family: 'tdz' as const,
+    axes: { access },
+    code: ref,
+    tdz: true as const,
+  }));
+}
+
 // Nesting construct axis: each construct inside a function, and a block (or the body) inside
 // every other var scope.
 const NESTS: readonly (readonly [construct: string, enclosing: string])[] = [
@@ -469,7 +566,7 @@ function buildCorpus(): CorpusCase[] {
         const c = scopeCase('none', construct, enclosing, 'inside', access);
         if (c) out.push({ ...c, family: 'write', axes: { access, enclosing, construct } });
       }
-  out.push(...asiCases());
+  out.push(...contextCases(), ...tdzCases(), ...asiCases());
   for (const [form, body] of Object.entries(SEED))
     out.push({ family: 'seed', axes: { form }, code: `${SEED_OUT}\n${body}` });
   return out;
@@ -521,7 +618,14 @@ const rows = [];
 const pending = [];
 const show = (v) => v === X ? 'NAMESPACE' : typeof v === 'function' ? 'function ' + v.name : Array.isArray(v) ? '[' + v.map(show).join(',') + ']' : v !== null && typeof v === 'object' ? 'object' : String(v);
 export const rec = (id, v) => { rows.push(id + ' ' + show(v)); };
-export const err = (id, e) => { rows.push(id + ' !' + (e instanceof Error ? e.constructor.name + ': ' + String(e.message).split('\\n')[0] : 'non-error ' + String(e))); };
+export const err = (id, e, named) => {
+  let m = e instanceof Error ? e.constructor.name + ': ' + String(e.message).split('\\n')[0] : 'non-error ' + String(e);
+  if (named) m = m.replace(/^(ReferenceError: Cannot access ')[^']*(' before initialization)$/, '$1<import>$2').replace(/^(TypeError: ).+?( is not a (?:function|constructor))$/, '$1<callee>$2');
+  rows.push(id + ' !' + m);
+};
+// The binding name in V8's message: Node's is the importer's local name, rifty's comes from the
+// rewrite (backlog runtime-js/esm-import-binding-message-names).
+export const errNamed = (id, e) => err(id, e, true);
 export const wait = (id, p) => { pending.push(p.then(() => {}, (e) => err(id, e))); };
 export async function report() {
   await Promise.all(pending);
@@ -541,20 +645,44 @@ export interface CorpusFiles {
 export function corpusFiles(cases: readonly CorpusCase[], perChunk = 400): CorpusFiles {
   const files: Record<string, string> = { 'x.mjs': X_MODULE, 'rec.mjs': REC_MODULE };
   const chunks: string[] = [];
-  const header = `import { rec, err, wait, report } from './rec.mjs';\n`;
+  const header = `import { rec, err, errNamed, wait, report } from './rec.mjs';\n`;
+  const tdz = cases.flatMap((c, i) => (c.tdz ? [[c, i] as const] : []));
   for (const kind of IMPORT_KINDS) {
-    for (let at = 0; at < cases.length; at += perChunk) {
+    // Imported by `tdz-<kind>.mjs`, whose `probe` it calls before its own bindings exist.
+    files[`tdz-src-${kind}.mjs`] =
+      `import { probe } from './tdz-${kind}.mjs';\nprobe();\nexport let x = 'IMPORT';\nlet d = 'DEFAULT';\nexport { d as default };\nlet a = 'ALIASED';\nexport { a as 'x y' };\n`;
+    files[`tdz-${kind}.mjs`] =
+      `${header}${IMPORT_LINE[kind].replace('./x.mjs', `./tdz-src-${kind}.mjs`)}
+export function probe() {
+${tdz
+  .map(([c, i]) => {
+    const id = `${kind}${String(i).padStart(5, '0')}|${label(c)}`;
+    return `try { ${c.code.replaceAll("'ID", `'${id}`)} } catch (e) { errNamed('${id}', e); }`;
+  })
+  .join('\n')}
+}
+`;
+  }
+  const kept = cases.filter((c) => !c.tdz);
+  const index = new Map(cases.map((c, i) => [c, i]));
+  for (const kind of IMPORT_KINDS) {
+    for (let at = 0; at < kept.length; at += perChunk) {
       const parts: string[] = [];
-      cases.slice(at, at + perChunk).forEach((c, i) => {
-        const id = `${kind}${String(at + i).padStart(5, '0')}|${label(c)}`;
-        const code = c.code.replaceAll("'ID", `'${id}`).replaceAll('_ID', `_${at + i}`);
+      for (const c of kept.slice(at, at + perChunk)) {
+        const n = index.get(c) ?? -1;
+        const id = `${kind}${String(n).padStart(5, '0')}|${label(c)}`;
+        const code = c.code
+          .replaceAll("'ID", `'${id}`)
+          .replaceAll('`ID', `\`${id}`)
+          .replaceAll('_ID', `_${n}`);
         parts.push(c.topLevel ? code : `try {\n${code}\n} catch (e) { err('${id}', e); }`);
-      });
+      }
       const name = `c-${kind}-${chunks.length}.mjs`;
       files[name] = `${IMPORT_LINE[kind]}\n${header}${parts.join('\n')}\n`;
       chunks.push(name);
     }
   }
+  if (tdz.length > 0) chunks.push(...IMPORT_KINDS.map((kind) => `tdz-${kind}.mjs`));
   const [first, ...rest] = chunks;
   // No top-level await in the entry: on main a module awaiting at top level holds every graph that
   // shares a module with it (PR #732), which would stop the first `import()` here.

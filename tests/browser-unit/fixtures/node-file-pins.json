@@ -682,6 +682,8 @@
     "function-identity-across-modules-esm": "node",
     "function-import-base-across-modules": "node",
     "esm-import-binding-asi": "node",
+    "esm-import-binding-corpus-sample": "node",
+    "esm-import-binding-corpus-sample-require": "node",
     "esm-then-export": "node",
     "esm-file-url-query": {
       "stdout": "true 1\n",
@@ -1469,6 +1471,8 @@
     "function-identity-across-modules-esm": "node",
     "function-import-base-across-modules": "node",
     "esm-import-binding-asi": "node",
+    "esm-import-binding-corpus-sample": "node",
+    "esm-import-binding-corpus-sample-require": "node",
     "esm-then-export": "node",
     "esm-file-url-query": {
       "stdout": "true 1\n",

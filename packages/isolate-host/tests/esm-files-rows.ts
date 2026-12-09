@@ -6,6 +6,10 @@
  */
 
 import {
+  CORPUS,
+  corpusFiles,
+} from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-corpus.ts';
+import {
   MODULE_REGISTER_FILES,
   URL_INSTANCE_FILES,
   WASM_IMPORT_FILES,
@@ -52,6 +56,30 @@ export interface EsmRow {
     /** The guest's projection; several when the guest's own timing decides (owner says so). */
     readonly guest: Projection | readonly Projection[];
   };
+}
+
+// What an imported name means (scope, writes, ASI): the whole generated corpus, both forms, in
+// slices within a sandbox's defaults (all at once: 29 MB of modules, `termination: 'memory'` at
+// 256 MiB) and printing under 1 MiB (`maxOutputBytes`, and spawnSync's buffer on Node's side).
+const CORPUS_SLICES = 16;
+const corpusRows: EsmRow[] = [];
+for (let k = 0; k < CORPUS_SLICES; k++) {
+  const per = Math.ceil(CORPUS.length / CORPUS_SLICES);
+  const slice = corpusFiles(CORPUS.slice(k * per, (k + 1) * per));
+  corpusRows.push(
+    {
+      name: `imported names: generated corpus ${k + 1}/${CORPUS_SLICES} from a .mjs entry and its import()s`,
+      files: { ...slice.files, 'main.mjs': slice.mjsEntry },
+      entry: 'main.mjs',
+      compare: 'all',
+    },
+    {
+      name: `imported names: generated corpus ${k + 1}/${CORPUS_SLICES} by require(esm)`,
+      files: { ...slice.files, 'main.cjs': slice.cjsEntry },
+      entry: 'main.cjs',
+      compare: 'all',
+    },
+  );
 }
 
 const BEFORE_EXIT_OWNER =
@@ -434,6 +462,16 @@ console.log(a, box.n)
     },
     entry: 'main.mjs',
     compare: 'all',
+  },
+  ...corpusRows,
+  {
+    name: 'a write to an import at the top level ends the run with TypeError',
+    files: {
+      'main.mjs': `import { x } from './x.mjs';\nconsole.log('before');\nx = 5;\nconsole.log('never');\n`,
+      'x.mjs': 'export const x = 1;',
+    },
+    entry: 'main.mjs',
+    compare: 'fatal',
   },
   {
     name: 'missing module at link: ERR_MODULE_NOT_FOUND ends the run',

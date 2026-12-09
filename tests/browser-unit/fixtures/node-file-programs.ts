@@ -50,6 +50,11 @@ import writeReadBufferOwnershipCase from '../../../tools/node-parity-runner/case
 import writeSharedArrayBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-shared-array-buffer-ownership.case.ts';
 import writeViewBytesIntrinsicsCase from '../../../tools/node-parity-runner/cases/fs/write-view-bytes-intrinsics.case.ts';
 import importBindingAsiCase from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-asi.case.ts';
+import {
+  CORPUS as IMPORT_BINDING_CORPUS,
+  axisCover,
+  corpusFiles,
+} from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-corpus.ts';
 import thenExportCase from '../../../tools/node-parity-runner/cases/modules/esm-then-export.case.ts';
 import functionIdentityCjsCase from '../../../tools/node-parity-runner/cases/modules/function-identity-across-modules-cjs.case.ts';
 import functionIdentityEsmCase from '../../../tools/node-parity-runner/cases/modules/function-identity-across-modules-esm.case.ts';
@@ -195,6 +200,8 @@ const entryFiles = {
 };
 
 /** Entry semantics: one program per entry spelling, printing what Node exposes. */
+const importBindingSample = corpusFiles(axisCover(IMPORT_BINDING_CORPUS));
+
 export const entryPrograms: readonly NodeFileProgram[] = [
   {
     name: 'entry-facts',
@@ -306,6 +313,18 @@ console.log(JSON.stringify({
     name: 'esm-import-binding-asi',
     files: { 'main.mjs': importBindingAsiCase.code, ...importBindingAsiCase.setup?.files },
     argv: ['main.mjs'],
+  },
+  // What an imported name means: the corpus cases holding every axis value at least once (the
+  // whole corpus: parity runner and isolate host), as a .mjs entry with its import()s and by require(esm).
+  {
+    name: 'esm-import-binding-corpus-sample',
+    files: { 'main.mjs': importBindingSample.mjsEntry, ...importBindingSample.files },
+    argv: ['main.mjs'],
+  },
+  {
+    name: 'esm-import-binding-corpus-sample-require',
+    files: { 'main.cjs': importBindingSample.cjsEntry, ...importBindingSample.files },
+    argv: ['main.cjs'],
   },
   // An exported `then`: never called by a static import, once by `import()` (namespace-box.ts).
   {
