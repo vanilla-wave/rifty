@@ -62,7 +62,7 @@ const OPS={
  openNofollow:(p)=>openClose(p,C.O_RDONLY|C.O_NOFOLLOW),openDirNofollow:(p)=>openClose(p,C.O_RDONLY|C.O_DIRECTORY|C.O_NOFOLLOW),
  openCreat0600:(p)=>openClose(p,C.O_CREAT|C.O_WRONLY,0o600),
  mkdir:(p)=>fs.mkdirSync(p),mkdirP:(p)=>fs.mkdirSync(p,{recursive:true}),mkdir7777:(p)=>fs.mkdirSync(p,0o7777),
- rmdir:(p)=>fs.rmdirSync(p),unlink:(p)=>fs.unlinkSync(p),rm:(p)=>fs.rmSync(p),rmRf:(p)=>fs.rmSync(p,{recursive:true,force:true}),
+ rmdir:(p)=>fs.rmdirSync(p),rmdirRec:(p)=>fs.rmdirSync(p,{recursive:true}),unlink:(p)=>fs.unlinkSync(p),rm:(p)=>fs.rmSync(p),rmRf:(p)=>fs.rmSync(p,{recursive:true,force:true}),
  chmod:(p)=>fs.chmodSync(p,0o751),chmod7777:(p)=>fs.chmodSync(p,0o7777),
  utimes:(p)=>{fs.utimesSync(p,1,2);return fs.statSync(p).mtimeMs;},lutimes:(p)=>{fs.lutimesSync(p,1,2);return fs.lstatSync(p).mtimeMs;},
  symlinkAt:(p)=>fs.symlinkSync('pf',p),
