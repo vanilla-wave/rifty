@@ -31,3 +31,7 @@ Undeclared in `docs/public/compat/streams.md`. Declared deviation in the isolate
 
 Isolate, unit 8c-i (2026-12-01): this repro equals live Node (`isolate-host/tests/stream-core.test.ts`, row of this
 name in `fixtures/stream-core/absorbed-drafts.cjs`). The other hosts: 8c-b.
+
+Consumer (2026-12-09, `t3/http-client-response-shape`, parity runner: rifty module loader in a Node worker): node-fetch@2
+`res.json()` rejects `invalid json … "[object Object]"` on every response — its `Body` checks
+`res.pipe(new PassThrough()) instanceof Stream`, gets `false`, stringifies the stream. Node: ok.

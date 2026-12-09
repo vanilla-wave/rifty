@@ -27,7 +27,17 @@ import diagnosticsChannelModule from './diagnostics_channel.ts';
  */
 import { EventEmitter } from './events.ts';
 import fsModule, { promises as fsPromises } from './fs.ts';
-import { cluster, punycode, repl, sys, async_hooks, inspector, v8 } from './misc-stubs.ts';
+import {
+  cluster,
+  punycode,
+  repl,
+  sys,
+  async_hooks,
+  inspector,
+  inspectorPromises,
+  readlinePromises,
+  v8,
+} from './misc-stubs.ts';
 import moduleModule from './module.ts';
 import { dgram, dns, readline, tls, http2 } from './null-net-stubs.ts';
 import osModule from './os.ts';
@@ -73,9 +83,9 @@ export function ensureRuntimeJsBuiltinsRegistered(): void {
   runtimeJsBuiltinsRegistered = true;
 
   registerBuiltin('path', () => pathModule);
-  // Node: `require('path/posix') === require('path').posix`. `path/win32` stays
-  // unregistered: `path.win32` aliases posix (no Windows semantics).
+  // Node: `require('path/posix') === require('path').posix`, `path/win32` likewise.
   registerBuiltin('path/posix', () => pathModule.posix);
+  registerBuiltin('path/win32', () => pathModule.win32);
   // Node's `lib/events.js` exports as they are (`@riftydev/io` events/).
   registerBuiltin('events', () => EventEmitter as unknown as Record<string, unknown>);
   registerBuiltin('util', () => utilModule);
@@ -136,11 +146,13 @@ export function ensureRuntimeJsBuiltinsRegistered(): void {
   registerBuiltin('http2', () => http2);
   registerBuiltin('zlib', () => zlibModule);
   registerBuiltin('readline', () => readline);
+  registerBuiltin('readline/promises', () => readlinePromises);
   registerBuiltin('v8', () => v8);
   registerBuiltin('vm', () => vmModule);
   registerBuiltin('wasi', () => wasiModule);
   registerBuiltin('async_hooks', () => async_hooks);
   registerBuiltin('inspector', () => inspector);
+  registerBuiltin('inspector/promises', () => inspectorPromises);
   registerBuiltin('repl', () => repl);
   registerBuiltin('constants', () => nodeConstants);
   registerBuiltin('punycode', () => punycode);

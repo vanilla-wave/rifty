@@ -2,9 +2,11 @@ import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { STATUS_CODES as HTTP_STATUS_CODES } from '../http.ts';
+import { globalAgent as httpsGlobalAgent } from '../https.ts';
 import { STATUS_CODES as ROOT_STATUS_CODES } from '../index.ts';
 import { listPorts, unregisterPort } from '../registry.ts';
-import { createServer, get, request } from './server.ts';
+import { get, request, transportDecodedHeaders } from './client.ts';
+import { createServer } from './server.ts';
 import { STATUS_CODES } from './status-codes.ts';
 
 const decoder = new TextDecoder();
@@ -444,8 +446,9 @@ describe('http.request — Node ClientRequest call shapes', () => {
       );
       req.on('error', reject);
       req.on('drain', () => drains.push('drain'));
+      // Node's 64 KiB high-water mark (parity: client-write-backpressure).
       expect(req.write('a')).toBe(true);
-      expect(req.write('b')).toBe(false);
+      expect(req.write('b'.repeat(64 * 1024))).toBe(false);
       void waitFor(() => drains.length === 1)
         .then(() => req.end())
         .catch(reject);
@@ -600,3 +603,265 @@ async function waitFor(predicate: () => boolean): Promise<void> {
   }
   throw new Error('timed out waiting for condition');
 }
+
+describe('http.request over fetch egress — what the guest is shown and what is sent', () => {
+  function respond(response: Response, method = 'GET'): Promise<Record<string, string | string[]>> {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(response);
+    return new Promise((resolve, reject) => {
+      const req = request({ hostname: 'example.com', path: '/r', method }, (res) => {
+        res.resume();
+        resolve(res.headers);
+      });
+      req.on('error', reject);
+      req.end();
+    });
+  }
+
+  it.each([
+    ['gzip', true],
+    ['x-gzip', true],
+    ['deflate', true],
+    ['br', true],
+    ['zstd', true],
+    ['GZIP', true],
+    ['gzip, br', true],
+    [' br ', true],
+    ['identity', false],
+    ['x-custom', false],
+    ['gzip, x-custom', false],
+    ['', false],
+    // Neither undici nor Chromium decodes a list with an empty element.
+    ['gzip,', false],
+    [', gzip', false],
+    ['gzip,,gzip', false],
+  ])('content-encoding %j → transport decoded: %s', (coding, decoded) => {
+    const response = new Response('body', {
+      headers: { 'content-encoding': coding, 'content-length': '99', 'x-kept': '1' },
+    });
+    const shown = transportDecodedHeaders('GET', response);
+    if (!decoded) {
+      expect(shown).toBeUndefined();
+      return;
+    }
+    expect(shown?.has('content-encoding')).toBe(false);
+    expect(shown?.has('content-length')).toBe(false);
+    expect(shown?.get('x-kept')).toBe('1');
+  });
+
+  // Chromium's CORS filter (absent from Node): `type` 'cors', `content-encoding`
+  // hidden unless exposed, `content-length` always visible (measured, Chromium 148).
+  function corsResponse(headers: Record<string, string>): Response {
+    const response = new Response('decoded', { headers });
+    Object.defineProperty(response, 'type', { value: 'cors' });
+    return response;
+  }
+
+  it('a CORS response with no coding visible: the length is not shown, the rest is', () => {
+    const shown = transportDecodedHeaders(
+      'GET',
+      corsResponse({ 'content-length': '34', 'content-type': 'text/plain' }),
+    );
+    expect(shown?.has('content-length')).toBe(false);
+    expect(shown?.get('content-type')).toBe('text/plain');
+  });
+
+  it('a CORS response whose coding is exposed: both headers dropped as when same-origin', () => {
+    const shown = transportDecodedHeaders(
+      'GET',
+      corsResponse({ 'content-encoding': 'gzip', 'content-length': '34' }),
+    );
+    expect(shown?.has('content-encoding')).toBe(false);
+    expect(shown?.has('content-length')).toBe(false);
+  });
+
+  it('a same-origin (basic) response with no coding keeps its length', () => {
+    expect(
+      transportDecodedHeaders('GET', new Response('hello', { headers: { 'content-length': '5' } })),
+    ).toBeUndefined();
+  });
+
+  it('keeps both headers where nothing was decoded: HEAD, null-body status, no body', () => {
+    const headers = { 'content-encoding': 'gzip', 'content-length': '99' };
+    expect(transportDecodedHeaders('HEAD', new Response('x', { headers }))).toBeUndefined();
+    expect(
+      transportDecodedHeaders('GET', new Response(null, { status: 204, headers })),
+    ).toBeUndefined();
+    expect(
+      transportDecodedHeaders('GET', new Response(null, { status: 304, headers })),
+    ).toBeUndefined();
+    expect(transportDecodedHeaders('GET', new Response(null, { headers }))).toBeUndefined();
+  });
+
+  it('shows a fetch-decoded response without content-encoding/content-length', async () => {
+    const headers = await respond(
+      new Response('{"a":1}', { headers: { 'content-encoding': 'gzip', 'content-length': '27' } }),
+    );
+    expect(headers['content-encoding']).toBeUndefined();
+    expect(headers['content-length']).toBeUndefined();
+  });
+
+  it('does not touch a local-port response (no transport decoding there)', async () => {
+    const port = 4321;
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('fetch must not handle loopback'));
+    await listenOn(
+      createServer((_req, res) => {
+        res.setHeader('content-encoding', 'gzip');
+        res.end('raw');
+      }),
+      port,
+    );
+    const headers = await new Promise<Record<string, string | string[]>>((resolve, reject) => {
+      const req = request({ port, path: '/' }, (res) => {
+        res.resume();
+        resolve(res.headers);
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    expect(headers['content-encoding']).toBe('gzip');
+  });
+
+  it('sends the uppercased method and one header line per array element', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok'));
+    await new Promise<void>((resolve, reject) => {
+      const req = request(
+        {
+          hostname: 'example.com',
+          path: '/m',
+          method: 'patch',
+          headers: { 'X-Arr': ['a', 'b'], 'X-Num': 5 },
+        },
+        (res) => {
+          res.resume();
+          res.on('end', () => resolve());
+        },
+      );
+      req.on('error', reject);
+      req.end();
+    });
+    const init = fetchSpy.mock.calls[0]?.[1] as RequestInit;
+    expect(init.method).toBe('PATCH');
+    expect(init.headers).toEqual([
+      ['X-Arr', 'a'],
+      ['X-Arr', 'b'],
+      ['X-Num', '5'],
+      ['Host', 'example.com'],
+    ]);
+  });
+});
+
+describe('ClientRequest — socket controls the transport cannot apply are refused by name', () => {
+  function fresh(): ReturnType<typeof request> {
+    const req = request({ hostname: 'example.com', path: '/' });
+    req.on('error', () => {});
+    req.destroy();
+    return req;
+  }
+
+  it('setNoDelay: on (the transport state) accepted, off refused', () => {
+    const req = fresh();
+    expect(req.setNoDelay()).toBeUndefined();
+    expect(req.setNoDelay(true)).toBeUndefined();
+    for (const off of [false, 0, null]) {
+      expect(() => req.setNoDelay(off)).toThrow(
+        expect.objectContaining({
+          name: 'NotImplementedError',
+          feature: 'http.ClientRequest.setNoDelay',
+        }),
+      );
+    }
+  });
+
+  it("setSocketKeepAlive: enable accepted (the delay stays the transport's, compat), disable refused", () => {
+    const req = fresh();
+    expect(req.setSocketKeepAlive(true)).toBeUndefined();
+    expect(req.setSocketKeepAlive(true, 60_000)).toBeUndefined();
+    for (const args of [[], [false], [0, 1000]] as const) {
+      expect(() => req.setSocketKeepAlive(...args)).toThrow(
+        expect.objectContaining({
+          name: 'NotImplementedError',
+          feature: 'http.ClientRequest.setSocketKeepAlive',
+        }),
+      );
+    }
+  });
+});
+
+describe('options.agent', () => {
+  it('an Agent-like object is refused loud, never bypassed (parity: client-request-agent-option)', () => {
+    let taken = false;
+    const agent = {
+      addRequest: () => {
+        taken = true;
+      },
+    };
+    expect(() => request({ hostname: 'example.com', agent })).toThrow(
+      expect.objectContaining({ name: 'NotImplementedError', feature: 'http.request.agent' }),
+    );
+    expect(taken).toBe(false);
+  });
+
+  it('https.globalAgent is the default pool on http.request too (Node: a valid agent)', () => {
+    const req = request({ hostname: 'example.com', protocol: 'https:', agent: httpsGlobalAgent });
+    req.on('error', () => {});
+    req.destroy();
+    expect(req.destroyed).toBe(true);
+  });
+});
+
+describe('a fetch-egress connection lost mid-body', () => {
+  // The network boundary: the host fetch's body stream errors after one chunk.
+  it("is 'aborted' on the response and no 'error' on the request (Node)", async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('first'));
+            setTimeout(() => controller.error(new TypeError('network error')), 10);
+          },
+        }),
+      ),
+    );
+    const events: string[] = [];
+    const req = get({ hostname: 'example.com', path: '/drop' }, (res) => {
+      for (const name of ['aborted', 'close']) res.on(name, () => events.push(`res ${name}`));
+      res.resume();
+    });
+    req.on('error', (err) => events.push(`req error ${(err as { code?: string }).code}`));
+    // A request 'error' would come before the response's 'close' (Node's order).
+    await waitFor(() => events.includes('res close'));
+    expect(events).toEqual(['res aborted', 'res close']);
+    expect(req.destroyed).toBe(true);
+  });
+});
+
+describe('ClientRequest.flushHeaders over fetch', () => {
+  it('a bodyless method goes out at once; a later write is refused by name', async () => {
+    // The response stays pending: a write after a completed response meets a destroyed request.
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise<Response>(() => {}));
+    const req = request({ hostname: 'example.com', path: '/g' });
+    const errors: unknown[] = [];
+    req.on('error', (err) => errors.push(err));
+    req.flushHeaders();
+    await waitFor(() => fetchSpy.mock.calls.length === 1);
+    expect((fetchSpy.mock.calls[0]?.[1] as RequestInit).body).toBeUndefined();
+    expect(req.write('late')).toBe(false);
+    await waitFor(() => errors.length === 1);
+    expect(errors[0]).toMatchObject({
+      name: 'NotImplementedError',
+      feature: 'http.ClientRequest.write',
+    });
+    req.destroy();
+  });
+
+  it('a method that may carry a body goes out at once; its body streams after', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok'));
+    const req = request({ hostname: 'example.com', path: '/p', method: 'POST' });
+    req.on('error', () => {});
+    req.flushHeaders();
+    expect(req.headersSent).toBe(true);
+    await waitFor(() => fetchSpy.mock.calls.length === 1);
+    expect((fetchSpy.mock.calls[0]?.[1] as RequestInit).body).toBeInstanceOf(ReadableStream);
+    req.end();
+  });
+});

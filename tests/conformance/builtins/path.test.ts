@@ -75,26 +75,26 @@ describe('node:path', () => {
   });
 });
 
-// Ceiling: no real Windows namespace exists (`path.win32` is the posix alias),
-// so `node:path/win32` stays a loud loader miss, never registered onto the
-// alias. Rifty-only: real Node resolves it (traps.md parity-win32-alias).
-describe('node:path/win32 ceiling', () => {
-  it('require/import of node:path/win32 throws the named builtin miss', async () => {
+// `node:path/win32` is Node's own `lib/path.js` win32 object (parity `path/win32-subpath-*`).
+describe('node:path/win32', () => {
+  it('require/import of node:path/win32 give path.win32', async () => {
     const vfs = new MemoryFsSync();
     vfs.loadFixture({
-      '/app/main.cjs': "require('node:path/win32');",
-      '/app/main.mjs': "import 'node:path/win32';",
+      '/app/main.cjs':
+        "module.exports = require('node:path/win32') === require('node:path').win32;",
+      '/app/main.mjs': "import w from 'node:path/win32'; export const same = w.join('a', 'b');",
     });
     const loader = createModuleLoader(vfs);
-    const miss = {
-      code: 'MODULE_NOT_FOUND',
-      message: "Built-in 'node:path/win32' is not implemented",
-    };
-    expect(() => loader.require('./main.cjs', '/app/entry.js')).toThrow(
-      expect.objectContaining(miss),
-    );
-    await expect(loader.import('/app/main.mjs', '/app/__entry__.mjs')).rejects.toThrow(
-      expect.objectContaining(miss),
+    expect(loader.require('./main.cjs', '/app/entry.js')).toBe(true);
+    const ns = await loader.import('/app/main.mjs', '/app/__entry__.mjs');
+    expect(ns.same).toBe('a\\b');
+  });
+
+  it('matchesGlob is a named gap', () => {
+    expect(() =>
+      (path.win32 as { matchesGlob(p: string, g: string): boolean }).matchesGlob('a', '*'),
+    ).toThrow(
+      expect.objectContaining({ name: 'NotImplementedError', feature: 'path.matchesGlob' }),
     );
   });
 });

@@ -1,0 +1,1 @@
+- The `node:http` network transport keeps a host response's `'cors'` type, so `http` can tell when CORS hid its headers.

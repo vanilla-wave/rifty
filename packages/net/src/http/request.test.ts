@@ -33,6 +33,7 @@ describe('IncomingMessage.socket — Node-compatible attachment shape', () => {
     ['client response', () => new IncomingMessageFromFetch(new Response())],
   ])('is an EventEmitter-compatible socket for %s lifecycle listeners', (_name, makeMessage) => {
     const socket = makeMessage().socket;
+    if (socket === null) throw new Error('a fresh message has a socket');
     const listener = (): void => {};
 
     expect(() => {
