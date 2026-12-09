@@ -141,6 +141,11 @@ reaches `pipeline` a tick later), rifty `sync-end, cb W, w:close, r:close` (the 
 http `pipeline(res, w)` on a complete `ok` body: Node `res:end, req:close, w:close, res:close, cb W`, rifty
 `cb W, w:close, req:abort, res:end, req:close, res:close` (`req.aborted` true). Compat `http.md` row HTTP objects as
 Node streams.
+The matrix's `pipeline` axis (PR #726): a `w` failing 30 ms in — Node `res:close, w:close, cb W`, rifty
+`res:close, cb W, w:close`; a `w` taking every chunk — Node `w:close, res:close, cb`, rifty `cb, w:close, res:close`; the
+response's error with `w` healthy — rifty's callback inside the response's `'error'` emit, before a listener added after
+the pipeline's (Node after both closes). Cells `*/{at-response,mid-body}/pipeline→late-fail/*`,
+`*/at-response/pipeline→ok/*`, `*/mid-body/pipeline→ok/*#late` are declared on it.
 
 Which row goes red for each (by mutant): `finished(req.socket)` throwing → `g-http` `req.socket` `finished`;
 2001 reads → `g-http` unread-response row (`1<=reads<=700`); the `pipeline(src, res)` callback after the

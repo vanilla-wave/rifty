@@ -17,8 +17,12 @@ export const ACTIONS = [
   'signal',
   'timeout',
   'server-close',
-  // `stream.pipeline(res, w)`, `w` failing its first write: the response is the consumer's.
+  // `stream.pipeline(res, w)` from `'response'`, `w` failing its first write: the response is the consumer's.
   'pipeline',
+  // … `w` failing 30 ms after its first write (after a short response has closed).
+  'pipeline→late-fail',
+  // … `w` taking every chunk: the callback against the streams' `'close'`.
+  'pipeline→ok',
   // `res.destroy()`, its `'aborted'` listener destroying the request with an error.
   'res.destroy()+aborted→req.destroy(err)',
   // `req.end(chunk, cb)` and `req.destroy()` in one tick.
@@ -31,6 +35,10 @@ export const ACTIONS = [
 export const STAGES = [
   // `req.end()` and the action in the same tick: no socket yet.
   'pre-socket',
+  // In the request's `'socket'` listener: the socket still connects (a pooled one has).
+  'at-socket',
+  // A tick after `'socket'` (minipass-fetch's `signal` → `abort()`).
+  'socket-tick',
   // 20 ms after `'socket'`; the server holds the response.
   'pre-response',
   // In the request's `'response'` listener (follow-redirects on a 3xx).
@@ -67,22 +75,33 @@ export interface Cell {
   readonly resError: boolean;
   /** The server answers `Connection: close`. */
   readonly close: boolean;
+  /** A POST that writes `'a'` (its callback logged) before `end('bc')`; else a bodyless `end()`. */
+  readonly body: boolean;
 }
+
+/** Stages where the request's body is still on its way: a body is an axis there. */
+const BODY_STAGES: readonly Stage[] = ['pre-socket', 'at-socket', 'socket-tick', 'pre-response'];
+/** Stages before the request's connection is up. */
+const CONNECTING: readonly Stage[] = ['pre-socket', 'at-socket', 'socket-tick'];
 
 /** Axis points rifty cannot run, and why; they are not cells. */
 export function excluded(route: Route, stage: Stage, action: Action): string | null {
   if (
     (action.startsWith('res.') || action === 'req.destroy()+res.destroy()') &&
-    (stage === 'pre-socket' || stage === 'pre-response')
+    (CONNECTING.includes(stage) || stage === 'pre-response')
   )
     return 'no response exists yet';
   if (action === 'pipeline' && stage !== 'mid-body')
     return 'the failing write needs a body chunk the server has sent and not ended';
+  if (action.startsWith('pipeline→') && stage !== 'mid-body' && stage !== 'at-response')
+    return "a pipeline is attached at `'response'`: the stage is the body it meets (whole or held)";
   if (
     action === 'timeout' &&
-    (stage === 'pre-socket' || stage === 'early' || stage === 'at-response')
+    (CONNECTING.includes(stage) || stage === 'early' || stage === 'at-response')
   )
     return 'its 10 ms timer races the exchange (a timer against I/O has no stable answer)';
+  if (action === 'server-close' && (stage === 'at-socket' || stage === 'socket-tick'))
+    return 'the server has no connection of the request yet to close';
   if (action === 'req.end()+req.destroy()' && stage !== 'early')
     return 'the request has ended at every other stage (req.end(cb) and req.destroy() cover it)';
   if (route === 'loopback' && action === 'server-close')
@@ -98,10 +117,11 @@ export function matrixCells(): Cell[] {
         if (excluded(route, stage, action) !== null) continue;
         for (const reqError of [true, false])
           for (const resError of [true, false])
-            for (const close of [false, true]) {
-              const id = `${route}/${stage}/${action}/${reqError ? 'R' : 'r'}${resError ? 'S' : 's'}/${close ? 'close' : 'keep-alive'}`;
-              cells.push({ id, route, stage, action, reqError, resError, close });
-            }
+            for (const close of [false, true])
+              for (const body of BODY_STAGES.includes(stage) ? [false, true] : [false]) {
+                const id = `${route}/${stage}/${action}/${reqError ? 'R' : 'r'}${resError ? 'S' : 's'}/${close ? 'close' : 'keep-alive'}${body ? '/body' : ''}`;
+                cells.push({ id, route, stage, action, reqError, resError, close, body });
+              }
       }
   return cells;
 }
@@ -221,7 +241,7 @@ function runCell(c, base) {
     const ac = c.action === 'signal' ? new AbortController() : null;
     const path = c.stage === 'early' ? '/early' : c.stage === 'pre-response' ? '/slow' : c.stage === 'mid-body' ? '/hold' : '/ok';
     const query = '?id=' + encodeURIComponent(c.id) + (c.close ? '&close=1' : '');
-    const opts = { host: base.host, port: base.port, path: path + query, method: c.stage === 'early' ? 'PUT' : 'GET' };
+    const opts = { host: base.host, port: base.port, path: path + query, method: c.stage === 'early' ? 'PUT' : c.body ? 'POST' : 'GET' };
     if (ac) opts.signal = ac.signal;
     const req = http.request(opts);
     let res = null;
@@ -265,7 +285,7 @@ function runCell(c, base) {
         case 'timeout': req.setTimeout(10, () => { log('timeout-cb'); req.destroy(); }); break;
         // Its own connection: the agent's pool would hand it the cell's freed socket.
         case 'server-close': http.get('http://' + base.host + ':' + base.port + '/kill?target=' + encodeURIComponent(c.id), { agent: false }, (r) => r.resume()); break;
-        case 'pipeline': break;
+        case 'pipeline': case 'pipeline→late-fail': case 'pipeline→ok': break;
         case 'res.destroy()+aborted→req.destroy(err)':
           res.on('aborted', () => req.destroy(new Error('E2')));
           res.destroy();
@@ -290,6 +310,8 @@ function runCell(c, base) {
           if (n === 'free') freed = true;
         });
       if (c.stage === 'pre-response') setTimeout(act, 20);
+      if (c.stage === 'at-socket') act();
+      if (c.stage === 'socket-tick') process.nextTick(act);
     });
     req.on('response', (r) => {
       res = r;
@@ -310,12 +332,17 @@ function runCell(c, base) {
         r.on('end', () => { ended = true; both(); });
         if (!finished) req.on('finish', () => { finished = true; both(); });
       }
-      if (c.action === 'pipeline') {
-        const w = new stream.Writable({ write(chunk, enc, cb) { cb(new Error('W')); } });
+      if (c.action.startsWith('pipeline')) {
+        const write = c.action === 'pipeline' ? (chunk, enc, cb) => cb(new Error('W'))
+          : c.action === 'pipeline→late-fail' ? (chunk, enc, cb) => setTimeout(() => cb(new Error('W')), 30)
+          : (chunk, enc, cb) => cb();
+        const w = new stream.Writable({ write });
+        w.on('close', () => log('w:close'));
         stream.pipeline(r, w, (err) => log('pipeline-cb' + text(err)));
       } else if (c.stage !== 'unread') r.resume();
     });
     if (c.stage === 'early') req.write('a');
+    else if (c.body) { req.write('a', (e) => log('write-cb' + text(e))); req.end('bc'); }
     else req.end();
     if (c.stage === 'pre-socket') act();
     setTimeout(() => { if (!acted) { log('NO-STAGE'); done(); } }, DEADLINE);
