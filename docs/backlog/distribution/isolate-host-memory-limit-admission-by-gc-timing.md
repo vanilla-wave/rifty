@@ -24,8 +24,8 @@ misc being `heap_size_limit − memoryLimit` at creation (the young generation's
 (`MarkSweepCompactEpilogue`) over it re-enters itself as forced and terminates. `NearHeapLimitCallback` raises V8's limit by
 1 GB, so after V8's own limit only V8's GC heuristics decide when the next full GC runs: the run ends by whichever comes first —
 the program's end or that GC. (`HeapCheck` checks against `memory_limit` alone, only around isolated-vm API calls.) PR #744's
-young generation from a limit of 128 carves V8's old-generation limit below the threshold, which widens it (README §API
-`memoryLimitMb`: at 128, 200 MiB live completed 15 of 40, `main` 0).
+young generation from a limit of 128 carves V8's old-generation limit below the threshold, which moves the outcome by shape, both ways (README §API
+`memoryLimitMb`: at 128, 200 MiB live in 64 KiB arrays completed 15 of 40, `main` 0; 3 900 strings of 32 KiB 0 of 40, `main` 39).
 The bisections above are not monotonic in the limit (92–96 keep more than 112 and 128 for 64 KiB arrays; reproduced in two runs
 each): another sign the outcome is timing, not a size rule.
 

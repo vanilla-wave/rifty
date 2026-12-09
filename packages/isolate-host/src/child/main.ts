@@ -56,8 +56,8 @@ const young = (semiMb: number, heapMb: number): void => {
  * from the old generation so the heap size stays isolated-vm's. Fewer scavenges between a rejection
  * and isolated-vm's epilogue, which may take its weak record
  * (`backlog/distribution/isolate-host-unhandled-rejection-lost-to-gc`): fewer lost, not none. V8 then
- * reaches its old-generation limit before isolated-vm's check, so a program over its limit may
- * complete (README §API); below 128 the carve, up to half the heap, also ended programs under their
+ * reaches its old-generation limit before isolated-vm's check, so whether a program over its limit
+ * completes moves by shape (README §API); below 128 the carve, up to half the heap, also ended programs under their
  * limit — there isolated-vm's own sizing. Flags are read as an isolate is made; only this thread makes them.
  */
 const youngRoom = (limitMb: number): void => {

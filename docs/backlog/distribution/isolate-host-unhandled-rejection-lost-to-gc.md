@@ -15,7 +15,7 @@ What is left, 2026-12-09 (PR «lost-rejection mitigation»; linux-x64 WSL, 20 CP
 before → the PR's head; probes in `reference/isolate-host-unhandled-rejection-lost-to-gc/`, one run per cell, load beside each in its README).
 From a limit of 128 MiB the worker gives each isolate Node's own young generation — 16 MiB semi-spaces — carved from the old
 generation, so the heap size isolated-vm derives from `memoryLimitMb` is unchanged (`child/main.ts` `youngRoom`; V8 flags set before
-each isolate); what it admits is not: a program over its limit completes more often (README §API). Below 128 isolated-vm's own
+each isolate); what it admits is not: whether a program over its limit completes moves by shape, both ways (README §API). Below 128 isolated-vm's own
 sizing: the first cut (a sixth of the heap below 96) ended programs under their limit (cross-review 2026-12-09; ADR-0557 Corrections).
 A young GC then comes after about 16 MiB of allocation, not 2 (default limit). Still lost:
 - a rejection followed, in its turn (rifty's natural exit included), by more allocation than the young generation has left: every
