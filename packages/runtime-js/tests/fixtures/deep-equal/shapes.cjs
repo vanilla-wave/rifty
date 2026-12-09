@@ -1,4 +1,4 @@
-// The shapes table of deep equality (backlog runtime-js/deep-equal-internal-state): one line per
+// The shapes table of deep equality (ADR-0593): one line per
 // row, `label loose strict isDeepStrictEqual partial`; each verdict `T`/`F`, or a throw's
 // code/name. Every row builds fresh values. Lanes: parity case `assert/deep-equal-shapes`,
 // isolate-host `deep-equal.test.ts`, browser-unit `deep-equal.spec.ts` — each against live Node.
