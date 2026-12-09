@@ -145,6 +145,33 @@ test('replica preserves exact structural mutations, native bytes and timestamps'
   expect(result.actual).toEqual(result.expected);
 });
 
+test('replica keeps renamed links, links under a renamed directory, a link renamed over a file (reload)', async ({
+  page,
+}) => {
+  await gotoHarness(page);
+  const result = await page.evaluate(async (url) => {
+    const module = await import(/* @vite-ignore */ url);
+    const worker = new Worker(module.default, { type: 'module' });
+    try {
+      return await new Promise<{ clean: { total: number }; expected: string[]; actual: string[] }>(
+        (resolve, reject) => {
+          worker.onmessage = ({ data }) =>
+            data.ok ? resolve(data.result) : reject(new Error(data.error));
+          worker.onerror = (event) => reject(new Error(event.message));
+          worker.postMessage({ kind: 'rename-links', namespace: crypto.randomUUID() });
+        },
+      );
+    } finally {
+      worker.terminate();
+    }
+  }, workerModuleUrl);
+  expect(result.clean.total).toBe(0);
+  expect(result.expected).toContain('/tree/renamed-alias link a.txt');
+  expect(result.expected).toContain('/tree/moved-pkg/.bin/cli link ../cli.js');
+  expect(result.expected).toContain('/tree/b.txt link nowhere');
+  expect(result.actual).toEqual(result.expected);
+});
+
 test('quota in one physical batch reports every logical path and heals only repaired paths', async ({
   page,
 }) => {

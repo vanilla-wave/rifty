@@ -11,6 +11,7 @@ interface Input {
   kind:
     | 'spin'
     | 'roundtrip'
+    | 'rename-links'
     | 'quota'
     | 'hold'
     | 'contend'
@@ -47,6 +48,24 @@ const report = (r: PersistFailureReport) => ({
   lastPathFailed: r.anyFailure?.((p) => p === '/tree/file-229'),
   otherPathFailed: r.anyFailure?.((p) => p === '/unrelated'),
 });
+/** Every entry, a link as itself (kind, target), each entry's permission bits. */
+const linkSnapshot = (fs: OpfsFsSync) => {
+  const out: string[] = [];
+  const visit = (path: string) => {
+    const stat = fs.lstatSync(path);
+    const mode = ((stat.mode ?? 0) & 0o7777).toString(8);
+    if (stat.isSymbolicLink) out.push(`${path} link ${fs.readlinkSync(path)}`);
+    else if (stat.isFile)
+      out.push(`${path} file ${mode} ${new TextDecoder().decode(fs.readFileBytesSync(path))}`);
+    else {
+      out.push(`${path} dir ${mode}`);
+      for (const child of fs.readdirSync(path))
+        visit(path === '/' ? `/${child.name}` : `${path}/${child.name}`);
+    }
+  };
+  visit('/');
+  return out;
+};
 const snapshot = (fs: OpfsFsSync) => {
   const out: { path: string; kind: string; content?: number[]; mtime?: number }[] = [];
   const visit = (path: string) => {
@@ -460,6 +479,23 @@ async function run(input: Input) {
     current.closeAll();
     const fresh = await open(input.namespace);
     return { clean: report(clean), expected, actual: snapshot(fresh.fsSync), native: [...native] };
+  }
+  if (input.kind === 'rename-links') {
+    // ADR-0596: renames of a link, of a directory holding links, and of a link over a file.
+    current.mkdirSync('/tree/pkg/.bin', { recursive: true });
+    current.writeFileSync('/tree/pkg/cli.js', encoder.encode('cli'), 0o755);
+    current.symlinkSync('../cli.js', '/tree/pkg/.bin/cli');
+    current.symlinkSync('a.txt', '/tree/alias');
+    current.symlinkSync('nowhere', '/tree/dangling');
+    await current.flush();
+    current.renameSync('/tree/alias', '/tree/renamed-alias');
+    current.renameSync('/tree/pkg', '/tree/moved-pkg');
+    current.renameSync('/tree/dangling', '/tree/b.txt');
+    const clean = await current.flush();
+    const expected = linkSnapshot(current);
+    current.closeAll();
+    const fresh = await open(input.namespace);
+    return { clean: report(clean), expected, actual: linkSnapshot(fresh.fsSync) };
   }
   if (input.kind === 'quota') {
     let failed = false;

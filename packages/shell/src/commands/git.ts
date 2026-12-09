@@ -1351,16 +1351,16 @@ async function doGitMv(
     const srcName = src.replace(/\/+$/, '').split('/').pop() ?? src;
     const finalDst = dstIsDir ? normalizePath(joinPath(dst, srcName)) : dst;
     const finalDstAbs = dstIsDir ? normalizePath(joinPath(dstAbs, srcName)) : dstAbs;
-    if (!force && (await vfs.exists(finalDstAbs))) {
+    const namespace = commandFileSystem(ctx);
+    if (!force && present(namespace, finalDstAbs)) {
       ctx.stderr.write(`fatal: destination exists, source=${src}, destination=${dst}\n`);
       return 128;
     }
     ctx.assertPortablePaths?.([srcAbs, finalDstAbs].sort());
-    const bytes = await vfs.readFile(srcAbs);
     const parent = finalDstAbs.slice(0, finalDstAbs.lastIndexOf('/')) || '/';
     await vfs.mkdir(parent, { recursive: true });
-    await vfs.writeFile(finalDstAbs, bytes);
-    await vfs.rm(srcAbs);
+    // rename(2), as git's: the entry itself moves — a link stays a link, the mode stays.
+    namespace.renameSync(srcAbs, finalDstAbs);
     await g.remove(src);
     await g.add(finalDst);
     return 0;

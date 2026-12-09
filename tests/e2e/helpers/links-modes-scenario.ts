@@ -23,6 +23,15 @@ export const LINKS_SETUP_JS = [
   'fs.writeFileSync("chmodded.txt","c\\n");',
   'fs.chmodSync("chmodded.txt",0o640);',
   'fs.symlinkSync("missing-target.txt","dangling");',
+  // Renames of a link, of a directory holding one, of a link over a file (replica records).
+  'fs.symlinkSync("secret.txt","to-rename");',
+  'fs.renameSync("to-rename","renamed-link");',
+  'fs.mkdirSync("bundle/.bin",{recursive:true});',
+  'fs.symlinkSync("../../node_modules/x/cli.js","bundle/.bin/run");',
+  'fs.renameSync("bundle","moved-bundle");',
+  'fs.writeFileSync("replaced.txt","old\\n");',
+  'fs.symlinkSync("secret.txt","over");',
+  'fs.renameSync("over","replaced.txt");',
   'console.log("SETUP-"+"DONE");',
 ].join('');
 
@@ -43,7 +52,11 @@ export const LINKS_CHECK_JS = [
   'chmodMode:m("chmodded.txt"),',
   'dangling:fs.readlinkSync("dangling"),',
   'danglingIsLink:fs.lstatSync("dangling").isSymbolicLink(),',
-  'danglingExists:fs.existsSync("dangling")',
+  'danglingExists:fs.existsSync("dangling"),',
+  'renamed:fs.readlinkSync("renamed-link"),',
+  'movedBin:fs.readlinkSync("moved-bundle/.bin/run"),',
+  'replaced:fs.readlinkSync("replaced.txt"),',
+  'renamedGone:fs.existsSync("to-rename")||fs.existsSync("bundle")||fs.existsSync("over")',
   '};',
   'console.log("LINKS-"+"BEGIN"+JSON.stringify(r)+"LINKS-"+"END");',
 ].join('');
@@ -74,6 +87,10 @@ export const LINKS_EXPECTED = Object.freeze({
   dangling: 'missing-target.txt',
   danglingIsLink: true,
   danglingExists: false,
+  renamed: 'secret.txt',
+  movedBin: '../../node_modules/x/cli.js',
+  replaced: 'secret.txt',
+  renamedGone: false,
 });
 
 /** The check program's JSON out of terminal/stdout text (wrapping newlines dropped). */

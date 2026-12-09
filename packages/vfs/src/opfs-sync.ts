@@ -1066,6 +1066,8 @@ export class OpfsFsSync implements FsSync {
       .sort((a, b) => segments(a).length - segments(b).length || a.localeCompare(b));
     this.detachChild(s);
     const dirCreates = new Set<string>();
+    // A link moves only in the replica (the per-file tree has none): its new path is imaged.
+    const linkMoves = new Set<string>();
     const fileMoves: Array<{
       readonly oldPath: string;
       readonly newPath: string;
@@ -1078,6 +1080,7 @@ export class OpfsFsSync implements FsSync {
         this.index.set(newP, entry);
         this.index.delete(oldP);
         if (entry.kind === 'dir') dirCreates.add(newP);
+        if (entry.kind === 'link') linkMoves.add(newP);
       }
       const bytes = this.content.get(oldP);
       if (bytes !== undefined) {
@@ -1107,7 +1110,7 @@ export class OpfsFsSync implements FsSync {
       }
     }
     this.attachChild(d);
-    this.persistRenameAsync(s, dirCreates, fileMoves);
+    this.persistRenameAsync(s, dirCreates, fileMoves, linkMoves);
   }
 
   /** Per-file rename effect; replica mode captures final images at admission. */
@@ -1119,11 +1122,13 @@ export class OpfsFsSync implements FsSync {
       readonly newPath: string;
       readonly bytes?: Uint8Array;
     }>,
+    linkMoves: ReadonlySet<string>,
   ): void {
     const surface = this.asyncSurface;
+    const moved = [srcRoot, ...dirCreates, ...fileMoves.map((m) => m.newPath), ...linkMoves];
     this.enqueuePending(
       {
-        paths: [...new Set([srcRoot, ...dirCreates, ...fileMoves.map(({ newPath }) => newPath)])],
+        paths: [...new Set(moved)],
         op: 'rename',
       },
       async (operation) => {
@@ -1143,11 +1148,8 @@ export class OpfsFsSync implements FsSync {
               await surface.writeFile(move.newPath, bytes);
             }
           }
-          // Remove the source subtree AFTER the destinations wrote durably.
-          // Already-gone (NotFoundError) counts as a successful removal (same
-          // rule as persistRmAsync): a rename whose source never reached disk
-          // must still HEAL its durably-written destinations below, not record
-          // bogus per-destination failures for a move that actually persisted.
+          // Source removed AFTER the destinations wrote durably; already gone (NotFoundError)
+          // is removed (as persistRmAsync): its durably-written destinations still heal below.
           try {
             if (surface) {
               await surface.rm(srcRoot, { recursive: true });
@@ -1158,11 +1160,8 @@ export class OpfsFsSync implements FsSync {
           } catch (err) {
             if ((err as { name?: string }).name !== 'NotFoundError') throw err;
           }
-          // A fully-persisted move heals both sides of the ledger: each
-          // destination just got written durably, and the removed source
-          // subtree no longer describes any divergence (same rule as
-          // `persistRmAsync`). Without this, a pre-rename write failure on a
-          // moved path would read as torn forever.
+          // A fully-persisted move heals both ledger sides (as `persistRmAsync`): else a
+          // pre-rename write failure on a moved path would read as torn forever.
           for (const path of operation.paths) {
             if (path === srcRoot) continue;
             this.ledger.heal(path, operation.sequence, dirCreates.has(path));

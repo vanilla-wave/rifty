@@ -34,6 +34,7 @@ function archiveFromEntries(
   const links: WorkspaceArchiveLink[] = [];
   const modes: Record<string, number> = Object.create(null);
   for (const entry of entries) {
+    if (entry.path === prefix && entry.mode !== DEFAULT_DIR_MODE) modes[''] = entry.mode;
     if (!entry.path.startsWith(`${prefix}/`)) continue;
     const path = entry.path.slice(prefix.length + 1);
     if (entry.link !== undefined) {
@@ -121,8 +122,14 @@ export function encodeDepSnapshotTar(snapshot: DepSnapshot): Uint8Array {
   ): void => {
     entries.push({ path, bytes, directory, mode, ...(link === undefined ? {} : { link }) });
   };
-  for (const path of ['payload', 'payload/node_modules', 'rifty']) add(path, undefined, true);
-  if (snapshot.version === 3) add('rifty/replay-cache', undefined, true);
+  // An archive's root mode (key `''`) is its root entry's own mode, never an entry of its own.
+  const rootMode = (archive: WorkspaceArchive) =>
+    Object.hasOwn(archive.modes ?? {}, '') ? archive.modes?.[''] : undefined;
+  add('payload', undefined, true);
+  add('payload/node_modules', undefined, true, rootMode(snapshot.nodeModules));
+  add('rifty', undefined, true);
+  if (snapshot.version === 3)
+    add('rifty/replay-cache', undefined, true, rootMode(snapshot.tarballCache));
   add('payload/package.json', enc.encode(snapshot.packageJsonText));
   add('payload/package-lock.json', enc.encode(snapshot.lockfile));
   add(
@@ -153,7 +160,8 @@ export function encodeDepSnapshotTar(snapshot: DepSnapshot): Uint8Array {
     const modeOf = (path: string) => (Object.hasOwn(modes, path) ? modes[path] : undefined);
     const directories = new Set(archive.directories ?? []);
     const filePaths = new Set(archive.files.map((file) => file.path));
-    for (const path of Object.keys(modes)) if (!filePaths.has(path)) directories.add(path);
+    for (const path of Object.keys(modes))
+      if (path !== '' && !filePaths.has(path)) directories.add(path);
     for (const path of directories) add(`${prefix}/${path}`, undefined, true, modeOf(path));
     for (const file of archive.files) {
       if (file.encoding !== 'base64') fail('invalid archive file encoding');

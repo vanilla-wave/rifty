@@ -6,3 +6,4 @@
 - The owner follows no guest link into the project's reserved `.rifty` (`ENOENT`, as absent from the guest namespace; was: owner bytes). Every mode table (workspace archive, catalog tree, dependency snapshot, no-COI recovery image) keeps the mode of an entry named `__proto__` or `constructor`.
 - A project terminal lists a mount point with `isSymbolicLink: false`, as a stored directory.
 - Package-claim routing and the terminal's guest→owner intent projection take a `..` after a link physically (`rm link/../node_modules` revokes the claim where the bytes live); a write intent on a final link routes to its target, as write(2) opens through it; the page mirror walks as Linux (`missing/../x` `ENOENT`, `file/../x` `ENOTDIR`).
+- Dependency snapshot tar: a `node_modules` root with its own mode (key `''`) is the `payload/node_modules/` entry's mode and reads back as the root's mode; was a second, noncanonical `payload/node_modules/` entry the reader refused.
