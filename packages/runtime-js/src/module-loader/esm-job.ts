@@ -4,7 +4,6 @@ import {
   evaluateSyncJob,
   instantiateAsyncGraph,
   instantiateSyncGraph,
-  settledThroughCycleRoot,
 } from './esm-job-evaluation.ts';
 import { linkPreparedGraph, predeclareLinkedExports } from './esm-job-linker.ts';
 import {
@@ -275,7 +274,7 @@ export function executeEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): Promi
   const existing = deps.registry.get(resolved.id);
   if (existing) {
     const job = currentJob(existing, deps);
-    if (job) return settledThroughCycleRoot(job);
+    if (job) return job.promise;
     if (existing.state === 'loaded') return Promise.resolve(boxNamespace(existing.exports));
     if (existing.state === 'errored') return Promise.reject(existing.error);
   }

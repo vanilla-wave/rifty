@@ -89,8 +89,13 @@ export interface EsmJob {
   readonly rejectPrepared: (error: unknown) => void;
   preparationSettled: boolean;
   asyncObservers?: Set<symbol>;
-  /** Node's `[[CycleRoot]]`, set when this job's evaluation DFS closes its cycle. */
+  /**
+   * Node's `[[CycleRoot]]`, set when this job's evaluation DFS closes its cycle. `promise` of a
+   * member settles with its root; `evaluation` is the job's own run (waits inside its cycle).
+   */
   cycleRoot?: EsmJob;
+  evaluation?: Promise<void>;
+  endEvaluation?: (failure?: { readonly error: unknown }) => void;
   evaluationIterator?: EsmEvaluationIterator;
   importNamespaces?: Map<string, Record<string, unknown>>;
   suspended: boolean;

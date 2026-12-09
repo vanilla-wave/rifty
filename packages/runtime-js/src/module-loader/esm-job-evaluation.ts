@@ -12,6 +12,10 @@ import {
   rebuildExports,
   requireAsyncModuleError,
   requireCycleError,
+  settleIfCycleRoot,
+  settleJobFailure,
+  settleJobSuccess,
+  startEvaluation,
   withActiveEvaluation,
 } from './esm-job-state.ts';
 import {
@@ -26,7 +30,6 @@ import { sharedFunction } from './function-construct-sites.ts';
 import { createFunctionImportRouting } from './function-import-routing.ts';
 import { createGlobalWriteKeyCheck } from './global-write-key.ts';
 import { metaResolveRequest } from './import-meta-resolve-parent.ts';
-import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
 import { withStackRemapping } from './source-maps.ts';
 
 /** One synchronous evaluation DFS: Tarjan indices that close cycles ([[CycleRoot]]). */
@@ -38,31 +41,6 @@ interface EvaluationDfs {
   readonly cycleStack: EsmJob[];
 }
 
-// Jobs whose cycle root is still unknown (their synchronous evaluation DFS has not unwound),
-// with the `import()`s waiting to learn it.
-const openCycleMembers = new Map<EsmJob, (() => void)[]>();
-
-/**
- * What `import()` of an already started job waits for: its cycle root, as Node's Evaluate()
- * does for an evaluated or async-evaluating member (a later importer fails with the root).
- */
-export function settledThroughCycleRoot(job: EsmJob): Promise<NamespaceBox> {
-  const waiters = openCycleMembers.get(job);
-  if (waiters) {
-    return new Promise((resolve, reject) => {
-      waiters.push(() => {
-        (job.cycleRoot ?? job).promise.then(
-          () => resolve(boxNamespace(job.record.exports)),
-          reject,
-        );
-      });
-    });
-  }
-  const root = job.cycleRoot;
-  if (!root || root === job) return job.promise;
-  return root.promise.then(() => boxNamespace(job.record.exports));
-}
-
 export function evaluateAsyncJob(
   job: EsmJob,
   deps: EsmLoaderDeps,
@@ -72,10 +50,7 @@ export function evaluateAsyncJob(
   // Settles with no namespace: a dependent reads `record.exports` (`namespace-box.ts`).
   if (job.phase === 'loaded') return Promise.resolve();
   if (job.phase === 'errored') return Promise.reject(job.error);
-  if (job.phase === 'evaluating') {
-    if (stack.has(job)) return Promise.resolve();
-    return job.promise;
-  }
+  if (job.phase === 'evaluating') return Promise.resolve();
   const prepared = job.prepared;
   if (!prepared || (!prepared.factory && !prepared.directFactory)) {
     return Promise.reject(
@@ -85,6 +60,7 @@ export function evaluateAsyncJob(
 
   job.phase = 'evaluating';
   stack.add(job);
+  startEvaluation(job);
   const ownIndex = openCycle(dfs, job);
   const lowerTo = (index: number | undefined): void => lowerCycleIndex(dfs, job, index);
   const importNamespaces = job.importNamespaces ?? new Map<string, Record<string, unknown>>();
@@ -101,20 +77,24 @@ export function evaluateAsyncJob(
           publishImportNamespace(job, dependency.specifier, child.record.exports);
           continue;
         }
-        // A member of a cycle this DFS already closed is settled by that cycle's root.
-        const target =
-          child.phase === 'prepared' || dfs.low.has(child) ? child : (child.cycleRoot ?? child);
-        const pending = evaluateAsyncJob(target, deps, new Set(stack), dfs);
+        if (child.phase !== 'evaluating' && child.phase !== 'loaded' && child.phase !== 'errored') {
+          void evaluateAsyncJob(child, deps, new Set(stack), dfs).catch(() => undefined);
+        }
+        // Inside this DFS's open cycle a job waits for the member's own run; outside it, for
+        // the member's cycle root (`promise`, which every importer of any graph observes).
+        const open = dfs.low.has(child);
         lowerTo(dfs.low.get(child));
+        const target = open ? child : (child.cycleRoot ?? child);
         if (target.phase === 'loaded') {
           publishImportNamespace(job, dependency.specifier, child.record.exports);
           continue;
         }
-        if (target.phase === 'errored') {
-          void pending.catch(() => undefined);
-          throw target.error;
+        if (target.phase === 'errored') throw target.error;
+        if (target.phase !== 'evaluating') {
+          throw new Error(`ESM job was not prepared for async evaluation: ${child.resolved.id}`);
         }
         markJobSuspended(job);
+        const pending = open ? (child.evaluation ?? Promise.resolve()) : target.promise;
         suspendedDependencies.push(
           pending.then(() => {
             publishImportNamespace(job, dependency.specifier, child.record.exports);
@@ -147,20 +127,19 @@ export function evaluateAsyncJob(
       return undefined;
     };
 
-    // Every waiter, the starting graph included, observes `job.promise`: importers resume in
-    // the order they reached the job ([[AsyncEvaluationOrder]]), whichever graph started it.
+    // Every waiter, the starting graph included, observes the job's promises: importers resume
+    // in the order they reached the job ([[AsyncEvaluationOrder]]), whichever graph started it.
     if (suspendedDependencies.length > 0) {
       void Promise.all(suspendedDependencies)
         .then(evaluateBody)
         .catch((error: unknown) => {
           if (job.phase !== 'errored') failEvaluation(job, error);
         });
-      return job.promise;
+    } else {
+      const result = evaluateBody();
+      if (result) void result.catch(() => undefined);
     }
-    const result = evaluateBody();
-    if (!(result instanceof Promise)) return Promise.resolve();
-    void result.catch(() => undefined);
-    return job.promise;
+    return job.evaluation ?? Promise.resolve();
   } catch (error) {
     failEvaluation(job, error);
     return Promise.reject(error);
@@ -179,7 +158,6 @@ function openCycle(dfs: EvaluationDfs, job: EsmJob): number {
   dfs.index.set(job, index);
   dfs.low.set(job, index);
   dfs.cycleStack.push(job);
-  openCycleMembers.set(job, []);
   return index;
 }
 
@@ -194,10 +172,14 @@ function closeCycle(dfs: EvaluationDfs, root: EsmJob): void {
     if (!member) return;
     member.cycleRoot = root;
     dfs.low.delete(member);
-    const waiters = openCycleMembers.get(member) ?? [];
-    openCycleMembers.delete(member);
-    for (const waiter of waiters) waiter();
-    if (member === root) return;
+    if (member === root) {
+      settleIfCycleRoot(root);
+      return;
+    }
+    root.promise.then(
+      () => settleJobSuccess(member),
+      (error: unknown) => settleJobFailure(member, error),
+    );
   }
 }
 

@@ -49,6 +49,12 @@ const c: ParityCase = {
       // k6: k5 evaluated by require(esm).
       'k6/a.mjs': "import './b.mjs'; throw new Error('a-fail');",
       'k6/b.mjs': "import './a.mjs'; export const b = 1;",
+      // k7: import() of a member before its cycle is evaluated: it settles with the root.
+      'k7/a.mjs': "import './b.mjs'; await null; throw new Error('A failed');",
+      'k7/b.mjs': "import './a.mjs'; export const b = 'B';",
+      // k8: as k7, no throw: the member's import() never sees the root in TDZ.
+      'k8/a.mjs': "import './b.mjs'; await null; export const fromA = 'A';",
+      'k8/b.mjs': `import * as nsA from './a.mjs'; ${peekA}`,
     },
   },
   code: `
@@ -93,6 +99,10 @@ const c: ParityCase = {
       try { await step(); errs.push(null); } catch (e) { errs.push(e); }
     }
     out.push('k6 ' + errs.map((e) => (e ? e.message : 'ok')).join(',') + ' same=' + errs.every((e) => e === errs[0]));
+    const k7 = await Promise.allSettled([import('./k7/a.mjs'), import('./k7/b.mjs')]);
+    out.push('k7 ' + k7.map((r) => (r.status === 'fulfilled' ? 'ok' : r.reason.message)).join(','));
+    const [, k8b] = await Promise.all([import('./k8/a.mjs'), import('./k8/b.mjs').then((m) => m.peekA())]);
+    out.push('k8 ' + k8b);
     console.log(out.join('\\n'));
   `,
   expected: [
@@ -102,6 +112,8 @@ const c: ParityCase = {
     'k4 b,t0,t1,a,b-import:A,r1-done',
     'k5 a-fail,a-fail,a-fail same=true',
     'k6 a-fail,a-fail,a-fail same=true',
+    'k7 A failed,A failed',
+    'k8 A',
     '',
   ].join('\n'),
 };

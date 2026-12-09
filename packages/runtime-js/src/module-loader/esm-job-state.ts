@@ -56,6 +56,7 @@ export function createEsmJob(
     suspended: false,
     generatorStepActive: false,
   };
+  if (phase !== 'preparing') job.cycleRoot = job;
   if (phase === 'loaded') {
     settlePreparationSuccess(job);
     settleJobSuccess(job);
@@ -181,6 +182,17 @@ export function rollbackAsyncGraph(graph: AsyncGraph, deps: EsmLoaderDeps, error
   }
 }
 
+export function startEvaluation(job: EsmJob): void {
+  let resolve!: () => void;
+  let reject!: (error: unknown) => void;
+  job.evaluation = new Promise<void>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  void job.evaluation.catch(() => undefined);
+  job.endEvaluation = (failure) => (failure ? reject(failure.error) : resolve());
+}
+
 export function failEvaluation(job: EsmJob, error: unknown): void {
   job.phase = 'errored';
   job.error = error;
@@ -191,15 +203,24 @@ export function failEvaluation(job: EsmJob, error: unknown): void {
     configurable: true,
   });
   job.record.state = 'errored';
-  settleJobFailure(job, error);
+  job.endEvaluation?.({ error });
+  settleIfCycleRoot(job);
 }
 
 export function finishEvaluation(job: EsmJob): Record<string, unknown> {
   rebuildExports(job.record);
   job.record.state = 'loaded';
   job.phase = 'loaded';
-  settleJobSuccess(job);
+  job.endEvaluation?.();
+  settleIfCycleRoot(job);
   return job.record.exports;
+}
+
+/** A finished job's `promise` settles once its cycle is closed and it is that cycle's root. */
+export function settleIfCycleRoot(job: EsmJob): void {
+  if (job.cycleRoot !== job) return;
+  if (job.phase === 'loaded') settleJobSuccess(job);
+  else if (job.phase === 'errored') settleJobFailure(job, job.error);
 }
 
 export function requireResult(job: EsmJob): unknown {
