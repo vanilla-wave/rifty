@@ -351,7 +351,7 @@ function cpEntry(
     return;
   }
   if (st.isSymbolicLink) {
-    copyLink(srcAbs, dstAbs, dstDisplay, opts);
+    copyLink(srcAbs, dstAbs, dstDisplay, opts, walk.native);
     return;
   }
   // Node's JS walk takes the dest as it takes the source (`lstat`, `stat` with `dereference`: a
@@ -460,13 +460,66 @@ function lstatOrNull(abs: string): Kind | null {
   }
 }
 
-/** Node's `onLink`: a new link to the source link's target, absolute unless `verbatimSymlinks`. */
-function copyLink(srcAbs: string, dstAbs: string, dstDisplay: string, opts: CpOptions): void {
+/**
+ * Node's `onLink`: a new link to the source link's target, absolute unless `verbatimSymlinks` —
+ * `path.resolve`d (lexical, an absolute target kept); its C++ walk takes `weakly_canonical`.
+ */
+function copyLink(
+  srcAbs: string,
+  dstAbs: string,
+  dstDisplay: string,
+  opts: CpOptions,
+  native: boolean,
+): void {
   const written = withSyscall('readlink', srcAbs, () => syncMirror().readlinkSync(srcAbs));
-  const target =
-    opts.verbatimSymlinks || written.startsWith('/') ? written : joinPath(parent(srcAbs), written);
+  const target = opts.verbatimSymlinks
+    ? written
+    : native
+      ? weaklyCanonical(written.startsWith('/') ? written : `${parent(srcAbs)}/${written}`)
+      : written.startsWith('/')
+        ? written
+        : joinPath(parent(srcAbs), written);
   const replaced = lstatOrNull(dstAbs)?.isSymbolicLink === true;
   // Over an existing link Node replaces it; over anything else its `symlink` meets EEXIST.
   if (replaced) withSyscall('unlink', dstDisplay, () => syncMirror().rmSync(dstAbs, {}));
   withSyscall('symlink', target, () => syncMirror().symlinkSync(target, dstAbs), dstDisplay);
+}
+
+/**
+ * libstdc++ `weakly_canonical`: all of `raw` canonical if it exists, else its longest existing
+ * prefix (`status`: links followed, `x/` a directory) canonical, the rest appended, `lexically_normal`.
+ */
+function weaklyCanonical(raw: string): string {
+  const exists = (p: string): boolean => {
+    try {
+      const np = resolvePath(p);
+      // `x/` and `x/.` name a directory; resolvePath drops the `.`.
+      if (p.endsWith('/') || p.endsWith('/.')) slashedDir(np);
+      else syncMirror().statSync(np);
+      return true;
+    } catch (error) {
+      if (error instanceof VfsError && (error.code === 'ENOENT' || error.code === 'ENOTDIR'))
+        return false;
+      // Node: the throwing `status` aborts the process (an ELOOP link: `terminate called`).
+      throw toNodeFsError(error, 'stat', p);
+    }
+  };
+  if (exists(raw)) return syncMirror().realpathSync(resolvePath(raw));
+  const names = raw.split('/').filter((name) => name !== '');
+  if (raw.endsWith('/')) names.push('');
+  let at = '/';
+  let i = 0;
+  for (; i < names.length && exists(`${at === '/' ? '' : at}/${names[i]}`); i++)
+    at = `${at === '/' ? '' : at}/${names[i]}`;
+  const out = syncMirror().realpathSync(resolvePath(at)).split('/').filter(Boolean);
+  // lexically_normal: `.`/`x/..`/a final `/` leave a separator; `..` at the root is dropped.
+  let separator = false;
+  for (const name of names.slice(i)) {
+    if (name === '' || name === '.') separator = true;
+    else if (name !== '..') {
+      out.push(name);
+      separator = false;
+    } else if (out.pop() !== undefined) separator = true;
+  }
+  return `/${out.join('/')}${separator && out.length > 0 ? '/' : ''}`;
 }
