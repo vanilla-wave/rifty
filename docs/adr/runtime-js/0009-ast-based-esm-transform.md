@@ -18,6 +18,8 @@ Date: 2026-05
 > compound/update/logical forms read the import first (`({ v: <access> }).v op=
 > …`), as V8 does; an anonymous function/class written keeps the import's name
 > (`({ ["x"]: … })["x"]`: NamedEvaluation). Helper names avoid escaped spellings.
+> A callee/tag import renders `(0, …)`: no namespace receiver; `{ __proto__ }`
+> expands to a computed key (own property).
 > Rejected: a throwing setter (an extra stack frame), a
 > generated `TypeError` (shadowable, not the engine's message). Proof: generated
 > corpus `tools/node-parity-runner/cases/modules/esm-import-binding-corpus.ts`.

@@ -55,7 +55,7 @@ Hand-maintained (the `pnpm compat:generate` data-driven sink isn't wired yet —
 | ESM dynamic `import()` | ✅ | |
 | ESM top-level `await` | ✅ | |
 | ESM live bindings (named import + re-export) | ✅ | Via member access into source-module namespace |
-| ESM module code strict mode | ❌ | Module bodies run sloppy: undeclared writes create globals (Node: `ReferenceError`), top-level and plain-call `this` is an object (Node: `undefined`), and a call of an imported function gets the source namespace as `this`. Tracked in `backlog/runtime-js/esm-module-code-sloppy-mode` |
+| ESM module code strict mode | ❌ | Module bodies run sloppy: undeclared writes create globals (Node: `ReferenceError`), top-level `this` is an object and a plain call's `this` the global (Node: `undefined`; an imported function with a sloppy ESM body sees the global, a strict callee `undefined` as Node). Tracked in `backlog/runtime-js/esm-module-code-sloppy-mode` |
 | CJS cycles (half-populated exports visible) | ✅ | |
 | CJS `module` metadata and lifecycle | ✅ | One registry record owns `id`, `filename`, `path`, search `paths`, first `parent`, `children`, cache identity, cycle publication, `loaded`, and failed-load unlink (ADR-0325; Node 24 parity). `require.cache` is that registry's CJS view (row below). The entry is Node's main module: `require.main`, `process.mainModule`, `id` `.`, `parent` null; `createRequire` hangs from a detached module (ADR-0571). |
 | CJS stack positions | ⚠️ | Every line keeps its native number (the wrapper prefix shares line 1, ADR-0450 2026-11-22) and the top-level frame reads `Object.<anonymous>`, including guest/frozen stack hooks. In `err.stack`, line-1 columns sit right of the source by the wrapper prefix and anonymous functions read V8's `eval` (Node: no name); the fatal report prints Node's form (`process.md` "Fatal error stderr bytes"). The factory's `name` is `Object.<anonymous>` (Node `''`, visible through a sloppy `arguments.callee` or a guest `CallSite.getFunctionName()`). Columns on a line holding `import()` or a computed global write (`globalThis[k] = …`) move by rifty's rewrite; a `Function` reference keeps them, and V8 messages name `Function` (`Function.foo is not a function`, as Node). A one-line (minified) CJS bundle's frames all sit on line 1, so a source-map consumer (source-map-support, an error reporter) maps them to a wrong original position. The fatal report also projects a guest `Function`/`eval` whose `//# sourceURL` names a loaded module (its line-1 columns move by that module's prefix). The module function's text (`arguments.callee.toString()`) starts `function(exports,require,module,__filename,__dirname){` on the source's first line (Node `function (exports, require, module, __filename, __dirname) {` and a newline), and a leading `-->` comment reads `//>` there (ADR-0450 2026-11-22 N3; the file loads as in Node, entry row `first-line-html-close`). `backlog/runtime-js/cjs-wrapper-stack-positions` |
@@ -87,11 +87,11 @@ Hand-maintained (the `pnpm compat:generate` data-driven sink isn't wired yet —
   logical, destructuring, `for … in|of` target) throws Node's `TypeError: Assignment to constant
   variable.` after the right-hand side, also on a namespace import and in TDZ (`=` `TypeError`,
   others `ReferenceError` as Node); an import starting a line after a line without `;` stays its own
-  statement. Generated corpus (105 033 rows over 4 import kinds, every value from live Node): parity
+  statement; a call or tag through an import passes no receiver. Generated corpus (105 461 rows over 4 import kinds, every value from live Node): parity
   `modules/esm-import-binding-corpus-{mjs,require}`, isolate `esm-files.test.ts` (16 slices),
   browser hosts `node-file-parity` rows `esm-import-binding-corpus-sample*` (a sample covering
   every axis value). Not Node's: ⚠️ a V8 message naming an import (`x()` of a non-function) names the
-  rewrite (`__m0(...).x is not a function`; Node `x is not a function`;
+  rewrite (`(0 , __m0(...).x) is not a function`; Node `x is not a function`;
   `backlog/runtime-js/esm-import-binding-message-names`); ❌ a direct `eval` in an ES module does not
   see imports (`ReferenceError: x is not defined`;
   `backlog/runtime-js/esm-direct-eval-import-bindings`); strict-only rows (`n.x = 5`, mapped
