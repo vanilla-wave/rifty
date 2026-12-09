@@ -401,11 +401,26 @@ export class LinkResolvingFsSync implements FsSync {
       true,
     ]);
   }
+  /**
+   * A directory is walked here, one entry at a time, so a link already in `dst`'s tree is met as
+   * the view meets any (a store's own walk could only name it, deep in a call it cannot resume).
+   */
   cpSync(src: string, dst: string, options?: { recursive?: boolean }): void {
-    this.#run([src, dst], (s, d) => this.store.cpSync(s as string, d as string, options), [
-      false,
-      true,
-    ]);
+    const st = this.lstatSync(src);
+    if (!st.isDirectory) {
+      this.#run([src, dst], (s, d) => this.store.cpSync(s as string, d as string, options), [
+        false,
+        true,
+      ]);
+      return;
+    }
+    if (!options?.recursive) throw new VfsError('EISDIR', src);
+    const from = this.canonical(src, true);
+    const to = this.canonical(dst, true, true);
+    if (to === from || to.startsWith(`${from}/`)) throw new VfsError('EINVAL', src);
+    this.mkdirSync(dst, { recursive: true, mode: st.mode });
+    for (const entry of this.readdirSync(src))
+      this.cpSync(join(src, entry.name), join(dst, entry.name), options);
   }
   /**
    * `rename(2)`: a final `.`/`..` on either name is `EBUSY` once the walk to it holds; no final

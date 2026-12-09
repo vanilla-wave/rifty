@@ -9,3 +9,4 @@
 - An OPFS replica `chmod` to the bits a node already has persists nothing (was: a record rewrite on every repeat install's bin `chmod`).
 - The link view's `mkdirSync`/`mkdir` with `recursive` through a dangling link (or a loop) is `ENOENT`, never the target made.
 - `rename` through the link view (memory and OPFS stores) as `rename(2)`: a link named by one path and on the way of the other is replaced on that way only (was: `rename("dir/link/f", "dir/link")` `EISDIR`); a final `.`/`..` `EBUSY`; the target an ancestor of the source `ENOTEMPTY`; `rename(missing, missing)` `ENOENT` (was a no-op).
+- The link view's `cpSync` walks a directory itself, entry by entry, so a link already in the destination tree is written through, as a copy onto a link is (was: the store's walk failed on it).

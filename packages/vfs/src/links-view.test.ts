@@ -13,6 +13,7 @@ import {
   syncMirror,
 } from './sync-mirror.ts';
 
+const text = (s: string) => new TextEncoder().encode(s);
 const code = (call: () => unknown): string | undefined => {
   try {
     call();
@@ -43,5 +44,20 @@ describe('LinkResolvingFsSync / LinkResolvingVfs', () => {
     });
     expect(fs.existsSync('/p/ghost')).toBe(false);
     expect(fs.existsSync('/p/nowhere')).toBe(false);
+  });
+
+  it('cp -R into a tree holding a link writes through it, as a copy onto a link does', () => {
+    const fs = syncMirror();
+    fs.mkdirSync('/p/src/sub', { recursive: true });
+    fs.writeFileSync('/p/src/f', text('NEW'));
+    fs.writeFileSync('/p/src/sub/g', text('G'));
+    fs.mkdirSync('/p/dst', { recursive: true });
+    fs.writeFileSync('/p/real/t', text('OLD'));
+    fs.symlinkSync('/p/real/t', '/p/dst/f');
+    fs.symlinkSync('/p/real', '/p/dst/sub');
+    fs.cpSync('/p/src', '/p/dst', { recursive: true });
+    expect(fs.lstatSync('/p/dst/f').isSymbolicLink).toBe(true);
+    expect(new TextDecoder().decode(fs.readFileBytesSync('/p/real/t'))).toBe('NEW');
+    expect(new TextDecoder().decode(fs.readFileBytesSync('/p/real/g'))).toBe('G');
   });
 });
