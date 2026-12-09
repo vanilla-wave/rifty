@@ -1,0 +1,1 @@
+- `node:buffer` exports Node v24.16.0's list, in Node's order: `constants` (`MAX_LENGTH`, `MAX_STRING_LENGTH`, read-only), `kMaxLength`, `kStringMaxLength` and `transcode` were `undefined` (tar@8 `extractSync` of a gzip and every jimp PNG read threw; `import { constants } from 'node:buffer'` failed to link).

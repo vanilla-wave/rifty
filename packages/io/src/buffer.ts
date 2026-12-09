@@ -24,6 +24,7 @@ import {
   outOfRange,
   resolveEncoding,
 } from './buffer-codec.ts';
+import { allocationFailed, kMaxLength, memoryAllocationFailed } from './buffer-limits.ts';
 import { installCoreMethods, installExtraMethods, installIntMethods } from './buffer-prototype.ts';
 import { markAsUntransferable } from './untransferable.ts';
 
@@ -42,8 +43,6 @@ export type { Encoding };
  */
 const BUFFER_BRAND = Symbol.for('@riftydev/io.Buffer');
 
-/** Node's `kMaxLength` (`validateNumber(size, 'size', 0, kMaxLength)`). */
-const K_MAX_LENGTH = 2 ** 53 - 1;
 // Node's `TypedArrayPrototypeSet` primordial: a guest patch of `%TypedArray%.prototype.set` reaches no `from`.
 const typedArraySet = Uint8Array.prototype.set;
 const typedArraySubarray = Uint8Array.prototype.subarray;
@@ -198,7 +197,16 @@ function allocate(size: number): Buffer {
     alignPool();
     return b;
   }
-  return new FastBuffer(size);
+  return ownStore(size, memoryAllocationFailed);
+}
+
+/** A store of `size` (within `kMaxLength`); a host refusing it answers `refusal()`, as Node (buffer-limits.ts). */
+function ownStore(size: number, refusal: () => RangeError): FastBuffer {
+  try {
+    return new FastBuffer(size);
+  } catch (error) {
+    throw error instanceof RangeError ? refusal() : error;
+  }
 }
 
 /** io-internal: an own-store copy, as Node's native-made Buffers (`readFile`, sockets, hashes): never the pool. */
@@ -231,17 +239,17 @@ export function unpooledFromString(value: string, encoding: string): Buffer {
 
 function validateSize(size: unknown): asserts size is number {
   if (typeof size !== 'number') throw invalidArgType('size', 'of type number', size);
-  if (!(size >= 0 && size <= K_MAX_LENGTH)) {
-    throw outOfRange('size', `>= 0 && <= ${K_MAX_LENGTH}`, size);
+  if (!(size >= 0 && size <= kMaxLength)) {
+    throw outOfRange('size', `>= 0 && <= ${kMaxLength}`, size);
   }
 }
 
 function alloc(size: number, fill?: number | string | Uint8Array, encoding?: Encoding): Buffer {
   validateSize(size);
-  const buf = new FastBuffer(size);
-  // Node: `fill !== undefined && fill !== 0 && size > 0` → `_fill(buf, fill, 0, buf.length, enc)`;
-  // the length is the truncated size.
-  if (fill !== undefined && fill !== 0 && size > 0) buf.fill(fill, 0, buf.length, encoding);
+  // Node: a fill (not `undefined`/`0`, size > 0) is `_fill(createUnsafeBuffer(size), …)` over the truncated size.
+  if (fill === undefined || fill === 0 || !(size > 0)) return ownStore(size, allocationFailed);
+  const buf = ownStore(size, memoryAllocationFailed);
+  buf.fill(fill, 0, buf.length, encoding);
   return buf;
 }
 
@@ -253,7 +261,7 @@ function allocUnsafe(size: number): Buffer {
 /** Node's `Buffer.allocUnsafeSlow`: never the pool. */
 function allocUnsafeSlow(size: number): Buffer {
   validateSize(size);
-  return new FastBuffer(size);
+  return ownStore(size, memoryAllocationFailed);
 }
 
 /** Node's `fromString`: a falsy or non-string encoding is utf8. */
@@ -402,8 +410,7 @@ function uint8ByteLength(buf: unknown, i: number): number {
 function validateOffset(value: unknown, name: string): asserts value is number {
   if (typeof value !== 'number') throw invalidArgType(name, 'of type number', value);
   if (!Number.isInteger(value)) throw outOfRange(name, 'an integer', value);
-  if (value < 0 || value > K_MAX_LENGTH)
-    throw outOfRange(name, `>= 0 && <= ${K_MAX_LENGTH}`, value);
+  if (value < 0 || value > kMaxLength) throw outOfRange(name, `>= 0 && <= ${kMaxLength}`, value);
 }
 
 function byteLength(s: string | ArrayBufferView | ArrayBufferLike, encoding?: Encoding): number {
