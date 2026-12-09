@@ -24,9 +24,10 @@ export interface RmOptions {
 export function mkdirSync(p: string, opts?: MkdirOptions | number | string): string | undefined {
   const o: MkdirOptions & { mode?: unknown } =
     typeof opts === 'object' && opts !== null ? opts : { mode: opts };
-  const mode = masked(
-    parseFileMode(o.mode, typeof opts === 'object' ? 'options.mode' : 'mode', 0o777),
-  );
+  // `mkdir(2)` keeps the sticky bit, never setuid/setgid from the mode.
+  const mode =
+    masked(parseFileMode(o.mode, typeof opts === 'object' ? 'options.mode' : 'mode', 0o777)) &
+    0o1777;
   if (o.recursive) return withSyscall('mkdir', p, () => mkdirp(pathToString(p), mode));
   withSyscall('mkdir', p, () => syncMirror().mkdirSync(resolvePath(p), { recursive: false, mode }));
   return undefined;
