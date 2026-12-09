@@ -32,6 +32,7 @@ import {
   deferPool,
   deferTick,
   deferTickThenPool,
+  unpooledCopy,
 } from '@riftydev/io';
 import { VfsError, asyncVfs } from '@riftydev/vfs';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
@@ -206,7 +207,7 @@ class ChunkDecoder {
     this.enc = enc;
     const low = enc.toLowerCase();
     // Unknown encodings throw here (loud, sync, as Node's createReadStream).
-    (Buffer.from(new Uint8Array()) as Uint8Array & { toString(e?: string): string }).toString(enc);
+    unpooledCopy(new Uint8Array()).toString(enc);
     const utf8 = low === 'utf8' || low === 'utf-8';
     this.utf8 = utf8 ? new TextDecoder('utf-8', { ignoreBOM: true }) : null; // Node keeps BOM
     this.unit =
@@ -233,7 +234,8 @@ class ChunkDecoder {
       buf = buf.subarray(0, buf.length - rem);
     }
     if (buf.length === 0) return '';
-    return (Buffer.from(buf) as Uint8Array & { toString(e?: string): string }).toString(this.enc);
+    // Node's StringDecoder decodes natively: no pool.
+    return unpooledCopy(buf).toString(this.enc);
   }
 
   flush(): string {
@@ -241,7 +243,7 @@ class ChunkDecoder {
     if (this.carry.length === 0) return '';
     const tail = this.carry;
     this.carry = new Uint8Array();
-    return (Buffer.from(tail) as Uint8Array & { toString(e?: string): string }).toString(this.enc);
+    return unpooledCopy(tail).toString(this.enc);
   }
 }
 
@@ -332,7 +334,8 @@ class FileReadStream extends EventEmitter {
       const text = this.strDecoder.decode(bytes);
       if (text !== '') this.emit('data', text);
     } else {
-      this.emit('data', Buffer.from(bytes));
+      // Node's chunk is `Buffer.allocUnsafeSlow(n)` (`internal/fs/streams`): never the pool.
+      this.emit('data', unpooledCopy(bytes));
     }
   }
 

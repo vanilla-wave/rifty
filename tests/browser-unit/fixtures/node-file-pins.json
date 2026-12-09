@@ -697,7 +697,10 @@
       "stdout": "NotImplementedError Not implemented: module.register\n",
       "stderr": "",
       "exitCode": 0
-    }
+    },
+    "buffer-pool-slices": "node",
+    "buffer-pool-spent-by-modules": "node",
+    "fs-read-write-buffer-pool": "node"
   },
   "COI": {
     "entry-facts": "node",
@@ -1480,7 +1483,11 @@
       "stdout": "ctor NotImplementedError Not implemented: worker_threads.Worker.transferList.TransformStream (Node moves a web stream to the other thread; rifty does not carry it)\nparent NotImplementedError Not implemented: worker_threads.Worker.postMessage.transferList.ReadableStream (Node moves a web stream to the other thread; rifty does not carry it)\nparent got thread NotImplementedError Not implemented: worker_threads.parentPort.postMessage.transferList.WritableStream (Node moves a web stream to the other thread; rifty does not carry it)\nexit 0\n",
       "stderr": "",
       "exitCode": 0
-    }
+    },
+    "buffer-pool-slices": "node",
+    "buffer-pool-spent-by-modules": "node",
+    "fs-read-write-buffer-pool": "node",
+    "worker-transfer-pooled-buffer": "node"
   },
   "isolate": {
     "first-line-html-close": "node",

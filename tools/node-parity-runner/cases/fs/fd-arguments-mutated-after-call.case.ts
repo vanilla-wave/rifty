@@ -10,11 +10,16 @@ import type { ParityCase } from '../../src/types.ts';
  * streams in-process (`fs.createReadStream.fd` refused; the guest's row: isolate-host
  * `fixtures/fs-streams/filehandle.cjs`); `truncate`'s `len` and a string written (immutable); `chmod`/`chown`
  * (refused).
+ * Pooled buffers: an allocation after the call (never a held range) and each member's pool spend; a pooled
+ * buffer's contents changed after the call races as any other. Not here: callback `readFile` of an fd and
+ * `readFileSync` of an fd at its end (their stores, main's: backlog `runtime-js/fs-js-layer-from-node-sources`).
  */
 const c: ParityCase = {
   code: `
 const fs = require('node:fs');
 const fsp = fs.promises;
+// The module's Buffer: the same-realm runner's global is the host's.
+const { Buffer } = require('node:buffer');
 const say = (...a) => console.log(a.join(' '));
 const fresh = (name, text = 'abcdefgh') => { fs.writeFileSync(name, text); return name; };
 const text = (name) => fs.readFileSync(name, 'latin1');
@@ -119,6 +124,68 @@ const times = (name) => { const st = fs.statSync(name); return st.atimeMs + ' ' 
   const dv = new DataView(new ArrayBuffer(4));
   n = await new Promise((done) => { fs.read(fd, dv, 0, 4, 4, (e, k) => done(e ? e.name : k)); });
   say('read into a DataView', n, Buffer.from(dv.buffer).toString('latin1'));
+  await fh.close();
+  // Pooled buffers (\`Buffer.from\`, \`allocUnsafe\` under half the pool): allocations after the call never
+  // reach a held range; what each member spends of the pool; a handle's \`readFile\` result, its own store.
+  // The same-realm runner's cases share one pool (Node: a fresh process): each spend is counted on a fresh slab.
+  const endSlab = () => {
+    const probe = Buffer.allocUnsafe(1);
+    for (let left = probe.buffer.byteLength - probe.byteOffset - 8; left > 0; left -= 8) Buffer.allocUnsafe(8);
+  };
+  const next = () => Buffer.allocUnsafe(1).byteOffset;
+  const flood = () => { for (let i = 0; i < 64; i++) Buffer.from('zzzzzzzz'); };
+  const spent = async (label, run) => { endSlab(); const at = next(); const out = await run(); say(label, 'spends', next() - at - 8, out ?? ''); };
+  fs.writeFileSync('t', 'abcdefgh');
+  b = Buffer.from('PQ');
+  n = await new Promise((done) => { fs.write(fd, b, 0, 2, 0, (e, k) => done(k)); flood(); });
+  say('write pooled, allocations after', n, text('t'));
+  b = Buffer.allocUnsafe(4).fill(0x2e);
+  n = await new Promise((done) => { fs.read(fd, b, 1, 2, 4, (e, k) => done(k)); flood(); });
+  say('read pooled, allocations after', n, b.toString('latin1'));
+  arr = [Buffer.from('R'), Buffer.from('S')];
+  n = await new Promise((done) => { fs.writev(fd, arr, 2, (e, k) => done(k)); flood(); });
+  say('writev pooled, allocations after', n, text('t'));
+  arr = [Buffer.allocUnsafe(1), Buffer.allocUnsafe(2)];
+  n = await new Promise((done) => { fs.readv(fd, arr, 5, (e, k) => done(k)); flood(); });
+  say('readv pooled, allocations after', n, arr.map((x) => x.toString('latin1')).join('|'));
+  fh = await fsp.open('t', 'r+');
+  p = fh.write(Buffer.from('TU'), 0, 2, 6); flood();
+  say('handle write pooled, allocations after', (await p).bytesWritten, text('t'));
+  b = Buffer.allocUnsafe(3).fill(0x2e);
+  p = fh.read(b, 0, 3, 0); flood();
+  say('handle read pooled, allocations after', (await p).bytesRead, b.toString('latin1'));
+  arr = [Buffer.from('V'), Buffer.from('W')];
+  p = fh.writev(arr, 0); flood();
+  say('handle writev pooled, allocations after', (await p).bytesWritten, text('t'));
+  arr = [Buffer.allocUnsafe(2), Buffer.allocUnsafe(1)];
+  p = fh.readv(arr, 1); flood();
+  say('handle readv pooled, allocations after', (await p).bytesRead, arr.map((x) => x.toString('latin1')).join('|'));
+  await spent('write string', () => new Promise((done) => fs.write(fd, 'ab', 0, (e, k) => done(k))));
+  await spent('write string hex', () => new Promise((done) => fs.write(fd, '6364', 0, 'hex', (e, k) => done(k))));
+  await spent('writeSync string', () => fs.writeSync(fd, 'ef', 0));
+  await spent('writev', () => new Promise((done) => fs.writev(fd, [b, b], 0, (e, k) => done(k))));
+  await spent('readv', () => new Promise((done) => fs.readv(fd, [b, b], 0, (e, k) => done(k))));
+  await spent('handle writev', async () => (await fh.writev([b, b], 0)).bytesWritten);
+  await spent('handle readv', async () => (await fh.readv([b, b], 0)).bytesRead);
+  await spent('read no buffer', () => new Promise((done) => fs.read(fd, (e, k, buf) => done(buf.length + ' ' + buf.byteOffset))));
+  const shape = (d) => d.length + ' ' + d.byteOffset + ' ' + d.buffer.byteLength;
+  const rfd = fs.openSync('t', 'r');
+  await spent('readFileSync fd', () => shape(fs.readFileSync(rfd)));
+  fs.closeSync(rfd);
+  await spent('writeFile fd string', () => new Promise((done) => fs.writeFile(fd, 'gh', () => done())));
+  await spent('handle write string', async () => (await fh.write('ij', 0)).bytesWritten);
+  await spent('handle write string latin1', async () => (await fh.write('kl', 0, 'latin1')).bytesWritten);
+  await spent('handle read no buffer', async () => { const x = await fh.read(); return x.buffer.length + ' ' + x.buffer.byteOffset; });
+  let rh = await fsp.open('t', 'r');
+  await spent('handle readFile', async () => shape(await rh.readFile()));
+  await spent('handle readFile at its end', async () => shape(await rh.readFile()));
+  await rh.close();
+  rh = await fsp.open('t', 'r');
+  await spent('handle readFile latin1', async () => await rh.readFile('latin1'));
+  await rh.close();
+  await spent('handle writeFile string', () => fh.writeFile('mn'));
+  await spent('handle appendFile string', () => fh.appendFile('op'));
+  say('pooled file', text('t'));
   await fh.close();
   fs.closeSync(fd);
 })();

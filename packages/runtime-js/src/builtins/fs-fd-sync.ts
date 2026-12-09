@@ -4,9 +4,9 @@
  * (`fs-fd-io.ts`, `fs-filehandle.ts`), so neither imports `fs.ts`.
  */
 
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, unpooledFromString } from '@riftydev/io';
 import { VfsError } from '@riftydev/vfs';
-import { Buffer, type Encoding } from './buffer.ts';
+import type { Encoding } from './buffer.ts';
 import { validatedInteger } from './fs-arguments.ts';
 import { fsError, withSyscall } from './fs-errors.ts';
 import { type FdRecord, fdTable, getFd, onFdFile, validatedFd } from './fs-fd.ts';
@@ -350,7 +350,8 @@ export function writeSync(
   if (typeof data === 'string') {
     const pos = writePositionOf(offsetOrPosition);
     const enc = typeof lengthOrEncoding === 'string' ? lengthOrEncoding : 'utf8';
-    const bytes = Buffer.from(data, enc);
+    // Node writes a string natively (`binding.writeString`): no pool.
+    const bytes = unpooledFromString(data, enc);
     return record === null ? writeStdio(fd, bytes, pos) : writeBytesAt(record, bytes, pos);
   }
   if (!isView(data)) throw new TypeError('data must be a string or Uint8Array');

@@ -69,6 +69,8 @@ flags (paragraph above).
 | `ftruncateSync(1)` (a pipe) | `EINVAL` | `EBADF` |
 | `readSync(fd, new Float64Array(1), 0, 8, 0)` (any view but a `Uint8Array`) | reads 8 | `TypeError('buffer must be a Uint8Array')`, no named refusal |
 | `fh.writev([d])`, `fh.readv([d])`, `fs.writev(fd, [d], cb)`, `d` a view of a detached buffer | 0 | `TypeError: Cannot perform Construct on a detached ArrayBuffer` (`viewsOf`; `fs.writev` at the call) |
+| `readFile(fd, cb)` of an 8-byte file, the result (after PR #736's pool; `fs/fd-arguments-mutated-after-call` leaves it out) | its own store (`ReadFileContext`: `allocUnsafeSlow(size)`), no pool | a pool slice (`readFileSync` underneath) |
+| `readFile(fd, cb)` / `readFileSync(fd)` at the fd's end, 8-byte file | an empty view of a store of the file's size (`allocUnsafeSlow(8)` / pool `allocUnsafe(8)`, 8 spent) | an empty own store, no pool |
 
 Code reads, not probed: a `FileHandle` collected open whose close fails stays silent (Node: its destructor's
 close error is an uncaught exception); a handle's streams take `fs.ReadStream`/`WriteStream` off the realm's `fs`

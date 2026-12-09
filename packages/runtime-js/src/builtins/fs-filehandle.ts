@@ -10,6 +10,9 @@ import {
   loadBuiltin,
   normalizeEncoding,
   unknownEncodingError,
+  unpooledConcat,
+  unpooledCopy,
+  unpooledFromString,
 } from '@riftydev/io';
 import { invalidArgType } from '../internal/node-received.ts';
 import { Buffer, type Encoding } from './buffer.ts';
@@ -328,9 +331,9 @@ async function write(
         'of type string or an instance of Buffer, TypedArray, or DataView',
         buffer,
       );
-    // fh.write(string, position, encoding): encoded at the call, as Node's binding.
+    // fh.write(string, position, encoding): encoded at the call, natively (`binding.writeString`: no pool).
     const at = (offsetOrOptions ?? null) as number | null;
-    const bytes = Buffer.from(buffer, (lengthArg ?? 'utf8') as Encoding);
+    const bytes = unpooledFromString(buffer, (lengthArg ?? 'utf8') as Encoding);
     bytesWritten = await ioTurn(() => writeSync(fd, bytes, 0, bytes.byteLength, at));
   }
   return { __proto__: null, bytesWritten, buffer } as unknown as WriteResult;
@@ -406,22 +409,41 @@ async function readFile(handle: FileHandle, options?: unknown): Promise<Uint8Arr
   stop();
   const size = st.isFile() ? st.size : 0;
   let length = (encoding ? Math.min(size, CHUNK) : size) || UNKNOWN_CHUNK;
+  // Node's stores: `Buffer.allocUnsafeSlow` (never the pool), read into at the total so far (a known size),
+  // else a fresh one per read (no size) or the same one decoded per read (an encoding).
+  const noSize = size === 0;
+  let buffer: Buffer = Buffer.allocUnsafeSlow(length);
+  let offset = 0;
+  const parts: Uint8Array[] = [];
   const chunked = length > CHUNK;
-  const chunks: Uint8Array[] = [];
   let total = 0;
   for (;;) {
     stop();
     if (chunked) length = Math.min(size - total, CHUNK);
-    const chunk = Buffer.allocUnsafe(length);
     const fd = handle.fd;
+    const into = buffer;
+    const at = offset;
     const want = length;
-    const n = await ioTurn(() => readSync(fd, chunk, 0, want, null));
+    const n = await ioTurn(() => readSync(fd, into, at, want, null));
     total += n;
-    chunks.push(chunk.subarray(0, n));
-    if (n === 0 || total === size || (n !== want && !chunked && size !== 0)) break;
+    if (n === 0 || total === size || (n !== buffer.length && !chunked && !noSize)) {
+      const single = n === total;
+      const kept = chunked ? total : n;
+      if (kept !== buffer.length) buffer = buffer.subarray(0, kept) as Buffer;
+      if (single) return encoding ? buffer.toString(encoding) : buffer;
+      parts.push(buffer);
+      if (!encoding) return noSize ? Buffer.concat(parts, total) : buffer;
+      // Node: its `StringDecoder`'s writes and end over the reads: no pool.
+      return unpooledConcat(parts).toString(encoding);
+    }
+    const got = n !== buffer.length ? buffer.subarray(0, n) : buffer;
+    if (encoding) parts.push(unpooledCopy(got));
+    else if (!noSize) offset = total;
+    else {
+      parts.push(got);
+      buffer = Buffer.allocUnsafeSlow(UNKNOWN_CHUNK);
+    }
   }
-  const bytes = Buffer.concat(chunks);
-  return encoding ? bytes.toString(encoding) : bytes;
 }
 
 /** Node's `writeFile` given a `FileHandle`: all of `data` from the handle's offset, no truncation. */

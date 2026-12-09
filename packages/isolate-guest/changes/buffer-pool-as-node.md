@@ -1,0 +1,1 @@
+- The guest's small Buffers share Node's pool slab (`io`); `b.buffer.transfer()` of a pooled Buffer throws as Node. A hex/base64 stdout write crosses to the host as its own bytes (was the whole 8 KiB slab).
