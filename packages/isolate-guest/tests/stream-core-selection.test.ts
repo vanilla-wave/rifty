@@ -230,7 +230,7 @@ describe('a replacement that is not met fails the build', () => {
     const fs = read('runtime-js/src/builtins/fs.ts');
     const fd = read('runtime-js/src/builtins/fs-fd.ts');
     expect(added(fs, withOpenedFile(fs))).toEqual([
-      '    ino: inodeOf(resolvePath(p)),',
+      '    ino: inodeOf(real),',
       `import { inodeOf } from '${path}';`,
     ]);
     expect(added(fd, withLostFile(fd))).toEqual([
@@ -240,7 +240,7 @@ describe('a replacement that is not met fails the build', () => {
     const twice = (text: string, anchor: string): string =>
       text.replace(anchor, `${anchor}${anchor}`);
     for (const [edit, text, anchor] of [
-      [withOpenedFile, fs, '  fdTable.set(fd, {\n    path: resolvePath(p),\n'],
+      [withOpenedFile, fs, '  fdTable.set(fd, {\n    path: real,\n'],
       [withLostFile, fd, "    if (record.replaced) throw new VfsError('ENOENT', record.path);\n"],
     ] as const) {
       expect(() => edit(text.replace(anchor, ''))).toThrow(/found 0 times/);

@@ -118,7 +118,7 @@ function checkSync(src: string, dst: string, srcAbs: string, dstAbs: string, o: 
       );
   }
   const prefix = src.endsWith('/') ? src : `${src}/`;
-  if (srcDir && dst.startsWith(prefix))
+  if (srcDir && dstAbs.startsWith(srcAbs === '/' ? '/' : `${srcAbs}/`))
     throw checkError('ERR_FS_CP_EINVAL', `Cannot copy ${prefix} to a subdirectory of self ${dst}`);
   if (srcDir && !o.recursive) throw notRecursive(src);
 }
@@ -197,7 +197,7 @@ export function copyPaths(
 }
 
 function statOf(abs: string, display: string, opts: CpOptions): Kind {
-  return withSyscall('lstat', display, () =>
+  return withSyscall(opts.dereference ? 'stat' : 'lstat', display, () =>
     opts.dereference ? syncMirror().statSync(abs) : syncMirror().lstatSync(abs),
   );
 }
@@ -228,6 +228,20 @@ function cpEntry(
         throw new VfsError('EINVAL', srcAbs);
       });
     const created = syncMirror().statSyncOrNull(dstAbs) === null;
+    // A dangling link where the directory goes (`dereference`: no dest to merge into): Node's
+    // `mkdir` meets the link, EEXIST; never the link's target made.
+    if (created && (top || opts.dereference) && lstatOrNull(dstAbs) !== null) {
+      if (walk.native)
+        throw Object.assign(new Error(`EEXIST, File exists '${dstDisplay}'`), {
+          errno: 17,
+          code: 'EEXIST',
+          path: dstDisplay,
+          syscall: 'cp',
+        });
+      throw withSyscall('mkdir', dstDisplay, () => {
+        throw new VfsError('EEXIST', dstAbs);
+      });
+    }
     withSyscall('lstat', dstDisplay, () =>
       syncMirror().mkdirSync(dstAbs, { recursive: true, mode: 0o777 & ~currentUmask() }),
     );
@@ -252,10 +266,16 @@ function cpEntry(
     copyLink(srcAbs, dstAbs, dstDisplay, opts);
     return;
   }
-  // Node's JS walk takes the dest by `lstat` and unlinks a link there (dangling too) before it
-  // copies; its C++ walk writes through one (parity: fs/cp-symlinks).
-  const destLink = !walk.native && lstatOrNull(dstAbs)?.isSymbolicLink === true;
-  if ((destLink || syncMirror().existsSync(dstAbs)) && opts.force === false) {
+  // Node's JS walk takes the dest as it takes the source (`lstat`, `stat` with `dereference`: a
+  // dangling link is then no dest, written through) and unlinks a link it found before it copies;
+  // its C++ walk writes through one (parity: fs/cp-symlinks, fs/cp-onto-links).
+  const dest = walk.native
+    ? syncMirror().statSyncOrNull(dstAbs)
+    : opts.dereference
+      ? syncMirror().statSyncOrNull(dstAbs)
+      : lstatOrNull(dstAbs);
+  const destLink = !walk.native && dest !== null && lstatOrNull(dstAbs)?.isSymbolicLink === true;
+  if (dest !== null && opts.force === false) {
     if (opts.errorOnExist) {
       throw Object.assign(
         // Node's message: no `[CODE]:` prefix, the resolved path inside the parens AND a

@@ -123,6 +123,8 @@ describe('owner VFS authority links and modes (ADR-0596)', () => {
     store.writeFileSync('/c/tree/.rifty/key', enc.encode('OWNER'));
     store.symlinkSync('/home/project/.rifty/key', '/c/tree/exposed');
     store.symlinkSync('.rifty', '/c/tree/exposed-rel');
+    store.symlinkSync('/home/project', '/c/tree/root'); // the project root: its `.rifty` stays hidden
+    store.mkdirSync('/c/tree/sub', { recursive: true });
     store.mkdirSync('/c/guest/home/.pnpm/projects', { recursive: true });
     store.symlinkSync('/home/project', '/c/guest/home/.pnpm/projects/h'); // pnpm's back-reference
     const authority = authorityOver(store);
@@ -144,7 +146,14 @@ describe('owner VFS authority links and modes (ADR-0596)', () => {
     expect(() => owner.readdirSync('/c/tree/virtual')).toThrow('vfs.links.realm-target-unbacked');
     expect(() => owner.readdirSync('/c/tree/dotdot')).toThrow('vfs.links.realm-target-dotdot');
     expect(dec.decode(owner.readFileBytesSync('/c/tree/rootdotdot/main.js'))).toBe('MAIN');
-    for (const path of ['/c/tree/exposed', '/c/tree/exposed-rel/key'])
+    expect(dec.decode(owner.readFileBytesSync('/c/tree/root/src/main.js'))).toBe('MAIN');
+    for (const path of [
+      '/c/tree/exposed',
+      '/c/tree/exposed-rel/key',
+      '/c/tree/root/.rifty/key',
+      '/c/tree/root/sub/../.rifty/key',
+      '/c/tree/root/root/.rifty/key',
+    ])
       expect(() => owner.readFileBytesSync(path)).toThrow(
         expect.objectContaining({ code: 'ENOENT' }),
       );

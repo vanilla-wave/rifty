@@ -48,7 +48,7 @@ export function readRecoveryTree(
         continue;
       }
       keepMode(path, 0o644);
-      // postMessage takes byte ownership through structured clone before the next task.
+      // The worker message takes byte ownership through structured clone before the next task.
       files.push({ path, data: readFile(path) });
     }
   };

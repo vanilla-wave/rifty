@@ -41,13 +41,13 @@ export const withoutAssembly = (text) =>
   cut(text, ASSEMBLY, STREAM).join('export { Stream as default };\n');
 
 /** Where `fs.ts` makes a descriptor's record. */
-const OPENED = '  fdTable.set(fd, {\n    path: resolvePath(p),\n';
+const OPENED = '  fdTable.set(fd, {\n    path: real,\n';
 /** `fs-fd.ts`'s one point every operation on a descriptor's file passes, and its answer for a lost file. */
 const ON_FILE = "    if (record.replaced) throw new VfsError('ENOENT', record.path);\n";
 
 /** The record knows its file, not only its path (`open-file.ts`). */
 export const withOpenedFile = (text) =>
-  `${cut(text, OPENED, FS).join('  fdTable.set(fd, {\n    ino: inodeOf(resolvePath(p)),\n    path: resolvePath(p),\n')}import { inodeOf } from '${OPEN_FILE}';\n`;
+  `${cut(text, OPENED, FS).join('  fdTable.set(fd, {\n    ino: inodeOf(real),\n    path: real,\n')}import { inodeOf } from '${OPEN_FILE}';\n`;
 /** A descriptor whose file is not at its path any more has lost it, as one a `cp` replaced. */
 export const withLostFile = (text) =>
   `${cut(text, ON_FILE, FS_FD).join(`    if (lostItsFile(record)) record.replaced = true;\n${ON_FILE}`)}import { lostItsFile } from '${OPEN_FILE}';\n`;

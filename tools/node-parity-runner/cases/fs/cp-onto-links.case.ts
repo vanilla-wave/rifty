@@ -2,7 +2,8 @@ import type { ParityCase } from '../../src/types.ts';
 
 /**
  * A link at the destination: `cp`'s JS walk (a file, `filter`, `promises.cp`) unlinks it, dangling
- * too, and `force:false` sees it; the C++ walk (`cpSync` of a directory) and `copyFile` write
+ * too, and `force:false` sees it — with `dereference` it stats the dest, so a dangling one is no dest
+ * and is written through; the C++ walk (`cpSync` of a directory) and `copyFile` write
  * through it; `COPYFILE_EXCL` refuses any link.
  */
 export default {
@@ -28,6 +29,14 @@ rows.push(await run('onto-dir-link',(p)=>fs.cpSync(p('src'),p('dl'))));
 rows.push(await run('tree-native',(p)=>fs.cpSync(p('s'),p('d'),{recursive:true})));
 rows.push(await run('tree-filter',(p)=>fs.cpSync(p('s'),p('d'),{recursive:true,filter:()=>true})));
 rows.push(await run('tree-promise',(p)=>fs.promises.cp(p('s'),p('d'),{recursive:true})));
+rows.push(await run('deref-dang-sync',(p)=>fs.cpSync(p('src'),p('dang'),{dereference:true})));
+rows.push(await run('deref-dang-filter',(p)=>fs.cpSync(p('src'),p('dang'),{dereference:true,filter:()=>true})));
+rows.push(await run('deref-dang-promise',(p)=>fs.promises.cp(p('src'),p('dang'),{dereference:true})));
+rows.push(await run('deref-dang-noforce',(p)=>fs.cpSync(p('src'),p('dang'),{dereference:true,force:false,errorOnExist:true})));
+rows.push(await run('deref-dang-noforce-promise',(p)=>fs.promises.cp(p('src'),p('dang'),{dereference:true,force:false})));
+rows.push(await run('deref-link-sync',(p)=>fs.cpSync(p('src'),p('dest'),{dereference:true})));
+rows.push(await run('tree-deref-filter',(p)=>fs.cpSync(p('s'),p('d'),{recursive:true,dereference:true,filter:()=>true})));
+rows.push(await run('tree-deref-promise',(p)=>fs.promises.cp(p('s'),p('d'),{recursive:true,dereference:true})));
 rows.push(await run('copyFile',(p)=>fs.copyFileSync(p('src'),p('dest'))));
 rows.push(await run('copyFile-dang',(p)=>fs.copyFileSync(p('src'),p('dang'))));
 rows.push(await run('copyFile-excl',(p)=>fs.copyFileSync(p('src'),p('dest'),fs.constants.COPYFILE_EXCL)));

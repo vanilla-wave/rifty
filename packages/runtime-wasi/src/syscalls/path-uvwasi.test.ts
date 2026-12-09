@@ -24,6 +24,7 @@ import {
   OFLAGS_DIRECTORY as DIR,
   OFLAGS_EXCL as EXCL,
   LOOKUPFLAGS_SYMLINK_FOLLOW as F,
+  OFLAGS_TRUNC as TRUNC,
 } from './shared.ts';
 
 /** `{root}` = the tree's root on each side (host temp dir / VFS `/`). */
@@ -324,6 +325,20 @@ const rows: readonly (readonly [string, Call])[] = [
     'O_CREAT|O_DIRECTORY a file',
     { op: 'open', path: 'target.txt', lookup: 0, oflags: CREAT | DIR },
   ],
+  [
+    'O_CREAT|O_DIRECTORY|O_EXCL on a link nofollow',
+    { op: 'open', path: 'ln', lookup: 0, oflags: CREAT | DIR | EXCL },
+  ],
+  [
+    'O_CREAT|O_DIRECTORY|O_EXCL dangling nofollow',
+    { op: 'open', path: 'dangling', lookup: 0, oflags: CREAT | DIR | EXCL },
+  ],
+  ['O_DIRECTORY on a loop nofollow', { op: 'open', path: 'loop-a', lookup: 0, oflags: DIR }],
+  ['O_DIRECTORY on a loop follow', { op: 'open', path: 'loop-a', lookup: F, oflags: DIR }],
+  ['O_TRUNC a dir', { op: 'open', path: 'd', lookup: 0, oflags: TRUNC }],
+  ['O_TRUNC|O_DIRECTORY a dir', { op: 'open', path: 'd', lookup: 0, oflags: TRUNC | DIR }],
+  ['O_DIRECTORY a file', { op: 'open', path: 'target.txt', lookup: 0, oflags: DIR }],
+  ['O_DIRECTORY missing', { op: 'open', path: 'nope', lookup: 0, oflags: DIR }],
   // A directory fd keeps its path: a link in it re-pointed later moves what the fd names.
   ['dir fd through a link, link re-pointed', { op: 'dirfd-relinked' }],
   // path_symlink: a target that climbs above its own start is refused, wherever the link lands.

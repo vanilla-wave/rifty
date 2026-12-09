@@ -79,9 +79,9 @@ export function pathSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       if (!at.ok) return at.rc;
       // A final link left to open(2) (uvwasi passes no O_NOFOLLOW): followed, except that
       // O_CREAT|O_EXCL meets it as an entry, a dangling one too (EEXIST).
-      if (at.link && wantCreate && wantExclusive) return E_EXIST;
-      // open(2): O_CREAT with O_DIRECTORY is EINVAL (Linux ≥ 6.4).
+      // open(2): O_CREAT with O_DIRECTORY is EINVAL (Linux ≥ 6.4), before anything at the path.
       if (wantCreate && wantDirectory) return E_INVAL;
+      if (at.link && wantCreate && wantExclusive) return E_EXIST;
       const mirror = syncMirror();
       // A dangling final link with O_CREAT: the VFS writes through it, creating its target (open(2)).
       const fullPath = at.path;
@@ -107,14 +107,14 @@ export function pathSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
         }
       }
       if (isDir) {
-        if (!mirror.existsSync(fullPath)) return E_NOENT;
         try {
           if (!mirror.statSync(fullPath).isDirectory) return E_NOTDIR;
         } catch (err) {
           return errToWasiErrno(err);
         }
-        // open(2) on an existing directory: O_CREAT|O_EXCL EEXIST, O_CREAT EISDIR.
+        // open(2) on an existing directory: O_CREAT|O_EXCL EEXIST, O_CREAT or O_TRUNC EISDIR.
         if (wantCreate) return wantExclusive ? E_EXIST : E_ISDIR;
+        if (wantTruncate) return E_ISDIR;
         const dirFd = ctx.nextFd.value++;
         ctx.fds.set(dirFd, {
           type: 'dir',

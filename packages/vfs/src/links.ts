@@ -45,6 +45,8 @@ export interface LinkRealm {
   readonly path: string;
   /** A path of that namespace → the store's; throws (by name) for one no store entry backs. */
   toStore(path: string): string;
+  /** A store path that namespace does not show (reached through its link: `ENOENT`). */
+  hides?(storePath: string): boolean;
 }
 
 export interface LinkViewOptions {
@@ -89,20 +91,23 @@ export function mountedLinkRealm(
 ): NonNullable<LinkViewOptions['realm']> {
   const toStore = (path: string): string => {
     const mount = longest(mounts, path, 'guest');
-    if (mount !== null) {
-      const name = (mount.guest === '/' ? path : path.slice(mount.guest.length)).split('/')[1];
-      if (name === undefined || !mount.reserved?.includes(name))
-        return rebase(path, mount.guest, mount.owner);
-    } else if (mounts.some((m) => within(path, m.guest)))
+    if (mount !== null) return rebase(path, mount.guest, mount.owner);
+    if (mounts.some((m) => within(path, m.guest)))
       throw new NotImplementedError(
         'vfs.links.realm-target-unbacked',
         `link target ${path} is a directory above the mounts; the store has no entry for it`,
       );
     throw new VfsError('ENOENT', path);
   };
+  const hidden = mounts.flatMap((m) =>
+    (m.reserved ?? []).map((name) => (m.owner === '/' ? `/${name}` : `${m.owner}/${name}`)),
+  );
+  const hides = (storePath: string): boolean => hidden.some((h) => within(h, storePath));
   return (directory) => {
     const mount = longest(mounts, directory, 'owner');
-    return mount === null ? null : { path: rebase(directory, mount.owner, mount.guest), toStore };
+    return mount === null
+      ? null
+      : { path: rebase(directory, mount.owner, mount.guest), toStore, hides };
   };
 }
 
@@ -134,10 +139,10 @@ export class LinkResolvingFsSync implements FsSync {
    * leading `..` climb the link's directory there (physical already), the names after them are
    * mapped to the store; a `..` after a name would climb a mapped name — refused by name.
    */
-  #targetOf(link: string, target: string): string {
+  #targetIn(link: string, target: string): { path: string; realm: LinkRealm | null } {
     const dir = dirnameNormalized(link);
     const realm = this.#realm?.(dir) ?? null;
-    if (realm === null) return target.startsWith('/') ? target : join(dir, target);
+    if (realm === null) return { path: target.startsWith('/') ? target : join(dir, target), realm };
     const segments = target.split('/').filter((s) => s !== '' && s !== '.');
     let head = target.startsWith('/') ? '/' : realm.path;
     let at = 0;
@@ -146,14 +151,20 @@ export class LinkResolvingFsSync implements FsSync {
       if (segments[at] === '..') throw mappedDotDot(target);
       head = join(head, segments[at] as string);
     }
-    return realm.toStore(head);
+    return { path: realm.toStore(head), realm };
   }
 
-  /** `path` with the link `link` (a prefix of it, or itself) replaced by the link's target. */
+  /**
+   * `path` with the link `link` (a prefix of it, or itself) replaced by the link's target, a `..`
+   * after a name then taken physically; what the link's namespace hides is `ENOENT`.
+   */
   #through(path: string, link: string): string {
     const rest = normalizeAbsolute(path).slice(link.length);
-    const base = this.#targetOf(link, this.store.readlinkSync(link));
-    return rest === '' ? base : `${base}${rest}`;
+    const { path: base, realm } = this.#targetIn(link, this.store.readlinkSync(link));
+    let next = rest === '' ? base : `${base}${rest}`;
+    if (dotDotAfterName(next)) next = this.#collapse(next);
+    if (realm?.hides?.(next)) throw new VfsError('ENOENT', path);
+    return next;
   }
 
   /**
@@ -166,6 +177,8 @@ export class LinkResolvingFsSync implements FsSync {
     const pending = path.split('/').reverse();
     let current = '/';
     let hops = 0;
+    // The namespace of a link followed: what it hides stays out of the walk from there on.
+    let entered: LinkRealm | null = null;
     while (pending.length > 0) {
       const name = pending.pop() as string;
       if (name === '' || name === '.') continue;
@@ -175,6 +188,7 @@ export class LinkResolvingFsSync implements FsSync {
       }
       const last = pending.every((s) => s === '' || s === '.');
       const next = join(current, name);
+      if (entered?.hides?.(next)) throw new VfsError('ENOENT', path);
       if (last && !follow) return next;
       let stat: FsStat;
       try {
@@ -192,7 +206,9 @@ export class LinkResolvingFsSync implements FsSync {
           pending.push(...target.split('/').reverse());
           if (target.startsWith('/')) current = '/';
         } else {
-          pending.push(...this.#targetOf(next, target).split('/').reverse());
+          const followed = this.#targetIn(next, target);
+          pending.push(...followed.path.split('/').reverse());
+          entered = followed.realm ?? entered;
           current = '/';
         }
         continue;
@@ -240,8 +256,7 @@ export class LinkResolvingFsSync implements FsSync {
 
   /** `path` with `link` (the store's `ELINK`, a prefix of `path` or itself) replaced by its target. */
   followed(path: string, link: string): string {
-    const next = this.#through(path, link);
-    return dotDotAfterName(next) ? this.#collapse(next) : next;
+    return this.#through(path, link);
   }
 
   /** Run `call` on `paths`, following each `ELINK` the store answers. */
@@ -258,9 +273,7 @@ export class LinkResolvingFsSync implements FsSync {
         for (let i = 0; i < at.length; i++) {
           const p = normalizeAbsolute(at[i] as string);
           if (p !== link && !p.startsWith(`${link}/`)) continue;
-          let next = this.#through(p, link);
-          if (dotDotAfterName(next)) next = this.#collapse(next);
-          at[i] = next;
+          at[i] = this.#through(p, link);
           moved = true;
         }
         // A store must name a link on one of the paths it was given.

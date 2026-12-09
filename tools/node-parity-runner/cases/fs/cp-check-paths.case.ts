@@ -13,16 +13,17 @@ let n=0;
 async function run(name,fn){const d='c'+(n++)+'/';const p=(x)=>d+x;fs.mkdirSync(d);
  fs.writeFileSync(p('f'),'F');fs.symlinkSync('f',p('ln'));fs.mkdirSync(p('s/sub'),{recursive:true});fs.writeFileSync(p('s/sub/x'),'X');
  fs.mkdirSync(p('real'));fs.writeFileSync(p('real/old'),'OLD');fs.symlinkSync('real',p('dl'));fs.symlinkSync('s',p('sl'));
- fs.mkdirSync(p('t'));fs.symlinkSync('../real',p('t/sub'));
+ fs.mkdirSync(p('t'));fs.symlinkSync('../real',p('t/sub'));fs.symlinkSync('missing',p('dg'));
  const ls=(x)=>{try{const s=fs.lstatSync(p(x));return s.isSymbolicLink()?'link->'+fs.readlinkSync(p(x)):s.isDirectory()?'dir['+fs.readdirSync(p(x)).sort()+']':'file:'+fs.readFileSync(p(x),'utf8')}catch(e){return e.code}};
  let r;try{await fn(p);r='ok'}catch(e){r=e.code+' '+String(e.message).replace(/\\/[^ ']*\\/c\\d+\\//g,'<d>/')}
- return [name,r,...['f','ln','dl','real','sl','s','t/sub'].map((x)=>x+'='+ls(x))].join(' | ');}
+ return [name,r,...['f','ln','dl','real','sl','s','t/sub','dg','missing'].map((x)=>x+'='+ls(x))].join(' | ');}
 const forms={sync:(a,b,o)=>fs.cpSync(a,b,o),filter:(a,b,o)=>fs.cpSync(a,b,{...o,filter:()=>true}),promise:(a,b,o)=>fs.promises.cp(a,b,o)};
 const R={recursive:true},D={dereference:true},RD={recursive:true,dereference:true};
 const rows=[['file-self','f','f',{}],['link-self','ln','ln',{}],['link-self-deref','ln','ln',D],
  ['link-onto-target','ln','f',{}],['link-onto-target-deref','ln','f',D],['file-onto-own-link','f','ln',{}],['file-onto-own-link-deref','f','ln',D],
  ['dir-self','s','s',R],['dir-onto-file','s','f',R],['file-onto-dir','f','s',{}],['dir-into-sub','s','s/sub/in',R],
  ['dir-onto-dirlink','s','dl',R],['dir-onto-dirlink-deref','s','dl',RD],['dir-onto-own-link','s','sl',R],['dir-onto-own-link-deref','s','sl',RD],
- ['nested-onto-dirlink','s','t',R]];
+ ['nested-onto-dirlink','s','t',R],['dir-onto-dangling-deref','s','dg',RD],['dir-onto-dangling','s','dg',R],
+ ['dangling-src-deref','dg','zz',D]];
 (async()=>{const out=[];for(const [name,a,b,o] of rows)for(const [form,f] of Object.entries(forms))out.push(await run(name+'/'+form,(p)=>f(p(a),p(b),o)));console.log(out.join('\\n'));})();`,
 } satisfies ParityCase;
