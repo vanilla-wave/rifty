@@ -7,7 +7,8 @@ the process-wide state several builtins share: the event-loop hold (`event-loop-
 the Node child-process IPC wire (`node-ipc-*.ts`, `node-received.ts`), worker and process startup
 (`worker-*.ts`, `node-startup-options.ts`, `node-process-globals.ts`, `sandbox-toolchain-realm.ts`),
 structured-clone marks (`clone-*.ts`), and small primitives used by more than one builtin
-(`abort-error.ts`, `primordial-error.ts`, `proxy-identity.ts`, `promisify-args.ts`, URL/path helpers).
+(`abort-error.ts`, `primordial-error.ts`, `proxy-identity.ts`, `promisify-args.ts`, Node's argument
+validators `node-validators.ts`, URL/path helpers).
 
 Belongs here: state or a helper two or more builtins, or a builtin and a host, must share, and
 whose shape Node does not define. Doesn't: a `node:` module's surface (→ `../builtins`), module
