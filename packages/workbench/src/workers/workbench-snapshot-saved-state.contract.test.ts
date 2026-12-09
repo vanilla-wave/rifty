@@ -9,6 +9,7 @@ import {
   installSnapshotNetwork,
   openSavedSnapshotOwner,
   savedSnapshotDefinition,
+  savedSnapshotManifest,
   savedSnapshotSource,
   snapshotAssetUrl,
   unusedSnapshotAssetUrl,
@@ -91,22 +92,37 @@ function changedSnapshot(): PlaygroundTrustedSnapshot {
   };
 }
 
+// A starter whose dependency version moved (ADR-0592: the Vite 8 default 8.0.16 → 8.4.1): a saved
+// snapshot project is matched by its runtime association only (ADR-0394), so it opens unchanged.
+const movedStarterManifest = `${JSON.stringify({
+  ...JSON.parse(savedSnapshotManifest),
+  dependencies: { ms: '2.1.3' },
+})}\n`;
+
 describe('I8 default snapshot application keeps saved state', () => {
   it.each([
-    ['scratch', true],
-    ['scratch', false],
-    ['named', true],
-    ['named', false],
+    ['scratch', true, false],
+    ['scratch', false, false],
+    ['named', true, false],
+    ['named', false, false],
+    ['scratch', true, true],
+    ['scratch', false, true],
+    ['named', true, true],
+    ['named', false, true],
   ] as const)(
-    '%s saved project (edited=%s) ignores a changed unavailable snapshot',
-    async (endpoint, edited) => {
+    '%s saved project (edited=%s, starter manifest moved=%s) ignores a changed unavailable snapshot',
+    async (endpoint, edited, manifestMoved) => {
       const { h, network, id } = await seed(endpoint, edited);
       const before = h.fs.durableSnapshot();
       const catalogBefore = h.catalog.snapshot();
       await h.close();
       network.requests.length = 0;
       const reopened = await openSavedSnapshotOwner(network, h.fs.restartFromDurableState());
-      const arriving = savedSnapshotDefinition(id, changedSnapshot());
+      const arriving = savedSnapshotDefinition(
+        id,
+        changedSnapshot(),
+        manifestMoved ? { packageJsonText: movedStarterManifest } : {},
+      );
       let opened: OpenedPlaygroundProject | undefined;
       let failure: unknown;
       try {

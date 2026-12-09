@@ -289,7 +289,9 @@ test.describe('Project activation/open compensation', () => {
       timeout: PROJECT_TRANSITION_TIMEOUT,
     });
     await expect(mismatch).toContainText('has a different definition');
-    // What happened and what Reset costs (a default Vite move, 2026-12-09, meets saved projects here).
+    // The message says what happened and what Reset costs. The mismatch is forced (persisted identity
+    // swapped): a default Vite move does not reach a saved playground project (ADR-0592; proof:
+    // workbench-snapshot-saved-state.contract), only a durable Workbench `projects.vite()` one.
     await expect(mismatch).toContainText('than the one it was saved with');
     await expect(mismatch).toContainText(
       'resetting it to the new definition, or deleting it, discards them',

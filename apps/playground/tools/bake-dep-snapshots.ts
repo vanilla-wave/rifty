@@ -15,6 +15,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { RegistryClient, install } from '@riftydev/npm-client';
+import { planShadowSubstitutionsFromLockfile } from '@riftydev/npm-client/internal';
 import { createMemoryFs } from '@riftydev/vfs/internal';
 import {
   buildDepSnapshot,
@@ -27,6 +28,10 @@ import {
   projects,
 } from '../../../packages/workbench/src/workbench/project-definition.ts';
 import { finalizePackageInstallFiles } from '../../../packages/workbench/src/workers/package-install-finalizer.ts';
+import {
+  type ShadowRuntimeTier,
+  builtinRecipeById,
+} from '../../../tools/shadow-registry/src/internal/index.ts';
 import {
   type TracedLock,
   lockTree,
@@ -76,6 +81,17 @@ function committedPins(url: string): CommittedPins {
     throw new Error(`${path}: committed snapshot has no lockfile/replay cache`);
   }
   return snapshot as CommittedPins;
+}
+
+/** The tier committed pins were resolved in: the one their recorded shadow recipes carry. */
+function pinsRuntimeTier(id: string, lockfile: string): ShadowRuntimeTier | undefined {
+  const tiers = new Set(
+    planShadowSubstitutionsFromLockfile(JSON.parse(lockfile)).substitutions.flatMap(
+      (fact) => builtinRecipeById(fact.substitutionId, fact.trigger.version)?.runtimeTier ?? [],
+    ),
+  );
+  if (tiers.size > 1) throw new Error(`bake(${id}): committed pins mix runtime tiers`);
+  return [...tiers][0];
 }
 
 function finalProjectPackageJson(spec: ReturnType<typeof allProjectSpecs>[number]): string {
@@ -139,11 +155,12 @@ for (const spec of baked) {
   });
   // Replayed pins keep the tier they were baked in (restore reprojects them); a fresh resolution
   // takes the owner's (owner-package-state): COI. Vite 8.4.1's lightningcss has no no-COI admission.
+  const runtimeTier = pins === null ? 'coi' : pinsRuntimeTier(spec.id, pins.lockfile);
   const result = await install({
     vfs,
     cwd: ROOT,
     registry,
-    ...(pins === null ? { runtimeTier: 'coi' as const } : {}),
+    ...(runtimeTier === undefined ? {} : { runtimeTier }),
   });
   assertRollupWasmNodeLockstep(spec.id, result.lockfile);
   await finalizePackageInstallFiles({ root: ROOT, fs: fsSync });
