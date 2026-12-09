@@ -14,3 +14,4 @@
 - Replica layout: the async view's `stat` reports `mode` (the committed record's bits, also after reload); was absent.
 - One path walk follows at most 40 links, a `..` after a link included (the links before the `..` and after it shared one count; was: a fresh 40 after each `..`).
 - The link view takes a final `.` and a link target ending in `/` as naming a directory: the name before them followed and required to be one (was: the name itself, a link or a file).
+- `joinPath` takes no `RegExp` method (a guest may replace them).

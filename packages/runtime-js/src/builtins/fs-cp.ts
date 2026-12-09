@@ -9,7 +9,7 @@ import { VfsError, normalizePath } from '@riftydev/vfs';
 import { mkdirSync } from './fs-entry-ops.ts';
 import { fsError, toNodeFsError, withSyscall } from './fs-errors.ts';
 import { replacingFiles } from './fs-fd.ts';
-import { resolvePath, slashed, slashedDir } from './fs-path.ts';
+import { resolvePath, slashed, slashedDir, trailingSlashesCut } from './fs-path.ts';
 import { joinPath, syncMirror } from './fs-sync-mirror.ts';
 import { dirname, join } from './path.ts';
 import { currentUmask } from './process-umask.ts';
@@ -88,11 +88,12 @@ const under = (dir: string, name: string): string => (dir === '/' ? `/${name}` :
 
 /** `std::filesystem::path::parent_path`: the last element dropped, by name (`''` for a bare name). */
 function parentPath(p: string): string {
-  if (/^\/*$/.test(p)) return p;
-  if (p.endsWith('/')) return p.replace(/\/+$/, '');
+  const named = trailingSlashesCut(p);
+  if (named === '') return p;
+  if (named !== p) return named;
   const cut = p.lastIndexOf('/');
   if (cut < 0) return '';
-  return p.slice(0, cut).replace(/\/+$/, '') || '/';
+  return trailingSlashesCut(p.slice(0, cut)) || '/';
 }
 
 /** Where `abs` is on disk: the deepest existing ancestor's real path, the rest appended. */

@@ -21,16 +21,22 @@ export { type PathLike, pathToString };
 export function slashed(p: PathLike): boolean {
   const str = pathToString(p);
   // After a final `.`/`..` a slash changes nothing: that name is a directory already.
-  if (!str.endsWith('/') || !/[^/]/.test(str)) return false;
+  if (!str.endsWith('/') || trailingSlashesCut(str) === '') return false;
   const last = finalName(str);
   return last !== '.' && last !== '..';
 }
 
-/** The last name of `str`, trailing slashes dropped (string cuts: a guest may replace `RegExp` methods). */
-function finalName(str: string): string {
+/** `str` without its trailing slashes (string cuts: a guest may replace `RegExp` methods). */
+export function trailingSlashesCut(str: string): string {
   let end = str.length;
   while (end > 0 && str[end - 1] === '/') end--;
-  return str.slice(str.lastIndexOf('/', end - 1) + 1, end);
+  return str.slice(0, end);
+}
+
+/** The last name of `str`, trailing slashes dropped. */
+function finalName(str: string): string {
+  const cut = trailingSlashesCut(str);
+  return cut.slice(cut.lastIndexOf('/') + 1);
 }
 
 /** A slashed path's final name followed: a directory's stat, else `ENOTDIR` (the walk's own errors as they are). */

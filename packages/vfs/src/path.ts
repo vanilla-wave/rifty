@@ -69,8 +69,8 @@ export function joinPath(...segments: string[]): string {
   if (filtered.length === 0) return '.';
   const first = filtered[0] ?? '';
   const absolute = isAbsolute(first);
-  const joined = filtered.join('/').replace(/\/+/g, '/');
-  const normalized = normalizePath(joined);
+  // `normalizePath` drops the empty parts a `//` makes (no RegExp: a guest may replace its methods).
+  const normalized = normalizePath(filtered.join('/'));
   if (absolute && !isAbsolute(normalized)) return `/${normalized}`;
   return normalized;
 }
