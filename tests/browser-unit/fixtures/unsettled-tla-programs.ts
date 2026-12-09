@@ -31,10 +31,9 @@ export const unsettledTlaPrograms: readonly NodeFileProgram[] = [
   {
     name: 'tla-abort-signal-timeout',
     files: {
-      // Nothing after the await: on no-COI the native timer still fires once the run ended, in the
-      // shared realm (backlog runtime-js/no-coi-ended-run-native-timer-continuation).
-      'main.mjs': `console.log('a'); await new Promise((r) => { AbortSignal.timeout(200).onabort = r; });`,
+      'main.mjs': `import fs from 'node:fs'; console.log('a'); await new Promise((r) => { AbortSignal.timeout(200).onabort = r; }); fs.writeFileSync('after.txt', 'x'); console.log('b');`,
     },
+    witness: 'after.txt',
     argv: ['main.mjs'],
   },
   {
@@ -100,6 +99,51 @@ const got = new Promise((r) => { port1.onmessage = (e) => r(e.data); });
 port2.postMessage('m');
 console.log(await got);
 port1.close();`,
+    },
+    argv: ['main.mjs'],
+  },
+  // Node refs a port while it has a 'message' listener; rifty cannot count that (ADR-0447), so a
+  // program that made a MessageChannel or a Worker keeps its suspended evaluation held.
+  {
+    name: 'tla-message-channel-native-sender',
+    files: {
+      'main.mjs': `const { port1, port2 } = new MessageChannel();
+const got = new Promise((r) => { port1.onmessage = (e) => r(e.data); });
+AbortSignal.timeout(200).onabort = () => port2.postMessage('m');
+console.log(await got);
+port1.close();`,
+    },
+    argv: ['main.mjs'],
+  },
+  {
+    name: 'tla-worker-port-unref',
+    files: {
+      'main.mjs': `import { Worker, MessageChannel } from 'node:worker_threads';
+const { port1, port2 } = new MessageChannel();
+const w = new Worker(new URL('./w.mjs', import.meta.url));
+w.postMessage(port2, [port2]);
+w.unref();
+console.log(await new Promise((r) => { port1.onmessage = (e) => r(e.data); }));
+port1.close();`,
+      'w.mjs': `import { parentPort } from 'node:worker_threads';
+parentPort.once('message', (port) => { setTimeout(() => { port.postMessage('hi'); port.close(); }, 200); });`,
+    },
+    argv: ['main.mjs'],
+  },
+  {
+    name: 'tla-worker-received-port-unref',
+    files: {
+      'main.mjs': `import { Worker } from 'node:worker_threads';
+import { once } from 'node:events';
+const w = new Worker(new URL('./w.mjs', import.meta.url));
+const [port] = await once(w, 'message');
+w.unref();
+console.log(await new Promise((r) => { port.onmessage = (e) => r(e.data); }));
+port.close();`,
+      'w.mjs': `import { parentPort, MessageChannel } from 'node:worker_threads';
+const { port1, port2 } = new MessageChannel();
+parentPort.postMessage(port1, [port1]);
+setTimeout(() => { port2.postMessage('hi'); port2.close(); }, 200);`,
     },
     argv: ['main.mjs'],
   },

@@ -1,4 +1,5 @@
 import { dirname } from '@riftydev/vfs';
+import { evaluationSuspended } from '../internal/esm-evaluations.ts';
 import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { hasURLScheme } from '../internal/url-scheme.ts';
 import { ModuleLoadError } from './errors.ts';
@@ -277,6 +278,7 @@ function factoryArguments(
     ),
     (site: number, value?: unknown): unknown => {
       job.awaitSite = site;
+      evaluationSuspended(job);
       return value;
     },
   ];

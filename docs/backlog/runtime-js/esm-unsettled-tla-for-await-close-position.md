@@ -36,6 +36,10 @@ direct-`throw` forms: line 2, caret under the loop target `x` (column 17). Statu
 
 The marker records the last `__tla` site the evaluation passed; the close is V8's own await inside
 `AsyncIteratorClose`, which the rewrite does not see. Report text only: status and stdout equal.
+
+Same family (PR #735 review round 1): the loop's site is recorded before the statement, so an
+`await` inside its iterable (`for await (const x of await f())`) records after it, and a first
+`next()` that never settles is reported at that inner `await` (Node: the loop target).
 Compat: modules.md "Top-level await that never settles" names it (this PR's compat commit).
 
 Dedup: no backlog item names `for await` reporting (grep `for await`, `unsettled` over `docs/backlog`);

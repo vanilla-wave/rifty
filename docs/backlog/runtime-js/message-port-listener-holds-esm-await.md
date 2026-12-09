@@ -1,28 +1,38 @@
 ---
 area: runtime-js
 status: draft
-title: Can an ES module top-level await on a MessagePort message end 13 in rifty where Node waits for the message?
+title: A program that made a MessageChannel or Worker keeps the pre-ADR-0594 hold on its suspended ES module evaluations, because rifty cannot count Node's MessagePort listener refs
 created: 2026-12-09
-why: rifty's port listeners never ref a port (ADR-0447 gap); since ADR-0594 an ES module entry's import job no longer holds the loop, so an await on a message only a listener waits for may be pending work rifty does not count
+why: Node refs a MessagePort while it has a 'message' listener; rifty cannot (ADR-0447 gap), so such a program's unsettled top-level await hangs or runs on to exit 0 as on main, where Node ends 13
 sources: [docs/adr/runtime-js/0447-count-referenced-messageports-in-child-realm-keepalive.md, docs/adr/runtime-js/0594-an-import-job-holds-the-event-loop-only-through-its-host-work-a-drained-loop-ends-an-unsettled-es-module-entry-as-node.md]
-code: [packages/runtime-js/src/internal/message-port-ref.ts]
+code: [packages/runtime-js/src/internal/esm-evaluations.ts, packages/runtime-js/src/internal/message-port-ref.ts]
 ---
 
 ## Context
 
-Node refs a `MessagePort` while it has a `'message'` listener (`onmessage` included); rifty does not
-(ADR-0447 "Listener referencing", declared there). Before ADR-0594 the whole import job of an ES
-module entry held the loop, so `await new Promise((r) => { port.onmessage = r; })` at the top level
-never met the gap.
+PR #735 review round 1 (2026-12-09) measured awaits that only a port listener holds in Node, with
+the import job's hold removed (ADR-0594 §1). Node v24.16.0 printed and exited 0 (20 plain + 20 beside a
+busy loop); `main` printed (the job's hold); the head before §6 ended 13 before the message came:
 
-Observed (2026-12-09): same-realm delivery is not affected — parity `worker_threads/message-channel`
-(an `esm` case awaiting `port1.onmessage` after `port2.postMessage`) equal on the in-process runner;
-browser-unit row `tla-message-channel` covers the browser hosts. Not reproduced: a message from
-another realm that arrives after the drain's idle samples with no held handle on rifty's side
-(a `worker_threads` Worker holds its own ref until it exits).
+- same realm: `port1.onmessage` awaited, `port2.postMessage` from `AbortSignal.timeout(200)` (COI and
+  no-COI);
+- a port transferred to a `Worker`, then `worker.unref()` (COI);
+- a port received from a `Worker`, then `worker.unref()` (COI).
 
-## Question
+ADR-0594 §6 keeps `main`'s outcome: once a program made a `MessageChannel` or a `Worker`, every
+suspended ES module evaluation holds the loop. Rows `tla-message-channel-native-sender`,
+`tla-worker-port-unref`, `tla-worker-received-port-unref` (`node-file-parity`, both browser hosts).
 
-Is there a user-reachable path (a port transferred from a Worker that then exits, a port from the
-host page) where the message arrives after rifty's drain is idle? If yes: a RED row against live Node
-first; the carrier is open (ADR-0447 §Rejected declined listener referencing on recorded pairs).
+Left different from Node, as on `main`: in such a program an unsettled top-level await (or one on
+unref'd work only) is held — a hang on COI (uncapped drain), the 600 s cap on no-COI — or runs on to
+exit 0 over unref'd work; Node ends 13. Also `main`'s: `once(port, 'message')` /
+`addEventListener('message')` never starts a web port (Node's NodeEventTarget does), so such an await
+hangs on both trees (Node prints).
+
+## Next
+
+Count Node's listener ref per port (`'message'` listener added → ref + start, last removed /
+`close()` / `unref()` → unref), then drop §6. Blocker found by ADR-0447 §Rejected: rifty's own ports
+listened to after its install would hold the realm, and Chromium gives no close signal for a split
+pair (a transferred peer that closes or whose Worker exits) — a hang where Node exits. RED first: the
+three rows above with their programs' unsettled variants.

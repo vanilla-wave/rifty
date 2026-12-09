@@ -1,35 +1,35 @@
 ---
 area: runtime-js
 status: draft
-title: On no-COI a native host timer (`AbortSignal.timeout`) armed by a `node` run that has ended still fires, and the run's code continues inside a later run
+title: On no-COI a CommonJS callback on a native host timer (`AbortSignal.timeout`) armed by an ended `node` run still runs, printing and writing files inside a later run
 created: 2026-12-09
-why: no-COI runs `node` programs one after another in one shared realm; rifty's own timers stop with their process, a native one does not, so an ended program's continuation runs and prints into the next program's output, where Node's process is gone
+why: no-COI runs `node` programs one after another in one shared realm; rifty's own timers stop with their process, a native one does not, so an ended program's callback prints into the next program's output and writes into its cwd, where Node's process is gone
 sources: [docs/backlog/runtime-js/no-coi-toolchain-run-builtin-state-leak.md, docs/adr/runtime-js/0594-an-import-job-holds-the-event-loop-only-through-its-host-work-a-drained-loop-ends-an-unsettled-es-module-entry-as-node.md]
-code: [packages/workbench/src/workers/no-coi-project-command.ts]
+code: [packages/workbench/src/workers/no-coi-project-command.ts, packages/workbench/src/workers/no-coi-toolchain-owner.ts]
 ---
 
 ## Context
 
-Seen 2026-12-09 on branch `t3/esm-unsettled-tla-exit` (no-COI SDK, `tests/no-coi/node-file-parity.spec.ts`
-narrowed locally to the `tla-*` rows, consecutive `project.run` calls in one held toolchain Worker):
-run N `node main.mjs` = `await new Promise((r) => { AbortSignal.timeout(200).onabort = r; }); console.log('after');`
-ended as Node (unsettled-await warning, 13); about 200 ms later run N+1 (`tla-fs-read-stream`) printed
-`data` then `after` — run N's continuation, written to run N+1's stdout (Node: `data` only). One
-run of two; the next two runs were ordered so that nothing came late.
+PR #735 review round 1 (2026-12-09), no-COI SDK, two consecutive `project.run` calls, the second
+lasting 700 ms; 3 of 3 each:
 
-The same program with a rifty `setTimeout(r, 200).unref()` (row `tla-unref-timer`, witness file) leaves
-nothing behind across 3 runs: rifty's timers are refused once their process ends; the native
-`AbortSignal.timeout` timer is not rifty's. Before ADR-0594 the ES module's import job held the run
-until the timer fired, so the continuation ran inside run N (a false success, exit 0).
+- CommonJS run 1 `AbortSignal.timeout(200).onabort = () => { fs.writeFileSync('late.txt', 'x');
+  console.log('after-cjs'); }`: Node exits 0 with no output, no file. `main` and the head: run 1 exits
+  0, then `after-cjs` is printed in run 2's stdout and `late.txt` is written in run 2's cwd.
+- The same with an ES module evaluation suspended on the timer (the entry's await, or an
+  `import()`'s): on the head before ADR-0594 §7 its continuation ran inside run 2 the same way. §7
+  retires the realm of a run that ends with an evaluation suspended (rows in
+  `tests/no-coi/no-coi-shared-realm.spec.ts`).
 
-Not reproduced: a CommonJS run N whose callback on a native timer runs after its end (same mechanism
-expected, not measured). Related class: `no-coi-toolchain-run-builtin-state-leak` (module state shared
-between runs).
-
-Dedup: no item names a native timer of an ended no-COI run (grep `no-coi` × `timer`/`after exit`).
+Still open: the CommonJS case above (any native async callback — `AbortSignal.timeout`,
+`Atomics.waitAsync` — outliving its run); a suspended evaluation resuming within the same command
+after its `node` ended (later shell builtins of that line, the command's flush) before the realm
+retires; `toolchain.runBin` (`no-coi-toolchain-owner.ts`) does not retire. Related class:
+`no-coi-toolchain-run-builtin-state-leak` (module state shared between runs).
 
 ## Question
 
-Which native host timers and events can a program arm that outlive its run in the shared realm
-(`AbortSignal.timeout`, others?), and what ends them with their process as Node's exit does? RED
-first: two consecutive no-COI runs, run 1 arming `AbortSignal.timeout` and ending, run 2 printing.
+What ends an ended run's native host work with its process, as Node's exit does: a per-run
+wrapper of the native timer sources (`AbortSignal.timeout` over rifty's unref'd timer, as Node's
+`lib/internal/abort_controller.js`), or retiring the realm after any run that leaves native work
+armed? RED first: the CommonJS pair above against live Node.

@@ -397,7 +397,7 @@
     },
     "esm-syntax-error": {
       "stdout": "",
-      "stderr": "ModuleLoadError: Failed to parse ESM source for <root>/main.mjs: Unexpected token (2:8)\n    at transformEsm (<runtime>/packages/runtime-js/src/module-loader/esm-ast.ts)\n    at cachedTransformEsm (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at finishPreparation (<runtime>/packages/runtime-js/src/module-loader/esm-job-preparation.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at executeEsm (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at importNodeMain (<runtime>/packages/runtime-js/src/builtins/node-entry-main.ts)\n    at runNodeEntry (<runtime>/packages/runtime-js/src/builtins/node-entry.ts)\n    at runInPlace (<runtime>/packages/workbench/src/workers/no-coi-project-command.ts)\n",
+      "stderr": "ModuleLoadError: Failed to parse ESM source for <root>/main.mjs: Unexpected token (2:8)\n    at transformEsm (<runtime>/packages/runtime-js/src/module-loader/esm-ast.ts)\n    at cachedTransformEsm (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at finishPreparation (<runtime>/packages/runtime-js/src/module-loader/esm-job-preparation.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at executeEsm (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at importNodeMain (<runtime>/packages/runtime-js/src/builtins/node-entry-main.ts)\n    at runNodeEntry (<runtime>/packages/runtime-js/src/builtins/node-entry.ts)\n    at <runtime>/packages/workbench/src/workers/no-coi-project-command.ts\n",
       "exitCode": 1
     },
     "fs-callback-turn-order": "node",
@@ -474,7 +474,7 @@
       "exitCode": 0
     },
     "next-tick-review-pipeline": {
-      "stdout": "c0,c1,got,c2,c3,c4,done,c5,c6,c7,c8,c9,c10,c11\n",
+      "stdout": "c0,c1,got,c2,c3,c4,c5,done,c6,c7,c8,c9,c10,c11\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -702,6 +702,17 @@
     "tla-zlib": "node",
     "tla-compression-stream": "node",
     "tla-message-channel": "node",
+    "tla-message-channel-native-sender": "node",
+    "tla-worker-port-unref": {
+      "stdout": "",
+      "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at new Worker (<runtime>/packages/runtime-js/src/builtins/worker_threads.ts)\n    at eval (<root>/main.mjs:8:11)\n    at eval (<root>/main.mjs:15:3)\n    at <runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts\n    at withStackRemapping (<runtime>/packages/runtime-js/src/module-loader/source-maps.ts)\n    at invokeAsyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateBody (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateAsyncJob (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluatePreparedAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/esm-job.ts\n",
+      "exitCode": null
+    },
+    "tla-worker-received-port-unref": {
+      "stdout": "",
+      "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at new Worker (<runtime>/packages/runtime-js/src/builtins/worker_threads.ts)\n    at eval (<root>/main.mjs:8:11)\n    at eval (<root>/main.mjs:17:3)\n    at <runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts\n    at withStackRemapping (<runtime>/packages/runtime-js/src/module-loader/source-maps.ts)\n    at invokeAsyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateBody (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateAsyncJob (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluatePreparedAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/esm-job.ts\n",
+      "exitCode": null
+    },
     "tla-fs-read-stream": "node",
     "tla-before-exit": {
       "stdout": "",
@@ -1495,6 +1506,9 @@
     "tla-zlib": "node",
     "tla-compression-stream": "node",
     "tla-message-channel": "node",
+    "tla-message-channel-native-sender": "node",
+    "tla-worker-port-unref": "node",
+    "tla-worker-received-port-unref": "node",
     "tla-fs-read-stream": "node",
     "tla-before-exit": {
       "stdout": "",

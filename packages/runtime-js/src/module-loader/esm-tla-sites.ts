@@ -4,10 +4,12 @@
  * V8's location (`esm-unsettled-report.ts`).
  *
  * A site is an `await` (V8 reports its keyword) or a `for await` (V8 reports its
- * target: `forAwaitPosition`). `__tla(i, (X))` runs after `X` is evaluated, right
- * before the suspension, and returns `X`. Each insertion ends with a newline plus the
- * original column, so the source after it keeps its column (the line map absorbs
- * the new lines).
+ * target: `forAwaitPosition`). `__tla(i, (X))` runs after an await's operand `X` is
+ * evaluated, right before the suspension, and returns `X`. A `for await` is recorded by
+ * a statement before it (labels included), never around its iterable: V8 names that
+ * expression's text in `… is not async iterable`. Each insertion ends with a newline
+ * plus the original column, so the source after it keeps its column (the line map
+ * absorbs the new lines).
  */
 import type { Program } from 'acorn';
 import type { EsmAstEdit as Edit } from './esm-declaration-plan.ts';
@@ -25,12 +27,14 @@ export interface TopLevelAwaitSite {
   readonly position: number;
   /** Sites enclosing this one. */
   readonly depth: number;
+  /** A `for await`'s statement start: its outermost label's. */
+  readonly statementStart: number;
 }
 
 /** Evaluation-time sites in walk order; nested function bodies and class members excluded. */
 export function topLevelAwaitSites(program: Program, source: string): readonly TopLevelAwaitSite[] {
   const sites: TopLevelAwaitSite[] = [];
-  const visit = (value: unknown, depth: number): void => {
+  const visit = (value: unknown, depth: number, labelStart?: number): void => {
     if (!value || typeof value !== 'object') return;
     if (Array.isArray(value)) {
       for (const item of value) visit(item, depth);
@@ -47,13 +51,21 @@ export function topLevelAwaitSites(program: Program, source: string): readonly T
       case 'PropertyDefinition':
         if (node.computed === true) visit(node.key, depth);
         return;
+      case 'LabeledStatement':
+        visit(node.body, depth, labelStart ?? node.start);
+        return;
       case 'AwaitExpression':
-        sites.push({ node, position: node.start, depth });
+        sites.push({ node, position: node.start, depth, statementStart: node.start });
         visit(node.argument, depth + 1);
         return;
       case 'ForOfStatement':
         if (node.await === true) {
-          sites.push({ node, position: forAwaitPosition(node.left as Node, source), depth });
+          sites.push({
+            node,
+            position: forAwaitPosition(node.left as Node, source),
+            depth,
+            statementStart: labelStart ?? node.start,
+          });
           visit(node.left, depth + 1);
           visit(node.right, depth + 1);
           visit(node.body, depth + 1);
@@ -112,14 +124,19 @@ export function topLevelAwaitEdits(
     while (start > 0 && !isLineTerminator(source.charCodeAt(start - 1))) start--;
     return `\n${' '.repeat(at - start)}`;
   };
-  const wrap = (node: Node, depth: number, open: string, close: string): void => {
+  const wrap = (
+    span: { readonly start: number; readonly end: number },
+    depth: number,
+    open: string,
+    close: string,
+  ): void => {
     insertions.push({
-      at: node.start,
-      text: `${open}${keepColumn(node.start)}`,
+      at: span.start,
+      text: `${open}${keepColumn(span.start)}`,
       depth,
       closes: false,
     });
-    insertions.push({ at: node.end, text: `${close}${keepColumn(node.end)}`, depth, closes: true });
+    insertions.push({ at: span.end, text: `${close}${keepColumn(span.end)}`, depth, closes: true });
   };
   sites.forEach((site, index) => {
     const { node, depth } = site;
@@ -127,7 +144,10 @@ export function topLevelAwaitEdits(
       wrap(node.argument as Node, depth, `${helper}(${index},(`, '))');
       return;
     }
-    wrap(node.right as Node, depth, `${helper}(${index},(`, '))');
+    // Outside the loop's body wrap below (same end): a block, so any statement position takes it.
+    // An await inside the iterable records last: the first `next()` is then reported there
+    // (backlog runtime-js/esm-unsettled-tla-for-await-close-position).
+    wrap({ start: site.statementStart, end: node.end }, depth - 0.5, `{${helper}(${index});`, '}');
     // A suspension in the body leaves its mark: the next `next()` is this site again.
     const body = node.body as Node;
     if (!sites.some((inner) => inner.node.start >= body.start && inner.node.end <= body.end))

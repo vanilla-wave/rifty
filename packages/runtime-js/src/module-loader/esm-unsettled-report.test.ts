@@ -115,6 +115,14 @@ const ROWS: readonly { readonly name: string; readonly files: Record<string, str
     },
   },
   {
+    name: 'for await: labelled, continued by its label',
+    files: { 'main.mjs': `${ITERATOR} a: b: for await (const v of it) { continue a; }` },
+  },
+  {
+    name: 'for await: the statement of an if',
+    files: { 'main.mjs': `${ITERATOR} if (it) for await (const v of it) {}\nelse 0;` },
+  },
+  {
     name: 'for await: stalled in its body',
     files: { 'main.mjs': `for await (const x of [1]) {\n  await ${NEVER};\n}\n` },
   },
@@ -190,6 +198,26 @@ describe('an unsettled ES module entry ends as node main.mjs', () => {
       const node = nodeRun(row.files);
       expect(node.status, node.stderr).toBe(13);
       expect(await riftyRun(row.files)).toEqual(node);
+    });
+  }
+
+  // The site is recorded beside the loop, never around its iterable: V8 names that text.
+  for (const source of [
+    'for await (const x of 5) {}',
+    'const o = { a: 5 }; for await (const x of o.a) {}',
+    'l: for await (const x of (0, {})) {}',
+  ]) {
+    it(`a for await over a non-iterable keeps V8's message: ${source}`, async () => {
+      const node = /^TypeError: .*$/mu.exec(nodeRun({ 'main.mjs': source }).stderr)?.[0];
+      const vfs = new MemoryFsSync();
+      vfs.loadFixture({ '/work/main.mjs': source });
+      const loader = createModuleLoader(vfs, { cwd: '/work' });
+      const error = await importNodeMain(loader, '/work/main.mjs', '/work/main.mjs', () => {}).then(
+        () => null,
+        (reason: Error) => `${reason.name}: ${reason.message}`,
+      );
+      expect(node).toMatch(/is not async iterable$/u);
+      expect(error).toBe(node);
     });
   }
 

@@ -1,1 +1,2 @@
 - `node <file>` (kernel Worker, no-COI child, toolchain bin, project command) drains alongside the entry's evaluation: an unsettled top-level await ends with Node's warning and 13 instead of running until stopped (ADR-0594).
+- no-COI: a project-command `node` that ends with an ES module evaluation still suspended replaces the toolchain Worker after its command (its status and effects stand), so the evaluation never resumes into a later run; a later `node` in the same command is refused (`no-coi.nodeAfterRetiredRealm`).

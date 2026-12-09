@@ -111,6 +111,22 @@ console.log('L|prototypeFrozen ' + Object.isFrozen(Error.prototype));
 for (const name of ['hook-freeze.mjs', 'later-stack.mjs']) process.stdout.write(execFileSync(process.execPath, [name]));
 `,
   'sealed-global.mjs': 'Object.preventExtensions(globalThis);\n',
+  // ADR-0594: an evaluation suspended on a native timer when its run ends (Node: the process is
+  // gone, nothing after the await runs).
+  'late-entry.mjs': `import fs from 'node:fs';
+await new Promise((r) => { AbortSignal.timeout(200).onabort = r; });
+fs.writeFileSync('late.out', 'x');
+console.log('L|late');
+`,
+  'late-import.mjs': `import fs from 'node:fs';
+import('./late-dep.mjs').then(() => { fs.writeFileSync('late.out', 'x'); console.log('L|late'); });
+`,
+  'late-dep.mjs': 'await new Promise((r) => { AbortSignal.timeout(200).onabort = r; });\n',
+  'slow-next.mjs': `import fs from 'node:fs';
+console.log('L|next-start');
+await new Promise((r) => setTimeout(r, 600));
+console.log('L|late.out ' + fs.existsSync('late.out'));
+`,
   'claim-require.mjs': "globalThis.require = 'guest';\n",
   'frozen-guest.mjs':
     "Object.defineProperty(globalThis, '__dirname', { value: 'frozen', writable: false, configurable: false });\n",
@@ -639,4 +655,39 @@ test('Error shapes the restore does not cover reach the next node', async ({ pag
     'L|guestStatic number',
     'L|prototypeFrozen true',
   ]);
+});
+
+// ADR-0594: a run that ends with an ES module evaluation still suspended retires the realm;
+// the evaluation can never resume into a later run (Node: its process is gone).
+for (const first of ['late-entry.mjs', 'late-import.mjs']) {
+  test(`${first}: an evaluation suspended at the run's end retires the realm; the next run is clean`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const steps = [file(first), file('slow-next.mjs')];
+    const native = await nativeOracle(steps);
+    const rifty = await runRifty(page, steps);
+    const label = `vs Node ${process.version}\n${JSON.stringify({ native, rifty }, null, 2)}`;
+    expectSameStatus(rifty[0]!, native[0]!, steps[0]!, label);
+    expect(rifty[0]!.worker, label).toBe('replaced');
+    expect(rows(rifty[0]!.stdout), label).toEqual(rows(native[0]!.stdout));
+    expect(rows(rifty[1]!.stdout), label).toEqual(['L|next-start', 'L|late.out false']);
+    expect(rows(rifty[1]!.stdout), label).toEqual(rows(native[1]!.stdout));
+  });
+}
+
+// Declared (owner backlog runtime-js/no-coi-ended-run-native-timer-continuation): within one
+// shell line the realm cannot be replaced, so the next node is refused by name.
+test('a later node in the same command after a suspended evaluation is refused loudly', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const steps: Step[] = [
+    { argv: ['late-entry.mjs'], line: 'node late-entry.mjs; node slow-next.mjs' },
+  ];
+  const rifty = await runRifty(page, steps);
+  const label = JSON.stringify(rifty, null, 2);
+  expect(rifty[0]!.stderr, label).toContain('no-coi.nodeAfterRetiredRealm');
+  expect(rows(rifty[0]!.stdout), label).toEqual([]);
+  expect(rifty[0]!.worker, label).toBe('replaced');
 });

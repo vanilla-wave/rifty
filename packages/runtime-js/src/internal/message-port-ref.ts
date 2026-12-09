@@ -9,6 +9,7 @@ import { runtimeProxy } from './proxy-identity.ts';
  */
 
 import { NotImplementedError } from '@riftydev/io';
+import { markUncountedSource } from './esm-evaluations.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from './event-loop-keepalive.ts';
 
 interface PortRecord {
@@ -195,6 +196,30 @@ export function isDetachedMessagePort(port: object): boolean {
 }
 
 /**
+ * A realm without ADR-0447 (the no-COI toolchain realm): each guest-visible
+ * `MessageChannel` made marks an uncounted source (ADR-0594); identity stays native.
+ */
+export function installMessageChannelMark(): void {
+  const realm = globalThis as typeof globalThis & { [STATE]?: MessagePortRefState };
+  const Channel = realm.MessageChannel;
+  if (typeof Channel !== 'function' || realm[STATE] !== undefined) return;
+  const channel = runtimeProxy(Channel, {
+    construct(target, args, newTarget) {
+      const created = Reflect.construct(target, args, newTarget) as MessageChannel;
+      markUncountedSource();
+      return created;
+    },
+  });
+  const prototypeConstructor = Object.getOwnPropertyDescriptor(Channel.prototype, 'constructor');
+  Object.defineProperty(Channel.prototype, 'constructor', {
+    ...prototypeConstructor,
+    value: channel,
+  });
+  const globalChannel = Object.getOwnPropertyDescriptor(realm, 'MessageChannel');
+  Object.defineProperty(realm, 'MessageChannel', { ...globalChannel, value: channel });
+}
+
+/**
  * Install ADR-0447 in this realm (Node child realms, pre-entry). Skipped where
  * ports already have `ref` (the Node host, or a second bundle in the realm).
  */
@@ -228,6 +253,7 @@ export function installMessagePortReference(): void {
   const channel = runtimeProxy(Channel, {
     construct(target, args, newTarget) {
       const created = Reflect.construct(target, args, newTarget) as MessageChannel;
+      markUncountedSource();
       const first = { referenced: false, closed: false, moved: false } as PortRecord;
       const second: PortRecord = { referenced: false, closed: false, moved: false, peer: first };
       first.peer = second;

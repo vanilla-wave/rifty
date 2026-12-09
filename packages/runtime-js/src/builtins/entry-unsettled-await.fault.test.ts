@@ -1,11 +1,18 @@
 /**
  * ADR-0594 faults: what may reach the natural ending of an ES module entry. A settled or
  * rejected evaluation is never reported as unsettled; host work the entry awaits holds the
- * drain past the await; the drain's cap counts from the entry's end. Mutants red each row.
+ * drain past the await; the drain's cap counts from the entry's end; a source rifty cannot
+ * count makes a suspended evaluation hold, only while it is suspended. Mutants red each row.
  */
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  evaluationsPending,
+  forgetEvaluations,
+  markUncountedSource,
+} from '../internal/esm-evaluations.ts';
+import {
+  activeRefs,
   drainProgramEntry,
   ref as keepaliveRef,
   unref as keepaliveUnref,
@@ -18,6 +25,7 @@ import zlib from './zlib.ts';
 
 afterEach(() => {
   forgetEntryEvaluation();
+  forgetEvaluations();
   resetKeepalive();
 });
 
@@ -37,9 +45,9 @@ function ending(): [string, unknown] {
   return [stderr, code];
 }
 
-function entry(source: string): Promise<void> {
+function entry(source: string, more: Record<string, string> = {}): Promise<void> {
   const vfs = new MemoryFsSync();
-  vfs.loadFixture({ '/work/main.mjs': source });
+  vfs.loadFixture({ '/work/main.mjs': source, ...more });
   const loader = createModuleLoader(vfs, { cwd: '/work' });
   return importNodeMain(loader, '/work/main.mjs', '/work/main.mjs', () => {}).then(() => {});
 }
@@ -87,5 +95,41 @@ describe('the natural ending of an ES module entry', () => {
     );
     expect(code).toBe(13);
     expect(ending()).toEqual(['', undefined]);
+  });
+
+  // A host timer stands in for a port message: rifty counts neither (ADR-0447 gap).
+  const unseen = (ms: number) => {
+    const g = globalThis as { unseen?: Promise<void>; mark?: () => void; after?: boolean };
+    g.unseen = new Promise<void>((resolve) => setTimeout(resolve, ms));
+    g.mark = markUncountedSource;
+    g.after = undefined;
+    return g;
+  };
+
+  it('a source made while the evaluation is suspended holds it until it settles, then nothing', async () => {
+    const g = unseen(80);
+    const run = entry('await null; globalThis.mark(); await globalThis.unseen; globalThis.after = true;');
+    await drainProgramEntry(run, { capMs: 5_000 });
+    expect(g.after).toBe(true);
+    expect(ending()).toEqual(['', undefined]);
+    expect(activeRefs()).toBe(0);
+  });
+
+  it('without such a source the same await is unsettled', async () => {
+    const g = unseen(80);
+    const run = entry('await globalThis.unseen; globalThis.after = true;');
+    await drainProgramEntry(run, { capMs: 5_000 });
+    expect(g.after).toBeUndefined();
+    expect(ending()[1]).toBe(13);
+  });
+
+  it('an import() still suspended after its importer ended is pending evaluation work', async () => {
+    const run = entry(`import('./d.mjs'); globalThis.after = true;`, {
+      '/work/d.mjs': 'await new Promise(() => {});',
+    });
+    await drainProgramEntry(run, { capMs: 5_000 });
+    expect(evaluationsPending()).toBe(true);
+    forgetEvaluations();
+    expect(evaluationsPending()).toBe(false);
   });
 });

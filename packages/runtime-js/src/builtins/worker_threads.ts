@@ -27,6 +27,7 @@ import {
   markAsUncloneable,
   markAsUntransferable,
 } from '../internal/clone-marks.ts';
+import { markUncountedSource } from '../internal/esm-evaluations.ts';
 import { cloneTransferring, nodeMessageChannel } from '../internal/message-port-ref.ts';
 import { fileURLToPathPosix, isNodeUrl } from '../internal/posix-file-url.ts';
 import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts';
@@ -158,6 +159,8 @@ export class Worker extends EventEmitter {
       );
     }
     this.launch = resolveWorkerLaunch(opts);
+    // ADR-0594: a port it hands over refs Node's loop while listened to; rifty cannot count that.
+    markUncountedSource();
     const processContext = snapshotNodeProcessContext();
     const env =
       opts.env == null ? { ...(processContext?.env ?? {}) } : snapshotWorkerEnvironment(opts.env);

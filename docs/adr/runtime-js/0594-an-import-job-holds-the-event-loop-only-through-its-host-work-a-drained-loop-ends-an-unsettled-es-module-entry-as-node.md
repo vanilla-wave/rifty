@@ -25,8 +25,10 @@ to completion: exit 0 with effects Node never produces.
 1. **Hold = host work only.** `cachedTransform` refs around `transformSource` (esbuild's strip:
    the one load step that leaves the microtask queue). `loader.import`, `nodeMainImports`, ESM and
    CJS `dynamicImport` hold nothing of their own.
-2. **Where the evaluation stalls.** The ESM rewrite wraps each top-level `await` operand (and each
-   `for await` target/body) in a `__tla(site, value)` marker recording the job's last await site;
+2. **Where the evaluation stalls.** The ESM rewrite wraps each top-level `await` operand in a
+   `__tla(site, value)` marker recording the job's last await site (a `for await`: a `{__tla(site);`
+   block around the statement and its labels, and its body, never its iterable, whose text V8
+   names in `… is not async iterable`);
    columns are kept (a newline + indent after the inserted text). `esm-unsettled-report.ts`
    rebuilds V8's walk over the job registry and Node's `FormatErrorMessage` text (line by V8 line
    terminators, UTF-8 caret rules) from the pre-rewrite source.
@@ -42,6 +44,18 @@ to completion: exit 0 with effects Node never produces.
 5. **Host work found unheld once the job's hold went** (sweep below) now holds as Node's pool
    request does: zlib one-shot calls until their callback, a `Gzip` stream's final block,
    `fs.createReadStream` over an async VFS (no-COI owner realm on OPFS) from open to end.
+6. **A source rifty cannot count keeps the old hold.** Node refs a `MessagePort` while it has a
+   `'message'` listener; rifty cannot (ADR-0447 gap). Once a program made a `MessageChannel` (the
+   ADR-0447 Proxy; no-COI: a marking Proxy) or a `Worker` (its ports reach the guest), every ES module
+   evaluation suspended at a top-level await holds the loop (`internal/esm-evaluations.ts`), as
+   each import job did before this ADR. Such a program never ends earlier than on `main`; its
+   unsettled await is `main`'s outcome, not Node's (`message-port-listener-holds-esm-await`).
+7. **no-COI retires a realm an evaluation outlives.** A project-command `node` that ends with an ES
+   module evaluation still suspended (its entry's or an `import()`'s, by 13, `exitCode`, `exit()`
+   or a fatal) retires the toolchain realm (ADR-0581 `retire`): its status and flushed effects
+   stand, the Worker is replaced, a later `node` in the same command is refused
+   (`no-coi.nodeAfterRetiredRealm`). Node's process is gone; here a native timer or message could
+   resume the evaluation into a later run.
 
 ### Mechanism sweep (`fault-classes.md` §Class-kill)
 
@@ -50,10 +64,11 @@ No new coordination mechanism: the hold is ADR-0152's refcount, the natural endi
 a guest can await (2026-12-09): fs callbacks/promises/watch/streams, timers, fetch, async wasm,
 SubtleCrypto, WebSocket, BroadcastChannel, stdin/IPC ports, workers/children, http (remote and
 in-realm) hold; crypto random/dns/readline-without-stdin are microtask-only. Unheld: zlib and the
-async-VFS read stream (fixed here); `MessagePort` listeners (ADR-0447 "Listener referencing" gap:
-same-realm delivery precedes the drain's macrotask samples; a message from another realm with no
-held handle is open, `message-port-listener-holds-esm-await`); global `CompressionStream` (browser
-row `tla-compression-stream`).
+async-VFS read stream (fixed here); `MessagePort` listeners (ADR-0447 "Listener referencing" gap;
+review round 1 measured a same-realm port fed by a native timer and Worker ports with
+`worker.unref()` ending 13 where Node and `main` printed: §6); global `CompressionStream` (browser
+row `tla-compression-stream`, 32 MiB measured equal on both browser hosts). The realm slot of §6–7 is
+one more ADR-0152 ref, no new mechanism.
 
 ## Consequences
 
@@ -69,5 +84,9 @@ row `tla-compression-stream`).
   (`esm-stack-positions`, already rifty's own numbering).
 - An unref'd timer due within the drain's idle confirmation (≈ a few ms) can still fire
   (`node-eval-unref-timer-fires-during-drain`).
-- no-COI runs programs in one realm: a native timer an ended run armed (`AbortSignal.timeout`) still
-  fires, its continuation running into a later run (`no-coi-ended-run-native-timer-continuation`).
+- A program that made a `MessageChannel` or `Worker` keeps `main`'s outcome for an unsettled await
+  (held until the cap, or run on to exit 0 over unref'd work), Node ends 13
+  (`message-port-listener-holds-esm-await`).
+- no-COI: a CommonJS callback on a native timer an ended run armed (`AbortSignal.timeout`) still
+  runs in the shared realm, as on `main`; `toolchain.runBin` does not retire
+  (`no-coi-ended-run-native-timer-continuation`).

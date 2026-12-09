@@ -33,6 +33,7 @@ import {
   exitNodeProcessNaturally,
   handleWorkerFsRequest,
   installNoCoiChildFsOwner,
+  installMessageChannelMark,
   installRealmStackHook,
   invalidateRuntimeWorkerModules,
   releaseSandboxToolchainResidentTransition,
@@ -62,6 +63,7 @@ Object.defineProperty(globalThis, TOOLCHAIN_REALM, {
 });
 installRealmStackHook();
 installEventLoopKeepalive();
+installMessageChannelMark();
 registerNetBuiltins();
 const closeToolchainWorker = installToolchainCloseSignal();
 

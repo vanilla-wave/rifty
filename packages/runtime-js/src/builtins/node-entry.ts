@@ -30,6 +30,7 @@ import {
   projectNodeEvalError,
 } from '../module-loader/loader.ts';
 import { formatNodeEvalPrintValue, formatNodeEvalPrintValueNow } from '../repl/inspect.ts';
+import { forgetEvaluations } from '../internal/esm-evaluations.ts';
 import { forgetEntryEvaluation } from './entry-unsettled-await.ts';
 import { setFatalEvalRejection, setFatalEvalSource } from './fatal-report.ts';
 import { refreshRuntimeJsProcessBuiltin } from './index.ts';
@@ -222,6 +223,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   setFatalEvalSource(null);
   forgetNodeProcessFatal();
   forgetEntryEvaluation();
+  forgetEvaluations();
   if (opts.kind === 'eval') {
     // Capture the installed process capabilities before guest code can replace
     // `process`, its streams, or their methods. Late eval terminals are runtime

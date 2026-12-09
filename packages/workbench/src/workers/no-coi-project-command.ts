@@ -12,6 +12,7 @@ import {
   type ToolchainCommandResult,
   activeRefs,
   captureNodeProcessGlobals,
+  evaluationsPending,
   exitNodeProcessNaturally,
   installConsole,
   isNodeProcessExiting,
@@ -80,6 +81,7 @@ export async function runNoCoiProjectCommand(
   let requiresTermination = false;
   let retireRealm = false;
   let lostErrorSlot: string | null = null;
+  let suspendedEvaluation = false;
   let failed = false;
   let failure: unknown;
   let registryFailure: unknown;
@@ -137,6 +139,9 @@ export async function runNoCoiProjectCommand(
     ctx.signal?.addEventListener('abort', abort, { once: true });
     try {
       let entryPending = true;
+      // A throw out of the fatal terminal itself (a guest `stack`/`message` getter) is the run's
+      // failure, raised once the drain settles.
+      let escaped: { readonly failure: unknown } | undefined;
       const ran = (async () => {
         try {
           await runNodeEntry(entry);
@@ -148,7 +153,11 @@ export async function runNoCoiProjectCommand(
           // guest-patched `process.stderr.write`); none of its timers runs after.
           const fatal = processExitCode(error) === null && isNodeProcessExiting(riftyProcess);
           if (fatal) Reflect.set(riftyProcess.stderr, 'write', writeStderr);
-          executionError = fatal ? (terminateFatal(error) ?? error) : error;
+          try {
+            executionError = fatal ? (terminateFatal(error) ?? error) : error;
+          } catch (failure) {
+            escaped = { failure };
+          }
           if (processExitCode(executionError) !== null) invocation.clearTimers();
         } finally {
           entryPending = false;
@@ -156,7 +165,10 @@ export async function runNoCoiProjectCommand(
       })();
       // ADR-0594: a program's drain runs from launch (its evaluation holds no handle);
       // `-e` drains after its run, which owns that drain.
-      if (entry.kind === 'eval') await ran;
+      if (entry.kind === 'eval') {
+        await ran;
+        if (escaped !== undefined) throw escaped.failure;
+      }
       // The drain settles with the terminal, else runs the entry's scheduled work.
       let terminal: number | null = null;
       try {
@@ -175,6 +187,7 @@ export async function runNoCoiProjectCommand(
           });
         }
       }
+      if (escaped !== undefined) throw escaped.failure;
       if (terminal !== null) return terminal;
       if (executionFailed) {
         const exitCode = processExitCode(executionError);
@@ -228,6 +241,11 @@ export async function runNoCoiProjectCommand(
         'no-coi.nodeAfterRetiredRealm',
         `an earlier node process in this command left ${lostErrorSlot}, so its value cannot be put back; run this node as its own command`,
       );
+    if (suspendedEvaluation)
+      throw new NotImplementedError(
+        'no-coi.nodeAfterRetiredRealm',
+        'an earlier node process in this command ended with an ES module evaluation still suspended, which could resume in this one; run this node as its own command',
+      );
     const restoreGlobals = captureNodeProcessGlobals(entry.kind === 'eval');
     const settled = await runInPlace(entry, argv, execArgv, ctx).then(
       (exitCode) => ({ ok: true as const, exitCode }),
@@ -238,6 +256,12 @@ export async function runNoCoiProjectCommand(
     // stands; the realm is retired after this command (ADR-0581).
     if (restored?.retire === true) retireRealm = true;
     lostErrorSlot ??= restored?.lostValue ?? null;
+    // ADR-0594: Node's process is gone; here the evaluation could still resume (a native timer,
+    // a message) and write into a later run. Only a new realm ends it.
+    if (evaluationsPending()) {
+      retireRealm = true;
+      suspendedEvaluation = true;
+    }
     const unrestored = restored?.unrestored ?? null;
     if (unrestored !== null) {
       // A non-configurable binding or non-extensible globalThis: only a new realm returns it.
