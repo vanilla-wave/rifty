@@ -120,7 +120,9 @@ describe('runInRifty', () => {
   );
 
   it(
-    'keeps the eval-only sync API out of a program physical Worker',
+    // Production publishes it in every kernel Worker (kernel worker-entry.ts, no-coi-child-worker.ts):
+    // a program's own child_process lookup and `/bin/sh` read through it (parity nested-command).
+    'publishes the kernel sync API in a program physical Worker, as production',
     async () => {
       const stdout = await runInRifty({
         kind: 'child-worker',
@@ -143,7 +145,7 @@ describe('runInRifty', () => {
         `,
       });
 
-      expect(stdout).toBe('sync-api:false:false\n');
+      expect(stdout).toBe('sync-api:true:true\n');
     },
     REAL_WORKER_TEST_TIMEOUT_MS,
   );
