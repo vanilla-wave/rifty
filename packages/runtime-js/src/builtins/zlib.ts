@@ -154,7 +154,7 @@ function toError(error: unknown): Error {
 function parseArgs(
   optionsOrCallback: ZlibOptions | ZlibCallback,
   callback: ZlibCallback | undefined,
-): { options: ZlibOptions | undefined; cb: unknown } {
+): { options: ZlibOptions | undefined; cb: ZlibCallback | undefined } {
   const cb = typeof optionsOrCallback === 'function' ? optionsOrCallback : callback;
   const options = typeof optionsOrCallback === 'function' ? undefined : optionsOrCallback;
   return { options, cb };
