@@ -7,9 +7,9 @@
  * target: `forAwaitPosition`). `__tla(i, (X))` runs after an await's operand `X` is
  * evaluated, right before the suspension, and returns `X`. A `for await` is recorded by
  * a statement before it (labels included), never around its iterable: V8 names that
- * expression's text in `… is not async iterable`. Insertions stay on their line: no line
- * moves; a token after one on its line moves right by its length (declared, backlog
- * runtime-js/esm-tla-marker-columns).
+ * expression's text in `… is not async iterable`. No insertion adds a line: no line
+ * moves; a token after one on its line (the await's, its operand's end, a `for await`'s
+ * close) moves right by its length (declared, backlog runtime-js/esm-tla-marker-columns).
  */
 import type { Program } from 'acorn';
 import type { EsmAstEdit as Edit } from './esm-declaration-plan.ts';

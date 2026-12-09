@@ -736,7 +736,27 @@
     },
     "buffer-pool-slices": "node",
     "buffer-pool-spent-by-modules": "node",
-    "fs-read-write-buffer-pool": "node"
+    "fs-read-write-buffer-pool": "node",
+    "tla-frame-operand-end": {
+      "stdout": "at eval (<root>/main.mjs:9:16) 1\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "tla-frame-operand-end-error": {
+      "stdout": "at eval (<root>/main.mjs:7:34)\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "tla-frame-for-await-close": {
+      "stdout": "at eval (<root>/main.mjs:10:15)\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "tla-frame-for-await-body-await-close": {
+      "stdout": "at eval (<root>/main.mjs:10:15)\n",
+      "stderr": "",
+      "exitCode": 0
+    }
   },
   "COI": {
     "entry-facts": "node",
@@ -1554,7 +1574,27 @@
     "buffer-pool-slices": "node",
     "buffer-pool-spent-by-modules": "node",
     "fs-read-write-buffer-pool": "node",
-    "worker-transfer-pooled-buffer": "node"
+    "worker-transfer-pooled-buffer": "node",
+    "tla-frame-operand-end": {
+      "stdout": "at eval (<root>/main.mjs:9:18) 1\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "tla-frame-operand-end-error": {
+      "stdout": "at eval (<root>/main.mjs:7:36)\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "tla-frame-for-await-close": {
+      "stdout": "at eval (<root>/main.mjs:10:16)\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "tla-frame-for-await-body-await-close": {
+      "stdout": "at eval (<root>/main.mjs:10:34)\n",
+      "stderr": "",
+      "exitCode": 0
+    }
   },
   "isolate": {
     "first-line-html-close": "node",

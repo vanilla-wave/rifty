@@ -30,8 +30,9 @@ to completion: exit 0 with effects Node never produces.
 2. **Where the evaluation stalls.** The ESM rewrite wraps each top-level `await` operand in a
    `__tla(site, value)` marker recording the job's last await site (a `for await`: a `{__tla(site);`
    block around the statement and its labels, and its body, never its iterable, whose text V8
-   names in `… is not async iterable`); every insertion stays on its line: no line moves, a token
-   after it on that line moves right by its length (declared, `esm-tla-marker-columns`). A shared
+   names in `… is not async iterable`); no insertion adds a line: no line moves, a token after one
+   on its line moves right by its length — the await's line, its operand's end line, a `for await`'s
+   closing line (declared, `esm-tla-marker-columns`). A shared
    realm (§7) marks no site. `esm-unsettled-report.ts`
    rebuilds V8's walk over the job registry and Node's `FormatErrorMessage` text (line by V8 line
    terminators, UTF-8 caret rules) from the pre-rewrite source.
@@ -103,9 +104,10 @@ new mechanism.
 - A `for await` closed early whose `return()` never settles: Node's caret is at the `for` or at a
   `break`/`throw` directly in the body, rifty's at the loop target
   (`esm-unsettled-tla-for-await-close-position`).
-- A stack frame on a line with a top-level await, after the `await` keyword, reports a column
-  further right by the marker text before it (isolate, COI, parity; no-COI marks nothing); a frame
-  on any other line is `main`'s (`esm-tla-marker-columns`; rows `tla-frame-*`).
+- On the line of a top-level `await`, the line where its operand ends and the closing line of a
+  `for await` loop, a stack frame reports a column further right by the marker text before it
+  (isolate, COI, parity; no-COI marks nothing); every other line and every line number is `main`'s
+  (`esm-tla-marker-columns`; rows `tla-frame-*`).
 - An unref'd timer due within the drain's idle confirmation (≈ a few ms) can still fire
   (`node-eval-unref-timer-fires-during-drain`).
 - A program that started a child process, a `Worker` or a `MessageChannel` keeps `main`'s outcome

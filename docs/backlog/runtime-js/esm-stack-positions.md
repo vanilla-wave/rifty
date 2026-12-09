@@ -59,5 +59,5 @@ the next change to the ESM rewrite.
 
 ## Observation — 2026-12-09 (ADR-0594)
 
-The top-level-await site marker stays on its line: no line moves; a frame after the `await`
-keyword on that line reports a column further right (`runtime-js/esm-tla-marker-columns`).
+The top-level-await site marker adds no line: no line moves; the await's line, its operand's end
+line and a `for await`'s closing line report columns further right (`runtime-js/esm-tla-marker-columns`).

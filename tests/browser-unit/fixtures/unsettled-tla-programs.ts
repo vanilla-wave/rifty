@@ -159,9 +159,9 @@ console.log(text);`,
     },
     argv: ['main.mjs'],
   },
-  // Declared (backlog runtime-js/esm-tla-marker-columns): the site marker sits on the await's
-  // line, so a frame there after the `await` keyword reports a column further right; a frame on
-  // another line is main's. no-COI marks no site.
+  // Declared (backlog runtime-js/esm-tla-marker-columns): the site marker adds no line; the
+  // await's line, its operand's end line and a `for await`'s closing line report columns further
+  // right; any other line is main's. no-COI marks no site.
   {
     name: 'tla-frame-await-line',
     files: {
@@ -173,6 +173,34 @@ console.log(text);`,
     name: 'tla-frame-next-line',
     files: {
       'main.mjs': `const at = () => new Error().stack.split('\\n')[2].trim();\nawait null;\nconsole.log(at());`,
+    },
+    argv: ['main.mjs'],
+  },
+  {
+    name: 'tla-frame-operand-end',
+    files: {
+      'main.mjs': `const at = () => new Error().stack.split('\\n')[2].trim();\nconst v = await Promise.resolve(\n  1\n); console.log(at(), v);`,
+    },
+    argv: ['main.mjs'],
+  },
+  {
+    name: 'tla-frame-operand-end-error',
+    files: {
+      'main.mjs': `await new Promise((r) =>\n  setTimeout(r, 1)); console.log(new Error('after').stack.split('\\n')[1].trim());`,
+    },
+    argv: ['main.mjs'],
+  },
+  {
+    name: 'tla-frame-for-await-close',
+    files: {
+      'main.mjs': `const at = () => new Error().stack.split('\\n')[2].trim();\nasync function* g() { yield 1; }\nfor await (const x of g()) {\n  void x;\n} console.log(at());`,
+    },
+    argv: ['main.mjs'],
+  },
+  {
+    name: 'tla-frame-for-await-body-await-close',
+    files: {
+      'main.mjs': `const at = () => new Error().stack.split('\\n')[2].trim();\nasync function* g() { yield 1; }\nfor await (const x of g()) {\n  await null; void x;\n} console.log(at());`,
     },
     argv: ['main.mjs'],
   },
