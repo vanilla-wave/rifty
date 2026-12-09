@@ -111,22 +111,14 @@ export const MATRICES: readonly Program[] = [
   ),
   program('m10-abort-order-leak', 'abort order and leftover listeners', '8c'),
   program('w1-fs-windows', 'fs streams between units (windows)', '9r', '9w'),
-  program(
-    'b1-bindings',
-    'bindings: string_decoder, Buffer names, addAbortListener, writev/fsync',
-    '5',
-  ),
+  program('b1-bindings', 'bindings: string_decoder, Buffer names, addAbortListener, writev/fsync'),
 ];
 
 /**
  * Workbench's declared skips, each until its owner lands. The marker ties each to its owner's
  * backlog item: removing the item reds `backlog:check` while the skip stays. A whole program:
  */
-export const WORKBENCH_SKIPPED: Readonly<Record<string, string>> = {
-  // TODO(backlog: runtime-js/fs-fd-write-by-range)
-  'c-transform-big':
-    'skipped until runtime-js/fs-fd-write-by-range (4c): 16 MiB through fs.WriteStream on the quadratic positional fd write path does not finish in 180 s',
-};
+export const WORKBENCH_SKIPPED: Readonly<Record<string, string>> = {};
 /**
  * …and single rows on both browser hosts, skipped by the program's own `--skip=` on both sides (the
  * Node oracle and the guest run the same rows), the other rows pinned. A row whose outcome is set by
@@ -134,15 +126,7 @@ export const WORKBENCH_SKIPPED: Readonly<Record<string, string>> = {
  */
 export const BROWSER_SKIPPED_ROWS: Readonly<
   Record<string, readonly { readonly row: string; readonly why: string }[]>
-> = {
-  'm5-writestream': [
-    {
-      // TODO(backlog: runtime-js/fs-fd-write-by-range)
-      row: 'timers run while a WriteStream writes 16 MiB in 64 KiB chunks',
-      why: 'until runtime-js/fs-fd-write-by-range (4c): the row prints `no settle in 3s` only when the write outlasts 3 s, an outcome set by speed. Workbench: 256 positional 64 KiB writes on the quadratic fd write path take about 16 min; SDK: about 3 s, on either side of the bound (CI run 45737744755 printed it, 12 local runs did not)',
-    },
-  ],
-};
+> = {};
 /**
  * Rows whose order live Node races, on the browser hosts: the pin keeps the guest's line; the
  * comparison with Node drops the row on both sides, after Node's line is checked to be one of

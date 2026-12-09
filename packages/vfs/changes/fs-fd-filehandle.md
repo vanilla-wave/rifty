@@ -1,0 +1,1 @@
+- `FsSync` gains `writeFileRangeSync(path, data, position | null)` (in place into a doubling buffer on Memory, Layered and OPFS `replica`) and `syncFile(path)` (`undefined` where nothing persists; OPFS: a promise of the drain, `EIO` on a failed persist). `readFileRangeSync` returns a copy on the in-place stores. A zero-length range write changes nothing.

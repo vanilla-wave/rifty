@@ -70,7 +70,11 @@ const isPdf = (b) => b.subarray(0, 5).toString('latin1') === '%PDF-';
 const isZip = (b) => b.length >= 4 && b.readUInt32LE(0) === 0x04034b50;
 const diffBytes = async (x, y) => {
   if (!isPdf(x) && !isZip(x)) {
-    // Anything else (CSV, text, an image): bytes.
+    // Anything else (CSV, text, an image): bytes; under `diff-ids` as latin1 text with ids numbered.
+    if (normalizeIds) {
+      const [tx, ty] = [ids(x.toString('latin1'), new Map()), ids(y.toString('latin1'), new Map())];
+      return tx === ty ? { equal: true } : { equal: false, ...first(tx, ty) };
+    }
     if (x.equals(y)) return { equal: true };
     return { equal: false, ...first(x.toString('latin1'), y.toString('latin1')) };
   }
@@ -111,15 +115,16 @@ const diffBytes = async (x, y) => {
         if (!inner.equal) parts.push({ part: n, inner: inner.parts });
         continue;
       }
-      if (!/\.(xml|rels|vml)$/.test(n)) {
+      if (!/\.(xml|rels|vml|opf|ncx|xhtml)$/.test(n)) {
         // Binary parts (media): bytes, unmasked.
         const [bx, by] = await Promise.all([px.async('nodebuffer'), py.async('nodebuffer')]);
         if (!bx.equals(by)) parts.push({ part: n, bytes: [bx.length, by.length] });
         continue;
       }
-      // Timestamps masked in docProps/core.xml only (created/modified); any other part as is.
+      // Timestamps masked in the package metadata only (OOXML docProps/core.xml created/modified,
+      // an EPUB's .opf dcterms:modified); any other part as is.
       const [tx, ty] = (await Promise.all([px.async('string'), py.async('string')])).map((t, i) =>
-        ids(n === 'docProps/core.xml' ? mask(t) : t, i ? seenY : seenX),
+        ids(n === 'docProps/core.xml' || n.endsWith('.opf') ? mask(t) : t, i ? seenY : seenX),
       );
       if (tx !== ty) parts.push({ part: n, ...first(tx, ty) });
     }

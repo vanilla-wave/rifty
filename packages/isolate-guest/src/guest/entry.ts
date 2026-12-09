@@ -19,6 +19,7 @@ import {
 import { awaitDrain, registerBuiltin } from '@riftydev/runtime-js';
 import nodeBuffer, { Buffer } from '@riftydev/runtime-js/builtins/buffer';
 import nodeConsole from '@riftydev/runtime-js/builtins/console';
+import { FileHandle, kRef, kUnref } from '@riftydev/runtime-js/builtins/fs';
 import { runNodeEntry } from '@riftydev/runtime-js/builtins/node-entry';
 import {
   installProcessGlobals,
@@ -557,14 +558,18 @@ function setUp(): void {
   };
   setProcessCwd(CWD);
   // Last: the core captures what the host installed above.
-  const streamPromises = createStreamCore(events.eventTarget, {
-    work: (run) => {
-      setImmediate(run);
+  const streamPromises = createStreamCore(
+    events.eventTarget,
+    {
+      work: (run) => {
+        setImmediate(run);
+      },
+      completion: (run) => {
+        queueIoCompletion(run);
+      },
     },
-    completion: (run) => {
-      queueIoCompletion(run);
-    },
-  });
+    { FileHandle, kRef, kUnref },
+  );
   registerBuiltin('stream/promises', () => streamPromises);
   // Node's lib/zlib.js on the core and the wasm engine (ADR-0573), evaluated at the first require.
   registerBuiltin('zlib', loadZlib);

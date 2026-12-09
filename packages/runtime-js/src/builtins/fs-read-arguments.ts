@@ -41,6 +41,19 @@ export function assertNonNegativeInteger(value: number, name: string): void {
   }
 }
 
+/** `readSync`'s checks of its arguments alone; an async read runs them at its call, as Node. */
+export function checkReadArguments(
+  buffer: Uint8Array,
+  offset: number,
+  length: number,
+  position: ReadPosition | undefined,
+): void {
+  assertNonNegativeInteger(offset, 'offset');
+  assertNonNegativeInteger(length, 'length');
+  readPositionOf(position, length);
+  if (length !== 0) checkedSliceBounds(buffer, offset, length);
+}
+
 // TODO(backlog: runtime-js/fs-read-argument-errors-not-node) — codes, messages, order differ from Node
 export function checkedSliceBounds(buffer: Uint8Array, offset: number, length: number): void {
   assertNonNegativeInteger(offset, 'offset');

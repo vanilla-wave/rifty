@@ -1,3 +1,4 @@
+import { FS_METHODS, decodeFsWriteRangeRequest } from './fs-rpc-protocol.ts';
 import {
   type SyncBinaryCall,
   type SyncCall,
@@ -24,6 +25,7 @@ export function fsTestSyncApi(call: SyncCall): FsTestSyncApi {
           path: new TextDecoder('utf-8', { fatal: true }).decode(payload.subarray(16)),
         });
       }
+      if (method === FS_METHODS.writeRange) return call(method, decodeFsWriteRangeRequest(payload));
       return call(method, {
         path: new TextDecoder('utf-8', { fatal: true }).decode(payload),
       });

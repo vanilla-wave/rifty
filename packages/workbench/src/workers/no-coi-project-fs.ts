@@ -81,6 +81,15 @@ export function createNoCoiProjectFs(inner: NoCoiProjectFsInner): NoCoiProjectFs
       const bytes = new Uint8Array(data);
       mutate(() => inner.writeFileSync(target, bytes));
     },
+    writeFileRangeSync(path, data, position) {
+      const target = writable(path);
+      let end = 0;
+      mutate(() => {
+        end = inner.writeFileRangeSync(target, data, position);
+      });
+      return end;
+    },
+    syncFile: (path) => inner.syncFile(absolute(path)),
     mkdirSync(path, options) {
       const target = writable(path);
       mutate(() => inner.mkdirSync(target, options));

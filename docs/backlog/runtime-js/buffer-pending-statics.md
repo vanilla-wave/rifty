@@ -16,6 +16,16 @@ Open ❌ rows in docs/public/compat/buffer.md (stable public matrix): `Buffer.po
 
 2026-12-06, consumer (PR #586 review round 2, isolate guest, not run on other hosts): tar@8.1.3 `extractSync` of a gzip archive throws `TypeError: Cannot read properties of undefined (reading 'MAX_LENGTH')` — `require('node:buffer').constants` is `undefined`; its `createSync` equals Node's bytes.
 
+2026-12-09, consumer (document-generator probe, isolate guest): jimp 2.3.0 (4.6 M weekly; its PNG
+decoder `@jimp/pngjs` `zlib.js:60` reads `require('buffer').constants.MAX_LENGTH`, `zlib-stream.js:32` rethrows) — every
+`Jimp.read` of a PNG fails `Invalid compressed data: Cannot read properties of undefined (reading
+'MAX_LENGTH')`; as ES module the import fails at link (`The requested module 'node:buffer' does not
+provide an export named 'constants'`). Repro: `console.log(typeof require('buffer').constants)` —
+Node `object`, guest `undefined`. With the program setting Node v24's values first, a reduced jimp
+program (diagnostic route `past-jimp`: read a JPEG and a PNG, resize, composite, `write` PNG)
+equals Node's; the full route's font `print`, `greyscale`/`crop` and JPEG `getBuffer` are not
+measured past the stop.
+
 Next (per consumer that hits one): expose `Buffer.poolSize`/`Buffer.constants`/`kMaxLength`/`kStringMaxLength` with honest values for the rifty environment; implement `Buffer.transcode` over the existing codec path (or throw `NotImplementedError('buffer.transcode')` until needed — no fake value). Flip the relevant compat row to ✅ on landing. Add per-method coverage only when a real failure mode is articulable (don't bulk-implement to fill the matrix).
 ## Reversibility
 Reversible — additive statics on the existing Buffer surface, no cross-package API change, no dep. Gate: a real consumer. `transcode` must be loud-throw if deferred, never a placeholder.

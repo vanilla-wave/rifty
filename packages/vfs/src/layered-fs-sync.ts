@@ -19,7 +19,7 @@
  * leaves nothing behind, and reading never changes the state.
  */
 import type { FsSync } from './fs-sync.ts';
-import { type DirNode, MemoryBackend, type Node } from './memory-backend.ts';
+import { type DirNode, FileNode, MemoryBackend, type Node } from './memory-backend.ts';
 import { MemoryVfs } from './memory.ts';
 import { normalizeAbsolute } from './path.ts';
 import { type FsStat, createStatMetadata } from './stat-metadata.ts';
@@ -118,7 +118,7 @@ export class LayeredFsSync implements FsSync {
     };
     if (!e.dir) {
       this.#bytes.set(e.bytes, lowerPath);
-      return { kind: 'file', data: e.bytes, ...own };
+      return new FileNode(e.bytes, own.mtime, own.atime, own.metadata);
     }
     const dir: DirNode = { kind: 'dir', children: new Map(), sortedDirents: null, ...own };
     this.#origin.set(dir, lowerPath);
@@ -210,6 +210,13 @@ export class LayeredFsSync implements FsSync {
   }
   writeFileSync(path: string, data: Uint8Array): void {
     this.#upper.writeFileSync(this.#marked(path), data);
+  }
+  /** A template file's bytes are never written: the upper's first range write copies them. */
+  writeFileRangeSync(path: string, data: Uint8Array, position: number | null): number {
+    return this.#upper.writeFileRangeSync(this.#marked(path), data, position);
+  }
+  syncFile(path: string): undefined {
+    return this.#upper.syncFile(normalizeAbsolute(path));
   }
   mkdirSync(path: string, options: { recursive?: boolean }): void {
     this.#upper.mkdirSync(this.#marked(path), options);

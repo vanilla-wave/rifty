@@ -10,16 +10,83 @@
  * to await. The async view just wraps them in `Promise.resolve()`.
  */
 import { VfsError } from './errors.ts';
+import { assertReadRange } from './fs-sync.ts';
 import { dirnameNormalized, normalizeAbsolute, segments } from './path.ts';
 import { type StatMetadata, createStatMetadata } from './stat-metadata.ts';
 
-export type FileNode = {
-  kind: 'file';
-  data: Uint8Array;
-  mtime: number;
-  atime: number;
-  metadata: StatMetadata;
-};
+// As at load: a guest in this realm that patches `Uint8Array` or `%TypedArray%.prototype` reaches no store byte.
+const { Uint8Array } = globalThis;
+const { apply } = Reflect;
+const typedArray = Object.getPrototypeOf(Uint8Array.prototype) as object;
+const uncurry =
+  <A extends unknown[], R>(f: (this: Uint8Array, ...a: A) => R) =>
+  (self: Uint8Array, ...a: A): R =>
+    apply(f, self, a);
+const byteLength = uncurry(
+  Object.getOwnPropertyDescriptor(typedArray, 'byteLength')?.get as (this: Uint8Array) => number,
+);
+const setBytes = uncurry(
+  Uint8Array.prototype.set as (this: Uint8Array, a: Uint8Array, at?: number) => void,
+);
+const subarray = uncurry(Uint8Array.prototype.subarray);
+
+/**
+ * A file. A range write (ADR-0576 §2) extends its bytes in place, in a backing with room, while nothing
+ * outside the store holds them: reading {@link data} hands them out, and the next range write copies once.
+ */
+export class FileNode {
+  readonly kind = 'file';
+  #data: Uint8Array;
+  /** `#data`'s backing (`#data` its prefix, zeros past it) while `#data` was never handed out. */
+  #room: Uint8Array | undefined;
+  constructor(
+    data: Uint8Array,
+    public mtime: number,
+    public atime: number,
+    public metadata: StatMetadata,
+  ) {
+    this.#data = data;
+  }
+  /** The file's bytes, exactly; the caller may keep them. */
+  get data(): Uint8Array {
+    this.#room = undefined;
+    return this.#data;
+  }
+  get size(): number {
+    return byteLength(this.#data);
+  }
+  /** Bytes `[position, position + length)` clamped to EOF, a copy (nothing handed out). */
+  range(position: number, length: number): Uint8Array {
+    assertReadRange(position, length);
+    const size = byteLength(this.#data);
+    const start = Math.min(position, size);
+    const out = new Uint8Array(Math.min(size, start + length) - start);
+    setBytes(out, subarray(this.#data, start, start + byteLength(out)));
+    return out;
+  }
+  /** `pwrite`: `bytes` copied at `position` (`null`: the end), a gap zero-filled; the offset after them. */
+  write(bytes: Uint8Array, position: number | null): number {
+    const size = byteLength(this.#data);
+    const start = position ?? size;
+    // Linux: a write of no bytes changes nothing, not the size, not a time.
+    if (byteLength(bytes) === 0) return start;
+    const end = start + byteLength(bytes);
+    const next = Math.max(size, end);
+    let room = this.#room;
+    if (room === undefined || byteLength(room) < next) {
+      // Doubling: n appends copy O(n) bytes in all.
+      room = new Uint8Array(Math.max(next, size * 2));
+      setBytes(room, this.#data);
+    }
+    setBytes(room, bytes, start);
+    this.#data = subarray(room, 0, next);
+    this.#room = room;
+    const now = Date.now();
+    this.mtime = now <= this.mtime ? this.mtime + 1 : now;
+    this.metadata.ctime = now;
+    return end;
+  }
+}
 type Dirent = { name: string; isFile: boolean; isDirectory: boolean };
 export type DirNode = {
   kind: 'dir';
@@ -54,7 +121,7 @@ function makeDir(): DirNode {
 
 function makeFile(data: Uint8Array): FileNode {
   const now = Date.now();
-  return { kind: 'file', data, mtime: now, atime: now, metadata: createStatMetadata(now) };
+  return new FileNode(data, now, now, createStatMetadata(now));
 }
 
 export interface MemoryStat {
@@ -145,6 +212,22 @@ export class MemoryBackend {
     // invalidate the dirent cache on every set (perf audit 2026-06-05).
     parentNode.sortedDirents = null;
     parentNode.mtime = Date.now();
+  }
+
+  /** ADR-0576 §2: an existing file only (`ENOENT`/`EISDIR`/`ENOTDIR`), never truncated. */
+  writeRange(path: string, data: Uint8Array, position: number | null): number {
+    const node = this.resolveStrict(path);
+    if (!node) throw new VfsError('ENOENT', path);
+    if (node.kind !== 'file') throw new VfsError('EISDIR', path);
+    return node.write(data, position);
+  }
+
+  /** {@link FileNode.range} of an existing file. */
+  readRange(path: string, position: number, length: number): Uint8Array {
+    const node = this.resolveStrict(path);
+    if (!node) throw new VfsError('ENOENT', path);
+    if (node.kind !== 'file') throw new VfsError('EISDIR', path);
+    return node.range(position, length);
   }
 
   readdir(path: string): readonly string[] {
@@ -251,7 +334,7 @@ export class MemoryBackend {
       return {
         isFile: true,
         isDirectory: false,
-        size: node.data.byteLength,
+        size: node.size,
         mtime: node.mtime,
         atime: node.atime,
         metadata: { ...node.metadata },
