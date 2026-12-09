@@ -1,0 +1,1 @@
+- Deep equality (`assert.deep*Equal`, `util.isDeepStrictEqual`, `partialDeepStrictEqual`) is Node v24.16.0's own comparison (runtime-js, ADR-0593); the guest's `URL` and `Blob` are Node's, so every shape compares as Node (`deep-equal.test.ts`). `guest.js` 8 152 755 → 8 197 770 B (+45 KB; `gzip -9` +7.8 KB), floors unchanged.

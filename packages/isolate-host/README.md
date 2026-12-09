@@ -695,3 +695,8 @@ engine starts at the first parse, medians of 20: `new URL` 14.7 ms in `runCode` 
 already used `node:zlib`), 15.0 ms in an `exec` (its startup parses none), then 0.2 ms (Node: 0.021 ms first); 1e5 × `new URL`
 173 ms (Node 49). After the first parse, one embedder isolate after GC: heap +~50 KB over a run without it, external (wasm) memory
 +0.2–0.5 MB, process RSS +7.9–9.7 MB (compiled ada and zlib code, their memories; +0.5–0.8 without a parse).
+Node's deep equality (`internal/util/comparisons`, ADR-0593), 2026-12-09, linux-x64, load 7–17, approximate: `guest.js` 8 152 755 →
+8 197 770 B (+45 KB), `gzip -9` 1 851 184 → 1 858 985; floors ×20 unchanged (`runCode` 9: 0, 10: 20; `exec` 11: 0, 12: 20); an empty
+`runCode`, medians of 40 alternating base/after three times: 48–61 → 42–63 ms (no cost above the noise). The first comparison of a
+cyclic value in a run overflows the stack once, as Node: ~30 ms (Node 2–8 ms); a 1 MiB typed array ~130–180 ms (its own keys are
+enumerated; Node ~0.05 ms).
