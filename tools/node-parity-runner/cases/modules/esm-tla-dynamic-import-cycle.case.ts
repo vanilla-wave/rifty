@@ -88,7 +88,8 @@ const c: ParityCase = {
         globalThis.__g8.push('m2-done');
       `,
       'g8/a.mjs': a,
-      'g8/b.mjs': "import { fromA } from './a.mjs'; globalThis.__g8.push('b'); export const fromB = 'B+' + fromA;",
+      'g8/b.mjs':
+        "import { fromA } from './a.mjs'; globalThis.__g8.push('b'); export const fromB = 'B+' + fromA;",
       // An async rejection; a later importer of the failed module gets the same error.
       'g9/entry.mjs': `
         import { loadB } from './a.mjs';
@@ -97,7 +98,8 @@ const c: ParityCase = {
         export const got = [first.message, first === second, globalThis.__g9 ?? 'c-not-run'].join(' ');
       `,
       'g9/a.mjs': a,
-      'g9/b.mjs': "import { fromA } from './a.mjs'; await null; throw new Error('b failed ' + fromA);",
+      'g9/b.mjs':
+        "import { fromA } from './a.mjs'; await null; throw new Error('b failed ' + fromA);",
       'g9/c.mjs': "import './b.mjs'; globalThis.__g9 = 'c-ran';",
       // The same module imported twice at once, and by itself while it evaluates.
       'g10/entry.mjs': `
@@ -106,7 +108,8 @@ const c: ParityCase = {
         const [x, y] = await Promise.all([loadB(), loadB()]);
         export const got = [x, y, log.join(',')].join(' ');
       `,
-      'g10/a.mjs': "export const log = ['a']; export const fromA = 'A'; export async function loadB() { return (await import('./b.mjs')).fromB; }",
+      'g10/a.mjs':
+        "export const log = ['a']; export const fromA = 'A'; export async function loadB() { return (await import('./b.mjs')).fromB; }",
       'g10/b.mjs': `
         import { fromA, log } from './a.mjs';
         log.push('b-start');

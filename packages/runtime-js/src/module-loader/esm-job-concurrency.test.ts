@@ -1,7 +1,7 @@
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
-import { createModuleLoader } from './loader.ts';
 import type { TransformSourceHook } from './esm-job-types.ts';
+import { createModuleLoader } from './loader.ts';
 
 const ticks = async (count: number): Promise<void> => {
   for (let i = 0; i < count; i++) await new Promise((resolve) => setTimeout(resolve, 1));
@@ -21,8 +21,22 @@ function loaderWith(files: Record<string, string>, transformSource?: TransformSo
   return createModuleLoader(vfs, { cwd: '/work', transformSource });
 }
 
-function pendingAfter<T>(promise: Promise<T>, ms: number): Promise<T | 'pending'> {
-  return Promise.race([promise, new Promise<'pending'>((r) => setTimeout(() => r('pending'), ms))]);
+/** Resolves once `file` has been transformed: its graph is prepared from here on, no I/O left. */
+function onTransformed(file: string): {
+  seen: Promise<void>;
+  transformSource: TransformSourceHook;
+} {
+  let mark = (): void => {};
+  const seen = new Promise<void>((resolve) => {
+    mark = resolve;
+  });
+  return {
+    seen,
+    transformSource: async ({ source, id }) => {
+      if (id === file) mark();
+      return source;
+    },
+  };
 }
 
 describe('ESM job concurrency', () => {
@@ -130,18 +144,33 @@ describe('ESM job concurrency', () => {
       `,
       '/work/b.mjs': "import { fromA } from './a.mjs'; export const fromB = 'B+' + fromA;",
     });
-    const entry = loader.import('./entry.mjs', '/work/main.mjs');
-    expect(await pendingAfter(entry.then((ns) => ns.got), 300)).toBe('B+A');
+    const ns = await loader.import('./entry.mjs', '/work/main.mjs');
+    expect(ns.got).toBe('B+A');
   });
 
   // Node v24.16.0 never settles this graph either: b statically needs the awaiting entry.
   it('keeps a cycle through the awaiting module itself pending, as Node', async () => {
-    const loader = loaderWith({
-      '/work/entry.mjs': "import { loadB } from './a.mjs'; export const got = await loadB();",
-      '/work/a.mjs': "export async function loadB() { return (await import('./b.mjs')).fromB; }",
-      '/work/b.mjs': "import { got } from './entry.mjs'; export const fromB = 'B';",
-    });
-    const entry = loader.import('./entry.mjs', '/work/main.mjs');
-    expect(await pendingAfter(entry, 300)).toBe('pending');
+    const b = onTransformed('/work/b.ts');
+    const loader = loaderWith(
+      {
+        '/work/entry.ts': "import { loadB } from './a.ts'; export const got = await loadB();",
+        '/work/a.ts': "export async function loadB() { return (await import('./b.ts')).fromB; }",
+        '/work/b.ts': "import { got } from './entry.ts'; export const fromB = 'B';",
+      },
+      b.transformSource,
+    );
+    let settled = 'pending';
+    loader.import('./entry.ts', '/work/main.mjs').then(
+      () => {
+        settled = 'fulfilled';
+      },
+      () => {
+        settled = 'rejected';
+      },
+    );
+    await b.seen;
+    // One host task: every promise job after b's preparation has run (the FS is synchronous).
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(settled).toBe('pending');
   });
 });
