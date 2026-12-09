@@ -16,13 +16,7 @@ import { type CallHandle, sharedPool } from './pool.ts';
  * own. Operations take effect one at a time, in call order.
  */
 import { REFUSED } from './protocol.ts';
-import {
-  type RunCodeOptions,
-  type RunCodeResult,
-  hostFunctionTable,
-  limit,
-  runLimits,
-} from './run-code.ts';
+import { type RunCodeOptions, type RunCodeResult, limit, runLimits } from './run-code.ts';
 import {
   type Template,
   type TemplateIdentity,
@@ -575,7 +569,9 @@ class LiveSandbox implements Sandbox {
         const state = (): Uint8Array => this.#encode(fs);
         const template = this.#template;
         const { hostFunctions: option, ...rest } = limits;
-        const hostFunctions = option === undefined ? undefined : await hostFunctionTable(option);
+        // The sandbox's codec, at hand: an await here would place the run after an abort or
+        // destroy() of this turn, which then could not cancel it.
+        const hostFunctions = option === undefined ? undefined : { ...option, codec: this.#codec };
         const result = await sharedPool()
           .run(
             {

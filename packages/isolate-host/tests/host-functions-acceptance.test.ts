@@ -1,5 +1,5 @@
 /**
- * Acceptance carrier of `epics/isolate-host-guest-calls-host-functions` (goal I1–I9, scenario
+ * Acceptance carrier of ADR-0591 (goal `epics/isolate-host-guest-calls-host-functions`, I1–I9, scenario
  * steps 1–8): a consumer's own functions given to a run (`hostFunctions` of `exec` and `runCode`),
  * called by guest code through `require('rifty:host')`. Parity rows run the same program in live
  * Node v24.16.0 with the host module served by an in-process stand-in answering the same values
@@ -782,6 +782,32 @@ describe('every ending of a run settles the calls in flight (I5, scenario 5–6)
     }
   });
 
+  it('abort and destroy in the turns right after exec: the run cancelled, nothing called', async () => {
+    for (const how of ['abort', 'destroy'] as const)
+      for (let turns = 0; turns <= 4; turns++) {
+        const { functions, calls } = recorded({ f: () => 1 });
+        const sb = await createSandbox();
+        await sb.writeFile('/workspace/main.js', `require('rifty:host').f('hi');`);
+        const controller = new AbortController();
+        const run = settle(
+          sb.exec('main.js', { hostFunctions: functions, signal: controller.signal } as never),
+        );
+        for (let i = 0; i < turns; i++) await null;
+        const destroyed = how === 'abort' ? controller.abort() : sb.destroy();
+        const { error } = await run;
+        if (how === 'abort') {
+          expect(error?.name).toBe('AbortError');
+          // The next op waits for the aborted exec's run to end: one that went on has called.
+          await sb.list();
+          await sb.destroy();
+        } else {
+          expect(error?.code).toBe('ERR_ISOLATE_HOST_SANDBOX_DESTROYED');
+          await destroyed;
+        }
+        expect({ how, turns, calls: calls.length }).toEqual({ how, turns, calls: 0 });
+      }
+  });
+
   it('memory after a call: termination memory, the signal aborted, nothing repeated', async () => {
     const s = stoppable();
     const r = await runCode(
@@ -961,6 +987,26 @@ describe('giving functions weakens no guarantee (I8)', () => {
       expect(calls.length).toBe(1);
     },
   );
+
+  it('runCode with functions: the deadline runs from the call, its loop blocked right after', async () => {
+    const { functions, calls } = recorded({ f: () => 1 });
+    const timeoutMs = 2000;
+    const order: string[] = [];
+    const ended = (name: string) => (r: { termination?: string }) => {
+      order.push(`${name} ${r.termination}`);
+    };
+    const run = runCode('for (;;);', { hostFunctions: functions, timeoutMs } as never).then(
+      ended('functions'),
+    );
+    // The consumer busy past the deadline right after the call, before the codec could load.
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, timeoutMs * 1.5);
+    // Called after the busy spell: a deadline counted from the first call is past due before
+    // this one's; one counted from the codec's load is due after it.
+    const plain = runCode('for (;;);', { timeoutMs }).then(ended('plain'));
+    await Promise.all([run, plain]);
+    expect(order).toEqual(['functions timeout', 'plain timeout']);
+    expect(calls).toEqual([]);
+  });
 
   it(
     'a neighbour that exhausts its worker changes a run with functions only by delay',

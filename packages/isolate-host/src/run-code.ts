@@ -4,12 +4,7 @@
  * loads isolated-vm and needs no flag.
  */
 import { loadCodec } from './codec-loader.ts';
-import {
-  type HostFunction,
-  type HostFunctionOption,
-  type HostFunctionTable,
-  hostFunctionsOption,
-} from './host-calls.ts';
+import { type HostFunction, type HostFunctionOption, hostFunctionsOption } from './host-calls.ts';
 import { sharedPool } from './pool.ts';
 
 /** Options for one `runCode` call; omitted fields take the documented defaults. */
@@ -99,15 +94,17 @@ export function runCode(code: string, options: RunCodeOptions = {}): Promise<Run
   try {
     const { hostFunctions: option, ...limits } = runLimits(options);
     if (option === undefined) return sharedPool().run({ code, ...limits });
-    return hostFunctionTable(option).then((hostFunctions) =>
-      sharedPool().run({ code, ...limits, hostFunctions }),
+    // The deadline runs from the call: loading the codec is part of it.
+    const from = performance.now();
+    return loadCodec().then((codec) =>
+      sharedPool().run({
+        code,
+        ...limits,
+        timeoutMs: Math.max(1, limits.timeoutMs - (performance.now() - from)),
+        hostFunctions: { ...option, codec },
+      }),
     );
   } catch (error) {
     return Promise.reject(error);
   }
-}
-
-/** The option with the value codec of `dist/codec.js` (ADR-0591 §5). */
-export async function hostFunctionTable(option: HostFunctionOption): Promise<HostFunctionTable> {
-  return { ...option, codec: await loadCodec() };
 }
