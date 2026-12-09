@@ -62,6 +62,17 @@ describe('catalog tree links and modes (ADR-0596)', () => {
     assertCarried(raw, '/copy');
   });
 
+  it("carries the root's own mode (capture, apply, managed copy)", () => {
+    const { raw, authority, claims } = owner();
+    raw.chmodSync('/src', 0o700);
+    const image = captureTree(authority, '/src');
+    expect(image?.modes?.['']).toBe(0o700);
+    applyTree(authority, claims, '/dst', image ?? null);
+    expect(raw.lstatSync('/dst').mode).toBe(0o700);
+    copyManagedTree(authority, claims, '/src', '/copy', { copyClaims: false });
+    expect(raw.lstatSync('/copy').mode).toBe(0o700);
+  });
+
   it('legacyTree carries links and modes under tree/', () => {
     const { raw, authority, claims } = owner();
     const image = legacyTree(authority, '/src', true);

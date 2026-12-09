@@ -11,7 +11,7 @@
  * (`ENOENT`, `EACCES`, `EDQUOT`, `EISDIR`, `ENOTDIR`, `EIO`) — ADR-0013.
  */
 
-import { NotImplementedError, VfsError, assertReadWindow } from './errors.ts';
+import { VfsError, assertReadWindow } from './errors.ts';
 import {
   type OpfsErrorContext,
   assertNotCrswapReserved,
@@ -57,6 +57,8 @@ export class OpfsVfs implements Vfs {
    * OpfsFsSync twin's table: stamps do not survive a reload.
    */
   private readonly times = new Map<string, { atime: number; mtime: number }>();
+  /** `chmod` bits, in memory per instance like {@link times} (ADR-0596); `stat` reports them. */
+  private readonly modes = new Map<string, number>();
 
   static isSupported(): boolean {
     if (typeof navigator === 'undefined') return false;
@@ -246,9 +248,9 @@ export class OpfsVfs implements Vfs {
     }
     // Removed paths must not resurrect an old utimes stamp on recreation —
     // drop the target's stamp and every descendant's (vfs-async-contract).
-    this.times.delete(np);
-    for (const key of [...this.times.keys()]) {
-      if (key.startsWith(`${np}/`)) this.times.delete(key);
+    for (const table of [this.times, this.modes]) {
+      table.delete(np);
+      for (const key of [...table.keys()]) if (key.startsWith(`${np}/`)) table.delete(key);
     }
   }
 
@@ -266,7 +268,13 @@ export class OpfsVfs implements Vfs {
     const stamped = this.times.get(np)?.mtime;
     if (name === '') {
       // root dir; OPFS does not track mtime.
-      return { isFile: false, isDirectory: true, size: 0, mtime: stamped ?? 0 };
+      return {
+        isFile: false,
+        isDirectory: true,
+        size: 0,
+        mtime: stamped ?? 0,
+        mode: this.modes.get(np) ?? 0o755,
+      };
     }
     let fileHandle: FileSystemFileHandle | null = null;
     let fileErr: unknown = null;
@@ -283,6 +291,7 @@ export class OpfsVfs implements Vfs {
           isDirectory: false,
           size: file.size,
           mtime: stamped ?? file.lastModified,
+          mode: this.modes.get(np) ?? 0o644,
         };
       } catch (err) {
         throw mapOpfsError(err, np, 'file');
@@ -294,13 +303,25 @@ export class OpfsVfs implements Vfs {
       typeof fileErr === 'object' &&
       (fileErr as { name?: string }).name === 'TypeMismatchError';
     if (isDirByTypeMismatch) {
-      return { isFile: false, isDirectory: true, size: 0, mtime: stamped ?? 0 };
+      return {
+        isFile: false,
+        isDirectory: true,
+        size: 0,
+        mtime: stamped ?? 0,
+        mode: this.modes.get(np) ?? 0o755,
+      };
     }
     // Try as a directory; on throw, propagate the mapped code
     // (NotFoundError → ENOENT, NotAllowedError → EACCES, etc.).
     try {
       await parent.getDirectoryHandle(name, { create: false });
-      return { isFile: false, isDirectory: true, size: 0, mtime: stamped ?? 0 };
+      return {
+        isFile: false,
+        isDirectory: true,
+        size: 0,
+        mtime: stamped ?? 0,
+        mode: this.modes.get(np) ?? 0o755,
+      };
     } catch (err) {
       throw mapOpfsError(err, np, 'dir');
     }
@@ -324,12 +345,11 @@ export class OpfsVfs implements Vfs {
     this.times.set(np, { atime: atimeMs, mtime: mtimeMs });
   }
 
-  /** Per-file layout: modes live in the paired sync surface (`OpfsFsSync.chmodSync`), ADR-0596. */
-  async chmod(path: string): Promise<void> {
-    throw new NotImplementedError(
-      'opfs.vfs.chmod',
-      `async per-file OPFS surface keeps no modes: ${path}`,
-    );
+  /** Per-file layout: bits kept in memory, lost on reload (compat fs.md), as `OpfsFsSync`'s. */
+  async chmod(path: string, mode: number): Promise<void> {
+    const np = normalizeAbsolute(path);
+    if (!(await this.exists(np))) throw new VfsError('ENOENT', np);
+    this.modes.set(np, mode & 0o7777);
   }
 
   async openReadable(

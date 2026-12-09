@@ -27,6 +27,8 @@ export interface VfsStat {
   readonly isDirectory: boolean;
   readonly size: number;
   readonly mtime: number;
+  /** Permission bits (`& 0o7777`), when the store reports them (ADR-0596). */
+  readonly mode?: number;
 }
 
 /** A directory entry; a symbolic link is neither file nor directory (`lstat` kind). */

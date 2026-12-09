@@ -29,6 +29,8 @@ export interface TsLspChildHandle {
 
 export interface TsLspOwnerRelayOptions {
   readonly projectRoot: string;
+  /** The project's guest mounts: the child reads a guest-written link through them (ADR-0596 §2). */
+  readonly guestMounts: readonly { readonly guest: string; readonly owner: string }[];
   readonly workerUrl: string;
   readonly nodeWorkerRuntimeEnv: Readonly<Record<string, string>>;
   readonly packages: Pick<OwnerPackageState, 'quiesce'>;
@@ -74,6 +76,9 @@ function spawnSpec(options: TsLspOwnerRelayOptions): SpawnWorkerSpec {
       ...options.nodeWorkerRuntimeEnv,
       RIFTY_REMOTE_FS: '1',
       RIFTY_RFV_ROOT: options.projectRoot,
+      RIFTY_GUEST_MOUNTS: JSON.stringify(
+        options.guestMounts.map(({ guest, owner }) => ({ guest, owner })),
+      ),
     },
     cwd: options.projectRoot,
     serve: true,

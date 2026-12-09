@@ -134,7 +134,10 @@ function cpEntry(
     copyLink(srcAbs, dstAbs, dstDisplay, opts);
     return;
   }
-  if (syncMirror().existsSync(dstAbs) && opts.force === false) {
+  // Node's JS walk takes the dest by `lstat` and unlinks a link there (dangling too) before it
+  // copies; its C++ walk writes through one (parity: fs/cp-symlinks).
+  const destLink = !walk.native && lstatOrNull(dstAbs)?.isSymbolicLink === true;
+  if ((destLink || syncMirror().existsSync(dstAbs)) && opts.force === false) {
     if (opts.errorOnExist) {
       throw Object.assign(
         // Node's message: no `[CODE]:` prefix, the resolved path inside the parens AND a
@@ -146,6 +149,7 @@ function cpEntry(
     }
     return; // force:false → skip an existing file
   }
+  if (destLink) withSyscall('unlink', dstDisplay, () => syncMirror().rmSync(dstAbs, {}));
   const copy = () => syncMirror().copyFileSync(srcAbs, dstAbs);
   withSyscall({ default: 'copyfile', ENOTDIR: 'lstat' }, dstDisplay, () =>
     replacingFiles(srcAbs, dstAbs, !(top || walk.replaces), copy),
@@ -156,17 +160,20 @@ function cpEntry(
   }
 }
 
+function lstatOrNull(abs: string): Kind | null {
+  try {
+    return syncMirror().lstatSync(abs);
+  } catch {
+    return null;
+  }
+}
+
 /** Node's `onLink`: a new link to the source link's target, absolute unless `verbatimSymlinks`. */
 function copyLink(srcAbs: string, dstAbs: string, dstDisplay: string, opts: CpOptions): void {
   const written = withSyscall('readlink', srcAbs, () => syncMirror().readlinkSync(srcAbs));
   const target =
     opts.verbatimSymlinks || written.startsWith('/') ? written : joinPath(parent(srcAbs), written);
-  let replaced = false;
-  try {
-    replaced = syncMirror().lstatSync(dstAbs).isSymbolicLink === true;
-  } catch {
-    // no dest: a new link
-  }
+  const replaced = lstatOrNull(dstAbs)?.isSymbolicLink === true;
   // Over an existing link Node replaces it; over anything else its `symlink` meets EEXIST.
   if (replaced) withSyscall('unlink', dstDisplay, () => syncMirror().rmSync(dstAbs, {}));
   withSyscall('symlink', target, () => syncMirror().symlinkSync(target, dstAbs), dstDisplay);

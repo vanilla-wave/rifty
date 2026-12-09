@@ -64,6 +64,18 @@ describe('workspace archive links and modes (ADR-0596)', () => {
     expect(target.lstatSync('/p/node_modules/private').mode).toBe(0o700);
   });
 
+  it("carries the root's own mode as the '' key", () => {
+    const fs = new MemoryFsSync();
+    write(fs, '/w/a.ts', 'a');
+    fs.chmodSync('/w', 0o700);
+    const archive = buildWorkspaceArchive(fs, '/w');
+    expect(archive.modes).toEqual({ '': 0o700 });
+    const target = new MemoryFsSync();
+    importWorkspaceArchive(target, JSON.stringify(archive));
+    expect(target.lstatSync('/w').mode).toBe(0o700);
+    expect(target.lstatSync('/w/a.ts').mode).toBe(0o644);
+  });
+
   it('writes v1 when nothing needs v2: a v1 reader reads it exactly', () => {
     const fs = new MemoryFsSync();
     write(fs, '/w/src/a.ts', 'a');

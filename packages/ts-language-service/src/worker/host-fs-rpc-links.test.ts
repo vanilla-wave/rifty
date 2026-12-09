@@ -10,7 +10,7 @@ import { createMemoryFs } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { createTsLanguageService } from '../service.ts';
 import { writeRealWorkspaceTypeScript } from '../test-workspace-typescript.ts';
-import { createRpcFsSync } from './host-fs-rpc.ts';
+import { createRpcFsSync, guestMountsFromEnv } from './host-fs-rpc.ts';
 
 const enc = new TextEncoder();
 const PNPM = '/proj/node_modules/.pnpm';
@@ -57,5 +57,33 @@ describe('createRpcFsSync over a store with links', () => {
     );
     const svc = await createTsLanguageService({ fsSync: fs, projectRoot: '/proj' });
     expect(svc.getSemanticDiagnostics('/proj/b.ts').map((d) => d.code)).toEqual([2322]);
+  });
+
+  it('reads a guest-written absolute target through the guest mounts it was written under', () => {
+    const { fsSync: store } = createMemoryFs();
+    store.mkdirSync('/c/tree', { recursive: true });
+    store.mkdirSync('/c/guest/home/lib', { recursive: true });
+    store.writeFileSync('/c/guest/home/lib/a.d.ts', enc.encode('RIGHT'));
+    store.mkdirSync('/home/rifty/lib', { recursive: true });
+    store.writeFileSync('/home/rifty/lib/a.d.ts', enc.encode('WRONG'));
+    store.symlinkSync('/home/rifty/lib', '/c/tree/lib');
+    const dispatcher = new SyncRpcDispatcher();
+    installRuntimeJsFsHandlers(dispatcher, () => store);
+    const mounts = guestMountsFromEnv({
+      RIFTY_GUEST_MOUNTS: JSON.stringify([
+        { guest: '/home/project', owner: '/c/tree' },
+        { guest: '/home/rifty', owner: '/c/guest/home' },
+      ]),
+    });
+    const fs = createRpcFsSync(
+      (method, payload) => dispatcher.dispatch({ method, payload }),
+      (method, payload) => dispatcher.dispatch({ binary: true, method, payload }),
+      mounts,
+    );
+    expect(new TextDecoder().decode(fs.readFileBytesSync('/c/tree/lib/a.d.ts'))).toBe('RIGHT');
+    expect(guestMountsFromEnv({})).toBeUndefined();
+    expect(() => guestMountsFromEnv({ RIFTY_GUEST_MOUNTS: '[{"guest":"x"}]' })).toThrow(
+      'RIFTY_GUEST_MOUNTS',
+    );
   });
 });

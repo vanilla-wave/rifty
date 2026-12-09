@@ -7,7 +7,7 @@ import {
 import { makeGit, vfsToGitFs } from '@riftydev/git';
 import { getKernelDispatcher } from '@riftydev/kernel';
 import { syncMirror } from '@riftydev/vfs';
-import { setSyncMirror, syncStore } from '@riftydev/vfs/internal';
+import { LinkResolvingFsSync, setSyncMirror, syncStore } from '@riftydev/vfs/internal';
 import {
   createStarterBaselineFinalizer,
   ensureStarterInitialCommit,
@@ -38,6 +38,7 @@ import { DEFAULT_PUBLIC_PROJECT_ROOT, createGuestLayout } from './guest-layout.t
 import { installNodeWorkerRuntimeConfig } from './node-worker-runtime-config.ts';
 import { createOwnerExecSyncRunner } from './owner-child-node-executor.ts';
 import { resolveOwnerGitCommitIdentity } from './owner-git-commit-identity.ts';
+import { ownerLinkRealm } from './owner-link-realm.ts';
 import { createOwnerPackageState } from './owner-package-state.ts';
 import { followingOwnerAuthority } from './owner-vfs-authority-view.ts';
 import {
@@ -293,7 +294,15 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     { initialRoots: ['/', '/.rifty'] },
   );
   const { authority, appliedMutations, installStampClaims } = ownerComposition;
-  setSyncMirror(authority, { async: new SyncMirrorVfs() });
+  let activeProjectRoot: string | null = null;
+  const publicRoot = config.publicProjectRoot ?? DEFAULT_PUBLIC_PROJECT_ROOT;
+  // A link the guest wrote is followed in the active project's guest namespace (ADR-0596 §2).
+  const ownerLinks = new LinkResolvingFsSync(authority, {
+    realm: ownerLinkRealm(() =>
+      activeProjectRoot === null ? null : createGuestLayout(publicRoot, activeProjectRoot),
+    ),
+  });
+  setSyncMirror(ownerLinks, { async: new SyncMirrorVfs() });
 
   const nodeWorkerRuntimeEnv = installNodeWorkerRuntimeConfig({
     kernelWorkerUrl: config.deployment.workers.kernel,
@@ -313,7 +322,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
   let projectOpenOperation: string | undefined;
   const packageState = createOwnerPackageState({
     vfs: ownerVfs,
-    fsSync: followingOwnerAuthority(authority),
+    fsSync: followingOwnerAuthority(authority, ownerLinks),
     installStampClaims,
     flush: () =>
       authority.flush({
@@ -407,12 +416,10 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     );
   }
 
-  let activeProjectRoot: string | null = null;
   let activeProjectVfs: ReturnType<typeof createWorkbenchProjectVfs> | null = null;
   let rejectOwnerLifetime = (error: Error): void => {
     throw error;
   };
-  const publicRoot = config.publicProjectRoot ?? DEFAULT_PUBLIC_PROJECT_ROOT;
   const requireActiveProjectRoot = (): string => {
     if (activeProjectRoot === null) {
       throw new Error('Workbench owner execSync requires an active project');
@@ -546,6 +553,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
           });
           playgroundTools = await createOwnerPlaygroundSessionTools({
             projectRoot,
+            publicRoot,
             owner: ownerComposition,
             packages: packageState,
             projectVfs,

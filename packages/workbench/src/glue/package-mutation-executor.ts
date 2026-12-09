@@ -344,8 +344,12 @@ function mutationScanPaths(intent: VfsMutationIntent): readonly string[] {
  * directory on the way leaves `path` as written: nothing there to scan.
  */
 function physicalPath(fs: FsSync, path: string): string {
+  const normalized = normalizePath(path);
+  if (normalized === '/') return normalized;
   try {
-    return linkView(fs).canonical(normalizePath(path), false);
+    // `fs`'s own walk (a guest's link read where it was written, ADR-0596 §2): its parent's real path.
+    const parent = linkView(fs).realpathSync(dirname(normalized));
+    return parent === '/' ? `/${basename(normalized)}` : `${parent}/${basename(normalized)}`;
   } catch (error) {
     if (error instanceof VfsError && ['ENOENT', 'ENOTDIR', 'ELOOP'].includes(error.code))
       return normalizePath(path);

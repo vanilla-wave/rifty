@@ -30,12 +30,31 @@ owner tree at another path.
    resolved to); a link-free path costs no extra store call, a `..` one `lstat`
    per `..`. `setSyncMirror` installs the view over each realm's store, so an
    absolute target resolves in that realm's namespace.
+   **A target is the string the writer's realm sees through `readlink`, in that
+   realm's namespace, always.** Owner code creating a link with an absolute
+   target passes a guest path. Owner code following a link under a guest mount
+   (owner realm's sync mirror, package state, owner `npm`/scripts, owner git,
+   the TS service child) reads the target in the guest namespace and maps it
+   back through the mounts (`mountedLinkRealm`, the active project's layout);
+   a guest path no mount covers is `ENOENT` as for the guest, a mount's virtual
+   ancestor and a `..` that would climb a mapped name refuse by name
+   (`vfs.links.realm-target-unbacked`, `vfs.links.realm-target-dotdot`).
+   Serializers (snapshot, archives, catalog, dependency snapshot, replica,
+   isolate pack) store the string and never follow it.
 3. **Modes as Linux.** Process umask 0o022; new file 0o644, new dir 0o755;
    `mode` arguments (`open`, `writeFile`, `mkdir`, streams) masked by the
    umask; `chmod`/`fchmod` set bits, `lchmod` absent as on Linux; `stat.mode`
    carries the type bits. Rename, copy, persistence and reload keep the bits.
    **Carried, not enforced:** no `EACCES` from the bits, `X_OK` answers from the
    owner bits — enforcement is `docs/backlog/vfs/mode-enforcement.md`.
+3a. **WASI** (`path_*`) follows links as Node's `node:wasi` (uvwasi), the
+   oracle (live rows: `path-uvwasi.test.ts`): a path collapsed lexically, the
+   preopen boundary lexical plus the final links the call follows itself
+   (`SYMLINK_FOLLOW`, ≤ 31), everything else walked unchecked as the kernel
+   walks it. Not a sandbox (Node's own words): the realm's namespace bounds the
+   guest, the same one its `node:fs` sees. `..` after a link and `path_open`
+   without `SYMLINK_FOLLOW` answer differently from `node:fs` on the same tree,
+   as on Node. `runWasi` shares the syscalls: one behaviour.
 4. **Loader.** A module is its real path (no `--preserve-symlinks`): id, cache
    key, `__filename`, `import.meta.url` and its dependency lookup base, CJS and
    ESM alike. One read returns the bytes and the real path.
@@ -67,7 +86,7 @@ owner tree at another path.
 ## Consequences
 
 - Corrects ADR-0050 (D1–D3) and ADR-0567 §1 (format v2); notes there.
-- The async `Vfs` gains `chmod`; its per-file OPFS form refuses it
-  (`opfs.vfs.chmod`, the sync surface keeps modes there).
+- The async `Vfs` gains `chmod` (`VfsStat.mode` reports it); the per-file OPFS
+  form keeps the bits in memory, as its sync surface does.
 - Each consumer's carry-or-refuse is listed in the body of the PR that added
   this ADR; each refusal left has a backlog item naming it.

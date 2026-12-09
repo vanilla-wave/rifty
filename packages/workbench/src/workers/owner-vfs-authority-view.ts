@@ -1,13 +1,16 @@
-import { linkView } from '@riftydev/vfs/internal';
+import type { LinkResolvingFsSync } from '@riftydev/vfs/internal';
 import type { OwnerVfsAuthority } from './owner-vfs-authority.ts';
 
 /**
- * `authority` whose FsSync members follow links in the owner namespace (ADR-0596), for owner code
- * reading project paths (package state). Its own members are the authority's. A guest-facing store
- * (the terminal namespace, sync RPC) takes the authority itself: links unresolved.
+ * `authority` whose FsSync members follow links through `view` (a link view over it that reads a
+ * guest's link in the guest namespace, ADR-0596 §2), for owner code reading project paths
+ * (package state). Its own members are the authority's. A guest-facing store (the terminal
+ * namespace, sync RPC) takes the authority itself: links unresolved.
  */
-export function followingOwnerAuthority(authority: OwnerVfsAuthority): OwnerVfsAuthority {
-  const view = linkView(authority);
+export function followingOwnerAuthority(
+  authority: OwnerVfsAuthority,
+  view: LinkResolvingFsSync,
+): OwnerVfsAuthority {
   return Object.freeze({
     get ownerEpoch() {
       return authority.ownerEpoch;

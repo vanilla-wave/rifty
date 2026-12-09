@@ -25,7 +25,7 @@
 
 import { type SyncBinaryCall, type SyncCall, SyncRpcFsSync } from '@riftydev/runtime-js';
 import type { FsSync } from '@riftydev/vfs';
-import { linkView } from '@riftydev/vfs/internal';
+import { type LinkMount, linkView, mountedLinkRealm } from '@riftydev/vfs/internal';
 
 export type { SyncBinaryCall, SyncCall } from '@riftydev/runtime-js';
 
@@ -36,8 +36,38 @@ export type { SyncBinaryCall, SyncCall } from '@riftydev/runtime-js';
  * on a genuine miss; `readdirSync`/`existsSync` map 1:1. Delegates to the
  * parity-tested {@link SyncRpcFsSync} so there is ONE implementation of the
  * `fs.*` contract, not two. The owner's store hands links back unresolved; this
- * view follows them in the project's namespace (ADR-0596).
+ * view follows them — a link under `guestMounts` in the guest namespace it was written in,
+ * mapped back (ADR-0596 §2).
  */
-export function createRpcFsSync(call: SyncCall, callBinary: SyncBinaryCall): FsSync {
-  return linkView(new SyncRpcFsSync(call, callBinary));
+export function createRpcFsSync(
+  call: SyncCall,
+  callBinary: SyncBinaryCall,
+  guestMounts?: readonly LinkMount[],
+): FsSync {
+  return linkView(
+    new SyncRpcFsSync(call, callBinary),
+    guestMounts === undefined ? {} : { realm: mountedLinkRealm(guestMounts) },
+  );
+}
+
+/** `RIFTY_GUEST_MOUNTS` (JSON `[{ guest, owner }]`, set by the Workbench owner), if set. */
+export function guestMountsFromEnv(
+  env: Readonly<Record<string, string | undefined>> | undefined,
+): readonly LinkMount[] | undefined {
+  const raw = env?.RIFTY_GUEST_MOUNTS;
+  if (raw === undefined) return undefined;
+  const value: unknown = JSON.parse(raw);
+  const absolute = (v: unknown): v is string => typeof v === 'string' && v.startsWith('/');
+  if (
+    !Array.isArray(value) ||
+    !value.every(
+      (m: unknown) =>
+        typeof m === 'object' &&
+        m !== null &&
+        absolute((m as LinkMount).guest) &&
+        absolute((m as LinkMount).owner),
+    )
+  )
+    throw new TypeError('RIFTY_GUEST_MOUNTS must be a JSON array of { guest, owner } paths');
+  return value as LinkMount[];
 }

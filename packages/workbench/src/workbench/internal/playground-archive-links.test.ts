@@ -43,6 +43,21 @@ describe('playground archive links and modes (ADR-0596)', () => {
     expect(parsed.modes).toEqual({ 'bin/run': 0o755, secret: 0o700 });
   });
 
+  it('keeps the mode of a path named __proto__ (export and import)', () => {
+    const fs = new MemoryFsSync();
+    fs.mkdirSync(`${ROOT}/__proto__`, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(`${ROOT}/__proto__/f`, enc.encode('f'), 0o755);
+    const json = exportPlaygroundArchiveV1(fs, ROOT);
+    expect((JSON.parse(json) as { modes: unknown }).modes).toEqual(
+      JSON.parse('{"__proto__":448,"__proto__/f":493}'),
+    );
+    const prepared = preparePlaygroundArchiveV1Import(new MemoryFsSync(), ROOT, json);
+    expect(Object.entries(prepared.extras.modes)).toEqual([
+      ['__proto__', 0o700],
+      ['__proto__/f', 0o755],
+    ]);
+  });
+
   it('imports v2 links and modes for the owner to apply', () => {
     const json = exportPlaygroundArchiveV1(project(), ROOT);
     const prepared = preparePlaygroundArchiveV1Import(new MemoryFsSync(), ROOT, json);

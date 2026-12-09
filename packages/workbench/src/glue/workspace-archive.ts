@@ -207,6 +207,7 @@ export function buildWorkspaceArchive(
     }
   };
 
+  keepMode(normalizedRoot, DEFAULT_DIR_MODE);
   walk(normalizedRoot);
   const v2 = links.length > 0 || Object.keys(modes).length > 0;
   return {
@@ -245,6 +246,8 @@ export interface DecodedWorkspaceArchive {
   }[];
   readonly directories: readonly { readonly target: string; readonly mode?: number }[];
   readonly links: readonly { readonly target: string; readonly link: string }[];
+  /** The root directory's mode, when the archive states one (v2, not the default). */
+  readonly rootMode?: number;
 }
 
 /** One path/namespace/decode boundary for replacement and entry-overlay imports. */
@@ -288,8 +291,10 @@ export function decodeWorkspaceArchive(
     ...modeOf(file.path, DEFAULT_FILE_MODE),
   }));
   const directoryPaths = new Set(archive.directories ?? []);
+  const filePaths = new Set(archive.files.map((file) => file.path));
+  // `''` is the root's own mode: applied to the root, never created as an entry.
   for (const path of Object.keys(modes)) {
-    if (!archive.files.some((file) => file.path === path)) directoryPaths.add(path);
+    if (path !== '' && !filePaths.has(path)) directoryPaths.add(path);
   }
   const directories = [...directoryPaths].map((path) => ({
     path,
@@ -330,7 +335,8 @@ export function decodeWorkspaceArchive(
     }
   }
 
-  return { root, files: decoded, directories, links };
+  const rootMode = Object.hasOwn(modes, '') ? { rootMode: modes[''] as number } : {};
+  return { root, files: decoded, directories, links, ...rootMode };
 }
 
 export function prepareWorkspaceArchiveImport(
@@ -338,7 +344,13 @@ export function prepareWorkspaceArchiveImport(
   archive: unknown,
   options: ImportWorkspaceArchiveOptions = {},
 ): PreparedWorkspaceArchiveImport {
-  const { root, files: decoded, directories, links } = decodeWorkspaceArchive(archive, options);
+  const {
+    root,
+    files: decoded,
+    directories,
+    links,
+    rootMode,
+  } = decodeWorkspaceArchive(archive, options);
   return {
     root,
     apply() {
@@ -384,6 +396,7 @@ export function prepareWorkspaceArchiveImport(
         if (entry.mode !== undefined && fs.lstatSync(entry.target).mode !== entry.mode)
           fs.chmodSync(entry.target, entry.mode);
       }
+      if (rootMode !== undefined) fs.chmodSync(root, rootMode);
     },
   };
 }

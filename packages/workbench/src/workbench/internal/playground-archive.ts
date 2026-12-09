@@ -1,16 +1,7 @@
 import type { FsSync } from '@riftydev/vfs';
 import { isAbsolute, normalizePath } from '@riftydev/vfs';
 import { isInstallStampPath } from '../../glue/install-stamp.ts';
-import type { PlaygroundScratchRecoveryArchiveV1 } from '../playground.ts';
-
-/** v2 (ADR-0596): v1 plus `links` and `modes`, written only when the tree has either. */
-type PlaygroundScratchRecoveryArchive =
-  | PlaygroundScratchRecoveryArchiveV1
-  | (Omit<PlaygroundScratchRecoveryArchiveV1, 'version'> & {
-      readonly version: 2;
-      readonly links: readonly { readonly path: string; readonly target: string }[];
-      readonly modes: Readonly<Record<string, number>>;
-    });
+import type { PlaygroundScratchRecoveryArchive } from '../playground.ts';
 
 const MEBIBYTE = 1024 * 1024;
 const DERIVED_DIRECTORY_SEGMENTS = new Set(['node_modules', 'dist']);
@@ -381,7 +372,8 @@ function parsedExtras(
   }
   const linkPaths = new Set(links.map((link) => link.path));
   if (!plainRecord(rawModes)) throw new TypeError('Playground archive modes must be an object');
-  const modes: Record<string, number> = {};
+  // No prototype: a `__proto__` path is a key like any other.
+  const modes: Record<string, number> = Object.create(null);
   for (const path of Object.keys(rawModes)) {
     const mode = dataValue(rawModes, path);
     // A mode names an archived file or a directory above an entry; a link has none.
@@ -456,7 +448,8 @@ function readBoundedArchiveTree(
   const files: BoundedPlaygroundArchiveTreeFile[] = [];
   const directories: string[] = [];
   const links: PlaygroundArchiveLink[] = [];
-  const modes: Record<string, number> = {};
+  // No prototype: a `__proto__` path is a key like any other.
+  const modes: Record<string, number> = Object.create(null);
   const recovery = policy === 'scratch-recovery';
   const stack: DirectoryFrame[] = [directoryFrame(fs, root)];
   let traversalEntries = 0;
@@ -548,8 +541,8 @@ function readBoundedArchiveTree(
     for (const { path } of [...files, ...links])
       for (let at = path.indexOf('/'); at !== -1; at = path.indexOf('/', at + 1))
         named.add(path.slice(0, at));
-    for (const path of Object.keys(modes))
-      if (!named.has(path) && !files.some((file) => file.path === path)) delete modes[path];
+    for (const { path } of files) named.add(path);
+    for (const path of Object.keys(modes)) if (!named.has(path)) delete modes[path];
   }
   return {
     files: Object.freeze(files),

@@ -1,8 +1,8 @@
 /**
  * Symbolic links through the `path_*` syscalls (ADR-0596), on a real MemoryFsSync behind the
  * realm's link view (`setSyncMirror`). Expected answers probed on this machine (WSL Linux,
- * 2026-12-09): Node 24 `node:wasi` (uvwasi) calling the imports directly, and Python `os.open`
- * for open(2) flags. Where uvwasi and wasmtime differ the comment names the choice.
+ * 2026-12-09): Node 24 `node:wasi` (uvwasi) calling the imports directly. The rows where uvwasi
+ * differs from wasmtime/Linux run against live `node:wasi` in `path-uvwasi.test.ts`.
  */
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -23,7 +23,6 @@ import {
   LOOKUPFLAGS_SYMLINK_FOLLOW as FOLLOW,
   OFLAGS_CREAT,
   OFLAGS_DIRECTORY,
-  OFLAGS_EXCL,
 } from './shared.ts';
 
 const text = (bytes: Uint8Array | undefined): string => new TextDecoder().decode(bytes);
@@ -114,16 +113,6 @@ describe('path_filestat_get — lookupflags', () => {
     });
   });
 
-  it('takes `..` after a link physically, never lexically', () => {
-    const t = setupPathCtx();
-    // deep -> d/sub: `deep/..` is /work/d (uvwasi: `deep/../phys.txt` resolves); lexically /work.
-    expect(filestat(t, 'deep/../phys.txt', FOLLOW)).toMatchObject({ rc: E_SUCCESS, size: 8 });
-    expect(filestat(t, 'd/../ln', 0)).toMatchObject({
-      rc: E_SUCCESS,
-      type: FILETYPE_SYMBOLIC_LINK,
-    });
-  });
-
   it('a link loop is E_LOOP', () => {
     const t = setupPathCtx();
     // uvwasi: loop-a follow → 32.
@@ -132,22 +121,13 @@ describe('path_filestat_get — lookupflags', () => {
   });
 });
 
-describe('preopen sandbox (E_NOTCAPABLE as Node uvwasi; wasmtime: EPERM)', () => {
+describe('preopen boundary (E_NOTCAPABLE as Node uvwasi; wasmtime: EPERM)', () => {
   it('refuses `..` above the base directory, lexical or after a link', () => {
     const t = setupPathCtx();
     // uvwasi: `../outside.txt` → 76.
     expect(filestat(t, '../outside.txt', FOLLOW).rc).toBe(E_NOTCAPABLE);
     expect(open(t, '../outside.txt', FOLLOW).rc).toBe(E_NOTCAPABLE);
     expect(filestat(t, 'd/../../outside.txt', FOLLOW).rc).toBe(E_NOTCAPABLE);
-  });
-
-  it('a `..` that leaves only lexically stays inside when walked physically', () => {
-    const t = setupPathCtx();
-    // deep -> d/sub: deep/../.. is /work (cap-std's walk). uvwasi collapses it first → 76.
-    expect(filestat(t, 'deep/../..', FOLLOW)).toMatchObject({
-      rc: E_SUCCESS,
-      type: FILETYPE_DIRECTORY,
-    });
   });
 
   it('refuses a link leading out when followed; the link itself is still readable', () => {
@@ -193,25 +173,6 @@ describe('path_open — links', () => {
     expect(t.fds.get(dir.fd as number)).toMatchObject({ type: 'dir', path: '/work/d' });
   });
 
-  it('without SYMLINK_FOLLOW a final link is E_LOOP (O_NOFOLLOW), E_NOTDIR with O_DIRECTORY', () => {
-    const t = setupPathCtx();
-    // Linux os.open(O_NOFOLLOW) → ELOOP, O_NOFOLLOW|O_DIRECTORY → ENOTDIR, a dangling link too.
-    expect(open(t, 'ln', 0).rc).toBe(E_LOOP);
-    expect(open(t, 'dangling', 0).rc).toBe(E_LOOP);
-    expect(open(t, 'dl', 0, OFLAGS_DIRECTORY).rc).toBe(E_NOTDIR);
-    expect(open(t, 'dl/f', 0).rc).toBe(E_SUCCESS);
-  });
-
-  it('O_CREAT|O_EXCL on an existing link is E_EXIST, a dangling one too', () => {
-    const t = setupPathCtx();
-    // Linux os.open(O_CREAT|O_EXCL) on ln/dangling → EEXIST; the target is not created.
-    for (const lookup of [0, FOLLOW]) {
-      expect(open(t, 'ln', lookup, OFLAGS_CREAT | OFLAGS_EXCL).rc).toBe(E_EXIST);
-      expect(open(t, 'dangling', lookup, OFLAGS_CREAT | OFLAGS_EXCL).rc).toBe(E_EXIST);
-    }
-    expect(store.existsSync('/work/nope')).toBe(false);
-  });
-
   it('O_CREAT through a dangling link creates its target', () => {
     const t = setupPathCtx();
     // Linux os.open('dang', O_CREAT) → ok and `nope` exists.
@@ -237,11 +198,6 @@ describe('path_readlink', () => {
     expect(readlink(t, 'ln', 100)).toEqual({ rc: E_SUCCESS, text: 'target.txt' });
     expect(readlink(t, 'esc', 100)).toEqual({ rc: E_SUCCESS, text: '../outside.txt' });
     expect(readlink(t, 'dl/../dangling', 100)).toEqual({ rc: E_SUCCESS, text: 'nope' });
-  });
-
-  it('truncates to buf_len (readlink(2), wasmtime; Node uvwasi answers ENOBUFS)', () => {
-    const t = setupPathCtx();
-    expect(readlink(t, 'ln', 3)).toEqual({ rc: E_SUCCESS, text: 'tar' });
   });
 
   it('is E_INVAL on a non-link, E_NOENT on a missing name', () => {

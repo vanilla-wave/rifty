@@ -30,6 +30,22 @@ Visible with an abort (declared here): `readFile('')` and `readFile('f/')` abort
 call give `ABORT_ERR`; Node gives `ENOENT` and `ENOTDIR` (its open failed first). All 360 differing rows
 of the review's 1944-row abort matrix are on these three targets.
 
+Links (ADR-0596; review of PR #733, Node v24.16.0 vs rifty head `3298bd066`): a trailing `/`
+follows a final link and demands a directory (path_resolution(7)); rifty strips it in
+`resolvePath`, so the link itself is acted on. `fl -> file`, `dl -> dir`, `dang -> nowhere`:
+
+| call | Node | rifty |
+|---|---|---|
+| `stat`/`lstat`/`access`/`readFile`/`open`/`chmod` `fl/` (and `file/`) | ENOTDIR | as `fl` |
+| `readlink('fl/')`, `readlink('dl/')`, `readlink('dang/')` | ENOTDIR, EINVAL, ENOENT | the target |
+| `unlink`/`rename` `fl/`, `dl/`, `dang/` | ENOTDIR, link stays | ok, the link removed/moved |
+| `rm('dl/')` | ERR_FS_EISDIR | ok, the link removed |
+| `rm('dl/', {recursive})` | ENOTDIR after emptying `dir` | ok, the link removed, `dir` kept |
+| `writeFile` `fl/`, `dang/`, `none/` | EISDIR | ok (writes `file`, creates `nowhere`, `none`) |
+| `symlink('file', 'none/')` | ENOENT | ok |
+
+Case (all six names × 18 calls): `docs/backlog/runtime-js/reference/trailing-slash-links.case.ts`.
+
 Owner: runtime-js fs. Trigger: a program relying on one of these errors. Compat: none yet.
 
 Dedup (2026-11-30): «trailing slash», «empty path» in titles, `code:` and traps: no item.

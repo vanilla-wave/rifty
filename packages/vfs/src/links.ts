@@ -9,7 +9,7 @@
  * {@link setSyncMirror} installs it over the FsSync a realm sees, so an absolute target is read in
  * that realm's namespace (a guest path in a guest, wherever the store lives).
  */
-import { VfsError } from './errors.ts';
+import { NotImplementedError, VfsError } from './errors.ts';
 import type { FsSync } from './fs-sync.ts';
 import { dirnameNormalized, normalizeAbsolute } from './path.ts';
 import { type FsStat, LINK_HOPS } from './stat-metadata.ts';
@@ -37,23 +37,123 @@ function dotDotAfterName(path: string): boolean {
 
 const join = (dir: string, name: string): string => (dir === '/' ? `/${name}` : `${dir}/${name}`);
 
-/** `path` with the link `link` (a prefix of it, or itself) replaced by the link's target. */
-function through(store: FsSync, path: string, link: string): string {
-  const rest = normalizeAbsolute(path).slice(link.length);
-  const target = store.readlinkSync(link);
-  const base = target.startsWith('/') ? target : join(dirnameNormalized(link), target);
-  return rest === '' ? base : `${base}${rest}`;
+/**
+ * The namespace a link's target was written in, when it is not the store's own: a Workbench
+ * owner reads links a guest wrote (ADR-0596 §2). `path` is the store directory in that namespace.
+ */
+export interface LinkRealm {
+  readonly path: string;
+  /** A path of that namespace → the store's; throws (by name) for one no store entry backs. */
+  toStore(path: string): string;
+}
+
+export interface LinkViewOptions {
+  /** The namespace of the links under a store directory, or `null`: the store's own. */
+  readonly realm?: (directory: string) => LinkRealm | null;
+}
+
+/** One mount of a realm's namespace over a store directory (a Workbench guest mount, ADR-0531). */
+export interface LinkMount {
+  /** Absolute, normalized: the realm path. */
+  readonly guest: string;
+  /** Absolute, normalized: the store directory under it. */
+  readonly owner: string;
+}
+
+const within = (ancestor: string, path: string): boolean =>
+  ancestor === '/' || path === ancestor || path.startsWith(`${ancestor}/`);
+
+const longest = (mounts: readonly LinkMount[], path: string, side: 'guest' | 'owner') => {
+  let best: LinkMount | null = null;
+  for (const mount of mounts)
+    if (within(mount[side], path) && (best === null || mount[side].length > best[side].length))
+      best = mount;
+  return best;
+};
+
+const rebase = (path: string, from: string, to: string): string => {
+  const rest = from === '/' ? path : path.slice(from.length);
+  return to === '/' ? rest || '/' : `${to}${rest === '/' ? '' : rest}`;
+};
+
+/**
+ * Links under `mounts`' store directories were written in the realm the mounts make: a target is
+ * read there and mapped back. A realm path no mount covers is `ENOENT` (the realm has nothing
+ * there), unless it is an ancestor of a mount — a realm directory with no store entry: refused.
+ */
+export function mountedLinkRealm(
+  mounts: readonly LinkMount[],
+): NonNullable<LinkViewOptions['realm']> {
+  const toStore = (path: string): string => {
+    const mount = longest(mounts, path, 'guest');
+    if (mount !== null) return rebase(path, mount.guest, mount.owner);
+    if (mounts.some((m) => within(path, m.guest)))
+      throw new NotImplementedError(
+        'vfs.links.realm-target-unbacked',
+        `link target ${path} is a directory above the mounts; the store has no entry for it`,
+      );
+    throw new VfsError('ENOENT', path);
+  };
+  return (directory) => {
+    const mount = longest(mounts, directory, 'owner');
+    return mount === null ? null : { path: rebase(directory, mount.owner, mount.guest), toStore };
+  };
 }
 
 type Fixtures = Readonly<Record<string, string>>;
 
+/** A target's `..` that a realm mapping could not take exactly (it would climb a mapped name). */
+const mappedDotDot = (target: string): NotImplementedError =>
+  new NotImplementedError(
+    'vfs.links.realm-target-dotdot',
+    `link target ${target}: '..' after a name, read outside the namespace it was written in`,
+  );
+
 export class LinkResolvingFsSync implements FsSync {
   /** The store's own `loadFixture` (an editor save), when it has one. */
   readonly loadFixture?: (files: Fixtures) => void;
+  readonly #realm: LinkViewOptions['realm'];
 
-  constructor(readonly store: FsSync & { loadFixture?(files: Fixtures): void }) {
+  constructor(
+    readonly store: FsSync & { loadFixture?(files: Fixtures): void },
+    options: LinkViewOptions = {},
+  ) {
     if (typeof store.loadFixture === 'function')
       this.loadFixture = (files) => store.loadFixture?.(files);
+    this.#realm = options.realm;
+  }
+
+  /**
+   * The store path `target` (read from the link at store path `link`) names. In the link's realm
+   * the target's names up to its first `..` after a name are mapped (leading `..` climb the
+   * link's directory there, physical already); what follows stays below them, walked in the
+   * store — a `..` above them would climb a mapped name, refused by name.
+   */
+  #targetOf(link: string, target: string): string {
+    const dir = dirnameNormalized(link);
+    const realm = this.#realm?.(dir) ?? null;
+    if (realm === null) return target.startsWith('/') ? target : join(dir, target);
+    const segments = target.split('/').filter((s) => s !== '' && s !== '.');
+    let head = target.startsWith('/') ? '/' : realm.path;
+    let at = 0;
+    if (!target.startsWith('/')) for (; segments[at] === '..'; at++) head = dirnameNormalized(head);
+    for (; at < segments.length && segments[at] !== '..'; at++)
+      head = join(head, segments[at] as string);
+    const tail = segments.slice(at);
+    let depth = 0;
+    for (const segment of tail) {
+      depth += segment === '..' ? -1 : 1;
+      if (depth < 0) throw mappedDotDot(target);
+    }
+    const base = realm.toStore(head);
+    return tail.length === 0 ? base : join(base, tail.join('/'));
+  }
+
+  /** `path` with the link `link` (a prefix of it, or itself) replaced by the link's target. */
+  #through(path: string, link: string): string {
+    const rest = normalizeAbsolute(path).slice(link.length);
+    const base = this.#targetOf(link, this.store.readlinkSync(link));
+    return rest === '' ? base : `${base}${rest}`;
   }
 
   /**
@@ -88,8 +188,13 @@ export class LinkResolvingFsSync implements FsSync {
       if (stat.isSymbolicLink) {
         if (++hops > LINK_HOPS) throw new VfsError('ELOOP', path);
         const target = this.store.readlinkSync(next);
-        pending.push(...target.split('/').reverse());
-        if (target.startsWith('/')) current = '/';
+        if (this.#realm === undefined) {
+          pending.push(...target.split('/').reverse());
+          if (target.startsWith('/')) current = '/';
+        } else {
+          pending.push(...this.#targetOf(next, target).split('/').reverse());
+          current = '/';
+        }
         continue;
       }
       if (!last && !stat.isDirectory) throw new VfsError('ENOTDIR', path);
@@ -128,6 +233,17 @@ export class LinkResolvingFsSync implements FsSync {
     return `/${names.join('/')}`;
   }
 
+  /** `path` with each `..` after a name taken physically; a path without one is returned as is. */
+  physical(path: string): string {
+    return path.includes('..') && dotDotAfterName(path) ? this.#collapse(path) : path;
+  }
+
+  /** `path` with `link` (the store's `ELINK`, a prefix of `path` or itself) replaced by its target. */
+  followed(path: string, link: string): string {
+    const next = this.#through(path, link);
+    return dotDotAfterName(next) ? this.#collapse(next) : next;
+  }
+
   /** Run `call` on `paths`, following each `ELINK` the store answers. */
   #run<T>(paths: readonly string[], call: (...paths: string[]) => T): T {
     const at = paths.map((p) => (p.includes('..') && dotDotAfterName(p) ? this.#collapse(p) : p));
@@ -142,7 +258,7 @@ export class LinkResolvingFsSync implements FsSync {
         for (let i = 0; i < at.length; i++) {
           const p = normalizeAbsolute(at[i] as string);
           if (p !== link && !p.startsWith(`${link}/`)) continue;
-          let next = through(this.store, p, link);
+          let next = this.#through(p, link);
           if (dotDotAfterName(next)) next = this.#collapse(next);
           at[i] = next;
           moved = true;
@@ -243,8 +359,8 @@ export class LinkResolvingFsSync implements FsSync {
 }
 
 /** `fs` as a view that follows links in `fs`'s own namespace (`fs` itself when it is one). */
-export function linkView(fs: FsSync): LinkResolvingFsSync {
-  return fs instanceof LinkResolvingFsSync ? fs : new LinkResolvingFsSync(fs);
+export function linkView(fs: FsSync, options?: LinkViewOptions): LinkResolvingFsSync {
+  return fs instanceof LinkResolvingFsSync ? fs : new LinkResolvingFsSync(fs, options);
 }
 
 /** The store under a namespace view, or `fs` itself. */
@@ -259,12 +375,20 @@ export class LinkResolvingVfs implements Vfs {
     private readonly links: LinkResolvingFsSync,
   ) {}
 
+  /** As the sync view's walk: the store names the link it met (the final one only where the call
+   * follows it), that link alone is replaced, `..` physical. */
   async #at<T>(path: string, call: (path: string) => Promise<T>): Promise<T> {
-    try {
-      return await call(path);
-    } catch (error) {
-      if (!isLink(error)) throw error;
-      return call(this.links.canonical(path, true));
+    let at = this.links.physical(path);
+    for (let hops = 0; ; hops++) {
+      try {
+        return await call(at);
+      } catch (error) {
+        if (!isLink(error)) throw error;
+        if (hops >= LINK_HOPS) throw new VfsError('ELOOP', path);
+        const p = normalizeAbsolute(at);
+        if (p !== error.path && !p.startsWith(`${error.path}/`)) throw error;
+        at = this.links.followed(p, error.path);
+      }
     }
   }
   readFile(path: string): Promise<Uint8Array> {

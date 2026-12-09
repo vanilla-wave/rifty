@@ -18,6 +18,7 @@ export const E_INVAL = 28;
 export const E_ISDIR = 31;
 export const E_LOOP = 32;
 export const E_NAMETOOLONG = 37;
+export const E_NOBUFS = 42;
 export const E_NOENT = 44;
 export const E_NOSYS = 52;
 export const E_NOTDIR = 54;

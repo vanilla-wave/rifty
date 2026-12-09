@@ -772,7 +772,8 @@ export function copyFileSync(src: string, dst: string, mode = 0): void {
   // Source is opened before COPYFILE_EXCL checks the destination: a missing
   // source reports ENOENT/copyfile even when dst already exists.
   withSyscall('copyfile', src, () => syncMirror().statSync(srcAbs), dst);
-  if ((mode & constants.COPYFILE_EXCL) !== 0 && existsSync(dst)) {
+  // O_EXCL: any entry at dst, a link (dangling too) included.
+  if ((mode & constants.COPYFILE_EXCL) !== 0 && lstatOrNull(dstAbs) !== null) {
     throw fsError('EEXIST', src, 'copyfile', dst);
   }
   // ADR-0090: native VFS copy (single regular file; dst mtime=now). FICLONE degrades here.
@@ -784,9 +785,11 @@ export { cpSync };
 export function openSync(p: PathLike, flags: OpenFlags = 'r', mode?: number | string): number {
   const parsed = parseOpenFlags(flags);
   openPreflight(p, parsed, masked(parseFileMode(mode, 'mode', 0o666)));
+  // The fd names what it opened: links on the way resolved now, as the kernel binds the inode.
+  const real = withSyscall('open', p, () => syncMirror().realpathSync(resolvePath(p)));
   const fd = nextFd++;
   fdTable.set(fd, {
-    path: resolvePath(p),
+    path: real,
     readable: parsed.readable,
     writable: parsed.writable,
     append: parsed.append,

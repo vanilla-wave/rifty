@@ -9,7 +9,7 @@ import {
   type VfsMutationIntent,
   normalizePath,
 } from '@riftydev/vfs';
-import { linkView } from '@riftydev/vfs/internal';
+import { LinkResolvingFsSync, linkView } from '@riftydev/vfs/internal';
 import { lstatOrNull } from '../glue/vfs-entries.ts';
 import {
   type GuestLayout,
@@ -20,6 +20,7 @@ import {
   ownerToGuestPath,
   resolveGuestPath,
 } from './guest-layout.ts';
+import { ownerLinkRealm } from './owner-link-realm.ts';
 
 type MountResolution = Extract<GuestResolution, { kind: 'mount' }>;
 
@@ -532,6 +533,9 @@ export function createProjectTerminalNamespace(options: {
     return guest;
   };
   const fileSystem = linkView(new ProjectTerminalFsSync(options.fileSystem, layout));
+  const ownerFileSystem = new LinkResolvingFsSync(options.fileSystem, {
+    realm: ownerLinkRealm(() => layout),
+  });
   const ownerMutationGuard = options.mutationGuard;
   const mutationGuard: VfsMutationGuard | undefined =
     ownerMutationGuard === undefined
@@ -581,8 +585,8 @@ export function createProjectTerminalNamespace(options: {
         cwd: toOwnerPath(context.cwd),
         stdout: guestWriter(context.stdout),
         stderr: guestWriter(context.stderr),
-        // Owner paths: a link is followed in the owner namespace (an absolute guest target is not mapped).
-        fileSystem: linkView(options.fileSystem),
+        // Owner paths; a link is read in the guest namespace, mapped back (ADR-0596 §2).
+        fileSystem: ownerFileSystem,
         mutationGuard: options.mutationGuard,
         assertPortablePaths: options.assertPortablePaths,
       };

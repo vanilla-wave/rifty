@@ -1,6 +1,8 @@
 import { VfsError } from '@riftydev/vfs';
-import { MemoryFsSync } from '@riftydev/vfs/internal';
+import { LinkResolvingFsSync, MemoryFsSync, linkView } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
+import { createGuestLayout } from './guest-layout.ts';
+import { ownerLinkRealm } from './owner-link-realm.ts';
 import { followingOwnerAuthority } from './owner-vfs-authority-view.ts';
 import { createOwnerVfsAuthority } from './owner-vfs-authority.ts';
 
@@ -87,7 +89,7 @@ describe('owner VFS authority links and modes (ADR-0596)', () => {
     expect(() => authority.readFileBytesSync(`${root}/node_modules/foo/package.json`)).toThrow(
       expect.objectContaining({ code: 'ELINK', path: `${root}/node_modules/foo` }),
     );
-    const owner = followingOwnerAuthority(authority);
+    const owner = followingOwnerAuthority(authority, linkView(authority));
     expect(dec.decode(owner.readFileBytesSync(`${root}/node_modules/.bin/x`))).toBe('cli');
     owner.writeFileSync(`${root}/node_modules/foo/index.js`, enc.encode('x'));
     const real = `${root}/node_modules/.pnpm/foo@1.0.0/node_modules/foo/index.js`;
@@ -97,5 +99,46 @@ describe('owner VFS authority links and modes (ADR-0596)', () => {
       `${root}/node_modules/.pnpm/foo@1.0.0/node_modules/foo`,
     );
     expect(() => owner.statSync(`${root}/node_modules/.bin`)).not.toThrow(VfsError);
+  });
+
+  it('reads a guest-written target in the guest namespace, mapped through the layout (ADR-0531)', () => {
+    // Owner: project /c/tree, guest areas /c/guest/{tmp,home}; guest: /home/project, /home/rifty.
+    const store = new MemoryFsSync();
+    store.mkdirSync('/c/tree/src', { recursive: true });
+    store.writeFileSync('/c/tree/src/main.js', enc.encode('MAIN'));
+    store.mkdirSync('/c/guest/home/store', { recursive: true });
+    store.writeFileSync('/c/guest/home/store/pkg.js', enc.encode('MOUNT-RIGHT'));
+    // An owner entry at the literal guest path: never what the guest link names.
+    store.mkdirSync('/home/rifty/store', { recursive: true });
+    store.writeFileSync('/home/rifty/store/pkg.js', enc.encode('MOUNT-WRONG'));
+    store.symlinkSync('/home/rifty/store', '/c/tree/abs'); // guest absolute, another mount
+    store.symlinkSync('../rifty/store/pkg.js', '/c/tree/rel'); // relative, out of the mount
+    store.symlinkSync('/home/project/src', '/c/tree/self'); // guest absolute, same mount
+    store.symlinkSync('/home/project/../project/src', '/c/tree/dotdot');
+    store.symlinkSync('/etc/passwd', '/c/tree/absent');
+    store.symlinkSync('/home', '/c/tree/virtual');
+    store.mkdirSync('/c/guest/home/.pnpm/projects', { recursive: true });
+    store.symlinkSync('/home/project', '/c/guest/home/.pnpm/projects/h'); // pnpm's back-reference
+    const authority = authorityOver(store);
+    const layout = createGuestLayout('/home/project', '/c/tree');
+    const view = new LinkResolvingFsSync(authority, { realm: ownerLinkRealm(() => layout) });
+    const owner = followingOwnerAuthority(authority, view);
+    expect(dec.decode(owner.readFileBytesSync('/c/tree/abs/pkg.js'))).toBe('MOUNT-RIGHT');
+    expect(dec.decode(owner.readFileBytesSync('/c/tree/rel'))).toBe('MOUNT-RIGHT');
+    expect(dec.decode(owner.readFileBytesSync('/c/tree/self/main.js'))).toBe('MAIN');
+    expect(dec.decode(owner.readFileBytesSync('/c/guest/home/.pnpm/projects/h/src/main.js'))).toBe(
+      'MAIN',
+    );
+    expect(owner.realpathSync('/c/tree/abs')).toBe('/c/guest/home/store');
+    expect(view.canonical('/c/tree/abs/pkg.js', true)).toBe('/c/guest/home/store/pkg.js');
+    expect(owner.existsSync('/c/tree/absent')).toBe(false);
+    expect(() => owner.readFileBytesSync('/c/tree/absent')).toThrow(
+      expect.objectContaining({ code: 'ENOENT' }),
+    );
+    expect(() => owner.readdirSync('/c/tree/virtual')).toThrow('vfs.links.realm-target-unbacked');
+    expect(() => owner.readdirSync('/c/tree/dotdot')).toThrow('vfs.links.realm-target-dotdot');
+    // Without a layout (no active project) the store's own namespace answers.
+    const none = new LinkResolvingFsSync(authority, { realm: ownerLinkRealm(() => null) });
+    expect(dec.decode(none.readFileBytesSync('/c/tree/abs/pkg.js'))).toBe('MOUNT-WRONG');
   });
 });

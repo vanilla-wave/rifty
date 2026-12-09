@@ -39,6 +39,8 @@ function deferred() {
   return { promise, resolve };
 }
 
+const MOUNTS = [{ guest: '/home/project', owner: PROJECT_ROOT }];
+
 describe('session-bound TS-LSP owner relay', () => {
   it('quiesces packages, lazily spawns the real worker shape, relays exact responses, and physically closes it', async () => {
     const packageReady = deferred();
@@ -47,6 +49,7 @@ describe('session-bound TS-LSP owner relay', () => {
     const outgoing: unknown[] = [];
     const relay = createTsLspOwnerRelay({
       projectRoot: PROJECT_ROOT,
+      guestMounts: MOUNTS,
       workerUrl: 'ts-lsp-worker.js',
       nodeWorkerRuntimeEnv: { RIFTY_KERNEL_WORKER_URL: 'kernel.js' },
       packages: { quiesce: () => packageReady.promise },
@@ -75,6 +78,7 @@ describe('session-bound TS-LSP owner relay', () => {
         RIFTY_KERNEL_WORKER_URL: 'kernel.js',
         RIFTY_REMOTE_FS: '1',
         RIFTY_RFV_ROOT: PROJECT_ROOT,
+        RIFTY_GUEST_MOUNTS: JSON.stringify(MOUNTS),
       },
       cwd: PROJECT_ROOT,
       serve: true,
@@ -99,6 +103,7 @@ describe('session-bound TS-LSP owner relay', () => {
     const outgoing: unknown[] = [];
     const relay = createTsLspOwnerRelay({
       projectRoot: PROJECT_ROOT,
+      guestMounts: MOUNTS,
       workerUrl: 'ts-lsp-worker.js',
       nodeWorkerRuntimeEnv: {},
       packages: { quiesce: async () => {} },
@@ -155,6 +160,7 @@ describe('session-bound TS-LSP owner relay', () => {
     const outgoing: unknown[] = [];
     const relay = createTsLspOwnerRelay({
       projectRoot: PROJECT_ROOT,
+      guestMounts: MOUNTS,
       workerUrl: 'ts-lsp-worker.js',
       nodeWorkerRuntimeEnv: {},
       packages: { quiesce: async () => {} },
@@ -189,6 +195,7 @@ describe('session-bound TS-LSP owner relay', () => {
     const outgoing: unknown[] = [];
     const relay = createTsLspOwnerRelay({
       projectRoot: PROJECT_ROOT,
+      guestMounts: MOUNTS,
       workerUrl: 'ts-lsp-worker.js',
       nodeWorkerRuntimeEnv: {},
       packages: { quiesce: async () => {} },

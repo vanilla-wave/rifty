@@ -24,6 +24,7 @@ import {
   formatProjectPersistenceFailure,
   toOwnerProjectPath,
 } from '../workbench/project-file-boundary.ts';
+import { createGuestLayout } from './guest-layout.ts';
 import type { OwnerPackageState } from './owner-package-state.ts';
 import type { OwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
 import {
@@ -36,6 +37,8 @@ import type { WorkbenchProjectVfs } from './workbench-project-vfs.ts';
 
 export interface CreateOwnerPlaygroundSessionToolsOptions {
   readonly projectRoot: string;
+  /** The guest mount point of `projectRoot` (ADR-0531). */
+  readonly publicRoot: string;
   readonly owner: OwnerVfsAuthorityComposition;
   readonly packages: OwnerPackageState;
   readonly projectVfs: WorkbenchProjectVfs;
@@ -123,6 +126,7 @@ export async function createOwnerPlaygroundSessionTools(
 
   const ts = createTsLspOwnerRelay({
     projectRoot: options.projectRoot,
+    guestMounts: createGuestLayout(options.publicRoot, options.projectRoot).mounts,
     workerUrl: options.tsWorkerUrl,
     nodeWorkerRuntimeEnv: options.nodeWorkerRuntimeEnv,
     packages: options.packages,

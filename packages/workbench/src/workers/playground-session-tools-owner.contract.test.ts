@@ -145,6 +145,7 @@ describe('owner-resident Playground session tools', () => {
     const backgroundFailures: Error[] = [];
     const service = await createOwnerPlaygroundSessionTools({
       projectRoot: PROJECT_ROOT,
+      publicRoot: '/home/project',
       owner,
       packages,
       projectVfs,
@@ -228,6 +229,7 @@ describe('owner-resident Playground session tools', () => {
     const recordMutation = vi.fn(async (_kind: 'scm' | 'archive', _treeRevision: number) => {});
     const service = await createOwnerPlaygroundSessionTools({
       projectRoot: PROJECT_ROOT,
+      publicRoot: '/home/project',
       owner,
       packages,
       projectVfs,
@@ -685,6 +687,7 @@ describe('owner-resident Playground session tools', () => {
     const failedRefreshes: Error[] = [];
     const failedService = await createOwnerPlaygroundSessionTools({
       projectRoot: PROJECT_ROOT,
+      publicRoot: '/home/project',
       owner,
       packages,
       projectVfs,
@@ -859,6 +862,7 @@ describe('owner-resident Playground session tools', () => {
     });
     const service = await createOwnerPlaygroundSessionTools({
       projectRoot: PROJECT_ROOT,
+      publicRoot: '/home/project',
       owner,
       packages,
       projectVfs,
@@ -1042,6 +1046,7 @@ describe('owner-resident Playground session tools', () => {
     const backgroundFailures: Error[] = [];
     const service = await createOwnerPlaygroundSessionTools({
       projectRoot: PROJECT_ROOT,
+      publicRoot: '/home/project',
       owner,
       packages,
       projectVfs: controlledProjectVfs,
@@ -1155,6 +1160,7 @@ describe('owner-resident Playground session tools', () => {
     const frames: OwnerPlaygroundSessionToolsFrame[] = [];
     const service = await createOwnerPlaygroundSessionTools({
       projectRoot: PROJECT_ROOT,
+      publicRoot: '/home/project',
       owner,
       packages,
       projectVfs,

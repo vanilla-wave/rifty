@@ -24,7 +24,7 @@ import {
   E_EXIST,
   E_FAULT,
   E_ISDIR,
-  E_LOOP,
+  E_NOBUFS,
   E_NOENT,
   E_NOSYS,
   E_NOTDIR,
@@ -75,16 +75,12 @@ export function pathSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       const follow = (dirflags & LOOKUPFLAGS_SYMLINK_FOLLOW) !== 0;
       const at = resolveAt(ctx, fd, pathPtr, pathLen, follow);
       if (!at.ok) return at.rc;
-      // A final link, as Linux open(2) (probed): O_CREAT|O_EXCL never follows it, a dangling one
-      // too (EEXIST); not followed it is not opened (O_NOFOLLOW: ELOOP; with O_DIRECTORY ENOTDIR).
-      if (at.link) {
-        if (wantCreate && wantExclusive) return E_EXIST;
-        if (!follow) return wantDirectory ? E_NOTDIR : E_LOOP;
-      }
-      // Link-free: the fd's writes land on the file opened, not on a later link's target.
-      const fullPath = at.path;
-
+      // A final link left to open(2) (uvwasi passes no O_NOFOLLOW): followed, except that
+      // O_CREAT|O_EXCL meets it as an entry, a dangling one too (EEXIST).
+      if (at.link && wantCreate && wantExclusive) return E_EXIST;
       const mirror = syncMirror();
+      // A dangling final link with O_CREAT: the VFS writes through it, creating its target (open(2)).
+      const fullPath = at.path;
 
       // Directory open (ADR-0049). A guest opening its cwd (`path_open(".",
       // O_DIRECTORY)`) or any subdir needs a *directory* fd to `fd_readdir` /
@@ -108,11 +104,17 @@ export function pathSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       }
       if (isDir) {
         if (!mirror.existsSync(fullPath)) return E_NOENT;
-        if (!mirror.statSync(fullPath).isDirectory) return E_NOTDIR;
+        let real: string;
+        try {
+          if (!mirror.statSync(fullPath).isDirectory) return E_NOTDIR;
+          real = mirror.realpathSync(fullPath);
+        } catch (err) {
+          return errToWasiErrno(err);
+        }
         const dirFd = ctx.nextFd.value++;
         ctx.fds.set(dirFd, {
           type: 'dir',
-          path: fullPath,
+          path: real,
           // Sub-dir fds inherit the parent's directory rights (readdir / open
           // children); clamp to the parent's inheriting set (downgrade-only).
           rights: RIGHTS_DIR_BASE & parentInheriting,
@@ -165,10 +167,17 @@ export function pathSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       const requestedInheriting = fsRightsInheriting === 0n ? RIGHTS_FILE_BASE : fsRightsInheriting;
       const grantedInheriting = requestedInheriting & parentInheriting;
 
+      let real: string;
+      try {
+        // Links on the way resolved: the fd keeps the file it opened.
+        real = mirror.realpathSync(fullPath);
+      } catch (err) {
+        return errToWasiErrno(err);
+      }
       const newFd = ctx.nextFd.value++;
       ctx.fds.set(newFd, {
         type: 'file',
-        path: fullPath,
+        path: real,
         data,
         cursor: 0,
         fdflags,
@@ -285,8 +294,9 @@ export function pathSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       if (!at.ok) return at.rc;
       try {
         const target = enc.encode(syncMirror().readlinkSync(at.path));
-        // Truncated to `buf_len` as readlink(2) and wasmtime (Node's uvwasi: ENOBUFS).
-        const used = Math.min(target.length, bufLen >>> 0);
+        // uvwasi keeps a byte for its NUL: a target of `buf_len` bytes or more is ENOBUFS.
+        if (target.length >= bufLen >>> 0) return E_NOBUFS;
+        const used = target.length;
         const bytes = ctx.bytes();
         if (bufPtr + used > bytes.length) return E_FAULT;
         bytes.set(target.subarray(0, used), bufPtr);
@@ -316,7 +326,7 @@ export function pathSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       const at = resolveAt(ctx, fd, newPtr, newLen, false);
       if (!at.ok) return at.rc;
       try {
-        // Target kept verbatim; one leading out is refused when followed, not here (wasmtime).
+        // Target kept verbatim; one leading out is refused when uvwasi follows it, not here.
         syncMirror().symlinkSync(target, at.path);
         return E_SUCCESS;
       } catch (err) {
