@@ -68,7 +68,8 @@ other call, on the same worker or not. Calls may run concurrently: the first
 worker does not keep your process alive, and it dies with your process.
 
 When a worker is lost with no culprit known, each of its calls reruns once on
-a worker of its own, within its original deadline. Causes: a crash, the
+a worker of its own, within its original deadline — except a run that started a host function
+(§Host functions): it rejects `ERR_ISOLATE_HOST_FUNCTION_CALLED`. Causes: a crash, the
 OOM-killer, an external `kill`, or its RSS ceiling on a worker shared with
 other calls. Alone, a call that exhausts its worker gets `memory`; an innocent one
 completes. A call whose own worker is lost for an unknown reason, or whose
@@ -642,7 +643,8 @@ Tested:
   isolate: something can kill a worker, such as your cgroup's OOM-killer
   (which a guest can provoke by allocating). Each call on it then reruns once,
   alone, and a loss of that worker rejects it with
-  `ERR_ISOLATE_HOST_WORKER_LOST`;
+  `ERR_ISOLATE_HOST_WORKER_LOST`; a run that started a host function is not rerun
+  (`ERR_ISOLATE_HOST_FUNCTION_CALLED`);
 - a guest that does not escape changes another call's result only by
   delaying it. Memory blow-ups, hangs, `Atomics.wait`, builtins that ignore
   termination, and output or timer floods were tested next to 3 concurrent
@@ -656,13 +658,21 @@ Tested:
 
 - the guest sees none of your process's globals or env;
 - the guest gets no Node primitive or isolated-vm handle;
-- the guest has no network;
+- the guest has no network. It reaches outside only through the host functions you give a run
+  (§Host functions): they run in your process with your authority, so what one does for a guest —
+  its value checked, its rate, its allow-list — is yours to bound;
+- a guest's value reaches your function as fresh plain data of your realm: no getter or Proxy
+  trap of the guest runs in your process (values are encoded in the guest and decoded by your
+  process as hostile input), and nothing of your function's error but its message and `code`
+  reaches the guest;
 - limits end the guilty call or its worker, never your process.
 
 Workers start with an empty environment. A worker is treated as hostile: it
 reports through length-framed binary frames on a pipe that your process parses
 itself. Each frame names its call, and a frame for a call that is not in
-flight on that worker is a violation. What your process keeps is bounded by the output cap
+flight on that worker is a violation; a host call is judged against its run (its functions,
+its next id, 64 and 32 MiB in flight, the codec's format) before anything starts, and one for a
+run already settled starts nothing. What your process keeps is bounded by the output cap
 (about 2× the cap while a frame is in flight). Transient RSS can reach several
 times the cap: ~6.5× for one cap-sized frame, ~100 MiB for a flood of tiny
 frames at the default 1 MiB cap. A malformed or
@@ -675,8 +685,9 @@ Not protected:
   execution as the worker's OS user, inside a process that hosts other calls'
   guests, now and later. Escaped code can read and change their code, data and
   output, read your process's environment (`/proc/<ppid>/environ`), the
-  filesystem and the network. The empty worker env only stops a leak through a
-  rifty bug. **You must put the workers behind your own boundary:** a separate
+  filesystem and the network. It can also call the host functions of every run with functions on
+  its worker (one: such a run is alone on it) with any value the codec admits, up to 64 at once.
+  The empty worker env only stops a leak through a rifty bug. **You must put the workers behind your own boundary:** a separate
   uid, a sandbox or container, an RSS cgroup, no secrets reachable by that
   user. Keep V8 up to date: upgrade Node point releases that patch V8.
 - **Side channels between isolates of one worker** are an open class.
