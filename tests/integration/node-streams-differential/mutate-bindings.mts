@@ -279,14 +279,6 @@ function memberForms(key: string, member: string, p: Probe, ctx: Ctx): Forms {
       ),
       undefined: val(() => undefined),
     };
-  if (p.member) {
-    const id = /^bind\(([^)]*)\)/.exec(key)?.[1] as string;
-    return {
-      'bind-time-read': val(() => readPath(ctx, [id, member])),
-      'other-module': { get: () => readPath(ctx, ['path', 'join']) },
-      undefined: val(() => undefined),
-    };
-  }
   const forms: Forms = {};
   if (p.relation) {
     const path = p.relation;

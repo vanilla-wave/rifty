@@ -1,3 +1,4 @@
+import { kMaxLength } from '@riftydev/io';
 import { setImmediate } from '@riftydev/runtime-js/builtins/timers';
 /**
  * Inputs of Node v24.16.0's generated `internal/webidl`/`blob`/`file` (ADR-0578 §2–§4):
@@ -194,8 +195,8 @@ const BOUND: Readonly<Record<string, unknown>> = {
 };
 const BINDINGS: Readonly<Record<string, unknown>> = {
   blob: blobBinding,
-  // Node's `kMaxLength` on 64-bit: V8's TypedArray maximum, 2^53 - 1.
-  buffer: { kMaxLength: Number.MAX_SAFE_INTEGER },
+  // Node's binding (not `require('buffer')`: a guest patch reaches no Blob), io's one value.
+  buffer: { kMaxLength },
 };
 function bound(table: Readonly<Record<string, unknown>>, id: string): unknown {
   if (!Object.hasOwn(table, id)) throw new Error(`node-blob: unbound ${id}`);
