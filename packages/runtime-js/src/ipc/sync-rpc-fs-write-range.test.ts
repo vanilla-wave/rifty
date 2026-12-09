@@ -103,6 +103,28 @@ describe('SyncRpcFsSync.writeFileRangeSync: the bytes written cross, not the fil
     ]);
   });
 
+  it("an append past one exchange from two realms: each piece appends, the other's bytes survive", () => {
+    const owner = new MemoryFsSync();
+    owner.writeFileSync('/log', new Uint8Array(0));
+    const other = pattern(100, 5);
+    let pieces = 0;
+    const { remote } = loopback(owner, () => {
+      // Another realm appends between this write's first and second pieces.
+      if (++pieces === 1) owner.writeFileRangeSync('/log', other, null);
+    });
+    const data = pattern(FS_RPC_CHUNK + 9);
+    const end = remote.writeFileRangeSync('/log', data, null);
+    const got = owner.readFileBytesSync('/log');
+    expect([end, got.length]).toEqual([data.length + 100, data.length + 100]);
+    expect(Array.from(got.subarray(0, FS_RPC_CHUNK))).toEqual(
+      Array.from(data.subarray(0, FS_RPC_CHUNK)),
+    );
+    expect(Array.from(got.subarray(FS_RPC_CHUNK, FS_RPC_CHUNK + 100))).toEqual(Array.from(other));
+    expect(Array.from(got.subarray(FS_RPC_CHUNK + 100))).toEqual(
+      Array.from(data.subarray(FS_RPC_CHUNK)),
+    );
+  });
+
   it('writeFileSync past one exchange: the owner appends each later piece, reading nothing', () => {
     const owner = new MemoryFsSync();
     owner.writeFileSync('/f', pattern(99, 1));

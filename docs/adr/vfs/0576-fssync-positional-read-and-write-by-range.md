@@ -137,8 +137,9 @@ every implementation decide.
     `fs.writeChunk` appends a whole-file write's later chunks by `writeFileRangeSync(path, bytes, null)`
     (was: read, concat, rewrite per chunk).
   - §2 Open, answered: a write longer than one exchange goes as pieces, each the next at the previous
-    end; no staging (the five obstacles stand). Another realm reading mid-write sees the old length or
-    a written prefix, never bytes not written; a failed piece leaves the pieces before it. Declared ⚠️
+    end, an append's each an append (another realm's append between pieces lands between them, never
+    under a later piece); no staging (the five obstacles stand). Another realm reading mid-write sees the
+    old length or a written prefix, never bytes not written; a failed piece leaves the pieces before it. Declared ⚠️
     (compat `fs.md`), fault rows `sync-rpc-fs-write-range.test.ts`.
   - The two in-place stores answer `readFileRangeSync` with a copy of the range (a held range stays
     intact, the §2 condition); still never the whole file.

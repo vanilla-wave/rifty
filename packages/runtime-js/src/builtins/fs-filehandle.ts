@@ -5,7 +5,12 @@
  * a handle left unclosed closed at garbage collection with Node's two warnings, streams made through
  * `fs.ReadStream`/`fs.WriteStream` (whatever classes the realm's `fs` has).
  */
-import { NotImplementedError, loadBuiltin } from '@riftydev/io';
+import {
+  NotImplementedError,
+  loadBuiltin,
+  normalizeEncoding,
+  unknownEncodingError,
+} from '@riftydev/io';
 import { invalidArgType, outOfRange } from '../internal/node-received.ts';
 import { Buffer, type Encoding } from './buffer.ts';
 import { EventEmitter } from './events.ts';
@@ -347,29 +352,39 @@ async function fchown(_handle: FileHandle, _uid: unknown, _gid: unknown): Promis
   throw new NotImplementedError('fs.FileHandle.chown', 'file owners arrive with fs.chown');
 }
 
-/** Node's `readFileHandle`: from the handle's offset to its end. */
+/**
+ * Node's `readFileHandle`: the encoding refused first; `fstat`, then reads in turns until EOF or the size
+ * `fstat` gave, the signal checked before each, `handle.fd` read at each call (a close begun meanwhile: -1).
+ */
 async function readFile(handle: FileHandle, options?: unknown): Promise<Uint8Array | string> {
   const o = getOptions(options, { flag: 'r' }) as {
     encoding?: Encoding | null;
     signal?: unknown;
   };
+  if (o.encoding && normalizeEncoding(o.encoding) === undefined)
+    throw unknownEncodingError(o.encoding);
   const stop = (): void => {
     const error = abortErrorOf(o.signal);
     if (error) throw error;
   };
   stop();
-  const fd = handle.fd;
-  const bytes = await ioTurn(() => {
-    const chunks: Uint8Array[] = [];
-    for (;;) {
-      const chunk = Buffer.allocUnsafe(CHUNK);
-      const n = readSync(fd, chunk, 0, CHUNK, null);
-      if (n === 0) break;
-      chunks.push(chunk.subarray(0, n));
-    }
-    return Buffer.concat(chunks);
-  });
+  const statFd = handle.fd;
+  const st = await ioTurn(() => fstatSync(statFd) as Stats);
   stop();
+  const size = st.isFile() ? st.size : 0;
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    stop();
+    const want = size === 0 ? CHUNK : Math.min(size - total, CHUNK);
+    const chunk = Buffer.allocUnsafe(want);
+    const fd = handle.fd;
+    const n = await ioTurn(() => readSync(fd, chunk, 0, want, null));
+    total += n;
+    chunks.push(chunk.subarray(0, n));
+    if (n === 0 || total === size || (n !== want && size !== 0 && size <= CHUNK)) break;
+  }
+  const bytes = Buffer.concat(chunks);
   return o.encoding ? bytes.toString(o.encoding) : bytes;
 }
 
@@ -409,20 +424,23 @@ export async function writeFile(
     if (error) throw error;
   };
   stop();
-  const fd = handle.fd;
-  const writeAll = async (view: ArrayBufferView): Promise<void> => {
+  // Node's `writeFileHandle`: a view checks the signal before each write, an iterable's item after each;
+  // `handle.fd` read at each write.
+  const writeAll = async (view: ArrayBufferView, checkBefore: boolean): Promise<void> => {
     let bytes = bytesOfView(view);
     while (bytes.byteLength > 0) {
+      if (checkBefore) stop();
       const chunk = bytes.subarray(0, CHUNK);
+      const fd = handle.fd;
       const n = await ioTurn(() => writeSync(fd, chunk, 0, chunk.byteLength, null));
       bytes = bytes.subarray(n);
-      stop();
+      if (!checkBefore) stop();
     }
   };
-  if (isView(data)) return writeAll(data);
+  if (isView(data)) return writeAll(data, true);
   for await (const item of data as AsyncIterable<unknown>) {
     stop();
-    await writeAll(isView(item) ? item : Buffer.from(item as string, o.encoding || 'utf8'));
+    await writeAll(isView(item) ? item : Buffer.from(item as string, o.encoding || 'utf8'), false);
   }
 }
 

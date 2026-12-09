@@ -1,5 +1,6 @@
 /** The realm's fd table. An fd is a path, an offset and its open mode: no open-file handle (ADR-0576). */
 import { VfsError } from '@riftydev/vfs';
+import { outOfRange } from '../internal/node-received.ts';
 import { fsError, withSyscall } from './fs-errors.ts';
 import { joinPath, syncMirror } from './fs-sync-mirror.ts';
 
@@ -18,6 +19,8 @@ export const fdTable = new Map<number, FdRecord>();
 // Node attributes a bad-fd EBADF to the FAILING op's syscall ('read'/'write'/
 // 'ftruncate'/'fstat'…), never a synthetic 'fd' (review 2026-07-05 handoff #3).
 export function getFd(fd: number, syscall: string): FdRecord {
+  // Node's binding `GetValidatedFd`: a negative fd (a closed `FileHandle`'s -1) is a range error, not EBADF.
+  if (fd < 0) throw outOfRange('fd', '>= 0 && <= 2147483647', fd);
   const record = fdTable.get(fd);
   if (!record) throw fsError('EBADF', undefined, syscall);
   return record;

@@ -22,9 +22,9 @@ export const fsMatrix = {
     ],
     ['`mkdirSync({ recursive })`', '✅', 'Creates parent directories'],
     [
-      '`mode` of `writeFile*` / `appendFile*` / `mkdir*` / `open*` / `createWriteStream`, `mkdtemp*`',
+      "`mode` of `writeFile*` / `appendFile*` / `mkdir*` / `open*` / `createWriteStream`, `mkdtemp*`; `access*`'s `R_OK`/`W_OK`/`X_OK`",
       '⚠️',
-      'Ignored: the entry is created and reports 0o100666/0o40777 whatever `mode` asks (Node: `mode & ~umask`, e.g. 0o600; `mkdtemp` 0o700 & ~umask); no `chmod` family — backlog `runtime-js/fs-mode-arguments-ignored`',
+      'Ignored: the entry is created and reports 0o100666/0o40777 whatever `mode` asks (Node: `mode & ~umask`, e.g. 0o600; `mkdtemp` 0o700 & ~umask); `access`/`accessSync`/`promises.access` check existence only, `X_OK` on a file passes (Node: `EACCES` on a non-executable file); no `chmod` family — backlog `runtime-js/fs-mode-arguments-ignored`',
     ],
     [
       '`readdirSync` / `Dirent[]`',
@@ -190,7 +190,7 @@ export const fsMatrix = {
     [
       'A write longer than 256 KiB from a child, seen by another realm mid-write',
       '⚠️',
-      'It goes as pieces, each the next at the previous end: a reader in another realm between them sees the old length or a written prefix, never bytes not written; a failed piece (the file removed meanwhile) reports its error and leaves the pieces before it (Node: one `pwrite`, a reader sees all or what the kernel wrote). Fault rows `sync-rpc-fs-write-range.test.ts`',
+      "It goes as pieces, each the next at the previous end: a reader in another realm between them sees the old length or a written prefix, never bytes not written; a failed piece (the file removed meanwhile) reports its error and leaves the pieces before it (Node: one `pwrite`, a reader sees all or what the kernel wrote). An `O_APPEND` write appends each piece: another realm's append between them lands between them, nothing is lost (Linux: one `write(2)`, the two appends never interleave). Fault rows `sync-rpc-fs-write-range.test.ts`",
     ],
     [
       '`fs.promises.open` / `FileHandle`',
@@ -200,7 +200,7 @@ export const fsMatrix = {
     [
       '`fs` / `fs.promises` module surface',
       '✅',
-      "Every own name, descriptor and value type of Node v24.16.0's `fs` and `fs.promises`, both ESM namespaces, no silent `undefined` (`lchmod`/`lchmodSync` read `undefined` as Node on Linux; `FSWatcher` is not exported, as Node). A name Node adds or drops on a bump reds `fs/module-export-list`. Real: `accessSync`, `exists`, `rmdir`, `cp`, `utimes`/`lutimes`, `fsync`/`fdatasync`/`writev`/`readv` and sync forms, `mkdtempDisposable*`, `_toUnixTimestamp`, `F_OK`…`X_OK`, `FileReadStream`/`FileWriteStream`, `promises.open`; named refusals in the rows below and above",
+      "Every own name, descriptor and value type of Node v24.16.0's `fs` and `fs.promises`, both ESM namespaces, no silent `undefined` (`lchmod`/`lchmodSync` read `undefined` as Node on Linux; `FSWatcher` is not exported, as Node). A name Node adds or drops on a bump reds `fs/module-export-list`. Real: `accessSync` (its mode as `access`'s, row `mode`), `exists`, `rmdir`, `cp`, `utimes`/`lutimes`, `fsync`/`fdatasync`/`writev`/`readv` and sync forms, `mkdtempDisposable*`, `_toUnixTimestamp`, `F_OK`…`X_OK`, `FileReadStream`/`FileWriteStream`, `promises.open`; named refusals in the rows below and above",
     ],
     [
       '`chmod`/`chown`/`fchmod`/`fchown`/`lchown` (callback, sync, `promises`), `FileHandle.chmod`/`chown`',

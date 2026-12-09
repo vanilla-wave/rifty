@@ -219,26 +219,29 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
 
   /**
    * ADR-0576 §2, one `fs.writeRange` exchange per ≤ `FS_RPC_CHUNK` piece. A longer write is several
-   * pieces, the first at `position` (`null`: the end at its exchange), each next one after it: another
-   * realm reading between them sees the old length or a written prefix, never bytes not written.
+   * pieces, the first at `position`, each next one after it: another realm reading between them sees
+   * the old length or a written prefix, never bytes not written. An append (`null`) sends every piece
+   * as an append: another realm's append between them lands between them, never under a later piece.
    */
   writeFileRangeSync(path: string, data: Uint8Array, position: number | null): number {
     assertWriteRange(position);
     let at = position;
+    let end = 0;
     let offset = 0;
     do {
       const piece = data.subarray(offset, offset + FS_RPC_CHUNK);
-      const end = this.callFsBinary(
+      const reply = this.callFsBinary(
         FS_METHODS.writeRange,
         encodeFsWriteRangeRequest(path, piece, at),
       );
-      if (typeof end !== 'number') {
+      if (typeof reply !== 'number') {
         throw new TypeError(`sync-rpc-fs: range write reply for ${path} must be a number`);
       }
-      at = end;
+      end = reply;
+      if (position !== null) at = end;
       offset += piece.byteLength;
     } while (offset < data.byteLength);
-    return at;
+    return end;
   }
 
   /** The owner's store answers; the call blocks until its durability promise settles. */
