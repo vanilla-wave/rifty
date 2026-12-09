@@ -25,7 +25,7 @@ from test RESULTS is tracked in \`docs/backlog/toolchain-build/compat-matrix-tes
 - [sass-embedded.md](./sass-embedded.md) — exact sass-embedded 1.100.0 facade over the exact pure-JS Sass twin; direct construction, initialized-compiler reflection, CLI/watch/types gaps, and the sync-importer divergence stay visible (ADR-0344)
 - [git.md](./git.md) — git over the VFS (isomorphic-git, ADR-0167); offline-faithful porcelain + smart-HTTP network ceiling
 - [vite-command.md](./vite-command.md) — playground \`vite\` command through the installed \`.bin\` CLI (ADR-0174)
-- [vitest.md](./vitest.md) — \`vitest run\` for exactly vitest 4.1.11 on Vite 8.0.16 in the browser shell, both pools; unclaimed modes and versions stay loud or ⚠️
+- [vitest.md](./vitest.md) — \`vitest run\` for exactly vitest 4.1.11 on Vite 8.4.1 in the browser shell (COI), both pools; unclaimed modes and versions stay loud or ⚠️
 - [shell.md](./shell.md) — \`@riftydev/shell\` command language: a bash subset; heredoc, compound commands and \`$(…)\` stay loud, fd redirects and other divergences ⚠️
 - [process.md](./process.md) — process lifecycle / event-loop drain + the drain-cap divergence (ADR-0152); the terminal \`node <file>\` command + its gaps (ADR-0155/0157)
 - [isolate-host.md](./isolate-host.md) — \`@riftydev/isolate-host\` \`runCode\` in a V8 isolate (ADR-0557): parity corpus, limits, declared ceilings; custom embedders of \`@riftydev/isolate-guest\` (ADR-0558)
