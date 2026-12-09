@@ -31,12 +31,14 @@ const PROGRAMS: Readonly<Record<string, readonly string[]>> = {
   'errors.js': [],
   'dictionary.js': [],
   'surface.js': [],
+  // A `buffer.kMaxLength` patched before zlib loads bounds its output (test-zlib-kmaxlength-rangeerror).
+  'kmaxlength.js': [],
 };
 /**
  * Not compared whole: one row a run (`members.js`, `scheduling.js`), an argument (`concurrent.js`),
- * pinned gaps (`gaps.js`, `kmaxlength.js`).
+ * pinned gaps (`gaps.js`).
  */
-const OWN = ['members.js', 'scheduling.js', 'concurrent.js', 'gaps.js', 'kmaxlength.js'];
+const OWN = ['members.js', 'scheduling.js', 'concurrent.js', 'gaps.js'];
 
 const shape = (o: { stdout: string; stderr: string; exitCode: number | null }) => ({
   exitCode: o.exitCode,
@@ -188,28 +190,6 @@ describe('brotli and zstd (isolate host): named gaps, pinned', () => {
           '',
         ].join('\n'),
       });
-    },
-  );
-});
-
-/**
- * Node's zlib reads `kMaxLength` from `require('buffer')` at load, so a patch made before bounds its
- * output (test-zlib-kmaxlength-rangeerror). The guest's zlib reads the stream core's `buffer` binding
- * (2^53 - 1, Node's value) and rifty's `buffer` has no `kMaxLength` (backlog runtime-js/buffer-pending-statics).
- */
-describe('a patched buffer.kMaxLength (isolate host): pinned', () => {
-  it(
-    'kmaxlength.js: not read by zlib, owner runtime-js/buffer-pending-statics',
-    { timeout: 60_000 },
-    async () => {
-      const files = filesOf('kmaxlength.js');
-      const rifty = shape(await inSandbox(files, 'kmaxlength.js', 'out/none'));
-      expect(rifty).toEqual({
-        exitCode: 0,
-        stderr: '',
-        stdout: 'kMaxLength undefined\ngunzipSync 256\ngunzip 256\n',
-      });
-      expect(rifty).not.toEqual(shape(inNode(files, 'kmaxlength.js', 'out/none')));
     },
   );
 });

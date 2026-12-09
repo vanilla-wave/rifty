@@ -736,6 +736,10 @@
     },
     "buffer-pool-slices": "node",
     "buffer-pool-spent-by-modules": "node",
+    "buffer-module-export-list": "node",
+    "buffer-module-export-list-esm": "node",
+    "buffer-transcode": "node",
+    "buffer-alloc-max-length": "node",
     "fs-read-write-buffer-pool": "node",
     "tla-frame-operand-end": {
       "stdout": "at eval (<root>/main.mjs:9:16) 1\n",
@@ -1573,6 +1577,10 @@
     },
     "buffer-pool-slices": "node",
     "buffer-pool-spent-by-modules": "node",
+    "buffer-module-export-list": "node",
+    "buffer-module-export-list-esm": "node",
+    "buffer-transcode": "node",
+    "buffer-alloc-max-length": "node",
     "fs-read-write-buffer-pool": "node",
     "worker-transfer-pooled-buffer": "node",
     "tla-frame-operand-end": {

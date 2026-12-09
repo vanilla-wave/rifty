@@ -1,0 +1,1 @@
+- In the guest, `node:buffer` is Node v24.16.0's list (`constants`, `kMaxLength`, `kStringMaxLength`, `transcode`): tar@8.1.3 `extractSync` of a gzip archive and jimp@2.3.0 PNG reads (CommonJS and ESM) equal Node; a `buffer.kMaxLength` patched before `node:zlib` loads bounds zlib's output as Node.
