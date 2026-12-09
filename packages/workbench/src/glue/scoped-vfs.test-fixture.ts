@@ -59,6 +59,12 @@ export class ScopedFsSync implements FsSync {
   writeFileSync(path: string, data: Uint8Array): void {
     this.inner.writeFileSync(this.map(path), data);
   }
+  writeFileRangeSync(path: string, data: Uint8Array, position: number | null): number {
+    return this.inner.writeFileRangeSync(this.map(path), data, position);
+  }
+  syncFile(path: string): Promise<void> | undefined {
+    return this.inner.syncFile(this.map(path));
+  }
   readdirSync(path: string): readonly VfsDirent[] {
     return this.inner.readdirSync(this.map(path));
   }

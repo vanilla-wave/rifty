@@ -4,13 +4,15 @@
  * on the kernel dispatcher; the child's SyncRpcFsSync calls them. Reads/writes
  * chunk under the 1 MiB SAB ring (ADR-0084 #19): ADR-0365 read heads and
  * continuation replies are raw bytes (binary frame). ADR-0366 carries five
- * hot read/probe requests as binary path/range bodies; writes stay base64 JSON.
+ * hot read/probe requests as binary path/range bodies; ADR-0576 §2's range write
+ * is a binary body too; whole-file writes stay base64 JSON.
  */
 
 /** Raw bytes per chunk. 256 KiB → ~342 KiB base64; + JSON framing < 1 MiB. */
 export const FS_RPC_CHUNK = 256 * 1024;
 const READ_HEAD_HEADER_BYTES = 8;
 const READ_RANGE_HEADER_BYTES = 16;
+const WRITE_RANGE_HEADER_BYTES = 12;
 const UTF8_ENCODER = new TextEncoder();
 const UTF8_DECODER = new TextDecoder('utf-8', { fatal: true });
 
@@ -22,6 +24,8 @@ export const FS_METHODS = {
   readFileHead: 'fs.readFileHead',
   readChunk: 'fs.readChunk',
   writeChunk: 'fs.writeChunk',
+  writeRange: 'fs.writeRange',
+  fsync: 'fs.fsync',
   mkdir: 'fs.mkdir',
   rm: 'fs.rm',
   rename: 'fs.rename',
@@ -98,6 +102,60 @@ export function decodeFsReadRangeRequest(payload: Uint8Array): FsReadRangeReques
     throw new TypeError('fs binary range path must be valid UTF-8');
   }
   return { path, offset, length };
+}
+
+export interface FsWriteRangeRequest {
+  readonly path: string;
+  readonly position: number | null;
+  readonly data: Uint8Array;
+}
+
+/** ADR-0576 §2: f64LE position (-1 = `null`, the end) + u32LE path length + UTF-8 path + ≤ `FS_RPC_CHUNK` bytes. */
+export function encodeFsWriteRangeRequest(
+  path: string,
+  data: Uint8Array,
+  position: number | null,
+): Uint8Array {
+  const pathBytes = UTF8_ENCODER.encode(path);
+  const payload = new Uint8Array(WRITE_RANGE_HEADER_BYTES + pathBytes.byteLength + data.byteLength);
+  const view = new DataView(payload.buffer);
+  view.setFloat64(0, position ?? -1, true);
+  view.setUint32(8, pathBytes.byteLength, true);
+  payload.set(pathBytes, WRITE_RANGE_HEADER_BYTES);
+  payload.set(data, WRITE_RANGE_HEADER_BYTES + pathBytes.byteLength);
+  return payload;
+}
+
+/** Validate a binary range write before the owner VFS is touched; `data` is a view of the payload. */
+export function decodeFsWriteRangeRequest(payload: Uint8Array): FsWriteRangeRequest {
+  if (payload.byteLength < WRITE_RANGE_HEADER_BYTES) {
+    throw new TypeError(
+      `fs binary range write must contain a 12-byte header; got ${payload.byteLength} bytes`,
+    );
+  }
+  const view = new DataView(payload.buffer, payload.byteOffset, WRITE_RANGE_HEADER_BYTES);
+  const at = view.getFloat64(0, true);
+  const pathLength = view.getUint32(8, true);
+  if (at !== -1 && (!Number.isSafeInteger(at) || at < 0)) {
+    throw new TypeError(
+      `fs binary range write position must be -1 or a safe integer >= 0; got ${at}`,
+    );
+  }
+  const dataStart = WRITE_RANGE_HEADER_BYTES + pathLength;
+  if (dataStart > payload.byteLength) {
+    throw new TypeError('fs binary range write path overruns its payload');
+  }
+  const data = payload.subarray(dataStart);
+  if (data.byteLength > FS_RPC_CHUNK) {
+    throw new TypeError(`fs binary range write must not exceed FS_RPC_CHUNK (${FS_RPC_CHUNK})`);
+  }
+  let path: string;
+  try {
+    path = UTF8_DECODER.decode(payload.subarray(WRITE_RANGE_HEADER_BYTES, dataStart));
+  } catch {
+    throw new TypeError('fs binary range write path must be valid UTF-8');
+  }
+  return { path, position: at === -1 ? null : at, data };
 }
 
 /** ADR-0365: encode total size + exact first chunk as one binary reply. */

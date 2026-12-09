@@ -219,10 +219,9 @@ describe('fs.watchFile Stats truthfulness (review 2026-07-05)', () => {
     expect(() => watchFile('/undef.txt', undefined, () => {})).toThrow(/listener.*function/);
   });
 
-  it('rejects unsupported bigint stats instead of returning number stats', () => {
-    expect(() => watchFile('/some-dir', { interval: 50, bigint: true }, () => {})).toThrow(
-      /Not implemented: fs\.watchFile\.bigint/,
-    );
+  it('accepts bigint like Node (listener shape: parity fs/stats-bigint)', () => {
+    expect(() => watchFile('/some-dir', { interval: 50, bigint: true }, () => {})).not.toThrow();
+    unwatchFile('/some-dir');
   });
 
   it('rejects non-number interval instead of letting setInterval coerce it', () => {
@@ -234,8 +233,7 @@ describe('fs.watchFile Stats truthfulness (review 2026-07-05)', () => {
   it('rejects out-of-range intervals with ERR_OUT_OF_RANGE and accepts 0 (Node uint32 rule)', () => {
     // Node validates interval as uint32 (probed v24): NaN/fractional/Infinity
     // → "must be an integer", negative → the range message; 0 is VALID. The
-    // interval check outranks the bigint gap (probed: bigint+bad interval →
-    // ERR_OUT_OF_RANGE). Parity: fs/watchfile-overloads.
+    // Parity: fs/watchfile-overloads.
     const codeOf = (interval: number): string | undefined => {
       try {
         watchFile('/some-dir', { interval }, () => {});

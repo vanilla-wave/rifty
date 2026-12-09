@@ -140,8 +140,8 @@ const c: ParityCase = {
           log(name + ' path ' + n + ', aborted before: ' + (await call(run, n, { signal: AbortSignal.abort() })));
         }
         // How often Node reads \`options.signal\` and \`signal.aborted\` (a live signal).
-        // By fd: readFile only (a write to an fd: backlog runtime-js/fs-write-file-family-fd-target).
-        for (const target of name === 'readFile' ? ['path', 'fd'] : ['path']) {
+        // By fd: the callback forms (the promise forms refuse a number).
+        for (const target of name.startsWith('promises.') ? ['path'] : ['path', 'fd']) {
           reset('f.txt');
           const n = { signal: 0, aborted: 0 };
           const signal = { get aborted() { n.aborted++; return false; } };
