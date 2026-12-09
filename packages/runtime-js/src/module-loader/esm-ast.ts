@@ -39,9 +39,7 @@ export type {
  * does), shadowing the global and breaking bare `Object.*` in generated code.
  * `esm.ts` binds this name to the real `Object` at FUNCTION scope — outside the
  * user-body arrow, where the module's `const Object` can't reach it. Kept in
- * sync with `esm-job-preparation.ts`, the only consumer. Being a `const` bound before any
- * module code runs, it is also what a write to an import binding assigns
- * (`esm-import-references.ts`).
+ * sync with `esm-job-preparation.ts`, the only consumer.
  */
 export const RUNTIME_OBJECT_BINDING = '__riftyObject';
 

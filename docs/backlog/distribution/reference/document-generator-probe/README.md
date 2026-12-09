@@ -204,8 +204,8 @@ Repros (Node → guest):
   `… if (c) { var n = 1; } return n; } console.log(l(0));` → `undefined` → the namespace object,
   exit 0. Site: `@react-pdf/reconciler/lib/reconciler-23.js` (the shape of rollup's
   `getAugmentedNamespace`, `else n={}` with `import * as n from "scheduler"`). Sibling found by the
-  same table: a write to an import binding does not throw (16 forms, 12 silent; fixed with S-a,
-  every write now Node's `TypeError`).
+  same table: a write to an import binding does not throw
+  (`runtime-js/esm-import-binding-write-no-throw`, 16 forms, 12 silent; not fixed with S-a).
 - **B** `const b = require('node:buffer'); console.log(typeof b.constants, b.constants && b.constants.MAX_LENGTH)`
   → `object 9007199254740991` → `undefined undefined`; `import { constants } from 'node:buffer'` →
   link `SyntaxError: The requested module 'node:buffer' does not provide an export named

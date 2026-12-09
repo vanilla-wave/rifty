@@ -1,1 +1,1 @@
-- ES modules: a local binding shadows an import by ECMA-262's scopes, and a write to an import binding throws Node's `TypeError`.
+- ES modules: a local binding shadows an import by ECMA-262's scopes; a call through an import passes no receiver.

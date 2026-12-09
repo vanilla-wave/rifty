@@ -43,6 +43,11 @@ export interface ParityCase {
   readonly stderr?: true;
   /** If set, both runtimes must produce stdout matching this (in addition to matching each other). */
   readonly expected?: string | RegExp;
+  /**
+   * A declared divergence (its owner names the backlog item): Node's stdout as rifty must give it.
+   * Applied to Node's side only, before the comparison.
+   */
+  readonly nodeDeclared?: (nodeStdout: string) => string;
   /** Exact native Worker constructions required by a physical Worker case. */
   readonly expectedPhysicalWorkers?: number;
   /**

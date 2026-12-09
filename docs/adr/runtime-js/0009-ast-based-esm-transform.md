@@ -9,21 +9,16 @@ Date: 2026-05
 
 > Correction 2026-12-09: the walker's scopes were block-only (a `var` in a nested
 > block, a parameter's TDZ missed: silent reads of the import, react-pdf's loud
-> stop) and a write to an import was ignored. Now `esm-import-references.ts`:
-> ECMA-262's scopes for module code (var vs lexical declarations, parameter
-> scope before the body's, class/catch/for-head scopes, no Annex B), tracking
-> imported names only. A write assigns the generated `const` bound before module
-> code (`helpers.runtimeObject`): the engine's own `TypeError: Assignment to
-> constant variable.`, in the same frame, after the right-hand side;
-> compound/update/logical forms read the import first (`({ v: <access> }).v op=
-> …`), as V8 does; an anonymous function/class written keeps the import's name
-> (`({ "x": … })["x"]`: NamedEvaluation, single-name targets only; `__proto__`
-> computed, residual `esm-import-proto-class-own-name`). Opener/closer pairs come
-> from one emitter (`wrap`), in output order at equal offsets. Helper names avoid escaped spellings.
-> A callee/tag import renders `(0, …)`: no namespace receiver; `{ __proto__ }`
-> expands to a computed key (own property).
-> Rejected: a throwing setter (an extra stack frame), a
-> generated `TypeError` (shadowable, not the engine's message). Proof: generated
+> stop). Now `esm-import-references.ts`: ECMA-262's scopes for module code (var
+> vs lexical declarations, parameter scope before the body's, class/catch/for-head
+> scopes, no Annex B), tracking imported names only. Every edit it makes replaces
+> source text (no insertion; unit test `esm-import-references.test.ts`). A
+> callee/tag import renders `(0, …)`: no namespace receiver; `{ x }` of an import
+> expands to `x: <access>` (`["__proto__"]` for `__proto__`: an own property);
+> an import opening a statement after a line without `;` gets one; helper names
+> avoid escaped spellings. A write renders as a read, as before
+> (`runtime-js/esm-import-binding-write-no-throw`: a wrapper there needs an edit
+> list whose pairs are one record, ordered by containment). Proof: generated
 > corpus `tools/node-parity-runner/cases/modules/esm-import-binding-corpus.ts`.
 
 > TL;DR: ESM rewriter parses with `acorn` and a hand-rolled scope-stack walker so imported bindings shadowed by params/locals stay untouched, replacing the regex zone-scanner

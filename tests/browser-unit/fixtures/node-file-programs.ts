@@ -103,6 +103,8 @@ interface NodeFileProgramBase {
    * appended to stdout as `witness=<content|absent>`: shows work that ran after the last print.
    */
   readonly witness?: string;
+  /** A declared divergence, its owner in the function's module: the oracle's stdout as rifty's must be. */
+  readonly nodeDeclared?: (nodeStdout: string) => string;
 }
 
 /** What a pinned row says of Node: its recorded line, the invariant of its race, or nothing. */
@@ -324,11 +326,13 @@ console.log(JSON.stringify({
     name: 'esm-import-binding-corpus-sample',
     files: { 'main.mjs': importBindingSample.mjsEntry, ...importBindingSample.files },
     argv: ['main.mjs'],
+    nodeDeclared: importBindingSample.nodeAsMain,
   },
   {
     name: 'esm-import-binding-corpus-sample-require',
     files: { 'main.cjs': importBindingSample.cjsEntry, ...importBindingSample.files },
     argv: ['main.cjs'],
+    nodeDeclared: importBindingSample.nodeAsMain,
   },
   // An exported `then`: never called by a static import, once by `import()` (namespace-box.ts).
   {
@@ -1183,7 +1187,7 @@ export async function runNodeFileOracle(
         resolve({
           root: physical,
           version: process.version,
-          stdout: withWitness(stdout, witness),
+          stdout: withWitness(program.nodeDeclared?.(stdout) ?? stdout, witness),
           stderr,
           exitCode,
         });

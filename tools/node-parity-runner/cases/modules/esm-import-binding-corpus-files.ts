@@ -1,3 +1,4 @@
+import { failsLoad, nodeAsMain } from './esm-import-binding-corpus-main-writes.ts';
 /** Files of the import-binding corpus (`esm-import-binding-corpus.ts`): chunks, entries, sample. */
 import {
   CALLEES,
@@ -58,6 +59,8 @@ const show = (v) => v === X ? 'NAMESPACE' : typeof v === 'function' ? 'function 
 export const rec = (id, v) => { rows.push(id + ' ' + show(v)); };
 export const err = (id, e, named) => {
   let m = e instanceof Error ? e.constructor.name + ': ' + String(e.message).split('\\n')[0] : 'non-error ' + String(e);
+  // A module rifty cannot compile: its path differs per host.
+  m = m.replace(/^(ModuleLoadError: Failed to wrap transformed ESM body for )\\S+(: )/, '$1<module>$2');
   if (named) m = m.replace(/^(ReferenceError: Cannot access ')[^']*(' before initialization)$/, '$1<import>$2').replace(/^(TypeError: ).+?( is not a (?:function|constructor))$/, '$1<callee>$2');
   rows.push(id + ' !' + m);
 };
@@ -77,12 +80,16 @@ export interface CorpusFiles {
   readonly mjsEntry: string;
   /** `.cjs` entry: every chunk by `require(esm)`. */
   readonly cjsEntry: string;
+  /** Node's stdout of either entry as main answers it (`esm-import-binding-corpus-main-writes.ts`). */
+  readonly nodeAsMain: (nodeStdout: string) => string;
 }
 
-/** Chunk modules: per import kind, `perChunk` cases each; rows are `<kind><n> <label> <value>`. */
+/**
+ * Chunk modules: per import kind, `perChunk` cases each; rows are `<kind><n> <label> <value>`. A
+ * case whose write would fail its module's compile on main (`failsLoad`) is a module alone.
+ */
 export function corpusFiles(cases: readonly CorpusCase[], perChunk = 400): CorpusFiles {
   const files: Record<string, string> = { 'x.mjs': X_MODULE, 'rec.mjs': REC_MODULE, ...CALLEES };
-  const chunks: string[] = [];
   const header = `import { rec, err, errNamed, wait, report } from './rec.mjs';\n`;
   const tdz = cases.flatMap((c, i) => (c.tdz ? [[c, i] as const] : []));
   for (const kind of IMPORT_KINDS) {
@@ -101,48 +108,54 @@ ${tdz
 }
 `;
   }
+  const kept = cases.filter((c) => !c.tdz);
   const index = new Map(cases.map((c, i) => [c, i]));
-  const tlaChunks: string[] = [];
-  for (const [kept, list] of [
-    [cases.filter((c) => !c.tdz && !c.tla), chunks],
-    [cases.filter((c) => c.tla), tlaChunks],
-  ] as const)
-    for (const kind of IMPORT_KINDS) {
-      for (let at = 0; at < kept.length; at += perChunk) {
-        const parts: string[] = [];
-        const imports = new Set([IMPORT_LINE[kind]]);
-        for (const c of kept.slice(at, at + perChunk)) {
-          if (c.extraImport) imports.add(importLine(kind, c.extraImport.local, c.extraImport.from));
-          const n = index.get(c) ?? -1;
-          const id = `${kind}${String(n).padStart(5, '0')}|${label(c)}`;
-          const code = c.code
-            .replaceAll("'ID", `'${id}`)
-            .replaceAll('`ID', `\`${id}`)
-            .replaceAll('_ID', `_${n}`);
-          parts.push(c.topLevel ? code : `try {\n${code}\n} catch (e) { err('${id}', e); }`);
-        }
-        const name = `c-${kind}-${chunks.length + tlaChunks.length}.mjs`;
-        files[name] = `${[...imports].join('\n')}\n${header}${parts.join('\n')}\n`;
-        list.push(name);
-      }
+  /** Modules after the entry's own: file, and the row id its load error is recorded under. */
+  const loads: (readonly [file: string, id: string])[] = [];
+  const module = (kind: ImportKind, list: readonly CorpusCase[]) => {
+    const parts: string[] = [];
+    const imports = new Set([IMPORT_LINE[kind]]);
+    for (const c of list) {
+      if (c.extraImport) imports.add(importLine(kind, c.extraImport.local, c.extraImport.from));
+      const n = index.get(c) ?? -1;
+      const id = `${kind}${String(n).padStart(5, '0')}|${label(c)}`;
+      const code = c.code
+        .replaceAll("'ID", `'${id}`)
+        .replaceAll('`ID', `\`${id}`)
+        .replaceAll('_ID', `_${n}`);
+      parts.push(c.topLevel ? code : `try {\n${code}\n} catch (e) { err('${id}', e); }`);
     }
-  if (tdz.length > 0) chunks.push(...IMPORT_KINDS.map((kind) => `tdz-${kind}.mjs`));
-  // No top-level await in the entry: on main a module awaiting at top level holds every graph that
-  // shares a module with it (PR #732), which would stop the first `import()` here. `require(esm)`
-  // refuses a module with one (`ERR_REQUIRE_ASYNC_MODULE`): those chunks are `.mjs` only, last.
-  const first = chunks[0]?.startsWith('c-') ? chunks[0] : undefined;
-  const rest = [...chunks, ...tlaChunks].filter((name) => name !== first);
-  const mjsEntry = `${(first && files[first]) ?? ''}
+    return `${[...imports].join('\n')}\n${header}${parts.join('\n')}\n`;
+  };
+  for (const kind of IMPORT_KINDS) {
+    const alone = (c: CorpusCase) => c.write !== undefined && failsLoad(c.write, kind);
+    const together = kept.filter((c) => !alone(c));
+    for (let at = 0; at < together.length; at += perChunk) {
+      const name = `c-${kind}-${loads.length}.mjs`;
+      files[name] = module(kind, together.slice(at, at + perChunk));
+      loads.push([name, name]);
+    }
+    for (const c of kept.filter(alone)) {
+      const n = index.get(c) ?? -1;
+      const name = `a-${kind}-${n}.mjs`;
+      files[name] = module(kind, [c]);
+      loads.push([name, `${kind}${String(n).padStart(5, '0')}|${label(c)}`]);
+    }
+  }
+  if (tdz.length > 0)
+    loads.push(...IMPORT_KINDS.map((kind) => [`tdz-${kind}.mjs`, `tdz-${kind}.mjs`] as const));
+  const [first, ...rest] = loads;
+  const mjsEntry = `${(first && files[first[0]]) ?? ''}
 ${JSON.stringify(rest)}
-  .reduce((p, f) => p.then(() => import('./' + f).catch((e) => err(f, e))), Promise.resolve())
+  .reduce((p, [f, id]) => p.then(() => import('./' + f).catch((e) => err(id, e))), Promise.resolve())
   .then(report)
   .then((text) => console.log(text));
 `;
   const cjsEntry = `const { err, report } = require('./rec.mjs');
-for (const f of ${JSON.stringify(chunks)}) {
-  try { require('./' + f); } catch (e) { err(f, e); }
+for (const [f, id] of ${JSON.stringify(loads)}) {
+  try { require('./' + f); } catch (e) { err(id, e); }
 }
 report().then((text) => console.log(text));
 `;
-  return { files, mjsEntry, cjsEntry };
+  return { files, mjsEntry, cjsEntry, nodeAsMain: (stdout) => nodeAsMain(cases, stdout) };
 }

@@ -1,7 +1,7 @@
 /**
  * References to imported names in an ES module body (ADR-0009): each identifier that resolves to
- * an import binding is rewritten to its namespace access, each write to one throws Node's
- * `TypeError`. Also `import.meta` and `import(…)` → their generated helpers.
+ * an import binding is replaced by its namespace access (a callee or tag by one with no receiver).
+ * Also `import.meta` and `import(…)` → their generated helpers. Every edit replaces source text.
  *
  * Resolution follows ECMA-262 for module (strict) code, tracking only the names a module
  * imports — an import binding lives in the module scope, so any declaration of its name in an
@@ -23,7 +23,6 @@
 import type {
   Function as AcornFunction,
   ArrayPattern,
-  AssignmentExpression,
   CatchClause,
   ClassDeclaration,
   ClassExpression,
@@ -39,7 +38,6 @@ import type {
   Program,
   Property,
   SwitchStatement,
-  UpdateExpression,
   VariableDeclaration,
 } from 'acorn';
 import { rewriteDirectEvalImportArgument } from './direct-eval-import.ts';
@@ -73,12 +71,7 @@ interface Ctx {
   readonly listStatementStarts: Set<number>;
 }
 
-/**
- * Collects the rewrites of `program` into `edits` (which already hold the declaration edits). A
- * write target is the generated `const` (`helpers.runtimeObject`, bound before any module code
- * runs): assigning it throws the engine's own `TypeError: Assignment to constant variable.` in the
- * same frame, after the right-hand side, as Node's write to an import binding does.
- */
+/** Collects the rewrites of `program` into `edits` (which already hold the declaration edits). */
 export function collectImportReferenceRewrites(
   program: Program,
   source: string,
@@ -227,22 +220,7 @@ function isForbidden(ctx: Ctx, start: number, end: number): boolean {
   return false;
 }
 
-/**
- * The one emitter of an opener/closer pair. Edits are emitted in output order at equal offsets
- * (the sort keeps emission order), so what `inside` emits, ending where the pair ends, closes first.
- */
-function wrap(
-  ctx: Ctx,
-  span: { readonly start: number; readonly end: number },
-  open: string,
-  close: string,
-  inside: () => void,
-): void {
-  emit(ctx, span.start, span.start, open);
-  inside();
-  emit(ctx, span.end, span.end, close);
-}
-
+/** Replaces `[start, end)` (never an insertion: each edit replaces source text). */
 function emit(ctx: Ctx, start: number, end: number, text: string): void {
   if (isForbidden(ctx, start, end)) return;
   // The first rewrite at a statement start that opens with `(` gets the `;` ASI would have put
@@ -251,79 +229,11 @@ function emit(ctx: Ctx, start: number, end: number, text: string): void {
   ctx.edits.push({ start, end, text: asi + text });
 }
 
-/** Offset just past the operator `op` that follows `from` (whitespace, comments and `)` skipped). */
-function operatorEnd(source: string, from: number, op: string): number {
-  let i = from;
-  for (;;) {
-    if (source.startsWith('//', i)) i = source.slice(i).search(/[\n\r\u2028\u2029]/) + i;
-    else if (source.startsWith('/*', i)) i = source.indexOf('*/', i + 2) + 2;
-    else if (source[i] === ')' || /\s/.test(source[i] ?? '')) i++;
-    else break;
-  }
-  if (!source.startsWith(op, i)) throw new Error(`internal: expected ${op} at ${i}`);
-  return i + op.length;
-}
-
-const isNaming = (operator: string): boolean =>
-  operator === '=' || operator === '&&=' || operator === '||=' || operator === '??=';
-
-/** Reads the import once, as the operand of a compound, update or logical write. */
-const importBox = (binding: ImportBinding): string => `({ v: ${renderImportBinding(binding)} }).v`;
-
-/**
- * Compound `x op= e` and update `x++` / `--x` of an import: read, operate (ToNumeric/ToPrimitive
- * as the operator does), then assign the generated `const`, which throws.
- */
-function rewriteReadWrite(
-  ctx: Ctx,
-  node: AnyNode,
-  target: Identifier,
-  binding: ImportBinding,
-  value: AnyNode | null,
-): void {
-  wrap(ctx, node, `(${ctx.helpers.runtimeObject} = `, ')', () => {
-    emit(ctx, target.start, target.end, importBox(binding));
-    walk(value, ctx);
-  });
-}
-
-/** Any other write to an import: `x = e`, a logical form, a destructuring or for-in/of target. */
-function rewriteWrite(ctx: Ctx, node: AnyNode, target: Identifier, binding: ImportBinding): void {
-  const constTarget = ctx.helpers.runtimeObject;
-  const operator = node.type === 'AssignmentExpression' ? (node.operator as string) : '=';
-  if (operator === '=') {
-    emit(ctx, target.start, target.end, constTarget);
-    return;
-  }
-  // Logical: reads the import; writes (and throws) only when the operator would assign.
-  emit(ctx, target.start, target.end, importBox(binding));
-  const at = operatorEnd(ctx.source, target.end, operator);
-  emit(ctx, at, at, ` ${constTarget} =`);
-}
-
-/**
- * Walks `value`, written to the import `name` when a single-name target of `=`, a logical form
- * or a default (NamedEvaluation): an anonymous function or class is named `name` before the write
- * throws (a class's static code sees it), here by a literal key (a computed one overrides a
- * class's own static `name`; `__proto__` stays computed: `runtime-js/esm-import-proto-class-own-name`).
- */
-function walkNamed(value: AnyNode, name: string | undefined, ctx: Ctx): void {
-  const anonymous =
-    value.type === 'ArrowFunctionExpression' ||
-    ((value.type === 'FunctionExpression' || value.type === 'ClassExpression') && !value.id);
-  if (name === undefined || !anonymous) {
-    walk(value, ctx);
-    return;
-  }
-  const key = name === '__proto__' ? '["__proto__"]' : JSON.stringify(name);
-  wrap(ctx, value, `({ ${key}: `, ` })[${JSON.stringify(name)}]`, () => walk(value, ctx));
-}
-
-/** The import `target` names when it is an assignment's single-name target. */
-function namedTarget(target: AnyNode, ctx: Ctx): string | undefined {
-  if (target.type !== 'Identifier') return undefined;
-  const name = target.name as string;
-  return importAt(ctx, name) ? name : undefined;
+/** `{ x }` (literal or pattern) of an import: the key kept, the value its access. */
+function shorthandText(name: string, binding: ImportBinding): string {
+  // `["__proto__"]`: an own property, not the prototype.
+  const key = name === '__proto__' ? '["__proto__"]' : name;
+  return `${key}: ${renderImportBinding(binding)}`;
 }
 
 // --- walk -----------------------------------------------------------------------------------
@@ -395,7 +305,7 @@ function walk(node: unknown, ctx: Ctx): void {
       const entered = enter(ctx, lexicalNames([left], []));
       walk(fs.right, ctx);
       if (left.type === 'VariableDeclaration') walk(left, ctx);
-      else walkTarget(fs.left as Pattern, n, ctx);
+      else walkTarget(fs.left as Pattern, ctx);
       walk(fs.body, ctx);
       leave(ctx, entered);
       return;
@@ -435,29 +345,10 @@ function walk(node: unknown, ctx: Ctx): void {
       }
       return;
 
-    case 'AssignmentExpression': {
-      const a = n as unknown as AssignmentExpression;
-      const left = a.left as unknown as AnyNode;
-      const name = namedTarget(left, ctx);
-      const binding = name === undefined ? undefined : importAt(ctx, name);
-      if (binding && !isNaming(a.operator)) {
-        rewriteReadWrite(ctx, n, a.left as Identifier, binding, a.right as unknown as AnyNode);
-        return;
-      }
-      walkTarget(a.left as Pattern, n, ctx);
-      walkNamed(a.right as unknown as AnyNode, name, ctx);
+    case 'AssignmentExpression':
+      walkTarget(n.left as Pattern, ctx);
+      walk(n.right, ctx);
       return;
-    }
-
-    case 'UpdateExpression': {
-      const u = n as unknown as UpdateExpression;
-      const arg = u.argument as unknown as AnyNode;
-      const name = namedTarget(arg, ctx);
-      const binding = name === undefined ? undefined : importAt(ctx, name);
-      if (binding) rewriteReadWrite(ctx, n, u.argument as Identifier, binding, null);
-      else walk(arg, ctx);
-      return;
-    }
 
     case 'Identifier': {
       const id = n as unknown as Identifier;
@@ -470,12 +361,12 @@ function walk(node: unknown, ctx: Ctx): void {
       // Object literal (patterns go through `walkTarget`).
       const p = n as unknown as Property;
       if (p.computed) walk(p.key, ctx);
-      if (p.shorthand && p.value.type === 'Identifier' && importAt(ctx, p.value.name)) {
-        // `{ x }` → `{ x: <access> }`; `{ ["__proto__"]: … }`: an own property, not the prototype.
-        const key = p.value.name === '__proto__' ? '["__proto__"]' : p.value.name;
-        emit(ctx, p.value.start, p.value.start, `${key}: `);
-      }
-      walk(p.value, ctx);
+      const binding =
+        p.shorthand && p.value.type === 'Identifier' ? importAt(ctx, p.value.name) : undefined;
+      if (binding) {
+        const id = p.value as Identifier;
+        emit(ctx, id.start, id.end, shorthandText(id.name, binding));
+      } else walk(p.value, ctx);
       return;
     }
 
@@ -623,43 +514,40 @@ function walkPatternExpressions(pat: Pattern, ctx: Ctx): void {
   }
 }
 
-/** An assignment target: the left of `=`/`op=`, an update operand, a for-in/of head. */
-function walkTarget(target: Pattern, write: AnyNode, ctx: Ctx): void {
+/** An assignment target: the left of `=`/`op=`, a for-in/of head. */
+function walkTarget(target: Pattern, ctx: Ctx): void {
   switch (target.type) {
-    case 'Identifier': {
-      const binding = importAt(ctx, target.name);
-      if (binding) rewriteWrite(ctx, write, target, binding);
-      return;
-    }
     case 'ObjectPattern':
       for (const p of (target as ObjectPattern).properties) {
         if (p.type === 'RestElement') {
-          walkTarget(p.argument, write, ctx);
+          walkTarget(p.argument, ctx);
           continue;
         }
         if (p.computed) walk(p.key, ctx);
-        if (p.shorthand && p.key.type === 'Identifier' && importAt(ctx, p.key.name)) {
-          // `{ x }` / `{ x = d }` → `{ x: <target> }` / `{ x: <target> = d }`.
-          emit(ctx, p.key.start, p.key.start, `${p.key.name}: `);
+        const binding =
+          p.shorthand && p.key.type === 'Identifier' ? importAt(ctx, p.key.name) : undefined;
+        if (!binding) {
+          walkTarget(p.value, ctx);
+          continue;
         }
-        walkTarget(p.value, write, ctx);
+        // `{ x }` / `{ x = d }` → `{ x: <access> }` / `{ x: <access> = d }`.
+        const key = p.key as Identifier;
+        emit(ctx, key.start, key.end, shorthandText(key.name, binding));
+        if (p.value.type === 'AssignmentPattern') walk(p.value.right, ctx);
       }
       return;
     case 'ArrayPattern':
-      for (const el of (target as ArrayPattern).elements) if (el) walkTarget(el, write, ctx);
+      for (const el of (target as ArrayPattern).elements) if (el) walkTarget(el, ctx);
       return;
     case 'RestElement':
-      walkTarget(target.argument, write, ctx);
+      walkTarget(target.argument, ctx);
       return;
     case 'AssignmentPattern':
-      walkTarget(target.left, write, ctx);
-      walkNamed(
-        target.right as unknown as AnyNode,
-        namedTarget(target.left as unknown as AnyNode, ctx),
-        ctx,
-      );
+      walkTarget(target.left, ctx);
+      walk(target.right, ctx);
       return;
     default:
+      // Identifier (a write renders as a read: `runtime-js/esm-import-binding-write-no-throw`),
       // MemberExpression.
       walk(target, ctx);
   }

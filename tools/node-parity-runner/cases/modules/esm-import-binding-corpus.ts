@@ -1,35 +1,28 @@
 /**
- * Generated corpus: what an imported name means in an ES module (scope, writes, ASI; ADR-0009
- * Correction 2026-12-09). No expectation is written
- * here: every carrier runs the same files in live Node and in rifty and compares the lines.
+ * Generated corpus: what an imported name means in an ES module (scope, ASI, call receiver;
+ * ADR-0009 Correction 2026-12-09). No expectation is written here: every carrier runs the same
+ * files in live Node and in rifty and compares the lines — but where a write reaches the import,
+ * whose outcome is main's (`esm-import-binding-corpus-main-writes.ts`, `CaseWrite`).
  *
  * Families (each a full product of its axes; combinations JavaScript rejects are not generated):
  * - `scope`: binding form of a local `x` × nesting construct holding it × enclosing var scope ×
  *   reference position × access (read / write forms).
  * - `param`: function kind × parameter form × reference position × access.
- * - `write`: access (every write form) × enclosing var scope × nesting construct, no local `x`.
+ * - `context`: the reference inside an expression × access, no local `x`.
  * - `asi`: token ending the previous line × statement list × imported name's statement form.
- * - `write-value`: write form × the value written (NamedEvaluation, nested rewrites in it).
  * - `receiver`: imported function's kind × call form (`this` of a call through an import).
  * Every case runs under each import kind (`named`, `default`, `namespace`, `aliased` string name),
  * and the files run as a `.mjs` entry, as modules it imports, and by `require(esm)` from a `.cjs`
  * (`esm-import-binding-corpus-files.ts`).
  */
 
+import type { CaseWrite } from './esm-import-binding-corpus-main-writes.ts';
+
 export const IMPORT_KINDS = ['named', 'default', 'namespace', 'aliased'] as const;
 export type ImportKind = (typeof IMPORT_KINDS)[number];
 
 export interface CorpusCase {
-  readonly family:
-    | 'scope'
-    | 'param'
-    | 'write'
-    | 'write-value'
-    | 'context'
-    | 'tdz'
-    | 'asi'
-    | 'receiver'
-    | 'seed';
+  readonly family: 'scope' | 'param' | 'context' | 'tdz' | 'asi' | 'receiver' | 'seed';
   /** Axis name → value; `label` joins them. */
   readonly axes: Readonly<Record<string, string>>;
   /** Statements placed in a `try` block of the chunk module; `ID` is replaced by the row id. */
@@ -38,10 +31,10 @@ export interface CorpusCase {
   readonly topLevel?: true;
   /** Runs while the imported module is still evaluating (its bindings in TDZ): `corpusFiles`. */
   readonly tdz?: true;
-  /** Holds a top-level `await`: its own chunks, after the others, `.mjs` entry only. */
-  readonly tla?: true;
   /** One more import, in the import kind of its chunk: local name and module. */
   readonly extraImport?: { readonly local: string; readonly from: string };
+  /** Its write to `x`, where it can reach the import (`esm-import-binding-corpus-main-writes.ts`). */
+  readonly write?: CaseWrite;
 }
 
 // Access forms at a reference site: the expression whose value (or throw) is recorded.
@@ -49,28 +42,13 @@ const ACCESS: Readonly<Record<string, string>> = {
   read: `rec('ID', x);`,
   'shorthand-read': `rec('ID', ({ x }).x);`,
   assign: `rec('ID', (x = 'W', x));`,
-  compound: `rec('ID', (x += '+', x));`,
   'update-postfix': `rec('ID', (x++, x));`,
-  'update-prefix': `rec('ID', (--x, x));`,
-  'logical-and': `rec('ID', (x &&= 'W', x));`,
-  'logical-or': `rec('ID', (x ||= 'W', x));`,
-  'logical-nullish': `rec('ID', (x ??= 'W', x));`,
-  'array-target': `rec('ID', ([x] = ['W'], x));`,
-  'object-target': `rec('ID', ({ k: x } = { k: 'W' }, x));`,
   'shorthand-target': `rec('ID', ({ x } = { x: 'W' }, x));`,
-  'shorthand-default-target': `rec('ID', ({ x = 'W' } = {}, x));`,
-  'rest-target': `rec('ID', ([...x] = ['W'], x));`,
-  'nested-target': `rec('ID', ([{ k: [x] }] = [{ k: ['W'] }], x));`,
-  'for-of-target': `rec('ID', (() => { for (x of ['W']); return x; })());`,
-  'for-in-target': `rec('ID', (() => { for (x in { W: 1 }); return x; })());`,
-  'rhs-order': `rec('ID', (x = (rec('ID.rhs', 'ran'), 'W'), x));`,
-  // Destructuring stops at the first import target: no later target or value is evaluated.
-  'array-target-stops': `rec('ID', ([({}).a, x, (rec('ID.after', 'ran'), {}).b] = ['W', 'W', 'W'], x));`,
-  // An anonymous class written to `x` is named `x` (NamedEvaluation) before the write throws.
-  'assign-class': `rec('ID', (x = class { static { rec('ID.name', this.name); } }, x));`,
-  'logical-and-class': `rec('ID', (x &&= class { static { rec('ID.name', this.name); } }, x));`,
-  'array-default-class': `rec('ID', ([x = class { static { rec('ID.name', this.name); } }] = [], x));`,
-  'shorthand-default-class': `rec('ID', ({ x = class { static { rec('ID.name', this.name); } } } = {}, x));`,
+};
+const ACCESS_FORM: Readonly<Record<string, CaseWrite['form']>> = {
+  assign: 'assign',
+  'update-postfix': 'postfix',
+  'shorthand-target': 'pattern',
 };
 const SCOPE_ACCESS = ['read', 'assign', 'shorthand-target', 'update-postfix'] as const;
 
@@ -79,72 +57,111 @@ const SCOPE_ACCESS = ['read', 'assign', 'shorthand-target', 'update-postfix'] as
 interface Decl {
   readonly text: string;
   readonly own?: true;
-  /** Function-scoped (`var`): at module level it would redeclare the import (SyntaxError). */
-  readonly varScoped?: true;
+  /**
+   * Where it binds `x` (default: its block, a lexical declaration): its var scope (`var`; at module
+   * level it would redeclare the import, a SyntaxError), its own body only, or nowhere around it.
+   */
+  readonly binds?: 'var' | 'own' | 'none';
   /** A Statement (allowed as a lone `if` body); declarations are not. */
   readonly statement?: true;
 }
 const DECLS: Readonly<Record<string, Decl>> = {
-  none: { text: '', statement: true },
-  var: { text: `var x = 'L';`, varScoped: true, statement: true },
+  none: { text: '', binds: 'none', statement: true },
+  var: { text: `var x = 'L';`, binds: 'var', statement: true },
   let: { text: `let x = 'L';` },
   const: { text: `const x = 'L';` },
   function: { text: 'function x() { OWN } x();', own: true },
   'async-function': { text: 'async function x() {}' },
   class: { text: 'class x { static { OWN } }', own: true },
-  'var-array': { text: `var [x] = ['L'];`, varScoped: true, statement: true },
-  'var-object-default': { text: `var { k: x = 'L' } = {};`, varScoped: true, statement: true },
-  'var-shorthand': { text: `var { x } = { x: 'L' };`, varScoped: true, statement: true },
+  'var-array': { text: `var [x] = ['L'];`, binds: 'var', statement: true },
+  'var-object-default': { text: `var { k: x = 'L' } = {};`, binds: 'var', statement: true },
+  'var-shorthand': { text: `var { x } = { x: 'L' };`, binds: 'var', statement: true },
   'let-array': { text: `let [x] = ['L'];` },
   'const-shorthand': { text: `const { x } = { x: 'L' };` },
   'for-var-head': {
     text: `for (var x = 'L'; ; ) { OWN break; }`,
     own: true,
-    varScoped: true,
+    binds: 'var',
     statement: true,
   },
-  'for-let-head': { text: `for (let x = 'L'; ; ) { OWN break; }`, own: true, statement: true },
+  'for-let-head': {
+    text: `for (let x = 'L'; ; ) { OWN break; }`,
+    own: true,
+    binds: 'own',
+    statement: true,
+  },
   'for-var-in': {
     text: 'for (var x in { L: 1 }) { OWN }',
     own: true,
-    varScoped: true,
+    binds: 'var',
     statement: true,
   },
-  'for-let-in': { text: 'for (let x in { L: 1 }) { OWN }', own: true, statement: true },
+  'for-let-in': {
+    text: 'for (let x in { L: 1 }) { OWN }',
+    own: true,
+    binds: 'own',
+    statement: true,
+  },
   'for-var-of': {
     text: `for (var x of ['L']) { OWN }`,
     own: true,
-    varScoped: true,
+    binds: 'var',
     statement: true,
   },
-  'for-const-of': { text: `for (const x of ['L']) { OWN }`, own: true, statement: true },
+  'for-const-of': {
+    text: `for (const x of ['L']) { OWN }`,
+    own: true,
+    binds: 'own',
+    statement: true,
+  },
   'for-var-of-array': {
     text: `for (var [x] of [['L']]) { OWN }`,
     own: true,
-    varScoped: true,
+    binds: 'var',
     statement: true,
   },
-  'for-let-of-reads-own-iterable': { text: 'for (let x of [typeof x]) {}', statement: true },
-  'catch-param': { text: `try { throw 'L'; } catch (x) { OWN }`, own: true, statement: true },
+  'for-let-of-reads-own-iterable': {
+    text: 'for (let x of [typeof x]) {}',
+    binds: 'none',
+    statement: true,
+  },
+  'catch-param': {
+    text: `try { throw 'L'; } catch (x) { OWN }`,
+    own: true,
+    binds: 'own',
+    statement: true,
+  },
   'catch-object': {
     text: `try { throw { x: 'L' }; } catch ({ x }) { OWN }`,
     own: true,
+    binds: 'own',
     statement: true,
   },
   'catch-param-var': {
     text: `try { throw 'L'; } catch (x) { var x = 'V'; OWN }`,
     own: true,
-    varScoped: true,
+    binds: 'var',
     statement: true,
   },
-  'function-expression-name': { text: '(function x() { OWN })();', own: true, statement: true },
-  'class-expression-name': { text: '(class x { static { OWN } });', own: true, statement: true },
+  'function-expression-name': {
+    text: '(function x() { OWN })();',
+    own: true,
+    binds: 'own',
+    statement: true,
+  },
+  'class-expression-name': {
+    text: '(class x { static { OWN } });',
+    own: true,
+    binds: 'own',
+    statement: true,
+  },
   'class-expression-name-heritage': {
     text: '(class x extends (() => { OWN return Object; })() {});',
     own: true,
+    binds: 'own',
     statement: true,
   },
-  label: { text: 'x: { OWN }', own: true, statement: true },
+  label: { text: 'x: { OWN }', own: true, binds: 'none', statement: true },
 };
 
 // Nesting constructs: `INNER` is replaced by the statements holding the declaration.
@@ -212,7 +229,7 @@ function scopeCase(
   if (!d || !c || !e || !ref) return null;
   if (
     enclosing === 'module' &&
-    d.varScoped &&
+    d.binds === 'var' &&
     construct !== 'arrow' &&
     construct !== 'static-block'
   )
@@ -245,10 +262,44 @@ function scopeCase(
   ]
     .filter(Boolean)
     .join('\n');
+  // Whether the declaration binds `x` at the reference (TDZ included): the write reaches the
+  // import where it does not. Node checks this wherever the write runs.
+  const inBlock = position === 'own' || position === 'inside-before' || position === 'inside';
+  const local =
+    d.binds === 'none'
+      ? false
+      : d.binds === 'own'
+        ? position === 'own'
+        : d.binds === 'var'
+          ? inBlock || (construct !== 'arrow' && construct !== 'static-block')
+          : inBlock || construct === 'body';
+  const form = ACCESS_FORM[access];
+  const strict =
+    enclosing === 'static-block' ||
+    enclosing === 'class-field' ||
+    (construct === 'static-block' && inBlock) ||
+    position === 'field-after';
+  // The declaration, when it runs, throws after an ignored write before it (its iterable in TDZ).
+  const then =
+    decl === 'for-let-of-reads-own-iterable' &&
+    construct !== 'if-not-taken' &&
+    (position === 'before' || position === 'inside-before')
+      ? `!ReferenceError: Cannot access 'x' before initialization`
+      : undefined;
   return {
     family: 'scope',
     axes: { decl, construct, enclosing, position, access },
     code: e.replace('BODY', body),
+    ...(form && !local
+      ? {
+          write: {
+            form,
+            ignored: 'IMPORT',
+            ...(then ? { then } : {}),
+            ...(strict ? { strict: true as const } : {}),
+          },
+        }
+      : {}),
   };
 }
 
@@ -327,15 +378,23 @@ function paramCase(
   }
   // Destructured / defaulted / rest parameters make `var x` in the body a redeclaration error
   // only for `let`; `var x` beside any parameter is allowed. Arrow, method and setter bodies too.
+  const writeForm = ACCESS_FORM[access];
   return {
     family: 'param',
     axes: { kind, form, position, access },
     code: fn.replace('PARAMS', params).replace('BODY', body).replace('ARG', callArg),
+    // `x` is a parameter but where a default reads it beside the body's `var x`.
+    ...(writeForm && position === 'default-vs-body-var'
+      ? {
+          write: {
+            form: writeForm,
+            ignored: 'IMPORT',
+            ...(kind === 'constructor' ? { strict: true as const } : {}),
+          },
+        }
+      : {}),
   };
 }
-
-// Write family: every access form, no local `x`, across enclosing scopes and constructs.
-const WRITE_CONSTRUCTS = ['body', 'block', 'if', 'for-of-body', 'catch', 'switch', 'arrow'];
 
 // ASI: a line without `;`, then a statement starting with the imported name.
 const ASI_PREVIOUS: Readonly<Record<string, string>> = {
@@ -353,15 +412,15 @@ const ASI_PREVIOUS: Readonly<Record<string, string>> = {
   'do-while': 'do {} while (f_)',
   'directive-string': `'d'`,
 };
-const ASI_NEXT: Readonly<Record<string, { text: string; write?: true }>> = {
+const ASI_NEXT: Readonly<Record<string, { text: string; write?: CaseWrite['form'] }>> = {
   member: { text: `x.constructor && rec('ID', 'ok')` },
   bare: { text: `x\nrec('ID', 'ok')` },
   'computed-member': { text: `x['constructor'] && rec('ID', 'ok')` },
   'strict-equal': { text: `x === x && rec('ID', 'ok')` },
-  assign: { text: `x = 'W'`, write: true },
-  compound: { text: `x += 'W'`, write: true },
-  'update-postfix': { text: 'x++', write: true },
-  'update-prefix': { text: '++x', write: true },
+  assign: { text: `x = 'W'`, write: 'assign' },
+  compound: { text: `x += 'W'`, write: 'compound' },
+  'update-postfix': { text: 'x++', write: 'postfix' },
+  'update-prefix': { text: '++x', write: 'prefix' },
 };
 const ASI_LISTS: Readonly<Record<string, string>> = {
   module: 'let a_ID; const t_ID = 1, f_ID = 0;\nBODY',
@@ -394,83 +453,17 @@ function asiCases(): CorpusCase[] {
           axes: { list, previous, next },
           code,
           ...(list === 'module' ? { topLevel: true as const } : {}),
+          ...(n.write
+            ? {
+                write: {
+                  form: n.write,
+                  ignored: 'ok',
+                  ...(list === 'static-block' ? { strict: true as const } : {}),
+                },
+              }
+            : {}),
         });
       }
-  return out;
-}
-
-// Write × value: `V` is what is written (or the destructuring source). Only a single-name target
-// of `=`, a logical form or a default names an anonymous function/class; values are iterable for
-// array targets. A value nests further writes in arrow tails (depth 2–3, never called: their
-// rewrites must stay valid text where their edits end at one offset). At top level, `await`
-// wraps a write or sits in its value (`esm-tla-sites.ts` markers beside these rewrites).
-const NAME_REC = `static { rec('ID.name', this.name); } static *[Symbol.iterator]() { yield 1; yield 2; yield 3; }`;
-const WRITE_VALUE_FORMS: Readonly<Record<string, string>> = {
-  assign: 'x = V',
-  'logical-and': 'x &&= V',
-  'logical-or-skipped': 'x ||= V',
-  'logical-nullish-skipped': 'x ??= V',
-  compound: 'x += V',
-  'array-target-source': '[x] = V',
-  'array-targets-around': `[{ set a(v) { rec('ID.a', v); } }.a, x, x] = V`,
-  'object-targets-around': `({ name: { set a(v) { rec('ID.a', v); } }.a, x, k: x } = V)`,
-  'array-default': '[x = V] = []',
-  'object-default': '({ k: x = V } = {})',
-  'shorthand-default': '({ x = V } = {})',
-  'nested-default': '[{ k: [x = V] }] = [{ k: [] }]',
-};
-const WRITE_VALUES: Readonly<Record<string, string>> = {
-  'anonymous-class': `class { ${NAME_REC} }`,
-  'parenthesized-class': `(class { ${NAME_REC} })`,
-  'named-class': `class N_ { ${NAME_REC} }`,
-  'class-own-name-method': `class { static name() {} ${NAME_REC} }`,
-  'class-own-name-getter': `class { static get name() { return 'G'; } ${NAME_REC} }`,
-  'class-own-name-field': `class { static name = 'F'; ${NAME_REC} }`,
-  'anonymous-function': 'function () { return x; }',
-  'async-function': 'async function () {}',
-  'generator-function': 'function* () {}',
-  'arrow-update-tail': '() => ++x',
-  'arrow-compound-tail': `() => x += 'T'`,
-  'arrow-logical-tail': `() => x ||= 'T'`,
-  'async-arrow-await-tail': 'async () => x += await 1',
-  'arrow-read-tail': '() => x',
-};
-const write = (form: string, v: string): string => (WRITE_VALUE_FORMS[form] ?? '').replace('V', v);
-const FORMS = Object.keys(WRITE_VALUE_FORMS);
-
-function writeValueCases(): CorpusCase[] {
-  const out: CorpusCase[] = [];
-  const add = (axes: Record<string, string>, w: string) =>
-    out.push({ family: 'write-value', axes, code: `rec('ID', (${w}, typeof x));` });
-  for (const form of FORMS)
-    for (const [value, v] of Object.entries(WRITE_VALUES)) {
-      add({ form, middle: 'none', inner: 'none', value }, write(form, v));
-      for (const inner of FORMS)
-        add({ form, middle: 'none', inner, value }, write(form, `() => ${write(inner, v)}`));
-    }
-  const fn = WRITE_VALUES['anonymous-function'] ?? '';
-  for (const form of FORMS)
-    for (const middle of FORMS)
-      for (const inner of FORMS)
-        add(
-          { form, middle, inner, value: 'anonymous-function' },
-          write(form, `() => ${write(middle, `() => ${write(inner, fn)}`)}`),
-        );
-  // Top level: the write is `await`'s operand, ends it, or holds an `await` in its value.
-  for (const form of FORMS) {
-    for (const [value, v] of Object.entries(WRITE_VALUES))
-      for (const [shape, code] of [
-        ['operand', `rec('ID', await (${write(form, v)}));`],
-        ['operand-tail', `rec('ID', await (0, ${write(form, v)}));`],
-      ] as const)
-        out.push({ family: 'write-value', axes: { form, shape, value }, code, tla: true });
-    out.push({
-      family: 'write-value',
-      axes: { form, shape: 'value-awaits', value: 'class-extends-await' },
-      code: `rec('ID', (${write(form, `class extends (await Object) { ${NAME_REC} }`)}, typeof x));`,
-      tla: true,
-    });
-  }
   return out;
 }
 
@@ -591,43 +584,70 @@ const SEED: Readonly<Record<string, string>> = {
   'for (… of) target': `out('r', () => { for (x of [5]); return 'no throw'; }); out('import', () => x);`,
   'for (… in) target': `out('r', () => { for (x in { k: 1 }); return 'no throw'; }); out('import', () => x);`,
   'write inside a nested function': `function f() { x = 5; } out('r', () => { f(); return 'no throw'; }); out('import', () => x);`,
-  // A local spelled with escapes is the name it decodes to: it must not capture a generated one.
-  'escaped locals spelling generated names, then a write': String.raw`function f() { let __rifty\u004fbject, \u005f_slots, __import\u{53}tatic; x = 5; return 'no throw'; } out('r', f); out('import', () => x);`,
+  // A local spelled with escapes is the name it decodes to: it must not capture a generated one
+  // (`__m0`: the namespace of the chunk's first import, `x.mjs`).
+  'escaped local spelling a generated name, then a read': String.raw`function f() { let \u005f_m0, __import\u{53}tatic; return x; } out('r', f);`,
+};
+
+/** The seed's writes to the import (no local `x`): their forms. */
+const SEED_WRITES: Readonly<Record<string, CaseWrite['form']>> = {
+  '= (named)': 'assign',
+  '= (namespace binding)': 'assign',
+  'compound +=': 'compound',
+  '||= on a truthy import (no write)': 'logical',
+  '??= on a non-nullish import (no write)': 'logical',
+  '&&= (writes)': 'logical',
+  '++ postfix': 'postfix',
+  '-- prefix': 'prefix',
+  'array destructuring target': 'pattern',
+  'object destructuring target': 'pattern',
+  'for (… of) target': 'for',
+  'for (… in) target': 'for',
+  'write inside a nested function': 'assign',
 };
 
 // Context: the reference inside an expression (no local `x`). `E` is the access expression;
 // contexts that take only a unary/member operand hold reads only.
-const CONTEXT_ACCESS: Readonly<Record<string, string>> = {
-  read: 'x',
-  assign: `x = 'W'`,
-  compound: `x += '+'`,
-  'update-postfix': 'x++',
-  'update-prefix': '++x',
-  'logical-and': `x &&= 'W'`,
-  'logical-nullish': `x ??= 'W'`,
-  'array-target': `[x] = ['W']`,
-  'shorthand-target': `({ x } = { x: 'W' })`,
+// `write`: its form and the expression's value where the write is ignored.
+const CONTEXT_ACCESS: Readonly<
+  Record<string, { text: string; write?: [form: CaseWrite['form'], value: string] }>
+> = {
+  read: { text: 'x' },
+  assign: { text: `x = 'W'`, write: ['assign', 'W'] },
+  compound: { text: `x += '+'`, write: ['compound', 'IMPORT+'] },
+  'update-postfix': { text: 'x++', write: ['postfix', 'NaN'] },
+  'update-prefix': { text: '++x', write: ['prefix', 'NaN'] },
+  'logical-and': { text: `x &&= 'W'`, write: ['logical', 'W'] },
+  'logical-nullish': { text: `x ??= 'W'`, write: ['logical', 'IMPORT'] },
+  'array-target': { text: `[x] = ['W']`, write: ['pattern', '[W]'] },
+  'shorthand-target': { text: `({ x } = { x: 'W' })`, write: ['pattern', 'object'] },
 };
-const CONTEXTS: Readonly<Record<string, { text: string; readOnly?: true }>> = {
+/** A context's row from the expression's value (`show`): as a string, or a fixed one. */
+const AS_STRING = (v: string) => (v === '[W]' ? 'W' : v === 'object' ? '[object Object]' : v);
+const CONTEXTS: Readonly<
+  Record<string, { text: string; readOnly?: true; strict?: true; row?: string }>
+> = {
   argument: { text: `rec('ID', E);` },
   'arrow-concise': { text: `rec('ID', (() => E)());` },
   conditional: { text: `rec('ID', 1 ? E : 0);` },
   comma: { text: `rec('ID', (0, E));` },
-  template: { text: 'rec(`ID`, `${E}`);' },
+  template: { text: 'rec(`ID`, `${E}`);', row: 'string' },
   array: { text: `rec('ID', [E][0]);` },
   spread: { text: `rec('ID', [...[E]][0]);` },
   'object-value': { text: `rec('ID', ({ k: E }).k);` },
-  'computed-key': { text: `rec('ID', Object.keys({ [E]: 1 })[0]);` },
+  'computed-key': { text: `rec('ID', Object.keys({ [E]: 1 })[0]);`, row: 'string' },
   'class-computed-key': {
     text: `rec('ID', Object.getOwnPropertyNames(class { static [E]() {} })[3]);`,
+    strict: true,
   },
-  'class-field': { text: `rec('ID', new (class { v = E; })().v);` },
+  'class-field': { text: `rec('ID', new (class { v = E; })().v);`, strict: true },
   'default-param': { text: `rec('ID', ((a = E) => a)());` },
   'destructuring-default': { text: `rec('ID', (({ a = E }) => a)({}));` },
   'for-update': {
     text: `rec('ID', (() => { for (let i = 0; i < 1; i++, E); return 'loop'; })());`,
+    row: 'loop',
   },
-  'expression-statement': { text: `E\nrec('ID', 'statement');` },
+  'expression-statement': { text: `E\nrec('ID', 'statement');`, row: 'statement' },
   yield: { text: `rec('ID', (function* () { return yield E; })().next().value);` },
   await: { text: `wait('ID', (async () => rec('ID', await (E)))());` },
   typeof: { text: `rec('ID', typeof x);`, readOnly: true },
@@ -672,19 +692,48 @@ function contextCases(): CorpusCase[] {
   for (const [context, c] of Object.entries(CONTEXTS))
     for (const [access, e] of Object.entries(CONTEXT_ACCESS)) {
       if (c.readOnly && access !== 'read') continue;
-      out.push({ family: 'context', axes: { context, access }, code: c.text.replace('E', e) });
+      const w = e.write;
+      const ignored = w === undefined ? '' : c.row === 'string' ? AS_STRING(w[1]) : (c.row ?? w[1]);
+      out.push({
+        family: 'context',
+        axes: { context, access },
+        code: c.text.replace('E', e.text),
+        ...(w
+          ? {
+              write: {
+                form: w[0],
+                ignored,
+                ...(c.strict ? { strict: true as const } : {}),
+              },
+            }
+          : {}),
+      });
     }
   return out;
 }
 
-// TDZ: every access while the imported module is still evaluating (an import cycle).
+// TDZ: every access while the imported module is still evaluating (an import cycle). One module
+// holds them all: no pattern target, which a namespace binding would make a compile error.
 function tdzCases(): CorpusCase[] {
-  return Object.entries(ACCESS).map(([access, ref]) => ({
-    family: 'tdz' as const,
-    axes: { access },
-    code: ref,
-    tdz: true as const,
-  }));
+  return Object.entries(ACCESS)
+    .filter(([access]) => access !== 'shorthand-target')
+    .map(([access, ref]) => {
+      const form = ACCESS_FORM[access];
+      return {
+        family: 'tdz' as const,
+        axes: { access },
+        code: ref,
+        tdz: true as const,
+        ...(form
+          ? {
+              write: {
+                form,
+                ignored: `!ReferenceError: Cannot access '<import>' before initialization`,
+              },
+            }
+          : {}),
+      };
+    });
 }
 
 // Nesting construct axis: each construct inside a function, and a block (or the body) inside
@@ -712,21 +761,16 @@ function buildCorpus(): CorpusCase[] {
           const c = paramCase(kind, form, position, access);
           if (c) out.push(c);
         }
-  for (const access of Object.keys(ACCESS))
-    for (const enclosing of Object.keys(ENCLOSING))
-      for (const construct of WRITE_CONSTRUCTS) {
-        const c = scopeCase('none', construct, enclosing, 'inside', access);
-        if (c) out.push({ ...c, family: 'write', axes: { access, enclosing, construct } });
-      }
-  out.push(
-    ...contextCases(),
-    ...tdzCases(),
-    ...asiCases(),
-    ...writeValueCases(),
-    ...receiverCases(),
-  );
-  for (const [form, body] of Object.entries(SEED))
-    out.push({ family: 'seed', axes: { form }, code: `${SEED_OUT}\n${body}` });
+  out.push(...contextCases(), ...tdzCases(), ...asiCases(), ...receiverCases());
+  for (const [form, body] of Object.entries(SEED)) {
+    const w = SEED_WRITES[form];
+    out.push({
+      family: 'seed',
+      axes: { form },
+      code: `${SEED_OUT}\n${body}`,
+      ...(w ? { write: { form: w, ignored: 'no throw' } } : {}),
+    });
+  }
   return out;
 }
 

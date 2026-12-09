@@ -55,6 +55,7 @@ Hand-maintained (the `pnpm compat:generate` data-driven sink isn't wired yet —
 | ESM dynamic `import()` | ✅ | |
 | ESM top-level `await` | ✅ | |
 | ESM live bindings (named import + re-export) | ✅ | Via member access into source-module namespace |
+| ESM import binding writes | ❌ | A write to an imported name renders as a read: no throw, the import unchanged (Node: `TypeError: Assignment to constant variable.`); in class code `TypeError: Cannot set property x of [object Module] which has only a getter`; to a namespace import `ReferenceError: Invalid left-hand side …`, or the module fails to compile as a destructuring or logical target. Declared in the import-binding corpus (`esm-import-binding-corpus-main-writes.ts`). Tracked in `backlog/runtime-js/esm-import-binding-write-no-throw` |
 | ESM module code strict mode | ❌ | Module bodies run sloppy: undeclared writes create globals (Node: `ReferenceError`), top-level `this` is an object and a plain call's `this` the global (Node: `undefined`; an imported function with a sloppy ESM body sees the global, a strict callee `undefined` as Node). Tracked in `backlog/runtime-js/esm-module-code-sloppy-mode` |
 | CJS cycles (half-populated exports visible) | ✅ | |
 | CJS `module` metadata and lifecycle | ✅ | One registry record owns `id`, `filename`, `path`, search `paths`, first `parent`, `children`, cache identity, cycle publication, `loaded`, and failed-load unlink (ADR-0325; Node 24 parity). `require.cache` is that registry's CJS view (row below). The entry is Node's main module: `require.main`, `process.mainModule`, `id` `.`, `parent` null; `createRequire` hangs from a detached module (ADR-0571). |
@@ -81,20 +82,17 @@ Hand-maintained (the `pnpm compat:generate` data-driven sink isn't wired yet —
 
 - Identifier rewriter for live bindings is AST-based (acorn + one scope model — ADR 0009,
   Correction 2026-12-09). Since 2026-12-09 an imported name in an ES module (`.mjs` entry, imported
-  module, `require(esm)`) means what it means in Node v24.16.0: local bindings shadow it by
-  ECMA-262 scope rules (parameters, `var` in any nested block, `let`/`const`/class/function, `catch`,
-  class and function-expression names, static blocks); every write form (`=`, compound, update,
-  logical, destructuring, `for … in|of` target) throws Node's `TypeError: Assignment to constant
-  variable.` after the right-hand side, also on a namespace import and in TDZ (`=` `TypeError`,
-  others `ReferenceError` as Node); an import starting a line after a line without `;` stays its own
-  statement; a call or tag through an import passes no receiver. Generated corpus (124 757 rows over 4 import kinds, every value from live Node): parity
-  `modules/esm-import-binding-corpus-{mjs,require}`, isolate `esm-files.test.ts` (24 slices),
+  module, `require(esm)`) resolves as in Node v24.16.0: local bindings shadow it by ECMA-262 scope
+  rules (parameters, `var` in any nested block, `let`/`const`/class/function, `catch`, class and
+  function-expression names, static blocks); an import starting a line after a line without `;`
+  stays its own statement; a call or tag through an import passes no receiver. A write to it: row
+  "ESM import binding writes" ❌. Generated corpus (ROWS rows over 4 import kinds, every value
+  from live Node, the writes mapped as that row declares): parity
+  `modules/esm-import-binding-corpus-{mjs,require}`, isolate `esm-files.test.ts` (SLICES slices),
   browser hosts `node-file-parity` rows `esm-import-binding-corpus-sample*` (a sample covering
   every axis value). Not Node's: ⚠️ a V8 message naming an import (`x()` of a non-function) names the
   rewrite (`(0 , __m0(...).x) is not a function`; Node `x is not a function`;
-  `backlog/runtime-js/esm-import-binding-message-names`); ⚠️ an anonymous class with its own static
-  `name` written to an import named `__proto__` sees `"__proto__"` in its static code (Node: its own
-  member; `backlog/runtime-js/esm-import-proto-class-own-name`); ❌ a direct `eval` in an ES module does not
+  `backlog/runtime-js/esm-import-binding-message-names`); ❌ a direct `eval` in an ES module does not
   see imports (`ReferenceError: x is not defined`;
   `backlog/runtime-js/esm-direct-eval-import-bindings`); strict-only rows (`n.x = 5`, mapped
   `arguments`, a function expression's own-name write) follow the "ESM module code strict mode" row.
