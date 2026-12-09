@@ -12,3 +12,4 @@
 - `mkdirSync(p, {recursive: true})` (and the callback/promise forms) is Node's `MKDirpSync` over the path as given: it returns the first directory it made (was `undefined`), makes a missing name before a `..` (`a/missing/../b`), and through a dangling link is `ENOENT` (was: the link's target made); a non-directory where one goes `EEXIST`, `ENOTDIR` when names remain.
 - `open` with `O_NOFOLLOW|O_DIRECTORY` on a link is `ENOTDIR`, as Linux (was `ELOOP`).
 - `mkdir` drops setuid/setgid from its mode, keeping the sticky bit (`0o7777` → `0o1755` under umask 0o022), as `mkdir(2)` (was `0o7755`).
+- `copyFile` with `COPYFILE_EXCL` names `copyfile` and both paths on an error of the walk to its destination (`ELOOP`; was a bare error).

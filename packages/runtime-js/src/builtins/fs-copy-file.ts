@@ -27,7 +27,7 @@ export function copyFileSync(src: string, dst: string, mode = 0): void {
   // A dest named as a directory: the open(O_CREAT) refuses it (its walk first).
   if (slashed(dst)) at(() => slashedCreate(dstAbs));
   // O_EXCL: any entry at dst, a link (dangling too) included.
-  if ((mode & EXCL) !== 0 && lstatOrNull(dstAbs) !== null)
+  if ((mode & EXCL) !== 0 && at(() => lstatOrNull(dstAbs)) !== null)
     throw fsError('EEXIST', src, 'copyfile', dst);
   if ((mode & FICLONE_FORCE) === 0) {
     // ADR-0090: native VFS copy (single regular file; dst mtime=now).
