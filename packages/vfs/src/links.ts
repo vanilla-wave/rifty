@@ -13,6 +13,12 @@ import { NotImplementedError, VfsError } from './errors.ts';
 import type { FsSync } from './fs-sync.ts';
 import { dirnameNormalized, normalizeAbsolute } from './path.ts';
 import { type FsStat, LINK_HOPS } from './stat-metadata.ts';
+
+/** The links one path walk has followed (Linux: at most {@link LINK_HOPS}, then `ELOOP`). */
+export interface Walk {
+  hops: number;
+}
+const newWalk = (): Walk => ({ hops: 0 });
 import type { Vfs, VfsDirent, VfsStat } from './types.ts';
 
 const isLink = (error: unknown): error is VfsError =>
@@ -158,11 +164,11 @@ export class LinkResolvingFsSync implements FsSync {
    * `path` with the link `link` (a prefix of it, or itself) replaced by the link's target, a `..`
    * after a name then taken physically; what the link's namespace hides is `ENOENT`.
    */
-  #through(path: string, link: string): string {
+  #through(path: string, link: string, walk: Walk): string {
     const rest = normalizeAbsolute(path).slice(link.length);
     const { path: base, realm } = this.#targetIn(link, this.store.readlinkSync(link));
     let next = rest === '' ? base : `${base}${rest}`;
-    if (dotDotAfterName(next)) next = this.#collapse(next);
+    if (dotDotAfterName(next)) next = this.#collapse(next, walk);
     if (realm?.hides?.(next)) throw new VfsError('ENOENT', path);
     return next;
   }
@@ -172,13 +178,12 @@ export class LinkResolvingFsSync implements FsSync {
    * name followed when `follow`). A missing final name stays as written; a missing directory is
    * `ENOENT`, a file used as one `ENOTDIR` (both naming `path`) — unless `missingTail`: then a
    * missing name with no `..` after it ends the walk, the rest appended (the call then meets the
-   * miss itself, as `mkdir -p` does not).
+   * miss itself, as `mkdir -p` does not). `walk` carries the links already followed on this walk.
    */
-  canonical(path: string, follow: boolean, missingTail = false): string {
+  canonical(path: string, follow: boolean, missingTail = false, walk: Walk = newWalk()): string {
     if (!path.startsWith('/')) normalizeAbsolute(path);
     const pending = path.split('/').reverse();
     let current = '/';
-    let hops = 0;
     // The namespace of a link followed: what it hides stays out of the walk from there on.
     let entered: LinkRealm | null = null;
     // Names on top of `pending` that came from a link's target, not from `path`.
@@ -219,7 +224,7 @@ export class LinkResolvingFsSync implements FsSync {
         throw error;
       }
       if (stat.isSymbolicLink) {
-        if (++hops > LINK_HOPS) throw new VfsError('ELOOP', path);
+        if (++walk.hops > LINK_HOPS) throw new VfsError('ELOOP', path);
         const target = this.store.readlinkSync(next);
         let names: string[];
         if (this.#realm === undefined) {
@@ -246,7 +251,7 @@ export class LinkResolvingFsSync implements FsSync {
    * directory, not a link (then its parent is the lexical one); a link anywhere on that prefix takes
    * the full {@link canonical} walk.
    */
-  #collapse(path: string): string {
+  #collapse(path: string, walk: Walk): string {
     const names: string[] = [];
     for (const segment of path.split('/')) {
       if (segment === '' || segment === '.') continue;
@@ -259,12 +264,12 @@ export class LinkResolvingFsSync implements FsSync {
       try {
         stat = this.store.lstatSync(`/${names.join('/')}`);
       } catch (error) {
-        if (isLink(error)) return this.canonical(path, false, true);
+        if (isLink(error)) return this.canonical(path, false, true, walk);
         if (error instanceof VfsError && (error.code === 'ENOENT' || error.code === 'ENOTDIR'))
           throw new VfsError(error.code, path);
         throw error;
       }
-      if (stat.isSymbolicLink) return this.canonical(path, false, true);
+      if (stat.isSymbolicLink) return this.canonical(path, false, true, walk);
       if (!stat.isDirectory) throw new VfsError('ENOTDIR', path);
       names.pop();
     }
@@ -272,13 +277,14 @@ export class LinkResolvingFsSync implements FsSync {
   }
 
   /** `path` with each `..` after a name taken physically; a path without one is returned as is. */
-  physical(path: string): string {
-    return path.includes('..') && dotDotAfterName(path) ? this.#collapse(path) : path;
+  physical(path: string, walk: Walk = newWalk()): string {
+    return path.includes('..') && dotDotAfterName(path) ? this.#collapse(path, walk) : path;
   }
 
-  /** `path` with `link` (the store's `ELINK`, a prefix of `path` or itself) replaced by its target. */
-  followed(path: string, link: string): string {
-    return this.#through(path, link);
+  /** `path` with `link` (the store's `ELINK`, a prefix of `path` or itself) replaced by its target; one more hop on `walk`. */
+  followed(path: string, link: string, walk: Walk = newWalk()): string {
+    walk.hops++;
+    return this.#through(path, link, walk);
   }
 
   /**
@@ -293,20 +299,24 @@ export class LinkResolvingFsSync implements FsSync {
     final: readonly boolean[] = [true],
     onLink?: (link: string) => void,
   ): T {
-    const at = paths.map((p) => (p.includes('..') && dotDotAfterName(p) ? this.#collapse(p) : p));
-    for (let hops = 0; ; hops++) {
+    // One walk per path: the links followed before a `..` and after it share its count.
+    const walks = paths.map(newWalk);
+    const at = paths.map((p, i) => this.physical(p, walks[i]));
+    for (;;) {
       try {
         return call(...at);
       } catch (error) {
         if (!isLink(error)) throw error;
-        if (hops >= LINK_HOPS) throw new VfsError('ELOOP', paths[0] as string);
         const link = error.path;
         onLink?.(link);
         let moved = false;
         for (let i = 0; i < at.length; i++) {
           const p = normalizeAbsolute(at[i] as string);
           if (p === link ? final[i] === false : !p.startsWith(`${link}/`)) continue;
-          at[i] = this.#through(p, link);
+          const walk = walks[i] as Walk;
+          if (walk.hops >= LINK_HOPS) throw new VfsError('ELOOP', paths[0] as string);
+          walk.hops++;
+          at[i] = this.#through(p, link, walk);
           moved = true;
         }
         // A store must name a link on one of the paths it was given.
@@ -317,9 +327,8 @@ export class LinkResolvingFsSync implements FsSync {
 
   /** One path: a link-free call allocates nothing beyond the store's own work. */
   #one<T>(path: string, call: (path: string) => T, onLink?: (link: string) => void): T {
-    const dotted = path.includes('..') && dotDotAfterName(path);
     try {
-      return call(dotted ? this.#collapse(path) : path);
+      return call(this.physical(path));
     } catch (error) {
       if (!isLink(error)) throw error;
       return this.#run([path], (p) => call(p as string), [true], onLink);
@@ -482,17 +491,18 @@ export class LinkResolvingVfs implements Vfs {
     call: (path: string) => Promise<T>,
     onLink?: (link: string) => void,
   ): Promise<T> {
-    let at = this.links.physical(path);
-    for (let hops = 0; ; hops++) {
+    const walk = newWalk();
+    let at = this.links.physical(path, walk);
+    for (;;) {
       try {
         return await call(at);
       } catch (error) {
         if (!isLink(error)) throw error;
-        if (hops >= LINK_HOPS) throw new VfsError('ELOOP', path);
+        if (walk.hops >= LINK_HOPS) throw new VfsError('ELOOP', path);
         onLink?.(error.path);
         const p = normalizeAbsolute(at);
         if (p !== error.path && !p.startsWith(`${error.path}/`)) throw error;
-        at = this.links.followed(p, error.path);
+        at = this.links.followed(p, error.path, walk);
       }
     }
   }
