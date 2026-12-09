@@ -25,17 +25,15 @@ const PROGRAMS = new URL(
 );
 
 /**
- * Not run in-process; their rows run on the other three hosts. Three need more than the runner's 1 s
+ * Not run in-process; their rows run on the other three hosts. They need more than the runner's 1 s
  * drain cap, and an in-realm case has no declared bound above it (`toolchain-build/parity-in-realm-drain-cap-no-declared-bound`): what makes them slow is
  * rifty waiting out its own TIMEOUT rows for events Node delivers at once — product gaps with the
- * owners named here, not limits of the runner. `g-gzip-alone`'s outcome races.
+ * owners named here, not limits of the runner.
  */
 const SKIPPED: Readonly<Record<string, string>> = {
   'g-child-stdio':
     'C1 rows wait 10 s each for a same-realm child (runtime-js/child-stdin-destroy-no-eof, runtime-js/child-lifecycle-gaps)',
   'g-http': 'rows wait 3 s each for lifecycle events (net/http-objects-stream-lifecycle)',
-  'g-gzip-alone':
-    'the run races the compressed bytes: of 50 runs 38 lost them, 3 ended mid-row, 9 completed (runtime-js/zlib-gzip-stream-lost-output-at-exit)',
   'g-net-server':
     'rows wait 3 s each for a reply that never comes (net/net-framed-socket-sync-data-write-dropped)',
 };

@@ -1,0 +1,2 @@
+- `node <file>` (kernel Worker, no-COI child) drains alongside the entry's evaluation: an unsettled top-level await ends with Node's warning and 13 instead of running until stopped (ADR-0594).
+- no-COI toolchain realm (project command, toolchain bin): the entry's evaluation is awaited before the drain and a pending import holds the loop, as before (ADR-0594 §7; the shared realm cannot make sure an ended run's code never runs again): an unsettled top-level await does not end, one on unref'd work runs on and exits 0, where Node ends 13.

@@ -5,9 +5,8 @@
  * continues. One forked child per source, so rows carry no cross-source order.
  * Each child holds its loop with an interval until the throw is reported (caught
  * or, on a wrong host, unhandled), then arms `after`: no window raced against the
- * I/O, and the callback's own loop hold is not this case's fact — rifty's gzip
- * holds none (`runtime-js/zlib-gzip-stream-lost-output-at-exit`); a host that never
- * reports the throw hangs into the runner's bound.
+ * I/O, and the callback's own loop hold is not this case's fact (consumer row
+ * `g-gzip-alone` is); a host that never reports the throw hangs into the runner's bound.
  */
 import type { ParityCase } from '../../src/types.ts';
 

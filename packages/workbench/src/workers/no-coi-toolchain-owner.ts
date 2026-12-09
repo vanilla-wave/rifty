@@ -35,6 +35,7 @@ import {
   installNoCoiChildFsOwner,
   installRealmStackHook,
   invalidateRuntimeWorkerModules,
+  markSharedRealm,
   releaseSandboxToolchainResidentTransition,
   serializeRuntimeError,
   setRuntimeWorkerFsComposition,
@@ -62,6 +63,8 @@ Object.defineProperty(globalThis, TOOLCHAIN_REALM, {
 });
 installRealmStackHook();
 installEventLoopKeepalive();
+// ADR-0594 §7: this realm outlives its runs; a pending import holds the loop, as on main.
+markSharedRealm();
 registerNetBuiltins();
 const closeToolchainWorker = installToolchainCloseSignal();
 
@@ -216,6 +219,7 @@ async function runInstalledBin(
   const invocation = openNoCoiInvocationScope();
   let exitCode = 0;
   try {
+    // ADR-0594 §7: this realm keeps main's sequential drain (the entry's evaluation first).
     await runNodeEntry({
       vfs: syncMirror(),
       entryPath: input.binPath,

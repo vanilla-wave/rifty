@@ -1,8 +1,10 @@
 /**
- * Verifies the event-loop keepalive refs a dynamic import while in flight and
- * unrefs once settled (resolve or reject) — ADR-0152.
+ * The event-loop keepalive across an import job (ADR-0152, ADR-0594): the job holds
+ * the loop only through its loading host work — an async `transformSource` (esbuild's
+ * strip) — never through its own promise, so an evaluation suspended in top-level
+ * await is pending work only through what it awaits (Node's rule).
  *
- * Two refed paths must both hold a ref:
+ * Both import paths hold the loading:
  *  - `loader.import()` — the public entry (e.g. the worker's first `import(url)`).
  *  - the ROUTED path real user code hits: a `import()` IN a module body is
  *    rewritten to `__import` → `esm.ts dynamicImport`. A detached
@@ -17,8 +19,8 @@ import { createModuleLoader } from './loader.ts';
 
 afterEach(() => resetKeepalive());
 
-describe('loader keeps the loop alive while a dynamic import is in flight', () => {
-  it('refs during import() and unrefs once it settles', async () => {
+describe('an import job holds the loop only through its loading host work', () => {
+  it('a synchronous load holds nothing', async () => {
     const vfs = new MemoryFsSync();
     vfs.loadFixture({
       '/work/package.json': JSON.stringify({ type: 'module' }),
@@ -27,8 +29,26 @@ describe('loader keeps the loop alive while a dynamic import is in flight', () =
 
     const loader = createModuleLoader(vfs, { cwd: '/work' });
     const p = loader.import('/work/m.mjs', '/work/m.mjs');
-    expect(activeRefs()).toBeGreaterThanOrEqual(1);
+    expect(activeRefs()).toBe(0);
     await p;
+    expect(activeRefs()).toBe(0);
+  });
+
+  it('an evaluation suspended in top-level await holds nothing of its own', async () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({
+      '/work/package.json': JSON.stringify({ type: 'module' }),
+      '/work/m.mjs': 'await new Promise(() => {});\n',
+      '/work/d.mjs': 'export default import("./m.mjs");\n',
+    });
+
+    const loader = createModuleLoader(vfs, { cwd: '/work' });
+    let settled = false;
+    void loader.import('/work/d.mjs', '/work/d.mjs').then(() => {
+      settled = true;
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(settled).toBe(true);
     expect(activeRefs()).toBe(0);
   });
 

@@ -115,8 +115,8 @@ nextTick order (2026-11-29): the core schedules through `process.nextTick`, whos
   `process.stdin`'s pull APIs, no-COI `worker_threads.Worker` and `execSync`, the isolate's ceilings
   (ADR-0557), and in-process the missing `'exit'` event (`toolchain-build/parity-seeded-process-emits-no-exit`).
 - **In-process skips** (`tools/node-parity-runner/cases/stream/consumer-guards.test.ts`): `g-child-stdio`,
-  `g-http`, `g-net-server` (`toolchain-build/parity-in-realm-drain-cap-no-declared-bound`), `g-gzip-alone`
-  (`runtime-js/zlib-gzip-stream-lost-output-at-exit`). C1's same-realm `node` child has no stdio row anywhere.
+  `g-http`, `g-net-server` (`toolchain-build/parity-in-realm-drain-cap-no-declared-bound`); `g-gzip-alone`
+  runs since ADR-0594's zlib hold (50/50, 2026-12-09). C1's same-realm `node` child has no stdio row anywhere.
 - **The rows' mutation table** (`reference/stream-core-consumer-guard-rows/`) swaps today's `packages/io/src/streams`:
   with that directory gone those swaps no longer apply.
 
