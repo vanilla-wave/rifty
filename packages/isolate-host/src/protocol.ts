@@ -12,10 +12,12 @@
  *   state: snapshot bytes (≤ the call's maxFsBytes) — a sandbox run's end state (ADR-0568)
  *   refused: [reason] — a sandbox run's state was not restored or captured (REFUSED)
  *   gone: (empty) — after its terminal frame, the call's isolate has stopped: its slot is free
+ *   call: u32be id, u32be index, value bytes — the run's guest called host function `index` (ADR-0591)
  *
  * Per call: output frames, for a sandbox run at most one state or refused
  * frame, then exactly one terminal frame (exit, memory or error), then one gone
- * frame once its isolate has stopped; for a call the consumer cancelled it only ends its addressing. Truncation rides output frames only
+ * frame once its isolate has stopped; for a call the consumer cancelled it only ends its addressing. Call frames
+ * come among the output frames, never after the terminal one. Truncation rides output frames only
  * (a flip with no new bytes is its own frame): a terminal frame is always
  * preceded by the flush of what came before.
  */
@@ -30,6 +32,8 @@ export interface RunRequest {
   readonly solo?: true;
   /** A sandbox run (ADR-0568): `node <path> [args]` over `state` instead of `code`. */
   readonly sandbox?: SandboxRun;
+  /** The names of the run's host functions (ADR-0591), by index; omitted: none. */
+  readonly functions?: readonly string[];
 }
 
 /**
@@ -57,7 +61,26 @@ export interface TemplateRequest {
   readonly key: string;
 }
 
-export type WorkerRequest = RunRequest | CancelRequest | TemplateRequest;
+/**
+ * Host call `id` of run `call` settled (ADR-0591 §7): `ok`, its value's bytes before the line; else
+ * `error`, which the guest's error is made from. A run the worker no longer holds drops it.
+ */
+export interface ResultRequest {
+  readonly type: 'result';
+  readonly call: number;
+  readonly id: number;
+  readonly ok: boolean;
+  readonly error?: HostCallError;
+}
+
+/** A failed host call as the guest gets it: `name` its class, `message`, a `code` if any. */
+export interface HostCallError {
+  readonly name: 'Error' | 'TypeError' | 'RangeError';
+  readonly message: string;
+  readonly code?: string | number;
+}
+
+export type WorkerRequest = RunRequest | CancelRequest | TemplateRequest | ResultRequest;
 
 /** The raw bytes of the next request, `bytes` of them, follow this line. */
 export interface BytesLine {
@@ -76,6 +99,7 @@ export const KIND = {
   state: 6,
   refused: 7,
   gone: 8,
+  call: 9,
 } as const;
 /** `refused` payload byte → the result's `stateRefused` code (ADR-0568 §3). */
 export const REFUSED = [
@@ -222,7 +246,9 @@ export class RequestReader {
       }
       this.#body = undefined;
       const takesBytes =
-        line.type === 'template' || (line.type === 'run' && line.sandbox !== undefined);
+        line.type === 'template' ||
+        (line.type === 'run' && line.sandbox !== undefined) ||
+        (line.type === 'result' && line.ok);
       if ((body !== undefined) !== takesBytes)
         throw new TypeError(
           'isolate-host wire: bytes without a request that takes them, or one without them',

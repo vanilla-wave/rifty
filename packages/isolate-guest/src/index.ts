@@ -18,3 +18,12 @@ export {
   writeLayeredState,
 } from './template-layer.ts';
 export type { PackEntry } from './template-layer.ts';
+export {
+  HostValueMalformed,
+  HostValueRefusal,
+  MAX_HOST_CALLS,
+  MAX_HOST_DEPTH,
+  MAX_HOST_VALUE_BYTES,
+  decodeHostValue,
+  encodeHostValue,
+} from './host-values.ts';

@@ -80,6 +80,11 @@ function settledInCall(result: Promise<unknown>): Promise<unknown> {
   });
 }
 
+/** `wrapper`'s `Function#toString` is `original`'s (`installToStringMask`): a wrapper made elsewhere. */
+export function maskSource(wrapper: object, original: object): void {
+  originals.set(wrapper, original);
+}
+
 export function wrapFunction<F extends object>(original: F, handler: ProxyHandler<F>): F {
   const proxy = runtimeProxy(original, handler);
   originals.set(proxy, original);
