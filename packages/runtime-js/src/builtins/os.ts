@@ -118,11 +118,11 @@ export function networkInterfaces(): Record<string, never[]> {
 }
 
 export function userInfo(): {
-  username: string;
   uid: number;
   gid: number;
-  shell: string;
+  username: string;
   homedir: string;
+  shell: string;
 } {
   // passwd data: `$HOME` does not move it (Node `uv_os_get_passwd`).
   return { ...RIFTY_ACCOUNT };

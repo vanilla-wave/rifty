@@ -3,12 +3,13 @@
  * `process.getuid()` family and a host's login environment (`USER`, `HOME`,
  * `SHELL`) read this record, so they cannot disagree.
  */
+// Node's `os.userInfo()` key order.
 export const RIFTY_ACCOUNT = Object.freeze({
-  username: 'rifty',
   uid: 1000,
   gid: 1000,
-  shell: '/bin/sh',
+  username: 'rifty',
   homedir: '/home/rifty',
+  shell: '/bin/sh',
 });
 
 /**

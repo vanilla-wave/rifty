@@ -10,6 +10,7 @@ console.log(process.getuid() === user.uid, process.geteuid() === user.uid);
 console.log(process.getgid() === user.gid, process.getegid() === user.gid);
 const groups = process.getgroups();
 console.log(Array.isArray(groups), groups.includes(process.getgid()));
+console.log(Object.keys(user), Object.keys(os.userInfo({ encoding: 'buffer' })));
 `;
 
 const c: ParityCase = {
