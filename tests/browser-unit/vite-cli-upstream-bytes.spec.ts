@@ -30,9 +30,9 @@ const VITE7_UPSTREAM_CLI = execFileSync(
   ],
   { encoding: 'utf8' },
 );
-// `npm pack vite@8.0.16` → `tar -xOzf vite-8.0.16.tgz package/dist/node/cli.js | shasum -a 256`.
+// `npm pack vite@8.4.1` → `tar -xOzf vite-8.4.1.tgz package/dist/node/cli.js | sha256sum` (2026-12-09).
 const VITE8_UPSTREAM_CLI_SHA256 =
-  '369e1007819411176548d14afe9635e02d31d59941c91fb0a8a34f48ef0a2c41';
+  '12eb5d3f4981f326932e0a4c5cdb54503f1894fef3a0eb9e12f5810330410ff7';
 
 const HOOK_PROBE = "console.log('HOOK=' + typeof globalThis.__riftyTrackCliPromise);\n";
 

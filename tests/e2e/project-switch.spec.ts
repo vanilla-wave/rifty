@@ -289,6 +289,11 @@ test.describe('Project activation/open compensation', () => {
       timeout: PROJECT_TRANSITION_TIMEOUT,
     });
     await expect(mismatch).toContainText('has a different definition');
+    // What happened and what Reset costs (a default Vite move, 2026-12-09, meets saved projects here).
+    await expect(mismatch).toContainText('than the one it was saved with');
+    await expect(mismatch).toContainText(
+      'resetting it to the new definition, or deleting it, discards them',
+    );
 
     expect(await firstMismatchToastState(page)).toEqual({
       chip: betaName,

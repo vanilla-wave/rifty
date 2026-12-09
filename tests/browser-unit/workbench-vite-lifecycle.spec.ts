@@ -1,5 +1,4 @@
 import { expect, test } from '@playwright/test';
-import { DEFAULT_VITE8_CONFIG_JS } from '../../apps/playground/src/vite-project-policy.ts';
 import { registryLockFile } from '../registry-locks/locks.ts';
 import { gotoHarness } from './fixtures.ts';
 
@@ -78,30 +77,20 @@ test('public Workbench keeps one ephemeral owner across exact Vite A to B to A l
     updatedHmrMarker: UPDATED_HMR_MARKER,
     hmrEventType: HMR_EVENT_TYPE,
     lockA: registryLockFile('/package-lock.json', 'bu-vite-7.3.6-dev'),
-    // Vite 8.4.1 (binding 1.3.4): the A→B→A lifecycle on the version the default moves to. B ends by
-    // SIGTERM (no `'exit'` listener runs; ADR-0548's latch, not its Correction). The default 8.0.16:
-    // the Vite helper's base-`./` row.
+    // B: the implicit default, Vite 8.4.1 (binding 1.3.4). B ends by SIGTERM (no `'exit'` listener
+    // runs; ADR-0548's latch, not its Correction); every kernel worker must still leave.
     lockB: registryLockFile('/package-lock.json', 'bu-vite-8.4.1'),
-    viteConfigB: DEFAULT_VITE8_CONFIG_JS,
   });
   const result = await page.evaluate(async (serializedInput) => {
-    const {
-      retainedBytes,
-      initialHmrMarker,
-      updatedHmrMarker,
-      hmrEventType,
-      lockA,
-      lockB,
-      viteConfigB,
-    } = JSON.parse(serializedInput) as {
-      readonly retainedBytes: string;
-      readonly initialHmrMarker: string;
-      readonly updatedHmrMarker: string;
-      readonly hmrEventType: string;
-      readonly lockA: Record<string, string>;
-      readonly lockB: Record<string, string>;
-      readonly viteConfigB: string;
-    };
+    const { retainedBytes, initialHmrMarker, updatedHmrMarker, hmrEventType, lockA, lockB } =
+      JSON.parse(serializedInput) as {
+        readonly retainedBytes: string;
+        readonly initialHmrMarker: string;
+        readonly updatedHmrMarker: string;
+        readonly hmrEventType: string;
+        readonly lockA: Record<string, string>;
+        readonly lockB: Record<string, string>;
+      };
     type Exit = { readonly code: number | null; readonly signal: string | null };
     type Preview = { readonly port: number; readonly url: string };
     type ProjectFileEntry = {
@@ -469,10 +458,8 @@ if (import.meta.hot) import.meta.hot.accept();
     const definitionA = defineProjectA();
     const definitionB = publicEntry.projects.vite({
       id: 'browser-unit-workbench-owner-b',
-      viteVersion: '8.4.1',
       files: {
         '/index.html': '<!doctype html><h1>workbench-owner-b</h1>',
-        '/vite.config.js': viteConfigB,
         ...lockB,
       },
     });

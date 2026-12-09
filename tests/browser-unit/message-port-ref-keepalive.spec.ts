@@ -36,9 +36,9 @@ for (const fixture of messagePortRefCases) {
 
 // Real package, the wall `vitest run` drains on (vite 8 bundles its config through
 // this API): a detached rolldown build holds no handle but emnapi's referenced port.
-// Node artifacts (NAPI_RS_FORCE_WASI=1, v24.16.0, rolldown 1.0.3 wasm32-wasi,
-// @emnapi/runtime 1.10.0), same sources: docs/backlog/runtime-js/reference/
-// message-port-ref-keepalive-evidence.md §Real package.
+// Node artifacts (NAPI_RS_FORCE_WASI=1, v24.16.0, rolldown 1.3.4 wasm32-wasi = the vite 8
+// template's since 2026-12-09, its emnapi bundled), same sources: docs/backlog/runtime-js/
+// reference/message-port-ref-keepalive-evidence.md §Real package.
 const ROLLDOWN_SOURCES = {
   '/scratch/src/entry.js': 'export const answer = 6 * 7;\nconsole.log(answer);\n',
   '/scratch/rolldown-awaited.mjs': `import { rolldown } from 'rolldown';
@@ -56,7 +56,7 @@ rolldown({ input: './src/entry.js', logLevel: 'silent' })
 const ROLLDOWN_AWAITED_NODE_ROWS = ['ROLLDOWN|awaited|chunks=1|entry=entry.js'];
 const ROLLDOWN_DETACHED_NODE_ROWS = [
   'ROLLDOWN|start',
-  'ROLLDOWN|chunks=1|entry=entry.js|code="//#region src/entry.js\\nconst answer = 42;\\nconsole.log(42);\\n//#endregion\\nexport { answer };\\n"',
+  'ROLLDOWN|chunks=1|entry=entry.js|code="// src/entry.js\\nconst answer = 42;\\nconsole.log(42);\\nexport { answer };\\n"',
 ];
 
 function rolldownRows(output: string): string[] {

@@ -8,7 +8,7 @@ export const VITE_CONFIG_FILENAMES = [
   'vite.config.cts',
 ] as const;
 
-export const DEFAULT_VITE8_VERSION = '8.0.16';
+export const DEFAULT_VITE8_VERSION = '8.4.1';
 export const DEFAULT_VITE8_CONFIG_PATH = '/vite.config.js';
 export const DEFAULT_VITE8_CONFIG_JS = `export default {
   server: { hmr: false },

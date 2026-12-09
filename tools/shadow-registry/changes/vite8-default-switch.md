@@ -1,0 +1,2 @@
+- `DEFAULT_VITE8_VERSION` is 8.4.1 (was 8.0.16). ADR-0592.
+- `check:snapshot-artifact-drift` expects a range recipe's shim (the COI `lightningcss` twin) at the version the snapshot's lock applied, so a COI-baked snapshot checks.

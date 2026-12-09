@@ -58,6 +58,7 @@ const replayCommittedLockfile =
   untraceCommittedLockfile || process.argv.includes('--replay-committed-lockfile');
 
 interface CommittedPins {
+  readonly packageJsonText: string;
   readonly lockfile: string;
   readonly tarballCache: {
     readonly root: string;
@@ -105,8 +106,12 @@ for (const spec of baked) {
 
   const { vfs, fsSync } = createMemoryFs();
   await vfs.mkdir(ROOT, { recursive: true });
-  await vfs.writeFile(`${ROOT}/package.json`, finalProjectPackageJson(spec));
-  const pins = replayCommittedLockfile ? committedPins(url) : null;
+  const packageJson = finalProjectPackageJson(spec);
+  await vfs.writeFile(`${ROOT}/package.json`, packageJson);
+  // A template whose manifest changed has no committed pins to replay: it resolves afresh.
+  const committed = replayCommittedLockfile ? committedPins(url) : null;
+  const pins = committed?.packageJsonText === packageJson ? committed : null;
+  if (committed !== null && pins === null) console.log(`  ${spec.id}: manifest changed, resolving`);
   if (pins !== null) {
     const seeded = untraceCommittedLockfile
       ? `${JSON.stringify(
@@ -132,7 +137,14 @@ for (const spec of baked) {
     baseUrl: registryBaseUrl,
     fetch: (input, init) => fetch(input, init),
   });
-  const result = await install({ vfs, cwd: ROOT, registry });
+  // Replayed pins keep the tier they were baked in (restore reprojects them); a fresh resolution
+  // takes the owner's (owner-package-state): COI. Vite 8.4.1's lightningcss has no no-COI admission.
+  const result = await install({
+    vfs,
+    cwd: ROOT,
+    registry,
+    ...(pins === null ? { runtimeTier: 'coi' as const } : {}),
+  });
   assertRollupWasmNodeLockstep(spec.id, result.lockfile);
   await finalizePackageInstallFiles({ root: ROOT, fs: fsSync });
 

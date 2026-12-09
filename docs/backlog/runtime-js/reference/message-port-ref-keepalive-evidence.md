@@ -119,6 +119,11 @@ Warning: Detected unsettled top-level await at file:///…/rolldown-awaited.mjs:
 const out = await bundle.generate({ format: 'esm' });
 ```
 
+Re-recorded 2026-12-09 for rolldown 1.3.4 wasm32-wasi (the vite 8 template's, Vite 8.4.1; native
+binding moved out so the WASI one loads), 3 runs each, reference only: detached `exit=0`,
+`ROLLDOWN|start` then `ROLLDOWN|chunks=1|entry=entry.js|code="// src/entry.js\nconst answer = 42;\nconsole.log(42);\nexport { answer };\n"`
+(1.3.4 drops the `//#region` markers); awaited `exit=0`, `ROLLDOWN|awaited|chunks=1|entry=entry.js`.
+
 In Node, even an awaited `generate()` relies on emnapi's port. Rifty's kernel
 waits for a pending entry promise, so the awaited variant is the rifty-side
 precondition (the binding loads and bundles). The detached variant is the RED.
