@@ -214,7 +214,7 @@ export const at = {
     // The callback form reads `recursive` first, then spreads the options; the promise form spreads.
     const first = promise ? undefined : (options as Options | undefined)?.recursive;
     const o = spreadOptions(options, { retryDelay: 100, maxRetries: 0, recursive: false });
-    return { path: p, recursive: Boolean(promise ? o.recursive : first) };
+    return { path: p, recursive: Boolean(promise ? o.recursive : first), promise };
   },
   stat(path: unknown, options: unknown, promise: boolean, lstat: boolean) {
     let o: Options = (options ?? { bigint: false, throwIfNoEntry: true }) as Options;

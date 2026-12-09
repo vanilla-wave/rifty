@@ -10,6 +10,7 @@ import { lstatOrNull } from './fs-fd-sync.ts';
 import { lstatImpl } from './fs-links.ts';
 import { followedPath, pathToString, resolvePath, slashed, slashedDir } from './fs-path.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
+import { publicNodeProcess } from './process-public.ts';
 import { masked, parseFileMode } from './process-umask.ts';
 
 export interface MkdirOptions {
@@ -333,9 +334,46 @@ function rmError(code: Code, ps: string): Error {
   });
 }
 
+/** The processes DEP0147 was emitted in (a realm may run several runtimes). */
+const rmdirWarned = new WeakSet<object>();
+
+/** Node's `emitRecursiveRmdirWarning`: DEP0147, once per process. */
+function recursiveRmdirWarning(): void {
+  const process = publicNodeProcess() as {
+    emitWarning: (message: string, type: string, code: string) => void;
+  };
+  if (rmdirWarned.has(process)) return;
+  rmdirWarned.add(process);
+  process.emitWarning(
+    'In future versions of Node.js, fs.rmdir(path, { recursive: true }) will be removed. Use fs.rm(path, { recursive: true }) instead',
+    'DeprecationWarning',
+    'DEP0147',
+  );
+}
+
+/**
+ * `rmdir`/`promises.rmdir` (Node 24), at the call: DEP0147 for `recursive`. The returned operation:
+ * the callback form's `validateRmOptions` `lstat`s, the promise form `stat`s (an error is the
+ * call's); a directory then goes to the JS `rimraf`, anything else to `rmdir(2)`.
+ */
+export function rmdirLater(r: { path: string; recursive: boolean; promise: boolean }): () => void {
+  const { path: p, recursive, promise } = r;
+  if (recursive) recursiveRmdirWarning();
+  return () => {
+    if (recursive) {
+      const dir = promise
+        ? withSyscall('stat', p, () => syncMirror().statSync(followedPath(p))).isDirectory
+        : lstatImpl(p, undefined)?.isDirectory() === true;
+      if (dir) return rimraf(pathToString(p));
+    }
+    rmdirSync(p);
+  };
+}
+
 export function rmdirSync(p: string, opts?: { recursive?: boolean }): void {
   // Node 24 (deprecated `recursive`): `validateRmOptionsSync(…, expectDir)` — `lstat` (a trailing
   // slash follows) — then a directory goes as `rm -r`, anything else on to `rmdir(2)`.
+  if (opts?.recursive) recursiveRmdirWarning();
   if (opts?.recursive && lstatImpl(p, undefined)?.isDirectory()) {
     const code = removed(resolvePath(p), slashed(p), true);
     if (code !== null) throw rmError(code, pathToString(p));
