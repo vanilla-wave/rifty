@@ -408,6 +408,7 @@ const WRITE_VALUE_FORMS: Readonly<Record<string, string>> = {
   compound: 'x += V',
   'array-target-source': '[x] = V',
   'array-targets-around': `[{ set a(v) { rec('ID.a', v); } }.a, x, x] = V`,
+  'object-targets-around': `({ name: { set a(v) { rec('ID.a', v); } }.a, x, k: x } = V)`,
   'array-default': '[x = V] = []',
   'object-default': '({ k: x = V } = {})',
   'shorthand-default': '({ x = V } = {})',

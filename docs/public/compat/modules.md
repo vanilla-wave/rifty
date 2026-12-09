@@ -87,7 +87,7 @@ Hand-maintained (the `pnpm compat:generate` data-driven sink isn't wired yet —
   logical, destructuring, `for … in|of` target) throws Node's `TypeError: Assignment to constant
   variable.` after the right-hand side, also on a namespace import and in TDZ (`=` `TypeError`,
   others `ReferenceError` as Node); an import starting a line after a line without `;` stays its own
-  statement; a call or tag through an import passes no receiver. Generated corpus (105 977 rows over 4 import kinds, every value from live Node): parity
+  statement; a call or tag through an import passes no receiver. Generated corpus (106 061 rows over 4 import kinds, every value from live Node): parity
   `modules/esm-import-binding-corpus-{mjs,require}`, isolate `esm-files.test.ts` (16 slices),
   browser hosts `node-file-parity` rows `esm-import-binding-corpus-sample*` (a sample covering
   every axis value). Not Node's: ⚠️ a V8 message naming an import (`x()` of a non-function) names the
