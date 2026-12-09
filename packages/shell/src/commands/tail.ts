@@ -11,7 +11,7 @@
 import { NotImplementedError } from '@riftydev/io';
 import { type FsSync, VfsError } from '@riftydev/vfs';
 import type { ShellCommand } from '../types.ts';
-import { commandFileSystem, dec, readAllStdin, resolve, strerror } from './_shared.ts';
+import { commandFileSystem, dec, readAllStdin, readPath, strerror } from './_shared.ts';
 
 type Unit = 'lines' | 'bytes';
 /** `from > 0` ⇒ start at 1-based index `from` (the `+N` form); else take last `count`. */
@@ -164,7 +164,7 @@ export const tail: ShellCommand = async (args, ctx) => {
       data = stdinBytes;
     } else {
       try {
-        data = readFile(fs, resolve(ctx.cwd, name));
+        data = readFile(fs, readPath(ctx.cwd, name));
       } catch (e) {
         if (!(e instanceof VfsError)) throw e;
         const reason =

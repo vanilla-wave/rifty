@@ -2,7 +2,7 @@ import { NotImplementedError } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import type { ShellCommand } from '../types.ts';
 import { matchSegment } from './_glob.ts';
-import { commandFileSystem, isWalkErrno, resolve, strerror } from './_shared.ts';
+import { commandFileSystem, isWalkErrno, readPath, resolve, strerror } from './_shared.ts';
 import { walk } from './_walk.ts';
 
 type TypeFilter = 'f' | 'd' | 'l';
@@ -131,10 +131,11 @@ function walkOne(
 ): number {
   const root = resolve(cwd, startPath);
 
-  // A start path that is a link is not followed (`-P`) unless written with a trailing `/`.
+  // A start path that is a link is not followed (`-P`) unless it asks for a directory (`l/`, `l/.`).
+  const asked = readPath(cwd, startPath);
   let rootKind: TypeFilter;
   try {
-    rootKind = kindOf(/\/$/.test(startPath) ? fs.statSync(root) : fs.lstatSync(root));
+    rootKind = kindOf(asked === root ? fs.lstatSync(root) : fs.statSync(asked));
   } catch (e) {
     if (isWalkErrno(e)) {
       stderr.write(`find: '${startPath}': ${strerror(e)}\n`);

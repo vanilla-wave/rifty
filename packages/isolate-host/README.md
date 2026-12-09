@@ -284,7 +284,9 @@ A fresh sandbox holds the empty directories `/workspace` (the cwd) and `/tmp`
 `ENOENT: no such file or directory, open '/workspace/x'`) and name only
 sandbox paths. A symlink a run makes is kept as one (ADR-0596): `list` shows it as itself, the
 other host ops follow it as Node's `fs` does (`readFile`; `writeFile` through a dangling one makes
-its target), `remove` removes the link, never what it names. Hard links: none.
+its target), `remove` removes the link, never what it names — unless the path asks for a
+directory (`link/`, `link/.`), when Node's `fs.rm` empties what it names, then refuses. Hard
+links: none.
 
 | method | does |
 |---|---|

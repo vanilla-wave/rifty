@@ -73,17 +73,33 @@ export function sandboxPath(p: unknown, name = 'path'): string {
 /**
  * A host op's path: `at` as Node's `fs` hands it to the kernel — a `..` after a name kept for the
  * walk to take physically (after a link, ADR-0596) — and `name`, its {@link sandboxPath}, what
- * errors report. A name the snapshot cannot hold is Node's `ENAMETOOLONG`.
+ * errors report. `tail`: a trailing `/` or a final `.` after a name, both asking the kernel for a
+ * directory there (a link followed). A name the snapshot cannot hold is Node's `ENAMETOOLONG`.
  */
-export function opPath(p: unknown, syscall: string): { at: string; name: string } {
+export function opPath(
+  p: unknown,
+  syscall: string,
+): { at: string; name: string; tail: '' | '/' | '/.' } {
   const parts: string[] = [];
-  for (const seg of checked(p, 'path').split('/')) {
+  const segs = checked(p, 'path').split('/');
+  for (const seg of segs) {
     if (seg === '' || seg === '.' || (seg === '..' && parts.length === 0)) continue;
     parts.push(seg);
   }
   const name = sandboxPath(p);
   if (parts.some((part) => part.length > MAX_NAME)) throw fsError('ENAMETOOLONG', syscall, name);
-  return { at: `/${parts.join('/')}`, name };
+  let end = segs.length - 1;
+  while (end > 0 && segs[end] === '') end--;
+  const last = segs[end];
+  const tail =
+    parts.length === 0 || last === '..'
+      ? ''
+      : last === '.'
+        ? '/.'
+        : end < segs.length - 1
+          ? '/'
+          : '';
+  return { at: `/${parts.join('/')}`, name, tail };
 }
 
 /** An entry at `path`, a link not followed; a walk to it that fails is that walk's error. */
@@ -102,13 +118,22 @@ const child = (dir: string, name: string): string => (dir === '/' ? `/${name}` :
 /**
  * Where a host write of `path` lands, as Node's `mkdir -p dirname(path)` then `writeFile` would:
  * the directories that creates, in order, and the target — all link-free (links followed, a `..`
- * taken after the directory before it, a created one included). A dangling link or a loop where a
- * directory is needed is the stat's error, a file there `ENOTDIR` (`EEXIST` when it is the
- * directory itself), as Node's `mkdir -p`.
+ * taken after the directory before it, a created one included).
  */
 export function landing(view: LinkView, path: string): { target: string; created: string[] } {
   const slash = path.lastIndexOf('/');
-  const names = path.slice(0, slash).split('/');
+  const { dir, created } = landingDir(view, path.slice(0, slash));
+  const target = child(dir, path.slice(slash + 1));
+  return { target: created.includes(dir) ? target : view.canonical(target, true), created };
+}
+
+/**
+ * Node's `mkdir -p path`: the directory it ends at, link-free, and those it creates, in order. A
+ * dangling link or a loop where a directory is needed is the stat's error, a file there `ENOTDIR`
+ * (`EEXIST` when it is the directory itself).
+ */
+export function landingDir(view: LinkView, path: string): { dir: string; created: string[] } {
+  const names = path.split('/');
   const created: string[] = [];
   let dir = '/';
   for (let i = 0; i < names.length; i++) {
@@ -130,8 +155,7 @@ export function landing(view: LinkView, path: string): { target: string; created
       });
     dir = view.canonical(next, true);
   }
-  const target = child(dir, path.slice(slash + 1));
-  return { target: created.includes(dir) ? target : view.canonical(target, true), created };
+  return { dir, created };
 }
 
 /** `/`, each existing directory down to `path`, and `path` itself when it exists. */

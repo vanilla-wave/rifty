@@ -36,12 +36,16 @@ const LINKS = ['dir', 'chain', 'abs', 'dangling', 'loop', 'tofile', 'nothere', '
 const SHAPES = ['L/../N', `${W}/L/../N`, './L/./../N'] as const;
 const at = (shape: string, link: string, name: string) =>
   shape.replace('L', link).replace('N', name);
+/** A path ending in the entry itself, a trailing `/` or `.` asking for a directory; `real` one. */
+const FINAL = ['L/.', `${W}/L/./`, 'L/'] as const;
+const FINAL_LINKS = [...LINKS, 'real'] as const;
 
 /** One victim per remove case, in the workspace and under `deep` (where `L/..` may lead). */
 const removes = LINKS.flatMap((link) => SHAPES.map((shape) => ({ link, shape })));
 const MAKE = `const fs = require('fs');
-fs.mkdirSync('deep/sub', { recursive: true });
+fs.mkdirSync('deep/sub', { recursive: true }); fs.mkdirSync('real/in', { recursive: true });
 fs.writeFileSync('f', 'top'); fs.writeFileSync('deep/f', 'deep');
+fs.writeFileSync('deep/sub/s', 'sub'); fs.writeFileSync('real/in/r', 'real');
 for (let i = 0; i < ${removes.length}; i++) {
   fs.writeFileSync('v' + i, 'top'); fs.writeFileSync('deep/v' + i, 'deep');
 }
@@ -80,6 +84,28 @@ function ops(): Op[] {
           sandbox: (sb, p) => sb.writeFile(p, name),
         });
     }
+  for (const link of FINAL_LINKS)
+    for (const shape of FINAL) {
+      const p = at(shape, link, '');
+      list.push({
+        name: `readFile ${p}`,
+        node: (q) => fs.readFileSync(q, 'utf8'),
+        sandbox: async (sb, q) => Buffer.from(await sb.readFile(q)).toString(),
+      });
+      list.push({
+        name: `list ${p}`,
+        node: (q) => fs.readdirSync(q).sort(),
+        sandbox: async (sb, q) => (await sb.list(q)).map((e) => e.name),
+      });
+      list.push({
+        name: `writeFile ${p}`,
+        node: (q) => {
+          fs.mkdirSync(dirname(q), { recursive: true });
+          fs.writeFileSync(q, 'w');
+        },
+        sandbox: (sb, q) => sb.writeFile(q, 'w'),
+      });
+    }
   removes.forEach(({ link, shape }, i) =>
     list.push({
       name: `remove ${at(shape, link, `v${i}`)}`,
@@ -87,6 +113,13 @@ function ops(): Op[] {
       sandbox: (sb, p) => sb.remove(p),
     }),
   );
+  for (const link of FINAL_LINKS)
+    for (const shape of FINAL)
+      list.push({
+        name: `remove ${at(shape, link, '')}`,
+        node: (p) => fs.rmSync(p, { recursive: true }),
+        sandbox: (sb, p) => sb.remove(p),
+      });
   return list;
 }
 

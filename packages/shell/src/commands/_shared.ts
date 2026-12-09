@@ -26,6 +26,20 @@ export function resolve(cwd: string, p: string): string {
   return walkPath(isAbsolute(p) ? p : `${cwd}/${p}`);
 }
 
+/**
+ * {@link resolve} for a reader: an operand ending in `/` or a final `.` asks for a directory there,
+ * its final link followed (path_resolution(7): `cat f/` ENOTDIR, `cat link/` EISDIR) — kept as the
+ * view's final `/.`.
+ */
+export function readPath(cwd: string, p: string): string {
+  const at = resolve(cwd, p);
+  let end = p.length;
+  while (end > 0 && p[end - 1] === '/') end--;
+  const name = p.slice(0, end);
+  const asks = end < p.length || name === '.' || name.endsWith('/.');
+  return asks && at !== '/' ? `${at}/.` : at;
+}
+
 export const enc = new TextEncoder();
 export const dec = new TextDecoder();
 

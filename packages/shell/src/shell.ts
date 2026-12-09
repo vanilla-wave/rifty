@@ -14,7 +14,7 @@ import { builtinCommands } from './builtins.ts';
 import { CommandResolver } from './command-resolver.ts';
 import { suggestCommandName } from './command-suggestion.ts';
 import { hasGlobMeta, matchSegment } from './commands/_glob.ts';
-import { resolve, strerror } from './commands/_shared.ts';
+import { readPath, resolve, strerror } from './commands/_shared.ts';
 import type { ShellJobListItem } from './commands/jobs.ts';
 import { npx } from './commands/npx.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
@@ -814,7 +814,7 @@ export class Shell {
     let stageStdin = stdin;
     if (redirectFrom !== null) {
       try {
-        const inPath = resolve(this._cwd, redirectFrom);
+        const inPath = readPath(this._cwd, redirectFrom);
         stageStdin = bufferStdin(this.activeFileSystem().readFileBytesSync(inPath));
       } catch (err) {
         if (!(err instanceof VfsError)) throw err;

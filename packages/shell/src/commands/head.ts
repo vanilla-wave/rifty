@@ -10,7 +10,7 @@
 import { NotImplementedError } from '@riftydev/io';
 import { VfsError } from '@riftydev/vfs';
 import type { ShellCommand } from '../types.ts';
-import { commandFileSystem, dec, readAllStdin, resolve, strerror } from './_shared.ts';
+import { commandFileSystem, dec, readAllStdin, readPath, strerror } from './_shared.ts';
 
 const NL = 0x0a; // '\n'
 
@@ -150,7 +150,7 @@ export const head: ShellCommand = async (args, ctx) => {
       buf = stdinBytes;
     } else {
       try {
-        buf = fs.readFileBytesSync(resolve(ctx.cwd, file));
+        buf = fs.readFileBytesSync(readPath(ctx.cwd, file));
       } catch (e) {
         if (!(e instanceof VfsError)) throw e;
         const msg =

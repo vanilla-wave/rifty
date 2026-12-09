@@ -7,6 +7,7 @@ import {
   dec,
   escapeRegExp,
   readAllStdin,
+  readPath,
   resolve,
   strerror,
 } from './_shared.ts';
@@ -199,10 +200,11 @@ export const grep: ShellCommand = async (args, ctx) => {
     const roots = files.length > 0 ? files : ['.'];
     for (const root of roots) {
       const resolved = resolve(ctx.cwd, root);
+      const asked = readPath(ctx.cwd, root);
       try {
         const fs = commandFileSystem(ctx);
         // A file arg (not a dir) is grepped directly; only dirs are walked.
-        if (fs.statSync(resolved).isDirectory) {
+        if (fs.statSync(asked).isDirectory) {
           // GNU grep 3.11: -r skips links met in the tree; -R follows them.
           for (const entry of walk(resolved, { follow: opts.dereference }, fs)) {
             if (entry.isSymbolicLink && !opts.dereference) continue;
@@ -213,7 +215,7 @@ export const grep: ShellCommand = async (args, ctx) => {
             );
           }
         } else {
-          targets.push({ read: resolved, show: root });
+          targets.push({ read: asked, show: root });
         }
       } catch (e) {
         if (e instanceof VfsError) {
@@ -230,7 +232,7 @@ export const grep: ShellCommand = async (args, ctx) => {
       ctx.stderr.write('grep: no input files (stdin mode not supported)\n');
       return 2;
     }
-    for (const f of files) targets.push({ read: resolve(ctx.cwd, f), show: f });
+    for (const f of files) targets.push({ read: readPath(ctx.cwd, f), show: f });
   }
 
   // Filename prefix when: >1 target, or -r, or explicit -H.
