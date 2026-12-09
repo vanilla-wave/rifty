@@ -51,7 +51,7 @@ Probe (2026-12-09): the file reads `primordials`, `internalBinding('buffer').com
 | internal-slot `types` (`isPromise`: `[[Class]]` brand; `isNativeError` without `Error.isError`: `instanceof`) | platform-gap | `util/types` parity, differential | a side-effect-free promise brand check in JS |
 | `CryptoKey`: two distinct keys throw | platform-gap (key material is async in WebCrypto) | browser-unit row | a synchronous key-material read |
 | `isKeyObject` → `false` | substitution-environment (no `KeyObject` in rifty) | — | rifty ships `KeyObject` |
-| `getOwnNonIndexProperties` above 4096 elements: own symbols only | platform-gap (V8 `skip_indices` has no JS route) | `declared.cjs` both sides pinned, every host | an engine call listing own non-index keys (`backlog/runtime-js/deep-equal-long-array-keys`) |
+| `getOwnNonIndexProperties` above 4096 elements: own symbols only (an array's `length` read once more: a `Proxy` `get` trap sees it) | platform-gap (V8 `skip_indices` has no JS route) | `declared.cjs` both sides pinned, every host | an engine call listing own non-index keys (`backlog/runtime-js/deep-equal-long-array-keys`) |
 | `isPromise` by `[[Class]]` brand (also above) | platform-gap | `declared.cjs` both sides pinned | a side-effect-free promise brand check (`backlog/runtime-js/util-types-is-promise-brand`) |
 
 ## Consequences

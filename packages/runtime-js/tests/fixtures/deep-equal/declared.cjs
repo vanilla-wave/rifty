@@ -5,7 +5,8 @@
 // - longer than the key-list bound (bindings.ts `KEY_LIST_BOUND`): an extra own string key is not
 //   seen (`backlog/runtime-js/deep-equal-long-array-keys`);
 // - `isPromise` reads the `[[Class]]` brand: a non-promise that answers `[object Promise]` compares
-//   as a promise, by identity (`backlog/runtime-js/util-types-is-promise-brand`).
+//   as a promise, by identity; a promise with another `Symbol.toStringTag` compares by its keys
+//   (`backlog/runtime-js/util-types-is-promise-brand`).
 'use strict';
 const assert = require('assert');
 const util = require('util');
@@ -30,6 +31,10 @@ const ROWS = [
   ['promise-proxy', () => {
     const p = Promise.resolve(1);
     return [new Proxy(p, {}), new Proxy(p, {})];
+  }],
+  ['promise-other-tag', () => {
+    const tagged = () => Object.defineProperty(Promise.resolve(1), Symbol.toStringTag, { value: 'X' });
+    return [tagged(), tagged()];
   }],
 ];
 

@@ -72,7 +72,8 @@ export const KEY_LIST_BOUND = 2 ** 12;
  * Node's `getOwnNonIndexProperties(object, filter)` for an array or a view (its only callers): own
  * string keys but indices, then own symbols, in property order. A typed array lists its indices
  * first, so its named keys are the tail after the last numeric one; an array may be a Proxy (any
- * key order): every key is tested. Longer than `KEY_LIST_BOUND`: own symbols only.
+ * key order): every key is tested. Longer than `KEY_LIST_BOUND`: own symbols only (an array's
+ * `length` is one more read Node does not make: a Proxy's `get` trap sees it).
  */
 function getOwnNonIndexProperties(object: object, filter: number): PropertyKey[] {
   const enumerable = (filter & ONLY_ENUMERABLE) !== 0;
