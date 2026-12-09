@@ -181,8 +181,12 @@ export class LinkResolvingFsSync implements FsSync {
     let hops = 0;
     // The namespace of a link followed: what it hides stays out of the walk from there on.
     let entered: LinkRealm | null = null;
+    // Names on top of `pending` that came from a link's target, not from `path`.
+    let linked = 0;
     while (pending.length > 0) {
       const name = pending.pop() as string;
+      const fromLink = linked > 0;
+      if (fromLink) linked--;
       if (name === '' || name === '.') continue;
       if (name === '..') {
         current = dirnameNormalized(current);
@@ -197,8 +201,10 @@ export class LinkResolvingFsSync implements FsSync {
         stat = this.store.lstatSync(next);
       } catch (error) {
         if (last && error instanceof VfsError && error.code === 'ENOENT') return next;
+        // Only a name `path` itself carries: a missing name of a link's target is that link dangling.
         if (
           missingTail &&
+          !fromLink &&
           error instanceof VfsError &&
           error.code === 'ENOENT' &&
           !pending.includes('..')
@@ -215,15 +221,18 @@ export class LinkResolvingFsSync implements FsSync {
       if (stat.isSymbolicLink) {
         if (++hops > LINK_HOPS) throw new VfsError('ELOOP', path);
         const target = this.store.readlinkSync(next);
+        let names: string[];
         if (this.#realm === undefined) {
-          pending.push(...target.split('/').reverse());
+          names = target.split('/');
           if (target.startsWith('/')) current = '/';
         } else {
           const followed = this.#targetIn(next, target);
-          pending.push(...followed.path.split('/').reverse());
+          names = followed.path.split('/');
           entered = followed.realm ?? entered;
           current = '/';
         }
+        pending.push(...names.reverse());
+        linked += names.length;
         continue;
       }
       if (!last && !stat.isDirectory) throw new VfsError('ENOTDIR', path);

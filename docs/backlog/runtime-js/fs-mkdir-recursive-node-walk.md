@@ -18,6 +18,7 @@ Found by PR #733 cross-review round 4. Node 24.16.0 (Linux) vs rifty (branch `t3
 | `mkdirSync('deep/../real/in',{recursive:true})` | `'deep/../real'` (creates `s/real/in`) | `undefined` (creates it) |
 | `mkdirSync('deep/../r2',{recursive:true})` | `'deep/../r2'` | `undefined` |
 | `mkdirSync('lc/../nope/../x',{recursive:true})` (`lc -> a/b/c`) | `'lc/../nope'`; makes `a/b/nope`, `a/b/x` | `ENOENT mkdir` |
+| `mkdirSync('a/b/dg/y',{recursive:true})` (`dg -> missing/deeper`, dangling) | `ENOENT mkdir` | ok, creates `a/b/missing/deeper/y` (the link's target) |
 
 Node's `MKDirpSync` (src/node_file.cc) works on the path string: `mkdir`; on `ENOENT` push the
 string's `dirname` (cut at the last `/`) and retry; `EEXIST` of a directory passes. So

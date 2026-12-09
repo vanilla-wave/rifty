@@ -5,14 +5,13 @@
  * is Node's JS walk (`dereference` per entry, a directory gets its source's mode). A link copied as
  * a link points at its target resolved against the source (absolute) unless `verbatimSymlinks`.
  */
-import { VfsError, isAbsolute, normalizePath } from '@riftydev/vfs';
+import { VfsError, normalizePath } from '@riftydev/vfs';
 import { fsError, toNodeFsError, withSyscall } from './fs-errors.ts';
 import { replacingFiles } from './fs-fd.ts';
 import { resolvePath } from './fs-path.ts';
 import { joinPath, syncMirror } from './fs-sync-mirror.ts';
 import { join } from './path.ts';
 import { currentUmask } from './process-umask.ts';
-import { getProcessCwd } from './process.ts';
 
 export interface CpOptions {
   recursive?: boolean;
@@ -86,12 +85,14 @@ function cpError(
 /** `std::filesystem::path / name`: appended, nothing collapsed (a `..` after a link stays physical). */
 const under = (dir: string, name: string): string => (dir === '/' ? `/${name}` : `${dir}/${name}`);
 
-/** `std::filesystem::absolute`: cwd prepended, nothing collapsed (`cpSync`'s subdirectory test). */
-const asPassed = (p: string): string => {
-  if (isAbsolute(p)) return p;
-  const cwd = getProcessCwd();
-  return cwd === '/' ? `/${p}` : `${cwd}/${p}`;
-};
+/** `std::filesystem::path::parent_path`: the last element dropped, by name (`''` for a bare name). */
+function parentPath(p: string): string {
+  if (/^\/*$/.test(p)) return p;
+  if (p.endsWith('/')) return p.replace(/\/+$/, '');
+  const cut = p.lastIndexOf('/');
+  if (cut < 0) return '';
+  return p.slice(0, cut).replace(/\/+$/, '') || '/';
+}
 
 /** Where `abs` is on disk: the deepest existing ancestor's real path, the rest appended. */
 function physical(abs: string): string {
@@ -140,9 +141,17 @@ function checkSync(src: string, dst: string, srcAbs: string, dstAbs: string, o: 
       );
   }
   const prefix = src.endsWith('/') ? src : `${src}/`;
-  const srcStr = asPassed(src);
-  if (srcDir && asPassed(dst).startsWith(srcStr.endsWith('/') ? srcStr : `${srcStr}/`))
-    throw checkError('ERR_FS_CP_EINVAL', `Cannot copy ${prefix} to a subdirectory of self ${dst}`);
+  const intoSelf = () =>
+    checkError('ERR_FS_CP_EINVAL', `Cannot copy ${prefix} to a subdirectory of self ${dst}`);
+  // The strings as passed, then dest's parent by name against src on disk (`equivalent`), when
+  // that parent has a parent of its own and is not src's parent by name.
+  if (srcDir && dst.startsWith(prefix)) throw intoSelf();
+  const up = parentPath(dst);
+  const upUp = parentPath(up);
+  if (parentPath(src) !== up && upUp !== '' && upUp !== up) {
+    const self = entryOf(srcAbs, true);
+    if (self !== null && self === entryOf(resolvePath(up), true)) throw intoSelf();
+  }
   if (srcDir && !o.recursive) throw notRecursive(src);
 }
 
