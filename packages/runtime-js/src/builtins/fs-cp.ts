@@ -6,11 +6,12 @@
  * a link points at its target resolved against the source (absolute) unless `verbatimSymlinks`.
  */
 import { VfsError, normalizePath } from '@riftydev/vfs';
+import { mkdirSync } from './fs-entry-ops.ts';
 import { fsError, toNodeFsError, withSyscall } from './fs-errors.ts';
 import { replacingFiles } from './fs-fd.ts';
 import { resolvePath, slashed, slashedDir } from './fs-path.ts';
 import { joinPath, syncMirror } from './fs-sync-mirror.ts';
-import { join } from './path.ts';
+import { dirname, join } from './path.ts';
 import { currentUmask } from './process-umask.ts';
 
 export interface CpOptions {
@@ -169,7 +170,13 @@ function checkSync(src: string, dst: string, srcAbs: string, dstAbs: string, o: 
 }
 
 /** Node's JS `checkPaths` (`promises.cp`, every entry): stat both alike, refuse before writing. */
-function checkAsync(srcAbs: string, dstAbs: string, src: string, dst: string, o: CpOptions): Kind {
+function checkAsync(
+  srcAbs: string,
+  dstAbs: string,
+  src: string,
+  dst: string,
+  o: CpOptions,
+): { st: Kind; dest: Kind | null } {
   const st = statOf(srcAbs, src, o);
   let dest: Kind | null;
   try {
@@ -201,7 +208,7 @@ function checkAsync(srcAbs: string, dstAbs: string, src: string, dst: string, o:
   const ldst = normalizePath(dstAbs);
   if (st.isDirectory && (ldst === lsrc || ldst.startsWith(`${lsrc}/`) || lsrc === '/'))
     throw subdirOfSelf(src, dst);
-  return st;
+  return { st, dest };
 }
 
 const subdirOfSelf = (src: string, dst: string): Error =>
@@ -239,10 +246,26 @@ export function copyPaths(
   const dstAbs = resolvePath(dst);
   if (o.filter && !o.filter(src, dst)) return;
   if (!async) checkSync(src, dst, srcAbs, dstAbs, o);
-  const st = async ? checkAsync(srcAbs, dstAbs, src, dst, o) : statOf(srcAbs, src, o);
-  if (async) checkParents(srcAbs, dstAbs, src, dst, o);
+  const { st, dest } = async
+    ? checkAsync(srcAbs, dstAbs, src, dst, o)
+    : { st: statOf(srcAbs, src, o), dest: undefined };
+  if (async) {
+    checkParents(srcAbs, dstAbs, src, dst, o);
+    parentMade(dst);
+  }
   const native = !async && o.filter === undefined && st.isDirectory;
-  cpEntry(srcAbs, dstAbs, src, dst, { opts: o, native, replaces: !native, async }, true, st);
+  cpEntry(srcAbs, dstAbs, src, dst, { opts: o, native, replaces: !native, async }, true, st, dest);
+}
+
+/** Node's JS `checkParentDir`: the dest's `path.dirname`, `stat`ed; missing → `mkdir -p` (its async walk). */
+function parentMade(dst: string): void {
+  const up = dirname(dst);
+  try {
+    withSyscall('stat', up, () => syncMirror().statSync(resolvePath(up)));
+  } catch (error) {
+    if ((error as { code?: string }).code !== 'ENOENT') throw error;
+    mkdirSync(up, { recursive: true }, true);
+  }
 }
 
 function statOf(abs: string, display: string, opts: CpOptions): Kind {
@@ -263,16 +286,21 @@ function cpEntry(
   walk: Walk,
   top: boolean,
   known?: Kind,
+  knownDest?: Kind | null,
 ): void {
   const { opts } = walk;
   if (!top && !walk.native && opts.filter && !opts.filter(srcDisplay, dstDisplay)) return;
+  const checked =
+    !top && walk.async ? checkAsync(srcAbs, dstAbs, srcDisplay, dstDisplay, opts) : null;
   // Below the top the C++ walk reads the entry itself: a link stays a link.
   const st =
     known ??
-    (!top && walk.async ? checkAsync(srcAbs, dstAbs, srcDisplay, dstDisplay, opts) : null) ??
+    checked?.st ??
     (walk.native
       ? withSyscall('lstat', srcDisplay, () => syncMirror().lstatSync(srcAbs))
       : statOf(srcAbs, srcDisplay, opts));
+  // The JS walk's `destStat` (`checkPaths`): no dest → `mkdir` it, as it is named.
+  const jsDest = checked !== null ? checked.dest : knownDest;
   if (st.isDirectory) {
     if (!opts.recursive) throw fsError('EISDIR', srcAbs, 'cp');
     // A tree into itself never ends (Node's own walk aborts the process): refused before
@@ -283,8 +311,13 @@ function cpEntry(
       throw withSyscall('copyfile', dstDisplay, () => {
         throw new VfsError('EINVAL', srcAbs);
       });
-    const created = syncMirror().statSyncOrNull(dstAbs) === null;
-    if (top && walk.native) createDirectories(dstAbs, dstDisplay);
+    const created = walk.async ? jsDest === null : syncMirror().statSyncOrNull(dstAbs) === null;
+    if (walk.async) {
+      if (created)
+        withSyscall('mkdir', dstDisplay, () =>
+          syncMirror().mkdirSync(dstAbs, { recursive: false, mode: 0o777 & ~currentUmask() }),
+        );
+    } else if (top && walk.native) createDirectories(dstAbs, dstDisplay);
     // A dangling link where the directory goes (`dereference`: no dest to merge into): Node's
     // `mkdir` meets the link, EEXIST; never the link's target made.
     else if (created && (top || opts.dereference) && lstatOrNull(dstAbs) !== null) {
@@ -292,9 +325,10 @@ function cpEntry(
         throw new VfsError('EEXIST', dstAbs);
       });
     }
-    withSyscall('lstat', dstDisplay, () =>
-      syncMirror().mkdirSync(dstAbs, { recursive: true, mode: 0o777 & ~currentUmask() }),
-    );
+    if (!walk.async)
+      withSyscall('lstat', dstDisplay, () =>
+        syncMirror().mkdirSync(dstAbs, { recursive: true, mode: 0o777 & ~currentUmask() }),
+      );
     for (const child of withSyscall('scandir', srcDisplay, () =>
       syncMirror().readdirSync(srcAbs),
     )) {
