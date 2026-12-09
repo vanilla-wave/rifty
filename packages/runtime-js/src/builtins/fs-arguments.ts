@@ -230,7 +230,6 @@ export const at = {
       lstat,
       bigint: bigint as boolean,
       throwIfNoEntry: throwIfNoEntry as boolean,
-      feature: `fs.${promise ? 'promises.' : ''}${lstat ? 'lstat' : 'stat'}.bigint`,
       // Node's promise `stat` reads `throwIfNoEntry` again once the binding settles.
       late: () => {
         if (promise && !lstat) void o.throwIfNoEntry;

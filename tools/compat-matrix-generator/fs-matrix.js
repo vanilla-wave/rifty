@@ -34,13 +34,13 @@ export const fsMatrix = {
     [
       '`existsSync` / `statSync`',
       '⚠️',
-      'Numeric `Stats` shape/entry identity and `throwIfNoEntry: false` parity; rename ctime transitions remain incomplete (`runtime-js/fs-stats-node-fields`), atime-value fidelity separately tracked.',
+      'Numeric `Stats` shape/entry identity and `throwIfNoEntry: false` parity; `{ bigint: true }` is a `BigIntStats` as Node on every stat form (see its row); rename ctime transitions remain incomplete (`runtime-js/fs-stats-node-fields`), atime-value fidelity separately tracked.',
     ],
     ['`rmSync({ recursive })`', '✅', 'Tree removal'],
     [
       '`copyFileSync` / `renameSync` / `cpSync`',
       '✅',
-      '`COPYFILE_EXCL`, recursive copy, mtime-preserving rename; `cp` `{ filter, force, errorOnExist, preserveTimestamps }`; `dereference` loud-throws (no-symlink, ADR-0050)',
+      "`COPYFILE_EXCL`, recursive copy, mtime-preserving rename; `cp` `{ filter, force, errorOnExist, preserveTimestamps }`; `dereference` loud-throws (no-symlink, ADR-0050). `COPYFILE_FICLONE` copies; `COPYFILE_FICLONE_FORCE` is Node's answer on a filesystem without reflinks (compared: Node 24.16.0 on Linux ext4): the open's errors first, then `ENOTSUP` (errno -95) with the destination removed, a file onto itself succeeds — the VFS has no reflinks, so never the clone Node makes on btrfs/XFS/APFS (`fs/copyfile-ficlone-force`)",
     ],
     [
       '`openAsBlob(path[, { type }])`',
@@ -73,12 +73,12 @@ export const fsMatrix = {
     [
       'Callback `fs.appendFile` / `fs.rm`',
       '⚠️',
-      'Over their `fs.promises` forms, in the I/O turn shape above; `rm` checks its options at the call. Declared: a `data` that is not a string or view (`appendFile(p, 123, cb)`) is not refused (Node `ERR_INVALID_ARG_TYPE`): `backlog/runtime-js/fs-write-data-argument-types`; an fd instead of the path (`appendFile(fd, data, cb)`, also `writeFile(fd, …)`, `appendFileSync(fd, …)`) throws a non-Node `TypeError` (Node writes through the fd): `backlog/runtime-js/fs-write-file-family-fd-target`. Parity `fs/append-file-rm-callbacks`',
+      'Over their `fs.promises` forms, in the I/O turn shape above; `rm` checks its options at the call. Declared: a `data` that is not a string or view (`appendFile(p, 123, cb)`) is not refused (Node `ERR_INVALID_ARG_TYPE`): `backlog/runtime-js/fs-write-data-argument-types`; an fd instead of the path (`appendFile(fd, data, cb)`, `writeFile(fd, …)`, their sync forms) writes through the fd at its offset (`O_APPEND`: its end), no open, no truncation; zero bytes to a read-only fd are `EBADF` in the callback forms, nothing in the sync ones, as Node. Parity `fs/append-file-rm-callbacks`, `fs/module-members-real`, `fs/file-signal-live-equals-none`',
     ],
     [
       '`signal` of `readFile` / `writeFile` / `appendFile` and their `fs.promises` forms',
       '⚠️',
-      "Node v24.16.0's checks (`validateAbortSignal`, `checkAborted`) on every host: a bad `signal` is `ERR_INVALID_ARG_TYPE` (an object without `aborted`, `{}`, too; fs/promises' second, unnamed check gives Node's own `ERR_INTERNAL_ASSERTION`); aborted before the call, `AbortError` (`cause` = `reason`), the callback called inside the call, nothing written; `abort()` in the same tick or a microtask, `AbortError`, a write leaving only what its open made (`w` empty, `a` as it was); a path read makes main's one store call and, in the same turn, the late option reads, fs/promises' `StringDecoder` and the decode; in the settling turn the abort check (an abort in an immediate is `AbortError`; it wins over a directory's `EISDIR` under a non-writing flag and a non-readable flag's `EBADF`, as Node's), then that failure or the decoded result (a `signal` put into `options` after the call, by an immediate, is not seen: that item); a caller's-fd read aborted before it runs yields no bytes and no error, as Node's; a live, never-aborted signal is no signal (matrix `fs/file-signal-live-equals-none`); a signal adds no store call (`fs-signal-vfs-calls.test.ts`). A call without a signal is main's, except (towards Node): a non-int32 number as the path is `ERR_INVALID_ARG_TYPE` (main `EBADF` / a code-less `TypeError`); the promise forms refuse a caller's fd (`ERR_INVALID_ARG_TYPE`: a program passing an fd to `fs.promises.readFile` worked on main and is refused, as in Node); `promises.readFile(…, { encoding: 'buffer' })` of a directory, with `w`/`a`, or of a missing file with a creating flag is `ERR_UNKNOWN_ENCODING` (main `EISDIR`/`EBADF`); `promises.readFile` with an encoding builds a `StringDecoder`, so it calls `Buffer.alloc` live, as Node's (main did not); Parity `fs/file-signal` (in-process, isolate `exec`/`runCode`, Workbench and SDK `node-file-parity` row `fs-file-signal`; Node 300/300 per row); rows `fs-signal-exit*`, `fs-no-signal-stacks`. Not Node, one declared class (`backlog/runtime-js/fs-async-op-io-rounds`, Node's open is its own round trip): an abort after the operation's first host turn — an immediate, a timer, a sibling fs completion — is too late for a write (it completes `ok` with its data) or a caller's-fd read (its bytes delivered); Node, called from an fs completion, stops (`ABORT_ERR`, the open alone), from a timer or an immediate it races (counts by calling context: that item); a path read sharing such a signal is `ABORT_ERR` where Node's has finished `ok`; Node checks `aborted` before each 512 KiB chunk and can stop mid-way, rifty performs the operation whole — a write and an fd read check a fixed number of times, a path read checks as often as Node's but on bytes already read (it stops nothing mid-way); any other store failure (`EIO`, a file unlinked mid-read by another party) is reported even when the signal was aborted (Node, opening first: `ABORT_ERR` when it came after its open — fault rows `fs-signal.fault.test.ts`); a write reads `signal`/`aborted` before its open (a throwing getter: Node's file opened, its callback form an uncaught error; rifty's file as it was, the callback gets it); a read takes its bytes before Node's late reads (a file rewritten in an `encoding` getter: Node the new content, rifty the old) (rows `fs-signal-too-late-*`, `file-signal-too-late-program.ts`, every host; Node's distributions there). On browser hosts the `cause` of a signal aborted without a reason carries the browser's message (`signal is aborted without reason`, Node `This operation was aborted`) — `backlog/runtime-js/host-abort-signal-default-reason-message`. Bad `data` is checked after the signal, and a zero-byte promise write to a read-only flag is `EBADF` (`backlog/runtime-js/fs-write-data-argument-types`); a bad fd's or a bogus flag's error (`backlog/runtime-js/fs-read-argument-errors-not-node`); an fd target of a write (`backlog/runtime-js/fs-write-file-family-fd-target`).",
+      "Node v24.16.0's checks (`validateAbortSignal`, `checkAborted`) on every host: a bad `signal` is `ERR_INVALID_ARG_TYPE` (an object without `aborted`, `{}`, too; fs/promises' second, unnamed check gives Node's own `ERR_INTERNAL_ASSERTION`); aborted before the call, `AbortError` (`cause` = `reason`), the callback called inside the call, nothing written; `abort()` in the same tick or a microtask, `AbortError`, a write leaving only what its open made (`w` empty, `a` as it was); a path read makes main's one store call and, in the same turn, the late option reads, fs/promises' `StringDecoder` and the decode; in the settling turn the abort check (an abort in an immediate is `AbortError`; it wins over a directory's `EISDIR` under a non-writing flag and a non-readable flag's `EBADF`, as Node's), then that failure or the decoded result (a `signal` put into `options` after the call, by an immediate, is not seen: that item); a caller's-fd read aborted before it runs yields no bytes and no error, as Node's; a live, never-aborted signal is no signal (matrix `fs/file-signal-live-equals-none`); a signal adds no store call (`fs-signal-vfs-calls.test.ts`). A call without a signal is main's, except (towards Node): a non-int32 number as the path is `ERR_INVALID_ARG_TYPE` (main `EBADF` / a code-less `TypeError`); the promise forms refuse a caller's fd (`ERR_INVALID_ARG_TYPE`: a program passing an fd to `fs.promises.readFile` worked on main and is refused, as in Node); `promises.readFile(…, { encoding: 'buffer' })` of a directory, with `w`/`a`, or of a missing file with a creating flag is `ERR_UNKNOWN_ENCODING` (main `EISDIR`/`EBADF`); `promises.readFile` with an encoding builds a `StringDecoder`, so it calls `Buffer.alloc` live, as Node's (main did not); Parity `fs/file-signal` (in-process, isolate `exec`/`runCode`, Workbench and SDK `node-file-parity` row `fs-file-signal`; Node 300/300 per row); rows `fs-signal-exit*`, `fs-no-signal-stacks`. Not Node, one declared class (`backlog/runtime-js/fs-async-op-io-rounds`, Node's open is its own round trip): an abort after the operation's first host turn — an immediate, a timer, a sibling fs completion — is too late for a write (it completes `ok` with its data) or a caller's-fd read (its bytes delivered); Node, called from an fs completion, stops (`ABORT_ERR`, the open alone), from a timer or an immediate it races (counts by calling context: that item); a path read sharing such a signal is `ABORT_ERR` where Node's has finished `ok`; Node checks `aborted` before each 512 KiB chunk and can stop mid-way, rifty performs the operation whole — a write and an fd read check a fixed number of times, a path read checks as often as Node's but on bytes already read (it stops nothing mid-way); any other store failure (`EIO`, a file unlinked mid-read by another party) is reported even when the signal was aborted (Node, opening first: `ABORT_ERR` when it came after its open — fault rows `fs-signal.fault.test.ts`); a write reads `signal`/`aborted` before its open (a throwing getter: Node's file opened, its callback form an uncaught error; rifty's file as it was, the callback gets it); a read takes its bytes before Node's late reads (a file rewritten in an `encoding` getter: Node the new content, rifty the old) (rows `fs-signal-too-late-*`, `file-signal-too-late-program.ts`, every host; Node's distributions there). On browser hosts the `cause` of a signal aborted without a reason carries the browser's message (`signal is aborted without reason`, Node `This operation was aborted`) — `backlog/runtime-js/host-abort-signal-default-reason-message`. Bad `data` is checked after the signal, and a zero-byte promise write to a read-only flag is `EBADF` (`backlog/runtime-js/fs-write-data-argument-types`); a bad fd's or a bogus flag's error (`backlog/runtime-js/fs-read-argument-errors-not-node`).",
     ],
     [
       '`signal` through a `Proxy` over an `AbortSignal` (browser hosts)',
@@ -88,12 +88,12 @@ export const fsMatrix = {
     [
       '`fs.promises` file ops',
       '✅',
-      '`readFile`, `writeFile`, `appendFile`, `readdir`, `copyFile`, `rename`, `rm`, `access`',
+      "`readFile`, `writeFile`, `appendFile` (a `FileHandle` in the path's place: from its offset), `readdir`, `copyFile`, `rename`, `rm`, `rmdir`, `cp`, `access`, `utimes`, `lutimes`, `mkdtempDisposable`, `open` (row `FileHandle`); `lchmod` rejects `ERR_METHOD_NOT_IMPLEMENTED` as Node on Linux. Parity `fs/module-members-real`",
     ],
     [
       'fd table',
       '✅',
-      "`open`/`close`/`read`/`write`/`fstat`/`ftruncate`; sequential and positional IO; `read`/`readSync` move only their range on every host, `bigint` positions (ADR-0576, `fs/read-positional`). Writes as Node v24.16.0 on Linux: a position that is not a safe integer >= 0 (`NaN`, a bigint, a string, …) is the fd's offset (`fs/fd-position-values`); zero bytes change nothing (`fs/fd-write-zero-length`); an append fd writes at the end whatever the position, and a write at a position leaves the offset (`fs/fd-append-positional-write`)",
+      "`open`/`close`/`read`/`write`/`readv`/`writev`/`fstat`/`ftruncate`/`fsync`/`fdatasync`, callback and sync; sequential and positional IO; `read`/`readSync` move only their range, `write`/`writeSync`/`writev` only their bytes on every host but OPFS persistence (row «fd write cost per host»), `bigint` positions (ADR-0576, `fs/read-positional`); `util.promisify` of `read`/`write`/`readv`/`writev` resolves Node's named objects (`fs/promisify-fd-shapes`). Writes as Node v24.16.0 on Linux: a position that is not a safe integer >= 0 (`NaN`, a bigint, a string, …) is the fd's offset (`fs/fd-position-values`); zero bytes change nothing (`fs/fd-write-zero-length`); an append fd writes at the end whatever the position, and a write at a position leaves the offset (`fs/fd-append-positional-write`)",
     ],
     [
       'fd reads after `unlink` / rename',
@@ -148,14 +148,14 @@ export const fsMatrix = {
       "`encoding:'buffer'` and non-UTF-8 filename encodings throw `NotImplementedError` only where Node would succeed (missing target stays `ENOENT`); UTF-8 string filenames are the claimed subset",
     ],
     [
-      '`{ bigint: true }` stats (`statSync`/`lstatSync`/`fstatSync`/promises/`watchFile`)',
-      '❌',
-      "Throws `NotImplementedError('fs.<surface>.bigint')` AFTER Node-visible errors (missing target stays `ENOENT`, bad fd stays `EBADF`); number-shaped `Stats` are never returned for a BigIntStats request",
+      '`{ bigint: true }` stats (`statSync`/`lstatSync`/`fstatSync`/callback/promises/`FileHandle.stat`/`watchFile`)',
+      '✅',
+      "Node's `BigIntStats`: keys in Node's order, every field a bigint, `*Ns` from the store's millisecond time (no finer source), `*Ms` = `*Ns` / 10^6, Date accessors settable, `is*` from the mode; errors keep their priority (`ENOENT`, `EBADF`). Parity `fs/stats-bigint`",
     ],
     [
       '`statfsSync`',
       '❌',
-      "Present, every call throws: own enumerable member with Node's descriptor, so `import { statfsSync } from 'node:fs'` links (vitest 4.1.11 `cli-api`). A call throws `NotImplementedError('fs.statfsSync')` — no browser source for host filesystem statistics, never a fabricated value; `typeof` feature detection sees a function (ADR-0443). `statfs` / `promises.statfs` stay link-time misses. Parity: `modules/builtin-loud-members-link`",
+      "Present, every call throws: own enumerable member with Node's descriptor, so `import { statfsSync } from 'node:fs'` links (vitest 4.1.11 `cli-api`). A call throws `NotImplementedError('fs.statfsSync')` — no browser source for host filesystem statistics, never a fabricated value; `typeof` feature detection sees a function (ADR-0443). `statfs` / `promises.statfs` are present and throw the same way. Parity: `modules/builtin-loud-members-link`",
     ],
     [
       'A NUL in a path; `utimes` edge times',
@@ -173,14 +173,44 @@ export const fsMatrix = {
       "Present, every call throws `NotImplementedError('fs.<name>')`: the VFS has no links (ADR-0050), so a program names the gap instead of `TypeError: … is not a function` (ADR-0443 claim: model-written programs in the isolate sandbox, ADR-0568). `readlink` answers `EINVAL` as for any non-link",
     ],
     [
-      'Durable `fsync` / inode-like open-unlink semantics',
-      '❌',
-      'Tracked as VFS fd durability residual',
+      '`fsync` / `fdatasync` (callback, sync, promise, `FileHandle.sync`/`datasync`)',
+      '✅',
+      "Answered by the store under the fd's path, never success before the bytes are as durable as the store makes them: a store nothing persists (in-process and isolate memory, an ephemeral Workbench, `LayeredFsSync`) succeeds at once; OPFS waits for the drain of every operation before the call and rejects `EIO` when it failed for the file or a directory above it; a child over the sync bridge (COI, no-COI) blocks on its owner's answer (`fs.fsync`). An fd whose file left its path still syncs, as Node. Fault rows `opfs-sync-fsync.fault.test.ts` (wait, `EIO`, reload after fsync reads the bytes, crash between writes), `sync-rpc-fs-write-range.test.ts`; parity `fs/module-members-real`",
     ],
     [
-      'Full `FileHandle` object API',
+      '`fsyncSync` / `fdatasyncSync` in the realm that owns an OPFS store',
       '❌',
-      'Tracked separately; high-frequency fd wall covered first',
+      "`NotImplementedError('fs.fsyncSync')`: the drain is asynchronous on the thread that runs it, so a sync wait would never end; the callback and promise forms wait (row above). Children of that owner are not affected",
+    ],
+    [
+      'fd write cost per host',
+      '⚠️',
+      "A write by descriptor (`write`/`writeSync`/`writev`, `FileHandle.write`, a `WriteStream`'s burst, `writeFile`/`appendFile` on an fd) moves its bytes, not the file's (ADR-0576 correction 2026-12-09; counted at the store seam, `fs-write-cost.test.ts`): in-process and isolate memory write in place into a buffer that doubles; a COI or no-COI child sends pieces of at most 256 KiB, each its bytes + 14 + the path, the owner reads nothing (`sync-rpc-fs-write-range.test.ts`); a whole-file write's later 256 KiB chunks append on the owner without reading the file (base64 stays: `backlog/perf/fs-rpc-chunk-perf`). Not by range: an OPFS store copies the whole file per write in the `files` layout and once per commit in `replica` (`backlog/vfs/opfs-persist-by-range`); Workbench's publication of a child's write scans the project, O(project files) (`backlog/perf/workbench-guest-write-cost-grows-with-project`); WASI `fd_write` rewrites the whole file (`backlog/runtime-wasi/wasi-fd-write-by-range`)",
+    ],
+    [
+      'A write longer than 256 KiB from a child, seen by another realm mid-write',
+      '⚠️',
+      'It goes as pieces, each the next at the previous end: a reader in another realm between them sees the old length or a written prefix, never bytes not written; a failed piece (the file removed meanwhile) reports its error and leaves the pieces before it (Node: one `pwrite`, a reader sees all or what the kernel wrote). Fault rows `sync-rpc-fs-write-range.test.ts`',
+    ],
+    [
+      '`fs.promises.open` / `FileHandle`',
+      '⚠️',
+      "Node's members over the fd table: `read`/`write`/`readv`/`writev` with a handle's offset or a position, `O_APPEND`, sparse writes; `readFile`/`writeFile`/`appendFile` from its offset; `stat` (`bigint`), `truncate`, `utimes`, `sync`/`datasync`, `close` (`'close'`, waits for running operations, `fd` -1, a second close), use after close `EBADF` named by the operation, `await using`, `fs.promises.readFile`/`writeFile`/`appendFile` given a handle; a handle left unclosed is closed when collected with Node's two warnings (`unclosed-filehandle.test.ts`). Parity `fs/filehandle-methods`, `fs/async-write-buffer-moment`. Named refusals (❌): `readableWebStream` and `getAsyncId` (`backlog/runtime-js/fs-filehandle-named-gaps`), `chmod`/`chown` (the VFS has no modes). `createReadStream`/`createWriteStream`/`readLines` equal Node in the isolate; on Workbench, the SDK and in-process they throw `NotImplementedError('fs.createReadStream.fd')` (`backlog/runtime-js/fs-read-stream-node-source`, `fs-write-stream-node-source`); `for await` over `readLines` in the isolate: `backlog/runtime-js/readline-interface-async-iterator`",
+    ],
+    [
+      '`fs` / `fs.promises` module surface',
+      '✅',
+      "Every own name, descriptor and value type of Node v24.16.0's `fs` and `fs.promises`, both ESM namespaces, no silent `undefined` (`lchmod`/`lchmodSync` read `undefined` as Node on Linux; `FSWatcher` is not exported, as Node). A name Node adds or drops on a bump reds `fs/module-export-list`. Real: `accessSync`, `exists`, `rmdir`, `cp`, `utimes`/`lutimes`, `fsync`/`fdatasync`/`writev`/`readv` and sync forms, `mkdtempDisposable*`, `_toUnixTimestamp`, `F_OK`…`X_OK`, `FileReadStream`/`FileWriteStream`, `promises.open`; named refusals in the rows below and above",
+    ],
+    [
+      '`chmod`/`chown`/`fchmod`/`fchown`/`lchown` (callback, sync, `promises`), `FileHandle.chmod`/`chown`',
+      '❌',
+      "Present, every call throws `NotImplementedError('fs.<name>')`: the VFS has no modes or owners (owner: branch `t3/vfs-modes-links`). `lchmod` is `undefined` as Node on Linux",
+    ],
+    [
+      '`glob`/`globSync`/`promises.glob`, `statfs`/`promises.statfs`, `promises.watch`, `Utf8Stream`',
+      '❌',
+      "Present, every call throws `NotImplementedError('fs.<name>')`: Node's glob is a full minimatch engine (`backlog/runtime-js/fs-glob-matchesglob-minimatch`); no host filesystem statistics in a browser realm (`statfsSync` row); `promises.watch` iterates Node's own FSEvent handle, which rifty's `fs.watch` has none of (`backlog/runtime-js/fs-filehandle-named-gaps`); `Utf8Stream` (Node's experimental SonicBoom port) not ported (`backlog/runtime-js/fs-filehandle-named-gaps`)",
     ],
   ],
   tests: [
@@ -192,7 +222,7 @@ export const fsMatrix = {
     '`tools/node-parity-runner/cases/fs/*.case.ts`',
   ],
   limitations: [
-    '`O_SYNC`, `O_DSYNC`, reflink constants and unsupported numeric flag bits are intentionally absent or rejected.',
-    'VFS-level durability beyond OPFS write-through remains a separate lower-layer design.',
+    '`O_SYNC`, `O_DSYNC` and unsupported numeric flag bits are rejected; the VFS has no reflinks (`COPYFILE_FICLONE_FORCE` is `ENOTSUP`).',
+    'An fd is bound to its path, not an inode: `backlog/vfs/fs-sync-fd-api-and-fsync-durability`.',
   ],
 };

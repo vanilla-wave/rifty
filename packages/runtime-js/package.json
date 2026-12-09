@@ -42,6 +42,7 @@
     "./builtins/path": "./src/builtins/path.ts",
     "./builtins/perf_hooks": "./src/builtins/perf_hooks.ts",
     "./builtins/fs": "./src/builtins/fs.ts",
+    "./builtins/fs-filehandle": "./src/builtins/fs-filehandle.ts",
     "./zlib-engine": "./src/zlib-engine/index.ts"
   },
   "files": ["dist", "CHANGELOG.md"],
@@ -138,6 +139,10 @@
       "./builtins/fs": {
         "types": "./dist/builtins/fs.d.ts",
         "import": "./dist/builtins/fs.js"
+      },
+      "./builtins/fs-filehandle": {
+        "types": "./dist/builtins/fs-filehandle.d.ts",
+        "import": "./dist/builtins/fs-filehandle.js"
       }
     }
   },

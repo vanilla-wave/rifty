@@ -8,7 +8,7 @@ branch changes only docs and a compat inventory generator). Chromium results nam
 ## Items
 
 Status (the manager, round 4): **ready** — 0, 2, 3, 4 (none depends on route B or the budget).
-**Done** — 1 (PR #462), 4 (PR #468), 4b (PR #457), 7 (PRs #472, #494), 8a (PR #471), 8b (PR #496), E (PR #482), 8c-i and 9-i (PR #516).
+**Done** — 1 (PR #462), 4 (PR #468), 4b (PR #457), 7 (PRs #472, #494), 8a (PR #471), 8b (PR #496), E (PR #482), 8c-i and 9-i (PR #516), 4c and 5 (branch `t3/fs-fd-filehandle`).
 **Draft** — 4c, 5, P, AL, 8c-b, 9r, 9w; each carries «Open findings (review round 4)»
 verbatim, closed when the unit is taken into work (8c-i has none of its own: its share of 8c-b's).
 **Order:** the isolate first, browser hosts later — the user, 2026-12-01 (goal §Decisions). The
@@ -49,12 +49,12 @@ against Node:
 
   It absorbs the read half of `perf/fs-rpc-chunk-perf` (its «Route 1»). Acceptance is
   by byte/RPC counter, with an explicit decision per implementation. → I10.
-- **4c** `runtime-js/fs-fd-write-by-range` — positional fd writes move only the range. Today
+- **4c** ~~fs-fd-write-by-range~~ **done** (branch `t3/fs-fd-filehandle`; item file deleted; ADR-0576 correction 2026-12-09 holds the per-host cost; residuals `vfs/opfs-persist-by-range`, `runtime-wasi/wasi-fd-write-by-range`) — positional fd writes move only the range. Before it
   16 MiB takes 50–82 s in Workbench, and positional writes 114–199 s. The memory hosts are quadratic
   too, through memcpy: 4 → 16 MiB goes 7 → 101 ms in-process and 4 → 126 ms in the isolate
   (`results/fd-hosts.txt`). Same acceptance as 4b, plus Storage fault rows. It absorbs the
   `writeChunk` half of `perf/fs-rpc-chunk-perf`; that draft keeps its base64 write inflation. → I10.
-- **5** `runtime-js/fs-writev-fsync` — `fs.writev`/`writevSync`/`fsync`/`fsyncSync`/`fdatasync`
+- **5** ~~fs-writev-fsync~~ **done** (branch `t3/fs-fd-filehandle`; item file deleted; isolate `fsForStreams` own bindings and their pins gone) — `fs.writev`/`writevSync`/`fsync`/`fsyncSync`/`fdatasync`
   (`b1`). Without `writev`, Node's `WriteStream` sets `_writev = null`; without `fsync`, `flush: true`
   throws a misleading `ERR_INVALID_ARG_TYPE` (`streams.js:373-374`). → I10.
 - **P** `perf/workbench-guest-write-cost-grows-with-project` — **publication cost per mutation**. In
@@ -546,7 +546,7 @@ Each outcome must still be honest, never a silent truncation. Durability after `
 - **node:zlib**: goal node-zlib-on-every-host.
 - **Other areas**:
   - `cjs-record-guest-writable-lifecycle` (module loader);
-  - `fs-promises-filehandle` (FileHandle: a named gap in 9r/9w's bindings until it lands);
+  - ~~fs-promises-filehandle~~ done (branch `t3/fs-fd-filehandle`); its browser-host streams: `runtime-js/fs-filehandle-named-gaps` (9r/9w);
   - `readline-chunk-stateful-decode`;
   - `builtin-function-names`, `guest-builtin-names`;
   - `fs-mode-arguments-ignored` (the VFS has no modes).

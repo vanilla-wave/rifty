@@ -1,0 +1,432 @@
+/**
+ * `fs.promises.open`'s `FileHandle`: Node v24.16.0 `lib/internal/fs/promises.js`'s class, by hand over the
+ * realm's fd table (each operation the fd member's Sync form in its own I/O turn). Kept as Node's: the refs that
+ * hold a close until running operations end, `fsCall`'s `EBADF 'file closed'`, `'close'` emitted by `close()`,
+ * a handle left unclosed closed at garbage collection with Node's two warnings, streams made through
+ * `fs.ReadStream`/`fs.WriteStream` (whatever classes the realm's `fs` has).
+ */
+import { NotImplementedError, loadBuiltin } from '@riftydev/io';
+import { invalidArgType, outOfRange } from '../internal/node-received.ts';
+import { Buffer, type Encoding } from './buffer.ts';
+import { EventEmitter } from './events.ts';
+import { getOptions, validateBoolean, validatedPath } from './fs-arguments.ts';
+import { fdatasync, fsync, readvSync, writevSync } from './fs-fd-io.ts';
+import { ioTurn } from './fs-io-turn.ts';
+import { abortErrorOf } from './fs-signal.ts';
+import type { Stats } from './fs-stats.ts';
+import {
+  closeSync,
+  fstatSync,
+  ftruncateSync,
+  futimesSync,
+  openSync,
+  readSync,
+  writeSync,
+} from './fs.ts';
+const { Uint8Array } = globalThis;
+
+export const kRef: unique symbol = Symbol('kRef');
+export const kUnref: unique symbol = Symbol('kUnref');
+
+/** Node's `kReadFileBufferLength` / `kWriteFileMaxChunkSize`. */
+const CHUNK = 512 * 1024;
+const kRefs = Symbol('kRefs');
+
+interface Process {
+  emitWarning(message: string, type?: string, code?: string): void;
+}
+let deprecationEmitted = false;
+
+/** A handle garbage-collected open: Node's `FileHandle` destructor closes its fd and warns. */
+const unclosed = new FinalizationRegistry<number>((fd) => {
+  try {
+    closeSync(fd);
+  } catch {
+    return; // already closed by its number
+  }
+  const process = loadBuiltin('process') as unknown as Process;
+  process.emitWarning(`Closing file descriptor ${fd} on garbage collection`);
+  if (deprecationEmitted) return;
+  deprecationEmitted = true;
+  process.emitWarning(
+    'Closing a FileHandle object on garbage collection is deprecated. Please close FileHandle objects explicitly using FileHandle.prototype.close(). In the future, an error will be thrown if a file descriptor is closed during garbage collection.',
+    'DeprecationWarning',
+    'DEP0137',
+  );
+});
+
+type Op<A extends unknown[], R> = (handle: FileHandle, ...args: A) => Promise<R>;
+
+/** Node's `fsCall`: a closed handle is `EBADF 'file closed'` named by the operation; a running one holds a ref. */
+async function fsCall<A extends unknown[], R>(
+  fn: Op<A, R>,
+  handle: FileHandle,
+  ...args: A
+): Promise<R> {
+  if (handle.fd === -1) {
+    throw Object.assign(new Error('file closed'), { code: 'EBADF', syscall: fn.name });
+  }
+  try {
+    handle[kRef]();
+    return await fn(handle, ...args);
+  } finally {
+    handle[kUnref]();
+  }
+}
+
+export class FileHandle extends EventEmitter {
+  #fd: number;
+  [kRefs] = 1;
+  #closePromise: Promise<void> | null | undefined = null;
+  #closeResolve: (() => void) | undefined;
+  #closeReject: ((error: unknown) => void) | undefined;
+
+  constructor(fd: number) {
+    super();
+    this.#fd = fd;
+    unclosed.register(this, fd, this);
+  }
+
+  // TODO(backlog: runtime-js/fs-filehandle-named-gaps)
+  getAsyncId(): never {
+    throw new NotImplementedError('fs.FileHandle.getAsyncId', 'rifty has no async_hooks resources');
+  }
+  get fd(): number {
+    return this.#fd;
+  }
+  appendFile(data: unknown, options?: unknown): Promise<void> {
+    return fsCall(writeFile, this, data, options);
+  }
+  chmod(mode: unknown): Promise<void> {
+    return fsCall(fchmod, this, mode);
+  }
+  chown(uid: unknown, gid: unknown): Promise<void> {
+    return fsCall(fchown, this, uid, gid);
+  }
+  datasync(): Promise<void> {
+    return fsCall(fdatasyncOp, this);
+  }
+  sync(): Promise<void> {
+    return fsCall(fsyncOp, this);
+  }
+  read(buffer?: unknown, offset?: unknown, length?: unknown, position?: unknown) {
+    return fsCall(read, this, buffer, offset, length, position);
+  }
+  readv(buffers: unknown, position?: unknown) {
+    return fsCall(readv, this, buffers, position);
+  }
+  readFile(options?: unknown): Promise<Uint8Array | string> {
+    return fsCall(readFile, this, options);
+  }
+  readLines(options?: unknown): unknown {
+    const { Interface } = loadBuiltin('readline') as unknown as {
+      Interface: new (o: object) => unknown;
+    };
+    return new Interface({
+      input: this.createReadStream(options as object | undefined),
+      crlfDelay: Number.POSITIVE_INFINITY,
+    });
+  }
+  stat(options?: unknown): Promise<Stats> {
+    return fsCall(fstat, this, options);
+  }
+  truncate(len: unknown = 0): Promise<void> {
+    return fsCall(ftruncate, this, len);
+  }
+  utimes(atime: unknown, mtime: unknown): Promise<void> {
+    return fsCall(futimes, this, atime, mtime);
+  }
+  write(buffer: unknown, offset?: unknown, length?: unknown, position?: unknown) {
+    return fsCall(write, this, buffer, offset, length, position);
+  }
+  writev(buffers: unknown, position?: unknown) {
+    return fsCall(writev, this, buffers, position);
+  }
+  writeFile(data: unknown, options?: unknown): Promise<void> {
+    return fsCall(writeFile, this, data, options);
+  }
+
+  close = (): Promise<void> => {
+    if (this.#fd === -1) return Promise.resolve();
+    if (this.#closePromise) return this.#closePromise;
+    this[kRefs]--;
+    if (this[kRefs] === 0) {
+      const fd = this.#fd;
+      this.#fd = -1;
+      unclosed.unregister(this);
+      this.#closePromise = ioTurn(() => closeSync(fd)).finally(() => {
+        this.#closePromise = undefined;
+      });
+    } else {
+      this.#closePromise = new Promise<void>((resolve, reject) => {
+        this.#closeResolve = resolve;
+        this.#closeReject = reject;
+      }).finally(() => {
+        this.#closePromise = undefined;
+        this.#closeReject = undefined;
+        this.#closeResolve = undefined;
+      });
+    }
+    this.emit('close');
+    return this.#closePromise;
+  };
+
+  async [Symbol.asyncDispose](): Promise<void> {
+    await this.close();
+  }
+
+  // TODO(backlog: runtime-js/fs-filehandle-named-gaps)
+  readableWebStream(): never {
+    throw new NotImplementedError('fs.FileHandle.readableWebStream');
+  }
+  createReadStream(options?: object): unknown {
+    const { ReadStream } = loadBuiltin('fs') as unknown as { ReadStream: StreamClass };
+    return new ReadStream(undefined, { ...options, fd: this });
+  }
+  createWriteStream(options?: object): unknown {
+    const { WriteStream } = loadBuiltin('fs') as unknown as { WriteStream: StreamClass };
+    return new WriteStream(undefined, { ...options, fd: this });
+  }
+
+  [kRef](): void {
+    this[kRefs]++;
+  }
+  [kUnref](): void {
+    this[kRefs]--;
+    if (this[kRefs] === 0) {
+      const fd = this.#fd;
+      this.#fd = -1;
+      unclosed.unregister(this);
+      ioTurn(() => closeSync(fd)).then(this.#closeResolve, this.#closeReject);
+    }
+  }
+}
+type StreamClass = new (path: undefined, options: object) => unknown;
+
+/** `fs.promises.open`: the open in its I/O turn, as the sync form decides it. */
+export async function open(path: unknown, flags?: unknown, mode?: unknown): Promise<FileHandle> {
+  const p = validatedPath(path);
+  const fd = await ioTurn(() => openSync(p, (flags ?? 'r') as string, mode as number));
+  return new FileHandle(fd);
+}
+
+const isView = (v: unknown): v is ArrayBufferView => ArrayBuffer.isView(v);
+const bytesOfView = (v: ArrayBufferView): Uint8Array =>
+  new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+
+async function read(
+  handle: FileHandle,
+  bufferOrParams?: unknown,
+  offsetArg?: unknown,
+  lengthArg?: unknown,
+  positionArg?: unknown,
+) {
+  let buffer = bufferOrParams as ArrayBufferView;
+  let [offset, length, position] = [offsetArg, lengthArg, positionArg];
+  if (!isView(buffer)) {
+    // fh.read(params)
+    // Node's `validateObject(…, kValidateObjectAllowNullable)`.
+    if (bufferOrParams != null && typeof bufferOrParams !== 'object')
+      throw invalidArgType('"options" argument', 'of type object', bufferOrParams);
+    const params = (bufferOrParams ?? {}) as Record<string, unknown>;
+    buffer = (params.buffer ?? Buffer.alloc(16384)) as ArrayBufferView;
+    offset = params.offset ?? 0;
+    length = params.length ?? buffer.byteLength - (offset as number);
+    position = params.position ?? null;
+    if (!isView(buffer))
+      throw invalidArgType(
+        '"buffer" argument',
+        'an instance of Buffer, TypedArray, or DataView',
+        buffer,
+      );
+  }
+  if (offset !== null && typeof offset === 'object') {
+    // fh.read(buffer, options)
+    const o = offset as Record<string, unknown>;
+    offset = o.offset ?? 0;
+    length = o.length ?? buffer.byteLength - (offset as number);
+    position = o.position ?? null;
+  }
+  const from = (offset ?? 0) as number;
+  const count = (length ?? buffer.byteLength - from) as number;
+  if (count === 0) return { __proto__: null, bytesRead: 0, buffer } as unknown as ReadResult;
+  const bytesRead = await ioTurn(() =>
+    readSync(handle.fd, bytesOfView(buffer), from, count, (position ?? null) as number | null),
+  );
+  return { __proto__: null, bytesRead, buffer } as unknown as ReadResult;
+}
+interface ReadResult {
+  readonly bytesRead: number;
+  readonly buffer: ArrayBufferView;
+}
+
+async function readv(handle: FileHandle, buffers: unknown, position?: unknown) {
+  const bytesRead = await ioTurn(() => readvSync(handle.fd, buffers, position));
+  return { __proto__: null, bytesRead, buffers } as unknown as { bytesRead: number };
+}
+
+async function write(
+  handle: FileHandle,
+  buffer: unknown,
+  offsetOrOptions?: unknown,
+  lengthArg?: unknown,
+  positionArg?: unknown,
+) {
+  if ((buffer as { byteLength?: number } | null)?.byteLength === 0)
+    return { __proto__: null, bytesWritten: 0, buffer } as unknown as WriteResult;
+  const fd = handle.fd;
+  let bytesWritten: number;
+  if (isView(buffer)) {
+    let [offset, length, position] = [offsetOrOptions, lengthArg, positionArg];
+    if (typeof offset === 'object') {
+      const o = (offsetOrOptions ?? {}) as Record<string, unknown>;
+      offset = o.offset ?? 0;
+      length = o.length ?? buffer.byteLength - (offset as number);
+      position = o.position ?? null;
+    }
+    const from = (offset ?? 0) as number;
+    const count = typeof length === 'number' ? length : buffer.byteLength - from;
+    const at = typeof position === 'number' ? position : null;
+    bytesWritten = await ioTurn(() => writeSync(fd, bytesOfView(buffer), from, count, at));
+  } else {
+    if (typeof buffer !== 'string')
+      throw invalidArgType(
+        '"buffer" argument',
+        'of type string or an instance of Buffer, TypedArray, or DataView',
+        buffer,
+      );
+    // fh.write(string, position, encoding)
+    const at = (offsetOrOptions ?? null) as number | null;
+    const encoding = (lengthArg ?? 'utf8') as Encoding;
+    bytesWritten = await ioTurn(() => writeSync(fd, buffer, at, encoding));
+  }
+  return { __proto__: null, bytesWritten, buffer } as unknown as WriteResult;
+}
+interface WriteResult {
+  readonly bytesWritten: number;
+  readonly buffer: unknown;
+}
+
+async function writev(handle: FileHandle, buffers: unknown, position?: unknown) {
+  const bytesWritten = await ioTurn(() => writevSync(handle.fd, buffers, position));
+  return { __proto__: null, bytesWritten, buffers } as unknown as { bytesWritten: number };
+}
+
+async function fstat(handle: FileHandle, options?: unknown): Promise<Stats> {
+  const o = (options ?? { bigint: false }) as { bigint?: boolean };
+  return ioTurn(() => fstatSync(handle.fd, o));
+}
+
+async function ftruncate(handle: FileHandle, len: unknown = 0): Promise<void> {
+  if (typeof len !== 'number') throw invalidArgType('"len" argument', 'of type number', len);
+  if (!Number.isInteger(len)) throw outOfRange('len', 'an integer', len);
+  const fd = handle.fd;
+  return ioTurn(() => ftruncateSync(fd, Math.max(0, len)));
+}
+
+async function futimes(handle: FileHandle, atime: unknown, mtime: unknown): Promise<void> {
+  const fd = handle.fd;
+  return ioTurn(() => futimesSync(fd, atime as number, mtime as number));
+}
+
+const callbackPromise = (call: (cb: (error: unknown) => void) => void): Promise<void> =>
+  new Promise<void>((resolve, reject) => call((error) => (error ? reject(error) : resolve())));
+async function fsyncOp(handle: FileHandle): Promise<void> {
+  return callbackPromise((cb) => fsync(handle.fd, cb));
+}
+Object.defineProperty(fsyncOp, 'name', { value: 'fsync' });
+async function fdatasyncOp(handle: FileHandle): Promise<void> {
+  return callbackPromise((cb) => fdatasync(handle.fd, cb));
+}
+Object.defineProperty(fdatasyncOp, 'name', { value: 'fdatasync' });
+
+async function fchmod(_handle: FileHandle, _mode: unknown): Promise<void> {
+  throw new NotImplementedError('fs.FileHandle.chmod', 'file modes arrive with fs.chmod');
+}
+async function fchown(_handle: FileHandle, _uid: unknown, _gid: unknown): Promise<void> {
+  throw new NotImplementedError('fs.FileHandle.chown', 'file owners arrive with fs.chown');
+}
+
+/** Node's `readFileHandle`: from the handle's offset to its end. */
+async function readFile(handle: FileHandle, options?: unknown): Promise<Uint8Array | string> {
+  const o = getOptions(options, { flag: 'r' }) as {
+    encoding?: Encoding | null;
+    signal?: unknown;
+  };
+  const stop = (): void => {
+    const error = abortErrorOf(o.signal);
+    if (error) throw error;
+  };
+  stop();
+  const fd = handle.fd;
+  const bytes = await ioTurn(() => {
+    const chunks: Uint8Array[] = [];
+    for (;;) {
+      const chunk = Buffer.allocUnsafe(CHUNK);
+      const n = readSync(fd, chunk, 0, CHUNK, null);
+      if (n === 0) break;
+      chunks.push(chunk.subarray(0, n));
+    }
+    return Buffer.concat(chunks);
+  });
+  stop();
+  return o.encoding ? bytes.toString(o.encoding) : bytes;
+}
+
+/** Node's `writeFile` given a `FileHandle`: all of `data` from the handle's offset, no truncation. */
+export async function writeFile(
+  handle: FileHandle,
+  input: unknown,
+  options?: unknown,
+): Promise<void> {
+  let data = input;
+  const o = getOptions(options, { encoding: 'utf8', mode: 0o666, flag: 'w', flush: false }) as {
+    encoding?: Encoding;
+    flush?: unknown;
+    signal?: unknown;
+  };
+  validateBoolean(o.flush ?? false, 'options.flush');
+  const iterable =
+    data !== null &&
+    typeof data === 'object' &&
+    !isView(data) &&
+    typeof (data as Iterable<unknown>)[Symbol.iterator] === 'function';
+  const asyncIterable =
+    data !== null &&
+    typeof data === 'object' &&
+    typeof (data as AsyncIterable<unknown>)[Symbol.asyncIterator] === 'function';
+  if (!isView(data) && !iterable && !asyncIterable) {
+    if (typeof data !== 'string')
+      throw invalidArgType(
+        '"data" argument',
+        'of type string or an instance of Buffer, TypedArray, or DataView',
+        data,
+      );
+    data = Buffer.from(data, o.encoding || 'utf8');
+  }
+  const stop = (): void => {
+    const error = abortErrorOf(o.signal);
+    if (error) throw error;
+  };
+  stop();
+  const fd = handle.fd;
+  const writeAll = async (view: ArrayBufferView): Promise<void> => {
+    let bytes = bytesOfView(view);
+    while (bytes.byteLength > 0) {
+      const chunk = bytes.subarray(0, CHUNK);
+      const n = await ioTurn(() => writeSync(fd, chunk, 0, chunk.byteLength, null));
+      bytes = bytes.subarray(n);
+      stop();
+    }
+  };
+  if (isView(data)) return writeAll(data);
+  for await (const item of data as AsyncIterable<unknown>) {
+    stop();
+    await writeAll(isView(item) ? item : Buffer.from(item as string, o.encoding || 'utf8'));
+  }
+}
+
+/** Node's `readFile` given a `FileHandle` (`fs.promises.readFile(handle)`): no `fsCall`. */
+export function readFileOf(handle: FileHandle, options?: unknown): Promise<Uint8Array | string> {
+  return readFile(handle, options);
+}

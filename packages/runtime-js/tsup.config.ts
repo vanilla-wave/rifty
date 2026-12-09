@@ -27,6 +27,7 @@ export default defineConfig({
     'builtins/path': 'src/builtins/path.ts',
     'builtins/perf_hooks': 'src/builtins/perf_hooks.ts',
     'builtins/fs': 'src/builtins/fs.ts',
+    'builtins/fs-filehandle': 'src/builtins/fs-filehandle.ts',
   },
   format: ['esm'],
   dts: true,

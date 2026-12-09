@@ -516,11 +516,9 @@ class FileWriteStream extends EventEmitter {
   private openTurn = false;
   /** Resolved-at-open path — Node binds the fd at open; a later chdir must not retarget the file. */
   private np: string | null = null;
-  /** Full file image for positional writes; append streams re-read EOF at flush. */
-  private bytes: Uint8Array = new Uint8Array();
-  private pos = 0;
-  private appendChunks: Uint8Array[] = [];
-  private dirty = false;
+  /** Chunks not yet in the file, contiguous from {@link pendingAt} (append: at the file's end). */
+  private pending: Uint8Array[] = [];
+  private pendingAt = 0;
   /**
    * Chunks written BEFORE the open() microtask ran (Node buffers pre-open
    * writes). open() initialises {@link bytes}/{@link pos} from the file, THEN
@@ -599,11 +597,7 @@ class FileWriteStream extends EventEmitter {
       if (!exists && this.flags.mustExist) {
         throw fsError('ENOENT', pathToString(this.path), 'open');
       }
-      this.bytes =
-        exists && !this.flags.truncate && !this.flags.append
-          ? new Uint8Array(syncMirror().readFileBytesSync(np))
-          : new Uint8Array();
-      this.pos = 0;
+      this.pendingAt = 0;
       this.opened = true;
       buffered = this.preOpen ?? [];
       this.preOpen = null;
@@ -759,39 +753,22 @@ class FileWriteStream extends EventEmitter {
     return !overHighWaterMark;
   }
 
-  private overlay(buf: Uint8Array): void {
-    const needed = this.pos + buf.length;
-    if (needed > this.bytes.length) {
-      const grown = new Uint8Array(needed);
-      grown.set(this.bytes, 0);
-      this.bytes = grown;
-    }
-    this.bytes.set(buf, this.pos);
-    this.pos = needed;
-  }
-
   private recordWrite(buf: Uint8Array): void {
-    if (this.flags.append) {
-      this.appendChunks.push(new Uint8Array(buf));
-      return;
-    }
-    this.overlay(buf);
-    this.dirty = true;
+    this.pending.push(new Uint8Array(buf));
   }
 
-  private flushAppendChunks(np: string): void {
-    if (this.appendChunks.length === 0) return;
-    const current = syncMirror().readFileBytesSync(np);
-    const total = current.length + this.appendChunks.reduce((n, chunk) => n + chunk.length, 0);
-    const next = new Uint8Array(total);
-    next.set(current, 0);
-    let offset = current.length;
-    for (const chunk of this.appendChunks) {
-      next.set(chunk, offset);
+  /** One range write of the burst: its bytes, not the file's (ADR-0576 §2). */
+  private flushPending(np: string): void {
+    if (this.pending.length === 0) return;
+    const joined = new Uint8Array(this.pending.reduce((n, chunk) => n + chunk.length, 0));
+    let offset = 0;
+    for (const chunk of this.pending) {
+      joined.set(chunk, offset);
       offset += chunk.length;
     }
-    syncMirror().writeFileSync(np, next);
-    this.appendChunks = [];
+    this.pending = [];
+    syncMirror().writeFileRangeSync(np, joined, this.flags.append ? null : this.pendingAt);
+    this.pendingAt += joined.length;
   }
 
   /**
@@ -827,11 +804,7 @@ class FileWriteStream extends EventEmitter {
     const np = this.np;
     if (np === null) return null;
     try {
-      if (this.flags.append) this.flushAppendChunks(np);
-      else if (this.dirty) {
-        syncMirror().writeFileSync(np, this.bytes);
-        this.dirty = false;
-      }
+      this.flushPending(np);
       return null;
     } catch (err) {
       this.failed = true;

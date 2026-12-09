@@ -4,7 +4,7 @@ status: draft
 title: Should the JS layer of node:fs be Node's own lib/fs.js over rifty bindings, as a goal of its own
 created: 2026-11-29
 why: "`fs` is hand-written and keeps yielding parity drafts one corner at a time (missing exports reading `undefined`, argument and option corners); the Node-sources conveyor is the project's chosen route for `events` and the stream core"
-sources: [docs/backlog/epics/node-streams-as-in-node/goal.md, docs/backlog/runtime-js/fs-promises-filehandle.md, docs/backlog/runtime-js/fs-module-export-list.md, docs/backlog/runtime-js/fs-async-option-corners.md, docs/backlog/runtime-js/fs-write-data-argument-types.md, docs/backlog/runtime-js/fs-write-file-family-fd-target.md, docs/backlog/runtime-js/fs-path-invalid-arg-type.md, docs/backlog/runtime-js/fs-read-argument-errors-not-node.md, docs/adr/runtime-js/0575-stream-core-and-fs-streams-are-node-v24-16-0-s-own-sources.md]
+sources: [docs/backlog/epics/node-streams-as-in-node/goal.md, docs/backlog/runtime-js/fs-async-option-corners.md, docs/backlog/runtime-js/fs-write-data-argument-types.md, docs/backlog/runtime-js/fs-path-invalid-arg-type.md, docs/backlog/runtime-js/fs-read-argument-errors-not-node.md, docs/adr/runtime-js/0575-stream-core-and-fs-streams-are-node-v24-16-0-s-own-sources.md]
 code: [packages/runtime-js/src/builtins/fs.ts]
 ---
 
@@ -32,8 +32,10 @@ the third: «JS-слой `fs` целиком из исходников Node от
 The manager's reading, not the user's words: «до ядра потоков и zlib» = until the stream core is
 wired (units 8a–8c of goal `node-streams-as-in-node`) and `node:zlib` has landed (goal
 `node-zlib-on-every-host`); the question then returns to the user, with measurements; the silent
-`undefined` exports keep their own draft (`runtime-js/fs-module-export-list`) and are not deferred
-by this answer.
+`undefined` exports were not deferred by this answer (delivered with `FileHandle`, branch `t3/fs-fd-filehandle`, 2026-12-09:
+every name real or a named refusal, parity `fs/module-export-list`). Input measured there: Node's
+`lib/internal/fs/promises.js` is 1357 lines, its `FileHandle` + `fsCall` ≈ 330 over 48 binding calls;
+the hand-written `FileHandle` over rifty's fd table ≈ 400–500.
 
 Open flags (unit 9-i, 2026-12-01, both fs streams × 28 flags × 3 targets, isolate vs Node; `fs-streams.test.ts`): `'zz'`, `''`, `1.5`, `{}` are
 `EINVAL` at the open where Node's `stringToFlags`/`parseFileMode` layer gives `ERR_INVALID_ARG_VALUE`/`ERR_OUT_OF_RANGE`; `-1` is `EINVAL`

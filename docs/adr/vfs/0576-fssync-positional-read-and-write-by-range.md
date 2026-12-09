@@ -125,3 +125,31 @@ every implementation decide.
   that it creates, are `ENOENT` permanently, never the new file, once the store is called whatever it
   answers; no store change (`fs-fd.ts` `replacingFiles`); another realm's fd sees the new file
   (`runtime-js/fs-cp-replaced-file-identity`).
+- 2026-12-09 — §2 delivered (unit 4c, branch `t3/fs-fd-filehandle`), and a second required method.
+  - Write by range, per implementation: `MemoryFsSync` writes in place into a backing buffer that
+    doubles (n appends copy O(n) in all; bytes once handed out are never written in place);
+    `LayeredFsSync` into its upper copy; `OpfsFsSync` into its content cache the same way under
+    `replica`, under `files` into a fresh copy (the write-through task holds the last bytes), then its
+    layout's persist; `SyncRpcFsSync` sends `fs.writeRange` (binary: f64 position, -1 = append, u32
+    path length, path, data ≤ `FS_RPC_CHUNK`), the owner answers by `writeFileRangeSync`; the
+    workbench wrappers forward with their own refusals and record the mutation as for
+    `writeFileSync`. A write of no bytes changes nothing (Linux `pwrite`), not even a time. The owner's
+    `fs.writeChunk` appends a whole-file write's later chunks by `writeFileRangeSync(path, bytes, null)`
+    (was: read, concat, rewrite per chunk).
+  - §2 Open, answered: a write longer than one exchange goes as pieces, each the next at the previous
+    end; no staging (the five obstacles stand). Another realm reading mid-write sees the old length or
+    a written prefix, never bytes not written; a failed piece leaves the pieces before it. Declared ⚠️
+    (compat `fs.md`), fault rows `sync-rpc-fs-write-range.test.ts`.
+  - The two in-place stores answer `readFileRangeSync` with a copy of the range (a held range stays
+    intact, the §2 condition); still never the whole file.
+  - `syncFile(path): Promise<void> | undefined` (fsync/fdatasync), required. `undefined` = as durable
+    as the store makes bytes now (a store nothing persists: Memory, Layered); a promise = durable
+    later, rejecting `EIO` when a persist of the file or a directory above it failed. No path check: an
+    fd's file gone from its path still syncs (Node). `OpfsFsSync`: the drain of every op before the
+    call (fence + flush taken at the call, not the writes after). `SyncRpcFsSync`: `fs.fsync`, the
+    caller blocks until the owner's promise settles. fs.ts: a sync form over a promise (OPFS in its
+    own realm) is `NotImplementedError('fs.fsyncSync')`, the callback/promise forms wait.
+  - OPFS persist cost, residual: the `files` layout's write-through is a whole-file snapshot per op
+    (O(file) per call); `replica` (Workbench, `boot` with storage) captures each touched file's image once per batch
+    (O(file) per commit; writes made while a commit is in flight share the next). Backlog
+    `vfs/opfs-persist-by-range`.

@@ -5,6 +5,7 @@
 import { admitTick } from '@riftydev/io';
 import { invalidArgTypeMessage } from '../internal/node-received.ts';
 import { withCode } from '../internal/primordial-error.ts';
+import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
 import { type InspectOptions, inspect as inspectImpl } from '../repl/inspect.ts';
 import { deepStrictEqual } from './assert.ts';
 import { runNodeCallback } from './process-lifecycle-events.ts';
@@ -611,12 +612,19 @@ export function promisify<T extends (...a: unknown[]) => unknown>(
     return custom as (...args: unknown[]) => Promise<unknown>;
   }
 
+  const names = Reflect.get(fn, kCustomPromisifyArgs) as readonly string[] | undefined;
   const promisified = (...args: unknown[]): Promise<unknown> =>
     new Promise((resolve, reject) => {
-      (fn as unknown as (...a: unknown[]) => void)(...args, (err: unknown, value: unknown) => {
-        if (err) reject(err);
-        else resolve(value);
-      });
+      (fn as unknown as (...a: unknown[]) => void)(
+        ...args,
+        (err: unknown, ...values: unknown[]) => {
+          if (err) return reject(err);
+          if (names === undefined || values.length <= 1) return resolve(values[0]);
+          const named: Record<string, unknown> = {};
+          for (let i = 0; i < names.length; i++) named[names[i] as string] = values[i];
+          resolve(named);
+        },
+      );
     });
   Object.defineProperties(promisified, {
     name: { configurable: true, value: (fn as { readonly name?: string }).name ?? '' },

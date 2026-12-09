@@ -248,12 +248,10 @@ describe('a replacement that is not met fails the build', () => {
     }
     // `fs.ts` reaches a descriptor's file only through that point.
     expect([fs.match(/record\.path\b/g), fs.match(/onFdFile\(/g)?.length]).toEqual([null, 6]);
-    // The one point a call by descriptor passes: no other read of the table but `close`'s delete.
-    expect(fs.match(/fdTable\.\w+\(/g)).toEqual([
-      'fdTable.get(',
-      'fdTable.set(',
-      'fdTable.delete(',
-    ]);
+    // The one point a call by descriptor passes: no other read of the table but `close`'s delete; the lookup is
+    // fs-fd.ts's `getFd` (beside `cp`'s walk of the open files).
+    expect(fs.match(/fdTable\.\w+\(/g)).toEqual(['fdTable.set(', 'fdTable.delete(']);
+    expect(fd.match(/fdTable\.\w+\(/g)).toEqual(['fdTable.get(', 'fdTable.values(']);
   });
   it('fs.ts’s import of its streams', async () => {
     const fs = read('runtime-js/src/builtins/fs.ts');
@@ -484,7 +482,7 @@ describe('the core is created after the host installed its globals', () => {
     const text = await guestBuild([
       instead(
         'isolate-guest/src/guest/entry.ts',
-        entry.replace(place, `${before}\ncreateStreamCore({});\n${place}`),
+        entry.replace(place, `${before}\ncreateStreamCore({}, undefined, {});\n${place}`),
         'ts',
       ),
       nodeStreamCore,

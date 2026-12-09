@@ -677,7 +677,7 @@ Node's fs streams (ADR-0575 §3, unit 9-i, 2026-12-01, linux-x64, 20 cores, unde
 sync call by descriptor checks that its file is still at its path, +0.6 µs: 200 000 × 16-byte `readSync` over one descriptor 0.75 → 1.38 µs
 a call (1.8×, the worst realistic shape), `writeSync` into a 64 B file 2.41 → 3.08, `fstatSync` 0.65 → 1.29; an async `fs.read` (~105 µs) does not
 show it. 30 000 writes of 100 B through a write stream 6.9 s → 24 ms, with `drain` 6.7 s → 80 ms; 10 MiB in 64 KiB chunks 221 → 296 ms, 50 MiB
-7.9 → 8.4 s (a write by descriptor copies the file, `runtime-js/fs-fd-write-by-range`). A batch's bytes are joined: 40 MiB unthrottled
+7.9 → 8.4 s (then a write by descriptor copied the file; by range since 2026-12-09, ADR-0576 correction, not re-measured here). A batch's bytes are joined: 40 MiB unthrottled
 needs `memoryLimitMb` 130 (128 before), the same with `drain` 89 (89). `guest.js` −25 KB; warm `runCode('1')` 35.4–35.7 → 35.6–36.3 ms.
 On main 52651805a: `guest.js` 7 599 810 → 7 749 335 B with Node's stream core and fs streams (8c-i and 9-i); floors ×100, under the lock:
 `runCode` 9: 0, 10 and 11: 100; `exec` 11 to 14: 100 (two CPUs: `exec` 11 83, 12 to 14 100).

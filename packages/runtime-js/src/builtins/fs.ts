@@ -15,12 +15,30 @@ import { invalidArgType, outOfRange } from '../internal/node-received.ts';
 import { Buffer, type Encoding } from './buffer.ts';
 import { at, getOptions, readTwice, validatedPath } from './fs-arguments.ts';
 import { type AnyCallback, cbOf, deliver, optional } from './fs-callback.ts';
+import { copyFileSync } from './fs-copy-file.ts';
 import { type CpOptions, copyPaths, cpSync } from './fs-cp.ts';
 import { Dir } from './fs-dir.ts';
 import { fsError, withSyscall } from './fs-errors.ts';
-import { type FdRecord, fdTable, onFdFile } from './fs-fd.ts';
+import {
+  fdatasync,
+  fdatasyncSync,
+  fsync,
+  fsyncSync,
+  readv,
+  readvSync,
+  writev,
+  writevSync,
+} from './fs-fd-io.ts';
+import { type FdRecord, fdTable, getFd, onFdFile } from './fs-fd.ts';
 import { fileBackedBlob } from './fs-file-backed-blob.ts';
+import {
+  FileHandle,
+  open as openHandle,
+  readFileOf,
+  writeFile as writeFileOf,
+} from './fs-filehandle.ts';
 import { apply, inTurn, ioTurn, rejected } from './fs-io-turn.ts';
+import * as members from './fs-members.ts';
 import { type PathLike, pathToString, resolvePath } from './fs-path.ts';
 import {
   type FdReadOptions,
@@ -32,7 +50,7 @@ import {
 } from './fs-read-arguments.ts';
 import { STORE_BYTES, calledBack, ownedBuffer } from './fs-signal.ts';
 import { readChecks, unaborted, writeChecks } from './fs-signal.ts';
-import { Dirent, type StatOptions, Stats } from './fs-stats.ts';
+import { type BigIntStats, Dirent, type StatOptions, Stats, shapeStats } from './fs-stats.ts';
 import { closeStdin, readStdin, readStdinSync, statStdin, writeStdio } from './fs-stdio.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { setTimes, utimesArgs } from './fs-times.ts';
@@ -158,7 +176,7 @@ let nextFd = 3;
  * `statSyncOrNull`/`existsSync` probes collapse that case to "missing" —
  * correct for the module resolver's candidate walk (ADR-0083), wrong here.
  */
-function statStrictOrNull(np: string): { isFile: boolean; isDirectory: boolean } | null {
+export function statStrictOrNull(np: string): { isFile: boolean; isDirectory: boolean } | null {
   try {
     return syncMirror().statSync(np);
   } catch (err) {
@@ -198,24 +216,6 @@ function encodeData(data: Uint8Array | string, encoding: Encoding | null): Uint8
   const own = new Uint8Array((data as ArrayLike<number>).length >>> 0);
   own.set(data as ArrayLike<number>);
   return own;
-}
-
-/**
- * One Stats-shaping boundary for every stat surface (statSync/lstatSync/
- * fstatSync + the promises/callback twins). The BigIntStats gap fires HERE —
- * AFTER the underlying stat succeeded — so Node-visible errors keep their
- * priority over the rifty gap throw: `stat(missing, { bigint: true })` is
- * ENOENT and `fstat(badFd, …)` is EBADF in Node, never a bigint error
- * (gap throws only replace Node's SUCCESS path, not its error path).
- * TODO(backlog: runtime-js/fs-watchfile-bigint-stats)
- */
-function shapeStats(
-  vs: { isFile: boolean; isDirectory: boolean; size?: number; mtime?: number },
-  options: StatOptions | undefined,
-  feature: string,
-): Stats {
-  if (options?.bigint === true) throw new NotImplementedError(feature);
-  return new Stats(vs);
 }
 
 function parseOpenFlags(flags: OpenFlags): ParsedOpenFlags {
@@ -303,14 +303,6 @@ function openFlagsFromString(flags: string): number {
   }
 }
 
-// Node attributes a bad-fd EBADF to the FAILING op's syscall ('read'/'write'/
-// 'ftruncate'/'fstat'…), never a synthetic 'fd' (review 2026-07-05 handoff #3).
-function getFd(fd: number, syscall: string): FdRecord {
-  const record = fdTable.get(fd);
-  if (!record) throw fsError('EBADF', undefined, syscall);
-  return record;
-}
-
 /**
  * Node open(2) preflight shared by `openSync` and the flagged
  * `readFileSync`/`writeFileSync`/`appendFileSync` branches (review 2026-07-05
@@ -357,17 +349,9 @@ function resizeFile(path: string, len: number): void {
 function writeBytesAt(record: FdRecord, bytes: Uint8Array, position: number | null): number {
   if (!record.writable) throw fsError('EBADF', undefined, 'write');
   if (bytes.byteLength === 0) return 0; // write(2): neither the file nor the offset changes
-  const end = onFdFile(record, 'write', (path) => {
-    if (syncMirror().statSync(path).isDirectory) throw new VfsError('EISDIR', path);
-    const existing = syncMirror().readFileBytesSync(path);
-    // O_APPEND: at the end, whatever the position (Linux pwrite).
-    const start = record.append ? existing.byteLength : (position ?? record.position);
-    const next = new Uint8Array(Math.max(existing.byteLength, start + bytes.byteLength));
-    next.set(existing);
-    next.set(bytes, start);
-    syncMirror().writeFileSync(path, next);
-    return start + bytes.byteLength;
-  });
+  // One positional store call (ADR-0576 §2); O_APPEND: at the end, whatever the position (Linux pwrite).
+  const at = record.append ? null : (position ?? record.position);
+  const end = onFdFile(record, 'write', (path) => syncMirror().writeFileRangeSync(path, bytes, at));
   if (position === null) record.position = end;
   return bytes.byteLength;
 }
@@ -421,7 +405,7 @@ export function readFileSync(
 }
 
 export function writeFileSync(
-  p: string,
+  p: string | number,
   data: Uint8Array | string,
   opts?: WriteFileOptions | Encoding | null,
 ): void {
@@ -429,7 +413,7 @@ export function writeFileSync(
 }
 
 export function appendFileSync(
-  p: string,
+  p: string | number,
   data: Uint8Array | string,
   opts?: WriteFileOptions | Encoding | null,
 ): void {
@@ -446,12 +430,18 @@ export function appendFileSync(
  * file → write from offset 0 PRESERVING the tail beyond the data.
  */
 function writeFileImpl(
-  p: string,
+  p: string | number,
   data: Uint8Array | string,
   opts: WriteFileOptions | Encoding | null | undefined,
   defaultFlag: 'w' | 'a',
 ): void {
   const enc = toEncodingOrNull(opts);
+  // Node's `isFd`: no open, no flag; the whole data at the fd's offset (`O_APPEND`: its end).
+  if (typeof p === 'number') {
+    const bytes = encodeData(data, enc);
+    for (let at = 0; at < bytes.byteLength; ) at += writeSync(p, bytes, at, bytes.byteLength - at);
+    return;
+  }
   const np = resolvePath(p);
   const ps = pathToString(p);
   const flag = flagOf(opts) ?? defaultFlag;
@@ -478,27 +468,15 @@ function writeFileImpl(
   }
   const { existed } = openPreflight(p, parsed);
   if (!parsed.writable) throw fsError('EBADF', ps, 'write');
-  if (parsed.append) {
-    withSyscall('open', p, () => {
-      const existing = existed ? syncMirror().readFileBytesSync(np) : new Uint8Array();
-      const merged = new Uint8Array(existing.length + next.length);
-      merged.set(existing, 0);
-      merged.set(next, existing.length);
-      syncMirror().writeFileSync(np, merged);
-    });
-    return;
-  }
-  if (parsed.truncate || !existed) {
+  if (!parsed.append && (parsed.truncate || !existed)) {
     withSyscall('open', p, () => syncMirror().writeFileSync(np, own ?? copy()));
     return;
   }
-  withSyscall('open', p, () => {
-    const existing = syncMirror().readFileBytesSync(np);
-    const merged = new Uint8Array(Math.max(existing.length, next.length));
-    merged.set(existing, 0);
-    merged.set(next, 0);
-    syncMirror().writeFileSync(np, merged);
-  });
+  // A write at the end (`O_APPEND`) or from 0 over the tail ('r+'): one range call (ADR-0576 §2).
+  if (next.byteLength > 0)
+    withSyscall('open', p, () =>
+      syncMirror().writeFileRangeSync(np, next, parsed.append ? null : 0),
+    );
 }
 
 export function readdirSync(
@@ -583,11 +561,10 @@ export function mkdirSync(p: string, opts?: MkdirOptions): void {
 function statImpl(
   p: string,
   options: { throwIfNoEntry?: boolean; bigint?: boolean } | undefined,
-  feature: string,
-): Stats | undefined {
+): Stats | BigIntStats | undefined {
   try {
     const vs = withSyscall('stat', p, () => syncMirror().statSync(resolvePath(p)));
-    return shapeStats(vs, options, feature);
+    return shapeStats(new Stats(vs), options);
   } catch (err) {
     const code = (err as { code?: string } | null)?.code;
     if (options?.throwIfNoEntry === false && (code === 'ENOENT' || code === 'ENOTDIR')) {
@@ -601,12 +578,16 @@ export function statSync(p: string): Stats;
 export function statSync(
   p: string,
   options: { throwIfNoEntry: false; bigint?: boolean },
-): Stats | undefined;
+): Stats | BigIntStats | undefined;
 export function statSync(
   p: string,
   options?: { throwIfNoEntry?: boolean; bigint?: boolean },
-): Stats | undefined {
-  return statImpl(p, options, 'fs.statSync.bigint');
+): Stats | BigIntStats | undefined;
+export function statSync(
+  p: string,
+  options?: { throwIfNoEntry?: boolean; bigint?: boolean },
+): Stats | BigIntStats | undefined {
+  return statImpl(p, options);
 }
 
 export function existsSync(p: string): boolean {
@@ -704,13 +685,13 @@ export function renameSync(src: string, dst: string): void {
 // Ratified by ADR-0050 (reverses the prior `NotImplementedError`).
 // TODO(M12): when a symlink layer lands, revisit `lstatSync`/`realpathSync`/
 // `readlinkSync`/`Stats.isSymbolicLink()` together to resolve/inspect links.
-function lstatImpl(p: string, options: StatOptions | undefined, feature: string): Stats {
+function lstatImpl(p: string, options: StatOptions | undefined): Stats | BigIntStats {
   const vs = withSyscall('lstat', p, () => syncMirror().statSync(resolvePath(p)));
-  return shapeStats(vs, options, feature);
+  return shapeStats(new Stats(vs), options);
 }
 
-export function lstatSync(p: string, options?: StatOptions): Stats {
-  return lstatImpl(p, options, 'fs.lstatSync.bigint');
+export function lstatSync(p: string, options?: StatOptions): Stats | BigIntStats {
+  return lstatImpl(p, options);
 }
 
 export function readlinkSync(p: string): string {
@@ -734,30 +715,7 @@ function _realpathSyncImpl(p: string): string {
 export const realpathSync: ((p: string) => string) & { native: (p: string) => string } =
   Object.assign(_realpathSyncImpl, { native: _realpathSyncImpl });
 
-export function copyFileSync(src: string, dst: string, mode = 0): void {
-  const knownModes =
-    constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE | constants.COPYFILE_FICLONE_FORCE;
-  if (!Number.isInteger(mode) || mode < 0 || (mode & ~knownModes) !== 0) {
-    throw fsError('EINVAL', undefined, 'copyfile');
-  }
-  // ADR-0153: FICLONE is best-effort — falls back to a plain copy (like Node on a non-reflink
-  // fs); FICLONE_FORCE demands a reflink the VFS can't provide → loud gap at the syscall.
-  if ((mode & constants.COPYFILE_FICLONE_FORCE) !== 0) {
-    throw new NotImplementedError('fs.copyFileSync.COPYFILE_FICLONE_FORCE');
-  }
-  const srcAbs = resolvePath(src);
-  const dstAbs = resolvePath(dst);
-  // Source is opened before COPYFILE_EXCL checks the destination: a missing
-  // source reports ENOENT/copyfile even when dst already exists.
-  withSyscall('copyfile', src, () => syncMirror().statSync(srcAbs), dst);
-  if ((mode & constants.COPYFILE_EXCL) !== 0 && existsSync(dst)) {
-    throw fsError('EEXIST', src, 'copyfile', dst);
-  }
-  // ADR-0090: native VFS copy (single regular file; dst mtime=now). FICLONE degrades here.
-  withSyscall('copyfile', src, () => syncMirror().copyFileSync(srcAbs, dstAbs), dst);
-}
-
-export { cpSync };
+export { copyFileSync, cpSync };
 
 export function openSync(p: PathLike, flags: OpenFlags = 'r', _mode?: number): number {
   const parsed = parseOpenFlags(flags);
@@ -870,12 +828,11 @@ export function writeSync(
   return record === null ? writeStdio(fd, bytes, pos) : writeBytesAt(record, bytes, pos);
 }
 
-export function fstatSync(fd: number, options?: StatOptions): Stats {
-  if (fd === 0) return statStdin(options);
-  // EBADF first — Node reports the bad fd before any bigint shaping.
+export function fstatSync(fd: number, options?: StatOptions): Stats | BigIntStats {
+  if (fd === 0) return shapeStats(statStdin(), options);
   const record = getFd(fd, 'fstat');
   const vs = onFdFile(record, 'fstat', (path) => syncMirror().statSync(path));
-  return shapeStats(vs, options, 'fs.fstatSync.bigint');
+  return shapeStats(new Stats(vs), options);
 }
 
 export function ftruncateSync(fd: number, len = 0): void {
@@ -942,7 +899,8 @@ export function utimesSync(p: string, atime: number | Date, mtime: number | Date
 // link, so setting "the link's" times is exactly setting the file's (same
 // precedent as `lstatSync === statSync`).
 export function lutimesSync(p: string, atime: number | Date, mtime: number | Date): void {
-  utimesSync(p, atime, mtime);
+  const times = utimesArgs(atime, mtime);
+  withSyscall('lutime', p, () => setTimes(resolvePath(p), times));
 }
 
 // `fs.futimesSync` — resolve the fd → path via the fd table and delegate to VFS
@@ -1008,7 +966,10 @@ const op = {
     const checks = writeChecks(r, () => closeSync(openSync(r.path as string, r.flag, r.mode)));
     return ioTurn(() => {
       const bytes = r.promise && isView(r.bytes) ? jsViewBytes(r.bytes) : r.bytes;
-      writeFileSync(r.path as string, checks.again(bytes), { flag: r.flag, mode: r.mode });
+      const data = checks.again(bytes);
+      // A caller's fd: Node's `writeAll` writes once even zero bytes (a read-only fd: `EBADF`).
+      if (typeof r.path === 'number' && data.byteLength === 0) writeSync(r.path, data);
+      else writeFileSync(r.path as string, data, { flag: r.flag, mode: r.mode });
     }, checks);
   },
   readdir: (r: ReturnType<typeof at.readdir>) => () => readdirSync(r.path, r),
@@ -1017,10 +978,8 @@ const op = {
   },
   rm: (r: ReturnType<typeof at.rm>) => () => rmSync(r.path, r),
   rmdir: (r: ReturnType<typeof at.rmdir>) => () => rmdirSync(r.path, r),
-  stat: (r: ReturnType<typeof at.stat>) => (): Stats => {
-    const stats = r.lstat
-      ? lstatImpl(r.path, r, r.feature)
-      : (statImpl(r.path, r, r.feature) as Stats);
+  stat: (r: ReturnType<typeof at.stat>) => () => {
+    const stats = r.lstat ? lstatImpl(r.path, r) : statImpl(r.path, r);
     r.late();
     return stats;
   },
@@ -1031,15 +990,24 @@ const op = {
 };
 
 export const promises = {
+  // A `FileHandle` in the path's place: from its offset, as Node's `readFileHandle`/`writeFileHandle`.
   readFile: promised((path: unknown, options?: unknown) =>
-    op.readFile(unaborted(at.readFile(path, options, true))),
+    path instanceof FileHandle
+      ? readFileOf(path, options)
+      : op.readFile(unaborted(at.readFile(path, options, true))),
   ),
   writeFile: promised((path: unknown, data: unknown, options?: unknown) =>
-    op.writeFile(unaborted(at.writeFile(path, data, options, true))),
+    path instanceof FileHandle
+      ? writeFileOf(path, data, options)
+      : op.writeFile(unaborted(at.writeFile(path, data, options, true))),
   ),
   appendFile: promised((path: unknown, data: unknown, options?: unknown) =>
-    op.writeFile(unaborted(at.appendFile(path, data, options, true))),
+    path instanceof FileHandle
+      ? writeFileOf(path, data, options)
+      : op.writeFile(unaborted(at.appendFile(path, data, options, true))),
   ),
+  open: openHandle,
+  ...members.promisesMembers,
   readdir: promised((path: unknown, options?: unknown) =>
     op.readdir(at.readdir(path, options, true)),
   ),
@@ -1073,13 +1041,7 @@ export const promises = {
   realpath: promised((path: unknown, options?: unknown) =>
     op.realpath(at.realpath(path, options, true)),
   ),
-  access: promised((path: unknown, _mode?: unknown) =>
-    ((p) => () => {
-      // Strict probe: access through a file is ENOTDIR (Node), never ENOENT.
-      const st = withSyscall('access', p, () => statStrictOrNull(resolvePath(p)));
-      if (st === null) throw fsError('ENOENT', pathToString(p), 'access');
-    })(validatedPath(path)),
-  ),
+  access: promised(members.accessProbe),
   copyFile: promised((src: unknown, dest: unknown, mode?: unknown) =>
     (
       (s, d) => () =>
@@ -1116,9 +1078,10 @@ export const promises = {
   utimes: promised((path: unknown, atime: unknown, mtime: unknown) =>
     op.utimes(at.utimes(path, atime, mtime)),
   ),
-  lutimes: promised((path: unknown, atime: unknown, mtime: unknown) =>
-    op.utimes(at.utimes(path, atime, mtime)),
-  ),
+  lutimes: promised((path: unknown, atime: unknown, mtime: unknown) => {
+    const r = at.utimes(path, atime, mtime);
+    return () => withSyscall('lutime', r.path, () => setTimes(resolvePath(r.path), r.times));
+  }),
   constants,
 };
 
@@ -1243,11 +1206,7 @@ export function fstat(fd: number, options: unknown, cb?: unknown): void {
   cbOf(done);
   deliver(
     done as AnyCallback,
-    ioTurn(() => {
-      const stats = fstatSync(fd);
-      if (bigint) throw new NotImplementedError('fs.fstat.bigint');
-      return stats;
-    }),
+    ioTurn(() => fstatSync(fd, { bigint: bigint === true })),
   );
 }
 
@@ -1337,9 +1296,10 @@ export function readlink(p: unknown, options: unknown, cb?: unknown): void {
 }
 
 export function access(p: unknown, mode: unknown, cb?: unknown): void {
-  const path = validatedPath(p);
-  const done = cbOf(typeof mode === 'function' ? mode : cb);
-  deliver(done, promises.access(path), true);
+  const [m, done] = typeof mode === 'function' ? [undefined, mode] : [mode, cb];
+  validatedPath(p);
+  const callback = cbOf(done);
+  deliver(callback, ioTurn(members.accessProbe(p, m)), true);
 }
 
 export function copyFile(src: unknown, dst: unknown, mode: unknown, cb?: unknown): void {
@@ -1414,7 +1374,7 @@ import {
   createReadStream,
   createWriteStream,
 } from './fs-streams.ts';
-import { FSWatcher, unwatchFile, watch, watchFile } from './fs-watch.ts';
+import { unwatchFile, watch, watchFile } from './fs-watch.ts';
 
 // Node's arities (`Function.length`): rest and optional parameters here count otherwise.
 for (const [target, lengths] of [
@@ -1460,80 +1420,115 @@ for (const [target, lengths] of [
 }
 
 const fs = {
-  promises,
-  open,
-  close,
-  read,
-  write,
-  fstat,
-  ftruncate,
-  readFile,
-  writeFile,
   appendFile,
-  rm,
-  readdir,
-  mkdir,
-  stat,
-  unlink,
-  lstat,
-  realpath,
-  readlink,
-  symlink,
-  link,
-  access,
-  copyFile,
-  rename,
-  truncate,
-  mkdtemp,
-  opendir,
-  openSync,
-  closeSync,
-  readSync,
-  writeSync,
-  fstatSync,
-  ftruncateSync,
-  readFileSync,
-  writeFileSync,
   appendFileSync,
-  readdirSync,
-  mkdirSync,
-  statSync,
-  statfsSync,
-  existsSync,
-  unlinkSync,
-  rmSync,
-  rmdirSync,
-  renameSync,
+  access,
+  accessSync: members.accessSync,
+  chown: members.chown,
+  chownSync: members.chownSync,
+  chmod: members.chmod,
+  chmodSync: members.chmodSync,
+  close,
+  closeSync,
+  copyFile,
   copyFileSync,
+  cp: members.cp,
   cpSync,
-  truncateSync,
-  mkdtempSync,
-  opendirSync,
-  utimesSync,
-  lutimesSync,
-  futimesSync,
-  futimes,
-  openAsBlob,
-  lstatSync,
-  readlinkSync,
-  symlinkSync,
-  linkSync,
-  realpathSync,
-  constants,
-  Stats,
-  Dirent,
-  Dir,
   createReadStream,
   createWriteStream,
+  exists: members.exists,
+  existsSync,
+  fchown: members.fchown,
+  fchownSync: members.fchownSync,
+  fchmod: members.fchmod,
+  fchmodSync: members.fchmodSync,
+  fdatasync,
+  fdatasyncSync,
+  fstat,
+  fstatSync,
+  fsync,
+  fsyncSync,
+  ftruncate,
+  ftruncateSync,
+  futimes,
+  futimesSync,
+  glob: members.glob,
+  globSync: members.globSync,
+  lchown: members.lchown,
+  lchownSync: members.lchownSync,
+  // Linux: Node's own `undefined` (no `O_SYMLINK`); the platform identity decides it.
+  lchmod: undefined,
+  lchmodSync: undefined,
+  link,
+  linkSync,
+  lstat,
+  lstatSync,
+  lutimes: members.lutimes,
+  lutimesSync,
+  mkdir,
+  mkdirSync,
+  mkdtemp,
+  mkdtempSync,
+  mkdtempDisposableSync: members.mkdtempDisposableSync,
+  open,
+  openSync,
+  openAsBlob,
+  readdir,
+  readdirSync,
+  read,
+  readSync,
+  readv,
+  readvSync,
+  readFile,
+  readFileSync,
+  readlink,
+  readlinkSync,
+  realpath,
+  realpathSync,
+  rename,
+  renameSync,
+  rm,
+  rmSync,
+  rmdir: members.rmdir,
+  rmdirSync,
+  stat,
+  statfs: members.statfs,
+  statSync,
+  statfsSync,
+  symlink,
+  symlinkSync,
+  truncate,
+  truncateSync,
+  unwatchFile,
+  unlink,
+  unlinkSync,
+  utimes: members.utimes,
+  utimesSync,
+  watch,
+  watchFile,
+  writeFile,
+  writeFileSync,
+  write,
+  writeSync,
+  writev,
+  writevSync,
+  Dirent,
+  Stats,
   // Node-named stream classes: `destroy`/`send` probe `stream instanceof
   // fs.ReadStream` on cleanup — an absent class makes that probe throw.
   ReadStream: FileReadStream,
   WriteStream: FileWriteStream,
-  watch,
-  watchFile,
-  unwatchFile,
-  FSWatcher,
+  FileReadStream,
+  FileWriteStream,
+  Utf8Stream: members.Utf8Stream,
+  _toUnixTimestamp: members._toUnixTimestamp,
+  Dir,
+  opendir,
+  opendirSync,
+  constants,
+  promises,
 };
+members.shapeAsNode(fs, constants);
 export default fs;
 
 // eslint-disable-next-line @typescript-eslint/no-namespace

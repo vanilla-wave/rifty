@@ -282,13 +282,15 @@ describe('node:fs fd API', () => {
     closeSync(fd);
   });
 
-  it('copyFile: FICLONE degrades to a plain copy; FICLONE_FORCE is a loud gap (ADR-0153)', () => {
+  // Node v24.16.0 on ext4 (no reflinks): ENOTSUP (parity `fs/copyfile-ficlone-force`; ADR-0153 note 2026-12-09).
+  it('copyFile: FICLONE degrades to a plain copy; FICLONE_FORCE is ENOTSUP without reflinks', () => {
     writeFileSync('/cf-src.txt', 'payload');
     copyFileSync('/cf-src.txt', '/cf-ficlone.txt', constants.COPYFILE_FICLONE);
     expect(readFileSync('/cf-ficlone.txt', 'utf8')).toBe('payload');
     expect(() =>
       copyFileSync('/cf-src.txt', '/cf-force.txt', constants.COPYFILE_FICLONE_FORCE),
-    ).toThrow('COPYFILE_FICLONE_FORCE');
+    ).toThrow(expect.objectContaining({ code: 'ENOTSUP', errno: -95, syscall: 'copyfile' }));
+    expect(existsSync('/cf-force.txt')).toBe(false);
   });
 });
 
