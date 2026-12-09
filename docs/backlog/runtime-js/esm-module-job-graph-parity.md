@@ -50,8 +50,10 @@ Residuals:
    another graph prepares evaluates after that graph (matrix
    `diamond+<m>@6ms`). Open: an `import()` of a module a slower graph
    reaches only later evaluates first (`diamond+d@6ms
-   [c:tla-throw,d:tla-throw]`: head 2–18 of 24 orders, main 18; red or not
-   by rifty's timers, so declared as a set, no cell asserted). Importers of a module already started resume
+   [c:tla-throw,d:tla-throw]`, the 12 orders where a is prepared after d's
+   import, a > 6 ms; declared per cell, the matrix's delays on a virtual
+   clock; on real timers these cells were red or not by load, 2–17 of 24,
+   while Node's answer held 40/40 under load). Importers of a module already started resume
    in the order they reached it (unit `esm-job-concurrency`, parity g11).
 6. Resume order after an awaiting module settles. Node runs the gathered
    ancestors sorted by `[[AsyncEvaluationOrder]]`, synchronously, and

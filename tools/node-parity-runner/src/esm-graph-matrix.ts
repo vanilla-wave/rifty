@@ -1,10 +1,10 @@
 /**
  * ESM graph outcome matrix: graph shapes × failing modules × every completion order of rifty's
- * asynchronous preparations (a `transformSource` delay per module), each compared with real Node
- * on the settled value or error of every import()/require() a cell makes. Node answers once per
- * group (shape × failures): its link loads every module synchronously in DFS order
- * (`ModuleJobBase.syncLink`, `assert(!isPromise(job))`, lib/internal/modules/esm/module_job.js
- * v24.16.0), so no completion order exists on its side.
+ * asynchronous preparations (a `transformSource` delay per module, on a virtual clock), each
+ * compared with real Node on the settled value or error of every import()/require() a cell makes.
+ * Node answers once per group (shape × failures): its link loads every module synchronously in
+ * DFS order (`ModuleJobBase.syncLink`, `assert(!isPromise(job))`,
+ * lib/internal/modules/esm/module_job.js v24.16.0), so no completion order exists on its side.
  */
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
