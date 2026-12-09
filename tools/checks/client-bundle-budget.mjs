@@ -5,7 +5,8 @@
  * gzip per merged PR: 316309 (#643) … 317865 (#664) → 323883 (#721) → 323956 (#725) → 324436
  * (#730) → 326013 (#736) → 331878 (#728) → 333426 (#735) > 332000. Inbound, each alone vs main
  * @69a8785: #729 +4373/+8096, #732 +6268/?, #733 +5912/+6938, #726 +201/+5210 (generic/toolchain
- * gzip); all landed ≈350/≈406 KB gzip vs the new 501000/569000.
+ * gzip); all landed ≈350 KB generic, toolchain ≈400 KB + #732's (≈406 KB if it ≈ its generic
+ * delta) vs the new 501000/569000.
  * User accepted this rebaseline 2026-12-09; size reduction is the user's, later (sandbox
  * capability atomicity) — no trimming or size mechanism now.
  * artifact    cleaned min/gzip    reintroduced io/compiler leak min/gzip

@@ -8,12 +8,13 @@ as in the merge queue (run 48287752110). Report includes readiness-joined JS req
 
 Cause: cumulative runtime growth, no single leak. Generic gzip per merged PR (merge_group logs):
 316309 (#643, 2026-12-07) … 317865 (#664) → 323883 (#721, +6018) → 323956 (#725) → 324436 (#730)
-→ 326013 (#736, +1577) → 331878 (#728, +5865) → 333426 (#735, +1548). Inbound, the headroom judged
-against it — each measured alone against `main` 69a8785 (generic gzip 331878, toolchain gzip 377566)
-under the heavy lock: #729 generic +4373 / toolchain +8096; #732 generic +6268 (toolchain not
+→ 326013 (#736, +1577) → 331878 (#728, +5865) → 333426 (#735, +1548). Inbound PRs, against which
+the headroom was judged, each measured alone against `main` 69a8785 (generic gzip 331878, toolchain
+gzip 377566) under the heavy lock: #729 generic +4373 / toolchain +8096; #732 generic +6268 (toolchain not
 measured); #733 generic +5912 / toolchain +6938, main gzip 33432; #726 generic +201 / toolchain
-+5210; #735 generic +1548. If all land: generic ≈350 KB, toolchain ≈406 KB gzip (gzip is not
-strictly additive) against the new 501000 / 569000.
++5210; #735 generic +1548. If all land: generic ≈350 KB, toolchain ≈400 KB measured plus #732's
+unmeasured share (≈406 KB if it equals its generic delta) gzip — gzip is not strictly additive —
+against the new 501000 / 569000.
 
 User accepted this rebaseline 2026-12-09; size reduction is the user's, later (sandbox capability atomicity) — no trimming or size mechanism now.
 
