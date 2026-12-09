@@ -76,6 +76,7 @@ import {
   checkedSliceBounds,
   writePositionOf,
 } from './fs-read-arguments.ts';
+import { readdirRecursive } from './fs-readdir.ts';
 import { STORE_BYTES, calledBack, ownedBuffer } from './fs-signal.ts';
 import { readChecks, unaborted, writeChecks } from './fs-signal.ts';
 import { type BigIntStats, Dirent, Stats, shapeStats } from './fs-stats.ts';
@@ -306,62 +307,18 @@ function writeFileImpl(
 
 export function readdirSync(
   p: string,
-  opts?: { withFileTypes?: boolean; recursive?: boolean },
+  opts?: { withFileTypes?: boolean; recursive?: boolean; promise?: boolean },
 ): string[] | Dirent[] {
   return withSyscall('scandir', p, () => readdirSyncImpl(p, opts));
 }
 
 function readdirSyncImpl(
   p: string,
-  opts?: { withFileTypes?: boolean; recursive?: boolean },
+  opts?: { withFileTypes?: boolean; recursive?: boolean; promise?: boolean },
 ): string[] | Dirent[] {
+  if (opts?.recursive)
+    return readdirRecursive(p, opts.withFileTypes === true, opts.promise === true);
   const root = resolvePath(p);
-  if (opts?.recursive) {
-    // Breadth-first full-tree walk (Node-identical ordering): each directory's
-    // sorted children, level by level. `names` collect the relative path from the
-    // arg; `Dirent.parentPath` echoes the arg joined with the containing subdir.
-    const names: string[] = [];
-    const dirents: Dirent[] = [];
-    const queue: Array<{ absDir: string; relPrefix: string; displayDir: string }> = [
-      { absDir: root, relPrefix: '', displayDir: p },
-    ];
-    for (let i = 0; i < queue.length; i++) {
-      const { absDir, relPrefix, displayDir } = queue[i] as {
-        absDir: string;
-        relPrefix: string;
-        displayDir: string;
-      };
-      for (const d of syncMirror().readdirSync(absDir)) {
-        const childRel = relPrefix ? `${relPrefix}/${d.name}` : d.name;
-        if (opts.withFileTypes) {
-          dirents.push(
-            new Dirent({
-              name: d.name,
-              isFile: d.isFile,
-              isDirectory: d.isDirectory,
-              isSymbolicLink: d.isSymbolicLink,
-              parentPath: displayDir,
-            }),
-          );
-        } else {
-          names.push(childRel);
-        }
-        // Node's recursive walk descends into a link to a directory.
-        const child = `${absDir}/${d.name}`;
-        if (
-          d.isDirectory ||
-          (d.isSymbolicLink && syncMirror().statSyncOrNull(child)?.isDirectory)
-        ) {
-          queue.push({
-            absDir: `${absDir}/${d.name}`,
-            relPrefix: childRel,
-            displayDir: `${displayDir}/${d.name}`,
-          });
-        }
-      }
-    }
-    return opts.withFileTypes ? dirents : names;
-  }
   const entries = syncMirror().readdirSync(root);
   if (opts?.withFileTypes) {
     return entries.map(

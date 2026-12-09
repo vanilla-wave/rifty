@@ -182,7 +182,7 @@ export const at = {
     if (recursive && !promise) o = copyObject(o);
     void o.encoding;
     const withFileTypes = Boolean(promise ? o.withFileTypes : readTwice(o, 'withFileTypes'));
-    return { path: p, withFileTypes, recursive };
+    return { path: p, withFileTypes, recursive, promise };
   },
   mkdir(path: unknown, options: unknown, promise: boolean) {
     let mode: unknown = 0o777;
