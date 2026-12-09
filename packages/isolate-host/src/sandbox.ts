@@ -16,7 +16,13 @@ import { type CallHandle, sharedPool } from './pool.ts';
  * own. Operations take effect one at a time, in call order.
  */
 import { REFUSED } from './protocol.ts';
-import { type RunCodeOptions, type RunCodeResult, limit, runLimits } from './run-code.ts';
+import {
+  type RunCodeOptions,
+  type RunCodeResult,
+  hostFunctionTable,
+  limit,
+  runLimits,
+} from './run-code.ts';
 import {
   type Template,
   type TemplateIdentity,
@@ -568,11 +574,14 @@ class LiveSandbox implements Sandbox {
         const fs = box.fs;
         const state = (): Uint8Array => this.#encode(fs);
         const template = this.#template;
+        const { hostFunctions: option, ...rest } = limits;
+        const hostFunctions = option === undefined ? undefined : await hostFunctionTable(option);
         const result = await sharedPool()
           .run(
             {
               code: '',
-              ...limits,
+              ...rest,
+              ...(hostFunctions === undefined ? {} : { hostFunctions }),
               sandbox: {
                 path: entry,
                 args,

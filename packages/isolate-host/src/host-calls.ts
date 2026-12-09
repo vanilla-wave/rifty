@@ -4,29 +4,37 @@
  * attempt; `started` survives attempts — a run that started a function is never rerun (§10).
  */
 import { types } from 'node:util';
-import {
-  HostValueRefusal,
-  MAX_HOST_CALLS,
-  MAX_HOST_VALUE_BYTES,
-  decodeHostValue,
-  encodeHostValue,
-} from '@riftydev/isolate-guest';
+import type { Codec, HostValueRefusal } from './codec-loader.ts';
 import type { HostCallError } from './protocol.ts';
 
 /** A function given to a run: its one value, and a signal aborted at the run's end. */
 export type HostFunction = (value: unknown, context: { readonly signal: AbortSignal }) => unknown;
 
 /** `hostFunctions` read once (ADR-0591 §1): names and functions by index. */
-export interface HostFunctionTable {
+export interface HostFunctionOption {
   readonly names: readonly string[];
   readonly fns: readonly HostFunction[];
+}
+/**
+ * A run's functions with the value codec, `dist/codec.js`'s (loaded before the run: the packed host
+ * carries no `@riftydev/*` dependency).
+ */
+export interface HostFunctionTable extends HostFunctionOption {
+  readonly codec: Pick<
+    Codec,
+    | 'encodeHostValue'
+    | 'decodeHostValue'
+    | 'HostValueRefusal'
+    | 'MAX_HOST_CALLS'
+    | 'MAX_HOST_VALUE_BYTES'
+  >;
 }
 
 /**
  * The option as a table, or `ERR_INVALID_ARG_TYPE`: an object whose own enumerable string keys each
  * hold a function. `undefined`: none.
  */
-export function hostFunctionsOption(value: unknown): HostFunctionTable | undefined {
+export function hostFunctionsOption(value: unknown): HostFunctionOption | undefined {
   if (value === undefined) return undefined;
   const invalid = (detail: string): TypeError =>
     Object.assign(
@@ -109,6 +117,7 @@ export class HostCalls {
 
   /** The largest `call` payload the run may send now, or the violation. */
   maxPayload(): number | string {
+    const { MAX_HOST_CALLS, MAX_HOST_VALUE_BYTES } = this.table.codec;
     if (this.#pending.size >= MAX_HOST_CALLS) return `host call past ${MAX_HOST_CALLS} in flight`;
     return 8 + MAX_HOST_VALUE_BYTES - this.#bytes;
   }
@@ -126,10 +135,12 @@ export class HostCalls {
     const fn = this.table.fns[index];
     if (fn === undefined) return `host function ${index} of ${this.table.fns.length}`;
     const bytes = p.byteLength - 8;
-    if (this.#bytes + bytes > MAX_HOST_VALUE_BYTES) return 'host calls past their bytes in flight';
+    const { codec } = this.table;
+    if (this.#bytes + bytes > codec.MAX_HOST_VALUE_BYTES)
+      return 'host calls past their bytes in flight';
     let value: unknown;
     try {
-      value = decodeHostValue(p.subarray(8));
+      value = codec.decodeHostValue(p.subarray(8));
     } catch {
       return 'host call value';
     }
@@ -151,7 +162,7 @@ export class HostCalls {
       }
       // Both handled: what settles after the run's end reaches nobody, and no rejection is unhandled.
       result.then(
-        (v) => this.#settle(id, name, answer, () => encodeHostValue(v, types.isProxy)),
+        (v) => this.#settle(id, name, answer, () => codec.encodeHostValue(v, types.isProxy)),
         (thrown) => this.#settle(id, name, answer, () => hostError(name, thrown)),
       );
     });
@@ -173,7 +184,9 @@ export class HostCalls {
       out = outcome();
     } catch (error) {
       out =
-        error instanceof HostValueRefusal ? refusalError(name, error) : hostError(name, undefined);
+        error instanceof this.table.codec.HostValueRefusal
+          ? refusalError(name, error as HostValueRefusal)
+          : hostError(name, undefined);
     }
     answer(id, out);
   }

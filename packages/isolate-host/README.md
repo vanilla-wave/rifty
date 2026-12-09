@@ -197,13 +197,15 @@ host.quarterSales({ quarter: 'Q1' }).then((q1) => { /* … */ }); // settles as 
   +5 bytes a value, +4 a key), 32 MiB of arguments in flight per run, 64 calls in flight per run,
   nesting 64. Calls per run and your function's duration are not limited (it counts against
   `timeoutMs`): rate-limit in your function.
-- Decoded in your process, on your event loop, a value costs more than its encoded size: a guest
-  can make one 32 MiB value of tiny items about 0.3–0.6 GiB of your memory (6.7 M empty objects:
-  heap +434 MiB, RSS +0.6 GiB) and seconds of your event loop (3.4 M keys of one object: 7–11 s,
-  6.7 M empty objects 1.5–2 s; 2026-12-09, linux-x64 WSL2, load 30–43, approximate, not pinned).
-  Each run has at most 32 MiB encoded in flight: bound how many runs with functions you run at
-  once, and in one process a stalled event loop delays every other run's result — past its deadline, a
-  `timeout` (compat row «A consumer whose event loop is starved past a call's deadline»).
+- Decoded in your process, on your event loop, a value costs more than its encoded size. Plan for
+  **about 11 s of your event loop and 0.6 GiB of memory per call** at worst: a guest's 32 MiB of
+  tiny items (one object of 3.4 M keys: your loop stalled 7.75 s at load 20–30, its decode
+  6.8–10.8 s at load 32–43; 6.7 M empty objects: 1.5–3.4 s, heap +434 MiB, RSS +0.6 GiB;
+  2026-12-09, linux-x64 WSL2, approximate, not pinned). A run has at most 32 MiB encoded in flight
+  and can repeat it call after call: bound how many runs with functions you run at once, and know
+  that a stalled loop delays every other run's result of your process — past its deadline, a
+  `timeout` (compat row «A consumer whose event loop is starved past a call's deadline»; backlog
+  `distribution/isolate-host-guest-stalls-consumer-loop-by-decode`).
 - Your function's error reaches the guest as `new Error(message)` with its `code` (string or
   number), `stack` `Error: <message>` — no frame, path or other field of yours. A throw that is not
   an `Error` (`util.types.isNativeError`) gives `The host function "<name>" failed`. The message is
@@ -230,6 +232,11 @@ host.quarterSales({ quarter: 'Q1' }).then((q1) => { /* … */ }); // settles as 
   | 1 | 552 → 560 ms | 1 → 1 | 363 → 364 MiB |
   | 4 | 911 → 1142 ms | 6 → 31 | 785 → 1285 MiB |
   | 8 | 1109 → 1564 ms | 11 → 71 | 1489 → 2542 MiB |
+
+  Your process pays for each new worker: it sends the template's pack to each. Rerun by the review
+  of PR #725 (load 24–27, same command, merge-base → this, no functions → one call): your main
+  thread's CPU per `exec` at 4 at once 11 → 45 ms, at 8 9.5 → 48 ms; your event loop busy 3 → 13 %
+  and 5 → 23 %; workers and RSS as above (31 and 71; 1281 and 2528 MiB).
 
   A call's round trip (guest `await` to guest `await`, 200 sequential in one `runCode`, median of 5
   runs, same machine): about 0.3–0.5 ms for a number, 6.6–6.8 ms for a 1 MiB `Uint8Array` each way.

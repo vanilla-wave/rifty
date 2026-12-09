@@ -1,3 +1,4 @@
 - `hostFunctions` option of `runCode` and `exec` (ADR-0591): guest code calls the consumer's own functions through `require('rifty:host')`, one plain value each way by rifty's codec, `fn(value, { signal })` aborted at every end of the run; refusals `ERR_ISOLATE_HOST_FUNCTION_VALUE` / `ERR_ISOLATE_HOST_FUNCTION_LIMIT` (32 MiB a value, 32 MiB and 64 calls in flight, nesting 64). A run that started a function is never rerun: its lost worker rejects `ERR_ISOLATE_HOST_FUNCTION_CALLED`. Such a run is alone on its worker. Wire: frame kind 9 `call`, request `result`. Type `HostFunction`.
 - `scripts/measure-template.mjs --host-call`; concurrent rows count the workers seen.
 - Trust model §Isolate host names host functions; README and compat name a value's decoded cost in your process (memory, event loop).
+- The packed package loads again: the consumer side takes the host-value codec from `dist/codec.js`, not `@riftydev/isolate-guest` (not a dependency of the packed host).
