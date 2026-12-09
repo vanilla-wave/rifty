@@ -92,8 +92,9 @@ function changedSnapshot(): PlaygroundTrustedSnapshot {
   };
 }
 
-// A starter whose dependency version moved (ADR-0592: the Vite 8 default 8.0.16 → 8.4.1): a saved
-// snapshot project is matched by its runtime association only (ADR-0394), so it opens unchanged.
+// A starter whose dependency version moved, in its manifest and its plan's dependency map (ADR-0592:
+// the Vite 8 default 8.0.16 → 8.4.1): a saved snapshot project is matched by its runtime association
+// only (ADR-0394), so it opens unchanged.
 const movedStarterManifest = `${JSON.stringify({
   ...JSON.parse(savedSnapshotManifest),
   dependencies: { ms: '2.1.3' },
@@ -121,7 +122,9 @@ describe('I8 default snapshot application keeps saved state', () => {
       const arriving = savedSnapshotDefinition(
         id,
         changedSnapshot(),
-        manifestMoved ? { packageJsonText: movedStarterManifest } : {},
+        manifestMoved
+          ? { packageJsonText: movedStarterManifest, dependencies: { ms: '2.1.3' } }
+          : {},
       );
       let opened: OpenedPlaygroundProject | undefined;
       let failure: unknown;

@@ -368,6 +368,29 @@ describe('ProjectDefinition', () => {
     expect(manifest('8.4.1')).toBe('{"devDependencies":{"vite":"8.4.1"}}\n');
   });
 
+  // ADR-0592: a durable project defined with no Vite before 2026-12-09 had these files (the default
+  // 8.0.16 + override, and the generated config). Naming 8.0.16 alone drops the config (the explicit
+  // version owns no default config), so the recovery also passes the config: same files, same identity.
+  it('restores a pre-move implicit-default definition from 8.0.16 plus its generated config', () => {
+    const preMoveConfig =
+      'export default {\n  server: { hmr: false },\n  optimizeDeps: { noDiscovery: true, include: [] },\n};\n';
+    const recovered = snapshot({
+      id: 'pre-move',
+      files: { '/vite.config.js': preMoveConfig },
+      viteVersion: '8.0.16',
+    });
+    expect(Object.keys(recovered.files).sort()).toEqual(['/package.json', '/vite.config.js']);
+    expect(fileText(recovered, '/package.json')).toBe(
+      '{"devDependencies":{"vite":"8.0.16"},"overrides":{"@napi-rs/wasm-runtime":"npm:@napi-rs/wasm-runtime@1.1.6"}}\n',
+    );
+    expect(fileText(recovered, '/vite.config.js')).toBe(preMoveConfig);
+    const implicit = snapshot({ id: 'pre-move', files: {} });
+    expect(fileText(implicit, '/vite.config.js')).toBe(preMoveConfig);
+    expect(snapshot({ id: 'pre-move', files: {}, viteVersion: '8.0.16' }).identity).not.toBe(
+      recovered.identity,
+    );
+  });
+
   // Default move 2026-12-09: a project that names no Vite but brings a lock written under the old
   // default (vite 8.0.16) now declares 8.4.1; the lock passes as brought, so the install re-resolves
   // Vite to 8.4.1 and rewrites the lock, as npm 11.17.0 does with this manifest (stale-pin parity:

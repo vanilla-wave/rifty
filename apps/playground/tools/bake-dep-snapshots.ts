@@ -15,7 +15,6 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { RegistryClient, install } from '@riftydev/npm-client';
-import { planShadowSubstitutionsFromLockfile } from '@riftydev/npm-client/internal';
 import { createMemoryFs } from '@riftydev/vfs/internal';
 import {
   buildDepSnapshot,
@@ -83,13 +82,27 @@ function committedPins(url: string): CommittedPins {
   return snapshot as CommittedPins;
 }
 
-/** The tier committed pins were resolved in: the one their recorded shadow recipes carry. */
+/**
+ * The tier committed pins were resolved in: the one their recorded shadow recipes carry. Read from the
+ * recipe ids, not the strict trace reader: after a catalog change (untrace) the trace is stale by design.
+ */
 function pinsRuntimeTier(id: string, lockfile: string): ShadowRuntimeTier | undefined {
-  const tiers = new Set(
-    planShadowSubstitutionsFromLockfile(JSON.parse(lockfile)).substitutions.flatMap(
-      (fact) => builtinRecipeById(fact.substitutionId, fact.trigger.version)?.runtimeTier ?? [],
-    ),
-  );
+  const entries = (
+    JSON.parse(lockfile) as {
+      packages: Record<string, { readonly version?: string; readonly riftyShadowRecipe?: string }>;
+    }
+  ).packages;
+  const tiers = new Set<ShadowRuntimeTier>();
+  for (const { version, riftyShadowRecipe } of Object.values(entries)) {
+    if (riftyShadowRecipe === undefined) continue;
+    const recipe =
+      version === undefined ? undefined : builtinRecipeById(riftyShadowRecipe, version);
+    if (recipe === undefined)
+      throw new Error(
+        `bake(${id}): committed pin recipe ${riftyShadowRecipe} is not in the catalog`,
+      );
+    if (recipe.runtimeTier !== undefined) tiers.add(recipe.runtimeTier);
+  }
   if (tiers.size > 1) throw new Error(`bake(${id}): committed pins mix runtime tiers`);
   return [...tiers][0];
 }
