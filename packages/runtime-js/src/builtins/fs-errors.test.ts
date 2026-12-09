@@ -22,7 +22,11 @@ const ALL_VFS_CODES: Record<VfsErrorCode, true> = {
   EROFS: true,
   EDQUOT: true,
   EIO: true,
+  ELOOP: true,
+  ELINK: true,
 };
+/** A store's signal to its realm's link view, which follows it: never a Node error (ADR-0596). */
+const STORE_INTERNAL = new Set(['ELINK']);
 
 describe('fs-errors errno table', () => {
   it('preserves native read-only filesystem errno and description', () => {
@@ -38,6 +42,7 @@ describe('fs-errors errno table', () => {
   });
   it('FS_ERRNO maps every VfsErrorCode (no bare-code Node errors)', () => {
     for (const code of Object.keys(ALL_VFS_CODES)) {
+      if (STORE_INTERNAL.has(code)) continue;
       expect(FS_ERRNO[code], `missing FS_ERRNO entry: ${code}`).toBeDefined();
     }
   });

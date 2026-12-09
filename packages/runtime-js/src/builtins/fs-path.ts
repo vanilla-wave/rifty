@@ -7,7 +7,7 @@
  */
 
 import { bytesToString } from '@riftydev/io';
-import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
+import { isAbsolute, normalizePath } from '@riftydev/vfs';
 import { URLConstructor, fileURLToPathPosix } from '../internal/posix-file-url.ts';
 import { getProcessCwd } from './process.ts';
 
@@ -37,15 +37,24 @@ function pathText(p: PathLike): string {
 
 /**
  * Resolve a user-facing fs path: relative names anchor at the runtime's cwd
- * (process.cwd(), default '/workspace'); absolute paths are normalised directly.
- * The syncMirror always sees absolute paths.
+ * (process.cwd(), default '/workspace'). `.`, empty parts and a `..` at the root
+ * go; a `..` after a name stays — the kernel resolves it after the links before
+ * it (the VFS link view does, ADR-0596). The syncMirror always sees absolute paths.
  */
 export function resolvePath(p: PathLike): string {
   const str = pathToString(p);
-  if (isAbsolute(str)) return normalizePath(str);
-  // joinPath already normalizes internally and getProcessCwd() is always an
-  // absolute normalized path, so its result is already absolute+normalized —
-  // the outer normalizePath was a redundant no-op pass (#6, perf audit
-  // 2026-06-05). joinPath itself is NOT touched (45+ callers).
-  return joinPath(getProcessCwd(), str);
+  const absolute = isAbsolute(str) ? str : `${getProcessCwd()}/${str}`;
+  // Fast path: no `..` part — the lexical form is the physical one.
+  if (!absolute.includes('..')) return normalizePath(absolute);
+  const kept: string[] = [];
+  let dotDot = false;
+  for (const part of absolute.split('/')) {
+    if (part === '' || part === '.') continue;
+    if (part === '..') {
+      if (kept.length === 0) continue;
+      dotDot = true;
+    }
+    kept.push(part);
+  }
+  return dotDot ? `/${kept.join('/')}` : normalizePath(absolute);
 }

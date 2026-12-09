@@ -1627,6 +1627,15 @@ export async function runInRiftyInCurrentRealm(
   const childLocalVfsAuditPids = new Set<number>();
   const fsMirror = evalFsObserver ?? new MemoryFsSync();
   fsMirror.loadFixture(fsFiles);
+  for (const [rel, target] of Object.entries(testCase.setup?.links ?? {})) {
+    for (const [store, at] of [
+      [vfs, `/work/${rel}`],
+      [fsMirror, `/${rel}`],
+    ] as const) {
+      store.mkdirSync(at.slice(0, at.lastIndexOf('/')) || '/', { recursive: true });
+      store.symlinkSync(target, at);
+    }
+  }
   // Materialize the case cwd: the Node runner mkdirs `<workDir>/<cwd>` before
   // spawning, so a cwd with no setup files inside it must exist here too
   // (self-proof: cases/fs/empty-cwd-materialized).

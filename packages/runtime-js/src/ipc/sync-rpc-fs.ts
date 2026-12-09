@@ -38,6 +38,9 @@ const VFS_ERROR_CODES = new Set<VfsErrorCode>([
   'EACCES',
   'EDQUOT',
   'EIO',
+  'ELOOP',
+  // The owner's store names a link to follow; this realm's view follows it (ADR-0596).
+  'ELINK',
 ]);
 
 function restoreTransportVfsError(error: unknown): unknown {
@@ -196,9 +199,9 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
     return out;
   }
 
-  writeFileSync(path: string, data: Uint8Array): void {
+  writeFileSync(path: string, data: Uint8Array, mode?: number): void {
     if (data.length === 0) {
-      this.callFs(FS_METHODS.writeChunk, { path, b64: '', offset: 0, truncate: true });
+      this.callFs(FS_METHODS.writeChunk, { path, b64: '', offset: 0, truncate: true, mode });
       return;
     }
     let offset = 0;
@@ -210,14 +213,19 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
         b64: bytesToBase64(slice),
         offset,
         truncate: first,
+        mode: first ? mode : undefined,
       });
       offset += slice.length;
       first = false;
     }
   }
 
-  mkdirSync(path: string, options: { recursive?: boolean }): void {
-    this.callFs(FS_METHODS.mkdir, { path, recursive: options.recursive === true });
+  mkdirSync(path: string, options: { recursive?: boolean; mode?: number }): void {
+    this.callFs(FS_METHODS.mkdir, {
+      path,
+      recursive: options.recursive === true,
+      mode: options.mode,
+    });
   }
 
   rmSync(path: string, options: { recursive?: boolean; force?: boolean }): void {
@@ -242,6 +250,30 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
 
   cpSync(src: string, dst: string, options?: { recursive?: boolean }): void {
     this.callFs(FS_METHODS.cp, { src, dst, recursive: options?.recursive === true });
+  }
+
+  lstatSync(path: string): FsStatShape {
+    return this.callFs(FS_METHODS.lstat, { path }) as FsStatShape;
+  }
+
+  readlinkSync(path: string): string {
+    return this.callFs(FS_METHODS.readlink, { path }) as string;
+  }
+
+  realpathSync(path: string): string {
+    return this.callFs(FS_METHODS.realpath, { path }) as string;
+  }
+
+  symlinkSync(target: string, path: string): void {
+    this.callFs(FS_METHODS.symlink, { target, path });
+  }
+
+  chmodSync(path: string, mode: number): void {
+    this.callFs(FS_METHODS.chmod, { path, mode });
+  }
+
+  lutimesSync(path: string, atimeMs: number, mtimeMs: number): void {
+    this.callFs(FS_METHODS.lutimes, { path, atimeMs, mtimeMs });
   }
 }
 

@@ -25,7 +25,9 @@ export {
   createMemoryFs,
   MemoryFsSync,
   type MemoryNode,
+  syncStore,
 } from '../sync-mirror.ts';
+export { LinkResolvingFsSync, linkStore, linkView } from '../links.ts';
 export { MemoryBackend } from '../memory-backend.ts';
 export {
   LayeredFsSync,

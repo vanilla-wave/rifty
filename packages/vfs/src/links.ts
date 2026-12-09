@@ -1,0 +1,266 @@
+/**
+ * Symbolic-link resolution for one namespace (ADR-0596). A store keeps link nodes and never
+ * follows one: it throws `VfsError('ELINK', <link>)` where a walk must follow. This view runs each
+ * call on the store and, on that signal, reads the link, puts its target in place of the link's
+ * part of the path and runs the call again — Linux's walk, at most {@link LINK_HOPS} links, then
+ * `ELOOP`. A link-free path costs no extra store call. A `..` after a component is resolved
+ * physically (after the links before it), by a walk over `lstat` — only for such paths.
+ *
+ * {@link setSyncMirror} installs it over the FsSync a realm sees, so an absolute target is read in
+ * that realm's namespace (a guest path in a guest, wherever the store lives).
+ */
+import { VfsError } from './errors.ts';
+import type { FsSync } from './fs-sync.ts';
+import { dirnameNormalized, normalizeAbsolute } from './path.ts';
+import { type FsStat, LINK_HOPS } from './stat-metadata.ts';
+import type { Vfs, VfsDirent, VfsStat } from './types.ts';
+
+const isLink = (error: unknown): error is VfsError =>
+  error instanceof VfsError && error.code === 'ELINK';
+
+/** What a non-throwing probe answers as "no entry" when the walk to it fails. */
+const isMiss = (error: unknown): boolean =>
+  error instanceof VfsError &&
+  (error.code === 'ELOOP' || error.code === 'ENOENT' || error.code === 'ENOTDIR');
+
+/** A `..` segment after a name: lexical collapse would skip a link the name may be. */
+function dotDotAfterName(path: string): boolean {
+  let named = false;
+  for (const segment of path.split('/')) {
+    if (segment === '' || segment === '.') continue;
+    if (segment === '..') {
+      if (named) return true;
+    } else named = true;
+  }
+  return false;
+}
+
+const join = (dir: string, name: string): string => (dir === '/' ? `/${name}` : `${dir}/${name}`);
+
+/** `path` with the link `link` (a prefix of it, or itself) replaced by the link's target. */
+function through(store: FsSync, path: string, link: string): string {
+  const rest = normalizeAbsolute(path).slice(link.length);
+  const target = store.readlinkSync(link);
+  const base = target.startsWith('/') ? target : join(dirnameNormalized(link), target);
+  return rest === '' ? base : `${base}${rest}`;
+}
+
+type Fixtures = Readonly<Record<string, string>>;
+
+export class LinkResolvingFsSync implements FsSync {
+  /** The store's own `loadFixture` (an editor save), when it has one. */
+  readonly loadFixture?: (files: Fixtures) => void;
+
+  constructor(readonly store: FsSync & { loadFixture?(files: Fixtures): void }) {
+    if (typeof store.loadFixture === 'function')
+      this.loadFixture = (files) => store.loadFixture?.(files);
+  }
+
+  /**
+   * The physical canonical form of `path` (no `.`/`..`/link before its final name; the final
+   * name followed when `follow`). A missing final name stays as written; a missing directory is
+   * `ENOENT`, a file used as one `ENOTDIR` (both naming `path`).
+   */
+  canonical(path: string, follow: boolean): string {
+    if (!path.startsWith('/')) normalizeAbsolute(path);
+    const pending = path.split('/').reverse();
+    let current = '/';
+    let hops = 0;
+    while (pending.length > 0) {
+      const name = pending.pop() as string;
+      if (name === '' || name === '.') continue;
+      if (name === '..') {
+        current = dirnameNormalized(current);
+        continue;
+      }
+      const last = pending.every((s) => s === '' || s === '.');
+      const next = join(current, name);
+      if (last && !follow) return next;
+      let stat: FsStat;
+      try {
+        stat = this.store.lstatSync(next);
+      } catch (error) {
+        if (last && error instanceof VfsError && error.code === 'ENOENT') return next;
+        if (error instanceof VfsError && (error.code === 'ENOENT' || error.code === 'ENOTDIR'))
+          throw new VfsError(error.code, path);
+        throw error;
+      }
+      if (stat.isSymbolicLink) {
+        if (++hops > LINK_HOPS) throw new VfsError('ELOOP', path);
+        const target = this.store.readlinkSync(next);
+        pending.push(...target.split('/').reverse());
+        if (target.startsWith('/')) current = '/';
+        continue;
+      }
+      if (!last && !stat.isDirectory) throw new VfsError('ENOTDIR', path);
+      current = next;
+    }
+    return current;
+  }
+
+  /** Run `call` on `paths`, following each `ELINK` the store answers. */
+  #run<T>(paths: readonly string[], call: (...paths: string[]) => T): T {
+    const at = paths.map((p) => (dotDotAfterName(p) ? this.canonical(p, false) : p));
+    for (let hops = 0; ; hops++) {
+      try {
+        return call(...at);
+      } catch (error) {
+        if (!isLink(error)) throw error;
+        if (hops >= LINK_HOPS) throw new VfsError('ELOOP', paths[0] as string);
+        const link = error.path;
+        let moved = false;
+        for (let i = 0; i < at.length; i++) {
+          const p = normalizeAbsolute(at[i] as string);
+          if (p !== link && !p.startsWith(`${link}/`)) continue;
+          let next = through(this.store, p, link);
+          if (dotDotAfterName(next)) next = this.canonical(next, false);
+          at[i] = next;
+          moved = true;
+        }
+        // A store must name a link on one of the paths it was given.
+        if (!moved) throw error;
+      }
+    }
+  }
+
+  #one<T>(path: string, call: (path: string) => T): T {
+    return this.#run([path], (p) => call(p as string));
+  }
+
+  existsSync(path: string): boolean {
+    try {
+      return this.#one(path, (p) => this.store.existsSync(p));
+    } catch (error) {
+      if (isMiss(error)) return false;
+      throw error;
+    }
+  }
+  readFileBytesSync(path: string): Uint8Array {
+    return this.#one(path, (p) => this.store.readFileBytesSync(p));
+  }
+  /** The file's bytes and its real path (the links on the way followed): one read, no extra call. */
+  readFileReal(path: string): { bytes: Uint8Array; path: string } {
+    let real = path;
+    const bytes = this.#one(path, (p) => {
+      real = p;
+      return this.store.readFileBytesSync(p);
+    });
+    return { bytes, path: normalizeAbsolute(real) };
+  }
+  readFileRangeSync(path: string, position: number, length: number): Uint8Array {
+    return this.#one(path, (p) => this.store.readFileRangeSync(p, position, length));
+  }
+  writeFileSync(path: string, data: Uint8Array, mode?: number): void {
+    this.#one(path, (p) => this.store.writeFileSync(p, data, mode));
+  }
+  readdirSync(path: string): readonly VfsDirent[] {
+    return this.#one(path, (p) => this.store.readdirSync(p));
+  }
+  mkdirSync(path: string, options: { recursive?: boolean; mode?: number }): void {
+    this.#one(path, (p) => this.store.mkdirSync(p, options));
+  }
+  rmSync(path: string, options: { recursive?: boolean; force?: boolean }): void {
+    this.#one(path, (p) => this.store.rmSync(p, options));
+  }
+  statSync(path: string): FsStat {
+    return this.#one(path, (p) => this.store.statSync(p));
+  }
+  statSyncOrNull(path: string): FsStat | null {
+    try {
+      return this.#one(path, (p) => this.store.statSyncOrNull(p));
+    } catch (error) {
+      if (isMiss(error)) return null;
+      throw error;
+    }
+  }
+  utimes(path: string, atimeMs: number, mtimeMs: number): void {
+    this.#one(path, (p) => this.store.utimes(p, atimeMs, mtimeMs));
+  }
+  copyFileSync(src: string, dst: string): void {
+    this.#run([src, dst], (s, d) => this.store.copyFileSync(s as string, d as string));
+  }
+  cpSync(src: string, dst: string, options?: { recursive?: boolean }): void {
+    this.#run([src, dst], (s, d) => this.store.cpSync(s as string, d as string, options));
+  }
+  renameSync(src: string, dst: string): void {
+    this.#run([src, dst], (s, d) => this.store.renameSync(s as string, d as string));
+  }
+  lstatSync(path: string): FsStat {
+    return this.#one(path, (p) => this.store.lstatSync(p));
+  }
+  readlinkSync(path: string): string {
+    return this.#one(path, (p) => this.store.readlinkSync(p));
+  }
+  symlinkSync(target: string, path: string): void {
+    this.#one(path, (p) => this.store.symlinkSync(target, p));
+  }
+  chmodSync(path: string, mode: number): void {
+    this.#one(path, (p) => this.store.chmodSync(p, mode));
+  }
+  lutimesSync(path: string, atimeMs: number, mtimeMs: number): void {
+    this.#one(path, (p) => this.store.lutimesSync(p, atimeMs, mtimeMs));
+  }
+  realpathSync(path: string): string {
+    return this.#one(path, (p) => this.store.realpathSync(p));
+  }
+}
+
+/** `fs` as a view that follows links in `fs`'s own namespace (`fs` itself when it is one). */
+export function linkView(fs: FsSync): LinkResolvingFsSync {
+  return fs instanceof LinkResolvingFsSync ? fs : new LinkResolvingFsSync(fs);
+}
+
+/** The store under a namespace view, or `fs` itself. */
+export function linkStore(fs: FsSync): FsSync {
+  return fs instanceof LinkResolvingFsSync ? fs.store : fs;
+}
+
+/** A realm's async {@link Vfs}, resolved through its sync view's links (ADR-0596). */
+export class LinkResolvingVfs implements Vfs {
+  constructor(
+    readonly store: Vfs,
+    private readonly links: LinkResolvingFsSync,
+  ) {}
+
+  async #at<T>(path: string, call: (path: string) => Promise<T>): Promise<T> {
+    try {
+      return await call(path);
+    } catch (error) {
+      if (!isLink(error)) throw error;
+      return call(this.links.canonical(path, true));
+    }
+  }
+  readFile(path: string): Promise<Uint8Array> {
+    return this.#at(path, (p) => this.store.readFile(p));
+  }
+  readFileText(path: string, encoding?: 'utf8'): Promise<string> {
+    return this.#at(path, (p) => this.store.readFileText(p, encoding));
+  }
+  writeFile(path: string, data: Uint8Array | string): Promise<void> {
+    return this.#at(path, (p) => this.store.writeFile(p, data));
+  }
+  readdir(path: string): Promise<readonly VfsDirent[]> {
+    return this.#at(path, (p) => this.store.readdir(p));
+  }
+  mkdir(path: string, options?: { recursive?: boolean }): Promise<void> {
+    return this.#at(path, (p) => this.store.mkdir(p, options));
+  }
+  rm(path: string, options?: { recursive?: boolean; force?: boolean }): Promise<void> {
+    return this.#at(path, (p) => this.store.rm(p, options));
+  }
+  stat(path: string): Promise<VfsStat> {
+    return this.#at(path, (p) => this.store.stat(p));
+  }
+  exists(path: string): Promise<boolean> {
+    return this.#at(path, (p) => this.store.exists(p));
+  }
+  utimes(path: string, atimeMs: number, mtimeMs: number): Promise<void> {
+    return this.#at(path, (p) => this.store.utimes(p, atimeMs, mtimeMs));
+  }
+  openReadable(
+    path: string,
+    opts?: { chunkSize?: number; start?: number; end?: number },
+  ): Promise<ReadableStream<Uint8Array>> {
+    return this.#at(path, (p) => this.store.openReadable(p, opts));
+  }
+}

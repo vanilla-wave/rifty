@@ -36,7 +36,21 @@ import { Dirent, type StatOptions, Stats } from './fs-stats.ts';
 import { closeStdin, readStdin, readStdinSync, statStdin, writeStdio } from './fs-stdio.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { setTimes, utimesArgs } from './fs-times.ts';
-import { link, linkSync, statfsSync, symlink, symlinkSync } from './loud-members.ts';
+import {
+  lstatImpl,
+  lstatSync,
+  promiseSymlink,
+  readlinkSync,
+  realpathJs,
+  realpathNative as nativeRealpath,
+  realpathSync,
+  setLinkTimes,
+  symlink,
+  symlinkSync,
+} from './fs-links.ts';
+import { access, accessSync, chmod, chmodSync, fchmod, fchmodSync, modePromises } from './fs-modes.ts';
+import { link, linkSync, statfsSync } from './loud-members.ts';
+import { masked, parseFileMode } from './process-umask.ts';
 import { runNodeCallback } from './process-lifecycle-events.ts';
 import { bytesOf, copyBytes, isAnyArrayBuffer, isView, jsViewBytes } from './view-bytes.ts';
 const { Uint8Array } = globalThis; // as at load: a program replacing the global changes no write
@@ -65,7 +79,7 @@ interface WriteFileOptions extends ReadFileOptions {
 
 interface MkdirOptions {
   recursive?: boolean;
-  mode?: number;
+  mode?: number | string;
 }
 
 interface RmOptions {
@@ -163,6 +177,16 @@ function statStrictOrNull(np: string): { isFile: boolean; isDirectory: boolean }
     return syncMirror().statSync(np);
   } catch (err) {
     if (err instanceof VfsError && err.code === 'ENOENT') return null;
+    throw err;
+  }
+}
+
+/** The entry itself (a link not followed), or `null` for a miss. */
+function lstatOrNull(np: string): { isDirectory: boolean; isSymbolicLink?: boolean } | null {
+  try {
+    return syncMirror().lstatSync(np);
+  } catch (err) {
+    if (err instanceof VfsError && (err.code === 'ENOENT' || err.code === 'ENOTDIR')) return null;
     throw err;
   }
 }
@@ -322,16 +346,22 @@ function getFd(fd: number, syscall: string): FdRecord {
  * (writable/truncating a directory) → ENOENT (miss without O_CREAT); applies
  * the create/truncate open side effects. All failures are open-shaped.
  */
-function openPreflight(p: PathLike, parsed: ParsedOpenFlags): { existed: boolean } {
+function openPreflight(
+  p: PathLike,
+  parsed: ParsedOpenFlags,
+  mode = masked(0o666),
+): { existed: boolean } {
   const np = resolvePath(p);
   const ps = pathToString(p);
   // O_CREAT|O_DIRECTORY is an invalid COMBINATION: EINVAL before any target
   // inspection — existing file, existing dir and missing target all EINVAL
   // (node v24, linux AND darwin; parity: fs/open-flag-target-matrix).
   if (parsed.create && parsed.directory) throw fsError('EINVAL', ps, 'open');
+  // O_CREAT|O_EXCL: any entry at the name, a link (dangling too) included.
+  if (parsed.create && parsed.exclusive && withSyscall('open', p, () => lstatOrNull(np)))
+    throw fsError('EEXIST', ps, 'open');
   const stat = withSyscall('open', p, () => statStrictOrNull(np));
   if (stat) {
-    if (parsed.create && parsed.exclusive) throw fsError('EEXIST', ps, 'open');
     if (parsed.directory && !stat.isDirectory) throw fsError('ENOTDIR', ps, 'open');
     if (stat.isDirectory && (parsed.writable || parsed.truncate)) {
       throw fsError('EISDIR', ps, 'open');
@@ -341,7 +371,7 @@ function openPreflight(p: PathLike, parsed: ParsedOpenFlags): { existed: boolean
     }
   } else {
     if (!parsed.create || parsed.directory) throw fsError('ENOENT', ps, 'open');
-    withSyscall('open', p, () => syncMirror().writeFileSync(np, new Uint8Array()));
+    withSyscall('open', p, () => syncMirror().writeFileSync(np, new Uint8Array(), mode));
   }
   return { existed: stat !== null };
 }
@@ -456,6 +486,8 @@ function writeFileImpl(
   const ps = pathToString(p);
   const flag = flagOf(opts) ?? defaultFlag;
   const parsed = parseOpenFlags(flag);
+  const given = opts !== null && typeof opts === 'object' ? opts.mode : undefined;
+  const mode = masked(parseFileMode(given, 'mode', 0o666));
   const next = encodeData(data, enc);
   // A store may keep what it is given (`MemoryFsSync`), never a guest's memory: one copy of a
   // view; merged writes build their own bytes. A truncating write copies before open's side
@@ -473,10 +505,10 @@ function writeFileImpl(
     !parsed.append &&
     !parsed.directory
   ) {
-    withSyscall('open', p, () => syncMirror().writeFileSync(np, own ?? copy()));
+    withSyscall('open', p, () => syncMirror().writeFileSync(np, own ?? copy(), mode));
     return;
   }
-  const { existed } = openPreflight(p, parsed);
+  const { existed } = openPreflight(p, parsed, mode);
   if (!parsed.writable) throw fsError('EBADF', ps, 'write');
   if (parsed.append) {
     withSyscall('open', p, () => {
@@ -536,13 +568,16 @@ function readdirSyncImpl(
               name: d.name,
               isFile: d.isFile,
               isDirectory: d.isDirectory,
+              isSymbolicLink: d.isSymbolicLink,
               parentPath: displayDir,
             }),
           );
         } else {
           names.push(childRel);
         }
-        if (d.isDirectory) {
+        // Node's recursive walk descends into a link to a directory.
+        const child = `${absDir}/${d.name}`;
+        if (d.isDirectory || (d.isSymbolicLink && syncMirror().statSyncOrNull(child)?.isDirectory)) {
           queue.push({
             absDir: `${absDir}/${d.name}`,
             relPrefix: childRel,
@@ -557,15 +592,24 @@ function readdirSyncImpl(
   if (opts?.withFileTypes) {
     return entries.map(
       (d) =>
-        new Dirent({ name: d.name, isFile: d.isFile, isDirectory: d.isDirectory, parentPath: p }),
+        new Dirent({
+          name: d.name,
+          isFile: d.isFile,
+          isDirectory: d.isDirectory,
+          isSymbolicLink: d.isSymbolicLink,
+          parentPath: p,
+        }),
     );
   }
   return entries.map((d) => d.name);
 }
 
-export function mkdirSync(p: string, opts?: MkdirOptions): void {
+export function mkdirSync(p: string, opts?: MkdirOptions | number | string): void {
+  const o: MkdirOptions & { mode?: unknown } =
+    typeof opts === 'object' && opts !== null ? opts : { mode: opts };
+  const mode = masked(parseFileMode(o.mode, typeof opts === 'object' ? 'options.mode' : 'mode', 0o777));
   withSyscall('mkdir', p, () =>
-    syncMirror().mkdirSync(resolvePath(p), { recursive: opts?.recursive ?? false }),
+    syncMirror().mkdirSync(resolvePath(p), { recursive: o.recursive ?? false, mode }),
   );
 }
 
@@ -630,7 +674,7 @@ export function unlinkSync(p: string): void {
     // Errno persona: Linux EISDIR (FS_ERRNO's Linux ABI + the WASI layer's
     // E_ISDIR choice); darwin Node reports EPERM — host-divergent, so the
     // guard is conformance-pinned, not parity-pinned.
-    if (syncMirror().statSyncOrNull(np)?.isDirectory) throw new VfsError('EISDIR', np);
+    if (lstatOrNull(np)?.isDirectory) throw new VfsError('EISDIR', np);
     syncMirror().rmSync(np, {});
   });
 }
@@ -654,7 +698,7 @@ export function rmSync(p: string, opts?: RmOptions): void {
   // JS-layer SystemError (POSITIVE errno, message embeds the path AS PASSED).
   // `force` does not suppress it, and a non-empty dir is the SAME error, not
   // ENOTEMPTY (probed v24). Parity: fs/error-shape-errno-syscall.
-  if (!opts?.recursive && syncMirror().statSyncOrNull(np)?.isDirectory) {
+  if (!opts?.recursive && lstatOrNull(np)?.isDirectory) {
     const ps = pathToString(p);
     throw Object.assign(
       new Error(`Path is a directory: rm returned EISDIR (is a directory) ${ps}`),
@@ -680,7 +724,7 @@ export function rmdirSync(p: string, opts?: { recursive?: boolean }): void {
     const np = resolvePath(p);
     // Node parity: rmdir on a non-directory is ENOTDIR — the shared rmSync
     // backend happily unlinks files, which would silently DELETE them here.
-    const st = syncMirror().statSyncOrNull(np);
+    const st = lstatOrNull(np);
     if (st && !st.isDirectory) throw new VfsError('ENOTDIR', np);
     syncMirror().rmSync(np, { recursive: opts?.recursive });
   });
@@ -696,43 +740,6 @@ export function renameSync(src: string, dst: string): void {
     pathToString(dst),
   );
 }
-
-// VFS has no symlinks until M12, so `lstat` === `stat` and `realpath` is just
-// the normalised absolute path. These are CORRECT for our fs model, not stubs:
-// real packages hit them on the happy path (chokidar/Vite's watcher calls
-// `fs.realpath`/`fs.lstat`; an earlier loud-throw aborted `vite createServer`).
-// Ratified by ADR-0050 (reverses the prior `NotImplementedError`).
-// TODO(M12): when a symlink layer lands, revisit `lstatSync`/`realpathSync`/
-// `readlinkSync`/`Stats.isSymbolicLink()` together to resolve/inspect links.
-function lstatImpl(p: string, options: StatOptions | undefined, feature: string): Stats {
-  const vs = withSyscall('lstat', p, () => syncMirror().statSync(resolvePath(p)));
-  return shapeStats(vs, options, feature);
-}
-
-export function lstatSync(p: string, options?: StatOptions): Stats {
-  return lstatImpl(p, options, 'fs.lstatSync.bigint');
-}
-
-export function readlinkSync(p: string): string {
-  // No symlinks: a path either doesn't exist (ENOENT) or is not a link (EINVAL).
-  const np = resolvePath(p);
-  const ps = pathToString(p);
-  withSyscall('readlink', p, () => syncMirror().statSync(np));
-  throw fsError('EINVAL', ps, 'readlink');
-}
-
-function _realpathSyncImpl(p: string): string {
-  const np = resolvePath(p);
-  // Node absolutizes before the failing lstat, so the error path is the
-  // RESOLVED one (unlike the as-passed rule everywhere else).
-  withSyscall('lstat', np, () => syncMirror().statSync(np));
-  return np;
-}
-
-// Node's `fs.realpathSync.native` is a separate (C++) impl; with no symlinks
-// it's identical to ours.
-export const realpathSync: ((p: string) => string) & { native: (p: string) => string } =
-  Object.assign(_realpathSyncImpl, { native: _realpathSyncImpl });
 
 export function copyFileSync(src: string, dst: string, mode = 0): void {
   const knownModes =
@@ -759,9 +766,9 @@ export function copyFileSync(src: string, dst: string, mode = 0): void {
 
 export { cpSync };
 
-export function openSync(p: PathLike, flags: OpenFlags = 'r', _mode?: number): number {
+export function openSync(p: PathLike, flags: OpenFlags = 'r', mode?: number | string): number {
   const parsed = parseOpenFlags(flags);
-  openPreflight(p, parsed);
+  openPreflight(p, parsed, masked(parseFileMode(mode, 'mode', 0o666)));
   const fd = nextFd++;
   fdTable.set(fd, {
     path: resolvePath(p),
@@ -898,7 +905,7 @@ export function mkdtempSync(
   for (let attempt = 0; attempt < 128; attempt++) {
     const candidate = `${prefixText}${randomMkdtempSuffix()}`;
     try {
-      mkdirSync(resolvePath(candidate));
+      mkdirSync(resolvePath(candidate), { mode: 0o700 });
       return candidate;
     } catch (err) {
       if ((err as { code?: string }).code !== 'EEXIST') throw err;
@@ -938,11 +945,9 @@ export function utimesSync(p: string, atime: number | Date, mtime: number | Date
   withSyscall('utime', p, () => setTimes(resolvePath(p), times));
 }
 
-// `fs.lutimesSync` — under the no-symlink VFS model (ADR-0050) a path is never a
-// link, so setting "the link's" times is exactly setting the file's (same
-// precedent as `lstatSync === statSync`).
 export function lutimesSync(p: string, atime: number | Date, mtime: number | Date): void {
-  utimesSync(p, atime, mtime);
+  const [a, m] = utimesArgs(atime, mtime);
+  setLinkTimes(p, { atime: a, mtime: m });
 }
 
 // `fs.futimesSync` — resolve the fd → path via the fd table and delegate to VFS
@@ -1019,12 +1024,14 @@ const op = {
   rmdir: (r: ReturnType<typeof at.rmdir>) => () => rmdirSync(r.path, r),
   stat: (r: ReturnType<typeof at.stat>) => (): Stats => {
     const stats = r.lstat
-      ? lstatImpl(r.path, r, r.feature)
+      ? (lstatImpl(r.path, r, r.feature) as Stats)
       : (statImpl(r.path, r, r.feature) as Stats);
     r.late();
     return stats;
   },
-  realpath: (r: ReturnType<typeof at.realpath>) => () => r.encode(realpathSync(r.path)),
+  // The callback form is Node's JS walk; the promise and `.native` forms its binding (`realpath(3)`).
+  realpath: (r: ReturnType<typeof at.realpath>, native: boolean) => () =>
+    r.encode(native ? nativeRealpath(r.path) : realpathJs(r.path)),
   cp: (r: ReturnType<typeof at.cp>) => () => copyPaths(r.src, r.dest, r.options as CpOptions, true),
   utimes: (r: ReturnType<typeof at.utimes>) => () =>
     withSyscall('utime', r.path, () => setTimes(resolvePath(r.path), r.times)),
@@ -1058,28 +1065,20 @@ export const promises = {
   lstat: promised((path: unknown, options?: unknown) =>
     op.stat(at.stat(path, options, true, true)),
   ),
-  async symlink(...args: unknown[]): Promise<never> {
-    return symlink(...args);
-  },
+  symlink: promiseSymlink,
   async link(...args: unknown[]): Promise<never> {
     return link(...args);
   },
   readlink: promised((path: unknown, options?: unknown) =>
     (
       (r) => () =>
-        readlinkSync(r)
+        readlinkSync(r, options)
     )(at.encodingOnly(path, options, 'oldPath')),
   ),
   realpath: promised((path: unknown, options?: unknown) =>
-    op.realpath(at.realpath(path, options, true)),
+    op.realpath(at.realpath(path, options, true), true),
   ),
-  access: promised((path: unknown, _mode?: unknown) =>
-    ((p) => () => {
-      // Strict probe: access through a file is ENOTDIR (Node), never ENOENT.
-      const st = withSyscall('access', p, () => statStrictOrNull(resolvePath(p)));
-      if (st === null) throw fsError('ENOENT', pathToString(p), 'access');
-    })(validatedPath(path)),
-  ),
+  ...modePromises,
   copyFile: promised((src: unknown, dest: unknown, mode?: unknown) =>
     (
       (s, d) => () =>
@@ -1117,7 +1116,10 @@ export const promises = {
     op.utimes(at.utimes(path, atime, mtime)),
   ),
   lutimes: promised((path: unknown, atime: unknown, mtime: unknown) =>
-    op.utimes(at.utimes(path, atime, mtime)),
+    ((r) => () => {
+      const [a, m] = r.times;
+      setLinkTimes(r.path, { atime: a, mtime: m });
+    })(at.utimes(path, atime, mtime)),
   ),
   constants,
 };
@@ -1310,14 +1312,14 @@ export function unlink(p: unknown, cb: unknown): void {
 
 const _realpath = (p: unknown, options: unknown, cb?: unknown): void => {
   const done = cbOf(typeof options === 'function' ? options : cb);
-  deliver(done, ioTurn(op.realpath(at.realpath(p, options, false))));
+  deliver(done, ioTurn(op.realpath(at.realpath(p, options, false), false)));
 };
 // `fs.realpath.native` mirrors `realpathSync.native` — chokidar/promisify reach
 // for the callback form; some code reads `.native`.
 // Its binding takes `encoding` at the call (Node's `realpath.native`).
 const realpathNative = (p: unknown, options: unknown, cb?: unknown): void => {
   const done = cbOf(typeof options === 'function' ? options : cb);
-  deliver(done, ioTurn(op.realpath(at.realpath(p, options, true))));
+  deliver(done, ioTurn(op.realpath(at.realpath(p, options, true), true)));
 };
 export const realpath: typeof _realpath & { native: typeof _realpath } = Object.assign(_realpath, {
   native: realpathNative,
@@ -1330,16 +1332,10 @@ export function readlink(p: unknown, options: unknown, cb?: unknown): void {
     ioTurn(
       (
         (r) => () =>
-          readlinkSync(r)
+          readlinkSync(r, options)
       )(at.encodingOnly(p, options)),
     ),
   );
-}
-
-export function access(p: unknown, mode: unknown, cb?: unknown): void {
-  const path = validatedPath(p);
-  const done = cbOf(typeof mode === 'function' ? mode : cb);
-  deliver(done, promises.access(path), true);
 }
 
 export function copyFile(src: unknown, dst: unknown, mode: unknown, cb?: unknown): void {
@@ -1406,6 +1402,8 @@ export function opendir(p: unknown, options?: unknown, cb?: unknown): void {
 }
 
 export { Stats, Dirent, Dir };
+export { lstatSync, readlinkSync, realpathSync, symlink, symlinkSync };
+export { access, accessSync, chmod, chmodSync, fchmod, fchmodSync };
 export { createReadStream, createWriteStream } from './fs-streams.ts';
 export { watch, watchFile, unwatchFile, FSWatcher } from './fs-watch.ts';
 import {
@@ -1447,6 +1445,8 @@ for (const [target, lengths] of [
       utimes: 3,
       lutimes: 3,
       symlink: 3,
+      chmod: 2,
+      lchmod: 2,
     },
   ],
 ] as const) {
@@ -1481,6 +1481,11 @@ const fs = {
   symlink,
   link,
   access,
+  accessSync,
+  chmod,
+  chmodSync,
+  fchmod,
+  fchmodSync,
   copyFile,
   rename,
   truncate,

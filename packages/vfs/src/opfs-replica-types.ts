@@ -11,9 +11,15 @@ interface ReplicaMetadata {
   readonly mtime: number;
 }
 
+/** `mode`: permission bits; a record stored before modes (`mode: null`) reads as 0o644/0o755. */
 export type ReplicaImage =
-  | (ReplicaMetadata & { readonly kind: 'dir' })
-  | (ReplicaMetadata & { readonly kind: 'file'; readonly bytes: Uint8Array<ArrayBuffer> });
+  | (ReplicaMetadata & { readonly kind: 'dir'; readonly mode: number })
+  | (ReplicaMetadata & {
+      readonly kind: 'file';
+      readonly mode: number;
+      readonly bytes: Uint8Array<ArrayBuffer>;
+    })
+  | (ReplicaMetadata & { readonly kind: 'link'; readonly target: string });
 
 export type ReplicaRecord = ReplicaImage | { readonly kind: 'delete'; readonly path: string };
 

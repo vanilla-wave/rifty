@@ -24,6 +24,7 @@ export const FS_ERRNO: Record<string, { errno: number; description: string }> = 
   EINVAL: { errno: -22, description: 'invalid argument' },
   EIO: { errno: -5, description: 'i/o error' },
   EISDIR: { errno: -21, description: 'illegal operation on a directory' },
+  ELOOP: { errno: -40, description: 'too many symbolic links encountered' },
   ENOENT: { errno: -2, description: 'no such file or directory' },
   ENOTDIR: { errno: -20, description: 'not a directory' },
   ENOTEMPTY: { errno: -39, description: 'directory not empty' },
@@ -41,6 +42,7 @@ const PATHLESS_SYSCALLS = new Set([
   'ftruncate',
   'fstat',
   'futime',
+  'fchmod',
   'close',
   'opendir',
 ]);

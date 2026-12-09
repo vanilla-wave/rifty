@@ -1,7 +1,7 @@
 /** Path-only vocabulary shared by VFS mutation producers and policy guards. */
 export type VfsMutationIntent =
   | {
-      readonly kind: 'write' | 'mkdir' | 'rm' | 'utimes';
+      readonly kind: 'write' | 'mkdir' | 'rm' | 'utimes' | 'symlink' | 'chmod';
       readonly path: string;
     }
   | {

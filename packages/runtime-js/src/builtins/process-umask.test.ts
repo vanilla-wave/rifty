@@ -1,24 +1,27 @@
 /**
- * A mask other than the FS's own: Node applies it, the VFS cannot — loud, never
- * accepted silently. No parity oracle:
- * real Node accepts every valid mask.
+ * The realm's mask as Linux keeps it (parity case fs/modes-umask-create: Node v24.16.0 on Linux
+ * reports 18, then the mask set; umask(2) keeps the low 9 bits: `umask(0o1000)` then reads 0).
  */
-import { NotImplementedError } from '@riftydev/vfs';
 import { describe, expect, it } from 'vitest';
 import { NodeProcess } from './process.ts';
 
-describe('process.umask(mask) the VFS cannot apply', () => {
-  for (const mask of [0o022, '022', 0o777, 0o1000, 2 ** 32 - 1]) {
-    it(`${typeof mask} ${String(mask)} throws NotImplementedError, umask unchanged`, () => {
-      const p = new NodeProcess();
-      expect(() => p.umask(mask)).toThrow(NotImplementedError);
-      expect(() => p.umask(mask)).toThrow('process.umask(mask)');
-      expect(p.umask()).toBe(0);
-    });
-  }
-
-  it('the current mask 0 (number, octal string) returns the previous mask', () => {
+describe('process.umask', () => {
+  it('sets a mask and returns the previous one; the default is 0o022', () => {
     const p = new NodeProcess();
-    expect([p.umask(0), p.umask('0'), p.umask('000'), p.umask()]).toEqual([0, 0, 0, 0]);
+    expect(p.umask()).toBe(0o022);
+    expect(p.umask(0o077)).toBe(0o022);
+    expect(p.umask('0027')).toBe(0o077);
+    expect(p.umask(0o1000)).toBe(0o027);
+    expect(p.umask()).toBe(0);
+    expect(p.umask(2 ** 32 - 1)).toBe(0);
+    expect(p.umask(0o022)).toBe(0o777);
+  });
+
+  it('refuses what Node refuses', () => {
+    const p = new NodeProcess();
+    expect(() => p.umask('9')).toThrow(expect.objectContaining({ code: 'ERR_INVALID_ARG_VALUE' }));
+    expect(() => p.umask(-1)).toThrow(expect.objectContaining({ code: 'ERR_OUT_OF_RANGE' }));
+    expect(() => p.umask({})).toThrow(expect.objectContaining({ code: 'ERR_INVALID_ARG_TYPE' }));
+    expect(p.umask()).toBe(0o022);
   });
 });

@@ -8,25 +8,37 @@
  *
  * All methods on the backend are synchronous — in-memory trees have no I/O
  * to await. The async view just wraps them in `Promise.resolve()`.
+ *
+ * A link is a node; the backend never follows one (ADR-0596): a walk that meets a link mid-path,
+ * or a following call on one, throws `ELINK` naming it — {@link LinkResolvingFsSync} follows.
  */
-import { VfsError } from './errors.ts';
+import { VfsError, linkAt } from './errors.ts';
 import { dirnameNormalized, normalizeAbsolute, segments } from './path.ts';
-import { type StatMetadata, createStatMetadata } from './stat-metadata.ts';
+import {
+  DEFAULT_DIR_MODE,
+  DEFAULT_FILE_MODE,
+  LINK_MODE,
+  PERMISSION_BITS,
+  type StatMetadata,
+  createStatMetadata,
+} from './stat-metadata.ts';
 
 export type FileNode = {
   kind: 'file';
   data: Uint8Array;
   mtime: number;
   atime: number;
+  mode: number;
   metadata: StatMetadata;
 };
-type Dirent = { name: string; isFile: boolean; isDirectory: boolean };
+type Dirent = { name: string; isFile: boolean; isDirectory: boolean; isSymbolicLink: boolean };
 export type DirNode = {
   kind: 'dir';
   metadata: StatMetadata;
   children: Map<string, Node>;
   mtime: number;
   atime: number;
+  mode: number;
   /**
    * Memoised sorted dirent list (perf audit 2026-06-05). Invalidated to `null`
    * on ANY mutation of `children` (set/delete/clear) — incl. a child node being
@@ -36,48 +48,72 @@ export type DirNode = {
    */
   sortedDirents: readonly Dirent[] | null;
 };
-export type Node = FileNode | DirNode;
+/** A symbolic link: its target text, verbatim; mode is always {@link LINK_MODE}. */
+export type LinkNode = {
+  kind: 'link';
+  target: string;
+  mtime: number;
+  atime: number;
+  metadata: StatMetadata;
+};
+export type Node = FileNode | DirNode | LinkNode;
 
 const encoder = new TextEncoder();
 
-function makeDir(): DirNode {
+function makeDir(mode = DEFAULT_DIR_MODE): DirNode {
   const now = Date.now();
   return {
     kind: 'dir',
     children: new Map(),
     mtime: now,
     atime: now,
+    mode: mode & PERMISSION_BITS,
     sortedDirents: null,
     metadata: createStatMetadata(now),
   };
 }
 
-function makeFile(data: Uint8Array): FileNode {
+function makeFile(data: Uint8Array, mode = DEFAULT_FILE_MODE): FileNode {
   const now = Date.now();
-  return { kind: 'file', data, mtime: now, atime: now, metadata: createStatMetadata(now) };
+  return {
+    kind: 'file',
+    data,
+    mtime: now,
+    atime: now,
+    mode: mode & PERMISSION_BITS,
+    metadata: createStatMetadata(now),
+  };
 }
 
 export interface MemoryStat {
   isFile: boolean;
   isDirectory: boolean;
+  isSymbolicLink: boolean;
   size: number;
   mtime: number;
   atime: number;
+  mode: number;
   metadata: StatMetadata;
   nlink: number;
 }
 
+const join = (dir: string, name: string): string => (dir === '/' ? `/${name}` : `${dir}/${name}`);
+
 export class MemoryBackend {
   readonly root: DirNode = makeDir();
 
+  /** Lenient walk: `null` for a miss or a walk through a file; a link mid-path is `ELINK`. */
   resolve(path: string): Node | null {
     const parts = segments(path);
     let node: Node = this.root;
+    let at = '/';
     for (const part of parts) {
+      if (node.kind === 'link') throw linkAt(at);
       if (node.kind !== 'dir') return null;
       const next = node.children.get(part);
       if (!next) return null;
       node = next;
+      at = join(at, part);
     }
     return node;
   }
@@ -88,49 +124,70 @@ export class MemoryBackend {
    * a file must report ENOTDIR (parity case fs/error-shape-errno-syscall).
    * Missing components still return `null` (caller picks ENOENT vs `force`).
    * `reportPath` is the path the error names — callers resolving a PARENT pass
-   * the full target so the error points at what the user asked for.
+   * the full target so the error points at what the user asked for. A link
+   * mid-path is `ELINK`; a final link is returned (the caller follows or not).
    */
   resolveStrict(path: string, reportPath: string = path): Node | null {
     const parts = segments(path);
     let node: Node = this.root;
+    let at = '/';
     for (const part of parts) {
+      if (node.kind === 'link') throw linkAt(at);
       if (node.kind !== 'dir') throw new VfsError('ENOTDIR', reportPath);
       const next = node.children.get(part);
       if (!next) return null;
       node = next;
+      at = join(at, part);
     }
     return node;
   }
 
+  /** {@link resolveStrict} of a call that follows: a final link is `ELINK` too. */
+  private followed(path: string, reportPath: string = path): FileNode | DirNode | null {
+    const node = this.resolveStrict(path, reportPath);
+    if (node?.kind === 'link') throw linkAt(normalizeAbsolute(path));
+    return node;
+  }
+
+  /** The parent directory of a normalized non-root path and its final name. */
+  private parentOf(normalized: string, reportPath: string): { dir: DirNode; name: string } {
+    const parent = dirnameNormalized(normalized);
+    const parentNode = this.resolveStrict(parent, reportPath);
+    if (parentNode?.kind === 'link') throw linkAt(parent);
+    if (!parentNode) throw new VfsError('ENOENT', reportPath);
+    if (parentNode.kind !== 'dir') throw new VfsError('ENOTDIR', reportPath);
+    const name = normalized.slice(parent === '/' ? 1 : parent.length + 1);
+    if (name === '') throw new VfsError('EINVAL', reportPath);
+    return { dir: parentNode, name };
+  }
+
   exists(path: string): boolean {
-    return this.resolve(path) !== null;
+    const node = this.resolve(path);
+    if (node?.kind === 'link') throw linkAt(normalizeAbsolute(path));
+    return node !== null;
   }
 
   readFile(path: string): Uint8Array {
-    const node = this.resolveStrict(path);
+    const node = this.followed(path);
     if (!node) throw new VfsError('ENOENT', path);
     if (node.kind !== 'file') throw new VfsError('EISDIR', path);
     return node.data;
   }
 
-  writeFile(path: string, data: Uint8Array | string): void {
+  writeFile(path: string, data: Uint8Array | string, mode?: number): void {
     const normalized = normalizeAbsolute(path);
-    // `normalized` is already normalized (#10): dirnameNormalized skips the
-    // redundant normalizePath pass dirname would run.
-    const parent = dirnameNormalized(normalized);
     // Errors name the TARGET path, not the parent (Node parity: `open 'a/b/c'`).
-    const parentNode = this.resolveStrict(parent, path);
-    if (!parentNode) throw new VfsError('ENOENT', path);
-    if (parentNode.kind !== 'dir') throw new VfsError('ENOTDIR', path);
-    const name = normalized.slice(parent === '/' ? 1 : parent.length + 1);
-    if (name === '') throw new VfsError('EINVAL', path);
+    const { dir: parentNode, name } = this.parentOf(normalized, path);
     const bytes = typeof data === 'string' ? encoder.encode(data) : data;
     const existing = parentNode.children.get(name);
+    if (existing?.kind === 'link') throw linkAt(normalized);
     if (existing && existing.kind === 'dir') throw new VfsError('EISDIR', path);
-    const file = makeFile(bytes);
+    const file = makeFile(bytes, mode);
     if (existing?.kind === 'file') {
       file.metadata = { ...existing.metadata, ctime: file.mtime };
       file.atime = existing.atime;
+      // An existing file keeps its mode (open(2) applies `mode` only on create).
+      file.mode = existing.mode;
     }
     // Strictly-monotonic mtime on overwrite: two writes within one clock tick
     // must still bump mtime, else a same-size content edit is invisible to an
@@ -154,13 +211,18 @@ export class MemoryBackend {
   }
 
   readdirEntries(path: string): readonly Dirent[] {
-    const node = this.resolveStrict(path);
+    const node = this.followed(path);
     if (!node) throw new VfsError('ENOENT', path);
     if (node.kind !== 'dir') throw new VfsError('ENOTDIR', path);
     if (node.sortedDirents !== null) return node.sortedDirents;
     const out: Dirent[] = [];
     for (const [name, child] of node.children) {
-      out.push({ name, isFile: child.kind === 'file', isDirectory: child.kind === 'dir' });
+      out.push({
+        name,
+        isFile: child.kind === 'file',
+        isDirectory: child.kind === 'dir',
+        isSymbolicLink: child.kind === 'link',
+      });
     }
     out.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     const frozen = Object.freeze(out);
@@ -168,7 +230,7 @@ export class MemoryBackend {
     return frozen;
   }
 
-  mkdir(path: string, options: { recursive?: boolean } = {}): void {
+  mkdir(path: string, options: { recursive?: boolean; mode?: number } = {}): void {
     const recursive = options.recursive ?? false;
     const parts = segments(path);
     if (parts.length === 0) {
@@ -176,31 +238,38 @@ export class MemoryBackend {
       return;
     }
     let node: Node = this.root;
+    let at = '/';
     for (let i = 0; i < parts.length; i++) {
+      if (node.kind === 'link') throw linkAt(at);
       // Full target path in the error (Node parity: `mkdir 'plain.txt/sub'`).
       if (node.kind !== 'dir') throw new VfsError('ENOTDIR', path);
       const part = parts[i];
       if (part === undefined) continue;
       const next = node.children.get(part);
+      const last = i === parts.length - 1;
       if (!next) {
-        if (!recursive && i < parts.length - 1) {
+        if (!recursive && !last) {
           // Missing parent still names the TARGET (same rule as ENOTDIR above).
           throw new VfsError('ENOENT', path);
         }
-        const newDir = makeDir();
+        const newDir = makeDir(options.mode);
         node.children.set(part, newDir);
         node.sortedDirents = null; // new child — invalidate dirent cache
         node.mtime = Date.now();
         node = newDir;
+        at = join(at, part);
         continue;
       }
-      if (i === parts.length - 1) {
+      if (last) {
+        // mkdir(2) on an existing name is EEXIST, a link included; `-p` follows a final link.
+        if (next.kind === 'link' && recursive) throw linkAt(join(at, part));
         if (next.kind !== 'dir') throw new VfsError('EEXIST', path);
         if (!recursive) throw new VfsError('EEXIST', path);
-      } else if (next.kind !== 'dir') {
+      } else if (next.kind === 'file') {
         throw new VfsError('ENOTDIR', path);
       }
       node = next;
+      at = join(at, part);
     }
   }
 
@@ -221,6 +290,7 @@ export class MemoryBackend {
     // ENOTDIR (path through a file) throws even under `force` — Node's force
     // suppresses only ENOENT (verified against real Node, 2026-07-05).
     const parentNode = this.resolveStrict(parent, path);
+    if (parentNode?.kind === 'link') throw linkAt(parent);
     if (!parentNode) {
       if (force) return;
       throw new VfsError('ENOENT', path);
@@ -239,45 +309,101 @@ export class MemoryBackend {
       // instead of hand-rolling backend-specific workarounds.
       throw new VfsError('ENOTEMPTY', path, `ENOTEMPTY: directory not empty, rmdir '${path}'`);
     }
+    // A link is removed itself, never what it names; a removed directory's links go with it.
     parentNode.children.delete(name);
     parentNode.sortedDirents = null; // child removed — invalidate dirent cache
     parentNode.mtime = Date.now();
   }
 
-  stat(path: string): MemoryStat {
-    const node = this.resolveStrict(path);
-    if (!node) throw new VfsError('ENOENT', path);
+  private statOf(node: Node): MemoryStat {
+    const common = { mtime: node.mtime, atime: node.atime, metadata: { ...node.metadata } };
     if (node.kind === 'file') {
       return {
         isFile: true,
         isDirectory: false,
+        isSymbolicLink: false,
         size: node.data.byteLength,
-        mtime: node.mtime,
-        atime: node.atime,
-        metadata: { ...node.metadata },
+        mode: node.mode,
         nlink: 1,
+        ...common,
       };
     }
+    if (node.kind === 'link') {
+      return {
+        isFile: false,
+        isDirectory: false,
+        isSymbolicLink: true,
+        size: encoder.encode(node.target).byteLength,
+        mode: LINK_MODE,
+        nlink: 1,
+        ...common,
+      };
+    }
+    let dirs = 0;
+    for (const child of node.children.values()) if (child.kind === 'dir') dirs++;
     return {
       isFile: false,
       isDirectory: true,
+      isSymbolicLink: false,
       size: 0,
-      mtime: node.mtime,
-      atime: node.atime,
-      metadata: { ...node.metadata },
-      nlink: 2 + [...node.children.values()].filter((child) => child.kind === 'dir').length,
+      mode: node.mode,
+      nlink: 2 + dirs,
+      ...common,
     };
   }
 
-  utimes(path: string, atimeMs: number, mtimeMs: number): void {
+  stat(path: string): MemoryStat {
+    const node = this.followed(path);
+    if (!node) throw new VfsError('ENOENT', path);
+    return this.statOf(node);
+  }
+
+  lstat(path: string): MemoryStat {
     const node = this.resolveStrict(path);
+    if (!node) throw new VfsError('ENOENT', path);
+    return this.statOf(node);
+  }
+
+  readlink(path: string): string {
+    const node = this.resolveStrict(path);
+    if (!node) throw new VfsError('ENOENT', path);
+    if (node.kind !== 'link') throw new VfsError('EINVAL', path);
+    return node.target;
+  }
+
+  symlink(target: string, path: string): void {
+    const normalized = normalizeAbsolute(path);
+    if (normalized === '/') throw new VfsError('EEXIST', path);
+    const { dir, name } = this.parentOf(normalized, path);
+    if (dir.children.has(name)) throw new VfsError('EEXIST', path);
+    const now = Date.now();
+    dir.children.set(name, {
+      kind: 'link',
+      target,
+      mtime: now,
+      atime: now,
+      metadata: createStatMetadata(now),
+    });
+    dir.sortedDirents = null;
+    dir.mtime = now;
+  }
+
+  chmod(path: string, mode: number): void {
+    const node = this.followed(path);
+    if (!node) throw new VfsError('ENOENT', path);
+    node.mode = mode & PERMISSION_BITS;
+    node.metadata.ctime = Date.now();
+  }
+
+  utimes(path: string, atimeMs: number, mtimeMs: number, follow = true): void {
+    const node = follow ? this.followed(path) : this.resolveStrict(path);
     if (!node) throw new VfsError('ENOENT', path);
     node.atime = atimeMs;
     node.mtime = mtimeMs;
     node.metadata.ctime = Date.now();
   }
 
-  /** A snapshot restore (ADR-0567 §6): the four times verbatim; `ino` stays. */
+  /** A snapshot restore (ADR-0567 §6): the four times verbatim; `ino` stays. Not followed. */
   restoreStat(
     path: string,
     stat: { mtimeMs: number; atimeMs: number; ctimeMs: number; birthtimeMs: number },
@@ -289,24 +415,41 @@ export class MemoryBackend {
     node.metadata = { ino: node.metadata.ino, birthtime: stat.birthtimeMs, ctime: stat.ctimeMs };
   }
 
+  /** The canonical path of a link-free walk (a link met is `ELINK`). */
+  realpath(path: string): string {
+    if (!this.followed(path)) throw new VfsError('ENOENT', path);
+    return normalizeAbsolute(path);
+  }
+
+  /** `copy_file_range`-style single file copy: bytes and mode (Node's `copyFile` keeps the mode). */
   copyFile(src: string, dst: string): void {
     const s = normalizeAbsolute(src);
     const d = normalizeAbsolute(dst);
-    const node = this.resolveStrict(s, src);
+    const node = this.followed(s, src);
     if (!node) throw new VfsError('ENOENT', src);
     if (node.kind !== 'file') throw new VfsError('EISDIR', src);
     const dstNode = this.resolve(d);
+    if (dstNode?.kind === 'link') throw linkAt(d);
     if (dstNode && dstNode.kind === 'dir') throw new VfsError('EISDIR', dst);
     // writeFile validates dst's parent (ENOENT/ENOTDIR) and stamps mtime=now.
     // A copy so src and dst are independent buffers (never `.slice()`: a Buffer's is a view).
-    this.writeFile(d, new Uint8Array(node.data));
+    this.writeFile(d, new Uint8Array(node.data), node.mode);
+    (this.resolve(d) as FileNode).mode = node.mode;
   }
 
+  /** A tree copy: a link is copied as a link, its target verbatim (`cp -R`, links not followed). */
   cpRecursive(src: string, dst: string, recursive: boolean): void {
     const s = normalizeAbsolute(src);
     const d = normalizeAbsolute(dst);
     const node = this.resolveStrict(s, src);
     if (!node) throw new VfsError('ENOENT', src);
+    if (node.kind === 'link') {
+      const existing = this.resolveStrict(d, dst);
+      if (existing?.kind === 'dir') throw new VfsError('EISDIR', dst);
+      if (existing) this.rm(d);
+      this.symlink(node.target, d);
+      return;
+    }
     if (node.kind === 'file') {
       this.copyFile(s, d);
       return;
@@ -316,7 +459,7 @@ export class MemoryBackend {
     // a/b`) — without it the recursion never terminates → stack overflow.
     // Matches `rename`'s into-subtree EINVAL.
     if (d === s || d.startsWith(`${s}/`)) throw new VfsError('EINVAL', src);
-    this.mkdir(d, { recursive: true });
+    this.mkdir(d, { recursive: true, mode: node.mode });
     // Fail-fast: a child failure propagates; entries copied before remain.
     for (const name of [...node.children.keys()].sort()) {
       this.cpRecursive(`${s}/${name}`, `${d}/${name}`, true);
@@ -328,6 +471,7 @@ export class MemoryBackend {
     const d = normalizeAbsolute(dst);
     if (s === d) return;
     if (s === '/') throw new VfsError('EINVAL', src);
+    // rename(2) acts on the names: neither a final link of `src` nor of `dst` is followed.
     const srcNode = this.resolveStrict(s, src);
     if (!srcNode) throw new VfsError('ENOENT', src);
     if (srcNode.kind === 'dir' && d.startsWith(`${s}/`)) throw new VfsError('EINVAL', src);
@@ -337,17 +481,12 @@ export class MemoryBackend {
     if (!srcParent || srcParent.kind !== 'dir') throw new VfsError('ENOENT', src);
     const srcName = s.slice(srcParentPath === '/' ? 1 : srcParentPath.length + 1);
 
-    const dstParentPath = dirnameNormalized(d);
-    const dstParent = this.resolveStrict(dstParentPath, dst);
-    if (!dstParent) throw new VfsError('ENOENT', dst);
-    if (dstParent.kind !== 'dir') throw new VfsError('ENOTDIR', dst);
-    const dstName = d.slice(dstParentPath === '/' ? 1 : dstParentPath.length + 1);
-    if (dstName === '') throw new VfsError('EINVAL', dst);
+    const { dir: dstParent, name: dstName } = this.parentOf(d, dst);
 
     const dstNode = dstParent.children.get(dstName);
     if (dstNode) {
-      if (srcNode.kind === 'file' && dstNode.kind === 'dir') throw new VfsError('EISDIR', dst);
-      if (srcNode.kind === 'dir' && dstNode.kind === 'file') throw new VfsError('ENOTDIR', dst);
+      if (srcNode.kind !== 'dir' && dstNode.kind === 'dir') throw new VfsError('EISDIR', dst);
+      if (srcNode.kind === 'dir' && dstNode.kind !== 'dir') throw new VfsError('ENOTDIR', dst);
       if (dstNode.kind === 'dir' && dstNode.children.size > 0) throw new VfsError('ENOTEMPTY', dst);
       dstParent.children.delete(dstName);
       dstParent.sortedDirents = null;

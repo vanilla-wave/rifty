@@ -155,6 +155,7 @@ interface FileSnapshot {
   metadata?: import('@riftydev/vfs').StatMetadata;
   atime?: number;
   nlink?: number;
+  mode?: number;
   exists: boolean;
   size: number;
   mtime: number;
@@ -189,7 +190,8 @@ function snapshotChanged(a: FileSnapshot, b: FileSnapshot): boolean {
     a.isFile !== b.isFile ||
     a.isDirectory !== b.isDirectory ||
     a.size !== b.size ||
-    a.mtime !== b.mtime
+    a.mtime !== b.mtime ||
+    a.mode !== b.mode
   );
 }
 

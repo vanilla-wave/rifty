@@ -8,6 +8,7 @@ import {
   resetSyncMirror,
   setSyncMirror,
   syncMirror,
+  syncStore,
 } from './sync-mirror.ts';
 
 describe('MemoryVfs', () => {
@@ -213,15 +214,16 @@ describe('setSyncMirror pairs the async view explicitly (F6)', () => {
   it('installs the async view when passed via options', () => {
     const { vfs, fsSync } = createMemoryFs();
     setSyncMirror(fsSync, { async: vfs });
-    expect(syncMirror()).toBe(fsSync);
-    expect(asyncVfs()).toBe(vfs);
+    // The realm's views resolve links over the stores it was given (ADR-0596).
+    expect(syncStore()).toBe(fsSync);
+    expect((asyncVfs() as unknown as { store: unknown }).store).toBe(vfs);
     resetSyncMirror();
   });
 
   it('leaves the async view null when no async option is supplied', () => {
     const fsSync = new MemoryFsSync();
     setSyncMirror(fsSync);
-    expect(syncMirror()).toBe(fsSync);
+    expect(syncStore()).toBe(fsSync);
     expect(asyncVfs()).toBeNull();
     resetSyncMirror();
   });

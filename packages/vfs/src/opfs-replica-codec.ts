@@ -2,6 +2,7 @@ import { NotImplementedError } from './errors.ts';
 import { OpfsPreloadError } from './opfs-preload.ts';
 import type { ReplicaImage, ReplicaRecord } from './opfs-replica-types.ts';
 import { dirnameNormalized, normalizeAbsolute } from './path.ts';
+import { DEFAULT_DIR_MODE, DEFAULT_FILE_MODE, PERMISSION_BITS } from './stat-metadata.ts';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true });
@@ -59,6 +60,20 @@ function pathValue(value: unknown): string {
 
 function finite(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) corrupt('Invalid replica timestamp');
+  return value;
+}
+
+/** Permission bits; `null` = a record stored before modes (ADR-0596): the Linux defaults. */
+function modeValue(value: unknown, kind: 'dir' | 'file'): number {
+  if (value === null) return kind === 'dir' ? DEFAULT_DIR_MODE : DEFAULT_FILE_MODE;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > PERMISSION_BITS)
+    corrupt('Invalid replica mode');
+  return value;
+}
+
+function linkTarget(value: unknown): string {
+  if (typeof value !== 'string' || value === '' || value.includes('\0'))
+    corrupt('Invalid replica link target');
   return value;
 }
 
@@ -133,8 +148,13 @@ export async function encodeSegment(
       const path = pathValue(record.path);
       if (record.kind === 'delete') return encoder.encode(JSON.stringify({ kind: 'delete', path }));
       const times = { atime: finite(record.atime), mtime: finite(record.mtime) };
+      if (record.kind === 'link')
+        return encoder.encode(
+          JSON.stringify({ kind: 'link', path, ...times, target: linkTarget(record.target) }),
+        );
+      const mode = modeValue(record.mode, record.kind);
       if (record.kind === 'dir')
-        return encoder.encode(JSON.stringify({ kind: 'dir', path, ...times, mode: null }));
+        return encoder.encode(JSON.stringify({ kind: 'dir', path, ...times, mode }));
       const offset = contentLength;
       contentLength += record.bytes.length;
       return encoder.encode(
@@ -142,7 +162,7 @@ export async function encodeSegment(
           kind: 'file',
           path,
           ...times,
-          mode: null,
+          mode,
           offset,
           size: record.bytes.length,
           digest: await replicaDigest(record.bytes),
@@ -238,9 +258,12 @@ export async function decodeSegment(
       let fileDigest: string | null = null;
       if (value.kind === 'delete') {
         record = { kind: 'delete', path };
-      } else if (value.kind === 'dir' || value.kind === 'file') {
-        if (value.mode !== null) unsupported('mode');
+      } else if (value.kind === 'link') {
         const times = { atime: finite(value.atime), mtime: finite(value.mtime) };
+        record = { kind: 'link', path, ...times, target: linkTarget(value.target) };
+      } else if (value.kind === 'dir' || value.kind === 'file') {
+        const mode = modeValue(value.mode, value.kind);
+        const times = { atime: finite(value.atime), mtime: finite(value.mtime), mode };
         if (value.kind === 'dir') record = { kind: 'dir', path, ...times };
         else {
           offset = unsigned(value.offset);
@@ -273,7 +296,7 @@ export async function decodeSegment(
 }
 
 export interface CommittedReplicaEntry {
-  readonly kind: 'file' | 'dir';
+  readonly kind: 'file' | 'dir' | 'link';
   readonly path: string;
   readonly atime: number;
   readonly mtime: number;

@@ -1,5 +1,6 @@
 import { NotImplementedError } from '@riftydev/io';
 import { type FsSync, joinPath } from '@riftydev/vfs';
+import { linkView } from '@riftydev/vfs/internal';
 import { type Node as AcornNode, parse as acornParse } from 'acorn';
 import { firstGuestFrame, markFatalDecorated } from '../builtins/fatal-report.ts';
 import { loadBuiltin } from '../builtins/index.ts';
@@ -406,10 +407,12 @@ function installNodeEvalCjsBindings(moduleObject: CjsModule, require: CjsRequire
 }
 
 function createModuleLoaderCore(
-  vfs: FsSync,
+  store: FsSync,
   opts: ModuleLoaderOptions = {},
   builtinOverrides?: ReadonlyMap<string, Record<string, unknown>>,
 ): ModuleLoaderCore {
+  // Resolution follows links; a module is its real path (Node without `--preserve-symlinks`).
+  const vfs = linkView(store);
   const registry = new ModuleRegistry();
   // Node `Module._cache`, the object every `require.cache` is (null prototype).
   const cjsCache = Object.create(null) as Record<string, CjsModule>;

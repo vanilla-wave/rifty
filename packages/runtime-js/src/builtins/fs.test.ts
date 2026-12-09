@@ -120,22 +120,6 @@ describe('node:fs.utimesSync times as Node 24.16.0 stores them (fs-times.ts)', (
   });
 });
 
-describe('node:fs.cp dereference (loud gap under no-symlink, ADR-0050)', () => {
-  it('cpSync({ dereference: true }) throws NotImplementedError (Node supports it)', () => {
-    writeFileSync('/d_src.txt', 'x');
-    expect(() => cpSync('/d_src.txt', '/d_dst.txt', { dereference: true })).toThrow(
-      NotImplementedError,
-    );
-  });
-
-  it('promises.cp({ dereference: true }) rejects with NotImplementedError', async () => {
-    writeFileSync('/d_src2.txt', 'x');
-    await expect(
-      fs.promises.cp('/d_src2.txt', '/d_dst2.txt', { dereference: true }),
-    ).rejects.toThrow(NotImplementedError);
-  });
-});
-
 describe('node:fs symlink-shaped APIs (no-symlink VFS semantics, ADR-0050)', () => {
   it('lstatSync is identical to statSync and reports no symlink', () => {
     writeFileSync('/exists.txt', 'data');
@@ -218,11 +202,13 @@ describe('resolvePath relative branch against a non-root cwd (#6)', () => {
   // resolution correct against a non-`/` cwd.
   it('resolves bare and dotted relative paths to the same file under cwd=/proj', () => {
     setProcessCwd('/proj');
-    mkdirSync('/proj', { recursive: true });
+    mkdirSync('/proj/sub', { recursive: true });
     writeFileSync('a.txt', 'x'); // relative — anchors at /proj
     expect(statSync('a.txt').size).toBe(1);
     expect(statSync('./sub/../a.txt').size).toBe(1);
     expect(statSync('/proj/a.txt').size).toBe(1);
+    // `..` is physical (Linux): a missing part before it is ENOENT (parity: fs/dotdot-physical).
+    expect(() => statSync('./missing/../a.txt')).toThrow(expect.objectContaining({ code: 'ENOENT' }));
   });
 });
 

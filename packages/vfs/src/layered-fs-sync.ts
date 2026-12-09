@@ -32,10 +32,13 @@ export interface EntryTimes {
   readonly ctimeMs: number;
   readonly birthtimeMs: number;
 }
-/** One template entry: a directory, or a file and its bytes (never written). */
+/** One template entry: a directory, a file and its bytes (never written), or a link (`link`: its target). */
 export interface TemplateEntry extends EntryTimes {
   readonly dir: boolean;
   readonly bytes: Uint8Array;
+  /** Permission bits (a link's are 0o777). */
+  readonly mode: number;
+  readonly link?: string;
 }
 /** An immutable template, by absolute path; `children` sorted by code unit. */
 export interface TemplateIndex {
@@ -44,13 +47,15 @@ export interface TemplateIndex {
 }
 /** One item of the state: an explicit node, or a row naming the template entry it is. */
 export type DescribedNode =
-  | { readonly kind: 'dir'; readonly path: string; readonly times: EntryTimes }
+  | { readonly kind: 'dir'; readonly path: string; readonly times: EntryTimes; readonly mode: number }
   | {
       readonly kind: 'file';
       readonly path: string;
       readonly times: EntryTimes;
+      readonly mode: number;
       readonly bytes: Uint8Array;
     }
+  | { readonly kind: 'link'; readonly path: string; readonly times: EntryTimes; readonly target: string }
   | LayerRow;
 /** A node untouched from its origin: `lazy` a template directory, `ref` a template file. */
 export interface LayerRow {
@@ -76,11 +81,12 @@ const nodeTimes = (n: Node): EntryTimes => ({
   ctimeMs: n.metadata.ctime,
   birthtimeMs: n.metadata.birthtime,
 });
-const hasTimes = (n: Node, e: EntryTimes): boolean =>
+const hasTimes = (n: Node, e: TemplateEntry): boolean =>
   n.mtime === e.mtimeMs &&
   n.atime === e.atimeMs &&
   n.metadata.ctime === e.ctimeMs &&
-  n.metadata.birthtime === e.birthtimeMs;
+  n.metadata.birthtime === e.birthtimeMs &&
+  (n.kind === 'link' ? n.target === e.link : n.mode === e.mode);
 
 export class LayeredFsSync implements FsSync {
   readonly #backend = new MemoryBackend();
@@ -116,11 +122,18 @@ export class LayeredFsSync implements FsSync {
         ctime: e.ctimeMs,
       },
     };
+    if (e.link !== undefined) return { kind: 'link', target: e.link, ...own };
     if (!e.dir) {
       this.#bytes.set(e.bytes, lowerPath);
-      return { kind: 'file', data: e.bytes, ...own };
+      return { kind: 'file', data: e.bytes, mode: e.mode, ...own };
     }
-    const dir: DirNode = { kind: 'dir', children: new Map(), sortedDirents: null, ...own };
+    const dir: DirNode = {
+      kind: 'dir',
+      children: new Map(),
+      sortedDirents: null,
+      mode: e.mode,
+      ...own,
+    };
     this.#origin.set(dir, lowerPath);
     this.#lazy.add(dir);
     return dir;
@@ -208,10 +221,10 @@ export class LayeredFsSync implements FsSync {
     this.#touch(normalizeAbsolute(args[0]));
     return new MemoryVfs(this.#backend).openReadable(...args);
   }
-  writeFileSync(path: string, data: Uint8Array): void {
-    this.#upper.writeFileSync(this.#marked(path), data);
+  writeFileSync(path: string, data: Uint8Array, mode?: number): void {
+    this.#upper.writeFileSync(this.#marked(path), data, mode);
   }
-  mkdirSync(path: string, options: { recursive?: boolean }): void {
+  mkdirSync(path: string, options: { recursive?: boolean; mode?: number }): void {
     this.#upper.mkdirSync(this.#marked(path), options);
   }
   rmSync(path: string, options: { recursive?: boolean; force?: boolean }): void {
@@ -222,6 +235,24 @@ export class LayeredFsSync implements FsSync {
   }
   utimes(path: string, atimeMs: number, mtimeMs: number): void {
     this.#upper.utimes(this.#marked(path), atimeMs, mtimeMs);
+  }
+  lstatSync(path: string): FsStat {
+    return this.#upper.lstatSync(this.#self(path));
+  }
+  readlinkSync(path: string): string {
+    return this.#upper.readlinkSync(this.#at(path));
+  }
+  realpathSync(path: string): string {
+    return this.#upper.realpathSync(this.#at(path));
+  }
+  symlinkSync(target: string, path: string): void {
+    this.#upper.symlinkSync(target, this.#marked(path));
+  }
+  chmodSync(path: string, mode: number): void {
+    this.#upper.chmodSync(this.#marked(path), mode);
+  }
+  lutimesSync(path: string, atimeMs: number, mtimeMs: number): void {
+    this.#upper.lutimesSync(this.#marked(path), atimeMs, mtimeMs);
   }
   /** Not an `FsSync` method (a snapshot restore, a host write's rollback). */
   restoreStatSync(path: string, stat: EntryTimes): void {
@@ -292,8 +323,13 @@ export class LayeredFsSync implements FsSync {
     return names.every((name) => {
       const c = n.children.get(name);
       if (c === undefined) return false;
+      const path = join(o, name);
+      if (c.kind === 'link') {
+        const e = this.#lower.get(path);
+        return e?.link !== undefined && hasTimes(c, e);
+      }
       const own = c.kind === 'dir' ? this.#untouchedDir(c, judged) : this.#untouchedFile(c);
-      return own === join(o, name);
+      return own === path;
     });
   }
   /**
@@ -313,7 +349,11 @@ export class LayeredFsSync implements FsSync {
         if (o !== undefined && !named.has(o)) {
           named.add(o);
           visit({ kind: 'ref', path, origin: o, times }, depth);
-        } else visit({ kind: 'file', path, times, bytes: n.data }, depth);
+        } else visit({ kind: 'file', path, times, mode: n.mode, bytes: n.data }, depth);
+        continue;
+      }
+      if (n.kind === 'link') {
+        visit({ kind: 'link', path, times: nodeTimes(n), target: n.target }, depth);
         continue;
       }
       const o = this.#untouchedDir(n, judged);
@@ -322,7 +362,7 @@ export class LayeredFsSync implements FsSync {
         continue;
       }
       this.#materialize(n);
-      visit({ kind: 'dir', path, times: nodeTimes(n) }, depth);
+      visit({ kind: 'dir', path, times: nodeTimes(n), mode: n.mode }, depth);
       const names = [...n.children.keys()].sort();
       for (let i = names.length - 1; i >= 0; i--) {
         const name = names[i] as string;
@@ -352,7 +392,7 @@ export class LayeredFsSync implements FsSync {
    */
   static fromWire(
     lower: TemplateIndex,
-    explicit: Pick<FsSync, 'readdirSync' | 'statSync' | 'readFileBytesSync'>,
+    explicit: Pick<FsSync, 'readdirSync' | 'lstatSync' | 'readlinkSync' | 'readFileBytesSync'>,
     rows: readonly LayerRow[],
   ): LayeredFsSync | null {
     const L = new LayeredFsSync(lower, false);
@@ -363,7 +403,8 @@ export class LayeredFsSync implements FsSync {
       for (const d of explicit.readdirSync(dir)) {
         const p = join(dir, d.name);
         paths.push(p);
-        if (d.isDirectory) {
+        if (d.isSymbolicLink) up.symlinkSync(explicit.readlinkSync(p), p);
+        else if (d.isDirectory) {
           up.mkdirSync(p, {});
           stack.push(p);
         } else up.writeFileSync(p, explicit.readFileBytesSync(p));
@@ -376,7 +417,8 @@ export class LayeredFsSync implements FsSync {
       parent.sortedDirents = null;
     }
     for (const p of paths) {
-      const st = explicit.statSync(p);
+      const st = explicit.lstatSync(p);
+      if (!st.isSymbolicLink) up.chmodSync(p, st.mode as number);
       up.restoreStatSync(p, {
         mtimeMs: st.mtime as number,
         atimeMs: st.atime as number,

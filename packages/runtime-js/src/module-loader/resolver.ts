@@ -1,5 +1,6 @@
 import type { FsSync } from '@riftydev/vfs';
 import { basename, dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
+import { LinkResolvingFsSync } from '@riftydev/vfs/internal';
 import { ensureRuntimeJsBuiltinsRegistered, isBuiltinSpecifier } from '../builtins/index.ts';
 import { requireModuleEnabled } from '../internal/esm-loader.ts';
 import {
@@ -879,12 +880,15 @@ export function findPackageScope(
 function readResolved(
   vfs: FsSync,
   pkgCache: PkgCache,
-  filePath: string,
+  resolvedPath: string,
   esm: boolean,
 ): ResolvedModule {
+  // The module is its real path: its id, `__filename`, `import.meta.url`, its deps' base.
+  const read = vfs instanceof LinkResolvingFsSync ? vfs.readFileReal(resolvedPath) : null;
+  const filePath = read ? read.path : resolvedPath;
   // Node's CJS loader reads the file as is: a BOM stays (whitespace to V8, so
   // `\uFEFF#!` is a SyntaxError); JSON and the ESM loader strip it.
-  const kept = utf8KeepingBom.decode(vfs.readFileBytesSync(filePath));
+  const kept = utf8KeepingBom.decode(read ? read.bytes : vfs.readFileBytesSync(filePath));
   const raw = kept.charCodeAt(0) === 0xfeff ? kept.slice(1) : kept;
   const withoutShebang = (text: string) =>
     text.charCodeAt(0) === 0x23 && text.charCodeAt(1) === 0x21

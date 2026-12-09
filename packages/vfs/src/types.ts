@@ -12,7 +12,15 @@ export type VfsErrorCode =
   | 'EXDEV'
   | 'EROFS'
   | 'EDQUOT'
-  | 'EIO';
+  | 'EIO'
+  /** More than {@link LINK_HOPS} links on one walk (Linux ELOOP). */
+  | 'ELOOP'
+  /**
+   * Store-internal signal, never a guest's error: the walk met the link at `path` where it must
+   * follow it (a link mid-path, or one a following call names). The namespace's
+   * {@link LinkResolvingFsSync} reads it and retries on its target (ADR-0050 superseded).
+   */
+  | 'ELINK';
 
 export interface VfsStat {
   readonly isFile: boolean;
@@ -21,10 +29,12 @@ export interface VfsStat {
   readonly mtime: number;
 }
 
+/** A directory entry; a symbolic link is neither file nor directory (`lstat` kind). */
 export interface VfsDirent {
   readonly name: string;
   readonly isFile: boolean;
   readonly isDirectory: boolean;
+  readonly isSymbolicLink?: boolean;
 }
 
 /**

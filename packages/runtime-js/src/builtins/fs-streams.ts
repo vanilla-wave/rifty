@@ -21,9 +21,8 @@
  * array-like, minting a NUL byte into the file).
  *
  * Loud gaps (NotImplementedError, never silent accept-and-ignore): `fd`, `fs`,
- * write-stream `start`, write-stream `signal`, `autoClose:false`. `mode` is
- * accepted: the VFS has no permission bits, so there is genuinely nothing to
- * apply (same precedent as `lstat === stat`, ADR-0050).
+ * write-stream `start`, write-stream `signal`, `autoClose:false`. A write stream's `mode` is a
+ * created file's, under the umask.
  */
 
 import {
@@ -42,6 +41,7 @@ import { fsError, toNodeFsError } from './fs-errors.ts';
 import { pathToString, resolvePath } from './fs-path.ts';
 import { type ParsedStreamFlags, parseWriteFlags } from './fs-stream-flags.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
+import { masked, parseFileMode } from './process-umask.ts';
 import { bytesOf, isView, jsViewBytes } from './view-bytes.ts';
 const { Uint8Array } = globalThis; // as at load: a program replacing the global changes no write
 
@@ -541,6 +541,7 @@ class FileWriteStream extends EventEmitter {
   private pendingErrorAfterOpen: unknown | null = null;
   private readonly pendingWriteCallbacks: Array<(err?: unknown) => void> = [];
   private readonly finishCallbacks: Array<(err?: unknown) => void> = [];
+  private readonly mode: number;
 
   constructor(path: string, optsOrEncoding: WriteStreamOptions | string | null = {}) {
     super();
@@ -549,6 +550,7 @@ class FileWriteStream extends EventEmitter {
     validatedPath(path);
     assertStreamRange('highWaterMark', opts.highWaterMark);
     this.flags = parseWriteFlags(opts.flags ?? 'w', 'fs.createWriteStream');
+    this.mode = masked(parseFileMode(opts.mode, 'mode', 0o666));
     this.emitCloseOpt = opts.emitClose ?? true;
     this.highWaterMark = opts.highWaterMark ?? 64 * 1024;
     // Node: the stream-level encoding is the DEFAULT for string writes —
@@ -612,7 +614,7 @@ class FileWriteStream extends EventEmitter {
       // targets are created immediately, but append/r+ on an existing file do
       // not rewrite the file before the first write.
       if (this.flags.truncate || !exists) {
-        syncMirror().writeFileSync(np, new Uint8Array());
+        syncMirror().writeFileSync(np, new Uint8Array(), this.mode);
       }
       this.bufferedLength = 0;
       this.emit('open', 0);
