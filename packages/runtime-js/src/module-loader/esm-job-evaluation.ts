@@ -128,7 +128,8 @@ export function evaluateAsyncJob(
     };
 
     // Every waiter, the starting graph included, observes the job's promises: importers resume
-    // in the order they reached the job ([[AsyncEvaluationOrder]]), whichever graph started it.
+    // in the order they reached the job, whichever graph started it (Node sorts by
+    // [[AsyncEvaluationOrder]]: backlog runtime-js/esm-module-job-graph-parity residual 6).
     if (suspendedDependencies.length > 0) {
       void Promise.all(suspendedDependencies)
         .then(evaluateBody)
@@ -209,6 +210,8 @@ export function evaluateSyncJob(
         if (!child) throw new Error(`Linked ESM job disappeared: ${dependency.resolved.id}`);
         if (stack.has(child)) {
           lowerCycleIndex(dfs, job, dfs.index.get(child));
+        } else if (child.phase === 'loaded' && !child.cycleRoot) {
+          throw requireCycleError(child.resolved.id);
         } else if (child.phase === 'loaded' && child.cycleRoot?.phase === 'errored') {
           throw child.cycleRoot.error;
         }

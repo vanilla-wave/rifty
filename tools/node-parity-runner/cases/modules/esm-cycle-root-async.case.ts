@@ -55,6 +55,19 @@ const c: ParityCase = {
       // k8: as k7, no throw: the member's import() never sees the root in TDZ.
       'k8/a.mjs': "import './b.mjs'; await null; export const fromA = 'A';",
       'k8/b.mjs': `import * as nsA from './a.mjs'; ${peekA}`,
+      // k9: after the root failed, require() and import() of fresh importers of a member.
+      'k9/a.mjs': "import './b.mjs'; throw new Error('a-fail');",
+      'k9/b.mjs': "import './a.mjs'; export const b = 1;",
+      'k9/c.mjs': "import './b.mjs'; __log.push('c');",
+      'k9/d.mjs': "import './b.mjs'; __log.push('d');",
+      // k10: require() of a member, and of a fresh importer of it, while the cycle is open.
+      'k10/r.mjs': "import './a.mjs';",
+      'k10/a.mjs': `import './b.mjs'; import { createRequire } from 'node:module';
+        const require = createRequire(import.meta.url);
+        const tryReq = (s) => { try { return 'ok:' + Object.keys(require(s)).join('+'); } catch (e) { return e.code; } };
+        __log.push('a:' + tryReq('./b.mjs') + ',' + tryReq('./x.mjs'));`,
+      'k10/b.mjs': "import './a.mjs'; export const vb = 1;",
+      'k10/x.mjs': "import { vb } from './b.mjs'; export const vx = vb;",
     },
   },
   code: `
@@ -103,6 +116,15 @@ const c: ParityCase = {
     out.push('k7 ' + k7.map((r) => (r.status === 'fulfilled' ? 'ok' : r.reason.message)).join(','));
     const [, k8b] = await Promise.all([import('./k8/a.mjs'), import('./k8/b.mjs').then((m) => m.peekA())]);
     out.push('k8 ' + k8b);
+    errs.length = 0;
+    globalThis.__log = [];
+    for (const step of [() => import('./k9/a.mjs'), async () => require('./k9/c.mjs'), () => import('./k9/d.mjs')]) {
+      try { await step(); errs.push(null); } catch (e) { errs.push(e); }
+    }
+    out.push('k9 ' + errs.map((e) => (e ? e.message : 'ok')).join(',') + ' same=' + errs.every((e) => e === errs[0]) + ' ran=' + __log.join('+'));
+    globalThis.__log = [];
+    await import('./k10/r.mjs');
+    out.push('k10 ' + __log.join(','));
     console.log(out.join('\\n'));
   `,
   expected: [
@@ -114,6 +136,8 @@ const c: ParityCase = {
     'k6 a-fail,a-fail,a-fail same=true',
     'k7 A failed,A failed',
     'k8 A',
+    'k9 a-fail,a-fail,a-fail same=true ran=',
+    'k10 a:ERR_REQUIRE_CYCLE_MODULE,ERR_REQUIRE_CYCLE_MODULE',
     '',
   ].join('\n'),
 };

@@ -26,6 +26,7 @@ import {
   requireResult,
   rollbackAsyncGraph,
   rollbackJobs,
+  settlePreparationFailure,
   settlePreparationSuccess,
   syncTransformCeiling,
 } from './esm-job-state.ts';
@@ -63,8 +64,14 @@ async function prepareAsyncGraph(
   if (graph.visiting.has(job)) return;
   graph.visiting.add(job);
   try {
-    const prepared = prepareLocalAsync(job.resolved, deps);
-    job.prepared = prepared instanceof Promise ? await prepared : prepared;
+    try {
+      const prepared = prepareLocalAsync(job.resolved, deps);
+      job.prepared = prepared instanceof Promise ? await prepared : prepared;
+    } catch (error) {
+      // Graphs observing `job` wait on its `preparedPromise`; nobody else prepares it.
+      settlePreparationFailure(job, error);
+      throw error;
+    }
     predeclareLinkedExports(job);
     rebuildExports(job.record);
     job.phase = 'prepared';
@@ -73,22 +80,12 @@ async function prepareAsyncGraph(
     const childPreparations: Promise<void>[] = [];
     for (const dependency of job.prepared.dependencies) {
       if (dependency.resolved.kind !== 'esm') continue;
-      const found = getOrCreateDependencyJob(dependency.resolved, deps, 'async');
-      observeAsyncJob(graph, found.job);
-      if (
-        found.created ||
-        (found.job.phase === 'preparing' &&
-          found.job.mode === 'async' &&
-          found.job.asyncOwner === undefined)
-      ) {
-        found.job.asyncOwner = graph.token;
-        graph.owned.add(found.job);
-      }
-      if (graph.owned.has(found.job)) {
-        childPreparations.push(prepareAsyncGraph(found.job, deps, graph));
-      }
+      const child = joinDependencyJob(dependency.resolved, deps, graph).job;
+      if (graph.owned.has(child)) childPreparations.push(prepareAsyncGraph(child, deps, graph));
     }
-    await Promise.all(childPreparations);
+    // Started together, failed in DFS order: the first failing dependency names the error.
+    for (const preparation of childPreparations) void preparation.catch(() => undefined);
+    for (const preparation of childPreparations) await preparation;
   } finally {
     graph.visiting.delete(job);
   }
@@ -180,18 +177,31 @@ async function awaitPreparedClosure(
   if (job.phase === 'errored') throw job.error;
   for (const dependency of job.prepared?.dependencies ?? []) {
     if (dependency.resolved.kind !== 'esm') continue;
-    const record = deps.registry.get(dependency.resolved.id);
-    const child = record ? currentJob(record, deps) : undefined;
-    if (!child) {
-      throw new ModuleLoadError(
-        'MODULE_NOT_FOUND',
-        dependency.specifier,
-        `Linked ESM job disappeared during preparation: ${dependency.resolved.id}`,
-        job.resolved.id,
-      );
-    }
-    await awaitPreparedClosure(child, deps, graph, seen);
+    const joined = joinDependencyJob(dependency.resolved, deps, graph);
+    // A dependency another graph's rollback dropped is prepared again here (ADR-0348 D1).
+    if (joined.adopted) await prepareAsyncGraph(joined.job, deps, graph);
+    await awaitPreparedClosure(joined.job, deps, graph, seen);
   }
+}
+
+/** The dependency's job, observed by `graph`; owned by it when nobody prepares it yet. */
+function joinDependencyJob(
+  resolved: ResolvedModule,
+  deps: EsmLoaderDeps,
+  graph: AsyncGraph,
+): { readonly job: EsmJob; readonly adopted: boolean } {
+  const found = getOrCreateDependencyJob(resolved, deps, 'async');
+  observeAsyncJob(graph, found.job);
+  const adopted =
+    found.created ||
+    (found.job.phase === 'preparing' &&
+      found.job.mode === 'async' &&
+      found.job.asyncOwner === undefined);
+  if (adopted) {
+    found.job.asyncOwner = graph.token;
+    graph.owned.add(found.job);
+  }
+  return { job: found.job, adopted };
 }
 
 async function runAsyncGraph(root: EsmJob, deps: EsmLoaderDeps): Promise<void> {
@@ -205,10 +215,15 @@ async function runAsyncGraph(root: EsmJob, deps: EsmLoaderDeps): Promise<void> {
   observeAsyncJob(graph, root);
   let crossedAsyncBoundary = false;
   try {
-    const sourceOrPromise = transformedSource(root.resolved, deps);
-    crossedAsyncBoundary = typeof sourceOrPromise !== 'string';
-    const source = typeof sourceOrPromise === 'string' ? sourceOrPromise : await sourceOrPromise;
-    root.prepared = finishPreparation(root.resolved, deps, source, 'async');
+    try {
+      const sourceOrPromise = transformedSource(root.resolved, deps);
+      crossedAsyncBoundary = typeof sourceOrPromise !== 'string';
+      const source = typeof sourceOrPromise === 'string' ? sourceOrPromise : await sourceOrPromise;
+      root.prepared = finishPreparation(root.resolved, deps, source, 'async');
+    } catch (error) {
+      settlePreparationFailure(root, error);
+      throw error;
+    }
     predeclareLinkedExports(root);
     rebuildExports(root.record);
     root.phase = 'prepared';
@@ -217,20 +232,8 @@ async function runAsyncGraph(root: EsmJob, deps: EsmLoaderDeps): Promise<void> {
     const childPreparations: Promise<void>[] = [];
     for (const dependency of root.prepared.dependencies) {
       if (dependency.resolved.kind !== 'esm') continue;
-      const found = getOrCreateDependencyJob(dependency.resolved, deps, 'async');
-      observeAsyncJob(graph, found.job);
-      if (
-        found.created ||
-        (found.job.phase === 'preparing' &&
-          found.job.mode === 'async' &&
-          found.job.asyncOwner === undefined)
-      ) {
-        found.job.asyncOwner = graph.token;
-        graph.owned.add(found.job);
-      }
-      if (graph.owned.has(found.job)) {
-        childPreparations.push(prepareAsyncGraph(found.job, deps, graph));
-      }
+      const child = joinDependencyJob(dependency.resolved, deps, graph).job;
+      if (graph.owned.has(child)) childPreparations.push(prepareAsyncGraph(child, deps, graph));
     }
 
     // The owning graph waits on the same `preparedPromise`s as an observing one (its own
@@ -253,7 +256,13 @@ async function runAsyncGraph(root: EsmJob, deps: EsmLoaderDeps): Promise<void> {
     }
     if (closureWaits.length > 0) {
       crossedAsyncBoundary = true;
-      await Promise.all(closureWaits);
+      try {
+        await Promise.all(closureWaits);
+      } catch (error) {
+        // Fail with the first failure in DFS order, as Node, not the first to settle.
+        for (const wait of closureWaits) await wait;
+        throw error;
+      }
     }
     linkPreparedGraph(root, deps);
     instantiateAsyncGraph(root, deps);
@@ -292,6 +301,8 @@ export function requireEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): unkno
     const job = currentJob(existing, deps);
     if (job) {
       // A member of a failed cycle carries the root's error (Node: one [[EvaluationError]]).
+      // A member whose cycle is still open (its evaluation DFS on the stack) is a require cycle.
+      if (job.phase === 'loaded' && !job.cycleRoot) throw requireCycleError(resolved.id);
       const failed = job.phase === 'loaded' && job.cycleRoot?.phase === 'errored';
       if (job.phase === 'loaded' && !failed) {
         const ceiling = graphHasTransformCeiling(job, deps, new Set());

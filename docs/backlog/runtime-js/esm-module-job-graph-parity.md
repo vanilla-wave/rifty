@@ -47,6 +47,15 @@ Residuals:
    first. Where Node takes import order from is not established. Importers
    of a module already started resume in the order they reached it
    (unit `esm-job-concurrency`, parity g11).
+6. Resume order after an awaiting module settles. Node runs the gathered
+   ancestors sorted by `[[AsyncEvaluationOrder]]`, synchronously, and
+   settles `import()` promises after them: `R → G, B`, `G → A → s`, `B → s`,
+   s `await null` → Node `s,A,G,B`, rifty `s,A,B,G` (main `s,B,A,G`);
+   `import(c → s)` then `import(s)` while s awaits → Node `c,is`, rifty
+   `is,c`; `import(b)`, `import(a)` of a pending cycle's member and root →
+   Node in call order, rifty the root's first (a member settles a tick
+   after its root). Rifty resumes each importer on a promise reaction in the
+   order it reached the module (PR esm-tla-cycle-and-exit review, 2026-12-09).
 
 Namespace reflection over TDZ bindings (`Object.keys(ns)`) is owned by
 `runtime-js/cjs-esm-static-named-exports`. Compat `modules.md` "ESM cycles"
@@ -57,4 +66,4 @@ root's error shared by every member, `[[CycleRoot]]`) is delivered: parity
 ## Question
 
 Which link-error texts are in scope? Settled at PICKUP with Node RED parity
-for residual 2; 3–5 need a recorded decision before any parity claim.
+for residual 2; 3–6 need a recorded decision before any parity claim.
