@@ -3,7 +3,13 @@ import { applyEdits, sameLengthHelperName, uniqueHelperName } from './cjs-source
 import { ModuleLoadError } from './errors.ts';
 import { transformEsm } from './esm-ast.ts';
 import { syncTransformCeiling } from './esm-job-state.ts';
-import type { EsmDirectFactory, EsmFactory, EsmLoaderDeps, PreparedEsm } from './esm-job-types.ts';
+import type {
+  EsmDirectFactory,
+  EsmFactory,
+  EsmLoaderDeps,
+  PreparedDependency,
+  PreparedEsm,
+} from './esm-job-types.ts';
 import { assertNoEsmFunctionRoutingCeiling } from './esm.ts';
 import type { ResolvedModule } from './resolver.ts';
 import { refuseWasmImport } from './wasm-import-gap.ts';
@@ -61,11 +67,16 @@ export function finishPreparation(
   stash[resolved.id] = transformed.body;
   publishRuntimeGlobal('esmStash', stash);
 
-  const dependencies = transformed.staticImports.map((specifier) => {
-    const dependency = deps.resolve(specifier, resolved.id, true);
-    refuseWasmImport(dependency);
-    return { specifier, resolved: dependency };
-  });
+  const dependencies: PreparedDependency[] = [];
+  for (const specifier of transformed.staticImports) {
+    try {
+      const dependency = deps.resolve(specifier, resolved.id, true);
+      refuseWasmImport(dependency);
+      dependencies.push({ specifier, resolved: dependency });
+    } catch (error) {
+      return { resolved, transformed, dependencies, unresolved: { error } };
+    }
+  }
   if (mode === 'sync' && transformed.hasTopLevelAwait) {
     return { resolved, transformed, dependencies };
   }

@@ -160,11 +160,19 @@ export function syncTransformCeiling(id: string): NotImplementedError {
 
 export function rollbackJobs(jobs: Iterable<EsmJob>, deps: EsmLoaderDeps, error: unknown): void {
   for (const job of jobs) {
-    settlePreparationFailure(job, error);
     settleJobFailure(job, error);
-    esmJobs.delete(job.record);
-    if (deps.registry.get(job.record.id) === job.record) deps.registry.invalidate(job.record.id);
+    dropPreparation(job, deps, error);
   }
+}
+
+/**
+ * Wakes the job's preparation waiters and drops it from the registry (a later import prepares
+ * it again). Its `promise` is left to the graph whose root it is: that graph selects the error.
+ */
+export function dropPreparation(job: EsmJob, deps: EsmLoaderDeps, error: unknown): void {
+  settlePreparationFailure(job, error);
+  esmJobs.delete(job.record);
+  if (deps.registry.get(job.record.id) === job.record) deps.registry.invalidate(job.record.id);
 }
 
 export function rollbackAsyncGraph(graph: AsyncGraph, deps: EsmLoaderDeps, error: unknown): void {
@@ -205,6 +213,10 @@ export function failEvaluation(job: EsmJob, error: unknown): void {
   job.record.state = 'errored';
   job.endEvaluation?.({ error });
   settleIfCycleRoot(job);
+  // AsyncModuleExecutionRejected: waiting importers fail now, in order, not ticks later.
+  for (const parent of job.asyncParents ?? []) {
+    if (parent.phase === 'evaluating') failEvaluation(parent, error);
+  }
 }
 
 export function finishEvaluation(job: EsmJob): Record<string, unknown> {

@@ -7,7 +7,7 @@ why: link-error messages name absolute ids and one generic reason where Node nam
 user_story: As a developer whose ESM import fails to link, I want the same error text as in Node, but today rifty names absolute ids and one generic reason.
 blocked_by: []
 sources: [ADR-0348, PR-158-salvage-probe-2026-10-25]
-code: [packages/runtime-js/src/module-loader/esm-job-state.ts, packages/runtime-js/src/module-loader/esm-job-evaluation.ts, packages/runtime-js/src/module-loader/esm-job-linker.ts]
+code: [packages/runtime-js/src/module-loader/esm-job.ts, packages/runtime-js/src/module-loader/esm-job-state.ts, packages/runtime-js/src/module-loader/esm-job-evaluation.ts, packages/runtime-js/src/module-loader/esm-job-linker.ts]
 ---
 
 ## Context
@@ -56,18 +56,28 @@ Residuals:
    Node in call order, rifty the root's first (a member settles a tick
    after its root). Rifty resumes each importer on a promise reaction in the
    order it reached the module (PR esm-tla-cycle-and-exit review, 2026-12-09).
-7. A module's own unresolvable import wins over an earlier, deeper failure:
-   rifty resolves every specifier of a module in its own preparation.
-   `R → m`; `m → a → a1 → missing-x`, `m → missing-y` → Node `missing-x`,
-   rifty `missing-y` (`a1` a syntax error: Node `SyntaxError`, rifty
-   `missing-y`; main alike). Failures in dependencies themselves come in DFS
-   order (parity `modules/esm-preparation-errors`).
+7. Re-import after a failed link. Node keeps the jobs whose own link
+   finished (an importer whose dependency was still on the link stack counts
+   as linked) and a later import reaches them without linking them again;
+   rifty drops the failed graph and walks it again. `R → a → b → c → a, d`,
+   `b → missing-b`, `c → missing-c`: `import(R)`, `(a)`, `(b)` all
+   `missing-c` on both; then `import(c)`: Node `missing-c` (a kept), rifty
+   `missing-b` (main alike). The 5 groups of the ESM graph matrix
+   (`pnpm test:esm-graph-matrix`) declared in `esm-graph-matrix-cli.ts`.
+   Node's state after such a partial link is unsound: in 105 matrix groups
+   (cycles re-imported after a failed link or a refused `require`) Node
+   v24.16.0 throws `ERR_INTERNAL_ASSERTION`, an internal `TypeError`, or
+   aborts in V8 (`Module::Evaluate` check); the matrix excludes them.
 
 Namespace reflection over TDZ bindings (`Object.keys(ns)`) is owned by
 `runtime-js/cjs-esm-static-named-exports`. Compat `modules.md` "ESM cycles"
-row is ⚠️ for the TDZ naming in residual 2. Former residual 1 (a cycle
-root's error shared by every member, `[[CycleRoot]]`) is delivered: parity
-`modules/esm-cycle-root-async` (import and `require` paths).
+row is ⚠️ for the TDZ naming in residual 2. Delivered: a cycle root's error
+shared by every member (`[[CycleRoot]]`, parity `modules/esm-cycle-root-async`);
+a graph's error chosen by Node's link order whatever order preparations
+finish in, an unresolvable import counted at its place in its module's
+imports, an evaluation error failing waiting importers at once (ESM graph
+matrix; parity `modules/esm-preparation-errors`,
+`modules/esm-evaluation-rejection-order`).
 
 ## Question
 

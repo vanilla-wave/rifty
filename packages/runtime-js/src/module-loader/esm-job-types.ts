@@ -64,6 +64,11 @@ export interface PreparedEsm {
   readonly resolved: ResolvedModule;
   readonly transformed: TransformResult;
   readonly dependencies: readonly PreparedDependency[];
+  /**
+   * An import that failed to resolve; `dependencies` are the ones before it (Node links requests
+   * in order: their closures fail first). Such a module is never evaluated.
+   */
+  readonly unresolved?: { readonly error: unknown };
   readonly factory?: EsmFactory;
   readonly directFactory?: EsmDirectFactory;
 }
@@ -88,6 +93,8 @@ export interface EsmJob {
   readonly resolvePrepared: () => void;
   readonly rejectPrepared: (error: unknown) => void;
   preparationSettled: boolean;
+  /** Set when this module's own preparation (read, transform, parse, resolve) threw. */
+  preparationError?: { readonly error: unknown };
   asyncObservers?: Set<symbol>;
   /**
    * Node's `[[CycleRoot]]`, set when this job's evaluation DFS closes its cycle. `promise` of a
@@ -95,6 +102,8 @@ export interface EsmJob {
    */
   cycleRoot?: EsmJob;
   evaluation?: Promise<void>;
+  /** Importers whose evaluation waits on this job ([[AsyncParentModules]]): its failure fails them. */
+  asyncParents?: EsmJob[];
   endEvaluation?: (failure?: { readonly error: unknown }) => void;
   evaluationIterator?: EsmEvaluationIterator;
   importNamespaces?: Map<string, Record<string, unknown>>;
@@ -106,7 +115,8 @@ export interface AsyncGraph {
   readonly token: symbol;
   readonly owned: Set<EsmJob>;
   readonly observed: Set<EsmJob>;
-  readonly visiting: Set<EsmJob>;
+  /** This graph's job per module id: the one its outcome is selected from, failed ones included. */
+  readonly jobs: Map<string, EsmJob>;
 }
 
 export interface SyncGraph {

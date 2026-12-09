@@ -94,12 +94,15 @@ export function evaluateAsyncJob(
           throw new Error(`ESM job was not prepared for async evaluation: ${child.resolved.id}`);
         }
         markJobSuspended(job);
+        const awaited = open ? child : target;
+        awaited.asyncParents = [...(awaited.asyncParents ?? []), job];
         const pending = open ? (child.evaluation ?? Promise.resolve()) : target.promise;
-        suspendedDependencies.push(
-          pending.then(() => {
-            publishImportNamespace(job, dependency.specifier, child.record.exports);
-          }),
-        );
+        const published = pending.then(() => {
+          publishImportNamespace(job, dependency.specifier, child.record.exports);
+        });
+        // A later dependency can fail this job synchronously, before the waits are joined.
+        void published.catch(() => undefined);
+        suspendedDependencies.push(published);
       } else {
         const namespace = withActiveEvaluation(job, () =>
           deps.loadSyncForImport(dependency.resolved),

@@ -39,6 +39,7 @@
     "test:run": "vitest run",
     "test:docs-contract": "vitest run apps/playground/src/App.test.ts packages/service-worker/tests/preview-routing-docs.test.ts packages/ts-language-service/src/hard-ceil-source.test.ts tools/checks/esbuild-compat-matrix.test.ts tests/integration/landing-static.test.ts tests/integration/prod-npm-registry-proxy.test.ts",
     "test:parity": "tsx tools/node-parity-runner/src/cli.ts",
+    "test:esm-graph-matrix": "tsx tools/node-parity-runner/src/esm-graph-matrix-cli.ts",
     "test:conformance": "vitest run --project conformance",
     "test:integration": "vitest run --project integration",
     "test:packed-consumer": "RIFTY_RUN_PACKED_CONSUMER=1 vitest run --project integration tests/integration/workbench-packed-consumer.test.ts",

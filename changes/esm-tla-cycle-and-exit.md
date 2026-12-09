@@ -1,1 +1,2 @@
 - `pnpm node-path:generate` / `check:node-path-drift` (static stage): Node v24.16.0's `lib/path.js` vendored with sha pins and generated into `runtime-js` `path-node/` (ADR-0574 pipeline).
+- CI parity job: `pnpm test:esm-graph-matrix` runs the ESM graph outcome matrix (9 graph shapes × failing modules × every completion order of four modules' preparations, 9849 cells) on Node 24.16.0 and on rifty's loader; a red cell outside the declared groups, or a declared group that now matches, fails the job.
