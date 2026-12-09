@@ -135,6 +135,7 @@ describe('owner-resident Playground session tools', () => {
     const vfsFailures: Error[] = [];
     const projectVfs = createWorkbenchProjectVfs({
       projectRoot: PROJECT_ROOT,
+      publicRoot: '/home/project',
       authority: owner.authority,
       appliedMutations: owner.appliedMutations,
       packageMutations: packages.mutations,
@@ -215,6 +216,7 @@ describe('owner-resident Playground session tools', () => {
     const vfsFailures: Error[] = [];
     const projectVfs = createWorkbenchProjectVfs({
       projectRoot: PROJECT_ROOT,
+      publicRoot: '/home/project',
       authority: owner.authority,
       appliedMutations: owner.appliedMutations,
       packageMutations: packages.mutations,
@@ -845,6 +847,7 @@ describe('owner-resident Playground session tools', () => {
     const vfsFailures: Error[] = [];
     const projectVfs = createWorkbenchProjectVfs({
       projectRoot: PROJECT_ROOT,
+      publicRoot: '/home/project',
       authority: owner.authority,
       appliedMutations: owner.appliedMutations,
       packageMutations: packages.mutations,
@@ -1012,6 +1015,7 @@ describe('owner-resident Playground session tools', () => {
     const vfsFailures: Error[] = [];
     const projectVfs = createWorkbenchProjectVfs({
       projectRoot: PROJECT_ROOT,
+      publicRoot: '/home/project',
       authority: owner.authority,
       appliedMutations: owner.appliedMutations,
       packageMutations: packages.mutations,
@@ -1142,6 +1146,7 @@ describe('owner-resident Playground session tools', () => {
     const fatalFailures: Error[] = [];
     const projectVfs = createWorkbenchProjectVfs({
       projectRoot: PROJECT_ROOT,
+      publicRoot: '/home/project',
       authority: owner.authority,
       appliedMutations: owner.appliedMutations,
       packageMutations: packages.mutations,

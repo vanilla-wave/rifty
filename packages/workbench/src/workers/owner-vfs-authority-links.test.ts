@@ -1,6 +1,8 @@
+import { NotImplementedError } from '@riftydev/io';
 import { VfsError } from '@riftydev/vfs';
 import { LinkResolvingFsSync, MemoryFsSync, linkView } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
+import type { HostCommitRequest } from '../glue/owner-vfs-protocol.ts';
 import { createGuestLayout } from './guest-layout.ts';
 import { ownerLinkRealm } from './owner-link-realm.ts';
 import { followingOwnerAuthority } from './owner-vfs-authority-view.ts';
@@ -160,5 +162,140 @@ describe('owner VFS authority links and modes (ADR-0596)', () => {
     // Without a layout (no active project) the store's own namespace answers.
     const none = new LinkResolvingFsSync(authority, { realm: ownerLinkRealm(() => null) });
     expect(dec.decode(none.readFileBytesSync('/c/tree/abs/pkg.js'))).toBe('MOUNT-WRONG');
+  });
+});
+
+/**
+ * A page commit is versioned by the path it names; one that a link would carry elsewhere (a link
+ * on the way, or a write onto a final link: write(2) follows it) is a named gap, never a version
+ * conflict or a raw `ELINK` (the page reads through links, so an editor can hold such a path).
+ */
+describe('page commits that a link would carry', () => {
+  const foo = `${root}/node_modules/foo`;
+  const real = `${root}/node_modules/.pnpm/foo@1.0.0/node_modules/foo`;
+  const bin = `${root}/node_modules/.bin/x`;
+  type Row = readonly [
+    string,
+    (version: (path: string) => string) => HostCommitRequest,
+    string | null,
+  ];
+  const ROWS: readonly Row[] = [
+    [
+      'save through a dir link',
+      (v) => ({
+        kind: 'write',
+        operationId: 'w1',
+        path: `${foo}/package.json`,
+        data: enc.encode('{"a":1}'),
+        expectedVersion: v(`${real}/package.json`),
+      }),
+      'workbench.files.write(through-link)',
+    ],
+    [
+      'create through a dir link',
+      () => ({
+        kind: 'write',
+        operationId: 'w2',
+        path: `${foo}/new.js`,
+        data: enc.encode('n'),
+        expectedVersion: null,
+      }),
+      'workbench.files.write(through-link)',
+    ],
+    [
+      'save onto a final link',
+      (v) => ({
+        kind: 'write',
+        operationId: 'w3',
+        path: bin,
+        data: enc.encode('w'),
+        expectedVersion: v(bin),
+      }),
+      'workbench.files.write(symlink)',
+    ],
+    [
+      'mkdir through a dir link',
+      () => ({ kind: 'mkdir', operationId: 'm1', path: `${foo}/dir`, expectedVersion: null }),
+      'workbench.files.mkdir(through-link)',
+    ],
+    [
+      'remove through a dir link',
+      (v) => ({
+        kind: 'remove',
+        operationId: 'r1',
+        path: `${foo}/package.json`,
+        expectedVersion: v(`${real}/package.json`),
+      }),
+      'workbench.files.remove(through-link)',
+    ],
+    [
+      'rename out through a dir link',
+      (v) => ({
+        kind: 'rename',
+        operationId: 'n1',
+        sourcePath: `${foo}/package.json`,
+        targetPath: `${root}/p.json`,
+        expectedSourceVersion: v(`${real}/package.json`),
+        expectedTargetVersion: null,
+      }),
+      'workbench.files.rename(through-link)',
+    ],
+    [
+      'rename in through a dir link',
+      (v) => ({
+        kind: 'rename',
+        operationId: 'n2',
+        sourcePath: `${root}/node_modules/x/cli.js`,
+        targetPath: `${foo}/cli.js`,
+        expectedSourceVersion: v(`${root}/node_modules/x/cli.js`),
+        expectedTargetVersion: null,
+      }),
+      'workbench.files.rename(through-link)',
+    ],
+    // The link itself, as rm(1) / rename(2) take it: no gap.
+    [
+      'remove a final link',
+      (v) => ({ kind: 'remove', operationId: 'r2', path: bin, expectedVersion: v(bin) }),
+      null,
+    ],
+    [
+      'rename a final link',
+      (v) => ({
+        kind: 'rename',
+        operationId: 'n3',
+        sourcePath: bin,
+        targetPath: `${root}/x-link`,
+        expectedSourceVersion: v(bin),
+        expectedTargetVersion: null,
+      }),
+      null,
+    ],
+  ];
+
+  it.each(ROWS)('%s', (_name, request, feature) => {
+    const authority = authorityOver(installed());
+    const commit = request((path) => {
+      const version = authority.versionOf(path);
+      if (version === null) throw new Error(`no version for ${path}`);
+      return version;
+    });
+    const before = authority.snapshot();
+    if (feature === null) {
+      authority.applyHostCommit(commit);
+      if (commit.kind === 'rename')
+        expect(authority.readlinkSync(commit.targetPath)).toBe('../x/cli.js');
+      expect(authority.existsSync(bin)).toBe(false);
+      expect(dec.decode(authority.readFileBytesSync(`${root}/node_modules/x/cli.js`))).toBe('cli');
+      return;
+    }
+    let caught: unknown = null;
+    try {
+      authority.applyHostCommit(commit);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(NotImplementedError);
+    expect((caught as NotImplementedError).feature).toBe(feature);
+    expect(authority.snapshot()).toEqual(before);
   });
 });

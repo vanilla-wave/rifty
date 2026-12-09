@@ -391,6 +391,7 @@ async function harness(
   let transport: ProjectContentTransport | null = null;
   const projectVfs = createWorkbenchProjectVfs({
     projectRoot: PROJECT_ROOT,
+    publicRoot: '/home/project',
     authority: owner.authority,
     appliedMutations: owner.appliedMutations,
     packageMutations: packageState.mutations,

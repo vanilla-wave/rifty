@@ -196,6 +196,7 @@ async function harness(
   const projectVfs = options.projectPublication
     ? createWorkbenchProjectVfs({
         projectRoot: ROOT,
+        publicRoot: '/home/project',
         authority: owner,
         appliedMutations,
         packageMutations: mutations,

@@ -12,8 +12,8 @@ code: [packages/agent/src/workbench-host.ts, packages/agent/src/sandbox-host.ts,
 
 - Workbench host `files.change(path)` on a link → `NotImplementedError(
   'agent.workbench.change-through-link', path)` (`workbench-host.ts`): ProjectFiles writes are
-  versioned per entry and a link's target has its own version. Reads/lists through a link hit
-  `workbench.files.*(symlink)` (`distribution/workbench-files-read-through-links`).
+  versioned per entry and a link's target has its own version. Reads/lists follow a link; a
+  write through one is `workbench.files.*(through-link)` (`distribution/workbench-files-read-through-links`).
 - Sandbox host `files.list`: `RuntimeFs` (`host-fs.ts`) has no `readlink`, so a link is listed
   as `link@` without its target (`sandbox-host.ts`; `tools.ts` prints `path -> target` only when
   the host reads it). Honest (`ls -F` shape), less than the Workbench host gives.

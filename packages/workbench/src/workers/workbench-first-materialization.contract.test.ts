@@ -1023,6 +1023,7 @@ function ownerHarness(options: OwnerHarnessOptions = {}): OwnerHarness {
       createVfs: () =>
         createWorkbenchProjectVfs({
           projectRoot: materialized.projectRoot,
+          publicRoot: '/home/project',
           authority,
           appliedMutations,
           packageMutations: packageState.mutations,

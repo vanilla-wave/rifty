@@ -483,6 +483,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
           createVfs: () =>
             createWorkbenchProjectVfs({
               projectRoot,
+              publicRoot,
               authority,
               appliedMutations,
               packageMutations: packageState.mutations,

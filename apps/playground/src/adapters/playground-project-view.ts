@@ -114,8 +114,11 @@ export async function readPlaygroundEditorRemoteFile(
   const entry = (await files.readdir(dirname(logical))).find(
     (candidate) => candidate.path === logical,
   );
-  if (entry?.kind !== 'file') throw new Error(`ENOENT: no such project file ${logical}`);
-  if (entry.size > NODE_MODULES_MAX_CONTENT_BYTES) {
+  if (entry?.kind !== 'file' && entry?.kind !== 'link') {
+    throw new Error(`ENOENT: no such project file ${logical}`);
+  }
+  // A link is read through (the owner follows it); its listed size is its own, not the target's.
+  if (entry.kind === 'file' && entry.size > NODE_MODULES_MAX_CONTENT_BYTES) {
     return Object.freeze({ size: entry.size, content: null });
   }
   const read = await files.readFile(logical);
@@ -123,7 +126,7 @@ export async function readPlaygroundEditorRemoteFile(
   if (size > NODE_MODULES_MAX_CONTENT_BYTES) {
     return Object.freeze({ size, content: null });
   }
-  if (read.version === entry.version && size !== entry.size) {
+  if (entry.kind === 'file' && read.version === entry.version && size !== entry.size) {
     throw new Error(`Project file ${logical} size changed without a version change`);
   }
   return Object.freeze({ size, content: read.bytes.slice() });

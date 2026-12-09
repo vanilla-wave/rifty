@@ -1,3 +1,4 @@
+import { NotImplementedError } from '@riftydev/io';
 import {
   type FlushOptions,
   type FsStat,
@@ -414,6 +415,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
       case 'remove': {
         const path = normalizeOwnerPath(request.path);
         this.assertPortablePaths([path]);
+        this.#assertUnlinked(request.kind, path, request.kind === 'write');
         this.#assertExpected(path, request.expectedVersion);
         break;
       }
@@ -421,6 +423,8 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
         const source = normalizeOwnerPath(request.sourcePath);
         const target = normalizeOwnerPath(request.targetPath);
         this.assertPortablePaths([source, target]);
+        this.#assertUnlinked('rename', source, false);
+        this.#assertUnlinked('rename', target, false);
         this.#assertExpected(source, request.expectedSourceVersion);
         this.#assertExpected(target, request.expectedTargetVersion);
         break;
@@ -731,6 +735,25 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
     const version = this.#entries.get(path)?.version;
     if (version === undefined) throw new Error(`owner VFS commit lost path ${path}`);
     return version;
+  }
+
+  /**
+   * A commit is versioned by the path it names: one a link would carry elsewhere (a link on the
+   * way; a write onto a final link, write(2) follows it) is a named gap (ADR-0596).
+   */
+  #assertUnlinked(kind: HostCommitRequest['kind'], path: string, followsFinal: boolean): void {
+    let stat: FsStat | null;
+    try {
+      stat = lstatOrNull(this.#fs, path);
+    } catch (error) {
+      if (!(error instanceof VfsError && error.code === 'ELINK')) throw error;
+      throw new NotImplementedError(
+        `workbench.files.${kind}(through-link)`,
+        `${error.path} on the way to ${path} is a link`,
+      );
+    }
+    if (followsFinal && stat?.isSymbolicLink === true)
+      throw new NotImplementedError(`workbench.files.${kind}(symlink)`, `${path} is a link`);
   }
 
   #assertExpected(path: string, expectedVersion: PathVersion | null): void {

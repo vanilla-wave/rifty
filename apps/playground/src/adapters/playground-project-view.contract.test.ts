@@ -243,6 +243,30 @@ describe('Playground logical project view', () => {
     expect(readFile).toHaveBeenCalledTimes(1);
   });
 
+  it('reads an excluded entry that is a link through it (the owner follows it, ADR-0596)', async () => {
+    const shim = encoder.encode('#!/usr/bin/env node\n');
+    const readFile = vi.fn(async (path: string): Promise<ProjectFileRead> => {
+      if (path !== '/node_modules/.bin/tsc') throw new Error(`unexpected read ${path}`);
+      return Object.freeze({ path, bytes: shim.slice(), version: 'target-v1' });
+    });
+    const readdir = vi.fn(async (path: string): Promise<readonly ProjectFileEntry[]> => {
+      if (path !== '/node_modules/.bin') throw new Error(`unexpected readdir ${path}`);
+      const link = {
+        path: '/node_modules/.bin/tsc',
+        kind: 'link' as const,
+        version: 'link-v1',
+        size: 21,
+      };
+      return Object.freeze([Object.freeze({ ...link, target: '../typescript/bin/tsc' })]);
+    });
+    const files = { readFile, readdir } satisfies Pick<ProjectFiles, 'readFile' | 'readdir'>;
+
+    await expect(readPlaygroundEditorRemoteFile(files, '/node_modules/.bin/tsc')).resolves.toEqual({
+      size: shim.byteLength,
+      content: shim,
+    });
+  });
+
   it('renders only logical / paths and admits editable bytes after an exact-version read', async () => {
     const h = filesHarness({
       entries: [entry('/src', 'dir', 'v1'), entry('/src/main.ts', 'file', 'v2', 18)],
