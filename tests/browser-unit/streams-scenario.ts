@@ -323,14 +323,14 @@ allowHalfOpen false: readable end ends writable => end,finish
     exitCode: 0,
     stdout: `promises.pipeline(Readable, async gen, Writable) => threw pipeline: argument must be a stream (index 1 received a non-
 promises.pipeline(async gen source, Writable) => threw pipeline: argument must be a stream (index 0 received a non-
-promises.pipeline(Readable, async fn sink) returns value => no settle in 3s
+promises.pipeline(Readable, async fn sink) returns value => threw pipeline: argument must be a stream (index 1 received a non-
 callback pipeline(Readable, async gen, Writable) => threw pipeline: argument must be a stream (index 1 received a non-
 async gen stage throws: error reaches callback => threw pipeline: argument must be a stream (index 1 received a non-
-pipeline(Readable, PassThrough, Writable) success cb args => w z,cb args=1 null
-finished(readable) success cb args => cb args=1
-finished on a Writable destroyed before any write => cb args=1 
-finished on a Readable destroyed before end => cb args=1 
-finished on a Transform destroyed after a write => cb args=1 
+pipeline(Readable, PassThrough, Writable) success cb args => w z,cb args=2 undef undef
+finished(readable) success cb args => cb args=0
+finished on a Writable destroyed before any write => cb args=0 
+finished on a Readable destroyed before end => cb args=0 
+finished on a Transform destroyed after a write => cb args=0 
 close(cb)-shape (finished + destroy) on a Transform that already errored => 
 `,
     stderr: '',
@@ -360,8 +360,8 @@ write(chunk, '', cb): empty encoding (zlib's flush() passes '') => threw ERR_UNK
   },
   'm9-abort-stop-propagation': {
     exitCode: 0,
-    stdout: `promises.pipeline(r, w, {signal}), abort after a stopping listener => threw TypeError
-finished(r, {signal}) after a stopping listener => pending
+    stdout: `promises.pipeline(r, w, {signal}), abort after a stopping listener => NotImplementedError,destroyed=false/false
+finished(r, {signal}) after a stopping listener => threw NotImplementedError
 addAbortSignal(signal, r) after a stopping listener => destroyed=false
 readable.map(fn, {signal}) after a stopping listener => pending
 readable.reduce(fn, init, {signal}) after a stopping listener => ABORT_ERR
@@ -370,12 +370,12 @@ readable.reduce(fn, init, {signal}) after a stopping listener => ABORT_ERR
     output: null,
   },
   'm10-abort-order-leak': {
-    exitCode: 1,
-    stdout: `a guest abort listener added after pipeline sees the source destroyed => threw TypeError
+    exitCode: 0,
+    stdout: `a guest abort listener added after pipeline sees the source destroyed => guest sees destroyed=false
 listeners left on the signal after 10000 completed reduce({signal}) => listeners=n/a
+listeners left on the signal after 40000 completed finished(r, {signal}) => threw NotImplementedError
 `,
-    stderr: `Uncaught TypeError: cb is not a function (<dev-server>/packages/io/src/streams/pipeline.ts:<line>)
-`,
+    stderr: '',
     output: null,
   },
   'w1-fs-windows': {

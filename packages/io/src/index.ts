@@ -59,6 +59,7 @@ export {
   PassThrough,
   Stream,
   pipeline,
+  pipelinePromise,
   finished,
   compose,
   addAbortSignal,
@@ -90,6 +91,7 @@ export {
 export {
   registerBuiltin,
   isBuiltinSpecifier,
+  isNodeBuiltinSpecifier,
   loadBuiltin,
   listBuiltins,
   type BuiltinFactory,

@@ -7,9 +7,10 @@ import { invalidArgTypeMessage } from '../internal/node-received.ts';
 import { withCode } from '../internal/primordial-error.ts';
 import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
 import { type InspectOptions, inspect as inspectImpl } from '../repl/inspect.ts';
-import { deepStrictEqual } from './assert.ts';
+import { isDeepStrictEqual as nodeIsDeepStrictEqual } from './deep-equal/bindings.ts';
 import { runNodeCallback } from './process-lifecycle-events.ts';
 import { NodeProcess, riftyProcess } from './process.ts';
+import { aborted } from './util-aborted.ts';
 import { types as utilTypes } from './util-types.ts';
 
 export const inspect = inspectImpl;
@@ -504,13 +505,9 @@ export function parseEnv(input: unknown): Record<string, string> {
   return result;
 }
 
-export function isDeepStrictEqual(val1: unknown, val2: unknown): boolean {
-  try {
-    deepStrictEqual(val1, val2);
-    return true;
-  } catch {
-    return false;
-  }
+/** Node v24.16.0's: `skipPrototype` compares no prototypes; a throwing getter propagates. */
+export function isDeepStrictEqual(val1: unknown, val2: unknown, skipPrototype?: unknown): boolean {
+  return nodeIsDeepStrictEqual(val1, val2, skipPrototype);
 }
 
 /**
@@ -689,6 +686,7 @@ export function inherits(ctor: unknown, superCtor: unknown): void {
 // Full predicate set lives in its own module (also registered as the standalone
 // `node:util/types` builtin). Re-exported here as `util.types`, matching Node.
 export { types } from './util-types.ts';
+export { aborted };
 
 // Not named like the classes: a bundle symbol `TextDecoder` makes esbuild rename the isolate guest's
 // own class (`Class constructor TextDecoder2 …`, ADR-0577).
@@ -697,6 +695,7 @@ const utilTextDecoder = globalThis.TextDecoder;
 export { utilTextEncoder as TextEncoder, utilTextDecoder as TextDecoder };
 
 const util = {
+  aborted,
   inspect,
   format,
   formatWithOptions,

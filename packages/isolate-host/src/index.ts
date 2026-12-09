@@ -1,3 +1,4 @@
+export type { HostFunction } from './host-calls.ts';
 export { poolReruns } from './pool.ts';
 export { runCode } from './run-code.ts';
 export type { RunCodeOptions, RunCodeResult, RunCodeTermination } from './run-code.ts';
