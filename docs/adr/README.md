@@ -270,7 +270,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0427 | Lazy chat over the public Pi agent session |
 | 0430 | Refresh clean editor captures from public owner writes |
 | 0432 | Report excluded storage layouts through existing health and startup diagnostics |
-| 0592 | Vite 8 default moves to 8.4.1; saved Vite 8 projects need Reset |
+| 0592 | Vite 8 default moves to 8.4.1; saved playground projects stay on 8.0.16, durable embedder projects mismatch |
 
 ### toolchain-build
 

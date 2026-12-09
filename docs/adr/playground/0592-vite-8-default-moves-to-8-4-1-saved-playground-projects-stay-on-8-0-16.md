@@ -1,4 +1,4 @@
-# ADR 0592: Vite 8 default moves to 8.4.1; saved Vite 8 projects need Reset
+# ADR 0592: Vite 8 default moves to 8.4.1; saved playground projects stay on 8.0.16, durable embedder projects mismatch
 
 Status: Accepted
 Date: 2026-12

@@ -294,7 +294,7 @@ test.describe('Project activation/open compensation', () => {
     // workbench-snapshot-saved-state.contract); it reaches a scratch's Save and an embedder's open.
     await expect(mismatch).toContainText('than the one it was saved with');
     await expect(mismatch).toContainText(
-      'resetting it to the new definition, or deleting it, discards them',
+      'deleting the project, or resetting it to the new definition where the host offers Reset',
     );
 
     expect(await firstMismatchToastState(page)).toEqual({

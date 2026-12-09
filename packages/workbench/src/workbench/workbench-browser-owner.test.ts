@@ -2376,7 +2376,7 @@ describe('browser Workbench owner transport', () => {
       error: {
         name: 'ProjectDefinitionMismatchError',
         message:
-          'ProjectDefinitionMismatchError: project "project-a" has a different definition than the one it was saved with (its starter files or dependencies changed, e.g. a new default Vite version). Its saved files are kept; resetting it to the new definition, or deleting it, discards them.',
+          'ProjectDefinitionMismatchError: project "project-a" has a different definition than the one it was saved with (its starter files or dependencies changed, e.g. a new default Vite version). Its saved files are kept; deleting the project, or resetting it to the new definition where the host offers Reset (the playground does), discards them.',
       },
     });
 
