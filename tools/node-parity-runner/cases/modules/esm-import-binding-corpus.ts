@@ -48,6 +48,11 @@ const ACCESS: Readonly<Record<string, string>> = {
   'for-of-target': `rec('ID', (() => { for (x of ['W']); return x; })());`,
   'for-in-target': `rec('ID', (() => { for (x in { W: 1 }); return x; })());`,
   'rhs-order': `rec('ID', (x = (rec('ID.rhs', 'ran'), 'W'), x));`,
+  // An anonymous class written to `x` is named `x` (NamedEvaluation) before the write throws.
+  'assign-class': `rec('ID', (x = class { static { rec('ID.name', this.name); } }, x));`,
+  'logical-and-class': `rec('ID', (x &&= class { static { rec('ID.name', this.name); } }, x));`,
+  'array-default-class': `rec('ID', ([x = class { static { rec('ID.name', this.name); } }] = [], x));`,
+  'shorthand-default-class': `rec('ID', ({ x = class { static { rec('ID.name', this.name); } } } = {}, x));`,
 };
 const SCOPE_ACCESS = ['read', 'assign', 'shorthand-target', 'update-postfix'] as const;
 
@@ -441,6 +446,8 @@ const SEED: Readonly<Record<string, string>> = {
   'for (… of) target': `out('r', () => { for (x of [5]); return 'no throw'; }); out('import', () => x);`,
   'for (… in) target': `out('r', () => { for (x in { k: 1 }); return 'no throw'; }); out('import', () => x);`,
   'write inside a nested function': `function f() { x = 5; } out('r', () => { f(); return 'no throw'; }); out('import', () => x);`,
+  // A local spelled with escapes is the name it decodes to: it must not capture a generated one.
+  'escaped locals spelling generated names, then a write': String.raw`function f() { let __rifty\u004fbject, \u005f_slots, __import\u{53}tatic; x = 5; return 'no throw'; } out('r', f); out('import', () => x);`,
 };
 
 // Context: the reference inside an expression (no local `x`). `E` is the access expression;
