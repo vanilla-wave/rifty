@@ -9,7 +9,9 @@ Date: 2026-12
 
 Goal `epics/isolate-host-guest-calls-host-functions` (tier robust; Outcome, scenario, I1–I9 are the
 user's: `goal.md`, deleted at closure — this ADR's commit holds it). The user's answers В1–В5
-(2026-11-29): functions are given to a run as an option; a run that called is not rerun when its
+(2026-11-29): functions are given to a run as an option (В1's caveat, verbatim: «Как будто мы идем к тому, что хост может и
+оркестратором стать, вот тогда понадобится давать разным "образам" разные возможности, но пока как будто
+до этого далеко»: one set per run today, none per image); a run that called is not rerun when its
 worker is lost; robust; the guest reaches outside only by an explicit call (`fetch`, `https.get`
 stay loud); a run is a short request → result task (no host → guest events, no streams). Direct
 guest network is declined for good (`docs/adr/README.md` §Declined concepts).
@@ -21,7 +23,7 @@ path in `stack` and leaves the host promise unhandled; `Pool.rerun` reruns a los
 first line, unsaid. The guest and the function live in two processes (ADR-0557 §6, ADR-0563):
 every call is a frame worker → consumer and a request back.
 
-Every decision below is the agent's (the goal leaves them to «agent»: `map.md` §Open questions),
+Every decision below is the agent's (the goal leaves them to «agent»: its `map.md` §Open questions, deleted with `goal.md`),
 none is the user's words.
 
 ## Decision
