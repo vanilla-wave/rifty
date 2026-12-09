@@ -105,7 +105,8 @@ describe('ES module files in the isolate guest as node <entry>', () => {
   for (const row of ESM_ROWS) {
     const title = row.pin === undefined ? row.name : `${row.name} — pinned: ${row.pin.owner}`;
     it(title, { timeout: 120_000 }, async () => {
-      const node = project(row, nodeRun(row));
+      const ran = nodeRun(row);
+      const node = project(row, { ...ran, stdout: row.nodeDeclared?.(ran.stdout) ?? ran.stdout });
       const guest = project(row, await guestRun(row));
       if (row.pin === undefined) {
         expect(guest).toEqual(node);

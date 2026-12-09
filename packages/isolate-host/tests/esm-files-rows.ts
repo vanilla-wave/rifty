@@ -5,6 +5,8 @@
  * 2026-12-09).
  */
 
+import { corpusFiles } from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-corpus-files.ts';
+import { CORPUS } from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-corpus.ts';
 import {
   MODULE_REGISTER_FILES,
   URL_INSTANCE_FILES,
@@ -42,6 +44,8 @@ export interface EsmRow {
   readonly out?: true;
   /** Guest `exec` deadline; rows that never end in the guest only. */
   readonly timeoutMs?: number;
+  /** A declared divergence, its owner in the function's module: Node's stdout as the guest's must be. */
+  readonly nodeDeclared?: (nodeStdout: string) => string;
   /**
    * A declared divergence: its owner (backlog item and compat row), Node's projection as live
    * Node gives it, and the guest's. A fix turns the row red until the pin goes.
@@ -52,6 +56,32 @@ export interface EsmRow {
     /** The guest's projection; several when the guest's own timing decides (owner says so). */
     readonly guest: Projection | readonly Projection[];
   };
+}
+
+// What an imported name means (scope, ASI, receiver): the whole generated corpus, both forms, in
+// slices within a sandbox's defaults (all at once: 29 MB of modules, `termination: 'memory'` at
+// 256 MiB) and printing under 1 MiB (`maxOutputBytes`, and spawnSync's buffer on Node's side).
+const CORPUS_SLICES = 24;
+const corpusRows: EsmRow[] = [];
+for (let k = 0; k < CORPUS_SLICES; k++) {
+  const per = Math.ceil(CORPUS.length / CORPUS_SLICES);
+  const slice = corpusFiles(CORPUS.slice(k * per, (k + 1) * per));
+  corpusRows.push(
+    {
+      name: `imported names: generated corpus ${k + 1}/${CORPUS_SLICES} from a .mjs entry and its import()s`,
+      files: { ...slice.files, 'main.mjs': slice.mjsEntry },
+      entry: 'main.mjs',
+      compare: 'all',
+      nodeDeclared: slice.nodeAsMain,
+    },
+    {
+      name: `imported names: generated corpus ${k + 1}/${CORPUS_SLICES} by require(esm)`,
+      files: { ...slice.files, 'main.cjs': slice.cjsEntry },
+      entry: 'main.cjs',
+      compare: 'all',
+      nodeDeclared: slice.nodeAsMain,
+    },
+  );
 }
 
 const BEFORE_EXIT_OWNER =
@@ -434,6 +464,26 @@ console.log(a, box.n)
     },
     entry: 'main.mjs',
     compare: 'all',
+  },
+  ...corpusRows,
+  {
+    name: 'a write to an import at the top level: Node ends the run with TypeError',
+    files: {
+      'main.mjs': `import { x } from './x.mjs';\nconsole.log('before');\nx = 5;\nconsole.log('after', x);\n`,
+      'x.mjs': 'export const x = 1;',
+    },
+    entry: 'main.mjs',
+    compare: 'fatal',
+    pin: {
+      owner:
+        'backlog runtime-js/esm-import-binding-write-no-throw; compat modules.md "ESM import binding writes"',
+      node: {
+        stdout: 'before\n',
+        exitCode: 1,
+        errorLine: 'TypeError: Assignment to constant variable.',
+      },
+      guest: { stdout: 'before\nafter 1\n', exitCode: 0, errorLine: null },
+    },
   },
   {
     name: 'missing module at link: ERR_MODULE_NOT_FOUND ends the run',

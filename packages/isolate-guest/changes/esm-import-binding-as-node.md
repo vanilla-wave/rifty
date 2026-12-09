@@ -1,0 +1,1 @@
+- ES modules: a local binding shadows an import by ECMA-262's scopes; a call through an import passes no receiver.
