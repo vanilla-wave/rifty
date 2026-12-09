@@ -43,19 +43,13 @@
       "files": [
         {
           "file": "probe-thumb.jpg",
-          "bytes": [
-            3145,
-            3145
-          ],
+          "bytes": [3145, 3145],
           "ok": true,
           "equal": true
         },
         {
           "file": "probe.png",
-          "bytes": [
-            35824,
-            35824
-          ],
+          "bytes": [35824, 35824],
           "ok": true,
           "equal": true
         }
@@ -76,9 +70,7 @@
         "selfDiffers": [],
         "trace": {
           "modules": {
-            "fs": [
-              "(generator)"
-            ],
+            "fs": ["(generator)"],
             "buffer": [
               "@jimp/utils/dist/commonjs/index.js:29:18",
               "@jimp/js-bmp/dist/commonjs/index.js:41:17",
@@ -148,9 +140,7 @@
               "@jimp/core/dist/commonjs/index.js:176:23",
               "@jimp/core/dist/commonjs/index.js:469:28"
             ],
-            "fs (import())": [
-              "@jimp/plugin-print/dist/commonjs/load-font.js:45:46"
-            ]
+            "fs (import())": ["@jimp/plugin-print/dist/commonjs/load-font.js:45:46"]
           },
           "globals": {
             "setImmediate": [
@@ -197,14 +187,9 @@
               "@jimp/plugin-contain/dist/commonjs/index.js:4:16",
               "jimp/dist/commonjs/index.js:55:30"
             ],
-            "window (absent in Node too)": [
-              "@jimp/plugin-print/dist/commonjs/load-font.js:44:5"
-            ]
+            "window (absent in Node too)": ["@jimp/plugin-print/dist/commonjs/load-font.js:44:5"]
           },
-          "textDecoderLabels": [
-            "undefined",
-            "utf8"
-          ]
+          "textDecoderLabels": ["undefined", "utf8"]
         }
       },
       "guest": {
@@ -240,10 +225,7 @@
       "files": [
         {
           "file": "probe.png",
-          "bytes": [
-            21702,
-            21702
-          ],
+          "bytes": [21702, 21702],
           "ok": true,
           "equal": true
         }
@@ -264,27 +246,13 @@
         "selfDiffers": [],
         "trace": {
           "modules": {
-            "buffer (import())": [
-              "(generator)"
-            ],
-            "zlib (import())": [
-              "(generator)"
-            ],
-            "stream (import())": [
-              "(generator)"
-            ],
-            "fs (import())": [
-              "(generator)"
-            ],
-            "module (import())": [
-              "(generator)"
-            ],
-            "path (import())": [
-              "(generator)"
-            ],
-            "worker_threads": [
-              "fflate/esm/index.mjs:18:11"
-            ],
+            "buffer (import())": ["(generator)"],
+            "zlib (import())": ["(generator)"],
+            "stream (import())": ["(generator)"],
+            "fs (import())": ["(generator)"],
+            "module (import())": ["(generator)"],
+            "path (import())": ["(generator)"],
+            "worker_threads": ["fflate/esm/index.mjs:18:11"],
             "stream": [
               "sax/lib/sax.js:197:14",
               "sax/lib/sax.js:1866:3",
@@ -324,9 +292,7 @@
             ]
           },
           "globals": {
-            "setImmediate": [
-              "image-q/dist/esm/image-q.mjs:2504:24"
-            ],
+            "setImmediate": ["image-q/dist/esm/image-q.mjs:2504:24"],
             "navigator": [
               "zod/v4/core/util.js:224:5",
               "zod/v4/core/util.js:41:27",
@@ -338,20 +304,11 @@
               "zod/v4/classic/schemas.js:906:12",
               "@jimp/utils/dist/esm/gradient.js:6:7"
             ],
-            "TextDecoder": [
-              "@jimp/pngjs/dist/esm/text.js:24:21"
-            ],
-            "TextEncoder": [
-              "@jimp/pngjs/dist/esm/text.js:25:21"
-            ],
-            "queueMicrotask": [
-              "fflate/esm/index.mjs:2642:10"
-            ]
+            "TextDecoder": ["@jimp/pngjs/dist/esm/text.js:24:21"],
+            "TextEncoder": ["@jimp/pngjs/dist/esm/text.js:25:21"],
+            "queueMicrotask": ["fflate/esm/index.mjs:2642:10"]
           },
-          "textDecoderLabels": [
-            "undefined",
-            "utf8"
-          ]
+          "textDecoderLabels": ["undefined", "utf8"]
         }
       },
       "guest": {

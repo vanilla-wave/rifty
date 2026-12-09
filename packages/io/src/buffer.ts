@@ -200,7 +200,7 @@ function allocate(size: number): Buffer {
   return ownStore(size, memoryAllocationFailed);
 }
 
-/** A store of `size` (within `kMaxLength`); a host refusing it answers `refusal()`, as Node (buffer-limits.ts). */
+/** A store of `size` (within `kMaxLength`); a host refusing it answers `refusal()`, as Node (a filled `alloc` too: Node's `createUnsafeBuffer`). */
 function ownStore(size: number, refusal: () => RangeError): FastBuffer {
   try {
     return new FastBuffer(size);
@@ -246,7 +246,6 @@ function validateSize(size: unknown): asserts size is number {
 
 function alloc(size: number, fill?: number | string | Uint8Array, encoding?: Encoding): Buffer {
   validateSize(size);
-  // Node: a fill (not `undefined`/`0`, size > 0) is `_fill(createUnsafeBuffer(size), …)` over the truncated size.
   if (fill === undefined || fill === 0 || !(size > 0)) return ownStore(size, allocationFailed);
   const buf = ownStore(size, memoryAllocationFailed);
   buf.fill(fill, 0, buf.length, encoding);
