@@ -1,27 +1,53 @@
 /**
- * A trailing `/` or final `.` on a reader's operand asks for a directory there, the final link
- * followed (path_resolution(7)), generated: link kinds × shapes × every shell reader of a file.
- * Probed on WSL Linux 2026-12-09 (bash 5.2, GNU coreutils 9.4, findutils 4.9) over the same tree:
- * `cat dir/` "Is a directory", `cat f/` / `cat tofile/.` "Not a directory", `cat dangling/`
- * ENOENT, `cat loop/` ELOOP, `find dir/ -name s` prints `dir/s`. The expected errno is the link
- * view's own for `<path>/.` (its final `/.` states that walk).
+ * A trailing `/` or final `.` asks for a directory there, the final link followed
+ * (path_resolution(7)), generated: every shell reader, walker, writer, remover and mover × link kind
+ * × shape, each cell on a fresh tree, against GNU bash/coreutils as recorded
+ * (`fixtures/links-trailing-slash/linux.json`, `capture.mjs`): exit status ok or not, stdout, the
+ * strerror text in stderr, the tree after. Cells rifty answers otherwise are declared with
+ * rifty's row (`rifty-declared.json`; backlog vfs/one-path-walk-for-consumers): pinned both ways,
+ * a fix reds its row.
  *
  *   /t/f "top"  /t/deep/sub/s "s"  dir -> deep/sub  chain -> dir  abs -> /t/deep/sub
  *   dangling -> nope  loop -> loop  tofile -> f
  */
 
-import { VfsError } from '@riftydev/vfs';
-import { type LinkResolvingFsSync, MemoryFsSync, linkView } from '@riftydev/vfs/internal';
+import { readFileSync } from 'node:fs';
+import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
-import { strerror } from '../src/commands/_shared.ts';
 import { Shell } from '../src/index.ts';
 
+interface Row {
+  readonly ok: boolean;
+  readonly stdout: string;
+  readonly errno: string;
+  readonly tree: string;
+}
+interface Cell extends Row {
+  readonly cmd: string;
+  readonly command: string;
+}
+
+const fixture = (name: string): unknown =>
+  JSON.parse(
+    readFileSync(new URL(`../fixtures/links-trailing-slash/${name}`, import.meta.url), 'utf8'),
+  );
+const linux = (fixture('linux.json') as { cells: readonly Cell[] }).cells;
+const declared = (fixture('rifty-declared.json') as { cells: Record<string, Row> }).cells;
+
+const ERRNO = [
+  'Is a directory',
+  'Not a directory',
+  'No such file or directory',
+  'Too many levels of symbolic links',
+  'File exists',
+  'Directory not empty',
+  'Device or resource busy',
+  'Invalid argument',
+];
 const enc = new TextEncoder();
+const dec = new TextDecoder();
 
-const NAMES = ['dir', 'chain', 'abs', 'dangling', 'loop', 'tofile', 'f', 'nothere'] as const;
-const SHAPES = ['L/', 'L/.', '/t/L/./'] as const;
-
-function tree(): { view: LinkResolvingFsSync; sh: Shell } {
+function tree(): MemoryFsSync {
   const fs = new MemoryFsSync();
   fs.mkdirSync('/t/deep/sub', { recursive: true });
   fs.writeFileSync('/t/f', enc.encode('top\n'));
@@ -32,67 +58,62 @@ function tree(): { view: LinkResolvingFsSync; sh: Shell } {
   fs.symlinkSync('nope', '/t/dangling');
   fs.symlinkSync('loop', '/t/loop');
   fs.symlinkSync('f', '/t/tofile');
-  return { view: linkView(fs), sh: new Shell({ cwd: '/t', fileSystem: fs }) };
+  return fs;
 }
 
-/** The view's errno for a directory asked for at `/t/<name>`, or null: one is there. */
-function demand(view: LinkResolvingFsSync, name: string): string | null {
-  try {
-    view.statSync(`/t/${name}/.`);
-    return null;
-  } catch (error) {
-    if (error instanceof VfsError) return error.code;
-    throw error;
+/** `capture.mjs`'s dump: kinds, link targets, contents, sorted. */
+function dump(fs: MemoryFsSync): string {
+  const out: string[] = [];
+  const walk = (p: string, n: string): void => {
+    const s = fs.lstatSync(p);
+    if (s.isSymbolicLink === true) out.push(`${n}@${fs.readlinkSync(p)}`);
+    else if (s.isDirectory) {
+      out.push(`${n}/`);
+      for (const c of fs
+        .readdirSync(p)
+        .map((e) => e.name)
+        .sort())
+        walk(`${p}/${c}`, `${n}/${c}`);
+    } else out.push(`${n}=${JSON.stringify(dec.decode(fs.readFileBytesSync(p)))}`);
+  };
+  for (const c of fs
+    .readdirSync('/t')
+    .map((e) => e.name)
+    .sort())
+    walk(`/t/${c}`, c);
+  return out.join(' ');
+}
+
+describe('`name/` and `name/.` operands: rifty as GNU bash/coreutils, or declared', () => {
+  for (const cell of linux) {
+    const id = `${cell.cmd} | ${cell.command}`;
+    it(id, async () => {
+      const fs = tree();
+      const got = await new Shell({ cwd: '/t', fileSystem: fs }).run(cell.command);
+      const errno = ERRNO.find((e) => got.stderr.includes(e)) ?? (got.stderr === '' ? '' : 'other');
+      const row: Row = { ok: got.exitCode === 0, stdout: got.stdout, errno, tree: dump(fs) };
+      const pin = declared[id];
+      if (pin !== undefined) {
+        expect(row).toEqual(pin);
+        // Still not Linux's answer: else the declaration is stale.
+        expect(sameAsLinux(pin, cell)).toBe(false);
+      } else
+        expect(row).toEqual({
+          ok: cell.ok,
+          stdout: cell.stdout,
+          // A message with no strerror text (`cp: -r not specified`): its wording is not compared.
+          errno: cell.errno === 'other' ? errno : cell.errno,
+          tree: cell.tree,
+        });
+    });
   }
+});
+
+function sameAsLinux(row: Row, cell: Cell): boolean {
+  return (
+    row.ok === cell.ok &&
+    row.stdout === cell.stdout &&
+    row.tree === cell.tree &&
+    (cell.errno === 'other' || row.errno === cell.errno)
+  );
 }
-
-const readers: ReadonlyArray<[string, (p: string) => string]> = [
-  ['cat', (p) => `cat ${p}`],
-  ['head', (p) => `head -n 1 ${p}`],
-  ['tail', (p) => `tail -n 1 ${p}`],
-  ['wc', (p) => `wc -c ${p}`],
-  ['grep', (p) => `grep . ${p}`],
-  ['< redirect', (p) => `cat < ${p}`],
-];
-
-describe('a reader of `name/` wants a directory there, the link followed', () => {
-  for (const name of NAMES)
-    for (const shape of SHAPES)
-      for (const [reader, line] of readers) {
-        const p = shape.replace('L', name);
-        it(`${reader} ${p}`, async () => {
-          const { view, sh } = tree();
-          const code = demand(view, name) ?? 'EISDIR';
-          const got = await sh.run(line(p));
-          expect(got.exitCode).not.toBe(0);
-          // GNU wc prints the count it got (0) after a read error.
-          expect(got.stdout).toBe(reader === 'wc' && code === 'EISDIR' ? `0 ${p}\n` : '');
-          expect(got.stderr).toContain(strerror(new VfsError(code as never, '')));
-        });
-      }
-});
-
-/** A walker's start `p` and the line it prints for `s` in it (GNU: the start as given, joined). */
-const walkers: ReadonlyArray<[string, (p: string) => string, (p: string) => string]> = [
-  ['find', (p) => `find ${p} -name s`, (p) => `${p.endsWith('/') ? p : `${p}/`}s\n`],
-  ['grep -r', (p) => `grep -r . ${p}`, (p) => `${p.endsWith('/') ? p : `${p}/`}s:s\n`],
-];
-
-describe('a walker started at `name/` starts at the directory the link names', () => {
-  for (const name of NAMES)
-    for (const shape of SHAPES)
-      for (const [walker, line, printed] of walkers) {
-        const p = shape.replace('L', name);
-        it(`${walker} ${p}`, async () => {
-          const { view, sh } = tree();
-          const code = demand(view, name);
-          const got = await sh.run(line(p));
-          if (code === null)
-            expect([got.exitCode, got.stdout, got.stderr]).toEqual([0, printed(p), '']);
-          else {
-            expect(got.stdout).toBe('');
-            expect(got.stderr).toContain(strerror(new VfsError(code as never, '')));
-          }
-        });
-      }
-});
