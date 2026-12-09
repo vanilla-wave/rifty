@@ -1,3 +1,7 @@
+import finishedWebStream from '../../../tools/node-parity-runner/cases/stream/finished-web-stream.ts';
+import utilAborted from '../../../tools/node-parity-runner/cases/util/aborted.case.ts';
+import isNativeError from '../../../tools/node-parity-runner/cases/util/types-is-native-error.case.ts';
+import isProxy from '../../../tools/node-parity-runner/cases/util/types-is-proxy.case.ts';
 /**
  * The model-style `node -e` corpus (ADR-0557 §1), shared by
  * `runCode` parity and the custom-embedder parity of `@riftydev/isolate-guest`
@@ -695,6 +699,19 @@ console.log(JSON.stringify(errnos));`,
     label: 'deep-equal-internal-state',
     code: "const u = require('util'); let threw = false; try { require('assert').deepStrictEqual(new URL('http://x/a'), new URL('http://x/b')) } catch { threw = true } console.log(u.isDeepStrictEqual(new URL('http://a/'), new URL('http://b/')), u.isDeepStrictEqual(new Error('a'), new Error('b')), u.isDeepStrictEqual(new Number(1), new Number(2)), threw)",
     ceiling: 'deep equality compares own keys only (runtime-js/deep-equal-internal-state)',
+  },
+  // The parity programs of the pnpm walls W1, W7, W11, W12 (W10's case runs in stream-core.test.ts).
+  { label: 'util-aborted', code: utilAborted.code },
+  {
+    label: 'util-aborted-resists-stop-propagation',
+    code: "const ac = new AbortController(); ac.signal.addEventListener('abort', (e) => e.stopImmediatePropagation()); require('node:util').aborted(ac.signal, {}).then((e) => console.log('resolved', e.type)); ac.abort()",
+  },
+  { label: 'util-types-is-proxy', code: isProxy.code },
+  { label: 'util-types-is-native-error', code: isNativeError.code },
+  {
+    label: 'stream-finished-web-stream',
+    code: finishedWebStream.code,
+    ceiling: 'web streams (ADR-0557; compat isolate-host.md)',
   },
   {
     label: 'uncaught-handler',

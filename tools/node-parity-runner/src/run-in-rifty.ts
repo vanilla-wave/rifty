@@ -43,6 +43,7 @@ import {
   awaitDrain,
   resetKeepalive,
 } from '../../../packages/runtime-js/src/internal/event-loop-keepalive.ts';
+import { proxyIdentity } from '../../../packages/runtime-js/src/internal/proxy-identity.ts';
 import { formatArgs } from '../../../packages/runtime-js/src/repl/inspect.ts';
 import {
   CaseDeadline,
@@ -1547,6 +1548,8 @@ export async function runInRiftyInCurrentRealm(
   onPhysicalWorkerProgress: (progress: PhysicalWorkerProgress) => void = () => {},
   kernelWorkerUrl?: string,
 ): Promise<string> {
+  // As every product realm before guest code (`installWebGlobals`, isolate `setUp`): `util.types.isProxy`.
+  proxyIdentity();
   if (options.nodeCliEvalVfsProbe !== undefined && testCase.kind !== 'node-cli-eval') {
     throw new TypeError('RunInRiftyOptions.nodeCliEvalVfsProbe requires kind node-cli-eval');
   }

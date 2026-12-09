@@ -1,0 +1,1 @@
+- `util.aborted` is Node's own; `util.types.isProxy` answers (the realm's `Proxy` is wrapped before guest code); `util.types.isNativeError` reads the error slot.

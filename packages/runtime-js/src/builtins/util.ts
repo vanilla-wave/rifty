@@ -9,6 +9,7 @@ import { type InspectOptions, inspect as inspectImpl } from '../repl/inspect.ts'
 import { deepStrictEqual } from './assert.ts';
 import { runNodeCallback } from './process-lifecycle-events.ts';
 import { NodeProcess, riftyProcess } from './process.ts';
+import { aborted } from './util-aborted.ts';
 import { types as utilTypes } from './util-types.ts';
 
 export const inspect = inspectImpl;
@@ -681,6 +682,7 @@ export function inherits(ctor: unknown, superCtor: unknown): void {
 // Full predicate set lives in its own module (also registered as the standalone
 // `node:util/types` builtin). Re-exported here as `util.types`, matching Node.
 export { types } from './util-types.ts';
+export { aborted };
 
 // Not named like the classes: a bundle symbol `TextDecoder` makes esbuild rename the isolate guest's
 // own class (`Class constructor TextDecoder2 …`, ADR-0577).
@@ -689,6 +691,7 @@ const utilTextDecoder = globalThis.TextDecoder;
 export { utilTextEncoder as TextEncoder, utilTextDecoder as TextDecoder };
 
 const util = {
+  aborted,
   inspect,
   format,
   formatWithOptions,

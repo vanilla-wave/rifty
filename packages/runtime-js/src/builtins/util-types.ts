@@ -10,6 +10,8 @@
  * which no real value carries. Parity case: `cases/util/types.case.ts` (Node v24).
  */
 
+import { installedProxyIdentity } from '../internal/proxy-identity.ts';
+
 const objToString = Object.prototype.toString;
 /** V8 `[[Class]]` brand, e.g. `"Map Iterator"`, `"Arguments"`, `"Number"`. */
 function brand(value: unknown): string {
@@ -85,11 +87,15 @@ export const isDate = isBrand<Date>('Date');
 export const isRegExp = isBrand<RegExp>('RegExp');
 export const isPromise = isBrand<Promise<unknown>>('Promise');
 
+const isErrorPrimordial = (Error as { isError?: (value: unknown) => boolean }).isError;
+
+/**
+ * Node reads the `[[ErrorData]]` slot: `Error.isError` where the engine has it (Node 24's V8, so
+ * the isolate); else the brand, which reads the same slot unless `Symbol.toStringTag` is set
+ * (the header's one divergence).
+ */
 export function isNativeError(value: unknown): value is Error {
-  // True for any V8 native error constructor (Error, TypeError, …), false for
-  // error-ish plain objects. `instanceof Error` is the spoof-resistant check;
-  // a forged `[object Error]` tag would not be a real error.
-  return value instanceof Error;
+  return isErrorPrimordial === undefined ? brand(value) === 'Error' : isErrorPrimordial(value);
 }
 
 export function isArgumentsObject(value: unknown): boolean {
@@ -132,13 +138,15 @@ export function isBoxedPrimitive(value: unknown): boolean {
 
 export const isWeakRef = isBrand<WeakRef<object>>('WeakRef');
 
-export function isProxy(_value: unknown): boolean {
-  // A Proxy is transparent to user-level reflection; Node relies on a V8
-  // internal with no JS surface, so it is undetectable in-realm. Returning
-  // false would be a silent wrong answer, so we throw rather than lie.
-  throw new Error(
-    'util.types.isProxy is not detectable in a pure-JS realm (no V8 internal); see compat-matrix',
-  );
+/**
+ * Node reads V8's internal tag; a realm has none, so the runtime wraps the realm's `Proxy` before
+ * guest code (`internal/proxy-identity.ts`) and answers from what it recorded: every Proxy the
+ * program makes (`new Proxy`, `Reflect.construct`, `Proxy.revocable`, a vm context's). Never a
+ * trap. A Proxy made before the wrap, or in a realm the runtime did not wrap, reads `false`
+ * (compat process.md `util.types.isProxy`).
+ */
+export function isProxy(value: unknown): boolean {
+  return installedProxyIdentity()?.isProxy(value) === true;
 }
 
 /**

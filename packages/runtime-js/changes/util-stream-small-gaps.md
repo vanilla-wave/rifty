@@ -1,0 +1,2 @@
+- `util.aborted(signal, resource)`: Node's (CJS and the ESM named import); parity `util/aborted`.
+- `util.types.isProxy` answers from the realm's recorded Proxies instead of throwing; `util.types.isNativeError` reads the error slot (`Object.create(Error.prototype)` is `false`, as Node).

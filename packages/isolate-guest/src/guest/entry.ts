@@ -31,6 +31,7 @@ import {
 } from '@riftydev/runtime-js/builtins/timers';
 import {
   beginNodeProcessNaturalExit,
+  bindNodeAborted,
   describeReceived,
   fatalReportText,
   fatalStatusAfterReport,
@@ -42,6 +43,7 @@ import {
   installWebAssemblyHold,
   invalidArgTypeMessage,
   isNodeProcessExiting,
+  proxyIdentity,
   readNodeProcessTerminal,
   setDefaultProcessOutputSink,
   setFileBackedBlobScope,
@@ -473,6 +475,8 @@ function setUp(): void {
   // The isolate host prints Node's fatal report (ADR-0571).
   installNodeFatalReport();
   installRealmStackHook();
+  // Before any guest `Proxy`: `util.types.isProxy` answers from what this records.
+  proxyIdentity();
   installProcessGlobals();
   installTimerGlobals();
   (globalThis as { Buffer?: unknown }).Buffer = Buffer;
@@ -512,6 +516,10 @@ function setUp(): void {
   // `internal/webidl` as `Blob`, as in Node.
   const events = createEventClasses(webidl);
   bindEventClasses(events);
+  // Node's `util.aborted` (`internal/abort_controller`), over these classes.
+  bindNodeAborted(
+    events.abortController.aborted as (signal: unknown, resource: unknown) => Promise<unknown>,
+  );
   // The runtime's own abort listeners (`events.addAbortListener`) resist stopPropagation, as Node's.
   bindNodeEventTargetSymbols({
     kResistStopPropagation: events.eventTarget.kResistStopPropagation as symbol,

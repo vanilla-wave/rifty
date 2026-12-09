@@ -134,7 +134,7 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
     'g-process-stdio': {
       outcome: {
         stdout:
-          "process.stdout chain: chain => Stream:false Readable:false Writable:false isReadable:null isWritable:null\nfinished(process.stdout): while open => 0 calls\nfinished(process.stdout): on 'finish' => cb args=1 null, 1 calls\ncompose(process.stdout): duplex => threw ERR_INVALID_ARG_TYPE\nprocess.stderr chain: chain => Stream:false Readable:false Writable:false isReadable:null isWritable:null\nfinished(process.stderr): while open => 0 calls\nfinished(process.stderr): on 'finish' => cb args=1 null, 1 calls\ncompose(process.stderr): duplex => threw ERR_INVALID_ARG_TYPE\nprocess.stdin chain: chain => Stream:false Readable:false Writable:false isReadable:null isWritable:null\npiped\nReadable.pipe(process.stdout): source => end data/end listeners 0/1\nReadable.pipe(process.stdout): stdout => writableEnded=undefined\nreadline over a Readable: lines => a, b, c, last, close\nreadline over a Readable: input => data/end/close listeners 0/0/0\nfinished(process.stdin): cb => args=1 null\nReadable.from(process.stdin): values => threw NotImplementedError process.stdin[Symbol.asyncIterator]\nprocess.stdin: read, pipe, readable, iterate: calls => read threw NotImplementedError process.stdin.read, pipe threw NotImplementedError process.stdin.pipe, on('readable') threw NotImplementedError process.stdin.readable, iterator threw NotImplementedError process.stdin[Symbol.asyncIterator]\ncompose(process.stdin): duplex => threw ERR_INVALID_ARG_TYPE\nrunner rejected => stream.destroy is not a function\n",
+          "process.stdout chain: chain => Stream:false Readable:false Writable:false isReadable:null isWritable:null\nfinished(process.stdout): while open => 0 calls\nfinished(process.stdout): on 'finish' => cb args=0, 1 calls\ncompose(process.stdout): duplex => threw ERR_INVALID_ARG_TYPE\nprocess.stderr chain: chain => Stream:false Readable:false Writable:false isReadable:null isWritable:null\nfinished(process.stderr): while open => 0 calls\nfinished(process.stderr): on 'finish' => cb args=0, 1 calls\ncompose(process.stderr): duplex => threw ERR_INVALID_ARG_TYPE\nprocess.stdin chain: chain => Stream:false Readable:false Writable:false isReadable:null isWritable:null\npiped\nReadable.pipe(process.stdout): source => end data/end listeners 0/1\nReadable.pipe(process.stdout): stdout => writableEnded=undefined\nreadline over a Readable: lines => a, b, c, last, close\nreadline over a Readable: input => data/end/close listeners 0/0/0\nfinished(process.stdin): cb => args=0\nReadable.from(process.stdin): values => threw NotImplementedError process.stdin[Symbol.asyncIterator]\nprocess.stdin: read, pipe, readable, iterate: calls => read threw NotImplementedError process.stdin.read, pipe threw NotImplementedError process.stdin.pipe, on('readable') threw NotImplementedError process.stdin.readable, iterator threw NotImplementedError process.stdin[Symbol.asyncIterator]\ncompose(process.stdin): duplex => threw ERR_INVALID_ARG_TYPE\nrunner rejected => stream.destroy is not a function\n",
       },
       rows: {
         'Readable.from(process.stdin): values': 'runtime-js/process-stdio-writable-end-surface',
@@ -149,11 +149,6 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
         'compose(process.stderr): duplex': 'runtime-js/process-stdio-writable-end-surface',
         'compose(process.stdin): duplex': 'runtime-js/process-stdio-writable-end-surface',
         'compose(process.stdout): duplex': 'runtime-js/process-stdio-writable-end-surface',
-        "finished(process.stderr): on 'finish'":
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
-        'finished(process.stdin): cb': 'runtime-js/process-stdio-writable-end-surface',
-        "finished(process.stdout): on 'finish'":
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
         'late: compose(process.stderr): duplex': 'runtime-js/process-stdio-writable-end-surface',
         'late: compose(process.stdout): duplex': 'runtime-js/process-stdio-writable-end-surface',
         order: 'follows the owned row keys of this program (rows added, missing or moved)',
@@ -180,16 +175,10 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
     'g-gzip': {
       outcome: {
         stdout:
-          'pipeline(src, createGzip(), sink): cb => args=1 null chunks Buffer, compressed sha256 05eea7a228883a26\npipeline(src, createGzip(), sink): round trip => hello world\npipeline(src, createGzip(), sink): gz => finish, end\nwrite() with no reader (backpressure): writes => true,true,true,true,true,true writableNeedDrain=undefined\ncreateGzip() shape: chain => Transform:true Gzip:true\ngz.destroy(err) after a write: gz => destroyed=true, error Error:gboom, close destroyed=true\npipeline(failing src, createGzip(), sink): cb => args=1 Error:srcboom\npipeline(failing src, createGzip(), sink): gz => error Error:srcboom, error Error:srcboom, close destroyed=true\nfinished(gz) after end(): cb => args=1 null\ntail => done\n',
+          'pipeline(src, createGzip(), sink): cb => args=2 undefined undefined chunks Buffer, compressed sha256 05eea7a228883a26\npipeline(src, createGzip(), sink): round trip => hello world\npipeline(src, createGzip(), sink): gz => finish, end\nwrite() with no reader (backpressure): writes => true,true,true,true,true,true writableNeedDrain=undefined\ncreateGzip() shape: chain => Transform:true Gzip:true\ngz.destroy(err) after a write: gz => destroyed=true, error Error:gboom, close destroyed=true\npipeline(failing src, createGzip(), sink): cb => args=2 Error:srcboom undefined\npipeline(failing src, createGzip(), sink): gz => error Error:srcboom, error Error:srcboom, close destroyed=true\nfinished(gz) after end(): cb => args=0\ntail => done\n',
       },
       rows: {
-        'finished(gz) after end(): cb':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
-        'pipeline(failing src, createGzip(), sink): cb':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
         'pipeline(failing src, createGzip(), sink): gz':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
-        'pipeline(src, createGzip(), sink): cb':
           "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
         'pipeline(src, createGzip(), sink): gz':
           "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
@@ -238,7 +227,7 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
     'g-http-upgrade': {
       outcome: {
         stdout:
-          'handshake + frame through Readable.pipe(socket): server => upgrade head=0 Stream:false Readable:false Writable:false isReadable:false isWritable:false, finished accepted, finished args=1 null, close\nhandshake + frame through Readable.pipe(socket): client => upgrade 101 Stream:false Readable:false Writable:false isReadable:false isWritable:false, close\nserver socket.destroy(err) after the handshake: server => error Error:uboom, close destroyed=true\nserver socket.destroy(err) after the handshake: client => upgrade 101, close\nclient socket.destroy(err) after the handshake: client => error Error:cdestroy, close destroyed=true\nclient socket.destroy(err) after the handshake: server => (none)\nserver.close(): cb => args=0\ntail => done\n',
+          'handshake + frame through Readable.pipe(socket): server => upgrade head=0 Stream:false Readable:false Writable:false isReadable:false isWritable:false, finished accepted, finished args=0, close\nhandshake + frame through Readable.pipe(socket): client => upgrade 101 Stream:false Readable:false Writable:false isReadable:false isWritable:false, close\nserver socket.destroy(err) after the handshake: server => error Error:uboom, close destroyed=true\nserver socket.destroy(err) after the handshake: client => upgrade 101, close\nclient socket.destroy(err) after the handshake: client => error Error:cdestroy, close destroyed=true\nclient socket.destroy(err) after the handshake: server => (none)\nserver.close(): cb => args=0\ntail => done\n',
       },
       rows: {
         'client socket.destroy(err) after the handshake: server':
@@ -273,39 +262,13 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
     'g-web-streams': {
       outcome: {
         stdout:
-          'Readable.fromWeb(new Response(...).body): values => "response body" chunks Buffer\nReadable.fromWeb(blob.stream()): values => "blob body" chunks Buffer\nReadable.fromWeb: a reader error: events => error Error:werr, close\nReadable.toWeb: values => "toweb" chunks Buffer\nWritable.fromWeb: events => finish, close\nWritable.fromWeb: sink => close "ab" chunks Buffer\npipeline(webReadable, sink): cb => threw TypeError:pipeline: argument must be a stream (index 0 received a non-stream value)\nrunner rejected => stream.on is not a function\n',
+          'Readable.fromWeb(new Response(...).body): values => "response body" chunks Buffer\nReadable.fromWeb(blob.stream()): values => "blob body" chunks Buffer\nReadable.fromWeb: a reader error: events => error Error:werr, close\nReadable.toWeb: values => "toweb" chunks Buffer\nWritable.fromWeb: events => finish, close\nWritable.fromWeb: sink => close "ab" chunks Buffer\npipeline(webReadable, sink): cb => threw NotImplementedError stream.pipeline.webStream\nfinished(webReadable): cb => threw NotImplementedError stream.finished.webStream\na Readable as a Fetch body: Response => text "ab"\na Readable as a Fetch body: Request => text "q"\na Readable as a Fetch body: disturbed => fresh false, read true\nfinished(a Readable that errors): cb => args=1 Error:ferr\nfinished(a Readable that errors): events => error Error:ferr, close\ntail => done\n',
       },
       rows: {
-        'a Readable as a Fetch body: Request':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
-        'a Readable as a Fetch body: Response':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
-        'a Readable as a Fetch body: disturbed':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
-        'finished(a Readable that errors): cb':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
-        'finished(a Readable that errors): events':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
         'finished(webReadable): cb':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
-        order: 'follows the owned row keys of this program (rows added, missing or moved)',
+          "runtime-js/stream-web-streams-in-finished-pipeline (loud NotImplementedError until Node's web streams)",
         'pipeline(webReadable, sink): cb':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
-        'runner rejected':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
-        tail: "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
-      },
-    },
-    'g-worker-stdio': {
-      outcome: {
-        stdout:
-          'wout\ndefault: worker stdout piped into process.stdout: worker => exit 0\nstdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): stdout => pipeline cb args=1 null body="wout\\n" chunks Buffer\nstdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): stderr => finished args=1 null body="werr\\n" chunks Buffer\nstdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): worker => exit 0\nworker.stdout.destroy() mid-run: stdout => data Buffer "first\\n", destroyed=true, close\nworker.stdout.destroy() mid-run: worker => exit 1\na worker that throws: stdout => end body="before\\n" chunks Buffer\na worker that throws: worker => error Error:wboom, exit 1\ntail => done\n',
-      },
-      rows: {
-        'stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): stderr':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
-        'stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): stdout':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
+          "runtime-js/stream-web-streams-in-finished-pipeline (loud NotImplementedError until Node's web streams)",
       },
     },
     'g-child-release': {

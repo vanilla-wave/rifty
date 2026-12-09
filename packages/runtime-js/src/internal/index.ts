@@ -89,3 +89,5 @@ export {
   wrapFunction,
   wrapMethod,
 } from '../builtins/host-async-hold.ts';
+export { bindNodeAborted } from '../builtins/util-aborted.ts';
+export { proxyIdentity } from './proxy-identity.ts';

@@ -1,0 +1,2 @@
+- Callback `stream.pipeline(...streams, cb)` returns the last stream and calls back `(undefined, undefined)` / `(err, undefined)`; `finished`'s success callback gets no arguments (Node's).
+- `finished`/`pipeline` over a WHATWG web stream throw `NotImplementedError('stream.finished.webStream' | 'stream.pipeline.webStream')` instead of a `TypeError`.
