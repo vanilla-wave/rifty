@@ -1,33 +1,24 @@
 import { NotImplementedError } from '@riftydev/io';
+import { type ParsedOpenFlags, parseOpenFlags } from './fs-fd-sync.ts';
 
-export interface ParsedStreamFlags {
-  readonly append: boolean;
-  readonly exclusive: boolean;
-  readonly truncate: boolean;
-  readonly mustExist: boolean;
-}
+const WRITE_FLAGS = new Set([
+  'w',
+  'w+',
+  'wx',
+  'xw',
+  'wx+',
+  'xw+',
+  'a',
+  'a+',
+  'ax',
+  'xa',
+  'ax+',
+  'xa+',
+  'r+',
+]);
 
-export function parseWriteFlags(flags: string, surface: string): ParsedStreamFlags {
-  switch (flags) {
-    case 'w':
-    case 'w+':
-      return { append: false, exclusive: false, truncate: true, mustExist: false };
-    case 'wx':
-    case 'xw':
-    case 'wx+':
-    case 'xw+':
-      return { append: false, exclusive: true, truncate: true, mustExist: false };
-    case 'a':
-    case 'a+':
-      return { append: true, exclusive: false, truncate: false, mustExist: false };
-    case 'ax':
-    case 'xa':
-    case 'ax+':
-    case 'xa+':
-      return { append: true, exclusive: true, truncate: false, mustExist: false };
-    case 'r+':
-      return { append: false, exclusive: false, truncate: false, mustExist: true };
-    default:
-      throw new NotImplementedError(`${surface}.flags:'${flags}'`);
-  }
+/** A write stream's flags: the supported set, parsed as `open` parses them. */
+export function parseWriteFlags(flags: string, surface: string): ParsedOpenFlags {
+  if (!WRITE_FLAGS.has(flags)) throw new NotImplementedError(`${surface}.flags:'${flags}'`);
+  return parseOpenFlags(flags);
 }

@@ -25,3 +25,4 @@
 - `readdir` with `recursive` walks as Node 24: children `path.join`ed (a `..` after a link collapsed by name; `readdirSync("link/..", {recursive: true})` lists what Node lists), names `path.relative` to the path given, the sync/callback forms breadth first, `promises.readdir` from a stack — and with `withFileTypes` it does not descend into a link to a directory (was: it did).
 - A system error's own keys are in Node's order (`errno, code, syscall, path, dest`; was `code, errno, path, syscall`): `Object.keys(err)`, `JSON.stringify(err)` and `{...err}` read as Node.
 - node:fs WriteStream: `write`/`end` callbacks get `null` on success, as Node's.
+- `createWriteStream`/`createReadStream` open as `openSync` does: `wx` refuses any entry at the name, a dangling or looping link included (was: created the link's target / `ELOOP`); a name ending in `/` is `EISDIR` for a write stream, `ENOTDIR` for a read stream of a file (was: wrote / read the file).

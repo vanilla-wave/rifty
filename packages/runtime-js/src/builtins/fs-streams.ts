@@ -38,12 +38,15 @@ import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-
 import { Buffer } from './buffer.ts';
 import { EventEmitter } from './events.ts';
 import { validatedPath } from './fs-arguments.ts';
-import { fsError, toNodeFsError } from './fs-errors.ts';
-import { pathToString, resolvePath } from './fs-path.ts';
-import { type ParsedStreamFlags, parseWriteFlags } from './fs-stream-flags.ts';
+import { toNodeFsError } from './fs-errors.ts';
+import { type ParsedOpenFlags, openPreflight, parseOpenFlags } from './fs-fd-sync.ts';
+import { resolvePath } from './fs-path.ts';
+import { parseWriteFlags } from './fs-stream-flags.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { masked, parseFileMode } from './process-umask.ts';
 import { bytesOf, isView, jsViewBytes } from './view-bytes.ts';
+
+const READ_ONLY = parseOpenFlags('r');
 const { Uint8Array } = globalThis; // as at load: a program replacing the global changes no write
 
 interface ReadStreamOptions {
@@ -143,15 +146,6 @@ function assertStreamRange(name: string, value: number | undefined): void {
 
 function streamError(code: string, message: string): Error {
   return Object.assign(new Error(message), { code });
-}
-
-function statStrictOrNull(np: string): { isFile: boolean; isDirectory: boolean } | null {
-  try {
-    return syncMirror().statSync(np);
-  } catch (err) {
-    if (err instanceof VfsError && err.code === 'ENOENT') return null;
-    throw err;
-  }
 }
 
 const WRITE_AFTER_END = (): Error => streamError('ERR_STREAM_WRITE_AFTER_END', 'write after end');
@@ -351,13 +345,18 @@ class FileReadStream extends EventEmitter {
   private start(): void {
     const hwm = this.opts.highWaterMark ?? 64 * 1024;
     const np = resolvePath(this.path);
+    // open(2) O_RDONLY as openSync: a slashed name must be a directory.
+    const opened = (): { isDirectory: boolean } => {
+      openPreflight(this.path, READ_ONLY);
+      return syncMirror().statSync(np);
+    };
     if (this.destroyed) {
       // Aborted or destroy()ed before open: Node still completes the open —
       // 'open'/'ready' fire when it succeeds (after the abort's error|close;
       // before destroy()'s deferred close). An open FAILURE is swallowed: the
       // pre-aborted missing-file probe shows no ENOENT, only the abort error.
       try {
-        syncMirror().statSync(np);
+        opened();
         this.emitOpenReady();
       } catch {
         this.closeAfterOpen = false;
@@ -372,7 +371,7 @@ class FileReadStream extends EventEmitter {
     // only after the openability probe.
     if (hwm === 0) {
       try {
-        syncMirror().statSync(np);
+        opened();
         this.emitOpenReady();
         this.finishEnd();
       } catch (err) {
@@ -388,7 +387,7 @@ class FileReadStream extends EventEmitter {
     // The open binds the file a link names then: a link re-pointed later does not move it.
     let real = np;
     try {
-      openedStat = syncMirror().statSync(np);
+      openedStat = opened();
       real = syncMirror().realpathSync(np);
     } catch (err) {
       this.emitError(err);
@@ -515,7 +514,7 @@ interface PendingWrite {
 class FileWriteStream extends EventEmitter {
   readonly path: string;
   private readonly emitCloseOpt: boolean;
-  private readonly flags: ParsedStreamFlags;
+  private readonly flags: ParsedOpenFlags;
   private readonly highWaterMark: number;
   private readonly defaultEncoding: string;
   /** True while open() runs — Node's write-dispatch boundary (see destroy). */
@@ -595,29 +594,13 @@ class FileWriteStream extends EventEmitter {
     // 'error' (probed v24; see destroy()).
     this.openTurn = true;
     try {
-      const mode = masked(parseFileMode(this.mode, 'mode', 0o666));
-      const stat = statStrictOrNull(np);
-      const exists = stat !== null;
-      if (exists && this.flags.exclusive) {
-        throw fsError('EEXIST', pathToString(this.path), 'open');
-      }
-      if (stat?.isDirectory) {
-        throw fsError('EISDIR', pathToString(this.path), 'open');
-      }
-      if (!exists && this.flags.mustExist) {
-        throw fsError('ENOENT', pathToString(this.path), 'open');
-      }
+      // open(2) as openSync: links, a slashed name, O_EXCL on any entry; creates/truncates.
+      openPreflight(this.path, this.flags, masked(parseFileMode(this.mode, 'mode', 0o666)));
       this.unflushedAt = 0;
       this.opened = true;
       buffered = this.preOpen ?? [];
       this.preOpen = null;
       for (const write of buffered) this.recordWrite(write.buf);
-      // Node open side-effects: 'w' truncates immediately, missing writable
-      // targets are created immediately, but append/r+ on an existing file do
-      // not rewrite the file before the first write.
-      if (this.flags.truncate || !exists) {
-        syncMirror().writeFileSync(np, new Uint8Array(), mode);
-      }
       // The open binds the file a link names then: a link re-pointed later does not move it.
       this.np = syncMirror().realpathSync(np);
       this.bufferedLength = 0;
