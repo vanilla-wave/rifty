@@ -62,6 +62,7 @@ import {
   rethrowUndispatched,
 } from './process-lifecycle-events.ts';
 import { defineNodeProcessBrand, defineNodeProcessRelease } from './process-own-identity.ts';
+import { defineReallyExit } from './process-really-exit.ts';
 import { type NodeStdin, makeStdinReader } from './process-stdin-reader.ts';
 import {
   type NodeStdioWriter,
@@ -386,6 +387,7 @@ export class NodeProcess extends EventEmitter {
       configurable: false,
     });
     attachNodeProcessExit(this, this.#exit);
+    defineReallyExit(this, (status) => this.#exit.reallyExit(status));
     defineNodeProcessRelease(this);
     defineNodeProcessBrand(this);
     Object.defineProperty(this, NODE_PROCESS_TERMINAL_BOOTSTRAP, {
@@ -495,7 +497,7 @@ export class NodeProcess extends EventEmitter {
   // Node `exit()` (ADR-0445): an argument assigns `exitCode`, `'exit'` fires once,
   // the uint8 status is read after the listeners; throws the exit signal.
   exit: (code?: unknown) => never = (...args: unknown[]): never =>
-    this.#exit.exit(args.length !== 0, args[0]);
+    this.#exit.exit(args.length !== 0, args[0]) as never;
 
   kill = (pid: number, signal = 'SIGTERM'): boolean => {
     if (pid !== this.pid || signal !== 'SIGUSR2') {

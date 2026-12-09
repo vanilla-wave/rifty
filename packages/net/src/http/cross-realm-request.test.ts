@@ -10,7 +10,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { serveCrossRealmPreview } from '../cross-realm/preview-port.ts';
 import { listPorts, unregisterPort } from '../registry.ts';
-import { type ClientRequest, createServer, get, request } from './server.ts';
+import { type ClientRequest, get, request } from './client.ts';
+import { createServer } from './server.ts';
 
 const decoder = new TextDecoder();
 const serveTeardowns: Array<() => void> = [];

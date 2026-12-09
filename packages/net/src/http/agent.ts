@@ -13,3 +13,20 @@ export class Agent {
     );
   }
 }
+
+/**
+ * `https.globalAgent` is a benign, READABLE config object (ADR-0181 D2). Libraries do
+ * `if (https.globalAgent)` / read `agent.maxSockets`; those must not throw. It
+ * controls no real socket pool — there is no socket layer behind it. Here so
+ * `http.request` takes it as the default pool, as Node takes the real one.
+ */
+export const httpsGlobalAgent = {
+  maxSockets: Number.POSITIVE_INFINITY,
+  maxFreeSockets: 256,
+  maxTotalSockets: Number.POSITIVE_INFINITY,
+  maxCachedSessions: 100,
+  keepAlive: false,
+  keepAliveMsecs: 1000,
+  protocol: 'https:',
+  defaultPort: 443,
+};

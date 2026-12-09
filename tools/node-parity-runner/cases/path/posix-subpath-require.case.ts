@@ -4,7 +4,6 @@ import type { ParityCase } from '../../src/types.ts';
  * `node:path/posix` / bare `path/posix` through CJS `require` (vitest-run-in-browser
  * I6): same object as `require('node:path').posix`, and a registered builtin
  * for `node:module`. Each probe is isolated so one miss cannot mask another.
- * `path.win32` is NOT printed (traps.md parity-win32-alias).
  */
 const c: ParityCase = {
   code: `

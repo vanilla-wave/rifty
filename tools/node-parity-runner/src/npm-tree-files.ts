@@ -58,8 +58,9 @@ export function unpackOriginal(
   }
   const out = join(scratch, source.file);
   mkdirSync(out);
-  execFileSync('tar', ['-xzf', archive, '-C', out]);
-  collect(join(out, 'package'), at, files);
+  // npm drops the archive's top directory, whatever its name (`package/`, `node/` for @types).
+  execFileSync('tar', ['-xzf', archive, '-C', out, '--strip-components=1']);
+  collect(out, at, files);
 }
 
 /** `fixture` = directory holding `provenance.json`, `packages/` and `<tree>/package-lock.json`. */

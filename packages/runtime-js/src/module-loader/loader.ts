@@ -25,7 +25,12 @@ import {
 import { ModuleLoadError } from './errors.ts';
 import { type TransformResult, transformEsm } from './esm-ast.ts';
 import { currentJob } from './esm-job-state.ts';
-import { type TransformSourceHook, executeEsm, requireEsm } from './esm-job.ts';
+import {
+  type TransformSourceHook,
+  executeEsm,
+  forgetRefusedRequires,
+  requireEsm,
+} from './esm-job.ts';
 import { unsettledTopLevelAwaitWarnings } from './esm-unsettled-report.ts';
 import type { NamespaceBox } from './namespace-box.ts';
 import { type CjsModule, ModuleRegistry, createModuleRecord } from './registry.ts';
@@ -656,6 +661,7 @@ function createModuleLoaderCore(
     invalidate(id) {
       registry.invalidate(id);
       customJsRegistry.invalidate(id);
+      forgetRefusedRequires(registry, id);
       // Keep derived caches + future import-job lookup coherent with records.
       // Already-returned job promises retain their captured generation.
       if (id === undefined) {

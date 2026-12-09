@@ -51,6 +51,7 @@ import {
   type PhysicalWorkerProgress,
   isPhysicalWorkerProgress,
 } from './case-bounds.ts';
+import { installCaseNetworkTransport } from './case-network-transport.ts';
 import { kernelWorkerBundle, kernelWorkerEnv } from './kernel-worker-bundle.ts';
 import {
   NODE_CLI_EVAL_CHILD_LOCAL_VFS_AUDIT,
@@ -1829,9 +1830,8 @@ export async function runInRiftyInCurrentRealm(
         )
       : null;
     if (seededProcess) cleanups.defer(() => seededProcess.teardown());
-
-    const restoreTimerGlobals = installCaseTimerGlobals();
-    cleanups.defer(restoreTimerGlobals);
+    cleanups.defer(installCaseTimerGlobals());
+    cleanups.defer(installCaseNetworkTransport());
 
     const captured: string[] = [];
     const writeStdout = (...args: unknown[]) => {
@@ -1898,7 +1898,7 @@ export async function runInRiftyInCurrentRealm(
     // As the real Worker: bootstrap timers hold the keepalive refcount until they fire; the drain
     // runs from launch, the entry's evaluation holds no handle (ADR-0594). A physical child's
     // run is the case's work: the cap reads parent-only time.
-    const capMs = isPhysicalWorkerCase(testCase) ? 10_000 : 1_000;
+    const capMs = isPhysicalWorkerCase(testCase) ? 10_000 : (testCase.drainCapMs ?? 1_000);
     const now = physicalWorkerMode?.parentClock;
     await Promise.all([drainProgramEntry(entryEvaluation, { capMs, now }), stdinFeed]);
     await seededProcess?.drainStdio();

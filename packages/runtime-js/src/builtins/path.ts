@@ -4,6 +4,7 @@
  */
 import { normalizePath, isAbsolute as vfsIsAbsolute } from '@riftydev/vfs';
 import { invalidArgTypeMessage } from '../internal/node-received.ts';
+import { win32 as nodeWin32 } from './path-node/bindings.ts';
 import { getProcessCwd } from './process.ts';
 
 export interface ParsedPath {
@@ -239,9 +240,7 @@ export function format(o: Partial<ParsedPath>): string {
   return dir === o.root ? `${dir}${base}` : `${dir}/${base}`;
 }
 
-// `path.toNamespacedPath` (v9) — POSIX identity no-op. Windows namespacing
-// (`\\?\C:\…`) is the only non-identity case, and rifty is POSIX-only
-// (`win32 === posix`), so returning the input verbatim is faithful Node behaviour.
+// `path.toNamespacedPath` (v9): on POSIX Node returns the input verbatim.
 export function toNamespacedPath(p: string): string {
   return p;
 }
@@ -262,8 +261,9 @@ export const posix = {
   toNamespacedPath,
 };
 
-// We don't ship `win32` — pet project, POSIX only.
-export const win32 = posix;
+// Node's `path.win32` object (generated from Node's `lib/path.js`); its `posix` is this module's.
+export const win32: Record<string, unknown> = nodeWin32;
+win32.posix = posix;
 
 const path = {
   sep,

@@ -12,6 +12,7 @@
  * ignored option. Defensive top-level imports keep resolving.
  */
 import { NotImplementedError } from '@riftydev/io';
+import { httpsGlobalAgent } from './http/agent.ts';
 import {
   type ClientRequest,
   type ClientResponse,
@@ -21,7 +22,7 @@ import {
   request as httpRequest,
   isLoopbackHost,
   optionsFromUrl,
-} from './http/server.ts';
+} from './http/client.ts';
 
 type HttpsCallback = (res: ClientResponse) => void;
 type HttpsUrlInput = string | URL;
@@ -44,21 +45,8 @@ type HttpsRequestOptions = RequestOptions & {
   agent?: unknown;
 };
 
-/**
- * `globalAgent` is a benign, READABLE config object (ADR-0181 D2). Libraries do
- * `if (https.globalAgent)` / read `agent.maxSockets`; those must not throw. It
- * controls no real socket pool — there is no socket layer behind it.
- */
-const globalAgent = {
-  maxSockets: Number.POSITIVE_INFINITY,
-  maxFreeSockets: 256,
-  maxTotalSockets: Number.POSITIVE_INFINITY,
-  maxCachedSessions: 100,
-  keepAlive: false,
-  keepAliveMsecs: 1000,
-  protocol: 'https:',
-  defaultPort: 443,
-};
+/** ADR-0181 D2: a readable config object (`http/agent.ts`). */
+const globalAgent = httpsGlobalAgent;
 
 // TLS/cert material that cannot be honoured in the browser — fetch performs its
 // own validated TLS, so none of these can be applied (ADR-0181 D3).
