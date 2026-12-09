@@ -359,7 +359,7 @@ WebAssembly task was lost in up to 29 % of runs without it), and before each iso
 Node's own young generation inside the same heap size: `--min-semi-space-size` and
 `--max-semi-space-size` 16 with `--max-heap-size` set to
 the heap size isolated-vm makes for that `memoryLimit` without them (read once from a probe
-isolate; isolate-host's `src/child/main.ts`; what a program over its limit completes then moves by shape: its README §API `memoryLimitMb`). An embedder without them loses a report whenever
+isolate; isolate-host's `src/child/main.ts`; whether a program over its limit completes then moves by shape, both ways: its README §API `memoryLimitMb`). An embedder without them loses a report whenever
 a young GC (about every 2 MiB at a 256 MiB limit) falls between the rejection and the end of its
 task: measured 2026-12-09 through rifty's host without its young generation, a crash followed by
 512 KB of allocation in the same turn lost it in about 45 % of runs, every time past about 1 MiB;
