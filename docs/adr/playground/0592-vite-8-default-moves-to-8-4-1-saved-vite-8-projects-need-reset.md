@@ -25,9 +25,9 @@ edits; the changelog says so loudly»: «давай так».
 Premise corrected in review (2026-12-09): saved Vite 8 *playground* projects do not fail to open. A
 saved snapshot project is matched by kind/id/template/port only (ADR-0394 §2), so it opens as saved, edits
 kept, on its 8.0.16 tree (park panic included), with no notice; only Reset moves it to 8.4.1, discarding
-edits. An unsaved (scratch) Vite 8 project with edits cannot be saved: Save compares it with the new
-starter's baseline (snapshot id, dependencies) and fails with `ProjectDefinitionMismatchError`, naming
-the new project's id; its edits stay in the scratch until Reset. Durable Workbench `projects.vite()`
+edits. A Vite 8 scratch from before the move (edited or not) stays on 8.0.16 too and cannot be saved:
+Save compares it with the new starter's baseline (snapshot id, dependencies) and fails with
+`ProjectDefinitionMismatchError` (its message says the starter changed, the scratch and its edits stay and keep working, and Reset discards them). Durable Workbench `projects.vite()`
 projects naming no version do meet the mismatch on open. The manager took the corrected fact to the
 user; no notice or migration here.
 
@@ -47,9 +47,10 @@ user; no notice or migration here.
 - (+) The product default builds on binding 1.3.4: no park panic. The gate still builds 1.0.3 in two
   e2e rows of other scenarios (`npm-lock-replay` #254, `vitest-run`), moved in a follow-up.
 - (−) Saved Vite 8 playground projects stay on 8.0.16 (park panic) silently; Reset moves them to 8.4.1
-  and loses their edits; an edited Vite 8 scratch cannot be saved (mismatch). Durable
+  and loses their edits; a pre-move Vite 8 scratch cannot be saved (mismatch). Durable
   `projects.vite({files})` projects without a version do not open (mismatch) until deleted
-  (`deleteProject`), losing their files. Export archive is not available yet.
+  (`deleteProject`), losing their files. A playground user can keep a copy before Reset: Export /
+  Download workspace archive of the stopped project.
 - (−) A project naming no Vite with a lock pinning 8.0.16 installs 8.4.1 and rewrites the lock, as
   npm does with the declared manifest.
 - (=) 8.0.16 stays declared (compat `vite-command.md`); the gate builds it only in the two e2e rows above.
