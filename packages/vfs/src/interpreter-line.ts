@@ -69,7 +69,11 @@ export function splitEnvArguments(text: string): string[] {
   return comment === -1 ? words : words.slice(0, comment);
 }
 
-/** An absolute `…/node` interpreter (`env node` is env's lookup, not the line's). */
+/**
+ * Answers for one form only: an absolute `…/node` interpreter (`#!/usr/local/bin/node`).
+ * `#!/usr/bin/env node` and `#!/usr/bin/env -S node …` are false here: `@riftydev/shell`'s
+ * `envForm` (`executable-file.ts`) reads the env forms, and env's `PATH` lookup decides them.
+ */
 export function isNodeInterpreter(line: InterpreterLine): boolean {
   return line.interpreter.startsWith('/') && line.interpreter.endsWith('/node');
 }
