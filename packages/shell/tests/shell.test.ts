@@ -115,12 +115,19 @@ describe('Shell — builtins', () => {
       ['A=1 export A', 'export'],
       ['echo first; [ -f x ] && echo yes || echo no', '['],
       ['echo x > out.txt && . ./env.sh', '.'],
+      ['A="1 2" test x = x && echo yes || echo no', 'test'],
+      ['"exit" 4', 'exit'],
     ] as const) {
       await expect(sh.run(line)).rejects.toMatchObject({
         feature: 'shell.builtin',
         message: expect.stringContaining(`\`${name}\``),
       });
     }
+    // Node 24.16.0 (dash): `exec('echo "[$?]" "[$1]" "[$@]"')` → `[0] [] []`; never the literal.
+    for (const line of ['echo "[$?]"', 'echo $1', 'node -e x $#', 'echo "$@|"', 'echo $$']) {
+      await expect(sh.run(line)).rejects.toMatchObject({ feature: 'shell.special-parameter' });
+    }
+    expect((await sh.run("echo '$?' $ a$")).stdout).toBe('$? $ a$\n');
     // A word in argument or redirect-target position is no command name.
     expect((await sh.run('echo exit test')).stdout).toBe('exit test\n');
   });

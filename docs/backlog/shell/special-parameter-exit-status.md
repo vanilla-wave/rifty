@@ -1,9 +1,9 @@
 ---
 area: shell
 status: draft
-title: Shell `$?` expands to the last exit status instead of printing literally
+title: Shell special parameters (`$?`, `$1`, `$@` …) expand as sh expands them
 created: 2026-10-16
-why: `echo EXIT=$?` prints `EXIT=$?` in the rifty terminal — a silent wrong output where POSIX sh prints the previous command's exit status; scripts and users checking `$?` get no signal
+why: "`echo EXIT=$?` and scripts using `$1` / `$@` refuse (`shell.special-parameter`) where POSIX sh expands them; before PR #729 they printed the literal text"
 sources: [docs/backlog/npm-client/reference/esbuild-upstream-twin-refine-evidence-2026-10-16.md, docs/backlog/shell/parameter-expansion.md]
 code: [packages/shell/src/tokenize.ts, packages/shell/src/shell.ts]
 ---
@@ -18,6 +18,9 @@ HEAD `9645c62bf`): `ls node_modules/esbuild-wasm; echo EXIT=$?` → last line
 
 Related, not duplicate: `shell/parameter-expansion` (`${VAR:-…}` forms that
 throw loudly); `$?` is a special parameter that passes through silently.
+
+Since PR #729 (`exec` / `shell: true` reach the shell) these refuse loudly:
+`NotImplementedError('shell.special-parameter')` before the line runs.
 
 ## Question
 

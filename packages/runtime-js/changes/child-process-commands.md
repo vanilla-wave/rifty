@@ -7,3 +7,5 @@
 - child_process: `spawn` honours `timeout` and `signal` (SIGTERM; abort emits `'error'` AbortError first); a bad value throws Node's error; another `killSignal` with them throws `NotImplementedError('child_process.spawn.killSignal')`. `exec` passes its `signal` through.
 - `node -e <src> --opt`: an option after the eval source is still an option (`badOption`), as Node parses it.
 - `RIFTY_LOGIN_ENV` (exported): the login environment (`HOME`, `USER`, `SHELL`, `PATH`) a process started without an explicit env gets.
+- child_process: a started child ends as Node's on every route: stdin destroyed at exit, stdout/stderr flow to `'end'` and close before `'close'`; a kill's `'exit'` is reported after `kill()` returns. A missing command's pending stdin write calls back EPIPE.
+- `execFile` takes `signal` (was `NotImplementedError('child_process.execFile.signal')`); a no-COI `node -e/-p` child's `process.execArgv` is its `['-e', source]`.

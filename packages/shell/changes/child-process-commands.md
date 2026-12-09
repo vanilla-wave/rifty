@@ -4,3 +4,4 @@
 - `ShellCommandLifecycleError` lives in its own module (same export).
 - A POSIX builtin the shell lacks (`exit`, `export`, `set`, `unset`, `test`/`[`, `.`/`source`, …) as a command name throws `NotImplementedError('shell.builtin')` before the line runs (was: `command not found`, 127).
 - `createShellChildCommands`: `sh -c` finds bare names on `PATH` only (`upwardBin: false`; new `Shell` option); a `PATH` search goes past a file whose interpreter is absent; a `#!…node` file is a `{kind: 'node'}` lookup; the shell's own commands looked up as programs (`ls`, `git`, `env` …) are `NotImplementedError('child_process.spawn.shell-command')`.
+- Special parameters (`$?`, `$$`, `$#`, `$0`–`$9`, `$@`, `$*`, `$!`, `$-`) unquoted or double-quoted throw `NotImplementedError('shell.special-parameter')` before the line runs (was: the literal text); a quoted builtin name or a quoted prefix assignment no longer hides a missing builtin.

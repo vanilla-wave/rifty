@@ -625,6 +625,7 @@ export function execFile(
     cwd: normalized.options.cwd ?? undefined,
     env: normalized.options.env ?? undefined,
     shell: normalized.options.shell ?? undefined,
+    signal: normalized.options.signal,
   });
   collectChildProcessOutput(
     child,

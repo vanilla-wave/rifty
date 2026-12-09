@@ -22,7 +22,7 @@ const cp = require('node:child_process');
 const path = require('node:path');
 const bin = path.join(process.cwd(), 'bin');
 const env = { ...process.env, PATH: [bin, process.env.PATH].join(':') };
-const child = cp.spawn('sh', ['-c', 'node -e "console.log(process.argv.length)" && my-bin --flag'], { env, stdio: 'inherit' });
+const child = cp.spawn('sh', ['-c', 'node -e "console.log(process.argv.length, process.execArgv[0])" && my-bin --flag'], { env, stdio: 'inherit' });
 child.on('close', (code, signal) => {
   console.log('script exit', code, signal);
   cp.execFile('my-bin', ['plain', 'two words'], { env }, (error, stdout, stderr) => {

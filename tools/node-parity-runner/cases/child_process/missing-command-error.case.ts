@@ -23,7 +23,9 @@ let out = '';
 let err = '';
 child.stdout.on('data', (d) => { out += d; });
 child.stderr.on('data', (d) => { err += d; });
-seen.push(['sync', child.pid, child.exitCode, child.spawnfile, child.spawnargs, child.stdin.write('x')]);
+let wcb = 'pending';
+const written = child.stdin.write('x', (e) => { wcb = e ? [e.code, e.errno, e.syscall, e.message] : null; });
+seen.push(['sync', child.pid, child.exitCode, child.spawnfile, child.spawnargs, written]);
 // execa-style callers wait for every stdio stream to close (the order is Node's own).
 const closed = [];
 for (const name of ['stdin', 'stdout', 'stderr']) child[name].on('close', () => closed.push(name));
@@ -32,7 +34,7 @@ child.on('error', (e) => seen.push(['error', pick(e)]));
 child.on('exit', (code, signal) => seen.push(['exit', code, signal]));
 child.on('close', (code, signal) => {
   seen.push(['close', code, signal, out, err, child.exitCode, child.signalCode, child.killed]);
-  setTimeout(() => console.log(show(seen), closed.sort()), 20);
+  setTimeout(() => console.log(show(seen), closed.sort(), show(wcb)), 20);
   setTimeout(() => cp.execFile('definitely-missing-cmd', ['x'], (error, stdout, stderr) => {
     console.log('execFile', show([pick(error), stdout, stderr]));
     promisify(cp.execFile)('definitely-missing-cmd', ['y']).catch((e) => {

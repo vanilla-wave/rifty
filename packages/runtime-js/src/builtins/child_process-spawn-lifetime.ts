@@ -69,13 +69,12 @@ export function spawnLifetime(options: SpawnLifetimeOptions): (child: ChildProce
       });
     }
     if (abort === undefined) return;
-    // Node: `if (child.kill(sig)) emit('error', AbortError)`, its 'exit' a later task. A
-    // Worker child's kill reports 'exit' inside the call, so the live check comes first.
+    // Node's abortChildProcess: an AbortError only when the kill reached a live process.
     const onAbort = (): void => {
-      if (child.exitCode !== null || child.signalCode !== null) return;
-      child.emit('error', new AbortError(undefined, { cause: abort.reason }));
       try {
-        child.kill('SIGTERM');
+        if (child.kill('SIGTERM')) {
+          child.emit('error', new AbortError(undefined, { cause: abort.reason }));
+        }
       } catch (error) {
         child.emit('error', error);
       }

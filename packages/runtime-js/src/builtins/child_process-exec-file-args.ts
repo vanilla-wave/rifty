@@ -118,9 +118,6 @@ export function validateExecFilePlatformOptions(options: ExecFileOptions): void 
   if (options.signal === null) {
     throw nodeExecFileTypeError('options.signal', 'AbortSignal', options.signal);
   }
-  if (options.signal !== undefined) {
-    throw new NotImplementedError('child_process.execFile.signal');
-  }
 }
 
 export function nodeExecFileTypeError(name: string, expected: string, value: unknown): TypeError {

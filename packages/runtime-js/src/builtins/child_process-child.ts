@@ -44,6 +44,7 @@ export class ChildProcess extends EventEmitter {
   readonly #pipeReferences: WorkerReference[] = [];
   #ipcClosedByParent = false;
   #spawned = false;
+  #killing = false;
   /** Bus the child's script subscribes to for parent-sent `'childMessage'`
    * events. Exposed to the spawner via `internalIpc()`. */
   readonly inboundIpc: EventEmitter = new EventEmitter();
@@ -78,10 +79,41 @@ export class ChildProcess extends EventEmitter {
     }
     // Node: `process.nextTick(onSpawnNT)` once the process exists, ahead of its exit.
     deferTick(() => this.#announceSpawn());
-    handle.on('exit', (code, signal) => {
+    // Node's end: at exit stdin is destroyed; each readable pipe flows to 'end' (flushStdio,
+    // read or not) and closes; 'close' follows the exit and the last pipe's close, ahead
+    // of the caller's own listener on that pipe (registered here, first).
+    const pipes = [streams.stdout, streams.stderr];
+    let pending = pipes.length + 1;
+    let closed: { code: unknown; signal: unknown; silent: boolean } | null = null;
+    const maybeClose = (): void => {
+      if (pending !== 0 || closed === null || closed.silent) return;
+      const { code, signal } = closed;
+      closed = { code, signal, silent: true };
+      if (handle.kind === 'same-realm') {
+        deferTask(() => this.emitToOwner('close', code, signal), this.ownerProcess);
+      } else {
+        this.emitToOwner('close', code, signal);
+      }
+    };
+    const settle = (): void => {
+      pending--;
+      maybeClose();
+    };
+    for (const pipe of pipes) {
+      pipe.once('end', () => pipe.destroy());
+      pipe.once('close', settle);
+    }
+    const exit = (code: unknown, signal: unknown): void => {
       this.#announceSpawn();
       this.finishIpc();
+      streams.stdin.destroy();
       this.emitToOwner('exit', code, signal);
+      settle();
+    };
+    handle.on('exit', (code, signal) => {
+      // Node reports a kill's exit from the loop, never inside `kill()`.
+      if (this.#killing) deferTask(() => exit(code, signal), this.ownerProcess);
+      else exit(code, signal);
     });
     handle.on('close', (code, signal) => {
       this.#releaseKeepalive();
@@ -90,15 +122,14 @@ export class ChildProcess extends EventEmitter {
         retireEventEmitterListeners(streams.stdout);
         retireEventEmitterListeners(streams.stderr);
       }
-      if (!streams.stdout._readableState.ended) streams.stdout.push(null);
-      if (!streams.stderr._readableState.ended) streams.stderr.push(null);
       // Node 24 leaves its IPC close count pending after parent disconnect (parity-pinned).
-      if (parentEnded || this.#ipcClosedByParent) return;
-      if (handle.kind === 'same-realm') {
-        deferTask(() => this.emitToOwner('close', code, signal), this.ownerProcess);
-      } else {
-        this.emitToOwner('close', code, signal);
+      closed = { code, signal, silent: parentEnded || this.#ipcClosedByParent };
+      for (const pipe of pipes) {
+        if (!pipe._readableState.ended) pipe.push(null);
+        if (!parentEnded && pipe.listenerCount('readable') === 0) pipe.resume();
       }
+      if (parentEnded) for (const pipe of pipes) pipe.destroy();
+      maybeClose();
     });
     handle.on('peererror', (error) => {
       this.emitToOwner('error', error instanceof Error ? error : new Error(String(error)));
@@ -208,7 +239,12 @@ export class ChildProcess extends EventEmitter {
       });
       return true;
     }
-    return this.handle.kill(signal);
+    this.#killing = true;
+    try {
+      return this.handle.kill(signal);
+    } finally {
+      this.#killing = false;
+    }
   }
 }
 
@@ -235,7 +271,15 @@ export function failedSpawn(
     return stream;
   };
   // A pipe no process reads: a write stays pending (`false`) until stdin is destroyed.
-  const stdin = expose[0] ? new Writable({ highWaterMark: 0, write() {} }) : null;
+  let pendingWrite: ((error: Error) => void) | null = null;
+  const stdin = expose[0]
+    ? new Writable({
+        highWaterMark: 0,
+        write: (_chunk, _encoding, callback) => {
+          pendingWrite = callback;
+        },
+      })
+    : null;
   const stdout = expose[1] ? ended() : null;
   const stderr = expose[2] ? ended() : null;
   const child = Object.assign(new EventEmitter(), {
@@ -254,6 +298,10 @@ export function failedSpawn(
   const close = (): void => {
     child.emit('close', errno, null);
     stdin?.destroy();
+    // The pending write meets a pipe whose reader never existed: EPIPE, as Node's.
+    pendingWrite?.(
+      Object.assign(new Error('write EPIPE'), { errno: -32, code: 'EPIPE', syscall: 'write' }),
+    );
   };
   // Listeners registered before the caller's: the last pipe's close emits the
   // child's 'close' ahead of the caller's own listener on that pipe, as Node's.

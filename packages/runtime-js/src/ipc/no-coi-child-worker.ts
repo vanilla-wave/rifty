@@ -67,14 +67,23 @@ export function installNoCoiChildWorker(): void {
       const entry = buildNodeEntryWorkerEntry(
         init.transport.workerUrl,
         { RIFTY_CHILD_TRANSPORT: 'service-worker' },
-        {
-          kind: 'program',
-          bin: false,
-          remoteFs: true,
-          nodeServe: false,
-          ipc: init.ipc,
-          execArgv: init.execArgv,
-        },
+        // An eval child's launch carries its `-e/-p <source>` as `process.execArgv`, as Node's.
+        init.eval === undefined
+          ? {
+              kind: 'program',
+              bin: false,
+              remoteFs: true,
+              nodeServe: false,
+              ipc: init.ipc,
+              execArgv: init.execArgv,
+            }
+          : {
+              kind: 'eval',
+              source: init.eval.source,
+              print: init.eval.print,
+              execArgv: init.eval.execArgv,
+              remoteFs: true,
+            },
       );
       publishKernelEntryBootstrap(entry.bootstrap ?? null);
       const spec: KernelProcessSpec = {

@@ -31,7 +31,7 @@ if (!process.versions.rifty) fs.chmodSync('node_modules/.bin/my-bin', 0o755);
 const bin = path.join(process.cwd(), 'node_modules', '.bin');
 // The harness parent has an empty env; a login shell (Workbench, a real machine) has a PATH.
 const env = { ...process.env, PATH: [bin, process.env.PATH ?? '/usr/bin:/bin'].join(':') };
-const script = 'node -e "console.log(process.argv.length)" && my-bin --flag';
+const script = 'node -e "console.log(process.argv.length, process.execArgv[0])" && my-bin --flag';
 const child = cp.spawn('sh', ['-c', script], { env, stdio: 'inherit' });
 child.on('close', (code, signal) => {
   console.log('script exit', code, signal);

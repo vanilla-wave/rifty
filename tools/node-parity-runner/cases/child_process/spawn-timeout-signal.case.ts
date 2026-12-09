@@ -4,7 +4,7 @@ import type { ParityCase } from '../../src/types.ts';
  * `spawn`'s `timeout` and `signal` end the child with `killSignal` (SIGTERM):
  * a timeout is `exit`/`close` with the signal; an abort adds `'error'`
  * AbortError first. Bad values throw before anything starts. `exec` aborts the
- * same way and calls back the AbortError.
+ * same way and calls back the AbortError, so does `execFile`.
  */
 export default {
   code: `
@@ -12,7 +12,7 @@ const cp = require('node:child_process');
 const LONG = 'setTimeout(() => {}, 20000)';
 const watch = (child) => new Promise((resolve) => {
   const events = [];
-  child.on('error', (e) => events.push('error:' + e.name + ':' + e.code + ':' + String(e.cause?.message)));
+  child.on('error', (e) => events.push('error:' + e.name + ':' + e.code + ':' + String(e.cause?.message) + ':killed=' + child.killed));
   child.on('exit', (code, signal) => events.push('exit:' + code + ':' + signal));
   child.on('close', (code, signal) => {
     events.push('close:' + code + ':' + signal + ':' + child.killed);
@@ -38,6 +38,9 @@ const attempt = (label, f) => {
   pre.abort(new Error('early'));
   console.log('pre-aborted', await watch(cp.spawn('node', ['-e', LONG], { signal: pre.signal })));
   console.log('finished-first', await watch(cp.spawn('node', ['-e', '0'], { timeout: 5000, signal: new AbortController().signal })));
+  const gone = new AbortController();
+  gone.abort();
+  console.log('missing-pre-aborted', await watch(cp.spawn('no-such-command-xyz', [], { signal: gone.signal })));
   attempt('bad-timeout', () => cp.spawn('node', ['-e', '0'], { timeout: -1 }));
   attempt('bad-timeout-float', () => cp.spawn('node', ['-e', '0'], { timeout: 1.5 }));
   attempt('bad-signal', () => cp.spawn('node', ['-e', '0'], { signal: {} }));
@@ -46,8 +49,13 @@ const attempt = (label, f) => {
     console.log('exec-abort', error.name, error.code, JSON.stringify(stdout), JSON.stringify(stderr));
   });
   setTimeout(() => execAbort.abort(), 300);
+  const fileAbort = new AbortController();
+  cp.execFile('node', ['-e', LONG], { signal: fileAbort.signal }, (error, stdout, stderr) => {
+    console.log('execFile-abort', error.name, error.code, error.killed, JSON.stringify(stdout), JSON.stringify(stderr));
+  });
+  setTimeout(() => fileAbort.abort(), 600);
 })();
 `,
   kind: 'child-worker',
-  expectedPhysicalWorkers: 6,
+  expectedPhysicalWorkers: 7,
 } satisfies ParityCase;
