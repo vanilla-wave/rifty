@@ -329,7 +329,8 @@ colors a chart series past `chartColors` with `Math.random` — seeded in `pptx-
   Cause: rifty's Buffer has no pool, and `readFileSync` returns `Buffer.from(Uint8Array)` of the
   read bytes (`fs.ts` `decodeResult`), its own allocation; Node's draws from the pool. Owner
   (widened to `from(view)` and `readFileSync`): `runtime-js/buffer-alloc-unsafe-pool`; compat
-  `buffer.md` rows `Buffer.poolSize`, `Buffer.from(…)` (updated).
+  `buffer.md` rows `Buffer.poolSize`, `Buffer.from(…)` (updated). Fixed by PR #736 (pool as Node; item
+  deleted): the route is `= Node`.
 
 **Hang / false success**: none.
 

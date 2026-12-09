@@ -1,6 +1,6 @@
 /**
- * The guest's small Buffers are views into Node's pool slab, in the isolate as in Node (backlog
- * runtime-js/buffer-alloc-unsafe-pool): the parity cases' programs (the in-process run is the parity
+ * The guest's small Buffers are views into Node's pool slab, in the isolate as in Node (compat
+ * `buffer.md` `Buffer.poolSize`): the parity cases' programs (the in-process run is the parity
  * runner's) and the slab's untransferable mark, `runCode` and `sandbox.exec` against live `node -e`.
  * Each run's realm makes its own slab: a later run never sees an earlier one's bytes.
  */
