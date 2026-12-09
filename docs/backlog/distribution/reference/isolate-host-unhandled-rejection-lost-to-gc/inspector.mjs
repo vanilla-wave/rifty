@@ -29,7 +29,7 @@ async function once(code, limit = 128) {
     session = isolate.createInspectorSession();
     let id = 0;
     const wait = new Map();
-    let proto;
+    const pin = {}; // Promise.prototype's remote id, set below
     session.onResponse = (n, m) => {
       wait.get(n)?.(JSON.parse(m));
       wait.delete(n);
@@ -48,12 +48,12 @@ async function once(code, limit = 128) {
       if (!m.startsWith('{"method":"Debugger.paused"')) return;
       pauses++;
       if (MODE === 'pin')
-        send('Runtime.queryObjects', { prototypeObjectId: proto, objectGroup: 'pin' });
+        send('Runtime.queryObjects', { prototypeObjectId: pin.proto, objectGroup: 'pin' });
       send('Debugger.resume');
     };
     await send('Runtime.enable');
     await send('Debugger.enable');
-    proto = (
+    pin.proto = (
       await send('Runtime.evaluate', {
         expression: 'Promise.prototype',
         objectGroup: 'keep',
