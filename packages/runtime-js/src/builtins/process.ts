@@ -21,7 +21,7 @@ import {
   hasSpawnedWorker,
   markRealmExiting,
 } from '@riftydev/kernel';
-import { NotImplementedError, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
+import { NotImplementedError } from '@riftydev/vfs';
 import {
   beginNodeEvalExplicitExit,
   ref as refEventLoop,
@@ -36,7 +36,6 @@ import {
 import { invalidCallback } from '../internal/node-received.ts';
 import { installGlobalAlias } from '../ipc/worker-realm-compat.ts';
 import { EventEmitter } from './events.ts';
-import { syncMirror } from './fs-sync-mirror.ts';
 import { memoryUsage } from './loud-members.ts';
 import {
   type NodeEntryLaunch,
@@ -50,6 +49,7 @@ import {
   readNodeProcessBootstrapIdentity,
   setActiveNodeProcessBootstrap,
 } from './process-bootstrap-identity.ts';
+import { chdirTarget } from './process-chdir.ts';
 import { coerceExitCode } from './process-exit-code.ts';
 import { installLazyFileStdout } from './process-file-stdout.ts';
 import { NODE_PROCESS_IDENTITY, type NodeProcessRelease } from './process-identity.ts';
@@ -182,26 +182,7 @@ function chdir(dir: string): void {
       code: 'ERR_INVALID_ARG_TYPE',
     });
   }
-  const target = normalizePath(isAbsolute(dir) ? dir : joinPath(currentCwd, dir));
-  let stat: { isDirectory: boolean };
-  try {
-    stat = syncMirror().statSync(target);
-  } catch (err) {
-    throw Object.assign(new Error(`ENOENT: no such file or directory, chdir '${dir}'`), {
-      code: 'ENOENT',
-      syscall: 'chdir',
-      path: target,
-      cause: err,
-    });
-  }
-  if (!stat.isDirectory) {
-    throw Object.assign(new Error(`ENOTDIR: not a directory, chdir '${dir}'`), {
-      code: 'ENOTDIR',
-      syscall: 'chdir',
-      path: target,
-    });
-  }
-  currentCwd = target;
+  currentCwd = chdirTarget(dir, currentCwd);
 }
 
 const monotonicNow = performance.now.bind(performance);

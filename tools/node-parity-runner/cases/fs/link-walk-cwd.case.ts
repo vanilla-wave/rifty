@@ -5,6 +5,10 @@ import type { ParityCase } from '../../src/types.ts';
  * `L`, `m/L` (`m` → `.`) or `L/..` for the kinds that name a directory, then each op on a
  * relative shape (`..` is the physical parent of where the walk landed); then `chdir`'s own
  * answers through each link kind.
+ *
+ * Skipped cells (declared): `* * .. rmRf` — removing the tree that holds the cwd; rifty's cwd is a
+ * path, not a held directory (`link-walk-cwd-declared.test.ts`,
+ * backlog runtime-js/cwd-held-directory).
  */
 export default {
   cwd: '/project',
@@ -65,6 +69,7 @@ const CWDS=['L','m/L','L/..'];
 const SHAPES=['g','..','../f','new/..','../sub/g/','../../file'];
 const lines=[];let n=0;
 for(const kind of ['dir','chain','updot','dotdotTarget'])for(const at of CWDS)for(const shape of SHAPES)for(const op of Object.keys(OPS)){
+ if(shape==='..'&&op==='rmRf')continue;
  const d='c'+(n++);fs.mkdirSync(d);fixture(d,kind);
  const D=ROOT+'/'+d;let r;
  try{process.chdir(D+'/'+at);r=rel(process.cwd()).split(d+'/').join('')+' ';
