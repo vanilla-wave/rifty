@@ -1,0 +1,1 @@
+- A Worker released while its realm's process exits and the exit is then called off (a throwing `'exit'` listener, a canceled fatal report) is no longer terminated if an ancestor kill ended the realm meanwhile; the call-off ends each released Worker again instead of terminating it. ADR-0548 Correction 2026-12-09.
