@@ -23,6 +23,8 @@ const KINDS={
  abs:(d)=>fs.symlinkSync(path.resolve(d,'real/sub'),d+'/L'),
  updot:(d)=>fs.symlinkSync('../'+path.basename(d)+'/real/sub',d+'/L'),
  dotdotTarget:(d)=>fs.symlinkSync('real/sub/../sub',d+'/L'),
+ fileSlash:(d)=>fs.symlinkSync('file/',d+'/L'),
+ dirSlash:(d)=>fs.symlinkSync('real/sub/',d+'/L'),
  dangling:(d)=>fs.symlinkSync('ghost',d+'/L'),
  danglingDeep:(d)=>fs.symlinkSync('nowhere/x',d+'/L'),
  loop:(d)=>fs.symlinkSync('L',d+'/L'),
@@ -30,7 +32,7 @@ const KINDS={
  realDir:(d)=>{fs.mkdirSync(d+'/L');fs.writeFileSync(d+'/L/g','G2');},
  realFile:(d)=>fs.writeFileSync(d+'/L','R'),
 };
-const SHAPES=['L','L/','L/g','L/new','L/..','L/../f','L/new/..','L/g/','m/L/g'];
+const SHAPES=['L','L/','L/g','L/new','L/..','L/../f','L/new/..','L/g/','m/L/g','L/.','L/./','L/g/.','L/..//'];
 const fixture=(d,kind)=>{
  fs.mkdirSync(d+'/real/sub',{recursive:true});fs.writeFileSync(d+'/real/f','F');fs.writeFileSync(d+'/real/sub/g','G');
  fs.writeFileSync(d+'/file','T');fs.writeFileSync(d+'/pf','P');fs.mkdirSync(d+'/pd');fs.writeFileSync(d+'/pd/q','Q');
