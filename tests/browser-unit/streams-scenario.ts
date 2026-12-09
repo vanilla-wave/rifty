@@ -179,6 +179,18 @@ a.zip!local#0002 name==cd need=10 flags=0x0 method=0 time=<masked> crc=0x225e88e
     output: `in.txt sha256 24f3158d242f72ab36abd6ff23fa6b7c05c338c77a2666b97ac123d76b661f46
 `,
   },
+  // Run since 4c (PR #728: fd writes by range; was skipped, quadratic): rifty's hand-written WriteStream
+  // takes the whole 16 MiB in flight (owner 9r).
+  'c-transform-big': {
+    exitCode: 0,
+    stdout: `size true bytes true 6027b5bbeb770447 maxInFlight<=1MiB false
+`,
+    stderr: `maxInFlight 16777216
+`,
+    output: `big.bin sha256 6027b5bbeb7704477c7cdb74d484a7ce6491512887f6385b1f3eb6550c75858b
+big.out sha256 6027b5bbeb7704477c7cdb74d484a7ce6491512887f6385b1f3eb6550c75858b
+`,
+  },
   'c-pipeline-asyncgen': {
     exitCode: 0,
     stdout: `pipeline threw TypeError: pipeline: argument must be a stream (index 1 received a non-stream value)
@@ -276,8 +288,8 @@ r.txt sha256 2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824
     exitCode: 0,
     stdout: `instanceof Writable; prototype chain; isWritable => false,false,
 member types => write:function end:function cork:undefined uncork:undefined setDefaultEncoding:undefined destroy:function close:undefined destroySoon:undefined _write:undefined _writev:undefined _final:undefined _destroy:undefined _construct:undefined open:function
-property values at create => writable=undefined writableLength=undefined writableHighWaterMark=undefined writableEnded=undefined writableFinished=undefined writableCorked=undefined writableObjectMode=undefined destroyed=false closed=undefined errored=undefined pending=undefined bytesWritten=undefined fd=undefined flags={ append: false, exclusive: false, truncate: true, mustExist: false } mode=undefined start=undefined pos=0 autoClose=undefined
-property values after end => writable=undefined writableLength=undefined writableHighWaterMark=undefined writableEnded=undefined writableFinished=undefined writableCorked=undefined writableObjectMode=undefined destroyed=false closed=undefined errored=undefined pending=undefined bytesWritten=undefined fd=undefined flags={ append: false, exclusive: false, truncate: true, mustExist: false } mode=undefined start=undefined pos=3 autoClose=undefined
+property values at create => writable=undefined writableLength=undefined writableHighWaterMark=undefined writableEnded=undefined writableFinished=undefined writableCorked=undefined writableObjectMode=undefined destroyed=false closed=undefined errored=undefined pending=undefined bytesWritten=undefined fd=undefined flags={ append: false, exclusive: false, truncate: true, mustExist: false } mode=undefined start=undefined pos=undefined autoClose=undefined
+property values after end => writable=undefined writableLength=undefined writableHighWaterMark=undefined writableEnded=undefined writableFinished=undefined writableCorked=undefined writableObjectMode=undefined destroyed=false closed=undefined errored=undefined pending=undefined bytesWritten=undefined fd=undefined flags={ append: false, exclusive: false, truncate: true, mustExist: false } mode=undefined start=undefined pos=undefined autoClose=undefined
 WriteStream(path) without new => threw Class constructor FileWriteStream cannot be invoked without 
 graceful-fs shape: WriteStream.apply(this) + prototype open override => threw Class constructor FileWriteStream cannot be invoked without 
 class extends fs.WriteStream => "cls"
@@ -287,7 +299,7 @@ event order end(cb): finish/close/cb => open,ready,end cb,finish,close
 close(cb) before end: pending writes land => threw ws.close is not a function
 write after end: callback and error => cb ERR_STREAM_WRITE_AFTER_END:write after end,error ERR_STREAM_WRITE_AFTER_END:write after end
 destroy(err): error, close, errored => close errored=undefined
-timers run while a WriteStream writes 16 MiB in 64 KiB chunks => skipped
+timers run while a WriteStream writes 16 MiB in 64 KiB chunks => bytes=16777216,ticks>0=true
 Readable.pipe(ws) with slow source: bytes and finish => finish,close,"123"
 `,
     stderr: '',
@@ -296,7 +308,8 @@ w1.txt sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
 w10.txt sha256 6ca7ea2feefc88ecb5ed6356ed963f47dc9137f82526fdd25d618ea626d0803f
 w11.txt sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
 w12.txt sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
-w13.txt sha256 a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3
+w13.txt sha256 8eb42f7b670ca9b0842a3a7d5c141db2bdc8cb3b98c55b7ffb18e1615fac50ce
+w14.txt sha256 a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3
 w2.txt sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
 w3.txt sha256 ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
 w6.txt sha256 84cdb981037648c41f06dea25de7dcb2f26c5b965a47e8e2cc44b33e0412ad66
@@ -397,7 +410,8 @@ win-5.out sha256 2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a488
 win.txt sha256 0af6d7a00b4c067cea9f902fe29603150d22434d95c503525e2db5bb625e81d2
 `,
   },
-  // Its «fs.read callback vs a timer due now» and «fs.write then fs.close» rows are Node races (`NODE_RACE_ROWS`).
+  // A guard since unit 5 (PR #728): equal to Node but its race rows, «fs.read callback vs a timer due now» and
+  // «fs.write then fs.close» (`NODE_RACE_ROWS`); this pin keeps the guest's lines of them.
   // The first: main `timer,read cb,immediate`, `timer,immediate,read cb` since runtime-js/fs-callbacks-io-turn (PR #468).
   'b1-bindings': {
     exitCode: 0,
@@ -529,14 +543,18 @@ export function goalRow(p: Program) {
     const node = pinOf(await inNode(p, args));
     const rifty = pinOf(await inWorkbench(page, p, args), browserMasks(root));
     const pin = PINS[p.id];
-    expect(pin === undefined, 'a pin exactly when an owner is named').toBe(p.owners.length === 0);
-    expect(pin === undefined && p.id in NODE_RACE_ROWS, 'a Node-race row is pinned').toBe(false);
+    // A pin when an owner is named, or when Node races a row (the pin keeps the guest's line of it).
+    const races = p.id in NODE_RACE_ROWS;
+    expect(pin === undefined, 'a pin exactly when an owner is named or Node races a row').toBe(
+      p.owners.length === 0 && !races,
+    );
     if (pin === undefined) return expect(rifty).toEqual(node);
     expect(rifty).toEqual(pin);
-    expect(
-      withoutRaceRows(p.id, rifty),
-      'the pin is a gap against live Node (Node-race rows dropped)',
-    ).not.toEqual(withoutRaceRows(p.id, node, true));
+    const mine = withoutRaceRows(p.id, rifty);
+    const live = withoutRaceRows(p.id, node, true);
+    // No owner left: a guard, equal to live Node but its race rows.
+    if (p.owners.length === 0) return expect(mine, 'a guard: Node-race rows dropped').toEqual(live);
+    expect(mine, 'the pin is a gap against live Node (Node-race rows dropped)').not.toEqual(live);
   };
 }
 

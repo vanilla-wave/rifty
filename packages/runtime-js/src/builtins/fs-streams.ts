@@ -516,9 +516,9 @@ class FileWriteStream extends EventEmitter {
   private openTurn = false;
   /** Resolved-at-open path — Node binds the fd at open; a later chdir must not retarget the file. */
   private np: string | null = null;
-  /** Chunks not yet in the file, contiguous from {@link pendingAt} (append: at the file's end). */
-  private pending: Uint8Array[] = [];
-  private pendingAt = 0;
+  /** Chunks not yet in the file, contiguous from {@link unflushedAt} (append: at the file's end). Not `pending`/`pos`: a field is a property a program reads, and those are Node's names. */
+  private unflushed: Uint8Array[] = [];
+  private unflushedAt = 0;
   /**
    * Chunks written BEFORE the open() microtask ran (Node buffers pre-open
    * writes). open() initialises {@link bytes}/{@link pos} from the file, THEN
@@ -597,7 +597,7 @@ class FileWriteStream extends EventEmitter {
       if (!exists && this.flags.mustExist) {
         throw fsError('ENOENT', pathToString(this.path), 'open');
       }
-      this.pendingAt = 0;
+      this.unflushedAt = 0;
       this.opened = true;
       buffered = this.preOpen ?? [];
       this.preOpen = null;
@@ -754,21 +754,21 @@ class FileWriteStream extends EventEmitter {
   }
 
   private recordWrite(buf: Uint8Array): void {
-    this.pending.push(new Uint8Array(buf));
+    this.unflushed.push(new Uint8Array(buf));
   }
 
   /** One range write of the burst: its bytes, not the file's (ADR-0576 §2). */
   private flushPending(np: string): void {
-    if (this.pending.length === 0) return;
-    const joined = new Uint8Array(this.pending.reduce((n, chunk) => n + chunk.length, 0));
+    if (this.unflushed.length === 0) return;
+    const joined = new Uint8Array(this.unflushed.reduce((n, chunk) => n + chunk.length, 0));
     let offset = 0;
-    for (const chunk of this.pending) {
+    for (const chunk of this.unflushed) {
       joined.set(chunk, offset);
       offset += chunk.length;
     }
-    this.pending = [];
-    syncMirror().writeFileRangeSync(np, joined, this.flags.append ? null : this.pendingAt);
-    this.pendingAt += joined.length;
+    this.unflushed = [];
+    syncMirror().writeFileRangeSync(np, joined, this.flags.append ? null : this.unflushedAt);
+    this.unflushedAt += joined.length;
   }
 
   /**

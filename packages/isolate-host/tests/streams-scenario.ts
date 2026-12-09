@@ -111,11 +111,7 @@ export const MATRICES: readonly Program[] = [
   ),
   program('m10-abort-order-leak', 'abort order and leftover listeners', '8c'),
   program('w1-fs-windows', 'fs streams between units (windows)', '9r', '9w'),
-  program(
-    'b1-bindings',
-    'bindings: string_decoder, Buffer names, addAbortListener, writev/fsync',
-    '5',
-  ),
+  program('b1-bindings', 'bindings: string_decoder, Buffer names, addAbortListener, writev/fsync'),
 ];
 
 /**
