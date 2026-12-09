@@ -16,6 +16,7 @@ import {
   joinPath,
   normalizePath,
   parseInterpreterLine,
+  splitEnvArguments,
 } from '@riftydev/vfs';
 import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
 import type { CommandContext, ShellCommand, ShellCommandResult } from './types.ts';
@@ -49,12 +50,7 @@ function envForm(argument: string, line: string): ExecutableKind {
     throw envRefusal(line, 'makes env run the file itself again');
   }
   if (!argument.startsWith('-')) return { kind: 'env', program: argument, words: [] };
-  const words = argument.startsWith('-S')
-    ? argument
-        .slice(2)
-        .split(/[ \t]+/u)
-        .filter(Boolean)
-    : [];
+  const words = argument.startsWith('-S') ? splitEnvArguments(argument.slice(2)) : [];
   const [program, ...rest] = words;
   if (
     program === undefined ||
@@ -129,17 +125,25 @@ export type FileStart =
     }
   /** `execve` fails with ENOENT: the `#!` interpreter is absent. */
   | { readonly kind: 'no-interpreter'; readonly interpreter: string }
-  /** env ran; its `execvp` found no `program`: it exits 127. */
-  | { readonly kind: 'env-miss'; readonly program: string }
+  /** env ran; its `execvp` found no `program` (127), or only a non-file (`denied`: EACCES, 126). */
+  | { readonly kind: 'env-miss'; readonly program: string; readonly denied: boolean }
   /** env's `program` is a command of rifty's sh (`cat`, `ls` …), not a program file. */
   | { readonly kind: 'shell-command'; readonly program: string };
 
 export function isRegularFile(fs: FsSync, path: string): boolean {
+  return pathKind(fs, path) === 'file';
+}
+
+/**
+ * What `execve` meets at `path`: a file, something else (a directory: EACCES, which
+ * shadows a program dir's program of that name), or nothing.
+ */
+export function pathKind(fs: FsSync, path: string): 'file' | 'other' | 'absent' {
   try {
-    return fs.statSync(path).isFile;
+    return fs.statSync(path).isFile ? 'file' : 'other';
   } catch (error) {
     const code = (error as { code?: unknown } | null)?.code;
-    if (code === 'ENOENT' || code === 'ENOTDIR') return false;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return 'absent';
     throw error;
   }
 }
@@ -171,24 +175,55 @@ export function startFile(
     case 'bad-interpreter':
       return { kind: 'no-interpreter', interpreter: kind.interpreter };
     case 'env': {
-      // env's execvp, in PATH order: a file, or this machine's program in a program dir.
+      const { program, words } = kind;
+      const argv = [...words, path, ...args];
+      // This machine's program of that name (no file there).
+      const machine = (name: string): FileStart | null => {
+        if (name === 'node') return { kind: 'node', options: words, argv: [path, ...args] };
+        if (name === 'sh') throw shellScriptFileRefusal(path);
+        if (SHELL_RUN_PROGRAM_NAMES.has(name)) return { kind: 'shell-command', program: name };
+        return null;
+      };
+      // execvp: a name with `/` is run as is (from the cwd), never searched.
+      if (program.includes('/')) {
+        const candidate = normalizePath(isAbsolute(program) ? program : joinPath(at.cwd, program));
+        const found = pathKind(fs, candidate);
+        if (found === 'file') {
+          const started = startFile(fs, candidate, argv, at, depth + 1);
+          return started.kind === 'no-interpreter'
+            ? { kind: 'env-miss', program, denied: false }
+            : started;
+        }
+        if (found === 'other') return { kind: 'env-miss', program, denied: true };
+        const name = programDirName(candidate);
+        return (
+          (name === undefined ? null : machine(name)) ?? {
+            kind: 'env-miss',
+            program,
+            denied: false,
+          }
+        );
+      }
+      // In PATH order: a file, or this machine's program in a program dir; a
+      // non-file is EACCES, remembered while the search goes on.
+      let denied = false;
       for (const dir of pathDirectories(at.env.PATH ?? DEFAULT_PATH, at.cwd)) {
-        const candidate = joinPath(dir, kind.program);
-        if (isRegularFile(fs, candidate)) {
-          const started = startFile(fs, candidate, [...kind.words, path, ...args], at, depth + 1);
+        const candidate = joinPath(dir, program);
+        const found = pathKind(fs, candidate);
+        if (found === 'file') {
+          const started = startFile(fs, candidate, argv, at, depth + 1);
           if (started.kind !== 'no-interpreter') return started;
           continue;
         }
+        if (found === 'other') {
+          denied = true;
+          continue;
+        }
         if (!PROGRAM_DIRS.has(dir)) continue;
-        if (kind.program === 'node') {
-          return { kind: 'node', options: kind.words, argv: [path, ...args] };
-        }
-        if (kind.program === 'sh') throw shellScriptFileRefusal(path);
-        if (SHELL_RUN_PROGRAM_NAMES.has(kind.program)) {
-          return { kind: 'shell-command', program: kind.program };
-        }
+        const own = machine(program);
+        if (own !== null) return own;
       }
-      return { kind: 'env-miss', program: kind.program };
+      return { kind: 'env-miss', program, denied };
     }
   }
 }
@@ -204,12 +239,41 @@ export function lacksInterpreter(fs: FsSync, path: string): boolean {
   }
 }
 
-/** GNU env's report of a program it cannot find (a name with whitespace gets a hint). */
-export function envMissMessage(program: string): string {
+/** GNU env's report of a program it cannot run (a name with whitespace gets a hint). */
+export function envMissMessage(program: string, denied = false, env = '/usr/bin/env'): string {
   const hint = /[ \t\n\v\f\r]/u.test(program)
-    ? '/usr/bin/env: use -[v]S to pass options in shebang lines\n'
+    ? `${env}: use -[v]S to pass options in shebang lines\n`
     : '';
-  return `/usr/bin/env: '${program}': No such file or directory\n${hint}`;
+  const reason = denied ? 'Permission denied' : 'No such file or directory';
+  return `${env}: ${quoteName(program)}: ${reason}\n${hint}`;
+}
+
+const C_ESCAPES: Readonly<Record<string, string>> = {
+  '\x07': '\\a',
+  '\b': '\\b',
+  '\f': '\\f',
+  '\n': '\\n',
+  '\r': '\\r',
+  '\t': '\\t',
+  '\v': '\\v',
+  '\\': '\\\\',
+  "'": "\\'",
+};
+
+/**
+ * coreutils `quote()` in the C locale: `'name'`, a control or non-ASCII byte as a C escape
+ * (`\r`) or octal (`\303`). This machine's environment sets no locale.
+ */
+function quoteName(name: string): string {
+  let out = '';
+  for (const byte of new TextEncoder().encode(name)) {
+    const char = String.fromCharCode(byte);
+    const named = C_ESCAPES[char];
+    if (named !== undefined) out += named;
+    else if (byte < 0x20 || byte >= 0x7f) out += `\\${byte.toString(8).padStart(3, '0')}`;
+    else out += char;
+  }
+  return `'${out}'`;
 }
 
 /**
@@ -239,8 +303,8 @@ export async function runFile(
       }
       return node([...started.options, ...started.argv], ctx);
     case 'env-miss':
-      ctx.stderr.write(envMissMessage(started.program));
-      return 127;
+      ctx.stderr.write(envMissMessage(started.program, started.denied));
+      return started.denied ? 126 : 127;
     case 'no-interpreter':
       // `/bin/sh` (dash) reports the failed execve as a miss: 127.
       ctx.stderr.write(

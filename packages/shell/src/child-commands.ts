@@ -192,8 +192,8 @@ function fileLookup(
       return {
         kind: 'program',
         run: async (io) => {
-          io.stderr.write(envMissMessage(started.program));
-          return { code: 127, signal: null };
+          io.stderr.write(envMissMessage(started.program, started.denied));
+          return { code: started.denied ? 126 : 127, signal: null };
         },
       };
     case 'no-interpreter':
@@ -266,8 +266,11 @@ export function createShellChildCommands(
           if (found.kind !== 'error') return found;
           continue;
         }
-        // A non-executable hit is remembered, the search goes on.
-        if (stat === 'EACCES') denied = true;
+        // A non-executable hit is remembered, the search goes on; it shadows the dir's program.
+        if (stat === 'EACCES') {
+          denied = true;
+          continue;
+        }
         const program = PROGRAM_DIRS.has(dir) ? programLookup(file, at.programs) : null;
         if (program !== null) return program;
       }

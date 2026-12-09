@@ -1,1 +1,2 @@
 - `parseInterpreterLine(bytes)` → `{ interpreter, argument } | null`: a file's `#!` line as Linux reads it (256-byte buffer, spaces/tabs stripped, `\r` kept, the rest ONE argument); `isNodeInterpreter(line)`: `…/node`, `env node`, `env -S node …`.
+- `parseInterpreterLine`: a line with no newline in 256 bytes ends at byte 255 (Linux's terminating NUL); `splitEnvArguments` exported (GNU env `-S`'s words).

@@ -7,14 +7,17 @@
 
 import { NotImplementedError } from '@riftydev/io';
 import { buildChildExecutionPlan } from '../internal/node-entry-path.ts';
-import { commandStartError, lookupChildCommand } from './child_process-commands.ts';
+import {
+  commandStartError,
+  cwdStartFailure,
+  lookupChildCommand,
+} from './child_process-commands.ts';
 import { normalizeSpawnCall } from './child_process-spawn-arguments.ts';
 import {
   activeChildProcessContext,
   activeGuestCwd,
   snapshotChildEnvironment,
 } from './child_process-worker.ts';
-import { syncMirror } from './fs-sync-mirror.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 
 interface SpawnSyncOptions {
@@ -55,9 +58,8 @@ function runSync(file: string, args: string[], opts: SpawnSyncOptions, member: s
   const cwd = buildChildExecutionPlan(activeGuestCwd(), opts.cwd).cwd;
   // A `cwd` it cannot enter: Node's ENOENT / ENOTDIR result for the command.
   if (opts.cwd !== undefined) {
-    const stat = syncMirror().statSyncOrNull(cwd);
-    if (stat === null) return startFailure(file, args, 'ENOENT');
-    if (!stat.isDirectory) return startFailure(file, args, 'ENOTDIR');
+    const failure = cwdStartFailure(cwd);
+    if (failure !== null) return startFailure(file, args, failure);
   }
   if (file !== NODE_PROCESS_IDENTITY.execPath) {
     const env = snapshotChildEnvironment(opts.env, parent.env);

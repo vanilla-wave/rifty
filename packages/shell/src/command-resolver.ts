@@ -21,6 +21,7 @@ import {
   PROGRAM_DIRS,
   lacksInterpreter,
   pathDirectories,
+  pathKind,
   programDirName,
 } from './executable-file.ts';
 import type { ShellCommand } from './types.ts';
@@ -111,10 +112,12 @@ export class CommandResolver {
     const fs = this.fileSystem();
     for (const dir of pathDirectories(env.PATH ?? '', cwd)) {
       const candidate = joinPath(dir, name);
-      if (regularFile(fs, candidate)) {
+      const found = pathKind(fs, candidate);
+      if (found === 'file') {
         if (!lacksInterpreter(fs, candidate))
           return { kind: 'file', path: candidate, source: 'path' };
-      } else if (program && PROGRAM_DIRS.has(dir)) {
+      } else if (found === 'absent' && program && PROGRAM_DIRS.has(dir)) {
+        // A directory there is execve's EACCES: it shadows the program, the search goes on.
         return { kind: 'registered', command: program };
       }
     }

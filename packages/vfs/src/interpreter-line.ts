@@ -1,6 +1,6 @@
 /**
  * A file's `#!` line as Linux reads it (`fs/binfmt_script.c`): the first
- * BINPRM_BUF_SIZE bytes, spaces and tabs (not `\r`) around the interpreter and
+ * BINPRM_BUF_SIZE bytes (a line without a newline ends at byte 255), spaces and tabs (not `\r`) around the interpreter and
  * at the line's end stripped; everything after the interpreter is ONE
  * argument — splitting it is `env -S`'s job, not the kernel's. The one parser
  * of a `#!` line: the shell runs a file by it, the module loader reads a bin
@@ -25,23 +25,22 @@ const isSpaceTab = (byte: number | undefined): boolean => byte === 0x20 || byte 
  */
 export function parseInterpreterLine(bytes: Uint8Array): InterpreterLine | null {
   if (bytes[0] !== 0x23 || bytes[1] !== 0x21) return null;
-  // A shorter file reads as NUL-padded: a C string ends the line there.
-  const buffer = bytes.subarray(0, BINPRM_BUF_SIZE);
+  // The kernel's buffer: a shorter file reads NUL-padded, so a C string ends the line there.
+  const buffer = new Uint8Array(BINPRM_BUF_SIZE);
+  buffer.set(bytes.subarray(0, BINPRM_BUF_SIZE));
   let end = buffer.indexOf(0x0a);
   if (end === -1) {
+    // No newline: the last byte is the string's NUL, so the line ends before it; an
+    // interpreter that reaches it is cut (ENOEXEC).
+    const bufEnd = BINPRM_BUF_SIZE - 1;
     let name = 2;
-    while (isSpaceTab(buffer[name])) name++;
-    if (buffer.length === BINPRM_BUF_SIZE) {
-      let terminator = name;
-      while (
-        terminator < buffer.length &&
-        !isSpaceTab(buffer[terminator]) &&
-        buffer[terminator] !== 0
-      )
-        terminator++;
-      if (terminator === buffer.length) return null;
-    }
-    end = buffer.length;
+    while (name < bufEnd && isSpaceTab(buffer[name])) name++;
+    if (name === bufEnd) return null;
+    let terminator = name;
+    while (terminator < bufEnd && !isSpaceTab(buffer[terminator]) && buffer[terminator] !== 0)
+      terminator++;
+    if (terminator === bufEnd) return null;
+    end = bufEnd;
   }
   const nul = buffer.subarray(0, end).indexOf(0);
   if (nul !== -1) end = nul;
@@ -58,6 +57,13 @@ export function parseInterpreterLine(bytes: Uint8Array): InterpreterLine | null 
   };
 }
 
+/** GNU env `-S`'s words: split on whitespace (`\r` too); a word starting `#` ends the line. */
+export function splitEnvArguments(text: string): string[] {
+  const words = text.split(/[ \t\n\v\f\r]+/u).filter(Boolean);
+  const comment = words.findIndex((word) => word.startsWith('#'));
+  return comment === -1 ? words : words.slice(0, comment);
+}
+
 /** `env` on a `#!` line: its argument names the program, or `-S` words do. */
 const ENV_INTERPRETERS = new Set(['/usr/bin/env', '/bin/env']);
 
@@ -69,10 +75,7 @@ const ENV_INTERPRETERS = new Set(['/usr/bin/env', '/bin/env']);
 export function isNodeInterpreter(line: InterpreterLine): boolean {
   if (ENV_INTERPRETERS.has(line.interpreter)) {
     const words = line.argument.startsWith('-S')
-      ? line.argument
-          .slice(2)
-          .split(/[ \t]+/u)
-          .filter(Boolean)
+      ? splitEnvArguments(line.argument.slice(2))
       : [line.argument];
     return words[0] === 'node';
   }

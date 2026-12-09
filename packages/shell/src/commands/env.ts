@@ -11,9 +11,10 @@ import { SHELL_RUN_PROGRAM_NAMES } from '../command-names.ts';
 import {
   DEFAULT_PATH,
   PROGRAM_DIRS,
-  isRegularFile,
+  envMissMessage,
   lacksInterpreter,
   pathDirectories,
+  pathKind,
   programDirName,
   runFile,
 } from '../executable-file.ts';
@@ -55,10 +56,13 @@ async function execvp(
   };
   const program = (file: string): ShellCommand | undefined =>
     programs.host(file) ?? (SHELL_RUN_PROGRAM_NAMES.has(file) ? programs.shell(file) : undefined);
+  let denied = false;
   if (name.includes('/')) {
     const path = normalizePath(isAbsolute(name) ? name : joinPath(ctx.cwd, name));
-    if (isRegularFile(fs, path)) return run(path);
-    const own = programs.host(path) ?? program(programDirName(path) ?? '');
+    const found = pathKind(fs, path);
+    if (found === 'file') return run(path);
+    denied = found === 'other';
+    const own = denied ? undefined : (programs.host(path) ?? program(programDirName(path) ?? ''));
     if (own) return own(args, ctx);
   } else if (name !== '') {
     if (PROGRAM_FILE_BUILTINS.has(name)) {
@@ -71,15 +75,19 @@ async function execvp(
     const own = program(name);
     for (const dir of pathDirectories(ctx.env.PATH ?? DEFAULT_PATH, ctx.cwd)) {
       const path = joinPath(dir, name);
-      if (isRegularFile(fs, path)) {
+      const found = pathKind(fs, path);
+      if (found === 'file') {
         if (!lacksInterpreter(fs, path)) return run(path);
+      } else if (found === 'other') {
+        // execvp's EACCES: remembered, the search goes on; it shadows the dir's program.
+        denied = true;
       } else if (own && PROGRAM_DIRS.has(dir)) {
         return own(args, ctx);
       }
     }
   }
-  ctx.stderr.write(`env: '${name}': No such file or directory\n`);
-  return 127;
+  ctx.stderr.write(envMissMessage(name, denied, 'env'));
+  return denied ? 126 : 127;
 }
 
 export function envCmd(programs: EnvPrograms): ShellCommand {

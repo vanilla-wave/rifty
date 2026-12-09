@@ -34,6 +34,10 @@ describe('parseInterpreterLine', () => {
     const cut = `#!/usr/bin/env -S node -C matrix${' '.repeat(250)}x\n`;
     expect(parse(cut)).toEqual({ interpreter: '/usr/bin/env', argument: '-S node -C matrix' });
     expect(parse(`#!/usr/bin/${'a'.repeat(300)}\n`)).toBeNull();
+    // No newline in 256 bytes: byte 255 is the string's NUL (Node 24 + GNU env: a 240-byte name).
+    expect(parse(`#!/usr/bin/env ${'x'.repeat(300)}`)?.argument).toBe('x'.repeat(240));
+    // An interpreter that runs into byte 255 is cut, even in a 255-byte file.
+    expect(parse(`#!/${'a'.repeat(252)}`)).toBeNull();
     // Shorter than the buffer without a newline: the file's end ends the line.
     expect(parse(`#!/usr/bin/${'a'.repeat(200)}`)?.interpreter).toBe(`/usr/bin/${'a'.repeat(200)}`);
     // A NUL ends the line as a C string does.

@@ -44,6 +44,7 @@ import {
   MACHINE_PROGRAMS,
   commandErrno,
   commandStartError,
+  cwdStartFailure,
   lookupChildCommand,
   startHostCommand,
 } from './child_process-commands.ts';
@@ -110,8 +111,8 @@ export function ensureExecSyncHandlerInstalled(): void {
 
 /**
  * `null` when the child may run. An absent `cwd` is the command's own ENOENT
- * (`spawn <file> ENOENT`, asynchronous); one that is not a directory throws
- * `spawn ENOTDIR` here, as Node's.
+ * (`spawn <file> ENOENT`, asynchronous); one that is not a directory, or passes
+ * through a file, throws `spawn ENOTDIR` here, as Node's.
  */
 function rejectedChildCwd(
   cwd: string,
@@ -119,9 +120,9 @@ function rejectedChildCwd(
   args: readonly string[],
   stdio: ReturnType<typeof resolveWorkerStdio>,
 ): ChildProcess | null {
-  const stat = syncMirror().statSyncOrNull(cwd);
-  if (stat?.isDirectory === true) return null;
-  if (stat !== null) {
+  const failure = cwdStartFailure(cwd);
+  if (failure === null) return null;
+  if (failure === 'ENOTDIR') {
     throw Object.assign(new Error('spawn ENOTDIR'), {
       errno: commandErrno('ENOTDIR'),
       code: 'ENOTDIR',
@@ -244,12 +245,14 @@ function spawnCommand(
   const parent = activeChildProcessContext();
   const cwd = buildChildExecutionPlan(activeGuestCwd(), opts.cwd).cwd;
   const env = snapshotChildEnvironment(opts.env, parent.env);
+  // The child runs on the pairs its lookup saw: Node coerces each value once.
+  const taken: SpawnOptions = { ...opts, env };
   const found = lookupChildCommand(file, args, { cwd, env });
   if (found.kind === 'machine') {
     if (found.name === 'node') {
-      return spawnProcess(NODE_PROCESS_IDENTITY.execPath, args, { ...opts, __found: true });
+      return spawnProcess(NODE_PROCESS_IDENTITY.execPath, args, { ...taken, __found: true });
     }
-    return spawnHostProgram(file, opts, stdio, ipc, machineProgram(found.name, args));
+    return spawnHostProgram(file, taken, stdio, ipc, machineProgram(found.name, args));
   }
   if (found.kind === 'error') {
     return failedSpawn(
@@ -259,9 +262,9 @@ function spawnCommand(
     );
   }
   if (found.kind === 'node') {
-    return spawnProcess(NODE_PROCESS_IDENTITY.execPath, [...found.argv], opts);
+    return spawnProcess(NODE_PROCESS_IDENTITY.execPath, [...found.argv], taken);
   }
-  return spawnHostProgram(file, opts, stdio, ipc, found.run);
+  return spawnHostProgram(file, taken, stdio, ipc, found.run);
 }
 
 function spawnHostProgram(

@@ -299,6 +299,34 @@ describe('child_process lookup (execvp)', () => {
     expect(kind(commands.lookup('sh', ['-c', 'true'], at({ PATH: '/nowhere' })))).toBe('ENOENT');
   });
 
+  // Node 24.16.0 + dash: a directory named like the command alone on PATH is execvp's EACCES
+  // (spawn EACCES; dash 127 «Permission denied»; GNU env 126) — parity command-lookup-matrix
+  // situation directory-only. In a program dir it shadows this machine's program of that name.
+  it('a directory in a program dir shadows its program: EACCES, never the program', async () => {
+    const fs = new MemoryFsSync();
+    fs.loadFixture({ '/usr/local/bin/cat/x': '', '/usr/local/bin/node/x': '' });
+    const commands = createShellChildCommands({ fileSystem: () => fs });
+    const only = at({ PATH: '/usr/local/bin' });
+    expect(kind(commands.lookup('cat', [], only))).toBe('EACCES');
+    expect(kind(commands.lookup('node', [], only))).toBe('EACCES');
+    // A later program dir still has it.
+    expect(kind(commands.lookup('node', [], at({ PATH: '/usr/local/bin:/usr/bin' })))).toBe(
+      'machine',
+    );
+    const { execBin } = recording();
+    const shell = new Shell({
+      cwd: '/',
+      env: { PATH: '/usr/local/bin' },
+      fileSystem: fs,
+      execBin,
+      binSh: true,
+    });
+    const ran = await shell.run('cat');
+    expect(ran.exitCode).toBe(127);
+    const env = await shell.run('/usr/bin/env cat');
+    expect([env.exitCode, env.stderr]).toEqual([126, "env: 'cat': Permission denied\n"]);
+  });
+
   it('sh with anything but -c <line> is a named refusal', () => {
     const commands = createShellChildCommands({ fileSystem: () => new MemoryFsSync() });
     const lookup = commands.lookup('sh', ['script.sh'], at());

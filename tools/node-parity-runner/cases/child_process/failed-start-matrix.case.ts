@@ -3,7 +3,7 @@ import type { ParityCase } from '../../src/types.ts';
 /**
  * A child that never starts (class matrix, PR #729 review r7): failure × route
  * × stdio against Node (`spawnSync` too). Failures: an absent command, an absent `cwd` (with
- * `node` and with a command), a `cwd` that is a file, a directory as the
+ * `node` and with a command), a `cwd` that is a file or passes through one, a directory as the
  * command. Each cell shows a synchronous throw, or the error's members, the
  * event order, `pid`, the stdio streams and `ref`/`unref` (callers detach a
  * failed child too).
@@ -15,6 +15,7 @@ const FAILURES = {
   'missing-cwd-node': { file: 'node', args: ['-e', '1'], cwd: 'absent' },
   'missing-cwd-command': { file: 'definitely-missing-cmd', args: ['a'], cwd: 'absent' },
   'cwd-is-file': { file: 'node', args: ['-e', '1'], cwd: 'file.txt' },
+  'cwd-under-file': { file: 'definitely-missing-cmd', args: ['a'], cwd: 'file.txt/child' },
   'directory-command': { file: './adir', args: [], cwd: undefined },
 } as const;
 const ROUTES = ['spawn', 'execFile', 'exec'] as const;

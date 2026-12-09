@@ -10,6 +10,7 @@
 
 import { Readable, Writable } from '@riftydev/io';
 import { type ProcessHandle, globalProcessManager } from '@riftydev/kernel';
+import { syncMirror } from './fs-sync-mirror.ts';
 import { nodeChildSpawnOptions } from './node-entry-runtime-config.ts';
 
 export interface ChildCommandOutput {
@@ -86,6 +87,20 @@ export function childCommandExecutor(): ChildCommandExecutor | null {
 }
 
 const ERRNO = { ENOENT: -2, ENOTDIR: -20, EACCES: -13 } as const;
+
+/**
+ * Whether a child can start in `cwd` (libuv's `chdir`): `null` when it can, `'ENOENT'`
+ * when the path is absent, `'ENOTDIR'` when it, or a directory on the way, is not one.
+ */
+export function cwdStartFailure(cwd: string): 'ENOENT' | 'ENOTDIR' | null {
+  try {
+    return syncMirror().statSync(cwd).isDirectory ? null : 'ENOTDIR';
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return code;
+    throw error;
+  }
+}
 
 /** Node's error for a command that never became a process (`spawn` / `spawnSync`). */
 export function commandStartError(
