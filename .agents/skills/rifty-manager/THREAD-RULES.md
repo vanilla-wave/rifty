@@ -85,3 +85,7 @@ guest program or page reaches the changed code, each spec's twin in the other ti
 every file holding pins of rows the diff moves, and the specs `main` gained since your
 last run. The report gives the search commands, the number of files they returned and
 the number run; the two differ only by files named with a reason.
+
+A diff in a layer most specs reach (vfs, kernel) returns most of the suite: past 40
+files, run the pin holders, the specs of each consumer the diff changes and their
+twins, and report both numbers. The queue runs the rest.
