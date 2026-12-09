@@ -669,17 +669,18 @@ class FileWriteStream extends EventEmitter {
     }
   }
 
+  // Node's `onwrite`/`finish` call back with `null` on success.
   private queueWriteCallbacks(writes: readonly PendingWrite[], err?: unknown): void {
-    for (const write of writes) deferPool(() => write.cb?.(err));
+    for (const write of writes) deferPool(() => write.cb?.(err ?? null));
   }
 
   private queueCallbacks(callbacks: readonly ((err?: unknown) => void)[], err?: unknown): void {
-    for (const cb of callbacks) deferPool(() => cb(err));
+    for (const cb of callbacks) deferPool(() => cb(err ?? null));
   }
 
   private runPendingWriteCallbacks(err?: unknown): void {
     const callbacks = this.pendingWriteCallbacks.splice(0);
-    for (const cb of callbacks) cb(err);
+    for (const cb of callbacks) cb(err ?? null);
   }
 
   private failPending(err: unknown, pending?: PendingWrite[]): void {
@@ -693,12 +694,12 @@ class FileWriteStream extends EventEmitter {
 
   private queueFinishCallbacks(err?: unknown): void {
     const callbacks = this.finishCallbacks.splice(0);
-    for (const cb of callbacks) deferPool(() => cb(err));
+    for (const cb of callbacks) deferPool(() => cb(err ?? null));
   }
 
   private runFinishCallbacks(err?: unknown): void {
     const callbacks = this.finishCallbacks.splice(0);
-    for (const cb of callbacks) cb(err);
+    for (const cb of callbacks) cb(err ?? null);
   }
 
   write(
