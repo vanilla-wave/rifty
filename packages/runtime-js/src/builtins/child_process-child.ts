@@ -313,7 +313,12 @@ export function failedSpawn(
     killed: false,
     connected: false,
     kill: () => false,
+    // No handle holds the loop: Node's ref/unref of a dead handle do nothing.
+    ref: () => {},
+    unref: () => {},
   });
+  // A `ChildProcess` as Node's (`instanceof`); its own fields shadow the live child's accessors.
+  Object.setPrototypeOf(child, ChildProcess.prototype);
   const close = (): void => {
     child.emit('close', errno, null);
     stdin?.destroy();

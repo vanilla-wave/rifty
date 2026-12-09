@@ -62,6 +62,7 @@ import {
   collectChildProcessOutput,
   normalizeBufferedExecutionOptions,
 } from './child_process-output.ts';
+import { normalizeSpawnCall } from './child_process-spawn-arguments.ts';
 import { spawnLifetime } from './child_process-spawn-lifetime.ts';
 import { execFileSync, spawnSync } from './child_process-spawn-sync.ts';
 import { execSync } from './child_process-sync.ts';
@@ -107,17 +108,22 @@ export function ensureExecSyncHandlerInstalled(): void {
   });
 }
 
-/** `null` when the child may run; the Node failure otherwise. */
-function rejectedChildCwd(cwd: string): ChildProcess | null {
-  const stat = syncMirror().statSyncOrNull(cwd);
-  const failure = (code: 'ENOENT' | 'ENOTDIR', errno: number) =>
-    failedSpawn(
-      Object.assign(new Error(`spawn ${code}`), { code, errno, syscall: 'spawn', path: cwd }),
-      errno,
-    );
-  if (stat === null) return failure('ENOENT', -2);
-  if (!stat.isDirectory) return failure('ENOTDIR', -20);
-  return null;
+/**
+ * `null` when the child may run. A `cwd` it cannot enter (absent, or not a
+ * directory) is Node's: the command's own ENOENT (`spawn <file> ENOENT`).
+ */
+function rejectedChildCwd(
+  cwd: string,
+  file: string,
+  args: readonly string[],
+  stdio: ReturnType<typeof resolveWorkerStdio>,
+): ChildProcess | null {
+  if (syncMirror().statSyncOrNull(cwd)?.isDirectory === true) return null;
+  return failedSpawn(
+    commandStartError('spawn', file, args, 'ENOENT'),
+    commandErrno('ENOENT'),
+    stdio,
+  );
 }
 
 /**
@@ -126,14 +132,15 @@ function rejectedChildCwd(cwd: string): ChildProcess | null {
  * command is what the host's executor finds (child_process-commands.ts).
  */
 export function spawn(
-  executable: string,
-  args: string[] = [],
-  opts: SpawnOptions = {},
+  file: string,
+  argsOrOptions?: readonly string[] | SpawnOptions | null,
+  maybeOptions?: SpawnOptions,
 ): ChildProcess {
-  if (opts.shell !== undefined && opts.shell !== null && opts.shell !== false) {
-    const shell = typeof opts.shell === 'string' ? opts.shell : '/bin/sh';
-    return spawn(shell, ['-c', [executable, ...args].join(' ')], { ...opts, shell: false });
-  }
+  const {
+    file: executable,
+    args,
+    options: opts,
+  } = normalizeSpawnCall(file, argsOrOptions, maybeOptions);
   const lifetime = spawnLifetime(opts);
   const child = spawnProcess(executable, args, opts);
   Object.assign(child, { spawnfile: executable, spawnargs: [executable, ...args] });
@@ -159,7 +166,7 @@ function spawnProcess(executable: string, args: string[], opts: SpawnOptions): C
     // Only an explicitly requested directory is checked: an inherited cwd is
     // where the parent already runs, and Node does not re-validate it either.
     const requested = buildChildExecutionPlan(activeChildProcessContext().cwd, opts.cwd).cwd;
-    const rejected = rejectedChildCwd(requested);
+    const rejected = rejectedChildCwd(requested, executable, args, stdio);
     if (rejected !== null) return rejected;
   }
   if (!node) return spawnCommand(executable, args, opts, stdio, ipc);
@@ -608,12 +615,12 @@ export function exec(
 
   // Node: the line runs in `/bin/sh -c` (or the named `shell`), never split here.
   const shell = typeof opts.shell === 'string' ? opts.shell : '/bin/sh';
-  // Node's exec is execFile: its timeout and killSignal are the collector's, not spawn's.
+  // Node's exec is execFile: spawn takes cwd, env, signal (never stdio); timeout and
+  // killSignal are the collector's.
   const child = spawn(shell, ['-c', cmd], {
-    ...opts,
-    shell: false,
-    timeout: undefined,
-    killSignal: undefined,
+    cwd: opts.cwd ?? undefined,
+    env: opts.env ?? undefined,
+    signal: opts.signal,
   });
   collectChildProcessOutput(child, cmd, [], buffered, cbFinal);
   return child;

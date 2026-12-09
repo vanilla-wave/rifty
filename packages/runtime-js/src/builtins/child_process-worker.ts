@@ -144,11 +144,16 @@ export function activeChildProcessContext(): ActiveChildProcessContext {
 }
 
 /** Spawn captures environment values before returning to guest code. */
+/** Node's env pairs: `options.env || process.env`, each value as `${value}`, an `undefined` one left out. */
 export function snapshotChildEnvironment(
-  supplied: Record<string, string> | undefined,
+  supplied: Readonly<Record<string, unknown>> | null | undefined,
   inherited: Record<string, string>,
 ): Record<string, string> {
-  return { ...(supplied === undefined ? inherited : supplied) };
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(supplied || inherited)) {
+    if (value !== undefined) env[key] = `${value as string}`;
+  }
+  return env;
 }
 
 export function activeProcessStdio(): ParentStdio {

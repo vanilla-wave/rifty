@@ -8,7 +8,13 @@
 import { NotImplementedError } from '@riftydev/io';
 import { buildChildExecutionPlan } from '../internal/node-entry-path.ts';
 import { commandStartError, lookupChildCommand } from './child_process-commands.ts';
-import { activeChildProcessContext, snapshotChildEnvironment } from './child_process-worker.ts';
+import { normalizeSpawnCall } from './child_process-spawn-arguments.ts';
+import {
+  activeChildProcessContext,
+  activeGuestCwd,
+  snapshotChildEnvironment,
+} from './child_process-worker.ts';
+import { syncMirror } from './fs-sync-mirror.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 
 interface SpawnSyncOptions {
@@ -27,44 +33,30 @@ export interface SpawnSyncResult {
   readonly error: Error;
 }
 
-function normalize(
-  file: string,
-  argsOrOptions: unknown,
-  options: unknown,
-): { file: string; args: string[]; options: SpawnSyncOptions } {
-  let args: string[] = [];
-  let opts: SpawnSyncOptions = {};
-  if (Array.isArray(argsOrOptions)) {
-    args = argsOrOptions.map(String);
-    if (typeof options === 'object' && options !== null) opts = options as SpawnSyncOptions;
-  } else if (typeof argsOrOptions === 'object' && argsOrOptions !== null) {
-    opts = argsOrOptions as SpawnSyncOptions;
-  }
-  if (opts.shell !== undefined && opts.shell !== null && opts.shell !== false) {
-    const shell = typeof opts.shell === 'string' ? opts.shell : '/bin/sh';
-    return { file: shell, args: ['-c', [file, ...args].join(' ')], options: opts };
-  }
-  return { file, args, options: opts };
+function startFailure(file: string, args: string[], code: 'ENOENT' | 'EACCES'): SpawnSyncResult {
+  // Node's key order: `{ error, status, signal, output, pid, stdout, stderr }`.
+  return {
+    error: commandStartError('spawnSync', file, args, code),
+    status: null,
+    signal: null,
+    output: null,
+    pid: 0,
+    stdout: undefined,
+    stderr: undefined,
+  };
 }
 
 function runSync(file: string, args: string[], opts: SpawnSyncOptions, member: string) {
+  const parent = activeChildProcessContext();
+  const cwd = buildChildExecutionPlan(activeGuestCwd(), opts.cwd).cwd;
+  // A `cwd` it cannot enter: the command's own ENOENT, as the async spawn's.
+  if (opts.cwd !== undefined && syncMirror().statSyncOrNull(cwd)?.isDirectory !== true) {
+    return startFailure(file, args, 'ENOENT');
+  }
   if (file !== NODE_PROCESS_IDENTITY.execPath) {
-    const parent = activeChildProcessContext();
-    const cwd = buildChildExecutionPlan(parent.cwd, opts.cwd).cwd;
     const env = snapshotChildEnvironment(opts.env, parent.env);
     const found = lookupChildCommand(file, args, { cwd, env });
-    if (found.kind === 'error') {
-      // Node's key order: `{ error, status, signal, output, pid, stdout, stderr }`.
-      return {
-        error: commandStartError('spawnSync', file, args, found.code),
-        status: null,
-        signal: null,
-        output: null,
-        pid: 0,
-        stdout: undefined,
-        stderr: undefined,
-      } satisfies SpawnSyncResult;
-    }
+    if (found.kind === 'error') return startFailure(file, args, found.code);
   }
   throw new NotImplementedError(
     `child_process.${member}`,
@@ -77,12 +69,12 @@ export function spawnSync(
   argsOrOptions?: unknown,
   options?: unknown,
 ): SpawnSyncResult {
-  const call = normalize(file, argsOrOptions, options);
+  const call = normalizeSpawnCall(file, argsOrOptions, options as SpawnSyncOptions | undefined);
   return runSync(call.file, call.args, call.options, 'spawnSync');
 }
 
 export function execFileSync(file: string, argsOrOptions?: unknown, options?: unknown): never {
-  const call = normalize(file, argsOrOptions, options);
+  const call = normalizeSpawnCall(file, argsOrOptions, options as SpawnSyncOptions | undefined);
   const result = runSync(call.file, call.args, call.options, 'execFileSync');
   // Node: the start error carries the whole result (`checkExecSyncError`).
   throw Object.assign(result.error, result);
