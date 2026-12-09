@@ -56,19 +56,21 @@ describe('git revert over links and modes', () => {
     expect((await sh.run('git commit -m base')).exitCode).toBe(0);
     return { fs, sh };
   }
-  const tree = async (sh: Shell): Promise<string> =>
-    (await sh.run('git ls-tree HEAD')).stdout.replace(/ blob [0-9a-f]{40}/g, '');
+  const head = async (sh: Shell): Promise<string> =>
+    (await sh.run('git log --format=%H -n 1')).stdout.trim();
 
   it('a deleted link, dangling link and executable come back as they were', async () => {
     const { fs, sh } = await based();
-    const before = await tree(sh);
+    const before = await head(sh);
     for (const p of ['l', 'dangling', 'x']) fs.rmSync(`/repo/${p}`, {});
     for (const p of ['l', 'dangling', 'x'])
       expect((await sh.run(`git rm --cached ${p}`)).exitCode).toBe(0);
     expect((await sh.run('git commit -m del')).exitCode).toBe(0);
     const revert = await sh.run('git revert HEAD');
     expect([revert.exitCode, revert.stderr]).toEqual([0, '']);
-    expect(await tree(sh)).toBe(before);
+    // No `ls-tree` in rifty: the trees compared by `git diff` (bytes, presence; mode-blind — the
+    // link and mode asserts below hold those).
+    expect(await sh.run(`git diff ${before} HEAD`)).toMatchObject({ exitCode: 0, stdout: '' });
     expect([fs.readlinkSync('/repo/l'), fs.readlinkSync('/repo/dangling')]).toEqual(['f', 'nope']);
     expect((fs.statSync('/repo/x').mode ?? 0) & 0o777).toBe(0o755);
     expect((await sh.run('git status --porcelain')).stdout).toBe('');
@@ -90,5 +92,23 @@ describe('git revert over links and modes', () => {
     expect([gone.exitCode, gone.stderr]).toEqual([0, '']);
     expect(() => fs.lstatSync('/repo/added')).toThrow();
     expect((await sh.run('git status --porcelain')).stdout).toBe('');
+  });
+
+  /**
+   * Declared (backlog vfs/git-vfs-fidelity-exec-symlink-attributes): the clean check is mode-blind.
+   * git 2.43 on a content commit then `chmod 755 f`: `git revert HEAD` exits 128 ("Your local
+   * changes to the following files would be overwritten by merge: f"), `f` kept (0755, `u`). rifty
+   * reverts and restores the mode. Pinned: a fix reds this row.
+   */
+  it('declared: a mode-only change in the worktree is overwritten, not refused', async () => {
+    const { fs, sh } = await based();
+    fs.writeFileSync('/repo/f', new TextEncoder().encode('u\n'));
+    expect((await sh.run('git add f')).exitCode).toBe(0);
+    expect((await sh.run('git commit -m mod')).exitCode).toBe(0);
+    fs.chmodSync('/repo/f', 0o755);
+    const r = await sh.run('git revert HEAD');
+    expect([r.exitCode, r.stderr]).toEqual([0, '']);
+    expect((fs.statSync('/repo/f').mode ?? 0) & 0o777).toBe(0o644);
+    expect(new TextDecoder().decode(fs.readFileBytesSync('/repo/f'))).toBe('t\n');
   });
 });

@@ -587,7 +587,7 @@ const matrices = [
       [
         '`revert <commit>`',
         '⚠️',
-        "Clean single-parent commit revert only: requires a clean worktree and every touched path to still match the reverted commit's post-image, then writes the inverse and records a normal `Revert \"<subject>\"` commit. Dirty worktrees, conflicts, merge commits/mainline, multiple commits, `--no-commit`, and sequencer modes (`--continue|--abort|--quit|--skip`) loud-throw via `NotImplementedError('git.revert.<x>')` before mutation",
+        "Clean single-parent commit revert only: requires a clean worktree and every touched path to still match the reverted commit's post-image, then writes the inverse and records a normal `Revert \"<subject>\"` commit. Dirty worktrees, conflicts, merge commits/mainline, multiple commits, `--no-commit`, and sequencer modes (`--continue|--abort|--quit|--skip`) loud-throw via `NotImplementedError('git.revert.<x>')` before mutation. A mode-only worktree change (`chmod 755 f`) is not seen as dirty: the revert overwrites it where git refuses (exit 128; backlog `vfs/git-vfs-fidelity-exec-symlink-attributes`)",
       ],
       [
         '`apply <patch-file>` / `apply -`',

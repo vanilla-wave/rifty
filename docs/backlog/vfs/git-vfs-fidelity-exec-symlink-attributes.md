@@ -20,11 +20,11 @@ Left:
 - Mode-only change (`100644`↔`100755`) is not reported:
   `status` rides isomorphic-git 1.38.5 `statusMatrix`, which compares oids only; `diff` emits
   no `old mode`/`new mode` lines. Compat git.md ⚠️.
+  `revert`'s clean check is as blind: a content commit then `chmod 755 f`, `git revert HEAD` —
+  git 2.43 exits 128 ("Your local changes … would be overwritten by merge: f"), `f` kept; rifty
+  reverts and puts back `100644` (declared row: `packages/shell/tests/git-links.test.ts`).
 - `writeWorktreeEntry`: any other mode (e.g. `160000` gitlink) →
   `NotImplementedError('git.worktree.mode')`.
-- A plain async `Vfs` given to `vfsToGitFs` keeps the pre-ADR-0596 caveats (`100644`, no
-  links, `symlink` `EPERM`); prod callers found pass an `FsSync` (shell `_sync-vfs.ts`,
-  Workbench owner).
 - `.gitattributes` (`text`, `eol`, clean/smudge): absent (compat git.md ❌) — apply the subset
   or reject loudly; parity against real git tree SHA for CRLF-normalized files.
 
