@@ -12,9 +12,9 @@ const FAILURES = {
   // Control: a child that starts, the same shape read off a live process.
   started: { file: 'node', args: ['-e', '1'], cwd: undefined },
   'missing-command': { file: 'definitely-missing-cmd', args: ['a'], cwd: undefined },
-  'missing-cwd-node': { file: 'node', args: ['-e', '1'], cwd: '/project/absent' },
-  'missing-cwd-command': { file: 'definitely-missing-cmd', args: ['a'], cwd: '/project/absent' },
-  'cwd-is-file': { file: 'node', args: ['-e', '1'], cwd: '/project/file.txt' },
+  'missing-cwd-node': { file: 'node', args: ['-e', '1'], cwd: 'absent' },
+  'missing-cwd-command': { file: 'definitely-missing-cmd', args: ['a'], cwd: 'absent' },
+  'cwd-is-file': { file: 'node', args: ['-e', '1'], cwd: 'file.txt' },
   'directory-command': { file: './adir', args: [], cwd: undefined },
 } as const;
 const ROUTES = ['spawn', 'execFile', 'exec'] as const;

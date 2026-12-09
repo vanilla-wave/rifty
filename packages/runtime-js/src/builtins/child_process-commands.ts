@@ -85,7 +85,7 @@ export function childCommandExecutor(): ChildCommandExecutor | null {
   return (globalThis as { [EXECUTOR]?: ChildCommandExecutor | null })[EXECUTOR] ?? null;
 }
 
-const ERRNO = { ENOENT: -2, EACCES: -13 } as const;
+const ERRNO = { ENOENT: -2, ENOTDIR: -20, EACCES: -13 } as const;
 
 /** Node's error for a command that never became a process (`spawn` / `spawnSync`). */
 export function commandStartError(

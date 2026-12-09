@@ -33,7 +33,11 @@ export interface SpawnSyncResult {
   readonly error: Error;
 }
 
-function startFailure(file: string, args: string[], code: 'ENOENT' | 'EACCES'): SpawnSyncResult {
+function startFailure(
+  file: string,
+  args: string[],
+  code: 'ENOENT' | 'ENOTDIR' | 'EACCES',
+): SpawnSyncResult {
   // Node's key order: `{ error, status, signal, output, pid, stdout, stderr }`.
   return {
     error: commandStartError('spawnSync', file, args, code),
@@ -49,9 +53,11 @@ function startFailure(file: string, args: string[], code: 'ENOENT' | 'EACCES'): 
 function runSync(file: string, args: string[], opts: SpawnSyncOptions, member: string) {
   const parent = activeChildProcessContext();
   const cwd = buildChildExecutionPlan(activeGuestCwd(), opts.cwd).cwd;
-  // A `cwd` it cannot enter: the command's own ENOENT, as the async spawn's.
-  if (opts.cwd !== undefined && syncMirror().statSyncOrNull(cwd)?.isDirectory !== true) {
-    return startFailure(file, args, 'ENOENT');
+  // A `cwd` it cannot enter: Node's ENOENT / ENOTDIR result for the command.
+  if (opts.cwd !== undefined) {
+    const stat = syncMirror().statSyncOrNull(cwd);
+    if (stat === null) return startFailure(file, args, 'ENOENT');
+    if (!stat.isDirectory) return startFailure(file, args, 'ENOTDIR');
   }
   if (file !== NODE_PROCESS_IDENTITY.execPath) {
     const env = snapshotChildEnvironment(opts.env, parent.env);

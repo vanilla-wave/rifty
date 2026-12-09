@@ -109,8 +109,9 @@ export function ensureExecSyncHandlerInstalled(): void {
 }
 
 /**
- * `null` when the child may run. A `cwd` it cannot enter (absent, or not a
- * directory) is Node's: the command's own ENOENT (`spawn <file> ENOENT`).
+ * `null` when the child may run. An absent `cwd` is the command's own ENOENT
+ * (`spawn <file> ENOENT`, asynchronous); one that is not a directory throws
+ * `spawn ENOTDIR` here, as Node's.
  */
 function rejectedChildCwd(
   cwd: string,
@@ -118,7 +119,15 @@ function rejectedChildCwd(
   args: readonly string[],
   stdio: ReturnType<typeof resolveWorkerStdio>,
 ): ChildProcess | null {
-  if (syncMirror().statSyncOrNull(cwd)?.isDirectory === true) return null;
+  const stat = syncMirror().statSyncOrNull(cwd);
+  if (stat?.isDirectory === true) return null;
+  if (stat !== null) {
+    throw Object.assign(new Error('spawn ENOTDIR'), {
+      errno: commandErrno('ENOTDIR'),
+      code: 'ENOTDIR',
+      syscall: 'spawn',
+    });
+  }
   return failedSpawn(
     commandStartError('spawn', file, args, 'ENOENT'),
     commandErrno('ENOENT'),
@@ -165,7 +174,7 @@ function spawnProcess(executable: string, args: string[], opts: SpawnOptions): C
   if (opts.cwd !== undefined) {
     // Only an explicitly requested directory is checked: an inherited cwd is
     // where the parent already runs, and Node does not re-validate it either.
-    const requested = buildChildExecutionPlan(activeChildProcessContext().cwd, opts.cwd).cwd;
+    const requested = buildChildExecutionPlan(activeGuestCwd(), opts.cwd).cwd;
     const rejected = rejectedChildCwd(requested, executable, args, stdio);
     if (rejected !== null) return rejected;
   }
