@@ -96,9 +96,9 @@ export const fsMatrix = {
       "`open`/`close`/`read`/`write`/`readv`/`writev`/`fstat`/`ftruncate`/`fsync`/`fdatasync`, callback and sync; sequential and positional IO; `read`/`readSync` move only their range, `write`/`writeSync`/`writev` only their bytes on every host but OPFS persistence (row «fd write cost per host»), `bigint` positions (ADR-0576, `fs/read-positional`); `util.promisify` of `read`/`write`/`readv`/`writev` resolves Node's named objects (`fs/promisify-fd-shapes`). Writes as Node v24.16.0 on Linux: a position that is not a safe integer >= 0 (`NaN`, a bigint, a string, …) is the fd's offset (`fs/fd-position-values`); zero bytes change nothing (`fs/fd-write-zero-length`); an append fd writes at the end whatever the position, and a write at a position leaves the offset (`fs/fd-append-positional-write`)",
     ],
     [
-      'fd reads after `unlink` / rename',
+      'fd and `WriteStream` reads and writes after `unlink` / rename',
       '⚠️',
-      'No open-file handle (Node keeps the inode; ADR-0576): a read through an fd after its file is unlinked or renamed away is `ENOENT`; the fd reads and writes a file later put at its path — by a rename-over, by `copyFile`/`promises.copyFile` or `writeFileSync` after an unlink, by a `cpSync` tree without a filter writing in place over a different file put there (Node: the old file). Owner: `backlog/vfs/fs-sync-fd-api-and-fsync-durability`.',
+      'No open-file handle (Node keeps the inode; ADR-0576): a read or write through an fd, or a `WriteStream` write (its `error` event), after its file is unlinked or renamed away is `ENOENT`; the fd or stream reads and writes a file later put at its path (a write at its own offset, the gap zero-filled; `fs-stream-path.fault.test.ts`) — by a rename-over, by `copyFile`/`promises.copyFile` or `writeFileSync` after an unlink, by a `cpSync` tree without a filter writing in place over a different file put there (Node: the old file). Owner: `backlog/vfs/fs-sync-fd-api-and-fsync-durability`.',
     ],
     [
       '`cp` over an existing file',
