@@ -33,6 +33,21 @@ export interface FsSync {
    */
   writeFileSync(path: string, data: Uint8Array): void;
   /**
+   * Positional write (ADR-0576 §2): `data` (copied) at `position`, `null` = at the store's current end
+   * in one store call (`O_APPEND`); a gap past EOF zero-filled; never creates, never truncates
+   * (`ENOENT`/`EISDIR`/`ENOTDIR`). Returns the offset after the written bytes. mtime/ctime as
+   * {@link writeFileSync}. Costs the bytes written, not the file (`TypeError` on a bad position).
+   */
+  writeFileRangeSync(path: string, data: Uint8Array, position: number | null): number;
+  /**
+   * `fsync` of a file (ADR-0576 correction 2026-12-09): `undefined` once its bytes are as durable as the
+   * store makes them now — a store nothing persists has nothing more to wait for; a promise when they
+   * become durable later (it rejects `EIO` when they cannot), for a caller that can wait. No path
+   * check: an fd's file may be gone from its path (Node's fsync still succeeds); the store's
+   * pending writes are drained whatever is at `path`.
+   */
+  syncFile(path: string): Promise<void> | undefined;
+  /**
    * Immediate children of `path` as dirent records. Symmetric with
    * `Vfs.readdir` so adapters avoid an N+1 `statSync` per child to recover
    * the kind (ADR-0041).
@@ -97,6 +112,15 @@ export function assertReadRange(position: number, length: number): void {
   if (!Number.isSafeInteger(length) || length < 0) {
     throw new TypeError(
       `readFileRangeSync length must be a non-negative safe integer; got ${length}`,
+    );
+  }
+}
+
+/** ADR-0576 §2 position check shared by every range-writing store. */
+export function assertWriteRange(position: number | null): void {
+  if (position !== null && (!Number.isSafeInteger(position) || position < 0)) {
+    throw new TypeError(
+      `writeFileRangeSync position must be null or a non-negative safe integer; got ${position}`,
     );
   }
 }

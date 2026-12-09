@@ -210,7 +210,7 @@ describe('a replacement that is not met fails the build', () => {
     const mark = '__RIFTY_NODE_STREAM_CORE__';
     expect(() => withStreamCore(`${mark};${mark}`)).toThrow(/found 2 times/);
   });
-  it('fs.ts’s record of a descriptor and fs-fd.ts’s one point: none, or two; the text put there', () => {
+  it('fs-fd-sync.ts’s record of a descriptor and fs-fd.ts’s one point: none, or two; the text put there', () => {
     const path = JSON.stringify(join(PACKAGES, 'isolate-guest/src/guest/open-file.ts')).slice(
       1,
       -1,
@@ -227,9 +227,9 @@ describe('a replacement that is not met fails the build', () => {
       expect(at).toBe(lines.length);
       return more;
     };
-    const fs = read('runtime-js/src/builtins/fs.ts');
+    const sync = read('runtime-js/src/builtins/fs-fd-sync.ts');
     const fd = read('runtime-js/src/builtins/fs-fd.ts');
-    expect(added(fs, withOpenedFile(fs))).toEqual([
+    expect(added(sync, withOpenedFile(sync))).toEqual([
       '    ino: inodeOf(resolvePath(p)),',
       `import { inodeOf } from '${path}';`,
     ]);
@@ -240,20 +240,19 @@ describe('a replacement that is not met fails the build', () => {
     const twice = (text: string, anchor: string): string =>
       text.replace(anchor, `${anchor}${anchor}`);
     for (const [edit, text, anchor] of [
-      [withOpenedFile, fs, '  fdTable.set(fd, {\n    path: resolvePath(p),\n'],
+      [withOpenedFile, sync, '  fdTable.set(fd, {\n    path: resolvePath(p),\n'],
       [withLostFile, fd, "    if (record.replaced) throw new VfsError('ENOENT', record.path);\n"],
     ] as const) {
       expect(() => edit(text.replace(anchor, ''))).toThrow(/found 0 times/);
       expect(() => edit(twice(text, anchor))).toThrow(/found 2 times/);
     }
-    // `fs.ts` reaches a descriptor's file only through that point.
+    // `fs.ts` and its fd core reach a descriptor's file only through that point.
+    const fs = read('runtime-js/src/builtins/fs.ts') + sync;
     expect([fs.match(/record\.path\b/g), fs.match(/onFdFile\(/g)?.length]).toEqual([null, 6]);
-    // The one point a call by descriptor passes: no other read of the table but `close`'s delete.
-    expect(fs.match(/fdTable\.\w+\(/g)).toEqual([
-      'fdTable.get(',
-      'fdTable.set(',
-      'fdTable.delete(',
-    ]);
+    // The one point a call by descriptor passes: no other read of the table but `close`'s delete; the lookup is
+    // fs-fd.ts's `getFd` (beside `cp`'s walk of the open files).
+    expect(fs.match(/fdTable\.\w+\(/g)).toEqual(['fdTable.set(', 'fdTable.delete(']);
+    expect(fd.match(/fdTable\.\w+\(/g)).toEqual(['fdTable.get(', 'fdTable.values(']);
   });
   it('fs.ts’s import of its streams', async () => {
     const fs = read('runtime-js/src/builtins/fs.ts');
@@ -484,7 +483,7 @@ describe('the core is created after the host installed its globals', () => {
     const text = await guestBuild([
       instead(
         'isolate-guest/src/guest/entry.ts',
-        entry.replace(place, `${before}\ncreateStreamCore({});\n${place}`),
+        entry.replace(place, `${before}\ncreateStreamCore({}, undefined, {});\n${place}`),
         'ts',
       ),
       nodeStreamCore,

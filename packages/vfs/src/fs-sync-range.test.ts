@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { VfsError } from './errors.ts';
 import type { FsSync } from './fs-sync.ts';
+import { LayeredFsSync, type TemplateEntry } from './layered-fs-sync.ts';
 import { OpfsFsSync } from './opfs-sync.ts';
 import { MemoryFsSync } from './sync-mirror.ts';
 
@@ -36,9 +37,22 @@ function code(fn: () => unknown): string | undefined {
 const pattern = (size: number): Uint8Array =>
   Uint8Array.from({ length: size }, (_, index) => (index * 7) % 251);
 
+/** A template holding `/t/a` (bytes 0..99 of `pattern`): the layered store's lower layer. */
+function layered(): LayeredFsSync {
+  const times = { mtimeMs: 1, atimeMs: 1, ctimeMs: 1, birthtimeMs: 1 };
+  const entries = new Map<string, TemplateEntry>([
+    ['/', { dir: true, bytes: new Uint8Array(0), ...times }],
+    ['/t', { dir: true, bytes: new Uint8Array(0), ...times }],
+    ['/t/a', { dir: false, bytes: pattern(100), ...times }],
+  ]);
+  const names: Record<string, readonly string[]> = { '/': ['t'], '/t': ['a'] };
+  return new LayeredFsSync({ get: (p) => entries.get(p), children: (p) => names[p] ?? [] });
+}
+
 const backends: ReadonlyArray<[string, () => FsSync]> = [
   ['MemoryFsSync', () => new MemoryFsSync()],
   ['OpfsFsSync', () => new OpfsFsSync(unreachableDisk())],
+  ['LayeredFsSync', layered],
 ];
 
 describe.each(backends)('%s readFileRangeSync (ADR-0576)', (_name, make) => {
@@ -60,24 +74,14 @@ describe.each(backends)('%s readFileRangeSync (ADR-0576)', (_name, make) => {
     expect(fs.readFileRangeSync('/f.bin', 3, 0).byteLength).toBe(0);
   });
 
-  it('serves the range as a view of its authority: no whole-file copy', () => {
-    const fs = make();
-    fs.writeFileSync('/big.bin', pattern(2 << 20));
-    const whole = fs.readFileBytesSync('/big.bin');
-    for (const position of [0, 65536, (2 << 20) - 10]) {
-      const got = fs.readFileRangeSync('/big.bin', position, 65536);
-      expect(got.buffer).toBe(whole.buffer);
-      expect(got.byteOffset).toBe(whole.byteOffset + position);
-      expect(got.byteLength).toBe(Math.min(65536, (2 << 20) - position));
-    }
-  });
-
-  it('sees whole writes only: a later write replaces, an earlier result keeps its bytes', () => {
+  it('returns a copy of the range: later writes, whole or ranged, leave it', () => {
     const fs = make();
     fs.writeFileSync('/w.bin', new Uint8Array([1, 2, 3, 4]));
-    const before = fs.readFileRangeSync('/w.bin', 1, 2).slice();
+    const range = fs.readFileRangeSync('/w.bin', 1, 2);
+    fs.writeFileRangeSync('/w.bin', new Uint8Array([7, 7]), 1);
+    expect(Array.from(range)).toEqual([2, 3]);
     fs.writeFileSync('/w.bin', new Uint8Array([9, 9]));
-    expect(Array.from(before)).toEqual([2, 3]);
+    expect(Array.from(range)).toEqual([2, 3]);
     expect(Array.from(fs.readFileRangeSync('/w.bin', 1, 2))).toEqual([9]);
     expect(fs.readFileRangeSync('/w.bin', 2, 2).byteLength).toBe(0);
   });
@@ -113,5 +117,93 @@ describe('OpfsFsSync readFileRangeSync reads its content cache, not the disk', (
     const fs = new OpfsFsSync(unreachableDisk());
     fs.writeFileSync('/fresh.bin', new Uint8Array([5, 6, 7]));
     expect(Array.from(fs.readFileRangeSync('/fresh.bin', 1, 8))).toEqual([6, 7]);
+  });
+});
+
+describe.each(backends)('%s writeFileRangeSync (ADR-0576 correction 2026-12-09)', (_name, make) => {
+  beforeEach(() => vi.spyOn(OpfsFsSync, 'isSupported').mockReturnValue(true));
+  afterEach(() => vi.restoreAllMocks());
+  const bytes = (fs: FsSync, path: string): number[] => Array.from(fs.readFileBytesSync(path));
+
+  it('writes at a position, at the end for null, zero-fills a gap; returns the end', () => {
+    const fs = make();
+    fs.writeFileSync('/f', new Uint8Array([1, 2, 3]));
+    expect(fs.writeFileRangeSync('/f', new Uint8Array([8, 9]), 1)).toBe(3);
+    expect(bytes(fs, '/f')).toEqual([1, 8, 9]);
+    expect(fs.writeFileRangeSync('/f', new Uint8Array([4]), null)).toBe(4);
+    expect(fs.writeFileRangeSync('/f', new Uint8Array([6]), 6)).toBe(7);
+    expect(bytes(fs, '/f')).toEqual([1, 8, 9, 4, 0, 0, 6]);
+    const before = fs.statSync('/f');
+    expect(fs.writeFileRangeSync('/f', new Uint8Array(0), 20)).toBe(20);
+    expect(fs.statSync('/f')).toEqual(before);
+  });
+
+  it('owns its bytes: the caller’s array, an earlier read, a later read stay apart', () => {
+    const fs = make();
+    const data = new Uint8Array([1, 2, 3]);
+    fs.writeFileSync('/f', new Uint8Array(0));
+    fs.writeFileRangeSync('/f', data, 0);
+    data[0] = 99;
+    const read = fs.readFileBytesSync('/f');
+    fs.writeFileRangeSync('/f', new Uint8Array([5]), 0);
+    fs.writeFileRangeSync('/f', new Uint8Array([6]), null);
+    expect(Array.from(read)).toEqual([1, 2, 3]);
+    expect(bytes(fs, '/f')).toEqual([5, 2, 3, 6]);
+  });
+
+  it('a long run of appends holds every byte in order', () => {
+    const fs = make();
+    fs.writeFileSync('/log', new Uint8Array(0));
+    const expected: number[] = [];
+    for (let i = 0; i < 300; i++) {
+      const chunk = pattern(97 + (i % 13)).map((b) => (b + i) & 255);
+      fs.writeFileRangeSync('/log', chunk, i % 2 === 0 ? null : expected.length);
+      expected.push(...chunk);
+    }
+    expect(bytes(fs, '/log')).toEqual(expected);
+  });
+
+  it('moves mtime and ctime forward, as writeFileSync does', () => {
+    const fs = make();
+    fs.writeFileSync('/f', new Uint8Array([1]));
+    const before = fs.statSync('/f');
+    fs.writeFileRangeSync('/f', new Uint8Array([2]), 1);
+    const after = fs.statSync('/f');
+    expect(after.mtime).toBeGreaterThan(before.mtime as number);
+    expect(after.metadata?.ctime).toBeGreaterThanOrEqual(before.metadata?.ctime as number);
+  });
+
+  it('errors on a missing file, a directory, a file as a parent; TypeError on a bad position', () => {
+    const fs = make();
+    fs.mkdirSync('/dir', { recursive: true });
+    fs.writeFileSync('/file', new Uint8Array([1]));
+    const one = new Uint8Array([1]);
+    expect(code(() => fs.writeFileRangeSync('/missing', one, 0))).toBe('ENOENT');
+    expect(code(() => fs.writeFileRangeSync('/dir', one, 0))).toBe('EISDIR');
+    expect(code(() => fs.writeFileRangeSync('/file/child', one, 0))).toBe('ENOTDIR');
+    for (const position of [-1, 0.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() => fs.writeFileRangeSync('/file', one, position)).toThrow(TypeError);
+    }
+  });
+
+  it('syncFile: a store nothing persists has nothing to wait for', () => {
+    const fs = make();
+    if (fs instanceof OpfsFsSync) return; // OPFS drains: opfs-sync.test.ts
+    fs.writeFileSync('/f', new Uint8Array([1]));
+    expect(fs.syncFile('/f')).toBeUndefined();
+    expect(fs.syncFile('/gone')).toBeUndefined();
+  });
+});
+
+describe('LayeredFsSync writeFileRangeSync over a template file', () => {
+  it('writes into the upper copy, the template bytes never change', () => {
+    const fs = layered();
+    const template = fs.readFileBytesSync('/t/a');
+    fs.writeFileRangeSync('/t/a', new Uint8Array([255, 255]), 10);
+    fs.writeFileRangeSync('/t/a', new Uint8Array([1]), null);
+    const now = fs.readFileBytesSync('/t/a');
+    expect([now.length, now[10], now[11], now[100]]).toEqual([101, 255, 255, 1]);
+    expect(Array.from(template)).toEqual(Array.from(pattern(100)));
+    expect(Array.from(layered().readFileBytesSync('/t/a'))).toEqual(Array.from(pattern(100)));
   });
 });

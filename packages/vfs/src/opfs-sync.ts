@@ -11,16 +11,26 @@
  */
 
 import { NotImplementedError, VfsError } from './errors.ts';
-import { type FsSync, sliceReadRange } from './fs-sync.ts';
-import {
-  type FlushProgressSnapshot,
-  OpfsDrainScheduler,
-  type PersistOperation,
-} from './opfs-drain-scheduler.ts';
+import { type FsSync, assertWriteRange, sliceReadRange } from './fs-sync.ts';
+import { OpfsDrainScheduler, type PersistOperation } from './opfs-drain-scheduler.ts';
 import { assertNotCrswapReserved } from './opfs-errors.ts';
 import { type IndexEntry, OpfsPreloadError, walkOpfsTree } from './opfs-preload.ts';
 import type { ReplicaImage, ReplicaPersistence, ReplicaRecord } from './opfs-replica-types.ts';
 import { opfsStat } from './opfs-stat.ts';
+import {
+  type FlushOptions,
+  PERSIST_REPORT_SAMPLE,
+  type PairedAsyncSurface,
+  type PersistFailure,
+  type PersistFailureReport,
+  type TrackedPersistFailure,
+} from './opfs-sync-types.ts';
+export type {
+  FlushOptions,
+  PairedAsyncSurface,
+  PersistFailure,
+  PersistFailureReport,
+} from './opfs-sync-types.ts';
 import { type FsStat, createStatMetadata } from './stat-metadata.ts';
 export { walkOpfsTree } from './opfs-preload.ts';
 import {
@@ -34,68 +44,6 @@ import {
 import type { VfsDirent } from './types.ts';
 
 declare const navigator: { storage?: { getDirectory(): Promise<FileSystemDirectoryHandle> } };
-
-/**
- * Minimal structural view of the paired async OPFS surface
- * ({@link OpfsVfs}) that the sync mirror needs for content write-through and
- * the boot-time content preload (ADR-0072). Declared structurally — and NOT
- * by importing `OpfsVfs` — so `opfs-sync.ts` stays free of a cycle through
- * `opfs.ts` and the layering rule (no reverse import into the async backend
- * inside the sync class) holds. `OpfsVfs` already satisfies this shape.
- */
-export interface PairedAsyncSurface {
-  readFile(path: string): Promise<Uint8Array>;
-  writeFile(path: string, data: Uint8Array): Promise<void>;
-  rm(path: string, options?: { recursive?: boolean; force?: boolean }): Promise<void>;
-}
-
-/** One path whose LAST OPFS persist attempt failed — disk lags the mirror. */
-export interface PersistFailure {
-  readonly path: string;
-  readonly op: 'write' | 'mkdir' | 'rm' | 'rename';
-  readonly message: string;
-}
-
-/** {@link OpfsFsSync.flush} result (ADR-0358, carried from ADR-0187): the still-unhealed
- * persist failures. `failures` is a SAMPLE (first {@link
- * PERSIST_REPORT_SAMPLE} by ledger order); `total` is the full count —
- * `total === 0` ⇔ everything drained IS durable. Every counted path stays
- * individually healable (the ledger itself is never truncated). */
-export interface PersistFailureReport {
-  readonly failures: ReadonlyArray<PersistFailure>;
-  readonly total: number;
-  /**
-   * FULL-ledger predicate query. `failures` is a SAMPLE (first {@link
-   * PERSIST_REPORT_SAMPLE}), so a durability gate that scans it can MISS damage
-   * beyond the sample — e.g. 20 foreign failures fill the sample while a
-   * `node_modules` failure sits outside it. Callers that gate on "is any path
-   * matching X still unhealed?" MUST ask the whole ledger via this. Present on
-   * the OpfsFsSync backend; absent on report literals / the memory backend
-   * (there the sample IS the full set), where callers fall back to `failures`.
-   */
-  readonly anyFailure?: (predicate: (path: string) => boolean) => boolean;
-}
-
-/** {@link OpfsFsSync.flush} options (ADR-0359): `onProgress` observes REAL
- * settled counts over the flush-time watermark — `total` = ops pending at the
- * call, `persisted` = the subset since settled successfully. Events-out only;
- * never changes the drain. */
-export interface FlushOptions {
-  readonly onProgress?: (snapshot: FlushProgressSnapshot) => void;
-}
-
-/** Report-sample size: consumers read `failures[0]` + `total`; shipping the
- * whole ledger on every flush is waste, truncating the LEDGER (not just the
- * report) would make over-cap failures unhealable — `total` could then never
- * return to 0 after a big quota event. */
-const PERSIST_REPORT_SAMPLE = 20;
-
-interface TrackedPersistFailure {
-  readonly failure: PersistFailure;
-  readonly operationSequence: number;
-  /** Settled structural failure; timeouts instead retain the scheduler's real-operation fence. */
-  subtreeSequence?: number;
-}
 
 export class OpfsFsSync implements FsSync {
   private readonly handles = new Map<string, FileSystemSyncAccessHandle>();
@@ -113,6 +61,8 @@ export class OpfsFsSync implements FsSync {
    * async write-through.
    */
   private readonly content = new Map<string, Uint8Array>();
+  /** A content view's backing with room (ADR-0576 §2), while the view was never handed out. */
+  private readonly roomOf = new WeakMap<Uint8Array, Uint8Array>();
   /**
    * ADR-0358 bounded per-path parallel drain: lane scheduler (same-path
    * order, ancestor gating, structural subtree fences, per-lane watchdog) +
@@ -506,7 +456,56 @@ export class OpfsFsSync implements FsSync {
     }
   }
 
+  /** Hands the cache's bytes out: a later range write copies them once before extending. */
   readFileBytesSync(path: string): Uint8Array {
+    const bytes = this.fileContent(path);
+    this.roomOf.delete(bytes);
+    return bytes;
+  }
+
+  /** ADR-0576: a copy of the authoritative cache's range; the disk lags it until write-through drains. */
+  readFileRangeSync(path: string, position: number, length: number): Uint8Array {
+    return new Uint8Array(sliceReadRange(this.fileContent(path), position, length));
+  }
+
+  /**
+   * ADR-0576 §2: the cache in place. The files layout hands the bytes to the write-through task (the next
+   * range write copies them once); the replica layout captures each path once per batch (ADR-0358).
+   */
+  writeFileRangeSync(path: string, data: Uint8Array, position: number | null): number {
+    assertWriteRange(position);
+    this.replica?.assertWritable();
+    const normalized = normalizeAbsolute(path);
+    const current = this.fileContent(path);
+    const start = position ?? current.byteLength;
+    if (data.byteLength === 0) return start; // Linux: no bytes, no change
+    const end = start + data.byteLength;
+    const size = Math.max(current.byteLength, end);
+    let room = this.roomOf.get(current);
+    if (room === undefined || room.byteLength < size) {
+      room = new Uint8Array(Math.max(size, current.byteLength * 2));
+      room.set(current);
+    }
+    room.set(data, start);
+    const next = room.subarray(0, size);
+    if (this.replica) this.roomOf.set(next, room);
+    this.stampContent(normalized, next);
+    return end;
+  }
+
+  /** `fsync`: the drain of every op before it settled, and none failed for the file or a directory above it. */
+  syncFile(path: string): Promise<void> {
+    const normalized = normalizeAbsolute(path);
+    // Both barriers at the call: the ops before it, not the writes after.
+    return Promise.all([this.fence(), this.flush()]).then(([, report]) => {
+      const failed = report.anyFailure?.(
+        (p) => p === normalized || p === '/' || normalized.startsWith(`${p}/`),
+      );
+      if (failed) throw new VfsError('EIO', path, `EIO: i/o error, fsync '${path}'`);
+    });
+  }
+
+  private fileContent(path: string): Uint8Array {
     const normalized = normalizeAbsolute(path);
     const entry = this.index.get(normalized);
     if (!entry) {
@@ -515,11 +514,6 @@ export class OpfsFsSync implements FsSync {
     }
     if (entry.kind === 'dir') throw new VfsError('EISDIR', path);
     return this.readCachedContent(normalized, path);
-  }
-
-  /** ADR-0576: a view of the authoritative cache; the disk lags it until write-through drains. */
-  readFileRangeSync(path: string, position: number, length: number): Uint8Array {
-    return sliceReadRange(this.readFileBytesSync(path), position, length);
   }
 
   private readCachedContent(normalized: string, reportPath: string): Uint8Array {
@@ -556,8 +550,12 @@ export class OpfsFsSync implements FsSync {
     // read-only, so the two surfaces can share one copy. `new Uint8Array`, never
     // `.slice()`: a Buffer's `slice` is a view, as Node's.
     // TODO(backlog: perf/opfs-writefilesync-shared-slice)
-    const copy = new Uint8Array(data);
-    this.content.set(normalized, copy);
+    this.stampContent(normalized, new Uint8Array(data));
+  }
+
+  /** `bytes` become the file's content: times, index, the parent's dirents, then the write-through. */
+  private stampContent(normalized: string, bytes: Uint8Array): void {
+    this.content.set(normalized, bytes);
     const wasKnown = this.index.has(normalized);
     const previousTimes = this.times.get(normalized);
     const now = Date.now();
@@ -566,19 +564,20 @@ export class OpfsFsSync implements FsSync {
     this.times.set(normalized, { atime: previousTimes?.atime ?? now, mtime });
     const metadata = this.index.get(normalized)?.metadata ?? createStatMetadata(now);
     metadata.ctime = now;
-    this.index.set(normalized, { kind: 'file', size: data.byteLength, metadata });
+    this.index.set(normalized, { kind: 'file', size: bytes.byteLength, metadata });
     if (!wasKnown) {
       this.attachChild(normalized); // attachChild invalidates the parent cache
     } else {
       // Already a known child: attachChild is skipped, but a parent cache may
       // exist, so drop it conservatively on every overwrite.
-      const parentEntry = this.index.get(parent);
+      const parentEntry = this.index.get(dirnameNormalized(normalized));
       if (parentEntry?.kind === 'dir') parentEntry.sortedDirents = null;
     }
-    this.enqueueWriteThrough(normalized, copy);
+    this.enqueueWriteThrough(normalized, bytes);
   }
 
   /** Register the already-applied write with the one drain owner. */
+  // TODO(backlog: vfs/opfs-persist-by-range) the whole file per op
   private enqueueWriteThrough(normalized: string, data: Uint8Array): void {
     const surface = this.asyncSurface;
     if (!surface) return;
