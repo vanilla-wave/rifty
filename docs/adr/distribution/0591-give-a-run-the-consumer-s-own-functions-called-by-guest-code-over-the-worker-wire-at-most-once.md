@@ -123,7 +123,11 @@ none is the user's words.
     with nothing running (the warm idle one, else a new one), no other call placed beside it, its
     request flagged `solo` — the worker's exhaustion is its own `memory` (ADR-0563 §5), and no
     neighbour can lose its worker. Cost: one worker per run with functions in flight (a serial
-    service pays nothing: the warm worker; 8 at once spawn up to 8); measured in the README.
+    service pays nothing: the warm worker; 8 at once spawn up to 8). Only the pool's one warm idle
+    worker is kept; measured (README §Host functions, 2026-12-09, `pdf.cjs` over the four-library
+    template, 10 rounds): at 4 at once `exec` 911 → 1142 ms and 6 → 31 workers spawned, at 8
+    1109 → 1564 ms and 11 → 71; at 1 no difference (552 → 560 ms). Keeping more workers warm for
+    such runs is a knob this contract is deliverable without (§Simplicity): the user's trade-off.
     Alternative rejected: packing it SHARD to a worker as any run. Its price is in wrongly failed
     runs: a neighbour's exhaustion of the shared worker (a RSS crossing with no culprit, a
     catastrophic V8 error, ADR-0563 §5–6) loses every run on it; today those rerun once alone and

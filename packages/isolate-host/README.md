@@ -210,7 +210,21 @@ host.quarterSales({ quarter: 'Q1' }).then((q1) => { /* … */ }); // settles as 
   repeat. A run lost before any call reruns once, as any.
 - A run with functions runs alone on its worker, so no neighbour's crash or exhaustion can fail it
   after a call, and its own exhaustion is its `memory`. Cost: a worker per such run in flight; a
-  serial service uses the warm one. HOST_FUNCTIONS_COST
+  serial service uses the warm one. Only that one idle worker stays warm (as for any run, with the
+  templates it ran over); nothing else is kept ready, so each round of N concurrent runs with
+  functions spawns up to N − 1 workers and sends each its template (the four-library one: 84 MiB).
+  Approximate, not pinned (2026-12-09, linux-x64 WSL2 shared, load 8–14;
+  `scripts/measure-template.mjs <artifact> --concurrent N [--host-call]`: `pdf.cjs` over the
+  four-library template, 10 rounds, the same run without functions → with one host call first):
+
+  | at once | `exec` median | workers seen in the 10 rounds | workers' RSS peak |
+  |---|---|---|---|
+  | 1 | 552 → 560 ms | 1 → 1 | 363 → 364 MiB |
+  | 4 | 911 → 1142 ms | 6 → 31 | 785 → 1285 MiB |
+  | 8 | 1109 → 1564 ms | 11 → 71 | 1489 → 2542 MiB |
+
+  A call's round trip (guest `await` to guest `await`, 200 sequential in one `runCode`, median of 5
+  runs, same machine): about 0.3–0.5 ms for a number, 6.6–6.8 ms for a 1 MiB `Uint8Array` each way.
 - Your function awaiting an op of its own run's sandbox (`sb.readFile` …) waits until the run's
   deadline: ops queue behind the run.
 
