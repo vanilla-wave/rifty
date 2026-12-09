@@ -256,7 +256,6 @@ function rewriteWrite(ctx: Ctx, node: AnyNode, target: Identifier, binding: Impo
     const assignment = node as unknown as AssignmentExpression;
     if (assignment.operator === '=') {
       emit(ctx, target.start, target.end, constTarget);
-      keepName(ctx, assignment.right as unknown as AnyNode, target.name);
       return;
     }
     if (
@@ -268,7 +267,6 @@ function rewriteWrite(ctx: Ctx, node: AnyNode, target: Identifier, binding: Impo
       emit(ctx, target.start, target.end, box);
       const at = operatorEnd(ctx.source, target.end, assignment.operator);
       emit(ctx, at, at, ` ${constTarget} =`);
-      keepName(ctx, assignment.right as unknown as AnyNode, target.name);
       return;
     }
   } else if (node.type !== 'UpdateExpression') {
@@ -282,17 +280,30 @@ function rewriteWrite(ctx: Ctx, node: AnyNode, target: Identifier, binding: Impo
 }
 
 /**
- * NamedEvaluation: an anonymous function or class written to `name` is named `name` before the
- * write throws (a class's static code sees it); a computed key names it the same way.
+ * Walks `value`, written to the import `name` when a single-name target of `=`, a logical form
+ * or a default (NamedEvaluation): an anonymous function or class is named `name` before the write
+ * throws (a class's static code sees it), here by a computed key. Its closing text goes after
+ * the value's own edits, which may end at the same offset (an arrow's concise body).
  */
-function keepName(ctx: Ctx, value: AnyNode, name: string): void {
+function walkNamed(value: AnyNode, name: string | undefined, ctx: Ctx): void {
   const anonymous =
     value.type === 'ArrowFunctionExpression' ||
     ((value.type === 'FunctionExpression' || value.type === 'ClassExpression') && !value.id);
-  if (!anonymous) return;
+  if (name === undefined || !anonymous) {
+    walk(value, ctx);
+    return;
+  }
   const key = `[${JSON.stringify(name)}]`;
   emit(ctx, value.start, value.start, `({ ${key}: `);
+  walk(value, ctx);
   emit(ctx, value.end, value.end, ` })${key}`);
+}
+
+/** The import `target` names when it is an assignment's single-name target. */
+function namedTarget(target: AnyNode, ctx: Ctx): string | undefined {
+  if (target.type !== 'Identifier') return undefined;
+  const name = target.name as string;
+  return importAt(ctx, name) ? name : undefined;
 }
 
 // --- walk -----------------------------------------------------------------------------------
@@ -406,8 +417,11 @@ function walk(node: unknown, ctx: Ctx): void {
 
     case 'AssignmentExpression': {
       const a = n as unknown as AssignmentExpression;
+      const names =
+        a.operator === '=' || a.operator === '&&=' || a.operator === '||=' || a.operator === '??=';
+      const name = names ? namedTarget(a.left as unknown as AnyNode, ctx) : undefined;
       walkTarget(a.left as Pattern, n, ctx);
-      walk(a.right, ctx);
+      walkNamed(a.right as unknown as AnyNode, name, ctx);
       return;
     }
 
@@ -611,9 +625,7 @@ function walkTarget(target: Pattern, write: AnyNode, ctx: Ctx): void {
       return;
     case 'AssignmentPattern':
       walkTarget(target.left, write, ctx);
-      if (target.left.type === 'Identifier' && importAt(ctx, target.left.name))
-        keepName(ctx, target.right as unknown as AnyNode, target.left.name);
-      walk(target.right, ctx);
+      walkNamed(target.right as unknown as AnyNode, namedTarget(target.left as AnyNode, ctx), ctx);
       return;
     default:
       // MemberExpression.
