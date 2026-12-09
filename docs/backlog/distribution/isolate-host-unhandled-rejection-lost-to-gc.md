@@ -28,7 +28,14 @@ V8 flags set before each isolate). A young GC then comes after about 16 MiB of a
 - `lost.mjs`: `form` 0 of 600 (before 40: `duplex-web-bridge` 40 of 40), `sweep` 0 of 2010 (before 7), `ordinary` 0 of 1344 (0);
 - every embedder of `@riftydev/isolate-guest` without the flags (its README §isolated-vm versions and other embedders).
 Rows: `tests/rejection-allocation-gc.test.ts` (three programs × three lanes, 3 MiB after the rejection: red without `youngRoom`).
-Watched: `scripts/measure-edges.mjs` (room, and the seven shapes' losses). Costs: compat row and README §API.
+Watched: `scripts/measure-edges.mjs` (room, and the seven shapes' losses). Costs: compat row, README §API, §Cost, §Sandbox
+template; ADR-0557 Corrections 2026-12-09. Retirements (the 256 MiB line, unchanged), interleaved with `main` in one hold,
+load 9–17: 80 xlsx runs over the four-library template on one worker retire it once on main (4 of 4 series), twice with this
+(4 of 4); 20 rounds of 4 allocating `runCode`s spawn 1 new worker on main (4 of 4), 2–3 with this; 120 empty / pdf runs, 8 at
+once (`retire-count.mjs`: retire frames 10, 9 vs 8, 11 of 16; 16 workers each) equal. A variant with 8 MiB semi-spaces (two
+series each, same holds): retirements as main (xlsx 1, 1; `runCode` rounds 1, 1), 4 at once 210 MiB (main 196, 16 MiB 227), but
+room about 1.5 MiB at the default (16 MiB: 8; main: 1) and «512 KB after the rejection» 12 of 51 lost (16 MiB: 0; main: about
+half). Which one is the manager's/user's (the line is a documented number); the default stays 16 MiB.
 
 Mechanism sweep (`fault-classes.md` §Class-kill), 2026-12-09: what on rifty's side could keep the report —
 - hold the promise: the guest sees no promise V8 makes (async functions, `then`, `await`); `Context::SetPromiseHooks` is native only
@@ -241,6 +248,11 @@ past the budget, not a PR; no PR; `main` @ `552b6b3e` (2026-12-05) still `SetWea
   is pinned once, `isolated-vm-589.test.ts`. The unheld user program is covered by the compat ⚠️ row, this item, the
   corpus `reject-*-then-gc` pins, that pin and the exit differential's `settled:*` cells; `rejection-gc-task.test.ts`
   stays unheld.
+
+- 2026-12-09 — manager (this item's mitigation, isolate host track): keep Node's young generation per isolate
+  (16 MiB semi-spaces, heap size as isolated-vm's) as the default; `memoryLimitMb` and the 256 MiB retire line
+  unchanged. Still nothing to isolated-vm (user, 2026-12-07). What it costs and what is left: Context above, ADR-0557
+  Corrections 2026-12-09.
 
 ## Question
 
