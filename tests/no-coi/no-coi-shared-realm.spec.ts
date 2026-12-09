@@ -121,6 +121,12 @@ console.log('L|late');
 import('./late-dep.mjs').then(() => { fs.writeFileSync('late.out', 'x'); console.log('L|late'); });
 `,
   'late-dep.mjs': 'await new Promise((r) => { AbortSignal.timeout(200).onabort = r; });\n',
+  'exit-late.mjs': `import fs from 'node:fs';
+setTimeout(() => process.exit(7), 50);
+await new Promise((r) => { AbortSignal.timeout(300).onabort = r; });
+fs.writeFileSync('late.out', 'x');
+console.log('L|late');
+`,
   'slow-next.mjs': `import fs from 'node:fs';
 console.log('L|next-start');
 await new Promise((r) => setTimeout(r, 600));
@@ -684,6 +690,70 @@ for (const first of ['late-entry.mjs', 'late-import.mjs']) {
     expect(rows(rifty[1]!.stdout), label).toEqual(['L|next-start', 'L|late.out true']);
   });
 }
+
+// Review r3 (Sol): an exit() while the evaluation is suspended still waits for it, as on main
+// (Node: 7, nothing after the await); it never resumes in the next run.
+test('exit() during a suspended evaluation: its continuation runs before the run ends, as on main', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const rifty = await runRifty(page, [file('exit-late.mjs'), file('slow-next.mjs')]);
+  const label = JSON.stringify(rifty, null, 2);
+  expect(rifty[0]!.exitCode, label).toBe(7);
+  expect(rows(rifty[0]!.stdout), label).toEqual(['L|late']);
+  expect(rows(rifty[1]!.stdout), label).toEqual(['L|next-start', 'L|late.out true']);
+});
+
+test('runBin: exit() during a suspended evaluation, then the next run, as on main', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('/no-coi-harness.html');
+  const runs = await page.evaluate(
+    async ({ root, files }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        skipServiceWorker: true,
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      let stdout = '';
+      const off = sandbox.runtime.on((event: { type: string; chunk?: string }) => {
+        if (event.type === 'stdout') stdout += event.chunk ?? '';
+      });
+      try {
+        const out: { exitCode: number; stdout: string }[] = [];
+        for (const name of ['exit-late.mjs', 'slow-next.mjs']) {
+          await sandbox.fs.writeFile(`/bin-late/${name}`, files[name] ?? '');
+          // An installed bin (runBin's admission) that imports the program.
+          const binPath = `/bin-late/node_modules/.bin/${name.replace('.mjs', '')}`;
+          await sandbox.fs.writeFile(binPath, `#!/usr/bin/env node\nimport('../../${name}');\n`);
+          stdout = '';
+          const { exitCode } = await sandbox.toolchain.runBin({
+            cwd: '/bin-late',
+            binPath,
+            args: [],
+          });
+          out.push({ exitCode, stdout });
+        }
+        return out;
+      } finally {
+        off();
+        sandbox.dispose();
+      }
+    },
+    { root: process.cwd().replaceAll('\\', '/'), files },
+  );
+  const label = JSON.stringify(runs, null, 2);
+  expect(
+    runs.map((run) => run.exitCode),
+    label,
+  ).toEqual([7, 0]);
+  expect(rows(runs[0]!.stdout), label).toEqual(['L|late']);
+  expect(rows(runs[1]!.stdout), label).toEqual(['L|next-start', 'L|late.out true']);
+});
 
 test("in one shell line the next node starts after the first one's await ran, as on main", async ({
   page,

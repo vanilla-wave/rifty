@@ -39,8 +39,10 @@ to completion: exit 0 with effects Node never produces.
    I/O and before `'exit'`: exit code unset or 0 → stderr warning, `exitCode = 13`.
 4. **Hosts drain from launch.** A file/bin entry's drain runs alongside its evaluation
    (`drainProgramEntry`; the cap counts from the entry's end): isolate `runToExit`, kernel Worker
-   (`runEntryToDrain`, serve lifecycle `drainFromLaunch`), no-COI child, toolchain bin, project
-   command, parity runner. `-e` keeps its sequential drain: its ESM form (top-level await) is a
+   (`runEntryToDrain`, serve lifecycle `drainFromLaunch`), no-COI child, parity runner. The no-COI
+   toolchain realm (project command, toolchain bin) keeps `main`'s sequential drain, the entry's
+   evaluation first (§7): a drain that ends the run (an `exit()`) while the evaluation is
+   suspended would let it resume in a later run (review round 3). `-e` keeps its sequential drain: its ESM form (top-level await) is a
    loud gap of its own (`node-cli-esm-eval-context`); its CommonJS `import()` holds nothing now.
 5. **Host work found unheld once the job's hold went** (sweep below) now holds as Node's pool
    request does: zlib one-shot calls until their callback, a `Gzip` stream's final block,
@@ -60,7 +62,8 @@ to completion: exit 0 with effects Node never produces.
    | any host, program that started a child process, a `Worker` or a `MessageChannel` | no — held | rifty cannot count Node's port listener ref (ADR-0447 gap) |
 
 7. **Declared ceilings.**
-   - No-COI shared realm: `holdSuspendedEvaluations()` at owner init. Ended there, an evaluation
+   - No-COI shared realm: `holdSuspendedEvaluations()` at owner init (a detached `import()`'s
+     evaluation; the entry's is awaited before the drain, §4). Ended there, an evaluation
      suspended on a native timer or message resumed after the run (in the same shell line:
      effects after the end, or a hang — review round 2). Kill condition: a realm per run
      (`distribution/no-coi-node-process-realm`); owner `no-coi-suspended-evaluation-holds`.
@@ -90,7 +93,7 @@ one more ADR-0152 ref, no new mechanism.
 - no-COI toolchain realm: `main`'s outcome (§7) — a never-settling await does not end, one on
   unref'd work runs on and exits 0; Node ends 13 (no-COI node-file and shared-realm pinned rows).
 - `'beforeExit'` is never emitted (owner `process-before-exit-event`): a TLA only a `beforeExit`
-  listener settles ends 13, Node 0 — pinned row.
+  listener settles ends 13, Node 0 — pinned row (no-COI toolchain realm: does not end, §7).
 - A `for await` closed early whose `return()` never settles: Node's caret is at the `for` or at a
   `break`/`throw` directly in the body, rifty's at the loop target
   (`esm-unsettled-tla-for-await-close-position`).

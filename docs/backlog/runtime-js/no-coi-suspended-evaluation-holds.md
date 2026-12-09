@@ -13,18 +13,21 @@ code: [packages/runtime-js/src/internal/esm-evaluations.ts, packages/workbench/s
 
 ADR-0594 rule: a host may report a run ended only if it can make sure that run's code never runs
 again. Isolate, COI and the parity runner end the run with its realm; the no-COI shared realm
-outlives it. There `holdSuspendedEvaluations()` (toolchain owner init) makes every suspended ES
-module evaluation hold the loop — `main`'s outcome, declared in compat `modules.md` / `process.md`:
+outlives it. There the entry's evaluation is awaited before the drain and
+`holdSuspendedEvaluations()` (toolchain owner init) makes every other suspended ES module
+evaluation (a detached `import()`'s) hold the loop — `main`'s outcome, declared in compat
+`modules.md` / `process.md`:
 
-- never-settling await (`await new Promise(() => {})`, a dependency's, a CommonJS entry's
-  `import()` of one): Node prints the warning and exits 13; no-COI does not end (the entry's drain
-  has no cap while it evaluates; a CommonJS entry's stalled `import()` ends at the 600 s drain cap).
+- never-settling await (`await new Promise(() => {})`, a dependency's): Node prints the warning
+  and exits 13; no-COI does not end (the entry's evaluation is awaited before the drain). A
+  CommonJS entry's never-settling `import()`: Node 0, no warning; no-COI ends at the 600 s drain cap.
   Rows `tla-unsettled-*`, `tla-exit-*`, `tla-cjs-import-never-settles`, `tla-before-exit` are left
   out of the no-COI `node-file-parity` run (`noCoiNeverEnding`): a hang has no race-free row.
 - await on unref'd work only (`setTimeout(r, 200).unref()`, `AbortSignal.timeout(200)`): Node 13,
   nothing after the await; no-COI runs it and exits 0. Pinned: no-COI `node-file-parity`
   `tla-unref-timer`, `tla-abort-signal-timeout`; `no-coi-shared-realm.spec.ts` rows on
-  `late-entry.mjs` / `late-import.mjs` and the same-line row.
+  `late-entry.mjs` / `late-import.mjs`, the same-line row, `exit()` during the await (project
+  command and `runBin`: the continuation runs before the run ends, status 7; Node 7, nothing after).
 
 Why not end it as Node on no-COI (PR #735 review round 2, 2026-12-09): ending the run with the
 evaluation suspended lets it resume after the run's end. Same-line repro, `main.mjs` =
@@ -44,6 +47,7 @@ the run; the head with 13 on no-COI resumed it during `sleep` — file written a
 
 ## Kill condition
 
-D lands (`distribution/no-coi-node-process-realm`): drop `holdSuspendedEvaluations`, return the
+D lands (`distribution/no-coi-node-process-realm`): drop `holdSuspendedEvaluations`, drain from
+launch as the other hosts (`drainProgramEntry`), return the
 `noCoiNeverEnding` rows to the no-COI run as `"node"`, repin the unref'd rows to Node's outcome.
-RED first: the pinned rows above turn red when the hold goes.
+RED first: the pinned rows above turn red once a no-COI run ends at its drain.
