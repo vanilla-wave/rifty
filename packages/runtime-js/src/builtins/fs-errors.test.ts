@@ -23,6 +23,7 @@ const ALL_VFS_CODES: Record<VfsErrorCode, true> = {
   EDQUOT: true,
   EIO: true,
   ELOOP: true,
+  EBUSY: true,
   ELINK: true,
 };
 /** A store's signal to its realm's link view, which follows it: never a Node error (ADR-0596). */

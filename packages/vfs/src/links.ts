@@ -281,10 +281,16 @@ export class LinkResolvingFsSync implements FsSync {
     return this.#through(path, link);
   }
 
-  /** Run `call` on `paths`, following each `ELINK` the store answers; `onLink` sees each link first. */
+  /**
+   * Run `call` on `paths`, following each `ELINK` the store answers: a link on the way of a path,
+   * or that path itself where `final[i]` says the call follows its final name (rename never does —
+   * a link named by one path and on the way of the other is replaced on that way only). `onLink`
+   * sees each link before it is followed.
+   */
   #run<T>(
     paths: readonly string[],
     call: (...paths: string[]) => T,
+    final: readonly boolean[] = [true],
     onLink?: (link: string) => void,
   ): T {
     const at = paths.map((p) => (p.includes('..') && dotDotAfterName(p) ? this.#collapse(p) : p));
@@ -299,7 +305,7 @@ export class LinkResolvingFsSync implements FsSync {
         let moved = false;
         for (let i = 0; i < at.length; i++) {
           const p = normalizeAbsolute(at[i] as string);
-          if (p !== link && !p.startsWith(`${link}/`)) continue;
+          if (p === link ? final[i] === false : !p.startsWith(`${link}/`)) continue;
           at[i] = this.#through(p, link);
           moved = true;
         }
@@ -316,7 +322,7 @@ export class LinkResolvingFsSync implements FsSync {
       return call(dotted ? this.#collapse(path) : path);
     } catch (error) {
       if (!isLink(error)) throw error;
-      return this.#run([path], (p) => call(p as string), onLink);
+      return this.#run([path], (p) => call(p as string), [true], onLink);
     }
   }
 
@@ -390,13 +396,32 @@ export class LinkResolvingFsSync implements FsSync {
     this.#one(path, (p) => this.store.utimes(p, atimeMs, mtimeMs));
   }
   copyFileSync(src: string, dst: string): void {
-    this.#run([src, dst], (s, d) => this.store.copyFileSync(s as string, d as string));
+    this.#run([src, dst], (s, d) => this.store.copyFileSync(s as string, d as string), [
+      true,
+      true,
+    ]);
   }
   cpSync(src: string, dst: string, options?: { recursive?: boolean }): void {
-    this.#run([src, dst], (s, d) => this.store.cpSync(s as string, d as string, options));
+    this.#run([src, dst], (s, d) => this.store.cpSync(s as string, d as string, options), [
+      false,
+      true,
+    ]);
   }
+  /**
+   * `rename(2)`: a final `.`/`..` on either name is `EBUSY` once the walk to it holds; no final
+   * name is followed.
+   */
   renameSync(src: string, dst: string): void {
-    this.#run([src, dst], (s, d) => this.store.renameSync(s as string, d as string));
+    for (const path of [src, dst]) {
+      const last = path.slice(path.lastIndexOf('/') + 1);
+      if (last !== '..' && last !== '.') continue;
+      this.statSync(path);
+      throw new VfsError('EBUSY', path);
+    }
+    this.#run([src, dst], (s, d) => this.store.renameSync(s as string, d as string), [
+      false,
+      false,
+    ]);
   }
   lstatSync(path: string): FsStat {
     return this.#one(path, (p) => this.store.lstatSync(p));

@@ -15,6 +15,8 @@ export type VfsErrorCode =
   | 'EIO'
   /** More than {@link LINK_HOPS} links on one walk (Linux ELOOP). */
   | 'ELOOP'
+  /** `rename(2)` of a final `.`/`..` (Linux EBUSY). */
+  | 'EBUSY'
   /**
    * Store-internal signal, never a guest's error: the walk met the link at `path` where it must
    * follow it (a link mid-path, or one a following call names). The namespace's

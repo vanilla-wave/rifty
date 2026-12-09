@@ -1027,14 +1027,16 @@ export class OpfsFsSync implements FsSync {
     const s = normalizeAbsolute(src);
     const d = normalizeAbsolute(dst);
     assertNotCrswapReserved(d);
-    if (s === d) return;
     if (s === '/') throw new VfsError('EINVAL', src);
     const srcEntry = this.index.get(s);
     if (!srcEntry) {
       assertMissWalk(this.index, s, src);
       throw new VfsError('ENOENT', src);
     }
+    if (s === d) return;
     if (srcEntry.kind === 'dir' && d.startsWith(`${s}/`)) throw new VfsError('EINVAL', src);
+    // The target an ancestor of the source (Linux's rename trap).
+    if (s.startsWith(`${d}/`)) throw new VfsError('ENOTEMPTY', dst);
     const dstParent = dirname(d);
     const dstParentEntry = this.index.get(dstParent);
     if (!dstParentEntry) {

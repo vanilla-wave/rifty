@@ -545,12 +545,14 @@ export class MemoryBackend {
   rename(src: string, dst: string): void {
     const s = normalizeAbsolute(src);
     const d = normalizeAbsolute(dst);
-    if (s === d) return;
     if (s === '/') throw new VfsError('EINVAL', src);
     // rename(2) acts on the names: neither a final link of `src` nor of `dst` is followed.
     const srcNode = this.resolveStrict(s, src);
     if (!srcNode) throw new VfsError('ENOENT', src);
+    if (s === d) return;
     if (srcNode.kind === 'dir' && d.startsWith(`${s}/`)) throw new VfsError('EINVAL', src);
+    // The target an ancestor of the source (Linux's rename trap).
+    if (s.startsWith(`${d}/`)) throw new VfsError('ENOTEMPTY', dst);
 
     const srcParentPath = dirnameNormalized(s);
     const srcParent = this.resolveStrict(srcParentPath, src);
