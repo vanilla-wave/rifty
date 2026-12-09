@@ -56,6 +56,8 @@ export interface RunInRiftyOptions {
   readonly nodeCliEvalPreEntryFault?: NodeCliEvalPreEntryFault;
   /** Physical cross-port delivery inversion; leaves control IPC FIFO intact. */
   readonly physicalStdioDeliveryFault?: PhysicalStdioDeliveryFault;
+  /** The case's fs on rifty's OPFS-backed store (`run-in-rifty-store.ts`), not the memory one. */
+  readonly opfsStore?: true;
 }
 
 /** Options refused unless the case is `kind: 'node-cli-eval'`. */

@@ -79,6 +79,7 @@ import {
   type PhysicalStdioDeliveryFault,
   type RunInRiftyOptions,
 } from './run-in-rifty-options.ts';
+import { caseStore } from './run-in-rifty-store.ts';
 import { runInRiftyWorker, tapStdout, tapStdoutText } from './run-stdout.ts';
 import { rootedFiles, writeSetupLinks } from './setup-links.ts';
 import { buildTsTransform } from './ts-esm-transform.ts';
@@ -1618,7 +1619,7 @@ export async function runInRiftyInCurrentRealm(
   const evalFsObserver = testCase.kind === 'node-cli-eval' ? new NodeCliEvalVfsObserver() : null;
   const childLocalVfsAudits: NodeCliEvalVfsAudit[] = [];
   const childLocalVfsAuditPids = new Set<number>();
-  const fsMirror = evalFsObserver ?? new MemoryFsSync();
+  const fsMirror = evalFsObserver ?? caseStore(options.opfsStore);
   fsMirror.loadFixture(fsFiles);
   writeSetupLinks(testCase.setup?.links, [vfs, '/work'], [fsMirror, '']);
   // Materialize the case cwd: the Node runner mkdirs `<workDir>/<cwd>` before
