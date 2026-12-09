@@ -2,8 +2,9 @@ import type { ParityCase } from '../../src/types.ts';
 
 /**
  * The async forms of `link-walk-matrix`'s ops: callback and `fs.promises`, on a sample of its
- * cells (six kinds × six shapes, every op), each cell on a fresh fixture. `exists` and
- * `realpath.native` have no promise form: callback only. One case per kind (`link-walk-async-*`):
+ * cells (six kinds × six shapes, every op), each cell on a fresh fixture, plus the streams
+ * (`createReadStream`/`createWriteStream`). `exists`, `realpath.native` and the streams have no
+ * promise form: callback only. One case per kind (`link-walk-async-*`):
  * the runner's 1 s drain cap holds a case's whole async run.
  *
  * Skipped cells (no Node oracle): `loop * cpTo`, as in the sync case.
@@ -51,11 +52,14 @@ const FORMS={
 const openClose=async(form,p,f,m)=>{const call=FORMS[form];
  if(form==='pr'){const fh=await fs.promises.open(p,f,m);try{return await fh.stat();}finally{await fh.close();}}
  const fd=await call('open',p,f,m);try{return await call('fstat',fd);}finally{await call('close',fd);}};
+const written=(p,o)=>new Promise((res,rej)=>{const s=fs.createWriteStream(p,o);s.on('error',rej);s.end('S',res);});
 const OPS={
  stat:(c,p)=>c('stat',p),lstat:(c,p)=>c('lstat',p),access:(c,p)=>c('access',p),
  exists:(c,p,d,form)=>form==='cb'?new Promise((res)=>fs.exists(p,res)):null,
  readFile:(c,p)=>c('readFile',p,'utf8'),readdir:(c,p)=>c('readdir',p),
  readdirTypes:async(c,p)=>(await c('readdir',p,{withFileTypes:true})).map((e)=>e.name+':'+(e.isSymbolicLink()?'l':e.isDirectory()?'d':'f')),
+ readdirRec:(c,p)=>c('readdir',p,{recursive:true}),
+ readdirRecTypes:async(c,p,d)=>(await c('readdir',p,{recursive:true,withFileTypes:true})).map((e)=>(e.parentPath+'/'+e.name).split(d+'/').join('')+':'+(e.isSymbolicLink()?'l':e.isDirectory()?'d':'f')),
  readlink:(c,p)=>c('readlink',p),realpath:(c,p)=>c('realpath',p),
  realpathNative:(c,p,d,form)=>form==='cb'?c('realpath.native',p):null,
  writeFile:(c,p)=>c('writeFile',p,'W'),writeWx:(c,p)=>c('writeFile',p,'W',{flag:'wx'}),appendFile:(c,p)=>c('appendFile',p,'A'),
@@ -74,6 +78,10 @@ const OPS={
  copyFrom:(c,p,d)=>c('copyFile',p,d+'/out'),copyTo:(c,p,d)=>c('copyFile',d+'/pf',p),copyToExcl:(c,p,d)=>c('copyFile',d+'/pf',p,C.COPYFILE_EXCL),
  cpFrom:(c,p,d)=>c('cp',p,d+'/out',{recursive:true}),cpTo:(c,p,d)=>c('cp',d+'/pd',p,{recursive:true}),
  cpFromDeref:(c,p,d)=>c('cp',p,d+'/out',{recursive:true,dereference:true}),
+ streamR:(c,p,d,form)=>form==='cb'?new Promise((res,rej)=>{let t='';fs.createReadStream(p,'utf8').on('error',rej).on('data',(x)=>{t+=x;}).on('end',()=>res(t));}):null,
+ streamW:(c,p,d,form)=>form==='cb'?written(p,{}):null,
+ streamWx:(c,p,d,form)=>form==='cb'?written(p,{flags:'wx'}):null,
+ streamA:(c,p,d,form)=>form==='cb'?written(p,{flags:'a'}):null,
 };
 // No oracle (the sync case's header).
 const SKIP=new Set(['loop * cpTo']);

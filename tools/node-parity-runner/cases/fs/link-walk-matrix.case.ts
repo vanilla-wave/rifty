@@ -51,6 +51,8 @@ const OPS={
  stat:(p)=>fs.statSync(p),lstat:(p)=>fs.lstatSync(p),access:(p)=>fs.accessSync(p),exists:(p)=>fs.existsSync(p),
  readFile:(p)=>fs.readFileSync(p,'utf8'),readdir:(p)=>fs.readdirSync(p),
  readdirTypes:(p)=>fs.readdirSync(p,{withFileTypes:true}).map((e)=>e.name+':'+(e.isSymbolicLink()?'l':e.isDirectory()?'d':'f')),
+ readdirRec:(p)=>fs.readdirSync(p,{recursive:true}),
+ readdirRecTypes:(p,d)=>fs.readdirSync(p,{recursive:true,withFileTypes:true}).map((e)=>(e.parentPath+'/'+e.name).split(d+'/').join('')+':'+(e.isSymbolicLink()?'l':e.isDirectory()?'d':'f')),
  readlink:(p)=>fs.readlinkSync(p),realpath:(p)=>fs.realpathSync(p),realpathNative:(p)=>fs.realpathSync.native(p),
  writeFile:(p)=>fs.writeFileSync(p,'W'),writeWx:(p)=>fs.writeFileSync(p,'W',{flag:'wx'}),appendFile:(p)=>fs.appendFileSync(p,'A'),
  truncate:(p)=>fs.truncateSync(p,0),
