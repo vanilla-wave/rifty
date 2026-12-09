@@ -20,9 +20,11 @@ and Node-specific disposal behavior.
 2026-12-09, consumer (document-generator probe, isolate guest, Node v24.16.0): image-size 2.3.0
 `imageSizeFromFile(path)` (`image-size/fromFile`, 40.3 M weekly package) stops at
 `fs.promises.open` (`dist/cjs/fromFile.js:52`, `dist/esm/fromFile.js:22`) with `TypeError:
-fs.promises.open is not a function` — the export reads `undefined`, not a loud
-`NotImplementedError` (repro: `console.log(typeof require('fs').promises.open)` — Node `function`,
-guest `undefined`). `imageSize(buffer)` equals Node on the same route up to that call.
+fs.promises.open is not a function` — from the ES module build `TypeError: __m0(...).promises.open
+is not a function`, the ESM rewriter's namespace access showing in the message — the export reads
+`undefined`, not a loud `NotImplementedError` (repro: `console.log(typeof
+require('fs').promises.open)` — Node `function`, guest `undefined`). The `imageSize(buffer)` calls
+before it did not throw (their values are not compared: the program prints at its end).
 
 ## Options or Next
 

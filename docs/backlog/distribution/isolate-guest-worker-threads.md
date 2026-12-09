@@ -19,5 +19,9 @@ Consumer (document-generator probe route `fflate-async`): fflate 0.8.4's callbac
 `gzip`, `unzip` with a callback) runs on `worker_threads` in Node (`lib/node.cjs:48`); the guest
 stops at the first call. Weight low: fflate's synchronous API (`zipSync`, `gzipSync`; routes
 `fflate`, `fflate-esm`) equals Node. Compat `isolate-host.md` row "Child processes, worker threads:
-any use of `child_process`/`worker_threads`" ❌. Dedup 2026-12-09: backlog titles/`code:`, goal
-maps, traps, ADR §Declined concepts — no item owns worker threads in the isolate guest.
+any use of `child_process`/`worker_threads`" ❌; a ceiling by ADR-0557 (§5; its 2026-11-24
+§6 correction, extended to `worker_threads`: the module loads with Node's shape, `Worker` throws when
+constructed), lifting it amends that ADR.
+The browser hosts' kernel worker threads exist in runtime-js (`runtime-js/parallel-worker-threads`,
+`worker-threads-*` items) — not wired into the isolate. Dedup 2026-12-09: backlog titles/`code:`,
+goal maps, traps, ADR §Declined concepts — no item owns worker threads in the isolate guest.

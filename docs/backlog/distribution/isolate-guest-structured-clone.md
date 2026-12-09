@@ -23,17 +23,20 @@ Consumers (document-generator probe, `reference/document-generator-probe/`):
 
 - jsdom 31.0.1 — `require('jsdom')` stops in undici's `CacheStorage` constructor
   (`undici/lib/web/cache/cachestorage.js:20`, `markAsUncloneable`), loaded at undici's `index.js:179`.
-  With the program replacing `markAsUncloneable` by a no-op (diagnostic route `past-jsdom`), the
-  README way (parse, DOM edits, `serialize`) equals Node.
-- html-to-docx 2.0.0 — `structuredClone` at load (`dist/index.cjs:124`, `dist/index.mjs:101`). With
-  the program supplying `structuredClone` as a JSON round trip (`past-html-to-docx`), its docx
-  equals Node's.
-- jose 6.3.1 — `new SignJWT(claims)` (`lib/jwt_claims_set.js:130`); behind it `crypto.subtle`
-  (`distribution/isolate-guest-crypto-subtle`).
+  A reduced program replacing `markAsUncloneable` by a no-op (diagnostic route `past-jsdom`:
+  parse, heading ids, `querySelectorAll`, `serialize`) equals Node; the full route's other calls
+  (`insertAdjacentHTML`, `getComputedStyle`, `JSDOM.fragment`) are not measured past the stop.
+- html-to-docx 2.0.0 — `structuredClone` at load (`dist/index.cjs:124`, `dist/index.mjs:101`). A
+  reduced program supplying `structuredClone` as a JSON round trip (`past-html-to-docx`: the page,
+  no image, header, footer or page numbers) writes a docx equal to Node's.
+- jose 6.3.1 — in the constructor `new SignJWT(claims)` (`new JWTClaimsBuilder`,
+  `lib/jwt_claims_set.js:130`); behind it `crypto.subtle` (`distribution/isolate-guest-crypto-subtle`).
 
 Earlier consumer: pdfjs-dist 6.5.438 / unpdf (`distribution/isolate-host-pdf-text-extraction`
-§table, "no unit"). Compat: `isolate-host.md` row "`structuredClone`, web streams, …" ❌ and row
-"Child processes, worker threads" ❌ (lists `markAsUncloneable`). Not owned: goal
-`isolate-guest-web-api` `map.md` §Out of scope names `structuredClone` with no owner. Dedup
-2026-12-09: backlog titles/`code:`, goal maps, traps, ADR §Declined concepts — no match for
-structured clone in the isolate.
+§table, "no unit"). Compat: `isolate-host.md` row "`structuredClone`, web streams, …" ❌ (its
+successor named: `docs/ROADMAP.md` M14 direction E, the guest Web API shim — a direction, not an
+item) and row "Child processes, worker threads" ❌ (lists `markAsUncloneable`). A ceiling by
+ADR-0557 §5 (its list names `structuredClone`): lifting it amends that ADR. Not owned: goal
+`isolate-guest-web-api` `map.md` §Out of scope and `epics/isolate-host-live-sandbox/map.md`
+§Out of scope name it with no item. Dedup 2026-12-09: backlog titles/`code:`, goal maps, traps,
+ADR §Declined concepts — no item owns structured clone in the isolate.

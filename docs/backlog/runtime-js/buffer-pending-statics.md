@@ -21,8 +21,10 @@ decoder `@jimp/pngjs` `zlib-stream.js:32` reads `require('buffer').constants.MAX
 `Jimp.read` of a PNG fails `Invalid compressed data: Cannot read properties of undefined (reading
 'MAX_LENGTH')`; as ES module the import fails at link (`The requested module 'node:buffer' does not
 provide an export named 'constants'`). Repro: `console.log(typeof require('buffer').constants)` —
-Node `object`, guest `undefined`. With the program setting Node v24's values first (diagnostic route
-`past-jimp`), jimp's output equals Node's.
+Node `object`, guest `undefined`. With the program setting Node v24's values first, a reduced jimp
+program (diagnostic route `past-jimp`: read a JPEG and a PNG, resize, composite, `write` PNG)
+equals Node's; the full route's font `print`, `greyscale`/`crop` and JPEG `getBuffer` are not
+measured past the stop.
 
 Next (per consumer that hits one): expose `Buffer.poolSize`/`Buffer.constants`/`kMaxLength`/`kStringMaxLength` with honest values for the rifty environment; implement `Buffer.transcode` over the existing codec path (or throw `NotImplementedError('buffer.transcode')` until needed — no fake value). Flip the relevant compat row to ✅ on landing. Add per-method coverage only when a real failure mode is articulable (don't bulk-implement to fill the matrix).
 ## Reversibility

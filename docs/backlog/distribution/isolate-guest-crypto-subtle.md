@@ -23,10 +23,10 @@ low for that route (Node users take exceljs's main entry, `= Node`); not measure
 use WebCrypto for real (JWT/JOSE, hashing via `subtle.digest`).
 
 Measured consumer 2026-12-09 (document-generator probe): jose 6.3.1 (261.5 M weekly, WebCrypto
-only) — HS256 `SignJWT(…).sign(secret)` first stops at `structuredClone`
+only) — an HS256 JWT first stops in the constructor `new SignJWT(claims)` at `structuredClone`
 (`distribution/isolate-guest-structured-clone`); with it supplied by the program (diagnostic route
-`past-jose`) it stops at `crypto.subtle` in `lib/key.js:145` (`rawKey`, importing the HMAC key):
-every JWT/JWS sign or verify needs it. No other package of that probe that runs to its end
+`past-jose`) `.sign(secret)` stops at `crypto.subtle` in `lib/key.js:145` (`rawKey`, importing the
+HMAC key). Measured: sign; verify not reached (by source it imports keys the same way). No other package of that probe that runs to its end
 (itself or past its first stop) reaches it — nanoid 6, uuid 14, @noble/hashes 2 included
 (`crypto.getRandomValues`/plain JS, `= Node`); @react-pdf/renderer's path past its stop is not
 measured.
