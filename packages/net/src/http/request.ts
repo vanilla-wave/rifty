@@ -299,8 +299,8 @@ export interface ClientResponseLink {
   activity(): void;
   /** The body is complete, before `'end'`: the request releases its socket here. */
   complete(res: IncomingMessageFromFetch): void;
-  /** The response was destroyed before its body completed. */
-  aborted(): void;
+  /** The response was destroyed before its body completed (`err`: the guest's). */
+  aborted(err?: Error): void;
 }
 
 /** Node's error on a response whose connection ended before the body did. */
@@ -397,12 +397,23 @@ export class IncomingMessageFromFetch extends Readable {
 
   /** Node: destroyed before the body completed → `aborted`, `'aborted'`; the request's transport is aborted. */
   override destroy(err?: Error): this {
-    if (!this.destroyed && (!this.readableEnded || !this.complete)) {
+    if (this.destroyed) return this;
+    if (!this.readableEnded || !this.complete) {
       this.aborted = true;
       this.emit('aborted');
-      this.#link?.aborted();
+      this.#link?.aborted(err);
     }
+    if (err) this.#destroyError = err;
     return super.destroy(err);
+  }
+
+  #destroyError: Error | undefined;
+
+  /** Node `IncomingMessage` `onError`: the destroy error reaches only a listener there at emit time. */
+  override emit(event: string | symbol, ...args: unknown[]): boolean {
+    if (event === 'error' && args[0] === this.#destroyError && this.listenerCount('error') === 0)
+      return false;
+    return super.emit(event, ...args);
   }
 }
 

@@ -628,6 +628,10 @@ describe('http.request over fetch egress — what the guest is shown and what is
     ['x-custom', false],
     ['gzip, x-custom', false],
     ['', false],
+    // Neither undici nor Chromium decodes a list with an empty element.
+    ['gzip,', false],
+    [', gzip', false],
+    ['gzip,,gzip', false],
   ])('content-encoding %j → transport decoded: %s', (coding, decoded) => {
     const response = new Response('body', {
       headers: { 'content-encoding': coding, 'content-length': '99', 'x-kept': '1' },
@@ -640,6 +644,38 @@ describe('http.request over fetch egress — what the guest is shown and what is
     expect(shown?.has('content-encoding')).toBe(false);
     expect(shown?.has('content-length')).toBe(false);
     expect(shown?.get('x-kept')).toBe('1');
+  });
+
+  // Chromium's CORS filter (absent from Node): `type` 'cors', `content-encoding`
+  // hidden unless exposed, `content-length` always visible (measured, Chromium 148).
+  function corsResponse(headers: Record<string, string>): Response {
+    const response = new Response('decoded', { headers });
+    Object.defineProperty(response, 'type', { value: 'cors' });
+    return response;
+  }
+
+  it('a CORS response with no coding visible: the length is not shown, the rest is', () => {
+    const shown = transportDecodedHeaders(
+      'GET',
+      corsResponse({ 'content-length': '34', 'content-type': 'text/plain' }),
+    );
+    expect(shown?.has('content-length')).toBe(false);
+    expect(shown?.get('content-type')).toBe('text/plain');
+  });
+
+  it('a CORS response whose coding is exposed: both headers dropped as when same-origin', () => {
+    const shown = transportDecodedHeaders(
+      'GET',
+      corsResponse({ 'content-encoding': 'gzip', 'content-length': '34' }),
+    );
+    expect(shown?.has('content-encoding')).toBe(false);
+    expect(shown?.has('content-length')).toBe(false);
+  });
+
+  it('a same-origin (basic) response with no coding keeps its length', () => {
+    expect(
+      transportDecodedHeaders('GET', new Response('hello', { headers: { 'content-length': '5' } })),
+    ).toBeUndefined();
   });
 
   it('keeps both headers where nothing was decoded: HEAD, null-body status, no body', () => {
@@ -751,7 +787,8 @@ describe('ClientRequest — socket controls the transport cannot apply are refus
 
 describe('ClientRequest.flushHeaders over fetch', () => {
   it('a bodyless method goes out at once; a later write is refused by name', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok'));
+    // The response stays pending: a write after a completed response meets a destroyed request.
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise<Response>(() => {}));
     const req = request({ hostname: 'example.com', path: '/g' });
     const errors: unknown[] = [];
     req.on('error', (err) => errors.push(err));
@@ -767,16 +804,14 @@ describe('ClientRequest.flushHeaders over fetch', () => {
     req.destroy();
   });
 
-  it('a method that may carry a body goes out with its first write/end', async () => {
+  it('a method that may carry a body goes out at once; its body streams after', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok'));
     const req = request({ hostname: 'example.com', path: '/p', method: 'POST' });
     req.on('error', () => {});
     req.flushHeaders();
     expect(req.headersSent).toBe(true);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(fetchSpy).not.toHaveBeenCalled();
-    req.end();
     await waitFor(() => fetchSpy.mock.calls.length === 1);
-    expect((fetchSpy.mock.calls[0]?.[1] as RequestInit).body).toBeUndefined();
+    expect((fetchSpy.mock.calls[0]?.[1] as RequestInit).body).toBeInstanceOf(ReadableStream);
+    req.end();
   });
 });

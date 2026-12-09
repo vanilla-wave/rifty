@@ -6,7 +6,8 @@
  *
  * A body the fetch transport decoded is shown without `content-encoding` and the
  * coded `content-length`, as an HTTP intermediary that decodes shows it: the guest
- * cannot get the wire bytes on this transport (compat `http.md`).
+ * cannot get the wire bytes on this transport (compat `http.md`). A length the
+ * transport cannot vouch for (CORS hid the coding) is not shown.
  */
 import { fetchNodeNetwork } from '@riftydev/io';
 import { dispatchCrossRealmLoopback } from '../cross-realm/preview-port.ts';
@@ -133,18 +134,24 @@ const NULL_BODY_STATUSES = new Set([101, 103, 204, 205, 304]);
  * The headers the guest sees for a fetch-egress response: without
  * `content-encoding`/`content-length` when the transport decoded the body;
  * `undefined` (the transport's own) when it did not — no body (`HEAD`,
- * null-body status) or a coding the transport passes through.
+ * null-body status) or a coding the transport passes through (an empty list
+ * element included: neither host decodes `gzip,`). A CORS response (`type`
+ * `'cors'`, Chromium) shows `content-encoding` only when the server exposes it,
+ * `content-length` always: with no coding visible, whether the body was decoded
+ * is unknown, so its length is not shown.
  */
 export function transportDecodedHeaders(method: string, response: Response): Headers | undefined {
-  const coding = response.headers.get('content-encoding');
-  if (coding === null || response.body === null) return undefined;
+  if (response.body === null) return undefined;
   if (method === 'HEAD' || NULL_BODY_STATUSES.has(response.status)) return undefined;
-  const tokens = coding
-    .split(',')
-    .map((token) => token.trim().toLowerCase())
-    .filter((token) => token.length > 0);
-  if (tokens.length === 0 || !tokens.every((token) => TRANSPORT_DECODED.has(token)))
-    return undefined;
+  const coding = response.headers.get('content-encoding');
+  if (coding === null) {
+    if (response.type !== 'cors' || !response.headers.has('content-length')) return undefined;
+    const shown = new Headers(response.headers);
+    shown.delete('content-length');
+    return shown;
+  }
+  const tokens = coding.split(',').map((token) => token.trim().toLowerCase());
+  if (!tokens.every((token) => TRANSPORT_DECODED.has(token))) return undefined;
   const shown = new Headers(response.headers);
   shown.delete('content-encoding');
   shown.delete('content-length');
