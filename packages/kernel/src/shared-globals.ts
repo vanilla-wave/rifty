@@ -257,28 +257,24 @@ export function hasSpawnedWorker(): boolean {
 interface RealmExit {
   readonly exiting: () => boolean;
   readonly mark: (exiting: boolean) => void;
-  readonly defer: (terminate: () => void) => void;
 }
 
 /**
  * Realm-wide, like {@link hasSpawnedWorker}: the process this realm ends with is exiting. A Worker
  * ended meanwhile is released to the realm's end, not terminated: its termination notice would be
  * queued when the realm begins shutdown and dropped, keeping the realm's thread (ADR-0548
- * Correction 2026-12-09). An exit called off terminates the Workers it released.
+ * Correction 2026-12-09). An exit called off (synchronously, or in the microtask that settles a
+ * canceled fatal report) is undone before the released Worker's terminal finishes (a later task),
+ * which then terminates it.
  */
 function realmExit(): RealmExit {
   const existing = (globalThis as Record<string, unknown>)[KERNEL_REALM_EXIT_KEY];
   if (existing !== undefined) return existing as RealmExit;
   let exiting = false;
-  const released: (() => void)[] = [];
   const created: RealmExit = Object.freeze({
     exiting: () => exiting,
     mark: (value: boolean) => {
       exiting = value;
-      if (!value) for (const terminate of released.splice(0)) terminate();
-    },
-    defer: (terminate: () => void) => {
-      released.push(terminate);
     },
   });
   Reflect.defineProperty(globalThis, KERNEL_REALM_EXIT_KEY, {
@@ -299,11 +295,7 @@ export function markRealmExiting(exiting: boolean): void {
   realmExit().mark(exiting);
 }
 
-/** {@link markRealmExiting} holds: release, and terminate only if the exit is called off. */
-export function releaseIfRealmExiting(release: () => void, terminate: () => void): boolean {
-  const exit = realmExit();
-  if (!exit.exiting()) return false;
-  release();
-  exit.defer(terminate);
-  return true;
+/** {@link markRealmExiting} holds. */
+export function realmExiting(): boolean {
+  return realmExit().exiting();
 }

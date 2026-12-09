@@ -5,6 +5,7 @@ import {
   execLine,
   execLineOutcome,
   gotoHarness,
+  readOwnerFile,
   writeOwnerFile,
 } from './fixtures.ts';
 
@@ -43,6 +44,10 @@ const IDLE = `import { parentPort } from 'node:worker_threads';
 parentPort.on('message', () => {});
 parentPort.postMessage('up');
 `;
+const PARK = `import { parentPort } from 'node:worker_threads';
+parentPort.postMessage('up');
+Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
+`;
 // A Worker's own process.exit(): its nested Workers ended in its 'exit' listener go with it.
 const MID = `import { Worker } from 'node:worker_threads';
 const leaves = [];
@@ -55,6 +60,30 @@ process.once('exit', () => {
   for (const leaf of leaves) void leaf.terminate();
 });
 process.exit(0);
+`;
+// An exit called off (`exit()` throws, Node): the Workers its listener ended are released while the
+// end runs, then must still end while the process lives on. Parked threads: a released idle one ends
+// by itself once its channels are cut, a parked one only by terminate(). Each step waits for a file.
+const HOLD = `import { existsSync, writeFileSync } from 'node:fs';
+import { Worker } from 'node:worker_threads';
+const until = (file) => new Promise((resolve) => {
+  const poll = setInterval(() => { if (existsSync(file)) { clearInterval(poll); resolve(); } }, 20);
+});
+const threads = [];
+for (let i = 0; i < 2; i += 1) {
+  const thread = new Worker(new URL('./park.mjs', import.meta.url));
+  await new Promise((resolve) => thread.once('message', resolve));
+  threads.push(thread);
+}
+process.once('exit', () => {
+  for (const thread of threads) void thread.terminate();
+  throw new Error('called off');
+});
+writeFileSync('spawned', '');
+await until('go');
+try { process.exit(3); } catch {}
+writeFileSync('called-off', '');
+await until('done');
 `;
 
 // Node 24.16.0: the status of each shape (`called-off` keeps exit()'s 3 after its listener threw).
@@ -102,6 +131,43 @@ test('Workers a process ends while it exits go with the process, for every way i
           .toBe(0);
       }
     }
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+test('an exit called off still ends the Workers its listeners ended, while the process lives on', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await gotoHarness(page);
+  await bootOwner(page, {
+    workspaceId: 'bu-worker-end-exit-called-off',
+    template: 'hidden-empty',
+    persistence: 'ephemeral',
+  });
+  try {
+    await writeOwnerFile(page, '/scratch/hold.mjs', HOLD);
+    await writeOwnerFile(page, '/scratch/park.mjs', PARK);
+    const baseline = page.workers();
+    const exists = async (path: string) => (await readOwnerFile(page, path)).ok;
+    const run = execLineOutcome(page, 'node hold.mjs');
+    await expect.poll(() => exists('/scratch/spawned'), { timeout: 60_000 }).toBe(true);
+    const alive = added(page, baseline);
+    await writeOwnerFile(page, '/scratch/go', '');
+    await expect.poll(() => exists('/scratch/called-off'), { timeout: 30_000 }).toBe(true);
+    // Chromium forcibly ends a parked Worker 2 s after terminate() (2.0–2.1 s here); a released one
+    // lives until its realm ends.
+    await expect
+      .poll(() => added(page, baseline), {
+        message: 'the Workers an exit called off released are still alive',
+        timeout: 10_000,
+      })
+      .toBe(alive - 2);
+    await writeOwnerFile(page, '/scratch/done', '');
+    const outcome = await run;
+    expect(outcome.exitCode, outcome.out).toBe(3);
+    await expect.poll(() => added(page, baseline), { timeout: 10_000 }).toBe(0);
   } finally {
     await closeOwner(page);
   }

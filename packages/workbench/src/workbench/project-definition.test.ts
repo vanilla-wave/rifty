@@ -354,6 +354,17 @@ describe('ProjectDefinition', () => {
     },
   );
 
+  // ADR-0336: the pin belongs to exact 8.0.16 (binding 1.0.3), whatever the default; a saved
+  // 8.0.16 project's manifest, hence its definition identity, must not move with the default.
+  it('keys the runtime pin on exact 8.0.16, not on the default', () => {
+    const manifest = (viteVersion: string) =>
+      fileText(snapshot({ id: 'vite8-runtime-key', files: {}, viteVersion }), '/package.json');
+    expect(manifest('8.0.16')).toBe(
+      '{"devDependencies":{"vite":"8.0.16"},"overrides":{"@napi-rs/wasm-runtime":"npm:@napi-rs/wasm-runtime@1.1.6"}}\n',
+    );
+    expect(manifest('8.4.1')).toBe('{"devDependencies":{"vite":"8.4.1"}}\n');
+  });
+
   it('merges unrelated overrides while caller ownership of the runtime override wins', () => {
     const defaultOwned = projects.vite({
       id: 'vite8-override-owner',

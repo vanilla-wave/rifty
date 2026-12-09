@@ -13,6 +13,7 @@ import {
 import {
   KERNEL_PROCESS_SPEC_KEY,
   KERNEL_SYNC_CALL_KEY,
+  markRealmExiting,
   publishKernelProcessSpec,
   publishKernelSyncApi,
 } from '../src/shared-globals.ts';
@@ -1633,7 +1634,7 @@ describe('ProcessManager ending-realm cascade (ADR-0548)', () => {
   });
 
   // Correction 2026-12-09: `exit()`'s `'exit'` listeners end Workers (rolldown WASI ≥ 1.3.4).
-  it('releases Workers ended while the realm exits; an exit called off terminates them', async () => {
+  it('releases Workers ended while the realm exits; after an exit called off their finish terminates them', async () => {
     const manager = new ProcessManager();
     const workers: BoundaryWorker[] = [];
     setWorkerFactoryForTests(() => {
@@ -1653,11 +1654,39 @@ describe('ProcessManager ending-realm cascade (ADR-0548)', () => {
       expect(workers[0]?.listenerTypes()).toEqual(['error']);
 
       other.markRealmExiting(false);
-      expect(workers[0]?.terminate).toHaveBeenCalledTimes(1);
+      expect(workers[0]?.terminate).not.toHaveBeenCalled();
+      // The terminal finishes a task later (ProcessManager `_scheduleTerminalFinish`).
+      await vi.waitFor(() => expect(workers[0]?.terminate).toHaveBeenCalledTimes(1));
       expect(second.kill('SIGKILL')).toBe(true);
       expect(workers[1]?.terminate).toHaveBeenCalledTimes(1);
     } finally {
       other.markRealmExiting(false);
+    }
+  });
+
+  it('keeps an exit-released Worker released when an ancestor kill ends the realm before the call-off', async () => {
+    const manager = new ProcessManager();
+    const workers: BoundaryWorker[] = [];
+    setWorkerFactoryForTests(() => {
+      const worker = new BoundaryWorker();
+      workers.push(worker);
+      return worker;
+    });
+    const first = manager.spawnWorker('node', { ...workerSpec('first'), serve: true });
+    const second = manager.spawnWorker('node', { ...workerSpec('second'), serve: true });
+    try {
+      // The terminal finishes a task later and emits 'exit'; its `endWorker` decides again.
+      const finished = new Promise((resolve) => first.once('exit', resolve));
+      markRealmExiting(true);
+      expect(first.kill('SIGKILL')).toBe(true);
+      expect(manager.kill(second.pid, 'SIGTERM', true)).toBe(true);
+
+      markRealmExiting(false);
+      await finished;
+      expect(workers[0]?.terminate).not.toHaveBeenCalled();
+      expect(workers[1]?.terminate).not.toHaveBeenCalled();
+    } finally {
+      markRealmExiting(false);
     }
   });
 });

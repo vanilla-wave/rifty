@@ -1,0 +1,1 @@
+- A Worker released while its realm's process exits is terminated by its own terminal finish once the exit is called off (a throwing `'exit'` listener, a canceled fatal report), unless an ancestor kill ended the realm meanwhile; the deferred terminate kept in the realm exit mark is gone (unreachable: the call-off always comes first). ADR-0548 Correction 2026-12-09.
