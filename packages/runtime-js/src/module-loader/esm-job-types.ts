@@ -126,8 +126,10 @@ export interface EsmJob {
 export interface AsyncGraph {
   readonly token: symbol;
   readonly owned: Set<EsmJob>;
-  readonly observed: Set<EsmJob>;
-  /** This graph's job per module id: the one its outcome is selected from, failed ones included. */
+  /**
+   * This graph's job per module id, each observed: the one its outcome is selected from, failed
+   * ones included.
+   */
   readonly jobs: Map<string, EsmJob>;
   /** Settles when this graph has linked or failed (`EsmJob.ownerLinked` of the jobs it owns). */
   readonly linked: Promise<void>;

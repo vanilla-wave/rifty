@@ -271,7 +271,6 @@ async function runAsyncGraph(root: EsmJob, deps: EsmLoaderDeps, own: boolean): P
   const graph: AsyncGraph = {
     token: Symbol(root.resolved.id),
     owned: new Set(own ? [root] : []),
-    observed: new Set(),
     jobs: new Map([[root.resolved.id, root]]),
     linked: new Promise<void>((resolve) => {
       endLink = () => {

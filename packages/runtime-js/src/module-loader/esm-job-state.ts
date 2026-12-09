@@ -70,14 +70,13 @@ export function createEsmJob(
 }
 
 export function observeAsyncJob(graph: AsyncGraph, job: EsmJob): void {
-  graph.observed.add(job);
   const observers = job.asyncObservers ?? new Set<symbol>();
   observers.add(graph.token);
   job.asyncObservers = observers;
 }
 
 export function releaseAsyncGraph(graph: AsyncGraph): void {
-  for (const job of graph.observed) {
+  for (const job of graph.jobs.values()) {
     job.asyncObservers?.delete(graph.token);
     if (job.asyncObservers?.size === 0) job.asyncObservers = undefined;
   }
@@ -176,7 +175,7 @@ export function dropPreparation(job: EsmJob, deps: EsmLoaderDeps, error: unknown
 }
 
 export function rollbackAsyncGraph(graph: AsyncGraph, deps: EsmLoaderDeps, error: unknown): void {
-  for (const job of graph.observed) {
+  for (const job of graph.jobs.values()) {
     job.asyncObservers?.delete(graph.token);
     const remainingOwner = job.asyncObservers?.values().next().value as symbol | undefined;
     if (job.asyncOwner === graph.token && remainingOwner) job.asyncOwner = remainingOwner;
@@ -217,6 +216,7 @@ export function failEvaluation(job: EsmJob, error: unknown): void {
   for (const parent of job.asyncParents ?? []) {
     if (parent.phase === 'evaluating') failEvaluation(parent, error);
   }
+  job.asyncParents = undefined;
   settleIfCycleRoot(job);
 }
 
@@ -224,6 +224,7 @@ export function finishEvaluation(job: EsmJob): Record<string, unknown> {
   rebuildExports(job.record);
   job.record.state = 'loaded';
   job.phase = 'loaded';
+  job.asyncParents = undefined;
   job.endEvaluation?.();
   settleIfCycleRoot(job);
   return job.record.exports;
