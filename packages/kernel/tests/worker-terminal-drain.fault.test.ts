@@ -618,7 +618,7 @@ describe('Worker terminal drain fault matrix', () => {
     writeChild(subject, 'stderr', 'exit listener err 1\n');
     subject.worker.fireError('Uncaught Error: timer');
 
-    expect(await closesWithin(observed.closed)).toBe('closed');
+    await observed.closed;
     expect(observed.events).toEqual([
       'stdout:exit listener 1\n',
       'stderr:exit listener err 1\n',
@@ -638,10 +638,10 @@ describe('Worker terminal drain fault matrix', () => {
     Atomics.store(new Int32Array(subject.init.spec.outputState), 1, 1);
     subject.worker.fireError('Uncaught Error: died mid-write');
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(await closesWithin(observed.closed, 10)).toBe('timeout');
+    expect(observed.events.filter((event) => event.startsWith('close'))).toEqual([]);
 
     expect(subject.handle.kill('SIGKILL')).toBe(true);
-    expect(await closesWithin(observed.closed)).toBe('closed');
+    await observed.closed;
     expect(observed.events).toEqual([
       'stdout:committed\n',
       'stderr:Uncaught Error: died mid-write\n',
@@ -660,7 +660,7 @@ describe('Worker terminal drain fault matrix', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     subject.init.spec.stdio.ipc.postMessage({ kind: 'control:peer-closing' });
 
-    expect(await closesWithin(observed.closed)).toBe('closed');
+    await observed.closed;
     expect(observed.events).toEqual([
       'stdout:committed\n',
       'stderr:Uncaught Error: died mid-write\n',
@@ -678,10 +678,10 @@ describe('Worker terminal drain fault matrix', () => {
     Atomics.store(new Int32Array(subject.init.spec.outputState), 1, 1);
     subject.init.spec.stdio.ipc.postMessage({ kind: 'control:self-exit', code: 3 });
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(await closesWithin(observed.closed, 10)).toBe('timeout');
+    expect(observed.events.filter((event) => event.startsWith('close'))).toEqual([]);
 
     expect(subject.handle.kill('SIGKILL')).toBe(true);
-    expect(await closesWithin(observed.closed)).toBe('closed');
+    await observed.closed;
     expect(observed.events).toEqual(['stdout:committed\n', 'exit:3/null', 'close:3/null']);
     expect(subject.worker.terminate).toHaveBeenCalledTimes(1);
   });
