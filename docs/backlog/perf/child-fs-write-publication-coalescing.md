@@ -36,6 +36,16 @@ attributed to these writes (not timed in CI). Not split: per-chunk publication (
 `perf/workbench-guest-write-cost-grows-with-project`) vs the `writeChunk` prev+concat append
 (removed 2026-12-09, unit 4c, branch `t3/fs-fd-filehandle`: a later chunk appends its bytes alone; not re-measured).
 
+2026-12-10 (ADR-0599, `t3/owner-reacts-to-what-it-reads`): a revision whose reach the snapshot
+doesn't read is consumed without a frame, and SCM refreshes only for a reach `status()` can see.
+This item's own fixture (`vite build` into `dist`, snapshot-excluded) therefore publishes nothing
+per chunk now. SCM still refreshes per revision unless `dist` is gitignored. Not re-measured on
+this fixture. What remains is this item's scope: writes that **do** change the frame (non-excluded
+project paths) or SCM's answer still pay one full reaction per revision or chunk. Measured
+2026-12-10 (browser-unit, 100 `writeFileSync`): `.vite`, a tracked file and the project root each
+gave 100 publications and 100 SCM refreshes; `dist`, `.git` and un-ignored `node_modules` gave
+0 publications and 100 refreshes.
+
 ## Challenge
 
 challenge: 2026-08-27 — 7 problems

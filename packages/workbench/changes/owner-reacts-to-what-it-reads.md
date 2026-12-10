@@ -1,0 +1,1 @@
+- A guest write the Files view and SCM cannot see no longer costs a project publication or an SCM refresh: writes to `/tmp`, `$HOME`, the owner's private area and gitignored untracked dirs (`node_modules`) publish nothing and refresh nothing; `dist`, `.git` and other snapshot-excluded dirs publish nothing (ADR-0599).
