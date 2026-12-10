@@ -116,14 +116,17 @@ test('Vite 8 unresolved imports stay command failures without killing the owner'
     },
   });
 
+  // Read before any command: a read after one can hold its Workers still closing, which then
+  // leave the baseline (#739).
+  const baselineWorkers = page.workers();
   try {
+    expect(baselineWorkers.length).toBeGreaterThan(0);
     const install = await execLine(page, 'npm install');
     expect(install.exit, install.out).toBe(0);
     const version = await execLine(page, 'vite --version');
     expect(version).toMatchObject({ exit: 0 });
     expect(version.out).toContain(`vite/${nodeOracle.environment.vite}`);
-    const baselineWorkers = page.workers();
-    expect(baselineWorkers.length).toBeGreaterThan(0);
+    await expectWorkerQuiescence(page, baselineWorkers);
 
     await writeOwnerFile(
       page,
