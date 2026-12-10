@@ -87,7 +87,8 @@ transfer-list checks, what a clone's prototype and descriptors are.
 - jsdom 31, html-to-docx 2 run as in Node; jose 6's claims builder runs, its signing stops at
   `crypto.subtle` (`distribution/isolate-guest-crypto-subtle`).
 - Browser hosts: no reader of the transfer mode; bundles: `@riftydev/io` byte-identical,
-  `@riftydev/runtime-js` +395 B minified (+197 gzip -9; the Proxy target map, the `FileHandle` mark).
+  `@riftydev/runtime-js` +663 B minified (+261 gzip -9; the Proxy target map, held weakly, and the
+  `FileHandle` mark): one `WeakMap` entry and `WeakRef` per Proxy, no other change.
 - Re-pin of Node: rerun the generator, the matrix and the WPT files.
 
 ## Cost
@@ -96,7 +97,7 @@ transfer-list checks, what a clone's prototype and descriptors are.
 
 | | base | this | Node |
 |---|---|---|---|
-| `guest.js` | 8 333 477 B (gzip -9 1 890 056) | 8 368 600 (1 898 422): +35 123 (+8 366) | |
+| `guest.js` | 8 333 477 B (gzip -9 1 890 056) | 8 368 934 (1 898 550): +35 457 (+8 494) | |
 | warm `runCode('1')` p50, 2 × 200 alternating | 40.44 / 40.84 ms | 41.15 / 41.17 | |
 | clone 1 MiB / 16 MiB `ArrayBuffer`, median | | 0.23 / 7.11 ms | 0.45 / 7.81 |
 | clone 1 MiB / 16 MiB object graph, median | | 3 628 / 54 281 ms | 14 / 247 |

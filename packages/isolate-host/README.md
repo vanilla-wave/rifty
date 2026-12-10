@@ -772,8 +772,8 @@ Node's `Blob`/`File` (ADR-0578, same machine): the bundle grew 41 655 B (`gzip -
 7 223 180 B (2026-11-26, on main `c2250727d`); 2026-11-25, load ~13, warm `runCode('1')`, median of 40 with base and change
 alternating, four runs: 15.0–17.3 → 15.3–17.6 ms (+0.27 to +0.72 ms). 200 000 parts `'ab'` →
 `new Blob` + `text()`: 3.2 s (Node 0.3 s).
-`structuredClone` (ADR-0598 §Cost, 2026-12-10, under the lock, base `b62f9555e`): `guest.js` 8 333 477 → 8 368 600 B
-(gzip -9 +8 366); warm `runCode('1')` p50 40.4–40.8 → 41.2 ms (2 × 200 alternating). A 16 MiB `ArrayBuffer` clones as fast as in
+`structuredClone` (ADR-0598 §Cost, 2026-12-10, under the lock, base `b62f9555e`): `guest.js` 8 333 477 → 8 368 934 B
+(gzip -9 +8 494); warm `runCode('1')` p50 40.4–40.8 → 41.2 ms (2 × 200 alternating). A 16 MiB `ArrayBuffer` clones as fast as in
 Node (7.1 ms, Node 7.8); an object graph about 250× slower (1 MiB 3.6 s, Node 14 ms: every object meets ~16 throwing brand
 checks) and its clone needs `memoryLimitMb` 320 for 16 MiB (Node's heap 110 MB).
 These are measurements, not promises.
