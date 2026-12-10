@@ -1289,7 +1289,7 @@ describe('Playground page operations behind unpublished owner revisions', () => 
     const document = await h.content.documents.open('/src/old.ts');
     await unpublishedBurst(h, 'b');
 
-    await h.projectVfs.mutationGuard([{ kind: 'remove', path: `${PROJECT_ROOT}/src/old.ts` }], () =>
+    await h.projectVfs.mutationGuard([{ kind: 'rm', path: `${PROJECT_ROOT}/src/old.ts` }], () =>
       h.owner.authority.rmSync(`${PROJECT_ROOT}/src/old.ts`, {}),
     );
     await h.projectVfs.publicationBarrier();

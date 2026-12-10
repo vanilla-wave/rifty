@@ -68,7 +68,7 @@ async function pageOp(
             });
             return;
           case 'delete':
-            await files().remove(input.path, { expectedVersion: await versionOf(input.path) });
+            await files().remove(input.path, { expectedVersion: await versionOf(input.path as string) });
             return;
           case 'barrier':
             await f.currentSessionTools().awaitDurability();
