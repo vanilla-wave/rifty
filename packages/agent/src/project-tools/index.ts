@@ -1,6 +1,7 @@
 // `@riftydev/agent/project-tools`: the agent's file-editing primitives for hosts with their own
 // agent loop. Imports neither Pi nor the session runtime (`entry-graph.test.ts`).
 export {
+  type AgentFileEntry,
   type AgentFiles,
   NonTextFileError,
   type Project,

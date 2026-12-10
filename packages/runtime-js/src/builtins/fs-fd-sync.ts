@@ -10,7 +10,14 @@ import type { Encoding } from './buffer.ts';
 import { validatedInteger } from './fs-arguments.ts';
 import { fsError, withSyscall } from './fs-errors.ts';
 import { type FdRecord, fdTable, getFd, onFdFile, validatedFd } from './fs-fd.ts';
-import { type PathLike, pathToString, resolvePath } from './fs-path.ts';
+import {
+  type PathLike,
+  pathToString,
+  refusingLinkBodyCreate,
+  resolvePath,
+  slashed,
+  slashedCreate,
+} from './fs-path.ts';
 import {
   type FdReadOptions,
   type ReadPosition,
@@ -23,6 +30,7 @@ import { type BigIntStats, type StatOptions, Stats, shapeStats } from './fs-stat
 import { closeStdin, readStdinSync, statStdin, writeStdio } from './fs-stdio.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { setTimes, utimesArgs } from './fs-times.ts';
+import { masked, parseFileMode } from './process-umask.ts';
 import { bytesOf, isView } from './view-bytes.ts';
 const { Uint8Array } = globalThis; // as at load: a program replacing the global changes no write
 
@@ -36,6 +44,7 @@ export interface ParsedOpenFlags {
   truncate: boolean;
   append: boolean;
   directory: boolean;
+  noFollow: boolean;
 }
 
 // ADR-0153: faithful Node Linux-ABI fs constants (real numeric values; gap lives at the
@@ -111,11 +120,23 @@ let nextFd = 3;
  * `statSyncOrNull`/`existsSync` probes collapse that case to "missing" —
  * correct for the module resolver's candidate walk (ADR-0083), wrong here.
  */
-export function statStrictOrNull(np: string): { isFile: boolean; isDirectory: boolean } | null {
+export function statStrictOrNull(
+  np: string,
+): { isFile: boolean; isDirectory: boolean; mode?: number } | null {
   try {
     return syncMirror().statSync(np);
   } catch (err) {
     if (err instanceof VfsError && err.code === 'ENOENT') return null;
+    throw err;
+  }
+}
+
+/** The entry itself (a link not followed), or `null` for a miss. */
+export function lstatOrNull(np: string): { isDirectory: boolean; isSymbolicLink?: boolean } | null {
+  try {
+    return syncMirror().lstatSync(np);
+  } catch (err) {
+    if (err instanceof VfsError && (err.code === 'ENOENT' || err.code === 'ENOTDIR')) return null;
     throw err;
   }
 }
@@ -134,13 +155,10 @@ export function parseOpenFlags(flags: OpenFlags): ParsedOpenFlags {
     constants.O_EXCL |
     constants.O_TRUNC |
     constants.O_APPEND |
-    constants.O_DIRECTORY;
+    constants.O_DIRECTORY |
+    constants.O_NOFOLLOW;
   const inert =
-    constants.O_NOCTTY |
-    constants.O_NONBLOCK |
-    constants.O_NOFOLLOW |
-    constants.O_DIRECT |
-    constants.O_NOATIME;
+    constants.O_NOCTTY | constants.O_NONBLOCK | constants.O_DIRECT | constants.O_NOATIME;
   const durability = constants.O_SYNC; // O_SYNC's bit pattern subsumes the O_DSYNC bit
   if ((numeric & ~(behavioral | inert | durability)) !== 0)
     throw fsError('EINVAL', undefined, 'open');
@@ -162,6 +180,7 @@ export function parseOpenFlags(flags: OpenFlags): ParsedOpenFlags {
     truncate,
     append,
     directory: (numeric & constants.O_DIRECTORY) !== 0,
+    noFollow: (numeric & constants.O_NOFOLLOW) !== 0,
   };
 }
 
@@ -216,17 +235,34 @@ function openFlagsFromString(flags: string): number {
  * (writable/truncating a directory) → ENOENT (miss without O_CREAT); applies
  * the create/truncate open side effects. All failures are open-shaped.
  */
-export function openPreflight(p: PathLike, parsed: ParsedOpenFlags): { existed: boolean } {
+export function openPreflight(
+  p: PathLike,
+  parsed: ParsedOpenFlags,
+  mode = masked(0o666),
+): { existed: boolean } {
   const np = resolvePath(p);
   const ps = pathToString(p);
   // O_CREAT|O_DIRECTORY is an invalid COMBINATION: EINVAL before any target
   // inspection — existing file, existing dir and missing target all EINVAL
   // (node v24, linux AND darwin; parity: fs/open-flag-target-matrix).
   if (parsed.create && parsed.directory) throw fsError('EINVAL', ps, 'open');
-  const stat = withSyscall('open', p, () => statStrictOrNull(np));
+  // A name given as a directory (`x/`): a create refuses it; else its final link is followed.
+  const dirNamed = slashed(p);
+  if (dirNamed && parsed.create) withSyscall('open', p, () => slashedCreate(np));
+  // O_CREAT|O_EXCL: any entry at the name, a link (dangling too) included.
+  if (parsed.create && parsed.exclusive && withSyscall('open', p, () => lstatOrNull(np)))
+    throw fsError('EEXIST', ps, 'open');
+  // O_NOFOLLOW: a link as the final name, dangling too (ADR-0596); a slashed name is followed.
+  // With O_DIRECTORY the lookup's own demand for a directory refuses the link first.
+  if (parsed.noFollow && !dirNamed && withSyscall('open', p, () => lstatOrNull(np))?.isSymbolicLink)
+    throw fsError(parsed.directory ? 'ENOTDIR' : 'ELOOP', ps, 'open');
+  // A create follows a final link: a body naming a directory refuses it (asked on a refusal only).
+  const linkBody = parsed.create && !parsed.exclusive;
+  const stat = withSyscall('open', p, () =>
+    linkBody ? refusingLinkBodyCreate(np, () => statStrictOrNull(np)) : statStrictOrNull(np),
+  );
   if (stat) {
-    if (parsed.create && parsed.exclusive) throw fsError('EEXIST', ps, 'open');
-    if (parsed.directory && !stat.isDirectory) throw fsError('ENOTDIR', ps, 'open');
+    if ((parsed.directory || dirNamed) && !stat.isDirectory) throw fsError('ENOTDIR', ps, 'open');
     if (stat.isDirectory && (parsed.writable || parsed.truncate)) {
       throw fsError('EISDIR', ps, 'open');
     }
@@ -235,7 +271,8 @@ export function openPreflight(p: PathLike, parsed: ParsedOpenFlags): { existed: 
     }
   } else {
     if (!parsed.create || parsed.directory) throw fsError('ENOENT', ps, 'open');
-    withSyscall('open', p, () => syncMirror().writeFileSync(np, new Uint8Array()));
+    const create = () => syncMirror().writeFileSync(np, new Uint8Array(), mode);
+    withSyscall('open', p, () => (linkBody ? refusingLinkBodyCreate(np, create) : create()));
   }
   return { existed: stat !== null };
 }
@@ -258,12 +295,14 @@ export function writeBytesAt(record: FdRecord, bytes: Uint8Array, position: numb
   return bytes.byteLength;
 }
 
-export function openSync(p: PathLike, flags: OpenFlags = 'r', _mode?: number): number {
+export function openSync(p: PathLike, flags: OpenFlags = 'r', mode?: number | string): number {
   const parsed = parseOpenFlags(flags);
-  openPreflight(p, parsed);
+  openPreflight(p, parsed, masked(parseFileMode(mode, 'mode', 0o666)));
+  // The fd names what it opened: links on the way resolved now, as the kernel binds the inode.
+  const real = withSyscall('open', p, () => syncMirror().realpathSync(resolvePath(p)));
   const fd = nextFd++;
   fdTable.set(fd, {
-    path: resolvePath(p),
+    path: real,
     readable: parsed.readable,
     writable: parsed.writable,
     append: parsed.append,

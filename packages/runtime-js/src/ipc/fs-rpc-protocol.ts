@@ -32,6 +32,12 @@ export const FS_METHODS = {
   utimes: 'fs.utimes',
   copyFile: 'fs.copyFile',
   cp: 'fs.cp',
+  lstat: 'fs.lstat',
+  readlink: 'fs.readlink',
+  realpath: 'fs.realpath',
+  symlink: 'fs.symlink',
+  chmod: 'fs.chmod',
+  lutimes: 'fs.lutimes',
 } as const;
 
 export type FsStatShape = import('@riftydev/vfs').FsStat;

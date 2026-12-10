@@ -28,3 +28,11 @@ M12 (AI-IDE) needs a git tool (status/diff/commit/log, clone) and a human shell 
 - New caveat surfaced: VFS lacking exec-bit/symlink → tree-SHA divergence for such repos (compat ❌ + note); a future VFS mode/symlink layer (ADR-0050 follow-up) would close it.
 - New external dep (`isomorphic-git`) enters the supply chain; pinned + lockfile audited against the npmjs.org registry.
 - Follow-ups (as backlog, not silent TODO): CRLF/`.gitattributes` normalization (a known SHA-divergence source), push hardening, large-repo streaming.
+
+## Corrections
+
+- 2026-12-09 — ADR-0596: the VFS carries the x bit and links; over the sync namespace view the fs
+  adapter stages `100755` (owner x) and `120000` (blob = target), checkout writes them, `chmod`
+  and `readlink`/`symlink` are real; tree SHA-1s match git. The `100644`-only caveat and tree-SHA
+  divergence are gone; a mode-only change is not seen by `status`/`diff` (backlog
+  `vfs/git-vfs-fidelity-exec-symlink-attributes`).

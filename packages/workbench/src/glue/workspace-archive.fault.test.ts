@@ -13,7 +13,7 @@
 import { OpfsFsSync, OpfsVfs } from '@riftydev/vfs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  type WorkspaceArchiveV1,
+  type WorkspaceArchive,
   applyWorkspaceArchive,
   prepareWorkspaceArchiveImport,
 } from './workspace-archive.ts';
@@ -180,7 +180,7 @@ function foreignRm(tree: FakeDir, path: string): void {
  * except the explicitly `absent` ones which must NOT be. */
 function expectArchiveOnDisk(
   tree: FakeDir,
-  archive: WorkspaceArchiveV1,
+  archive: WorkspaceArchive,
   absent: readonly string[] = [],
 ): void {
   for (const file of archive.files) {
@@ -195,11 +195,11 @@ function expectArchiveOnDisk(
   }
 }
 
-function archiveFile(path: string, text: string): WorkspaceArchiveV1['files'][number] {
+function archiveFile(path: string, text: string): WorkspaceArchive['files'][number] {
   return { path, encoding: 'base64', content: Buffer.from(text).toString('base64') };
 }
 
-const ARCHIVE: WorkspaceArchiveV1 = {
+const ARCHIVE: WorkspaceArchive = {
   version: 1,
   root: '/ws',
   files: [
@@ -309,7 +309,7 @@ describe('workspace archive restore over OpfsFsSync + real OpfsVfs — Storage-b
     // only by no-op duplicate mkdirs: nothing re-writes f1 either, so main
     // also ends CLEAN with f1 absent. The dedup must match that end state
     // exactly — no NEW silent loss beyond the captured class.
-    const archive: WorkspaceArchiveV1 = {
+    const archive: WorkspaceArchive = {
       version: 1,
       root: '/ws',
       files: [

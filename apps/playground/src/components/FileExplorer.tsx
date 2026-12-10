@@ -121,9 +121,8 @@ export function FileExplorer(props: {
   onCompareWithHead?(path: string): void;
   onNotify?(message: string, tone: 'error' | 'success'): void;
 }) {
-  // `vfs` is static; capture once so the unowned poll callback never touches a
-  // reactive prop getter (leaks a memo per tick). `visible` and `root` mirror
-  // into plain vars/signals via owned effects.
+  // `vfs` is static: captured once so the unowned poll never reads a reactive prop getter (leaks a
+  // memo per tick). `visible` and `root` mirror into plain vars/signals via owned effects.
   const vfs = props.vfs;
   let visibleNow = props.visible;
   createEffect(() => {
@@ -233,8 +232,7 @@ export function FileExplorer(props: {
     }
   }
 
-  // Cached signature of the last-rendered tree — the poll bumps `nonce` only
-  // when this changes (declared before `rows`, which writes it on first run).
+  // Last-rendered tree signature: the poll bumps `nonce` only on change (`rows` writes it first).
   let lastSig = '';
   const rows = createMemo<Row[]>(() => {
     nonce();
@@ -778,7 +776,7 @@ export function FileExplorer(props: {
   }
 
   function gitDecoration(row: Row): GitDecoration | null {
-    if (row.kind !== 'file' && row.kind !== 'dir') return null;
+    if (row.kind !== 'file' && row.kind !== 'dir' && row.kind !== 'link') return null;
     return decorationForPath(gitDecorations(), row.path);
   }
 
@@ -903,7 +901,9 @@ export function FileExplorer(props: {
                       <Icon name={iconForCategory(fileCategory(row.name))} size={14} />
                     </span>
                   )}
-                  <span class="rf-row__name">{row.name}</span>
+                  <span class="rf-row__name" data-target={row.target}>
+                    {row.name}
+                  </span>
                   <Show when={gitDecoration(row)?.badge}>
                     {(badge) => (
                       <span class="rf-row__gitbadge" aria-label={gitDecoration(row)?.title}>

@@ -123,6 +123,13 @@ function isOwnerVfsSnapshotEntry(value: unknown): value is OwnerVfsSnapshotEntry
     return false;
   }
   if (value.kind === 'dir') return value.size === 0;
+  if (value.kind === 'link') {
+    return (
+      typeof value.target === 'string' &&
+      value.target.length > 0 &&
+      new TextEncoder().encode(value.target).byteLength === value.size
+    );
+  }
   return (
     value.kind === 'file' &&
     value.content instanceof Uint8Array &&
@@ -471,7 +478,7 @@ export function validateOwnerVfsCommitTerminalForRequest(
 }
 
 function cloneEntry(entry: OwnerVfsSnapshotEntry | null): OwnerVfsSnapshotEntry | null {
-  if (entry === null || entry.kind === 'dir') return entry === null ? null : { ...entry };
+  if (entry === null || entry.kind !== 'file') return entry === null ? null : { ...entry };
   return { ...entry, content: new Uint8Array(entry.content) };
 }
 

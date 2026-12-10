@@ -32,10 +32,12 @@ import type {
   OwnerVfsAppliedRevision,
 } from './owner-vfs-applied-journal.ts';
 import type { OwnerVfsAuthority } from './owner-vfs-authority.ts';
-import { atomicDirectory, atomicFile } from './workbench-project-vfs-reads.ts';
+import { atomicDirectory, atomicFile, projectReads } from './workbench-project-vfs-reads.ts';
 
 export interface WorkbenchProjectVfsOptions {
   readonly projectRoot: string;
+  /** The guest's path of `projectRoot`: a link the guest wrote is read in its namespace. */
+  readonly publicRoot: string;
   readonly authority: OwnerVfsAuthority;
   readonly appliedMutations: OwnerVfsAppliedMutations;
   readonly packageMutations: PackageMutationExecutor;
@@ -207,6 +209,7 @@ export function createWorkbenchProjectVfs(
   options: WorkbenchProjectVfsOptions,
 ): WorkbenchProjectVfs {
   const projectRoot = assertProjectRoot(options);
+  const reads = projectReads(options.authority, options.publicRoot, projectRoot);
   const cursor = options.appliedMutations.openCursor();
   const pending = new Set<Promise<void>>();
   let accepting = true;
@@ -712,7 +715,7 @@ export function createWorkbenchProjectVfs(
         ok: true,
         ownerEpoch: options.authority.ownerEpoch,
         treeRevision: options.authority.treeRevision,
-        entry: atomicFile(options.authority, frame.path),
+        entry: atomicFile(reads, frame.path),
       };
     } catch (error) {
       result = {
@@ -737,7 +740,7 @@ export function createWorkbenchProjectVfs(
         ok: true,
         ownerEpoch: options.authority.ownerEpoch,
         treeRevision: options.authority.treeRevision,
-        entries: Object.freeze(atomicDirectory(options.authority, frame.path)),
+        entries: Object.freeze(atomicDirectory(reads, frame.path)),
       };
     } catch (error) {
       result = {

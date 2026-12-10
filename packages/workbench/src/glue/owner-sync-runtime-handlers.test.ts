@@ -196,6 +196,7 @@ async function harness(
   const projectVfs = options.projectPublication
     ? createWorkbenchProjectVfs({
         projectRoot: ROOT,
+        publicRoot: '/home/project',
         authority: owner,
         appliedMutations,
         packageMutations: mutations,
@@ -557,5 +558,31 @@ describe('owner sync runtime child relay views', () => {
     });
     expect(ownerReads).toBe(readsAfterClose);
     expect(runWorker).toHaveBeenCalledTimes(spawnsAfterClose);
+  });
+
+  it('runs a recursive script through an npm .bin link (ADR-0596)', async () => {
+    const { fsSync: store } = createMemoryFs();
+    const projectRoot = '/private/project';
+    store.mkdirSync(`${projectRoot}/node_modules/x`, { recursive: true });
+    store.writeFileSync(`${projectRoot}/node_modules/x/cli.js`, enc.encode(''), 0o755);
+    store.mkdirSync(`${projectRoot}/node_modules/.bin`, { recursive: true });
+    store.symlinkSync('../x/cli.js', `${projectRoot}/node_modules/.bin/x`);
+    const runWorker = vi.fn(async () => ({
+      stdout: new Uint8Array(),
+      stderr: new Uint8Array(),
+      exitCode: 0,
+    }));
+    const dispatcher = new SyncRpcDispatcher({ pollIntervalMs: 60_000 });
+    installOwnerSyncRuntimeHandlers(dispatcher, () => store, undefined, {
+      getVfs: () => new ProjectTerminalFsSync(store, createGuestLayout('/', projectRoot)),
+      runWorker,
+    });
+    await expect(
+      roundTrip(dispatcher, 'execSync', {
+        cmd: 'node node_modules/.bin/x',
+        opts: { cwd: '/', env: {} },
+      }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(runWorker).toHaveBeenCalledTimes(1);
   });
 });

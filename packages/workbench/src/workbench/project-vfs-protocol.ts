@@ -76,9 +76,11 @@ type FileEntry = Extract<OwnerVfsSnapshotEntry, { readonly kind: 'file' }>;
 
 export interface ProjectVfsDirectoryEntry {
   readonly path: string;
-  readonly kind: 'file' | 'dir';
+  readonly kind: 'file' | 'dir' | 'link';
   readonly size: number;
   readonly version: PathVersion;
+  /** Present exactly on a link: its target, verbatim (ADR-0596). */
+  readonly target?: string;
 }
 
 interface ProjectVfsReadFailure {
@@ -472,6 +474,8 @@ function inspectSnapshotEntry(value: unknown): void {
     } else if (entry.contentOmitted !== 'size-cap') {
       throw invalid('owner project VFS snapshot omission');
     }
+  } else if (entry.kind === 'link') {
+    inspectLinkEntry(entry, 'owner project VFS snapshot link');
   } else {
     throw invalid('owner project VFS snapshot entry kind');
   }
@@ -487,11 +491,21 @@ function inspectOwnerSnapshotEntry(value: unknown): OwnerVfsSnapshotEntry {
     exact(entry, ['path', 'kind', 'size', 'content', 'version'], 'owner project VFS owner file');
     const content = bytes(entry.content, 'owner project VFS owner file content');
     if (content.byteLength !== entry.size) throw invalid('owner project VFS owner file size');
+  } else if (entry.kind === 'link') {
+    inspectLinkEntry(entry, 'owner project VFS owner link');
   } else {
     throw invalid('owner project VFS owner entry kind');
   }
   inspectCommonEntry(entry);
   return entry as unknown as OwnerVfsSnapshotEntry;
+}
+
+/** A link entry: its verbatim target and that target's UTF-8 size (ADR-0596). */
+function inspectLinkEntry(entry: Record<string, unknown>, label: string): void {
+  exact(entry, ['path', 'kind', 'size', 'version', 'target'], label);
+  const target = nonEmptyString(entry.target, `${label} target`);
+  if (target.includes('\0')) throw invalid(`${label} target`);
+  if (new TextEncoder().encode(target).byteLength !== entry.size) throw invalid(`${label} size`);
 }
 
 function inspectCommonEntry(entry: Record<string, unknown>): void {
@@ -537,8 +551,9 @@ function inspectReadDirectoryResult(frame: Record<string, unknown>): ProjectVfsR
     if (!Array.isArray(frame.entries)) throw invalid('owner project VFS directory entries');
     for (const value of frame.entries) {
       const entry = record(value, 'owner project VFS directory entry');
-      exact(entry, ['path', 'kind', 'size', 'version'], 'owner project VFS directory entry');
-      if (entry.kind !== 'file' && entry.kind !== 'dir') {
+      if (entry.kind === 'link') inspectLinkEntry(entry, 'owner project VFS directory link');
+      else exact(entry, ['path', 'kind', 'size', 'version'], 'owner project VFS directory entry');
+      if (entry.kind !== 'file' && entry.kind !== 'dir' && entry.kind !== 'link') {
         throw invalid('owner project VFS directory entry kind');
       }
       if (entry.kind === 'dir' && entry.size !== 0) {

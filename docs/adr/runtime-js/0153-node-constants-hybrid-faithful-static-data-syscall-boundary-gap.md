@@ -69,3 +69,5 @@ runtime-wasi/vfs-symlinks` (symlink flags).
   parity `fs/copyfile-ficlone-force`): the open's errors first, then `ENOTSUP` (errno -95) with the
   destination removed; a file onto itself succeeds. The VFS has no reflinks, so this is its true answer, not
   a gap; Node's clone on btrfs/XFS/APFS is not compared.
+- 2026-12-09 — ADR-0596: `O_NOFOLLOW` is behavioural, no longer inert: a link as the final name is
+  `ELOOP` (syscall `open`), a dangling one too (parity `fs/open-nofollow-links`).

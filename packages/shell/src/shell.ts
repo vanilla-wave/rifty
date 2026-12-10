@@ -3,19 +3,19 @@
 import { NotImplementedError } from '@riftydev/io';
 import {
   type FsSync,
+  VfsError,
   type VfsMutationGuard,
   guardVfsMutations,
-  isAbsolute,
-  joinPath,
   normalizePath,
   syncMirror,
 } from '@riftydev/vfs';
+import { linkView } from '@riftydev/vfs/internal';
 import { ABORTED, abortRace } from './abort-race.ts';
 import { builtinCommands } from './builtins.ts';
 import { CommandResolver } from './command-resolver.ts';
 import { suggestCommandName } from './command-suggestion.ts';
 import { hasGlobMeta, matchSegment } from './commands/_glob.ts';
-import { resolve } from './commands/_shared.ts';
+import { readPath, resolve, strerror } from './commands/_shared.ts';
 import { envCmd } from './commands/env.ts';
 import type { ShellJobListItem } from './commands/jobs.ts';
 import { npx } from './commands/npx.ts';
@@ -257,7 +257,8 @@ export class Shell {
     this._cwd = normalizePath(options.cwd ?? '/');
     this.env = { ...(options.env ?? {}) };
     this.execBin = options.execBin;
-    this.fileSystem = options.fileSystem;
+    // A namespace follows links (ADR-0596); an injected raw store would answer `ELINK`.
+    this.fileSystem = options.fileSystem && linkView(options.fileSystem);
     this.mutationGuard = options.mutationGuard;
     this.assertPortablePaths = options.assertPortablePaths;
     this.assertCommand = options.assertCommand;
@@ -823,14 +824,11 @@ export class Shell {
     let stageStdin = stdin;
     if (redirectFrom !== null) {
       try {
-        const inPath = normalizePath(
-          isAbsolute(redirectFrom) ? redirectFrom : joinPath(this._cwd, redirectFrom),
-        );
+        const inPath = readPath(this._cwd, redirectFrom);
         stageStdin = bufferStdin(this.activeFileSystem().readFileBytesSync(inPath));
       } catch (err) {
-        const code = (err as { code?: string }).code;
-        const reason = code === 'EISDIR' ? 'Is a directory' : 'No such file or directory';
-        emit(`${cmd}: ${redirectFrom}: ${reason}\n`, 'stderr');
+        if (!(err instanceof VfsError)) throw err;
+        emit(`${cmd}: ${redirectFrom}: ${strerror(err)}\n`, 'stderr');
         return result(1);
       }
     }
@@ -953,9 +951,7 @@ export class Shell {
     // f. Skip only on a SIGINT abort: don't persist a partial buffer.
     if (redirectTo && (exitCodeOverride ?? shellCommandExitCode(commandResult)) !== SIGINT_EXIT) {
       try {
-        const path = normalizePath(
-          isAbsolute(redirectTo.path) ? redirectTo.path : joinPath(this._cwd, redirectTo.path),
-        );
+        const path = resolve(this._cwd, redirectTo.path);
         const fs = this.activeFileSystem();
         // The captured BYTES flow to the file verbatim (ADR-0198) — encoding
         // the display string minted U+FFFD into binary payloads.

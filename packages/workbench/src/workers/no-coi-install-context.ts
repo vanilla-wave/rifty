@@ -1,5 +1,5 @@
-import { OpfsFsSync, asyncVfs, syncMirror } from '@riftydev/vfs';
-import { setSyncMirror } from '@riftydev/vfs/internal';
+import { OpfsFsSync, asyncVfs } from '@riftydev/vfs';
+import { setSyncMirror, syncStore } from '@riftydev/vfs/internal';
 import { InstallMirrorVfs } from '../glue/install-mirror-vfs.ts';
 import { createInstallStampAuthority } from '../glue/install-stamp-authority.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
@@ -7,7 +7,8 @@ import { createInstallClaimFs } from './install-claim-fs.ts';
 
 /** One composition per Worker; raw capabilities stay in the owner. */
 export function createNoCoiInstallContext() {
-  const raw = syncMirror();
+  // The store, not the realm's view: guards sit under the view so each followed path is checked.
+  const raw = syncStore();
   const native = asyncVfs();
   if (!native) throw new Error('toolchain paired VFS is not ready');
   const guarded = createInstallClaimFs(raw);

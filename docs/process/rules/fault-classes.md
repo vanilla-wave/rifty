@@ -42,6 +42,7 @@ fix a missing/wrong model before adding machinery.
 | Native child stdout/stderr pipe | each pipe carries ordered bytes with backpressure; chunks can split UTF-8 | collector capacity, producer stall/death, spawn/nonzero exit; partial output cannot prove completion | transport duplicate/reorder within one pipe |
 | Network (registry, CDN, eddy) | none | the full distributed set: loss, duplicate, reorder, replay, stall, partial/corrupt body | — |
 | Storage (OPFS/IndexedDB) | per-op atomicity only where the API grants it | torn multi-step writes, quota/permission mid-op, cross-tab concurrent writers | — |
+| OPFS replica log (sync view → batch records → reload) | one batch's records commit atomically | records derived per entry kind miss a kind not listed: a link moved by rename got its source `delete` and no image, so a reload before the next compaction lost it or kept the file it replaced (`torn-state`, ADR-0596); a rename's op names every moved path, links included | — |
 
 ## Honest outcome and fault tests
 

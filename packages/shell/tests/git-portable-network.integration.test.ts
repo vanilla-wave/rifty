@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { makeGit, vfsToGitFs } from '@riftydev/git';
 import { createHttpServer } from '@riftydev/net';
-import { type VfsMutationGuard, type VfsMutationIntent, asyncVfs } from '@riftydev/vfs';
+import { type VfsMutationGuard, type VfsMutationIntent, asyncVfs, syncMirror } from '@riftydev/vfs';
 import { installMemoryFs, resetSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Shell } from '../src/index.ts';
@@ -224,7 +224,7 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
       execFileSync('git', ['commit', '-m', 'guarded'], { cwd: work, env: HOST_ENV });
       execFileSync('git', ['push', 'origin', 'main'], { cwd: work, env: HOST_ENV });
 
-      const local = makeGit({ fs: vfsToGitFs(vfs), dir: '/workspace/repo' });
+      const local = makeGit({ fs: vfsToGitFs(syncMirror()), dir: '/workspace/repo' });
       const head = await local.resolveRef('HEAD');
       const status = await local.status();
       const index = await vfs.readFile('/workspace/repo/.git/index');

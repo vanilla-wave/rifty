@@ -1,6 +1,6 @@
 import { type GitIdentity, makeGit, vfsToGitFs } from '@riftydev/git';
 import { RegistryClient } from '@riftydev/npm-client';
-import type { PersistFailureReport } from '@riftydev/vfs';
+import { type PersistFailureReport, syncMirror } from '@riftydev/vfs';
 import { setSyncMirror } from '@riftydev/vfs/internal';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { InstallStampAuthorityError } from '../glue/install-stamp-authority.ts';
@@ -338,7 +338,7 @@ async function harness(
   });
   const owner = instrumentOwner(baseComposition, timeline);
   const seed = options.seed ?? true;
-  const git = makeGit({ fs: vfsToGitFs(vfs), dir: PROJECT_ROOT });
+  const git = makeGit({ fs: vfsToGitFs(syncMirror()), dir: PROJECT_ROOT });
   if (seed && owner.authority.statSyncOrNull(PROJECT_ROOT) === null) {
     write(owner.authority, `${PROJECT_ROOT}/package.json`, PACKAGE_JSON);
     write(owner.authority, `${PROJECT_ROOT}/src/main.ts`, ORIGINAL_SOURCE);
@@ -391,6 +391,7 @@ async function harness(
   let transport: ProjectContentTransport | null = null;
   const projectVfs = createWorkbenchProjectVfs({
     projectRoot: PROJECT_ROOT,
+    publicRoot: '/home/project',
     authority: owner.authority,
     appliedMutations: owner.appliedMutations,
     packageMutations: packageState.mutations,
@@ -602,14 +603,15 @@ async function observePrivatePathBoundaryFailure(
     const fs = new DurableOwnerFs();
     fs.mkdirSync(PROJECT_ROOT, { recursive: true });
     await fs.flush();
-    const statSyncOrNull = fs.statSyncOrNull.bind(fs);
+    // The transaction probe is an lstat: its entry, never followed (ADR-0596).
+    const lstatSync = fs.lstatSync.bind(fs);
     let injected = false;
-    const statFault = vi.spyOn(fs, 'statSyncOrNull').mockImplementation((path) => {
+    const statFault = vi.spyOn(fs, 'lstatSync').mockImplementation((path) => {
       if (path === ARCHIVE_TRANSACTION_ROOT) {
         injected = true;
         throw privatePathBoundaryError(boundary);
       }
-      return statSyncOrNull(path);
+      return lstatSync(path);
     });
     try {
       const outcome = await harness(fs, { seed: false }).then(
@@ -646,16 +648,14 @@ async function observePrivatePathBoundaryFailure(
       return await rejectedValue(opened.archive.export());
     }
 
-    const statSyncOrNull = opened.owner.authority.statSyncOrNull.bind(opened.owner.authority);
-    const statFault = vi
-      .spyOn(opened.owner.authority, 'statSyncOrNull')
-      .mockImplementation((path) => {
-        if (path === ARCHIVE_TRANSACTION_ROOT) {
-          injected += 1;
-          throw privatePathBoundaryError(boundary);
-        }
-        return statSyncOrNull(path);
-      });
+    const lstatSync = opened.owner.authority.lstatSync.bind(opened.owner.authority);
+    const statFault = vi.spyOn(opened.owner.authority, 'lstatSync').mockImplementation((path) => {
+      if (path === ARCHIVE_TRANSACTION_ROOT) {
+        injected += 1;
+        throw privatePathBoundaryError(boundary);
+      }
+      return lstatSync(path);
+    });
     restore.push(() => statFault.mockRestore());
     if (boundary === 'operation settlement') {
       vi.mocked(opened.owner.authority.flush).mockRejectedValueOnce(
@@ -843,6 +843,42 @@ describe('Playground archive owner/session integration', () => {
       await h.archive.import(archived);
       expect(await h.archive.export()).toBe(archived);
       expect(publicPaths(h.content)).toContain('/nested/.rifty/settings.json');
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('round-trips links and modes through export and the staged import (ADR-0596)', async () => {
+    const h = await harness();
+    const raw = h.owner.authority;
+    raw.symlinkSync('src', `${PROJECT_ROOT}/lib`);
+    write(raw, `${PROJECT_ROOT}/bin/run`, '#!/bin/sh\n');
+    raw.chmodSync(`${PROJECT_ROOT}/bin/run`, 0o755);
+    raw.symlinkSync('../src/main.ts', `${PROJECT_ROOT}/bin/main`);
+    raw.mkdirSync(`${PROJECT_ROOT}/secret`, { recursive: true, mode: 0o700 });
+    write(raw, `${PROJECT_ROOT}/secret/key`, 'k');
+    await raw.flush();
+    const archived = await h.archive.export();
+    expect(JSON.parse(archived)).toMatchObject({
+      version: 2,
+      links: [
+        { path: 'bin/main', target: '../src/main.ts' },
+        { path: 'lib', target: 'src' },
+      ],
+      modes: { 'bin/run': 0o755, secret: 0o700 },
+    });
+
+    raw.rmSync(`${PROJECT_ROOT}/lib`, { force: true });
+    raw.symlinkSync('elsewhere', `${PROJECT_ROOT}/lib`);
+    raw.chmodSync(`${PROJECT_ROOT}/bin/run`, 0o644);
+    await raw.flush();
+    try {
+      await h.archive.import(archived);
+      expect(raw.readlinkSync(`${PROJECT_ROOT}/lib`)).toBe('src');
+      expect(raw.readlinkSync(`${PROJECT_ROOT}/bin/main`)).toBe('../src/main.ts');
+      expect(raw.lstatSync(`${PROJECT_ROOT}/bin/run`).mode).toBe(0o755);
+      expect(raw.lstatSync(`${PROJECT_ROOT}/secret`).mode).toBe(0o700);
+      expect(await h.archive.export()).toBe(archived);
     } finally {
       await h.close();
     }

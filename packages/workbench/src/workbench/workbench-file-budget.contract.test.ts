@@ -157,6 +157,7 @@ async function harness(budget?: number) {
   };
   const vfs = createWorkbenchProjectVfs({
     projectRoot: ROOT,
+    publicRoot: '/home/project',
     authority,
     appliedMutations,
     packageMutations: packageState.mutations,

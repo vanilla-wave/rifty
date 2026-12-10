@@ -24,7 +24,6 @@ import {
   SANDBOX_TOOLCHAIN_PROTOCOL,
   type ToolchainActivationState,
   type ToolchainCommandResult,
-  type ToolchainRecoveryFile,
   type ToolchainRequest,
   type ToolchainResult,
   type ToolchainResultValue,
@@ -49,6 +48,12 @@ import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { declaredGapCause } from './declared-gap-cause.ts';
 import { createNoCoiInstallContext } from './no-coi-install-context.ts';
 import { openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
+import {
+  type ToolchainRecoveryState,
+  type ToolchainRecoveryTree,
+  applyRecoveryLinksAndModes,
+  readRecoveryTree,
+} from './no-coi-recovery-tree.ts';
 import { startResidentNodeEntry } from './resident-node-entry.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
@@ -92,36 +97,15 @@ async function flushMirror(): Promise<void> {
   await checkedRuntimeFsFlush(() => installContext.fs.flush());
 }
 
-function snapshotFiles(): {
-  files: readonly ToolchainRecoveryFile[];
-  directories: readonly string[];
-} {
-  const fs = syncMirror();
-  const files: ToolchainRecoveryFile[] = [];
-  const directories: string[] = [];
-  const walk = (directory: string): void => {
-    for (const entry of fs.readdirSync(directory)) {
-      const path = directory === '/' ? `/${entry.name}` : `${directory}/${entry.name}`;
-      if (entry.isDirectory) {
-        directories.push(path);
-        walk(path);
-        continue;
-      }
-      // postMessage takes byte ownership through structured clone before the next task.
-      files.push({ path, data: installContext.readRecoveryFile(path) });
-    }
-  };
-  walk('/');
-  return {
-    files: Object.freeze([...files].sort((left, right) => left.path.localeCompare(right.path))),
-    directories: Object.freeze([...directories].sort()),
-  };
+function snapshotFiles(): ToolchainRecoveryTree {
+  // A dirent names a link; the walk records it, never follows it (ADR-0596).
+  return readRecoveryTree(syncMirror(), installContext.readRecoveryFile);
 }
 
 function activationSnapshot(
   cwd: string,
   bindings: ToolchainActivationState['bindings'],
-): ToolchainActivationState {
+): ToolchainRecoveryState {
   if (runtimeBackend === null) throw new Error('toolchain VFS backend is not ready');
   activationCwd = cwd;
   activationBindings = bindings;
@@ -284,7 +268,7 @@ async function startInstalledBin(
   }
 }
 
-async function restoreActivation(state: ToolchainActivationState): Promise<void> {
+async function restoreActivation(state: ToolchainRecoveryState): Promise<void> {
   activationCwd = state.cwd;
   activationBindings = state.bindings;
   if (runtimeBackend === null) throw new Error('toolchain VFS backend is not ready');
@@ -304,6 +288,7 @@ async function restoreActivation(state: ToolchainActivationState): Promise<void>
       fs.mkdirSync(dirname(file.path), { recursive: true });
       fs.writeFileSync(file.path, file.data);
     }
+    applyRecoveryLinksAndModes(fs, state);
     await flushMirror();
     await installContext.fs.fence();
     for (const file of claims) {

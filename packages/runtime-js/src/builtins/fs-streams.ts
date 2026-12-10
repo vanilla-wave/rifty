@@ -21,9 +21,8 @@
  * array-like, minting a NUL byte into the file).
  *
  * Loud gaps (NotImplementedError, never silent accept-and-ignore): `fd`, `fs`,
- * write-stream `start`, write-stream `signal`, `autoClose:false`. `mode` is
- * accepted: the VFS has no permission bits, so there is genuinely nothing to
- * apply (same precedent as `lstat === stat`, ADR-0050).
+ * write-stream `start`, write-stream `signal`, `autoClose:false`. A write stream's `mode` is a
+ * created file's, under the umask.
  */
 
 import {
@@ -39,11 +38,15 @@ import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-
 import { Buffer } from './buffer.ts';
 import { EventEmitter } from './events.ts';
 import { validatedPath } from './fs-arguments.ts';
-import { fsError, toNodeFsError } from './fs-errors.ts';
-import { pathToString, resolvePath } from './fs-path.ts';
-import { type ParsedStreamFlags, parseWriteFlags } from './fs-stream-flags.ts';
+import { toNodeFsError } from './fs-errors.ts';
+import { type ParsedOpenFlags, openPreflight, parseOpenFlags } from './fs-fd-sync.ts';
+import { resolvePath } from './fs-path.ts';
+import { parseWriteFlags } from './fs-stream-flags.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
+import { masked, parseFileMode } from './process-umask.ts';
 import { bytesOf, isView, jsViewBytes } from './view-bytes.ts';
+
+const READ_ONLY = parseOpenFlags('r');
 const { Uint8Array } = globalThis; // as at load: a program replacing the global changes no write
 
 interface ReadStreamOptions {
@@ -64,7 +67,7 @@ interface WriteStreamOptions {
   flags?: string;
   encoding?: string;
   fd?: unknown;
-  mode?: number;
+  mode?: number | string;
   autoClose?: boolean;
   emitClose?: boolean;
   start?: number;
@@ -143,15 +146,6 @@ function assertStreamRange(name: string, value: number | undefined): void {
 
 function streamError(code: string, message: string): Error {
   return Object.assign(new Error(message), { code });
-}
-
-function statStrictOrNull(np: string): { isFile: boolean; isDirectory: boolean } | null {
-  try {
-    return syncMirror().statSync(np);
-  } catch (err) {
-    if (err instanceof VfsError && err.code === 'ENOENT') return null;
-    throw err;
-  }
 }
 
 const WRITE_AFTER_END = (): Error => streamError('ERR_STREAM_WRITE_AFTER_END', 'write after end');
@@ -351,13 +345,18 @@ class FileReadStream extends EventEmitter {
   private start(): void {
     const hwm = this.opts.highWaterMark ?? 64 * 1024;
     const np = resolvePath(this.path);
+    // open(2) O_RDONLY as openSync: a slashed name must be a directory.
+    const opened = (): { isDirectory: boolean } => {
+      openPreflight(this.path, READ_ONLY);
+      return syncMirror().statSync(np);
+    };
     if (this.destroyed) {
       // Aborted or destroy()ed before open: Node still completes the open —
       // 'open'/'ready' fire when it succeeds (after the abort's error|close;
       // before destroy()'s deferred close). An open FAILURE is swallowed: the
       // pre-aborted missing-file probe shows no ENOENT, only the abort error.
       try {
-        syncMirror().statSync(np);
+        opened();
         this.emitOpenReady();
       } catch {
         this.closeAfterOpen = false;
@@ -372,7 +371,7 @@ class FileReadStream extends EventEmitter {
     // only after the openability probe.
     if (hwm === 0) {
       try {
-        syncMirror().statSync(np);
+        opened();
         this.emitOpenReady();
         this.finishEnd();
       } catch (err) {
@@ -385,8 +384,11 @@ class FileReadStream extends EventEmitter {
     // last byte is delivered (parity: {start,end} reads end-start+1 bytes).
     const exclusiveEnd = this.opts.end !== undefined ? this.opts.end + 1 : undefined;
     let openedStat: { isDirectory: boolean };
+    // The open binds the file a link names then: a link re-pointed later does not move it.
+    let real = np;
     try {
-      openedStat = syncMirror().statSync(np);
+      openedStat = opened();
+      real = syncMirror().realpathSync(np);
     } catch (err) {
       this.emitError(err);
       return;
@@ -423,7 +425,7 @@ class FileReadStream extends EventEmitter {
     if (vfs) {
       keepaliveRef(); // Node's open and reads are pool requests: held until the stream ends.
       vfs
-        .openReadable(np, {
+        .openReadable(real, {
           chunkSize: hwm,
           start: this.opts.start,
           end: exclusiveEnd,
@@ -474,7 +476,7 @@ class FileReadStream extends EventEmitter {
     try {
       this.emitOpenReady();
       if (this.destroyed) return;
-      emitFromBytes(syncMirror().readFileBytesSync(np));
+      emitFromBytes(syncMirror().readFileBytesSync(real));
     } catch (err) {
       this.emitError(err, 'read');
     }
@@ -512,7 +514,7 @@ interface PendingWrite {
 class FileWriteStream extends EventEmitter {
   readonly path: string;
   private readonly emitCloseOpt: boolean;
-  private readonly flags: ParsedStreamFlags;
+  private readonly flags: ParsedOpenFlags;
   private readonly highWaterMark: number;
   private readonly defaultEncoding: string;
   /** True while open() runs — Node's write-dispatch boundary (see destroy). */
@@ -542,6 +544,8 @@ class FileWriteStream extends EventEmitter {
   private pendingErrorAfterOpen: unknown | null = null;
   private readonly pendingWriteCallbacks: Array<(err?: unknown) => void> = [];
   private readonly finishCallbacks: Array<(err?: unknown) => void> = [];
+  /** Node's: the option as given (default 0o666); parsed and masked at open. */
+  readonly mode: unknown;
 
   constructor(path: string, optsOrEncoding: WriteStreamOptions | string | null = {}) {
     super();
@@ -550,6 +554,7 @@ class FileWriteStream extends EventEmitter {
     validatedPath(path);
     assertStreamRange('highWaterMark', opts.highWaterMark);
     this.flags = parseWriteFlags(opts.flags ?? 'w', 'fs.createWriteStream');
+    this.mode = opts.mode === undefined ? 0o666 : opts.mode;
     this.emitCloseOpt = opts.emitClose ?? true;
     this.highWaterMark = opts.highWaterMark ?? 64 * 1024;
     // Node: the stream-level encoding is the DEFAULT for string writes —
@@ -589,28 +594,15 @@ class FileWriteStream extends EventEmitter {
     // 'error' (probed v24; see destroy()).
     this.openTurn = true;
     try {
-      const stat = statStrictOrNull(np);
-      const exists = stat !== null;
-      if (exists && this.flags.exclusive) {
-        throw fsError('EEXIST', pathToString(this.path), 'open');
-      }
-      if (stat?.isDirectory) {
-        throw fsError('EISDIR', pathToString(this.path), 'open');
-      }
-      if (!exists && this.flags.mustExist) {
-        throw fsError('ENOENT', pathToString(this.path), 'open');
-      }
+      // open(2) as openSync: links, a slashed name, O_EXCL on any entry; creates/truncates.
+      openPreflight(this.path, this.flags, masked(parseFileMode(this.mode, 'mode', 0o666)));
       this.unflushedAt = 0;
       this.opened = true;
       buffered = this.preOpen ?? [];
       this.preOpen = null;
       for (const write of buffered) this.recordWrite(write.buf);
-      // Node open side-effects: 'w' truncates immediately, missing writable
-      // targets are created immediately, but append/r+ on an existing file do
-      // not rewrite the file before the first write.
-      if (this.flags.truncate || !exists) {
-        syncMirror().writeFileSync(np, new Uint8Array());
-      }
+      // The open binds the file a link names then: a link re-pointed later does not move it.
+      this.np = syncMirror().realpathSync(np);
       this.bufferedLength = 0;
       this.emit('open', 0);
       this.emit('ready');
@@ -660,17 +652,18 @@ class FileWriteStream extends EventEmitter {
     }
   }
 
+  // Node's `onwrite`/`finish` call back with `null` on success.
   private queueWriteCallbacks(writes: readonly PendingWrite[], err?: unknown): void {
-    for (const write of writes) deferPool(() => write.cb?.(err));
+    for (const write of writes) deferPool(() => write.cb?.(err ?? null));
   }
 
   private queueCallbacks(callbacks: readonly ((err?: unknown) => void)[], err?: unknown): void {
-    for (const cb of callbacks) deferPool(() => cb(err));
+    for (const cb of callbacks) deferPool(() => cb(err ?? null));
   }
 
   private runPendingWriteCallbacks(err?: unknown): void {
     const callbacks = this.pendingWriteCallbacks.splice(0);
-    for (const cb of callbacks) cb(err);
+    for (const cb of callbacks) cb(err ?? null);
   }
 
   private failPending(err: unknown, pending?: PendingWrite[]): void {
@@ -684,12 +677,12 @@ class FileWriteStream extends EventEmitter {
 
   private queueFinishCallbacks(err?: unknown): void {
     const callbacks = this.finishCallbacks.splice(0);
-    for (const cb of callbacks) deferPool(() => cb(err));
+    for (const cb of callbacks) deferPool(() => cb(err ?? null));
   }
 
   private runFinishCallbacks(err?: unknown): void {
     const callbacks = this.finishCallbacks.splice(0);
-    for (const cb of callbacks) cb(err);
+    for (const cb of callbacks) cb(err ?? null);
   }
 
   write(

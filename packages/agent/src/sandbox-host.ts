@@ -56,9 +56,10 @@ export function createSandboxAgentHost(options: SandboxAgentHostOptions): AgentH
       return decodeText(await project.fs.readFile(path));
     },
     async list(path) {
+      // RuntimeFs has no readlink: a link is listed without its target.
       return (await project.fs.readdir(path)).map((entry) => ({
         path: `${path === '/' ? '' : path}/${entry.name}`,
-        kind: entry.isDirectory ? ('dir' as const) : ('file' as const),
+        kind: entry.isSymbolicLink ? 'link' : entry.isDirectory ? 'dir' : 'file',
       }));
     },
     async change(path, transform) {

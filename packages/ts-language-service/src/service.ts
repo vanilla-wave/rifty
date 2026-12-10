@@ -8,6 +8,7 @@
  */
 
 import type { FsSync } from '@riftydev/vfs';
+import { linkView } from '@riftydev/vfs/internal';
 import ts from 'typescript';
 import { createVfsLanguageServiceHost } from './host.ts';
 import { loadTypeScriptCompilerForProject } from './lib-dts.ts';
@@ -495,7 +496,8 @@ function classificationFormatToTs(
 export async function createTsLanguageService(
   deps: CreateTsLanguageServiceDeps,
 ): Promise<TsLanguageService> {
-  const { fsSync, projectRoot, log } = deps;
+  const { projectRoot, log } = deps;
+  const fsSync = linkView(deps.fsSync);
   const startedAt = log ? Date.now() : 0;
   const compiler = await loadTypeScriptCompilerForProject(fsSync, projectRoot);
   const tsApi = compiler.ts;
@@ -526,10 +528,8 @@ export async function createTsLanguageService(
    * for a path the program never admitted — a `.js` file with `allowJs` off, an
    * untitled buffer, a path outside every tsconfig — makes the raw
    * `ts.LanguageService` THROW "Could not find source file". Real tsserver
-   * answers nothing for such a file (it lives in no project here), so the
-   * methods below gate on this and return an honest empty, never a crash. NOT a
-   * lying empty: a file outside the program genuinely has no program-level
-   * result. `getProgram()` is the same (cached) program the queries use.
+   * answers nothing for such a file (no project), so the methods below gate on
+   * this: honest empty, never a crash. `getProgram()` = the queries' program.
    */
   const inProgram = (path: string): boolean =>
     service.getProgram()?.getSourceFile(path) !== undefined;

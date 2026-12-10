@@ -131,6 +131,12 @@ export interface ToolchainRecoveryFile {
   readonly data: Uint8Array;
 }
 
+/** A symbolic link in a recovery image: its target as written (ADR-0596). */
+export interface ToolchainRecoveryLink {
+  readonly path: string;
+  readonly target: string;
+}
+
 export interface ToolchainActivationState {
   readonly cwd: string;
   readonly bindings: readonly ToolchainRuntimeBinding[];
@@ -138,6 +144,9 @@ export interface ToolchainActivationState {
   readonly files: readonly ToolchainRecoveryFile[];
   /** Additive recovery metadata; legacy snapshots derive parents from files. */
   readonly directories?: readonly string[];
+  /** Additive: links (never followed) and each mode other than 0o644 / 0o755. */
+  readonly links?: readonly ToolchainRecoveryLink[];
+  readonly modes?: Readonly<Record<string, number>>;
 }
 
 export interface ToolchainProjectOptions {

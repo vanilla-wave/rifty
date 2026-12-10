@@ -1,16 +1,21 @@
 import { NotImplementedError } from '@riftydev/io';
-import { type FsSync, VfsError, basename, guardVfsMutations } from '@riftydev/vfs';
+import { type FsStat, VfsError, basename, guardVfsMutations, joinPath } from '@riftydev/vfs';
+import type { LinkResolvingFsSync } from '@riftydev/vfs/internal';
 import type { ShellCommand } from '../types.ts';
-import { commandFileSystem, resolve, strerror } from './_shared.ts';
+import { SHELL_UMASK, commandFileSystem, resolve, strerror } from './_shared.ts';
 
 interface Opts {
-  recursive: boolean; // -r / -R
+  recursive: boolean; // -r / -R (GNU: implies -P, links copied as links)
   noClobber: boolean; // -n
   verbose: boolean; // -v
+  preserve: boolean; // -p: mode (set-id bits too) and atime/mtime; no owners in VFS
 }
 
+/** A GNU refusal worded by cp itself, not a `strerror`. */
+class CpRefusal extends Error {}
+
 function parse(args: string[]): { opts: Opts; operands: string[] } {
-  const opts: Opts = { recursive: false, noClobber: false, verbose: false };
+  const opts: Opts = { recursive: false, noClobber: false, verbose: false, preserve: false };
   const operands: string[] = [];
   let optsEnded = false;
   for (const arg of args) {
@@ -35,8 +40,11 @@ function parse(args: string[]): { opts: Opts; operands: string[] } {
         case 'v':
           opts.verbose = true;
           break;
-        // -p/-a/-u/-f/-i/-l/-s (and any unknown flag) are unimplemented: a
-        // silent no-op would be a lie (e.g. -p implies mtime we don't keep).
+        case 'p':
+          opts.preserve = true;
+          break;
+        // -a/-d/-P/-L/-H/-u/-f/-i/-l/-s (and any unknown flag) are unimplemented: a
+        // silent no-op would be a lie.
         default:
           throw new NotImplementedError(`shell.cp.-${ch}`, `flag -${ch} not implemented`);
       }
@@ -45,40 +53,110 @@ function parse(args: string[]): { opts: Opts; operands: string[] } {
   return { opts, operands };
 }
 
+function lstatOrNull(fs: LinkResolvingFsSync, path: string): FsStat | null {
+  try {
+    return fs.lstatSync(path);
+  } catch (e) {
+    if (e instanceof VfsError && e.code === 'ENOENT') return null;
+    throw e;
+  }
+}
+
+/**
+ * Copy the node `src` (its own stat `st`) to `dst`, GNU cp 9.4 (probed): a link is made anew
+ * with its target verbatim; a directory is created `mode & ~umask` (kept when it exists) and
+ * filled; a file is written through an existing `dst` (link too) keeping that file's mode, or
+ * created `mode & 0o777 & ~umask`. `-p` keeps the mode exactly and the times.
+ */
+function copyNode(fs: LinkResolvingFsSync, src: string, dst: string, st: FsStat, opts: Opts): void {
+  const existing = lstatOrNull(fs, dst);
+  const times = (set: (atime: number, mtime: number) => void): void => {
+    if (opts.preserve && st.mtime !== undefined) set(st.atime ?? st.mtime, st.mtime);
+  };
+  if (st.isSymbolicLink) {
+    if (existing?.isDirectory) {
+      throw new CpRefusal(`cannot overwrite directory '${dst}' with non-directory`);
+    }
+    if (existing) fs.rmSync(dst, {});
+    fs.symlinkSync(fs.readlinkSync(src), dst);
+    times((a, m) => fs.lutimesSync(dst, a, m));
+    return;
+  }
+  if (st.isDirectory) {
+    const real = fs.realpathSync(src);
+    const into = fs.canonical(dst, true);
+    if (into === real || into.startsWith(`${real}/`)) {
+      throw new CpRefusal(`cannot copy a directory, '${src}', into itself, '${dst}'`);
+    }
+    if (!existing) {
+      const mode = st.mode === undefined || opts.preserve ? st.mode : st.mode & ~SHELL_UMASK;
+      fs.mkdirSync(dst, { mode });
+    } else if (!existing.isDirectory) {
+      throw new CpRefusal(`cannot overwrite non-directory '${dst}' with directory '${src}'`);
+    }
+    for (const name of fs
+      .readdirSync(src)
+      .map((d) => d.name)
+      .sort()) {
+      const child = joinPath(src, name);
+      copyNode(fs, child, joinPath(dst, name), fs.lstatSync(child), opts);
+    }
+    if (opts.preserve && st.mode !== undefined) fs.chmodSync(dst, st.mode);
+    times((a, m) => fs.utimes(dst, a, m));
+    return;
+  }
+  if (existing?.isDirectory) {
+    throw new CpRefusal(`cannot overwrite directory '${dst}' with non-directory`);
+  }
+  const target = existing?.isSymbolicLink ? fs.statSyncOrNull(dst) : existing;
+  if (existing && !target) throw new CpRefusal(`not writing through dangling symlink '${dst}'`);
+  fs.copyFileSync(src, dst);
+  const mode = opts.preserve
+    ? st.mode
+    : target
+      ? target.mode
+      : st.mode === undefined
+        ? undefined
+        : st.mode & 0o777 & ~SHELL_UMASK;
+  if (mode !== undefined) fs.chmodSync(dst, mode);
+  times((a, m) => fs.utimes(dst, a, m));
+}
+
 /** Copy one src → dst (resolved). Returns 0 on success, 1 (with stderr) on a VfsError. */
 function copyOne(
-  fs: FsSync,
+  fs: LinkResolvingFsSync,
   src: string,
   dst: string,
   opts: Opts,
   stderr: { write(s: string): void },
 ): number {
   if (opts.noClobber && fs.existsSync(dst)) return 0; // skip, not an error
+  let st: FsStat;
   try {
-    if (opts.recursive) {
-      fs.cpSync(src, dst, { recursive: true });
-    } else {
-      // Single-file copy: a dir src surfaces EISDIR → GNU's omitting-directory.
-      fs.copyFileSync(src, dst);
-    }
+    // -R copies a command-line link as a link; without it the link is followed.
+    st = opts.recursive ? fs.lstatSync(src) : fs.statSync(src);
+  } catch (e) {
+    if (!(e instanceof VfsError)) throw e;
+    stderr.write(`cp: cannot stat '${src}': ${strerror(e)}\n`);
+    return 1;
+  }
+  if (st.isDirectory && !opts.recursive) {
+    stderr.write(`cp: -r not specified; omitting directory '${src}'\n`);
+    return 1;
+  }
+  try {
+    copyNode(fs, src, dst, st, opts);
     return 0;
   } catch (e) {
-    if (e instanceof VfsError) {
-      if (e.code === 'EISDIR' && !opts.recursive && e.path === src) {
-        stderr.write(`cp: -r not specified; omitting directory '${src}'\n`);
-      } else if (e.code === 'ENOENT' && e.path === src) {
-        stderr.write(`cp: cannot stat '${src}': ${strerror(e)}\n`);
-      } else {
-        stderr.write(`cp: ${strerror(e)}\n`);
-      }
-      return 1;
-    }
-    throw e;
+    if (e instanceof CpRefusal) stderr.write(`cp: ${e.message}\n`);
+    else if (e instanceof VfsError) stderr.write(`cp: ${strerror(e)}\n`);
+    else throw e;
+    return 1;
   }
 }
 
 /**
- * `cp [-r|-R] [-n] [-v] SRC DST` / `cp SRC... DIR` — copy files & trees.
+ * `cp [-r|-R] [-n] [-p] [-v] SRC DST` / `cp SRC... DIR` — copy files & trees.
  *
  * Exit 0 on success; 1 on any VfsError or usage error (GNU-faithful: `&&`/`||`
  * branch on this). Multi-source form requires DIR to be an existing directory;

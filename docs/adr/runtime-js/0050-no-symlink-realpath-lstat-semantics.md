@@ -90,3 +90,9 @@ contract. Happy-path/promise/callback coverage lives in
   the forcing consumer); ADR-0043 (Vite-in-Worker); ADR-0041 (`readdir` Dirent).
 - CLAUDE.md hard rules: "No silent stubs"; "Never modify a test to make code pass".
 - POSIX `lstat(2)`, `realpath(3)`, `readlink(2)`.
+
+## Corrections (active)
+
+- 2026-12-09 — ADR-0596: the VFS has links. D1 (`lstat ≡ stat`), D2 (`realpath` = normalise) and D3's
+  "no link" premise are superseded: `lstat` does not follow, `realpath` follows links (JS and
+  `.native` as Node), `readlink` returns the target. D4 (`readdir` honours options) stays.

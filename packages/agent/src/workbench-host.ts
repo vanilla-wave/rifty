@@ -1,3 +1,4 @@
+import { NotImplementedError } from '@riftydev/io';
 import { ProjectFileOperationError } from '@riftydev/workbench';
 import type { ProjectFileEntry, ProjectFiles, ProjectTerminalRun } from '@riftydev/workbench';
 import { NonTextFileError, decodeText } from './project-tools/files.ts';
@@ -18,7 +19,8 @@ async function entryAt(files: ProjectFiles, path: string): Promise<ProjectFileEn
     const selected = `${directory === '/' ? '' : directory}/${name}`;
     entry = (await files.readdir(directory)).find((candidate) => candidate.path === selected);
     if (!entry) return undefined;
-    if (index < parts.length - 1 && entry.kind !== 'dir')
+    // A link before the final name is walked through: the host lists through it.
+    if (index < parts.length - 1 && entry.kind === 'file')
       throw new Error(`Not a directory: ${selected}`);
     directory = selected;
   }
@@ -31,7 +33,7 @@ async function ensureParents(files: ProjectFiles, path: string): Promise<void> {
     const selected = `${directory === '/' ? '' : directory}/${name}`;
     const entry = (await files.readdir(directory)).find((candidate) => candidate.path === selected);
     if (!entry) await files.mkdir(selected, { expectedVersion: null });
-    else if (entry.kind !== 'dir') throw new Error(`Not a directory: ${selected}`);
+    else if (entry.kind === 'file') throw new Error(`Not a directory: ${selected}`);
     directory = selected;
   }
 }
@@ -46,6 +48,9 @@ export function createWorkbenchAgentHost(options: WorkbenchAgentHostOptions): Ag
     list: (path) => session.files.readdir(path),
     async change(path, transform) {
       const entry = await entryAt(session.files, path);
+      // Versioned writes address the entry itself; a link's target has its own version.
+      if (entry?.kind === 'link')
+        throw new NotImplementedError('agent.workbench.change-through-link', path);
       if (entry && entry.kind !== 'file') throw new Error(`Not a file: ${path}`);
       const prior = entry ? await session.files.readFile(path) : null;
       const next = transform(prior ? decodeText(prior.bytes) : null);

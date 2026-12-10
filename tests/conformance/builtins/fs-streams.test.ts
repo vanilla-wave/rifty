@@ -136,7 +136,8 @@ describe('fs streams', () => {
   it('write(chunk, cb) treats a function second arg as the callback, not an encoding', async () => {
     const ws = createWriteStream('/w.log');
     const err = await new Promise<unknown>((resolve) => ws.write('x', resolve));
-    expect(err).toBeUndefined();
+    // Node calls back with `null` on success (parity fs/write-stream-callback-args).
+    expect(err).toBeNull();
     await new Promise<void>((resolve) => ws.end(() => resolve()));
     expect(await fsp.readFile('/w.log', 'utf8')).toBe('x');
   });

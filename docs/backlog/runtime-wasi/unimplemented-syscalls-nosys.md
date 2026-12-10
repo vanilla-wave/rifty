@@ -8,7 +8,7 @@ user_story: As a dev running a WASI guest that calls `poll_oneoff`, `sock_send`/
 sources: [docs/public/compat/wasi.md]
 ---
 ## Context
-Beyond the times-set (see filestat-set-times) and symlink (see vfs-symlinks) gaps, these return honest `E_NOSYS` in `packages/runtime-wasi/src/syscalls/`:
+Beyond the times-set (see filestat-set-times) and hard-link `path_link` (see vfs-symlinks) gaps, these return honest `E_NOSYS` in `packages/runtime-wasi/src/syscalls/`:
 - `fd_allocate` — meaningless for in-memory backend
 - `fd_fdstat_set_rights` — per-fd rights downgrade not modelled
 - `poll_oneoff` — no in-browser fd-polling equivalent

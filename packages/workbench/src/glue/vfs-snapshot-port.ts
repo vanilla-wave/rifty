@@ -30,10 +30,11 @@ export const SNAPSHOT_EXCLUDE_DIRS: readonly string[] = ['node_modules', '.git',
 /** Files at/under this many bytes ship their content; larger send size only. */
 export const SNAPSHOT_MAX_CONTENT_BYTES = 128 * 1024;
 
-/** One node of the project tree. Dirs carry no content; files may carry bytes. */
+/** One node of the project tree. Dirs carry no content; files may carry bytes; a link its target. */
 export interface VfsSnapshotEntry {
   readonly path: string;
-  readonly kind: 'file' | 'dir';
+  readonly kind: 'file' | 'dir' | 'link';
+  /** A link's: UTF-8 bytes of its target (`lstat` size). */
   readonly size: number;
   /** Opaque owner-issued identity; content/size are never used as identity. */
   readonly version: PathVersion;
@@ -41,6 +42,8 @@ export interface VfsSnapshotEntry {
   readonly content?: Uint8Array;
   /** Only valid reason for an owner-certified file to omit its bytes. */
   readonly contentOmitted?: 'size-cap';
+  /** A link's target, verbatim (never followed: ADR-0596). */
+  readonly target?: string;
 }
 
 /** A full-tree replace frame. The receiver swaps its store wholesale per frame. */
@@ -70,6 +73,7 @@ export interface SnapshotSource {
   readdirSync(path: string): readonly VfsDirent[];
   statSync(path: string): { isFile: boolean; isDirectory: boolean; size?: number };
   readFileBytesSync(path: string): Uint8Array;
+  readlinkSync(path: string): string;
   versionOf(path: string): PathVersion | null;
 }
 
@@ -81,7 +85,8 @@ export interface CollectOptions {
 /**
  * Walk `root` into a flat {@link VfsSnapshotFrame}, depth-first, dirs before
  * files (matching the explorer's own sort). Excluded directories are recorded
- * (as a dir entry) but never descended into. Pure — no DOM, no channels.
+ * (as a dir entry) but never descended into; a link is an entry, never followed.
+ * Pure — no DOM, no channels.
  */
 export function collectSnapshot(
   fs: SnapshotSource,
@@ -100,6 +105,7 @@ export function collectSnapshot(
   const maxContent = options.maxContentBytes ?? SNAPSHOT_MAX_CONTENT_BYTES;
   const entries: VfsSnapshotEntry[] = [];
   let nodeModulesPresent = false;
+  const utf8 = new TextEncoder();
 
   const walk = (dir: string): void => {
     const children = fs.readdirSync(dir);
@@ -111,7 +117,12 @@ export function collectSnapshot(
     });
     for (const child of sorted) {
       const path = joinPath(dir, child.name);
-      if (child.isDirectory) {
+      if (child.isSymbolicLink === true) {
+        // Shown as a link, never descended (a dir link may loop).
+        const target = fs.readlinkSync(path);
+        const size = utf8.encode(target).byteLength;
+        entries.push({ path, kind: 'link', size, target, version: requiredVersion(fs, path) });
+      } else if (child.isDirectory) {
         if (exclude.has(child.name)) {
           if (child.name === 'node_modules') nodeModulesPresent = true;
           continue; // record presence, don't descend

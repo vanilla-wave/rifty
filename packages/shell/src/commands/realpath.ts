@@ -1,28 +1,29 @@
 /**
- * `realpath [-e] [-m] [-q] NAME...` — print each NAME as a normalized absolute
- * path, one per line.
- *
- * VFS has no symlinks (ADR-0050), so canonicalization reduces to normalize +
- * absolutize against cwd (MD-05). Default / `-e` / `-P` require the path to
- * exist; `-m` allows missing components (pure normalize).
+ * `realpath [-e] [-m] [-P] [-q] NAME...` — print each NAME as its canonical
+ * absolute path (links followed, `..` taken physically: realpath(3), ADR-0596),
+ * one per line. Default / `-e` require the path to exist; `-m` allows missing
+ * components (the existing prefix is resolved, the rest normalized). `-P`
+ * (physical) is the default.
  *
  * Exit 0 when every required path resolved; 1 if any required path was missing
  * (load-bearing: shell &&/|| branch on it) or no operand was given. Missing
  * operands under `-q` still exit 1 — `-q` only mutes the diagnostic.
  *
  * Unsupported flags throw {@link NotImplementedError}: `--relative-to` /
- * `--relative-base` (no symlink-free relative mode here) and `-s` (no symlink
- * mode to strip).
+ * `--relative-base`, `-s`, `-L`. Divergence: GNU's default is `-E` (a missing
+ * final name is allowed); here the default stays `-e`.
  */
 
 import { NotImplementedError } from '@riftydev/io';
+import { VfsError, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
+import type { LinkResolvingFsSync } from '@riftydev/vfs/internal';
 import type { ShellCommand } from '../types.ts';
-import { commandFileSystem, resolve } from './_shared.ts';
+import { commandFileSystem, isWalkErrno, strerror } from './_shared.ts';
 
-const USAGE = 'usage: realpath [-e] [-m] [-q] NAME...\n';
+const USAGE = 'usage: realpath [-e] [-m] [-P] [-q] NAME...\n';
 
 interface Opts {
-  mustExist: boolean; // -e / -P / default require existence; -m relaxes it
+  mustExist: boolean; // -e / default require existence; -m relaxes it
   quiet: boolean; // -q suppress diagnostics (exit code unchanged)
 }
 
@@ -47,7 +48,7 @@ function parse(args: string[]): { opts: Opts; names: string[] } {
       if (name === 'relative-to' || name === 'relative-base') {
         throw new NotImplementedError(
           `shell.realpath.--${name}`,
-          'no relative-path mode without symlinks (ADR-0050)',
+          `long option --${name} not implemented`,
         );
       }
       throw new NotImplementedError(
@@ -59,8 +60,9 @@ function parse(args: string[]): { opts: Opts; names: string[] } {
     for (const ch of arg.slice(1)) {
       switch (ch) {
         case 'e':
-        case 'P':
           opts.mustExist = true;
+          break;
+        case 'P':
           break;
         case 'm':
           opts.mustExist = false;
@@ -68,8 +70,6 @@ function parse(args: string[]): { opts: Opts; names: string[] } {
         case 'q':
           opts.quiet = true;
           break;
-        case 's':
-          throw new NotImplementedError('shell.realpath.-s', 'no symlink mode to strip (ADR-0050)');
         default:
           throw new NotImplementedError(`shell.realpath.-${ch}`, `flag -${ch} not implemented`);
       }
@@ -89,13 +89,29 @@ export const realpath: ShellCommand = async (args, ctx) => {
   const fs = commandFileSystem(ctx);
   let exit = 0;
   for (const name of names) {
-    const abs = resolve(ctx.cwd, name);
-    if (opts.mustExist && !fs.existsSync(abs)) {
-      if (!opts.quiet) ctx.stderr.write(`realpath: ${name}: No such file or directory\n`);
+    // Not normalized: `link/..` is the link target's parent, not the link's directory.
+    const abs = isAbsolute(name) ? name : `${ctx.cwd}/${name}`;
+    try {
+      ctx.stdout.write(`${opts.mustExist ? fs.realpathSync(abs) : canonicalMissing(fs, abs)}\n`);
+    } catch (e) {
+      if (!isWalkErrno(e)) throw e;
+      if (!opts.quiet) ctx.stderr.write(`realpath: ${name}: ${strerror(e)}\n`);
       exit = 1;
-      continue;
     }
-    ctx.stdout.write(`${abs}\n`);
   }
   return exit;
 };
+
+/** `-m`: the longest prefix that resolves (links followed), the rest normalized onto it. */
+function canonicalMissing(fs: LinkResolvingFsSync, abs: string): string {
+  const parts = abs.split('/');
+  for (let i = parts.length; ; i--) {
+    try {
+      const head = fs.canonical(parts.slice(0, i).join('/') || '/', true);
+      return normalizePath(joinPath(head, parts.slice(i).join('/')));
+    } catch (e) {
+      const miss = e instanceof VfsError && (e.code === 'ENOENT' || e.code === 'ENOTDIR');
+      if (!miss || i === 0) throw e;
+    }
+  }
+}

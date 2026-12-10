@@ -1,7 +1,7 @@
 /**
- * Tests for the `realpath` builtin. VFS has no symlinks (ADR-0050), so realpath
- * is "normalized ABSOLUTE path of an existing path" (MD-05). Each case pins a
- * GNU-faithful contract from the spec.
+ * Tests for the `realpath` builtin: the canonical absolute path (MD-05); links
+ * and physical `..` in links-modes.test.ts. Each case pins a GNU-faithful
+ * contract from the spec.
  */
 
 import { NotImplementedError } from '@riftydev/io';
@@ -28,7 +28,7 @@ afterEach(() => resetSyncMirror());
 
 it('normalizes ./a/../b against cwd to an absolute path for an existing target', async () => {
   // Failure mode: failing to collapse `.`/`..` segments or to absolutize against cwd.
-  seed({ '/work/b': 'x' });
+  seed({ '/work/a/keep': '', '/work/b': 'x' });
   const { ctx, out, err } = makeCtx({ cwd: '/work' });
   const code = await realpath(['./a/../b'], ctx);
   expect(code).toBe(0);
@@ -115,15 +115,15 @@ it('exits 1 with a usage error and no stdout when no operand is given', async ()
   expect(err()).not.toBe('');
 });
 
-it('throws NotImplementedError for --relative-to (no symlink-free relative-path mode)', async () => {
+it('throws NotImplementedError for --relative-to (not implemented)', async () => {
   // Failure mode: silently ignoring --relative-to instead of throwing.
   seed({ '/a': 'x' });
   const { ctx } = makeCtx({ cwd: '/' });
   await expect(realpath(['--relative-to=/', 'a'], ctx)).rejects.toBeInstanceOf(NotImplementedError);
 });
 
-it('throws NotImplementedError for -s (no symlink mode to strip)', async () => {
-  // Failure mode: silently accepting -s when VFS has no symlinks to strip.
+it('throws NotImplementedError for -s (not implemented)', async () => {
+  // Failure mode: silently accepting -s (would print a link-resolved path).
   seed({ '/a': 'x' });
   const { ctx } = makeCtx({ cwd: '/' });
   await expect(realpath(['-s', 'a'], ctx)).rejects.toBeInstanceOf(NotImplementedError);

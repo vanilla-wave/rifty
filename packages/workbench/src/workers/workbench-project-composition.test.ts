@@ -36,6 +36,7 @@ function realProjectVfs() {
   };
   return createWorkbenchProjectVfs({
     projectRoot: ROOT,
+    publicRoot: '/home/project',
     authority,
     appliedMutations,
     packageMutations,

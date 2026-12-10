@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { TAR_TRAILER, buildHeader, concat } from './_test-fixtures/tar-builder.ts';
 import { drainBodyBounded, streamTarEntries } from './eddy-bundle-stream.ts';
 import { EDDY_BUNDLE_FORMAT, type EddyBundleSource, packEddyBundle } from './eddy-bundle.ts';
 import { parseTarEntries } from './unpacker.ts';
@@ -81,6 +82,17 @@ describe('streamTarEntries — incremental EddyBundleV1 outer-tar reader', () =>
       }
     }
   });
+
+  it.each(['1', '2'])(
+    "refuses a typeflag '%s' link member by name, as the buffered parser",
+    async (flag) => {
+      const tar = concat(buildHeader('tarballs/x.tgz', 0, flag, { linkname: 'y' }), TAR_TRAILER);
+      await expect(collect(chunked(tar, 512))).rejects.toMatchObject({
+        name: 'NotImplementedError',
+        feature: 'npm-client.tar.link',
+      });
+    },
+  );
 
   it('carries GNU long names (>100-byte member paths)', async () => {
     const { bytes } = buildBundle();

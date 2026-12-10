@@ -73,9 +73,10 @@ export function createProjectFileVersionBoundary(sessionNonce: string): ProjectF
 /** Owner-rooted metadata accepted from either an atomic read or directory listing. */
 export interface OwnerProjectFileEntry {
   readonly path: string;
-  readonly kind: 'file' | 'dir';
+  readonly kind: 'file' | 'dir' | 'link';
   readonly size: number;
   readonly version: string;
+  readonly target?: string;
 }
 
 /** Strict public logical path. No normalization: ambiguous input is rejected. */
@@ -148,12 +149,16 @@ export function toProjectFileEntry(
   entry: OwnerProjectFileEntry,
   versions: ProjectFileVersionBoundary,
 ): ProjectFileEntry {
+  const link = entry.kind === 'link';
   if (
-    (entry.kind !== 'file' && entry.kind !== 'dir') ||
+    (entry.kind !== 'file' && entry.kind !== 'dir' && !link) ||
     !Number.isSafeInteger(entry.size) ||
     entry.size < 0 ||
     typeof entry.version !== 'string' ||
-    entry.version.length === 0
+    entry.version.length === 0 ||
+    (link
+      ? typeof entry.target !== 'string' || entry.target.length === 0
+      : entry.target !== undefined)
   ) {
     throw new TypeError('Invalid owner file entry');
   }
@@ -162,6 +167,7 @@ export function toProjectFileEntry(
     kind: entry.kind,
     size: entry.size,
     version: versions.toPublic(entry.version),
+    ...(link ? { target: entry.target } : {}),
   });
 }
 

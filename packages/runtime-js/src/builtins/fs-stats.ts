@@ -8,13 +8,6 @@
  */
 import { type FsStat, NotImplementedError } from '@riftydev/vfs';
 
-/**
- * The mask new files/dirs get: the VFS stores no modes, so every file reports
- * `0o666 & ~VFS_UMASK`, every dir `0o777 & ~VFS_UMASK`; `process.umask()` reports
- * it (backlog runtime-js/fs-default-file-modes).
- */
-export const VFS_UMASK = 0;
-
 export class Stats {
   dev = 1;
   ino: number;
@@ -32,8 +25,10 @@ export class Stats {
   birthtimeMs: number;
   private readonly _isFile: boolean;
   private readonly _isDirectory: boolean;
-  constructor(vs: FsStat & { readonly mode?: number }) {
-    const missing = !vs.isFile && !vs.isDirectory && vs.mode === undefined;
+  private readonly _isSymbolicLink: boolean;
+  /** `vs.mode`: the VFS's permission bits (the type from the kind), or a whole mode (stdio). */
+  constructor(vs: FsStat) {
+    const missing = !vs.isFile && !vs.isDirectory && !vs.isSymbolicLink && vs.mode === undefined;
     if (!missing && (!vs.metadata || vs.atime === undefined || vs.nlink === undefined)) {
       throw new NotImplementedError('fs.Stats.metadata', 'FsSync provider lacks entry metadata');
     }
@@ -43,17 +38,19 @@ export class Stats {
     this.ctimeMs = vs.metadata?.ctime ?? 0;
     this.birthtimeMs = vs.metadata?.birthtime ?? 0;
     this.ino = vs.metadata?.ino ?? 0;
-    this.mode =
-      vs.mode ??
-      (vs.isFile
-        ? 0o100000 | (0o666 & ~VFS_UMASK)
-        : vs.isDirectory
-          ? 0o40000 | (0o777 & ~VFS_UMASK)
-          : 0);
+    const type = vs.isSymbolicLink ? 0o120000 : vs.isFile ? 0o100000 : vs.isDirectory ? 0o40000 : 0;
+    if (!missing && vs.mode === undefined)
+      throw new NotImplementedError('fs.Stats.mode', 'FsSync provider keeps no modes');
+    this.mode = missing
+      ? 0
+      : (vs.mode as number) & 0o170000
+        ? (vs.mode as number)
+        : type | (vs.mode as number);
     this.nlink = vs.nlink ?? 0;
     this.blocks = Math.ceil(this.size / 512);
     this._isFile = vs.isFile;
     this._isDirectory = vs.isDirectory;
+    this._isSymbolicLink = vs.isSymbolicLink === true;
     if (missing) {
       this.dev = 0;
       this.blksize = 0;
@@ -75,7 +72,7 @@ export class Stats {
     return this._isDirectory;
   }
   isSymbolicLink(): boolean {
-    return false;
+    return this._isSymbolicLink;
   }
   isBlockDevice(): boolean {
     return false;
@@ -204,11 +201,19 @@ export class Dirent {
   readonly parentPath: string;
   private readonly _isFile: boolean;
   private readonly _isDirectory: boolean;
-  constructor(d: { name: string; isFile: boolean; isDirectory: boolean; parentPath: string }) {
+  private readonly _isSymbolicLink: boolean;
+  constructor(d: {
+    name: string;
+    isFile: boolean;
+    isDirectory: boolean;
+    isSymbolicLink?: boolean;
+    parentPath: string;
+  }) {
     this.name = d.name;
     this.parentPath = d.parentPath;
     this._isFile = d.isFile;
     this._isDirectory = d.isDirectory;
+    this._isSymbolicLink = d.isSymbolicLink === true;
   }
   isFile(): boolean {
     return this._isFile;
@@ -217,7 +222,7 @@ export class Dirent {
     return this._isDirectory;
   }
   isSymbolicLink(): boolean {
-    return false;
+    return this._isSymbolicLink;
   }
   isBlockDevice(): boolean {
     return false;

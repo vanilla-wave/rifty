@@ -52,6 +52,9 @@ export class SyncMirrorVfs implements Vfs {
   async utimes(path: string, atimeMs: number, mtimeMs: number): Promise<void> {
     syncMirror().utimes(normalizePath(path), atimeMs, mtimeMs);
   }
+  async chmod(path: string, mode: number): Promise<void> {
+    syncMirror().chmodSync(normalizePath(path), mode);
+  }
   async openReadable(
     path: string,
     opts?: { chunkSize?: number; start?: number; end?: number },

@@ -6,7 +6,7 @@ import {
   requireSupportedStatusEntries,
   vfsToGitFs,
 } from '@riftydev/git';
-import type { Vfs } from '@riftydev/vfs';
+import type { FsSync } from '@riftydev/vfs';
 
 const INITIAL_COMMIT_MESSAGE = 'Initial commit';
 const GENERATED_BASELINE_FILE = 'package-lock.json';
@@ -38,9 +38,9 @@ function isInsideNodeModules(filepath: string): boolean {
   return filepath.split('/').slice(0, -1).includes('node_modules');
 }
 
-async function resetInterruptedStarterIndex(vfs: Vfs, root: string): Promise<void> {
+async function resetInterruptedStarterIndex(fs: FsSync, root: string): Promise<void> {
   // No HEAD means this index is baseline scratch, possibly torn by an earlier open.
-  await vfs.rm(`${root}/.git/index`, { force: true });
+  fs.rmSync(`${root}/.git/index`, { force: true });
 }
 
 async function stageInitialTree(g: ReturnType<typeof makeGit>): Promise<boolean> {
@@ -103,11 +103,12 @@ async function generatedBaselineBlobOid(
  * Make a freshly-seeded Starter look like a normal project checkout: one real
  * root commit on `main`; ignored files and dependency trees stay outside it.
  */
-export async function ensureStarterInitialCommit(vfs: Vfs, root: string): Promise<string | null> {
-  const g = makeGit({ fs: vfsToGitFs(vfs), dir: root });
-  if (!(await vfs.exists(`${root}/.git/HEAD`))) await g.init();
+export async function ensureStarterInitialCommit(fs: FsSync, root: string): Promise<string | null> {
+  // The sync adapter: git sees links (120000) and the x bit (100755), ADR-0596.
+  const g = makeGit({ fs: vfsToGitFs(fs), dir: root });
+  if (!fs.existsSync(`${root}/.git/HEAD`)) await g.init();
   if ((await headCommitOid(g)) !== null) return null;
-  await resetInterruptedStarterIndex(vfs, root);
+  await resetInterruptedStarterIndex(fs, root);
 
   const hasChanges = await stageInitialTree(g);
   if (!hasChanges) return null;
@@ -122,12 +123,12 @@ export async function ensureStarterInitialCommit(vfs: Vfs, root: string): Promis
  * leaves the lock visible.
  */
 export async function amendStarterGeneratedBaseline(
-  vfs: Vfs,
+  fs: FsSync,
   root: string,
   expectedInitialOid: string,
   lockfile: Uint8Array,
 ): Promise<boolean> {
-  const g = makeGit({ fs: vfsToGitFs(vfs), dir: root });
+  const g = makeGit({ fs: vfsToGitFs(fs), dir: root });
   if ((await g.currentBranch()) !== 'main') return false;
   if ((await headCommitOid(g)) !== expectedInitialOid) return false;
 
@@ -137,8 +138,8 @@ export async function amendStarterGeneratedBaseline(
   const expectedLockOid = await g.hashBlob(lockfile);
   const lockPath = `${root}/${GENERATED_BASELINE_FILE}`;
   if (
-    !(await vfs.exists(lockPath)) ||
-    (await g.hashBlob(await vfs.readFile(lockPath))) !== expectedLockOid ||
+    !fs.existsSync(lockPath) ||
+    (await g.hashBlob(fs.readFileBytesSync(lockPath))) !== expectedLockOid ||
     (await generatedBaselineBlobOid(g, initial.tree)) !== null
   ) {
     return false;
@@ -180,7 +181,7 @@ export async function amendStarterGeneratedBaseline(
  * flush; a rejected flush propagates loud after the in-memory amend landed.
  */
 export function createStarterBaselineFinalizer(
-  vfs: Vfs,
+  fs: FsSync,
   starterInitialOids: Map<string, string>,
   settleDurability: () => Promise<void>,
 ): (root: string, lockfile: Uint8Array) => Promise<boolean> {
@@ -188,7 +189,7 @@ export function createStarterBaselineFinalizer(
     const expectedInitialOid = starterInitialOids.get(root);
     starterInitialOids.delete(root);
     if (expectedInitialOid === undefined) return false;
-    if (!(await amendStarterGeneratedBaseline(vfs, root, expectedInitialOid, lockfile))) {
+    if (!(await amendStarterGeneratedBaseline(fs, root, expectedInitialOid, lockfile))) {
       return false;
     }
     await settleDurability();

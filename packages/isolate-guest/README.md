@@ -260,11 +260,15 @@ await guest.restore.apply(undefined, [new Uint8Array(bytes), options], { argumen
 
 - **Kept:** every path from `/`, file bytes, empty directories, any name of
   up to 16 383 code units without NUL (lone surrogates included), `mtime`,
-  `atime`, `ctime`, `birthtime` within the Date range. **Renewed:** `ino`, as after a copy. rifty's FS has no
-  symlinks, hard links, modes or owners, so there is nothing of them to keep.
+  `atime`, `ctime`, `birthtime` within the Date range, the permission bits
+  (`mode & 0o7777`) of each file and directory, the root's too, and each
+  symlink as a symlink: its target verbatim, never followed (a dangling or
+  looping one too). **Renewed:** `ino`, as after a copy. rifty's FS has no
+  hard links or owners, so there is nothing of them to keep.
 - **Format:** versioned and template-bound; a later rifty reads every
   version released before it, an older one refuses a newer version
-  (`ERR_FS_SNAPSHOT_VERSION`). Restore requires the template it was made
+  (`ERR_FS_SNAPSHOT_VERSION`). Written: v2 (modes and links, ADR-0596). A v1
+  blob restores with mode 0o644 for each file and 0o755 for each directory. Restore requires the template it was made
   with (`ERR_FS_SNAPSHOT_TEMPLATE`). The same tree gives the same bytes.
 - **Restore** checks every byte before it writes anything, then replaces the
   whole FS. A refused blob (`ERR_FS_SNAPSHOT_CORRUPT` — truncated, a flipped
@@ -275,7 +279,8 @@ await guest.restore.apply(undefined, [new Uint8Array(bytes), options], { argumen
   then refuse with the same code; dispose the isolate.
 - **Snapshot** refuses a tree the format cannot carry
   (`ERR_FS_SNAPSHOT_UNREPRESENTABLE`: a name over 16 383 code units or with
-  NUL, a time not finite or outside the Date range): it never writes what
+  NUL, a time not finite or outside the Date range, a link target empty or
+  with NUL): it never writes what
   restore would refuse. A sandbox run whose guest created such a state cannot
   save it. V8 hashes strings over 16 383 units by length alone, so longer
   names would make directory maps quadratic.

@@ -53,6 +53,52 @@ describe('runNodeEntry', () => {
     expect(g.__cli).toBe(1);
   });
 
+  // Node 24, `.bin/x -> ../x/cli.js` run as `node_modules/.bin/x a b`:
+  // {"file":"/node_modules/x/cli.js","lib":"lib","argv1":"/node_modules/.bin/x","args":["a","b"]}
+  it('runs a .bin link as npm writes it: the bin, main through its real path (ADR-0596)', async () => {
+    const vfs = new MemoryFsSync();
+    setSyncMirror(vfs);
+    vfs.loadFixture({
+      '/proj/node_modules/x/cli.js':
+        '#!/usr/bin/env node\nglobalThis.__linkBin = { file: __filename, lib: require("./lib/v.js") };\n',
+      '/proj/node_modules/x/lib/v.js': 'module.exports = "lib";\n',
+    });
+    vfs.mkdirSync('/proj/node_modules/.bin', { recursive: true });
+    vfs.symlinkSync('../x/cli.js', '/proj/node_modules/.bin/x');
+
+    await runNodeEntry({ vfs, entryPath: '/proj/node_modules/.bin/x', cwd: '/proj', bin: true });
+
+    expect(g.__linkBin).toEqual({ file: '/proj/node_modules/x/cli.js', lib: 'lib' });
+  });
+
+  it('reads a launcher shim through a linked directory (store answers ELINK)', async () => {
+    const vfs = new MemoryFsSync();
+    setSyncMirror(vfs);
+    vfs.loadFixture({
+      '/real/node_modules/.bin/cli': "#!/usr/bin/env node\nimport('../widget/cli.js');\n",
+      '/real/node_modules/widget/cli.js': 'globalThis.__viaDirLink = 1;\n',
+    });
+    vfs.mkdirSync('/proj', { recursive: true });
+    vfs.symlinkSync('../real/node_modules', '/proj/node_modules');
+    g.__viaDirLink = 0;
+
+    await runNodeEntry({ vfs, entryPath: '/proj/node_modules/.bin/cli', cwd: '/proj', bin: true });
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(g.__viaDirLink).toBe(1);
+  });
+
+  it('refuses by name a .bin link to a non-node program (Linux would exec /bin/sh)', async () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({ '/proj/node_modules/x/s.sh': '#!/bin/sh\necho sh-ran\n' });
+    vfs.mkdirSync('/proj/node_modules/.bin', { recursive: true });
+    vfs.symlinkSync('../x/s.sh', '/proj/node_modules/.bin/s');
+
+    await expect(
+      runNodeEntry({ vfs, entryPath: '/proj/node_modules/.bin/s', cwd: '/proj', bin: true }),
+    ).rejects.toThrow(/runtime-js\.bin-launcher.*non-node program.*#!\/bin\/sh/);
+  });
+
   it('runs a .bin launcher whose target is ESM', async () => {
     const vfs = new MemoryFsSync();
     vfs.loadFixture({

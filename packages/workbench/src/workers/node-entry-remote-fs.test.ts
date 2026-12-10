@@ -1,5 +1,5 @@
 import { syncMirror } from '@riftydev/vfs';
-import { resetSyncMirror } from '@riftydev/vfs/internal';
+import { resetSyncMirror, syncStore } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { installNodeEntryRemoteFs } from './node-entry-remote-fs.ts';
 
@@ -46,7 +46,7 @@ describe('node-entry remote FS namespace', () => {
     ) => ReturnType<typeof installNodeEntryRemoteFs>;
     const relay = install(call, callBinary);
 
-    expect(syncMirror()).toBe(relay);
+    expect(syncStore()).toBe(relay);
     syncMirror().existsSync('/workspace/main.js');
     expect(callBinary).toHaveBeenLastCalledWith(
       'fs.exists',

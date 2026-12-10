@@ -1,8 +1,8 @@
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  type WorkspaceArchive,
   type WorkspaceArchiveFs,
-  type WorkspaceArchiveV1,
   applyWorkspaceArchive,
   buildWorkspaceArchive,
   exportWorkspaceArchive,
@@ -227,7 +227,7 @@ describe('workspace archive', () => {
 // ops per file (epic I2 bounds it at N + D + O(1)).
 // ---------------------------------------------------------------------------
 
-function archiveFile(path: string, text: string): WorkspaceArchiveV1['files'][number] {
+function archiveFile(path: string, text: string): WorkspaceArchive['files'][number] {
   return { path, encoding: 'base64', content: Buffer.from(text).toString('base64') };
 }
 
@@ -252,6 +252,10 @@ function loggingFs(): {
       inner.mkdirSync(path, options);
     },
     rmSync: (path, options) => inner.rmSync(path, options),
+    lstatSync: (path) => inner.lstatSync(path),
+    readlinkSync: (path) => inner.readlinkSync(path),
+    symlinkSync: (target, path) => inner.symlinkSync(target, path),
+    chmodSync: (path, mode) => inner.chmodSync(path, mode),
   };
   return { fs, inner, calls };
 }
@@ -260,7 +264,7 @@ describe('workspace archive apply — one mkdir per distinct dirname (#256 mkdir
   // Dirnames interleave on purpose: a consecutive-only dedup fails this, and
   // TWO nonconsecutive root-level files pin that the ROOT dirname is deduped
   // too (an implementation deduping only nested dirs fails on root2.txt).
-  const archive: WorkspaceArchiveV1 = {
+  const archive: WorkspaceArchive = {
     version: 1,
     root: '/ws',
     files: [

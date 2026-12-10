@@ -1,10 +1,27 @@
 import { type FsSync, VfsError, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
 import { isInstallStampPath } from '../glue/install-stamp.ts';
+import { lstatOrNull } from '../glue/vfs-entries.ts';
 
-export interface InstallClaimCopyEntry {
-  readonly source: string;
-  readonly target: string;
-  readonly kind: 'file' | 'dir';
+/** One `cp -r` step; a link is copied as a link, never walked (ADR-0596). */
+export type InstallClaimCopyEntry =
+  | { readonly source: string; readonly target: string; readonly kind: 'file' | 'link' }
+  | {
+      readonly source: string;
+      readonly target: string;
+      readonly kind: 'dir';
+      readonly mode?: number;
+    };
+
+/** Apply one plan entry through `fs` (Node `cpSync`: a link as a link, a directory with its mode). */
+export function applyCopyEntry(fs: FsSync, entry: InstallClaimCopyEntry): void {
+  if (entry.kind === 'dir') fs.mkdirSync(entry.target, { recursive: true, mode: entry.mode });
+  else if (entry.kind === 'file') fs.copyFileSync(entry.source, entry.target);
+  else {
+    const existing = lstatOrNull(fs, entry.target);
+    if (existing?.isDirectory) throw new VfsError('EISDIR', entry.target);
+    if (existing !== null) fs.rmSync(entry.target, {});
+    fs.symlinkSync(fs.readlinkSync(entry.source), entry.target);
+  }
 }
 
 export function reservedInstallClaimError(path: string): VfsError {
@@ -30,12 +47,13 @@ export class InstallClaimGuard {
     const visit = (currentSource: string, currentTarget: string): void => {
       if (isInstallStampPath(currentSource)) return;
       if (isInstallStampPath(currentTarget)) throw reservedInstallClaimError(currentTarget);
-      const stat = this.fs.statSync(currentSource);
-      if (stat.isFile) {
-        plan.push({ source: currentSource, target: currentTarget, kind: 'file' });
+      const stat = this.fs.lstatSync(currentSource);
+      if (!stat.isDirectory) {
+        const kind = stat.isSymbolicLink === true ? 'link' : 'file';
+        plan.push({ source: currentSource, target: currentTarget, kind });
         return;
       }
-      plan.push({ source: currentSource, target: currentTarget, kind: 'dir' });
+      plan.push({ source: currentSource, target: currentTarget, kind: 'dir', mode: stat.mode });
       for (const child of this.children(currentSource)) {
         visit(joinPath(currentSource, child.name), joinPath(currentTarget, child.name));
       }
@@ -46,7 +64,7 @@ export class InstallClaimGuard {
 
   firstInSubtree(root: string): string | null {
     if (isInstallStampPath(root)) return root;
-    if (!this.fs.statSyncOrNull(root)?.isDirectory) return null;
+    if (!lstatOrNull(this.fs, root)?.isDirectory) return null;
     for (const child of this.children(root)) {
       const found = this.firstInSubtree(joinPath(root, child.name));
       if (found) return found;
@@ -57,7 +75,7 @@ export class InstallClaimGuard {
   firstInTransfer(source: string, target: string): string | null {
     if (isInstallStampPath(source)) return source;
     if (isInstallStampPath(target)) return target;
-    if (!this.fs.statSync(source).isDirectory) return null;
+    if (!this.fs.lstatSync(source).isDirectory) return null;
     for (const child of this.children(source)) {
       const found = this.firstInTransfer(
         joinPath(source, child.name),

@@ -171,6 +171,16 @@ export type OwnerVfsSnapshotEntry =
       /** Always present and uncapped. Reflection cannot infer large-file identity. */
       readonly content: Uint8Array;
       readonly version: PathVersion;
+    }
+  | {
+      readonly path: string;
+      /** A symbolic link, not followed (ADR-0596). */
+      readonly kind: 'link';
+      /** UTF-8 byte length of `target` (`lstat` size). */
+      readonly size: number;
+      /** Verbatim; an absolute target is a guest path. */
+      readonly target: string;
+      readonly version: PathVersion;
     };
 
 export interface OwnerVfsSnapshot extends OwnerVfsRevisionFrame {
@@ -202,7 +212,7 @@ export interface VfsVersionConflictDetails {
 
 function cloneEntry(entry: OwnerVfsSnapshotEntry | null): OwnerVfsSnapshotEntry | null {
   if (entry === null) return null;
-  if (entry.kind === 'dir') return { ...entry };
+  if (entry.kind !== 'file') return { ...entry };
   return { ...entry, content: new Uint8Array(entry.content) };
 }
 

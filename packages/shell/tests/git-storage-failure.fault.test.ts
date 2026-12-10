@@ -8,7 +8,7 @@
  * failures rethrow to the shell's loud generic path, and every failing command
  * leaves the repository byte-identical.
  */
-import { VfsError, asyncVfs } from '@riftydev/vfs';
+import { VfsError, asyncVfs, syncMirror } from '@riftydev/vfs';
 import { installMemoryFs, resetSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { git } from '../src/commands/git.ts';
@@ -81,12 +81,18 @@ async function settlement(run: Promise<unknown>): Promise<{ rejected: boolean; v
   );
 }
 
-function failReadsOf(vfs: Vfs, failure: VfsError): void {
-  const readFile = vfs.readFile.bind(vfs);
-  vi.spyOn(vfs, 'readFile').mockImplementation(async (path) => {
-    if (path === failure.path) throw failure;
-    return await readFile(path);
+/** Shell git reads through the sync namespace view (ADR-0596). */
+function failReads(when: (path: string) => boolean, failure: VfsError): void {
+  const fs = syncMirror();
+  const readFile = fs.readFileBytesSync.bind(fs);
+  vi.spyOn(fs, 'readFileBytesSync').mockImplementation((path) => {
+    if (when(path)) throw failure;
+    return readFile(path);
   });
+}
+
+function failReadsOf(failure: VfsError): void {
+  failReads((path) => path === failure.path, failure);
 }
 
 async function headOid(vfs: Vfs): Promise<string> {
@@ -111,7 +117,7 @@ it('[fault: quota-perm-fail][fault: provenance-lie] commit --amend surfaces a co
     `/repo/.git/objects/${head.slice(0, 2)}/${head.slice(2)}`,
     'injected amend object read failure',
   );
-  failReadsOf(vfs, failure);
+  failReadsOf(failure);
 
   const amend = makeCtx({ cwd: '/repo', env: ENV });
   const outcome = await settlement(git(['commit', '--amend', '-m', 'two'], amend.ctx));
@@ -133,14 +139,10 @@ it('[fault: quota-perm-fail][fault: provenance-lie] log on an unborn branch surf
   await run(['init']);
   const before = await snapshotRepo(vfs);
   const failure = new VfsError('EIO', '/repo/.git/HEAD', 'injected HEAD read failure');
-  const readFile = vfs.readFile.bind(vfs);
   let headReads = 0;
   // Read #1 (g.log's unborn resolveRef) stays a PROVEN absence; the secondary
   // currentBranch lookup for the diagnostic hits the storage failure.
-  vi.spyOn(vfs, 'readFile').mockImplementation(async (path) => {
-    if (path === failure.path && ++headReads >= 2) throw failure;
-    return await readFile(path);
-  });
+  failReads((path) => path === failure.path && ++headReads >= 2, failure);
 
   const log = makeCtx({ cwd: '/repo', env: ENV });
   const outcome = await settlement(git(['log'], log.ctx));
@@ -162,12 +164,8 @@ it('[fault: quota-perm-fail][fault: provenance-lie] reset surfaces an EXECUTION-
   // execution, where doReset's catch used to collapse the exact VfsError into
   // `fatal: <msg>` exit 128.
   const failure = new VfsError('EIO', '/repo/.git/index', 'injected reset index read failure');
-  const readFile = vfs.readFile.bind(vfs);
   let indexReads = 0;
-  vi.spyOn(vfs, 'readFile').mockImplementation(async (path) => {
-    if (path === failure.path && ++indexReads >= 2) throw failure;
-    return await readFile(path);
-  });
+  failReads((path) => path === failure.path && ++indexReads >= 2, failure);
 
   const ctx = makeCtx({ cwd: '/repo', env: ENV });
   const outcome = await settlement(git(['reset', 'feature-x'], ctx.ctx));
@@ -206,7 +204,7 @@ for (const scenario of PROBE_CASES) {
         ? `/repo/.git/objects/${(await headOid(vfs)).slice(0, 2)}/${(await headOid(vfs)).slice(2)}`
         : scenario.target;
     const failure = new VfsError('EIO', path, 'Could not find object — injected storage failure');
-    failReadsOf(vfs, failure);
+    failReadsOf(failure);
 
     const ctx = makeCtx({ cwd: '/repo', env: ENV });
     const outcome = await settlement(git([...scenario.args], ctx.ctx));

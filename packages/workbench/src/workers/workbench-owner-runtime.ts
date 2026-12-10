@@ -7,7 +7,7 @@ import {
 import { makeGit, vfsToGitFs } from '@riftydev/git';
 import { getKernelDispatcher } from '@riftydev/kernel';
 import { syncMirror } from '@riftydev/vfs';
-import { setSyncMirror } from '@riftydev/vfs/internal';
+import { LinkResolvingFsSync, setSyncMirror, syncStore } from '@riftydev/vfs/internal';
 import {
   createStarterBaselineFinalizer,
   ensureStarterInitialCommit,
@@ -38,7 +38,9 @@ import { DEFAULT_PUBLIC_PROJECT_ROOT, createGuestLayout } from './guest-layout.t
 import { installNodeWorkerRuntimeConfig } from './node-worker-runtime-config.ts';
 import { createOwnerExecSyncRunner } from './owner-child-node-executor.ts';
 import { resolveOwnerGitCommitIdentity } from './owner-git-commit-identity.ts';
+import { ownerLinkRealm } from './owner-link-realm.ts';
 import { createOwnerPackageState } from './owner-package-state.ts';
+import { followingOwnerAuthority } from './owner-vfs-authority-view.ts';
 import {
   type OwnerVfsAuthority,
   type OwnerVfsAuthorityComposition,
@@ -286,12 +288,21 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     ioReportTimeoutMs: config.deployment.ioReportTimeoutMs,
   });
   const storage = storageAuthority.snapshot;
+  // Over the store (ADR-0596): guest-facing views get links unresolved; this realm's view follows.
   const ownerComposition: OwnerVfsAuthorityComposition = createOwnerVfsAuthorityComposition(
-    syncMirror(),
+    syncStore(),
     { initialRoots: ['/', '/.rifty'] },
   );
   const { authority, appliedMutations, installStampClaims } = ownerComposition;
-  setSyncMirror(authority, { async: new SyncMirrorVfs() });
+  let activeProjectRoot: string | null = null;
+  const publicRoot = config.publicProjectRoot ?? DEFAULT_PUBLIC_PROJECT_ROOT;
+  // A link the guest wrote is followed in the active project's guest namespace (ADR-0596 §2).
+  const ownerLinks = new LinkResolvingFsSync(authority, {
+    realm: ownerLinkRealm(() =>
+      activeProjectRoot === null ? null : createGuestLayout(publicRoot, activeProjectRoot),
+    ),
+  });
+  setSyncMirror(ownerLinks, { async: new SyncMirrorVfs() });
 
   const nodeWorkerRuntimeEnv = installNodeWorkerRuntimeConfig({
     kernelWorkerUrl: config.deployment.workers.kernel,
@@ -304,14 +315,14 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
   const ownerVfs = new SyncMirrorVfs();
   const starterInitialOids = new Map<string, string>();
   const amendGeneratedBaseline = createStarterBaselineFinalizer(
-    ownerVfs,
+    syncMirror(),
     starterInitialOids,
     async () => assertCleanDurability(await authority.flush()),
   );
   let projectOpenOperation: string | undefined;
   const packageState = createOwnerPackageState({
     vfs: ownerVfs,
-    fsSync: authority,
+    fsSync: followingOwnerAuthority(authority, ownerLinks),
     installStampClaims,
     flush: () =>
       authority.flush({
@@ -405,12 +416,10 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     );
   }
 
-  let activeProjectRoot: string | null = null;
   let activeProjectVfs: ReturnType<typeof createWorkbenchProjectVfs> | null = null;
   let rejectOwnerLifetime = (error: Error): void => {
     throw error;
   };
-  const publicRoot = config.publicProjectRoot ?? DEFAULT_PUBLIC_PROJECT_ROOT;
   const requireActiveProjectRoot = (): string => {
     if (activeProjectRoot === null) {
       throw new Error('Workbench owner execSync requires an active project');
@@ -474,6 +483,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
           createVfs: () =>
             createWorkbenchProjectVfs({
               projectRoot,
+              publicRoot,
               authority,
               appliedMutations,
               packageMutations: packageState.mutations,
@@ -534,16 +544,17 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
         try {
           await packageState.mutations.guardedMutation([], async () => {
             starterInitialOids.delete(projectRoot);
-            const initialOid = await ensureStarterInitialCommit(vfs, projectRoot);
+            const initialOid = await ensureStarterInitialCommit(syncMirror(), projectRoot);
             if (initialOid !== null) starterInitialOids.set(projectRoot, initialOid);
           });
           const git = makeGit({
-            fs: vfsToGitFs(vfs),
+            fs: vfsToGitFs(syncMirror()),
             dir: projectRoot,
             assertPortablePaths: (paths) => authority.assertPortablePaths(paths),
           });
           playgroundTools = await createOwnerPlaygroundSessionTools({
             projectRoot,
+            publicRoot,
             owner: ownerComposition,
             packages: packageState,
             projectVfs,

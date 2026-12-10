@@ -8,6 +8,7 @@ import {
   joinPath,
   normalizePath,
   segments,
+  walkPath,
 } from './path.ts';
 
 describe('vfs/path', () => {
@@ -93,5 +94,13 @@ describe('vfs/path', () => {
   it('segments splits absolute path', () => {
     expect(segments('/a/b/c')).toEqual(['a', 'b', 'c']);
     expect(segments('/')).toEqual([]);
+  });
+
+  it('walkPath keeps a `..` after a name for the link walk, drops `.`, empty and a root `..`', () => {
+    expect(walkPath('/a/link/../f')).toBe('/a/link/../f');
+    expect(walkPath('/a/./link//./../f/')).toBe('/a/link/../f');
+    expect(walkPath('/../../a/b')).toBe('/a/b');
+    expect(walkPath('/a/b/./c/')).toBe('/a/b/c');
+    expect(walkPath('/')).toBe('/');
   });
 });

@@ -1,4 +1,5 @@
 import { MemoryVfs } from '@riftydev/vfs';
+import { createMemoryFs } from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
 import { type ResolvedPackage, link, linkInstallTree } from './linker.ts';
 
@@ -155,6 +156,27 @@ describe('linker — dir dedup + parallel writes (#7, perf-audit 2026-06-05)', (
 });
 
 describe('linker — node_modules/.bin launcher shims', () => {
+  it('leaves modes as npm does: package file modes carried, each linked bin and its shim 0o755', async () => {
+    const { vfs, fsSync } = createMemoryFs();
+    await vfs.mkdir('/proj', { recursive: true });
+    const cli = pkg(
+      'cli',
+      { 'package.json': '{}', 'bin/cli.js': '#!/usr/bin/env node\n', 'run.sh': '', 'lib.js': '' },
+      'node_modules/cli',
+      { cli: 'bin/cli.js' },
+    );
+    await link(vfs, '/proj', [{ ...cli, modes: { 'run.sh': 0o744 } }]);
+
+    const mode = (path: string) =>
+      (fsSync.statSync(`/proj/node_modules/${path}`).mode ?? 0) & 0o777;
+    // npm 11 / Node 24.16.0: bin-links chmods the target 0o755; untouched files stay 0o644.
+    expect(mode('cli/bin/cli.js')).toBe(0o755);
+    expect(mode('.bin/cli')).toBe(0o755);
+    expect(mode('cli/run.sh')).toBe(0o744);
+    expect(mode('cli/lib.js')).toBe(0o644);
+    expect(mode('cli/package.json')).toBe(0o644);
+  });
+
   it('writes launcher shims (not byte copies) so the real bin keeps relative resolution', async () => {
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj', { recursive: true });
