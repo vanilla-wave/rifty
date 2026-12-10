@@ -6,6 +6,7 @@ import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { InstallStampAuthorityError } from '../glue/install-stamp-authority.ts';
 import { createInstallStamp } from '../glue/install-stamp.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
+import { collectSnapshot } from '../glue/vfs-snapshot-port.ts';
 import type { ProjectDocumentInvalidation } from '../workbench/errors.ts';
 import { createPlaygroundScmAdapter } from '../workbench/internal/playground-scm.ts';
 import { createPlaygroundScmArchiveTools } from '../workbench/internal/playground-session-tool-coordinator.ts';
@@ -1201,4 +1202,138 @@ describe('Playground archive owner/session integration', () => {
     },
     DURABILITY_SWEEP_TIMEOUT_MS,
   );
+});
+
+// ADR-0599: the owner holds revisions the page was never sent a frame for. Every page
+// holder of an owner revision (commit ACK → reflection, durability receipt, read reply,
+// Documents' proven revision, archive/SCM tool revisions) must neither wait for a frame
+// that never comes nor misreport. Real owner + real page transport, no frame filtering.
+describe('Playground page operations behind unpublished owner revisions', () => {
+  const BURST = 100;
+  const TMP = '/tmp/guest-burst';
+  const IGNORED = `${PROJECT_ROOT}/node_modules/burst`;
+
+  /** 100 guest writes into `/tmp` and 100 into the gitignored `node_modules`: no frame. */
+  async function unpublishedBurst(h: ArchiveHarness, tag: string): Promise<void> {
+    for (const dir of [TMP, IGNORED]) {
+      await h.projectVfs.mutationGuard([{ kind: 'write', path: dir }], () => {
+        h.owner.authority.mkdirSync(dir, { recursive: true });
+      });
+      for (let index = 0; index < BURST; index += 1) {
+        const path = `${dir}/${tag}-${String(index)}.js`;
+        await h.projectVfs.mutationGuard([{ kind: 'write', path }], () => {
+          h.owner.authority.writeFileSync(path, encoder.encode(tag));
+        });
+      }
+    }
+  }
+
+  /** The page mirror is the owner's project tree, entry by entry (kind, size, version). */
+  function expectMirrorIsOwnerTruth(h: ArchiveHarness): void {
+    const truth = collectSnapshot(h.owner.authority, PROJECT_ROOT).entries.map((entry) => [
+      entry.path.slice(PROJECT_ROOT.length),
+      entry.kind,
+      entry.size,
+    ]);
+    const mirror = h.content.files
+      .snapshot()
+      .entries.map((entry) => [entry.path, entry.kind, entry.size]);
+    const byPath = (left: readonly unknown[], right: readonly unknown[]): number =>
+      String(left[0]).localeCompare(String(right[0]));
+    expect([...mirror].sort(byPath)).toEqual([...truth].sort(byPath));
+  }
+
+  async function versionOf(h: ArchiveHarness, path: string): Promise<string> {
+    return (await h.content.files.readFile(path)).version;
+  }
+
+  it('editor save, create, rename, delete and a barrier settle after a burst the page never saw', async () => {
+    const h = await harness();
+    const document = await h.content.documents.open('/src/main.ts');
+    const filesBefore = h.timeline.filter((event) => event === 'files:publish').length;
+
+    await unpublishedBurst(h, 'a');
+    await h.projectVfs.publicationBarrier();
+    expect(h.timeline.filter((event) => event === 'files:publish').length).toBe(filesBefore);
+    expect(h.owner.authority.treeRevision).toBeGreaterThan(2 * BURST);
+
+    document.replace('export const value = "saved";\n');
+    await document.save();
+    expect(document.snapshot()).toMatchObject({ dirty: false, staleReason: null, conflict: null });
+    await h.content.files.writeFile('/src/created.ts', encoder.encode('created'), {
+      expectedVersion: null,
+    });
+    await unpublishedBurst(h, 'b');
+    await h.content.files.rename('/src/created.ts', '/src/renamed.ts', {
+      expectedSourceVersion: await versionOf(h, '/src/created.ts'),
+      expectedTargetVersion: null,
+    });
+    await unpublishedBurst(h, 'c');
+    await h.content.files.remove('/src/renamed.ts', {
+      expectedVersion: await versionOf(h, '/src/renamed.ts'),
+    });
+    await unpublishedBurst(h, 'd');
+    await h.projectVfs.publicationBarrier();
+
+    expect(decoder.decode(h.owner.authority.readFileBytesSync(`${PROJECT_ROOT}/src/main.ts`))).toBe(
+      'export const value = "saved";\n',
+    );
+    expectMirrorIsOwnerTruth(h);
+    await document.close();
+    await h.close();
+  });
+
+  it('a document opened behind a burst (read ahead of the mirror) still learns a later delete', async () => {
+    const h = await harness();
+    await unpublishedBurst(h, 'a');
+    const document = await h.content.documents.open('/src/old.ts');
+    await unpublishedBurst(h, 'b');
+
+    await h.projectVfs.mutationGuard([{ kind: 'remove', path: `${PROJECT_ROOT}/src/old.ts` }], () =>
+      h.owner.authority.rmSync(`${PROJECT_ROOT}/src/old.ts`, {}),
+    );
+    await h.projectVfs.publicationBarrier();
+
+    expect(document.snapshot()).toMatchObject({ staleReason: 'delete' });
+    expectMirrorIsOwnerTruth(h);
+    await document.close();
+    await h.close();
+  });
+
+  it('a burst, then an import that fails before arming, then a page save: no hang, mirror whole', async () => {
+    const h = await harness();
+    const document = await h.content.documents.open('/src/main.ts');
+    await unpublishedBurst(h, 'a');
+    vi.mocked(h.owner.authority.flush).mockImplementationOnce(async () => {
+      await h.fs.flush();
+      return { failures: [], total: 1 };
+    });
+
+    await expect(h.archive.import(IMPORT_ARCHIVE)).rejects.toThrow(/archive persistence failed/i);
+    await unpublishedBurst(h, 'b');
+    document.replace('export const value = "after failed import";\n');
+    await document.save();
+    await h.content.files.writeFile('/src/after.ts', encoder.encode('after'), {
+      expectedVersion: null,
+    });
+
+    expect(document.snapshot()).toMatchObject({ dirty: false, staleReason: null, conflict: null });
+    expectMirrorIsOwnerTruth(h);
+    await document.close();
+    await h.close();
+  });
+
+  it('an import that commits after a burst resets documents at its revision and mirrors the import', async () => {
+    const h = await harness();
+    const document = await h.content.documents.open('/src/main.ts');
+    await unpublishedBurst(h, 'a');
+
+    await h.archive.import(IMPORT_ARCHIVE);
+
+    expect(document.snapshot()).toMatchObject({ staleReason: 'reset' });
+    expectMirrorIsOwnerTruth(h);
+    expect(publicPaths(h.content)).toEqual(IMPORTED_PUBLIC_PATHS);
+    await document.close();
+    await h.close();
+  });
 });

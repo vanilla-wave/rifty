@@ -1,7 +1,7 @@
 import { type GitIdentity, makeGit, vfsToGitFs } from '@riftydev/git';
 import { RegistryClient } from '@riftydev/npm-client';
 import { syncMirror } from '@riftydev/vfs';
-import { MemoryFsSync, setSyncMirror } from '@riftydev/vfs/internal';
+import { LinkResolvingFsSync, MemoryFsSync, setSyncMirror } from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import type {
@@ -27,16 +27,20 @@ const IDENTITY: GitIdentity = Object.freeze({
 const encoder = new TextEncoder();
 const BURST = 100;
 
+type Session = Awaited<ReturnType<typeof session>>;
+
 async function session() {
   const vfs = new SyncMirrorVfs();
   const owner = createOwnerVfsAuthorityComposition(new MemoryFsSync(), {
     ownerEpoch: 'session-tools-reach-owner',
     initialRoots: ['/', '/.rifty'],
   });
-  setSyncMirror(owner.authority, { async: vfs });
+  // As production: the owner's mirror follows links over the authority (ADR-0596).
+  const links = new LinkResolvingFsSync(owner.authority);
+  setSyncMirror(links, { async: vfs });
   const write = (path: string, text: string): void => {
-    owner.authority.mkdirSync(path.slice(0, path.lastIndexOf('/')), { recursive: true });
-    owner.authority.writeFileSync(path, encoder.encode(text));
+    links.mkdirSync(path.slice(0, path.lastIndexOf('/')), { recursive: true });
+    links.writeFileSync(path, encoder.encode(text));
   };
   write(`${ROOT}/package.json`, PACKAGE_JSON);
   write(`${ROOT}/src/main.ts`, 'export const value = 1;\n');
@@ -163,7 +167,45 @@ async function session() {
     await projectVfs.close();
     expect(failures).toEqual([]);
   };
-  return { owner, write, burst, sentinel, refreshes, lastAutomatic, explicitRefresh, close };
+  /** Let every queued automatic refresh run: barriers join publication, then the tail. */
+  /** Tail-serialized ops: the first joins publication (queuing any refresh), the second runs
+   * after that refresh — the browser lane's settle. */
+  const quiesce = async (): Promise<void> => {
+    for (let round = 0; round < 2; round += 1) {
+      const requestId = `reach-${String(++sequence)}`;
+      await service.handle({
+        type: 'workbench:playground-session-tools-request',
+        requestId,
+        operation: { type: 'durability:flush' },
+      });
+    }
+  };
+  /** The automatic path's last answer equals an explicit refresh (the oracle). */
+  const automaticIsTruth = async (): Promise<void> => {
+    await quiesce();
+    if (lastAutomatic() === undefined) await explicitRefresh(); // the page's first answer
+    const automatic = lastAutomatic();
+    const truth = await explicitRefresh();
+    expect(
+      automatic?.type === 'workbench:playground-session-tools-scm-snapshot'
+        ? automatic.snapshot
+        : null,
+    ).toEqual(truth.type === 'scm:snapshot' ? truth.snapshot : truth);
+  };
+  return {
+    owner,
+    links,
+    git,
+    write,
+    burst,
+    sentinel,
+    refreshes,
+    lastAutomatic,
+    explicitRefresh,
+    quiesce,
+    automaticIsTruth,
+    close,
+  };
 }
 
 describe('owner-resident SCM reaction reach', () => {
@@ -223,6 +265,137 @@ describe('owner-resident SCM reaction reach', () => {
       ).toHaveLength(BURST);
     });
     expect(s.refreshes() - before).toBeGreaterThanOrEqual(1);
+    await s.close();
+  });
+});
+
+// SCM truth: after each sequence the automatic answer equals an explicit refresh.
+// (A `.gitignore` that is a link: Git ≥ 2.32 never follows it, isomorphic-git does —
+// backlog git/gitignore-link-followed; no row here.)
+describe('owner-resident SCM reaction reach: sequences across the memo', () => {
+  const NM = `${ROOT}/node_modules/pkg`;
+  it('.git/info/exclude ignores, then stops ignoring', async () => {
+    const s = await session();
+    s.write(`${ROOT}/.gitignore`, 'dist\n');
+    s.write(`${ROOT}/.git/info/exclude`, 'node_modules\n');
+    await s.burst(NM, 'a');
+    await s.automaticIsTruth();
+    s.write(`${ROOT}/.git/info/exclude`, '\n');
+    await s.automaticIsTruth();
+    s.write(`${NM}/after.js`, 'x');
+    await s.automaticIsTruth();
+    await s.close();
+  });
+
+  it('ignored burst, git add -f one file, then write to it; git rm --cached; commit', async () => {
+    const s = await session();
+    await s.burst(NM, 'a');
+    await s.automaticIsTruth();
+    await s.git.add('node_modules/pkg/a-1.js', { force: true });
+    await s.automaticIsTruth();
+    s.write(`${NM}/a-1.js`, 'changed');
+    await s.automaticIsTruth();
+    s.write(`${NM}/a-2.js`, 'changed');
+    await s.automaticIsTruth();
+    await s.git.commit({ message: 'force', author: IDENTITY, committer: IDENTITY });
+    await s.automaticIsTruth();
+    await s.git.remove('node_modules/pkg/a-1.js');
+    await s.automaticIsTruth();
+    s.write(`${NM}/a-1.js`, 'again');
+    await s.automaticIsTruth();
+    await s.close();
+  });
+
+  it('branch switch to a branch tracking a file in an ignored dir', async () => {
+    const s = await session();
+    await s.git.add('vendor/lib.js', { force: true });
+    s.write(`${ROOT}/node_modules/pkg/kept.js`, 'kept');
+    await s.git.add('node_modules/pkg/kept.js', { force: true });
+    await s.git.commit({ message: 'kept', author: IDENTITY, committer: IDENTITY });
+    await s.git.checkout({ op: 'switch', ref: 'side', create: true });
+    await s.git.remove('node_modules/pkg/kept.js');
+    await s.git.commit({ message: 'drop', author: IDENTITY, committer: IDENTITY });
+    await s.burst(NM, 'b');
+    await s.automaticIsTruth();
+    await s.git.checkout({ op: 'switch', ref: 'main' });
+    await s.automaticIsTruth();
+    s.write(`${NM}/kept.js`, 'edited on main');
+    await s.automaticIsTruth();
+    await s.close();
+  });
+
+  it.each([
+    ['negation', 'node_modules/*\n!node_modules/pkg/\n'],
+    ['directory-only', 'node_modules/\n'],
+    ['nested a/b only', 'a/b\n'],
+    ['a ignored', 'a\n'],
+  ])('%s pattern: bursts and un-ignore', async (_row, rules) => {
+    const s = await session();
+    s.write(`${ROOT}/.gitignore`, rules);
+    await s.burst(NM, 'n');
+    await s.burst(`${ROOT}/a/b`, 'ab');
+    await s.automaticIsTruth();
+    s.write(`${ROOT}/.gitignore`, 'dist\n');
+    await s.automaticIsTruth();
+    s.write(`${ROOT}/a/b/late.js`, 'late');
+    await s.automaticIsTruth();
+    await s.close();
+  });
+
+  it('nested .gitignore: created, edited, removed, renamed away, arriving in a moved dir', async () => {
+    const s = await session();
+    s.write(`${ROOT}/src/.gitignore`, 'gen\n');
+    await s.burst(`${ROOT}/src/gen`, 'g');
+    await s.automaticIsTruth();
+    s.write(`${ROOT}/src/.gitignore`, 'other\n');
+    await s.automaticIsTruth();
+    s.write(`${ROOT}/src/.gitignore`, 'gen\n');
+    await s.burst(`${ROOT}/src/gen`, 'h');
+    s.links.renameSync(`${ROOT}/src/.gitignore`, `${ROOT}/src/gitignore.bak`);
+    await s.automaticIsTruth();
+    s.write(`${PRIVATE}/moved/.gitignore`, '*.log\n');
+    s.write(`${PRIVATE}/moved/x.log`, 'log');
+    s.links.renameSync(`${PRIVATE}/moved`, `${ROOT}/moved`);
+    await s.automaticIsTruth();
+    s.write(`${ROOT}/moved/y.log`, 'log');
+    await s.automaticIsTruth();
+    s.links.rmSync(`${ROOT}/moved/.gitignore`, {});
+    await s.automaticIsTruth();
+    await s.close();
+  });
+
+  // Fault class: lost-update. Git follows a `.git` link or `gitdir:` file (git 2.43 does):
+  // a write to the git dir lands outside the repo yet changes status.
+  it.each([
+    ['a link', (s: Session) => s.links.symlinkSync(`${PRIVATE}/gitdir`, `${ROOT}/.git`)],
+    ['a gitdir: file', (s: Session) => s.write(`${ROOT}/.git`, `gitdir: ${PRIVATE}/gitdir\n`)],
+  ])('.git is %s to a git dir outside the repo', async (_row, point) => {
+    const s = await session();
+    s.links.renameSync(`${ROOT}/.git`, `${PRIVATE}/gitdir`);
+    point(s);
+    s.write(`${ROOT}/scratch.txt`, 'untracked');
+    await s.automaticIsTruth();
+    s.write(`${PRIVATE}/gitdir/info/exclude`, 'scratch.txt\n');
+    await s.automaticIsTruth();
+    await s.close();
+  });
+});
+
+describe('owner-resident SCM reaction reach: a link inside the git dir', () => {
+  // Fault class: lost-update. `.git/info` a link out of the repo: its exclude is read through it.
+  it('.git/info is a link to a directory outside the repo', async () => {
+    const s = await session();
+    s.write(`${PRIVATE}/info/exclude`, '\n');
+    s.links.rmSync(`${ROOT}/.git/info`, { recursive: true, force: true });
+    s.links.symlinkSync(`${PRIVATE}/info`, `${ROOT}/.git/info`);
+    s.write(`${ROOT}/scratch.txt`, 'untracked');
+    await s.automaticIsTruth();
+    s.write(`${PRIVATE}/info/exclude`, 'scratch.txt\n');
+    await s.automaticIsTruth();
+    s.links.rmSync(`${ROOT}/.git/info`, {});
+    s.links.mkdirSync(`${ROOT}/.git/info`, {});
+    await s.burst(PRIVATE, 'after-unlink');
+    await s.automaticIsTruth();
     await s.close();
   });
 });

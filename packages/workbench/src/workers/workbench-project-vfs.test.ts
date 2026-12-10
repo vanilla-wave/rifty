@@ -1752,3 +1752,117 @@ describe('Workbench project VFS reaction reach', () => {
     expect(h.emitted).toHaveLength(1);
   });
 });
+
+// Oracle for "the frame would be byte-identical": every op × location the
+// owner consumes without a frame leaves a forced frame unchanged (revision aside).
+describe('Workbench project VFS reaction reach: byte-identity oracle', () => {
+  const HOME = '/home/guest';
+  const LOCATIONS: readonly (readonly [string, string])[] = [
+    ['/tmp', '/tmp/rows'],
+    ['$HOME', `${HOME}/.npm/rows`],
+    ['node_modules', `${ROOT}/node_modules/rows`],
+    ['dist', `${ROOT}/dist/rows`],
+    ['.git', `${ROOT}/.git/rows`],
+    ['.vite', `${ROOT}/.vite/rows`],
+    ['src/node_modules', `${ROOT}/src/node_modules/rows`],
+  ];
+  type Fs = LinkResolvingFsSync;
+  const OPS: readonly (readonly [string, (fs: Fs, dir: string) => void])[] = [
+    ['write', (fs, dir) => fs.writeFileSync(`${dir}/new.js`, encoder.encode('n'))],
+    ['overwrite', (fs, dir) => fs.writeFileSync(`${dir}/base.js`, encoder.encode('over'))],
+    ['mkdir', (fs, dir) => fs.mkdirSync(`${dir}/sub/deeper`, { recursive: true })],
+    ['chmod', (fs, dir) => fs.chmodSync(`${dir}/base.js`, 0o755)],
+    ['utimes', (fs, dir) => fs.utimes(`${dir}/base.js`, 1_000, 2_000)],
+    ['symlink', (fs, dir) => fs.symlinkSync('base.js', `${dir}/link.js`)],
+    ['remove', (fs, dir) => fs.rmSync(`${dir}/base.js`, {})],
+    ['remove -r', (fs, dir) => fs.rmSync(`${dir}/tree`, { recursive: true })],
+    ['rename', (fs, dir) => fs.renameSync(`${dir}/base.js`, `${dir}/moved.js`)],
+    ['cp -r', (fs, dir) => fs.cpSync(`${dir}/tree`, `${dir}/copy`, { recursive: true })],
+  ];
+  const digest = (h: ReturnType<typeof harness>): string =>
+    JSON.stringify({ ...collectSnapshot(h.authority, ROOT), treeRevision: 0 }, (_key, value) =>
+      value instanceof Uint8Array ? Array.from(value) : value,
+    );
+  const states = (h: ReturnType<typeof harness>) =>
+    h.emitted.filter((frame) => frame.type === 'workbench:project-vfs-state');
+
+  const rows = LOCATIONS.flatMap(([where, dir]) => OPS.map(([op, run]) => [where, op, dir, run]));
+  it.each(rows as [string, string, string, (fs: Fs, dir: string) => void][])(
+    '%s %s: no frame only when a forced frame is byte-identical',
+    async (_where, _op, dir, run) => {
+      const h = harness();
+      const fs = new LinkResolvingFsSync(h.authority);
+      fs.mkdirSync(`${dir}/tree/inner`, { recursive: true });
+      fs.writeFileSync(`${dir}/base.js`, encoder.encode('base'));
+      fs.writeFileSync(`${dir}/tree/inner/leaf.js`, encoder.encode('leaf'));
+      h.vfs.publishSnapshot();
+      await h.vfs.publicationBarrier();
+      const framesBefore = states(h).length;
+      const before = digest(h);
+
+      run(fs, dir);
+      await h.vfs.publicationBarrier();
+
+      const published = states(h).length > framesBefore;
+      if (!published) expect(digest(h)).toBe(before);
+      else expect(states(h).at(-1)?.frame).toEqual(collectSnapshot(h.authority, ROOT));
+    },
+  );
+
+  // The excluded directory itself: its appearance, removal and renames.
+  const NM = `${ROOT}/node_modules`;
+  const SPECIAL: readonly (readonly [string, (fs: Fs) => void, ((fs: Fs) => void)?])[] = [
+    ['first mkdir node_modules', (fs) => fs.mkdirSync(NM, {})],
+    [
+      'rm -r node_modules',
+      (fs) => fs.rmSync(NM, { recursive: true }),
+      (fs) => fs.mkdirSync(NM, {}),
+    ],
+    [
+      'rename node_modules away',
+      (fs) => fs.renameSync(NM, `${ROOT}/nm-away`),
+      (fs) => fs.mkdirSync(`${NM}/pkg`, { recursive: true }),
+    ],
+    [
+      'rename node_modules back',
+      (fs) => fs.renameSync(`${ROOT}/nm-away`, NM),
+      (fs) => fs.mkdirSync(`${ROOT}/nm-away/pkg`, { recursive: true }),
+    ],
+    [
+      'rename into node_modules from /tmp',
+      (fs) => fs.renameSync('/tmp/pkg', `${NM}/pkg`),
+      (fs) => {
+        fs.mkdirSync(NM, {});
+        fs.mkdirSync('/tmp/pkg', { recursive: true });
+      },
+    ],
+    [
+      'rename out of node_modules to /tmp',
+      (fs) => fs.renameSync(`${NM}/pkg`, '/tmp/pkg'),
+      (fs) => fs.mkdirSync(`${NM}/pkg`, { recursive: true }),
+    ],
+    ['node_modules link created', (fs) => fs.symlinkSync('/tmp', NM)],
+    ['nested src/node_modules first mkdir', (fs) => fs.mkdirSync(`${ROOT}/src/node_modules`, {})],
+    ['dist as a file', (fs) => fs.writeFileSync(`${ROOT}/dist`, encoder.encode('file'))],
+  ];
+  it.each(SPECIAL as [string, (fs: Fs) => void, ((fs: Fs) => void)?][])(
+    '%s: no frame only when a forced frame is byte-identical',
+    async (_row, run, setup) => {
+      const h = harness();
+      const fs = new LinkResolvingFsSync(h.authority);
+      fs.mkdirSync('/tmp', { recursive: true });
+      setup?.(fs);
+      h.vfs.publishSnapshot();
+      await h.vfs.publicationBarrier();
+      const framesBefore = states(h).length;
+      const before = digest(h);
+
+      run(fs);
+      await h.vfs.publicationBarrier();
+
+      const published = states(h).length > framesBefore;
+      if (!published) expect(digest(h)).toBe(before);
+      else expect(states(h).at(-1)?.frame).toEqual(collectSnapshot(h.authority, ROOT));
+    },
+  );
+});
