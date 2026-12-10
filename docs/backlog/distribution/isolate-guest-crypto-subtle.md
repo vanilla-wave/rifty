@@ -38,3 +38,9 @@ puts it out of scope (`map.md` §Out of scope) with no owner;
 reading `undefined` (the export, not the API); `runtime-js/crypto-sync-subset-expansion` is the
 sync `crypto` subset. Dedup 2026-12-09: backlog titles/`code:`, goal maps, traps, ADR §Declined
 concepts — no match for WebCrypto in the isolate.
+
+## Decisions
+
+- 2026-12-10 — the user, in the manager thread 846de647 (recorded by the manager): «ок» to the
+  manager's recommendation «…Рекомендую делать [`structuredClone`], а `crypto.subtle` следом
+  отдельно.» — this item is the unit after `distribution/isolate-guest-structured-clone`.
