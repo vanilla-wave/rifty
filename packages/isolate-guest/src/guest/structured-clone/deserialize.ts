@@ -15,6 +15,8 @@ const SetCtor = Set;
 const DateCtor = Date;
 const RegExpCtor = RegExp;
 const DataViewCtor = DataView;
+// ES2025, not in this lib: Node 24's V8 has it (the floor check's guarded form).
+declare const Float16Array: unknown;
 const mapGet = Map.prototype.get as Fn;
 const mapSet = Map.prototype.set as Fn;
 const setAdd = Set.prototype.add as Fn;
@@ -38,7 +40,7 @@ const VIEWS: Readonly<Record<string, ViewCtor & { BYTES_PER_ELEMENT?: number }>>
   Uint16Array,
   Int32Array,
   Uint32Array,
-  Float16Array: (globalThis as unknown as { Float16Array: unknown }).Float16Array,
+  Float16Array: typeof Float16Array === 'function' ? Float16Array : undefined,
   Float32Array,
   Float64Array,
   BigInt64Array,

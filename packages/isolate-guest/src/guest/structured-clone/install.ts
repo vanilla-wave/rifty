@@ -34,7 +34,7 @@ const mapSet = Map.prototype.set as Fn;
 const push = Array.prototype.push as Fn;
 const ArrayBufferCtor = ArrayBuffer;
 // Native, captured before `installTransferGuard` wraps it (marked buffers are refused before here).
-const abTransfer = (ArrayBuffer.prototype as unknown as { transfer: Fn }).transfer;
+const abTransfer = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'transfer')?.value as Fn;
 const StringSplit = String.prototype.split as Fn;
 const isObjectLike = (v: unknown): v is object =>
   (typeof v === 'object' && v !== null) || typeof v === 'function';

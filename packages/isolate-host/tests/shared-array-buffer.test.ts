@@ -111,3 +111,14 @@ it('rejects invalid policy values before starting guest code', async () => {
     ).rejects.toMatchObject({ code: 'ERR_INVALID_ARG_TYPE' });
   }
 });
+
+// ADR-0598: the guest's structuredClone loads and clones with the constructor removed.
+it('structuredClone with SharedArrayBuffer disabled: as V8 without it', async () => {
+  const code = `const ab = new ArrayBuffer(4);
+    const c = structuredClone({ a: [1, new Map([[1, new Date(0)]])], ab }, { transfer: [ab] });
+    console.log(JSON.stringify(c.a[0]), c.a[1].get(1).getTime(), c.ab.byteLength, ab.byteLength);
+    try { structuredClone(new WebAssembly.Memory({ initial: 1 })) } catch (e) { console.log(e.name, e.message) }`;
+  const oracle = await nodeEval(code, ['--enable-sharedarraybuffer-per-context']);
+  expect(oracle.code).toBe(0);
+  expect(await runCode(code, off)).toEqual(ok(oracle.stdout));
+});

@@ -20,10 +20,20 @@ const isError = (Error as unknown as { isError: (v: unknown) => boolean }).isErr
 const getter = (o: object, k: PropertyKey): Fn => gopd(o, k)?.get as Fn;
 
 export const abByteLength = getter(ArrayBuffer.prototype, 'byteLength');
-export const abMaxByteLength = getter(ArrayBuffer.prototype, 'maxByteLength');
-export const abResizable = getter(ArrayBuffer.prototype, 'resizable');
-export const abDetached = getter(ArrayBuffer.prototype, 'detached');
-export const sabByteLength = getter(SharedArrayBuffer.prototype, 'byteLength');
+// ES2024: the isolate's V8 (Node 24's) has them; read as the floor check's guarded form.
+export const abMaxByteLength = gopd(ArrayBuffer.prototype, 'maxByteLength')?.get as Fn;
+export const abResizable = gopd(ArrayBuffer.prototype, 'resizable')?.get as Fn;
+export const abDetached = gopd(ArrayBuffer.prototype, 'detached')?.get as Fn;
+// Absent with `allowSharedArrayBuffer: false` (web-shim deletes it first): no value is one then.
+const SharedArrayBufferCtor = globalThis.SharedArrayBuffer as
+  | SharedArrayBufferConstructor
+  | undefined;
+const sabGetter = SharedArrayBufferCtor && getter(SharedArrayBufferCtor.prototype, 'byteLength');
+export const sabByteLength: Fn =
+  sabGetter ??
+  (() => {
+    throw new TypeError('not a SharedArrayBuffer');
+  });
 const TA = getProto(Uint8Array.prototype) as object;
 export const taTag = getter(TA, Symbol.toStringTag);
 export const taBuffer = getter(TA, 'buffer');
