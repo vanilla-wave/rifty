@@ -104,7 +104,7 @@ transfer-list checks, what a clone's prototype and descriptors are.
 | smallest `memoryLimitMb` cloning the 16 MiB graph (building it alone: 56) | | 320 | heap 110 MB |
 | the same, 16 MiB bytes (alone: 32) | | 48 | |
 
-A graph is ~250× Node: every non-array object meets ~16 brand checks (`Map`, `Set`, `WeakMap`,
-`ArrayBuffer`, wasm, …) and JS has only throwing ones (4–10 µs a throw; 60 % of a Node CPU profile
+A graph is ~250× Node: every non-array object meets 21 brand checks (`Map`, `Set`, `WeakMap`,
+`ArrayBuffer`, wasm, …) and JS has only throwing ones (8–11 µs a throw, 4–6.5 with `Error.stackTraceLimit` 0; 60 % of a Node CPU profile
 of the probe's candidate A). The
 record tree holds the whole value before the copy is built: hence the memory.

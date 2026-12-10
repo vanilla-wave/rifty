@@ -775,7 +775,7 @@ alternating, four runs: 15.0–17.3 → 15.3–17.6 ms (+0.27 to +0.72 ms). 200 
 `structuredClone` (ADR-0598 §Cost, 2026-12-10, under the lock, base `b62f9555e`): `guest.js` 8 333 477 → 8 368 934 B
 (gzip -9 +8 494); warm `runCode('1')` p50 40.4–40.8 → 41.2 ms (2 × 200 alternating). Bytes (`ArrayBuffer`, typed arrays) clone
 at Node's speed (16 MiB: 7.1 ms, Node 7.8). An object graph costs about 3.6 s per MiB of graph (Node ≈ 14 ms); 16 MiB ≈ 54 s
-and needs `memoryLimitMb` ≈ 320 (Node's heap 110 MB): every object passes ~16 brand checks JS can make only by a throwing call.
+and needs `memoryLimitMb` ≈ 320 (Node's heap 110 MB): every object passes ~21 brand checks JS can make only by a throwing call.
 With the defaults (`timeoutMs` 30 000, `memoryLimitMb` 256) a clone of about 8 MiB of graph ends as `termination: 'timeout'`,
 and of about 12 MiB as `'memory'` (both estimated linearly from 1 and 16 MiB), where Node finishes; raise both for such data.
 Approximate, dated; not pinned by a test (backlog `distribution/isolate-guest-structured-clone-speed`).
