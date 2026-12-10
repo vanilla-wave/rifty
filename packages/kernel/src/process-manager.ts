@@ -170,6 +170,8 @@ interface ProcessRecord {
   readonly abortController: AbortController;
   terminationRequested: boolean;
   terminate(signal: string, afterDescendants?: Promise<void>): boolean;
+  /** A Worker's: a SIGKILL after its accepted end ends a cut still waiting on a dead writer. */
+  killPendingCut?(): boolean;
   fail(code: number): boolean;
   peerFail(error: Error): boolean;
 }
@@ -1005,11 +1007,18 @@ export class ProcessManager {
           cause: 'failure',
           error: new Error(message.trimEnd() || 'Worker terminated by an uncaught error'),
         };
-        if (outputSealedByChild) {
-          this._startOutputCut();
-        } else {
-          this._abandonTerminal();
-        }
+        // The parent sees the error only when no guest canceled it, so the process ends here (Node
+        // runs nothing after its report). The child seals in a microtask after the event, which this
+        // thread may read before: cut either way, so output committed before the error arrives.
+        this._startOutputCut();
+      }
+      /** A SIGKILL after an accepted end: a cut a dead writer strands ends; delivered output stays. */
+      _killPendingCut(): boolean {
+        if (!this.#cutStarted || this.#outputDrained || this.#terminalAbandoned) return false;
+        if (!manager.isLive(record) || this.#terminalFinishing) return false;
+        endWorker();
+        this._abandonTerminal();
+        return true;
       }
       _startOutputCut(): void {
         if (this.#cutStarted || this.#terminalAbandoned) return;
@@ -1219,6 +1228,7 @@ export class ProcessManager {
     const handle = new WorkerHandle();
     record.handle = handle;
     record.terminate = (signal, afterDescendants) => handle._terminate(signal, afterDescendants);
+    record.killPendingCut = () => handle._killPendingCut();
     record.fail = (code) => handle._fail(code);
     record.peerFail = (error) => handle._peerFail(error);
     if (published) this.table.set(pid, record);
@@ -1612,7 +1622,10 @@ export class ProcessManager {
   }
 
   private killRecordTree(record: ProcessRecord, signal: string): boolean {
-    if (!this.isLive(record) || record.terminationRequested) return false;
+    if (!this.isLive(record)) return false;
+    if (record.terminationRequested) {
+      return signal === 'SIGKILL' && (record.killPendingCut?.() ?? false);
+    }
     record.terminationRequested = true;
     const errors: unknown[] = [];
     try {

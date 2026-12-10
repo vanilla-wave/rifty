@@ -586,6 +586,103 @@ describe('Worker terminal drain fault matrix', () => {
     expect(observed.events).toEqual(['stdout:out-after', 'exit:0/null', 'close:0/null']);
   });
 
+  // A global error reaches the parent before the child's seal (its microtask after the error
+  // event): output it committed before the error is still delivered, then the diagnostic.
+  function outputEvents(subject: Subject): { readonly events: string[]; readonly closed: Promise<void> } {
+    const observed = observeTerminal(subject.handle);
+    subject.handle.stdout().on('data', (chunk: unknown) => {
+      observed.events.push(`stdout:${decodeOutputChunk(chunk)}`);
+    });
+    subject.handle.stderr().on('data', (chunk: unknown) => {
+      observed.events.push(`stderr:${decodeOutputChunk(chunk)}`);
+    });
+    return observed;
+  }
+
+  function writeChild(subject: Subject, stream: WorkerOutputName, text: string): void {
+    bindDesiredWorkerStdioOutput(
+      subject.init.spec.stdio[stream],
+      subject.init.spec.outputState,
+      stream,
+      subject.init.spec.stdio.ipc,
+    ).write(new TextEncoder().encode(text));
+  }
+
+  it('delivers output committed before an unsealed global error, then its diagnostic', async () => {
+    const subject = spawnSubject(new BoundaryWorker());
+    const observed = outputEvents(subject);
+    writeChild(subject, 'stdout', 'exit listener 1\n');
+    writeChild(subject, 'stderr', 'exit listener err 1\n');
+    subject.worker.fireError('Uncaught Error: timer');
+
+    expect(await closesWithin(observed.closed)).toBe('closed');
+    expect(observed.events).toEqual([
+      'stdout:exit listener 1\n',
+      'stderr:exit listener err 1\n',
+      'stderr:Uncaught Error: timer\n',
+      'exit:1/null',
+      'close:1/null',
+    ]);
+    expect(subject.manager.get(subject.handle.pid)).toBeNull();
+  });
+
+  // The realm died mid-write after its error: the stranded write never clears. Events end the wait,
+  // never a timer: a SIGKILL, the realm's close attestation, the owner's teardown (peer death).
+  it('ends the cut of an unsealed global error stranded by a dead writer on SIGKILL, committed output delivered', async () => {
+    const subject = spawnSubject(new BoundaryWorker());
+    const observed = outputEvents(subject);
+    writeChild(subject, 'stdout', 'committed\n');
+    Atomics.store(new Int32Array(subject.init.spec.outputState), 1, 1);
+    subject.worker.fireError('Uncaught Error: died mid-write');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(await closesWithin(observed.closed, 10)).toBe('timeout');
+
+    expect(subject.handle.kill('SIGKILL')).toBe(true);
+    expect(await closesWithin(observed.closed)).toBe('closed');
+    expect(observed.events).toEqual([
+      'stdout:committed\n',
+      'stderr:Uncaught Error: died mid-write\n',
+      'exit:1/null',
+      'close:1/null',
+    ]);
+    expect(subject.worker.terminate).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends the cut of an unsealed global error stranded by a dead writer on its realm close', async () => {
+    const subject = spawnSubject(new BoundaryWorker());
+    const observed = outputEvents(subject);
+    writeChild(subject, 'stdout', 'committed\n');
+    Atomics.store(new Int32Array(subject.init.spec.outputState), 1, 1);
+    subject.worker.fireError('Uncaught Error: died mid-write');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    subject.init.spec.stdio.ipc.postMessage({ kind: 'control:peer-closing' });
+
+    expect(await closesWithin(observed.closed)).toBe('closed');
+    expect(observed.events).toEqual([
+      'stdout:committed\n',
+      'stderr:Uncaught Error: died mid-write\n',
+      'exit:1/null',
+      'close:1/null',
+    ]);
+  });
+
+  // Finding (#750 review): the self-exit cut had the same wait, and a SIGKILL after its accepted exit
+  // was refused, so a dead writer kept the process until the owner's teardown.
+  it('ends a self-exit cut stranded by a dead writer on SIGKILL, committed output delivered', async () => {
+    const subject = spawnSubject(new BoundaryWorker());
+    const observed = outputEvents(subject);
+    writeChild(subject, 'stdout', 'committed\n');
+    Atomics.store(new Int32Array(subject.init.spec.outputState), 1, 1);
+    subject.init.spec.stdio.ipc.postMessage({ kind: 'control:self-exit', code: 3 });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(await closesWithin(observed.closed, 10)).toBe('timeout');
+
+    expect(subject.handle.kill('SIGKILL')).toBe(true);
+    expect(await closesWithin(observed.closed)).toBe('closed');
+    expect(observed.events).toEqual(['stdout:committed\n', 'exit:3/null', 'close:3/null']);
+    expect(subject.worker.terminate).toHaveBeenCalledTimes(1);
+  });
+
   // #649 seal: the wait ends once the child recorded it — the seal is already queued then.
   it('drains to the seal when SIGTERM lands after the child recorded it', async () => {
     const subject = spawnSubject(new BoundaryWorker(), false);

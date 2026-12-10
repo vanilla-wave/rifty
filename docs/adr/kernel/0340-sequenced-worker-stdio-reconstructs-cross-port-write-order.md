@@ -165,3 +165,9 @@ fallback, diagnostic/EOF/exit/close ordering, and the semantic-writer
 corrections to ADR-0011, ADR-0038, ADR-0039, ADR-0122, ADR-0157, and ADR-0326.
 Where active ADRs cite ADR-0332 as the output authority, ADR-0340 now supplies
 that authority.
+
+## Correction 2026-12-10 (exit-output-seal PR)
+
+- **Global error without a child seal: cut, not abandon.** The parent sees a Worker global error only when no guest canceled it, so the process ends there (Node runs nothing after its report). The child seals in a microtask after the event, and the parent's thread can read the phase first. Abandoning then dropped committed, undelivered output: on `main`, 1 of 80 timer-throw runs and 11 of 80 runs of node-file row `…-terminate-in-exit-listener-uncaught`; 0 of 480 since. A live cut (`OPEN → PARENT_CUT`, one admitted writer, exact targets) delivers that output.
+- **A cut stranded by a dead writer** ends on an event, never a timer: the realm's close attestation (peer death), the owner's teardown, or a `SIGKILL`. The `SIGKILL` was refused after an accepted end, for the self-exit cut too. It now abandons the pending cut: output already delivered stays, and the accepted status stands. Fault rows `ends … stranded by a dead writer …` in `worker-terminal-drain.fault.test.ts`.
+- **An explicit `exit()` seals the child's own output** at its request, after the `'exit'` listeners (`KernelProcessSpec.sealOutput`). A realm that unwinds (one that created a Worker, ADR-0548) prints nothing of the work it still runs, as in Node.
