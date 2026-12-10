@@ -51,13 +51,14 @@ Each says in its head what it runs; here, what it found.
 | `e1`, `e2`, `e3` | the fatal report's form; `e3` the warning's hint |
 | `p3-function-names` | equal but 2: rifty's inspect prints no own properties of a function |
 | `p4-binding-paths`, `f1-file-url` | equal but the warning's hint; `f1`'s error text |
-| `p5-process-members` (8, a process each) | equal but an empty `Uint8Array` path |
+| `p5-process-members` (8, a process each) | equal |
 | `s2-module-retry`: a module whose evaluation throws is evaluated again | equal |
 | `m1-hooks-matrix`, `m5b-write-16mib` | equal (a race in the first) |
 
 ## Pins by owner
 
-46 rows and one race outcome, 2026-12-01; 44 since `fs.writev`/`fsync` landed (2026-12-09).
+46 rows and one race outcome, 2026-12-01; 44 since `fs.writev`/`fsync` landed (2026-12-09); 43 since
+the empty path is `ENOENT` (vfs `askedPath`, 2026-12-10).
 
 | owner | rows |
 |---|---|
@@ -69,7 +70,6 @@ Each says in its head what it runs; here, what it found.
 | `runtime-js/process-versions-node-honesty` | 2 (`p4`, `e3`) |
 | `runtime-js/inspect-default-format-gaps` | 2 (`p3`) |
 | `runtime-js/file-url-host-error-platform` | 1 (`f1`) |
-| `runtime-js/fs-empty-path-opens-cwd` | 1 (`p5`) |
 | `runtime-js/process-stdio-writable-end-surface` | 1 (`g-process-stderr-pipeline`) |
 | `runtime-js/loop-phase-of-current-turn` | the race outcome (`b1` fs.read vs timer) |
 

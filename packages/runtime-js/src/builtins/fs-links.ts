@@ -10,7 +10,7 @@ import { getOptions, validatedPath } from './fs-arguments.ts';
 import { cbOf, deliver } from './fs-callback.ts';
 import { fsError, withSyscall } from './fs-errors.ts';
 import { ioTurn, rejected } from './fs-io-turn.ts';
-import { type PathLike, resolvePath, slashed, slashedDir } from './fs-path.ts';
+import { type PathLike, asked, resolvePath, slashed, slashedDir } from './fs-path.ts';
 import { type BigIntStats, type StatOptions, Stats, shapeStats } from './fs-stats.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { getProcessCwd } from './process.ts';
@@ -19,7 +19,19 @@ type Encoded = string | Buffer;
 
 /** The result in `options.encoding` (`'buffer'`: a Buffer), as Node encodes `readlink`/`realpath`. */
 export function encodedAs(result: string, options: unknown): Encoded {
-  const encoding = getOptions(options).encoding as string | undefined;
+  return encoded(result, getOptions(options).encoding);
+}
+
+/** Node's `encodeRealpathResult`: `options.encoding` read as often as it reads it. */
+function realpathEncoded(result: string, options: { encoding?: unknown }): Encoded {
+  if (!options.encoding || options.encoding === 'utf8') return result;
+  const bytes = Buffer.from(result);
+  return options.encoding === 'buffer' ? bytes : bytes.toString(options.encoding as 'hex');
+}
+
+/** {@link encodedAs} with `options` checked already: `encoding` read once more, as Node. */
+function encoded(result: string, given: unknown): Encoded {
+  const encoding = given as string | undefined;
   if (!encoding || encoding === 'utf8') return result;
   const bytes = Buffer.from(result);
   return encoding === 'buffer' ? bytes : bytes.toString(encoding as 'hex');
@@ -30,10 +42,9 @@ export function lstatImpl(
   p: string,
   options: (StatOptions & { throwIfNoEntry?: boolean }) | undefined,
 ): Stats | BigIntStats | undefined {
-  const np = resolvePath(p);
   try {
     const vs = withSyscall('lstat', p, () =>
-      slashed(p) ? slashedDir(np) : syncMirror().lstatSync(np),
+      slashed(p) ? slashedDir(resolvePath(p)) : syncMirror().lstatSync(resolvePath(p)),
     );
     return shapeStats(new Stats(vs), options);
   } catch (err) {
@@ -50,9 +61,9 @@ export function lstatSync(p: string, options?: StatOptions & { throwIfNoEntry?: 
 
 export function readlinkSync(p: PathLike, options?: unknown): Encoded {
   const path = validatedPath(p);
-  const np = resolvePath(path);
   return encodedAs(
     withSyscall('readlink', path, () => {
+      const np = resolvePath(path);
       if (!slashed(path)) return syncMirror().readlinkSync(np);
       // Slashed: the final link followed — what it reaches is a directory, no link.
       slashedDir(np);
@@ -150,21 +161,23 @@ export function realpathJs(p: string): string {
 /** `realpath.native` (`realpath(3)`): the physical walk; errors name the path as passed. */
 export function realpathNative(p: string): string {
   return withSyscall('realpath', p, () => {
-    const resolved = syncMirror().realpathSync(resolvePath(p));
-    if (p.endsWith('/') && !syncMirror().statSync(resolved).isDirectory)
-      throw fsError('ENOTDIR', p, 'realpath');
-    return resolved;
+    // A slashed name walks as a directory (the walk's `path`).
+    return syncMirror().realpathSync(asked(p).path);
   });
 }
 
+// Node: the options (`encoding`) checked before the path is walked.
 function realpathSyncJs(p: PathLike, options?: unknown): Encoded {
-  return encodedAs(realpathJs(validatedPath(p)), options);
+  const opts = getOptions(options);
+  return realpathEncoded(realpathJs(validatedPath(p)), opts);
 }
 
 export const realpathSync: typeof realpathSyncJs & { native: typeof realpathSyncJs } =
   Object.assign(realpathSyncJs, {
-    native: (p: PathLike, options?: unknown): Encoded =>
-      encodedAs(realpathNative(validatedPath(p)), options),
+    native: (p: PathLike, options?: unknown): Encoded => {
+      const opts = getOptions(options);
+      return encoded(realpathNative(validatedPath(p)), opts.encoding);
+    },
   });
 
 /** `lutimes`: the link's own times; a non-link's are its own too. */

@@ -240,12 +240,12 @@ export function openPreflight(
   parsed: ParsedOpenFlags,
   mode = masked(0o666),
 ): { existed: boolean } {
-  const np = resolvePath(p);
   const ps = pathToString(p);
   // O_CREAT|O_DIRECTORY is an invalid COMBINATION: EINVAL before any target
   // inspection — existing file, existing dir and missing target all EINVAL
   // (node v24, linux AND darwin; parity: fs/open-flag-target-matrix).
   if (parsed.create && parsed.directory) throw fsError('EINVAL', ps, 'open');
+  const np = withSyscall('open', p, () => resolvePath(p));
   // A name given as a directory (`x/`): a create refuses it; else its final link is followed.
   const dirNamed = slashed(p);
   if (dirNamed && parsed.create) withSyscall('open', p, () => slashedCreate(np));

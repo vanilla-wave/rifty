@@ -8,7 +8,7 @@ import { invalidArgType } from '../internal/node-received.ts';
 import { toNodeFsError, withSyscall } from './fs-errors.ts';
 import { lstatOrNull } from './fs-fd-sync.ts';
 import { lstatImpl } from './fs-links.ts';
-import { followedPath, pathToString, resolvePath, slashed, slashedDir } from './fs-path.ts';
+import { asked, followedPath, pathToString, resolvePath, slashed, slashedDir } from './fs-path.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { masked, parseFileMode } from './process-umask.ts';
@@ -148,7 +148,7 @@ export function rmSync(p: string, opts?: RmOptions): void {
   if (!force || !recursive) {
     if (lstatImpl(p, { throwIfNoEntry: !force })?.isDirectory() && !recursive) throw isDir(ps);
   }
-  const code = removed(resolvePath(p), slashed(p), recursive);
+  const code = removed(p, recursive);
   if (code !== null) throw rmError(code, ps);
 }
 
@@ -242,8 +242,11 @@ const climbs = (np: string): boolean => np.split('/').includes('..');
  * nothing to remove; any other error still goes on to the removal, which meets it), then libstdc++
  * `remove_all` or `remove`; `ENOENT` from them is done too.
  */
-function removed(np: string, dirNamed: boolean, recursive: boolean): Code | null {
+function removed(p: string, recursive: boolean): Code | null {
+  let np = '';
+  let dirNamed = false;
   const status = codeOf(() => {
+    ({ entry: np, slashed: dirNamed } = asked(p));
     if (dirNamed) slashedDir(np);
     else syncMirror().lstatSync(np);
   });
@@ -375,21 +378,23 @@ export function rmdirSync(p: string, opts?: { recursive?: boolean }): void {
   // slash follows) — then a directory goes as `rm -r`, anything else on to `rmdir(2)`.
   if (opts?.recursive) recursiveRmdirWarning();
   if (opts?.recursive && lstatImpl(p, undefined)?.isDirectory()) {
-    const code = removed(resolvePath(p), slashed(p), true);
+    const code = removed(p, true);
     if (code !== null) throw rmError(code, pathToString(p));
     return;
   }
   withSyscall('rmdir', p, () => {
-    const np = resolvePath(p);
+    const { entry: np, name } = asked(p);
+    // `rmdir(2)` of the root: `EBUSY`; of a final `.`: `EINVAL`, of a final `..`: `ENOTEMPTY`, once
+    // its walk holds.
+    if (name === '') throw new VfsError('EBUSY', np);
+    if (name === '.' || name === '..') {
+      syncMirror().statSync(np);
+      throw new VfsError(name === '.' ? 'EINVAL' : 'ENOTEMPTY', np);
+    }
     // Node parity: rmdir on a non-directory is ENOTDIR — the shared rmSync
     // backend happily unlinks files, which would silently DELETE them here.
     const st = lstatOrNull(np);
     if (st && !st.isDirectory) throw new VfsError('ENOTDIR', np);
-    // `rmdir(2)` of a final `.`: `EINVAL` once its walk holds.
-    if (np.endsWith('/.')) {
-      syncMirror().statSync(np);
-      throw new VfsError('EINVAL', np);
-    }
     syncMirror().rmSync(np, {});
   });
 }

@@ -21,8 +21,6 @@ import {
   coded,
   existingChain,
   fsError,
-  landing,
-  landingDir,
   opPath,
   present,
   sandboxPath,
@@ -396,39 +394,33 @@ class LiveSandbox implements Sandbox {
       return this.#refused(error);
     }
     return this.#op(({ fs }) => {
-      const { at: asked, name, tail } = opPath(path, 'open');
+      const { asked, name } = opPath(this.#codec, path, 'open');
       const parent = name.slice(0, name.lastIndexOf('/')) || '/';
       const view = this.#codec.linkView(fs);
-      // A name asking for a directory: Node's `mkdir -p dirname(path)` runs, then its open is
-      // `EISDIR`. Otherwise the path the write lands at: no link on it, so the store takes it as is.
-      const { target, created } = vfs('open', name, () =>
-        tail === ''
-          ? landing(view, asked)
-          : {
-              target: undefined,
-              ...landingDir(view, tail === '/.' ? asked : asked.slice(0, asked.lastIndexOf('/'))),
-            },
-      );
+      // Node's `mkdir -p dirname(path)`, then its open: one walk. A name asking for a directory:
+      // the open is `EISDIR` (`target` null). Otherwise the path the write lands at: no link on it,
+      // so the store takes it as is.
+      const { target, created } = vfs('open', name, () => view.landing(asked));
       // A refused write leaves the state as it was, times included: those of the target and
       // of every existing directory above it or above a created one, taken before anything
       // reads or writes.
-      const landed = target === undefined ? created : [target, ...created];
+      const landed = target === null ? created : [target, ...created];
       const above = landed.map((p) => p.slice(0, p.lastIndexOf('/')) || '/');
       const chain = new Set([...landed, ...above].flatMap((p) => existingChain(fs, p)));
       const kept = [...chain].map((p) => [p, timesOf(fs, p)] as const);
       const previous =
-        target !== undefined && fs.existsSync(target) && fs.statSync(target).isFile
+        target !== null && fs.existsSync(target) && fs.statSync(target).isFile
           ? fs.readFileBytesSync(target)
           : undefined;
       vfs('mkdir', parent, () => {
         for (const dir of created) fs.mkdirSync(dir, {});
       });
-      if (target !== undefined) vfs('open', name, () => fs.writeFileSync(target, bytes));
+      if (target !== null) vfs('open', name, () => fs.writeFileSync(target, bytes));
       try {
         this.#fits(fs);
       } catch (error) {
         // Over the state cap: undo, then refuse.
-        if (target !== undefined) {
+        if (target !== null) {
           if (previous === undefined) fs.rmSync(target, { force: true });
           else fs.writeFileSync(target, previous);
         }
@@ -443,7 +435,7 @@ class LiveSandbox implements Sandbox {
           );
         throw error;
       }
-      if (target === undefined) throw fsError('EISDIR', 'open', name);
+      if (target === null) throw fsError('EISDIR', 'open', name);
     }, signal);
   }
 
@@ -455,9 +447,9 @@ class LiveSandbox implements Sandbox {
       return this.#refused(error);
     }
     return this.#op(({ fs }) => {
-      const { at, name, tail } = opPath(path, 'open');
-      // A trailing `/` or `.` asks for a directory: the view's final `/.`.
-      const target = tail === '' ? at : `${at}/.`;
+      const { asked, name } = opPath(this.#codec, path, 'open');
+      // A trailing `/` or `.` asks for a directory: the walk's `path`.
+      const target = asked.path;
       const view = this.#codec.linkView(fs);
       const stat = vfs('open', name, () => view.statSync(target));
       if (stat.isDirectory) throw fsError('EISDIR', 'read', name);
@@ -474,7 +466,10 @@ class LiveSandbox implements Sandbox {
       return this.#refused(error);
     }
     return this.#op(({ fs }) => {
-      const { at: dir, name: label } = opPath(path, 'scandir');
+      const {
+        asked: { path: dir },
+        name: label,
+      } = opPath(this.#codec, path, 'scandir');
       const view = this.#codec.linkView(fs);
       const entries = vfs('scandir', label, () => view.readdirSync(dir));
       return entries
@@ -505,21 +500,22 @@ class LiveSandbox implements Sandbox {
       return this.#refused(error);
     }
     return this.#op(({ fs }) => {
-      const { at: target, name, tail } = opPath(path, 'rm');
+      const {
+        asked: { entry: target, path: walked, slashed },
+        name,
+      } = opPath(this.#codec, path, 'rm');
       const view = this.#codec.linkView(fs);
-      if (tail !== '') {
+      const dot = target.endsWith('/.');
+      if (slashed || dot) {
         // Node's `fs.rm` is libstdc++ `remove_all`: a name asking for a directory follows its link,
         // the directory's entries go, then its `rmdir` — `ENOTDIR` on a link, `EINVAL` on `x/.`
         // (passed on with no code).
-        const dir = vfs('rm', name, () => {
-          view.statSync(`${target}/.`);
-          return view.canonical(target, true);
-        });
+        const dir = vfs('rm', name, () => view.canonical(walked, true));
         vfs('rm', name, () => {
           for (const { name: entry } of view.readdirSync(dir))
             view.rmSync(dir === '/' ? `/${entry}` : `${dir}/${entry}`, { recursive: true });
         });
-        if (tail === '/.')
+        if (dot)
           throw Object.assign(new Error(`, Unknown error: Invalid argument '${name}'`), {
             code: '',
             errno: -4094,
