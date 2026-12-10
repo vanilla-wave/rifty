@@ -87,7 +87,8 @@ those rules gone.
 | shell commands acting on the name: `>`, `>>`, `touch`, `rm`, `rm -r`, `mv` (from/to), `cp` (from/to), `ls`, `realpath` (`commands/_shared.ts` `readPath` = vfs `walkPath`, which drops a final `.` and a trailing `/`) | 156 / 456 | `packages/shell/tests/links-trailing-slash.test.ts` over GNU bash 5.2.21, coreutils 9.4 (`fixtures/links-trailing-slash/linux.json`; rifty's `rifty-declared.json`) | 48 off before PR #733 too; 108 link cells |
 | sandbox `writeFile` (create): link `fs → file/`, `ds → ghost/`, `root → /`; the root `/`, `/.`, `/..` — Node `EISDIR`; sandbox `ENOTDIR`, `ENOENT`, `EINVAL` ×4 | 6 | `packages/isolate-host/tests/sandbox-create-remove-declared.test.ts` | same |
 | sandbox `remove` of a final `..` (`L/..`, `deep/sub/..`): Node's `remove_all` empties `deep`, which stays; the sandbox removes `deep` | 2 | same file | same |
-| `spawn`/`execFile` lookup: `/bin/sh/`, `<node>/`, `./shlink/` (Node: `ENOTDIR` thrown), `./shlink` → `/bin/sh`, `./nodelink` → node (Node runs them; rifty `ENOENT`), `./prog/`, `./pls` → `prog/`, `./prog/..` (Node `ENOTDIR` thrown; rifty `ENOENT`) | 8 × 2 | `tools/node-parity-runner/cases/child_process/exec-file-machine-program-declared.test.ts` | the first five same; the last three were another wrong answer (a run, `EACCES`) |
+| `spawn`/`execFile` lookup: `/bin/sh/`, `/bin/sh/../sh`, `<node>/`, `./shlink/` (Node: `ENOTDIR` thrown), `./shlink` → `/bin/sh`, `./nodelink` → node (Node runs them; rifty `ENOENT`), `./prog/`, `./pls` → `prog/`, `./prog/..` (Node `ENOTDIR` thrown; rifty `ENOENT`) | 9 × 2 | `tools/node-parity-runner/cases/child_process/exec-file-machine-program-declared.test.ts` | the first six same; the last three were another wrong answer (a run, `EACCES`) |
+| `spawn`/`execFile` of `/usr/lib/../bin/sh`, `/etc/../bin/sh`: Linux has these directories (runs `sh`); rifty's machine has none (`ENOENT`, as `/nonexistent/../bin/sh` on both). Which system directories rifty's machine holds: the machine model's, not the walk's | 2 × 2 | `tools/node-parity-runner/cases/child_process/exec-file-absent-system-dir-declared.test.ts` | main took every `..` by name: ran these, and also `/nonexistent/../bin/sh` and `L/..` lexically (Linux `ENOENT`) |
 | `rename` with the root either side (`/`, `/.`, `/..`, `//`): Node `EBUSY`, rifty's stores `EINVAL` | 8 | `tools/node-parity-runner/cases/fs/rename-root-declared.test.ts` | same |
 | `cpSync(dir, '', {recursive})`: Node's native cp takes the empty dest as libstdc++ (`EINVAL`, `cp`); rifty the walk's `ENOENT` (`copyfile`) — cp's own algebra | 1 | `tools/node-parity-runner/cases/fs/cp-empty-dest-declared.test.ts` (the matrix's skipped `"" cpTo`) | main copied into the cwd |
 
@@ -110,6 +111,15 @@ error text, 3 (`rm -r` of a link to a directory) leave another tree, 2 (`realpat
 ### Rows outside the unit, found on the way (wrong on main too)
 
 - `fs.mkdtempSync('')`: Node `EINVAL` (`mkdtemp`, path `XXXXX`), rifty creates a directory.
+- Argument checks after the path: Node validates every argument before touching the path; rifty
+  reads the path first (`readFileSync('', {flag: 'bad'})`, `writeFileSync('', null)`,
+  `readlinkSync('', {encoding: 'bad'})`, `readdirSync`/`mkdirSync`/`rmdirSync('', <bad option>)`,
+  `openSync('', 'bad')`, `copyFileSync('', '', -1)`: Node `ERR_INVALID_ARG_*`, rifty `ENOENT`/`EINVAL`;
+  main answered neither (`EISDIR`, ok, `EINVAL`). One rule per member: the member's own checks first.
+- `fs.promises.opendir` errors carry no `path` (sync `opendirSync` does); `copyFileSync(src, Buffer)`
+  names the dest as the Buffer object, not its string.
+- `require('')`: Node `ERR_INVALID_ARG_VALUE`, rifty `MODULE_NOT_FOUND` (runtime-js module loader).
+- shell's empty operand names the cwd (`rm -rf ""` removes it): `shell/empty-operand-names-cwd`.
 - The view's walk through a link reads paths with guest-replaceable `String.prototype` methods
   (`lastIndexOf` in `dirnameNormalized`, `startsWith`, `split`, `slice`): a guest that replaces one
   breaks `fs.statSync('d/L/')` (Node never reads them); the reading itself no longer calls

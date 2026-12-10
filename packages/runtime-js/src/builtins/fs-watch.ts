@@ -15,7 +15,7 @@ import { basename, joinPath } from '@riftydev/vfs';
 import { Buffer } from './buffer.ts';
 import { EventEmitter } from './events.ts';
 import { toNodeFsError } from './fs-errors.ts';
-import { resolvePath } from './fs-path.ts';
+import { pathToString, resolvePath } from './fs-path.ts';
 import { type BigIntStats, Stats, shapeStats } from './fs-stats.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { resolve } from './path.ts';
@@ -274,8 +274,12 @@ export function watch(
     const s = syncMirror().statSync(target);
     isDir = s.isDirectory;
   } catch (err) {
-    // Node's `uvException` names a path only when there is one (`''`: none).
-    throw toNodeFsError(err, 'watch', path === '' ? undefined : path);
+    // Node's `uvException`: an empty path is no `path` property (an empty Buffer's message still
+    // quotes it, a string's does not).
+    const empty = pathToString(path) === '';
+    const error = toNodeFsError(err, 'watch', empty && typeof path === 'string' ? undefined : path);
+    if (empty) Reflect.deleteProperty(error as object, 'path');
+    throw error;
   }
 
   // …and only where Node itself would SUCCEED does the rifty gap fire:
@@ -452,7 +456,7 @@ export function watchFile(
   }
   assertWatchFileOptions(opts);
   // Node's `watchFile`: `path.resolve` (lexical; `''` the cwd), each poll a `stat` of that.
-  const target = resolve(path);
+  const target = watchedFile(path);
   const interval = opts.interval ?? 5007;
   const existing = pollers.get(target);
   if (existing) {
@@ -492,8 +496,17 @@ export function watchFile(
   addPollListener(target, entry, cb);
 }
 
+/**
+ * Node's `watchFile` path: `getValidatedPath` (a file URL taken, a NUL refused), then `path.resolve`
+ * — which refuses a Buffer (`paths[0]`), as Node.
+ */
+function watchedFile(path: string): string {
+  const given: unknown = path;
+  return resolve((given instanceof Uint8Array ? given : pathToString(path)) as string);
+}
+
 export function unwatchFile(path: string, listener?: WatchFileListener): void {
-  const target = resolve(path);
+  const target = watchedFile(path);
   const entry = pollers.get(target);
   if (!entry) return;
   if (listener) {

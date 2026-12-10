@@ -154,14 +154,18 @@ export function realpathNative(p: string): string {
   });
 }
 
+// Node: the options (`encoding`) checked before the path is walked.
 function realpathSyncJs(p: PathLike, options?: unknown): Encoded {
-  return encodedAs(realpathJs(validatedPath(p)), options);
+  const opts = getOptions(options);
+  return encodedAs(realpathJs(validatedPath(p)), opts);
 }
 
 export const realpathSync: typeof realpathSyncJs & { native: typeof realpathSyncJs } =
   Object.assign(realpathSyncJs, {
-    native: (p: PathLike, options?: unknown): Encoded =>
-      encodedAs(realpathNative(validatedPath(p)), options),
+    native: (p: PathLike, options?: unknown): Encoded => {
+      const opts = getOptions(options);
+      return encodedAs(realpathNative(validatedPath(p)), opts);
+    },
   });
 
 /** `lutimes`: the link's own times; a non-link's are its own too. */

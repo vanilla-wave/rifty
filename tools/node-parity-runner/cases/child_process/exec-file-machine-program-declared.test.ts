@@ -1,5 +1,5 @@
 // Declared: `spawn`/`execFile` of this machine's own programs (`/bin/sh`, node: no file in rifty)
-// named through a final link or with a trailing `/`, and of a file named as a directory (`prog/`,
+// named through a final link, with a trailing `/` or a `..` after the program, and of a file named as a directory (`prog/`,
 // a link to `prog/`, `prog/..`). Linux's execve follows the final link (`./shlink` → `/bin/sh` runs)
 // and refuses a non-directory asked as one (ENOTDIR, thrown at the call);
 // rifty's child-command lookup (`packages/shell/src/child-commands.ts`) names the program by the
@@ -14,6 +14,7 @@ import type { ParityCase } from '../../src/types.ts';
 
 const CELLS: [string, string[]][] = [
   ['/bin/sh/', ['-c', 'echo ok']],
+  ['/bin/sh/../sh', ['-c', 'echo ok']],
   ['<node>/', ['-e', 'console.log("ok")']],
   ['./shlink', ['-c', 'echo ok']],
   ['./nodelink', ['-e', 'console.log("ok")']],
@@ -42,12 +43,13 @@ const real=(p)=>p.replace('<node>',process.execPath);
 };
 
 describe('declared: execFile/spawn lookup of a final link to a machine program, or of a name asked as a directory', () => {
-  it('/bin/sh/, node/, ./shlink, ./nodelink, ./shlink/, ./prog/, ./pls, ./prog/..', async () => {
+  it('/bin/sh/, /bin/sh/../sh, node/, ./shlink, ./nodelink, ./shlink/, ./prog/, ./pls, ./prog/..', async () => {
     const rows = (answer: Record<string, [string, string]>) =>
       `${CELLS.flatMap(([p]) => [`execFile ${p} ${answer[p]?.[0]}`, `spawn ${p} ${answer[p]?.[1]}`]).join('\n')}\ncontrol 1\n`;
     expect(await runInNode(machinePrograms)).toBe(
       rows({
         '/bin/sh/': ['throws ENOTDIR', 'throws ENOTDIR'],
+        '/bin/sh/../sh': ['throws ENOTDIR', 'throws ENOTDIR'],
         '<node>/': ['throws ENOTDIR', 'throws ENOTDIR'],
         './shlink': ['ok', 'exit 0 ok'],
         './nodelink': ['ok', 'exit 0 ok'],
@@ -60,6 +62,7 @@ describe('declared: execFile/spawn lookup of a final link to a machine program, 
     expect(await runInRifty(machinePrograms)).toBe(
       rows({
         '/bin/sh/': ['ok', 'exit 0 ok'],
+        '/bin/sh/../sh': ['error ENOENT', 'error ENOENT'],
         '<node>/': ['error ENOENT', 'error ENOENT'],
         './shlink': ['error ENOENT', 'error ENOENT'],
         './nodelink': ['error ENOENT', 'error ENOENT'],

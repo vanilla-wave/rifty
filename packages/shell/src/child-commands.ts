@@ -246,26 +246,38 @@ function landedName(fs: FsSync, entry: string): string {
 const MACHINE_DIRS = new Set(['/bin', '/usr', '/usr/bin', '/usr/local', '/usr/local/bin']);
 
 /**
- * `entry` with a `..` after one of {@link MACHINE_DIRS} the store does not hold taken by name: such
- * a directory has no entry to walk (its programs are this machine's own), its parent is its name's.
+ * `entry` with each leading `..` taken: after a directory the store holds (a link: the directory it
+ * lands on) or one of {@link MACHINE_DIRS} it does not (no entry to walk: its programs are this
+ * machine's own, its parent is its name's). From the first other `..` on, `entry` is kept as
+ * written: the walk takes it.
  */
 function machineDotDots(fs: FsSync, entry: string): string {
   if (!entry.includes('/..')) return entry;
-  const kept: string[] = [];
-  for (const part of entry.split('/')) {
-    const dir = `/${kept.join('/')}`;
-    if (part === '..' && MACHINE_DIRS.has(dir) && !held(fs, dir)) kept.pop();
-    else if (part !== '') kept.push(part);
+  let kept: string[] = [];
+  const parts = entry.split('/');
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i] as string;
+    if (part === '' || part === '.') continue;
+    if (part !== '..') {
+      kept.push(part);
+      continue;
+    }
+    if (kept.length === 0) continue;
+    const dir = directoryOf(fs, `/${kept.join('/')}`);
+    if (dir === null) return `/${[...kept, ...parts.slice(i)].join('/')}`;
+    kept = dir.split('/').filter((name) => name !== '');
+    kept.pop();
   }
   return `/${kept.join('/')}`;
 }
 
-function held(fs: FsSync, path: string): boolean {
+/** The directory `path` names (`path` taken physically), or `null`: none the store holds. */
+function directoryOf(fs: FsSync, path: string): string | null {
   try {
-    fs.lstatSync(path);
-    return true;
+    const landed = linkView(fs).canonical(path, true);
+    return fs.statSync(landed).isDirectory ? landed : null;
   } catch {
-    return false;
+    return MACHINE_DIRS.has(path) ? path : null;
   }
 }
 
