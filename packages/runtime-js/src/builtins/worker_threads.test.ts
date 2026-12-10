@@ -1066,6 +1066,20 @@ describe('worker_threads Node parity (threadId / online / terminate)', () => {
     expect(await onceEvent<number>(w, 'exit')).toBe(0);
     expect(await w.terminate()).toBeUndefined();
   });
+
+  it("a subclass's own end() is not the Worker's internal end (Node: natural exit 0)", async () => {
+    // Node 24.16.0, 20 of 20 runs: 'exit' 0, the subclass's `end` never called (PR #759 review).
+    writeFileSync('/w-subclass-end.js', '');
+    const ended: string[] = [];
+    class SubWorker extends Worker {
+      end(): void {
+        ended.push('guest end');
+      }
+    }
+    const w = new SubWorker('/w-subclass-end.js');
+    expect(await onceEvent<number>(w, 'exit')).toBe(0);
+    expect(ended).toEqual([]);
+  });
 });
 
 function makeFakeWorkerHandle(sent: unknown[], killSignals: string[] = []): WorkerProcessHandle {
