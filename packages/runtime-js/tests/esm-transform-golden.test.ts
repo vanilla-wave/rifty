@@ -1,6 +1,6 @@
 /**
- * The ES module transform's output over the import-binding corpus and the top-level-await rows,
- * hashed per module: a change to it shows in the snapshot diff, by module. Recorded on `main`
+ * The ES module transform's output over the import-binding corpus, the top-level-await rows and
+ * one module per import-reference rewrite site, hashed per module: a change to it shows in the snapshot diff, by module. Recorded on `main`
  * 6bfbb30 before the edit model (`esm-edits.ts`); `vitest -u` re-records an intended change.
  * A hash hides the output: a re-record's PR lists each changed module with its `transformEsm`
  * output before and after (base vs head), and why.
@@ -13,6 +13,28 @@ import { corpusFiles } from '../../../tools/node-parity-runner/cases/modules/esm
 import { CORPUS } from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-corpus.ts';
 import { transformEsm } from '../src/module-loader/esm-ast.ts';
 import { ROWS } from '../src/module-loader/esm-unsettled-report-rows.test-fixture.ts';
+
+const REFERENCE_IMPORTS = `import x, { y, 'z w' as z, __proto__ } from './a.mjs';\nimport * as n from './b.mjs';\n`;
+
+/** One body per import-reference rewrite site: reads, every write form, shorthands, calls, meta. */
+const REFERENCE_BODIES = [
+  'x; y; z; n; x.p; n.y; x[y]; `${x}`; x?.p; typeof x;',
+  'a = x\nx\n(y)\n[z]',
+  "x = 1; x += 1; x++; --y; x &&= 1; x ||= 1; x ??= 1; n = 1; n++; n += '';",
+  '[x, ...y] = []; ({ x, y = 1, k: z, ...n } = {}); [x = y] = []; ({ x = () => x } = {});',
+  'for (x of []); for (y in {}); for ([x] of []); for ({ y } of []);',
+  '({ x, y, __proto__ }); ({ [x]: y, x() {}, get y() { return z; } });',
+  'x(); x`t`; x?.(); new x(); (x)(); n.y(); y?.p(); eval(x); eval(`${y}`);',
+  'import.meta.url; import(x); import(`./${y}.mjs`);',
+  'class C extends x { [y] = z; static { x; } m(a = x) { return y; } }',
+  'export default x++;',
+  'export default (0, x = class {});',
+  'export const f = () => x++\nexport function g() { return y = z; }\nexport class K { s = x; }',
+  'export { x, y as yy, n };\nexport * from "./c.mjs";\nexport { q } from "./d.mjs";\nx;',
+  'await x; for await (const a of [x]) y += await 0; await (x = y);',
+  'function f(a = x, { b = y } = z) { var x; return a + b; } let w = () => ({ x } = {});',
+  'switch (x) { case y: z++; } try { x = 1; } catch ({ y = x }) { z = y; }',
+];
 
 /** Modules by snapshot group: the corpus per import kind (its shared modules apart), the rest. */
 function groups(): Map<string, Map<string, string>> {
@@ -31,6 +53,9 @@ function groups(): Map<string, Map<string, string>> {
   for (const row of ROWS) add('unsettled-report', `${row.name}/`, row.files);
   for (const program of unsettledTlaPrograms)
     add('unsettled-programs', `${program.name}/`, program.files);
+  REFERENCE_BODIES.forEach((body, i) =>
+    add('reference-bodies', '', { [`body-${i}.mjs`]: REFERENCE_IMPORTS + body }),
+  );
   return out;
 }
 const KIND = /-(named|default|namespace|aliased)[-.]/;

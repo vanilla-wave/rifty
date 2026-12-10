@@ -4,7 +4,8 @@
  * partial overlap) × wrap/replacement × every pair of producer ranks — and every triple over a
  * shorter one, against an independent oracle: a sweep over offsets emitting, at each, the closers
  * ending there (innermost first), then the openers starting there (outermost first), then a
- * replacement's text or the source character. Where the oracle finds a conflict, a throw.
+ * replacement's text or the source character. Where the oracle finds a conflict, a throw. Sources
+ * and odd-numbered edits' texts hold newlines: the line map is checked with the body.
  */
 import { describe, expect, it } from 'vitest';
 import { type EsmEdit, applyEdits } from './esm-edits.ts';
@@ -26,8 +27,26 @@ function holds(a: Placed, b: Placed): boolean {
   return a.rank < b.rank || (a.rank === b.rank && a.seq < b.seq);
 }
 
-/** The oracle's body, or `undefined` where the edits conflict. */
-function oracle(source: string, placed: readonly Placed[]): string | undefined {
+interface Rendered {
+  readonly body: string;
+  readonly lineMap: readonly number[];
+}
+
+/**
+ * An output line's source line: after a source newline, the next source line; else its first
+ * source character's (its own newline included); else `0`.
+ */
+function lineMapOf(chars: readonly { readonly ch: string; readonly line: number }[]): number[] {
+  const map = [0];
+  for (const { ch, line } of chars) {
+    if (map[map.length - 1] === 0 && line > 0) map[map.length - 1] = line;
+    if (ch === '\n') map.push(line > 0 ? line + 1 : 0);
+  }
+  return map;
+}
+
+/** The oracle's rendering, or `undefined` where the edits conflict. */
+function oracle(source: string, placed: readonly Placed[]): Rendered | undefined {
   for (const a of placed)
     for (const b of placed) {
       if (a === b) continue;
@@ -37,23 +56,27 @@ function oracle(source: string, placed: readonly Placed[]): string | undefined {
       if (!isWrap(x) && !isWrap(y) && x.start === y.start && x.end === y.end) return undefined;
     }
   const inner = (a: Placed, b: Placed) => (holds(a, b) ? 1 : holds(b, a) ? -1 : 0);
-  let out = '';
+  const chars: { ch: string; line: number }[] = [];
+  const generated = (text: string) => {
+    for (const ch of text) chars.push({ ch, line: 0 });
+  };
   for (let p = 0; p <= source.length; ) {
     const wraps = placed.filter((e) => isWrap(e.edit));
     for (const e of wraps.filter((e) => e.edit.end === p).sort(inner))
-      out += (e.edit as { close: string }).close;
+      generated((e.edit as { close: string }).close);
     for (const e of wraps.filter((e) => e.edit.start === p).sort((a, b) => inner(b, a)))
-      out += (e.edit as { open: string }).open;
+      generated((e.edit as { open: string }).open);
     const replacement = placed.find((e) => !isWrap(e.edit) && e.edit.start === p);
     if (replacement) {
-      out += (replacement.edit as { text: string }).text;
+      generated((replacement.edit as { text: string }).text);
       p = replacement.edit.end;
     } else {
-      out += source[p] ?? '';
+      if (p < source.length)
+        chars.push({ ch: source[p] as string, line: source.slice(0, p).split('\n').length });
       p++;
     }
   }
-  return out;
+  return { body: chars.map((c) => c.ch).join(''), lineMap: lineMapOf(chars) };
 }
 
 const RELATIONS = [
@@ -84,23 +107,25 @@ function ranges(length: number): (readonly [number, number])[] {
   return out;
 }
 
-/** An edit of `kind` with texts naming it: `<n` … `n>`, or `[n]`. */
+/** An edit of `kind` with texts naming it: `<n` … `n>`, or `[n]`; odd `n`: across a newline. */
 function edit(
   kind: 'wrap' | 'replace',
   [start, end]: readonly [number, number],
   n: number,
 ): EsmEdit {
+  const nl = n % 2 === 1 ? '\n' : '';
   return kind === 'wrap'
-    ? { start, end, open: `<${n}`, close: `${n}>` }
-    : { start, end, text: `[${n}]` };
+    ? { start, end, open: `<${nl}${n}`, close: `${n}${nl}>` }
+    : { start, end, text: `[${nl}${n}]` };
 }
 
-/** applyEdits over `placed`: its body, or `undefined` when it throws its internal error. */
-function apply(source: string, placed: readonly Placed[]): string | undefined {
+/** applyEdits over `placed`: its rendering, or `undefined` when it throws its internal error. */
+function apply(source: string, placed: readonly Placed[]): Rendered | undefined {
   const producers: EsmEdit[][] = [[], [], []];
   for (const p of placed) producers[p.rank]?.push(p.edit);
   try {
-    return applyEdits(source, producers).body;
+    const { body, lineMap } = applyEdits(source, producers);
+    return { body, lineMap };
   } catch (error) {
     expect(String(error)).toMatch(/^Error: internal: ESM edit .* (overlaps|has an empty)/);
     return undefined;
@@ -111,7 +136,7 @@ const KINDS = ['wrap', 'replace'] as const;
 const RANKS = [0, 1, 2] as const;
 
 describe('applyEdits: every pair of edits', () => {
-  const source = 'abcdef';
+  const source = 'a\nb\ncd';
   const seen = new Map<string, number>();
   const failures: string[] = [];
   for (const r1 of ranges(source.length))
@@ -129,8 +154,8 @@ describe('applyEdits: every pair of edits', () => {
               const rel = relation(placed[0]?.edit as EsmEdit, placed[1]?.edit as EsmEdit);
               const axis = `${rel} × ${k1}-${k2} × ranks ${rank1}-${rank2}`;
               seen.set(axis, (seen.get(axis) ?? 0) + 1);
-              const expected = oracle(source, placed);
-              const actual = apply(source, placed);
+              const expected = JSON.stringify(oracle(source, placed));
+              const actual = JSON.stringify(apply(source, placed));
               if (actual !== expected)
                 failures.push(
                   `${axis} ${JSON.stringify(placed.map((p) => p.edit))}: ${actual} ≠ ${expected}`,
@@ -156,7 +181,7 @@ describe('applyEdits: every pair of edits', () => {
 
 describe('applyEdits: every triple of edits', () => {
   it('renders as the oracle, or throws where it finds a conflict', () => {
-    const source = 'abcd';
+    const source = 'a\nb\n';
     const all = ranges(source.length);
     const rankings = [
       [0, 0, 0],
@@ -186,8 +211,8 @@ describe('applyEdits: every triple of edits', () => {
                     seq: i,
                   }));
                   count++;
-                  const expected = oracle(source, placed);
-                  const actual = apply(source, placed);
+                  const expected = JSON.stringify(oracle(source, placed));
+                  const actual = JSON.stringify(apply(source, placed));
                   if (actual !== expected)
                     failures.push(`${JSON.stringify(placed)}: ${actual} ≠ ${expected}`);
                 }

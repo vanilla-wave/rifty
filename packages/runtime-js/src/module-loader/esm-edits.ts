@@ -27,7 +27,10 @@ export interface EsmWrap {
 
 export interface AppliedEdits {
   readonly body: string;
-  /** 1-based output line -> 1-based source line; `0` where a line starts in generated text. */
+  /**
+   * 1-based output line -> 1-based source line: after a source newline, the next source line;
+   * else its first source character's (its own newline included); else `0` (generated text only).
+   */
   readonly lineMap: readonly number[];
 }
 

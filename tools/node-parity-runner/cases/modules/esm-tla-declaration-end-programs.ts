@@ -2,8 +2,9 @@
  * Generated: a top-level `await` ending where an export's declaration ends (`esm-edits.ts`: the
  * await-site marker closes inside the export's own rewrite; `main` 6bfbb30 closed it after the
  * export's closer, a compile error with no `;`). Axes: export form × where the await site ends ×
- * terminator × an import reference in the operand. Control: no export, the site closing at a
- * block's `}`. Each module is imported alone; no expectation is written here (live Node's).
+ * terminator × an import reference in the operand; several sites in one declaration (nested, a
+ * second declarator's). Control: no export, the site closing at a block's `}`. Each module is
+ * imported alone; no expectation is written here (live Node's).
  */
 
 const FORMS: Readonly<Record<string, (e: string) => string>> = {
@@ -13,12 +14,16 @@ const FORMS: Readonly<Record<string, (e: string) => string>> = {
   let: (e) => `export let v = ${e}`,
   var: (e) => `export var v = ${e}`,
   declarators: (e) => `export const a = 1, v = ${e}`,
+  'awaited-declarators': (e) => `export const u = await Promise.resolve("U"), v = ${e}`,
+  'default-assign': (e) => `let w;\nexport default w = ${e}`,
   specifiers: (e) => `export { v };\nconst v = ${e}`,
 };
 
 /** `o`: the awaited operand. */
 const SITES: Readonly<Record<string, (o: string) => string>> = {
   end: (o) => `await ${o}`,
+  nested: (o) => `await await ${o}`,
+  'arrow-iife': (o) => `await (async () => ${o})()`,
   'before-comment': (o) => `await ${o} /* c */`,
   'call-tail': (o) => `String(await ${o})`,
   'template-tail': (o) => `\`t\${await ${o}}\``,
