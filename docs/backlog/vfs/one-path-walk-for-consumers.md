@@ -110,12 +110,13 @@ error text, 3 (`rm -r` of a link to a directory) leave another tree, 2 (`realpat
 
 ### Rows outside the unit, found on the way (wrong on main too)
 
-- `fs.mkdtempSync('')`: Node `EINVAL` (`mkdtemp`, path `XXXXX`), rifty creates a directory.
-- Argument checks after the path: Node validates every argument before touching the path; rifty
-  reads the path first (`readFileSync('', {flag: 'bad'})`, `writeFileSync('', null)`,
-  `readlinkSync('', {encoding: 'bad'})`, `readdirSync`/`mkdirSync`/`rmdirSync('', <bad option>)`,
-  `openSync('', 'bad')`, `copyFileSync('', '', -1)`: Node `ERR_INVALID_ARG_*`, rifty `ENOENT`/`EINVAL`;
-  main answered neither (`EISDIR`, ok, `EINVAL`). One rule per member: the member's own checks first.
+- `fs.mkdtempSync('')`: Node `EINVAL` (`mkdtemp`, path `XXXXX`), rifty creates a directory (cell `mkdtemp` of the declared row below).
+- Argument checks after the path: Node checks every argument before the path; rifty's members read
+  the path first. 17 cells on the empty-path axis (`readFile`/`writeFile`/`appendFile`/`readlink`/
+  `readdir`/`mkdir`/`rmdir`/`open`/`copyFile`/`rename`/`link` with a bad option or argument: Node
+  `ERR_INVALID_ARG_*`/`ERR_OUT_OF_RANGE`, rifty `ENOENT`/`EINVAL`/no code), declared both ways in
+  `tools/node-parity-runner/cases/fs/empty-path-argument-checks-declared.test.ts`; main answered none
+  as Node (another errno, or ok). One rule per member: its own checks first.
 - `fs.promises.opendir` errors carry no `path` (sync `opendirSync` does); `copyFileSync(src, Buffer)`
   names the dest as the Buffer object, not its string.
 - `require('')`: Node `ERR_INVALID_ARG_VALUE`, rifty `MODULE_NOT_FOUND` (runtime-js module loader).

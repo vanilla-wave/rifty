@@ -17,6 +17,7 @@ import type { ParityCase } from '../../src/types.ts';
  *   Node 24.16 answers by kernel — ENOTEMPTY on the CI runner (ubuntu-24.04), ENOTDIR on WSL
  *   Linux 6.18; which check `rename(2)` takes first is the kernel's.
  *
+ * Declared, the empty path with another argument Node refuses first: `empty-path-argument-checks-declared.test.ts`.
  * Declared (`cp-empty-dest-declared.test.ts`): `"" cpTo` — Node's native cp takes an empty dest as
  * libstdc++ does (a directory's copy `EINVAL`, `cp`), rifty answers the walk's `ENOENT` (`copyfile`).
  */
