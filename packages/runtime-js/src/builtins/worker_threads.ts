@@ -124,6 +124,8 @@ export function setSameRealmWorkerModuleImporter(importer: SameRealmWorkerModule
   sameRealmWorkerModuleImporter = importer;
 }
 
+type TerminateCallback = (error: null, code: unknown) => void;
+
 export class Worker extends EventEmitter {
   static isMainThread = true;
   threadId: number;
@@ -145,8 +147,7 @@ export class Worker extends EventEmitter {
   private sameRealmGlobalOnMessage: WorkerMessageHandler | null = null;
   private readonly pendingParentMessages: unknown[] = [];
   private readonly pendingKernelMessages: KernelMessage[] = [];
-  /** ADR-0011 phase 2: when present, backed by a real `kernel.spawnWorker`
-   * realm and `terminate` routes through it. */
+  /** ADR-0011 phase 2: a real `kernel.spawnWorker` realm, when present. */
   private workerHandle: ProcessHandle | null = null;
   private readonly references: WorkerReferences;
   /** Kernel path: the structured clone taken at construction, carried to the thread as is. */
@@ -228,8 +229,7 @@ export class Worker extends EventEmitter {
       return;
     }
     const script = this.entry.path;
-    // ADR-0011 phase 2: real Worker realm via kernel.spawnWorker when
-    // capability + host wiring permit.
+    // ADR-0011 phase 2: a real Worker realm via kernel.spawnWorker, when capability + wiring permit.
     if (this.launch.kernelBacked) {
       this.startViaKernel(script);
       return;
@@ -287,8 +287,7 @@ export class Worker extends EventEmitter {
         handle.on('message', (msg) => this.emitWorkerMessage(msg));
         handle.on('ipc:error', (wire) => this.threadFailed(wire as WorkerErrorWire));
         this.flushKernelMessages(handle);
-        // Node emits 'online' once the worker realm exists. Construction-start
-        // is already deferred at the shared entry above.
+        // Node: 'online' once the realm exists (the start is deferred at construction).
         this.emitToOwner('online');
       }
       observeProcessTerminalOutcome(handle, (outcome) => {
@@ -326,8 +325,7 @@ export class Worker extends EventEmitter {
       this.sameRealmContext = context;
       this.sameRealmParentPort = parentPort;
 
-      // Node emits 'online' when the worker starts executing — about to run the
-      // script body now.
+      // Node: 'online' when the worker starts executing (the script body, now).
       this.emitToOwner('online');
 
       const previousGlobalOnMessage = readGlobalOnMessage();
@@ -402,11 +400,22 @@ export class Worker extends EventEmitter {
   }
 
   /**
-   * Node: no exit-code argument; exited, `undefined`. A running thread stops in the call (SIGKILL:
-   * no pthread code after its creator freed N-API state); 'exit' 1 and the settle come from its end,
-   * none once the owner is exiting (#754). No running thread: 'exit' at the call.
+   * Node's body: a callback (DEP0132) on 'exit', `this.ref()`; exited, `undefined`. A running thread
+   * stops in the call (SIGKILL: no pthread code after its creator freed N-API state); 'exit' 1 and the
+   * settle come from its end, none once the owner is exiting (#754). No running thread: 'exit' now.
    */
-  terminate(): Promise<number | undefined> {
+  terminate(callback?: unknown): Promise<number | undefined> {
+    if (typeof callback === 'function') {
+      const process = publicNodeProcess() as { emitWarning(...args: string[]): void };
+      const message = 'Passing a callback to worker.terminate() is deprecated.';
+      process.emitWarning(
+        `${message} It returns a Promise instead.`,
+        'DeprecationWarning',
+        'DEP0132',
+      );
+      this.once('exit', (code: unknown) => (callback as TerminateCallback)(null, code));
+    }
+    this.ref();
     if (this.exited) return settled(undefined);
     const handle = this.workerHandle;
     if (handle === null || this.threadEnded) {
@@ -530,14 +539,12 @@ export class Worker extends EventEmitter {
 /** Settled with `value`, no guest-replaceable `Promise.resolve` read. */
 const settled = async <T>(value: T): Promise<T> => value;
 
-// Node numbers the main thread 0 and assigns Workers 1, 2, … — so the first
-// Worker's id is 1 (see the `threadId` export below = 0 for the main thread).
+// Node: the main thread is 0 (`threadId` below), Workers 1, 2, …
 let nextThreadId = 1;
 let activeSameRealmContext: WorkerThreadContext | null = null;
 let cachedProcessWorkerContext: WorkerThreadContext | null | undefined;
 
-/** One-shot guard: same-realm warning fires once per module import. Reset via
- * {@link _resetFallbackWarnState} for tests only. */
+/** Same-realm warning once per import; tests reset it ({@link _resetFallbackWarnState}). */
 let fallbackWarnFired = false;
 
 function warnSameRealmFallbackOnce(): void {
@@ -561,8 +568,7 @@ export function _resetFallbackWarnState(): void {
   cachedProcessWorkerContext = undefined;
 }
 
-/** Test-only: rewind the threadId counter so the next Worker gets Node's
- * first-worker id (1). Not public API. */
+/** Test-only: the next Worker gets Node's first id (1). Not public API. */
 export function _resetThreadIdCounterForTests(): void {
   nextThreadId = 1;
 }
@@ -572,13 +578,8 @@ export const parentPort: EventEmitter | null = null;
 export const threadId = 0;
 export const workerData: unknown = undefined;
 
-/**
- * `markAsUntransferable` / `markAsUncloneable` live in `internal/clone-marks.ts`
- * with the admission walk; re-exported here as Node's module surface. The
- * same-realm `Worker` fallback passes by reference, so both port directions
- * run `assertCloneable` themselves (`createWorkerPort` is the only `postMessage`
- * writer) to keep Node's `DataCloneError` observable there too.
- */
+// `internal/clone-marks.ts` (with the admission walk), Node's module surface. The same-realm fallback
+// passes by reference: `createWorkerPort` runs `assertCloneable` both ways (Node's `DataCloneError`).
 export { isMarkedAsUncloneable, isMarkedAsUntransferable, markAsUncloneable, markAsUntransferable };
 
 function parseWorkerEntry(
