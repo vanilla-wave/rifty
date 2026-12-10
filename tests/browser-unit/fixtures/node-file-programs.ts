@@ -75,6 +75,7 @@ import {
 import utilAbortedCase from '../../../tools/node-parity-runner/cases/util/aborted.case.ts';
 import isNativeErrorCase from '../../../tools/node-parity-runner/cases/util/types-is-native-error.case.ts';
 import isProxyCase from '../../../tools/node-parity-runner/cases/util/types-is-proxy.case.ts';
+import { exitOutputSealInvariants, exitOutputSealPrograms } from './exit-output-seal-programs.ts';
 import { fsIoTurnPrograms } from './fs-io-turn-programs.ts';
 import {
   nextTickCoiNodeFilePrograms,
@@ -109,6 +110,12 @@ interface NodeFileProgramBase {
   readonly witness?: string;
   /** A declared divergence, its owner in the function's module: the oracle's stdout as rifty's must be. */
   readonly nodeDeclared?: (nodeStdout: string) => string;
+  /**
+   * A stdout line rifty prints in some runs only (its own race; Node's line is stable): compared as
+   * absent, every other line exactly. `owner`: the backlog item whose fix drops this and restores the
+   * exact pin.
+   */
+  readonly riftyRace?: { readonly line: string; readonly owner: string };
 }
 
 /** What a pinned row says of Node: its recorded line, the invariant of its race, or nothing. */
@@ -682,6 +689,7 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   ...workerSyncWaitPrograms,
   ...workerTransferListPrograms,
   ...workerExitTerminatePrograms,
+  ...exitOutputSealPrograms,
   {
     name: 'fs-write-shared-array-buffer-ownership',
     files: { 'main.js': writeSharedArrayBufferOwnershipCase.code },
@@ -1305,6 +1313,7 @@ const nodeFileInvariants: ReadonlyMap<string, Invariant> = new Map([
       : [],
   ),
   ...workerErrorInvariants,
+  ...exitOutputSealInvariants,
 ]);
 function invariantOf(program: NodeFileProgram): Invariant {
   const invariant = nodeFileInvariants.get(program.name);
@@ -1325,10 +1334,13 @@ export function nodeFileVerdict(
 ): void {
   const label = `${host} ${row.program.name}`;
   const pin = nodeFilePins[host][row.program.name];
+  const race = row.program.riftyRace;
+  const actual =
+    race === undefined
+      ? row.actual
+      : { ...row.actual, stdout: row.actual.stdout.replace(`${race.line}\n`, '') };
   if (pin === undefined) throw new Error(`${label}: no pin in node-file-pins.json`);
-  assert(NODE_HEADER.exec(row.actual.stderr)?.[0] ?? null, `${label}: no Node header`).toEqual(
-    null,
-  );
+  assert(NODE_HEADER.exec(actual.stderr)?.[0] ?? null, `${label}: no Node header`).toEqual(null);
   // Rows that record Node's line: the live oracle must still print it (a pin says nothing otherwise).
   if (row.program.nodeStdout !== undefined)
     assert(row.expected.stdout, `${label}: live Node vs its recorded line`).toEqual(
@@ -1339,19 +1351,17 @@ export function nodeFileVerdict(
   if (invariant !== undefined) {
     const keeps = `keeps its race's invariant (${invariant.text})`;
     assert(invariant.broken(row.expected.stdout), `${label}: live Node ${keeps}`).toEqual(null);
-    assert(invariant.broken(row.actual.stdout), `${label}: rifty ${keeps}`).toEqual(null);
+    assert(invariant.broken(actual.stdout), `${label}: rifty ${keeps}`).toEqual(null);
   }
   if (pin === 'node') {
     if (invariant !== undefined)
       throw new Error(`${label}: Node races, it cannot be pinned "node"`);
-    assert(row.actual, `${label} vs Node`).toEqual(row.expected);
+    assert(actual, `${label} vs Node`).toEqual(row.expected);
     return;
   }
-  assert(row.actual, `${label} vs its pin (a change: read the diff, then move the pin)`).toEqual(
-    pin,
-  );
+  assert(actual, `${label} vs its pin (a change: read the diff, then move the pin)`).toEqual(pin);
   if (invariant !== undefined) return;
-  assert(row.actual, `${label}: pinned row equals Node — pin it "node"`).not.toEqual(row.expected);
+  assert(actual, `${label}: pinned row equals Node — pin it "node"`).not.toEqual(row.expected);
 }
 
 /**

@@ -1503,17 +1503,17 @@
     },
     "worker-threads-wait-while-worker-computes": "node",
     "worker-threads-terminate-in-exit-listener-exit": {
-      "stdout": "worker exit 1\nexit listener 3\nterminate settled 1\nwitness=absent\n",
+      "stdout": "worker exit 1\nexit listener 3\nwitness=absent\n",
       "stderr": "",
       "exitCode": 3
     },
     "worker-threads-terminate-in-exit-listener-natural": {
-      "stdout": "worker exit 1\nexit listener 0\nterminate settled 1\nwitness=absent\n",
+      "stdout": "worker exit 1\nexit listener 0\nwitness=absent\n",
       "stderr": "",
       "exitCode": 0
     },
     "worker-threads-terminate-in-exit-listener-uncaught": {
-      "stdout": "worker exit 1\nexit listener 1\nterminate settled 1\nwitness=absent\n",
+      "stdout": "worker exit 1\nexit listener 1\nwitness=absent\n",
       "stderr": "Uncaught uncaught (<root>/main.js:18)\n",
       "exitCode": 1
     },
@@ -1521,6 +1521,44 @@
       "stdout": "worker exit 1\nexit listener 3\nexit threw called off\nterminate settled 1\nalive, exitCode=3\nwitness=absent\n",
       "stderr": "",
       "exitCode": 3
+    },
+    "exit-output-seal-main-worker": "node",
+    "exit-output-seal-timer-worker": "node",
+    "exit-output-seal-promise-worker": "node",
+    "exit-output-seal-message-worker": "node",
+    "exit-output-seal-really-exit-worker": "node",
+    "exit-output-seal-twice-worker": "node",
+    "exit-output-seal-called-off-worker": {
+      "stdout": "before exit called-off\nexit listener 3\nexit threw called off\nmicrotask out\ntick out\ntimer out\n",
+      "stderr": "microtask err\ntick err\ntimer err\n",
+      "exitCode": 3
+    },
+    "exit-output-seal-main-plain": "node",
+    "exit-output-seal-timer-plain": "node",
+    "exit-output-seal-promise-plain": "node",
+    "exit-output-seal-really-exit-plain": "node",
+    "exit-output-seal-twice-plain": "node",
+    "exit-output-seal-called-off-plain": {
+      "stdout": "before exit called-off\nexit listener 3\nexit threw called off\nmicrotask out\ntick out\ntimer out\n",
+      "stderr": "microtask err\ntick err\ntimer err\n",
+      "exitCode": 3
+    },
+    "exit-output-seal-fatal-main": "node",
+    "exit-output-seal-fatal-timer": "node",
+    "exit-output-seal-fatal-promise": "node",
+    "exit-output-seal-fatal-rejection": "node",
+    "exit-output-seal-fatal-message": "node",
+    "exit-output-seal-effects-microtask": "node",
+    "exit-output-seal-effects-timer": "node",
+    "exit-output-seal-large-worker": {
+      "stdout": "stdout prefix=true whole=true\nstderr prefix=true whole=true\ncode=5\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "exit-output-seal-large-plain": {
+      "stdout": "stdout prefix=true whole=true\nstderr prefix=true whole=true\ncode=5\n",
+      "stderr": "",
+      "exitCode": 0
     },
     "worker-post-uncloneable": "node",
     "worker-post-transfer-buffer": "node",

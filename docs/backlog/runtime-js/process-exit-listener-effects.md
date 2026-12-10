@@ -5,7 +5,7 @@ title: "An `'exit'` listener's throw reaches `'uncaughtException'`, and its `exi
 created: 2026-09-24
 why: rifty treats a throw inside an `'exit'` listener as a new fatal error (stderr, status 1) where Node routes it to `'uncaughtException'` and keeps the status; after a no-listener throw rifty exits 1 even when an `'exit'` listener set `exitCode` (Node: that code) — kernel children and no-COI asynchronous throws; a no-COI project command's synchronous entry/eval throw honours it since 2026-11-18
 sources: [docs/backlog/runtime-js/reference/process-lifecycle-events-exit-code-evidence.md, docs/adr/runtime-js/0445-dispatch-node-process-lifecycle-events-before-terminal-handling.md, docs/public/compat/process.md]
-code: [packages/runtime-js/src/builtins/process-lifecycle-events.ts, packages/runtime-js/src/builtins/process.ts]
+code: [packages/runtime-js/src/builtins/process-lifecycle-events.ts, packages/runtime-js/src/builtins/process.ts, packages/runtime-js/src/builtins/fs-io-submitted.ts]
 ---
 
 ## Context
@@ -59,6 +59,15 @@ process.exit(2)` → Node: the report, exit 2; rifty: exit 1 (the isolate exits 
 code, corpus `exit-listener-throw-after-exit`). Compat process.md "Throw from an `'exit'` listener" now says so.
 Re-measured at #637's merge of #635 (ee06b95b6), same probe: unchanged (#635 lets an `exit()` live on only
 when an `'uncaughtException'` listener takes the throw; this probe has none).
+
+2026-12-10, called off (exit-output-seal PR): `process.exit(3)` whose `'exit'` listener throws, caught by the
+caller (the process lives on). Queued before it: a microtask, a tick, a 0 ms timer, an `fs.readFile` callback,
+each printing one line per stream. Node v24.16.0 10/10: `tick`, `microtask`, `timer`, `io` (both streams), status 3.
+rifty COI kernel child, `main` and the PR alike, 10/10 with and without a nested Worker: `microtask` before `tick`,
+no `io` line (the callback never runs). The io half, as read (not probed): `exit()` calls `completeSubmittedIo()`
+before the listeners (`fs-io-submitted.ts`: every submitted request completes, no callback runs) and a called-off
+exit does not undo it; Node joins its pool only at the real exit. The tick/microtask order is not placed.
+Pinned: node-file COI `exit-output-seal-called-off-{worker,plain}`.
 
 ## Next
 

@@ -114,6 +114,18 @@ Workers are spawned by the owner-side realm instead of the guest realm. Rows: br
 `nested-worker-retirement` «process.exit() beside nested Workers», e2e-prod `worker-exit-shapes`, kernel
 `spawn-worker-latch.fault.test.ts`.
 
+2026-12-10 (exit-output-seal PR): such an unwinding realm seals its own stdout and stderr at the
+explicit `exit()`'s request, after the `'exit'` listeners (`KernelProcessSpec.sealOutput`). Its queued work still
+runs but prints nothing, as in Node. Before, that output raced the parent's cut: it printed on `main` 9, 7 and 6
+of 10 runs on the timer, promise and Worker `'message'` routes, and node-file row
+`worker-threads-terminate-in-exit-listener-exit` (the shape of `vite build`'s exit) ejected a queue run. Rows: node-file COI `exit-output-seal-*`.
+Left here: the work runs, and its other effects stay declared. What was run: queued as a microtask and as
+a timer, the work wrote a file from the realm itself, posted a message its Worker turns into a file
+write, and stored to a `SharedArrayBuffer` its Worker waits on. Results: a `main` probe, 10 runs each
+(load ~12), none landed; node-file COI rows `exit-output-seal-effects-{microtask,timer}` on this PR,
+`witness=absent`, as live Node (20/20 each). What keeps them out is not placed, and the `main` probe
+printed nothing from that work, so how far it gets is open. A write that lands is not excluded.
+
 ## Challenge
 
 challenge: 2026-11-22 — finding capture; no premise critic (README §Challenge)

@@ -50,6 +50,21 @@ Dedup 2026-11-29: searched `docs/backlog` for «exit listener queues», «queued
 with «exit»; titles and `code:` of the neighbours above; `docs/process/traps.md`; `docs/adr/README.md`
 §Declined concepts — no item on the stdout of this work on the COI kernel child.
 
+2026-12-10 (exit-output-seal PR): the mechanism is placed for the spawn path. At a natural end the child
+posts its end request as the `'exit'` listeners return. The microtasks they queued (Node runs them;
+live Node 24.16.0, 3/3 runs) then race the parent's cut. node-file COI row
+`worker-threads-terminate-in-exit-listener-natural` loses its `terminate settled 1` (`terminate()` in a
+listener settles a microtask later) in 2/40 runs at load 21–26. Its pin compares that line through
+`riftyRace` (`tests/browser-unit/fixtures/node-file-programs.ts`, the one declared place), owner this
+item; every other line is exact. **Closes it:** a natural end posts its request (and seals) only after
+the microtask drain that follows the listeners, as Node; that PR restores the exact pin.
+The `uncaught` row compares the same line through the same declaration, but it stays declared after
+that change: a fatal ends through the browser's Worker error, and the child cannot seal before it
+knows whether a guest cancels the report (ADR-0340), so the line races the parent's cut. It goes away
+only if `terminate()` in an `'exit'` listener stops settling before the thread ends (Node: it never
+settles there; compat process.md row «A nested Worker ended shortly before its process's end begins»,
+`kernel/nested-worker-notice-drop-residuals`).
+
 ## Challenge
 
 challenge: 2026-11-29 — finding capture; no premise critic (README §Challenge)
