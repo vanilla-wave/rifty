@@ -588,7 +588,10 @@ describe('Worker terminal drain fault matrix', () => {
 
   // A global error reaches the parent before the child's seal (its microtask after the error
   // event): output it committed before the error is still delivered, then the diagnostic.
-  function outputEvents(subject: Subject): { readonly events: string[]; readonly closed: Promise<void> } {
+  function outputEvents(subject: Subject): {
+    readonly events: string[];
+    readonly closed: Promise<void>;
+  } {
     const observed = observeTerminal(subject.handle);
     subject.handle.stdout().on('data', (chunk: unknown) => {
       observed.events.push(`stdout:${decodeOutputChunk(chunk)}`);
