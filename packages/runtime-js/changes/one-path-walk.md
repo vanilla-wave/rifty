@@ -2,3 +2,4 @@
 - `node:fs`: the empty path (`''`, a zero-length `Buffer`/`Uint8Array`) is `ENOENT` for every call, its syscall's (`stat`, `open`, `mkdir`, `rm`'s `lstat`, …), as Node; `existsSync('')` `false`, `rmSync('', {recursive, force})` a no-op — was: the cwd (`rmSync('', {recursive: true})` removed it). `realpathSync('')` and `watchFile('')` stay the cwd (Node's `path.resolve`); `watchFile`/`unwatchFile` resolve a path lexically, as Node (parity `fs/link-walk-matrix` `missing ""` rows).
 - `fs.watch('f/')` of a file is `ENOTDIR`, as Node (was: watched `f`; parity `fs/path-argument-checks`).
 - `cpSync`/`cp`: a NUL in either path is refused before `filter` runs, naming `src`/`dest` as Node (parity `fs/path-argument-checks`).
+- `cp`/`copyFile` with an empty dest report the source's own failure first (`lstat`/`copyfile` `ENOENT`, `ENOTDIR`), as Node; async `opendir`'s failure names its path, as Node (was: none).

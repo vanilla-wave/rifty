@@ -5,165 +5,169 @@ import { DECLARED } from './path-argument-forms.declared.ts';
  * Generated: where a `node:fs` member fails for its path relative to its own argument checks, since
  * the reading (vfs `askedPath`) refuses the empty path. Member (sync, callback, promises) × path form
  * (string, Buffer, Uint8Array, file URL) × content (an ordinary name, empty, with a NUL; a URL also
- * of another scheme) × options (valid, invalid). Each cell in a fresh directory; its answer: `ok`, or
- * `throws`/`error` (thrown at the call / given to the callback or promise) with code, syscall and
- * whether the error has a `path`. A cell rifty answers otherwise, same on main, is declared
- * (`path-argument-forms.declared.ts`): each side prints `declared` only for its own pinned answer,
- * so either changing reds the cell.
+ * of another scheme) × options (valid, invalid, one that returns before touching anything: `cp`'s
+ * `filter` false). Each cell in a fresh directory; its answer: `ok`, or `throws`/`error` (thrown at
+ * the call / given to the callback or promise) with code, syscall and whether the error has a
+ * `path`. A cell rifty answers otherwise is declared (`path-argument-forms.declared.ts`: same as
+ * main, or changed by PR #757 where main acted on the cwd): each side prints `declared` only for its
+ * own pinned answer, so either changing reds the cell.
  */
-const MEMBERS: Record<string, { target: string; ok: string; bad: string | null; styles: string }> =
-  {
-    stat: { target: 'f', ok: '(X,P,cb)=>X(P,{},cb)', bad: '(X,P,cb)=>X(P,5,cb)', styles: 'scp' },
-    lstat: { target: 'l', ok: '(X,P,cb)=>X(P,{},cb)', bad: '(X,P,cb)=>X(P,5,cb)', styles: 'scp' },
-    access: { target: 'f', ok: '(X,P,cb)=>X(P,0,cb)', bad: '(X,P,cb)=>X(P,99,cb)', styles: 'scp' },
-    exists: { target: 'f', ok: '(X,P,cb)=>X(P,cb)', bad: null, styles: 's' },
-    readFile: {
-      target: 'f',
-      ok: '(X,P,cb)=>X(P,{},cb)',
-      bad: "(X,P,cb)=>X(P,{flag:'bad'},cb)",
-      styles: 'scp',
-    },
-    writeFile: {
-      target: 'n',
-      ok: "(X,P,cb)=>X(P,'x',{},cb)",
-      bad: "(X,P,cb)=>X(P,'x',{encoding:'bad'},cb)",
-      styles: 'scp',
-    },
-    appendFile: {
-      target: 'f',
-      ok: "(X,P,cb)=>X(P,'x',{},cb)",
-      bad: '(X,P,cb)=>X(P,null,{},cb)',
-      styles: 'scp',
-    },
-    readdir: {
-      target: 'd',
-      ok: '(X,P,cb)=>X(P,{},cb)',
-      bad: "(X,P,cb)=>X(P,{encoding:'bad'},cb)",
-      styles: 'scp',
-    },
-    readlink: {
-      target: 'l',
-      ok: '(X,P,cb)=>X(P,{},cb)',
-      bad: "(X,P,cb)=>X(P,{encoding:'bad'},cb)",
-      styles: 'scp',
-    },
-    mkdir: {
-      target: 'n',
-      ok: '(X,P,cb)=>X(P,{},cb)',
-      bad: "(X,P,cb)=>X(P,{recursive:'x'},cb)",
-      styles: 'scp',
-    },
-    rmdir: {
-      target: 'd',
-      ok: '(X,P,cb)=>X(P,{},cb)',
-      bad: '(X,P,cb)=>X(P,{maxRetries:-1},cb)',
-      styles: 'scp',
-    },
-    rm: {
-      target: 'f',
-      ok: '(X,P,cb)=>X(P,{},cb)',
-      bad: "(X,P,cb)=>X(P,{force:'x'},cb)",
-      styles: 'scp',
-    },
-    unlink: { target: 'f', ok: '(X,P,cb)=>X(P,cb)', bad: null, styles: 'scp' },
-    open: {
-      target: 'f',
-      ok: "(X,P,cb)=>X(P,'r',cb)",
-      bad: "(X,P,cb)=>X(P,'bad',cb)",
-      styles: 'scp',
-    },
-    opendir: {
-      target: 'd',
-      ok: '(X,P,cb)=>X(P,{},cb)',
-      bad: "(X,P,cb)=>X(P,{encoding:'bad'},cb)",
-      styles: 'scp',
-    },
-    realpath: {
-      target: 'f',
-      ok: '(X,P,cb)=>X(P,{},cb)',
-      bad: "(X,P,cb)=>X(P,{encoding:'bad'},cb)",
-      styles: 'scp',
-    },
-    'realpath.native': {
-      target: 'f',
-      ok: '(X,P,cb)=>X(P,{},cb)',
-      bad: "(X,P,cb)=>X(P,{encoding:'bad'},cb)",
-      styles: 'sc',
-    },
-    chmod: {
-      target: 'f',
-      ok: '(X,P,cb)=>X(P,0o644,cb)',
-      bad: "(X,P,cb)=>X(P,'bad',cb)",
-      styles: 'scp',
-    },
-    utimes: {
-      target: 'f',
-      ok: '(X,P,cb)=>X(P,1,1,cb)',
-      bad: "(X,P,cb)=>X(P,'x','y',cb)",
-      styles: 'scp',
-    },
-    truncate: {
-      target: 'f',
-      ok: '(X,P,cb)=>X(P,0,cb)',
-      bad: "(X,P,cb)=>X(P,'x',cb)",
-      styles: 'scp',
-    },
-    mkdtemp: {
-      target: 'n-',
-      ok: '(X,P,cb)=>X(P,{},cb)',
-      bad: "(X,P,cb)=>X(P,{encoding:'bad'},cb)",
-      styles: 'scp',
-    },
-    copyFile: {
-      target: 'f',
-      ok: "(X,P,cb)=>X(P,'g',cb)",
-      bad: "(X,P,cb)=>X(P,'g',-1,cb)",
-      styles: 'scp',
-    },
-    rename: { target: 'f', ok: "(X,P,cb)=>X(P,'g',cb)", bad: '(X,P,cb)=>X(P,1,cb)', styles: 'scp' },
-    link: { target: 'f', ok: "(X,P,cb)=>X(P,'g',cb)", bad: '(X,P,cb)=>X(P,1,cb)', styles: 'scp' },
-    symlink: {
-      target: 'n',
-      ok: "(X,P,cb)=>X('f',P,cb)",
-      bad: "(X,P,cb)=>X('f',P,7,cb)",
-      styles: 'scp',
-    },
-    cp: {
-      target: 'f',
-      ok: "(X,P,cb)=>X(P,'g',{},cb)",
-      bad: "(X,P,cb)=>X(P,'g',{filter:5},cb)",
-      styles: 'scp',
-    },
-    watch: {
-      target: 'f',
-      ok: '(X,P)=>X(P,{}).close()',
-      bad: "(X,P)=>X(P,{encoding:'bad'}).close()",
-      styles: 's',
-    },
-    watchFile: {
-      target: 'f',
-      ok: '(X,P)=>{X(P,{persistent:false},()=>{});fs.unwatchFile(P);}',
-      bad: "(X,P)=>X(P,{interval:'x'},()=>{})",
-      styles: 's',
-    },
-    createReadStream: {
-      target: 'f',
-      ok: '(X,P)=>X(P,{})',
-      bad: "(X,P)=>X(P,{encoding:'bad'})",
-      styles: 's',
-    },
-    createWriteStream: {
-      target: 'n',
-      ok: '(X,P)=>X(P,{})',
-      bad: "(X,P)=>X(P,{encoding:'bad'})",
-      styles: 's',
-    },
-  };
+const MEMBERS: Record<
+  string,
+  { target: string; ok: string; bad: string | null; early?: string; styles: string }
+> = {
+  stat: { target: 'f', ok: '(X,P,cb)=>X(P,{},cb)', bad: '(X,P,cb)=>X(P,5,cb)', styles: 'scp' },
+  lstat: { target: 'l', ok: '(X,P,cb)=>X(P,{},cb)', bad: '(X,P,cb)=>X(P,5,cb)', styles: 'scp' },
+  access: { target: 'f', ok: '(X,P,cb)=>X(P,0,cb)', bad: '(X,P,cb)=>X(P,99,cb)', styles: 'scp' },
+  exists: { target: 'f', ok: '(X,P,cb)=>X(P,cb)', bad: null, styles: 's' },
+  readFile: {
+    target: 'f',
+    ok: '(X,P,cb)=>X(P,{},cb)',
+    bad: "(X,P,cb)=>X(P,{flag:'bad'},cb)",
+    styles: 'scp',
+  },
+  writeFile: {
+    target: 'n',
+    ok: "(X,P,cb)=>X(P,'x',{},cb)",
+    bad: "(X,P,cb)=>X(P,'x',{encoding:'bad'},cb)",
+    styles: 'scp',
+  },
+  appendFile: {
+    target: 'f',
+    ok: "(X,P,cb)=>X(P,'x',{},cb)",
+    bad: '(X,P,cb)=>X(P,null,{},cb)',
+    styles: 'scp',
+  },
+  readdir: {
+    target: 'd',
+    ok: '(X,P,cb)=>X(P,{},cb)',
+    bad: "(X,P,cb)=>X(P,{encoding:'bad'},cb)",
+    styles: 'scp',
+  },
+  readlink: {
+    target: 'l',
+    ok: '(X,P,cb)=>X(P,{},cb)',
+    bad: "(X,P,cb)=>X(P,{encoding:'bad'},cb)",
+    styles: 'scp',
+  },
+  mkdir: {
+    target: 'n',
+    ok: '(X,P,cb)=>X(P,{},cb)',
+    bad: "(X,P,cb)=>X(P,{recursive:'x'},cb)",
+    styles: 'scp',
+  },
+  rmdir: {
+    target: 'd',
+    ok: '(X,P,cb)=>X(P,{},cb)',
+    bad: '(X,P,cb)=>X(P,{maxRetries:-1},cb)',
+    styles: 'scp',
+  },
+  rm: {
+    target: 'f',
+    ok: '(X,P,cb)=>X(P,{},cb)',
+    bad: "(X,P,cb)=>X(P,{force:'x'},cb)",
+    styles: 'scp',
+  },
+  unlink: { target: 'f', ok: '(X,P,cb)=>X(P,cb)', bad: null, styles: 'scp' },
+  open: {
+    target: 'f',
+    ok: "(X,P,cb)=>X(P,'r',cb)",
+    bad: "(X,P,cb)=>X(P,'bad',cb)",
+    styles: 'scp',
+  },
+  opendir: {
+    target: 'd',
+    ok: '(X,P,cb)=>X(P,{},cb)',
+    bad: "(X,P,cb)=>X(P,{encoding:'bad'},cb)",
+    styles: 'scp',
+  },
+  realpath: {
+    target: 'f',
+    ok: '(X,P,cb)=>X(P,{},cb)',
+    bad: "(X,P,cb)=>X(P,{encoding:'bad'},cb)",
+    styles: 'scp',
+  },
+  'realpath.native': {
+    target: 'f',
+    ok: '(X,P,cb)=>X(P,{},cb)',
+    bad: "(X,P,cb)=>X(P,{encoding:'bad'},cb)",
+    styles: 'sc',
+  },
+  chmod: {
+    target: 'f',
+    ok: '(X,P,cb)=>X(P,0o644,cb)',
+    bad: "(X,P,cb)=>X(P,'bad',cb)",
+    styles: 'scp',
+  },
+  utimes: {
+    target: 'f',
+    ok: '(X,P,cb)=>X(P,1,1,cb)',
+    bad: "(X,P,cb)=>X(P,'x','y',cb)",
+    styles: 'scp',
+  },
+  truncate: {
+    target: 'f',
+    ok: '(X,P,cb)=>X(P,0,cb)',
+    bad: "(X,P,cb)=>X(P,'x',cb)",
+    styles: 'scp',
+  },
+  mkdtemp: {
+    target: 'n-',
+    ok: '(X,P,cb)=>X(P,{},cb)',
+    bad: "(X,P,cb)=>X(P,{encoding:'bad'},cb)",
+    styles: 'scp',
+  },
+  copyFile: {
+    target: 'f',
+    ok: "(X,P,cb)=>X(P,'g',cb)",
+    bad: "(X,P,cb)=>X(P,'g',-1,cb)",
+    styles: 'scp',
+  },
+  rename: { target: 'f', ok: "(X,P,cb)=>X(P,'g',cb)", bad: '(X,P,cb)=>X(P,1,cb)', styles: 'scp' },
+  link: { target: 'f', ok: "(X,P,cb)=>X(P,'g',cb)", bad: '(X,P,cb)=>X(P,1,cb)', styles: 'scp' },
+  symlink: {
+    target: 'n',
+    ok: "(X,P,cb)=>X('f',P,cb)",
+    bad: "(X,P,cb)=>X('f',P,7,cb)",
+    styles: 'scp',
+  },
+  cp: {
+    target: 'f',
+    ok: "(X,P,cb)=>X(P,'g',{},cb)",
+    bad: "(X,P,cb)=>X(P,'g',{filter:5},cb)",
+    early: "(X,P,cb)=>X(P,'g',{filter:()=>false},cb)",
+    styles: 'scp',
+  },
+  watch: {
+    target: 'f',
+    ok: '(X,P)=>X(P,{}).close()',
+    bad: "(X,P)=>X(P,{encoding:'bad'}).close()",
+    styles: 's',
+  },
+  watchFile: {
+    target: 'f',
+    ok: '(X,P)=>{X(P,{persistent:false},()=>{});fs.unwatchFile(P);}',
+    bad: "(X,P)=>X(P,{interval:'x'},()=>{})",
+    styles: 's',
+  },
+  createReadStream: {
+    target: 'f',
+    ok: '(X,P)=>X(P,{})',
+    bad: "(X,P)=>X(P,{encoding:'bad'})",
+    styles: 's',
+  },
+  createWriteStream: {
+    target: 'n',
+    ok: '(X,P)=>X(P,{})',
+    bad: "(X,P)=>X(P,{encoding:'bad'})",
+    styles: 's',
+  },
+};
 
 const members = Object.entries(MEMBERS)
   .map(
     ([name, m]) =>
-      `${JSON.stringify(name)}:{target:${JSON.stringify(m.target)},styles:${JSON.stringify(m.styles)},ok:${m.ok},bad:${m.bad}}`,
+      `${JSON.stringify(name)}:{target:${JSON.stringify(m.target)},styles:${JSON.stringify(m.styles)},ok:${m.ok},bad:${m.bad},early:${m.early ?? null}}`,
   )
   .join(',\n');
 
@@ -207,7 +211,7 @@ const cell=async(name,style,form,content,opts)=>{
  console.log(key,'=>',pin&&got===(RIFTY?pin.rifty:pin.node)?'declared: node '+pin.node+', rifty '+pin.rifty:got);
 };
 (async()=>{for(const name of Object.keys(M))for(const style of M[name].styles)for(const form of Object.keys(forms))
- for(const content of ['ordinary','empty','nul','other scheme'])for(const opts of ['ok','bad']){
+ for(const content of ['ordinary','empty','nul','other scheme'])for(const opts of ['ok','bad','early']){
   if(forms[form]('x',content,BASE)===undefined||M[name][opts]===null)continue;
   await cell(name,style,form,content,opts);}
 })();`,

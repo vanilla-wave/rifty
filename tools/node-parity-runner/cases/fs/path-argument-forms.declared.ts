@@ -1,8 +1,13 @@
 /**
- * `path-argument-forms`' declared cells: rifty answers otherwise than Node, and so did main (each
- * measured on both). Key: `member style form content options`; the answers as the case prints them.
+ * `path-argument-forms`' declared cells: rifty answers otherwise than Node. Key: `member style form
+ * content options`; the answers as the case prints them. Owner: backlog
+ * `runtime-js/fs-argument-checks-before-path` (a member checks its own arguments before the path is
+ * read: the fix is in the members' order, not in the reading).
  */
-export const DECLARED: Record<string, { node: string; rifty: string }> = {
+type Pins = Record<string, { node: string; rifty: string }>;
+
+/** Same answer on main (`cb4ed944b`). */
+const SAME_AS_MAIN: Pins = {
   'readFile s string ordinary bad': {
     node: 'throws ERR_INVALID_ARG_VALUE||-path',
     rifty: 'throws EINVAL|open|-path',
@@ -1083,3 +1088,144 @@ export const DECLARED: Record<string, { node: string; rifty: string }> = {
     rifty: 'throws ERR_INVALID_ARG_TYPE||-path',
   },
 };
+
+/**
+ * Changed by PR #757: the empty path with an option Node refuses first. Main acted on the cwd
+ * (`EISDIR`, `ENOTEMPTY`, ok); rifty now answers the walk's `ENOENT` (Linux's for `''`).
+ */
+const CHANGED_BY_THIS_PR: Pins = {
+  'appendFile s string empty bad': {
+    node: 'throws ERR_INVALID_ARG_TYPE||-path',
+    rifty: 'throws ENOENT|open|+path',
+  },
+  'appendFile s Buffer empty bad': {
+    node: 'throws ERR_INVALID_ARG_TYPE||-path',
+    rifty: 'throws ENOENT|open|+path',
+  },
+  'appendFile s Uint8Array empty bad': {
+    node: 'throws ERR_INVALID_ARG_TYPE||-path',
+    rifty: 'throws ENOENT|open|+path',
+  },
+  'appendFile c string empty bad': {
+    node: 'throws ERR_INVALID_ARG_TYPE||-path',
+    rifty: 'error ENOENT|open|+path',
+  },
+  'appendFile c Buffer empty bad': {
+    node: 'throws ERR_INVALID_ARG_TYPE||-path',
+    rifty: 'error ENOENT|open|+path',
+  },
+  'appendFile c Uint8Array empty bad': {
+    node: 'throws ERR_INVALID_ARG_TYPE||-path',
+    rifty: 'error ENOENT|open|+path',
+  },
+  'appendFile p string empty bad': {
+    node: 'error ERR_INVALID_ARG_TYPE||-path',
+    rifty: 'error ENOENT|open|+path',
+  },
+  'appendFile p Buffer empty bad': {
+    node: 'error ERR_INVALID_ARG_TYPE||-path',
+    rifty: 'error ENOENT|open|+path',
+  },
+  'appendFile p Uint8Array empty bad': {
+    node: 'error ERR_INVALID_ARG_TYPE||-path',
+    rifty: 'error ENOENT|open|+path',
+  },
+  'readdir s string empty bad': {
+    node: 'throws ERR_INVALID_ARG_VALUE||-path',
+    rifty: 'throws ENOENT|scandir|+path',
+  },
+  'readdir s Buffer empty bad': {
+    node: 'throws ERR_INVALID_ARG_VALUE||-path',
+    rifty: 'throws ENOENT|scandir|+path',
+  },
+  'readdir s Uint8Array empty bad': {
+    node: 'throws ERR_INVALID_ARG_VALUE||-path',
+    rifty: 'throws ENOENT|scandir|+path',
+  },
+  'readlink s string empty bad': {
+    node: 'throws ERR_INVALID_ARG_VALUE||-path',
+    rifty: 'throws ENOENT|readlink|+path',
+  },
+  'readlink s Buffer empty bad': {
+    node: 'throws ERR_INVALID_ARG_VALUE||-path',
+    rifty: 'throws ENOENT|readlink|+path',
+  },
+  'readlink s Uint8Array empty bad': {
+    node: 'throws ERR_INVALID_ARG_VALUE||-path',
+    rifty: 'throws ENOENT|readlink|+path',
+  },
+  'mkdir s string empty bad': {
+    node: 'throws ERR_INVALID_ARG_TYPE||-path',
+    rifty: 'throws ENOENT|mkdir|+path',
+  },
+  'mkdir s Buffer empty bad': {
+    node: 'throws ERR_INVALID_ARG_TYPE||-path',
+    rifty: 'throws ENOENT|mkdir|+path',
+  },
+  'mkdir s Uint8Array empty bad': {
+    node: 'throws ERR_INVALID_ARG_TYPE||-path',
+    rifty: 'throws ENOENT|mkdir|+path',
+  },
+  'rmdir s string empty bad': {
+    node: 'throws ERR_OUT_OF_RANGE||-path',
+    rifty: 'throws ENOENT|rmdir|+path',
+  },
+  'rmdir s Buffer empty bad': {
+    node: 'throws ERR_OUT_OF_RANGE||-path',
+    rifty: 'throws ENOENT|rmdir|+path',
+  },
+  'rmdir s Uint8Array empty bad': {
+    node: 'throws ERR_OUT_OF_RANGE||-path',
+    rifty: 'throws ENOENT|rmdir|+path',
+  },
+  'rmdir c string empty bad': {
+    node: 'throws ERR_OUT_OF_RANGE||-path',
+    rifty: 'error ENOENT|rmdir|+path',
+  },
+  'rmdir c Buffer empty bad': {
+    node: 'throws ERR_OUT_OF_RANGE||-path',
+    rifty: 'error ENOENT|rmdir|+path',
+  },
+  'rmdir c Uint8Array empty bad': {
+    node: 'throws ERR_OUT_OF_RANGE||-path',
+    rifty: 'error ENOENT|rmdir|+path',
+  },
+  'rmdir p string empty bad': {
+    node: 'error ERR_OUT_OF_RANGE||-path',
+    rifty: 'error ENOENT|rmdir|+path',
+  },
+  'rmdir p Buffer empty bad': {
+    node: 'error ERR_OUT_OF_RANGE||-path',
+    rifty: 'error ENOENT|rmdir|+path',
+  },
+  'rmdir p Uint8Array empty bad': {
+    node: 'error ERR_OUT_OF_RANGE||-path',
+    rifty: 'error ENOENT|rmdir|+path',
+  },
+  'opendir p string empty ok': {
+    node: 'error ERR_INVALID_ARG_TYPE||-path',
+    rifty: 'error ENOENT|opendir|+path',
+  },
+  'opendir p Buffer empty ok': {
+    node: 'error ERR_INVALID_ARG_TYPE||-path',
+    rifty: 'error ENOENT|opendir|+path',
+  },
+  'opendir p Uint8Array empty ok': {
+    node: 'error ERR_INVALID_ARG_TYPE||-path',
+    rifty: 'error ENOENT|opendir|+path',
+  },
+  'truncate c string empty bad': {
+    node: 'throws ERR_INVALID_ARG_TYPE||-path',
+    rifty: 'error ENOENT|open|+path',
+  },
+  'truncate c Buffer empty bad': {
+    node: 'throws ERR_INVALID_ARG_TYPE||-path',
+    rifty: 'error ENOENT|open|+path',
+  },
+  'truncate c Uint8Array empty bad': {
+    node: 'throws ERR_INVALID_ARG_TYPE||-path',
+    rifty: 'error ENOENT|open|+path',
+  },
+};
+
+export const DECLARED: Pins = { ...SAME_AS_MAIN, ...CHANGED_BY_THIS_PR };

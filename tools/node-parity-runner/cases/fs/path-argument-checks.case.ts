@@ -6,7 +6,7 @@ import type { ParityCase } from '../../src/types.ts';
  * Buffer refused by `path.resolve`), `watch` of an empty path (`ENOENT`, no `path` property) or of
  * `f/` (a file: `ENOTDIR`), `realpathSync`/`.native` (options checked before the walk, `encoding`
  * read as often as Node reads it), `cpSync` (a NUL in either path refused before the filter runs,
- * the walk after it). A path given as bytes with a NUL: its code (the bytes shown: declared).
+ * the walk after it; a source's failure before an empty dest's), async `opendir` (its failure names the path). A path given as bytes with a NUL: its code (the bytes shown: declared).
  * Result, or code|syscall|path|message.
  */
 export default {
@@ -32,6 +32,10 @@ const CELLS={
  unwatchFileNulBuffer:()=>fs.unwatchFile(Buffer.from([102,0,120])),
  watchFileNulUint8:()=>fs.watchFile(new Uint8Array([102,0,120]),{persistent:false},()=>{}),
  unwatchFileNulUint8:()=>fs.unwatchFile(new Uint8Array([102,0,120])),
+ cpMissingToEmpty:()=>fs.cpSync('missing',''),
+ cpNotDirToEmpty:()=>fs.cpSync('f/child',''),
+ copyFileNotDirToEmpty:()=>fs.copyFileSync('f/child',''),
+ copyFileMissingToEmpty:()=>fs.copyFileSync('missing',''),
  cpFilterFalseNul:()=>fs.cpSync('f\\0x','g',{filter:()=>false}),
  cpFilterFalseNulDest:()=>fs.cpSync('f','g\\0x',{filter:()=>false}),
  cpFilterFalseEmpty:()=>fs.cpSync('','g',{filter:()=>false}),
@@ -42,5 +46,10 @@ const CELLS={
 for(const [name,call] of [['realpathSync',fs.realpathSync],['realpathSync.native',fs.realpathSync.native],['readlinkSync',(p,o)=>{fs.symlinkSync('f','lk');try{return fs.readlinkSync('lk',o)}finally{fs.unlinkSync('lk')}}]]){
  let reads=0;const opts={get encoding(){reads++;return 'utf8';}};
  let r;try{call('.',opts);r='ok';}catch(e){r=e.code;}console.log(name,'encoding reads',reads,r);}
+// Async opendir's failure names its path (a sync one's does not).
+for(const [k,call] of [['opendirCallbackMissing',(cb)=>fs.opendir('nox',cb)],['opendirPromiseMissing',(cb)=>fs.promises.opendir(Buffer.from('nox')).then(()=>cb(null),cb)]])
+ call((e)=>console.log(k,'=>',e?show(e,k):'ok'));
+for(const [k,call] of [['cpPromiseMissingToEmpty',()=>fs.promises.cp('missing','')],['copyFilePromiseNotDirToEmpty',()=>fs.promises.copyFile('f/child','')]])
+ call().then(()=>console.log(k,'=>','ok'),(e)=>console.log(k,'=>',show(e,k)));
 for(const k of Object.keys(CELLS)){let r;try{const v=CELLS[k]();r=v===undefined?'ok':typeof v;}catch(e){r=show(e,k);}console.log(k,'=>',r);}`,
 } satisfies ParityCase;

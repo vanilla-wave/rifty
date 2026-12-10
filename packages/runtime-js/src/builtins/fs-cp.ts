@@ -263,9 +263,20 @@ export function copyPaths(
   pathToString(src, 'src');
   pathToString(dst, 'dest');
   if (o.filter && !o.filter(src, dst)) return;
-  // A walk that fails reading a name (the empty path) is its first call's: src's `stat`, dest's copy.
-  const srcAbs = withSyscall(o.dereference ? 'stat' : 'lstat', src, () => resolvePath(src));
-  const dstAbs = withSyscall('copyfile', src, () => resolvePath(dst), dst);
+  // A walk that fails reading a name (the empty path) is its first call's: src's `stat`, dest's copy
+  // — after src's own failure, as Node stats src first.
+  const srcSyscall = o.dereference ? 'stat' : 'lstat';
+  const srcAbs = withSyscall(srcSyscall, src, () => resolvePath(src));
+  let dstAbs: string;
+  try {
+    dstAbs = resolvePath(dst);
+  } catch (error) {
+    const store = syncMirror();
+    withSyscall(srcSyscall, src, () =>
+      o.dereference ? store.statSync(srcAbs) : store.lstatSync(srcAbs),
+    );
+    throw toNodeFsError(error, 'copyfile', src, dst);
+  }
   if (!async) checkSync(src, dst, srcAbs, dstAbs, o);
   const { st, dest } = async
     ? checkAsync(srcAbs, dstAbs, src, dst, o)

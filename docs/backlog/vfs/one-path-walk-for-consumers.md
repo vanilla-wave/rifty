@@ -110,14 +110,11 @@ error text, 3 (`rm -r` of a link to a directory) leave another tree, 2 (`realpat
 ### Rows outside the unit, found on the way (wrong on main too)
 
 - `fs.mkdtempSync('')`: Node `EINVAL` (`mkdtemp`, path `XXXXX`), rifty creates a directory (cell `mkdtemp` of the declared row below).
-- Argument checks after the path: Node checks every argument before the path; rifty's members read
-  the path first. 17 cells on the empty-path axis (`readFile`/`writeFile`/`appendFile`/`readlink`/
-  `readdir`/`mkdir`/`rmdir`/`open`/`copyFile`/`rename`/`link` with a bad option or argument: Node
-  `ERR_INVALID_ARG_*`/`ERR_OUT_OF_RANGE`, rifty `ENOENT`/`EINVAL`/no code), declared both ways in
-  `tools/node-parity-runner/cases/fs/empty-path-argument-checks-declared.test.ts`; main answered none
-  as Node (another errno, or ok). One rule per member: its own checks first.
-- `fs.promises.opendir` errors carry no `path` (sync `opendirSync` does); `copyFileSync(src, Buffer)`
-  names the dest as the Buffer object, not its string.
+- Argument checks after the path (374 matrix cells, 17 + 5 declared rows):
+  `runtime-js/fs-argument-checks-before-path`.
+- `copyFileSync(src, Buffer)` names the dest as the Buffer object, not its string.
+- `cp`'s `filter` returning a Promise: Node awaits it (async `cp`) or throws
+  `ERR_INVALID_RETURN_VALUE` (`cpSync`); rifty takes it as true and copies (cp's own algebra).
 - A path given as bytes with a NUL: the message shows their text (`'f\x00x'`), Node `inspect`s them
   (`<Buffer 66 00 78>`): `fs/byte-path-nul-message-declared.test.ts`. `watchFile`/`unwatchFile` of a
   non-path (number, `null`, object): a TypeError with no code (Node `ERR_INVALID_ARG_TYPE`); `fs.watch`

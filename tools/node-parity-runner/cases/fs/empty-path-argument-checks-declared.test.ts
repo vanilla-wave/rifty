@@ -2,8 +2,8 @@
 // Node checks every argument before the path (`ERR_INVALID_ARG_*`, `ERR_OUT_OF_RANGE`); rifty's
 // members read the path first (`ENOENT`/`EINVAL` from the walk), or skip the check (`mkdtemp`
 // creates a directory). Main answered none of these cells as Node either (another errno, or ok):
-// each member's own checks, not the path reading (backlog vfs/one-path-walk-for-consumers «Argument
-// checks after the path»). Pinned both ways: Node's lines live, rifty's as they are — either
+// each member's own checks, not the path reading (backlog
+// runtime-js/fs-argument-checks-before-path). Pinned both ways: Node's lines live, rifty's as they are — either
 // changing reds the row.
 import { describe, expect, it } from 'vitest';
 import { runInNode } from '../../src/run-in-node.ts';

@@ -442,6 +442,21 @@ const dirEntries = (p: PathLike): Dirent[] =>
     () => readdirSyncImpl(p as string, { withFileTypes: true }) as Dirent[],
   );
 
+/**
+ * An async `opendir`'s failure as Node's `uvException` gives it: the path named (a sync one's is
+ * pathless, `PATHLESS_SYSCALLS`).
+ */
+function opendirFailure(error: unknown, path: string): unknown {
+  const e = error as NodeJS.ErrnoException;
+  if (!(error instanceof Error) || e.syscall !== 'opendir' || 'path' in e) return error;
+  return Object.assign(new Error(`${e.message} '${path}'`), {
+    errno: e.errno,
+    code: e.code,
+    syscall: 'opendir',
+    path,
+  });
+}
+
 /** Node's `Dir` constructor: `{ bufferSize: 32, ...options }`, a positive uint32. */
 function dirBufferSize(options: unknown): number {
   const { bufferSize } = { bufferSize: 32, ...getOptions(options, { encoding: 'utf8' }) };
@@ -613,7 +628,15 @@ export const promises = {
     const p = validatedPath(path);
     const o = getOptions(options, { encoding: 'utf8' });
     // Node builds the Dir once the open settles: its options are read then.
-    return () => new Dir(p, dirEntries(p), dirBufferSize(o));
+    return () => {
+      let entries: Dirent[];
+      try {
+        entries = dirEntries(p);
+      } catch (error) {
+        throw opendirFailure(error, p);
+      }
+      return new Dir(p, entries, dirBufferSize(o));
+    };
   }),
   utimes: promised((path: unknown, atime: unknown, mtime: unknown) =>
     op.utimes(at.utimes(path, atime, mtime)),
@@ -914,7 +937,7 @@ export function opendir(p: unknown, options?: unknown, cb?: unknown): void {
       }
       runNodeCallback(callback, null, dir);
     },
-    (e) => runNodeCallback(callback, e),
+    (e) => runNodeCallback(callback, opendirFailure(e, path)),
   );
 }
 

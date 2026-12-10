@@ -3,8 +3,8 @@
 // (Node checks the path first, rifty the listener). Node: `ERR_INVALID_ARG_TYPE` naming
 // `"path"`; the watch error's `path` is the array as `String()` shows it. rifty's `pathToString`
 // (`fs-path-like.ts`): a TypeError with no code; the watch error names the bytes' text. Same on
-// main: the members' own argument checks (backlog vfs/one-path-walk-for-consumers «Argument
-// checks»). Pinned both ways: either changing reds the row.
+// main: the members' own argument checks (backlog
+// runtime-js/fs-argument-checks-before-path). Pinned both ways: either changing reds the row.
 import { describe, expect, it } from 'vitest';
 import { runInNode } from '../../src/run-in-node.ts';
 import { runInRifty } from '../../src/run-in-rifty.ts';
