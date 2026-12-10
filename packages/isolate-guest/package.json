@@ -29,7 +29,8 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./guest.js": "./dist/guest.js"
+    "./guest.js": "./dist/guest.js",
+    "./eval-ts.js": "./dist/eval-ts.js"
   },
   "files": ["dist", "CHANGELOG.md"],
   "publishConfig": {
@@ -42,7 +43,8 @@
         "types": "./dist/index.d.ts",
         "import": "./dist/index.js"
       },
-      "./guest.js": "./dist/guest.js"
+      "./guest.js": "./dist/guest.js",
+      "./eval-ts.js": "./dist/eval-ts.js"
     }
   },
   "scripts": {

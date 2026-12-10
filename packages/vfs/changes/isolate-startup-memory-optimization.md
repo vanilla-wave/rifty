@@ -1,0 +1,1 @@
+- Add lazy file-byte backing (`LazyFileSource`) to `MemoryBackend`/`FileNode` and `LayeredFsSync` (`TemplateEntry.readBytes`/`readRange`, batch `TemplateIndex.entries`, and `untouchedTemplateOrigin` tracking cleared on in-place range writes).

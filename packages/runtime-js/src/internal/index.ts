@@ -49,6 +49,15 @@ export { activeRefs, takeUnhandledRejection } from './event-loop-keepalive.ts';
 export { markSharedRealm } from './pending-imports.ts';
 export { isNodeProcessExiting, terminateFatal } from '../builtins/process-lifecycle-events.ts';
 export { createModuleLoaderWithBuiltinOverrides } from '../module-loader/loader.ts';
+export { transformCjsSource } from '../module-loader/cjs.ts';
+export { captureCjsLexerWebAssembly } from '../module-loader/cjs-static-exports.ts';
+export { isIsolatedCjsBody } from '../module-loader/cjs-template-cache.ts';
+export { detectJavaScriptKind } from '../module-loader/resolver-profile.ts';
+export {
+  type CachedCjsTransform,
+  type CjsTemplateCacheLookup,
+  setCjsTemplateCache,
+} from '../module-loader/cjs-template-cache.ts';
 export { captureNodeProcessGlobals } from './node-process-globals.ts';
 export {
   claimSandboxToolchainResidentTransition,
@@ -94,3 +103,4 @@ export {
   wrapMethod,
 } from '../builtins/host-async-hold.ts';
 export { bindNodeAborted } from '../builtins/util-aborted.ts';
+export { captureUtilTypesIntrinsics } from '../builtins/util-types.ts';

@@ -104,7 +104,7 @@ export interface Codec {
   askedPath(raw: string, cwd: string): AskedPath;
   snapshotFs(fs: Fs, options: SnapshotOptions): Uint8Array;
   /** The least `maxBytes` the snapshot of `fs` fits (ADR-0567 §7). */
-  snapshotBudget(fs: Fs): number;
+  snapshotBudget(fs: Fs, maxBytes?: number): number;
   restoreFs(fs: Fs, bytes: Uint8Array, options: SnapshotOptions): void;
   readDepSnapshotTar(bytes: Uint8Array): readonly TarEntry[];
   readDepSnapshotManifest(entries: readonly TarEntry[]): Record<string, unknown>;

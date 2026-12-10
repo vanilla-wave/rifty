@@ -315,8 +315,26 @@ export function snapshotFs(fs: SnapshotFs, options: SnapshotOptions): Uint8Array
 }
 
 /** The codec's budget of `fs`'s tree: the least `maxBytes` its snapshot fits (no template). */
-export function snapshotBudget(fs: SnapshotFs): number {
-  const { size, charges } = walk(fs, null, Number.POSITIVE_INFINITY);
+export function snapshotBudget(fs: SnapshotFs, maxBytes = Number.POSITIVE_INFINITY): number {
+  let size = BLOB_FRAME;
+  let charges = 0;
+  fs.describe((node, depth) => {
+    if (node.kind === 'dir') {
+      for (const child of node.names)
+        if (!validName(child))
+          throw unrepresentable(
+            `a name that is empty, '.', '..', holds '/' or NUL, or exceeds ${MAX_NAME_UNITS} code units`,
+          );
+    }
+    entryOf(node);
+    size += nodeSize(node);
+    charges += nodeCharge(node, depth);
+    if (size + charges > maxBytes)
+      throw new FsSnapshotError(
+        'ERR_FS_SNAPSHOT_TOO_LARGE',
+        `the tree needs more than maxBytes ${maxBytes} (bytes + ${ENTRY_COST} per entry + ${PATH_COST} per path code unit + ${DEPTH_COST} per level of depth)`,
+      );
+  });
   return size + charges;
 }
 

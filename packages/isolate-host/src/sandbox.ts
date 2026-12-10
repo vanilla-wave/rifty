@@ -350,10 +350,10 @@ class LiveSandbox implements Sandbox {
     return caller;
   }
 
-  /** The state within its cap, or the codec's `ERR_FS_SNAPSHOT_TOO_LARGE` (over a template: counted, never encoded). */
+  /** The state within its cap, or the codec's `ERR_FS_SNAPSHOT_TOO_LARGE` (never encodes bytes). */
   #fits(fs: Fs): void {
     if (this.#template === undefined) {
-      this.#codec.snapshotFs(fs, this.#options);
+      this.#codec.snapshotBudget(fs, this.#options.maxBytes);
       return;
     }
     if (this.#codec.layeredStateBudget(fs, this.#template.index) > this.#options.maxBytes)

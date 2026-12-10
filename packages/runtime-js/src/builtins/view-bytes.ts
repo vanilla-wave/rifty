@@ -26,10 +26,18 @@ const read = (get: (this: unknown) => unknown, view: unknown): unknown => apply(
 export const isView = ArrayBuffer.isView;
 
 const abByteLength = getter(ArrayBuffer.prototype, 'byteLength');
-const sabByteLength =
+let sabByteLength =
   typeof SharedArrayBuffer === 'function'
     ? getter(SharedArrayBuffer.prototype, 'byteLength')
     : null;
+
+/** Re-capture `SharedArrayBuffer.prototype.byteLength` after V8 snapshot restore, before guest code. */
+export function captureViewBytesSharedArrayBuffer(): void {
+  sabByteLength =
+    typeof SharedArrayBuffer === 'function'
+      ? getter(SharedArrayBuffer.prototype, 'byteLength')
+      : null;
+}
 const brands = (get: ((this: unknown) => unknown) | null, value: unknown): boolean => {
   if (get === null) return false;
   try {

@@ -116,11 +116,19 @@ const primordials = {
 
 // --- internal/util/types: V8 brand checks through captured getters, no guest lookup ---
 const abByteLength = getter(ArrayBuffer.prototype, 'byteLength');
-const SharedArrayBufferCtor = globalThis.SharedArrayBuffer as
+let SharedArrayBufferCtor = globalThis.SharedArrayBuffer as
   | SharedArrayBufferConstructor
   | undefined;
-const sabByteLength =
-  SharedArrayBufferCtor && getter(SharedArrayBufferCtor.prototype, 'byteLength');
+let sabByteLength = SharedArrayBufferCtor && getter(SharedArrayBufferCtor.prototype, 'byteLength');
+
+/** Re-capture `SharedArrayBuffer.prototype.byteLength` after V8 snapshot restore, before guest code. */
+export function captureBlobSharedArrayBuffer(): void {
+  const sab = globalThis.SharedArrayBuffer as SharedArrayBufferConstructor | undefined;
+  if (sab !== SharedArrayBufferCtor) {
+    SharedArrayBufferCtor = sab;
+    sabByteLength = sab && getter(sab.prototype, 'byteLength');
+  }
+}
 const typedArrayTag = getter(TypedArrayPrototype, Symbol.toStringTag);
 const branded = (get: Fn | undefined, value: unknown): boolean => {
   if (get === undefined) return false;

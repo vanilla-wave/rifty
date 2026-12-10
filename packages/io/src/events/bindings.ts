@@ -30,6 +30,7 @@
 import { loadBuiltin, readBuiltinUncached } from '../builtin-registry.ts';
 import { kIsNodeError } from '../errors.ts';
 import { type Primordials, primordials } from '../primordials/node-primordials.ts';
+import { isBuildingSnapshot } from '../sab-capture.ts';
 import createNodeEvents from './generated/node-events.js';
 
 type Fn = (...args: unknown[]) => unknown;
@@ -234,10 +235,10 @@ export const BINDING_TABLE: Readonly<Record<string, Entry>> = {
     kind: 'captured',
     make: (host: Host) => ({ queueMicrotask: host.queueMicrotask }),
   },
-  // rifty never builds a startup snapshot; Node's reads its flag buffer (`0`, not `false`).
+  // Active during V8 snapshot creation, so Node's `hideStackFrames` never writes `Error.stackTraceLimit` into the snapshot.
   'internal/v8/startup_snapshot': {
     kind: 'captured',
-    make: () => ({ namespace: { isBuildingSnapshot: () => 0 } }),
+    make: () => ({ namespace: { isBuildingSnapshot } }),
   },
   // ADR-0581 §3: the realm's one `kIsNodeError`, for Node's `internal/errors` (its prelude).
   'rifty/io-errors': { kind: 'captured', make: () => ({ kIsNodeError }) },

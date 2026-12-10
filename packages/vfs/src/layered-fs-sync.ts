@@ -32,18 +32,23 @@ export interface EntryTimes {
   readonly ctimeMs: number;
   readonly birthtimeMs: number;
 }
-/** One template entry: a directory, a file and its bytes (never written), or a link (`link`: its target). */
+/** One template entry: a directory, a file and its bytes (never written; may load lazily), or a link (`link`: its target). */
 export interface TemplateEntry extends EntryTimes {
   readonly dir: boolean;
   readonly bytes: Uint8Array;
   /** Permission bits (a link's are 0o777). */
   readonly mode: number;
   readonly link?: string;
+  readonly size?: number;
+  readonly readBytes?: () => Uint8Array;
+  readonly readRange?: (position: number, length: number) => Uint8Array;
 }
 /** An immutable template, by absolute path; `children` sorted by code unit. */
 export interface TemplateIndex {
   get(path: string): TemplateEntry | undefined;
   children(path: string): readonly string[];
+  /** Optional batch listing: immediate `[name, entry]` pairs in code-unit order. */
+  entries?(path: string): readonly (readonly [string, TemplateEntry])[];
 }
 /** One item of the state: an explicit node, or a row naming the template entry it is. */
 export type DescribedNode =
@@ -108,7 +113,9 @@ export class LayeredFsSync implements FsSync {
   readonly #lazy = new WeakSet<DirNode>();
   /** Directories a mutating call passed through since they were materialized. */
   readonly #dirty = new WeakSet<DirNode>();
-  /** A template file's bytes, by reference → that file. */
+  /** A template file node → its template origin path (cleared on in-place range write). */
+  readonly #fileOrigin = new WeakMap<FileNode, string>();
+  /** A template file's bytes, by reference → that file (eager templates). */
   readonly #bytes = new WeakMap<Uint8Array, string>();
 
   /** A sandbox holding exactly the template (`/` its root); `fresh` false: an empty upper. */
@@ -134,8 +141,21 @@ export class LayeredFsSync implements FsSync {
     };
     if (e.link !== undefined) return { kind: 'link', target: e.link, ...own };
     if (!e.dir) {
-      this.#bytes.set(e.bytes, lowerPath);
-      return new FileNode(e.bytes, own.mtime, own.atime, own.metadata, e.mode);
+      let file: FileNode;
+      if (e.readBytes !== undefined) {
+        file = FileNode.lazy(
+          { size: e.size ?? 0, read: e.readBytes, readRange: e.readRange },
+          own.mtime,
+          own.atime,
+          own.metadata,
+          e.mode,
+        );
+      } else {
+        this.#bytes.set(e.bytes, lowerPath);
+        file = new FileNode(e.bytes, own.mtime, own.atime, own.metadata, e.mode);
+      }
+      this.#fileOrigin.set(file, lowerPath);
+      return file;
     }
     const dir: DirNode = {
       kind: 'dir',
@@ -152,9 +172,15 @@ export class LayeredFsSync implements FsSync {
   #materialize(dir: DirNode): void {
     if (!this.#lazy.delete(dir)) return;
     const low = this.#origin.get(dir) as string;
-    for (const name of this.#lower.children(low)) {
-      const path = join(low, name);
-      dir.children.set(name, this.#nodeOf(path, this.#lower.get(path) as TemplateEntry));
+    if (this.#lower.entries !== undefined) {
+      for (const [name, entry] of this.#lower.entries(low)) {
+        dir.children.set(name, this.#nodeOf(join(low, name), entry));
+      }
+    } else {
+      for (const name of this.#lower.children(low)) {
+        const path = join(low, name);
+        dir.children.set(name, this.#nodeOf(path, this.#lower.get(path) as TemplateEntry));
+      }
     }
     dir.sortedDirents = null;
   }
@@ -236,7 +262,19 @@ export class LayeredFsSync implements FsSync {
   }
   /** A template file's bytes are never written: the upper's first range write copies them. */
   writeFileRangeSync(path: string, data: Uint8Array, position: number | null): number {
-    return this.#upper.writeFileRangeSync(this.#marked(path), data, position);
+    const n = this.#marked(path);
+    const written = this.#upper.writeFileRangeSync(n, data, position);
+    if (data.byteLength > 0) {
+      const node = this.#backend.resolve(n);
+      if (node?.kind === 'file') this.#fileOrigin.delete(node);
+    }
+    return written;
+  }
+  /** Template origin path if `path` is still an unmodified template file (bytes unchanged). */
+  untouchedTemplateOrigin(path: string): string | undefined {
+    const n = this.#at(path);
+    const node = this.#backend.resolve(n);
+    return node?.kind === 'file' ? this.#fileOrigin.get(node) : undefined;
   }
   syncFile(path: string): undefined {
     return this.#upper.syncFile(normalizeAbsolute(path));
@@ -309,7 +347,7 @@ export class LayeredFsSync implements FsSync {
   // ---- the state ----
   #untouchedFile(n: Node): string | undefined {
     if (n.kind !== 'file') return undefined;
-    const o = this.#bytes.get(n.data);
+    const o = this.#fileOrigin.get(n) ?? this.#bytes.get(n.data);
     return o !== undefined && hasTimes(n, this.#lower.get(o) as TemplateEntry) ? o : undefined;
   }
   /** The template directory `n` still is, whole: clean, or judged so (`judged`, {@link #judge}). */

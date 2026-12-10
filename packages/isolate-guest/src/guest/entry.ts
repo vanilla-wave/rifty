@@ -12,6 +12,8 @@ import {
   NotImplementedError,
   bindNodeEventTarget,
   bindNodeEventTargetSymbols,
+  captureIoSharedArrayBuffer,
+  endSnapshotBuild,
   installTransferGuard,
   loadBuiltin,
   primordials,
@@ -34,6 +36,8 @@ import {
 import {
   beginNodeProcessNaturalExit,
   bindNodeAborted,
+  captureCjsLexerWebAssembly,
+  captureUtilTypesIntrinsics,
   describeReceived,
   fatalReportText,
   fatalStatusAfterReport,
@@ -48,6 +52,7 @@ import {
   maskSource,
   proxyIdentity,
   readNodeProcessTerminal,
+  setCjsTemplateCache,
   setDefaultProcessOutputSink,
   setFileBackedBlobScope,
   terminateNodeProcess,
@@ -61,23 +66,31 @@ import {
   setSyncMirror,
   syncStore,
 } from '@riftydev/vfs/internal';
-import { GUEST_DIRS, NATURAL_EXIT, UNCOPYABLE_REJECTION } from '../contract.ts';
+import { GUEST_DIRS, type GuestHost, NATURAL_EXIT, UNCOPYABLE_REJECTION } from '../contract.ts';
 import { FsSnapshotError, type SnapshotOptions, restoreFs, snapshotFs } from '../snapshot.ts';
 import { decodeLayeredState, templateIndex, writeLayeredState } from '../template-layer.ts';
 import { type PortGlobals, createChildProcess, createWorkerThreads } from './ceiling-threads.ts';
 import type { Base } from './egress-gaps.ts';
 import { createHttp } from './egress-http.ts';
 import { createNet } from './egress-net.ts';
-import { bridge } from './host-bridge.ts';
+import {
+  bindHostBridge,
+  bridge,
+  clearEvalTsLoader,
+  finishSnapshotBuild,
+  snapshotMode,
+} from './host-bridge.ts';
 import { installHostModule, settleHostCall } from './host-module.ts';
+import { type HostTemplateBridge, createHostTemplateIndex } from './host-template.ts';
 import { bindNotImplemented } from './loud.ts';
-import { createBlobClasses } from './node-blob/bindings.ts';
+import { captureBlobSharedArrayBuffer, createBlobClasses } from './node-blob/bindings.ts';
 // Evaluated before every runtime module: the build injects it first (scripts/build-runtime.mjs).
 import { asFileBacked } from './node-blob/byte-store.ts';
 import { bindEncodingRuntime } from './node-encoding.ts';
 import { bindErrorsRuntime } from './node-errors.ts';
 import { createEventClasses } from './node-event-target/bindings.ts';
 import { Duplex, Readable, createStreamCore, loadZlib } from './node-streams.ts';
+import { captureAdaWebAssembly } from './node-url/ada.ts';
 import { bindUrlRuntime } from './node-url/bindings.ts';
 import { gatePlatformTasks } from './platform-tasks.ts';
 import { refuseStdinRead } from './stdin-fd.ts';
@@ -85,6 +98,7 @@ import { installStdioStreams, writeToHost } from './stdio-streams.ts';
 import { defineStreamMembers } from './stream-members.ts';
 import {
   bindEventClasses,
+  finishWebShimInit,
   fireTimer,
   installCeilingGlobals,
   onSettled,
@@ -175,16 +189,11 @@ const EVAL_BUILTIN_GLOBALS = [
 ];
 
 function installEvalBuiltinGlobals(): void {
-  const loader = createModuleLoader(syncMirror(), { cwd: CWD });
-  // node:crypto captured `subtle` at load from a webcrypto without it: name the gap.
-  const cryptoModule = loader.require('crypto', `${CWD}/[eval]`) as Record<string, unknown>;
-  if (cryptoModule.subtle === undefined) {
-    Object.defineProperty(cryptoModule, 'subtle', {
-      get: () => (cryptoModule.webcrypto as { subtle: unknown }).subtle,
-      configurable: true,
-      enumerable: true,
-    });
-  }
+  let loader: ReturnType<typeof createModuleLoader> | undefined;
+  const getLoader = () => {
+    loader ??= createModuleLoader(syncMirror(), { cwd: CWD });
+    return loader;
+  };
   for (const name of EVAL_BUILTIN_GLOBALS) {
     const replace = (value: unknown): void => {
       Object.defineProperty(globalThis, name, {
@@ -196,7 +205,7 @@ function installEvalBuiltinGlobals(): void {
     };
     Object.defineProperty(globalThis, name, {
       get() {
-        const value = loader.require(name, `${CWD}/[eval]`);
+        const value = getLoader().require(name, `${CWD}/[eval]`);
         replace(value);
         return value;
       },
@@ -468,6 +477,7 @@ function run(source: string): Promise<number | typeof NATURAL_EXIT> {
 
 /** `node <path> [args]` (ADR-0568): rifty's program entry over this realm's FS, CommonJS or ES module. */
 function runFile(path: string, args: readonly string[]): Promise<number | typeof NATURAL_EXIT> {
+  clearEvalTsLoader();
   return runToExit(() => {
     const entryPath = resolvePosix(CWD, path);
     riftyProcess.argv = [riftyProcess.execPath, entryPath, ...args];
@@ -486,15 +496,19 @@ function resolvePosix(base: string, p: string): string {
   return `/${parts.join('/')}`;
 }
 
-/** Installs the runtime for one run; before any guest code. */
-function setUp(): void {
+let staticReady = false;
+let perCallReady = false;
+let fsRestored = false;
+
+/** Static runtime setup; runs once at V8 snapshot creation (or before guest code in classic mode). */
+function setUpStatic(): void {
+  if (staticReady) return;
+  staticReady = true;
   // The isolate host prints Node's fatal report (ADR-0571).
   installNodeFatalReport();
-  installRealmStackHook();
   installProcessGlobals();
   installTimerGlobals();
   installProxyIdentity();
-  installHostModule(bridge.functions ?? [], callsOpen);
   // The Buffer pool slab is untransferable, as Node's (`b.buffer.transfer()` throws).
   installTransferGuard();
   (globalThis as { Buffer?: unknown }).Buffer = Buffer;
@@ -506,10 +520,6 @@ function setUp(): void {
   // Node's global console is `require('console')`: util.format over process.stdout/stderr.
   (globalThis as { console?: unknown }).console = nodeConsole;
   setUncaughtHandler((error) => {
-    // Work a natural exit's 'exit' listeners queued: Node's fatal ends the process there too
-    // (`exitCode ?? 1`, no `[eval]:1` header here; backlog
-    // distribution/isolate-host-natural-exit-listener-queued-work); after a terminal
-    // (an `exit()` there throws its signal) nothing.
     if (phase === 'natural' && readNodeProcessTerminal(riftyProcess) !== null) return;
     if (!claimedUncaught(error)) fatal(error);
   });
@@ -520,8 +530,15 @@ function setUp(): void {
       return hostGap[name];
     });
   installCeilingGlobals();
-  // Browser hosts' hold (ADR-0529) on the one host-async Node surface here: async WebAssembly.
-  installWebAssemblyHold({ Function, WebAssembly }, () => isNodeProcessExiting(riftyProcess));
+  // node:crypto captured `subtle` at load from a webcrypto without it: name the gap.
+  const cryptoModule = loadBuiltin('crypto') as Record<string, unknown>;
+  if (cryptoModule.subtle === undefined) {
+    Object.defineProperty(cryptoModule, 'subtle', {
+      get: () => (cryptoModule.webcrypto as { subtle: unknown }).subtle,
+      configurable: true,
+      enumerable: true,
+    });
+  }
   gatePlatformTasks(riftyProcess);
   setFileBackedBlobScope(asFileBacked);
   const { webidl, blob } = installBlobGlobals();
@@ -534,16 +551,12 @@ function setUp(): void {
   // `internal/webidl` as `Blob`, as in Node.
   const events = createEventClasses(webidl);
   bindEventClasses(events);
-  // Node's `util.aborted` (`internal/abort_controller`), over these classes.
   bindNodeAborted(
     events.abortController.aborted as (signal: unknown, resource: unknown) => Promise<unknown>,
   );
-  // The runtime's own abort listeners (`events.addAbortListener`) resist stopPropagation, as Node's.
   bindNodeEventTargetSymbols({
     kResistStopPropagation: events.eventTarget.kResistStopPropagation as symbol,
   });
-  // Node's `events` reads its `internal/event_target` (statics on an EventTarget, `once`/`on`/
-  // `addAbortListener` with `kResistStopPropagation`): this one, before any read.
   bindNodeEventTarget(events.eventTarget as unknown as Parameters<typeof bindNodeEventTarget>[0]);
   const g = globalThis as unknown as PortGlobals;
   portGlobals = {
@@ -566,7 +579,6 @@ function setUp(): void {
     { FileHandle, kRef, kUnref },
   );
   registerBuiltin('stream/promises', () => streamPromises);
-  // Node's lib/zlib.js on the core and the wasm engine (ADR-0573), evaluated at the first require.
   registerBuiltin('zlib', loadZlib);
   net = createNet();
   installStdioStreams(riftyProcess, {
@@ -581,11 +593,37 @@ function setUp(): void {
   refuseStdinRead(riftyProcess);
 }
 
-/**
- * rifty's record of the Proxies this realm makes (`proxyIdentity`), in every run: the host-value codec
- * tells a guest's Proxy by it before any trap runs (ADR-0591 §5). `Proxy` and `Proxy.revocable` are
- * wrappers from here on, their source text the natives' (`installToStringMask`).
- */
+/** Per-call runtime wiring; runs after snapshot restore (or after `setUpStatic` in classic mode). */
+function setUpPerCall(): void {
+  if (perCallReady) return;
+  perCallReady = true;
+  // Installed after restore so `Error`'s key order matches Node (`captureStackTrace, prepareStackTrace, isError, stackTraceLimit`).
+  installRealmStackHook();
+  if (snapshotMode) {
+    finishWebShimInit();
+    captureIoSharedArrayBuffer();
+    captureUtilTypesIntrinsics();
+    captureBlobSharedArrayBuffer();
+  }
+  captureAdaWebAssembly();
+  captureCjsLexerWebAssembly();
+  installHostModule(bridge.functions ?? [], callsOpen);
+  installWebAssemblyHold({ Function, WebAssembly }, () => isNodeProcessExiting(riftyProcess));
+  if (snapshotMode && !fsRestored && layeredFs === undefined) {
+    const now = Date.now();
+    const t = { mtimeMs: now, atimeMs: now, ctimeMs: now, birthtimeMs: now };
+    guestFs.restoreStatSync('/', t);
+    for (const dir of GUEST_DIRS) guestFs.restoreStatSync(dir, t);
+  }
+}
+
+/** Installs the runtime for one run; before any guest code. */
+function setUp(): void {
+  setUpStatic();
+  setUpPerCall();
+}
+
+/** Record realm Proxies (`proxyIdentity`, ADR-0591 §5) and mask `Proxy`/`Proxy.revocable` source. */
 function installProxyIdentity(): void {
   const NativeProxy = Proxy;
   const nativeRevocable = Proxy.revocable;
@@ -594,11 +632,7 @@ function installProxyIdentity(): void {
   maskSource(NativeProxy.revocable, nativeRevocable);
 }
 
-/**
- * Node's `Blob`/`File` (ADR-0578): loaded with the runtime (their Node sources need its inspect,
- * timers and codec), globals before guest code; `buffer.Blob`/`buffer.File`, which `buffer.ts`
- * read at load (`undefined` here), bound to the same classes.
- */
+/** Node's `Blob`/`File` (ADR-0578) on `globalThis` and `buffer`. */
 function installBlobGlobals(): Pick<ReturnType<typeof createBlobClasses>, 'webidl' | 'blob'> {
   const { Blob, File, webidl, blob } = createBlobClasses();
   for (const [name, value] of [
@@ -629,15 +663,7 @@ function unhandledRejection(copied: unknown): void {
   if (!handleRealmUnhandledRejection(reason, undefined)) fatal(reason);
 }
 
-/**
- * Every way the host calls into the guest: launch (`run`, `runFile`, `status`), state
- * (`snapshot`, `restore`) and deliveries to a live process (`fire` a timer,
- * `rejection`). A delivery goes through this one gate (`phase`): Node fires no timer
- * after `'exit'`, but still processes a natural exit's rejections; once the run's status
- * is out the process is gone, so nothing runs — `runCode` disposes the isolate there, a
- * sandbox captures its state after it (ADR-0568 §3). One argument each: no spread
- * through the guest's iterators.
- */
+/** Host→guest deliveries gated by `phase` (ADR-0568 §3); one arg each avoids guest iterators. */
 const deliveries = {
   fire: (id: number): void => {
     if (phase === 'running') fireTimer(id);
@@ -678,6 +704,7 @@ function restore(bytes: Uint8Array, options: SnapshotOptions): void {
     );
   try {
     restoreFs(guestFs, bytes, options);
+    fsRestored = true;
   } catch (error) {
     const refusedFirst =
       error instanceof TypeError ||
@@ -687,10 +714,7 @@ function restore(bytes: Uint8Array, options: SnapshotOptions): void {
   }
 }
 
-/**
- * Make the realm's only FS a sandbox over a template (ADR-0572 §3): `pack` its layer, `bytes`
- * its layered state. Only in a fresh isolate; a refusal leaves the realm's FS as it was.
- */
+/** Sandbox over a template (ADR-0572 §3); only before guest code. */
 function restoreLayered(pack: ArrayBuffer, bytes: Uint8Array, options: SnapshotOptions): void {
   refuseIfBroken();
   if (started)
@@ -707,14 +731,56 @@ function restoreLayered(pack: ArrayBuffer, bytes: Uint8Array, options: SnapshotO
   layeredFs = fs;
 }
 
+/** Host-backed lazy template layer; avoids copying the template pack into this isolate. */
+function restoreHostLayered(
+  hostTemplate: HostTemplateBridge,
+  bytes: Uint8Array,
+  options: SnapshotOptions,
+): void {
+  refuseIfBroken();
+  if (started)
+    throw new FsSnapshotError('ERR_FS_SNAPSHOT_NOT_FRESH', 'restore runs only before guest code');
+  const fs = decodeLayeredState(
+    { LayeredFsSync, MemoryFsSync },
+    createHostTemplateIndex(hostTemplate),
+    bytes,
+    options,
+  );
+  const readable = { openReadable: fs.openReadable.bind(fs) } as Pick<Vfs, 'openReadable'>;
+  setSyncMirror(fs, { async: readable as Vfs });
+  layeredFs = fs;
+  if (hostTemplate.cjs !== undefined) {
+    const hostCjs = hostTemplate.cjs;
+    setCjsTemplateCache((filename, scopeType) => {
+      const origin = fs.untouchedTemplateOrigin(filename);
+      if (origin === undefined) return undefined;
+      const hit = hostCjs(origin, scopeType);
+      return hit === null ? undefined : hit;
+    });
+  }
+}
+
+function init(host: GuestHost): void {
+  if (started) throw new Error('isolate-host guest: init runs only before guest code');
+  bindHostBridge(host);
+}
+
+if (snapshotMode) {
+  setUpStatic();
+  endSnapshotBuild();
+  finishSnapshotBuild();
+}
+
 Object.defineProperty(globalThis, '__riftyGuest', {
   value: Object.freeze({
+    init,
     run,
     runFile,
     status,
     snapshot,
     restore,
     restoreLayered,
+    restoreHostLayered,
     fire: deliveries.fire,
     rejection: deliveries.rejection,
     settle: deliveries.settle,

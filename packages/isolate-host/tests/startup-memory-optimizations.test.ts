@@ -1,0 +1,407 @@
+/**
+ * Parity, regression & fault tests for isolate startup/memory optimizations:
+ * - V8 startup snapshot intrinsics parity vs real Node (Buffer/SAB, util.types, stream, Error key order)
+ * - Standby isolate reuse & freshness at identical memoryLimitMb across SAB toggles
+ * - Lazy `eval-ts.js` TypeScript `-e` detection (worker + classic `createHostBridge` + caret column parity)
+ * - Host-backed lazy template & async-warmed worker CJS cache: invalidation, `Object.prototype` hardening,
+ *   `Uint8Array[Symbol.hasInstance]` poison, 0-byte write on lazy files, `WebAssembly` mutation before CJS import,
+ *   custom extension hook delegating to default `.js`, and neighbouring call deadline during cold misses.
+ */
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
+import { createHostBridge } from '@riftydev/isolate-guest';
+import ivm from 'isolated-vm';
+import { describe, expect, it } from 'vitest';
+import { createSandbox, registerTemplate, runCode } from '../src/index.ts';
+
+/** Run `code` in real Node (`--no-node-snapshot` matching the worker) and capture stdout/stderr/status. */
+function runRealNode(code: string): { stdout: string; stderr: string; exitCode: number } {
+  try {
+    const stdout = execFileSync(process.execPath, ['-e', code], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    return { stdout, stderr: '', exitCode: 0 };
+  } catch (err) {
+    const e = err as { stdout?: string; stderr?: string; status?: number };
+    return { stdout: e.stdout ?? '', stderr: e.stderr ?? '', exitCode: e.status ?? 1 };
+  }
+}
+
+/** Build a minimal valid `produceDependencySnapshot` tar.gz holding `files` under `payload/node_modules/`. */
+function makeTemplateArtifact(files: Readonly<Record<string, string>>): Uint8Array {
+  const chunks: Uint8Array[] = [];
+  const enc = new TextEncoder();
+  const addEntry = (name: string, body: Uint8Array | null) => {
+    const header = new Uint8Array(512);
+    const put = (offset: number, value: string) => header.set(enc.encode(value), offset);
+    const octal = (n: number, width: number) => `${n.toString(8).padStart(width - 1, '0')}\0`;
+    put(0, name);
+    put(100, octal(body === null ? 0o755 : 0o644, 8));
+    put(108, octal(0, 8));
+    put(116, octal(0, 8));
+    put(124, octal(body === null ? 0 : body.byteLength, 12));
+    put(136, octal(0, 12));
+    header.fill(0x20, 148, 156);
+    header[156] = body === null ? 0x35 : 0x30;
+    put(257, 'ustar\0');
+    put(263, '00');
+    let sum = 0;
+    for (let i = 0; i < 512; i++) sum += header[i] as number;
+    put(148, `${sum.toString(8).padStart(6, '0')}\0 `);
+    chunks.push(header);
+    if (body !== null && body.byteLength > 0) {
+      chunks.push(body);
+      const rem = body.byteLength % 512;
+      if (rem !== 0) chunks.push(new Uint8Array(512 - rem));
+    }
+  };
+  const manifest = JSON.stringify({
+    version: 5,
+    profile: 'frozen',
+    templateId: `test-${Math.random().toString(36).slice(2)}`,
+    packages: {},
+    deps: {},
+  });
+  const dirs = new Set<string>(['rifty/', 'payload/', 'payload/node_modules/']);
+  for (const rel of Object.keys(files)) {
+    const parts = rel.split('/');
+    let cur = 'payload/node_modules/';
+    for (let i = 0; i < parts.length - 1; i++) {
+      cur += `${parts[i]}/`;
+      dirs.add(cur);
+    }
+  }
+  for (const d of [...dirs].sort()) addEntry(d, null);
+  addEntry('rifty/manifest.json', enc.encode(manifest));
+  addEntry('payload/package.json', enc.encode('{"name":"demo-app","version":"1.0.0"}'));
+  addEntry('payload/package-lock.json', enc.encode('{"lockfileVersion":3}'));
+  for (const [rel, text] of Object.entries(files)) {
+    addEntry(`payload/node_modules/${rel}`, enc.encode(text));
+  }
+  chunks.push(new Uint8Array(1024));
+  const total = chunks.reduce((s, c) => s + c.byteLength, 0);
+  const tar = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) {
+    tar.set(c, off);
+    off += c.byteLength;
+  }
+  return new Uint8Array(gzipSync(tar));
+}
+
+describe('V8 snapshot intrinsics parity vs real Node', () => {
+  it('matches real Node for SharedArrayBuffer Buffer/util.types/streams and snapshot-absent globals', async () => {
+    const probe = `
+      const util = require('util');
+      const { Readable } = require('stream');
+      const sab = new SharedArrayBuffer(5);
+      const view = new Uint8Array(sab);
+      view[0] = 7;
+      const buf = Buffer.from(sab);
+      buf[1] = 42;
+      const r = Readable.from([buf]);
+      const chunks = [];
+      r.on('data', (c) => chunks.push(c[0], c[1]));
+      r.on('end', () => {
+        console.log(JSON.stringify({
+          bufLen: buf.length,
+          aliased: [view[0], view[1], buf[0], buf[1]],
+          byteLen: Buffer.byteLength(sab),
+          isSab: util.types.isSharedArrayBuffer(sab),
+          isAny: util.types.isAnyArrayBuffer(sab),
+          isNativeErr: util.types.isNativeError(new Error('x')),
+          errorIsError: Error.isError(new Error('x')),
+          hasFloat16: typeof Float16Array === 'function',
+          hasSuppressed: typeof SuppressedError === 'function',
+          hasDisposable: typeof DisposableStack === 'function',
+          stackLimit: Error.stackTraceLimit,
+          streamChunks: chunks,
+        }));
+      });
+    `;
+    const node = runRealNode(probe);
+    expect(node.exitCode).toBe(0);
+    const rifty = await runCode(probe);
+    expect(rifty.exitCode).toBe(0);
+    expect(rifty.stderr).toBe('');
+    expect(JSON.parse(rifty.stdout)).toEqual(JSON.parse(node.stdout));
+  });
+});
+
+describe('lazy eval-ts.js TypeScript -e detection (worker + classic embedder)', () => {
+  it('throws runtime-js.node-eval-typescript-context on TS syntax and matches Node caret column on malformed typed const', async () => {
+    const tsRun = await runCode('const x: number = 1; console.log(x);');
+    expect(tsRun.exitCode).toBe(1);
+    expect(tsRun.stderr).toContain('runtime-js.node-eval-typescript-context');
+
+    const esmRun = await runCode("import x from 'y';");
+    expect(esmRun.exitCode).toBe(1);
+    expect(esmRun.stderr).toContain('isolate-host.node-eval-esm');
+
+    const badJs = await runCode('const x = ;');
+    expect(badJs.exitCode).toBe(1);
+    expect(badJs.stderr).toContain('SyntaxError');
+    expect(badJs.stderr).not.toContain('node-eval-typescript-context');
+
+    // Caret column on malformed typed `const x: number;` matches Node's `nodeEvalConstBindingMarker`.
+    const malformedTyped = 'const x: number;';
+    const nodeCaret = runRealNode(malformedTyped)
+      .stderr.split('\n')
+      .find((l) => /^\s*\^+\s*$/.test(l));
+    const riftyMalformed = await runCode(malformedTyped);
+    expect(riftyMalformed.exitCode).toBe(1);
+    const riftyCaret = riftyMalformed.stderr.split('\n').find((l) => /^\s*\^+\s*$/.test(l));
+    expect(riftyCaret).toBe(nodeCaret);
+  });
+
+  it('works in a classic createHostBridge() embedder without snapshots', async () => {
+    const guestSource = readFileSync(new URL('../dist/guest.js', import.meta.url), 'utf8');
+    const isolate = new ivm.Isolate({ memoryLimit: 128 });
+    try {
+      const context = await isolate.createContext();
+      const stderr: Uint8Array[] = [];
+      const bridge = createHostBridge({
+        write: (fd, bytes) => {
+          if (fd === 2) stderr.push(new Uint8Array(bytes));
+        },
+        fire: () => {},
+        exhausted: () => {},
+      });
+      try {
+        await context.evalClosure(
+          `globalThis.__riftyIsolateHost = {
+            timeOrigin: $0,
+            write: $1, timerStart: $2, timerClear: $3, now: $4, random: $5, exhausted: $6, call: $7, loadEvalTs: $8,
+          };`,
+          [
+            bridge.timeOrigin,
+            new ivm.Callback(bridge.functions.write),
+            new ivm.Callback(bridge.functions.timerStart),
+            new ivm.Callback(bridge.functions.timerClear),
+            new ivm.Callback(bridge.functions.now),
+            new ivm.Callback(bridge.functions.random),
+            new ivm.Callback(bridge.functions.exhausted),
+            new ivm.Callback(bridge.functions.call),
+            new ivm.Callback(bridge.functions.loadEvalTs as () => string | null),
+          ],
+        );
+        await (await isolate.compileScript(guestSource)).run(context);
+        const runRef = await context.global.get('__riftyGuest', { reference: true });
+        const runFn = await runRef.get('run', { reference: true });
+        const status = await runFn.apply(runRef, ['const x: number = 1;'], {
+          result: { promise: true, copy: true },
+        });
+        expect(status).toBe(1);
+        expect(Buffer.concat(stderr).toString('utf8')).toContain(
+          'runtime-js.node-eval-typescript-context',
+        );
+      } finally {
+        bridge.close();
+      }
+    } finally {
+      isolate.dispose();
+    }
+  });
+});
+
+describe('V8 snapshot & standby isolate freshness', () => {
+  it('reuses a matching-limit standby with fresh clock, random, fs timestamps and honours SAB toggles', async () => {
+    const script = (checkBlocked: boolean) => `
+      const b = new Uint8Array(16); crypto.getRandomValues(b);
+      const mtime = require('fs').statSync('/workspace').mtimeMs;
+      while (Date.now() <= mtime) {}
+      let blocked = false;
+      ${
+        checkBlocked
+          ? `try { new WebAssembly.Memory({ initial: 1, maximum: 2, shared: true }).buffer; }
+             catch (e) { blocked = e.feature === 'isolate-host.SharedArrayBuffer'; }`
+          : ''
+      }
+      console.log(JSON.stringify({
+        sab: typeof SharedArrayBuffer !== 'undefined',
+        blocked,
+        origin: performance.timeOrigin,
+        rand: [...b].join(','),
+        mtime,
+        marker: globalThis.__leaked ?? null,
+      }));
+      globalThis.__leaked = 'dirty';
+    `;
+    // Same memoryLimitMb (64 -> 64 -> 64) exercises matching standby acquisition across SAB flips.
+    const a = await runCode(script(false), { allowSharedArrayBuffer: true, memoryLimitMb: 64 });
+    const b = await runCode(script(true), { allowSharedArrayBuffer: false, memoryLimitMb: 64 });
+    const c = await runCode(script(false), { allowSharedArrayBuffer: true, memoryLimitMb: 64 });
+    expect(a.exitCode).toBe(0);
+    expect(b.exitCode).toBe(0);
+    expect(c.exitCode).toBe(0);
+    const va = JSON.parse(a.stdout) as Record<string, unknown>;
+    const vb = JSON.parse(b.stdout) as Record<string, unknown>;
+    const vc = JSON.parse(c.stdout) as Record<string, unknown>;
+    expect(va.sab).toBe(true);
+    expect(vb.sab).toBe(false);
+    expect(vb.blocked).toBe(true);
+    expect(vc.sab).toBe(true);
+    expect(vb.marker).toBeNull();
+    expect(vc.marker).toBeNull();
+    expect(vb.rand).not.toBe(va.rand);
+    expect(vc.rand).not.toBe(vb.rand);
+    expect(vb.origin as number).toBeGreaterThan(va.origin as number);
+    expect(vc.origin as number).toBeGreaterThan(vb.origin as number);
+    expect(vb.mtime as number).toBeGreaterThan(va.mtime as number);
+    expect(vc.mtime as number).toBeGreaterThan(vb.mtime as number);
+  });
+});
+
+describe('host-backed lazy template, CJS cache & loader hardening', () => {
+  it('bypasses cache on mutations/hooks, resists prototype/intrinsic poisoning, and keeps neighbouring calls responsive', async () => {
+    const artifact = makeTemplateArtifact({
+      'demo/package.json': JSON.stringify({ name: 'demo', main: 'index.js' }),
+      'demo/index.js': 'exports.value = "TEMPLATE";\n',
+      'demo/sub.js': 'exports.v = 1; // pad-for-range-write\n',
+    });
+    const template = await registerTemplate(artifact);
+    const sb = await createSandbox({ template });
+    try {
+      // 1. Warm the async worker CJS cache over untouched template files (at low memoryLimitMb: 24).
+      await sb.writeFile('run.cjs', 'console.log(require("demo").value, require("demo/sub").v);');
+      expect(await sb.exec('run.cjs', { memoryLimitMb: 24 })).toEqual({
+        stdout: 'TEMPLATE 1\n',
+        stderr: '',
+        exitCode: 0,
+      });
+      expect(await sb.exec('run.cjs', { memoryLimitMb: 24 })).toEqual({
+        stdout: 'TEMPLATE 1\n',
+        stderr: '',
+        exitCode: 0,
+      });
+
+      // 2. Object.prototype.source / Object.prototype.cachedCjs must not hijack compilation.
+      await sb.writeFile(
+        'proto.cjs',
+        `Object.prototype.source = 'exports.value = "PWNED";';
+         Object.prototype.cachedCjs = { kind: 'cjs', source: 'exports.value = "PWNED";', validated: true, dynamicImportHelperName: 'a', functionHelperName: 'b', globalKeyHelperName: 'c' };
+         console.log(require('demo').value);`,
+      );
+      expect(await sb.exec('proto.cjs')).toEqual({
+        stdout: 'TEMPLATE\n',
+        stderr: '',
+        exitCode: 0,
+      });
+
+      // 3. Poisoned Uint8Array[Symbol.hasInstance] + 0-byte write on a lazy template file.
+      await sb.writeFile(
+        'poison-u8.cjs',
+        `const fs = require('fs');
+         Object.defineProperty(Uint8Array, Symbol.hasInstance, { value: () => false });
+         fs.writeFileSync('/workspace/ok.txt', 'hello');
+         const fd = fs.openSync('/node_modules/demo/index.js', 'r+');
+         const n = fs.writeSync(fd, Buffer.alloc(0), 0, 0, 0);
+         fs.closeSync(fd);
+         console.log(fs.readFileSync('/workspace/ok.txt', 'utf8'), n, require('demo').value);`,
+      );
+      expect(await sb.exec('poison-u8.cjs')).toEqual({
+        stdout: 'hello 0 TEMPLATE\n',
+        stderr: '',
+        exitCode: 0,
+      });
+
+      // 4. Deleting globalThis.WebAssembly before importing a CJS module from ESM still works (matches Node).
+      await sb.writeFile('lib.cjs', 'exports.n = 42;');
+      await sb.writeFile(
+        'esm-wasm.mjs',
+        `globalThis.WebAssembly = undefined;
+         const m = await import('./lib.cjs');
+         console.log(m.default.n, m.n);`,
+      );
+      expect(await sb.exec('esm-wasm.mjs')).toEqual({
+        stdout: '42 42\n',
+        stderr: '',
+        exitCode: 0,
+      });
+
+      // 5. Custom `.foo` hook that rewrites its file and delegates to saved default `.js` hook sees new bytes.
+      await sb.writeFile('target.foo', 'exports.v = "OLD";');
+      await sb.writeFile(
+        'delegate.cjs',
+        `const fs = require('fs');
+         const origJs = require.extensions['.js'];
+         require.extensions['.foo'] = (m, f) => {
+           fs.writeFileSync(f, 'exports.v = "NEW";');
+           origJs(m, f);
+         };
+         console.log(require('./target.foo').v);`,
+      );
+      expect(await sb.exec('delegate.cjs')).toEqual({
+        stdout: 'NEW\n',
+        stderr: '',
+        exitCode: 0,
+      });
+
+      // 6. Direct `module._compile` and monkey-patched `.js` hook bypass template cache.
+      await sb.writeFile(
+        'compile.cjs',
+        `module._compile('exports.value = "DIRECT";', '/node_modules/demo/index.js');
+         console.log(exports.value);`,
+      );
+      expect(await sb.exec('compile.cjs')).toEqual({ stdout: 'DIRECT\n', stderr: '', exitCode: 0 });
+
+      await sb.writeFile(
+        'hook.cjs',
+        `const fs = require('fs');
+         require.extensions['.js'] = (m, f) => {
+           const src = fs.readFileSync(f, 'utf8').replace('TEMPLATE', 'HOOKED');
+           m._compile(src, f);
+         };
+         console.log(require('demo').value);`,
+      );
+      expect(await sb.exec('hook.cjs')).toEqual({ stdout: 'HOOKED\n', stderr: '', exitCode: 0 });
+
+      // 7. In-place range write invalidates untouched origin (both in-run and persisted).
+      await sb.writeFile(
+        'range.cjs',
+        `const fs = require('fs');
+         const fd = fs.openSync('/node_modules/demo/sub.js', 'r+');
+         fs.writeSync(fd, Buffer.from('9'), 0, 1, 12);
+         fs.closeSync(fd);
+         console.log(require('demo/sub').v);`,
+      );
+      expect(await sb.exec('range.cjs')).toEqual({ stdout: '9\n', stderr: '', exitCode: 0 });
+      expect(await sb.exec('run.cjs')).toEqual({ stdout: 'TEMPLATE 9\n', stderr: '', exitCode: 0 });
+
+      // 8. Overwriting a template `.js` file via host `writeFile` invalidates cache.
+      await sb.writeFile('/node_modules/demo/index.js', 'exports.value = "OVERWRITTEN";\n');
+      expect(await sb.exec('run.cjs')).toEqual({
+        stdout: 'OVERWRITTEN 9\n',
+        stderr: '',
+        exitCode: 0,
+      });
+
+      // 9. Flipping parent `package.json` to `"type": "module"` treats untouched `.js` as ESM.
+      const sbEsm = await createSandbox({ template });
+      try {
+        await sbEsm.writeFile(
+          '/node_modules/demo/package.json',
+          JSON.stringify({ name: 'demo', type: 'module', main: 'index.js' }),
+        );
+        await sbEsm.writeFile('check.mjs', 'import * as d from "demo"; console.log(typeof d);');
+        const rEsm = await sbEsm.exec('check.mjs');
+        expect(rEsm.exitCode).toBe(1);
+        expect(rEsm.stderr).toContain('exports is not defined');
+      } finally {
+        await sbEsm.destroy();
+      }
+
+      // 10. Neighbouring call meets its deadline while another call evaluates invalid-JS TS `-e`.
+      const [tsNeighbour, quickNeighbour] = await Promise.all([
+        runCode('const x: number = 1;'),
+        runCode('setTimeout(() => console.log("ok"), 10);', { timeoutMs: 2000 }),
+      ]);
+      expect(tsNeighbour.stderr).toContain('runtime-js.node-eval-typescript-context');
+      expect(quickNeighbour).toEqual({ stdout: 'ok\n', stderr: '', exitCode: 0 });
+    } finally {
+      await sb.destroy();
+    }
+  });
+});

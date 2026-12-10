@@ -40,10 +40,14 @@ export interface TemplateEntry extends EntryTimes {
   readonly mode: number;
   /** A link's target. */
   readonly link?: string;
+  readonly size?: number;
+  readonly readBytes?: () => Uint8Array;
+  readonly readRange?: (position: number, length: number) => Uint8Array;
 }
 export interface TemplateIndex {
   get(path: string): TemplateEntry | undefined;
   children(path: string): readonly string[];
+  entries?(path: string): readonly (readonly [string, TemplateEntry])[];
   /** What the entry at `origin`, its subtree included, adds to a snapshot's budget (ADR-0567 §7) at `path`. */
   weight(origin: string, path: string): number;
   /** The longest path, code units: no origin is longer. */
@@ -205,18 +209,27 @@ export function packTemplate(entries: readonly PackEntry[]): Uint8Array {
   return out;
 }
 
-/** UTF-16 code units at `o` as a string, in chunks (no spread of a long path). */
+const NativeBuffer =
+  typeof globalThis.Buffer === 'function' && 'allocUnsafeSlow' in globalThis.Buffer
+    ? globalThis.Buffer
+    : undefined;
+
+/** UTF-16 code units at `o` as a string, in chunks (preserves lone surrogates, no spread of long paths). */
+const CHUNK_U16 = new Uint16Array(4096);
 function text(view: DataView, o: number, units: number): string {
-  let s = '';
-  const chunk: number[] = [];
-  for (let i = 0; i < units; i++) {
-    chunk.push(view.getUint16(o + 2 * i, true));
-    if (chunk.length === 4096) {
-      s += String.fromCharCode(...chunk);
-      chunk.length = 0;
-    }
+  if (units === 0) return '';
+  if (NativeBuffer !== undefined) {
+    return NativeBuffer.from(view.buffer, view.byteOffset + o, units * 2).toString('utf16le');
   }
-  return s + String.fromCharCode(...chunk);
+  let s = '';
+  let i = 0;
+  while (i < units) {
+    const n = Math.min(4096, units - i);
+    for (let j = 0; j < n; j++) CHUNK_U16[j] = view.getUint16(o + 2 * (i + j), true);
+    s += String.fromCharCode(...(n === 4096 ? CHUNK_U16 : CHUNK_U16.subarray(0, n)));
+    i += n;
+  }
+  return s;
 }
 
 /**

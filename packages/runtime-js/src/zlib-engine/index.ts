@@ -10,7 +10,7 @@ import { zlibModule } from './wasm-bytes';
 
 export type { ScheduleWork, ZlibBinding } from './handle';
 /** The isolate guest's URL engine inflates ada.wasm with zlib.wasm (ADR-0590). */
-export { decodeBase64, zlibModule } from './wasm-bytes';
+export { captureZlibWebAssembly, decodeBase64, zlibModule } from './wasm-bytes';
 
 /** An async write's turns (Node: the thread pool, then the loop): `schedule` its work, `complete` its callback. */
 export function createNodeZlibBinding(schedule: ScheduleWork, complete: ScheduleWork): ZlibBinding {

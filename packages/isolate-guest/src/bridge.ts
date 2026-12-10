@@ -6,7 +6,21 @@
  * `functions` in its own callback type.
  */
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import type { HostFunctions } from './contract.ts';
+
+let cachedEvalTsSource: string | null | undefined;
+function readEvalTsSource(): string | null {
+  if (cachedEvalTsSource !== undefined) return cachedEvalTsSource;
+  for (const rel of ['./eval-ts.js', '../dist/eval-ts.js']) {
+    try {
+      cachedEvalTsSource = readFileSync(new URL(rel, import.meta.url), 'utf8');
+      return cachedEvalTsSource;
+    } catch {}
+  }
+  cachedEvalTsSource = null;
+  return null;
+}
 
 const MAX_TIMER = 2 ** 31 - 1;
 
@@ -78,6 +92,7 @@ export function createHostBridge(hooks: HostHooks): HostBridge {
   // stale delivery of the old timer can only touch its own.
   const timers = new Map<number, Slot>();
   let closed = false;
+  let evalTsServed = false;
   const clear = (id: number): void => {
     timers.get(id)?.cancel?.();
     timers.delete(id);
@@ -152,6 +167,11 @@ export function createHostBridge(hooks: HostHooks): HostBridge {
     random: guard('random', (n: unknown) => {
       if (!isInt(n, 0, 65536)) refuse('random: length must be an integer in 0..65536');
       return new Uint8Array(randomBytes(n));
+    }),
+    loadEvalTs: guard('loadEvalTs', () => {
+      if (closed || evalTsServed) return null;
+      evalTsServed = true;
+      return readEvalTsSource();
     }),
   };
   return {

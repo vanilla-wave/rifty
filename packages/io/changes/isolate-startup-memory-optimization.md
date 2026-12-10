@@ -1,0 +1,1 @@
+- Export `captureIoSharedArrayBuffer` (`sab-capture.ts`, shared by `buffer.ts` and `streams/node/bindings.ts`) and reflect `__riftySnapshotMode` in `isBuildingSnapshot()` so V8 startup snapshots refresh `SharedArrayBuffer` brand checks after restore without mutating `Error.stackTraceLimit` during snapshot creation.

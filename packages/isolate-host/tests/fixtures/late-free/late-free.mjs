@@ -37,6 +37,7 @@ function Isolate(options) {
     },
   });
 }
+Object.setPrototypeOf(Isolate, ivm.Isolate);
 globalThis.__lateFreeIvm = view;
 const VIEW = 'late-free:isolated-vm';
 registerHooks({

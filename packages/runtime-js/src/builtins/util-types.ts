@@ -14,6 +14,7 @@
  */
 import { primordials } from '@riftydev/io';
 import { installedProxyIdentity } from '../internal/proxy-identity.ts';
+import { captureViewBytesSharedArrayBuffer } from './view-bytes.ts';
 
 type Fn = (...args: never[]) => unknown;
 const P = primordials as unknown as Readonly<Record<string, Fn | undefined>>;
@@ -42,15 +43,28 @@ function slot(fn: Fn | undefined, ...args: unknown[]): (value: unknown) => boole
 }
 const getterOf = (proto: object | undefined, key: string): Fn | undefined =>
   proto === undefined ? undefined : (Object.getOwnPropertyDescriptor(proto, key)?.get as Fn);
-const SharedArrayBufferCtor = (globalThis as { SharedArrayBuffer?: { prototype: object } })
+let SharedArrayBufferCtor = (globalThis as { SharedArrayBuffer?: { prototype: object } })
   .SharedArrayBuffer;
 const RegExpPrototype = RegExp.prototype;
-const errorIsError = (Error as { isError?: (value: unknown) => boolean }).isError;
+let errorIsError = (Error as { isError?: (value: unknown) => boolean }).isError;
 const ErrorCtor = Error;
 
 const hasArrayBufferSlot = slot(getterOf(ArrayBuffer.prototype, 'byteLength'));
 /** No `SharedArrayBuffer` in the realm (no-COI): none exists. */
-const hasSharedArrayBufferSlot = slot(getterOf(SharedArrayBufferCtor?.prototype, 'byteLength'));
+let hasSharedArrayBufferSlot = slot(getterOf(SharedArrayBufferCtor?.prototype, 'byteLength'));
+
+/** Re-capture snapshot-absent intrinsics (`Error.isError`, `SharedArrayBuffer`) before guest code. */
+export function captureUtilTypesIntrinsics(): void {
+  if (errorIsError === undefined) {
+    errorIsError = (Error as { isError?: (value: unknown) => boolean }).isError;
+  }
+  const sab = (globalThis as { SharedArrayBuffer?: { prototype: object } }).SharedArrayBuffer;
+  if (sab !== SharedArrayBufferCtor) {
+    SharedArrayBufferCtor = sab;
+    hasSharedArrayBufferSlot = slot(getterOf(sab?.prototype, 'byteLength'));
+  }
+  captureViewBytesSharedArrayBuffer();
+}
 
 export function isArrayBuffer(value: unknown): value is ArrayBuffer {
   return hasArrayBufferSlot(value);

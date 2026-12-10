@@ -255,7 +255,7 @@ const execs = async (file, args, count, memoryLimitMb) => {
 const ok = (r) => r.exitCode === 0 && r.stateRefused === undefined && r.termination === undefined;
 /** The smallest `memoryLimitMb` (4 MiB steps) the run passes with. */
 const least = async (file, args) => {
-  let lo = 64; // fails
+  let lo = 4; // below validated min (8)
   let hi = 512; // passes
   while (hi - lo > 4) {
     const mid = lo + Math.round((hi - lo) / 8) * 4;

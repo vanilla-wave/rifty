@@ -37,10 +37,43 @@ interface KeyEdit {
 
 type ValueToken = Token & { readonly value?: unknown };
 
-initSync();
+const reflectDefineProperty = Reflect.defineProperty;
+const reflectDeleteProperty = Reflect.deleteProperty;
+const reflectGetOwnPropertyDescriptor = Reflect.getOwnPropertyDescriptor;
 
-/** Node-compatible static CJS surface; pure after one synchronous WASM init. */
+let initialized = false;
+let capturedWebAssembly: typeof WebAssembly | undefined =
+  typeof WebAssembly !== 'undefined' ? WebAssembly : undefined;
+
+/** Capture `WebAssembly` before guest code runs so lazy WASM init resists guest mutation. */
+export function captureCjsLexerWebAssembly(): void {
+  if (typeof WebAssembly !== 'undefined') capturedWebAssembly = WebAssembly;
+}
+
+/** Node-compatible static CJS surface; pure after one lazy synchronous WASM init. */
 export function lexCjsStaticExports(source: string, id: string): CjsStaticExports {
+  if (!initialized) {
+    const g = globalThis as { WebAssembly?: unknown };
+    const swapped = capturedWebAssembly !== undefined && g.WebAssembly !== capturedWebAssembly;
+    const prevDesc = swapped ? reflectGetOwnPropertyDescriptor(g, 'WebAssembly') : undefined;
+    if (swapped) {
+      reflectDefineProperty(g, 'WebAssembly', {
+        value: capturedWebAssembly,
+        writable: true,
+        configurable: true,
+        enumerable: false,
+      });
+    }
+    try {
+      initSync();
+      initialized = true;
+    } finally {
+      if (swapped) {
+        if (prevDesc !== undefined) reflectDefineProperty(g, 'WebAssembly', prevDesc);
+        else reflectDeleteProperty(g, 'WebAssembly');
+      }
+    }
+  }
   const result = parse(source, id);
   const aliased = aliasDefinePropertyKeys(source);
   if (aliased.source === source) {

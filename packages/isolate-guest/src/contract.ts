@@ -28,6 +28,8 @@ export interface HostFunctions {
    * takes no call any more (never settled). A throw refuses it.
    */
   call(index: number, bytes: Uint8Array): number;
+  /** One-shot lazy loader returning `eval-ts.js` for invalid-JS `node -e` TS detection. */
+  loadEvalTs?(): string | null;
 }
 
 /** `globalThis.__riftyIsolateHost`, set by the embedder before the bundle runs. */

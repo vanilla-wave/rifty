@@ -44,12 +44,13 @@ export function compileCjsFactory(
   helpers: readonly string[],
   source: string,
   filename: string,
+  skipPrecheck = false,
 ): (...helperValues: unknown[]) => Factory {
   const sourceURL = `\n//# sourceURL=${filename}`;
   // The source alone must be a function body (Node compileFunction): only
   // then are its braces its own, so no `}` of it can close the wrapper and
   // run a line outside it. The wrapper text is never part of this check.
-  new Function(...NODE_PARAMS, `${source}${sourceURL}`);
+  if (!skipPrecheck) new Function(...NODE_PARAMS, `${source}${sourceURL}`);
   const body = asWrappedBody(source);
   if (/[\r\n\u2028\u2029]/.test(filename)) {
     return new Function(...helpers, `return function(${NODE_WRAPPER}){${body}\n}${sourceURL}`) as (

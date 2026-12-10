@@ -10,6 +10,12 @@ import {
   sameLengthHelperName,
   uniqueHelperName,
 } from './cjs-source-rewrite.ts';
+import {
+  type CachedCjsTransform,
+  cachedTransformSource,
+  isIsolatedCjsBody,
+  lookupCjsTemplateCache,
+} from './cjs-template-cache.ts';
 import { rewriteDirectEvalImportCallArgument } from './direct-eval-import.ts';
 import { ModuleLoadError } from './errors.ts';
 import {
@@ -62,17 +68,7 @@ function stringSlice(value: string, start: number): string {
   return reflectApplyPrimordial(stringSlicePrimordial, value, [start]) as string;
 }
 
-/**
- * Reject a `.ts`/`.tsx`/`.jsx` that reached the CJS path with a directed
- * {@link NotImplementedError}, instead of feeding raw TS to `new Function`
- * (opaque `SyntaxError: Unexpected token`).
- *
- * The caller-injected TS/JSX transform hook is async (ADR-0052 D1 alt-C);
- * synchronous `require()` cannot await it, so a `.ts`/`.tsx`/`.jsx` in a
- * non-`type:module` scope is unsupported. In a `type:module` scope it loads as
- * ESM via `import()` where the async transform runs. Registered in
- * `docs/public/compat/modules.md` as not-supported.
- */
+/** Reject `.ts`/`.tsx`/`.jsx` on CJS `require()` (async TS transform, ADR-0052 D1 alt-C). */
 function assertNotTsCjs(id: string): void {
   if (stringEndsWith(id, '.ts') || stringEndsWith(id, '.tsx') || stringEndsWith(id, '.jsx')) {
     throw new NotImplementedError(
@@ -168,7 +164,7 @@ interface FunctionRewriteCtx {
 // TODO(backlog: runtime-js/function-constructor-exhaustive-metaprogramming-ceiling):
 // finite guard for known Function/eval import escapes, not proof-complete JS alias analysis.
 const functionRoutingAnalysisToken =
-  /\bFunction\b|\bconstructor\b|\bglobalThis\b|\bglobal\b|\bObject\b|\bReflect\b|__define(?:Getter|Setter)__|\beval\b|\bwith\b/;
+  /\bFunction\b|\bconstructor\b|\bglobalThis\b|\bglobal\b|\bReflect\b|\beval\b|\bwith\b/;
 
 function rewriteDynamicImports(source: string, id: string, helperName: string): string {
   if (!/\bimport\b/.test(source)) return source;
@@ -1731,35 +1727,8 @@ function walkDefaultForFunctionReferences(n: AnyNodeShape, ctx: FunctionRewriteC
   }
 }
 
-function compileCjsSource(
-  moduleObject: CjsModule,
-  sourceText: string,
-  filename: string,
-  deps: CjsLoaderDeps,
-): void {
-  const require = deps.makeRequire(filename, moduleObject);
-  // ADR-0594: pending until it settles (it holds the loop only where rifty keeps main's outcome).
-  const dynamicImport = async (specifier: unknown): Promise<Record<string, unknown>> => {
-    importStarted();
-    try {
-      const dep = deps.resolve(toDynamicImportSpecifier(specifier), filename, true);
-      return (await deps.loadAsync(dep.id)).namespace;
-    } finally {
-      importSettled();
-    }
-  };
-
-  type CjsFactory = (
-    exports: Record<string, unknown>,
-    require: CjsRequire,
-    module: CjsModule,
-    __filename: string,
-    __dirname: string,
-  ) => void;
-
-  const routedConstructors = createFunctionImportRouting(dynamicImport, filename);
+function prepareCjsTransform(sourceText: string, filename: string): CachedCjsTransform {
   const dynamicImportHelperName = uniqueHelperName(sourceText, '__riftyDynamicImport');
-  // As long as `Function`: the caller's columns on that line stay Node's.
   const functionHelperName = sameLengthHelperName(
     sourceText,
     'Function'.length,
@@ -1777,12 +1746,67 @@ function compileCjsSource(
     dynamicImportHelperName,
     globalKeyHelperName,
   );
+  return {
+    kind: 'cjs',
+    ...(source === sourceText ? {} : { source }),
+    dynamicImportHelperName,
+    functionHelperName,
+    globalKeyHelperName,
+  };
+}
+
+/** Pure CJS source rewrite + AST brace check for trusted host caching of immutable template files. */
+export function transformCjsSource(
+  sourceText: string,
+  filename: string,
+  alreadyIsolated = false,
+): CachedCjsTransform {
+  const prepared = prepareCjsTransform(sourceText, filename);
+  const validated =
+    prepared.source === undefined && alreadyIsolated
+      ? true
+      : isIsolatedCjsBody(prepared.source ?? sourceText);
+  return { ...prepared, validated };
+}
+
+function compileCjsSource(
+  moduleObject: CjsModule,
+  sourceText: string,
+  filename: string,
+  deps: CjsLoaderDeps,
+): void {
+  const require = deps.makeRequire(filename, moduleObject);
+  const dynamicImport = async (specifier: unknown): Promise<Record<string, unknown>> => {
+    importStarted();
+    try {
+      const dep = deps.resolve(toDynamicImportSpecifier(specifier), filename, true);
+      return (await deps.loadAsync(dep.id)).namespace;
+    } finally {
+      importSettled();
+    }
+  };
+  type CjsFactory = (
+    exports: Record<string, unknown>,
+    require: CjsRequire,
+    module: CjsModule,
+    __filename: string,
+    __dirname: string,
+  ) => void;
+  const routedConstructors = createFunctionImportRouting(dynamicImport, filename);
+  const cached = lookupCjsTemplateCache(filename, sourceText);
+  const hit = cached?.kind === 'cjs' ? cached : prepareCjsTransform(sourceText, filename);
+  const dynamicImportHelperName = hit.dynamicImportHelperName as string;
+  const functionHelperName = hit.functionHelperName as string;
+  const globalKeyHelperName = hit.globalKeyHelperName as string;
+  const cachedSource = cachedTransformSource(hit);
+  const source = cachedSource ?? sourceText;
   let fn: CjsFactory;
   try {
     fn = compileCjsFactory(
       [dynamicImportHelperName, functionHelperName, globalKeyHelperName, 'Function'],
       source,
       filename,
+      cachedSource !== undefined && hit.validated === true,
     )(
       dynamicImport,
       routedConstructors.Function,
@@ -1793,8 +1817,6 @@ function compileCjsSource(
       sharedFunction,
     ) as CjsFactory;
   } catch (error) {
-    // `new Function` SyntaxError has no file context — surface a directed
-    // error naming the module (mirrors the ESM path in esm.ts).
     const message = (error as Error).message ?? String(error);
     throw new ModuleLoadError(
       'SYNTAX_ERROR',
@@ -1803,8 +1825,6 @@ function compileCjsSource(
       filename,
     );
   }
-
-  // Node `Module.prototype._compile`: (exports, require, module, __filename, __dirname).
   fn.call(
     moduleObject.exports,
     moduleObject.exports,
@@ -1906,6 +1926,11 @@ interface CjsExtensionSelection {
   readonly key: string;
   readonly hook: unknown;
   readonly usesLoaderDefaultJs: boolean;
+}
+
+/** The extension hook Node's `Module._extensions` lookup selects for `filename`. */
+export function selectCjsExtensionHook(filename: string, extensions: CjsExtensions): unknown {
+  return extensions[findRegisteredExtension(filename, extensions) ?? '.js'];
 }
 
 function selectCjsExtension(filename: string, deps: CjsLoaderDeps): CjsExtensionSelection {
