@@ -1,4 +1,4 @@
-import { dirname, normalizePath } from '@riftydev/vfs';
+import { dirname, normalizePath } from '@riftydev/vfs/path';
 import type { FsOperation, ToolchainActivationState } from './protocol.ts';
 
 const absolute = (path: string): string => normalizePath(path.startsWith('/') ? path : `/${path}`);
@@ -12,6 +12,7 @@ export function applyRecoveryFsOperation(
 ): ToolchainActivationState | null {
   if (
     state === null ||
+    state.vfsBackend === 'opfs' ||
     op.op === 'readFile' ||
     op.op === 'readdir' ||
     op.op === 'stat' ||

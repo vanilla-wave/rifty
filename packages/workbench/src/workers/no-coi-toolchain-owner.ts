@@ -1,11 +1,5 @@
-import type { CommandContext } from '@riftydev/shell';
-import { setSyncMirror } from '@riftydev/vfs/internal';
-import type { ParsedNpmInstallRequest } from '../glue/npm-shell-command.ts';
-import { createNoCoiProjectFs } from './no-coi-project-fs.ts';
 /// <reference lib="webworker" />
-
 import { NotImplementedError } from '@riftydev/io';
-import { dispatchToPort, serveCrossRealmPreview } from '@riftydev/net';
 import { registerNetBuiltins } from '@riftydev/net/register-builtins';
 import {
   type SerializedRuntimeError,
@@ -32,6 +26,7 @@ import {
   claimSandboxToolchainResidentTransition,
   exitNodeProcessNaturally,
   handleWorkerFsRequest,
+  installChildCommandExecutor,
   installNoCoiChildFsOwner,
   installRealmStackHook,
   invalidateRuntimeWorkerModules,
@@ -43,30 +38,23 @@ import {
   validateCommandInput,
   validateProjectOptions,
 } from '@riftydev/runtime-js/internal';
+import { startRuntimeWorker } from '@riftydev/runtime-js/worker-bootstrap';
+import type { CommandContext } from '@riftydev/shell';
+import { createShellChildCommands } from '@riftydev/shell/child-commands';
 import { dirname, syncMirror } from '@riftydev/vfs';
-import { INSTALL_STAMP_BASENAME, readInstallStamp } from '../glue/install-stamp.ts';
+import { setSyncMirror } from '@riftydev/vfs/internal';
+import { INSTALL_STAMP_BASENAME } from '../glue/install-stamp-paths.ts';
+import type { ParsedNpmInstallRequest } from '../glue/npm-shell-command.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { declaredGapCause } from './declared-gap-cause.ts';
 import { createNoCoiInstallContext } from './no-coi-install-context.ts';
 import { openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
-import { startResidentNodeEntry } from './resident-node-entry.ts';
+import { createNoCoiProjectFs } from './no-coi-project-fs.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
-installNoCoiChildFsOwner(self);
 
 const TOOLCHAIN_REALM = Symbol.for('rifty.runtime-js.sandbox-toolchain.v1');
-Object.defineProperty(globalThis, TOOLCHAIN_REALM, {
-  value: true,
-  configurable: false,
-  enumerable: false,
-  writable: false,
-});
-installRealmStackHook();
-installEventLoopKeepalive();
-// ADR-0594 §7: this realm outlives its runs; a pending import holds the loop, as on main.
-markSharedRealm();
-registerNetBuiltins();
-const closeToolchainWorker = installToolchainCloseSignal();
+let closeToolchainWorker: (error?: SerializedRuntimeError) => void = () => {};
 
 let runtimeBackend: 'opfs' | 'memory' | null = null;
 let installContext: ReturnType<typeof createNoCoiInstallContext>;
@@ -74,11 +62,6 @@ let projectContext: ReturnType<typeof createNoCoiProjectFs>;
 let activationCwd: string | null = null;
 let activationBindings: ToolchainActivationState['bindings'] = [];
 let activeCommand: { id: number; controller: AbortController } | null = null;
-setRuntimeWorkerFsComposition(() => {
-  installContext = createNoCoiInstallContext();
-  projectContext = createNoCoiProjectFs(installContext.fs);
-  setSyncMirror(projectContext.fs, { async: new SyncMirrorVfs() });
-});
 
 function installationSlug(registryUrl: string): string {
   return JSON.stringify(['rifty.no-coi-install/v1', registryUrl]);
@@ -125,6 +108,11 @@ function activationSnapshot(
   if (runtimeBackend === null) throw new Error('toolchain VFS backend is not ready');
   activationCwd = cwd;
   activationBindings = bindings;
+  // OPFS owns durable recovery bytes on disk; omit the full-tree walk and
+  // structured-clone image on OPFS (memory backend still requires the image).
+  if (runtimeBackend === 'opfs') {
+    return Object.freeze({ cwd, bindings, vfsBackend: 'opfs', files: Object.freeze([]) });
+  }
   return Object.freeze({ cwd, bindings, vfsBackend: runtimeBackend, ...snapshotFiles() });
 }
 
@@ -132,7 +120,29 @@ async function installManifest(
   input: Extract<ToolchainRequest, { op: 'install' }>['input'],
   npm?: { readonly request: ParsedNpmInstallRequest; readonly context: CommandContext },
 ) {
-  const { installToolchainPackages } = await import('./no-coi-toolchain-install.ts');
+  const [
+    { installToolchainPackages },
+    { readInstallStamp },
+    { createInstallStampAuthority },
+    { InstallMirrorVfs },
+    { OpfsFsSync },
+  ] = await Promise.all([
+    import('./no-coi-toolchain-install.ts'),
+    import('../glue/install-stamp.ts'),
+    import('../glue/install-stamp-authority.ts'),
+    import('../glue/install-mirror-vfs.ts'),
+    import('@riftydev/vfs'),
+  ]);
+  const stamps = createInstallStampAuthority({
+    runtimeTier: 'no-coi',
+    vfs: new SyncMirrorVfs(),
+    fsSync: installContext.fs,
+    claimIo: installContext.claims,
+  });
+  const installerVfs = new InstallMirrorVfs(
+    installContext.raw instanceof OpfsFsSync ? installContext.raw : undefined,
+    installContext.native,
+  );
   const identity = {
     root: input.cwd,
     slug: installationSlug(input.registryUrl),
@@ -155,15 +165,15 @@ async function installManifest(
   for (const root of ancestors) {
     const prior = await readInstallStamp(new SyncMirrorVfs(), root);
     if (prior === null) continue;
-    const ancestorClaim = await installContext.stamps.demote({ root, slug: prior.slug }, { flush });
-    await installContext.stamps.prepareTreeMutation(ancestorClaim);
+    const ancestorClaim = await stamps.demote({ root, slug: prior.slug }, { flush });
+    await stamps.prepareTreeMutation(ancestorClaim);
   }
-  const claim = await installContext.stamps.demote(identity, { flush });
-  await installContext.stamps.prepareTreeMutation(claim);
-  const result = await installToolchainPackages(input, installContext.installerVfs, npm);
+  const claim = await stamps.demote(identity, { flush });
+  await stamps.prepareTreeMutation(claim);
+  const result = await installToolchainPackages(input, installerVfs, npm);
   if (result.packageJsonText !== undefined) identity.packageJsonText = result.packageJsonText;
   await flushMirror();
-  const promotion = await installContext.stamps.promote(identity, {
+  const promotion = await stamps.promote(identity, {
     epoch: claim.epoch,
     packages: result.packages,
     flush,
@@ -262,7 +272,17 @@ async function startInstalledBin(
     throw error;
   }
   try {
-    const { prepareSavedToolchain } = await import('./no-coi-toolchain-install.ts');
+    const [
+      { prepareSavedToolchain },
+      { startResidentNodeEntry },
+      { serveCrossRealmPreview },
+      { dispatchToPort },
+    ] = await Promise.all([
+      import('./no-coi-toolchain-install.ts'),
+      import('./resident-node-entry.ts'),
+      import('@riftydev/net/preview'),
+      import('@riftydev/net/registry'),
+    ]);
     await prepareSavedToolchain(input.cwd);
     const started = await startResidentNodeEntry({
       vfs: syncMirror(),
@@ -290,6 +310,12 @@ async function restoreActivation(state: ToolchainActivationState): Promise<void>
   if (runtimeBackend === null) throw new Error('toolchain VFS backend is not ready');
   const { prepareSavedToolchain } = await import('./no-coi-toolchain-install.ts');
   if (runtimeBackend === 'memory' || runtimeBackend !== state.vfsBackend) {
+    if (state.vfsBackend === 'opfs' && runtimeBackend === 'memory') {
+      throw Object.assign(
+        new Error('OPFS recovery requires OPFS; re-install or restore from a snapshot'),
+        { name: 'SandboxRecoveryUnavailableError', code: 'ERR_OPFS_RECOVERY_UNAVAILABLE' },
+      );
+    }
     const fs = syncMirror();
     const suffix = `/node_modules/${INSTALL_STAMP_BASENAME}`;
     const claims = state.files.filter((file) => file.path.endsWith(suffix));
@@ -427,38 +453,61 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
 
 let busy = false;
 let mustTerminate = false;
-self.addEventListener('message', (event: MessageEvent<{ type?: unknown; request?: unknown }>) => {
-  if (event.data?.type === 'toolchain-command-stop') {
-    if (activeCommand !== null && activeCommand.id === (event.data as { id?: unknown }).id)
-      activeCommand.controller.abort();
-    return;
-  }
-  if (event.data?.type !== 'toolchain') return;
-  const request = event.data.request as ToolchainRequest;
-  if (busy) {
-    const error = new Error('another sandbox toolchain operation is already active');
-    error.name = 'SandboxToolchainBusyError';
-    post({ id: request.id, ok: false, error: serializeRuntimeError(error) });
-    return;
-  }
-  busy = true;
-  void dispatch(request)
-    .then(
-      (value) => post({ id: request.id, ok: true, ...(value === undefined ? {} : { value }) }),
-      (error: unknown) => {
-        if (request.op === 'start-bin' && residentPort === null) {
-          closeToolchainWorker(serializeRuntimeError(error));
-        } else post({ id: request.id, ok: false, error: serializeRuntimeError(error) });
-      },
-    )
-    .finally(() => {
-      if (!mustTerminate) busy = false;
-    });
-});
+let ownerStarted = false;
 
-void import('@riftydev/runtime-js/worker')
-  .then(({ runtimeWorkerStorage }) => runtimeWorkerStorage)
-  .then(({ backend: vfsBackend, reason }) => {
+export function startNoCoiToolchainOwner(): void {
+  if (ownerStarted) return;
+  ownerStarted = true;
+  installNoCoiChildFsOwner(self);
+  Object.defineProperty(globalThis, TOOLCHAIN_REALM, {
+    value: true,
+    configurable: false,
+    enumerable: false,
+    writable: false,
+  });
+  installRealmStackHook();
+  installEventLoopKeepalive();
+  // ADR-0594 §7: this realm outlives its runs; a pending import holds the loop, as on main.
+  markSharedRealm();
+  registerNetBuiltins();
+  // Owner `/bin/sh` is the rifty shell over the realm's sync mirror (ADR-0595).
+  installChildCommandExecutor(createShellChildCommands());
+  closeToolchainWorker = installToolchainCloseSignal();
+  setRuntimeWorkerFsComposition(() => {
+    installContext = createNoCoiInstallContext();
+    projectContext = createNoCoiProjectFs(installContext.fs, { innerDetaches: true });
+    setSyncMirror(projectContext.fs, { async: new SyncMirrorVfs() });
+  });
+  self.addEventListener('message', (event: MessageEvent<{ type?: unknown; request?: unknown }>) => {
+    if (event.data?.type === 'toolchain-command-stop') {
+      if (activeCommand !== null && activeCommand.id === (event.data as { id?: unknown }).id)
+        activeCommand.controller.abort();
+      return;
+    }
+    if (event.data?.type !== 'toolchain') return;
+    const request = event.data.request as ToolchainRequest;
+    if (busy) {
+      const error = new Error('another sandbox toolchain operation is already active');
+      error.name = 'SandboxToolchainBusyError';
+      post({ id: request.id, ok: false, error: serializeRuntimeError(error) });
+      return;
+    }
+    busy = true;
+    void dispatch(request)
+      .then(
+        (value) => post({ id: request.id, ok: true, ...(value === undefined ? {} : { value }) }),
+        (error: unknown) => {
+          if (request.op === 'start-bin' && residentPort === null) {
+            closeToolchainWorker(serializeRuntimeError(error));
+          } else post({ id: request.id, ok: false, error: serializeRuntimeError(error) });
+        },
+      )
+      .finally(() => {
+        if (!mustTerminate) busy = false;
+      });
+  });
+
+  void startRuntimeWorker().runtimeWorkerStorage.then(({ backend: vfsBackend, reason }) => {
     runtimeBackend = vfsBackend;
     installFetchKeepalive();
     installHostAsyncKeepalive();
@@ -469,6 +518,7 @@ void import('@riftydev/runtime-js/worker')
       ...(reason === undefined ? {} : { vfsReason: reason }),
     });
   });
+}
 
 function installToolchainCloseSignal() {
   const nativeClose = self.close.bind(self);

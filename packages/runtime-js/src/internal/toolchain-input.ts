@@ -1,4 +1,4 @@
-import { normalizePath } from '@riftydev/vfs';
+import { normalizePath } from '@riftydev/vfs/path';
 import type {
   ToolchainActivationState,
   ToolchainApplySnapshotRequest,

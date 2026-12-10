@@ -1,15 +1,11 @@
+import type { RuntimeEffects, RuntimeFs, SerializedRuntimeError } from '@riftydev/runtime-js';
 import {
   RIFTY_LOGIN_ENV,
-  type RuntimeEffects,
-  type RuntimeFs,
-  type SerializedRuntimeError,
-} from '@riftydev/runtime-js';
-import {
   type RuntimeCommandCall,
   type ToolchainProjectOptions,
   type ToolchainRuntimeController,
   validateProjectOptions,
-} from '@riftydev/runtime-js/internal';
+} from '@riftydev/runtime-js/host';
 import { delegateSandboxFs } from './sandbox-fs.ts';
 
 export type SandboxProjectOptions = ToolchainProjectOptions;

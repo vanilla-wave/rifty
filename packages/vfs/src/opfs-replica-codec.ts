@@ -129,32 +129,45 @@ export async function encodeSegment(
 ): Promise<EncodedSegment> {
   let contentLength = 0;
   const metadata = await Promise.all(
-    records.map(async (record) => {
-      const path = pathValue(record.path);
-      if (record.kind === 'delete') return encoder.encode(JSON.stringify({ kind: 'delete', path }));
-      const times = { atime: finite(record.atime), mtime: finite(record.mtime) };
-      if (record.kind === 'dir')
-        return encoder.encode(JSON.stringify({ kind: 'dir', path, ...times, mode: null }));
-      const offset = contentLength;
-      contentLength += record.bytes.length;
-      return encoder.encode(
-        JSON.stringify({
-          kind: 'file',
-          path,
-          ...times,
-          mode: null,
-          offset,
-          size: record.bytes.length,
-          digest: await replicaDigest(record.bytes),
-        }),
-      );
-    }),
+    records.map(
+      async (record): Promise<{ bytes: Uint8Array<ArrayBuffer>; digest: string | null }> => {
+        const path = pathValue(record.path);
+        if (record.kind === 'delete')
+          return { bytes: encoder.encode(JSON.stringify({ kind: 'delete', path })), digest: null };
+        const times = { atime: finite(record.atime), mtime: finite(record.mtime) };
+        if (record.kind === 'dir')
+          return {
+            bytes: encoder.encode(JSON.stringify({ kind: 'dir', path, ...times, mode: null })),
+            digest: null,
+          };
+        const offset = contentLength;
+        contentLength += record.bytes.length;
+        const fileDigest = await replicaDigest(record.bytes);
+        return {
+          bytes: encoder.encode(
+            JSON.stringify({
+              kind: 'file',
+              path,
+              ...times,
+              mode: null,
+              offset,
+              size: record.bytes.length,
+              digest: fileDigest,
+            }),
+          ),
+          digest: fileDigest,
+        };
+      },
+    ),
   );
   const header = encoder.encode(
     JSON.stringify({ version: 1, paths: [...new Set(paths.map(pathValue))] }),
   );
   const dataStart =
-    MAGIC.length + 8 + header.length + metadata.reduce((size, bytes) => size + 4 + bytes.length, 0);
+    MAGIC.length +
+    8 +
+    header.length +
+    metadata.reduce((size, entry) => size + 4 + entry.bytes.length, 0);
   const bytes = new Uint8Array(dataStart + contentLength);
   const view = new DataView(bytes.buffer);
   bytes.set(MAGIC);
@@ -163,13 +176,17 @@ export async function encodeSegment(
   let cursor = 12 + header.length;
   view.setUint32(cursor, records.length, true);
   cursor += 4;
-  const locations: { offset: number; bytes: Uint8Array<ArrayBuffer> }[] = [];
+  const locations: {
+    offset: number;
+    bytes: Uint8Array<ArrayBuffer>;
+    digest: string | null;
+  }[] = [];
   for (const entry of metadata) {
-    view.setUint32(cursor, entry.length, true);
+    view.setUint32(cursor, entry.bytes.length, true);
     cursor += 4;
-    locations.push({ offset: cursor, bytes: entry });
-    bytes.set(entry, cursor);
-    cursor += entry.length;
+    locations.push({ offset: cursor, bytes: entry.bytes, digest: entry.digest });
+    bytes.set(entry.bytes, cursor);
+    cursor += entry.bytes.length;
   }
   let body = dataStart;
   for (const record of records) {
@@ -182,7 +199,6 @@ export async function encodeSegment(
   const decoded = records.map((record, index): DecodedReplicaRecord => {
     const meta = locations[index];
     if (!meta) throw new Error('Replica encoder lost metadata');
-    const value = object(parse(meta.bytes));
     const size = record.kind === 'file' ? record.bytes.length : 0;
     const location: ReplicaLocation = {
       segment: digest,
@@ -190,7 +206,7 @@ export async function encodeSegment(
       metadata: meta.bytes,
       offset,
       size,
-      digest: record.kind === 'file' ? String(value.digest) : null,
+      digest: meta.digest,
     };
     offset += size;
     return { record, location };
@@ -229,47 +245,48 @@ export async function decodeSegment(
   if (count > (bytes.length - cursor) / 4) corrupt('Invalid frame count');
   const metadata = Array.from({ length: count }, readMetadata);
   const dataStart = cursor;
-  return Promise.all(
-    metadata.map(async ({ value, offset: metadataOffset, raw }) => {
-      const path = pathValue(value.path);
-      let record: ReplicaRecord;
-      let offset = 0;
-      let size = 0;
-      let fileDigest: string | null = null;
-      if (value.kind === 'delete') {
-        record = { kind: 'delete', path };
-      } else if (value.kind === 'dir' || value.kind === 'file') {
-        if (value.mode !== null) unsupported('mode');
-        const times = { atime: finite(value.atime), mtime: finite(value.mtime) };
-        if (value.kind === 'dir') record = { kind: 'dir', path, ...times };
-        else {
-          offset = unsigned(value.offset);
-          size = unsigned(value.size);
-          if (size > bytes.length - dataStart || offset > bytes.length - dataStart - size)
-            corrupt('Content range outside segment');
-          if (typeof value.digest !== 'string' || !DIGEST.test(value.digest))
-            corrupt('Invalid content identity');
-          fileDigest = value.digest;
-          const content = new Uint8Array(
-            bytes.subarray(dataStart + offset, dataStart + offset + size),
-          );
-          if ((await replicaDigest(content)) !== fileDigest) corrupt('Content checksum mismatch');
-          record = { kind: 'file', path, ...times, bytes: content };
-        }
-      } else unsupported('record-kind');
-      return {
-        record,
-        location: {
-          segment: digest,
-          metadataOffset,
-          metadata: raw,
-          offset: dataStart + offset,
-          size,
-          digest: fileDigest,
-        },
-      };
-    }),
-  );
+  // Whole-segment SHA-256 above already authenticates every metadata frame and
+  // content byte against the HEAD-verified segment digest; skip N redundant
+  // per-file WebCrypto IPC calls at warm boot (per-file digests stay checked on
+  // targeted native range reads in OpfsReplicaStore.readFile).
+  return metadata.map(({ value, offset: metadataOffset, raw }) => {
+    const path = pathValue(value.path);
+    let record: ReplicaRecord;
+    let offset = 0;
+    let size = 0;
+    let fileDigest: string | null = null;
+    if (value.kind === 'delete') {
+      record = { kind: 'delete', path };
+    } else if (value.kind === 'dir' || value.kind === 'file') {
+      if (value.mode !== null) unsupported('mode');
+      const times = { atime: finite(value.atime), mtime: finite(value.mtime) };
+      if (value.kind === 'dir') record = { kind: 'dir', path, ...times };
+      else {
+        offset = unsigned(value.offset);
+        size = unsigned(value.size);
+        if (size > bytes.length - dataStart || offset > bytes.length - dataStart - size)
+          corrupt('Content range outside segment');
+        if (typeof value.digest !== 'string' || !DIGEST.test(value.digest))
+          corrupt('Invalid content identity');
+        fileDigest = value.digest;
+        const content = new Uint8Array(
+          bytes.subarray(dataStart + offset, dataStart + offset + size),
+        );
+        record = { kind: 'file', path, ...times, bytes: content };
+      }
+    } else unsupported('record-kind');
+    return {
+      record,
+      location: {
+        segment: digest,
+        metadataOffset,
+        metadata: raw,
+        offset: dataStart + offset,
+        size,
+        digest: fileDigest,
+      },
+    };
+  });
 }
 
 export interface CommittedReplicaEntry {

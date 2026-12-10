@@ -11,6 +11,7 @@ import {
 class Peer {
   static latest: Peer;
   readonly sent: ToolchainHostMessage[] = [];
+  terminated = false;
   private receive?: (event: MessageEvent<ToolchainWorkerMessage>) => void;
   constructor() {
     Peer.latest = this;
@@ -21,7 +22,9 @@ class Peer {
   postMessage(message: ToolchainHostMessage) {
     this.sent.push(structuredClone(message));
   }
-  terminate() {}
+  terminate() {
+    this.terminated = true;
+  }
   emit(data: ToolchainWorkerMessage) {
     this.receive?.({ data } as MessageEvent<ToolchainWorkerMessage>);
   }
@@ -116,52 +119,111 @@ describe('no-COI recovery ownership', () => {
     runtime.dispose();
   });
 
+  it('omits page recovery copies on acknowledged OPFS writes', async () => {
+    const { runtime, peer } = await boot('opfs');
+    await restore(runtime, peer, { cwd: '/dev', bindings: [], vfsBackend: 'opfs', files: [] });
+    const NativeBytes = Uint8Array;
+    let copied = 0;
+    vi.stubGlobal(
+      'Uint8Array',
+      new Proxy(NativeBytes, {
+        construct(target, args) {
+          if (args[0] instanceof NativeBytes) copied += args[0].byteLength;
+          else if (typeof args[0] === 'number') copied += args[0];
+          return Reflect.construct(target, args);
+        },
+      }),
+    );
+    const nativeSlice = NativeBytes.prototype.slice;
+    vi.spyOn(NativeBytes.prototype, 'slice').mockImplementation(function (
+      this: Uint8Array,
+      start,
+      end,
+    ) {
+      const result = nativeSlice.call(this, start, end);
+      copied += result.byteLength;
+      return result;
+    });
+    const writingText = runtime.fs.writeFile('/dev/package.json', 'hello-opfs');
+    peer.emit({ type: 'fs-result', result: { id: writeId(peer), ok: true } });
+    await writingText;
+    expect(copied).toBe(0);
+    expect(runtime.snapshotToolchainState()?.files).toEqual([]);
+    const writingBytes = runtime.fs.writeFile('/dev/data.bin', NativeBytes.of(8, 9, 10));
+    peer.emit({ type: 'fs-result', result: { id: writeId(peer), ok: true } });
+    await writingBytes;
+    expect(runtime.snapshotToolchainState()?.files).toEqual([]);
+    runtime.dispose();
+  });
+
   it.each([
-    ['opfs', 'opfs', false],
-    ['opfs', 'memory', true],
-    ['memory', 'opfs', true],
-    ['memory', 'memory', true],
+    ['opfs', 'opfs', false, false],
+    ['memory', 'opfs', true, false],
+    ['memory', 'memory', true, true],
   ] as const)(
-    'restores %s to %s with correct wire bytes and full retained state',
-    async (source, target, carriesFiles) => {
-      const state = activation(source);
+    'restores %s to %s with correct wire bytes and retained file policy',
+    async (source, target, carriesFiles, retainsFiles) => {
+      const state = source === 'opfs' ? { ...activation('opfs'), files: [] } : activation(source);
       const { runtime, peer } = await boot(target);
       const sent = await restore(runtime, peer, state);
       expect(sent.files).toEqual(carriesFiles ? state.files : []);
-      expect(runtime.snapshotToolchainState()).toEqual({ ...state, vfsBackend: target });
-      // An optimized OPFS wire must not poison the next memory recovery.
-      const replacement = await boot('memory');
-      const retained = runtime.snapshotToolchainState();
-      if (!retained) throw new Error('Lost activation');
-      const recovered = await restore(replacement.runtime, replacement.peer, retained);
-      expect(recovered.files).toEqual(state.files);
+      expect(runtime.snapshotToolchainState()).toEqual({
+        ...state,
+        vfsBackend: target,
+        files: retainsFiles ? state.files : [],
+      });
+      if (target === 'memory') {
+        const replacement = await boot('memory');
+        const retained = runtime.snapshotToolchainState();
+        if (!retained) throw new Error('Lost activation');
+        const recovered = await restore(replacement.runtime, replacement.peer, retained);
+        expect(recovered.files).toEqual(state.files);
+        replacement.runtime.dispose();
+      }
       runtime.dispose();
-      replacement.runtime.dispose();
     },
   );
 
-  it.each(['opfs', 'memory'] as const)(
-    'uses the current owner backend after successive restores from %s',
-    async (original) => {
-      const target = original === 'opfs' ? 'memory' : 'opfs';
-      const current = await boot(target);
-      await restore(current.runtime, current.peer, activation(original));
-      const bytes = new Uint8Array([9]);
-      const writing = current.runtime.fs.writeFile('/dev/package.json', bytes);
-      current.peer.emit({ type: 'fs-result', result: { id: writeId(current.peer), ok: true } });
-      await writing;
-      const state = current.runtime.snapshotToolchainState();
-      if (!state) throw new Error('Lost activation');
-      const next = await boot('opfs');
-      const sent = await restore(next.runtime, next.peer, state);
-      expect(sent.files).toEqual(target === 'opfs' ? [] : state.files);
-      expect(next.runtime.snapshotToolchainState()?.files[0]?.data).toEqual(bytes);
-      expect(state.vfsBackend).toBe(target);
-      expect(next.runtime.snapshotToolchainState()?.vfsBackend).toBe('opfs');
-      current.runtime.dispose();
-      next.runtime.dispose();
-    },
-  );
+  it('fails loudly, terminates the worker, and emits an error exit on OPFS-to-memory flip', async () => {
+    const { runtime, peer } = await boot('memory');
+    const events: unknown[] = [];
+    runtime.on((event) => events.push(event));
+    const state: ToolchainActivationState = {
+      cwd: '/dev',
+      bindings: [],
+      vfsBackend: 'opfs',
+      files: [],
+    };
+    await expect(runtime.restoreToolchainState(state)).rejects.toMatchObject({
+      name: 'SandboxRecoveryUnavailableError',
+      code: 'ERR_OPFS_RECOVERY_UNAVAILABLE',
+      message: expect.stringContaining('recovery requires OPFS; re-install'),
+    });
+    expect(peer.terminated).toBe(true);
+    expect(peer.sent).toEqual([]);
+    expect(events).toEqual([{ type: 'exit', reason: 'error' }]);
+    runtime.dispose();
+  });
+
+  it('uses the current owner backend after successive memory-to-OPFS-to-OPFS restores', async () => {
+    const current = await boot('opfs');
+    await restore(current.runtime, current.peer, activation('memory'));
+    const bytes = new Uint8Array([9]);
+    const writing = current.runtime.fs.writeFile('/dev/package.json', bytes);
+    current.peer.emit({ type: 'fs-result', result: { id: writeId(current.peer), ok: true } });
+    await writing;
+    const state = current.runtime.snapshotToolchainState();
+    if (!state) throw new Error('Lost activation');
+    expect(state.vfsBackend).toBe('opfs');
+    expect(state.files).toEqual([]);
+    const next = await boot('opfs');
+    const sent = await restore(next.runtime, next.peer, state);
+    expect(sent.files).toEqual([]);
+    expect(next.runtime.snapshotToolchainState()?.vfsBackend).toBe('opfs');
+    expect(next.runtime.snapshotToolchainState()?.files).toEqual([]);
+    current.runtime.dispose();
+    next.runtime.dispose();
+  });
 
   it('keeps ordered acknowledged writes and detaches snapshots and pending input', async () => {
     const { runtime, peer } = await boot('memory');

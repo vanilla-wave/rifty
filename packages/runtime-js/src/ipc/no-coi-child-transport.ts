@@ -12,6 +12,7 @@ import {
 import { syncMirror } from '@riftydev/vfs';
 import { serializeRuntimeError } from '../worker-fs-rpc.ts';
 import { installRuntimeJsFsHandlers } from './fs-handlers.ts';
+import { NO_COI_FS_RPC_CHUNK } from './fs-rpc-protocol.ts';
 
 export const NO_COI_CHILD_NAME = 'rifty-no-coi-node-child/v1';
 export interface NoCoiChildTransport {
@@ -69,7 +70,9 @@ export function installNoCoiChildFsOwner(target: EventTarget): void {
       throw new TypeError('invalid no-COI child bridge');
     setNoCoiChildTransport({ endpoint: event.data.endpoint, workerUrl: event.data.workerUrl });
     const dispatcher = getKernelDispatcher();
-    installRuntimeJsFsHandlers(dispatcher, syncMirror);
+    installRuntimeJsFsHandlers(dispatcher, syncMirror, undefined, {
+      maxChunkBytes: NO_COI_FS_RPC_CHUNK,
+    });
     port.onmessage = async (request: MessageEvent) => {
       const reply = request.ports[0];
       if (!reply) return;
@@ -80,11 +83,20 @@ export function installNoCoiChildFsOwner(target: EventTarget): void {
         if (caller === undefined) throw new Error('child filesystem route is no longer live');
         const decoded = decodeRequest(request.data.bytes);
         const value = await dispatcher.dispatch(decoded, caller);
-        reply.postMessage(
-          value instanceof Uint8Array ? encodeBinaryReply(value) : encodeReply({ ok: true, value }),
-        );
+        const encoded =
+          value instanceof Uint8Array ? encodeBinaryReply(value) : encodeReply({ ok: true, value });
+        const transfer =
+          encoded.byteOffset === 0 && encoded.byteLength === encoded.buffer.byteLength
+            ? [encoded.buffer]
+            : [];
+        reply.postMessage(encoded, transfer);
       } catch (error) {
-        reply.postMessage(encodeReply({ ok: false, error: serializeRuntimeError(error) }));
+        const encoded = encodeReply({ ok: false, error: serializeRuntimeError(error) });
+        const transfer =
+          encoded.byteOffset === 0 && encoded.byteLength === encoded.buffer.byteLength
+            ? [encoded.buffer]
+            : [];
+        reply.postMessage(encoded, transfer);
       } finally {
         reply.close();
       }

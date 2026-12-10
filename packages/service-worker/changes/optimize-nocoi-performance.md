@@ -1,0 +1,1 @@
+- Used transferable `ArrayBuffer` payloads on the no-COI sync-FS Service Worker bridge (`sync-fs-bridge.ts`) to avoid structured-clone copies on large child FS exchanges.

@@ -84,6 +84,12 @@ Candidates:
   zero-live-timer gate. Loader-generation ownership plus live registration
   settlement excludes stale callbacks without rejecting harmless finite-bin
   cleanup; the existing-Worker lifecycle and all other decisions stand.
+- 2026-12-10 — ADR-0597 supersedes only Decision 2's OPFS page file image and
+  OPFS→memory flip-restore clause. OPFS-backed Workers omit `files` from the
+  host activation snapshot and `applyRecoveryFsOperation`; same-OPFS restarts
+  reopen the durable tree, memory→OPFS restores keep the memory image, and an
+  OPFS→memory flip on restart fails loudly (`SandboxRecoveryUnavailableError`,
+  `ERR_OPFS_RECOVERY_UNAVAILABLE`) with `{ type: 'exit', reason: 'error' }`.
 
 ## Consequences
 

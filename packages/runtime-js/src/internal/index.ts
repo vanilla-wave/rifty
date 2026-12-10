@@ -2,6 +2,7 @@ export {
   setRuntimeWorkerFsComposition,
   invalidateRuntimeWorkerModules,
 } from './worker-fs-composition.ts';
+export { installChildCommandExecutor } from '../builtins/child_process-commands.ts';
 export { installNoCoiChildFsOwner, NO_COI_CHILD_NAME } from '../ipc/no-coi-child-transport.ts';
 export { installNoCoiChildWorker } from '../ipc/no-coi-child-worker.ts';
 export { installConsole } from '../repl/console.ts';
@@ -43,7 +44,7 @@ export {
   normalizeRuntimeFsPath,
   serializeRuntimeError,
 } from '../worker-fs-rpc.ts';
-export { spawnToolchainRuntime } from '../host.ts';
+export { spawnRuntime, spawnToolchainRuntime } from '../host.ts';
 export { captureRuntimeStartupOptions } from './worker-startup-options.ts';
 export { activeRefs, takeUnhandledRejection } from './event-loop-keepalive.ts';
 export { markSharedRealm } from './pending-imports.ts';

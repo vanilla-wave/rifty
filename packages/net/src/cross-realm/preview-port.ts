@@ -20,7 +20,6 @@
 import { DEFAULT_PREVIEW_PREFIX, NotImplementedError, normalizePreviewPrefix } from '@riftydev/io';
 import type { PortHandler } from '../registry.ts';
 import { channelNameFor, openHostBroadcastChannel } from '../ws/bridge.ts';
-import { injectPreviewWebSocketBridge } from './preview-html-inject.ts';
 
 /**
  * Version of the page↔worker preview-port wire-frame. Net-local — see the
@@ -411,6 +410,7 @@ export function serveCrossRealmPreview(
           );
           return;
         }
+        const { injectPreviewWebSocketBridge } = await import('./preview-html-inject.ts');
         injected = new TextEncoder().encode(injectPreviewWebSocketBridge(text, previewPrefix));
       } catch (err) {
         channel.postMessage({

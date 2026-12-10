@@ -21,6 +21,7 @@ import {
   installEventLoopKeepalive,
 } from '../internal/event-loop-keepalive.ts';
 import { installConsole } from '../repl/console.ts';
+import { NO_COI_FS_RPC_CHUNK } from './fs-rpc-protocol.ts';
 import { installNodeRuntime } from './install-process.ts';
 import {
   type NoCoiChildTransport,
@@ -67,7 +68,9 @@ export function installNoCoiChildWorker(): void {
       setVmEngineOverride(init.vmEngine);
       const api = createNoCoiChildSyncApi(init.transport.endpoint);
       publishKernelSyncApi(api);
-      const vfs = installRemoteSyncFs(api.call, api.callBinary);
+      const vfs = installRemoteSyncFs(api.call, api.callBinary, {
+        maxChunkBytes: NO_COI_FS_RPC_CHUNK,
+      });
       const entry = buildNodeEntryWorkerEntry(
         init.transport.workerUrl,
         { RIFTY_CHILD_TRANSPORT: 'service-worker' },

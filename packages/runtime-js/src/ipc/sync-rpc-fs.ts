@@ -20,7 +20,7 @@ import {
   encodeFsPathRequest,
   encodeFsReadRangeRequest,
   encodeFsWriteRangeRequest,
-  encodeReadFileHead,
+  encodeReadFileHeadChunk,
 } from './fs-rpc-protocol.ts';
 
 /** The published in-Worker sync-call shim (`KernelSyncApi.call`). */
@@ -71,16 +71,28 @@ function isReadFileHeadSource(vfs: FsSync): vfs is FsSync & ReadFileHeadSource {
   return typeof (vfs as Partial<ReadFileHeadSource>).readFileHeadReply === 'function';
 }
 
-/** `fs.readFileHead` reply for `vfs`: forwarded when it can, else one current full read. */
-export function readFileHeadReplyOf(vfs: FsSync, path: string): Uint8Array {
+/** `fs.readFileHead` reply for `vfs`: forwarded when it can, else one single-hop read. */
+export function readFileHeadReplyOf(
+  vfs: FsSync,
+  path: string,
+  maxChunkBytes: number = FS_RPC_CHUNK,
+): Uint8Array {
   if (isReadFileHeadSource(vfs)) return vfs.readFileHeadReply(path);
-  return encodeReadFileHead(vfs.readFileBytesSync(path));
+  const bytes = vfs.readFileBytesSync(path);
+  return encodeReadFileHeadChunk(bytes.length, bytes.subarray(0, maxChunkBytes));
+}
+
+export interface SyncRpcFsOptions {
+  /** Maximum bytes per chunk exchange. Defaults to `FS_RPC_CHUNK` (256 KiB for 1 MiB SAB ring). */
+  readonly maxChunkBytes?: number;
 }
 
 export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
+  private readonly maxChunkBytes: number;
   constructor(
     private readonly call: SyncCall,
     private readonly callBinary: SyncBinaryCall,
+    options?: SyncRpcFsOptions,
   ) {
     if (typeof call !== 'function') {
       throw new TypeError('SyncRpcFsSync: JSON call is required');
@@ -88,6 +100,13 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
     if (typeof callBinary !== 'function') {
       throw new TypeError('SyncRpcFsSync: binary callBinary is required');
     }
+    const maxChunk = options?.maxChunkBytes ?? FS_RPC_CHUNK;
+    if (!Number.isSafeInteger(maxChunk) || maxChunk < 1) {
+      throw new RangeError(
+        `SyncRpcFsSync: maxChunkBytes must be a positive integer; got ${maxChunk}`,
+      );
+    }
+    this.maxChunkBytes = maxChunk;
   }
 
   /** Rehydrate the owner error prototype erased by SyncRpc's JSON frame. */
@@ -154,11 +173,11 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
    */
   readFileRangeSync(path: string, position: number, length: number): Uint8Array {
     assertReadRange(position, length);
-    if (length <= FS_RPC_CHUNK) return this.readPiece(path, position, length);
+    if (length <= this.maxChunkBytes) return this.readPiece(path, position, length);
     const pieces: Uint8Array[] = [];
     let got = 0;
     while (got < length) {
-      const want = Math.min(FS_RPC_CHUNK, length - got);
+      const want = Math.min(this.maxChunkBytes, length - got);
       const piece = this.readPiece(path, position + got, want);
       pieces.push(piece);
       got += piece.length;
@@ -174,14 +193,17 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
   }
 
   readFileBytesSync(path: string): Uint8Array {
-    const { size, firstChunk } = decodeReadFileHead(this.readFileHeadReply(path));
+    const { size, firstChunk } = decodeReadFileHead(
+      this.readFileHeadReply(path),
+      this.maxChunkBytes,
+    );
     if (size === 0) return new Uint8Array(0);
-    if (size <= FS_RPC_CHUNK) return new Uint8Array(firstChunk);
+    if (size <= this.maxChunkBytes) return new Uint8Array(firstChunk);
     const out = new Uint8Array(size);
     out.set(firstChunk);
     let offset = firstChunk.length;
     while (offset < size) {
-      const requested = Math.min(FS_RPC_CHUNK, size - offset);
+      const requested = Math.min(this.maxChunkBytes, size - offset);
       const chunk = this.readPiece(path, offset, requested);
       // Empty chunk before the admitted size means the owner store shrank mid-read
       // (snapshot inconsistent). ADR-0150 forbids silent truncation — fail loud
@@ -202,6 +224,17 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
       this.callFs(FS_METHODS.writeChunk, { path, b64: '', offset: 0, truncate: true });
       return;
     }
+    if (this.maxChunkBytes > FS_RPC_CHUNK && data.length > FS_RPC_CHUNK) {
+      // Truncate with an initial 256 KiB chunk, then stream remaining bytes via binary writeRange (no base64 inflation).
+      this.callFs(FS_METHODS.writeChunk, {
+        path,
+        b64: bytesToBase64(data.subarray(0, FS_RPC_CHUNK)),
+        offset: 0,
+        truncate: true,
+      });
+      this.writeFileRangeSync(path, data.subarray(FS_RPC_CHUNK), null);
+      return;
+    }
     let offset = 0;
     let first = true;
     while (offset < data.length) {
@@ -218,7 +251,7 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
   }
 
   /**
-   * ADR-0576 §2, one `fs.writeRange` exchange per ≤ `FS_RPC_CHUNK` piece. A longer write is several
+   * ADR-0576 §2, one `fs.writeRange` exchange per ≤ `maxChunkBytes` piece. A longer write is several
    * pieces, the first at `position`, each next one after it: another realm reading between them sees
    * the old length or a written prefix, never bytes not written. An append (`null`) sends every piece
    * as an append: another realm's append between them lands between them, never under a later piece.
@@ -229,7 +262,7 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
     let end = 0;
     let offset = 0;
     do {
-      const piece = data.subarray(offset, offset + FS_RPC_CHUNK);
+      const piece = data.subarray(offset, offset + this.maxChunkBytes);
       const reply = this.callFsBinary(
         FS_METHODS.writeRange,
         encodeFsWriteRangeRequest(path, piece, at),
@@ -285,8 +318,12 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
  * builtins (which read `syncMirror()`) resolve against the owner store over
  * `fs.*` RPC. Returns the installed remote VFS.
  */
-export function installRemoteSyncFs(call: SyncCall, callBinary: SyncBinaryCall): SyncRpcFsSync {
-  const vfs = new SyncRpcFsSync(call, callBinary);
+export function installRemoteSyncFs(
+  call: SyncCall,
+  callBinary: SyncBinaryCall,
+  options?: SyncRpcFsOptions,
+): SyncRpcFsSync {
+  const vfs = new SyncRpcFsSync(call, callBinary, options);
   setSyncMirror(vfs);
   return vfs;
 }

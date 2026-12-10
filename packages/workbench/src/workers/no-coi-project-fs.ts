@@ -41,7 +41,11 @@ function contains(root: string, path: string): boolean {
 }
 
 /** One permanent FS identity: ordinary guest and adapter writes share the active policy. */
-export function createNoCoiProjectFs(inner: NoCoiProjectFsInner): NoCoiProjectFsController {
+export function createNoCoiProjectFs(
+  inner: NoCoiProjectFsInner,
+  options: { readonly innerDetaches?: boolean } = {},
+): NoCoiProjectFsController {
+  const innerDetaches = options.innerDetaches === true;
   let active: readonly string[] | null = null;
   let applied: 'no' | 'yes' | 'unknown' = 'no';
 
@@ -67,9 +71,14 @@ export function createNoCoiProjectFs(inner: NoCoiProjectFsInner): NoCoiProjectFs
 
   const fs: NoCoiProjectFs = {
     existsSync: (path) => inner.existsSync(absolute(path)),
-    readFileBytesSync: (path) => new Uint8Array(inner.readFileBytesSync(absolute(path))),
-    readFileRangeSync: (path, position, length) =>
-      new Uint8Array(inner.readFileRangeSync(absolute(path), position, length)),
+    readFileBytesSync: (path) => {
+      const bytes = inner.readFileBytesSync(absolute(path));
+      return innerDetaches ? bytes : new Uint8Array(bytes);
+    },
+    readFileRangeSync: (path, position, length) => {
+      const bytes = inner.readFileRangeSync(absolute(path), position, length);
+      return innerDetaches ? bytes : new Uint8Array(bytes);
+    },
     readdirSync: (path) => inner.readdirSync(absolute(path)).map((entry) => ({ ...entry })),
     statSync: (path) => ({ ...inner.statSync(absolute(path)) }),
     statSyncOrNull(path) {
@@ -78,7 +87,7 @@ export function createNoCoiProjectFs(inner: NoCoiProjectFsInner): NoCoiProjectFs
     },
     writeFileSync(path, data) {
       const target = writable(path);
-      const bytes = new Uint8Array(data);
+      const bytes = innerDetaches ? data : new Uint8Array(data);
       mutate(() => inner.writeFileSync(target, bytes));
     },
     writeFileRangeSync(path, data, position) {

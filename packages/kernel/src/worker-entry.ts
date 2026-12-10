@@ -49,6 +49,17 @@ import {
   publishKernelSyncApi,
   readKernelSyncApi,
 } from './shared-globals.ts';
+import {
+  type KernelDrainHook,
+  type KernelFatalStatusHook,
+  type KernelPreEntryHook,
+  getKernelDrainHook,
+  getKernelFatalStatusHook,
+  getKernelPreEntryHook,
+  setKernelDrainHook,
+  setKernelFatalStatusHook,
+  setKernelPreEntryHook,
+} from './worker-hooks.ts';
 import { workerInputReader } from './worker-stdin-rpc.ts';
 import {
   type WorkerOutputState,
@@ -155,73 +166,16 @@ export interface WorkerExitMessage {
   readonly attestation: string;
 }
 
-/**
- * Optional pre-entry hook signature. The kernel calls the hook (when
- * registered) right after publishing the {@link KernelProcessSpec} and
- * right before running the user's entry. Hosts that spawn Node-style
- * children register `installNodeRuntime` from `@riftydev/runtime-js` so
- * the user script sees a fully-shaped `globalThis.process`.
- *
- * The hook MAY throw or return readiness. Throw/rejection is treated like any
- * other entry failure: exit 1 with the stack on stderr.
- */
-export type KernelPreEntryHook = (spec: WorkerSpawnSpec) => void | Promise<void>;
-
-let preEntryHook: KernelPreEntryHook | null = null;
-
-/**
- * Register the pre-entry hook (ADR-0039). Idempotent — re-registering
- * replaces the previous hook. Pass `null` to unregister (test teardown).
- *
- * The hook MUST be registered before the `'init'` message arrives;
- * runtime-js's `install-process` module side-effects this at module load,
- * and the host's kernel-worker chunk imports `install-process` before
- * `@riftydev/kernel/worker-entry`.
- */
-export function setKernelPreEntryHook(hook: KernelPreEntryHook | null): void {
-  preEntryHook = hook;
-}
-
-/** Test-only accessor — current pre-entry hook value. */
-export function getKernelPreEntryHook(): KernelPreEntryHook | null {
-  return preEntryHook;
-}
-
-/**
- * Optional drain hook (ADR-0152). For a run-to-completion
- * child (`serve` absent/false) that finished its entry top-level WITHOUT
- * throwing, the kernel `await`s this BEFORE reaping — letting the realm drain
- * its event loop (pending timers/immediates/imports) the way real Node exits on
- * "loop empty", not "top-level resolved". Opaque to the kernel: runtime-js
- * registers a refcount-backed implementation. Resolve = drained cleanly; reject
- * = a recorded unhandledrejection or a drain-cap timeout → treated like any
- * entry failure (stderr + exit 1), preserving "no silent stub".
- *
- * NOT awaited for `serve === true` (servers are kept alive by their own
- * ports, never drain-reaped).
- */
-export type KernelDrainHook = (spec: WorkerSpawnSpec) => Promise<void>;
-
-let drainHook: KernelDrainHook | null = null;
-
-/** Register the drain hook (idempotent replace; `null` unregisters). */
-export function setKernelDrainHook(hook: KernelDrainHook | null): void {
-  drainHook = hook;
-}
-
-/**
- * The status of a child whose entry threw a non-exit error: Node's fatal status,
- * `exitCode ?? 1` as the fatal's `'exit'` listeners left it. Registered by the
- * runtime; without one (or a value outside 0..255) it is 1.
- */
-export type KernelFatalStatusHook = () => number;
-
-let fatalStatusHook: KernelFatalStatusHook | null = null;
-
-/** Register the fatal-status hook (idempotent replace; `null` unregisters). */
-export function setKernelFatalStatusHook(hook: KernelFatalStatusHook | null): void {
-  fatalStatusHook = hook;
-}
+export {
+  type KernelPreEntryHook,
+  type KernelDrainHook,
+  type KernelFatalStatusHook,
+  getKernelPreEntryHook,
+  setKernelPreEntryHook,
+  getKernelDrainHook,
+  setKernelDrainHook,
+  setKernelFatalStatusHook,
+};
 
 function fatalStatus(hook: KernelFatalStatusHook | null | undefined): number {
   try {
@@ -231,11 +185,6 @@ function fatalStatus(hook: KernelFatalStatusHook | null | undefined): number {
   } catch {
     return 1;
   }
-}
-
-/** Test-only accessor — current drain hook value. */
-export function getKernelDrainHook(): KernelDrainHook | null {
-  return drainHook;
 }
 
 /**
@@ -565,9 +514,9 @@ export function installWorkerEntry(
         publishSyncCallShim(ring);
         publishProcessSpec(workerSpec);
       },
-      preEntryHook,
-      drainHook,
-      fatalStatus: fatalStatusHook,
+      preEntryHook: getKernelPreEntryHook(),
+      drainHook: getKernelDrainHook(),
+      fatalStatus: getKernelFatalStatusHook(),
       runEntry,
       writeStderr: (bytes) => {
         stderr.write(bytes);

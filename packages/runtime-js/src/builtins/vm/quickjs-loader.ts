@@ -24,9 +24,14 @@ import {
   readRuntimeGlobal,
   unpublishRuntimeGlobal,
 } from '../../internal/worker-globals.ts';
+import {
+  QUICKJS_WASM_URL_ENV,
+  getQuickJsModuleSync,
+  nativeNodeArtifactResolution,
+} from './quickjs-env.ts';
 
 /** Bootstrap-global key carrying the QuickJS `.wasm` URL (playground/host). */
-export const QUICKJS_WASM_URL_ENV = '__RIFTY_QUICKJS_WASM_URL' as const;
+export { QUICKJS_WASM_URL_ENV, getQuickJsModuleSync };
 
 /**
  * QuickJS `.wasm` URL, in priority order:
@@ -76,28 +81,6 @@ function getConfiguredQuickjsWasmUrl(): string | undefined {
   return undefined;
 }
 
-function isNativeNodeRuntime(): boolean {
-  const g = globalThis as {
-    readonly window?: unknown;
-    readonly WorkerGlobalScope?: unknown;
-    readonly importScripts?: unknown;
-  };
-  if (
-    typeof g.window !== 'undefined' ||
-    typeof g.WorkerGlobalScope !== 'undefined' ||
-    typeof g.importScripts === 'function'
-  ) {
-    return false;
-  }
-  if (typeof process === 'undefined') return false;
-  const versions = (process as { versions?: Record<string, string | undefined> }).versions;
-  return typeof versions?.node === 'string';
-}
-
-// Host artifact provenance is fixed before installNodeRuntime replaces `process`
-// and parity Workers publish browser-compatible globals.
-const nativeNodeArtifactResolution = isNativeNodeRuntime();
-
 function quickjsVariantWithLocation(): typeof variant {
   const configured = getConfiguredQuickjsWasmUrl();
   if (nativeNodeArtifactResolution) {
@@ -135,8 +118,14 @@ export function isVmEngineReady(): boolean {
  */
 export async function ensureVmEngineReady(): Promise<QuickJSWASMModule> {
   const existing = readRuntimeGlobal('quickjsModulePromise');
-  if (existing !== null) return existing;
-  const modulePromise = newQuickJSWASMModuleFromVariant(quickjsVariantWithLocation()).then((m) => {
+  if (existing !== null) {
+    const [module] = await Promise.all([existing, import('./quickjs-engine.ts')]);
+    return module;
+  }
+  const modulePromise = Promise.all([
+    newQuickJSWASMModuleFromVariant(quickjsVariantWithLocation()),
+    import('./quickjs-engine.ts'),
+  ]).then(([m]) => {
     publishRuntimeGlobal('quickjsModuleSync', m);
     return m;
   });
@@ -149,20 +138,4 @@ export async function ensureVmEngineReady(): Promise<QuickJSWASMModule> {
     }
     throw error;
   }
-}
-
-/**
- * The preloaded {@link QuickJSWASMModule}, synchronously. Throws if
- * {@link ensureVmEngineReady} has not yet resolved — the membrane must preload
- * at boot, not lazily inside a sync sandbox call.
- */
-export function getQuickJsModuleSync(): QuickJSWASMModule {
-  const moduleSync = readRuntimeGlobal('quickjsModuleSync');
-  if (moduleSync === null) {
-    throw new Error(
-      'QuickJS vm engine not preloaded. Call await ensureVmEngineReady() at boot ' +
-        '(joined to the worker boot promise) before any synchronous vm.* sandbox call.',
-    );
-  }
-  return moduleSync;
 }

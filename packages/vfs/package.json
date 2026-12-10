@@ -21,7 +21,9 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./internal": "./src/internal/index.ts"
+    "./internal": "./src/internal/index.ts",
+    "./path": "./src/path.ts",
+    "./storage-options": "./src/storage-options.ts"
   },
   "files": ["dist", "CHANGELOG.md"],
   "publishConfig": {
@@ -37,6 +39,14 @@
       "./internal": {
         "types": "./dist/internal.d.ts",
         "import": "./dist/internal.js"
+      },
+      "./path": {
+        "types": "./dist/path.d.ts",
+        "import": "./dist/path.js"
+      },
+      "./storage-options": {
+        "types": "./dist/storage-options.d.ts",
+        "import": "./dist/storage-options.js"
       }
     }
   },

@@ -18,6 +18,7 @@ import {
 } from '@riftydev/vfs';
 import {
   FS_METHODS,
+  FS_RPC_CHUNK,
   type FsStatShape,
   base64ToBytes,
   decodeFsPathRequest,
@@ -63,11 +64,18 @@ function applyMutation(
  * policy; it receives the shared path-only intent and the real handler body.
  * TSDoc mirrors `FsSync` — see `@riftydev/vfs` for contracts.
  */
+export interface InstallFsHandlersOptions {
+  /** Maximum chunk size accepted on read/write range and returned by readFileHead. Defaults to `FS_RPC_CHUNK`. */
+  readonly maxChunkBytes?: number;
+}
+
 export function installRuntimeJsFsHandlers(
   dispatcher: SyncRpcDispatcher,
   getVfs: VfsAccessor,
   mutationGuard?: VfsMutationGuard,
+  options?: InstallFsHandlersOptions,
 ): void {
+  const maxChunkBytes = options?.maxChunkBytes ?? FS_RPC_CHUNK;
   dispatcher.register(FS_METHODS.exists, (p) => getVfs().existsSync(str(obj(p), 'path')), {
     decodeBinaryRequest: decodeFsPathRequest,
   });
@@ -89,7 +97,7 @@ export function installRuntimeJsFsHandlers(
   // (nested Worker's dispatcher) forwards the request as-is: one upstream request.
   dispatcher.register(
     FS_METHODS.readFileHead,
-    (p): Uint8Array => readFileHeadReplyOf(getVfs(), str(obj(p), 'path')),
+    (p): Uint8Array => readFileHeadReplyOf(getVfs(), str(obj(p), 'path'), maxChunkBytes),
     { decodeBinaryRequest: decodeFsPathRequest },
   );
 
@@ -101,7 +109,7 @@ export function installRuntimeJsFsHandlers(
       const r = obj(p);
       return getVfs().readFileRangeSync(str(r, 'path'), num(r, 'offset'), num(r, 'length'));
     },
-    { decodeBinaryRequest: decodeFsReadRangeRequest },
+    { decodeBinaryRequest: (payload) => decodeFsReadRangeRequest(payload, maxChunkBytes) },
   );
 
   // Write: truncate creates/replaces; later chunks append their bytes alone (ADR-0576 §2).
@@ -132,7 +140,7 @@ export function installRuntimeJsFsHandlers(
         getVfs().writeFileRangeSync(path, data, position),
       );
     },
-    { decodeBinaryRequest: decodeFsWriteRangeRequest },
+    { decodeBinaryRequest: (payload) => decodeFsWriteRangeRequest(payload, maxChunkBytes) },
   );
 
   // `fsync`: the caller blocks until the store's durability promise settles (a rejection is its error).

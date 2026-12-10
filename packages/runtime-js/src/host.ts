@@ -1,7 +1,7 @@
 import { type RuntimeFs, createRuntimeFs, deserializeRuntimeError } from './host-fs.ts';
 import type { RuntimeProgressEvent } from './protocol.ts';
 export type { RuntimeFs } from './host-fs.ts';
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io/errors';
 import { applyRecoveryFsOperation } from './host-fs-recovery.ts';
 import {
   projectFsOperation,
@@ -674,13 +674,30 @@ function createRuntimeController(
     async restoreToolchainState(state) {
       const validated = validateActivationState(state, 'toolchain restore activation state');
       const backend = await toolchainReady;
+      if (validated.vfsBackend === 'opfs' && backend === 'memory') {
+        const error = Object.assign(
+          new Error('OPFS recovery requires OPFS; re-install or restore from a snapshot'),
+          { name: 'SandboxRecoveryUnavailableError', code: 'ERR_OPFS_RECOVERY_UNAVAILABLE' },
+        );
+        terminateToolchainPeer(error);
+        emit({ type: 'exit', reason: 'error' });
+        throw error;
+      }
       const input =
         backend === 'opfs' && validated.vfsBackend === 'opfs'
           ? { ...validated, files: [] }
           : validated;
       const result = await requestToolchain({ id: nextId++, op: 'restore', input });
       if (!result.ok) throw deserializeError(result.error);
-      activationState = Object.freeze({ ...validated, vfsBackend: backend });
+      activationState =
+        backend === 'opfs'
+          ? Object.freeze({
+              cwd: validated.cwd,
+              bindings: validated.bindings,
+              vfsBackend: 'opfs',
+              files: Object.freeze([]),
+            })
+          : Object.freeze({ ...validated, vfsBackend: backend });
     },
   };
 }

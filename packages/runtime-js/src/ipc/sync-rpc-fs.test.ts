@@ -1,10 +1,11 @@
+import { SyncRpcDispatcher, decodeRequest, encodeBinaryRequest } from '@riftydev/kernel';
 import { VfsError } from '@riftydev/vfs';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resetSyncMirror, syncMirror } from '../builtins/fs-sync-mirror.ts';
 import { watch } from '../builtins/fs-watch.ts';
 import { installRuntimeJsFsHandlers } from './fs-handlers.ts';
-import { FS_RPC_CHUNK } from './fs-rpc-protocol.ts';
+import { FS_METHODS, FS_RPC_CHUNK, NO_COI_FS_RPC_CHUNK } from './fs-rpc-protocol.ts';
 import { createTestSyncRpcFs, installTestSyncRpcFs } from './sync-rpc-fs-test-api.ts';
 import { SyncRpcFsSync } from './sync-rpc-fs.ts';
 
@@ -182,5 +183,40 @@ describe('SyncRpcFsSync', () => {
     expect((remoteErr as VfsError).code).toBe('ENOENT');
     expect((remoteErr as VfsError).name).toBe((backendErr as VfsError).name);
     expect((remoteErr as VfsError).code).toBe((backendErr as VfsError).code);
+  });
+
+  it('uses larger chunks and binary writeRange tails when configured for no-COI transport', () => {
+    const vfs = new MemoryFsSync();
+    const methods: string[] = [];
+    const dispatcher = new SyncRpcDispatcher();
+    installRuntimeJsFsHandlers(dispatcher, () => vfs, undefined, {
+      maxChunkBytes: NO_COI_FS_RPC_CHUNK,
+    });
+    const call = (method: string, payload: unknown): unknown => {
+      methods.push(method);
+      const result = dispatcher.dispatch({ method, payload });
+      if (result instanceof Promise) throw new Error('unexpected async');
+      return result;
+    };
+    const callBinary = (method: string, payload: Uint8Array): unknown => {
+      methods.push(method);
+      const result = dispatcher.dispatch(decodeRequest(encodeBinaryRequest(method, payload)));
+      if (result instanceof Promise) throw new Error('unexpected async');
+      return result;
+    };
+    const remote = new SyncRpcFsSync(call, callBinary, { maxChunkBytes: NO_COI_FS_RPC_CHUNK });
+    const big = new Uint8Array(NO_COI_FS_RPC_CHUNK + 512 * 1024);
+    for (let i = 0; i < big.length; i += 4096) big[i] = (i >>> 12) & 0xff;
+
+    remote.writeFileSync('/big.bin', big);
+    // 1 initial writeChunk (256 KiB) + 2 binary writeRange tail chunks (<= 4 MiB each) instead of 19 base64 chunks.
+    expect(methods).toEqual([FS_METHODS.writeChunk, FS_METHODS.writeRange, FS_METHODS.writeRange]);
+    expect(vfs.readFileBytesSync('/big.bin')).toEqual(big);
+
+    methods.length = 0;
+    const read = remote.readFileBytesSync('/big.bin');
+    // 1 head (4 MiB) + 1 readChunk (512 KiB) instead of 19 exchanges.
+    expect(methods).toEqual([FS_METHODS.readFileHead, FS_METHODS.readChunk]);
+    expect(read).toEqual(big);
   });
 });

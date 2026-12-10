@@ -1,12 +1,12 @@
-import { registerNetBuiltins } from '@riftydev/net/register-builtins';
 /// <reference lib="webworker" />
-import { installChildCommandExecutor } from '@riftydev/runtime-js';
-import { NO_COI_CHILD_NAME, installNoCoiChildWorker } from '@riftydev/runtime-js/internal';
-import { createShellChildCommands } from '@riftydev/shell/child-commands';
-
 declare const self: DedicatedWorkerGlobalScope;
-registerNetBuiltins();
-// Owner and child alike: `/bin/sh` is the rifty shell over the realm's sync mirror (ADR-0595).
-installChildCommandExecutor(createShellChildCommands());
-if (self.name === NO_COI_CHILD_NAME) installNoCoiChildWorker();
-else void import('./no-coi-toolchain-owner.ts');
+
+// Dispatch owner vs child before importing either subgraph: owner boot skips
+// child-only setup and child workers skip OPFS/Workbench owner machinery.
+if (self.name === 'rifty-no-coi-node-child/v1') {
+  void import('./no-coi-child-entry.ts').then((entry) => entry.startNoCoiChildWorker());
+} else {
+  void import('./no-coi-toolchain-owner.ts').then((entry) => entry.startNoCoiToolchainOwner());
+}
+
+export {};

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { selectEngine } from './engine-config.ts';
 import {
   ensureVmEngineReady,
   getQuickJsModuleSync,
@@ -36,15 +37,24 @@ describe('getQuickjsWasmUrl', () => {
 });
 
 describe('quickjs preload', () => {
-  it('preloads once and is then sync-available', async () => {
+  it('keeps quickjs engine unpreloaded until ensureVmEngineReady(), then registers and runs sync', async () => {
     // First assertion: only valid before any preload in this file's module
     // instance. Vitest isolates module graph per test file, so this is the
     // first call in this process for this module.
     expect(isVmEngineReady()).toBe(false);
+    const before = selectEngine();
+    expect(before.name).toBe('quickjs');
+    const compiled = before.compile('1 + 1', 'evalmachine.<anonymous>');
+    expect(compiled.code).toBe('1 + 1');
+    expect(() => before.runCompiled(compiled, {})).toThrow(/QuickJS vm engine not preloaded/);
+
     const a = await ensureVmEngineReady();
     const b = await ensureVmEngineReady();
     expect(a).toBe(b); // same module singleton
     expect(isVmEngineReady()).toBe(true);
+    const after = selectEngine();
+    expect(after).not.toBe(before);
+    expect(after.runCompiled(compiled, {})).toBe(2);
     const mod = getQuickJsModuleSync();
     const ctx = mod.newContext();
     expect(ctx.dump(ctx.unwrapResult(ctx.evalCode('1+1')))).toBe(2);

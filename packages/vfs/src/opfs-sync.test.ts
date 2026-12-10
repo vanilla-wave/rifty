@@ -3301,4 +3301,52 @@ describe('OpfsFsSync owns its cached bytes', () => {
     fs.readFileBytesSync('/a')[1] = 0x79;
     expect(new TextDecoder().decode(fs.readFileBytesSync('/b'))).toBe('abc');
   });
+
+  it('replicaImage freezes cached bytes without copying so subsequent range writes do not mutate an in-flight commit', async () => {
+    const captured: Uint8Array[] = [];
+    let releaseCommit!: () => void;
+    const commitGate = new Promise<void>((resolve) => {
+      releaseCommit = resolve;
+    });
+    const fakeReplica = {
+      assertWritable: () => {},
+      commit: async (
+        _records: readonly unknown[],
+        _paths: readonly string[],
+        image: () => readonly { kind: string; path: string; bytes?: Uint8Array }[],
+      ) => {
+        for (const entry of image()) {
+          if (entry.kind === 'file' && entry.path === '/grow.txt' && entry.bytes) {
+            captured.push(entry.bytes);
+          }
+        }
+        await commitGate;
+      },
+      readFile: async () => new Uint8Array(),
+      closeAfter: () => {},
+    };
+    const fs = new OpfsFsSync(
+      buildFakeRoot({ files: new Map(), dirs: new Set(['/']) }),
+      {
+        readFile: async () => new Uint8Array(),
+        writeFile: async () => {},
+        rm: async () => {},
+      },
+      { replica: fakeReplica as never, initialImage: [] },
+    );
+    fs.writeFileSync('/grow.txt', enc.encode('hello'));
+    // Give the cached buffer spare room via a range append before snapshot capture.
+    fs.writeFileRangeSync('/grow.txt', enc.encode('-world'), null);
+    const flushing = fs.flush();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(captured).toHaveLength(1);
+    const snapshotBefore = new TextDecoder().decode(captured[0]);
+    expect(snapshotBefore).toBe('hello-world');
+    // Subsequent range append must allocate a fresh buffer rather than overwriting the frozen commit bytes.
+    fs.writeFileRangeSync('/grow.txt', enc.encode('!'), null);
+    expect(new TextDecoder().decode(captured[0])).toBe('hello-world');
+    expect(new TextDecoder().decode(fs.readFileBytesSync('/grow.txt'))).toBe('hello-world!');
+    releaseCommit();
+    await flushing;
+  });
 });

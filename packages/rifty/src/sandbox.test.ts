@@ -1077,4 +1077,51 @@ describe('sandbox.project invocations', () => {
     });
     sandbox.dispose();
   });
+
+  it('overlaps SW registration with toolchain Worker boot and aborts cleanly if Worker fails first', async () => {
+    let releaseSw!: () => void;
+    const swGate = new Promise<void>((resolve) => {
+      releaseSw = resolve;
+    });
+    let workerSpawnedBeforeSwSettled = false;
+    let swSettled = false;
+    let terminateCalled = false;
+    class FailingBootWorker {
+      private receive?: (event: MessageEvent<WorkerMessage>) => void;
+      constructor() {
+        workerSpawnedBeforeSwSettled = !swSettled;
+        queueMicrotask(() => {
+          this.receive?.({
+            data: { type: 'toolchain-terminal', reason: 'closed' },
+          } as MessageEvent<WorkerMessage>);
+        });
+      }
+      addEventListener(type: string, listener: (event: MessageEvent<WorkerMessage>) => void) {
+        if (type === 'message') this.receive = listener;
+      }
+      postMessage() {}
+      terminate() {
+        terminateCalled = true;
+      }
+    }
+    vi.stubGlobal('Worker', FailingBootWorker);
+    const opening = createSandbox(
+      {
+        requireCrossOriginIsolation: false,
+        toolchain: { workerUrl: '/toolchain.js' },
+      },
+      deps({
+        detect: () => capabilityCheck(false),
+        registerSw: async () => {
+          await swGate;
+          swSettled = true;
+        },
+      }),
+    );
+    await expect(opening).rejects.toThrow();
+    expect(workerSpawnedBeforeSwSettled).toBe(true);
+    expect(terminateCalled).toBe(true);
+    releaseSw();
+    await swGate;
+  });
 });

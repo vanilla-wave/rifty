@@ -24,6 +24,14 @@ import {
   normalizePath,
 } from '@riftydev/vfs';
 import { installArtifactIdentityForTier } from './install-artifact-identity.ts';
+import {
+  INSTALL_STAMP_BASENAME,
+  installStampPath,
+  installTreeDir,
+  isInstallStampPath,
+} from './install-stamp-paths.ts';
+
+export { INSTALL_STAMP_BASENAME, installStampPath, installTreeDir, isInstallStampPath };
 
 export interface InstallStamp {
   readonly version: 4;
@@ -49,17 +57,6 @@ export interface InstallStamp {
   /** Authority-issued per-claim fence; present only while pending. */
   readonly epoch?: string;
 }
-
-/** The dependency tree the stamp attests durable: `<root>/node_modules`. The
- * stamp trusts THIS subtree wholesale — so only persist failures UNDER it mean
- * the stamped tree is torn. A global/foreign path failing to persist (e.g.
- * `/.rifty/eddy-learned-pins.json`, another project's tree) must NOT gate or
- * revoke this project's stamp. */
-export function installTreeDir(root: string): string {
-  return joinPath(root, 'node_modules');
-}
-
-export const INSTALL_STAMP_BASENAME = '.rifty-install-stamp.json';
 
 export function lockfilePath(root: string): string {
   return joinPath(root, 'package-lock.json');
@@ -159,18 +156,6 @@ export function sha256Hex(value: string | Uint8Array): string {
     state[7] = ((state[7] ?? 0) + h) >>> 0;
   }
   return Array.from(state, (word) => word.toString(16).padStart(8, '0')).join('');
-}
-
-export function installStampPath(root: string): string {
-  return joinPath(installTreeDir(root), INSTALL_STAMP_BASENAME);
-}
-
-/** True for a reserved claim location or anything structurally below it. */
-export function isInstallStampPath(path: string): boolean {
-  if (!isAbsolute(path)) return false;
-  const normalized = normalizePath(path);
-  const suffix = `/node_modules/${INSTALL_STAMP_BASENAME}`;
-  return normalized === suffix || normalized.endsWith(suffix) || normalized.includes(`${suffix}/`);
 }
 
 /** Strictly below a node_modules segment; the tree directory itself is excluded. */

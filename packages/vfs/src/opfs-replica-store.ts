@@ -138,16 +138,21 @@ async function load(root: FileSystemDirectoryHandle): Promise<LoadedReplica> {
   const entries = emptyReplicaEntries();
   const images = new Map<string, ReplicaImage>();
   const sizes: number[] = [];
-  for (const digest of segments) {
-    let file: File;
-    try {
-      file = await (await root.getFileHandle(segmentName(digest))).getFile();
-    } catch (error) {
-      if (absent(error)) throw new ReplicaCorruptionError('Committed segment is missing');
-      throw error;
-    }
-    sizes.push(file.size);
-    const records = await decodeSegment(new Uint8Array(await file.arrayBuffer()), digest);
+  const loaded = await Promise.all(
+    segments.map(async (digest) => {
+      let file: File;
+      try {
+        file = await (await root.getFileHandle(segmentName(digest))).getFile();
+      } catch (error) {
+        if (absent(error)) throw new ReplicaCorruptionError('Committed segment is missing');
+        throw error;
+      }
+      const records = await decodeSegment(new Uint8Array(await file.arrayBuffer()), digest);
+      return { size: file.size, records };
+    }),
+  );
+  for (const { size, records } of loaded) {
+    sizes.push(size);
     applyReplicaRecords(entries, records, images);
   }
   return { segments, sizes, entries, images: [...images.values()] };

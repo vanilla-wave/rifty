@@ -8,8 +8,10 @@
  * is a binary body too; whole-file writes stay base64 JSON.
  */
 
-/** Raw bytes per chunk. 256 KiB → ~342 KiB base64; + JSON framing < 1 MiB. */
+/** Raw bytes per chunk on the 1 MiB SAB ring. 256 KiB → ~342 KiB base64; + JSON framing < 1 MiB. */
 export const FS_RPC_CHUNK = 256 * 1024;
+/** Larger chunk ceiling for no-COI sync-XHR transport (no 1 MiB SAB ring cap; cuts 10 MB reads from 40 to 3 round-trips). */
+export const NO_COI_FS_RPC_CHUNK = 4 * 1024 * 1024;
 const READ_HEAD_HEADER_BYTES = 8;
 const READ_RANGE_HEADER_BYTES = 16;
 const WRITE_RANGE_HEADER_BYTES = 12;
@@ -73,7 +75,10 @@ export function encodeFsReadRangeRequest(path: string, offset: number, length: n
 }
 
 /** Validate a binary range before the owner VFS is touched. */
-export function decodeFsReadRangeRequest(payload: Uint8Array): FsReadRangeRequest {
+export function decodeFsReadRangeRequest(
+  payload: Uint8Array,
+  maxChunkBytes: number = FS_RPC_CHUNK,
+): FsReadRangeRequest {
   if (payload.byteLength < READ_RANGE_HEADER_BYTES) {
     throw new TypeError(
       `fs binary range must contain a 16-byte header; got ${payload.byteLength} bytes`,
@@ -92,8 +97,8 @@ export function decodeFsReadRangeRequest(payload: Uint8Array): FsReadRangeReques
       `fs binary range length must be a non-negative safe integer; got ${length}`,
     );
   }
-  if (length > FS_RPC_CHUNK) {
-    throw new TypeError(`fs binary range length must not exceed FS_RPC_CHUNK (${FS_RPC_CHUNK})`);
+  if (length > maxChunkBytes) {
+    throw new TypeError(`fs binary range length must not exceed FS_RPC_CHUNK (${maxChunkBytes})`);
   }
   let path: string;
   try {
@@ -127,7 +132,10 @@ export function encodeFsWriteRangeRequest(
 }
 
 /** Validate a binary range write before the owner VFS is touched; `data` is a view of the payload. */
-export function decodeFsWriteRangeRequest(payload: Uint8Array): FsWriteRangeRequest {
+export function decodeFsWriteRangeRequest(
+  payload: Uint8Array,
+  maxChunkBytes: number = FS_RPC_CHUNK,
+): FsWriteRangeRequest {
   if (payload.byteLength < WRITE_RANGE_HEADER_BYTES) {
     throw new TypeError(
       `fs binary range write must contain a 12-byte header; got ${payload.byteLength} bytes`,
@@ -146,8 +154,8 @@ export function decodeFsWriteRangeRequest(payload: Uint8Array): FsWriteRangeRequ
     throw new TypeError('fs binary range write path overruns its payload');
   }
   const data = payload.subarray(dataStart);
-  if (data.byteLength > FS_RPC_CHUNK) {
-    throw new TypeError(`fs binary range write must not exceed FS_RPC_CHUNK (${FS_RPC_CHUNK})`);
+  if (data.byteLength > maxChunkBytes) {
+    throw new TypeError(`fs binary range write must not exceed FS_RPC_CHUNK (${maxChunkBytes})`);
   }
   let path: string;
   try {
@@ -160,15 +168,22 @@ export function decodeFsWriteRangeRequest(payload: Uint8Array): FsWriteRangeRequ
 
 /** ADR-0365: encode total size + exact first chunk as one binary reply. */
 export function encodeReadFileHead(bytes: Uint8Array): Uint8Array {
-  const firstChunk = bytes.subarray(0, FS_RPC_CHUNK);
+  return encodeReadFileHeadChunk(bytes.length, bytes.subarray(0, FS_RPC_CHUNK));
+}
+
+/** Encode total size + an already-sliced first chunk (`<= FS_RPC_CHUNK`) without reading the whole file. */
+export function encodeReadFileHeadChunk(totalSize: number, firstChunk: Uint8Array): Uint8Array {
   const reply = new Uint8Array(READ_HEAD_HEADER_BYTES + firstChunk.length);
-  new DataView(reply.buffer).setFloat64(0, bytes.length, true);
+  new DataView(reply.buffer).setFloat64(0, totalSize, true);
   reply.set(firstChunk, READ_HEAD_HEADER_BYTES);
   return reply;
 }
 
 /** Validate ADR-0365's complete head before the caller allocates output. */
-export function decodeReadFileHead(value: unknown): FsReadHead {
+export function decodeReadFileHead(
+  value: unknown,
+  maxChunkBytes: number = FS_RPC_CHUNK,
+): FsReadHead {
   if (!(value instanceof Uint8Array)) {
     throw new TypeError('sync-rpc-fs: read head reply must be a Uint8Array');
   }
@@ -185,7 +200,7 @@ export function decodeReadFileHead(value: unknown): FsReadHead {
     throw new TypeError(`sync-rpc-fs: read head reply has invalid total size ${String(size)}`);
   }
   const firstChunk = value.subarray(READ_HEAD_HEADER_BYTES);
-  const expectedLength = Math.min(size, FS_RPC_CHUNK);
+  const expectedLength = Math.min(size, maxChunkBytes);
   if (firstChunk.length !== expectedLength) {
     throw new TypeError(
       `sync-rpc-fs: read head reply body is ${firstChunk.length} bytes; expected ${expectedLength} for total size ${size}`,

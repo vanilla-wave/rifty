@@ -42,7 +42,7 @@ import {
   patchPromiseForNextTick,
 } from '../builtins/process.ts';
 import { resolveVmEngineName } from '../builtins/vm/engine-config.ts';
-import { QUICKJS_WASM_URL_ENV, ensureVmEngineReady } from '../builtins/vm/quickjs-loader.ts';
+import { QUICKJS_WASM_URL_ENV } from '../builtins/vm/quickjs-env.ts';
 import { installWebGlobals } from '../builtins/web-globals.ts';
 import { installCloneAdmission } from '../internal/clone-admission.ts';
 import { installRealmStackHook } from '../internal/error-stack-hook.ts';
@@ -137,7 +137,11 @@ export function installNodeRuntime(
     installMessagePortReference();
     // Node's DataCloneError for markAsUncloneable graphs (Fetch instances) on every clone surface.
     installCloneAdmission();
-    if (resolveVmEngineName() === 'quickjs') return ensureVmEngineReady().then(() => undefined);
+    if (resolveVmEngineName() === 'quickjs') {
+      return import('../builtins/vm/quickjs-loader.ts').then(({ ensureVmEngineReady }) =>
+        ensureVmEngineReady().then(() => undefined),
+      );
+    }
   }
 }
 

@@ -1,0 +1,1 @@
+- Split zero-SAB worker hook helpers into `worker-hooks.ts` so non-COI consumers importing kernel hooks do not pull SAB/SyncRpcClient machinery.

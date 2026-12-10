@@ -671,9 +671,10 @@ export class OpfsFsSync implements FsSync {
     const entry = this.index.get(path);
     if (!entry) throw new VfsError('EIO', path, 'Replica image lost an indexed path');
     const times = this.times.get(path) ?? { atime: 0, mtime: 0 };
-    return entry.kind === 'dir'
-      ? { kind: 'dir', path, ...times }
-      : { kind: 'file', path, ...times, bytes: new Uint8Array(this.readCachedContent(path, path)) };
+    if (entry.kind === 'dir') return { kind: 'dir', path, ...times };
+    const cached = this.readCachedContent(path, path);
+    this.roomOf.delete(cached);
+    return { kind: 'file', path, ...times, bytes: cached as Uint8Array<ArrayBuffer> };
   }
 
   private captureReplicaRecords(operations: readonly PersistOperation[]): readonly ReplicaRecord[] {

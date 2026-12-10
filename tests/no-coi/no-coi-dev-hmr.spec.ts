@@ -1296,9 +1296,7 @@ test('actual Worker close emits one runtime exit event and settles pending work'
   }
 });
 
-test('recovery copies scale with edits and same-OPFS restart omits tree bytes', async ({
-  page,
-}) => {
+test('OPFS install and same-OPFS restart omit page tree recovery copies', async ({ page }) => {
   await bootSandbox(
     page,
     `/@fs${workspacePath}/tests/no-coi/fixtures/no-coi-recovery-probe-worker.ts`,
@@ -1328,7 +1326,6 @@ test('recovery copies scale with edits and same-OPFS restart omits tree bytes', 
       );
       try {
         await sandbox.toolchain.install({ cwd: '/dev-hmr', registryUrl: '/npm-registry' });
-        // Reading via the real Worker does not construct page Uint8Arrays.
         const installedCopies = copiedBytes;
         copiedBytes = 0;
         await sandbox.fs.writeFile(
@@ -1350,9 +1347,8 @@ test('recovery copies scale with edits and same-OPFS restart omits tree bytes', 
       }
     });
     expect(installCost.backend).toBe('opfs');
-    expect(installCost.probe.bytes).toBeGreaterThan(1_000_000);
-    expect.soft(installCost.probe.reusedMirrorBytes).toBe(true);
-    expect.soft(installCost.installedCopies).toBe(installCost.probe.bytes);
+    expect(installCost.probe.bytes).toBe(0);
+    expect.soft(installCost.installedCopies).toBe(0);
     expect.soft(installCost.editCopies).toBe(0);
     await page.evaluate(async () => {
       const sandbox = Reflect.get(globalThis, '__riftyDevSandbox') as DevSandbox;
@@ -1410,12 +1406,7 @@ test('recovery copies scale with edits and same-OPFS restart omits tree bytes', 
       }
     });
     expect.soft(restartCost.restoreFileCount).toBe(0);
-    // One detached snapshot + one restore-input copy; no SDK install/post-restore copy.
-    // The edit changes only this short source file; allow that exact byte delta.
-    const editDelta =
-      new TextEncoder().encode("export const marker = 'hmr-copy';\n").byteLength -
-      new TextEncoder().encode(realProjectFiles['/dev-hmr/src/hmr-value.js']).byteLength;
-    expect.soft(restartCost.copiedBytes).toBe(2 * (installCost.probe.bytes + editDelta));
+    expect.soft(restartCost.copiedBytes).toBe(0);
     expect(restartCost.report.unflushedWrites).toBe(false);
     await expect
       .poll(async () => (await waitForMarker(page, 'hmr-copy')).bootId)
@@ -1425,27 +1416,74 @@ test('recovery copies scale with edits and same-OPFS restart omits tree bytes', 
   }
 });
 
-test('successive OPFS-memory-OPFS restarts restore the latest acknowledged bytes', async ({
+test('OPFS-to-memory restart fails loudly without page image and emits an error exit', async ({
   page,
 }) => {
   await bootSandbox(page);
   try {
     const result = await page.evaluate(async (memoryUrl) => {
       const sandbox = Reflect.get(globalThis, '__riftyDevSandbox') as DevSandbox;
+      const events: RuntimeExitEvent[] = [];
+      sandbox.runtime.on((event) => {
+        if (event.type === 'exit') events.push(event);
+      });
+      const NativeWorker = Worker;
+      Reflect.set(
+        globalThis,
+        'Worker',
+        new Proxy(NativeWorker, {
+          construct(target, args) {
+            return Reflect.construct(target, [memoryUrl, ...args.slice(1)]);
+          },
+        }),
+      );
+      try {
+        await sandbox.fs.writeFile(
+          '/cycle/package.json',
+          JSON.stringify({ name: 'backend-cycle', private: true }),
+        );
+        await sandbox.toolchain.install({ cwd: '/cycle', registryUrl: '/npm-registry' });
+        const initialBackend = sandbox.vfs.backend;
+        let failure: unknown;
+        try {
+          await sandbox.restart({ preview: { src: '' } });
+        } catch (error) {
+          const err = error as Error & { code?: string };
+          failure = { name: err.name, code: err.code, message: err.message };
+        }
+        return { initialBackend, failure, events };
+      } finally {
+        Reflect.set(globalThis, 'Worker', NativeWorker);
+      }
+    }, memoryToolchainWorkerUrl);
+    expect(result.initialBackend).toBe('opfs');
+    expect(result.failure).toMatchObject({
+      name: 'SandboxRecoveryUnavailableError',
+      code: 'ERR_OPFS_RECOVERY_UNAVAILABLE',
+      message: expect.stringContaining('recovery requires OPFS; re-install'),
+    });
+    expect(result.events).toContainEqual({ type: 'exit', reason: 'error' });
+  } finally {
+    await disposeSandbox(page);
+  }
+});
+
+test('successive memory-to-OPFS-to-OPFS restarts restore the latest acknowledged bytes', async ({
+  page,
+}) => {
+  await bootSandbox(page, memoryToolchainWorkerUrl);
+  try {
+    const result = await page.evaluate(async (opfsUrl) => {
+      const sandbox = Reflect.get(globalThis, '__riftyDevSandbox') as DevSandbox;
       const NativeWorker = Worker;
       const nativePost = Worker.prototype.postMessage;
-      let replacements = 0;
       const restoreSizes: number[] = [];
       Reflect.set(
         globalThis,
         'Worker',
         new Proxy(NativeWorker, {
           construct(target, args) {
-            replacements += 1;
-            return Reflect.construct(
-              target,
-              replacements === 1 ? [memoryUrl, ...args.slice(1)] : args,
-            );
+            return Reflect.construct(target, [opfsUrl, ...args.slice(1)]);
           },
         }),
       );
@@ -1466,27 +1504,22 @@ test('successive OPFS-memory-OPFS restarts restore the latest acknowledged bytes
         const backends = [sandbox.vfs.backend];
         await sandbox.restart({ preview: { src: '' } });
         backends.push(sandbox.vfs.backend);
-        const restored = [...(await sandbox.fs.readFile('/outside-cycle.bin'))];
+        const flipped = [...(await sandbox.fs.readFile('/outside-cycle.bin'))];
         await sandbox.fs.writeFile('/outside-cycle.bin', new Uint8Array([9, 8]));
         await sandbox.restart({ preview: { src: '' } });
         backends.push(sandbox.vfs.backend);
-        const flipped = [...(await sandbox.fs.readFile('/outside-cycle.bin'))];
-        await sandbox.restart({ preview: { src: '' } });
-        backends.push(sandbox.vfs.backend);
         const reopened = [...(await sandbox.fs.readFile('/outside-cycle.bin'))];
-        return { backends, restored, flipped, reopened, restoreSizes };
+        return { backends, flipped, reopened, restoreSizes };
       } finally {
         NativeWorker.prototype.postMessage = nativePost;
         Reflect.set(globalThis, 'Worker', NativeWorker);
       }
-    }, memoryToolchainWorkerUrl);
-    expect(result.backends).toEqual(['opfs', 'memory', 'opfs', 'opfs']);
-    expect(result.restored).toEqual([1, 2]);
-    expect(result.flipped).toEqual([9, 8]);
+    }, toolchainWorkerUrl);
+    expect(result.backends).toEqual(['memory', 'opfs', 'opfs']);
+    expect(result.flipped).toEqual([1, 2]);
     expect(result.reopened).toEqual([9, 8]);
     expect(result.restoreSizes[0]).toBeGreaterThan(0);
-    expect(result.restoreSizes[1]).toBeGreaterThan(0);
-    expect(result.restoreSizes[2]).toBe(0);
+    expect(result.restoreSizes[1]).toBe(0);
   } finally {
     await disposeSandbox(page);
   }

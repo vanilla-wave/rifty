@@ -1,5 +1,5 @@
 import { type FsSync, VfsError, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
-import { isInstallStampPath } from '../glue/install-stamp.ts';
+import { isInstallStampPath } from '../glue/install-stamp-paths.ts';
 
 export interface InstallClaimCopyEntry {
   readonly source: string;

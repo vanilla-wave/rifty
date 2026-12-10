@@ -56,6 +56,8 @@ const eager = Object.entries(workerResult.metafile.outputs)
   .filter(([, output]) =>
     [
       'packages/workbench/src/workers/no-coi-toolchain-worker.ts',
+      'packages/workbench/src/workers/no-coi-toolchain-owner.ts',
+      'packages/workbench/src/workers/no-coi-child-entry.ts',
       'packages/runtime-js/src/worker-entry.ts',
     ].includes(output.entryPoint),
   )

@@ -1,4 +1,4 @@
-import { type VfsStorageOptions, captureVfsStorageOptions } from '@riftydev/vfs';
+import { type VfsStorageOptions, captureVfsStorageOptions } from '@riftydev/vfs/storage-options';
 import type { VmEngineName } from '../protocol.ts';
 import { vmEngineFromWorkerName, vmEngineWorkerName } from './worker-vm-engine.ts';
 

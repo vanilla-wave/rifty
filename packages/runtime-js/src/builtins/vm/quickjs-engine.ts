@@ -40,8 +40,9 @@
 
 import type { QuickJSContext } from 'quickjs-emscripten-core';
 import type { ContextLifetime } from './context-lifetime.ts';
+import { registerQuickjsEngine } from './engine-config.ts';
 import { Membrane } from './membrane.ts';
-import { getQuickJsModuleSync } from './quickjs-loader.ts';
+import { getQuickJsModuleSync } from './quickjs-env.ts';
 import {
   type CompiledScript,
   type ContextObject,
@@ -339,3 +340,5 @@ export const quickjsEngine: VmEngine = {
     }
   },
 };
+
+registerQuickjsEngine(quickjsEngine);

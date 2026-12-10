@@ -140,4 +140,23 @@ describe('permanent no-COI project filesystem policy', () => {
     await project.fs.fence?.();
     expect(fenced).toBe(1);
   });
+
+  it('avoids extra read copies when composed over a detaching inner FsSync while detaching by default', () => {
+    const backing = new Uint8Array([1, 2, 3, 4]);
+    const { raw } = setup();
+    raw.writeFileSync('/project/file', backing);
+    const sharedInner = Object.assign(Object.create(raw) as typeof raw, {
+      readFileBytesSync: () => backing,
+      readFileRangeSync: (_p: string, pos: number, len: number) => backing.subarray(pos, pos + len),
+    });
+    const detachedDefault = createNoCoiProjectFs(sharedInner).fs.readFileBytesSync('/project/file');
+    expect(detachedDefault).not.toBe(backing);
+    expect(detachedDefault.buffer).not.toBe(backing.buffer);
+
+    const claims = createInstallClaimFs(raw);
+    const composed = createNoCoiProjectFs(claims.fs, { innerDetaches: true });
+    const bytes = composed.fs.readFileBytesSync('/project/file');
+    bytes[0] = 99;
+    expect(raw.readFileBytesSync('/project/file')[0]).toBe(1);
+  });
 });

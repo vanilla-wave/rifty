@@ -169,6 +169,12 @@ files. Empty, dot, slash, backslash and NUL components reject before effects.
 `required` rejects unavailable OPFS; `preferred` exposes a memory fallback through
 `sandbox.vfs.reason`; `ephemeral` selects memory. Unreadable saved preload always
 rejects. Required persistence is not browser eviction protection or storage isolation.
+On restart, an OPFS-backed sandbox does not retain a duplicate file tree in the
+page; if a `preferred` replacement Worker falls back to memory, restart fails
+loudly (`SandboxRecoveryUnavailableError`, `ERR_OPFS_RECOVERY_UNAVAILABLE`:
+`OPFS recovery requires OPFS; re-install or restore from a snapshot`) and emits
+`{ type: 'exit', reason: 'error' }` (ADR-0597). Memory-to-OPFS and memory-to-memory
+restarts still restore the page-held memory image.
 
 On the same origin as Workbench, give the SDK toolchain sandbox and Workbench
 distinct `storage.namespace` values. Omitting both selects the same origin root;

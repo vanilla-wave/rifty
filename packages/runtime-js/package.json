@@ -42,7 +42,9 @@
     "./builtins/path": "./src/builtins/path.ts",
     "./builtins/perf_hooks": "./src/builtins/perf_hooks.ts",
     "./builtins/fs": "./src/builtins/fs.ts",
-    "./zlib-engine": "./src/zlib-engine/index.ts"
+    "./zlib-engine": "./src/zlib-engine/index.ts",
+    "./host": "./src/host-entry.ts",
+    "./worker-bootstrap": "./src/worker-bootstrap.ts"
   },
   "files": ["dist", "CHANGELOG.md"],
   "publishConfig": {
@@ -138,6 +140,14 @@
       "./builtins/fs": {
         "types": "./dist/builtins/fs.d.ts",
         "import": "./dist/builtins/fs.js"
+      },
+      "./host": {
+        "types": "./dist/host.d.ts",
+        "import": "./dist/host.js"
+      },
+      "./worker-bootstrap": {
+        "types": "./dist/worker-bootstrap.d.ts",
+        "import": "./dist/worker-bootstrap.js"
       }
     }
   },

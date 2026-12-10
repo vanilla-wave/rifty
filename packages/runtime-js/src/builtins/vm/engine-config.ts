@@ -11,11 +11,40 @@
  */
 
 import { isSandboxToolchainRealm } from '../../internal/sandbox-toolchain-realm.ts';
-import { quickjsEngine } from './quickjs-engine.ts';
 import { rewriteEngine } from './rewrite-engine.ts';
-import type { VmEngine } from './types.ts';
+import type { CompiledScript, VmEngine } from './types.ts';
 
 let override: 'quickjs' | 'rewrite' | undefined;
+let registeredQuickjsEngine: VmEngine | null = null;
+
+function unpreloadedQuickjsError(): Error {
+  return new Error(
+    'QuickJS vm engine not preloaded. Call await ensureVmEngineReady() at boot ' +
+      '(joined to the worker boot promise) before any synchronous vm.* sandbox call.',
+  );
+}
+
+/** Placeholder used only when `quickjs` is selected before `ensureVmEngineReady()` loads the engine chunk. */
+const unpreloadedQuickjsEngine: VmEngine = {
+  name: 'quickjs',
+  initContext() {
+    throw unpreloadedQuickjsError();
+  },
+  runInContext() {
+    throw unpreloadedQuickjsError();
+  },
+  compile(code: string, filename?: string): CompiledScript {
+    return { code, filename };
+  },
+  runCompiled() {
+    throw unpreloadedQuickjsError();
+  },
+  disposeContext() {},
+};
+
+export function registerQuickjsEngine(engine: VmEngine): void {
+  registeredQuickjsEngine = engine;
+}
 
 export function setVmEngineOverride(name: 'quickjs' | 'rewrite' | undefined): void {
   override = name;
@@ -33,5 +62,7 @@ export function resolveVmEngineName(): 'quickjs' | 'rewrite' {
 }
 
 export function selectEngine(): VmEngine {
-  return resolveVmEngineName() === 'quickjs' ? quickjsEngine : rewriteEngine;
+  return resolveVmEngineName() === 'quickjs'
+    ? (registeredQuickjsEngine ?? unpreloadedQuickjsEngine)
+    : rewriteEngine;
 }
