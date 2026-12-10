@@ -77,10 +77,7 @@
       "files": [
         {
           "file": "probe.html",
-          "bytes": [
-            1357,
-            1357
-          ],
+          "bytes": [1357, 1357],
           "ok": true,
           "equal": true
         }
@@ -101,18 +98,10 @@
         "selfDiffers": [],
         "trace": {
           "modules": {
-            "fs": [
-              "(generator)"
-            ],
-            "path": [
-              "jsdom/lib/api.js:3:14"
-            ],
-            "url": [
-              "jsdom/lib/api.js:4:27"
-            ],
-            "vm": [
-              "jsdom/lib/api.js:5:12"
-            ],
+            "fs": ["(generator)"],
+            "path": ["jsdom/lib/api.js:3:14"],
+            "url": ["jsdom/lib/api.js:4:27"],
+            "vm": ["jsdom/lib/api.js:5:12"],
             "buffer (import())": [
               "html-encoding-sniffer/lib/html-encoding-sniffer.js:2:41",
               "jsdom/lib/api.js:7:27"
@@ -393,10 +382,7 @@
               "undici/index.js:195:29",
               "jsdom/lib/api.js:12:33"
             ],
-            "WeakRef": [
-              "jsdom/lib/jsdom/browser/Window.js:77:58",
-              "jsdom/lib/api.js:44:20"
-            ],
+            "WeakRef": ["jsdom/lib/jsdom/browser/Window.js:77:58", "jsdom/lib/api.js:44:20"],
             "AbortController": [
               "jsdom/lib/jsdom/living/nodes/Document-impl.js:170:22",
               "jsdom/lib/jsdom/living/nodes/Document-impl.js:203:5",
@@ -431,13 +417,7 @@
               "parse5-parser-stream/dist/index.js:98:31"
             ]
           },
-          "textDecoderLabels": [
-            "utf-8",
-            "latin1",
-            "utf-16le",
-            "utf-16be",
-            "undefined"
-          ]
+          "textDecoderLabels": ["utf-8", "latin1", "utf-16le", "utf-16be", "undefined"]
         }
       },
       "guest": {
@@ -492,20 +472,12 @@
         "selfDiffers": [],
         "trace": {
           "modules": {
-            "fs": [
-              "(generator)"
-            ]
+            "fs": ["(generator)"]
           },
           "globals": {
-            "TextEncoder": [
-              "jose/dist/webapi/lib/buffer_utils.js:1:17"
-            ],
-            "TextDecoder": [
-              "jose/dist/webapi/lib/buffer_utils.js:1:46"
-            ],
-            "navigator": [
-              "jose/dist/webapi/jwks/remote.js:8:1"
-            ],
+            "TextEncoder": ["jose/dist/webapi/lib/buffer_utils.js:1:17"],
+            "TextDecoder": ["jose/dist/webapi/lib/buffer_utils.js:1:46"],
+            "navigator": ["jose/dist/webapi/jwks/remote.js:8:1"],
             "structuredClone": [
               "jose/dist/webapi/lib/jwt_claims_set.js:125:60",
               "jose/dist/webapi/jwt/sign.js:6:1"
@@ -529,10 +501,7 @@
               "jose/dist/webapi/key/import.js:41:10"
             ]
           },
-          "textDecoderLabels": [
-            "undefined",
-            "utf-8"
-          ]
+          "textDecoderLabels": ["undefined", "utf-8"]
         }
       },
       "guest": {
@@ -583,20 +552,12 @@
         "selfDiffers": [],
         "trace": {
           "modules": {
-            "fs (import())": [
-              "(generator)"
-            ]
+            "fs (import())": ["(generator)"]
           },
           "globals": {
-            "TextEncoder": [
-              "jose/dist/webapi/lib/buffer_utils.js:1:17"
-            ],
-            "TextDecoder": [
-              "jose/dist/webapi/lib/buffer_utils.js:1:46"
-            ],
-            "navigator": [
-              "jose/dist/webapi/jwks/remote.js:8:1"
-            ],
+            "TextEncoder": ["jose/dist/webapi/lib/buffer_utils.js:1:17"],
+            "TextDecoder": ["jose/dist/webapi/lib/buffer_utils.js:1:46"],
+            "navigator": ["jose/dist/webapi/jwks/remote.js:8:1"],
             "structuredClone": [
               "jose/dist/webapi/lib/jwt_claims_set.js:125:60",
               "jose/dist/webapi/jwt/sign.js:6:1"
@@ -623,10 +584,7 @@
               "jose/dist/webapi/jwt/verify.js:5:33"
             ]
           },
-          "textDecoderLabels": [
-            "undefined",
-            "utf-8"
-          ]
+          "textDecoderLabels": ["undefined", "utf-8"]
         }
       },
       "guest": {
@@ -658,10 +616,7 @@
       "files": [
         {
           "file": "probe.docx",
-          "bytes": [
-            49146,
-            49146
-          ],
+          "bytes": [49146, 49146],
           "ok": true,
           "equal": false,
           "parts": [
@@ -812,9 +767,7 @@
         ],
         "trace": {
           "modules": {
-            "fs": [
-              "(generator)"
-            ],
+            "fs": ["(generator)"],
             "stream": [
               "readable-stream/readable.js:1:14",
               "jszip/lib/support.js:35:28",
@@ -922,9 +875,7 @@
               "image-size/dist/cjs/index.js:4:16",
               "html-to-docx/dist/index.cjs:30:18"
             ],
-            "structuredClone": [
-              "html-to-docx/dist/index.cjs:124:11"
-            ],
+            "structuredClone": ["html-to-docx/dist/index.cjs:124:11"],
             "URL": [
               "html-to-docx/dist/index.cjs:1245:24",
               "html-to-docx/dist/index.cjs:2125:6",
@@ -948,9 +899,7 @@
               "html-to-docx/dist/index.cjs:1578:30"
             ]
           },
-          "textDecoderLabels": [
-            "undefined"
-          ]
+          "textDecoderLabels": ["undefined"]
         }
       },
       "guest": {
@@ -988,10 +937,7 @@
       "files": [
         {
           "file": "probe.docx",
-          "bytes": [
-            39965,
-            39965
-          ],
+          "bytes": [39965, 39965],
           "ok": true,
           "equal": true,
           "parts": []
@@ -1016,9 +962,7 @@
         "selfDiffers": [],
         "trace": {
           "modules": {
-            "fs (import())": [
-              "(generator)"
-            ],
+            "fs (import())": ["(generator)"],
             "stream": [
               "readable-stream/readable.js:1:14",
               "jszip/lib/support.js:35:28",
@@ -1107,12 +1051,8 @@
               "html-to-vdom/lib/html-to-vdom.js:1:23",
               "html-to-vdom/index.js:1:19"
             ],
-            "TextDecoder": [
-              "image-size/dist/esm/types/view.js:1:17"
-            ],
-            "structuredClone": [
-              "html-to-docx/dist/index.mjs:96:11"
-            ],
+            "TextDecoder": ["image-size/dist/esm/types/view.js:1:17"],
+            "structuredClone": ["html-to-docx/dist/index.mjs:96:11"],
             "URL": [
               "html-to-docx/dist/index.mjs:1217:24",
               "html-to-docx/dist/index.mjs:2097:6",
@@ -1128,9 +1068,7 @@
               "html-to-docx/dist/index.mjs:2896:2"
             ]
           },
-          "textDecoderLabels": [
-            "undefined"
-          ]
+          "textDecoderLabels": ["undefined"]
         }
       },
       "guest": {
