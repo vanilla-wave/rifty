@@ -1,0 +1,1 @@
+- Gate: node-file rows `worker-threads-terminate-in-exit-listener-{exit,natural,called-off}` pinned `"node"`, `uncaught` keeps Node's stdout (stderr: the browser fatal report); `check:deferrals` counts `admitTask`. Closes #754.

@@ -1,0 +1,1 @@
+- `Worker#terminate()` of a running kernel thread no longer emits `'exit'` inside the call: `'exit'` (code 1) and the promise's settling come from the thread's end, a task of the owner's loop, none once the owner's process is ending — as Node, a `terminate()` in an `'exit'` listener emits nothing and never settles (before, its settled line raced the realm's end, #754).

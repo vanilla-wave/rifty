@@ -10,8 +10,10 @@
 import {
   NotImplementedError,
   type Readable,
+  admitTask,
   bytesToString,
   deferTask,
+  primordials,
   retireEventEmitterListeners,
 } from '@riftydev/io';
 import {
@@ -135,6 +137,10 @@ export class Worker extends EventEmitter {
   /** ADR-0449 §1: Node's stdout/stderr streams; `null` on the same-realm fallback. */
   private readonly stdio: WorkerStdio | null;
   private exited = false;
+  /** The kernel thread's end was observed: no stop is asked of it, its 'exit' was delivered or refused. */
+  private threadEnded = false;
+  /** `terminate()` asked the running thread to stop; its 'exit' comes from its end. */
+  private stopping = false;
   private sameRealmContext: WorkerThreadContext | null = null;
   private sameRealmParentPort: WorkerPort | null = null;
   private sameRealmGlobalOnMessage: WorkerMessageHandler | null = null;
@@ -287,13 +293,16 @@ export class Worker extends EventEmitter {
         this.emitToOwner('online');
       }
       observeProcessTerminalOutcome(handle, (outcome) => {
+        this.threadEnded = true;
         if (outcome.kind === 'peererror') {
           // Own microtask: the kernel's emit collects a listener throw and
           // rethrows it after 'exit'; unlistened, it must be uncaught first.
           deferTask(() => this.fail(outcome.error), this.ownerProcess);
           return;
         }
-        this.finish(typeof outcome.code === 'number' ? outcome.code : 1);
+        // Node: the thread's end is a task of the owner's loop, none once its process is ending.
+        const code = typeof outcome.code === 'number' ? outcome.code : 1;
+        admitTask(() => this.finish(code), this.ownerProcess);
       });
     } catch (err) {
       this.fail(err);
@@ -354,7 +363,7 @@ export class Worker extends EventEmitter {
         parentPort.listenerCount('message') > 0 ||
         parentPort.onmessage !== null ||
         this.sameRealmGlobalOnMessage !== null;
-      if (!keepsAlive) void this.terminate(0);
+      if (!keepsAlive) this.end(0);
     } catch (err) {
       // Node: an unlistened 'error' is an uncaught exception, never a rejection.
       deferTask(() => this.fail(err), this.ownerProcess);
@@ -394,24 +403,42 @@ export class Worker extends EventEmitter {
     });
   }
 
-  async terminate(code = 1): Promise<number | undefined> {
-    // Node: terminate() takes no exit-code argument. On a STILL-RUNNING worker it
-    // resolves the forced-stop exit-event code (1); on an ALREADY-EXITED worker the
-    // handle is gone so it resolves `undefined` (verified vs Node v24). Internal
-    // callers pass `code` only to drive the synthesized 'exit' event.
-    if (this.exited) return undefined;
-    if (this.workerHandle) {
-      // Node Worker.terminate() is a forced stop. A drain-waiting SIGTERM lets
-      // pthread code run after its creator has destroyed shared N-API state.
-      this.workerHandle.kill('SIGKILL');
+  /**
+   * Node: no exit-code argument; an exited Worker's handle is gone, `undefined` (v24). A running
+   * thread is stopped in the call and the promise settles on its 'exit' (code 1), which its end
+   * delivers a task later — never once the owner's process is ending (an `'exit'` listener's
+   * `terminate()`: neither 'exit' nor a settled promise, Node). No running thread (not started, the
+   * same-realm fallback, its end observed): 'exit' at the call, as before.
+   */
+  terminate(): Promise<number | undefined> {
+    if (this.exited) return settled(undefined);
+    const handle = this.workerHandle;
+    if (handle === null || this.threadEnded) {
+      this.end(1);
+      return settled(1);
     }
+    const exited = new primordials.Promise<number | undefined>((resolve) => {
+      this.once('exit', (code: unknown) => resolve(code as number));
+    });
+    if (!this.stopping) {
+      this.stopping = true;
+      // A forced stop: a drain-waiting SIGTERM lets pthread code run after its creator has
+      // destroyed shared N-API state.
+      handle.kill('SIGKILL');
+    }
+    return exited;
+  }
+
+  /** The thread is gone or never ran: stop what runs in this realm, 'exit' with `code` now. */
+  private end(code: number): void {
+    if (this.exited) return;
+    if (this.workerHandle !== null && !this.threadEnded) this.workerHandle.kill('SIGKILL');
     // Node's MessagePort is a NodeEventTarget: closing it emits no 'removeListener'.
     if (this.sameRealmParentPort) retireEventEmitterListeners(this.sameRealmParentPort);
     this.sameRealmContext = null;
     this.sameRealmParentPort = null;
     this.sameRealmGlobalOnMessage = null;
     this.finish(code);
-    return code;
   }
 
   ref(): void {
@@ -466,7 +493,7 @@ export class Worker extends EventEmitter {
       this.emitToOwner('error', error);
     } finally {
       deferTask(() => {
-        if (!isNodeProcessExiting(this.ownerProcess)) void this.terminate(1);
+        if (!isNodeProcessExiting(this.ownerProcess)) this.end(1);
       }, this.ownerProcess);
     }
   }
@@ -475,7 +502,7 @@ export class Worker extends EventEmitter {
   private threadFailed(wire: WorkerErrorWire): void {
     const error = deserializeWorkerError(wire);
     deferTask(() => {
-      if (!this.exited) this.emitToOwner('error', error);
+      if (!this.exited && !this.stopping) this.emitToOwner('error', error);
     }, this.ownerProcess);
   }
 
@@ -506,6 +533,11 @@ export class Worker extends EventEmitter {
       realm.process = previousProcess;
     }
   }
+}
+
+/** A promise already settled with `value`, no guest-replaceable `Promise.resolve` read. */
+async function settled<T>(value: T): Promise<T> {
+  return value;
 }
 
 // Node numbers the main thread 0 and assigns Workers 1, 2, … — so the first
