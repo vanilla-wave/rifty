@@ -124,6 +124,13 @@ error text, 3 (`rm -r` of a link to a directory) leave another tree, 2 (`realpat
   non-path (number, `null`, object): a TypeError with no code (Node `ERR_INVALID_ARG_TYPE`); `fs.watch`
   of a missing plain `Uint8Array` names the bytes' text, Node `String(array)`:
   `fs/watch-argument-forms-declared.test.ts`.
+- `spawn`/`execFile` of a path whose walk fails with `ELOOP` or `ENOTDIR`: Node throws `spawn <code>`
+  at the call; rifty rethrows a `VfsError` (`ELOOP`) or answers `'error'` `ENOENT` (`ENOTDIR`):
+  `child_process/exec-file-walk-failure-declared.test.ts` (the lookup's `statLookup`).
+- Smaller, same on main: `realpathSync(5 | undefined | {toString})` — Node's JS realpath coerces
+  (`p += ''`), rifty `ERR_INVALID_ARG_TYPE`; `getOptions`' message says `Object` (Node `object`);
+  `ERR_INVALID_FILE_URL_HOST` says `on a POSIX platform` (Node `on linux`); `watchFile` returns
+  `undefined` (Node a `StatWatcher`); `fs.watch` errors carry no `filename`.
 - `require('')`: Node `ERR_INVALID_ARG_VALUE`, rifty `MODULE_NOT_FOUND` (runtime-js module loader).
 - shell's empty operand names the cwd (`rm -rf ""` removes it): `shell/empty-operand-names-cwd`.
 - The view's walk through a link reads paths with guest-replaceable `String.prototype` methods

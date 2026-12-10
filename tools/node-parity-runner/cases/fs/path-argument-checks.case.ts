@@ -3,14 +3,14 @@ import type { ParityCase } from '../../src/types.ts';
 /**
  * A path's own checks before what it names is read: `watchFile`/`unwatchFile` (Node's
  * `getValidatedPath` then `path.resolve`: a file URL taken, a NUL or another scheme refused, a
- * Buffer refused by `path.resolve`), `watch` of an empty path (`ENOENT`, no `path` property),
+ * Buffer refused by `path.resolve`), `watch` of an empty path (`ENOENT`, no `path` property) or of `f/` (a file: `ENOTDIR`),
  * `realpathSync`/`.native` (options checked before the walk, `encoding` read as often as Node
  * reads it). A path given as bytes with a NUL: its code (the bytes shown: declared). Result, or
  * code|syscall|path|message.
  */
 export default {
   cwd: '/project',
-  code: `const fs=require('fs');const url=require('url');fs.writeFileSync('f','F');
+  code: `const fs=require('fs');const url=require('url');fs.writeFileSync('f','F');fs.mkdirSync('d');
 const show=(e,k)=>[e.code,e.syscall,'path' in e?JSON.stringify(e.path):'-',k.includes('NulBuffer')||k.includes('NulUint8')?e.message.split('Received')[0]:e.message].join('|');
 const fileUrl=url.pathToFileURL(fs.realpathSync('.')+'/f');
 const CELLS={
@@ -22,6 +22,8 @@ const CELLS={
  watchFileBuffer:()=>fs.watchFile(Buffer.from('f'),{persistent:false},()=>{}),
  watchFileEmpty:()=>{fs.watchFile('',{persistent:false},()=>{});fs.unwatchFile('');},
  watchEmpty:()=>fs.watch(''),
+ watchSlashedFile:()=>{fs.watch('f/').close();},
+ watchSlashedDir:()=>{fs.watch('d/').close();},
  watchEmptyBuffer:()=>fs.watch(Buffer.alloc(0)),
  watchEmptyUint8:()=>fs.watch(new Uint8Array(0)),
  // The bytes shown in the message: declared, fs/byte-path-nul-message-declared.test.ts.

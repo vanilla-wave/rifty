@@ -22,6 +22,9 @@ Main answered these cells by taking every `..` by name (and so also ran `/nonexi
 longer does: declared row `tools/node-parity-runner/cases/child_process/exec-file-absent-system-dir-declared.test.ts`
 (pinned both ways). Compat ⚠️ `docs/public/compat/process.md` row «Commands other than `node`».
 
+Also: Linux here has `/bin -> usr/bin` (usrmerge): `/bin/../usr/bin/sh` is `ENOENT` there (`/usr/usr/…`),
+rifty runs it (`/bin` a real directory in `MACHINE_DIRS`); same on main.
+
 Open: which FHS directories the machine presents (and whether `/bin`, `/usr/bin` then become
 store-visible directories, consistent with the lookup's `MACHINE_DIRS`).
 

@@ -15,7 +15,7 @@ import { basename, joinPath } from '@riftydev/vfs';
 import { Buffer } from './buffer.ts';
 import { EventEmitter } from './events.ts';
 import { toNodeFsError } from './fs-errors.ts';
-import { pathToString, resolvePath } from './fs-path.ts';
+import { followedPath, pathToString } from './fs-path.ts';
 import { type BigIntStats, Stats, shapeStats } from './fs-stats.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { resolve } from './path.ts';
@@ -270,7 +270,7 @@ export function watch(
   // …then a missing target is ENOENT/watch (valid-encoding requests included)…
   let isDir = false;
   try {
-    target = resolvePath(path);
+    target = followedPath(path);
     const s = syncMirror().statSync(target);
     isDir = s.isDirectory;
   } catch (err) {

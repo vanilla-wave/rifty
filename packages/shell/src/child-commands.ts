@@ -234,11 +234,9 @@ function statLookup(fs: FsSync, path: string): 'file' | 'ENOENT' | 'EACCES' {
  * (no file for this machine's programs); `entry` itself when the walk to it fails (the lookup's
  * `stat` meets that failure). One walk: its links count against one budget (`ELOOP` past it).
  */
-function landedName(fs: FsSync, entry: string): string {
-  const view = linkView(fs);
-  const walk = { hops: 0 };
+function landedName(fs: FsSync, entry: string, walk: { hops: number }): string {
   try {
-    return view.canonical(machineDotDots(view, entry, walk), false, true, walk);
+    return linkView(fs).canonical(entry, false, true, walk);
   } catch (error) {
     if (errorCode(error) === 'ELOOP') throw error;
     return entry;
@@ -319,11 +317,19 @@ export function createShellChildCommands(
       const fs = fileSystem?.() ?? syncMirror();
       if (file.includes('/')) {
         // execve walks the string as given: a `..` after a link physical, a trailing `/` a directory.
-        const { entry, path } = askedPath(file, at.cwd);
+        const asked = askedPath(file, at.cwd);
+        const walk = { hops: 0 };
+        const walked = machineDotDots(linkView(fs), asked.entry, walk);
         // This machine's own programs have no file: named by where the walk lands, links followed.
-        const named = landedName(fs, entry);
+        const named = landedName(fs, walked, walk);
         if (SH_PATHS.has(named)) return shellLookup(args, fileSystem);
-        const stat = statLookup(fs, path);
+        let { entry, path } = asked;
+        let stat = statLookup(fs, path);
+        // A store entry past a program dir the store does not hold: the walk meets that dir first.
+        if (stat === 'ENOENT' && walked !== entry) {
+          ({ entry, path } = askedPath(asked.slashed ? `${walked}/` : walked, '/'));
+          stat = statLookup(fs, path);
+        }
         if (stat === 'file') return fileLookup(fs, entry, args, at);
         const program = stat === 'ENOENT' ? programDirName(named) : undefined;
         return (program && programLookup(program, at.programs)) || { kind: 'error', code: stat };
