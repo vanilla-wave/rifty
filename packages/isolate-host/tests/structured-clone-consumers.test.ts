@@ -1,6 +1,6 @@
 /**
  * The three packages the isolate guest's missing `structuredClone`/`markAsUncloneable` stopped
- * (document-generator probe, stop C; unit `distribution/isolate-guest-structured-clone`): each
+ * (document-generator probe, stop C; ADR-0598): each
  * installed closure laid out as `/workspace/node_modules` in the state and in the oracle's temp dir,
  * the same files, each route `node <file> <out>` on both sides. `jsdom.cjs`, `html-to-docx.cjs`,
  * `html-to-docx-esm.mjs`, `jose-esm.mjs`: the probe's routes, byte for byte. jose signs through `crypto.subtle` (its next

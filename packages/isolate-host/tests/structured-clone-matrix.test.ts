@@ -1,6 +1,5 @@
 /**
- * `structuredClone` + the `worker_threads` marks in the isolate guest (unit
- * `distribution/isolate-guest-structured-clone`): the generated matrix (`fixtures/structured-clone/matrix.cjs`:
+ * `structuredClone` + the `worker_threads` marks in the isolate guest (ADR-0598): the generated matrix (`fixtures/structured-clone/matrix.cjs`:
  * value kinds × containers, transfer buffers × lists, argument errors, scenarios) as one program run by
  * live `node`, a sandbox `exec` and `runCode`. Each row (value, prototype, descriptors, identity, thrown
  * name/code/message, getter order) equals Node's, except the declared rows: pinned in

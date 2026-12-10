@@ -10,7 +10,7 @@ code: [packages/runtime-js/src/builtins/util-types.ts, packages/runtime-js/src/m
 
 ## Context
 
-Found 2026-12-10 by PR `t3/isolate-structured-clone` (unit `distribution/isolate-guest-structured-clone`).
+Found 2026-12-10 by PR `t3/isolate-structured-clone` (ADR-0598).
 rifty's namespaces are null-prototype ordinary objects with getters and `@@toStringTag` `'Module'`
 (`esm-job-state.ts`, `interop.ts`): a `toStringTag` check is spoofable. The only record is partial:
 `interop.ts`'s `primedCjsNamespaces` WeakMap (primed CJS/builtin namespaces). `require(esm)` of a

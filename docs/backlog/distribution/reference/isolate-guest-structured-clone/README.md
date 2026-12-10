@@ -1,7 +1,7 @@
 # `structuredClone` + `markAsUncloneable` in the isolate guest: probe (2026-12-10)
 
 Question: which source gives the guest Node v24.16.0's `structuredClone` and the `worker_threads` marks, proven
-against live Node (unit `distribution/isolate-guest-structured-clone`, ceiling lifted by the user 2026-12-10).
+against live Node (unit done: ADR-0598; ceiling lifted by the user 2026-12-10).
 
 **Machine:** WSL2, i5-13600KF, 20 threads; Node 24.16.0, isolated-vm 7.0.2, esbuild 0.28.0.
 

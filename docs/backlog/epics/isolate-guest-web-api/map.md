@@ -71,7 +71,7 @@ pdfkit's font load.
 - `URL`/`URLSearchParams`, ES modules, `url.toASCII` in the isolate, the runtime's other
   load-time captures (`runtime-js/isolate-web-globals-captured-at-load`): `isolate-guest-modern-code`.
 - Web streams (`Blob.prototype.stream`, `TextDecoderStream` stay named gaps;
-  `distribution/isolate-guest-web-streams`), `structuredClone`, `MessageChannel` (the abort/event
+  `distribution/isolate-guest-web-streams`), `structuredClone` (done outside this goal: ADR-0598), `MessageChannel` (the abort/event
   unit stubs `internalBinding('messaging')`; transferring a signal is a named gap), `fetch`,
   `crypto.subtle`, `CompressionStream`, `URLPattern`, `Performance*`.
 - Ceiling module exports that are a silent `undefined` or throw under another name
