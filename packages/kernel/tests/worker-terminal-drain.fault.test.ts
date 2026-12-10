@@ -395,6 +395,37 @@ describe('Worker terminal drain fault matrix', () => {
     expect(subject.manager.get(subject.handle.pid)).toBeNull();
   });
 
+  // `Worker#terminate()` stops, then listens for 'exit' (Node's order; PR #759): a terminal
+  // emitted inside `kill()` would never settle it. Every path a Worker handle's kill takes.
+  it.each([
+    ['a live worker', (_subject: Subject) => {}],
+    ['a second kill', (subject: Subject) => subject.handle.kill('SIGKILL')],
+    [
+      'an accepted natural exit',
+      (subject: Subject) => {
+        sealWorkerOutput(subject.init.spec.outputState);
+        subject.worker.fire('message', attestedExit(subject.worker, 5) as unknown as MessageEvent);
+      },
+    ],
+  ] as const)(
+    'a SIGKILL of %s runs no terminal listener before kill() returns',
+    async (_, before) => {
+      const subject = spawnSubject(new BoundaryWorker());
+      const observed = observeTerminal(subject.handle);
+      before(subject);
+      const seen = [...observed.events];
+
+      subject.handle.kill('SIGKILL');
+
+      expect(observed.events).toEqual(seen);
+      await observed.closed;
+      expect(observed.events.filter((event) => event.startsWith('exit:'))).toHaveLength(1);
+      const events = [...observed.events];
+      expect(subject.handle.kill('SIGKILL')).toBe(false); // ended: no listener runs in it either
+      expect(observed.events).toEqual(events);
+    },
+  );
+
   it('releases a pending output waiter when unsealed death abandons an accepted signal', async () => {
     const subject = spawnSubject(new BoundaryWorker());
     const observed = observeTerminal(subject.handle);
