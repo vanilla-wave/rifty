@@ -1,10 +1,13 @@
+import { type FsSync, joinPath } from '@riftydev/vfs';
 import { containsPath } from './project-revision-reach.ts';
 
 /**
  * Which revisions can change SCM's answer (`status`, branch, log) for the repo at `root`.
  * A path outside the repo, or under a directory `git status` never descends into, cannot.
  * Skipped directories are remembered until the next refresh: what decides them (`.gitignore`
- * files, `.git`) is only ever written at a path that forces that refresh.
+ * files, `.git`) is only ever written at a path that forces that refresh — unless Git reads its
+ * metadata through a link (Git follows a `.git` link or `gitdir:` file): its bytes then live at paths the reach
+ * cannot tie to the repo, so nothing is skipped.
  */
 export interface ScmRevisionReach {
   /** Paths that may change the answer, or `'all'` (unbounded reach, Git metadata, a
@@ -16,11 +19,37 @@ export interface ScmRevisionReach {
   forget(): void;
 }
 
+type TreeFs = Pick<FsSync, 'lstatSync' | 'readdirSync'>;
+
+function linkBelow(fs: TreeFs, dir: string): boolean {
+  return fs
+    .readdirSync(dir)
+    .some(
+      (entry) =>
+        entry.isSymbolicLink === true ||
+        (entry.isDirectory && linkBelow(fs, joinPath(dir, entry.name))),
+    );
+}
+
+/** Git may read metadata outside `gitDir`: it is a link or a `gitdir:` file, or holds a link. */
+export function gitDirIndirect(fs: TreeFs, gitDir: string): boolean {
+  try {
+    const stat = fs.lstatSync(gitDir);
+    return !stat.isDirectory || linkBelow(fs, gitDir);
+  } catch (error) {
+    // Absent: no repository metadata to read. Anything else proves nothing.
+    return !(error instanceof Error && 'code' in error && error.code === 'ENOENT');
+  }
+}
+
 export function createScmRevisionReach(
   root: string,
   statusSkips: (relativePath: string) => Promise<boolean>,
+  metadataLinked: () => boolean,
 ): ScmRevisionReach {
   const skipped = new Set<string>();
+  // Probed once until the next refresh or `'all'` (every link into `.git` is written there).
+  let linked: boolean | null = null;
 
   /** Repo-relative path and its prefixes top-down, or a verdict that needs no Git read. */
   const classify = (path: string): 'outside' | 'skipped' | 'all' | readonly string[] => {
@@ -43,8 +72,11 @@ export function createScmRevisionReach(
         const verdict = classify(path);
         if (verdict === 'all') {
           skipped.clear();
+          linked = null;
           return 'all';
         }
+        linked ??= metadataLinked();
+        if (linked) return 'all';
         if (typeof verdict !== 'string') found.push(path);
       }
       return Object.freeze(found);
@@ -71,6 +103,7 @@ export function createScmRevisionReach(
     },
     forget() {
       skipped.clear();
+      linked = null;
     },
   });
 }

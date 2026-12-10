@@ -33,7 +33,7 @@ import {
   recoverOwnerPlaygroundArchiveTransaction,
   runPlaygroundArchivePublicOperation,
 } from './playground-archive-integration.ts';
-import { createScmRevisionReach } from './scm-revision-reach.ts';
+import { createScmRevisionReach, gitDirIndirect } from './scm-revision-reach.ts';
 import { type TsLspChildHandle, createTsLspOwnerRelay } from './ts-lsp-owner-relay.ts';
 import type { WorkbenchProjectVfs } from './workbench-project-vfs.ts';
 
@@ -154,8 +154,10 @@ export async function createOwnerPlaygroundSessionTools(
   let accepting = true;
   let tail: Promise<void> = Promise.resolve();
   let closePromise: Promise<void> | null = null;
-  const scmReach = createScmRevisionReach(options.projectRoot, (path) =>
-    options.git.statusSkips(path),
+  const scmReach = createScmRevisionReach(
+    options.projectRoot,
+    (path) => options.git.statusSkips(path),
+    () => gitDirIndirect(options.owner.authority, `${options.projectRoot}/.git`),
   );
   // Paths of consumed revisions that may change SCM's answer, since the last read began.
   let scmDirty: string[] | 'all' | null = null;
