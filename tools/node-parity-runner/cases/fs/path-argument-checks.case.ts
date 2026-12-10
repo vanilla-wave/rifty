@@ -46,10 +46,12 @@ const CELLS={
 for(const [name,call] of [['realpathSync',fs.realpathSync],['realpathSync.native',fs.realpathSync.native],['readlinkSync',(p,o)=>{fs.symlinkSync('f','lk');try{return fs.readlinkSync('lk',o)}finally{fs.unlinkSync('lk')}}]]){
  let reads=0;const opts={get encoding(){reads++;return 'utf8';}};
  let r;try{call('.',opts);r='ok';}catch(e){r=e.code;}console.log(name,'encoding reads',reads,r);}
-// Async opendir's failure names its path (a sync one's does not).
-for(const [k,call] of [['opendirCallbackMissing',(cb)=>fs.opendir('nox',cb)],['opendirPromiseMissing',(cb)=>fs.promises.opendir(Buffer.from('nox')).then(()=>cb(null),cb)]])
- call((e)=>console.log(k,'=>',e?show(e,k):'ok'));
-for(const [k,call] of [['cpPromiseMissingToEmpty',()=>fs.promises.cp('missing','')],['copyFilePromiseNotDirToEmpty',()=>fs.promises.copyFile('f/child','')]])
- call().then(()=>console.log(k,'=>','ok'),(e)=>console.log(k,'=>',show(e,k)));
-for(const k of Object.keys(CELLS)){let r;try{const v=CELLS[k]();r=v===undefined?'ok':typeof v;}catch(e){r=show(e,k);}console.log(k,'=>',r);}`,
+// Async failures, one after another: opendir names its path (a sync one does not); cp/copyFile
+// report the source's failure before an empty dest's.
+const ASYNC=[['opendirCallbackMissing',()=>new Promise((r,j)=>fs.opendir('nox',(e)=>e?j(e):r()))],
+ ['opendirPromiseMissing',()=>fs.promises.opendir(Buffer.from('nox'))],
+ ['cpPromiseMissingToEmpty',()=>fs.promises.cp('missing','')],
+ ['copyFilePromiseNotDirToEmpty',()=>fs.promises.copyFile('f/child','')]];
+for(const k of Object.keys(CELLS)){let r;try{const v=CELLS[k]();r=v===undefined?'ok':typeof v;}catch(e){r=show(e,k);}console.log(k,'=>',r);}
+(async()=>{for(const [k,call] of ASYNC)console.log(k,'=>',await call().then(()=>'ok',(e)=>show(e,k)));})();`,
 } satisfies ParityCase;
