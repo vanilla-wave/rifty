@@ -1,0 +1,1 @@
+- Tests: browser-unit `vite-build-failure-containment` reads its Worker baseline before the first command, then checks quiescence after `vite --version`. A baseline read after a command could hold that command's Workers still closing; those Workers then left the baseline at the first in-loop check (#739).
