@@ -1036,7 +1036,8 @@ describe('Playground archive owner/session integration', () => {
     );
 
     expect(h.timeline).not.toContain('documents:invalidate-all');
-    expect(h.timeline).toContain('files:publish');
+    // The failed import wrote only the private stage: no Files byte changed, so no frame (ADR-0599).
+    expect(h.timeline).not.toContain('files:publish');
     expect(h.timeline).not.toContain('scm:publish');
     for (const snapshot of h.publicSnapshots) expect(snapshot).toEqual(originalPaths);
     expect(publicPaths(h.content)).toEqual(originalPaths);
