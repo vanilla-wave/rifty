@@ -18,7 +18,7 @@ const stream = {
 
 describe('zlib-diff scenarios: the guest node:zlib vs Node (isolate host)', () => {
   it(
-    'state 45/45 and load 1/1 = Node; memory, declared and Node-aborting rows pinned',
+    'state 45/45, load 1/1 and memory 8/8 = Node; declared and Node-aborting rows pinned',
     { timeout: 180_000 },
     async () => {
       const files = new Map([
@@ -55,17 +55,6 @@ describe('zlib-diff scenarios: the guest node:zlib vs Node (isolate host)', () =
         'declared: level-0 deflate input changed in the first data event': {
           node: { bytes: 200000, A: 134464 },
           rifty: { bytes: 200000, A: 0 },
-        },
-        // The guest's structuredClone is a ceiling (compat isolate-host.md, ROADMAP M14 direction E).
-        'memory: deflate input moved by structuredClone transfer after write()': {
-          node: { out: '121:2d427d68f634f3b5', inflated: 100000 },
-          rifty: {
-            scenarioThrew: {
-              error: 'NotImplementedError',
-              message:
-                'Not implemented: isolate-host.structuredClone (not available in the rifty isolate host, ADR-0557)',
-            },
-          },
         },
       });
       // Where Node aborts the process: rifty only, a stream error. The data chunk is a view of the

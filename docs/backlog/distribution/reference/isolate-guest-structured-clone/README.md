@@ -9,8 +9,8 @@ against live Node (unit `distribution/isolate-guest-structured-clone`, ceiling l
 
 | file | what |
 |---|---|
-| `matrix.cjs` | generated cases: value kinds × containers, transfer buffers × lists, argument errors, scenarios (getter order, mutation during the walk, marks, descriptors, `new`) → one CJS program |
-| `recorder.cjs` | the result record: kind (brand checks), prototype, own keys + flags + values, identity (`ref`/`same`), buffer bytes/detached/max, view geometry, error name/message/code/own keys, call log |
+| `packages/isolate-host/tests/fixtures/structured-clone/matrix.cjs` | generated cases: value kinds × containers, transfer buffers × lists, argument errors, scenarios (getter order, mutation during the walk, marks, descriptors, `new`) → one CJS program |
+| `…/fixtures/structured-clone/recorder.cjs` | the result record: kind (brand checks), prototype, own keys + flags + values, identity (`ref`/`same`), buffer bytes/detached/max, view geometry, error name/message/code/own keys, call log |
 | `run.mjs` | the program in live Node N times (stability; `--busy` beside a busy loop) and in a sandbox `exec` with a candidate's prelude; per-row diff |
 | `run-wpt.mjs` | the vendored WPT files (`tests/wpt/fixtures/html/…`) through `tests/wpt/harness.ts`, Node vs guest with the candidate installed as the global |
 | `cost.mjs` | clone throughput 1 / 16 MiB (bytes, object graph) guest vs Node; warm `runCode('1')` with / without the prelude |
@@ -28,11 +28,23 @@ Declared mask in `run.mjs`: a thrown `DOMException`'s own keys (item `isolate-gu
 
 ## Matrix
 
-RESULTS_MATRIX
+Rows differing from live Node (2140 rows then; Node stable over 20 plain + 20 busy runs, 0 unstable rows):
+
+| candidate | differ | min+gz |
+|---|---|---|
+| core-js-pure 3.51.0 | 1604 | 17.3 KB |
+| @ungap/structured-clone 1.4.0 | 2136 | 1.7 KB |
+| realistic-structured-clone 3.0.0 | 1627 (guest killed before the end) | 16.1 KB |
+| **v8-port (A)** | **268 → 247** after the probe fixes | 5.9 KB |
+
+The product (A as `packages/isolate-guest/src/guest/structured-clone/`, 2340 rows): 194 differ, all in the
+8 declared classes of ADR-0598 §5 (`structured-clone-matrix.test.ts`).
 
 ## WPT
 
-RESULTS_WPT
+`structured-clone.any.js` (107 subtests) differing from Node: core-js 8, ungap 107, realistic 25, A 7 (6 Blob
+read-backs through `Response`, `MessagePort`). `no-coop-coep`: 2 differ by the channel gap met first;
+`messagechannel.any.js`: every subtest needs `MessageChannel`.
 
 ## Candidates rejected
 
@@ -45,8 +57,8 @@ RESULTS_WPT
 
 ## Not observable from JS (named, pinned)
 
-RESULTS_DIFFS
+ADR-0598 §5: each declared class, its row count and owner.
 
 ## Cost
 
-RESULTS_COST
+See ADR-0598 §Cost (the product, measured 2026-12-10).

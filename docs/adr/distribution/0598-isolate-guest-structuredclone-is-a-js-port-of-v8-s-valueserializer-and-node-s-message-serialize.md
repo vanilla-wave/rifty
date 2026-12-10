@@ -86,9 +86,24 @@ transfer-list checks, what a clone's prototype and descriptors are.
   `MessagePort`, `no-coop-coep`'s 2 channel rows; `messagechannel.any.js` not run (`MessageChannel`).
 - jsdom 31, html-to-docx 2 run as in Node; jose 6's claims builder runs, its signing stops at
   `crypto.subtle` (`distribution/isolate-guest-crypto-subtle`).
-- Browser hosts: no reader of the transfer mode; bundles grow by BROWSER_DELTA.
+- Browser hosts: no reader of the transfer mode; bundles: `@riftydev/io` byte-identical,
+  `@riftydev/runtime-js` +395 B minified (+197 gzip -9; the Proxy target map, the `FileHandle` mark).
 - Re-pin of Node: rerun the generator, the matrix and the WPT files.
 
 ## Cost
 
-COST_TABLE
+2026-12-10, linux-x64 WSL2, 20 threads, under the machine lock; base `b62f9555e`.
+
+| | base | this | Node |
+|---|---|---|---|
+| `guest.js` | 8 333 477 B (gzip -9 1 890 056) | 8 368 600 (1 898 422): +35 123 (+8 366) | |
+| warm `runCode('1')` p50, 2 × 200 alternating | 40.44 / 40.84 ms | 41.15 / 41.17 | |
+| clone 1 MiB / 16 MiB `ArrayBuffer`, median | | 0.23 / 7.11 ms | 0.45 / 7.81 |
+| clone 1 MiB / 16 MiB object graph, median | | 3 628 / 54 281 ms | 14 / 247 |
+| smallest `memoryLimitMb` cloning the 16 MiB graph (building it alone: 56) | | 320 | heap 110 MB |
+| the same, 16 MiB bytes (alone: 32) | | 48 | |
+
+A graph is ~250× Node: every non-array object meets ~16 brand checks (`Map`, `Set`, `WeakMap`,
+`ArrayBuffer`, wasm, …) and JS has only throwing ones (4–10 µs a throw; 60 % of a Node CPU profile
+of the probe's candidate A). The
+record tree holds the whole value before the copy is built: hence the memory.
