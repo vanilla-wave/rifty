@@ -18,9 +18,12 @@ const STATE = 'workbench:project-vfs-state';
 const HANG_MS = 60_000;
 
 const SCRIPT = `const fs = require('fs');
-const [dir, n] = process.argv.slice(2);
+const [dir, n, mark] = process.argv.slice(2);
 fs.mkdirSync(dir, { recursive: true });
-for (let i = 0; i < +n; i++) fs.writeFileSync(dir + '/f' + i + '.txt', 'x' + i);
+for (let i = 0; i < +n; i++) {
+  if (mark && i === n / 2) fs.writeFileSync(mark, '');
+  fs.writeFileSync(dir + '/f' + i + '.txt', 'x' + i);
+}
 `;
 
 type Outcome = { readonly ok: true } | { readonly ok: false; readonly error: string };
@@ -68,7 +71,9 @@ async function pageOp(
             });
             return;
           case 'delete':
-            await files().remove(input.path, { expectedVersion: await versionOf(input.path as string) });
+            await files().remove(input.path, {
+              expectedVersion: await versionOf(input.path as string),
+            });
             return;
           case 'barrier':
             await f.currentSessionTools().awaitDurability();
@@ -184,9 +189,10 @@ test('page operations settle and mirror the truth behind revisions the page was 
   await expectOk(page, 'open-document', { path: '/doc.txt' });
   await expectOk(page, 'save-document', { text: 'saved after reopen\n' });
 
-  // Reload while a burst is mid-flight: the owner dies with the page.
-  const midBurst = execLine(page, `node burst.cjs /tmp/mid ${20 * N}`).catch(() => null);
-  await page.waitForTimeout(1_500);
+  // Reload while a burst is mid-flight (its project marker reached the page, half its
+  // `/tmp` writes still to come): the owner dies with the page.
+  const midBurst = execLine(page, `node burst.cjs /tmp/mid ${20 * N} mid.mark`).catch(() => null);
+  await expect.poll(() => mirror(page), { timeout: HANG_MS }).toContain('/mid.mark');
   await page.reload();
   await midBurst;
   await expect(page.locator('#browser-unit-harness')).toHaveAttribute('data-status', 'ready');
