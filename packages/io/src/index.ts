@@ -91,6 +91,7 @@ export {
 } from './streams/index.ts';
 export {
   admitPool,
+  admitTask,
   admitTick,
   deferPool,
   deferTask,

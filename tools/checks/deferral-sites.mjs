@@ -200,9 +200,9 @@ export const SITES = [
   },
   {
     file: 'packages/runtime-js/src/builtins/worker_threads.ts',
-    site: "Worker start, 'error' (a failed start, a thread's fatal error), 'exit'",
+    site: "Worker start, 'error' (a failed start, a thread's fatal error), 'exit' (the thread's end)",
     node: 'the worker’s message port',
-    gates: 5,
+    gates: 6,
     unreachable: OTHER_HOSTS,
   },
   {

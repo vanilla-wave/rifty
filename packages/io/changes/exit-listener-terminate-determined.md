@@ -1,0 +1,1 @@
+- `admitTask(run, owner)`: runs a task a host already delivers a task later, unless `owner`'s process is ending (ADR-0557 gate family).
