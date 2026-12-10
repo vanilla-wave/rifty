@@ -275,6 +275,9 @@ function publishProcessSpec(spec: WorkerSpawnSpec): void {
   watchWorkerControlClose(spec.stdio.ipc);
   const out: KernelProcessSpec = {
     awaitTermination: awaitWorkerTermination,
+    sealOutput: () => {
+      sealWorkerOutput(spec.outputState);
+    },
     pid: spec.pid,
     ppid: spec.ppid,
     argv: spec.argv,

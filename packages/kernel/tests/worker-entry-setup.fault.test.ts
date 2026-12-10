@@ -234,10 +234,14 @@ describe('worker-entry setup transaction', () => {
       'env',
       'pid',
       'ppid',
+      'sealOutput',
       'stdio',
     ]);
     // Node's `exit()` blocks on it; it holds no output capability (checked below with the rest).
     expect(record.awaitTermination).toBe(awaitWorkerTermination);
+    // Node's `exit()` ends the child's own output with it: a closure, no state or attestation.
+    expect(typeof record.sealOutput).toBe('function');
+    expect(Object.keys(record.sealOutput as object)).toEqual([]);
     expect(Object.values(record).some((value) => value instanceof SharedArrayBuffer)).toBe(false);
     expect(Object.hasOwn(record, 'outputState')).toBe(false);
     const stdio = record.stdio;
