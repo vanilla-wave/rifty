@@ -181,8 +181,7 @@ export class Worker extends EventEmitter {
     try {
       // Node's workerData getter observes installed stdio and an allocated thread id.
       this.workerData = opts.workerData;
-      // Fail before a caller can block in Atomics.wait; no async error can
-      // reach that caller. Clone once at construction, as Node does.
+      // Fail before a caller can block in Atomics.wait (no async error reaches it); clone once, as Node.
       const transfer = this.launch.kernelBacked
         ? readConstructorTransferList(opts.transferList)
         : [];
