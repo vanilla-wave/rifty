@@ -124,7 +124,8 @@ export function setSameRealmWorkerModuleImporter(importer: SameRealmWorkerModule
   sameRealmWorkerModuleImporter = importer;
 }
 
-type TerminateCallback = (error: null, code: unknown) => void;
+const DEP0132 =
+  'Passing a callback to worker.terminate() is deprecated. It returns a Promise instead.';
 
 export class Worker extends EventEmitter {
   static isMainThread = true;
@@ -399,22 +400,17 @@ export class Worker extends EventEmitter {
   }
 
   /**
-   * Node's body: a callback (DEP0132) on 'exit', `this.ref()`; exited, `undefined`. A running thread
+   * Node's body: `this.ref()`, a callback (DEP0132) on 'exit'; exited, `undefined`. A running thread
    * stops in the call (SIGKILL: no pthread code after its creator freed N-API state); 'exit' 1 and the
    * settle come from its end, none once the owner is exiting (#754). No running thread: 'exit' now.
    */
   terminate(callback?: unknown): Promise<number | undefined> {
+    this.ref();
     if (typeof callback === 'function') {
       const process = publicNodeProcess() as { emitWarning(...args: string[]): void };
-      const message = 'Passing a callback to worker.terminate() is deprecated.';
-      process.emitWarning(
-        `${message} It returns a Promise instead.`,
-        'DeprecationWarning',
-        'DEP0132',
-      );
-      this.once('exit', (code: unknown) => (callback as TerminateCallback)(null, code));
+      process.emitWarning(DEP0132, 'DeprecationWarning', 'DEP0132');
+      if (!this.exited) this.once('exit', (code: unknown) => callback(null, code));
     }
-    this.ref();
     if (this.exited) return settled(undefined);
     const handle = this.workerHandle;
     if (handle === null || this.threadEnded) {
