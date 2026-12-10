@@ -40,3 +40,12 @@ ADR-0557 §5 (its list names `structuredClone`): lifting it amends that ADR. Not
 `isolate-guest-web-api` `map.md` §Out of scope and `epics/isolate-host-live-sandbox/map.md`
 §Out of scope name it with no item. Dedup 2026-12-09: backlog titles/`code:`, goal maps, traps,
 ADR §Declined concepts — no item owns structured clone in the isolate.
+
+## Decisions
+
+- 2026-12-10 — the user, in the manager thread 846de647 (recorded by the manager): «ок», to
+  «`structuredClone` в isolate — делать? Он откроет jose, jsdom, html-to-docx (5 маршрутов из
+  оставшихся семи), но сейчас вне записанной цели. Рекомендую делать, а `crypto.subtle` следом
+  отдельно.» So this item is in work (`structuredClone` and `worker_threads.markAsUncloneable` in
+  the isolate guest; ADR-0557 §5 amended by its PR); `crypto.subtle` follows as its own unit
+  (`distribution/isolate-guest-crypto-subtle`).
