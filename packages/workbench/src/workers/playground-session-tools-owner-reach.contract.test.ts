@@ -204,6 +204,8 @@ async function session() {
     explicitRefresh,
     quiesce,
     automaticIsTruth,
+    projectVfs,
+    frames,
     close,
   };
 }
@@ -396,6 +398,36 @@ describe('owner-resident SCM reaction reach: a link inside the git dir', () => {
     s.links.mkdirSync(`${ROOT}/.git/info`, {});
     await s.burst(PRIVATE, 'after-unlink');
     await s.automaticIsTruth();
+    await s.close();
+  });
+});
+
+describe('owner-resident SCM reaction reach: concurrency', () => {
+  // Fault class: lost-update × reorder. Revisions consumed while a refresh holds the consistent
+  // read (dirty taken) still reach SCM: skip-class and tracked writes interleaved with refreshes.
+  it('revisions landing while refreshes run end at the truth', async () => {
+    const s = await session();
+    const pending: Promise<unknown>[] = [];
+    for (let round = 0; round < 20; round += 1) {
+      pending.push(s.explicitRefresh());
+      s.write(`${ROOT}/node_modules/pkg/r-${String(round)}.js`, 'x');
+      s.write(`${PRIVATE}/r-${String(round)}.js`, 'x');
+      if (round % 3 === 0) s.write(`${ROOT}/src/r-${String(round)}.ts`, 'x');
+      await s.projectVfs.publicationBarrier();
+    }
+    await Promise.all(pending);
+    await s.automaticIsTruth();
+    await s.close();
+  });
+
+  // Fault class: torn-state. Close with skip-class and refreshing revisions queued: the
+  // refresh already admitted finishes, close settles, no failure (`close` checks).
+  it('close with an automatic refresh queued settles without failure', async () => {
+    const s = await session();
+    s.write(`${ROOT}/src/queued.ts`, 'x');
+    s.write(`${ROOT}/node_modules/pkg/queued.js`, 'x');
+    await s.projectVfs.publicationBarrier();
+    s.write(`${ROOT}/src/queued-2.ts`, 'x');
     await s.close();
   });
 });
