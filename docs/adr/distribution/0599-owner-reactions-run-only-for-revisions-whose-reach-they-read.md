@@ -32,6 +32,10 @@ revision.
    tracked under it in the index, absent from `HEAD` — the exact condition under which
    `statusMatrix` returns `null` and never descends. Skip verdicts are memoized until the
    next refresh or any always-refresh write (only those change the inputs).
+   Git follows a `.git` link or `gitdir:` file, so its metadata may live outside the repo: while
+   `.git` is not a plain directory tree (a link, a file, or a link inside), nothing is skipped
+   (probed once per memo lifetime). A `.gitignore` link is not followed by Git ≥ 2.32;
+   isomorphic-git follows it (backlog `shell/git-gitignore-link-followed`).
 
 ## Consequences
 

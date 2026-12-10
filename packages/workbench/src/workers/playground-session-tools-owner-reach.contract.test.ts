@@ -271,7 +271,7 @@ describe('owner-resident SCM reaction reach', () => {
 
 // SCM truth: after each sequence the automatic answer equals an explicit refresh.
 // (A `.gitignore` that is a link: Git ≥ 2.32 never follows it, isomorphic-git does —
-// backlog git/gitignore-link-followed; no row here.)
+// backlog shell/git-gitignore-link-followed; no row here.)
 describe('owner-resident SCM reaction reach: sequences across the memo', () => {
   const NM = `${ROOT}/node_modules/pkg`;
   it('.git/info/exclude ignores, then stops ignoring', async () => {
