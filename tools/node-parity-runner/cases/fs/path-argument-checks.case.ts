@@ -3,10 +3,11 @@ import type { ParityCase } from '../../src/types.ts';
 /**
  * A path's own checks before what it names is read: `watchFile`/`unwatchFile` (Node's
  * `getValidatedPath` then `path.resolve`: a file URL taken, a NUL or another scheme refused, a
- * Buffer refused by `path.resolve`), `watch` of an empty path (`ENOENT`, no `path` property) or of `f/` (a file: `ENOTDIR`),
- * `realpathSync`/`.native` (options checked before the walk, `encoding` read as often as Node
- * reads it). A path given as bytes with a NUL: its code (the bytes shown: declared). Result, or
- * code|syscall|path|message.
+ * Buffer refused by `path.resolve`), `watch` of an empty path (`ENOENT`, no `path` property) or of
+ * `f/` (a file: `ENOTDIR`), `realpathSync`/`.native` (options checked before the walk, `encoding`
+ * read as often as Node reads it), `cpSync` (a NUL in either path refused before the filter runs,
+ * the walk after it). A path given as bytes with a NUL: its code (the bytes shown: declared).
+ * Result, or code|syscall|path|message.
  */
 export default {
   cwd: '/project',
@@ -31,6 +32,9 @@ const CELLS={
  unwatchFileNulBuffer:()=>fs.unwatchFile(Buffer.from([102,0,120])),
  watchFileNulUint8:()=>fs.watchFile(new Uint8Array([102,0,120]),{persistent:false},()=>{}),
  unwatchFileNulUint8:()=>fs.unwatchFile(new Uint8Array([102,0,120])),
+ cpFilterFalseNul:()=>fs.cpSync('f\\0x','g',{filter:()=>false}),
+ cpFilterFalseNulDest:()=>fs.cpSync('f','g\\0x',{filter:()=>false}),
+ cpFilterFalseEmpty:()=>fs.cpSync('','g',{filter:()=>false}),
  realpathNativeEmptyBadEncoding:()=>fs.realpathSync.native('',{encoding:'bad'}),
  realpathNativeMissingBadEncoding:()=>fs.realpathSync.native('nox',{encoding:'bad'}),
 };

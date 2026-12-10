@@ -9,7 +9,7 @@ import { VfsError, normalizePath } from '@riftydev/vfs';
 import { mkdirSync, rmdirSync } from './fs-entry-ops.ts';
 import { fsError, toNodeFsError, withSyscall } from './fs-errors.ts';
 import { replacingFiles } from './fs-fd.ts';
-import { asked, resolvePath, slashed, slashedCreate, slashedDir } from './fs-path.ts';
+import { asked, pathToString, resolvePath, slashed, slashedCreate, slashedDir } from './fs-path.ts';
 import { joinPath, syncMirror } from './fs-sync-mirror.ts';
 import { dirname, join } from './path.ts';
 import { currentUmask } from './process-umask.ts';
@@ -259,6 +259,9 @@ export function copyPaths(
   async: boolean,
 ): void {
   const o = opts ?? {};
+  // Node's `getValidatedPath` of both before the filter runs; the walk after it.
+  pathToString(src, 'src');
+  pathToString(dst, 'dest');
   if (o.filter && !o.filter(src, dst)) return;
   // A walk that fails reading a name (the empty path) is its first call's: src's `stat`, dest's copy.
   const srcAbs = withSyscall(o.dereference ? 'stat' : 'lstat', src, () => resolvePath(src));
