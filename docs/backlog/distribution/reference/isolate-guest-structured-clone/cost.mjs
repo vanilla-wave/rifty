@@ -47,7 +47,9 @@ rmSync(dir, { recursive: true });
 if (node.status !== 0) throw new Error(node.stderr);
 
 const prelude = await preludeOf(candidate);
-const { createSandbox, runCode } = await import(pathToFileURL(join(root, 'packages/isolate-host/dist/index.js')).href);
+const { createSandbox, runCode } = await import(
+  pathToFileURL(join(root, 'packages/isolate-host/dist/index.js')).href
+);
 const sb = await createSandbox();
 await sb.writeFile('b.cjs', `${prelude}\n${bench}`);
 const guest = await sb.exec('b.cjs', { timeoutMs: 600_000, memoryLimitMb: 1024 });
@@ -57,7 +59,10 @@ if (guest.exitCode !== 0) throw new Error(guest.stderr);
 const warm = { base: [], prelude: [] };
 await runCode('1');
 for (let i = 0; i < rounds; i++) {
-  for (const [k, code] of [['base', '1'], ['prelude', `${prelude}\n1`]]) {
+  for (const [k, code] of [
+    ['base', '1'],
+    ['prelude', `${prelude}\n1`],
+  ]) {
     const s = performance.now();
     const r = await runCode(code);
     if (r.exitCode !== 0) throw new Error(r.stderr);
@@ -65,9 +70,15 @@ for (let i = 0; i < rounds; i++) {
   }
 }
 const median = (a) => +[...a].sort((x, y) => x - y)[a.length >> 1].toFixed(2);
-console.log(JSON.stringify({
-  candidate,
-  medianMs: { node: JSON.parse(node.stdout), guest: JSON.parse(guest.stdout) },
-  warmRunCode: { rounds, base: median(warm.base), prelude: median(warm.prelude) },
-}, null, 1));
+console.log(
+  JSON.stringify(
+    {
+      candidate,
+      medianMs: { node: JSON.parse(node.stdout), guest: JSON.parse(guest.stdout) },
+      warmRunCode: { rounds, base: median(warm.base), prelude: median(warm.prelude) },
+    },
+    null,
+    1,
+  ),
+);
 process.exit(0);

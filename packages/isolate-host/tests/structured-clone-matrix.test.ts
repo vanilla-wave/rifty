@@ -36,15 +36,19 @@ const source = matrix.program(matrix.cases());
  */
 const DECLARED: Readonly<Record<string, RegExp>> = {
   // V8 makes a second object over the same memory; JS cannot: ADR-0598, compat.
-  'SharedArrayBuffer clone is the same object': /^(value\/(sharedarraybuffer|sharedarraybuffer-growable|ta-on-sab)\/|scenario\/sab-shared$)/,
+  'SharedArrayBuffer clone is the same object':
+    /^(value\/(sharedarraybuffer|sharedarraybuffer-growable|ta-on-sab)\/|scenario\/sab-shared$)/,
   // No side-effect-free brand in JS: runtime-js `util-types.ts` (the same declared class).
-  'Promise/iterator told by prototype': /^value\/(promise-like-object|promise-null-proto|iterator-like-object|map-iterator-null-proto)\//,
+  'Promise/iterator told by prototype':
+    /^value\/(promise-like-object|promise-null-proto|iterator-like-object|map-iterator-null-proto)\//,
   // Node clones; a loud gap: ADR-0598, compat.
   'WebAssembly.Module / shared Memory': /^value\/(wasm-module|wasm-memory-shared)\//,
   // The guest's DOMException shape: `distribution/isolate-guest-domexception-node-shape`.
-  'DOMException own message': /^(value\/domexception(-default|-custom|-props)?\/|scenario\/domexception-clone-stack-equals$)/,
+  'DOMException own message':
+    /^(value\/domexception(-default|-custom|-props)?\/|scenario\/domexception-clone-stack-equals$)/,
   // The API is a guest gap; the pin is the gap, so a row whose API appears turns red: their gaps.
-  'API absent in the guest': /^value\/(keyobject|blocklist|socketaddress|histogram|eventloop-histogram)\//,
+  'API absent in the guest':
+    /^value\/(keyobject|blocklist|socketaddress|histogram|eventloop-histogram)\//,
   // rifty's `process` own keys: `runtime-js/process-own-keys-node-order`.
   'process own-key order': /^value\/process\//,
   // No namespace brand: `runtime-js/esm-namespace-brand`.
@@ -119,7 +123,9 @@ function differences(guest: Map<string, string>): string[] {
 
 it('the matrix: every pin in exactly one declared class, every class pinned', () => {
   expect(node.size).toBe(matrix.cases().length);
-  const counts: Record<string, number> = Object.fromEntries(Object.keys(DECLARED).map((c) => [c, 0]));
+  const counts: Record<string, number> = Object.fromEntries(
+    Object.keys(DECLARED).map((c) => [c, 0]),
+  );
   const unexplained: string[] = [];
   for (const id of Object.keys(PINS)) {
     const classes = classOf(id);

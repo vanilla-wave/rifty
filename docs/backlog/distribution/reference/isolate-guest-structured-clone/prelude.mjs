@@ -15,8 +15,16 @@ export async function preludeOf(name) {
   if (!(name in npm)) return readFileSync(join(here, 'candidates', `${name}.cjs`), 'utf8');
   const { build } = await import(pathToFileURL(require.resolve('esbuild', { paths: [root] })).href);
   const r = await build({
-    stdin: { contents: `require('./candidates/npm-entries.cjs')[${JSON.stringify(name)}]();`, resolveDir: here, loader: 'js' },
-    bundle: true, format: 'iife', platform: 'neutral', write: false, nodePaths: [join(here, 'deps/node_modules')],
+    stdin: {
+      contents: `require('./candidates/npm-entries.cjs')[${JSON.stringify(name)}]();`,
+      resolveDir: here,
+      loader: 'js',
+    },
+    bundle: true,
+    format: 'iife',
+    platform: 'neutral',
+    write: false,
+    nodePaths: [join(here, 'deps/node_modules')],
     mainFields: ['main', 'module'],
   });
   return r.outputFiles[0].text;

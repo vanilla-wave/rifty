@@ -8,8 +8,12 @@ import { preludeOf } from './prelude.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '../../../../..');
-const { wptFile, inNode, parseReport, differences } = await import(pathToFileURL(join(root, 'tests/wpt/harness.ts')).href);
-const { createSandbox } = await import(pathToFileURL(join(root, 'packages/isolate-host/dist/index.js')).href);
+const { wptFile, inNode, parseReport, differences } = await import(
+  pathToFileURL(join(root, 'tests/wpt/harness.ts')).href
+);
+const { createSandbox } = await import(
+  pathToFileURL(join(root, 'packages/isolate-host/dist/index.js')).href
+);
 const argv = process.argv.slice(2);
 const opt = (n, d) => (argv.includes(n) ? argv[argv.indexOf(n) + 1] : d);
 const candidate = opt('--candidate', 'native');
@@ -20,7 +24,8 @@ const FILES = [
   'html/infrastructure/safe-passing-of-structured-data/shared-array-buffers/serialization-via-notifications-api.any.js',
 ];
 const prelude = await preludeOf(candidate);
-const install = candidate === 'native' ? '' : `${prelude}\nglobalThis.structuredClone = globalThis.__probeSC;\n`;
+const install =
+  candidate === 'native' ? '' : `${prelude}\nglobalThis.structuredClone = globalThis.__probeSC;\n`;
 const out = {};
 for (const test of FILES) {
   const file = wptFile(test);
@@ -29,14 +34,32 @@ for (const test of FILES) {
   let guest;
   try {
     await sb.writeFile('t.cjs', install + file);
-    guest = parseReport(await sb.exec('t.cjs', { timeoutMs: 180_000, maxOutputBytes: 64 * 2 ** 20 }));
+    guest = parseReport(
+      await sb.exec('t.cjs', { timeoutMs: 180_000, maxOutputBytes: 64 * 2 ** 20 }),
+    );
   } finally {
     await sb.destroy();
   }
-  const count = (r) => r.subtests.reduce((a, s) => ((a[s.status] = (a[s.status] ?? 0) + 1), a), { harness: r.harness });
+  const count = (r) =>
+    r.subtests.reduce(
+      (a, s) => {
+        a[s.status] = (a[s.status] ?? 0) + 1;
+        return a;
+      },
+      {
+        harness: r.harness,
+      },
+    );
   const diff = differences(node, guest, []);
   out[test] = { node: count(node), guest: count(guest), differ: diff.length, diffs: diff };
-  console.log(test, JSON.stringify(out[test].node), JSON.stringify(out[test].guest), 'differ', diff.length);
-  for (const d of diff.slice(0, Number(opt('--show', '8')))) console.log('   ', JSON.stringify(d).slice(0, 300));
+  console.log(
+    test,
+    JSON.stringify(out[test].node),
+    JSON.stringify(out[test].guest),
+    'differ',
+    diff.length,
+  );
+  for (const d of diff.slice(0, Number(opt('--show', '8'))))
+    console.log('   ', JSON.stringify(d).slice(0, 300));
 }
 if (opt('--json')) writeFileSync(opt('--json'), JSON.stringify(out, null, 1));

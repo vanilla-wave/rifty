@@ -42,10 +42,14 @@ async function sameAsNode(name: string, gen: string, out: string) {
 }
 
 describe('stop C packages run as in Node', () => {
-  it('jsdom 31.0.1: new JSDOM, DOM edits, getComputedStyle, fragment, serialize', { timeout: 300_000 }, async () => {
-    const { oracle, guest } = await sameAsNode('jsdom', 'jsdom.cjs', 'out/page.html');
-    expect(new TextDecoder().decode(guest.file)).toBe(new TextDecoder().decode(oracle.file));
-  });
+  it(
+    'jsdom 31.0.1: new JSDOM, DOM edits, getComputedStyle, fragment, serialize',
+    { timeout: 300_000 },
+    async () => {
+      const { oracle, guest } = await sameAsNode('jsdom', 'jsdom.cjs', 'out/page.html');
+      expect(new TextDecoder().decode(guest.file)).toBe(new TextDecoder().decode(oracle.file));
+    },
+  );
 
   // A data-URL image becomes a part named by 32 random hex digits per run (Node's runs differ by it).
   const unrandom = (p: Record<string, unknown>) =>
@@ -62,19 +66,27 @@ describe('stop C packages run as in Node', () => {
     });
   }
 
-  it('jose 6.3.1: the claims builder (UnsecuredJWT encode/decode)', { timeout: 180_000 }, async () => {
-    const { oracle, guest } = await sameAsNode('jose', 'jose-unsecured.cjs', 'out/jwt.txt');
-    expect(new TextDecoder().decode(guest.file)).toBe(new TextDecoder().decode(oracle.file));
-  });
+  it(
+    'jose 6.3.1: the claims builder (UnsecuredJWT encode/decode)',
+    { timeout: 180_000 },
+    async () => {
+      const { oracle, guest } = await sameAsNode('jose', 'jose-unsecured.cjs', 'out/jwt.txt');
+      expect(new TextDecoder().decode(guest.file)).toBe(new TextDecoder().decode(oracle.file));
+    },
+  );
 
-  it('jose 6.3.1: signing passes new SignJWT and stops at crypto.subtle', { timeout: 180_000 }, async () => {
-    const files = filesFor('jose', 'jose-esm.mjs');
-    const oracle = inNode(files, 'jose-esm.mjs', 'out/jwt.txt');
-    expect(oracle).toMatchObject({ exitCode: 0, stderr: '' });
-    const guest = await inSandbox(files, 'jose-esm.mjs', 'out/jwt.txt');
-    expect(guest.exitCode).toBe(1);
-    expect(guest.stdout).toBe('');
-    expect(guest.stderr).toContain('Not implemented: isolate-host.crypto.subtle');
-    expect(guest.stderr).not.toContain('structuredClone');
-  });
+  it(
+    'jose 6.3.1: signing passes new SignJWT and stops at crypto.subtle',
+    { timeout: 180_000 },
+    async () => {
+      const files = filesFor('jose', 'jose-esm.mjs');
+      const oracle = inNode(files, 'jose-esm.mjs', 'out/jwt.txt');
+      expect(oracle).toMatchObject({ exitCode: 0, stderr: '' });
+      const guest = await inSandbox(files, 'jose-esm.mjs', 'out/jwt.txt');
+      expect(guest.exitCode).toBe(1);
+      expect(guest.stdout).toBe('');
+      expect(guest.stderr).toContain('Not implemented: isolate-host.crypto.subtle');
+      expect(guest.stderr).not.toContain('structuredClone');
+    },
+  );
 });

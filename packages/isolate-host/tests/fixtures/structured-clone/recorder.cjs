@@ -56,12 +56,48 @@ const R = (() => {
   named('Array', Array.prototype);
   named('Function', Function.prototype);
   for (const n of [
-    'Error', 'EvalError', 'RangeError', 'ReferenceError', 'SyntaxError', 'TypeError', 'URIError',
-    'AggregateError', 'Map', 'Set', 'WeakMap', 'WeakSet', 'Date', 'RegExp', 'ArrayBuffer',
-    'SharedArrayBuffer', 'DataView', 'Number', 'String', 'Boolean', 'BigInt', 'Symbol', 'Promise',
-    'Int8Array', 'Uint8Array', 'Uint8ClampedArray', 'Int16Array', 'Uint16Array', 'Int32Array',
-    'Uint32Array', 'Float16Array', 'Float32Array', 'Float64Array', 'BigInt64Array', 'BigUint64Array',
-    'Blob', 'File', 'DOMException', 'URL', 'AbortSignal', 'EventTarget', 'Event',
+    'Error',
+    'EvalError',
+    'RangeError',
+    'ReferenceError',
+    'SyntaxError',
+    'TypeError',
+    'URIError',
+    'AggregateError',
+    'Map',
+    'Set',
+    'WeakMap',
+    'WeakSet',
+    'Date',
+    'RegExp',
+    'ArrayBuffer',
+    'SharedArrayBuffer',
+    'DataView',
+    'Number',
+    'String',
+    'Boolean',
+    'BigInt',
+    'Symbol',
+    'Promise',
+    'Int8Array',
+    'Uint8Array',
+    'Uint8ClampedArray',
+    'Int16Array',
+    'Uint16Array',
+    'Int32Array',
+    'Uint32Array',
+    'Float16Array',
+    'Float32Array',
+    'Float64Array',
+    'BigInt64Array',
+    'BigUint64Array',
+    'Blob',
+    'File',
+    'DOMException',
+    'URL',
+    'AbortSignal',
+    'EventTarget',
+    'Event',
   ]) {
     if (typeof globalThis[n] === 'function') named(n, globalThis[n].prototype);
   }
@@ -148,7 +184,7 @@ const R = (() => {
             o.off = apply(dvOffset, v, []);
             o.len = apply(dvLength, v, []);
           } catch (e) {
-            o.oob = String(e && e.name);
+            o.oob = String(e ? e.name : e);
           }
           break;
         case 'Date':
@@ -180,8 +216,12 @@ const R = (() => {
           }
           pending.push(
             v.text().then(
-              (t) => (o.text = t),
-              (e) => (o.textError = String(e && e.message)),
+              (t) => {
+                o.text = t;
+              },
+              (e) => {
+                o.textError = String(e ? e.message : e);
+              },
             ),
           );
           break;
@@ -244,7 +284,13 @@ const R = (() => {
         const desc = gopd(v, k);
         if (desc && 'value' in desc) walk(desc.value);
       }
-      if (tries(mapHas, v)) apply(mapForEach, v, [(val, key) => (walk(key), walk(val))]);
+      if (tries(mapHas, v))
+        apply(mapForEach, v, [
+          (val, key) => {
+            walk(key);
+            walk(val);
+          },
+        ]);
       if (tries(setHas, v)) apply(setForEach, v, [(val) => walk(val)]);
       const ta = apply(taTag, v, []);
       if (ta !== undefined) walk(apply(taBuffer, v, []));

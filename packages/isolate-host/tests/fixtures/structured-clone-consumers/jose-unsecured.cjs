@@ -19,4 +19,9 @@ claims.tags.push('late');
 const token = jwt.encode();
 const back = UnsecuredJWT.decode(token, { currentDate: new Date(iat * 1000) });
 fs.writeFileSync(out, `${token}\n`);
-console.log('wrote', out, JSON.stringify(back.payload), JSON.stringify(decodeJwt(token)) === JSON.stringify(back.payload));
+console.log(
+  'wrote',
+  out,
+  JSON.stringify(back.payload),
+  JSON.stringify(decodeJwt(token)) === JSON.stringify(back.payload),
+);

@@ -36,7 +36,6 @@
   const wrDeref = WeakRef.prototype.deref;
   const frUnregister = FinalizationRegistry.prototype.unregister;
   const ArrayBufferCtor = ArrayBuffer;
-  const SharedArrayBufferCtor = SharedArrayBuffer;
   const getter = (o, k) => gopd(o, k).get;
   const abByteLength = getter(ArrayBuffer.prototype, 'byteLength');
   const abMaxByteLength = getter(ArrayBuffer.prototype, 'maxByteLength');
@@ -84,8 +83,18 @@
   const ErrorCtor = Error;
   const TypeErrorCtor = TypeError;
   const TYPED = [
-    Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array,
-    Float16Array, Float32Array, Float64Array, BigInt64Array, BigUint64Array,
+    Int8Array,
+    Uint8Array,
+    Uint8ClampedArray,
+    Int16Array,
+    Uint16Array,
+    Int32Array,
+    Uint32Array,
+    Float16Array,
+    Float32Array,
+    Float64Array,
+    BigInt64Array,
+    BigUint64Array,
   ];
   const typedByName = new MapCtor();
   for (const C of TYPED) apply(mapSet, typedByName, [C.name, C]);
@@ -103,8 +112,18 @@
     if (typeof Iterator === 'function' && Iterator.prototype.map) {
       add('Iterator Helper', getProto([].values().map((x) => x)));
     }
-    for (const k of ['Collator', 'DateTimeFormat', 'DisplayNames', 'ListFormat', 'Locale',
-      'NumberFormat', 'PluralRules', 'RelativeTimeFormat', 'Segmenter', 'DurationFormat']) {
+    for (const k of [
+      'Collator',
+      'DateTimeFormat',
+      'DisplayNames',
+      'ListFormat',
+      'Locale',
+      'NumberFormat',
+      'PluralRules',
+      'RelativeTimeFormat',
+      'Segmenter',
+      'DurationFormat',
+    ]) {
       if (typeof Intl[k] === 'function') add(`Intl.${k}`, Intl[k].prototype);
     }
     return list;
@@ -177,7 +196,8 @@
     }
     if (apply(wmHas, blobHandles, [o])) return 'shared';
     if (typeof URL === 'function' && inChain(o, URL.prototype)) return kDisallowCloneAndTransfer;
-    if (typeof URLSearchParams === 'function' && inChain(o, URLSearchParams.prototype)) return kDisallowCloneAndTransfer;
+    if (typeof URLSearchParams === 'function' && inChain(o, URLSearchParams.prototype))
+      return kDisallowCloneAndTransfer;
     if (typeof DOMException === 'function' && inChain(o, DOMException.prototype)) return kCloneable;
     return undefined;
   };
@@ -196,10 +216,11 @@
   };
   const CREATE = {
     'internal/blob:Blob': () => new Blob(),
-    'internal/file:TransferableFile': () => construct(function () {}, [], File),
+    'internal/file:TransferableFile': () => construct(() => {}, [], File),
     'internal/worker/clone_dom_exception:DOMException': (data) => {
       const get = (k) => {
-        for (let i = 0; i < data.props.length; i += 2) if (data.props[i] === k) return data.props[i + 1];
+        for (let i = 0; i < data.props.length; i += 2)
+          if (data.props[i] === k) return data.props[i + 1];
         return undefined;
       };
       const e = new DOMExceptionCtor(get('message'), get('name'));
@@ -219,7 +240,12 @@
   const dataCloneError = (message) => new DOMExceptionCtor(message, 'DataCloneError');
   const nodeError = (Base, code, message) => {
     const e = new Base(message);
-    defineProperty(e, 'code', { value: code, writable: true, enumerable: true, configurable: true });
+    defineProperty(e, 'code', {
+      value: code,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
     return e;
   };
   // V8's GetDataProperty: a data property along the chain; an accessor or a Proxy gives undefined.
@@ -277,7 +303,8 @@
     if (o === globalThis) return 'global';
     const p = protoKind(o);
     if (p === 'Generator') return 'Generator';
-    if (p === 'Array Iterator' || p === 'Map Iterator' || p === 'Set Iterator') return p.replace(' ', '');
+    if (p === 'Array Iterator' || p === 'Map Iterator' || p === 'Set Iterator')
+      return p.replace(' ', '');
     if (!proxyInChain(o) && apply(objToString, o, []) === '[object Arguments]') return 'Arguments';
     return 'Object';
   }
@@ -340,19 +367,38 @@
     if (o !== RegExp.prototype && tries(reGlobal, o, [])) return 'RegExp';
     if (tries(mapHas, o, [])) return 'Map';
     if (tries(setHas, o, [])) return 'Set';
-    if (tries(numberValue, o, []) || tries(stringValue, o, []) || tries(booleanValue, o, []) ||
-      tries(bigintValue, o, []) || tries(symbolValue, o, [])) return 'Wrapper';
+    if (
+      tries(numberValue, o, []) ||
+      tries(stringValue, o, []) ||
+      tries(booleanValue, o, []) ||
+      tries(bigintValue, o, []) ||
+      tries(symbolValue, o, [])
+    )
+      return 'Wrapper';
     if (isError(o)) return 'Error';
-    if (tries(wmHas, o, [{}]) || tries(wsHas, o, [{}]) || tries(wrDeref, o, []) ||
-      tries(frUnregister, o, [{}])) return 'Exotic';
+    if (
+      tries(wmHas, o, [{}]) ||
+      tries(wsHas, o, [{}]) ||
+      tries(wrDeref, o, []) ||
+      tries(frUnregister, o, [{}])
+    )
+      return 'Exotic';
     if (tries(wasmModuleExports, undefined, [o])) return 'WasmModule';
     if (tries(wasmMemoryBuffer, o, [])) return 'WasmMemory';
-    if (tries(wasmTableLength, o, []) || tries(wasmGlobalValue, o, []) || tries(wasmInstanceExports, o, [])) return 'Exotic';
+    if (
+      tries(wasmTableLength, o, []) ||
+      tries(wasmGlobalValue, o, []) ||
+      tries(wasmInstanceExports, o, [])
+    )
+      return 'Exotic';
     if (o === globalThis) return 'Exotic';
     const pk = protoKind(o);
     if (pk !== undefined && !intrinsicProtos.some(([, p]) => p === o)) return 'Exotic';
-    if (!proxyInChain(o) && apply(objToString, o, []) === '[object Arguments]' &&
-      dataProperty(o, Symbol.toStringTag) === undefined) {
+    if (
+      !proxyInChain(o) &&
+      apply(objToString, o, []) === '[object Arguments]' &&
+      dataProperty(o, Symbol.toStringTag) === undefined
+    ) {
       return 'Exotic';
     }
     return 'Object';
@@ -418,14 +464,22 @@
           return rec;
         case 'Map': {
           const entries = [];
-          apply(mapForEach, v, [(val, key) => { entries.push(key, val); }]);
+          apply(mapForEach, v, [
+            (val, key) => {
+              entries.push(key, val);
+            },
+          ]);
           rec.entries = entries;
           for (let i = 0; i < entries.length; i++) entries[i] = write(entries[i]);
           return rec;
         }
         case 'Set': {
           const values = [];
-          apply(setForEach, v, [(val) => { values.push(val); }]);
+          apply(setForEach, v, [
+            (val) => {
+              values.push(val);
+            },
+          ]);
           rec.values = values;
           for (let i = 0; i < values.length; i++) values[i] = write(values[i]);
           return rec;
@@ -457,7 +511,8 @@
         const key = keys[i];
         const d = gopd(o, key);
         if (d === undefined) continue;
-        const value = 'value' in d ? d.value : d.get === undefined ? undefined : apply(d.get, o, []);
+        const value =
+          'value' in d ? d.value : d.get === undefined ? undefined : apply(d.get, o, []);
         props.push(key, write(value));
       }
       rec.props = props;
@@ -469,7 +524,7 @@
         const k = keys[i];
         if (typeof k !== 'string') continue;
         const d = gopd(o, k);
-        if (d !== undefined && d.enumerable) out.push(k);
+        if (d?.enumerable) out.push(k);
       }
       return out;
     }
@@ -493,7 +548,13 @@
       if (dense) {
         for (let i = 0; i < length; i++) {
           const d = gopd(a, i);
-          if (d === undefined || !('value' in d) || !d.writable || !d.enumerable || !d.configurable) {
+          if (
+            d === undefined ||
+            !('value' in d) ||
+            !d.writable ||
+            !d.enumerable ||
+            !d.configurable
+          ) {
             dense = false;
             break;
           }
@@ -512,7 +573,9 @@
           elements.push(HOLE);
           continue;
         }
-        elements.push(write('value' in d ? d.value : d.get === undefined ? undefined : apply(d.get, a, [])));
+        elements.push(
+          write('value' in d ? d.value : d.get === undefined ? undefined : apply(d.get, a, [])),
+        );
       }
       rec.elements = elements;
       const rest = [];
@@ -535,7 +598,8 @@
         rec.transfer = apply(mapGet, transferMap, [b]);
         return rec;
       }
-      if (apply(abDetached, b, [])) throw dataCloneError('An ArrayBuffer is detached and could not be cloned.');
+      if (apply(abDetached, b, []))
+        throw dataCloneError('An ArrayBuffer is detached and could not be cloned.');
       const len = apply(abByteLength, b, []);
       const resizable = apply(abResizable, b, []);
       const copy = resizable
@@ -548,7 +612,9 @@
     function writeView(v, kind) {
       const rec = new Rec('View');
       writeReceiverId(v, rec);
-      rec.buffer = apply(mapGet, ids, [kind === 'TypedArray' ? apply(taBuffer, v, []) : apply(dvBuffer, v, [])]);
+      rec.buffer = apply(mapGet, ids, [
+        kind === 'TypedArray' ? apply(taBuffer, v, []) : apply(dvBuffer, v, []),
+      ]);
       let off;
       let len;
       try {
@@ -599,7 +665,9 @@
         throw dataCloneError('Cannot clone object of unsupported type.');
       }
       if (mode & kTransferable) {
-        throw dataCloneError('Object that needs transfer was found in message but not listed in transferList');
+        throw dataCloneError(
+          'Object that needs transfer was found in message but not listed in transferList',
+        );
       }
       rec.type = 'Host';
       rec.index = hostObjects.length;
@@ -645,7 +713,8 @@
     if (!tries(abResizable, b, []) || !apply(abResizable, b, [])) return false;
     const len = apply(abByteLength, b, []);
     const max = apply(abMaxByteLength, b, []);
-    const size = () => (kind === 'TypedArray' ? apply(taByteLength, v, []) : apply(dvByteLength, v, []));
+    const size = () =>
+      kind === 'TypedArray' ? apply(taByteLength, v, []) : apply(dvByteLength, v, []);
     const before = size();
     if (len < max) {
       apply(abResize, b, [len + 1]);
@@ -694,7 +763,13 @@
           o.length = r.length;
           if (r.dense) {
             for (let i = 0; i < r.elements.length; i++) {
-              if (r.elements[i] !== HOLE) defineProperty(o, i, { value: read(r.elements[i]), writable: true, enumerable: true, configurable: true });
+              if (r.elements[i] !== HOLE)
+                defineProperty(o, i, {
+                  value: read(r.elements[i]),
+                  writable: true,
+                  enumerable: true,
+                  configurable: true,
+                });
             }
           }
           setProps(o, r.props);
@@ -711,7 +786,8 @@
         case 'Map':
           o = new MapCtor();
           apply(mapSet, made, [r, o]);
-          for (let i = 0; i < r.entries.length; i += 2) apply(mapSet, o, [read(r.entries[i]), read(r.entries[i + 1])]);
+          for (let i = 0; i < r.entries.length; i += 2)
+            apply(mapSet, o, [read(r.entries[i]), read(r.entries[i + 1])]);
           return o;
         case 'Set':
           o = new SetCtor();
@@ -737,7 +813,13 @@
           o = r.message === undefined ? new C() : new C(r.message);
           apply(mapSet, made, [r, o]);
           o.stack = r.stack;
-          if (r.hasCause) defineProperty(o, 'cause', { value: read(r.cause), writable: true, enumerable: false, configurable: true });
+          if (r.hasCause)
+            defineProperty(o, 'cause', {
+              value: read(r.cause),
+              writable: true,
+              enumerable: false,
+              configurable: true,
+            });
           return o;
         }
         case 'Host':
@@ -757,7 +839,12 @@
     }
     function setProps(o, props) {
       for (let i = 0; i < props.length; i += 2) {
-        defineProperty(o, props[i], { value: read(props[i + 1]), writable: true, enumerable: true, configurable: true });
+        defineProperty(o, props[i], {
+          value: read(props[i + 1]),
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        });
       }
     }
     const result = read(ser.root);
@@ -779,21 +866,26 @@
         throw dataCloneError('Cannot transfer object of unsupported type.');
       }
       if (!isProxy(entry) && tries(abByteLength, entry, [])) {
-        if (apply(abDetached, entry, [])) throw dataCloneError('Cannot transfer object of unsupported type.');
-        if (apply(mapHas, transferMap, [entry])) throw dataCloneError('Transfer list contains duplicate ArrayBuffer');
+        if (apply(abDetached, entry, []))
+          throw dataCloneError('Cannot transfer object of unsupported type.');
+        if (apply(mapHas, transferMap, [entry]))
+          throw dataCloneError('Transfer list contains duplicate ArrayBuffer');
         apply(mapSet, transferMap, [entry, buffers.length]);
         buffers.push(entry);
         continue;
       }
       const mode = isProxy(entry) ? undefined : modeOf(entry);
-      if (mode === undefined || mode !== kTransferable) throw dataCloneError('Found invalid value in transferList.');
+      if (mode === undefined || mode !== kTransferable)
+        throw dataCloneError('Found invalid value in transferList.');
       throw new ErrorCtor('NotImplemented: transfer of a host object (probe)');
     }
     const ser = serialize(value, transferMap);
     const transferred = [];
     for (let i = 0; i < buffers.length; i++) {
       const b = buffers[i];
-      transferred.push(apply(abDetached, b, []) ? new ArrayBufferCtor(0) : apply(abTransfer, b, []));
+      transferred.push(
+        apply(abDetached, b, []) ? new ArrayBufferCtor(0) : apply(abTransfer, b, []),
+      );
     }
     const clones = ser.finish();
     if (clones === undefined) return undefined;
@@ -809,11 +901,20 @@
   function convertOptions(options) {
     if (options === undefined || options === null) return [];
     if (typeof options !== 'object' && typeof options !== 'function') {
-      throw nodeError(TypeErrorCtor, 'ERR_INVALID_ARG_TYPE', "Failed to execute 'structuredClone': Options cannot be converted to a dictionary");
+      throw nodeError(
+        TypeErrorCtor,
+        'ERR_INVALID_ARG_TYPE',
+        "Failed to execute 'structuredClone': Options cannot be converted to a dictionary",
+      );
     }
     const t = options.transfer;
     if (t === undefined) return [];
-    const seqError = () => nodeError(TypeErrorCtor, 'ERR_INVALID_ARG_TYPE', "Failed to execute 'structuredClone': transfer in Options can not be converted to sequence.");
+    const seqError = () =>
+      nodeError(
+        TypeErrorCtor,
+        'ERR_INVALID_ARG_TYPE',
+        "Failed to execute 'structuredClone': transfer in Options can not be converted to sequence.",
+      );
     if ((typeof t !== 'object' && typeof t !== 'function') || t === null) throw seqError();
     const method = t[Symbol.iterator];
     if (typeof method !== 'function') throw seqError();
@@ -834,8 +935,13 @@
     return out;
   }
   function structuredClone(value, options) {
+    // biome-ignore lint/style/noArguments: Node's length 2 and its ERR_MISSING_ARGS on no argument
     if (arguments.length === 0) {
-      throw nodeError(TypeErrorCtor, 'ERR_MISSING_ARGS', 'The "The value argument must be specified" argument must be specified');
+      throw nodeError(
+        TypeErrorCtor,
+        'ERR_MISSING_ARGS',
+        'The "The value argument must be specified" argument must be specified',
+      );
     }
     const transfer = convertOptions(options);
     return nativeStructuredClone(value, transfer);
