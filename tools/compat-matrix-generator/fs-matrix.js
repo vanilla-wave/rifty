@@ -180,7 +180,7 @@ export const fsMatrix = {
     [
       'symbolic links: `symlink`, `readlink`, `lstat`, `realpath` (+ `.native`), `Dirent.isSymbolicLink`, `opendir`, `rm`/`unlink`/`rename` of a link',
       '✅',
-      'As Linux (ADR-0596): file/dir, relative/absolute and dangling links; a walk follows at most 40 (`ELOOP`); `..` after a link is physical; `rm -r` never follows; the module loader keys a module by its real path (CJS and ESM, no `--preserve-symlinks`). Parity `fs/symlink-basic`, `fs/symlink-walks`, `fs/realpath-links`, `fs/readdir-opendir-links`, `fs/dotdot-physical`, `modules/symlinked-packages-*`, `modules/pnpm-layout`, `modules/pnpm-express-real`',
+      'As Linux (ADR-0596): file/dir, relative/absolute and dangling links; a walk follows at most 40 (`ELOOP`), counted across its components; `..` after a link is physical; what a path asks for (a trailing `/` or final `.`: a directory, its link followed; the root `/`, `/.`, `/..`: `rmdir` `EBUSY`/`EINVAL`/`ENOTEMPTY`, `writeFile` `EISDIR`) read once by vfs `askedPath`; `rm -r` never follows; the module loader keys a module by its real path (CJS and ESM, no `--preserve-symlinks`). Parity `fs/link-walk-matrix` (+ async shards), `fs/link-hops-across`, `fs/walk-root`, `fs/symlink-basic`, `fs/symlink-walks`, `fs/realpath-links`, `fs/readdir-opendir-links`, `fs/dotdot-physical`, `modules/symlinked-packages-*`, `modules/pnpm-layout`, `modules/pnpm-express-real`',
     ],
     [
       '`link`/`linkSync`, `promises.link` (hard links)',
