@@ -3,9 +3,9 @@ area: vfs
 status: draft
 title: Syscall-level operations on the vfs link view that take an `AskedPath` (create, unlink, rmdir, rename, lookup), then the shell's commands on them
 created: 2026-12-09
-why: "The path string is read once (vfs `askedPath`, PR one-path-walk), but what a syscall does with `slashed`/`name` is still stated per consumer: the shell, moved onto `askedPath` alone, had to restate four `node:fs` rules (a scratch put `rm`, `rm -r`, `>` on it: 49/49 cells to bash's answer). Each restatement is where the next consumer drops one — shell `rm f/` deletes `f`, the sandbox's create misses a link body naming a directory, `spawn` of `/bin/sh/` runs"
+why: "The path string is read once (vfs `askedPath`, PR one-path-walk), but what a syscall does with `slashed`/`name` is still stated per consumer: the shell, moved onto `askedPath` alone, had to restate four `node:fs` rules (a scratch put `rm`, `rm -r`, `>` on it: 49/49 cells to bash's answer). Each restatement is where the next consumer drops one — shell `rm f/` deletes `f`, the sandbox's create misses a link body naming a directory"
 sources: [PR-733, PR-757, ADR-0596]
-code: [packages/vfs/src/links.ts, packages/vfs/src/path.ts, packages/runtime-js/src/builtins/fs-path.ts, packages/runtime-js/src/builtins/fs-entry-ops.ts, packages/runtime-js/src/builtins/fs-cp.ts, packages/isolate-host/src/sandbox.ts, packages/shell/src/child-commands.ts, packages/shell/src/shell.ts, packages/shell/src/commands/_shared.ts, packages/shell/src/commands/rm.ts, packages/shell/src/commands/mv.ts, packages/shell/src/commands/cp.ts, packages/shell/src/commands/touch.ts, packages/shell/src/commands/ls.ts, packages/shell/src/commands/realpath.ts, packages/shell/src/command-resolver.ts, packages/shell/src/commands/env.ts, packages/shell/src/executable-file.ts, packages/runtime-js/src/internal/node-entry-path.ts]
+code: [packages/vfs/src/links.ts, packages/vfs/src/path.ts, packages/runtime-js/src/builtins/fs-path.ts, packages/runtime-js/src/builtins/fs-entry-ops.ts, packages/runtime-js/src/builtins/fs-cp.ts, packages/isolate-host/src/sandbox.ts, packages/shell/src/shell.ts, packages/shell/src/commands/_shared.ts, packages/shell/src/commands/rm.ts, packages/shell/src/commands/mv.ts, packages/shell/src/commands/cp.ts, packages/shell/src/commands/touch.ts, packages/shell/src/commands/ls.ts, packages/shell/src/commands/realpath.ts, packages/shell/src/command-resolver.ts, packages/shell/src/commands/env.ts, packages/shell/src/executable-file.ts, packages/runtime-js/src/internal/node-entry-path.ts]
 ---
 
 ## Context
@@ -28,7 +28,8 @@ Operations on the link view taking an `AskedPath`, each stating its syscall's an
 - `rmdir(asked)` — root `EBUSY`, `.` `EINVAL`, `..` `ENOTEMPTY`, a slashed link `ENOTDIR`;
 - `rename(from, to)` — the root either side `EBUSY`;
 - `lookup(asked, follow)` — `followedPath`/`slashedDir`; execve's (a final link followed, a slashed
-  non-directory `ENOTDIR`).
+  non-directory `ENOTDIR`). The `spawn`/`execFile` lookup stands on it only once this machine's
+  program directories are entries of the view: `kernel/machine-system-directories` (its cells).
 
 Consumers keep only their own algorithms on top: Node's rimraf/`remove_all` and cp (libstdc++),
 GNU options and diagnostics, `mkdir -p`.
@@ -87,8 +88,6 @@ those rules gone.
 | shell commands acting on the name: `>`, `>>`, `touch`, `rm`, `rm -r`, `mv` (from/to), `cp` (from/to), `ls`, `realpath` (`commands/_shared.ts` `readPath` = vfs `walkPath`, which drops a final `.` and a trailing `/`) | 156 / 456 | `packages/shell/tests/links-trailing-slash.test.ts` over GNU bash 5.2.21, coreutils 9.4 (`fixtures/links-trailing-slash/linux.json`; rifty's `rifty-declared.json`) | 48 off before PR #733 too; 108 link cells |
 | sandbox `writeFile` (create): link `fs → file/`, `ds → ghost/`, `root → /`; the root `/`, `/.`, `/..` — Node `EISDIR`; sandbox `ENOTDIR`, `ENOENT`, `EINVAL` ×4 | 6 | `packages/isolate-host/tests/sandbox-create-remove-declared.test.ts` | same |
 | sandbox `remove` of a final `..` (`L/..`, `deep/sub/..`): Node's `remove_all` empties `deep`, which stays; the sandbox removes `deep` | 2 | same file | same |
-| `spawn`/`execFile` lookup: `/bin/sh/`, `/bin/sh/../sh`, `<node>/`, `./shlink/` (Node: `ENOTDIR` thrown), `./shlink` → `/bin/sh`, `./nodelink` → node (Node runs them; rifty `ENOENT`), `./prog/`, `./pls` → `prog/`, `./prog/..` (Node `ENOTDIR` thrown; rifty `ENOENT`) | 9 × 2 | `tools/node-parity-runner/cases/child_process/exec-file-machine-program-declared.test.ts` | the first six same; the last three were another wrong answer (a run, `EACCES`) |
-| `spawn`/`execFile` of `/usr/lib/../bin/sh`, `/etc/../bin/sh`: Linux has these directories (runs `sh`); rifty's machine has none (`ENOENT`, as `/nonexistent/../bin/sh` on both). Which system directories rifty's machine holds: the machine model's, not the walk's | 2 × 2 | `tools/node-parity-runner/cases/child_process/exec-file-absent-system-dir-declared.test.ts` | main took every `..` by name: ran these, and also `/nonexistent/../bin/sh` and `L/..` lexically (Linux `ENOENT`) |
 | `rename` with the root either side (`/`, `/.`, `/..`, `//`): Node `EBUSY`, rifty's stores `EINVAL` | 8 | `tools/node-parity-runner/cases/fs/rename-root-declared.test.ts` | same |
 | `cpSync(dir, '', {recursive})`: Node's native cp takes the empty dest as libstdc++ (`EINVAL`, `cp`); rifty the walk's `ENOENT` (`copyfile`) — cp's own algebra | 1 | `tools/node-parity-runner/cases/fs/cp-empty-dest-declared.test.ts` (the matrix's skipped `"" cpTo`) | main copied into the cwd |
 
@@ -124,9 +123,6 @@ error text, 3 (`rm -r` of a link to a directory) leave another tree, 2 (`realpat
   non-path (number, `null`, object): a TypeError with no code (Node `ERR_INVALID_ARG_TYPE`); `fs.watch`
   of a missing plain `Uint8Array` names the bytes' text, Node `String(array)`:
   `fs/watch-argument-forms-declared.test.ts`.
-- `spawn`/`execFile` of a path whose walk fails with `ELOOP` or `ENOTDIR`: Node throws `spawn <code>`
-  at the call; rifty rethrows a `VfsError` (`ELOOP`) or answers `'error'` `ENOENT` (`ENOTDIR`):
-  `child_process/exec-file-walk-failure-declared.test.ts` (the lookup's `statLookup`).
 - Smaller, same on main: `realpathSync(5 | undefined | {toString})` — Node's JS realpath coerces
   (`p += ''`), rifty `ERR_INVALID_ARG_TYPE`; `getOptions`' message says `Object` (Node `object`);
   `ERR_INVALID_FILE_URL_HOST` says `on a POSIX platform` (Node `on linux`); `watchFile` returns

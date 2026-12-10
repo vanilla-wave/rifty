@@ -8,8 +8,7 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { type FsStat, type FsSync, joinPath, syncMirror } from '@riftydev/vfs';
-import { type LinkResolvingFsSync, askedPath, linkView } from '@riftydev/vfs/internal';
+import { type FsSync, isAbsolute, joinPath, normalizePath, syncMirror } from '@riftydev/vfs';
 import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
 import {
   DEFAULT_PATH,
@@ -230,75 +229,6 @@ function statLookup(fs: FsSync, path: string): 'file' | 'ENOENT' | 'EACCES' {
 }
 
 /**
- * The physical name `entry` lands on, its final name unfollowed and a missing rest kept as written
- * (no file for this machine's programs); `entry` itself when the walk to it fails (the lookup's
- * `stat` meets that failure). One walk: its links count against one budget (`ELOOP` past it).
- */
-function landedName(fs: FsSync, entry: string, walk: { hops: number }): string {
-  try {
-    return linkView(fs).canonical(entry, false, true, walk);
-  } catch (error) {
-    if (errorCode(error) === 'ELOOP') throw error;
-    return entry;
-  }
-}
-
-/** This machine's program directories and those above them: real directories, no link. */
-const MACHINE_DIRS = new Set(['/bin', '/usr', '/usr/bin', '/usr/local', '/usr/local/bin']);
-
-/**
- * `entry` with each leading `..` taken: after a directory the store holds (a link: the directory it
- * lands on) or one of {@link MACHINE_DIRS} it does not (no entry to walk: its programs are this
- * machine's own, its parent is its name's). From the first other `..` on, `entry` is kept as
- * written: the walk takes it.
- */
-function machineDotDots(view: LinkResolvingFsSync, entry: string, walk: { hops: number }): string {
-  if (!entry.includes('/..')) return entry;
-  let kept: string[] = [];
-  const parts = entry.split('/');
-  for (let i = 0; i < parts.length; i++) {
-    const part = parts[i] as string;
-    if (part === '' || part === '.') continue;
-    if (part !== '..') {
-      kept.push(part);
-      continue;
-    }
-    if (kept.length === 0) continue;
-    const dir = directoryOf(view, `/${kept.join('/')}`, walk);
-    if (dir === null) return `/${[...kept, ...parts.slice(i)].join('/')}`;
-    kept = dir.split('/').filter((name) => name !== '');
-    kept.pop();
-  }
-  return `/${kept.join('/')}`;
-}
-
-/**
- * The directory `path` names, physically, or `null`: none the store holds. Its last name a
- * directory: `path` itself (one `lstat`); a link: where the walk lands.
- */
-function directoryOf(
-  view: LinkResolvingFsSync,
-  path: string,
-  walk: { hops: number },
-): string | null {
-  let own: FsStat;
-  try {
-    own = view.lstatSync(path);
-  } catch {
-    return MACHINE_DIRS.has(path) ? path : null;
-  }
-  if (own.isDirectory) return path;
-  if (!own.isSymbolicLink) return null;
-  try {
-    const landed = view.canonical(path, true, false, walk);
-    return view.statSync(landed).isDirectory ? landed : null;
-  } catch (error) {
-    if (errorCode(error) === 'ELOOP') throw error;
-    return null;
-  }
-}
-
-/**
  * A name found in a program dir (no file there): the runtime's own program,
  * a shell command's refusal, or nothing (`null`: the search goes on).
  */
@@ -316,22 +246,11 @@ export function createShellChildCommands(
     lookup(file, args, at) {
       const fs = fileSystem?.() ?? syncMirror();
       if (file.includes('/')) {
-        // execve walks the string as given: a `..` after a link physical, a trailing `/` a directory.
-        const asked = askedPath(file, at.cwd);
-        const walk = { hops: 0 };
-        const walked = machineDotDots(linkView(fs), asked.entry, walk);
-        // This machine's own programs have no file: named by where the walk lands, links followed.
-        const named = landedName(fs, walked, walk);
-        if (SH_PATHS.has(named)) return shellLookup(args, fileSystem);
-        let { entry, path } = asked;
-        let stat = statLookup(fs, path);
-        // A store entry past a program dir the store does not hold: the walk meets that dir first.
-        if (stat === 'ENOENT' && walked !== entry) {
-          ({ entry, path } = askedPath(asked.slashed ? `${walked}/` : walked, '/'));
-          stat = statLookup(fs, path);
-        }
-        if (stat === 'file') return fileLookup(fs, entry, args, at);
-        const program = stat === 'ENOENT' ? programDirName(named) : undefined;
+        const path = normalizePath(isAbsolute(file) ? file : joinPath(at.cwd, file));
+        if (SH_PATHS.has(path)) return shellLookup(args, fileSystem);
+        const stat = statLookup(fs, path);
+        if (stat === 'file') return fileLookup(fs, path, args, at);
+        const program = stat === 'ENOENT' ? programDirName(path) : undefined;
         return (program && programLookup(program, at.programs)) || { kind: 'error', code: stat };
       }
       if (file === '') return { kind: 'error', code: 'ENOENT' };
