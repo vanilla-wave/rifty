@@ -25,7 +25,8 @@ describe('Shell command resolution and discovery', () => {
   it('runs an explicit relative VFS file as a normalized Node entry', async () => {
     const fileSystem = new MemoryFsSync();
     fileSystem.loadFixture({
-      '/proj/scripts/tool.mjs': 'console.log(process.argv.slice(2).join(","));\n',
+      '/proj/scripts/tool.mjs':
+        '#!/usr/bin/env node\nconsole.log(process.argv.slice(2).join(","));\n',
     });
     const calls: Array<{ readonly path: string; readonly args: readonly string[] }> = [];
     const execBin: BinExecutor = async (path, args) => {
@@ -89,8 +90,8 @@ describe('Shell command resolution and discovery', () => {
   it('uses the same nearest ancestor bin for execution, which, presence, and names', async () => {
     const fileSystem = new MemoryFsSync();
     fileSystem.loadFixture({
-      '/repo/node_modules/.bin/vite': 'outer shim\n',
-      '/repo/packages/app/node_modules/.bin/vite': 'near shim\n',
+      '/repo/node_modules/.bin/vite': '#!/usr/bin/env node\nouter shim\n',
+      '/repo/packages/app/node_modules/.bin/vite': '#!/usr/bin/env node\nnear shim\n',
       '/repo/packages/app/src/index.ts': 'export {};\n',
     });
     const { calls, execBin } = recordingExecutor();
@@ -154,7 +155,7 @@ describe('Shell command resolution and discovery', () => {
   it('runs and reports an explicit absolute VFS file without adding it as a bare name', async () => {
     const fileSystem = new MemoryFsSync();
     fileSystem.loadFixture({
-      '/proj/scripts/tool.mjs': 'console.log("absolute");\n',
+      '/proj/scripts/tool.mjs': '#!/usr/bin/env node\nconsole.log("absolute");\n',
     });
     const { calls, execBin } = recordingExecutor();
     const shell = new Shell({ cwd: '/elsewhere', fileSystem, execBin });
@@ -172,7 +173,7 @@ describe('Shell command resolution and discovery', () => {
   it('runs an explicit relative .bin path through the existing executor', async () => {
     const fileSystem = new MemoryFsSync();
     fileSystem.loadFixture({
-      '/proj/node_modules/.bin/vite': 'shim\n',
+      '/proj/node_modules/.bin/vite': '#!/usr/bin/env node\nshim\n',
     });
     const { calls, execBin } = recordingExecutor();
     const shell = new Shell({ cwd: '/proj', fileSystem, execBin });

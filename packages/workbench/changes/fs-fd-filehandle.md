@@ -1,0 +1,1 @@
+- The owner store wrappers (project terminal namespace, install claim, no-COI project fs, owner authority) forward `writeFileRangeSync` and `syncFile` with their own refusals and record a range write as a mutation.

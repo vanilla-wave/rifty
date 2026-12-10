@@ -15,6 +15,7 @@ import {
   stackHookPrograms,
   stackHookRealmPrograms,
 } from '../browser-unit/fixtures/stack-hook-programs.ts';
+import { noCoiNeverEnding } from '../browser-unit/fixtures/unsettled-tla-programs.ts';
 import { expect, test } from './fixtures/test.ts';
 
 // ADR-0571 acceptance carrier, no-COI SDK host: one
@@ -25,7 +26,7 @@ import { expect, test } from './fixtures/test.ts';
 
 const root = process.cwd().replaceAll('\\', '/');
 const programs = [
-  ...entryPrograms,
+  ...entryPrograms.filter((program) => !noCoiNeverEnding.has(program.name)),
   ...builtinPrograms,
   ...stackHookPrograms,
   ...fatalPrograms,
@@ -84,7 +85,12 @@ test('node <file> matches Node (no-COI SDK)', async ({ page }) => {
         sandbox.dispose();
       }
     },
-    { root, programs, roots },
+    {
+      root,
+      // Data only: a program's `nodeDeclared` (a function) is the oracle's, it does not reach the page.
+      programs: programs.map(({ files, argv, line, witness }) => ({ files, argv, line, witness })),
+      roots,
+    },
   );
   const rows = programs.map((program, index) => {
     const oracle = oracles[index];

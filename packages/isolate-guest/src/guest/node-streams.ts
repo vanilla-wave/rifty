@@ -58,6 +58,8 @@ export let PassThrough: unknown;
 export let Stream: unknown;
 export let pipeline: unknown;
 export let finished: unknown;
+/** io's `stream/promises.pipeline`: here Node's own. */
+export let pipelinePromise: unknown;
 export let compose: unknown;
 export let addAbortSignal: unknown;
 export let getDefaultHighWaterMark: unknown;
@@ -105,17 +107,23 @@ export const loadZlib = (): Record<string, unknown> =>
 
 /**
  * `eventTarget`: this realm's own `internal/event_target` (ADR-0579), where `bindings.ts` has symbols
- * a host `EventTarget` ignores. Returns `stream/promises`.
+ * a host `EventTarget` ignores. `filePromises`: runtime-js's `{ FileHandle, kRef, kUnref }`, Node's
+ * `internal/fs/promises` for `importFd` (a stream over a handle). Returns `stream/promises`.
  */
-export function createStreamCore(eventTarget: object, zlibTurns: ZlibTurns): Module {
+export function createStreamCore(
+  eventTarget: object,
+  zlibTurns: ZlibTurns,
+  filePromises: object,
+): Module {
   const { internalBinding, bind } = coreBindings();
   const internalBindingHere = (id: string): unknown =>
     id === 'zlib' ? zlibBinding(zlibTurns) : internalBinding(id);
-  const fs = loadBuiltin('fs') as unknown as Parameters<typeof fsForStreams>[0];
-  const streamsFs = fsForStreams(fs, () => (core('internal/errors') as Module).codes as never);
+  const fs = loadBuiltin('fs') as object;
+  const streamsFs = fsForStreams(fs);
   const bindHere = (id: string): unknown => {
     if (id === 'internal/event_target') return eventTarget;
     if (id === 'fs') return streamsFs;
+    if (id === 'internal/fs/promises') return filePromises;
     const bound = bind(id) as Module;
     const classes = WEB[id];
     if (classes === undefined) return bound;
@@ -149,5 +157,7 @@ export function createStreamCore(eventTarget: object, zlibTurns: ZlibTurns): Mod
     isDisturbed,
   } = Stream as Module);
   defineFsStreams(fs, core('internal/fs/streams') as Module);
-  return core('stream/promises') as Module;
+  const promises = core('stream/promises') as Module;
+  pipelinePromise = promises.pipeline;
+  return promises;
 }

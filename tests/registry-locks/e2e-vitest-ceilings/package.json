@@ -9,5 +9,5 @@
     "@vitest/browser-playwright": "4.1.11",
     "playwright": "1.60.0"
   },
-  "overrides": { "vite": "8.0.16" }
+  "overrides": { "vite": "8.4.1" }
 }

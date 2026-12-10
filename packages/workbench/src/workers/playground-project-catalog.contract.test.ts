@@ -825,9 +825,21 @@ describe('Playground catalog baseline provenance', () => {
     ];
 
     for (const candidate of mismatches) {
-      await expect(
-        h.catalog.saveScratch({ id: 'project-a', name: 'Project A', definition: candidate }),
-      ).rejects.toBeInstanceOf(ProjectDefinitionMismatchError);
+      const save = h.catalog.saveScratch({
+        id: 'project-a',
+        name: 'Project A',
+        definition: candidate,
+      });
+      await expect(save).rejects.toBeInstanceOf(ProjectDefinitionMismatchError);
+      // ADR-0592: the Save path (also the app's switch-starter "save first") says what happened,
+      // what is safe and what Reset costs; project-a was never saved, so no reopen wording.
+      await expect(save).rejects.toThrow(
+        'this scratch cannot be saved as project "project-a": the starter it was created from has changed since',
+      );
+      await expect(save).rejects.toThrow(
+        'The scratch and its edits stay as they are and keep working; resetting it to the starter discards them.',
+      );
+      await expect(save).rejects.not.toThrow('saved with');
       expect(h.catalog.snapshot()).toBe(before);
     }
 

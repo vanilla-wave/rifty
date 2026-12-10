@@ -1,17 +1,19 @@
 # Compatibility matrix — vitest
 
 Hand-maintained public claim surface for `vitest run` inside the rifty browser shell. The claim is
-exactly **vitest 4.1.11 on Vite 8.0.16**, run through the installed `.bin/vitest`; rows cite an
-end-to-end fixture whose expected lines, counts and exit codes come from the same project on Node
-v24.16.0 / npm 11.17.0.
+exactly **vitest 4.1.11 on Vite 8.4.1** (the playground's Vite 8 default, ADR-0592), run through the
+installed `.bin/vitest`, COI only; rows cite an end-to-end fixture whose expected lines, counts and
+exit codes come from the same project on Node v24.16.0 / npm 11.17.0 (re-recorded on 8.4.1
+2026-12-09). Until 2026-12-09 the claim was vitest 4.1.11 on Vite 8.0.16 (see "Other versions").
 
-**Manifest precondition.** Pin Vite with `"overrides": {"vite": "8.0.16"}` (npm spelling; the
-`"vite@8.0.16"` form also works) or install from an npm-authored `package-lock.json` that records
-`node_modules/vite` at 8.0.16. `devDependencies: {"vitest": "4.1.11"}` alone lets vitest's `vite`
-edge (`^6.0.0 || ^7.0.0 || ^8.0.0`) resolve the latest Vite: in COI `npm install` installs it, its
-`lightningcss ^1.33.0` through the lightningcss range twin, and vitest on it is not claimed; without
-COI that range is refused (`Not implemented: lightningcss.version`). Start from a tree without
-`node_modules/vite`; re-pinning over an installed Vite is not claimed.
+**Manifest precondition.** Pin Vite with `"overrides": {"vite": "8.4.1"}` (npm spelling; the rifty
+`"vite@<version>"` spelling is proven only at 8.0.16, nightly) or install from an npm-authored `package-lock.json` that records
+`node_modules/vite` at 8.4.1. Vite 8.4.1's `lightningcss ^1.33.0` installs through the lightningcss
+range twin (`lightningcss-wasm`, `lightningcss.md`), which only COI admits: without COI `npm install`
+is refused (`Not implemented: lightningcss.version`). `devDependencies: {"vitest": "4.1.11"}` alone
+lets vitest's `vite` edge (`^6.0.0 || ^7.0.0 || ^8.0.0`) resolve the latest Vite (8.4.2 on
+2026-12-09): in COI `npm install` installs it, and vitest on it is not claimed. Start from a tree
+without `node_modules/vite`; re-pinning over an installed Vite is not claimed.
 
 **Exact-version ceiling.** Every supported row is proven only at this pin (`AGENTS.md` §Fidelity), so it
 reads ⚠️; the Node process contracts row is parity-proven independent of the vitest version.
@@ -21,7 +23,7 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 
 | Feature | Status | Notes |
 |---|---|---|
-| `npm install` with the Vite pin | ⚠️ | One `node_modules/vite` at 8.0.16 (none nested) satisfying vitest's `vite` edge, matching lock entry, `@rolldown/binding-wasm32-wasi`, `lightningcss@^1.32.0` → `lightningcss-wasm@1.32.0` shadow substitution; exit 0 |
+| `npm install` with the Vite pin | ⚠️ | COI. One `node_modules/vite` at 8.4.1 (none nested) satisfying vitest's `vite` edge, matching lock entry, `@rolldown/binding-wasm32-wasi` (1.3.4), `lightningcss@^1.33.0` → `lightningcss-wasm@1.33.0` shadow substitution (the range twin); exit 0 |
 | `vitest.config.ts` | ⚠️ | The TypeScript config is loaded and honoured: only its `include` glob is collected; a test file outside it is not run |
 | TypeScript source and test files | ⚠️ | `.ts` modules are transformed and run; a failure points at the original `file:line:column` with Node's code frame |
 | `vitest run` default reporter | ⚠️ | Per-file and per-test lines, the failing test's assertion message and `- Expected`/`+ Received` diff, `Test Files`/`Tests` counts as on Node; exit 1 with a failing test, 0 when all pass |
@@ -33,17 +35,19 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 | Loading the vitest 4.1.11 tree | ⚠️ | CLI, config bundle and pool workers load every module on the claimed path — no link-time `SyntaxError`, `ModuleLoadError` or loader ceiling; members the browser cannot provide throw a named `NotImplementedError` only on unclaimed calls |
 | `environment: 'jsdom'` | ❌ | `Not implemented: vm.createContext.DONT_CONTEXTIFY` at jsdom's `vm.createContext(vm.constants.DONT_CONTEXTIFY)` (vitest runs jsdom with `runScripts: 'dangerously'`; ADR-0464); tracked by epic `jsdom-environment-in-browser` |
 | `environment: 'happy-dom'` | ❌ | `Not implemented: module-loader.esm-global-function-assignment` — happy-dom's window writes a `Function` binding |
-| Coverage (`--coverage`, `@vitest/coverage-v8`) | ❌ | `Built-in 'node:inspector/promises' is not implemented` |
+| Coverage (`--coverage`, `@vitest/coverage-v8`) | ❌ | `Not implemented: inspector/promises.Session` at the provider module's top-level `new inspector.Session()` (`node:inspector/promises` is a named refusal, modules.md «Subpath builtin ids»); `vitest-run.spec.ts` |
 | Browser mode (`@vitest/browser-playwright`) | ❌ | `Not implemented: node:https.Agent` when Playwright loads and constructs its `https.Agent` subclass (an `http.Agent` subclass throws `node:http.Agent`, ADR-0464); no browser is launched from inside the browser |
 | `--pool=vmThreads` / `--pool=vmForks` | ❌ | `Not implemented: worker_threads.Worker.execArgv` / `child_process.fork.execArgv` naming the pools' `--experimental-vm-modules` startup flag (ADR-0449; `vm.SourceTextModule` is absent). As on Node when a pool worker fails to start, vitest waits its 10 s teardown timeout; rifty then also prints `close timed out after 10000ms` and `… prevents Vite server from exiting` before exit 1 — `backlog/runtime-js/vitest-pool-start-ceiling-teardown-timeout` |
 | Watch mode (`vitest` without `run`, `--watch`) | ⚠️ | Not claimed. Shell children get a non-TTY stdin, so bare `vitest` runs once, as Node does with piped stdin (tested on the passing project: `vitest run`'s lines, exit 0); `vitest --watch` is untested and has no named ceiling on its path |
-| Other Vite / vitest versions | ⚠️ | Not claimed. Vite releases requiring `lightningcss ^1.33.0` (8.2.0 and later) install in COI and fail `npm install` without COI with `Not implemented: lightningcss.version`; Vite 7.3.6 / 8.0.x / 8.1.x and vitest other than 4.1.11 are untested, install included |
+| Other Vite / vitest versions | ⚠️ | Not claimed. Vite 8.0.16 was the claimed pin until 2026-12-09 (every row above proven there); it is no longer in the gate, and its rolldown WASI binding (1.0.3) carries the declared rare build panic (`vite-command.md`, "rolldown WASI binding ≤ 1.3.3"). Vite releases requiring `lightningcss ^1.33.0` (8.2.0 and later) install in COI and fail `npm install` without COI with `Not implemented: lightningcss.version`; other Vite 7.x / 8.0.x / 8.1.x and vitest other than 4.1.11 are untested, install included |
 
 ## Test Sources
 
 - `tests/e2e/vitest-run.spec.ts` — the scenario in Chromium: install, failing and fixed runs on both
   pools, `npm test`, verbose, bare `vitest`, and every ❌ row's named throw
-- `tests/e2e/npm-override-bare-version.spec.ts` — the npm-spelled Vite override install
+- `tests/e2e/npm-override-bare-version.spec.ts` — the npm-spelled and `vite@<version>` Vite override
+  install (nightly, proven at `{"vite": "8.0.16"}`; the gate's 8.4.1 install replays an npm 11.17.0
+  lock of `{"vite": "8.4.1"}`, `tests/registry-locks/e2e-vitest-4.1.11`)
 - Worker / `MessagePort` keepalive: `tools/node-parity-runner/cases/worker_threads/handle-*.case.ts`,
   `worker-natural-exit.case.ts`, `worker-port-*.case.ts`; `tests/browser-unit/worker-handle-keepalive.spec.ts`,
   `tests/browser-unit/message-port-ref-keepalive.spec.ts`; `tests/e2e-prod/worker-threads-keepalive.spec.ts`

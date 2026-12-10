@@ -24,7 +24,13 @@
 import { EventEmitter, openHostBroadcastChannel } from '@riftydev/io';
 import { channelNameFor, portChannelNameFor } from './channel.ts';
 import { CloseEventCtor } from './close-event.ts';
-import { State, type WsMessage, isControlOpcode, messageDataForBinaryType } from './in-process.ts';
+import {
+  State,
+  type WsMessage,
+  isControlOpcode,
+  messageDataForBinaryType,
+  ownBytes,
+} from './in-process.ts';
 
 interface BridgeFrame {
   type: 'open' | 'open-ack' | 'msg' | 'close';
@@ -76,7 +82,7 @@ export class BridgedWebSocketConnection extends EventEmitter {
 
   send(data: WsMessage): void {
     if (this.state !== State.OPEN) return;
-    this._send({ type: 'msg', cid: this._cid, data });
+    this._send({ type: 'msg', cid: this._cid, data: ownBytes(data) });
   }
 
   close(code = 1000, reason = ''): void {
@@ -285,7 +291,7 @@ export class BridgedWebSocket extends EventTarget {
       );
     }
     if (this.readyState !== State.OPEN) return;
-    this.activeChannel?.postMessage({ type: 'msg', cid: this.cid, data });
+    this.activeChannel?.postMessage({ type: 'msg', cid: this.cid, data: ownBytes(data) });
   }
 
   close(code = 1000, reason = ''): void {

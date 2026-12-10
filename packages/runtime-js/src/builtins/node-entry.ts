@@ -21,6 +21,7 @@ import { NotImplementedError } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { registerNodeEvalDrainLifecycle } from '../internal/event-loop-keepalive.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
+import { forgetUncountedSources } from '../internal/pending-imports.ts';
 import { ModuleLoadError } from '../module-loader/errors.ts';
 import {
   type ModuleLoader,
@@ -30,6 +31,7 @@ import {
   projectNodeEvalError,
 } from '../module-loader/loader.ts';
 import { formatNodeEvalPrintValue, formatNodeEvalPrintValueNow } from '../repl/inspect.ts';
+import { forgetEntryEvaluation } from './entry-unsettled-await.ts';
 import { setFatalEvalRejection, setFatalEvalSource } from './fatal-report.ts';
 import { refreshRuntimeJsProcessBuiltin } from './index.ts';
 import { importNodeMain } from './node-entry-main.ts';
@@ -220,6 +222,8 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   if (process !== undefined) reflectDeletePropertyPrimordial(process, 'mainModule');
   setFatalEvalSource(null);
   forgetNodeProcessFatal();
+  forgetEntryEvaluation();
+  forgetUncountedSources();
   if (opts.kind === 'eval') {
     // Capture the installed process capabilities before guest code can replace
     // `process`, its streams, or their methods. Late eval terminals are runtime
@@ -303,8 +307,8 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
       }
       entrySpecifier = target;
       // Resolve the launcher target against the shim's own path, then run it.
-      const ns = await importNodeMain(loader, target, opts.entryPath, publishMainModule);
-      const pending = exportedPromise(ns);
+      const { namespace } = await importNodeMain(loader, target, opts.entryPath, publishMainModule);
+      const pending = exportedPromise(namespace);
       if (pending) await pending;
       return;
     }

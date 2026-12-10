@@ -1,12 +1,12 @@
 import { NotImplementedError } from '@riftydev/io';
 import { ModuleLoadError } from './errors.ts';
 import {
-  type AsyncEvaluationGroup,
   type AsyncGraph,
   type EsmJob,
   type EsmLoaderDeps,
   UNINITIALIZED_EXPORT,
 } from './esm-job-types.ts';
+import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
 import type { ModuleRecord } from './registry.ts';
 import type { ResolvedModule } from './resolver.ts';
 
@@ -23,11 +23,11 @@ export function createEsmJob(
   resolved: ResolvedModule,
   mode: 'async' | 'sync',
 ): EsmJob {
-  let resolvePromise!: (namespace: Record<string, unknown>) => void;
+  let resolvePromise!: (box: NamespaceBox) => void;
   let rejectPromise!: (error: unknown) => void;
   let resolvePrepared!: () => void;
   let rejectPrepared!: (error: unknown) => void;
-  const promise = new Promise<Record<string, unknown>>((resolve, reject) => {
+  const promise = new Promise<NamespaceBox>((resolve, reject) => {
     resolvePromise = resolve;
     rejectPromise = reject;
   });
@@ -53,10 +53,10 @@ export function createEsmJob(
     resolvePrepared,
     rejectPrepared,
     preparationSettled: false,
-    evaluationGroup: mode === 'async' ? { tail: Promise.resolve(), pendingLocks: 0 } : undefined,
     suspended: false,
     generatorStepActive: false,
   };
+  if (phase !== 'preparing') job.cycleRoot = job;
   if (phase === 'loaded') {
     settlePreparationSuccess(job);
     settleJobSuccess(job);
@@ -70,14 +70,13 @@ export function createEsmJob(
 }
 
 export function observeAsyncJob(graph: AsyncGraph, job: EsmJob): void {
-  graph.observed.add(job);
   const observers = job.asyncObservers ?? new Set<symbol>();
   observers.add(graph.token);
   job.asyncObservers = observers;
 }
 
 export function releaseAsyncGraph(graph: AsyncGraph): void {
-  for (const job of graph.observed) {
+  for (const job of graph.jobs.values()) {
     job.asyncObservers?.delete(graph.token);
     if (job.asyncObservers?.size === 0) job.asyncObservers = undefined;
   }
@@ -102,7 +101,7 @@ export function settlePreparationFailure(job: EsmJob, error: unknown): void {
 export function settleJobSuccess(job: EsmJob): void {
   if (job.settled) return;
   job.settled = true;
-  job.resolvePromise(job.record.exports);
+  job.resolvePromise(boxNamespace(job.record.exports));
 }
 
 export function settleJobFailure(job: EsmJob, error: unknown): void {
@@ -122,43 +121,6 @@ export function withActiveEvaluation<T>(job: EsmJob, fn: () => T): T {
 
 export function isActivelyEvaluating(job: EsmJob): boolean {
   return job.generatorStepActive || activeEsmEvaluations.includes(job);
-}
-
-function evaluationGroupRoot(group: AsyncEvaluationGroup): AsyncEvaluationGroup {
-  if (!group.parent) return group;
-  group.parent = evaluationGroupRoot(group.parent);
-  return group.parent;
-}
-
-export function unionEvaluationGroups(left: EsmJob, right: EsmJob): void {
-  if (!left.evaluationGroup || !right.evaluationGroup) return;
-  const leftRoot = evaluationGroupRoot(left.evaluationGroup);
-  const rightRoot = evaluationGroupRoot(right.evaluationGroup);
-  if (leftRoot === rightRoot) return;
-  rightRoot.parent = leftRoot;
-  leftRoot.tail = Promise.all([leftRoot.tail, rightRoot.tail]).then(() => undefined);
-  leftRoot.pendingLocks += rightRoot.pendingLocks;
-}
-
-export async function withEvaluationGroupLock<T>(job: EsmJob, fn: () => Promise<T>): Promise<T> {
-  const initial = job.evaluationGroup;
-  if (!initial) return fn();
-  const group = evaluationGroupRoot(initial);
-  const prior = group.tail;
-  const canEnterImmediately = group.pendingLocks === 0;
-  let release!: () => void;
-  const ticket = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  group.tail = prior.then(() => ticket);
-  group.pendingLocks++;
-  if (!canEnterImmediately) await prior;
-  try {
-    return await fn();
-  } finally {
-    evaluationGroupRoot(group).pendingLocks--;
-    release();
-  }
 }
 
 export function requireAsyncModuleError(id: string): ModuleLoadError {
@@ -197,15 +159,23 @@ export function syncTransformCeiling(id: string): NotImplementedError {
 
 export function rollbackJobs(jobs: Iterable<EsmJob>, deps: EsmLoaderDeps, error: unknown): void {
   for (const job of jobs) {
-    settlePreparationFailure(job, error);
     settleJobFailure(job, error);
-    esmJobs.delete(job.record);
-    if (deps.registry.get(job.record.id) === job.record) deps.registry.invalidate(job.record.id);
+    dropPreparation(job, deps, error);
   }
 }
 
+/**
+ * Wakes the job's preparation waiters and drops it from the registry (a later import prepares
+ * it again). Its `promise` is left to the graph whose root it is: that graph selects the error.
+ */
+export function dropPreparation(job: EsmJob, deps: EsmLoaderDeps, error: unknown): void {
+  settlePreparationFailure(job, error);
+  esmJobs.delete(job.record);
+  if (deps.registry.get(job.record.id) === job.record) deps.registry.invalidate(job.record.id);
+}
+
 export function rollbackAsyncGraph(graph: AsyncGraph, deps: EsmLoaderDeps, error: unknown): void {
-  for (const job of graph.observed) {
+  for (const job of graph.jobs.values()) {
     job.asyncObservers?.delete(graph.token);
     const remainingOwner = job.asyncObservers?.values().next().value as symbol | undefined;
     if (job.asyncOwner === graph.token && remainingOwner) job.asyncOwner = remainingOwner;
@@ -219,6 +189,17 @@ export function rollbackAsyncGraph(graph: AsyncGraph, deps: EsmLoaderDeps, error
   }
 }
 
+export function startEvaluation(job: EsmJob): void {
+  let resolve!: () => void;
+  let reject!: (error: unknown) => void;
+  job.evaluation = new Promise<void>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  void job.evaluation.catch(() => undefined);
+  job.endEvaluation = (failure) => (failure ? reject(failure.error) : resolve());
+}
+
 export function failEvaluation(job: EsmJob, error: unknown): void {
   job.phase = 'errored';
   job.error = error;
@@ -229,15 +210,31 @@ export function failEvaluation(job: EsmJob, error: unknown): void {
     configurable: true,
   });
   job.record.state = 'errored';
-  settleJobFailure(job, error);
+  job.endEvaluation?.({ error });
+  // AsyncModuleExecutionRejected: waiting importers fail now, in order, not ticks later; each
+  // before its own capability rejects.
+  for (const parent of job.asyncParents ?? []) {
+    if (parent.phase === 'evaluating') failEvaluation(parent, error);
+  }
+  job.asyncParents = undefined;
+  settleIfCycleRoot(job);
 }
 
 export function finishEvaluation(job: EsmJob): Record<string, unknown> {
   rebuildExports(job.record);
   job.record.state = 'loaded';
   job.phase = 'loaded';
-  settleJobSuccess(job);
+  job.asyncParents = undefined;
+  job.endEvaluation?.();
+  settleIfCycleRoot(job);
   return job.record.exports;
+}
+
+/** A finished job's `promise` settles once its cycle is closed and it is that cycle's root. */
+export function settleIfCycleRoot(job: EsmJob): void {
+  if (job.cycleRoot !== job) return;
+  if (job.phase === 'loaded') settleJobSuccess(job);
+  else if (job.phase === 'errored') settleJobFailure(job, job.error);
 }
 
 export function requireResult(job: EsmJob): unknown {

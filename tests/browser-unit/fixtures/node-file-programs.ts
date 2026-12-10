@@ -3,9 +3,15 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import allocMaxLengthCase from '../../../tools/node-parity-runner/cases/buffer/alloc-max-length.case.ts';
 import legacyConstructorNodeModulesCase from '../../../tools/node-parity-runner/cases/buffer/legacy-constructor-node-modules.case.ts';
 import legacyConstructorCase from '../../../tools/node-parity-runner/cases/buffer/legacy-constructor.case.ts';
+import moduleExportListEsmCase from '../../../tools/node-parity-runner/cases/buffer/module-export-list-esm.case.ts';
+import moduleExportListCase from '../../../tools/node-parity-runner/cases/buffer/module-export-list.case.ts';
+import poolSlicesCase from '../../../tools/node-parity-runner/cases/buffer/pool-slices.case.ts';
+import poolSpentByModulesCase from '../../../tools/node-parity-runner/cases/buffer/pool-spent-by-modules.case.ts';
 import sliceViewCase from '../../../tools/node-parity-runner/cases/buffer/slice-view.case.ts';
+import transcodeCase from '../../../tools/node-parity-runner/cases/buffer/transcode.case.ts';
 import addAbortListenerCase from '../../../tools/node-parity-runner/cases/events/add-abort-listener.case.ts';
 import onceSignalCase from '../../../tools/node-parity-runner/cases/events/once-signal.case.ts';
 import asyncWriteBufferMomentCase from '../../../tools/node-parity-runner/cases/fs/async-write-buffer-moment.case.ts';
@@ -40,20 +46,37 @@ import {
 import { noSignalAlteredGlobals } from '../../../tools/node-parity-runner/cases/fs/no-signal-altered-globals-program.ts';
 import { NO_SIGNAL_STACKS_PROGRAM } from '../../../tools/node-parity-runner/cases/fs/no-signal-stacks-program.ts';
 import readStreamChunkOwnershipCase from '../../../tools/node-parity-runner/cases/fs/read-stream-chunk-ownership.case.ts';
+import readWriteBufferPoolCase from '../../../tools/node-parity-runner/cases/fs/read-write-buffer-pool.case.ts';
 import { signalChildDirectory } from '../../../tools/node-parity-runner/cases/fs/signal-child-directory-program.ts';
 import storeBytesNotSharedCase from '../../../tools/node-parity-runner/cases/fs/store-bytes-not-shared.case.ts';
 import writeArrayBufferViewKindsCase from '../../../tools/node-parity-runner/cases/fs/write-array-buffer-view-kinds.case.ts';
 import writeReadBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-read-buffer-ownership.case.ts';
 import writeSharedArrayBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-shared-array-buffer-ownership.case.ts';
 import writeViewBytesIntrinsicsCase from '../../../tools/node-parity-runner/cases/fs/write-view-bytes-intrinsics.case.ts';
+import importBindingAsiCase from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-asi.case.ts';
+import {
+  axisCover,
+  corpusFiles,
+} from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-corpus-files.ts';
+import { CORPUS as IMPORT_BINDING_CORPUS } from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-corpus.ts';
+import thenExportCase from '../../../tools/node-parity-runner/cases/modules/esm-then-export.case.ts';
 import functionIdentityCjsCase from '../../../tools/node-parity-runner/cases/modules/function-identity-across-modules-cjs.case.ts';
 import functionIdentityEsmCase from '../../../tools/node-parity-runner/cases/modules/function-identity-across-modules-esm.case.ts';
 import functionImportBaseCase from '../../../tools/node-parity-runner/cases/modules/function-import-base-across-modules.case.ts';
+import {
+  MODULE_REGISTER_FILES,
+  URL_INSTANCE_FILES,
+  WASM_IMPORT_FILES,
+} from '../../../tools/node-parity-runner/cases/modules/loader-gap-programs.ts';
+import utilAbortedCase from '../../../tools/node-parity-runner/cases/util/aborted.case.ts';
+import isNativeErrorCase from '../../../tools/node-parity-runner/cases/util/types-is-native-error.case.ts';
+import isProxyCase from '../../../tools/node-parity-runner/cases/util/types-is-proxy.case.ts';
 import { fsIoTurnPrograms } from './fs-io-turn-programs.ts';
 import {
   nextTickCoiNodeFilePrograms,
   nextTickNodeFilePrograms,
 } from './next-tick-order-programs.ts';
+import { unsettledTlaPrograms } from './unsettled-tla-programs.ts';
 import { workerDataPrograms } from './worker-data-programs.ts';
 import { workerErrorInvariants, workerErrorPrograms } from './worker-error-programs.ts';
 import { workerExitTerminatePrograms } from './worker-exit-terminate-programs.ts';
@@ -80,6 +103,8 @@ interface NodeFileProgramBase {
    * appended to stdout as `witness=<content|absent>`: shows work that ran after the last print.
    */
   readonly witness?: string;
+  /** A declared divergence, its owner in the function's module: the oracle's stdout as rifty's must be. */
+  readonly nodeDeclared?: (nodeStdout: string) => string;
 }
 
 /** What a pinned row says of Node: its recorded line, the invariant of its race, or nothing. */
@@ -181,6 +206,8 @@ const entryFiles = {
 };
 
 /** Entry semantics: one program per entry spelling, printing what Node exposes. */
+const importBindingSample = corpusFiles(axisCover(IMPORT_BINDING_CORPUS));
+
 export const entryPrograms: readonly NodeFileProgram[] = [
   {
     name: 'entry-facts',
@@ -287,6 +314,52 @@ console.log(JSON.stringify({
     files: { 'main.js': functionImportBaseCase.code, ...functionImportBaseCase.setup?.files },
     argv: ['main.js'],
   },
+  // Shared-loader rows of the isolate ES module files work (ADR-0557): an imported binding after a line without `;`.
+  {
+    name: 'esm-import-binding-asi',
+    files: { 'main.mjs': importBindingAsiCase.code, ...importBindingAsiCase.setup?.files },
+    argv: ['main.mjs'],
+  },
+  // What an imported name means: the corpus cases holding every axis value at least once (the
+  // whole corpus: parity runner and isolate host), as a .mjs entry with its import()s and by require(esm).
+  {
+    name: 'esm-import-binding-corpus-sample',
+    files: { 'main.mjs': importBindingSample.mjsEntry, ...importBindingSample.files },
+    argv: ['main.mjs'],
+    nodeDeclared: importBindingSample.nodeAsMain,
+  },
+  {
+    name: 'esm-import-binding-corpus-sample-require',
+    files: { 'main.cjs': importBindingSample.cjsEntry, ...importBindingSample.files },
+    argv: ['main.cjs'],
+    nodeDeclared: importBindingSample.nodeAsMain,
+  },
+  // An exported `then`: never called by a static import, once by `import()` (namespace-box.ts).
+  {
+    name: 'esm-then-export',
+    files: { 'main.mjs': thenExportCase.code, ...thenExportCase.setup?.files },
+    argv: ['main.mjs'],
+  },
+  // Pinned, named gaps (compat modules.md "WebAssembly module imports", "`node:module` helpers").
+  {
+    name: 'esm-wasm-import-gap',
+    files: WASM_IMPORT_FILES,
+    argv: ['main.mjs'],
+    nodeStdout: '\n',
+  },
+  {
+    name: 'module-register-gap',
+    files: MODULE_REGISTER_FILES,
+    argv: ['main.mjs'],
+    nodeStdout: 'registered\n',
+  },
+  {
+    name: 'esm-file-url-query',
+    files: URL_INSTANCE_FILES,
+    argv: ['main.mjs'],
+    nodeStdout: 'false 2\n',
+  },
+  ...unsettledTlaPrograms,
 ];
 
 /**
@@ -340,6 +413,42 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
     argv: ['main.js'],
   },
   {
+    name: 'buffer-pool-slices',
+    files: { 'main.js': poolSlicesCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'buffer-pool-spent-by-modules',
+    files: { 'main.js': poolSpentByModulesCase.code },
+    argv: ['main.js'],
+  },
+  // `node:buffer`'s export list, constants, `transcode`, allocations past what Chromium's V8 holds.
+  {
+    name: 'buffer-module-export-list',
+    files: { 'main.js': moduleExportListCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'buffer-module-export-list-esm',
+    files: { 'main.mjs': moduleExportListEsmCase.code },
+    argv: ['main.mjs'],
+  },
+  {
+    name: 'buffer-transcode',
+    files: { 'main.js': transcodeCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'buffer-alloc-max-length',
+    files: { 'main.js': allocMaxLengthCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'fs-read-write-buffer-pool',
+    files: { 'main.js': readWriteBufferPoolCase.code },
+    argv: ['main.js'],
+  },
+  {
     name: 'fs-store-bytes-not-shared',
     files: { 'main.js': storeBytesNotSharedCase.code },
     argv: ['main.js'],
@@ -384,7 +493,6 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
     nodeStdout: cpIdentityNode,
   },
   {
-    // no-COI pinned: a newline per write (runtime-js/default-realm-stdout-console-sink).
     name: 'fs-write-stdio-position-values',
     files: {
       'main.js': `const fs = require('node:fs');
@@ -530,6 +638,27 @@ ac.abort();
 console.log('after abort');
 `,
     },
+    argv: ['main.js'],
+  },
+  { name: 'util-aborted', files: { 'main.js': utilAbortedCase.code }, argv: ['main.js'] },
+  {
+    // A host `EventTarget` ignores Node's `kResistStopPropagation`: pinned, owner
+    // runtime-js/stream-core-abort-listeners-host-event-target.
+    name: 'util-aborted-stop-propagation',
+    files: {
+      'main.js': `const ac = new AbortController();
+ac.signal.addEventListener('abort', (event) => event.stopImmediatePropagation());
+require('node:util').aborted(ac.signal, {}).then((event) => console.log('resolved', event.type));
+ac.abort();
+setTimeout(() => console.log('done'), 10);
+`,
+    },
+    argv: ['main.js'],
+  },
+  { name: 'util-types-is-proxy', files: { 'main.js': isProxyCase.code }, argv: ['main.js'] },
+  {
+    name: 'util-types-is-native-error',
+    files: { 'main.js': isNativeErrorCase.code },
     argv: ['main.js'],
   },
 ];
@@ -1057,7 +1186,7 @@ export async function runNodeFileOracle(
         resolve({
           root: physical,
           version: process.version,
-          stdout: withWitness(stdout, witness),
+          stdout: withWitness(program.nodeDeclared?.(stdout) ?? stdout, witness),
           stderr,
           exitCode,
         });

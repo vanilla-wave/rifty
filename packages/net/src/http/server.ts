@@ -1,31 +1,25 @@
-import { fetchNodeNetwork } from '@riftydev/io';
 /**
- * HTTP `Server` + `request()` client over the port registry.
- *
- * Server: registers a handler that builds `IncomingMessage` + streaming
- * `ServerResponse` for each request and returns the response (a fetch
- * `Response` whose body is the streaming `ReadableStream` written by user
- * code).
- *
- * Client: `http.request()` loops back through the registry for registered local
- * ports; a loopback port with no LOCAL handler is probed across sibling Worker
- * realms via the preview broker (ADR-0180) before failing with Node-shaped
- * `ECONNREFUSED`; everything else (external hosts, non-http protocols) issues
- * through the host `fetch`. The returned emitter carries `'response'` with an
- * `IncomingMessageFromFetch`.
+ * HTTP `Server` over the port registry: registers a handler that builds
+ * `IncomingMessage` + streaming `ServerResponse` for each request and returns
+ * the response (a fetch `Response` whose body is the streaming
+ * `ReadableStream` written by user code). Also the WebSocket upgrade halves
+ * the client (`client.ts`) opens.
  *
  * Scope: registry realm-local per Worker; sibling loopback uses the per-port
  * preview `BroadcastChannel` (`cross-realm/preview-port.ts`, ADR-0180).
  */
 
-import { Buffer, EventEmitter, NotImplementedError, openHostBroadcastChannel } from '@riftydev/io';
+import {
+  Buffer,
+  EventEmitter,
+  NotImplementedError,
+  openHostBroadcastChannel,
+  unpooledFromString,
+} from '@riftydev/io';
 import { claimPort, releasePort } from '../cross-realm/port-claim.ts';
-import { dispatchCrossRealmLoopback } from '../cross-realm/preview-port.ts';
 import {
   addrInUseError,
   allocateEphemeralPort,
-  dispatchToPort,
-  getHandler,
   isPortBound,
   portRegistrationOwner,
   registerPort,
@@ -34,7 +28,7 @@ import {
 import { type AddressInfo, createVirtualAddressInfo } from '../server-address.ts';
 import { channelNameFor, portChannelNameFor, portChannelNameForPort } from '../ws/channel.ts';
 import type { WsMessage } from '../ws/in-process.ts';
-import { IncomingMessage, IncomingMessageFromFetch } from './request.ts';
+import { IncomingMessage } from './request.ts';
 import { ServerResponse } from './response.ts';
 import {
   type WebSocketBridgeFrame,
@@ -44,9 +38,6 @@ import {
   createWebSocketKey,
   createWebSocketUpgradeHeaders,
 } from './upgrade-socket.ts';
-
-// Shared one-shot utf8 encoder for request-body string chunks (stateless).
-const UTF8_ENCODER = new TextEncoder();
 
 /**
  * Subset of Node's `net.ListenOptions` accepted by {@link HttpServer.listen}.
@@ -282,109 +273,7 @@ export function createServer(
   return new HttpServer(handler);
 }
 
-export interface RequestOptions {
-  method?: string;
-  host?: string;
-  hostname?: string;
-  port?: number;
-  path?: string;
-  headers?: Record<string, string>;
-  protocol?: string;
-}
-
-type RequestUrlInput = string | URL;
-
-export type ClientRequest = EventEmitter & {
-  write(chunk: Uint8Array | string): boolean;
-  end(chunkOrCb?: Uint8Array | string | (() => void), cb?: () => void): void;
-  abort(): void;
-  destroy(err?: Error): void;
-  setTimeout(timeout: number, cb?: () => void): ClientRequest;
-};
-export type ClientResponse = IncomingMessageFromFetch;
-
-const LOOPBACK_HOSTS = new Set(['localhost', '0.0.0.0', '::1', '[::1]']);
-
-// Bounded ownership-probe window for a cross-realm loopback miss (ADR-0180): an
-// owning realm's `accept` is one BroadcastChannel round-trip away (single-digit
-// ms), so this is generous headroom; no `accept` within it → ECONNREFUSED. The
-// no-listener case pays this latency vs Node's instant refuse (ADR-0180 accepts
-// it — loopback-only, in-browser).
-const CROSS_REALM_PROBE_MS = 500;
-
-// Whole 127.0.0.0/8 block is loopback (Node connects any 127.x.y.z locally).
-// Exported so `https.ts` refuses loopback `https:` against the SAME definition
-// (no in-browser TLS server) instead of duplicating the predicate.
-export function isLoopbackHost(hostname: string): boolean {
-  const lower = hostname.toLowerCase().replace(/^\[(.*)\]$/, '$1');
-  if (LOOPBACK_HOSTS.has(lower)) return true;
-  if (lower.startsWith('::ffff:')) {
-    const mapped = lower.slice('::ffff:'.length);
-    if (/^127(\.\d{1,3}){3}$/.test(mapped)) return true;
-    const parts = mapped.split(':');
-    if (parts.length === 2) {
-      const hi = Number.parseInt(parts[0] ?? '', 16);
-      const lo = Number.parseInt(parts[1] ?? '', 16);
-      if (Number.isInteger(hi) && Number.isInteger(lo)) {
-        const firstOctet = (hi >> 8) & 0xff;
-        return firstOctet === 127;
-      }
-    }
-  }
-  return /^127(\.\d{1,3}){3}$/.test(lower);
-}
-
-function bracketIpv6Host(host: string): string {
-  if (host.startsWith('[')) return host;
-  const colonCount = host.split(':').length - 1;
-  return colonCount > 1 ? `[${host}]` : host;
-}
-
-export function buildRequestUrl(opts: RequestOptions): string {
-  const protocol = opts.protocol ?? 'http:';
-  const path = opts.path ?? '/';
-  if (opts.hostname !== undefined) {
-    const host = bracketIpv6Host(opts.hostname);
-    const port = opts.port === undefined ? '' : `:${opts.port}`;
-    return `${protocol}//${host}${port}${path}`;
-  }
-  if (opts.host !== undefined) {
-    const host = bracketIpv6Host(opts.host);
-    const port = opts.port === undefined ? '' : `:${opts.port}`;
-    return `${protocol}//${host}${port}${path}`;
-  }
-  const port = opts.port === undefined ? '' : `:${opts.port}`;
-  return `${protocol}//localhost${port}${path}`;
-}
-
-type ClientRoute =
-  | { kind: 'local'; port: number }
-  | { kind: 'refused'; address: string; port: number }
-  | { kind: 'fetch' };
-
-/**
- * Route an outgoing client request. `http:` + loopback host: a registered port
- * dispatches in-process; an unregistered one is a dead end (the registry is the
- * realm's whole network namespace), surfaced as Node-shaped `ECONNREFUSED`
- * instead of leaking to the host machine's real loopback. Anything else
- * (external hosts, `https:`) keeps real `fetch` egress.
- */
-function routeClientRequest(url: string): ClientRoute {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return { kind: 'fetch' };
-  }
-  if (parsed.protocol !== 'http:' || !isLoopbackHost(parsed.hostname)) return { kind: 'fetch' };
-  const port = parsed.port === '' ? 80 : Number(parsed.port);
-  if (!Number.isInteger(port)) return { kind: 'fetch' };
-  if (getHandler(port) !== null) return { kind: 'local', port };
-  const address = parsed.hostname.includes(':') ? '::1' : '127.0.0.1';
-  return { kind: 'refused', address, port };
-}
-
-function connRefusedError(address: string, port: number): Error {
+export function connRefusedError(address: string, port: number): Error {
   return Object.assign(new Error(`connect ECONNREFUSED ${address}:${port}`), {
     code: 'ECONNREFUSED',
     errno: -111,
@@ -392,10 +281,6 @@ function connRefusedError(address: string, port: number): Error {
     address,
     port,
   });
-}
-
-function streamWriteAfterEndError(): Error {
-  return Object.assign(new Error('write after end'), { code: 'ERR_STREAM_WRITE_AFTER_END' });
 }
 
 function normaliseProtocols(protocols: readonly string[] | undefined): readonly string[] {
@@ -410,7 +295,7 @@ function isWebSocketUpgradeRequest(request: Request): boolean {
   return connectionHasToken(connection, 'upgrade');
 }
 
-function isWebSocketUpgradeHeaders(headers: Record<string, string>): boolean {
+export function isWebSocketUpgradeHeaders(headers: Record<string, string>): boolean {
   return (
     headerValue(headers, 'upgrade')?.toLowerCase() === 'websocket' &&
     connectionHasToken(headerValue(headers, 'connection'), 'upgrade')
@@ -426,271 +311,7 @@ function connectionHasToken(value: string | null | undefined, token: string): bo
     : false;
 }
 
-/**
- * `http.request(url | opts[, opts][, cb])` — registered local loopback ports
- * route through the in-process registry; unregistered loopback ports emit
- * `ECONNREFUSED`; everything else falls through to the host's `fetch`. The
- * callback receives an `IncomingMessage` once the response arrives. Local
- * outgoing bodies are sent as a live `ReadableStream`, so `req.write()` chunk
- * boundaries are preserved through to the server-side `IncomingMessage`.
- */
-export function request(
-  urlOrOpts: RequestUrlInput | RequestOptions,
-  optsOrCb?: RequestOptions | ((res: ClientResponse) => void),
-  maybeCb?: (res: ClientResponse) => void,
-): ClientRequest {
-  // Node's 3-arg form `request(url, options, cb)`: options override URL parts.
-  const overrides = typeof optsOrCb === 'object' ? optsOrCb : undefined;
-  const cb = typeof optsOrCb === 'function' ? optsOrCb : maybeCb;
-  let url: string;
-  if (typeof urlOrOpts === 'string' || urlOrOpts instanceof URL) {
-    url = overrides
-      ? buildRequestUrl({ ...optionsFromUrl(urlOrOpts), ...overrides })
-      : urlOrOpts instanceof URL
-        ? urlOrOpts.href
-        : urlOrOpts;
-  } else {
-    url = buildRequestUrl(urlOrOpts);
-  }
-  const base = typeof urlOrOpts === 'string' || urlOrOpts instanceof URL ? undefined : urlOrOpts;
-  const method = overrides?.method ?? base?.method ?? 'GET';
-  const headers = overrides?.headers ?? base?.headers ?? {};
-
-  const emitter = new EventEmitter();
-  let finished = false;
-  let aborted = false;
-  let dispatchStarted = false;
-  let bodyClosed = false;
-  let bodyController: ReadableStreamDefaultController<Uint8Array> | null = null;
-  let requestBody: ReadableStream<Uint8Array> | null = null;
-  let needDrain = false;
-  let timeoutId: ReturnType<typeof setTimeout> | undefined;
-  let upgradeCleanup: (() => void) | undefined;
-  let upgradeSocket: WebSocketClientSocket | undefined;
-  const abortController = new AbortController();
-
-  const ensureBodyStream = (): ReadableStream<Uint8Array> => {
-    if (requestBody !== null) return requestBody;
-    requestBody = new ReadableStream<Uint8Array>({
-      start(controller) {
-        bodyController = controller;
-      },
-      pull() {
-        if (!needDrain) return;
-        needDrain = false;
-        queueMicrotask(() => emitter.emit('drain'));
-      },
-      cancel() {
-        bodyClosed = true;
-      },
-    });
-    return requestBody;
-  };
-
-  const enqueueBodyChunk = (chunk: Uint8Array | string): boolean => {
-    const stream = ensureBodyStream();
-    void stream;
-    const ctrl = bodyController;
-    if (ctrl === null || bodyClosed) return false;
-    const buf = typeof chunk === 'string' ? UTF8_ENCODER.encode(chunk) : chunk;
-    if (buf.byteLength === 0) return true;
-    const desiredSize = ctrl.desiredSize;
-    ctrl.enqueue(buf);
-    if (desiredSize !== null && desiredSize <= 0) {
-      needDrain = true;
-      return false;
-    }
-    return true;
-  };
-
-  const closeBodyStream = (): void => {
-    if (bodyClosed) return;
-    bodyClosed = true;
-    bodyController?.close();
-  };
-
-  const failBodyStream = (err: Error): void => {
-    if (bodyClosed) return;
-    bodyClosed = true;
-    try {
-      bodyController?.error(err);
-    } catch {
-      /* controller already closed */
-    }
-  };
-
-  const startDispatch = (): void => {
-    if (dispatchStarted) return;
-    dispatchStarted = true;
-    void (async () => {
-      // Defer one microtask so listeners attached AFTER write()/end() — the
-      // standard Node pattern — still see 'finish'/'error'/'response'.
-      await Promise.resolve();
-      if (aborted) return;
-      const route = routeClientRequest(url);
-      if (isWebSocketUpgradeHeaders(headers)) {
-        if (route.kind === 'local') {
-          try {
-            const opened = openWebSocketClientUpgrade({
-              url,
-              headers,
-              port: route.port,
-              emitter,
-              isAborted: () => aborted,
-            });
-            upgradeCleanup = opened.cleanup;
-            upgradeSocket = opened.socket;
-          } catch (err) {
-            emitter.emit('error', err);
-          }
-          return;
-        }
-        if (route.kind === 'refused') {
-          emitter.emit('error', connRefusedError(route.address, route.port));
-          return;
-        }
-        try {
-          const opened = openNativeWebSocketClientUpgrade({
-            url,
-            headers,
-            emitter,
-            isAborted: () => aborted,
-          });
-          upgradeCleanup = opened.cleanup;
-          upgradeSocket = opened.socket;
-        } catch (err) {
-          emitter.emit('error', err);
-        }
-        return;
-      }
-      if (requestBody !== null && (method === 'GET' || method === 'HEAD')) {
-        const err = new TypeError(`Request with ${method} method cannot have a body`);
-        failBodyStream(err);
-        emitter.emit('error', err);
-        return;
-      }
-      const init: RequestInit & { duplex?: 'half' } = {
-        method,
-        headers,
-        signal: abortController.signal,
-      };
-      if (requestBody !== null) {
-        init.body = requestBody as unknown as BodyInit;
-        init.duplex = 'half';
-      }
-      if (route.kind === 'refused') {
-        // Loopback miss in THIS realm. Probe sibling realms via the preview
-        // broker before refusing (ADR-0180): an owning realm serves the reply
-        // (streamed bodies stay live, chunk-by-chunk); no owner within the probe
-        // window → Node-shaped ECONNREFUSED. The local registry was already
-        // consulted first (routeClientRequest returns 'local'), so this never
-        // shadows a same-realm server.
-        try {
-          const bodyBytes = requestBody === null ? null : await drainRequestBodyChunks(requestBody);
-          const crossRealm = await dispatchCrossRealmLoopback(
-            route.port,
-            { url, method, headers, body: bodyBytes },
-            { probeTimeoutMs: CROSS_REALM_PROBE_MS },
-          );
-          if (crossRealm === null) {
-            emitter.emit('error', connRefusedError(route.address, route.port));
-            return;
-          }
-          const incoming = new IncomingMessageFromFetch(crossRealm);
-          cb?.(incoming);
-          emitter.emit('response', incoming);
-        } catch (err) {
-          emitter.emit('error', err);
-        }
-        return;
-      }
-      try {
-        const response =
-          route.kind === 'local'
-            ? await dispatchToPort(route.port, new Request(url, init))
-            : await fetchNodeNetwork(url, init);
-        const incoming = new IncomingMessageFromFetch(response);
-        cb?.(incoming);
-        emitter.emit('response', incoming);
-      } catch (err) {
-        emitter.emit('error', err);
-      }
-    })();
-  };
-
-  const req = Object.assign(emitter, {
-    write(chunk: Uint8Array | string): boolean {
-      if (finished) {
-        queueMicrotask(() => emitter.emit('error', streamWriteAfterEndError()));
-        return false;
-      }
-      const ok = enqueueBodyChunk(chunk);
-      startDispatch();
-      return ok;
-    },
-    end(chunkOrCb?: Uint8Array | string | (() => void), endCb?: () => void): void {
-      const finishCb = typeof chunkOrCb === 'function' ? chunkOrCb : endCb;
-      const chunk = typeof chunkOrCb === 'function' ? undefined : chunkOrCb;
-      if (finished) {
-        // Node: data after end errors; a bare repeated end() is a no-op.
-        if (chunk !== undefined) {
-          queueMicrotask(() => emitter.emit('error', streamWriteAfterEndError()));
-        }
-        return;
-      }
-      finished = true;
-      if (chunk !== undefined) enqueueBodyChunk(chunk);
-      closeBodyStream();
-      if (finishCb) emitter.once('finish', finishCb);
-      void Promise.resolve().then(() => emitter.emit('finish'));
-      startDispatch();
-    },
-    abort(): void {
-      req.destroy();
-    },
-    destroy(err?: Error): void {
-      if (aborted) return;
-      aborted = true;
-      if (timeoutId !== undefined) clearTimeout(timeoutId);
-      abortController.abort();
-      failBodyStream(err ?? new Error('request destroyed'));
-      upgradeCleanup?.();
-      upgradeSocket?.destroy(err);
-      if (err) queueMicrotask(() => emitter.emit('error', err));
-    },
-    setTimeout(timeout: number, cb?: () => void): ClientRequest {
-      if (timeoutId !== undefined) clearTimeout(timeoutId);
-      if (cb) emitter.once('timeout', cb);
-      timeoutId = setTimeout(() => {
-        emitter.emit('timeout');
-      }, timeout);
-      return req;
-    },
-  });
-  return req;
-}
-
-async function drainRequestBodyChunks(
-  body: ReadableStream<Uint8Array>,
-): Promise<readonly Uint8Array[]> {
-  const reader = body.getReader();
-  const chunks: Uint8Array[] = [];
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (value === undefined || value.byteLength === 0) continue;
-      const copy = new Uint8Array(value.byteLength);
-      copy.set(value);
-      chunks.push(copy);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  return chunks;
-}
-
-function openWebSocketClientUpgrade(opts: {
+export function openWebSocketClientUpgrade(opts: {
   readonly url: string;
   readonly headers: Record<string, string>;
   readonly port: number;
@@ -799,7 +420,7 @@ function openWebSocketClientUpgrade(opts: {
   return { socket, cleanup };
 }
 
-function openNativeWebSocketClientUpgrade(opts: {
+export function openNativeWebSocketClientUpgrade(opts: {
   readonly url: string;
   readonly headers: Record<string, string>;
   readonly emitter: EventEmitter;
@@ -964,32 +585,8 @@ function splitHeaderList(value: string | undefined): readonly string[] {
 function isValidWebSocketKey(key: string | undefined): key is string {
   if (!key) return false;
   try {
-    return Buffer.from(key, 'base64').byteLength === 16;
+    return unpooledFromString(key, 'base64').byteLength === 16;
   } catch {
     return false;
   }
-}
-
-export function optionsFromUrl(url: RequestUrlInput): RequestOptions {
-  try {
-    const parsed = url instanceof URL ? url : new URL(url);
-    return {
-      protocol: parsed.protocol,
-      hostname: parsed.hostname,
-      ...(parsed.port === '' ? {} : { port: Number(parsed.port) }),
-      path: `${parsed.pathname}${parsed.search}`,
-    };
-  } catch {
-    return {};
-  }
-}
-
-export function get(
-  urlOrOpts: RequestUrlInput | RequestOptions,
-  optsOrCb?: RequestOptions | ((res: ClientResponse) => void),
-  maybeCb?: (res: ClientResponse) => void,
-): ClientRequest {
-  const req = request(urlOrOpts, optsOrCb, maybeCb);
-  req.end();
-  return req;
 }

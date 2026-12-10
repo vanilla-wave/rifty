@@ -5,8 +5,14 @@
 // same files (the oracle); verify/verify.cjs checks and diffs both outputs in real Node.
 //
 // From the repo root, after `pnpm install && pnpm --filter @riftydev/isolate-host build`:
-//   node docs/backlog/distribution/reference/isolate-library-probe/probe.mjs [--json out.json] [--min-memory] [--keep] [--deps-artifact a.tar.gz] [name…]
+//   node docs/backlog/distribution/reference/isolate-library-probe/probe.mjs [--json out.json] [--min-memory] [--keep] [--deps-artifact a.tar.gz] [--dir probe-dir] [--node-runs n] [name…]
 // Installs deps/ and verify/ with `npm ci` into a temp dir (network: the npm registry only).
+// `--dir`: another probe's gen/, deps/, fixtures.cjs (verify/, trace.cjs stay this one's). A
+// generator names its packages and output extension in `// probe-pkg:` / `// probe-ext:` lines
+// (else LIBS/EXT below). `--node-runs n` (n > 2): Node runs each generator n times plain (the
+// traced run apart), the verdict compares every run's exit code, stdout, stderr and files with the
+// first; default 2: the first run and the traced one. `--memory-limit-mb m`: every state's
+// `memoryLimitMb` instead of the size-derived one.
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   cpSync,
@@ -42,6 +48,9 @@ const jsonOut = flag('--json');
 const artifact = flag('--deps-artifact');
 const keep = argv.includes('--keep') && argv.splice(argv.indexOf('--keep'), 1); // keep the temp dir (outputs)
 const minMemory = argv.includes('--min-memory') && argv.splice(argv.indexOf('--min-memory'), 1);
+const probeDir = flag('--dir') ?? here;
+const nodeRuns = Math.max(2, Number(flag('--node-runs') ?? 2));
+const memoryOverride = Number(flag('--memory-limit-mb')) || undefined;
 // kind (the name before '-') → package whose version the result names.
 const LIBS = {
   pptx: 'pptxgenjs',
@@ -74,15 +83,16 @@ const EXT = {
 const CANONICAL =
   /^(pptx|docx|xlsx|pdf)(-(handled|notnode|write|bundle|browser|workbook|workbook-file|esm))?$/;
 const GEN = /\.(cjs|mjs)$/;
+const genDir = join(probeDir, 'gen');
 // A name is gen/<name>.cjs|.mjs; its kind is the part before '-': pptx-handled → pptx.
 const libs = argv.length
   ? argv
-  : readdirSync(join(here, 'gen'))
+  : readdirSync(genDir)
       .filter((f) => GEN.test(f))
       .map((f) => f.replace(GEN, ''))
       .sort();
 const genFile = (name) =>
-  readdirSync(join(here, 'gen')).find((f) => f.replace(GEN, '') === name && GEN.test(f));
+  readdirSync(genDir).find((f) => f.replace(GEN, '') === name && GEN.test(f));
 const kindOf = (name) => name.split('-')[0];
 const extOf = (name) =>
   EXT[name] ??
@@ -92,14 +102,15 @@ const MiB = 1 << 20;
 
 // 1. npm ci both manifests into a temp dir.
 const work = mkdtempSync(join(tmpdir(), 'isolate-library-probe-'));
-const install = (name) => {
+const install = (name, base = here) => {
   const dir = join(work, name);
-  cpSync(join(here, name, 'package.json'), join(dir, 'package.json'));
-  cpSync(join(here, name, 'package-lock.json'), join(dir, 'package-lock.json'));
-  execFileSync('npm', ['ci', '--no-audit', '--no-fund', '--ignore-scripts'], {
-    cwd: dir,
-    stdio: 'ignore',
-  });
+  cpSync(join(base, name, 'package.json'), join(dir, 'package.json'));
+  cpSync(join(base, name, 'package-lock.json'), join(dir, 'package-lock.json'));
+  execFileSync(
+    'npm',
+    ['ci', '--no-audit', '--no-fund', '--ignore-scripts', '--registry=https://registry.npmjs.org/'],
+    { cwd: dir, stdio: 'ignore' },
+  );
   return dir;
 };
 let deps;
@@ -108,25 +119,24 @@ if (artifact) {
   mkdirSync(deps);
   execFileSync('tar', ['-xzf', artifact, '-C', deps, 'payload']);
   deps = join(deps, 'payload');
-} else deps = install('deps');
+} else deps = install('deps', probeDir);
 const verifyDir = install('verify');
 cpSync(join(here, 'verify/verify.cjs'), join(verifyDir, 'verify.cjs'));
 // A route whose package is not the top-level copy: route → its package dir in node_modules.
 const PKG_DIR = { 'pdfkit-latest': 'pdfmake/node_modules/pdfkit' };
-const versionOf = (lib) =>
-  PKG_DIR[lib]
-    ? JSON.parse(readFileSync(join(deps, 'node_modules', PKG_DIR[lib], 'package.json'))).version
-    : versions[LIBS[kindOf(lib)]];
-const versions = Object.fromEntries(
-  Object.values(LIBS).map((p) => [
-    p,
-    JSON.parse(readFileSync(join(deps, 'node_modules', p, 'package.json'))).version,
-  ]),
-);
+// Versions of the packages the routes name (result JSON `versions`).
+const versions = {};
+const versionOf = (lib, pkg) => {
+  if (!pkg) return undefined;
+  const dir = PKG_DIR[lib] ?? pkg;
+  const v = JSON.parse(readFileSync(join(deps, 'node_modules', dir, 'package.json'))).version;
+  if (!PKG_DIR[lib]) versions[pkg] = v;
+  return v;
+};
 
 // 2. Fixtures (images, a font), made in real Node: fixtures.cjs names each one's origin.
 const fixtures = join(work, 'fixtures');
-execFileSync('node', [join(here, 'fixtures.cjs'), fixtures, join(deps, 'node_modules')]);
+execFileSync('node', [join(probeDir, 'fixtures.cjs'), fixtures, join(deps, 'node_modules')]);
 
 // 3. Each generator's package closure: the packages its source names (literal `require`/`import`
 // specifiers, plus a `// probe-deps:` line) with their dependencies, resolved as Node does in the
@@ -251,7 +261,7 @@ const stateFor = async (pkgDirs) => {
   const snapshot = fits(hi);
   const snapshotMs = Math.round(performance.now() - t0);
   const maxFsBytes = Math.ceil((hi + 32 * MiB) / MiB) * MiB; // room for the run's own files
-  const memoryLimitMb = 2 * (maxFsBytes / MiB) + 64;
+  const memoryLimitMb = memoryOverride ?? 2 * (maxFsBytes / MiB) + 64;
   const tc = performance.now();
   const sandbox = await createSandbox({ snapshot, maxFsBytes, maxFileBytes: 32 * MiB });
   const createMs = Math.round(performance.now() - tc);
@@ -303,15 +313,19 @@ const DIAG4 = ['pptxgenjs', 'pdf-lib', 'docx', 'exceljs'];
 const results = [];
 for (const lib of libs) {
   const file = genFile(lib);
-  const gen = readFileSync(join(here, 'gen', file));
+  const gen = readFileSync(join(genDir, file));
   const kind = kindOf(lib);
   const src = gen.toString('utf8');
+  // `// probe-pkg: a b` (the first is the one whose version the result names; empty: none).
+  const pkgLine = src.match(/^\/\/ probe-pkg:(.*)$/m);
+  const pkgs = pkgLine ? pkgLine[1].split(/\s+/).filter(Boolean) : [LIBS[kind]];
+  const ext = src.match(/^\/\/ probe-ext: (\S+)$/m)?.[1] ?? extOf(lib);
   const state = await stateFor(
     closureOf([...new Set([...(kind === 'diag' ? DIAG4 : []), ...roots(src)])]),
   );
   const { sandbox, oracle, memoryLimitMb } = state;
   const outDir = `out/${lib}`;
-  const outRel = `${outDir}/probe.${extOf(lib)}`;
+  const outRel = `${outDir}/probe.${ext}`;
   // Oracle, under /usr/bin/time: wall seconds and max RSS (KiB), process start included.
   mkdirSync(join(oracle, 'gen'), { recursive: true });
   mkdirSync(join(oracle, outDir), { recursive: true });
@@ -336,15 +350,44 @@ for (const lib of libs) {
   mkdirSync(join(oracle, traceDir), { recursive: true });
   const traced = spawnSync(
     'node',
-    ['-r', join(here, 'trace.cjs'), `gen/${file}`, `${traceDir}/probe.${extOf(lib)}`],
+    ['-r', join(here, 'trace.cjs'), `gen/${file}`, `${traceDir}/probe.${ext}`],
     { cwd: oracle, encoding: 'utf8', timeout: 600_000, maxBuffer: 64 * MiB },
   );
-  const nodeSelf = [];
-  for (const [rel, a] of listLocal(join(oracle, outDir))) {
-    const b = join(oracle, traceDir, rel);
-    const d = existsSync(b) ? verify(['diff', a, b]) : { equal: false, only: 'first run' };
-    if (!d.equal) nodeSelf.push({ file: rel, ...d });
+  // Default (2 runs): the traced run is the second (its stderr carries its TRACE line: its files and
+  // exit code count, its streams do not). With --node-runs n > 2: runs 2..n plain, compared in
+  // exit code, stdout, stderr and files with the first; the traced run only traces (its preload
+  // reaches into worker threads).
+  const otherDirs = nodeRuns > 2 ? [] : [traceDir];
+  const unstable = [];
+  if (nodeRuns === 2 && traced.status !== n.status)
+    unstable.push({ run: 2, exitCode: traced.status, stderr: String(traced.stderr).slice(0, 600) });
+  for (let i = 2; nodeRuns > 2 && i <= nodeRuns; i++) {
+    const dir = `out-run${i}/${lib}`;
+    mkdirSync(join(oracle, dir), { recursive: true });
+    const r = spawnSync('node', [`gen/${file}`, `${dir}/probe.${ext}`], {
+      cwd: oracle,
+      encoding: 'utf8',
+      timeout: 600_000,
+      maxBuffer: 64 * MiB,
+    });
+    otherDirs.push(dir);
+    const d = {};
+    if (r.status !== n.status) d.exitCode = r.status;
+    // Each run names its own output path: stdout/stderr compared with that path put back.
+    const own = (t) => String(t).replaceAll(`${dir}/`, `${outDir}/`);
+    if (own(r.stdout) !== n.stdout) d.stdout = own(r.stdout).slice(0, 600);
+    if (own(r.stderr) !== n.stderr) d.stderr = own(r.stderr).slice(0, 600);
+    if (Object.keys(d).length) unstable.push({ run: i, ...d });
   }
+  const nodeSelf = [];
+  for (const [rel, a] of listLocal(join(oracle, outDir)))
+    for (const other of otherDirs) {
+      const b = join(oracle, other, rel);
+      const d = existsSync(b) ? verify(['diff', a, b]) : { equal: false, only: 'first run' };
+      if (!d.equal) nodeSelf.push({ file: rel, against: other, ...d });
+    }
+  nodeRun.runs = nodeRuns;
+  nodeRun.unstable = unstable;
   nodeRun.selfDiffers = nodeSelf;
   const traceLine = (traced.stderr ?? '').split('\n').find((l) => l.startsWith('TRACE '));
   nodeRun.trace = traceLine
@@ -397,7 +440,7 @@ for (const lib of libs) {
       mkdirSync(dirname(f), { recursive: true });
       const data = await sandbox.readFile(p);
       writeFileSync(f, data);
-      if (rel === `probe.${extOf(lib)}`) {
+      if (rel === `probe.${ext}`) {
         outBytes = data.byteLength;
         if (run.exitCode === 0) guestVerdict = verify([check, f]);
       }
@@ -417,9 +460,12 @@ for (const lib of libs) {
   // A file that differs between two Node runs too: compared again with random ids normalized
   // (verify.cjs `diff-ids`) — equal only when Node's own two runs are equal that way as well.
   for (const f of files) {
-    if (f.equal || f.only || !nodeRun.selfDiffers.some((d) => d.file === f.file)) continue;
+    const self = nodeRun.selfDiffers.filter((d) => d.file === f.file);
+    if (f.equal || f.only || !self.length) continue;
     const a = join(oracle, outDir, f.file);
-    f.selfEqualIds = verify(['diff-ids', a, join(oracle, traceDir, f.file)]).equal === true;
+    f.selfEqualIds = self.every(
+      (d) => !d.only && verify(['diff-ids', a, join(oracle, d.against, f.file)]).equal === true,
+    );
     f.equalIds =
       f.selfEqualIds && verify(['diff-ids', a, join(work, `guest-${lib}`, f.file)]).equal === true;
   }
@@ -435,22 +481,29 @@ for (const lib of libs) {
       : outBytes === undefined,
   };
   // `node-fails`: Node itself exits non-zero or writes a main output its reader refuses (`same`
-  // still says whether the guest matched it).
+  // still says whether the guest matched it); `node-unstable`: Node's runs disagree on exit code,
+  // stdout or stderr; `state-refused`: the guest exits 0 but `exec` reports `stateRefused` (its
+  // writes not kept; the consumer is told).
   const outcome =
     nodeRun.exitCode !== 0 || (existsSync(nodeMain) && nodeVerdict.ok !== true)
       ? 'node-fails'
-      : run.termination === 'timeout'
-        ? 'hang'
-        : run.exitCode !== 0 || run.termination
-          ? 'guest-stops'
-          : same.stdout && same.stderr && same.files && same.valid
-            ? 'equal'
-            : 'silent';
+      : unstable.length
+        ? 'node-unstable'
+        : run.termination === 'timeout'
+          ? 'hang'
+          : run.exitCode !== 0 || run.termination
+            ? 'guest-stops'
+            : run.stateRefused
+              ? 'state-refused'
+              : same.stdout && same.stderr && same.files && same.valid
+                ? 'equal'
+                : 'silent';
   const r = {
     lib,
     file,
-    pkg: LIBS[kind],
-    version: versionOf(lib),
+    pkg: pkgs.join(' ') || undefined,
+    version: versionOf(lib, pkgs[0]),
+    ext,
     state: state.id,
     outcome,
     same,
@@ -461,6 +514,8 @@ for (const lib of libs) {
       maxRssMb: nodeRun.maxRssMb,
       stdout: nodeRun.stdout.slice(0, 4000),
       stderr: nodeRun.stderr.slice(0, 4000),
+      runs: nodeRun.runs,
+      unstable: nodeRun.unstable,
       verdict: nodeVerdict,
       selfDiffers: nodeRun.selfDiffers,
       trace: nodeRun.trace,
@@ -533,9 +588,7 @@ if (minMemory) {
   for (const s of states.values()) s.info.minMemoryLimitMbNoop = await bisect(s, 'noop.cjs', []);
   for (const r of results.filter((x) => x.outcome === 'equal')) {
     const s = [...states.values()].find((x) => x.id === r.state);
-    r.guest.minMemoryLimitMb = await bisect(s, `gen/${r.file}`, [
-      `out/${r.lib}/probe.${extOf(r.lib)}`,
-    ]);
+    r.guest.minMemoryLimitMb = await bisect(s, `gen/${r.file}`, [`out/${r.lib}/probe.${r.ext}`]);
     console.log(
       JSON.stringify({
         lib: r.lib,

@@ -33,6 +33,11 @@ const bareName = (specifier: string): string =>
   P().StringPrototypeStartsWith(specifier, 'node:')
     ? P().StringPrototypeSlice(specifier, 5)
     : specifier;
+/**
+ * A name with a `:` is an embedder's own module (`rifty:host`, ADR-0591), no Node builtin: no list
+ * or `isBuiltin` names it, and a user's `node:` specifier does not reach it (`isNodeBuiltinSpecifier`).
+ */
+const ownModule = (name: string): boolean => P().StringPrototypeIncludes(name, ':');
 
 /**
  * Plug a higher-layer package's Node-shape exports into the loader so user code
@@ -75,5 +80,15 @@ export function readBuiltinUncached(specifier: string): Record<string, unknown> 
 }
 
 export function listBuiltins(): string[] {
-  return P().ObjectKeys(factories);
+  const names: string[] = [];
+  const keys = P().ObjectKeys(factories);
+  for (let i = 0; i < keys.length; i++)
+    if (!ownModule(keys[i] as string)) P().ArrayPrototypePush(names, keys[i]);
+  return names;
+}
+
+/** A Node builtin's specifier (`fs`, `node:fs`): registered, not an embedder's own module. */
+export function isNodeBuiltinSpecifier(specifier: string): boolean {
+  const name = bareName(specifier);
+  return !ownModule(name) && factories[name] !== undefined;
 }

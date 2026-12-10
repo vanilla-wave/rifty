@@ -308,7 +308,9 @@ console.log(result.status, result.exitCode, result.effects, result.worker);
 await project.fs.rm('src/message.txt');
 ```
 
-`project` is immutable configuration. Each run gets fresh Shell cwd/env; cd
+`project` is immutable configuration. Each run gets fresh Shell cwd/env: the
+given `env` exactly, or without one the login env (`HOME=/home/rifty`,
+`USER=rifty`, `SHELL=/bin/sh`, `PATH=/usr/local/bin:/usr/bin:/bin`); cd
 changes subsequent segments of that call. Files persist. Every `node` shares the
 Worker's one JS realm: globals, builtin-module patches and state, intrinsics and
 `process` properties an earlier run left persist, and rifty's `__rifty` /

@@ -20,7 +20,7 @@
  *   - function: `typeof 'function'`, callable, `instanceof Function` FALSE.
  *
  * Wrapper designs (all empirically validated, see QUICKJS_API.md + the parity case):
- *   - ARRAY    → `Proxy(realHostArray, {getPrototypeOf:()=>null})`. The target is
+ *   - ARRAY    → `Proxy(realHostArray, {getPrototypeOf:()=>null, get})`. The target is
  *                a REAL host array holding the recursively-marshalled elements, so
  *                `Array.isArray` is TRUE (it sees the array target) but the null
  *                proto makes `instanceof Array` FALSE; `.map`/JSON/indexing run off
@@ -1027,15 +1027,20 @@ export class Membrane {
   #wrapArray(handle: QuickJSHandle, id: number): unknown {
     const ctx = this.#ctx;
     const length = ctx.getLength(handle) ?? 0;
-    // Build the empty target + Proxy and TRACK the dup'd guest handle (+ record
-    // the OUT round-trip) BEFORE the throwable element marshalling. Element
-    // marshalling can hit the loud T10 boundary (e.g. a guest `Symbol` element);
-    // tracking first means a throw leaves the dup counted in `#live` (disposed by
-    // GC/`releaseWrapper`) instead of an untracked live handle that would later
-    // abort `ctx.dispose()`. See `#retainForWrapper`.
+    // TRACK the dup BEFORE the throwable element marshalling (loud T10): a throw leaves it counted
+    // in `#live` (GC/`releaseWrapper`), never an untracked handle aborting `ctx.dispose()`.
     const target: unknown[] = [];
-    const wrapper = runtimeProxy(target, { getPrototypeOf: () => null });
-    this.#retainForWrapper(wrapper, handle, id);
+    // biome-ignore lint/style/useConst: the tracked dup (alive while the wrapper is), late-bound into the trap.
+    let guest!: QuickJSHandle;
+    const wrapper = runtimeProxy(target, {
+      getPrototypeOf: () => null,
+      // `constructor` is the context's (Node: realms differ); the rest runs off the target.
+      get: (t, key, r) =>
+        key !== 'constructor' || Object.hasOwn(t, key)
+          ? Reflect.get(t, key, r)
+          : Scope.withScope((s) => this.wrapGuestToHost(s.manage(ctx.getProp(guest, key)))),
+    });
+    guest = this.#retainForWrapper(wrapper, handle, id);
     try {
       for (let i = 0; i < length; i++) {
         const elem = ctx.getProp(handle, i);

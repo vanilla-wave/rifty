@@ -4,7 +4,6 @@ import type { ParityCase } from '../../src/types.ts';
  * `node:path/posix` as an ESM builtin (vitest-run-in-browser I6): the exact
  * `@vitest/mocker/dist/node.js` line `import { join } from 'node:path/posix'`
  * links, and default / namespace / dynamic import all yield `path.posix`.
- * `path.win32` is NOT printed (traps.md parity-win32-alias).
  */
 const c: ParityCase = {
   kind: 'esm',

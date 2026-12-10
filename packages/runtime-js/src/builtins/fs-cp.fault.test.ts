@@ -58,6 +58,8 @@ describe('fd writes against a store that refuses the write (quota)', () => {
     setSyncMirror(
       over(inner, {
         writeFileSync: (path, data) => (full ? quota() : inner.writeFileSync(path, data)),
+        writeFileRangeSync: (path, data, position) =>
+          full ? quota() : inner.writeFileRangeSync(path, data, position),
       }),
     );
     for (const flags of ['r+', 'a+']) {
@@ -79,7 +81,14 @@ describe('fd writes against a store that refuses the write (quota)', () => {
     const inner = store();
     setSyncMirror(over(inner, { writeFileSync: quota }));
     const fd = openSync('/t/f', 'r+');
-    setSyncMirror(over(inner, { writeFileSync: quota, statSync: quota, readFileBytesSync: quota }));
+    setSyncMirror(
+      over(inner, {
+        writeFileSync: quota,
+        writeFileRangeSync: quota,
+        statSync: quota,
+        readFileBytesSync: quota,
+      }),
+    );
     expect(code(() => writeSync(fd, enc.encode(''), 0, 0, 10))).toBe(0);
   });
 });

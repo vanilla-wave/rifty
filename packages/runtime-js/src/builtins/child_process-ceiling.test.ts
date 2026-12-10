@@ -7,10 +7,11 @@
  *   - the git tool   -> `Git.run` -> `ChildProcess.make('git', ...)`
  *   - the bash tool  -> `ChildProcess.make('bash', ['-c', ...])`
  *   - the ripgrep tool -> the ripgrep BINARY
- * In a browser/WASI realm there is no shell and no process spawn, so any
- * command other than `node <script>` falls through `spawnViaSameRealm` ->
- * `execScript` and surfaces `spawn <cmd> ENOENT\n` on stderr with exit 127.
- * It MUST NOT fake-succeed.
+ * runtime-js alone (no host executor, ADR-0595) has no `git` and no `bash`, so
+ * spawning either fails as Node fails on a machine without it (with the shell's
+ * executor `git` is `child_process.spawn.shell-command`, `bash` still ENOENT):
+ * an `'error'` with ENOENT, `'close'` with -2, nothing on stderr
+ * (parity: cases/child_process/missing-command-error). It MUST NOT fake-succeed.
  *
  * This is a CONFORMANCE (rifty browser-ceiling) contract, NOT a Node-parity
  * case: real Node WOULD spawn `git`, so a parity diff is the wrong tool here.
@@ -46,15 +47,19 @@ afterEach(() => {
  */
 async function collect(
   child: ReturnType<typeof spawn>,
-): Promise<{ code: number | null; stderr: string }> {
+): Promise<{ code: number | null; stderr: string; error: unknown }> {
   let stderr = '';
+  let error: unknown;
+  child.on('error', (e) => {
+    error = e;
+  });
   child.stderr.on('data', (c) => {
     stderr += typeof c === 'string' ? c : new TextDecoder().decode(c as Uint8Array);
   });
   const code = await new Promise<number | null>((resolve) => {
     child.on('close', (c) => resolve(c as number | null));
   });
-  return { code, stderr };
+  return { code, stderr, error };
 }
 
 describe('spawn ceiling (F09 / Q-2026-05-30-063) — impossible tools are walled off', () => {
@@ -71,24 +76,23 @@ describe('spawn ceiling (F09 / Q-2026-05-30-063) — impossible tools are walled
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it("spawn('git') surfaces ENOENT-127 and never fake-succeeds", async () => {
-    const child = spawn('git', ['status']);
-    const { code, stderr } = await collect(child);
+  it.each([
     // The substrate of opencode's git tool (Git.run -> ChildProcess.make('git')).
-    expect(code).toBe(127);
-    expect(stderr).toContain('spawn git ENOENT');
-    // It must NOT fake-succeed: 0 would be a silent lie about a tool that
-    // cannot run in a browser realm.
-    expect(code).not.toBe(0);
-  });
-
-  it("spawn('bash') surfaces ENOENT-127 and never fake-succeeds", async () => {
-    const child = spawn('bash', ['-c', 'echo hi']);
-    const { code, stderr } = await collect(child);
-    // The substrate of opencode's bash tool — there is no shell.
-    expect(code).toBe(127);
-    expect(stderr).toContain('spawn bash ENOENT');
-    expect(code).not.toBe(0);
+    ['git', ['status']],
+    // The substrate of opencode's bash tool: this machine has sh, not bash.
+    ['bash', ['-c', 'echo hi']],
+  ])("spawn('%s') fails as Node does on a machine without it", async (command, args) => {
+    const { code, stderr, error } = await collect(spawn(command, args));
+    expect(error).toMatchObject({
+      code: 'ENOENT',
+      errno: -2,
+      syscall: `spawn ${command}`,
+      path: command,
+      spawnargs: args,
+      message: `spawn ${command} ENOENT`,
+    });
+    expect(code).toBe(-2);
+    expect(stderr).toBe('');
   });
 
   it('keeps node-script stdin a real pipe on the in-realm fallback', async () => {
@@ -108,5 +112,15 @@ describe('spawn ceiling (F09 / Q-2026-05-30-063) — impossible tools are walled
 
     await closed;
     expect(stdout).toBe('x');
+  });
+});
+
+// Node 24.16.0: `echo 1+2 | node -p` (also `-p ''`, `--print=`) prints 3 — the program
+// comes from stdin, which rifty's launcher does not read: a named refusal, never `undefined`.
+describe('node --print without a source', () => {
+  it.each([[['-p']], [['-p', '']], [['--print=']], [['-p', '--']], [['-p', '-']]])('%j', (args) => {
+    expect(() => spawn('node', args)).toThrow(
+      expect.objectContaining({ feature: 'child_process.spawn.node-print-stdin' }),
+    );
   });
 });

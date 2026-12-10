@@ -143,6 +143,18 @@ describe('no-COI invocation command', () => {
     expect(fs.existsSync('/project/escaped.txt')).toBe(false);
   });
 
+  it('writes fd 1/2 bytes exactly, as Node does (no console line per write)', async () => {
+    const { run } = fixture({
+      '/project/fd.cjs': `const fs = require('node:fs');
+fs.writeSync(1, 'out\\n'); fs.writeSync(1, 'part'); fs.writeSync(2, 'err\\n');`,
+    });
+    expect(await run('node fd.cjs')).toMatchObject({
+      exitCode: 0,
+      stdout: 'out\npart',
+      stderr: 'err\n',
+    });
+  });
+
   it('preserves unref timers belonging to the realm before the invocation', async () => {
     const { run } = fixture({ '/project/empty.cjs': '' });
     let fired = false;

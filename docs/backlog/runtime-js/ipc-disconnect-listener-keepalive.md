@@ -23,6 +23,11 @@ serializations:
 
 vitest 4.1.11's pool child uses neither shape.
 
+Probe 2026-12-09 (branch `t3/child-process-commands`, main `6a93cbc97`): parity case
+`child_process/parent-disconnect-close` run with the guest's cwd hangs on the second fact —
+`child realm exceeded keepalive drain cap (1000ms) … (3 active ref(s))`, 2 of 2 runs; on main the case is
+green only because its helper never loads (`runtime-js/parity-cjs-same-realm-child-host-cwd`).
+
 ## Next
 
 Owner runtime-js; trigger: a fork child that waits only on `'disconnect'`,

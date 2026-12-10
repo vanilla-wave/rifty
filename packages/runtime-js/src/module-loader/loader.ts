@@ -1,6 +1,7 @@
 import { NotImplementedError } from '@riftydev/io';
 import { type FsSync, joinPath } from '@riftydev/vfs';
 import { type Node as AcornNode, parse as acornParse } from 'acorn';
+import { trackEntryEvaluation } from '../builtins/entry-unsettled-await.ts';
 import { firstGuestFrame, markFatalDecorated } from '../builtins/fatal-report.ts';
 import { loadBuiltin } from '../builtins/index.ts';
 import { __setCreateRequireImpl } from '../builtins/module.ts';
@@ -10,6 +11,7 @@ import { setSameRealmWorkerModuleImporter } from '../builtins/worker_threads.ts'
 import { createRequirePath } from '../internal/create-require-path.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { NODE_EVAL_CJS_BINDINGS } from '../internal/node-process-globals.ts';
+import { importSettled, importStarted, isSharedRealm } from '../internal/pending-imports.ts';
 import { createCjsInteropAuthority } from './cjs-interop-authority.ts';
 import {
   type CjsExtensionHook,
@@ -21,12 +23,20 @@ import {
 } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
 import { type TransformResult, transformEsm } from './esm-ast.ts';
-import { type TransformSourceHook, executeEsm, requireEsm } from './esm-job.ts';
+import { currentJob } from './esm-job-state.ts';
+import {
+  type TransformSourceHook,
+  executeEsm,
+  forgetRefusedRequires,
+  requireEsm,
+} from './esm-job.ts';
+import { unsettledTopLevelAwaitWarnings } from './esm-unsettled-report.ts';
+import type { NamespaceBox } from './namespace-box.ts';
 import { type CjsModule, ModuleRegistry, createModuleRecord } from './registry.ts';
-import { refuseRequireEsm } from './require-esm-refusal.ts';
 import type { PathAliases, ResolvedModule } from './resolver.ts';
 import { type Resolver, createResolver } from './resolver.ts';
 import { SourceMapRegistry, extractInlineSourceMap } from './source-maps.ts';
+import { refuseWasmImport } from './wasm-import-gap.ts';
 
 export type { TransformSourceHook } from './esm-job.ts';
 export type { PathAliases } from './resolver.ts';
@@ -437,8 +447,7 @@ function createModuleLoaderCore(
     loadBuiltin: loadBuiltinForLoader,
   });
   const cjsExtensions = Object.create(null) as CjsExtensions;
-  const loadDefaultEsm = (resolved: ResolvedModule, parent?: CjsModule): unknown => {
-    refuseRequireEsm(resolved, parent);
+  const loadDefaultEsm = (resolved: ResolvedModule): unknown => {
     const value = requireEsm(resolved, { ...deps });
     if (stringEndsWith(resolved.id, '.js')) defaultRequiredEsm.add(resolved.id);
     return value;
@@ -446,7 +455,6 @@ function createModuleLoaderCore(
   const defaultJsExtension: CjsExtensionHook = (module, filename) => {
     const resolved = readResolvedById(filename);
     if (resolved.kind === 'esm') {
-      refuseRequireEsm(resolved, module.parent);
       // A replaced `.js` hook may delegate to the captured Node default. The
       // hook's CJS projection stays cached independently while the default
       // translator enters the primary ESM job.
@@ -478,7 +486,14 @@ function createModuleLoaderCore(
     (async (req) => {
       const hit = transformCache.get(req.id);
       if (hit?.source === req.source) return hit.code;
-      const out = await opts.transformSource!(req);
+      // ADR-0594: the job's one async load step is host work; only it holds the loop.
+      keepaliveRef();
+      let out: string;
+      try {
+        out = await opts.transformSource!(req);
+      } finally {
+        keepaliveUnref();
+      }
       const extracted = extractInlineSourceMap(out);
       if (extracted.map) sourceMaps.set(req.id, extracted.map);
       else sourceMaps.delete(req.id);
@@ -496,7 +511,7 @@ function createModuleLoaderCore(
   const cachedTransformEsm = (source: string, id: string): TransformResult => {
     const hit = esmAstCache.get(id);
     if (hit?.source === source) return hit.result;
-    const out = transformEsm(source, id);
+    const out = transformEsm(source, id, !isSharedRealm());
     esmAstCache.set(id, { source, result: out });
     return out;
   };
@@ -548,7 +563,7 @@ function createModuleLoaderCore(
         );
       }
       if (resolved.kind === 'esm') {
-        return loadDefaultEsm(resolved, parent);
+        return loadDefaultEsm(resolved);
       }
       return executeCjs(
         resolved,
@@ -564,7 +579,7 @@ function createModuleLoaderCore(
     primeSyncImport(resolved: ResolvedModule): Record<string, unknown> {
       return cjsInterop.primeSyncImport(resolved);
     },
-    async loadAsync(id: string): Promise<Record<string, unknown>> {
+    async loadAsync(id: string): Promise<NamespaceBox> {
       if (id.startsWith('node:')) {
         return cjsInterop.importBuiltin(id);
       }
@@ -578,13 +593,14 @@ function createModuleLoaderCore(
     },
     // Async load of an ALREADY-RESOLVED module — skips re-resolving (perf #14).
     // ESM job ownership below supplies deduplication and cycle handling.
-    async loadAsyncResolved(resolved: ResolvedModule): Promise<Record<string, unknown>> {
+    async loadAsyncResolved(resolved: ResolvedModule): Promise<NamespaceBox> {
       // A `node:` builtin reaches here when an ESM module statically imports it
       // (the preload carries the resolved `{kind:'builtin'}` record). Mirror the
       // id-path's `node:` short-circuit — builtins have no source to execute.
       if (resolved.kind === 'builtin') {
         return cjsInterop.importBuiltin(resolved.id);
       }
+      refuseWasmImport(resolved);
       if (resolved.kind === 'esm') {
         return executeEsm(resolved, { ...deps });
       }
@@ -627,21 +643,22 @@ function createModuleLoaderCore(
       return deps.loadSync(resolved);
     },
     async import(specifier, from = cwd) {
-      keepaliveRef();
+      importStarted();
       try {
         const resolved = resolver.resolve(specifier, { fromFile: from, esm: true });
-        return await deps.loadAsyncResolved(resolved);
+        return (await deps.loadAsyncResolved(resolved)).namespace;
       } finally {
-        keepaliveUnref();
+        importSettled();
       }
     },
     loadById(id, esm = false) {
       const resolved = resolver.resolve(id, { fromFile: id, esm });
-      return deps.loadAsyncResolved(resolved);
+      return deps.loadAsyncResolved(resolved).then((box) => box.namespace);
     },
     invalidate(id) {
       registry.invalidate(id);
       customJsRegistry.invalidate(id);
+      forgetRefusedRequires(registry, id);
       // Keep derived caches + future import-job lookup coherent with records.
       // Already-returned job promises retain their captured generation.
       if (id === undefined) {
@@ -669,8 +686,10 @@ function createModuleLoaderCore(
     resolver,
   };
 
+  // ADR-0594: an ES module entry still evaluating when the loop drained ends with Node's
+  // warnings and 13; the entry is a pending import until it settles, as before.
   nodeMainImports.set(loader, (specifier, from, onMain) => {
-    keepaliveRef();
+    importStarted();
     try {
       const resolved = resolver.resolve(specifier, { fromFile: from, esm: true });
       // Claimed synchronously by the CJS execution; an ES module entry never is.
@@ -678,10 +697,23 @@ function createModuleLoaderCore(
       if (resolved.kind === 'esm') mainEsm = resolved.id;
       const loaded = deps.loadAsyncResolved(resolved);
       pendingMain = undefined;
-      return loaded.finally(keepaliveUnref);
+      if (resolved.kind === 'esm') {
+        const settled = trackEntryEvaluation(() => {
+          const record = registry.get(resolved.id);
+          const job = record === undefined ? undefined : currentJob(record, deps);
+          return job === undefined ? '' : unsettledTopLevelAwaitWarnings(job, deps);
+        });
+        // Node imports an ES module entry with `import()`: its namespace's `then` export runs
+        // once, a throw there is an unhandled rejection; nothing waits on it (`namespace-box.ts`).
+        void loaded.then((box) => {
+          settled();
+          return box.namespace;
+        }, settled);
+      }
+      return loaded.finally(importSettled);
     } catch (error) {
       pendingMain = undefined;
-      keepaliveUnref();
+      importSettled();
       throw error;
     }
   });

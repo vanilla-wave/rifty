@@ -22,7 +22,6 @@ import {
   markRealmExiting,
 } from '@riftydev/kernel';
 import { NotImplementedError, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
-import { requireModuleEnabled } from '../internal/esm-loader.ts';
 import {
   beginNodeEvalExplicitExit,
   ref as refEventLoop,
@@ -36,6 +35,7 @@ import {
 } from '../internal/node-ipc-serialization.ts';
 import { invalidCallback } from '../internal/node-received.ts';
 import { installGlobalAlias } from '../ipc/worker-realm-compat.ts';
+import { getegid, geteuid, getgid, getgroups, getuid } from './account.ts';
 import { EventEmitter } from './events.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { memoryUsage } from './loud-members.ts';
@@ -63,6 +63,7 @@ import {
   rethrowUndispatched,
 } from './process-lifecycle-events.ts';
 import { defineNodeProcessBrand, defineNodeProcessRelease } from './process-own-identity.ts';
+import { defineReallyExit } from './process-really-exit.ts';
 import { type NodeStdin, makeStdinReader } from './process-stdin-reader.ts';
 import {
   type NodeStdioWriter,
@@ -298,10 +299,10 @@ export class NodeProcess extends EventEmitter {
   readonly version = NODE_PROCESS_IDENTITY.version;
   // Each process owns mutable version fields (ADR-0150).
   readonly versions: Record<string, string> = { ...NODE_PROCESS_IDENTITY.versions };
-  // Node's accessor: the realm's `--[no-]require-module`.
+  // Node's accessor (`--[no-]require-module`; rifty has only Node 24's default).
   readonly features = {
     get require_module(): boolean {
-      return requireModuleEnabled();
+      return true;
     },
   };
   declare readonly release: NodeProcessRelease;
@@ -364,6 +365,12 @@ export class NodeProcess extends EventEmitter {
   umask = wrappedUmask;
   // Named-loud (ADR-0443): vitest pool workers bind it at load; every call throws.
   memoryUsage = memoryUsage;
+  // The account os.userInfo() reports (account.ts).
+  getuid = getuid;
+  geteuid = geteuid;
+  getgid = getgid;
+  getegid = getegid;
+  getgroups = getgroups;
 
   /** Fork-IPC (ADR-0045) — present only when seeded with a spec ipc port. */
   send?: (message: unknown, ...unsupported: unknown[]) => boolean;
@@ -406,6 +413,7 @@ export class NodeProcess extends EventEmitter {
       configurable: false,
     });
     attachNodeProcessExit(this, this.#exit);
+    defineReallyExit(this, (status) => this.#exit.reallyExit(status));
     defineNodeProcessRelease(this);
     defineNodeProcessBrand(this);
     Object.defineProperty(this, NODE_PROCESS_TERMINAL_BOOTSTRAP, {
@@ -515,7 +523,7 @@ export class NodeProcess extends EventEmitter {
   // Node `exit()` (ADR-0445): an argument assigns `exitCode`, `'exit'` fires once,
   // the uint8 status is read after the listeners; throws the exit signal.
   exit: (code?: unknown) => never = (...args: unknown[]): never =>
-    this.#exit.exit(args.length !== 0, args[0]);
+    this.#exit.exit(args.length !== 0, args[0]) as never;
 
   kill = (pid: number, signal = 'SIGTERM'): boolean => {
     if (pid !== this.pid || signal !== 'SIGUSR2') {

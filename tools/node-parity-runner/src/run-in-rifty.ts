@@ -40,9 +40,10 @@ import type { NodeEntryBootstrapPayload } from '../../../packages/runtime-js/src
 import { setVmEngineOverride } from '../../../packages/runtime-js/src/builtins/vm/engine-config.ts';
 import { ensureVmEngineReady } from '../../../packages/runtime-js/src/builtins/vm/quickjs-loader.ts';
 import {
-  awaitDrain,
+  drainProgramEntry,
   resetKeepalive,
 } from '../../../packages/runtime-js/src/internal/event-loop-keepalive.ts';
+import { proxyIdentity } from '../../../packages/runtime-js/src/internal/proxy-identity.ts';
 import { formatArgs } from '../../../packages/runtime-js/src/repl/inspect.ts';
 import {
   CaseDeadline,
@@ -50,6 +51,8 @@ import {
   type PhysicalWorkerProgress,
   isPhysicalWorkerProgress,
 } from './case-bounds.ts';
+import { installCaseNetworkTransport } from './case-network-transport.ts';
+import * as hostMachine from './host-machine.ts';
 import { kernelWorkerBundle, kernelWorkerEnv } from './kernel-worker-bundle.ts';
 import {
   NODE_CLI_EVAL_CHILD_LOCAL_VFS_AUDIT,
@@ -67,15 +70,16 @@ import {
   nodeCliEvalPreviewScope,
   runNodeCliEvalMatrix,
 } from './node-cli-eval.ts';
-import type {
-  NodeCliEvalBootstrapFault,
-  NodeCliEvalPreEntryFault,
-  NodeCliEvalPreviewExpectation,
-  NodeCliEvalPreviewProbe,
-  NodeCliEvalVfsFault,
-  NodeCliEvalVfsProbe,
-  PhysicalStdioDeliveryFault,
-  RunInRiftyOptions,
+import {
+  NODE_CLI_EVAL_ONLY_OPTIONS,
+  type NodeCliEvalBootstrapFault,
+  type NodeCliEvalPreEntryFault,
+  type NodeCliEvalPreviewExpectation,
+  type NodeCliEvalPreviewProbe,
+  type NodeCliEvalVfsFault,
+  type NodeCliEvalVfsProbe,
+  type PhysicalStdioDeliveryFault,
+  type RunInRiftyOptions,
 } from './run-in-rifty-options.ts';
 import { runInRiftyWorker, tapStdout, tapStdoutText } from './run-stdout.ts';
 import { buildTsTransform } from './ts-esm-transform.ts';
@@ -773,12 +777,6 @@ async function installPhysicalWorkerMode(
           return [...plan.sequential, ...plan.concurrent];
         })()
       : [];
-  const expectedLaunchKind =
-    testCase.kind === 'child-worker'
-      ? 'program'
-      : testCase.kind === 'node-cli-eval'
-        ? 'eval'
-        : 'worker-thread';
   const expectedWorkers = expectedPhysicalWorkerCount(testCase);
   const clock = new PhysicalWorkerClock(expectedWorkers, onProgress);
   const workerVfsFault =
@@ -807,7 +805,7 @@ async function installPhysicalWorkerMode(
     const payload = envelope.payload as Partial<NodeEntryBootstrapPayload> | null;
     const launch = payload?.launch as unknown as Record<string, unknown> | undefined;
     if (
-      launch?.kind !== expectedLaunchKind ||
+      !hostMachine.isExpectedLaunch(testCase.kind, launch) ||
       payload?.hostRuntime?.RIFTY_PARITY_HOST_BOOTSTRAP !== 'host-only'
     ) {
       throw new TypeError('physical-worker parity init has wrong launch or host marker');
@@ -1002,6 +1000,7 @@ async function installPhysicalWorkerMode(
     });
     setKernelWorkerUrl('parity://kernel-worker');
     configureNodeEntryWorker(PHYSICAL_NODE_ENTRY_URL, PHYSICAL_NODE_ENTRY_HOST_RUNTIME);
+    if (testCase.kind === 'child-worker') hostMachine.serveStoreToEvalChildren();
     setWorkerFactoryForTests(() => new NativeKernelWorkerAdapter());
   } catch (error) {
     failure = error;
@@ -1547,17 +1546,11 @@ export async function runInRiftyInCurrentRealm(
   onPhysicalWorkerProgress: (progress: PhysicalWorkerProgress) => void = () => {},
   kernelWorkerUrl?: string,
 ): Promise<string> {
-  if (options.nodeCliEvalVfsProbe !== undefined && testCase.kind !== 'node-cli-eval') {
-    throw new TypeError('RunInRiftyOptions.nodeCliEvalVfsProbe requires kind node-cli-eval');
-  }
-  if (options.nodeCliEvalPreviewProbe !== undefined && testCase.kind !== 'node-cli-eval') {
-    throw new TypeError('RunInRiftyOptions.nodeCliEvalPreviewProbe requires kind node-cli-eval');
-  }
-  if (options.nodeCliEvalBootstrapFault !== undefined && testCase.kind !== 'node-cli-eval') {
-    throw new TypeError('RunInRiftyOptions.nodeCliEvalBootstrapFault requires kind node-cli-eval');
-  }
-  if (options.nodeCliEvalPreEntryFault !== undefined && testCase.kind !== 'node-cli-eval') {
-    throw new TypeError('RunInRiftyOptions.nodeCliEvalPreEntryFault requires kind node-cli-eval');
+  proxyIdentity(); // Before guest code, as every product realm does (`util.types.isProxy`).
+  for (const key of NODE_CLI_EVAL_ONLY_OPTIONS) {
+    if (options[key] !== undefined && testCase.kind !== 'node-cli-eval') {
+      throw new TypeError(`RunInRiftyOptions.${key} requires kind node-cli-eval`);
+    }
   }
   if (options.physicalStdioDeliveryFault !== undefined && !isPhysicalWorkerCase(testCase)) {
     throw new TypeError(
@@ -1645,6 +1638,7 @@ export async function runInRiftyInCurrentRealm(
       setSyncMirror(priorSyncMirror, priorAsyncVfs ? { async: priorAsyncVfs } : {}),
     );
     setSyncMirror(fsMirror);
+    cleanups.defer(hostMachine.installHarnessHostMachine());
 
     // Mirror Node's view: process.cwd() = ParityCase.cwd (default '/'). Important
     // so `fs.readFileSync('a.txt')` resolves against the same anchor as the Node
@@ -1834,9 +1828,8 @@ export async function runInRiftyInCurrentRealm(
         )
       : null;
     if (seededProcess) cleanups.defer(() => seededProcess.teardown());
-
-    const restoreTimerGlobals = installCaseTimerGlobals();
-    cleanups.defer(restoreTimerGlobals);
+    cleanups.defer(installCaseTimerGlobals());
+    cleanups.defer(installCaseNetworkTransport());
 
     const captured: string[] = [];
     const writeStdout = (...args: unknown[]) => {
@@ -1900,15 +1893,12 @@ export async function runInRiftyInCurrentRealm(
         loader.require('./main.js', '/work/__entry.js');
       }
     });
-    await Promise.all([entryEvaluation, stdinFeed]);
-
-    // Mirror the real Worker lifecycle: global timers installed by bootstrap
-    // hold the keepalive refcount until every scheduled callback has fired.
-    // A physical child's run is the case's work: the cap reads parent-only time.
-    await awaitDrain({
-      capMs: isPhysicalWorkerCase(testCase) ? 10_000 : 1_000,
-      now: physicalWorkerMode?.parentClock,
-    });
+    // As the real Worker: bootstrap timers hold the keepalive refcount until they fire; the drain
+    // runs from launch, the entry's evaluation holds no handle (ADR-0594). A physical child's
+    // run is the case's work: the cap reads parent-only time.
+    const capMs = isPhysicalWorkerCase(testCase) ? 10_000 : (testCase.drainCapMs ?? 1_000);
+    const now = physicalWorkerMode?.parentClock;
+    await Promise.all([drainProgramEntry(entryEvaluation, { capMs, now }), stdinFeed]);
     await seededProcess?.drainStdio();
     if (testCase.kind === 'http') {
       // The http case drives its own server inside `listen`'s callback (a

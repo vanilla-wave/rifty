@@ -30,11 +30,11 @@ file family, different term; binary write bodies (ADR-0366 envelope) compose.
 Workbench (cwd `/tmp/s<id>`, browser-unit row m4-readstream, local Chromium, timestamps added for
 the probe only) writes `fs.writeFileSync(f, Buffer.alloc(16 MiB))` = 64 chunks in 65.9 s (new
 file) and 43.8 s (overwrite), ≈ 0.7–1.0 s per chunk; `fs.read(fd)` over the same 16 MiB 0.35 s;
-a terminal `node` (in-realm) `writeFileSync` of 16 MiB 389–652 ms (`runtime-js/fs-fd-write-by-range`).
+a terminal `node` (in-realm) `writeFileSync` of 16 MiB 389–652 ms (unit 4c, before it).
 In CI (job 146742089007, EPYC 7763) the row took 102 s vs 11–15 s for its siblings; that excess is
 attributed to these writes (not timed in CI). Not split: per-chunk publication (this item,
 `perf/workbench-guest-write-cost-grows-with-project`) vs the `writeChunk` prev+concat append
-(`fs-fd-write-by-range`).
+(removed 2026-12-09, unit 4c, branch `t3/fs-fd-filehandle`: a later chunk appends its bytes alone; not re-measured).
 
 ## Challenge
 

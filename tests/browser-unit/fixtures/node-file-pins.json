@@ -16,10 +16,18 @@
       "exitCode": 0
     },
     "events-once-signal": "node",
+    "util-aborted": "node",
+    "util-aborted-stop-propagation": {
+      "stdout": "done\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "util-types-is-proxy": "node",
+    "util-types-is-native-error": "node",
     "fs-file-signal": "node",
     "fs-signal-child-directory": {
       "stdout": "",
-      "stderr": "NotImplementedError: Not implemented: child_process.spawn.service-worker (no-COI Node children require a controlling rifty Service Worker)\n    at noCoiChildTransport (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at openNoCoiChildRoute (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at spawnNoCoiChild (<runtime>/packages/runtime-js/src/ipc/no-coi-child-process.ts)\n    at spawn (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at Object.<anonymous> (<root>/main.js:2:15)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.value (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
+      "stderr": "NotImplementedError: Not implemented: child_process.spawn.service-worker (no-COI Node children require a controlling rifty Service Worker)\n    at noCoiChildTransport (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at openNoCoiChildRoute (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at spawnNoCoiChild (<runtime>/packages/runtime-js/src/ipc/no-coi-child-process.ts)\n    at spawnNodeEntry (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawnProcess (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawnCommand (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawnProcess (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawn (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at Object.<anonymous> (<root>/main.js:2:15)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n",
       "exitCode": null
     },
     "fs-no-signal-altered-globals": "node",
@@ -29,13 +37,13 @@
       "exitCode": 1
     },
     "fs-no-signal-stacks": {
-      "stdout": "readFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nreadFile fd EBADF: fsError fs-errors.ts | getFd fs.ts | readSync fs.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nwriteFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nwriteFile fd undefined: pathText fs-path.ts | pathToString fs-path.ts | resolvePath fs-path.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nappendFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | openPreflight fs.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts\npromises.readFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\npromises.writeFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\npromises.appendFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | openPreflight fs.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts\npromises.readFile fd ERR_INVALID_ARG_TYPE: invalidArgType node-received.ts | validatedPath fs-arguments.ts | Object.readFile fs-arguments.ts | <anon> fs.ts | Object.readFile fs.ts | new Promise <anonymous>\npromises.writeFile fd ERR_INVALID_ARG_TYPE: invalidArgType node-received.ts | validatedPath fs-arguments.ts | Object.writeFile fs-arguments.ts | <anon> fs.ts | Object.writeFile fs.ts | new Promise <anonymous>\n",
+      "stdout": "readFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nreadFile fd EBADF: fsError fs-errors.ts | getFd fs-fd.ts | readSync fs-fd-sync.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nwriteFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nwriteFile fd EBADF: fsError fs-errors.ts | getFd fs-fd.ts | writeSync fs-fd-sync.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nappendFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | openPreflight fs-fd-sync.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts\npromises.readFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\npromises.writeFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\npromises.appendFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | openPreflight fs-fd-sync.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts\npromises.readFile fd ERR_INVALID_ARG_TYPE: invalidArgType node-received.ts | validatedPath fs-arguments.ts | Object.readFile fs-arguments.ts | <anon> fs.ts | Object.readFile fs.ts | new Promise <anonymous>\npromises.writeFile fd ERR_INVALID_ARG_TYPE: invalidArgType node-received.ts | validatedPath fs-arguments.ts | Object.writeFile fs-arguments.ts | <anon> fs.ts | Object.writeFile fs.ts | new Promise <anonymous>\n",
       "stderr": "",
       "exitCode": 0
     },
     "fs-signal-exit": {
       "stdout": "",
-      "stderr": "NotImplementedError: Not implemented: child_process.spawn.service-worker (no-COI Node children require a controlling rifty Service Worker)\n    at noCoiChildTransport (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at openNoCoiChildRoute (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at spawnNoCoiChild (<runtime>/packages/runtime-js/src/ipc/no-coi-child-process.ts)\n    at spawn (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at Object.<anonymous> (<root>/main.js:3:15)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.value (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
+      "stderr": "NotImplementedError: Not implemented: child_process.spawn.service-worker (no-COI Node children require a controlling rifty Service Worker)\n    at noCoiChildTransport (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at openNoCoiChildRoute (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at spawnNoCoiChild (<runtime>/packages/runtime-js/src/ipc/no-coi-child-process.ts)\n    at spawnNodeEntry (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawnProcess (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawnCommand (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawnProcess (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawn (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at Object.<anonymous> (<root>/main.js:3:15)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n",
       "exitCode": null
     },
     "fs-signal-exit-listener": "node",
@@ -405,7 +413,7 @@
     "fs-promises-esm-await-loop": "node",
     "fs-exit-completes-submitted": {
       "stdout": "",
-      "stderr": "NotImplementedError: Not implemented: child_process.spawn.service-worker (no-COI Node children require a controlling rifty Service Worker)\n    at noCoiChildTransport (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at openNoCoiChildRoute (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at spawnNoCoiChild (<runtime>/packages/runtime-js/src/ipc/no-coi-child-process.ts)\n    at spawn (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at eval (<root>/main.js:4:17)\n    at new Promise (<anonymous>)\n    at run (<root>/main.js:3:23)\n    at eval (<root>/main.js:15:86)\n    at Object.<anonymous> (<root>/main.js:16:3)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n",
+      "stderr": "NotImplementedError: Not implemented: child_process.spawn.service-worker (no-COI Node children require a controlling rifty Service Worker)\n    at noCoiChildTransport (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at openNoCoiChildRoute (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at spawnNoCoiChild (<runtime>/packages/runtime-js/src/ipc/no-coi-child-process.ts)\n    at spawnNodeEntry (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawnProcess (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawnCommand (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawnProcess (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at spawn (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at eval (<root>/main.js:4:17)\n    at new Promise (<anonymous>)\n",
       "exitCode": null
     },
     "fs-worker-terminate-in-flight": {
@@ -654,11 +662,7 @@
     "fs-fd-position-values": "node",
     "fs-fd-append-positional-write": "node",
     "fs-cp-replaces-file": "node",
-    "fs-write-stdio-position-values": {
-      "stdout": "undefined\n\nnull\n\nNaN\n\n-5\n\n1.5\n\n1\n\n1\n\nESPIPE\nESPIPE\nlast\n\nnull 5\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "fs-write-stdio-position-values": "node",
     "fs-cp-replaced-fd": {
       "stdout": "cpSync file [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"0\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\",\"undefined\"] [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\"] NEW true\ncpSync tree filter [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"0\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\",\"undefined\"] [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\"] NEW true\npromises.cp file [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"0\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\",\"undefined\"] [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\"] NEW true\npromises.cp tree [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"0\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\",\"undefined\"] [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\"] NEW true\nidentical bytes ENOENT read\n",
       "stderr": "",
@@ -672,7 +676,89 @@
     "fs-fd-write-offset-forms": "node",
     "function-identity-across-modules-cjs": "node",
     "function-identity-across-modules-esm": "node",
-    "function-import-base-across-modules": "node"
+    "function-import-base-across-modules": "node",
+    "esm-import-binding-asi": "node",
+    "esm-import-binding-corpus-sample": "node",
+    "esm-import-binding-corpus-sample-require": "node",
+    "esm-then-export": "node",
+    "esm-file-url-query": {
+      "stdout": "true 1\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "esm-wasm-import-gap": {
+      "stdout": "NotImplementedError Not implemented: module-loader.wasm-import\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "module-register-gap": {
+      "stdout": "NotImplementedError Not implemented: module.register\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "tla-unref-timer": {
+      "stdout": "a\nb\nwitness=x\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "tla-abort-signal-timeout": {
+      "stdout": "a\nb\nwitness=x\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "tla-timer": "node",
+    "tla-zlib": "node",
+    "tla-compression-stream": "node",
+    "tla-message-channel": "node",
+    "tla-message-channel-native-sender": "node",
+    "tla-worker-port-unref": {
+      "stdout": "",
+      "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at new Worker (<runtime>/packages/runtime-js/src/builtins/worker_threads.ts)\n    at eval (<root>/main.mjs:8:11)\n    at eval (<root>/main.mjs:13:3)\n    at <runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts\n    at withStackRemapping (<runtime>/packages/runtime-js/src/module-loader/source-maps.ts)\n    at invokeAsyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateBody (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateAsyncJob (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluatePreparedAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n",
+      "exitCode": null
+    },
+    "tla-worker-received-port-unref": {
+      "stdout": "",
+      "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at new Worker (<runtime>/packages/runtime-js/src/builtins/worker_threads.ts)\n    at eval (<root>/main.mjs:8:11)\n    at eval (<root>/main.mjs:13:3)\n    at <runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts\n    at withStackRemapping (<runtime>/packages/runtime-js/src/module-loader/source-maps.ts)\n    at invokeAsyncFactory (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateBody (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluateAsyncJob (<runtime>/packages/runtime-js/src/module-loader/esm-job-evaluation.ts)\n    at evaluatePreparedAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n",
+      "exitCode": null
+    },
+    "tla-fs-read-stream": "node",
+    "tla-frame-await-line": {
+      "stdout": "at eval (<root>/main.mjs:8:19)\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "tla-frame-next-line": {
+      "stdout": "at eval (<root>/main.mjs:8:13)\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "buffer-pool-slices": "node",
+    "buffer-pool-spent-by-modules": "node",
+    "buffer-module-export-list": "node",
+    "buffer-module-export-list-esm": "node",
+    "buffer-transcode": "node",
+    "buffer-alloc-max-length": "node",
+    "fs-read-write-buffer-pool": "node",
+    "tla-frame-operand-end": {
+      "stdout": "at eval (<root>/main.mjs:9:16) 1\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "tla-frame-operand-end-error": {
+      "stdout": "at eval (<root>/main.mjs:7:34)\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "tla-frame-for-await-close": {
+      "stdout": "at eval (<root>/main.mjs:10:15)\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "tla-frame-for-await-body-await-close": {
+      "stdout": "at eval (<root>/main.mjs:10:15)\n",
+      "stderr": "",
+      "exitCode": 0
+    }
   },
   "COI": {
     "entry-facts": "node",
@@ -691,6 +777,14 @@
       "exitCode": 0
     },
     "events-once-signal": "node",
+    "util-aborted": "node",
+    "util-aborted-stop-propagation": {
+      "stdout": "done\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "util-types-is-proxy": "node",
+    "util-types-is-native-error": "node",
     "fs-file-signal": "node",
     "fs-signal-child-directory": "node",
     "fs-no-signal-altered-globals": "node",
@@ -700,7 +794,7 @@
       "exitCode": 1
     },
     "fs-no-signal-stacks": {
-      "stdout": "readFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nreadFile fd EBADF: fsError fs-errors.ts | getFd fs.ts | readSync fs.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nwriteFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nwriteFile fd undefined: pathText fs-path.ts | pathToString fs-path.ts | resolvePath fs-path.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nappendFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | openPreflight fs.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts\npromises.readFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\npromises.writeFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\npromises.appendFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | openPreflight fs.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts\npromises.readFile fd ERR_INVALID_ARG_TYPE: invalidArgType node-received.ts | validatedPath fs-arguments.ts | Object.readFile fs-arguments.ts | <anon> fs.ts | Object.readFile fs.ts | new Promise <anonymous>\npromises.writeFile fd ERR_INVALID_ARG_TYPE: invalidArgType node-received.ts | validatedPath fs-arguments.ts | Object.writeFile fs-arguments.ts | <anon> fs.ts | Object.writeFile fs.ts | new Promise <anonymous>\n",
+      "stdout": "readFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nreadFile fd EBADF: fsError fs-errors.ts | getFd fs-fd.ts | readSync fs-fd-sync.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nwriteFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nwriteFile fd EBADF: fsError fs-errors.ts | getFd fs-fd.ts | writeSync fs-fd-sync.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nappendFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | openPreflight fs-fd-sync.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts\npromises.readFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\npromises.writeFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\npromises.appendFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | openPreflight fs-fd-sync.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts\npromises.readFile fd ERR_INVALID_ARG_TYPE: invalidArgType node-received.ts | validatedPath fs-arguments.ts | Object.readFile fs-arguments.ts | <anon> fs.ts | Object.readFile fs.ts | new Promise <anonymous>\npromises.writeFile fd ERR_INVALID_ARG_TYPE: invalidArgType node-received.ts | validatedPath fs-arguments.ts | Object.writeFile fs-arguments.ts | <anon> fs.ts | Object.writeFile fs.ts | new Promise <anonymous>\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -1064,7 +1158,7 @@
     },
     "esm-syntax-error": {
       "stdout": "",
-      "stderr": "ModuleLoadError: Failed to parse ESM source for <root>/main.mjs: Unexpected token (2:8)\n    at transformEsm (<runtime>/packages/runtime-js/src/module-loader/esm-ast.ts)\n    at cachedTransformEsm (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at finishPreparation (<runtime>/packages/runtime-js/src/module-loader/esm-job-preparation.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at executeEsm (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at importNodeMain (<runtime>/packages/runtime-js/src/builtins/node-entry-main.ts)\n    at runNodeEntry (<runtime>/packages/runtime-js/src/builtins/node-entry.ts)\n    at Object.runEntry (<runtime>/packages/workbench/src/workers/node-entry-bootstrap.ts)\n",
+      "stderr": "ModuleLoadError: Failed to parse ESM source for <root>/main.mjs: Unexpected token (2:8)\n    at transformEsm (<runtime>/packages/runtime-js/src/module-loader/esm-ast.ts)\n    at cachedTransformEsm (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at finishPreparation (<runtime>/packages/runtime-js/src/module-loader/esm-job-preparation.ts)\n    at runAsyncGraph (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at executeEsm (<runtime>/packages/runtime-js/src/module-loader/esm-job.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at importNodeMain (<runtime>/packages/runtime-js/src/builtins/node-entry-main.ts)\n    at runNodeEntry (<runtime>/packages/runtime-js/src/builtins/node-entry.ts)\n    at Object.runEntry (<runtime>/packages/workbench/src/workers/node-entry-main.ts)\n",
       "exitCode": 1
     },
     "fs-callback-turn-order": "node",
@@ -1376,6 +1470,25 @@
     "function-identity-across-modules-cjs": "node",
     "function-identity-across-modules-esm": "node",
     "function-import-base-across-modules": "node",
+    "esm-import-binding-asi": "node",
+    "esm-import-binding-corpus-sample": "node",
+    "esm-import-binding-corpus-sample-require": "node",
+    "esm-then-export": "node",
+    "esm-file-url-query": {
+      "stdout": "true 1\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "esm-wasm-import-gap": {
+      "stdout": "NotImplementedError Not implemented: module-loader.wasm-import\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "module-register-gap": {
+      "stdout": "NotImplementedError Not implemented: module.register\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "worker-threads-wait-on-starting-worker": {
       "stdout": "woken=false\n",
       "stderr": "",
@@ -1428,6 +1541,65 @@
     "worker-transfer-list-forms": "node",
     "worker-transfer-list-stream": {
       "stdout": "ctor NotImplementedError Not implemented: worker_threads.Worker.transferList.TransformStream (Node moves a web stream to the other thread; rifty does not carry it)\nparent NotImplementedError Not implemented: worker_threads.Worker.postMessage.transferList.ReadableStream (Node moves a web stream to the other thread; rifty does not carry it)\nparent got thread NotImplementedError Not implemented: worker_threads.parentPort.postMessage.transferList.WritableStream (Node moves a web stream to the other thread; rifty does not carry it)\nexit 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "tla-unsettled-entry": "node",
+    "tla-unsettled-dependency": "node",
+    "tla-unref-timer": "node",
+    "tla-abort-signal-timeout": "node",
+    "tla-exit-code-first": "node",
+    "tla-exit-listener": "node",
+    "tla-cjs-import-never-settles": "node",
+    "tla-unsettled-shell-line": "node",
+    "tla-timer": "node",
+    "tla-zlib": "node",
+    "tla-compression-stream": "node",
+    "tla-message-channel": "node",
+    "tla-message-channel-native-sender": "node",
+    "tla-worker-port-unref": "node",
+    "tla-worker-received-port-unref": "node",
+    "tla-fs-read-stream": "node",
+    "tla-before-exit": {
+      "stdout": "",
+      "stderr": "Warning: Detected unsettled top-level await at file://<root>/main.mjs:1\nlet r; process.on('beforeExit', () => { console.log('be'); r(); }); await new Promise((x) => { r = x; }); console.log('after');\n                                                                    ^\n\n\n\n",
+      "exitCode": 13
+    },
+    "tla-frame-await-line": {
+      "stdout": "at eval (<root>/main.mjs:8:28)\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "tla-frame-next-line": {
+      "stdout": "at eval (<root>/main.mjs:8:13)\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "buffer-pool-slices": "node",
+    "buffer-pool-spent-by-modules": "node",
+    "buffer-module-export-list": "node",
+    "buffer-module-export-list-esm": "node",
+    "buffer-transcode": "node",
+    "buffer-alloc-max-length": "node",
+    "fs-read-write-buffer-pool": "node",
+    "worker-transfer-pooled-buffer": "node",
+    "tla-frame-operand-end": {
+      "stdout": "at eval (<root>/main.mjs:9:18) 1\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "tla-frame-operand-end-error": {
+      "stdout": "at eval (<root>/main.mjs:7:36)\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "tla-frame-for-await-close": {
+      "stdout": "at eval (<root>/main.mjs:10:16)\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "tla-frame-for-await-body-await-close": {
+      "stdout": "at eval (<root>/main.mjs:10:34)\n",
       "stderr": "",
       "exitCode": 0
     }

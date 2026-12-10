@@ -1,4 +1,5 @@
 import type { TransformResult } from './esm-ast.ts';
+import type { NamespaceBox } from './namespace-box.ts';
 import type { ModuleRecord, ModuleRegistry } from './registry.ts';
 import type { ResolvedModule, Resolver } from './resolver.ts';
 import type { SourceMapRegistry } from './source-maps.ts';
@@ -19,8 +20,8 @@ export interface EsmLoaderDeps {
   isNodeMain?(id: string): boolean;
   readonly registry: ModuleRegistry;
   readonly resolver: Resolver;
-  loadAsync(id: string): Promise<Record<string, unknown>>;
-  loadAsyncResolved(resolved: ResolvedModule): Promise<Record<string, unknown>>;
+  loadAsync(id: string): Promise<NamespaceBox>;
+  loadAsyncResolved(resolved: ResolvedModule): Promise<NamespaceBox>;
   staticImportNames(resolved: ResolvedModule): ReadonlySet<string> | null;
   primeSyncImport(resolved: ResolvedModule): Record<string, unknown>;
   loadSyncForImport(resolved: ResolvedModule): Record<string, unknown>;
@@ -50,6 +51,7 @@ export type EsmFactory = (
   routedFunction: FunctionConstructor,
   Function: FunctionConstructor,
   globalKeyCheck: (key: unknown) => unknown,
+  topLevelAwait: (site: number, value?: unknown) => unknown,
 ) => EsmEvaluationIterator;
 
 export type EsmDirectFactory = (...args: Parameters<EsmFactory>) => Promise<void>;
@@ -61,19 +63,20 @@ export interface PreparedDependency {
 
 export interface PreparedEsm {
   readonly resolved: ResolvedModule;
+  /** The text the module evaluates, before the rewrite: its sites' coordinates. */
+  readonly source: string;
   readonly transformed: TransformResult;
   readonly dependencies: readonly PreparedDependency[];
+  /**
+   * An import that failed to resolve; `dependencies` are the ones before it (Node links requests
+   * in order: their closures fail first). Such a module is never evaluated.
+   */
+  readonly unresolved?: { readonly error: unknown };
   readonly factory?: EsmFactory;
   readonly directFactory?: EsmDirectFactory;
 }
 
 export type EsmJobPhase = 'preparing' | 'prepared' | 'evaluating' | 'loaded' | 'errored';
-
-export interface AsyncEvaluationGroup {
-  parent?: AsyncEvaluationGroup;
-  tail: Promise<void>;
-  pendingLocks: number;
-}
 
 export interface EsmJob {
   readonly record: ModuleRecord;
@@ -84,28 +87,52 @@ export interface EsmJob {
   error?: unknown;
   requireResult?: unknown;
   hasRequireResult: boolean;
-  readonly promise: Promise<Record<string, unknown>>;
-  readonly resolvePromise: (namespace: Record<string, unknown>) => void;
+  readonly promise: Promise<NamespaceBox>;
+  readonly resolvePromise: (box: NamespaceBox) => void;
   readonly rejectPromise: (error: unknown) => void;
   settled: boolean;
   asyncOwner?: symbol;
+  /**
+   * Until the graph preparing this job has linked or failed: Node links a graph at once, so an
+   * import() reaching one of its modules never evaluates ahead of it.
+   */
+  ownerLinked?: Promise<void>;
+  /** An import() of this module started its evaluation (Node `ModuleJobSync.evaluationPromise`). */
+  importEvaluates?: boolean;
   readonly preparedPromise: Promise<void>;
   readonly resolvePrepared: () => void;
   readonly rejectPrepared: (error: unknown) => void;
   preparationSettled: boolean;
-  evaluationGroup?: AsyncEvaluationGroup;
+  /** Set when this module's own preparation (read, transform, parse, resolve) threw. */
+  preparationError?: { readonly error: unknown };
   asyncObservers?: Set<symbol>;
+  /**
+   * Node's `[[CycleRoot]]`, set when this job's evaluation DFS closes its cycle. `promise` of a
+   * member settles with its root; `evaluation` is the job's own run (waits inside its cycle).
+   */
+  cycleRoot?: EsmJob;
+  evaluation?: Promise<void>;
+  /** Importers whose evaluation waits on this job ([[AsyncParentModules]]): its failure fails them. */
+  asyncParents?: EsmJob[];
+  endEvaluation?: (failure?: { readonly error: unknown }) => void;
   evaluationIterator?: EsmEvaluationIterator;
   importNamespaces?: Map<string, Record<string, unknown>>;
   suspended: boolean;
   generatorStepActive: boolean;
+  /** The top-level await site the body last reached (`esm-tla-sites.ts`). */
+  awaitSite?: number;
 }
 
 export interface AsyncGraph {
   readonly token: symbol;
   readonly owned: Set<EsmJob>;
-  readonly observed: Set<EsmJob>;
-  readonly visiting: Set<EsmJob>;
+  /**
+   * This graph's job per module id, each observed: the one its outcome is selected from, failed
+   * ones included.
+   */
+  readonly jobs: Map<string, EsmJob>;
+  /** Settles when this graph has linked or failed (`EsmJob.ownerLinked` of the jobs it owns). */
+  readonly linked: Promise<void>;
 }
 
 export interface SyncGraph {

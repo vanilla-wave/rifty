@@ -53,9 +53,10 @@ Open streams (state alive in Node too), reviewer's runs: 2000 `createGzip()` + `
 `memoryLimitMb` 512, 99 s at 256, 0.9 s at 2048 (Node 26 ms): wasm memory growth inside the isolate
 churns its GC. Its own line below.
 
-Contradicts goal `node-zlib-on-every-host`'s declared residual (computed, not run): «≈ 3000 at 256 —
-outcome `termination: 'memory'`»; measured: no `memory` termination, minutes of slowness or a `timeout`.
-Correction pending with the user (manager, 2026-12-06).
+Goal `node-zlib-on-every-host`'s declared residual said (computed, not run): «≈ 3000 at 256 —
+outcome `termination: 'memory'`»; measured: no `memory` termination, minutes of slowness or a `timeout`
+(the computed ceiling itself was reached in no run: none at 64, none past 2000 open streams).
+The goal carries the measured outcome since 2026-12-09 (user's «ок»).
 
 Kill paths, in order (manager, 2026-12-06; none built):
 1. A guest-side pool of pool-kind work with Node's four slots: at most four works outstanding, the rest

@@ -3,9 +3,16 @@ import { applyEdits, sameLengthHelperName, uniqueHelperName } from './cjs-source
 import { ModuleLoadError } from './errors.ts';
 import { transformEsm } from './esm-ast.ts';
 import { syncTransformCeiling } from './esm-job-state.ts';
-import type { EsmDirectFactory, EsmFactory, EsmLoaderDeps, PreparedEsm } from './esm-job-types.ts';
+import type {
+  EsmDirectFactory,
+  EsmFactory,
+  EsmLoaderDeps,
+  PreparedDependency,
+  PreparedEsm,
+} from './esm-job-types.ts';
 import { assertNoEsmFunctionRoutingCeiling } from './esm.ts';
 import type { ResolvedModule } from './resolver.ts';
+import { refuseWasmImport } from './wasm-import-gap.ts';
 
 export function transformedLoaderForId(id: string): 'ts' | 'tsx' | 'jsx' | null {
   if (id.endsWith('.tsx')) return 'tsx';
@@ -60,12 +67,18 @@ export function finishPreparation(
   stash[resolved.id] = transformed.body;
   publishRuntimeGlobal('esmStash', stash);
 
-  const dependencies = transformed.staticImports.map((specifier) => ({
-    specifier,
-    resolved: deps.resolve(specifier, resolved.id, true),
-  }));
+  const dependencies: PreparedDependency[] = [];
+  for (const specifier of transformed.staticImports) {
+    try {
+      const dependency = deps.resolve(specifier, resolved.id, true);
+      refuseWasmImport(dependency);
+      dependencies.push({ specifier, resolved: dependency });
+    } catch (error) {
+      return { resolved, source, transformed, dependencies, unresolved: { error } };
+    }
+  }
   if (mode === 'sync' && transformed.hasTopLevelAwait) {
-    return { resolved, transformed, dependencies };
+    return { resolved, source, transformed, dependencies };
   }
   if (
     mode === 'async' &&
@@ -74,6 +87,7 @@ export function finishPreparation(
   ) {
     return {
       resolved,
+      source,
       transformed,
       dependencies,
       directFactory: compileDirectEsmFactory(resolved, transformed, globalKeyCheck, functionHelper),
@@ -81,6 +95,7 @@ export function finishPreparation(
   }
   return {
     resolved,
+    source,
     transformed,
     dependencies,
     factory: compileEsmFactory(
@@ -132,6 +147,7 @@ function compileEsmFactory(
       functionHelper,
       'Function',
       globalKeyCheck,
+      helper.topLevelAwait,
       `const ${helper.runtimeObject} = Object; return (${asyncBody ? 'async ' : ''}function* () {\nconst ${helper.importMeta} = { dirname: ${helper.metaDirname}, filename: ${helper.metaFilename}, main: ${helper.metaMain}, resolve: ${helper.metaResolve}, url: ${helper.importMetaUrl} }; ${transformed.instantiationBody} yield;\n${transformed.body}\n})();\n//# sourceURL=${resolved.id}`,
     ) as EsmFactory;
   } catch (error) {
@@ -175,6 +191,7 @@ function compileDirectEsmFactory(
       functionHelper,
       'Function',
       globalKeyCheck,
+      helper.topLevelAwait,
       `const ${helper.runtimeObject} = Object; return (async function () {
 const ${helper.importMeta} = { dirname: ${helper.metaDirname}, filename: ${helper.metaFilename}, main: ${helper.metaMain}, resolve: ${helper.metaResolve}, url: ${helper.importMetaUrl} }; ${transformed.instantiationBody}
 ${transformed.body}

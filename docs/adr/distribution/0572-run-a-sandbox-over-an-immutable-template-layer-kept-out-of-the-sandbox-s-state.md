@@ -486,12 +486,14 @@ Proposed to Accepted on that word.
 
 ### Open for the user (not from that item)
 
-The manager carries them (2026-12-01); **no answer recorded yet** (each goes here verbatim, with what it answered to):
+The manager carried them (2026-12-01):
 
-1. The touched-entries bound at the delivered numbers (`distribution/isolate-host-template-layer-touched-entries`): …
-2. `maxFsBytes` as main's contract instead of the layer draft's I4 (Corrections 2026-12-01, round 1): …
+1. The touched-entries bound at the delivered numbers (`distribution/isolate-host-template-layer-touched-entries`).
+2. `maxFsBytes` as main's contract instead of the layer draft's I4 (Corrections 2026-12-01, round 1).
 
 The third, `exec` `args` near the memory limit, has its place in `distribution/isolate-host-exec-args-near-memory-limit`.
+
+Answer, user 2026-12-09, «вроде ок», to the manager's (2026-12-09, verbatim, its list on one line): «❓ Три старых ответа всё ещё не записаны; по каждому рекомендую принять как есть, «ок» закрывает все три: обход тронутых файлов шаблона стоит 37–43 мс и 3,7 МиБ на песочницу; `maxFsBytes` считает шаблон так же, как до слоя; `exec` с аргументами около 120 МиБ у самого лимита памяти чаще теряет воркер.» The manager's reading: all three accepted as declared ceilings at the measured numbers; nothing built for them now.
 
 ## Corrections
 

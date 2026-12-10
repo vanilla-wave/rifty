@@ -11,7 +11,7 @@ code: [packages/io/src/buffer.ts, packages/runtime-js/src/builtins/buffer.ts]
 
 ## Context
 
-io/buffer.ts:168-173: when value instanceof ArrayBuffer it constructs new Uint8Array(value,offset,length), copies into a fresh Buffer via out.set(src), and returns it — so mutating the source ArrayBuffer (or the Buffer) is not reflected in the other, unlike Node. ADR-0030 Consequences/Follow-ups flag this as a low-priority deferred follow-up, no consumer hit yet. buffer-pending-statics.md covers only the static surface (poolSize/constants/transcode/kMaxLength), not from(arrayBuffer). Buffer.from(uint8) copying is correct and stays.
+io/buffer.ts:168-173: when value instanceof ArrayBuffer it constructs new Uint8Array(value,offset,length), copies into a fresh Buffer via out.set(src), and returns it — so mutating the source ArrayBuffer (or the Buffer) is not reflected in the other, unlike Node. ADR-0030 Consequences/Follow-ups flag this as a low-priority deferred follow-up, no consumer hit yet. Buffer.from(uint8) copying is correct and stays.
 
 ## Options or Next
 

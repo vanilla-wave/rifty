@@ -1,0 +1,1 @@
+- `project().run(command)` without `env`: the guest gets the login environment (`HOME=/home/rifty`, `USER=rifty`, `SHELL=/bin/sh`, `PATH=/usr/local/bin:/usr/bin:/bin`) — was an empty one; a given `env` is still taken exactly.

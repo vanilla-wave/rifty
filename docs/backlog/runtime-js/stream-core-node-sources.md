@@ -86,7 +86,7 @@ Acceptance:
   stop condition (map §Open questions, the caps).
 
 Rows found by PR #486 rounds 7 to 10 (Node v24.16.0, isolate): `stream.finished(stream, 5)` and `stream.finished(new EventEmitter(), cb)` are accepted
-(Node `ERR_INVALID_ARG_TYPE`; rifty's own sockets are emitters with no `write` / `pipe`; an error of that emitter: Node throws at the call, exit 1; `main` 1; here the callback alone, 0), and a `destroy()` without an error calls the callback with `null` (Node `Premature close`). Node's `'resume'` on `on('data')`'s tick is missing (93 + 4 exit
+(Node `ERR_INVALID_ARG_TYPE`; rifty's own sockets are emitters with no `write` / `pipe`; an error of that emitter: Node throws at the call, exit 1; `main` 1; here the callback alone, 0), and a `destroy()` without an error calls the callback with no error (Node `Premature close`). Node's `'resume'` on `on('data')`'s tick is missing (93 + 4 exit
 differential pins). A returned async iterator nobody asked leaves the stream paused (48 pins). (In the isolate all of these equal Node since 8c-i, `stream-core.test.ts` `members`; the before-exit column is live Node's.) Emulation to drop with
 this unit: `packages/io/src/streams/node-flowing.ts`, `once-exiting.ts`.
 
@@ -115,8 +115,8 @@ nextTick order (2026-11-29): the core schedules through `process.nextTick`, whos
   `process.stdin`'s pull APIs, no-COI `worker_threads.Worker` and `execSync`, the isolate's ceilings
   (ADR-0557), and in-process the missing `'exit'` event (`toolchain-build/parity-seeded-process-emits-no-exit`).
 - **In-process skips** (`tools/node-parity-runner/cases/stream/consumer-guards.test.ts`): `g-child-stdio`,
-  `g-http`, `g-net-server` (`toolchain-build/parity-in-realm-drain-cap-no-declared-bound`), `g-gzip-alone`
-  (`runtime-js/zlib-gzip-stream-lost-output-at-exit`). C1's same-realm `node` child has no stdio row anywhere.
+  `g-http`, `g-net-server` (`toolchain-build/parity-in-realm-drain-cap-no-declared-bound`); `g-gzip-alone`
+  runs since ADR-0594's zlib hold (50/50, 2026-12-09). C1's same-realm `node` child has no stdio row anywhere.
 - **The rows' mutation table** (`reference/stream-core-consumer-guard-rows/`) swaps today's `packages/io/src/streams`:
   with that directory gone those swaps no longer apply.
 
@@ -127,6 +127,30 @@ once ordered it after the response. Node's core accepts a plain `EventEmitter` w
 (`ClientRequest`, `ServerResponse`, `process.stdout`, the upgrade sockets) and throws only without
 `write`/`pipe` (`PortRegistrySocket`); there a regression is a callback that never fires (`TIMEOUT`),
 fires early, or a warning (review probe: more than 10 `'close'` listeners, `MaxListenersExceededWarning`).
+
+Failed `pipeline` order (PR #726, 2026-12-09; rifty in the Node host after #730): `pipeline(<Readable>, <Writable
+failing its first write>, cb)` logging both `'close'`s and the callback — Node v24.16.0 `w:close, src:close, cb W`,
+rifty `cb W, w:close, src:close` (Node calls back once every stream closed). Cells `*/mid-body/pipeline/*` of
+`tools/node-parity-runner/cases/http/client-teardown-matrix` are declared on it; they go stale here.
+`'end'` after `destroy()` (same PR): a `Readable` with its body pushed and ended, `resume()`, then `destroy()` with an async
+`_destroy` — Node `end, close`, rifty `close`. Cells `*/unread/req.destroy()+res.destroy()/*/keep-alive` are declared on it.
+Failed `pipeline` outcome (same PR, review round 2, Node 3 runs stable): a source whose body is pushed and ended, piped
+into a `Writable` whose `write` calls back with an error at once — Node `sync-end, r:end, r:close, w:close, cb W`
+(the source ends; Node's `destroyer` skips a stream whose eos finished without error, and the writable's error
+reaches `pipeline` a tick later), rifty `sync-end, cb W, w:close, r:close` (the source destroyed, no `'end'`). Over
+http `pipeline(res, w)` on a complete `ok` body: Node `res:end, req:close, w:close, res:close, cb W`, rifty
+`cb W, w:close, req:abort, res:end, req:close, res:close` (`req.aborted` true). Compat `http.md` row HTTP objects as
+Node streams.
+The matrix's `pipeline` axis (PR #726): a `w` failing 30 ms in — Node `res:close, w:close, cb W`, rifty
+`res:close, cb W, w:close`; a `w` taking every chunk — Node `w:close, res:close, cb`, rifty `cb, w:close, res:close`; the
+response's error with `w` healthy — rifty's callback inside the response's `'error'` emit, before a listener added after
+the pipeline's (Node after both closes). Cells `*/{at-response,mid-body}/pipeline→late-fail/*`,
+`*/at-response/pipeline→ok/*`, `*/mid-body/pipeline→ok/*#late` are declared on it.
+
+Parity `http/client-member-names` (PR #726) declares under this item the client response's Readable
+members the hand-written core lacks (`closed`, `compose`, `errored`, `isPaused`, `readableAborted`,
+`readableBuffer`, `readableDidRead`, `readableFlowing`, `unshift`) and its internals under public names
+(`flow`, `maybeRead`, `scheduleReadable`… 15); the core's removal closes both.
 
 Which row goes red for each (by mutant): `finished(req.socket)` throwing → `g-http` `req.socket` `finished`;
 2001 reads → `g-http` unread-response row (`1<=reads<=700`); the `pipeline(src, res)` callback after the

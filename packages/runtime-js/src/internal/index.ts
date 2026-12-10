@@ -9,8 +9,6 @@ export { installConsole } from '../repl/console.ts';
 export { describeReceived, invalidArgTypeMessage } from './node-received.ts';
 // Node's default `Error.prepareStackTrace` in a realm the host creates (ADR-0581).
 export { installRealmStackHook } from './error-stack-hook.ts';
-// A host without an ES module loader declares its gap (isolate guest).
-export { declareNoEsmLoader } from './esm-loader.ts';
 export { inspect } from '../repl/inspect.ts';
 export { ZLIB_CODES, ZLIB_CONSTANTS } from '../builtins/zlib-constants.ts';
 export { format } from '../builtins/util.ts';
@@ -32,6 +30,7 @@ export {
 } from './event-loop-keepalive.ts';
 export { captureTimerBoundary, clearTimersSince } from '../builtins/timers.ts';
 export { ref, unref } from './event-loop-keepalive.ts';
+export { installedProxyIdentity, proxyIdentity } from './proxy-identity.ts';
 export { createRuntimeFs } from '../host-fs.ts';
 export {
   projectPath,
@@ -47,6 +46,7 @@ export {
 export { spawnToolchainRuntime } from '../host.ts';
 export { captureRuntimeStartupOptions } from './worker-startup-options.ts';
 export { activeRefs, takeUnhandledRejection } from './event-loop-keepalive.ts';
+export { markSharedRealm } from './pending-imports.ts';
 export { isNodeProcessExiting, terminateFatal } from '../builtins/process-lifecycle-events.ts';
 export { createModuleLoaderWithBuiltinOverrides } from '../module-loader/loader.ts';
 export { captureNodeProcessGlobals } from './node-process-globals.ts';
@@ -88,6 +88,8 @@ export type { RuntimeProgressEvent, SnapshotProgress } from '../protocol.ts';
 export { setFileBackedBlobScope } from '../builtins/fs-file-backed-blob.ts';
 export {
   installWebAssemblyHold,
+  maskSource,
   wrapFunction,
   wrapMethod,
 } from '../builtins/host-async-hold.ts';
+export { bindNodeAborted } from '../builtins/util-aborted.ts';

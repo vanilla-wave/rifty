@@ -223,6 +223,7 @@ function responseFromHost(
   signal: AbortSignal,
   classes: FetchClasses,
   release: () => void,
+  type: 'basic' | 'cors' = 'basic',
 ): Response {
   if (response.type === 'opaque' || response.type === 'opaqueredirect')
     throw new NotImplementedError('fetch.opaqueResponse');
@@ -230,7 +231,7 @@ function responseFromHost(
   if (stream === null) release();
   return classes.fromInnerResponse(
     classes.makeResponse({
-      type: 'basic',
+      type,
       status: response.status,
       statusText: response.statusText,
       urlList: response.redirected ? [url, new URL(response.url)] : [new URL(response.url)],
@@ -241,19 +242,25 @@ function responseFromHost(
   );
 }
 
-/** Preserve ADR-0181's native streaming HTTP transport, sharing only the body/ref owner. */
+/**
+ * Preserve ADR-0181's native streaming HTTP transport, sharing only the body/ref
+ * owner. Keeps the host's `'cors'` type: `node:http` reads it to know CORS may
+ * have hidden headers (`content-encoding`).
+ */
 export function createNodeNetworkFetch(
   classes: FetchClasses,
   nativeFetch: typeof fetch,
 ): NodeNetworkFetch {
   return (url, init) =>
-    holdNetwork(async (release) =>
-      responseFromHost(
-        await nativeFetch(url, init),
+    holdNetwork(async (release) => {
+      const response = await nativeFetch(url, init);
+      return responseFromHost(
+        response,
         new URL(url),
         init.signal ?? new AbortController().signal,
         classes,
         release,
-      ),
-    );
+        response.type === 'cors' ? 'cors' : 'basic',
+      );
+    });
 }

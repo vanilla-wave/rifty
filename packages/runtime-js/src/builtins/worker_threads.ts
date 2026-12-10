@@ -10,6 +10,7 @@
 import {
   NotImplementedError,
   type Readable,
+  bytesToString,
   deferTask,
   retireEventEmitterListeners,
 } from '@riftydev/io';
@@ -28,6 +29,7 @@ import {
   markAsUntransferable,
 } from '../internal/clone-marks.ts';
 import { cloneTransferring, nodeMessageChannel } from '../internal/message-port-ref.ts';
+import { markUncountedSource } from '../internal/pending-imports.ts';
 import { fileURLToPathPosix, isNodeUrl } from '../internal/posix-file-url.ts';
 import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts';
 import {
@@ -36,7 +38,6 @@ import {
   referenceParentPort,
   referenceWorker,
 } from '../internal/worker-reference.ts';
-import { Buffer } from './buffer.ts';
 import { EventEmitter } from './events.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import {
@@ -158,6 +159,8 @@ export class Worker extends EventEmitter {
       );
     }
     this.launch = resolveWorkerLaunch(opts);
+    // ADR-0594: a port it hands over refs Node's loop while listened to; rifty cannot count that.
+    markUncountedSource();
     const processContext = snapshotNodeProcessContext();
     const env =
       opts.env == null ? { ...(processContext?.env ?? {}) } : snapshotWorkerEnvironment(opts.env);
@@ -303,7 +306,7 @@ export class Worker extends EventEmitter {
 
   private async startSameRealmAsync(script: string): Promise<void> {
     try {
-      const source = Buffer.from(syncMirror().readFileBytesSync(script)).toString();
+      const source = bytesToString(syncMirror().readFileBytesSync(script), 'utf8');
       const parentPort = createWorkerPort((msg) => {
         assertCloneable(msg);
         this.emitWorkerMessage(msg);

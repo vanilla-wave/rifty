@@ -45,6 +45,7 @@ workers.
 | `timeoutMs` | 30 000 | wall-clock deadline from the call |
 | `memoryLimitMb` | 256 | isolate heap limit (min 8); adds 3 × this to its worker's RSS ceiling (B + 3 × the sum over the worker's calls, B ≥ 256 MiB: below). Below about 10 MiB (a sandbox `exec`: about 13) the rifty runtime itself does not fit and the run ends as `termination: 'memory'` (an `exec` whose files do not fit: `stateRefused: 'ERR_ISOLATE_HOST_SANDBOX_RESTORE'`, no guest code ran). Approximate, not a promise: the isolate pays for the guest bundle's text (8.1 MB), so the floor moves with `guest.js`'s size — leave headroom over it. Measured 2026-12-07, linux-x64, with the guest `URL` engine (ADR-0590): `runCode('console.log(1)')` at 10 all of 3 × 20; a sandbox `exec` of a file that writes one file at 12 295 of 300 (the other 5 refused as above), at 13 all of 100 (before it, 2026-12-06, 100 runs each, all CPUs / two: `runCode` at 9 none, at 10 100 / 97; `exec` at 11 99 / 88, at 12 100 / 100); unchanged by Node's young generation per isolate: 2026-12-09, main `0295d0daa` and it, two runs each, 10 / 13 on both, reference `isolate-host-unhandled-rejection-lost-to-gc/price.mjs`). Watched daily by `scripts/measure-edges.mjs` (workflow `nightly`: its run summary, red when the floor moved more than 1 MiB from these). The guest's files count in it: one write of N bytes needs up to 2N during the call, after it N plus what the program still holds. What a limit admits is approximate, both ways: isolated-vm's check acts at a full GC, so a program near or over its limit may end either way — on `main` `0295d0daa` too (2026-12-09, linux-x64, `runCode`, 4 at once, 40 a cell, load 5–11): at 64 a program keeping 75–90 MiB in 64 KiB arrays completed 32–38 of 40, 60 MiB 37–40, 48 MiB 40. From 128 up each isolate has Node's young generation (§What the guest gets, isolated-vm versions) carved from this heap, so V8 reaches its old-generation limit first and what gets through moves by shape — less for some (32 KiB strings: 3 900 at 128 — about 122 MiB of strings plus the runtime's ~10, over the limit — completed 39 of 40 on `main`, 0 of 40 now; 3 600 40 of 40 on both), more for others: at 128, 200 MiB of live data in 64 KiB arrays completed 15 of 40 (26 of 48 in another hold; before 0 of 88), 225 MiB 0 of 16; at 256 a program keeps about 259 MiB of 1 MiB arrays (before 250). A program under its limit that completed before still does (at 127 and 128: 88 MiB in 64 KiB arrays, 116 MiB in 1 MiB arrays, 78 MiB in small arrays, 40 of 40 each). The worker's RSS ceiling still bounds it: four 200 MiB programs at 128 peaked their worker at 697–1 010 MiB of its 1 792 (before 581–586), no worker lost. Watched: `scripts/measure-edges.mjs`; `backlog/distribution/isolate-host-memory-limit-admission-by-gc-timing` |
 | `maxOutputBytes` | 1 MiB | stdout + stderr bytes kept |
+| `hostFunctions` | none | your own functions, by name, for guest code's `require('rifty:host')`: [Host functions](#host-functions-adr-0591) |
 
 Result:
 
@@ -67,7 +68,8 @@ other call, on the same worker or not. Calls may run concurrently: the first
 worker does not keep your process alive, and it dies with your process.
 
 When a worker is lost with no culprit known, each of its calls reruns once on
-a worker of its own, within its original deadline. Causes: a crash, the
+a worker of its own, within its original deadline — except a run that started a host function
+(§Host functions): it rejects `ERR_ISOLATE_HOST_FUNCTION_CALLED`. Causes: a crash, the
 OOM-killer, an external `kill`, or its RSS ceiling on a worker shared with
 other calls. Alone, a call that exhausts its worker gets `memory`; an innocent one
 completes. A call whose own worker is lost for an unknown reason, or whose
@@ -156,6 +158,91 @@ Known point (PR #504): an `exec` with 120 MiB of `args` at `memoryLimitMb` 200 o
 at 16, loses its worker (both calls rerun) and ends `memory` in 14 of 16 runs; before its state left its line 16 of 16 exited 0. At
 90 / 150 the two builds did not differ, at limit 1500 no worker was lost; nothing between was measured. Node refuses one argv above 128 KiB. Backlog
 `distribution/isolate-host-exec-args-near-memory-limit`.
+
+## Host functions (ADR-0591)
+
+Give a run your own functions; guest code calls them and gets their results. This is the only way
+a run reaches outside (no `fetch`, `http` or `net`: loud gaps).
+
+```js
+const r = await sandbox.exec('build.js', {
+  hostFunctions: {
+    quarterSales: async ({ quarter }, { signal }) => db.sales(quarter, { signal }),
+    downloadImage: async (url, { signal }) => {
+      if (!allowed(url)) throw Object.assign(new Error('host not allowed'), { code: 'E_DENIED' });
+      return new Uint8Array(await (await fetch(url, { signal })).arrayBuffer());
+    },
+  },
+});
+// build.js (CommonJS)
+const host = require('rifty:host');
+host.quarterSales({ quarter: 'Q1' }).then((q1) => { /* … */ }); // settles as an I/O callback would
+```
+
+- `hostFunctions` of `runCode` and `exec`: an object of functions; anything else rejects
+  `ERR_INVALID_ARG_TYPE` before guest code runs. `require('rifty:host')` is a frozen object with
+  exactly those names (no prototype); a run given none has no such module (`MODULE_NOT_FOUND`).
+  Not a Node builtin: not in `builtinModules`, `isBuiltin` false. In a file run the `import` forms
+  reach it too (`import host from 'rifty:host'`, `import { name }`, `import()`); `runCode` has no
+  `import()` (compat).
+- One value each way, `fn(value, { signal })`; several ride one object. What crosses, exactly:
+  `undefined`, `null`, booleans, numbers (`-0`, `NaN`), strings (lone surrogates too), `Uint8Array`
+  (a `Buffer` arrives as a plain `Uint8Array` of its own bytes), dense arrays and plain objects of
+  these (`__proto__` as an ordinary key). Anything else — functions, symbols, bigints, `Date`,
+  `Map`, class instances, null-prototype objects, accessors, non-enumerable or symbol keys, holes,
+  Proxies, cycles — is refused: from the guest a `TypeError` `ERR_ISOLATE_HOST_FUNCTION_VALUE` at
+  the call, nothing called; from your function the guest's promise rejects with it. No getter or
+  Proxy trap of the guest runs on your side. A value reached twice crosses twice.
+- Limits, each a `RangeError` `ERR_ISOLATE_HOST_FUNCTION_LIMIT` (at the call, or the promise for a
+  result): 32 MiB encoded per value each way (a string 1 byte a character up to U+00FF, else 2;
+  +5 bytes a value, +4 a key), 32 MiB of arguments in flight per run, 64 calls in flight per run,
+  nesting 64. Calls per run and your function's duration are not limited (it counts against
+  `timeoutMs`): rate-limit in your function.
+- Decoded in your process, on your event loop, a value costs more than its encoded size. Plan for
+  **about 11 s of your event loop and 0.6 GiB of memory per call** at worst: a guest's 32 MiB of
+  tiny items (one object of 3.4 M keys: your loop stalled 7.75 s at load 20–30, its decode
+  6.8–10.8 s at load 32–43; 6.7 M empty objects: 1.5–3.4 s, heap +434 MiB, RSS +0.6 GiB;
+  2026-12-09, linux-x64 WSL2, approximate, not pinned). A run has at most 32 MiB encoded in flight
+  and can repeat it call after call: bound how many runs with functions you run at once, and know
+  that a stalled loop delays every other run's result of your process — past its deadline, a
+  `timeout` (compat row «A consumer whose event loop is starved past a call's deadline»; backlog
+  `distribution/isolate-host-guest-stalls-consumer-loop-by-decode`).
+- Your function's error reaches the guest as `new Error(message)` with its `code` (string or
+  number), `stack` `Error: <message>` — no frame, path or other field of yours. A throw that is not
+  an `Error` (`util.types.isNativeError`) gives `The host function "<name>" failed`. The message is
+  yours: put nothing in it the guest should not see.
+- Every end of the run — its exit, `process.exit()`, an uncaught error, `timeout`, `memory`,
+  `signal`, `destroy()`, a lost worker — aborts the `signal` of each call still pending, and
+  what it returns later reaches nobody. A call made once the run is exiting starts nothing, but
+  one in a natural end's `'exit'` listener does (Node runs that I/O) and is aborted at once.
+- **Not repeated.** A run that started one of your functions is never rerun: if its worker is lost
+  it rejects `ERR_ISOLATE_HOST_FUNCTION_CALLED` (its reason first). Its outcome is unknown — your
+  function's effects stay, the sandbox's files are those of before the run; you decide whether to
+  repeat. A run lost before any call reruns once, as any.
+- A run with functions runs alone on its worker, so no neighbour's crash or exhaustion can fail it
+  after a call, and its own exhaustion is its `memory`. Cost: a worker per such run in flight; a
+  serial service uses the warm one. Only that one idle worker stays warm (as for any run, with the
+  templates it ran over); nothing else is kept ready, so each round of N concurrent runs with
+  functions spawns up to N − 1 workers and sends each its template (the four-library one: 84 MiB).
+  Approximate, not pinned (2026-12-09, linux-x64 WSL2 shared, load 8–14;
+  `scripts/measure-template.mjs <artifact> --concurrent N [--host-call]`: `pdf.cjs` over the
+  four-library template, 10 rounds, the same run without functions → with one host call first):
+
+  | at once | `exec` median | workers seen in the 10 rounds | workers' RSS peak |
+  |---|---|---|---|
+  | 1 | 552 → 560 ms | 1 → 1 | 363 → 364 MiB |
+  | 4 | 911 → 1142 ms | 6 → 31 | 785 → 1285 MiB |
+  | 8 | 1109 → 1564 ms | 11 → 71 | 1489 → 2542 MiB |
+
+  Your process pays for each new worker: it sends the template's pack to each. Rerun by the review
+  of PR #725 (load 24–27, same command, merge-base → this, no functions → one call): your main
+  thread's CPU per `exec` at 4 at once 11 → 45 ms, at 8 9.5 → 48 ms; your event loop busy 3 → 13 %
+  and 5 → 23 %; workers and RSS as above (31 and 71; 1281 and 2528 MiB).
+
+  A call's round trip (guest `await` to guest `await`, 200 sequential in one `runCode`, median of 5
+  runs, same machine): about 0.3–0.5 ms for a number, 6.6–6.8 ms for a 1 MiB `Uint8Array` each way.
+- Your function awaiting an op of its own run's sandbox (`sb.readFile` …) waits until the run's
+  deadline: ops queue behind the run.
 
 ## Sandbox: files and `node <path>` runs (ADR-0568)
 
@@ -258,6 +345,14 @@ its own but its files were not kept. What survives a run:
 | `stateRefused` (`ERR_FS_SNAPSHOT_TOO_LARGE`: the run's files are over `maxFsBytes` (write fewer or smaller files, or raise `maxFsBytes` with `memoryLimitMb`); `ERR_ISOLATE_HOST_SANDBOX_CAPTURE`: the end state could not be captured — most often the files did not fit the run's isolate memory (same remedies), else the run hit the `import()` gap or broke its own capture (rewrite that code); another `ERR_FS_SNAPSHOT_*`: the consumer's codec refused the bytes; `ERR_ISOLATE_HOST_SANDBOX_RESTORE`: the files did not fit the run's isolate or its worker, no guest code ran, `exitCode: null`; an isolate too small for the runtime itself is `termination: 'memory'`, as for `runCode`) | as before the run |
 
 Each run is a fresh isolate, like a new `node` process: only files carry over.
+
+The file runs as `node <path>` of Node v24.16.0: CommonJS or an ES module (`.mjs`, `"type":
+"module"`, ESM syntax in a typeless `.js`) with `import`, `import()`, top-level `await`,
+`import.meta` and `require(esm)`. A top-level `await` that never settles runs until `timeoutMs`
+(Node exits 13); one whose only pending work is an unref'd timer (`setTimeout(…).unref()`,
+`AbortSignal.timeout`, `timers/promises` with `ref: false`) runs on and exits 0 where Node stops
+with 13. `data:` and `.wasm` imports and loader hooks (`module.register`) throw named
+errors; where module loading differs from Node: compat `isolate-host.md`, `modules.md`.
 **`exitCode: 0` with `stateRefused` means the run's writes were lost.** Check
 `stateRefused` before you trust the files.
 
@@ -583,7 +678,8 @@ Tested:
   isolate: something can kill a worker, such as your cgroup's OOM-killer
   (which a guest can provoke by allocating). Each call on it then reruns once,
   alone, and a loss of that worker rejects it with
-  `ERR_ISOLATE_HOST_WORKER_LOST`;
+  `ERR_ISOLATE_HOST_WORKER_LOST`; a run that started a host function is not rerun
+  (`ERR_ISOLATE_HOST_FUNCTION_CALLED`);
 - a guest that does not escape changes another call's result only by
   delaying it. Memory blow-ups, hangs, `Atomics.wait`, builtins that ignore
   termination, and output or timer floods were tested next to 3 concurrent
@@ -597,14 +693,24 @@ Tested:
 
 - the guest sees none of your process's globals or env;
 - the guest gets no Node primitive or isolated-vm handle;
-- the guest has no network;
+- the guest has no network. It reaches outside only through the host functions you give a run
+  (§Host functions): they run in your process with your authority, so what one does for a guest —
+  its value checked, its rate, its allow-list — is yours to bound;
+- a guest's value reaches your function as fresh plain data of your realm: no getter or Proxy
+  trap of the guest runs in your process (values are encoded in the guest and decoded by your
+  process as hostile input), and nothing of your function's error but its message and `code`
+  reaches the guest;
 - limits end the guilty call or its worker, never your process.
 
 Workers start with an empty environment. A worker is treated as hostile: it
 reports through length-framed binary frames on a pipe that your process parses
 itself. Each frame names its call, and a frame for a call that is not in
-flight on that worker is a violation. What your process keeps is bounded by the output cap
-(about 2× the cap while a frame is in flight). Transient RSS can reach several
+flight on that worker is a violation; a host call is judged against its run (its functions,
+its next id, 64 and 32 MiB in flight, the codec's format) before anything starts, and one for a
+run already settled starts nothing. What your process keeps is bounded by the output cap
+(about 2× the cap while a frame is in flight) and, for a run with host functions, by the values
+its calls in flight decode to (§Host functions: up to about 0.6 GiB and seconds of your event loop
+for 32 MiB encoded). Transient RSS can reach several
 times the cap: ~6.5× for one cap-sized frame, ~100 MiB for a flood of tiny
 frames at the default 1 MiB cap. A malformed or
 out-of-protocol frame kills the worker, and its calls reject with
@@ -616,8 +722,9 @@ Not protected:
   execution as the worker's OS user, inside a process that hosts other calls'
   guests, now and later. Escaped code can read and change their code, data and
   output, read your process's environment (`/proc/<ppid>/environ`), the
-  filesystem and the network. The empty worker env only stops a leak through a
-  rifty bug. **You must put the workers behind your own boundary:** a separate
+  filesystem and the network. It can also call the host functions of every run with functions on
+  its worker (one: such a run is alone on it) with any value the codec admits, up to 64 at once.
+  The empty worker env only stops a leak through a rifty bug. **You must put the workers behind your own boundary:** a separate
   uid, a sandbox or container, an RSS cgroup, no secrets reachable by that
   user. Keep V8 up to date: upgrade Node point releases that patch V8.
 - **Side channels between isolates of one worker** are an open class.
@@ -691,7 +798,7 @@ Node's fs streams (ADR-0575 §3, unit 9-i, 2026-12-01, linux-x64, 20 cores, unde
 sync call by descriptor checks that its file is still at its path, +0.6 µs: 200 000 × 16-byte `readSync` over one descriptor 0.75 → 1.38 µs
 a call (1.8×, the worst realistic shape), `writeSync` into a 64 B file 2.41 → 3.08, `fstatSync` 0.65 → 1.29; an async `fs.read` (~105 µs) does not
 show it. 30 000 writes of 100 B through a write stream 6.9 s → 24 ms, with `drain` 6.7 s → 80 ms; 10 MiB in 64 KiB chunks 221 → 296 ms, 50 MiB
-7.9 → 8.4 s (a write by descriptor copies the file, `runtime-js/fs-fd-write-by-range`). A batch's bytes are joined: 40 MiB unthrottled
+7.9 → 8.4 s (then a write by descriptor copied the file; by range since 2026-12-09, ADR-0576 correction, not re-measured here). A batch's bytes are joined: 40 MiB unthrottled
 needs `memoryLimitMb` 130 (128 before), the same with `drain` 89 (89). `guest.js` −25 KB; warm `runCode('1')` 35.4–35.7 → 35.6–36.3 ms.
 On main 52651805a: `guest.js` 7 599 810 → 7 749 335 B with Node's stream core and fs streams (8c-i and 9-i); floors ×100, under the lock:
 `runCode` 9: 0, 10 and 11: 100; `exec` 11 to 14: 100 (two CPUs: `exec` 11 83, 12 to 14 100).
@@ -717,3 +824,23 @@ engine starts at the first parse, medians of 20: `new URL` 14.7 ms in `runCode` 
 already used `node:zlib`), 15.0 ms in an `exec` (its startup parses none), then 0.2 ms (Node: 0.021 ms first); 1e5 × `new URL`
 173 ms (Node 49). After the first parse, one embedder isolate after GC: heap +~50 KB over a run without it, external (wasm) memory
 +0.2–0.5 MB, process RSS +7.9–9.7 MB (compiled ada and zlib code, their memories; +0.5–0.8 without a parse).
+Node's deep equality (`internal/util/comparisons`, ADR-0593), 2026-12-09, linux-x64, load 7–17, approximate: `guest.js` 8 152 755 →
+8 198 568 B (+46 KB), `gzip -9` 1 849 712 → 1 857 715; floors ×20 unchanged (`runCode` 9: 0, 10: 20; `exec` 11: 0, 12: 20; at 10 / 13
+two equal 64 KiB / 1 MiB `Buffer`s compare 20 of 20, as before); an empty `runCode`, medians of 40 alternating base/after three
+times: 48–61 → 42–63 ms (no cost above the noise). The first comparison of a cyclic value in a run overflows the stack once, as
+Node: ~30 ms (Node 2–8 ms). Two equal `Buffer`s, `util.isDeepStrictEqual`, median of 20 warm, before → after: 1 MiB 1.0 → 2.6 ms,
+16 MiB 13 → 38 ms (Node 0.03 / 1.5); 4M-element arrays 29 → 16 ms; an array or typed array of 4096 elements 0.07–0.13 → 0.2–0.4 ms
+(its own string keys are listed up to that length, ~0.12 µs per typed-array element, ~0.24 per array element; longer: own symbols
+only). Watched nightly (`scripts/measure-edges.mjs`: 1 MiB about 3 ms, 16 MiB about 40).
+Node's `Buffer` pool (small `allocUnsafe`/`from`/`concat`/`readFileSync` results are views into one 8 KiB slab, branch
+`t3/buffer-pool-as-node`), 2026-12-09, linux-x64, load 10–14, approximate, base `393e456d8` → this: `guest.js` 8 209 720 →
+8 217 875 B (+8 KB), `gzip -9` 1 860 418 → 1 863 401; floors ×20 unchanged (`runCode` 9: 0, 10: 20; `exec` 11: 0, 12: 19 → 20,
+13: 20); an empty `runCode`, medians of 40 alternating base/after three times: 50–57 → 52–55 ms (no cost above the noise). Each
+run has its own pool (a fresh isolate per run); bytes rifty keeps or sends are copied out of it.
+An unsettled top-level await ends as Node (ADR-0594), 2026-12-09, linux-x64, load ~10, approximate: `guest.js` 8 151 870 →
+8 159 509 B (+7.6 KB: the `__tla` marker and the report), `gzip -9` 1 849 418 → 1 851 245; an empty `runCode`, median of 40, three
+alternating series: 43.7–80.6 → 40.7–47.0 ms, an empty `.mjs` `exec`, median of 20: 60.8–106.6 → 57.0–67.1 ms (no cost above the noise).
+`node:buffer`'s export list as Node (`constants`, `kMaxLength`, `kStringMaxLength`, `transcode`; branch `t3/node-buffer-exports`),
+2026-12-09, linux-x64, load 15–19, approximate, base `417c711b6` → this: `guest.js` 8 220 162 → 8 227 909 B (+8 KB), `gzip -9`
+1 864 011 → 1 866 636; floors ×20 unchanged (`runCode` 9: 0, 10: 20; `exec` 11: 0, 12: 20, 13: 20); an empty `runCode`, median
+of 20: 64.1 → 62.5 ms (noise). `kStringMaxLength` is read at load (a binary search over ropes, no flat string): ~0.08 ms.

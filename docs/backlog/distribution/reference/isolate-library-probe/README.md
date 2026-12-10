@@ -7,9 +7,11 @@ where not, what stops them. Probe only: no consumer path builds a state from `no
 generator's package closure into rifty's FS in the consumer realm at `/workspace/node_modules` and
 starts `createSandbox({ snapshot, maxFsBytes })` with a raised `memoryLimitMb` per `exec`
 (ADR-0568), building the snapshot with the host package's internal `dist/codec.js` (`MemoryFsSync`
-+ `snapshotFs`, ADR-0567). Two runs:
++ `snapshotFs`, ADR-0567). Three runs:
 
-- **2026-12-07** (§Routes): routes the canonical generators do not touch, the canonical programs
+- **2026-12-09** (§Routes (2026-12-09)): the 52 routes again on `main` `d9d68ffab`, same machine;
+  `results-routes-2026-12-09.json`. Today's state.
+- **2026-12-07** (§Routes (2026-12-07), history): routes the canonical generators do not touch, the canonical programs
   as ESM, eight more packages. `main` `5dbf7d077`, linux-x64 (WSL2, 20 cores), Node v24.16.0;
   `results-routes.json`.
 - **2026-11-24** (§Result and below): one canonical generator per library (four libraries),
@@ -22,11 +24,11 @@ starts `createSandbox({ snapshot, maxFsBytes })` with a raised `memoryLimitMb` p
 ```sh
 pnpm install && pnpm --filter @riftydev/isolate-host build
 node docs/backlog/distribution/reference/isolate-library-probe/probe.mjs --min-memory --json out.json [route…]
-# node_modules from a produceDependencySnapshot artifact instead of npm ci (not re-run 2026-12-07):
+# node_modules from a produceDependencySnapshot artifact instead of npm ci (not re-run since 2026-11-24):
 node docs/backlog/distribution/reference/isolate-library-probe/produce-artifact.mjs https://registry.npmjs.org/ /tmp/deps.tar.gz
 node docs/backlog/distribution/reference/isolate-library-probe/probe.mjs --deps-artifact /tmp/deps.tar.gz
 # second OOXML reader (python-pptx 1.0.2, python-docx 1.1.2, openpyxl 3.1.5), canonical outputs
-# only (not re-run 2026-12-07):
+# only (not re-run since 2026-11-24):
 node docs/backlog/distribution/reference/isolate-library-probe/probe.mjs --keep pptx docx xlsx   # prints the kept dir
 python3 -I docs/backlog/distribution/reference/isolate-library-probe/verify/verify.py <kept>/guest-*/probe.* <kept>/oracle-*/out/*/probe.*
 ```
@@ -70,7 +72,154 @@ python3 -I docs/backlog/distribution/reference/isolate-library-probe/verify/veri
 sizes only; seen again 2026-12-07: docx `toBuffer`/`toString`/`toBlob`/`toArrayBuffer`, exceljs
 `writeFile`/`writeBuffer`, one byte).
 
+## Routes (2026-12-09)
+
+`main` `d9d68ffab` (after PR #612 sha512/sha384, #619 one `Function`, #632 stdout/stderr as core
+streams, #658 `URL`/`URLSearchParams`, #664 ES module files and `require(esm)`), linux-x64 (WSL2,
+20 cores), Node v24.16.0; `results-routes-2026-12-09.json` (scratch paths in it read `$TMPDIR/`).
+Run as §Run, every route, `--min-memory --json`, `TMPDIR` in the session's scratch dir; load
+average (1 min) 11–20 throughout (other threads' browser tests): wall times are inflated against
+2026-12-07.
+
+Libraries and the eight more packages (selection rule, versions): as 2026-12-07, below. Columns:
+guest `exec` wall ms / Node ms (process start included); smallest `memoryLimitMb` of the route /
+of the empty file on the same state; Node max RSS MiB; files compared.
+
+| route | covers | result | ms guest / Node | min MiB route / state | Node RSS | files |
+|---|---|---|---|---|---|---|
+| `docx.cjs` docx@9.15.3 | canonical: heading, runs, table, PNG | = Node | 1167 / 130 | 65 / 57 | 70 | 1 |
+| `docx-esm.mjs` docx@9.15.3 | canonical as `.mjs` | = Node (was stop D1) | 995 / 120 | 97 / 57 | 70 | 1 |
+| `docx-images.cjs` docx@9.15.3 | `ImageRun` from `fs.readFileSync` (PNG, alpha PNG, JPEG), floating, alt text | = Node | 1112 / 100 | 65 / 57 | 71 | 1 |
+| `docx-layout.cjs` docx@9.15.3 | tables (spans, widths, shading), header/footer page numbers, numbering, TOC, hyperlinks, bookmark, footnote, landscape section, styles | = Node (ids normalized) | 774 / 90 | 65 / 57 | 70 | 1 |
+| `docx-packer.cjs` docx@9.15.3 | every `Packer.*`: toBuffer (+prettify), toBase64String, toString, toArrayBuffer, toBlob, pack, toStream→`fs.createWriteStream` | = Node | 1060 / 170 | 65 / 57 | 77 | 8 |
+| `docx-patch.cjs` docx@9.15.3 | `patchDocument` of a docx read from disk: text, paragraphs, image, table | = Node | 1216 / 150 | 65 / 57 | 72 | 2 |
+| `docxtpl.cjs` docxtemplater@3.71.1 | PizZip + Docxtemplater: tags and a loop rendered, `generate({type:"nodebuffer"})` | = Node | 683 / 150 | 24 / 20 | 68 | 1 |
+| `jspdf.cjs` jspdf@4.2.1 | text, fonts, shapes, PNG/JPEG, TTF via VFS, link, `output("arraybuffer")`, `save()` to a file | = Node | 1421 / 90 | 103 / 96 | 70 | 2 |
+| `jszip-roundtrip.cjs` jszip@3.10.2 | build (folders, DEFLATE level, STORE), `generateAsync`, `generateNodeStream`→file, edit a docx part, load back | = Node | 566 / 90 | 19 / 15 | 61 | 3 |
+| `mammoth-read.cjs` mammoth@1.13.1 | `extractRawText({path})`, `convertToHtml({buffer})` with a style map | = Node | 786 / 150 | 28 / 24 | 69 | 1 |
+| `pdf.cjs` pdf-lib@1.17.1 | canonical: standard font, text, rectangle, PNG, metadata | = Node | 1286 / 130 | 60 / 55 | 70 | 1 |
+| `pdf-esm.mjs` pdf-lib@1.17.1 | canonical as `.mjs` | = Node (was stop D1) | 1771 / 150 | 60 / 55 | 72 | 1 |
+| `pdf-fonts.cjs` pdf-lib@1.17.1 | 14 standard fonts, Roboto TTF via fontkit (subset, full), widths, WinAnsi refusal | = Node | 2599 / 360 | 79 / 63 | 106 | 1 |
+| `pdf-forms.cjs` pdf-lib@1.17.1 | load a form, fill text/checkbox/dropdown, `updateFieldAppearances`, flatten; create radio/option list | = Node | 1508 / 160 | 60 / 55 | 74 | 2 |
+| `pdf-forms-save.cjs` pdf-lib@1.17.1 | load a form, `setText`, `check()`, `save()` | = Node | 1496 / 180 | 60 / 55 | 69 | 1 |
+| `pdf-images.cjs` pdf-lib@1.17.1 | `embedPng` (RGB, alpha), `embedJpg`, opacity, rotation, lines, ellipse, SVG path | = Node | 1566 / 130 | 60 / 55 | 66 | 1 |
+| `pdf-jpg-pooled.cjs` pdf-lib@1.17.1 | `embedJpg(fs.readFileSync(f))` of a small JPEG read after another small file | = Node (was silent S1; re-run below) | 1054 / 100 | 60 / 55 | 63 | 1 |
+| `pdf-modify.cjs` pdf-lib@1.17.1 | load, draw on a page, insert/remove/rotate, `copyPages` merge, `embedPage`, attachment, metadata, no object streams, `saveAsBase64` | = Node | 1868 / 220 | 60 / 55 | 73 | 2 |
+| `pdfkit.cjs` pdfkit@0.17.2 | README way: `pipe(fs.createWriteStream)`, bundled AFM fonts (incl. Symbol, ZapfDingbats), text options, vector graphics, gradient, opacity | = Node | 1745 / 170 | 52 / 47 | 76 | 1 |
+| `pdfkit-annotations.cjs` pdfkit@0.17.2 | links, note, highlight, nested outline, named destination, `goTo`, lists, columns, buffered pages | = Node | 1368 / 150 | 52 / 47 | 74 | 1 |
+| `pdfkit-esm.mjs` pdfkit@0.17.2 | core as `.mjs` | = Node (was stop D1) | 1711 / 130 | 64 / 47 | 76 | 1 |
+| `pdfkit-images.cjs` pdfkit@0.17.2 | PNG, alpha PNG (zlib inflate for SMask), JPEG, by path and buffer, fit/cover/scale, `openImage` | = Node | 1281 / 130 | 54 / 47 | 73 | 1 |
+| `pdfkit-latest.cjs` pdfkit@0.21.0 | core on pdfkit 0.21.0 (npm latest; pdfmake's copy, by path) | = Node (was stop D2) | 1382 / 140 | 86 / 55 | 68 | 1 |
+| `pdfkit-ttf.cjs` pdfkit@0.17.2 | `registerFont` TTF by path and by buffer, Unicode, kerning, `compress:false`, chunks from `data` events | = Node | 1847 / 210 | 52 / 47 | 78 | 1 |
+| `pdfmake.cjs` pdfmake@0.3.16 | README way: Roboto from the package, styles, columns, table, lists, image by path, QR, canvas, `write(out)` | = Node (was stop D2) | 2527 / 310 | 92 / 55 | 88 | 1 |
+| `pdfparse-read.cjs` pdf-parse@2.4.5 | `new PDFParse({data})`, `getText()`, `getInfo()` | stop D3 | 1827 / 320 | — / 182 | 97 | 0 |
+| `pptx.cjs` pptxgenjs@4.0.1 | canonical: text, shape, table, bar chart, PNG data, `writeFile` | = Node | 837 / 120 | 33 / 29 | 69 | 1 |
+| `pptx-bundle.cjs` pptxgenjs@4.0.1 | canonical over `dist/pptxgen.bundle.js` (browser bundle) | = Node | 1577 / 120 | 33 / 29 | 75 | 1 |
+| `pptx-charts.cjs` pptxgenjs@4.0.1 | 9 chart types + combo with secondary axes, labels, colors (Math.random seeded) | = Node | 741 / 100 | 33 / 29 | 75 | 1 |
+| `pptx-esm.mjs` pptxgenjs@4.0.1 | canonical as `.mjs` | = Node (was stop D1) | 709 / 80 | 50 / 29 | 72 | 1 |
+| `pptx-handled.cjs` pptxgenjs@4.0.1 | canonical + `unhandledRejection` listener (2026-11-24 route) | = Node | 1400 / 90 | 33 / 29 | 69 | 1 |
+| `pptx-images.cjs` pptxgenjs@4.0.1 | images: base64 PNG/JPEG data, by `path` (PNG alpha, JPEG), contain/cover/crop, rounding, link | = Node | 1623 / 160 | 33 / 29 | 69 | 1 |
+| `pptx-masters.cjs` pptxgenjs@4.0.1 | custom layout, slide master (background by path, placeholder, slide number), notes, sections, hidden, RTL | = Node (ids normalized) | 1744 / 150 | 33 / 29 | 67 | 1 |
+| `pptx-notnode.cjs` pptxgenjs@4.0.1 | canonical, `process.release.name` patched (2026-11-24 route) | = Node | 1941 / 160 | 33 / 29 | 62 | 1 |
+| `pptx-outputs.cjs` pptxgenjs@4.0.1 | every `write({outputType})` incl. default/`blob`/`STREAM`, `stream()`, `writeFile({compression})` | = Node | 2056 / 510 | 33 / 29 | 79 | 10 |
+| `pptx-richtext.cjs` pptxgenjs@4.0.1 | runs, bullets, hyperlinks, fonts, shadow, vertical, fit, shapes with text | = Node | 2127 / 230 | 33 / 29 | 67 | 1 |
+| `pptx-tables.cjs` pptxgenjs@4.0.1 | colspan/rowspan, borders, fills, `colW`, `autoPage` over 60 rows | = Node | 1549 / 180 | 33 / 29 | 68 | 1 |
+| `pptx-write.cjs` pptxgenjs@4.0.1 | canonical, `write({outputType:"nodebuffer"})` | = Node | 1681 / 190 | 33 / 29 | 68 | 1 |
+| `sheetjs-read.cjs` xlsx@0.18.5 | `readFile` (dates, formulas), `sheet_to_json`/`_formulae`/`_csv`, merges | = Node | 1871 / 240 | 54 / 37 | 79 | 1 |
+| `sheetjs-write.cjs` xlsx@0.18.5 | `writeFile` xlsx from AOA/JSON with a formula; `write` xls, ods, csv | = Node | 2002 / 250 | 54 / 37 | 80 | 4 |
+| `xlsx.cjs` exceljs@4.4.0 | canonical: columns, rows, formula, date, PNG, `writeFile` | = Node | 2964 / 460 | 105 / 95 | 88 | 1 |
+| `xlsx-browser.cjs` exceljs@4.4.0 | canonical over `dist/exceljs.min.js` | stop D5 | 3318 / 120 | — / 95 | 68 | 1 |
+| `xlsx-csv.cjs` exceljs@4.4.0 | `csv.writeFile` with options (`;`, quoting, BOM, dateFormat), `writeBuffer`, `readFile` with parser options, `read(fs.createReadStream)` | = Node | 2593 / 260 | 105 / 95 | 83 | 2 |
+| `xlsx-esm.mjs` exceljs@4.4.0 | canonical as `.mjs` | = Node (was stop D1) | 2713 / 270 | 105 / 95 | 89 | 1 |
+| `xlsx-features.cjs` exceljs@4.4.0 | styles, number formats, merges, rich text, validation, conditional formats, shared/array formulas, defined name, autofilter, freeze, notes, table, page setup | = Node (ids normalized) | 2285 / 260 | 105 / 95 | 88 | 1 |
+| `xlsx-images.cjs` exceljs@4.4.0 | `addImage` by filename (PNG, JPEG) and buffer, tl/ext anchor, image link, background | = Node | 2134 / 260 | 105 / 95 | 91 | 1 |
+| `xlsx-load.cjs` exceljs@4.4.0 | `xlsx.load(bytes)`, values back, modify, `writeFile`, `readFile` | = Node | 2354 / 290 | 105 / 95 | 90 | 1 |
+| `xlsx-protect.cjs` exceljs@4.4.0 | `worksheet.protect(password)` | silent on the random salt only (`hashValue`/`saltValue`; Node differs from Node there too; Node recomputes the guest's hash from its salt) | 2228 / 240 | — / 95 | 89 | 1 |
+| `xlsx-stream-read.cjs` exceljs@4.4.0 | `stream.xlsx.WorkbookReader` (`for await` sheets and rows) | node-fails N1 (Node races itself; guest prints Node's passing stdout) (was = Node) | 2016 / 250 | — / 95 | 82 | 0 |
+| `xlsx-stream-write.cjs` exceljs@4.4.0 | `stream.xlsx.WorkbookWriter` to a file, 100 000 rows × 6 | = Node | 6141 / 2120 | 112 / 95 | 201 | 1 |
+| `xlsx-workbook.cjs` exceljs@4.4.0 | canonical over `exceljs/lib/doc/workbook` (2026-11-24 route) | = Node | 1578 / 140 | 99 / 95 | 72 | 1 |
+| `xlsx-workbook-file.cjs` exceljs@4.4.0 | same, `writeFile` | = Node | 1693 / 140 | 99 / 95 | 73 | 1 |
+
+Totals: 52 routes (5 `diag*` files apart) — **49 run as in Node**: 48 `= Node` and `xlsx-protect`,
+whose only difference is its random salt (by the probe's rule `silent`; counted with Node because
+two Node runs differ in the same two attributes and Node recomputes the guest's `hashValue` from the
+guest's `saltValue`, byte-equal; every other part equal with `docProps/core.xml` dates masked).
+0 silent, 0 hang, 2 loud stops (D3, D5; both declared), 1 `node-fails` (N1: Node itself fails
+this run; the guest prints the output Node prints when it does not fail — not counted in the 49).
+Every `= Node` route's main output passes `verify` on both sides (`xlsx-stream-read` writes no file).
+`diag*`: `diag-function-identity` differs only in `read globalThis.Function` (declared ceiling,
+2026-12-07 §U1); `diag-outputs` in docx `Packer.toBuffer` size by one byte (known noise, §Run).
+
+Changed since 2026-12-07:
+
+- `pptx-esm`, `docx-esm`, `xlsx-esm`, `pdf-esm`, `pdfkit-esm`: stop D1 → `= Node` — PR #664 (ES
+  module files, ADR-0557).
+- `pdfkit-latest`, `pdfmake`: stop D2 → `= Node` — PR #664 (`require(esm)` of fontkit 3).
+- `xlsx-stream-read`: `= Node` → `node-fails` — Node's own race, not the guest (N1).
+- `pdf-jpg-pooled`: silent S1 → `= Node` — the Buffer pool as Node (branch `t3/buffer-pool-as-node`),
+  this route alone re-run on that branch, same machine; `results-pdf-jpg-pooled-pool.json`.
+
+### Stops, by weight (2026-12-09)
+
+**Silent**
+
+None. S1 `pdf-jpg-pooled` (this run: guest `byteOffset 0 0 178` / `embedded 16 16`, a different
+PDF) is `= Node` since the Buffer pool as Node: re-run stdout `byteOffset 0 168 8192` / `refused SOI
+not found in JPEG` both sides, PDF equal.
+
+**Hang / false success**: none.
+
+**Node fails** — not rifty's
+
+- **N1** `xlsx-stream-read` — Node exit 1: `TypeError: Cannot read properties of undefined (reading
+  'sheets')` (exceljs 4.4.0 `lib/stream/xlsx/workbook-reader.js:303`). The fixture's `xl/workbook.xml`
+  is its last zip entry; worksheets before it go to `tmp` files, and in a failing run Node's entry
+  loop ends without reaching `xl/workbook.xml` (with `entries: 'emit'`: shared-strings, styles,
+  worksheet 1, no workbook), so `this.model` is unset. Timing-dependent, live Node v24.16.0 on the
+  same tree: with `TMPDIR` in the scratch dir 30 of 30 runs fail, with `/tmp` 1 of 40 (2026-12-07 ran
+  with `/tmp`). Guest: exit 0 in this run and a second one (`--keep`), stdout byte-equal to a
+  passing Node run. No rifty owner (an exceljs race); the route's verdict needs several Node runs.
+
+**Declared loud**
+
+- **D3** `pdfparse-read` — on `main` now as on the 2026-12-07 branch re-run: pdf.js warns `Cannot
+  access the require function: "TypeError: process.getBuiltinModule is not a function"`, then
+  `ReferenceError: DOMMatrix is not defined` at load (`dist/pdf-parse/cjs/index.cjs:1:191957`); Node
+  prints the text. Repro: `console.log(typeof process.getBuiltinModule('module').createRequire)` —
+  Node `function`, guest `TypeError: process.getBuiltinModule is not a function`. Compat
+  `isolate-host.md` row "`process.getBuiltinModule`" ❌; owner `runtime-js/process-get-builtin-module`,
+  then `@napi-rs/canvas` itself (native, not a goal; `distribution/isolate-host-pdf-text-extraction`).
+- **D5** `xlsx-browser` — `NotImplementedError: isolate-host.crypto.subtle` at `require`
+  (`exceljs.min.js:22`, bundled crypto-browserify pbkdf2). Repro: `typeof crypto.subtle.digest` —
+  Node `function`, guest the same `NotImplementedError`. Compat `isolate-host.md` ceiling row
+  (`crypto.subtle` ❌); owner `distribution/isolate-guest-crypto-subtle` (filed 2026-12-09: no item
+  owned it). Weight low: Node users take exceljs's main entry (`= Node`).
+
+### Costs (2026-12-09, under load 11–20)
+
+- Wall time: guest `exec` 0.57–3.3 s per route against Node's 0.08–0.51 s (`xlsx-stream-write`
+  apart: 6.1 s vs 2.1 s, `= Node`, 100 000 rows); the empty file on the same state 0.17–2.5 s
+  (`states[].noopExecMs`), 54 ms median on an empty sandbox. Routes with an unchanged verdict:
+  median 1.6× their 2026-12-07 guest time (0.65–4.0×), in line with the load.
+- `memoryLimitMb`: still set by the state — CommonJS routes 4–17 MiB above their state's empty file
+  (pptxgenjs 29 / 33; pdf-lib 55 / 60, fonts 63 / 79; docx 57 / 65; exceljs 95 / 99–112; pdfkit
+  0.17.2 47 / 52–54; jszip 15 / 19). ES module entries cost more on three closures: `docx-esm` 97
+  (CJS 65), `pptx-esm` 50 (33), `pdfkit-esm` 64 (52); `pdf-esm` 60 and `xlsx-esm` 105 as CJS.
+  pdfkit 0.21.0 / pdfmake (fontkit 3 by `require(esm)`): 86 / 92 on a 55 state. Empty-file floors
+  rose 0–4 MiB since 2026-12-07 (pdfkit 44 → 47, mammoth 20 → 24); pdf-parse's 182 unchanged.
+  One bisection run each: approximate.
+- States: 14 distinct closures, 1.8–85 MiB of files (gzip 0.5–26.7 MiB), `snapshotFs` 5–189 ms.
+
+### Not verified (2026-12-09)
+
+- Browser hosts; `--deps-artifact` and the python readers (not re-run since 2026-11-24); a consumer
+  template for these closures; visual rendering of the outputs.
+- N1 in the guest beyond two runs (its temp files live in the sandbox's own FS).
+
 ## Routes (2026-12-07)
+
+History: §Routes (2026-12-09) has today's verdicts, stops and costs; this section stays as that
+day's record (package selection below still applies).
 
 Libraries at the lock versions (`deps/package-lock.json`): pptxgenjs 4.0.1, pdf-lib 1.17.1 (+
 `@pdf-lib/fontkit` 1.1.1), docx 9.15.3, exceljs 4.4.0, pdfkit 0.17.2 (the host's dev dependency;
@@ -180,7 +329,8 @@ colors a chart series past `chartColors` with `Math.random` — seeded in `pptx-
   Cause: rifty's Buffer has no pool, and `readFileSync` returns `Buffer.from(Uint8Array)` of the
   read bytes (`fs.ts` `decodeResult`), its own allocation; Node's draws from the pool. Owner
   (widened to `from(view)` and `readFileSync`): `runtime-js/buffer-alloc-unsafe-pool`; compat
-  `buffer.md` rows `Buffer.poolSize`, `Buffer.from(…)` (updated).
+  `buffer.md` rows `Buffer.poolSize`, `Buffer.from(…)` (updated). Fixed by PR #736 (pool as Node; item
+  deleted): the route is `= Node`.
 
 **Hang / false success**: none.
 
@@ -204,13 +354,11 @@ colors a chart series past `chartColors` with `Math.random` — seeded in `pptx-
 
 - **D1** the five canonical programs as `.mjs` (`pptx-esm`, `docx-esm`, `xlsx-esm`, `pdf-esm`,
   `pdfkit-esm`) — `NotImplementedError('isolate-host.esm')` at the entry. Repro: any `.mjs` file.
-  Compat `isolate-host.md` row "ES modules" (❌); owner `runtime-js/isolate-esm-files` (consumers
-  added), which needs `runtime-js/isolate-guest-url`.
+  Compat `isolate-host.md` row "ES modules" (❌); done 2026-12-07 (ADR-0557).
 - **D2** `pdfkit-latest`, `pdfmake` — `require('pdfkit')` of pdfkit 0.21.0 requires fontkit 3.0.0
   (`"type": "module"`): `ERR_REQUIRE_ESM`; Node 24 loads it (`require(esm)`). Repro: `require` of a
   package with `"type": "module"`. Compat `isolate-host.md` row "`require()` of an ES module" (⚠️,
-  the declared `--no-require-module` deviation); owner `runtime-js/isolate-esm-files` (consumers
-  added). pdfkit 0.17.2 (fontkit 2, CommonJS) is `= Node` on every route.
+  the declared `--no-require-module` deviation); done 2026-12-07 (ADR-0557). pdfkit 0.17.2 (fontkit 2, CommonJS) is `= Node` on every route.
 - **D3** `pdfparse-read` — pdf-parse 2.4.5's CommonJS entry (pdf.js 5.4.296 inside) reads the
   global `URLSearchParams` at load: `NotImplementedError('isolate-host.URLSearchParams')`. Repro:
   `new URLSearchParams('a=1')`. Compat `isolate-host.md` ceiling row (`URL`, `URLSearchParams`, …);
@@ -245,8 +393,7 @@ colors a chart series past `chartColors` with `Math.random` — seeded in `pptx-
 
 ### Ranked: stops whose fix makes the most real programs equal to Node
 
-1. **ES modules in the guest, `require(esm)` included** (D1 + D2; `runtime-js/isolate-esm-files`,
-   after `runtime-js/isolate-guest-url`). Programs: every agent program written as `.mjs` /
+1. **ES modules in the guest, `require(esm)` included** (D1 + D2; done 2026-12-07, ADR-0557). Programs: every agent program written as `.mjs` /
    `"type": "module"` / top-level `await` — the five libraries' canonical programs stop at line 1 —
    and every CommonJS program on pdfkit 0.21.0 (`npm i pdfkit` today; 20.9 M weekly) or pdfmake 0.3
    (5.6 M), through fontkit 3. Widest reach: the module format, not a library feature.
@@ -254,8 +401,7 @@ colors a chart series past `chartColors` with `Math.random` — seeded in `pptx-
    (13.5 M weekly), the pdf.js-based text extractors, and the prerequisite of 1.
 
 Ranked second in the main run, fixed since: U1 (`Function` across CommonJS modules; pdf-lib
-form fill, 37.5 M weekly), by PR #619 — its routes re-run `= Node` (above). Not ranked: D4 (fixed by PR #612), D5 (a browser bundle Node users do not pick), S1 (reached only
-through a pdf-lib bug on small files).
+form fill, 37.5 M weekly), by PR #619 — its routes re-run `= Node` (above). Not ranked: D4 (fixed by PR #612), D5 (a browser bundle Node users do not pick), S1 (fixed by the Buffer pool as Node).
 
 ### Not verified (2026-12-07)
 

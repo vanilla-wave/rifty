@@ -1,6 +1,10 @@
 import { NotImplementedError } from '@riftydev/io';
 import { listPorts } from '@riftydev/net';
-import { type SerializedRuntimeError, awaitDrain } from '@riftydev/runtime-js';
+import {
+  type SerializedRuntimeError,
+  awaitDrain,
+  classifyNodeInvocation,
+} from '@riftydev/runtime-js';
 import { type RunNodeEntryOptions, runNodeEntry } from '@riftydev/runtime-js/builtins/node-entry';
 import {
   resetNodeProcessExit,
@@ -15,6 +19,7 @@ import {
   exitNodeProcessNaturally,
   installConsole,
   isNodeProcessExiting,
+  setDefaultProcessOutputSink,
   takeUnhandledRejection,
   terminateFatal,
 } from '@riftydev/runtime-js/internal';
@@ -25,7 +30,7 @@ import { runNestedShellCommand } from '../glue/run-nested-shell-command.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { declaredGapCause } from './declared-gap-cause.ts';
 import { type NoCoiInvocationScope, openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
-import { classifyNodeInvocation, resolveNodeEntry } from './node-entry-resolve.ts';
+import { resolveNodeEntry } from './node-entry-resolve.ts';
 
 interface CommandHooks {
   readonly fs: FsSync;
@@ -118,6 +123,10 @@ export async function runNoCoiProjectCommand(
       return true;
     };
     riftyProcess.stderr.write = writeStderr;
+    // fd 1/2 themselves (`fs.writeSync`, an inheriting child): the exact bytes, as Node's.
+    const previousSink = setDefaultProcessOutputSink((fd, bytes) =>
+      (fd === 1 ? ctx.stdout : ctx.stderr).write(bytes),
+    );
     riftyProcess.env = { ...ctx.env };
     riftyProcess.argv = [...argv];
     riftyProcess.execArgv = [...execArgv];
@@ -137,6 +146,8 @@ export async function runNoCoiProjectCommand(
     ctx.signal?.addEventListener('abort', abort, { once: true });
     try {
       try {
+        // ADR-0594 §7: this shared realm keeps main's sequential drain (the entry's evaluation
+        // first): ended at its drain, the evaluation could resume in a later run.
         await runNodeEntry(entry);
       } catch (error) {
         executionFailed = true;
@@ -188,6 +199,7 @@ export async function runNoCoiProjectCommand(
       if (!requiresTermination) {
         invocation.end();
         restoreConsole();
+        setDefaultProcessOutputSink(previousSink);
         riftyProcess.stdout.write = previous.stdout;
         riftyProcess.stderr.write = previous.stderr;
         riftyProcess.env = previous.env;
@@ -330,6 +342,9 @@ export async function runNoCoiProjectCommand(
             ctx,
           );
         case 'entry': {
+          if (invocation.execArgv !== undefined) {
+            throw new NotImplementedError('workbench.node.preload-context');
+          }
           const entry = resolveNodeEntry(ctx.cwd, invocation.arg);
           if (!entry.ok) {
             ctx.stderr.write(entry.message);

@@ -1,5 +1,5 @@
 import { dirname } from '@riftydev/vfs';
-import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
+import { importSettled, importStarted } from '../internal/pending-imports.ts';
 import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { hasURLScheme } from '../internal/url-scheme.ts';
 import { ModuleLoadError } from './errors.ts';
@@ -12,6 +12,10 @@ import {
   rebuildExports,
   requireAsyncModuleError,
   requireCycleError,
+  settleIfCycleRoot,
+  settleJobFailure,
+  settleJobSuccess,
+  startEvaluation,
   withActiveEvaluation,
 } from './esm-job-state.ts';
 import {
@@ -28,17 +32,25 @@ import { createGlobalWriteKeyCheck } from './global-write-key.ts';
 import { metaResolveRequest } from './import-meta-resolve-parent.ts';
 import { withStackRemapping } from './source-maps.ts';
 
+/** One synchronous evaluation DFS: Tarjan indices that close cycles ([[CycleRoot]]). */
+interface EvaluationDfs {
+  next: number;
+  readonly index: Map<EsmJob, number>;
+  /** Jobs on the cycle stack, not yet given a root. */
+  readonly low: Map<EsmJob, number>;
+  readonly cycleStack: EsmJob[];
+}
+
 export function evaluateAsyncJob(
   job: EsmJob,
   deps: EsmLoaderDeps,
   stack: Set<EsmJob>,
-): Promise<Record<string, unknown>> {
-  if (job.phase === 'loaded') return Promise.resolve(job.record.exports);
+  dfs: EvaluationDfs = newEvaluationDfs(),
+): Promise<unknown> {
+  // Settles with no namespace: a dependent reads `record.exports` (`namespace-box.ts`).
+  if (job.phase === 'loaded') return Promise.resolve();
   if (job.phase === 'errored') return Promise.reject(job.error);
-  if (job.phase === 'evaluating') {
-    if (stack.has(job)) return Promise.resolve(job.record.exports);
-    return job.promise;
-  }
+  if (job.phase === 'evaluating') return Promise.resolve();
   const prepared = job.prepared;
   if (!prepared || (!prepared.factory && !prepared.directFactory)) {
     return Promise.reject(
@@ -48,6 +60,9 @@ export function evaluateAsyncJob(
 
   job.phase = 'evaluating';
   stack.add(job);
+  startEvaluation(job);
+  const ownIndex = openCycle(dfs, job);
+  const lowerTo = (index: number | undefined): void => lowerCycleIndex(dfs, job, index);
   const importNamespaces = job.importNamespaces ?? new Map<string, Record<string, unknown>>();
   job.importNamespaces = importNamespaces;
   try {
@@ -58,24 +73,36 @@ export function evaluateAsyncJob(
         const child = record ? currentJob(record, deps) : undefined;
         if (!child) throw new Error(`Linked ESM job disappeared: ${dependency.resolved.id}`);
         if (child.phase === 'evaluating' && stack.has(child)) {
+          lowerTo(dfs.index.get(child));
           publishImportNamespace(job, dependency.specifier, child.record.exports);
           continue;
         }
-        const pending = evaluateAsyncJob(child, deps, new Set(stack));
-        if (child.phase === 'loaded') {
+        if (child.phase !== 'evaluating' && child.phase !== 'loaded' && child.phase !== 'errored') {
+          void evaluateAsyncJob(child, deps, new Set(stack), dfs).catch(() => undefined);
+        }
+        // Inside this DFS's open cycle a job waits for the member's own run; outside it, for
+        // the member's cycle root (`promise`, which every importer of any graph observes).
+        const open = dfs.low.has(child);
+        lowerTo(dfs.low.get(child));
+        const target = open ? child : (child.cycleRoot ?? child);
+        if (target.phase === 'loaded') {
           publishImportNamespace(job, dependency.specifier, child.record.exports);
           continue;
         }
-        if (child.phase === 'errored') {
-          void pending.catch(() => undefined);
-          throw child.error;
+        if (target.phase === 'errored') throw target.error;
+        if (target.phase !== 'evaluating') {
+          throw new Error(`ESM job was not prepared for async evaluation: ${child.resolved.id}`);
         }
         markJobSuspended(job);
-        suspendedDependencies.push(
-          pending.then((namespace) => {
-            publishImportNamespace(job, dependency.specifier, namespace);
-          }),
-        );
+        const awaited = open ? child : target;
+        awaited.asyncParents = [...(awaited.asyncParents ?? []), job];
+        const pending = open ? (child.evaluation ?? Promise.resolve()) : target.promise;
+        const published = pending.then(() => {
+          publishImportNamespace(job, dependency.specifier, child.record.exports);
+        });
+        // A later dependency can fail this job synchronously, before the waits are joined.
+        void published.catch(() => undefined);
+        suspendedDependencies.push(published);
       } else {
         const namespace = withActiveEvaluation(job, () =>
           deps.loadSyncForImport(dependency.resolved),
@@ -84,37 +111,79 @@ export function evaluateAsyncJob(
       }
     }
 
-    const evaluateBody = (): Record<string, unknown> | Promise<Record<string, unknown>> => {
+    const evaluateBody = (): undefined | Promise<void> => {
       resolveOpaqueStarExports(job, prepared, importNamespaces);
       const invocation = invokeAsyncFactory(job, prepared, deps, importNamespaces);
       if (invocation instanceof Promise) {
         markJobSuspended(job);
         return invocation.then(
-          () => finishEvaluation(job),
+          () => {
+            finishEvaluation(job);
+          },
           (error: unknown) => {
             failEvaluation(job, error);
             throw error;
           },
         );
       }
-      return finishEvaluation(job);
+      finishEvaluation(job);
+      return undefined;
     };
 
+    // Every waiter, the starting graph included, observes the job's promises: importers resume
+    // in the order they reached the job, whichever graph started it (Node sorts by
+    // [[AsyncEvaluationOrder]]: backlog runtime-js/esm-module-job-graph-parity residual 6).
     if (suspendedDependencies.length > 0) {
-      return Promise.all(suspendedDependencies)
+      void Promise.all(suspendedDependencies)
         .then(evaluateBody)
         .catch((error: unknown) => {
           if (job.phase !== 'errored') failEvaluation(job, error);
-          throw error;
         });
+    } else {
+      const result = evaluateBody();
+      if (result) void result.catch(() => undefined);
     }
-    const result = evaluateBody();
-    return result instanceof Promise ? result : Promise.resolve(result);
+    return job.evaluation ?? Promise.resolve();
   } catch (error) {
     failEvaluation(job, error);
     return Promise.reject(error);
   } finally {
     stack.delete(job);
+    if (dfs.low.get(job) === ownIndex) closeCycle(dfs, job);
+  }
+}
+
+function newEvaluationDfs(): EvaluationDfs {
+  return { next: 0, index: new Map(), low: new Map(), cycleStack: [] };
+}
+
+function openCycle(dfs: EvaluationDfs, job: EsmJob): number {
+  const index = dfs.next++;
+  dfs.index.set(job, index);
+  dfs.low.set(job, index);
+  dfs.cycleStack.push(job);
+  return index;
+}
+
+function lowerCycleIndex(dfs: EvaluationDfs, job: EsmJob, index: number | undefined): void {
+  const low = dfs.low.get(job);
+  if (index !== undefined && low !== undefined && index < low) dfs.low.set(job, index);
+}
+
+function closeCycle(dfs: EvaluationDfs, root: EsmJob): void {
+  for (;;) {
+    const member = dfs.cycleStack.pop();
+    if (!member) return;
+    member.cycleRoot = root;
+    dfs.low.delete(member);
+    if (member === root) {
+      settleIfCycleRoot(root);
+      return;
+    }
+    root.promise.then(
+      () => settleJobSuccess(member),
+      (error: unknown) => settleJobFailure(member, error),
+    );
   }
 }
 
@@ -122,6 +191,7 @@ export function evaluateSyncJob(
   job: EsmJob,
   deps: EsmLoaderDeps,
   stack: Set<EsmJob>,
+  dfs: EvaluationDfs = newEvaluationDfs(),
 ): Record<string, unknown> {
   if (job.phase === 'loaded') return job.record.exports;
   if (job.phase === 'errored') throw job.error;
@@ -131,6 +201,7 @@ export function evaluateSyncJob(
 
   job.phase = 'evaluating';
   stack.add(job);
+  const ownIndex = openCycle(dfs, job);
   const importNamespaces = job.importNamespaces ?? new Map<string, Record<string, unknown>>();
   job.importNamespaces = importNamespaces;
   try {
@@ -140,7 +211,16 @@ export function evaluateSyncJob(
         const record = deps.registry.get(dependency.resolved.id);
         const child = record ? currentJob(record, deps) : undefined;
         if (!child) throw new Error(`Linked ESM job disappeared: ${dependency.resolved.id}`);
-        namespace = evaluateSyncJob(child, deps, stack);
+        if (stack.has(child)) {
+          lowerCycleIndex(dfs, job, dfs.index.get(child));
+        } else if (child.phase === 'loaded' && !child.cycleRoot && !dfs.low.has(child)) {
+          // Open in another, enclosing DFS (an import's body requiring it), not this one.
+          throw requireCycleError(child.resolved.id);
+        } else if (child.phase === 'loaded' && child.cycleRoot?.phase === 'errored') {
+          throw child.cycleRoot.error;
+        }
+        namespace = evaluateSyncJob(child, deps, stack, dfs);
+        lowerCycleIndex(dfs, job, dfs.low.get(child));
       } else {
         const record = deps.registry.get(dependency.resolved.id);
         if (record?.state === 'loading' && record.kind !== 'esm') {
@@ -158,6 +238,7 @@ export function evaluateSyncJob(
     throw error;
   } finally {
     stack.delete(job);
+    if (dfs.low.get(job) === ownIndex) closeCycle(dfs, job);
   }
 }
 
@@ -238,13 +319,14 @@ function factoryArguments(
     }
     return namespace;
   };
+  // ADR-0594: pending until it settles (it holds the loop only where rifty keeps main's outcome).
   const dynamicImport = async (specifier: unknown): Promise<Record<string, unknown>> => {
-    keepaliveRef();
+    importStarted();
     try {
       const dependency = deps.resolve(toDynamicImportSpecifier(specifier), resolved.id, true);
-      return await deps.loadAsyncResolved(dependency);
+      return (await deps.loadAsyncResolved(dependency)).namespace;
     } finally {
-      keepaliveUnref();
+      importSettled();
     }
   };
   const assetPath = (specifier: string): string => deps.resolve(specifier, resolved.id, true).id;
@@ -276,6 +358,10 @@ function factoryArguments(
       'module-loader.esm-global-function-assignment',
       `ESM module ${resolved.id} writes, calls or constructs the global Function property through a runtime key; rifty cannot emulate that without mutating or handing out the host constructor`,
     ),
+    (site: number, value?: unknown): unknown => {
+      job.awaitSite = site;
+      return value;
+    },
   ];
 }
 

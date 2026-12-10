@@ -78,9 +78,14 @@ export const ALLOWED = [
     'a message to another process in this realm: the receiver’s loop, not the sender’s',
   ],
   [
+    'packages/runtime-js/src/builtins/child_process-child.ts',
+    2,
+    'a message or signal to another process in this realm: the receiver’s loop, not the sender’s',
+  ],
+  [
     'packages/runtime-js/src/builtins/child_process.ts',
-    3,
-    'a message, signal or disconnect to another process in this realm: the receiver’s loop, not the sender’s',
+    1,
+    'a disconnect to another process in this realm: the receiver’s loop, not the sender’s',
   ],
   [
     'packages/runtime-js/src/builtins/diagnostics_channel.ts',
@@ -114,7 +119,7 @@ export const ALLOWED = [
 export const UNCLASSIFIED = {
   'packages/net/src/http/request.ts': 3,
   'packages/net/src/http/response.ts': 1,
-  'packages/net/src/http/server.ts': 11,
+  'packages/net/src/http/server.ts': 5,
   'packages/net/src/http/upgrade-socket.ts': 6,
   'packages/net/src/net.ts': 3,
   'packages/net/src/ws/bridge.ts': 3,

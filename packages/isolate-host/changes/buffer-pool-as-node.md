@@ -1,0 +1,1 @@
+- `runCode`/`sandbox.exec`: small Buffers and small `fs.readFileSync` results are pool slices as in Node (`byteOffset`, shared `.buffer`, `Buffer.poolSize`); each run's realm makes its own slab (`tests/buffer-pool.test.ts`).

@@ -2,16 +2,17 @@
  * `process.stdout`/`process.stderr` writers + TTY control shape for
  * `NodeProcess` (`process.ts`); split out of it by concern.
  */
-import { bytesToString, deferTick } from '@riftydev/io';
+import { bytesToString, deferTick, unpooledFromString } from '@riftydev/io';
 import type { KernelStdioOutputWriter } from '@riftydev/kernel';
-import { Buffer, type Encoding } from './buffer.ts';
+import type { Encoding } from './buffer.ts';
 import { EventEmitter } from './events.ts';
 import { OUTPUT_FD, type OutputFdSource } from './stdio-fd-source.ts';
 
 // --- stdio plumbing (shared by spec + no-spec processes) ---
 
+/** Node's stdout/stderr on a pipe or TTY write a string natively: never the pool. */
 function encodeChunk(chunk: string | Uint8Array, encoding: Encoding = 'utf8'): Uint8Array {
-  return typeof chunk === 'string' ? Buffer.from(chunk, encoding) : chunk;
+  return typeof chunk === 'string' ? unpooledFromString(chunk, encoding) : chunk;
 }
 
 type StdioCallback = () => void;
@@ -153,10 +154,15 @@ let defaultOutputSink: DefaultOutputSink | null = null;
 /**
  * Byte sink for the no-spec process's fd 1/2. Unset: the REPL console fallback
  * (one console line per write). An embedding host without a kernel spec (the
- * isolate host, ADR-0557) routes the exact bytes instead.
+ * isolate host, ADR-0557; a no-COI project command) routes the exact bytes
+ * instead. Returns the sink it replaces.
  */
-export function setDefaultProcessOutputSink(sink: DefaultOutputSink | null): void {
+export function setDefaultProcessOutputSink(
+  sink: DefaultOutputSink | null,
+): DefaultOutputSink | null {
+  const previous = defaultOutputSink;
   defaultOutputSink = sink;
+  return previous;
 }
 
 /** The no-spec process's stdout/stderr writer, resolving its sink per write. */

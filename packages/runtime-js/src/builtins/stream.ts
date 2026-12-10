@@ -22,6 +22,8 @@ import {
   isWritable,
   pipeline,
   setDefaultHighWaterMark,
+  unpooledConcat,
+  unpooledFromString,
 } from '@riftydev/io';
 
 type StreamModule = typeof Stream & {
@@ -103,7 +105,7 @@ type ConsumableStream =
   | { getReader(): { read(): Promise<{ done: boolean; value?: unknown }> } };
 
 function chunkToBuffer(chunk: unknown): Buffer {
-  if (typeof chunk === 'string') return Buffer.from(chunk, 'utf8');
+  if (typeof chunk === 'string') return unpooledFromString(chunk, 'utf8');
   if (Buffer.isBuffer(chunk)) return chunk as Buffer;
   if (chunk instanceof Uint8Array)
     return Buffer.from(chunk.buffer as ArrayBuffer, chunk.byteOffset, chunk.byteLength);
@@ -112,7 +114,7 @@ function chunkToBuffer(chunk: unknown): Buffer {
     return Buffer.from(chunk.buffer as ArrayBuffer, chunk.byteOffset, chunk.byteLength);
   // objectMode-ish/loose values: coerce to string like Node does on a non-binary
   // chunk rather than dropping it.
-  return Buffer.from(String(chunk), 'utf8');
+  return unpooledFromString(String(chunk), 'utf8');
 }
 
 /** Visit each chunk as it arrives (Node's consumers read inside the loop). */
@@ -138,7 +140,8 @@ async function eachChunk(source: ConsumableStream, visit: (chunk: unknown) => vo
 async function consume(source: ConsumableStream): Promise<Buffer> {
   const chunks: Buffer[] = [];
   await eachChunk(source, (chunk) => chunks.push(chunkToBuffer(chunk)));
-  return Buffer.concat(chunks);
+  // Node: `Buffer.from(await arrayBuffer(stream))` of a Blob — its own store, never the pool.
+  return unpooledConcat(chunks);
 }
 
 export const streamConsumers = {

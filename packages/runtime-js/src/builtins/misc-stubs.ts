@@ -5,6 +5,7 @@
  */
 import { NotImplementedError } from '@riftydev/io';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
+import { getHeapStatistics } from './v8-heap-statistics.ts';
 
 function loudProxy(name: string): Record<string, unknown> {
   return runtimeProxy(
@@ -23,9 +24,7 @@ function loudProxy(name: string): Record<string, unknown> {
 }
 
 export const v8 = {
-  getHeapStatistics(): never {
-    throw new NotImplementedError('v8.getHeapStatistics');
-  },
+  getHeapStatistics,
   serialize(_value: unknown): never {
     throw new NotImplementedError('v8.serialize');
   },
@@ -120,3 +119,33 @@ export const repl = loudProxy('repl');
 export const punycode = loudProxy('punycode');
 export const sys = loudProxy('sys');
 export const cluster = loudProxy('cluster');
+
+/** Node's member set, each a `NotImplementedError` at use: named imports link, `new` names the gap. */
+function refusedModule(
+  id: string,
+  functions: readonly string[],
+  objects: readonly string[] = [],
+): Record<string, unknown> {
+  const module: Record<string, unknown> = {};
+  for (const key of functions) {
+    module[key] = {
+      // biome-ignore lint/complexity/useArrowFunction: constructible (`new inspector.Session()`).
+      [key]: function () {
+        throw new NotImplementedError(`${id}.${key}`);
+      },
+    }[key];
+  }
+  for (const key of objects) module[key] = loudProxy(`${id}.${key}`);
+  return module;
+}
+
+export const inspectorPromises = refusedModule(
+  'inspector/promises',
+  ['open', 'close', 'url', 'waitForDebugger', 'Session'],
+  ['console', 'Network', 'NetworkResources', 'DOMStorage'],
+);
+export const readlinePromises = refusedModule('readline/promises', [
+  'Interface',
+  'Readline',
+  'createInterface',
+]);

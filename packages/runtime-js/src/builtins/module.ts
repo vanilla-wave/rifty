@@ -11,7 +11,7 @@
  * the time of the call (so net's `node:http` shows up once @riftydev/net has
  * registered itself).
  */
-import { NotImplementedError, isBuiltinSpecifier, listBuiltins } from '@riftydev/io';
+import { NotImplementedError, isNodeBuiltinSpecifier, listBuiltins } from '@riftydev/io';
 import { createRequirePath } from '../internal/create-require-path.ts';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
 import { publishRuntimeGlobal, readRuntimeGlobal } from '../internal/worker-globals.ts';
@@ -81,8 +81,23 @@ export function getCompileCacheDir(): string | undefined {
 }
 
 export function isBuiltin(specifier: string): boolean {
-  const name = specifier.startsWith('node:') ? specifier.slice(5) : specifier;
-  return isBuiltinSpecifier(name);
+  return isNodeBuiltinSpecifier(specifier);
+}
+
+/** Node's off-thread loader hooks (`--import` + `register`): rifty runs no customization hooks. */
+export function register(_specifier: unknown): never {
+  throw new NotImplementedError(
+    'module.register',
+    'rifty runs no module customization hooks (Node loader hooks)',
+  );
+}
+
+/** Node's in-thread loader hooks: as `register`. */
+export function registerHooks(_hooks: unknown): never {
+  throw new NotImplementedError(
+    'module.registerHooks',
+    'rifty runs no module customization hooks (Node loader hooks)',
+  );
 }
 
 // Some tools read `Module.builtinModules` as a property; provide a frozen view.
@@ -94,6 +109,8 @@ const moduleClass: {
   flushCompileCache: typeof flushCompileCache;
   getCompileCacheDir: typeof getCompileCacheDir;
   isBuiltin: typeof isBuiltin;
+  register: typeof register;
+  registerHooks: typeof registerHooks;
 } = {
   get builtinModules() {
     return listBuiltins();
@@ -104,6 +121,8 @@ const moduleClass: {
   flushCompileCache,
   getCompileCacheDir,
   isBuiltin,
+  register,
+  registerHooks,
 };
 
 const moduleModule = {
@@ -113,6 +132,8 @@ const moduleModule = {
   flushCompileCache,
   getCompileCacheDir,
   isBuiltin,
+  register,
+  registerHooks,
   builtinModules: runtimeProxy([] as string[], {
     get(_target, prop) {
       const arr = listBuiltins();

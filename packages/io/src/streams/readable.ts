@@ -27,7 +27,7 @@ import {
   normalizeEncoding,
   unknownEncodingError,
 } from '../buffer-codec.ts';
-import { Buffer, bufferView } from '../buffer.ts';
+import { Buffer, bufferView, unpooledCopy, unpooledFromString } from '../buffer.ts';
 import { readBuiltinUncached } from '../builtin-registry.ts';
 import { deferDestroyTick, deferTick, loopStopped, tickRefused } from '../deferral.ts';
 import { EventEmitter } from '../event-emitter.ts';
@@ -155,17 +155,18 @@ function makeEncodingState(encoding: unknown): EncodingState {
  *
  * Returns `null` if the buffer has fewer than `n` bytes.
  */
-function sliceBuffer(state: ReadableState, n: number): Uint8Array | null {
+function sliceBuffer(state: ReadableState, n: number, pooled: boolean): Uint8Array | null {
   if (state.length < n) return null;
-  // Fast path: first chunk satisfies the request exactly.
+  // Node's `fromList`: the first chunk exactly, or a view of it (no copy, no pool).
   const first = state.buffer[0];
-  if (first instanceof Uint8Array && first.length === n) {
-    state.buffer.shift();
+  if (first instanceof Uint8Array && first.length >= n) {
+    if (first.length === n) state.buffer.shift();
+    else state.buffer[0] = first.subarray(n);
     state.length -= n;
-    return first;
+    return first.length === n ? first : first.subarray(0, n);
   }
   // Slow path: collect/split.
-  const out = Buffer.allocUnsafe(n);
+  const out = joined(n, pooled);
   let written = 0;
   while (written < n && state.buffer.length > 0) {
     const head = state.buffer[0];
@@ -193,11 +194,19 @@ function sliceBuffer(state: ReadableState, n: number): Uint8Array | null {
 }
 
 /**
+ * A join's store: Node's `Buffer.allocUnsafe(n)` (a pool slice when small); with an encoding set, Node joins
+ * decoded strings, so these bytes stay rifty's and never touch the pool.
+ */
+function joined(n: number, pooled: boolean): Uint8Array {
+  return pooled ? Buffer.allocUnsafe(n) : bufferView(new ArrayBuffer(n), 0, n);
+}
+
+/**
  * Take the entire buffer as one chunk for `read()` with no argument.
  * Byte mode: concatenate all queued Buffers into one. Object mode: return the
  * first entry (Node semantics — object-mode `read()` doesn't coalesce).
  */
-function takeAll(state: ReadableState): unknown {
+function takeAll(state: ReadableState, pooled: boolean): unknown {
   if (state.buffer.length === 0) return null;
   if (state.objectMode) {
     const v = state.buffer.shift();
@@ -225,7 +234,7 @@ function takeAll(state: ReadableState): unknown {
     return v;
   }
   const total = state.length;
-  const out = Buffer.allocUnsafe(total);
+  const out = joined(total, pooled);
   let off = 0;
   for (const c of state.buffer as Uint8Array[]) {
     out.set(c, off);
@@ -446,7 +455,8 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
     if (enc === null || this._readableState.objectMode) return chunk;
     if (typeof chunk === 'string' || !(chunk instanceof Uint8Array)) return chunk;
     if (enc.decoder) return enc.decoder.decode(chunk, { stream: true });
-    return Buffer.from(chunk).toString(enc.label);
+    // Node's StringDecoder decodes natively: no pool.
+    return unpooledCopy(chunk).toString(enc.label);
   }
 
   /** Force-start flow on next tick. Used by `Readable.from`. */
@@ -484,7 +494,12 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
         chunk === '' ||
         (chunk instanceof Uint8Array && chunk.byteLength === 0);
       if (!filtered) {
-        if (typeof chunk === 'string') admitted = Buffer.from(chunk);
+        // Node keeps a string in the set encoding as is (no pool); any other is `Buffer.from` first.
+        if (typeof chunk === 'string')
+          admitted =
+            this.encodingState?.label === 'utf8'
+              ? unpooledFromString(chunk, 'utf8')
+              : Buffer.from(chunk);
         else if (chunk instanceof Uint8Array && !Buffer.isBuffer(chunk)) {
           admitted = bufferView(chunk.buffer, chunk.byteOffset, chunk.byteLength);
         }
@@ -533,7 +548,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
           return null;
         }
       }
-      const all = takeAll(state);
+      const all = takeAll(state, this.encodingState === null);
       state.disturbed = true;
       if (!state.ended) this.maybeRead();
       if (state.ended && state.length === 0) this.requestEnd();
@@ -565,7 +580,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
         // Producer ended with leftovers: return them (Node's final partial read).
         if (state.ended) {
           if (state.length > 0) {
-            const partial = takeAll(state);
+            const partial = takeAll(state, this.encodingState === null);
             state.disturbed = true;
             this.requestEnd();
             return this.applyEncoding(partial);
@@ -575,7 +590,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
         return null;
       }
     }
-    const slice = sliceBuffer(state, n);
+    const slice = sliceBuffer(state, n, this.encodingState === null);
     state.disturbed = true;
     if (state.length === 0 && state.ended) {
       if (this.listenerCount('readable') > 0) this.scheduleReadable();

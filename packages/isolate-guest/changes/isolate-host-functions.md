@@ -1,0 +1,2 @@
+- Host functions (ADR-0591): bridge function `call(index, bytes)`, `GuestHost.functions`, `GuestEntry.settle(id, ok, value)`; the guest's `require('rifty:host')`; the value codec `encodeHostValue`/`decodeHostValue` (`HostValueRefusal`, `HostValueMalformed`, `MAX_HOST_VALUE_BYTES`, `MAX_HOST_DEPTH`, `MAX_HOST_CALLS`).
+- Every run records its realm's Proxies (`proxyIdentity`): `Proxy` and `Proxy.revocable` are wrappers whose source text is the natives'.

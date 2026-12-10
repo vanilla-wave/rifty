@@ -25,7 +25,7 @@ export class ClosedHandleError extends Error {
 export class ProjectDefinitionMismatchError extends Error {
   constructor(id: string) {
     super(
-      `ProjectDefinitionMismatchError: project ${JSON.stringify(id)} has a different definition`,
+      `ProjectDefinitionMismatchError: project ${JSON.stringify(id)} has a different definition than the one it was saved with (its starter files or dependencies changed, e.g. a new default Vite version). Its saved files are kept; deleting the project, or resetting it to the new definition where the host offers Reset (the playground does), discards them.`,
     );
     this.name = 'ProjectDefinitionMismatchError';
   }

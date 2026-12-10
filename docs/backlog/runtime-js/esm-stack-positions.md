@@ -57,3 +57,7 @@ process.md "Fatal error stderr bytes"). Owner: runtime-js (ESM loader
 rewrite). Trigger: an agent or source-map consumer misled by an ESM frame, or
 the next change to the ESM rewrite.
 
+## Observation — 2026-12-09 (ADR-0594)
+
+The top-level-await site marker adds no line: no line moves; the await's line, its operand's end
+line and a `for await`'s closing line report columns further right (`runtime-js/esm-tla-marker-columns`).

@@ -38,7 +38,17 @@ export {
   setInspectMaxBytes,
   isUtf8,
   isAscii,
+  unpooledConcat,
+  unpooledCopy,
+  unpooledFromString,
 } from './buffer.ts';
+export { bufferConstants, kMaxLength, kStringMaxLength } from './buffer-limits.ts';
+export { transcode } from './buffer-transcode.ts';
+export {
+  installTransferGuard,
+  isMarkedAsUntransferable,
+  markAsUntransferable,
+} from './untransferable.ts';
 export type { Buffer as BufferType, BufferLike, Encoding } from './buffer.ts';
 // ADR-0082: zero-copy bytes→string decode on the public surface. Lets text
 // reads (e.g. runtime-js fs) skip the throwaway full-buffer Buffer.from copy.
@@ -59,6 +69,7 @@ export {
   PassThrough,
   Stream,
   pipeline,
+  pipelinePromise,
   finished,
   compose,
   addAbortSignal,
@@ -90,6 +101,7 @@ export {
 export {
   registerBuiltin,
   isBuiltinSpecifier,
+  isNodeBuiltinSpecifier,
   loadBuiltin,
   listBuiltins,
   type BuiltinFactory,

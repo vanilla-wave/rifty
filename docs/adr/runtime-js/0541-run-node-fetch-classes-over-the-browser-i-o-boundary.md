@@ -183,6 +183,10 @@ no new limit. Node sends explicit Cookie; Chromium cannot.
   enumerable fields itself, as Node's `v8.serialize` does (`advanced-ipc.spec.ts`
   fetch-classes/ceilings green on the merged tree).
 
+## Corrections
+
+- 2026-12-09 — §2 «Do not claim general public `util.types.isProxy` support for arbitrary pre-bootstrap host objects»: public `util.types.isProxy` answers from the same tracker and never throws (manager's decision 2026-12-09). The realm's `Proxy` is wrapped before guest code on every host (`installWebGlobals`; isolate guest `setUp`). What the tracker cannot know reads `false` and is a declared compat row, per host (`process.md` `util.types.isProxy`): a Proxy made before the wrap or in a realm the runtime does not wrap; rifty's own `runtimeProxy` wrappers. The throw stopped got 11 (`@szmarczak/http-timer` `isProxy(socket)`, PR #726) and pnpm's bundled undici webidl. Carriers: parity `util/types-is-proxy`, `util/types-is-proxy-vm`, `util/types-is-proxy-http-timer` (original http-timer 4.0.6); isolate corpus `util-types-is-proxy`.
+
 ## Consequences
 
 - Hono headers/File bodies, clone/direct readers and detached body lifetime use

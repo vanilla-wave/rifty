@@ -1,0 +1,254 @@
+{
+  "node": "v24.16.0",
+  "npm": "11.21.3",
+  "packages": [
+    {
+      "name": "@sindresorhus/is",
+      "version": "4.6.0",
+      "file": "sindresorhus-is-4.6.0",
+      "tarball": "https://registry.npmjs.org/@sindresorhus/is/-/is-4.6.0.tgz",
+      "integrity": "sha512-t09vSN3MdfsyCHoFcTRCH/iUtG7OJ0CsjzB8cjAmKc/va/kIgeDI/TxsigdncE/4be734m0cvIYwNaV4i2XqAw==",
+      "bytes": 14287
+    },
+    {
+      "name": "@szmarczak/http-timer",
+      "version": "4.0.6",
+      "file": "szmarczak-http-timer-4.0.6",
+      "tarball": "https://registry.npmjs.org/@szmarczak/http-timer/-/http-timer-4.0.6.tgz",
+      "integrity": "sha512-4BAffykYOgO+5nzBWYwE3W90sBgLJoUPRWWcL8wlyiM8IB8ipJz3UMJ9KXQd1RKQXpKp8Tutn80HZtWsu2u76w==",
+      "bytes": 3951
+    },
+    {
+      "name": "@types/cacheable-request",
+      "version": "6.0.3",
+      "file": "types-cacheable-request-6.0.3",
+      "tarball": "https://registry.npmjs.org/@types/cacheable-request/-/cacheable-request-6.0.3.tgz",
+      "integrity": "sha512-IQ3EbTzGxIigb1I3qPZc1rWJnH0BmSKv5QYTalEwweFvyBDLSAe24zP0le/hyi7ecGfZVlIVAg4BZqb8WBwKqw==",
+      "bytes": 2950
+    },
+    {
+      "name": "@types/http-cache-semantics",
+      "version": "4.2.0",
+      "file": "types-http-cache-semantics-4.2.0",
+      "tarball": "https://registry.npmjs.org/@types/http-cache-semantics/-/http-cache-semantics-4.2.0.tgz",
+      "integrity": "sha512-L3LgimLHXtGkWikKnsPg0/VFx9OGZaC+eN1u4r+OB1XRqH3meBIAVC2zr1WdMH+RHmnRkqliQAOHNJ/E0j/e0Q==",
+      "bytes": 4409
+    },
+    {
+      "name": "@types/keyv",
+      "version": "3.1.4",
+      "file": "types-keyv-3.1.4",
+      "tarball": "https://registry.npmjs.org/@types/keyv/-/keyv-3.1.4.tgz",
+      "integrity": "sha512-BQ5aZNSCpj7D6K2ksrRCTmKRLEpnPvWDiLPfoGyhZ++8YtiK9d/3DBKPJgry359X/P1PfruyYwvnvwFjuEiEIg==",
+      "bytes": 2638
+    },
+    {
+      "name": "@types/node",
+      "version": "26.6.11",
+      "file": "types-node-26.6.11",
+      "tarball": "https://registry.npmjs.org/@types/node/-/node-26.6.11.tgz",
+      "integrity": "sha512-uUyQ2XLEz+EXh34lmS3GhKrkqn/8FU7KUiKRpk347At2bmnMVWss45yz8b4FG/tUtmV1tV/+TVkITItPROyeeQ==",
+      "bytes": 480430
+    },
+    {
+      "name": "@types/responselike",
+      "version": "1.0.3",
+      "file": "types-responselike-1.0.3",
+      "tarball": "https://registry.npmjs.org/@types/responselike/-/responselike-1.0.3.tgz",
+      "integrity": "sha512-H/+L+UkTV33uf49PH5pCAUBVPNj2nDBXTN+qS1dOwyyg24l3CcicicCA7ca+HMvJBZcFgl5r8e+RR6elsb4Lyw==",
+      "bytes": 1949
+    },
+    {
+      "name": "cacheable-lookup",
+      "version": "5.0.4",
+      "file": "cacheable-lookup-5.0.4",
+      "tarball": "https://registry.npmjs.org/cacheable-lookup/-/cacheable-lookup-5.0.4.tgz",
+      "integrity": "sha512-2/kNscPhpcxrOigMZzbiWF7dz8ilhb/nIHU3EyZiXWXpeq/au8qJ8VhdftMkty3n7Gj6HIGalQG8oiBNB3AJgA==",
+      "bytes": 7231
+    },
+    {
+      "name": "cacheable-request",
+      "version": "7.0.4",
+      "file": "cacheable-request-7.0.4",
+      "tarball": "https://registry.npmjs.org/cacheable-request/-/cacheable-request-7.0.4.tgz",
+      "integrity": "sha512-v+p6ongsrp0yTGbJXjgxPow2+DL93DASP4kXCDKb8/bwRtt9OEF3whggkkDkGNzgcWy2XaF4a8nZglC7uElscg==",
+      "bytes": 5944
+    },
+    {
+      "name": "clone-response",
+      "version": "1.0.3",
+      "file": "clone-response-1.0.3",
+      "tarball": "https://registry.npmjs.org/clone-response/-/clone-response-1.0.3.tgz",
+      "integrity": "sha512-ROoL94jJH2dUVML2Y/5PEDNaSHgeOdSDicUyS7izcF63G6sTc/FTjLub4b8Il9S8S0beOfYt0TaA5qvFK+w0wA==",
+      "bytes": 2231
+    },
+    {
+      "name": "decompress-response",
+      "version": "6.0.0",
+      "file": "decompress-response-6.0.0",
+      "tarball": "https://registry.npmjs.org/decompress-response/-/decompress-response-6.0.0.tgz",
+      "integrity": "sha512-aW35yZM6Bb/4oJlZncMH2LCoZtJXTRxES17vE3hoRiowU2kWHaJKFkSBDnDR+cm9J+9QhXmREyIfv0pji9ejCQ==",
+      "bytes": 2552
+    },
+    {
+      "name": "defer-to-connect",
+      "version": "2.0.1",
+      "file": "defer-to-connect-2.0.1",
+      "tarball": "https://registry.npmjs.org/defer-to-connect/-/defer-to-connect-2.0.1.tgz",
+      "integrity": "sha512-4tvttepXG1VaYGrRibk5EwJd1t4udunSOVMdLSAL6mId1ix438oPwPZMALY41FCijukO1L0twNcGsdzS7dHgDg==",
+      "bytes": 2428
+    },
+    {
+      "name": "end-of-stream",
+      "version": "1.4.5",
+      "file": "end-of-stream-1.4.5",
+      "tarball": "https://registry.npmjs.org/end-of-stream/-/end-of-stream-1.4.5.tgz",
+      "integrity": "sha512-ooEGc6HP26xXq/N+GCGOT0JKCLDGrq2bQUZrQ7gyrJiZANJ/8YDTxTpQBXGMn+WbIQXNVpyWymm7KYVICQnyOg==",
+      "bytes": 2429
+    },
+    {
+      "name": "get-stream",
+      "version": "5.2.0",
+      "file": "get-stream-5.2.0",
+      "tarball": "https://registry.npmjs.org/get-stream/-/get-stream-5.2.0.tgz",
+      "integrity": "sha512-nBF+F1rAZVCu/p7rjzgA+Yb4lfYXrpl7a6VmJrU8wF9I1CKvP/QwPNZHnOlwbTkY6dvtFIzFMSyQXbLoTQPRpA==",
+      "bytes": 4356
+    },
+    {
+      "name": "got",
+      "version": "11.8.6",
+      "file": "got-11.8.6",
+      "tarball": "https://registry.npmjs.org/got/-/got-11.8.6.tgz",
+      "integrity": "sha512-6tfZ91bOr7bOXnK7PRDCGBLa1H4U080YHNaAQ2KsMGlLEzRbk44nsZF2E1IeRc3vtJHPVbKCYgdFbaGO2ljd8g==",
+      "bytes": 67729
+    },
+    {
+      "name": "http-cache-semantics",
+      "version": "4.3.0",
+      "file": "http-cache-semantics-4.3.0",
+      "tarball": "https://registry.npmjs.org/http-cache-semantics/-/http-cache-semantics-4.3.0.tgz",
+      "integrity": "sha512-M5t5LlJpS1UHMjvwRQVdFHvPISGeLAxNcrWuJkeGh0KxsqCHZ1O3NXZU/8x7cD0BDcGW8kapxMKTvwlqrNkHkA==",
+      "bytes": 14074
+    },
+    {
+      "name": "http2-wrapper",
+      "version": "1.0.3",
+      "file": "http2-wrapper-1.0.3",
+      "tarball": "https://registry.npmjs.org/http2-wrapper/-/http2-wrapper-1.0.3.tgz",
+      "integrity": "sha512-V+23sDMr12Wnz7iTcDeJr3O6AIxlnvT/bmaAAAP/Xda35C90p9599p0F1eHR/N1KILWSoWVAiOMFjBBXaXSMxg==",
+      "bytes": 16062
+    },
+    {
+      "name": "json-buffer",
+      "version": "3.0.1",
+      "file": "json-buffer-3.0.1",
+      "tarball": "https://registry.npmjs.org/json-buffer/-/json-buffer-3.0.1.tgz",
+      "integrity": "sha512-4bV5BfR2mqfQTJm+V5tPPdf+ZpuhiIvTuAB5g8kcrXOZpTT/QwwVRWBywX1ozr6lEuPdbHxwaJlm9G6mI2sfSQ==",
+      "bytes": 2618
+    },
+    {
+      "name": "keyv",
+      "version": "4.5.4",
+      "file": "keyv-4.5.4",
+      "tarball": "https://registry.npmjs.org/keyv/-/keyv-4.5.4.tgz",
+      "integrity": "sha512-oxVHkHR/EJf2CNXnWxRLW6mg7JyCCUcG0DtEGmL2ctUo1PNTin1PUil+r/+4r5MpVgC/fn1kjsx7mjSujKqIpw==",
+      "bytes": 8620
+    },
+    {
+      "name": "lowercase-keys",
+      "version": "2.0.0",
+      "file": "lowercase-keys-2.0.0",
+      "tarball": "https://registry.npmjs.org/lowercase-keys/-/lowercase-keys-2.0.0.tgz",
+      "integrity": "sha512-tqNXrS78oMOE73NMxK4EMLQsQowWf8jKooH9g7xPavRT706R6bkQJ6DY2Te7QukaZsulxa30wQ7bk0pm4XiHmA==",
+      "bytes": 1568
+    },
+    {
+      "name": "mimic-response",
+      "version": "1.0.1",
+      "file": "mimic-response-1.0.1",
+      "tarball": "https://registry.npmjs.org/mimic-response/-/mimic-response-1.0.1.tgz",
+      "integrity": "sha512-j5EctnkH7amfV/q5Hgmoal1g2QHFJRraOtmx0JpIqkxhBhI/lJSl1nMpQ45hVarwNETOoWEimndZ4QK0RHxuxQ==",
+      "bytes": 1894
+    },
+    {
+      "name": "mimic-response",
+      "version": "3.1.0",
+      "file": "mimic-response-3.1.0",
+      "tarball": "https://registry.npmjs.org/mimic-response/-/mimic-response-3.1.0.tgz",
+      "integrity": "sha512-z0yWI+4FDrrweS8Zmt4Ej5HdJmky15+L2e6Wgn3+iK5fWzb6T3fhNFq2+MeTRb064c6Wr4N/wv0DzQTjNzHNGQ==",
+      "bytes": 2822
+    },
+    {
+      "name": "normalize-url",
+      "version": "6.1.0",
+      "file": "normalize-url-6.1.0",
+      "tarball": "https://registry.npmjs.org/normalize-url/-/normalize-url-6.1.0.tgz",
+      "integrity": "sha512-DlL+XwOy3NxAQ8xuC0okPgK46iuVNAK01YN7RueYBqqFeGsBjV9XmCAzAdgt+667bCl5kPh9EqKKDwnaPG1I7A==",
+      "bytes": 5596
+    },
+    {
+      "name": "once",
+      "version": "1.4.0",
+      "file": "once-1.4.0",
+      "tarball": "https://registry.npmjs.org/once/-/once-1.4.0.tgz",
+      "integrity": "sha512-lNaJgI+2Q5URQBkccEKHTQOPaXdUxnZZElQTZY0MFUAuaEqe1E+Nyvgdz/aIyNi6Z9MzO5dv1H8n58/GELp3+w==",
+      "bytes": 1979
+    },
+    {
+      "name": "p-cancelable",
+      "version": "2.1.1",
+      "file": "p-cancelable-2.1.1",
+      "tarball": "https://registry.npmjs.org/p-cancelable/-/p-cancelable-2.1.1.tgz",
+      "integrity": "sha512-BZOr3nRQHOntUjTrH8+Lh54smKHoHyur8We1V8DSMVrl5A2malOOwuJRnKRDjSnkoeBh4at6BwEnb5I7Jl31wg==",
+      "bytes": 4426
+    },
+    {
+      "name": "pump",
+      "version": "3.0.4",
+      "file": "pump-3.0.4",
+      "tarball": "https://registry.npmjs.org/pump/-/pump-3.0.4.tgz",
+      "integrity": "sha512-VS7sjc6KR7e1ukRFhQSY5LM2uBWAUPiOPa/A3mkKmiMwSmRFUITt0xuj+/lesgnCv+dPIEYlkzrcyXgquIHMcA==",
+      "bytes": 3806
+    },
+    {
+      "name": "quick-lru",
+      "version": "5.1.1",
+      "file": "quick-lru-5.1.1",
+      "tarball": "https://registry.npmjs.org/quick-lru/-/quick-lru-5.1.1.tgz",
+      "integrity": "sha512-WuyALRjWPDGtt/wzJiadO5AXY+8hZ80hVpe6MyivgraREW751X3SbhRvG3eLKOYN+8VEvqLcf3wdnt44Z4S4SA==",
+      "bytes": 3387
+    },
+    {
+      "name": "resolve-alpn",
+      "version": "1.2.1",
+      "file": "resolve-alpn-1.2.1",
+      "tarball": "https://registry.npmjs.org/resolve-alpn/-/resolve-alpn-1.2.1.tgz",
+      "integrity": "sha512-0a1F4l73/ZFZOakJnQ3FvkJ2+gSTQWz/r2KE5OdDY0TxPm5h4GkqkWWfM47T7HsbnOtcJVEF4epCVy6u7Q3K+g==",
+      "bytes": 2231
+    },
+    {
+      "name": "responselike",
+      "version": "2.0.1",
+      "file": "responselike-2.0.1",
+      "tarball": "https://registry.npmjs.org/responselike/-/responselike-2.0.1.tgz",
+      "integrity": "sha512-4gl03wn3hj1HP3yzgdI7d3lCkF95F21Pz4BPGvKHinyQzALR5CapwC8yIi0Rh58DEMQ/SguC03wFj2k0M/mHhw==",
+      "bytes": 2190
+    },
+    {
+      "name": "undici-types",
+      "version": "8.9.0",
+      "file": "undici-types-8.9.0",
+      "tarball": "https://registry.npmjs.org/undici-types/-/undici-types-8.9.0.tgz",
+      "integrity": "sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg==",
+      "bytes": 29764
+    },
+    {
+      "name": "wrappy",
+      "version": "1.0.2",
+      "file": "wrappy-1.0.2",
+      "tarball": "https://registry.npmjs.org/wrappy/-/wrappy-1.0.2.tgz",
+      "integrity": "sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==",
+      "bytes": 1676
+    }
+  ]
+}

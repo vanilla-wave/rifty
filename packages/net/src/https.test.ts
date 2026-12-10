@@ -28,7 +28,7 @@ describe('node:https client request/get over the page fetch (ADR-0181)', () => {
     const result = await new Promise<{
       statusCode: number;
       statusMessage: string;
-      headers: Record<string, string>;
+      headers: Record<string, string | string[]>;
       body: string;
       isReadable: boolean;
     }>((resolve, reject) => {
@@ -145,15 +145,16 @@ describe('node:https client request/get over the page fetch (ADR-0181)', () => {
       );
       req.on('error', reject);
       req.on('drain', () => drains.push('drain'));
+      // Node's 64 KiB high-water mark (parity: client-write-backpressure).
       expect(req.write('a')).toBe(true);
-      expect(req.write('b')).toBe(false);
+      expect(req.write('b'.repeat(64 * 1024))).toBe(false);
       void waitFor(() => drains.length >= 1)
         .then(() => req.end())
         .catch(reject);
     });
 
     expect(statusCode).toBe(200);
-    expect(received).toBe('ab');
+    expect(received).toBe(`a${'b'.repeat(64 * 1024)}`);
     expect(drains).toEqual(['drain']);
   });
 

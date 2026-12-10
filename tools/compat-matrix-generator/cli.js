@@ -124,7 +124,7 @@ const viteCommandMatrix = {
   file: 'vite-command.md',
   title: 'Compatibility matrix — installed Vite command',
   intro:
-    'COI runs the installed Vite CLI without a version gate (ADR-0543). Verified: Vite 7.3.6 and 8.0.16. Every other Vite version: ⚠️ not verified; Vite 6.4.4 npm install/npx build is tested only for reaching its own CLI. No-COI behavior and exact 0.28.0 esbuild admission remain unchanged. ' +
+    'COI runs the installed Vite CLI without a version gate (ADR-0543). Verified: Vite 7.3.6 and 8.4.1 (the product default since 2026-12-09); 8.0.16 (the default before) is not built in the gate since 2026-12-09; its Vite-helper install and rolldown load run nightly. Every other Vite version: ⚠️ not verified; Vite 6.4.4 npm install/npx build is tested only for reaching its own CLI. No-COI behavior and exact 0.28.0 esbuild admission remain unchanged. ' +
     'Vite 8.0.16 needs the `@napi-rs/wasm-runtime@1.1.6` override that the Vite project definition adds (a hand-written manifest must declare it); other 8.x run unclaimed. ≥ 8.2 (`lightningcss ^1.33.0`) installs in COI through the lightningcss range twin (`lightningcss.md`); 8.4.1 builds real CSS (row below). 8.4.1 `vite --version` returns `vite/8.4.1` in ≈3.1–3.7 s (3 of 3 runs; Node v24.16.0 on the same tree ≈0.2 s, native or WASI binding) and `vite build` of a one-file project builds (≈4 s, 1 run), measured 2026-12-08 with lightningcss overridden to 1.32.0: its rolldown WASI binding (1.3.4) creates its threads, passing SharedArrayBuffer `workerData` that the kernel Worker now carries shared. Until then the kernel Worker refused that `workerData` and `vite --version` did not return within ≈5 min (vite 8.2+ inferred). No-COI: `require` of that binding exits 1 at load (`ReferenceError: SharedArrayBuffer is not defined`) and `vite --version` exits 1 (`Cannot find native binding`), before and after.',
   rows: [
     [
@@ -163,17 +163,22 @@ const viteCommandMatrix = {
       'Chromium runs exact Vite 7.3.6 over owner VFS; a real CJS dependency prebundle and source map are written and consumed.',
     ],
     [
-      'Vite 8.0.16 and 8.4.1 build and preview',
+      'Vite 8.4.1 build and preview',
       '⚠️',
-      'Chromium runs the installed CLI, executes a real hashed Rolldown bundle, and renders it through the routed production preview iframe: 8.0.16 (the product default) through the Vite helper, 8.4.1 as an ordinary npm project. HMR remains disabled.',
+      'Chromium runs the installed CLI, executes a real hashed Rolldown bundle, and renders it through the routed production preview iframe: 8.4.1 (the product default) through the Vite helper and as an ordinary npm project. HMR remains disabled. 8.0.16 was proven the same way until 2026-12-09.',
     ],
     [
       'Vite 8 build on rolldown WASI binding ≤ 1.3.3: a thread panics when it must park',
       '⚠️',
-      "Rarely a rolldown WASI thread panics `Parking not supported on this platform` (`parking_lot_core-0.9.12/src/thread_parker/wasm.rs:26`); `vite build` then exits 1 with `worker (tid = N) sent an error! unreachable`, as Node does with a thread trap (was: a hang). The guest binary's own defect: `@rolldown/binding-wasm32-wasi` ≤ 1.3.3 (Vite 8.0.16 (binding 1.0.3), 8.1–8.3 at any resolution, 8.4.0 with a lock pinning rolldown 1.3.2–1.3.3) links parking_lot_core 0.9.12, whose wasm parker panics on every park; 1.3.4 (Vite 8.4.1, or 8.4.0 freshly resolved) links only 0.10.0's pthread parker. About 1 in 15 gate runs of a 3-build spec on CI runners (2026-12-01..07); Node 24.16.0 on the same lock: this panic 0 in ~3196 CI and ~2000 local builds (its 4 CI traps were `memory access out of bounds`). Why rifty reaches a park more often is open: rifty's no-op `sched_yield` and its thread fs latency (100–400× Node's), each put into Node, gave 0 panics. Fixed at binding ≥ 1.3.4 (#565's build-failure containment runs it since 2026-12-09: 1.3.4's `'exit'` listener ends its threads, which kept the build's realm alive until ADR-0548's Correction 2026-12-09), but still exposed: the product default 8.0.16 (binding 1.0.3) and the gate rows that build it. Draft `backlog/playground/vite-build-rolldown-wasi-hang`",
+      "Rarely a rolldown WASI thread panics `Parking not supported on this platform` (`parking_lot_core-0.9.12/src/thread_parker/wasm.rs:26`); `vite build` then exits 1 with `worker (tid = N) sent an error! unreachable`, as Node does with a thread trap (was: a hang). The guest binary's own defect: `@rolldown/binding-wasm32-wasi` ≤ 1.3.3 (Vite 8.0.16 (binding 1.0.3), 8.1–8.3 at any resolution, 8.4.0 with a lock pinning rolldown 1.3.2–1.3.3) links parking_lot_core 0.9.12, whose wasm parker panics on every park; 1.3.4 (Vite 8.4.1, or 8.4.0 freshly resolved) links only 0.10.0's pthread parker. About 1 in 15 gate runs of a 3-build spec on CI runners (2026-12-01..07); Node 24.16.0 on the same lock: this panic 0 in ~3196 CI and ~2000 local builds (its 4 CI traps were `memory access out of bounds`). Why rifty reaches a park more often is open: rifty's no-op `sched_yield` and its thread fs latency (100–400× Node's), each put into Node, gave 0 panics. Fixed at binding ≥ 1.3.4, which the product default (Vite 8.4.1) runs since 2026-12-09 (1.3.4's `'exit'` listener ends its threads, which kept the build's realm alive until ADR-0548's Correction 2026-12-09). Still exposed: a project that pins a binding ≤ 1.3.3 — one declaring Vite 8.0.16, and every Vite 8 playground project or scratch from before 2026-12-09 (it keeps 8.0.16 until Reset); no gate row builds or runs a binding ≤ 1.3.3 since 2026-12-09 (the no-COI Vite 8.0.16 row installs binding 1.0.3; without cross-origin isolation its loader fails at `worker_threads.Worker`, so no binding thread runs). Draft `backlog/playground/vite-build-rolldown-wasi-hang`",
     ],
     [
-      'Vite 8.0.16 and 8.4.1 esbuild isolation',
+      'Saved Vite 8 projects after the default moved to 8.4.1 (2026-12-09)',
+      '⚠️',
+      "A Vite 8 playground project saved before 2026-12-09 still opens, edits kept, on its saved tree: Vite 8.0.16 with its runtime override and binding 1.0.3, so the park panic above; nothing tells the user that the starter moved (a saved snapshot project is matched by kind/id/template/port only, ADR-0394). A Vite 8 scratch from before 2026-12-09 (edited or not) stays on 8.0.16 and cannot be saved: Save compares it with the new starter's baseline and fails with `ProjectDefinitionMismatchError` (its message says the starter changed, the scratch and its edits stay and keep working, and Reset discards them); the edits stay in the scratch. Reset to starter… moves either to 8.4.1 and discards its edits; a copy can be kept first with the stopped project's Export (status bar) or Download workspace archive. A durable Workbench `projects.vite` project naming no Vite version, defined before 2026-12-09, does not open: `ProjectDefinitionMismatchError` says its definition changed and that resetting or deleting it discards its saved files; to keep it and 8.0.16, pass `viteVersion: '8.0.16'` plus the `/vite.config.js` the default generated (an explicit version generates none): together they restore its earlier definition byte for byte, runtime override included. A project naming no Vite that brings a lock pinning 8.0.16 installs 8.4.1 and rewrites the lock, as npm 11.17.0 does with the declared manifest.",
+    ],
+    [
+      'Vite 8.4.1 esbuild isolation',
       '⚠️',
       'A cold Chromium install has no esbuild package/asset request, no installed esbuild delegate, and no published esbuild runtime before the Vite 8 entry; Rolldown owns its path.',
     ],
@@ -208,7 +213,7 @@ const viteCommandMatrix = {
     '`tests/e2e/generic-dev-server-lifecycle.spec.ts`',
   ],
   limitations: [
-    'The Vite 7.3.6 fixture keeps esbuild 0.28.0 to preserve ADR-0375 exact COI/no-COI build bytes; fresh COI installs resolve the requested range. Vite 8.0.16 dev/build/preview uses Rolldown with an empty esbuild plan and keeps HMR disabled in visible template config.',
+    'The Vite 7.3.6 fixture keeps esbuild 0.28.0 to preserve ADR-0375 exact COI/no-COI build bytes; fresh COI installs resolve the requested range. Vite 8.4.1 dev/build/preview uses Rolldown with an empty esbuild plan and keeps HMR disabled in visible template config.',
     'Vite 8 `vite optimize`, other Vite 8 versions, and broader config/plugin parity are not claimed by the Vite 8 build/preview smoke.',
     'Preview traffic traverses the same-origin Service Worker/owner bridge, so `preview.cors` and `preview.allowedHosts` need direct-Node differential proof.',
     'Fallback-port publication when the requested Vite port is busy still needs browser proof; no hidden `strictPort` force exists.',
@@ -242,9 +247,9 @@ const matrices = [
       ],
       ['`util.promisify(zlib.gzip)`', '✅', 'Standard `(err, Buffer)` callback convention'],
       [
-        "`createGzip()` stream with nothing else pending (the parity runner's in-process host)",
-        '⚠️',
-        "The `CompressionStream` work holds no event-loop ref: on that harness host the run can end before the pipeline's output (38 of 50 runs; data loss); Workbench and SDK complete — backlog `runtime-js/zlib-gzip-stream-lost-output-at-exit`; program `g-gzip-alone` (unit 8b)",
+        '`createGzip()` stream or one-shot call with nothing else pending',
+        '✅',
+        "The `CompressionStream` work holds the event loop until it delivers (a one-shot until its callback, a stream's final block until `'end'`, ADR-0594), as Node's zlib work: the run no longer ends before the output (in-process 50/50, program `g-gzip-alone`, unit 8b; `host-work-holds.test.ts`)",
       ],
       [
         'String / Buffer / TypedArray / ArrayBuffer input',
@@ -260,6 +265,11 @@ const matrices = [
         '`maxOutputLength` option',
         '✅',
         'Honored — output reader aborts early and throws `RangeError [ERR_BUFFER_TOO_LARGE]` (decompression-bomb guard, matches Node)',
+      ],
+      [
+        'One-shot result `Buffer` (async)',
+        '✅',
+        "Node's `zlibBufferOnEnd`: one output chunk is a view of a `chunkSize` store (16 KiB by default; `chunkSize` honoured for this and validated as Node: `ERR_OUT_OF_RANGE` under 64 or infinite, `ERR_INVALID_ARG_TYPE` for a non-number, checked before the store is taken, the callback after), several are `Buffer.concat` — a zlib/gzip header is a chunk of its own, so a small `deflate`/`gzip` result is a `Buffer` pool slice; pool offsets after each call as Node (parity `zlib/pool-spend`)",
       ],
       [
         'Compression `level` / `strategy` options',
