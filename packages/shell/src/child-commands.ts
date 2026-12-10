@@ -8,8 +8,8 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { type FsSync, joinPath, syncMirror } from '@riftydev/vfs';
-import { askedPath, linkView } from '@riftydev/vfs/internal';
+import { type FsStat, type FsSync, joinPath, syncMirror } from '@riftydev/vfs';
+import { type LinkResolvingFsSync, askedPath, linkView } from '@riftydev/vfs/internal';
 import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
 import {
   DEFAULT_PATH,
@@ -232,12 +232,15 @@ function statLookup(fs: FsSync, path: string): 'file' | 'ENOENT' | 'EACCES' {
 /**
  * The physical name `entry` lands on, its final name unfollowed and a missing rest kept as written
  * (no file for this machine's programs); `entry` itself when the walk to it fails (the lookup's
- * `stat` meets that failure).
+ * `stat` meets that failure). One walk: its links count against one budget (`ELOOP` past it).
  */
 function landedName(fs: FsSync, entry: string): string {
+  const view = linkView(fs);
+  const walk = { hops: 0 };
   try {
-    return linkView(fs).canonical(machineDotDots(fs, entry), false, true);
-  } catch {
+    return view.canonical(machineDotDots(view, entry, walk), false, true, walk);
+  } catch (error) {
+    if (errorCode(error) === 'ELOOP') throw error;
     return entry;
   }
 }
@@ -251,7 +254,7 @@ const MACHINE_DIRS = new Set(['/bin', '/usr', '/usr/bin', '/usr/local', '/usr/lo
  * machine's own, its parent is its name's). From the first other `..` on, `entry` is kept as
  * written: the walk takes it.
  */
-function machineDotDots(fs: FsSync, entry: string): string {
+function machineDotDots(view: LinkResolvingFsSync, entry: string, walk: { hops: number }): string {
   if (!entry.includes('/..')) return entry;
   let kept: string[] = [];
   const parts = entry.split('/');
@@ -263,7 +266,7 @@ function machineDotDots(fs: FsSync, entry: string): string {
       continue;
     }
     if (kept.length === 0) continue;
-    const dir = directoryOf(fs, `/${kept.join('/')}`);
+    const dir = directoryOf(view, `/${kept.join('/')}`, walk);
     if (dir === null) return `/${[...kept, ...parts.slice(i)].join('/')}`;
     kept = dir.split('/').filter((name) => name !== '');
     kept.pop();
@@ -271,13 +274,29 @@ function machineDotDots(fs: FsSync, entry: string): string {
   return `/${kept.join('/')}`;
 }
 
-/** The directory `path` names (`path` taken physically), or `null`: none the store holds. */
-function directoryOf(fs: FsSync, path: string): string | null {
+/**
+ * The directory `path` names, physically, or `null`: none the store holds. Its last name a
+ * directory: `path` itself (one `lstat`); a link: where the walk lands.
+ */
+function directoryOf(
+  view: LinkResolvingFsSync,
+  path: string,
+  walk: { hops: number },
+): string | null {
+  let own: FsStat;
   try {
-    const landed = linkView(fs).canonical(path, true);
-    return fs.statSync(landed).isDirectory ? landed : null;
+    own = view.lstatSync(path);
   } catch {
     return MACHINE_DIRS.has(path) ? path : null;
+  }
+  if (own.isDirectory) return path;
+  if (!own.isSymbolicLink) return null;
+  try {
+    const landed = view.canonical(path, true, false, walk);
+    return view.statSync(landed).isDirectory ? landed : null;
+  } catch (error) {
+    if (errorCode(error) === 'ELOOP') throw error;
+    return null;
   }
 }
 

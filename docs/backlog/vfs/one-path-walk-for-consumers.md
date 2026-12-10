@@ -119,6 +119,11 @@ error text, 3 (`rm -r` of a link to a directory) leave another tree, 2 (`realpat
   as Node (another errno, or ok). One rule per member: its own checks first.
 - `fs.promises.opendir` errors carry no `path` (sync `opendirSync` does); `copyFileSync(src, Buffer)`
   names the dest as the Buffer object, not its string.
+- A path given as bytes with a NUL: the message shows their text (`'f\x00x'`), Node `inspect`s them
+  (`<Buffer 66 00 78>`): `fs/byte-path-nul-message-declared.test.ts`. `watchFile`/`unwatchFile` of a
+  non-path (number, `null`, object): a TypeError with no code (Node `ERR_INVALID_ARG_TYPE`); `fs.watch`
+  of a missing plain `Uint8Array` names the bytes' text, Node `String(array)`:
+  `fs/watch-argument-forms-declared.test.ts`.
 - `require('')`: Node `ERR_INVALID_ARG_VALUE`, rifty `MODULE_NOT_FOUND` (runtime-js module loader).
 - shell's empty operand names the cwd (`rm -rf ""` removes it): `shell/empty-operand-names-cwd`.
 - The view's walk through a link reads paths with guest-replaceable `String.prototype` methods

@@ -19,7 +19,19 @@ type Encoded = string | Buffer;
 
 /** The result in `options.encoding` (`'buffer'`: a Buffer), as Node encodes `readlink`/`realpath`. */
 export function encodedAs(result: string, options: unknown): Encoded {
-  const encoding = getOptions(options).encoding as string | undefined;
+  return encoded(result, getOptions(options).encoding);
+}
+
+/** Node's `encodeRealpathResult`: `options.encoding` read as often as it reads it. */
+function realpathEncoded(result: string, options: { encoding?: unknown }): Encoded {
+  if (!options.encoding || options.encoding === 'utf8') return result;
+  const bytes = Buffer.from(result);
+  return options.encoding === 'buffer' ? bytes : bytes.toString(options.encoding as 'hex');
+}
+
+/** {@link encodedAs} with `options` checked already: `encoding` read once more, as Node. */
+function encoded(result: string, given: unknown): Encoded {
+  const encoding = given as string | undefined;
   if (!encoding || encoding === 'utf8') return result;
   const bytes = Buffer.from(result);
   return encoding === 'buffer' ? bytes : bytes.toString(encoding as 'hex');
@@ -157,14 +169,14 @@ export function realpathNative(p: string): string {
 // Node: the options (`encoding`) checked before the path is walked.
 function realpathSyncJs(p: PathLike, options?: unknown): Encoded {
   const opts = getOptions(options);
-  return encodedAs(realpathJs(validatedPath(p)), opts);
+  return realpathEncoded(realpathJs(validatedPath(p)), opts);
 }
 
 export const realpathSync: typeof realpathSyncJs & { native: typeof realpathSyncJs } =
   Object.assign(realpathSyncJs, {
     native: (p: PathLike, options?: unknown): Encoded => {
       const opts = getOptions(options);
-      return encodedAs(realpathNative(validatedPath(p)), opts);
+      return encoded(realpathNative(validatedPath(p)), opts.encoding);
     },
   });
 

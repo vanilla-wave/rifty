@@ -4,12 +4,14 @@ import type { ParityCase } from '../../src/types.ts';
  * A path's own checks before what it names is read: `watchFile`/`unwatchFile` (Node's
  * `getValidatedPath` then `path.resolve`: a file URL taken, a NUL or another scheme refused, a
  * Buffer refused by `path.resolve`), `watch` of an empty path (`ENOENT`, no `path` property),
- * `realpathSync.native` (its options checked before the walk). Result, or code|syscall|path|message.
+ * `realpathSync`/`.native` (options checked before the walk, `encoding` read as often as Node
+ * reads it). A path given as bytes with a NUL: its code (the bytes shown: declared). Result, or
+ * code|syscall|path|message.
  */
 export default {
   cwd: '/project',
   code: `const fs=require('fs');const url=require('url');fs.writeFileSync('f','F');
-const show=(e)=>[e.code,e.syscall,'path' in e?JSON.stringify(e.path):'-',e.message].join('|');
+const show=(e,k)=>[e.code,e.syscall,'path' in e?JSON.stringify(e.path):'-',k.includes('NulBuffer')||k.includes('NulUint8')?e.message.split('Received')[0]:e.message].join('|');
 const fileUrl=url.pathToFileURL(fs.realpathSync('.')+'/f');
 const CELLS={
  watchFileUrl:()=>{fs.watchFile(fileUrl,{persistent:false},()=>{});fs.unwatchFile(fileUrl);},
@@ -22,8 +24,17 @@ const CELLS={
  watchEmpty:()=>fs.watch(''),
  watchEmptyBuffer:()=>fs.watch(Buffer.alloc(0)),
  watchEmptyUint8:()=>fs.watch(new Uint8Array(0)),
+ // The bytes shown in the message: declared, fs/byte-path-nul-message-declared.test.ts.
+ watchFileNulBuffer:()=>fs.watchFile(Buffer.from([102,0,120]),{persistent:false},()=>{}),
+ unwatchFileNulBuffer:()=>fs.unwatchFile(Buffer.from([102,0,120])),
+ watchFileNulUint8:()=>fs.watchFile(new Uint8Array([102,0,120]),{persistent:false},()=>{}),
+ unwatchFileNulUint8:()=>fs.unwatchFile(new Uint8Array([102,0,120])),
  realpathNativeEmptyBadEncoding:()=>fs.realpathSync.native('',{encoding:'bad'}),
  realpathNativeMissingBadEncoding:()=>fs.realpathSync.native('nox',{encoding:'bad'}),
 };
-for(const k of Object.keys(CELLS)){let r;try{const v=CELLS[k]();r=v===undefined?'ok':typeof v;}catch(e){r=show(e);}console.log(k,'=>',r);}`,
+// Each read of options.encoding counted: Node's own number, once each.
+for(const [name,call] of [['realpathSync',fs.realpathSync],['realpathSync.native',fs.realpathSync.native],['readlinkSync',(p,o)=>{fs.symlinkSync('f','lk');try{return fs.readlinkSync('lk',o)}finally{fs.unlinkSync('lk')}}]]){
+ let reads=0;const opts={get encoding(){reads++;return 'utf8';}};
+ let r;try{call('.',opts);r='ok';}catch(e){r=e.code;}console.log(name,'encoding reads',reads,r);}
+for(const k of Object.keys(CELLS)){let r;try{const v=CELLS[k]();r=v===undefined?'ok':typeof v;}catch(e){r=show(e,k);}console.log(k,'=>',r);}`,
 } satisfies ParityCase;

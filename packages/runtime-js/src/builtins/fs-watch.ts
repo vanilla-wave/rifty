@@ -497,12 +497,13 @@ export function watchFile(
 }
 
 /**
- * Node's `watchFile` path: `getValidatedPath` (a file URL taken, a NUL refused), then `path.resolve`
- * — which refuses a Buffer (`paths[0]`), as Node.
+ * Node's `watchFile` path: `getValidatedPath` (a file URL taken, a NUL refused, bytes too), then
+ * `path.resolve` — which refuses bytes (`paths[0]`), as Node.
  */
 function watchedFile(path: string): string {
   const given: unknown = path;
-  return resolve((given instanceof Uint8Array ? given : pathToString(path)) as string);
+  const text = pathToString(path);
+  return resolve((given instanceof Uint8Array ? given : text) as string);
 }
 
 export function unwatchFile(path: string, listener?: WatchFileListener): void {
