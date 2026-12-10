@@ -1508,6 +1508,21 @@
       "exitCode": 1
     },
     "worker-threads-terminate-in-exit-listener-called-off": "node",
+    "worker-threads-terminate-cuts-message": {
+      "stdout": "message a\nafter call\nexit 1\nsettled 1\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "worker-threads-terminate-cuts-error": {
+      "stdout": "message up\nafter call\nexit 1\nsettled 1\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "worker-threads-terminate-cuts-exit-code": {
+      "stdout": "message up\nafter call\nexit 1\nsettled 1\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "worker-post-uncloneable": "node",
     "worker-post-transfer-buffer": "node",
     "worker-post-transfer-port": "node",
