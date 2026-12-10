@@ -41,7 +41,8 @@ const attempt = (label, f) => {
   const killed = cp.spawn('node', ['-e', LONG]);
   const state = [killed.kill(), killed.exitCode, killed.signalCode, killed.killed, killed.kill()];
   console.log('kill-state', state.join(' '), await watch(killed));
-  console.log('finished-first', await watch(cp.spawn('node', ['-e', '0'], { timeout: 5000, signal: new AbortController().signal })));
+  // The largest timeout Node takes: the child ends first by order, not by a margin; a timer left armed would hold the case.
+  console.log('finished-first', await watch(cp.spawn('node', ['-e', '0'], { timeout: 2 ** 31 - 1, signal: new AbortController().signal })));
   const gone = new AbortController();
   gone.abort();
   console.log('missing-pre-aborted', await watch(cp.spawn('no-such-command-xyz', [], { signal: gone.signal })));

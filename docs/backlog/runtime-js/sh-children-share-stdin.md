@@ -10,11 +10,14 @@ code: [packages/runtime-js/src/builtins/child_process.ts, packages/kernel/src/wo
 
 ## Context
 
-Found in PR #729 review r7 (C1). Parity `child_process/sh-shared-stdin-matrix`, Node v24.16.0 (two runs, stable):
-first command {`node noop.js`, `node -e 0`, `true`} × reader {`cat`, `node echo.js`} × parent write {at once,
-200 ms late}; Node: `[0,"abc"]` in all 12 cells. rifty (`2658750b5`): `[0,""]` in the 8
-cells where `node` runs first, `true` first matches. Main `69a87855b`: all 12 cells `spawn /bin/sh ENOENT` (no
-command executor then) — a gap, not a regression. The case pins those 8 cells both ways (`declared` line).
+Found in PR #729 review r7 (C1). Parity `child_process/sh-shared-stdin-matrix`, Node v24.16.0: first command
+{`node noop.js`, `node -e 0`, `true`} × reader {`cat`, `node echo.js`} × parent write, ordered by what the parent
+observes (never timed — a 200 ms write raced rifty's first child under load, CI run 48432934328): `at-once` (in the
+spawn's turn), `after-first` (on the line sh prints after the first command exited), `after-reader` (reader
+`node echo.js` only, on the line it prints before listening). Node: `[0,"abc"]` in all 15 cells, 40/40 runs. rifty:
+`[0,""]` in the 8 cells where `node` runs first and the write lands before the reader runs (`at-once`,
+`after-first`), 40/40; `true` first and `after-reader` match Node. So the lost window: bytes reaching sh's stdin from
+a `node` child's start until the next command reads. The case pins those 8 cells both ways (`declared` line).
 
 Cause: `spawnUnder` (child_process.ts) spawns sh's `node` child with `stdio: 'pipe'` and pumps sh's
 `StdinReader` into `child.stdin` eagerly. The kernel's `WorkerInput` (worker-stdin.ts; `stdinMode: 'pull'`, spawn-worker.ts) holds the
