@@ -47,8 +47,8 @@ export function slashedDir(np: string): FsStat {
 
 /** {@link resolvePath} for a member that follows its final name: a slashed one must be a directory. */
 export function followedPath(p: PathLike): string {
-  const { entry, path, slashed } = asked(p);
-  if (slashed) syncMirror().statSync(path);
+  const { entry, slashed } = asked(p);
+  if (slashed) slashedDir(entry);
   return entry;
 }
 
