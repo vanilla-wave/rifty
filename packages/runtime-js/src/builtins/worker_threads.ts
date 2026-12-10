@@ -137,9 +137,8 @@ export class Worker extends EventEmitter {
   /** ADR-0449 §1: Node's stdout/stderr streams; `null` on the same-realm fallback. */
   private readonly stdio: WorkerStdio | null;
   private exited = false;
-  /** The kernel thread's end was observed: no stop is asked of it, its 'exit' was delivered or refused. */
+  /** The kernel thread's end was observed; `terminate()` stopped it (its end brings 'exit'). */
   private threadEnded = false;
-  /** `terminate()` asked the running thread to stop; its 'exit' comes from its end. */
   private stopping = false;
   private sameRealmContext: WorkerThreadContext | null = null;
   private sameRealmParentPort: WorkerPort | null = null;
@@ -300,9 +299,8 @@ export class Worker extends EventEmitter {
           deferTask(() => this.fail(outcome.error), this.ownerProcess);
           return;
         }
-        // Node: the thread's end is a task of the owner's loop, none once its process is ending.
         const code = typeof outcome.code === 'number' ? outcome.code : 1;
-        admitTask(() => this.finish(code), this.ownerProcess);
+        admitTask(() => this.finish(code), this.ownerProcess); // a task of the owner's loop
       });
     } catch (err) {
       this.fail(err);
@@ -404,11 +402,9 @@ export class Worker extends EventEmitter {
   }
 
   /**
-   * Node: no exit-code argument; an exited Worker's handle is gone, `undefined` (v24). A running
-   * thread is stopped in the call and the promise settles on its 'exit' (code 1), which its end
-   * delivers a task later — never once the owner's process is ending (an `'exit'` listener's
-   * `terminate()`: neither 'exit' nor a settled promise, Node). No running thread (not started, the
-   * same-realm fallback, its end observed): 'exit' at the call, as before.
+   * Node: no exit-code argument; exited, `undefined`. A running thread stops in the call (SIGKILL:
+   * no pthread code after its creator freed N-API state); 'exit' 1 and the settle come from its end,
+   * none once the owner is exiting (#754). No running thread: 'exit' at the call.
    */
   terminate(): Promise<number | undefined> {
     if (this.exited) return settled(undefined);
@@ -420,12 +416,8 @@ export class Worker extends EventEmitter {
     const exited = new primordials.Promise<number | undefined>((resolve) => {
       this.once('exit', (code: unknown) => resolve(code as number));
     });
-    if (!this.stopping) {
-      this.stopping = true;
-      // A forced stop: a drain-waiting SIGTERM lets pthread code run after its creator has
-      // destroyed shared N-API state.
-      handle.kill('SIGKILL');
-    }
+    if (!this.stopping) handle.kill('SIGKILL');
+    this.stopping = true;
     return exited;
   }
 
@@ -535,10 +527,8 @@ export class Worker extends EventEmitter {
   }
 }
 
-/** A promise already settled with `value`, no guest-replaceable `Promise.resolve` read. */
-async function settled<T>(value: T): Promise<T> {
-  return value;
-}
+/** Settled with `value`, no guest-replaceable `Promise.resolve` read. */
+const settled = async <T>(value: T): Promise<T> => value;
 
 // Node numbers the main thread 0 and assigns Workers 1, 2, … — so the first
 // Worker's id is 1 (see the `threadId` export below = 0 for the main thread).
