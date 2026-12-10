@@ -1,6 +1,6 @@
 import { RegistryClient } from '@riftydev/npm-client';
 import type { VfsMutationIntent } from '@riftydev/vfs';
-import { MemoryFsSync, createMemoryFs } from '@riftydev/vfs/internal';
+import { LinkResolvingFsSync, MemoryFsSync, createMemoryFs } from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
 import type { HostCommitRequest } from '../glue/owner-vfs-protocol.ts';
 import { collectSnapshot } from '../glue/vfs-snapshot-port.ts';
@@ -163,7 +163,7 @@ describe('Workbench project VFS owner adapter', () => {
   it('notifies one publication seam for host, guest/package, and owner-applied revisions', async () => {
     const h = harness();
     const revisions: number[] = [];
-    const unsubscribe = h.vfs.subscribePublications((treeRevision) => {
+    const unsubscribe = h.vfs.subscribeRevisions((treeRevision) => {
       revisions.push(treeRevision);
     });
     const path = `${ROOT}/src/main.ts`;
@@ -900,11 +900,13 @@ describe('Workbench project VFS owner adapter', () => {
     expect(h.emitted).toEqual([baseline]);
   });
 
-  // Fault class: hidden-ack. A pre-arm private write still advances the shared
-  // owner revision and therefore needs an explicit empty project-state frame.
-  it('publishes an empty Files revision when a private prepare fails before arming', async () => {
+  // Fault class: hidden-ack. A pre-arm private write advances the shared owner
+  // revision but changes no Files byte: no frame; the next project write still
+  // chains from the page's baseline and carries the whole truth.
+  it('publishes nothing for a private prepare that fails before arming, then chains the next project write', async () => {
     const h = harness();
     const failure = new Error('archive stage persistence failed');
+    const path = `${ROOT}/src/after.ts`;
     let applied = false;
     h.vfs.publishSnapshot();
     const baseline = h.emitted[0];
@@ -925,6 +927,14 @@ describe('Workbench project VFS owner adapter', () => {
     await settle();
 
     expect(applied).toBe(false);
+    expect(h.authority.treeRevision).toBeGreaterThan(baselineRevision);
+    expect(h.emitted).toEqual([baseline]);
+
+    await h.vfs.mutationGuard([{ kind: 'write', path }], () => {
+      h.authority.writeFileSync(path, encoder.encode('after'));
+    });
+    await settle();
+
     expect(h.emitted).toEqual([
       baseline,
       {
@@ -1581,6 +1591,164 @@ describe('Workbench project VFS owner adapter', () => {
       },
     ]);
     await settle();
+    expect(h.emitted).toHaveLength(1);
+  });
+});
+
+// Reach: a revision that changes no Files byte is consumed without a frame;
+// every frame still chains from the page's last accepted revision.
+describe('Workbench project VFS reaction reach', () => {
+  const PRIVATE = '/.rifty/workbench/v2/projects/project-a/guest/tmp';
+  const BURST = 100;
+
+  function stateFrames(h: ReturnType<typeof harness>) {
+    return h.emitted.filter((frame) => frame.type === 'workbench:project-vfs-state');
+  }
+
+  function burst(h: ReturnType<typeof harness>, dir: string, tag: string): void {
+    for (let index = 0; index < BURST; index += 1) {
+      h.authority.writeFileSync(`${dir}/${tag}-${String(index)}.js`, encoder.encode(tag));
+    }
+  }
+
+  it.each([
+    ['owner private area outside the tree', PRIVATE],
+    ['project node_modules', `${ROOT}/node_modules/pkg`],
+    ['project dist', `${ROOT}/dist/assets`],
+    ['project .git', `${ROOT}/.git/objects/ab`],
+  ])('publishes no frame for %s writes the snapshot never reads', async (_row, dir) => {
+    const h = harness();
+    h.authority.mkdirSync(dir, { recursive: true });
+    h.vfs.publishSnapshot();
+    const consumed: number[] = [];
+    h.vfs.subscribeRevisions((treeRevision) => consumed.push(treeRevision));
+
+    burst(h, dir, 'outside');
+    await h.vfs.publicationBarrier();
+
+    expect(h.emitted).toHaveLength(1);
+    expect(consumed.at(-1)).toBe(h.authority.treeRevision);
+    // Reopen: a fresh snapshot is the tree the page already holds.
+    h.vfs.publishSnapshot();
+    const reopened = h.emitted[1];
+    expect(reopened).toMatchObject({ type: 'workbench:project-vfs-state', mutations: [] });
+    const baselineFrame =
+      h.emitted[0]?.type === 'workbench:project-vfs-snapshot' ? h.emitted[0].frame : null;
+    expect(reopened?.type === 'workbench:project-vfs-state' ? reopened.frame : null).toEqual({
+      ...baselineFrame,
+      treeRevision: h.authority.treeRevision,
+    });
+  });
+
+  it('publishes writes the snapshot reads: a non-excluded dot dir and an excluded dir appearing', async () => {
+    const h = harness();
+    h.vfs.publishSnapshot();
+
+    h.authority.mkdirSync(`${ROOT}/.vite/deps`, { recursive: true });
+    burst(h, `${ROOT}/.vite/deps`, 'vite');
+    await h.vfs.publicationBarrier();
+    h.authority.mkdirSync(`${ROOT}/node_modules`, { recursive: false });
+    await h.vfs.publicationBarrier();
+
+    const frames = stateFrames(h);
+    expect(frames.length).toBeGreaterThanOrEqual(2);
+    expect(frames.at(-1)).toMatchObject({ frame: collectSnapshot(h.authority, ROOT) });
+    expect(frames.at(-1)?.frame.nodeModulesPresent).toBe(true);
+  });
+
+  // Fault class: lost-update. A project write landing right behind an
+  // unpublished burst carries the whole truth and chains from the baseline.
+  it('publishes a project write right after an unpublished burst, chained from the baseline', async () => {
+    const h = harness();
+    h.authority.mkdirSync(PRIVATE, { recursive: true });
+    h.vfs.publishSnapshot();
+    const baselineRevision = h.authority.treeRevision;
+
+    burst(h, PRIVATE, 'before');
+    h.authority.writeFileSync(`${ROOT}/src/after.ts`, encoder.encode('after'));
+    await h.vfs.publicationBarrier();
+
+    expect(stateFrames(h)).toEqual([
+      {
+        type: 'workbench:project-vfs-state',
+        fromTreeRevision: baselineRevision,
+        mutations: [],
+        frame: collectSnapshot(h.authority, ROOT),
+      },
+    ]);
+  });
+
+  // Fault class: lost-update × reorder. Interleaved bursts inside and outside
+  // the snapshot lose nothing and keep the frame chain unbroken.
+  it('keeps the frame chain whole across interleaved bursts', async () => {
+    const h = harness();
+    h.authority.mkdirSync(PRIVATE, { recursive: true });
+    h.authority.mkdirSync(`${ROOT}/node_modules/pkg`, { recursive: true });
+    h.vfs.publishSnapshot();
+    const baseline = h.emitted[0];
+    let accepted =
+      baseline?.type === 'workbench:project-vfs-snapshot' ? baseline.frame.treeRevision : -1;
+
+    for (let round = 0; round < 10; round += 1) {
+      burst(h, PRIVATE, `private-${String(round)}`);
+      h.authority.writeFileSync(`${ROOT}/src/round-${String(round)}.ts`, encoder.encode('src'));
+      burst(h, `${ROOT}/node_modules/pkg`, `pkg-${String(round)}`);
+      if (round % 3 === 0) await settle();
+    }
+    await h.vfs.publicationBarrier();
+
+    for (const frame of stateFrames(h)) {
+      expect(frame.fromTreeRevision).toBe(accepted);
+      accepted = frame.frame.treeRevision;
+    }
+    expect(stateFrames(h).at(-1)?.frame).toEqual({
+      ...collectSnapshot(h.authority, ROOT),
+      treeRevision: accepted,
+    });
+    for (let round = 0; round < 10; round += 1) {
+      expect(stateFrames(h).at(-1)?.frame.entries).toContainEqual(
+        expect.objectContaining({ path: `${ROOT}/src/round-${String(round)}.ts` }),
+      );
+    }
+  });
+
+  // Links resolve before the owner records a write, so its reach is the real path.
+  it('publishes a write reached through a link from outside the tree', async () => {
+    const h = harness();
+    h.authority.mkdirSync(PRIVATE, { recursive: true });
+    h.authority.symlinkSync(`${ROOT}/src`, `${PRIVATE}/src-link`);
+    h.vfs.publishSnapshot();
+    const baselineRevision = h.authority.treeRevision;
+
+    new LinkResolvingFsSync(h.authority).writeFileSync(
+      `${PRIVATE}/src-link/linked.ts`,
+      encoder.encode('linked'),
+    );
+    await h.vfs.publicationBarrier();
+
+    expect(stateFrames(h)).toEqual([
+      expect.objectContaining({ fromTreeRevision: baselineRevision }),
+    ]);
+    expect(stateFrames(h)[0]?.frame.entries).toContainEqual(
+      expect.objectContaining({ path: `${ROOT}/src/linked.ts` }),
+    );
+  });
+
+  // Fault class: torn-read. A consistent read behind an unpublished burst
+  // observes the latest owner revision, not the last published one.
+  it('gives a consistent read the latest owner revision after an unpublished burst', async () => {
+    const h = harness();
+    h.authority.mkdirSync(PRIVATE, { recursive: true });
+    h.vfs.publishSnapshot();
+
+    burst(h, PRIVATE, 'burst');
+    const latest = h.authority.treeRevision;
+    const observed = await h.vfs.readConsistent(() => ({
+      revision: h.authority.treeRevision,
+      bytes: new TextDecoder().decode(h.authority.readFileBytesSync(`${PRIVATE}/burst-99.js`)),
+    }));
+
+    expect(observed).toEqual({ revision: latest, bytes: 'burst' });
     expect(h.emitted).toHaveLength(1);
   });
 });

@@ -1,4 +1,5 @@
 import { NotImplementedError } from '@riftydev/io';
+import git, { type FsClient } from 'isomorphic-git';
 import type { StatusEntry, SupportedStatusEntry } from './types.ts';
 
 /** Reachable isomorphic-git `${head}${workdir}${stage}` statusMatrix states. */
@@ -137,4 +138,25 @@ export function porcelainStatusLines(code: GitStatusMatrixCode): readonly GitPor
     case '122':
       return INDEX_MODIFIED;
   }
+}
+
+/**
+ * `statusMatrix` never descends into repo-relative `path`: its own prune (an ignored workdir
+ * entry absent from HEAD and the index), so nothing written under `path` changes `status()`.
+ */
+export async function statusSkips(fs: FsClient, dir: string, path: string): Promise<boolean> {
+  if (!(await git.isIgnored({ fs, dir, filepath: path }))) return false;
+  const within = (tracked: string): boolean => tracked === path || tracked.startsWith(`${path}/`);
+  if ((await git.listFiles({ fs, dir })).some(within)) return false;
+  let inHead = false;
+  await git.walk({
+    fs,
+    dir,
+    trees: [git.TREE({ ref: 'HEAD' })],
+    map: async (filepath) => {
+      if (filepath === path) inHead = true;
+      return filepath === '.' || path.startsWith(`${filepath}/`) ? true : null;
+    },
+  });
+  return !inHead;
 }

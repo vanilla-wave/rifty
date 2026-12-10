@@ -31,7 +31,7 @@ import { worktreeLinksAsLeaves } from './fs-adapter.ts';
 import { riftyGitHttp } from './http-plugin.ts';
 import { lineDiff } from './line-diff.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
-import { isGitStatusMatrixCode } from './status.ts';
+import { isGitStatusMatrixCode, statusSkips } from './status.ts';
 import type {
   CheckoutInput,
   CheckoutResult,
@@ -101,6 +101,8 @@ export interface Git {
   hashBlob(object: Uint8Array | string): Promise<string>;
   /** Paths tracked in the index (or in `ref`'s tree, unused here). */
   listFiles(): Promise<string[]>;
+  /** `status()` never descends into repo-relative `path`: {@link statusSkips}. */
+  statusSkips(path: string): Promise<boolean>;
   /** Switch branch / detach HEAD, or restore worktree paths. See {@link CheckoutInput}. */
   checkout(input: CheckoutInput): Promise<CheckoutResult>;
   diff(input?: DiffInput): Promise<DiffEntry[]>;
@@ -744,9 +746,8 @@ export function makeGit(opts: MakeGitOptions): Git {
       const { oid } = await git.hashBlob({ object: blob });
       return oid;
     },
-    listFiles() {
-      return git.listFiles({ fs, dir });
-    },
+    listFiles: () => git.listFiles({ fs, dir }),
+    statusSkips: (path) => statusSkips(fs, dir, path),
     async checkout(input): Promise<CheckoutResult> {
       if (input.op === 'switch') return switchRef(input);
       return restore(input);

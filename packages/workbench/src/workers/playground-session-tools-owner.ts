@@ -33,6 +33,7 @@ import {
   recoverOwnerPlaygroundArchiveTransaction,
   runPlaygroundArchivePublicOperation,
 } from './playground-archive-integration.ts';
+import { createScmRevisionReach } from './scm-revision-reach.ts';
 import { type TsLspChildHandle, createTsLspOwnerRelay } from './ts-lsp-owner-relay.ts';
 import type { WorkbenchProjectVfs } from './workbench-project-vfs.ts';
 
@@ -153,9 +154,11 @@ export async function createOwnerPlaygroundSessionTools(
   let accepting = true;
   let tail: Promise<void> = Promise.resolve();
   let closePromise: Promise<void> | null = null;
-  let requestedScmRevision = options.owner.authority.treeRevision;
-  let reflectedScmRevision = requestedScmRevision;
-  let automaticRefreshAttemptedRevision = reflectedScmRevision;
+  const scmReach = createScmRevisionReach(options.projectRoot, (path) =>
+    options.git.statusSkips(path),
+  );
+  // Paths of consumed revisions that may change SCM's answer, since the last read began.
+  let scmDirty: string[] | 'all' | null = null;
   let publishedScmSignature = scmSnapshotSignature(initialScmSnapshot);
   let automaticRefreshQueued = false;
   let invariantFailure: Error | null = null;
@@ -220,28 +223,20 @@ export async function createOwnerPlaygroundSessionTools(
   const readScmConsistent = <T>(operation: () => Promise<T>): Promise<T> =>
     options.projectVfs.readConsistent(operation);
 
-  const readScm = async (): Promise<{
-    readonly targetRevision: number;
-    readonly failure: Error | null;
-  }> => {
-    let targetRevision = requestedScmRevision;
-    let failure: Error | null = null;
-    await readScmConsistent(async () => {
-      targetRevision = requestedScmRevision;
-      try {
-        await scm.refresh();
-      } catch (error) {
-        failure = errorFrom(error);
-      }
-    });
-    return Object.freeze({ targetRevision, failure });
+  /** Inside a consistent read: the refresh's failure, or `null`. */
+  const refreshInRead = async (): Promise<Error | null> => {
+    scmReach.forget();
+    try {
+      await scm.refresh();
+      return null;
+    } catch (error) {
+      return errorFrom(error);
+    }
   };
 
   const settleSuccessfulRefresh = (
-    targetRevision: number,
     force: boolean,
   ): ReturnType<typeof inspectPlaygroundScmSnapshot> => {
-    reflectedScmRevision = Math.max(reflectedScmRevision, targetRevision);
     publishScm(force);
     publishScmClassificationHealth();
     return latestScmSnapshot;
@@ -250,12 +245,12 @@ export async function createOwnerPlaygroundSessionTools(
   const refreshScm = async (
     force = true,
   ): Promise<ReturnType<typeof inspectPlaygroundScmSnapshot>> => {
-    const read = await readScm();
-    if (read.failure !== null) {
-      publishDegradedScm(read.failure);
-      throw read.failure;
+    const failure = await readScmConsistent(refreshInRead);
+    if (failure !== null) {
+      publishDegradedScm(failure);
+      throw failure;
     }
-    return settleSuccessfulRefresh(read.targetRevision, force);
+    return settleSuccessfulRefresh(force);
   };
 
   const failInvariant = (error: unknown): void => {
@@ -269,19 +264,26 @@ export async function createOwnerPlaygroundSessionTools(
     }
   };
 
+  /** Refresh only when a dirty path can change the answer. */
   const refreshPublishedRevisions = async (): Promise<void> => {
-    if (!accepting || automaticRefreshAttemptedRevision >= requestedScmRevision) return;
-    automaticRefreshAttemptedRevision = requestedScmRevision;
-    const read = await readScm();
-    automaticRefreshAttemptedRevision = Math.max(
-      automaticRefreshAttemptedRevision,
-      read.targetRevision,
-    );
-    if (read.failure !== null) {
-      publishDegradedScm(read.failure);
+    if (!accepting || scmDirty === null) return;
+    const failure = await readScmConsistent(async () => {
+      const dirty = scmDirty;
+      scmDirty = null;
+      if (dirty === null) return undefined;
+      try {
+        if (dirty !== 'all' && (await scmReach.unreported(dirty))) return undefined;
+      } catch {
+        // An unreadable prune fact proves nothing: the refresh reports the failure.
+      }
+      return refreshInRead();
+    });
+    if (failure === undefined) return;
+    if (failure !== null) {
+      publishDegradedScm(failure);
       return;
     }
-    settleSuccessfulRefresh(read.targetRevision, false);
+    settleSuccessfulRefresh(false);
   };
 
   const queueAutomaticRefresh = (): void => {
@@ -291,9 +293,7 @@ export async function createOwnerPlaygroundSessionTools(
     tail = operation.then(
       () => {
         automaticRefreshQueued = false;
-        if (accepting && automaticRefreshAttemptedRevision < requestedScmRevision) {
-          queueAutomaticRefresh();
-        }
+        if (accepting && scmDirty !== null) queueAutomaticRefresh();
       },
       (error: unknown) => {
         automaticRefreshQueued = false;
@@ -302,14 +302,16 @@ export async function createOwnerPlaygroundSessionTools(
     );
   };
 
-  const noteProjectPublication = (treeRevision: number): void => {
-    if (!accepting || treeRevision <= requestedScmRevision) return;
-    requestedScmRevision = treeRevision;
+  const noteProjectRevision = (_treeRevision: number, reach: readonly string[] | null): void => {
+    if (!accepting) return;
+    const candidates = scmReach.candidates(reach);
+    if (candidates !== 'all' && candidates.length === 0) return;
+    scmDirty =
+      candidates === 'all' || scmDirty === 'all' ? 'all' : [...(scmDirty ?? []), ...candidates];
     queueAutomaticRefresh();
   };
 
-  const unsubscribeProjectPublications =
-    options.projectVfs.subscribePublications(noteProjectPublication);
+  const unsubscribeProjectPublications = options.projectVfs.subscribeRevisions(noteProjectRevision);
 
   const scmMetadataIntent = Object.freeze({
     kind: 'write' as const,

@@ -676,7 +676,32 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
       this.#entries.set(path, { kind: entryKind(stat), version: this.#newVersion(revision) });
       assigned.add(path);
     }
-    this.#appliedJournal.recordOrdinaryRevision(revision, appliedMutations, contentWritePaths);
+    // A removal or move changes its own paths; the parents it touches are implied.
+    const changed =
+      removed.length + refreshSubtrees.length > 0 ? [...removed, ...refreshSubtrees] : touched;
+    this.#appliedJournal.recordOrdinaryRevision(
+      revision,
+      this.#reach(changed),
+      appliedMutations,
+      contentWritePaths,
+    );
+  }
+
+  /** Subtree roots of `paths`, or `null` when one sits under a link (its bytes live elsewhere). */
+  #reach(paths: readonly string[]): readonly string[] | null {
+    const all = new Set(paths.map(normalizeOwnerPath));
+    const roots: string[] = [];
+    for (const path of all) {
+      const root = this.#logicalRoot(path);
+      let nested = false;
+      for (let parent = path; parent !== root && !nested; ) {
+        parent = dirname(parent);
+        if (all.has(parent)) nested = true;
+        else if (this.#entries.get(parent)?.kind !== 'dir') return null;
+      }
+      if (!nested) roots.push(path);
+    }
+    return roots;
   }
 
   /** Claims are hidden authority metadata. Their revision is observable for
@@ -687,13 +712,9 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
     const revision = this.#treeRevision;
     for (const item of removed) this.#entries.delete(item);
     const stat = lstatOrNull(this.#fs, path);
-    if (stat === null) {
-      this.#entries.delete(path);
-      this.#appliedJournal.recordClaimRevision(revision);
-      return;
-    }
-    this.#entries.set(path, { kind: entryKind(stat), version: this.#newVersion(revision) });
-    this.#appliedJournal.recordClaimRevision(revision);
+    if (stat === null) this.#entries.delete(path);
+    else this.#entries.set(path, { kind: entryKind(stat), version: this.#newVersion(revision) });
+    this.#appliedJournal.recordClaimRevision(revision, this.#reach([path, ...removed]));
   }
 
   #assignSubtree(path: string, revision: TreeRevision, assigned: Set<string>): void {
