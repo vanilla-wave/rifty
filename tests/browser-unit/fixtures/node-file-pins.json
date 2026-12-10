@@ -680,6 +680,7 @@
     "esm-import-binding-asi": "node",
     "esm-import-binding-corpus-sample": "node",
     "esm-import-binding-corpus-sample-require": "node",
+    "esm-tla-declaration-end": "node",
     "esm-then-export": "node",
     "esm-file-url-query": {
       "stdout": "true 1\n",
@@ -1473,6 +1474,7 @@
     "esm-import-binding-asi": "node",
     "esm-import-binding-corpus-sample": "node",
     "esm-import-binding-corpus-sample-require": "node",
+    "esm-tla-declaration-end": "node",
     "esm-then-export": "node",
     "esm-file-url-query": {
       "stdout": "true 1\n",

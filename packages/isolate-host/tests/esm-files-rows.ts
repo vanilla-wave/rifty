@@ -8,6 +8,10 @@
 import { corpusFiles } from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-corpus-files.ts';
 import { CORPUS } from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-corpus.ts';
 import {
+  TLA_DECLARATION_END_ENTRY,
+  TLA_DECLARATION_END_FILES,
+} from '../../../tools/node-parity-runner/cases/modules/esm-tla-declaration-end-programs.ts';
+import {
   MODULE_REGISTER_FILES,
   URL_INSTANCE_FILES,
   WASM_IMPORT_FILES,
@@ -466,6 +470,12 @@ console.log(a, box.n)
     compare: 'all',
   },
   ...corpusRows,
+  {
+    name: 'a top-level await ending where an export declaration ends (generated forms)',
+    files: { ...TLA_DECLARATION_END_FILES, 'main.mjs': TLA_DECLARATION_END_ENTRY },
+    entry: 'main.mjs',
+    compare: 'all',
+  },
   {
     name: 'a write to an import at the top level: Node ends the run with TypeError',
     files: {
