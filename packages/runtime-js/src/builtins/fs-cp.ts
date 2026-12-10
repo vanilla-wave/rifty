@@ -9,7 +9,7 @@ import { VfsError, normalizePath } from '@riftydev/vfs';
 import { mkdirSync, rmdirSync } from './fs-entry-ops.ts';
 import { fsError, toNodeFsError, withSyscall } from './fs-errors.ts';
 import { replacingFiles } from './fs-fd.ts';
-import { resolvePath, slashed, slashedCreate, slashedDir, trailingSlashesCut } from './fs-path.ts';
+import { asked, resolvePath, slashed, slashedCreate, slashedDir } from './fs-path.ts';
 import { joinPath, syncMirror } from './fs-sync-mirror.ts';
 import { dirname, join } from './path.ts';
 import { currentUmask } from './process-umask.ts';
@@ -86,7 +86,17 @@ function cpError(
 /** `std::filesystem::path / name`: appended, nothing collapsed (a `..` after a link stays physical). */
 const under = (dir: string, name: string): string => (dir === '/' ? `/${name}` : `${dir}/${name}`);
 
-/** `std::filesystem::path::parent_path`: the last element dropped, by name (`''` for a bare name). */
+/** `str` without its trailing slashes (string cuts: a guest may replace `RegExp` methods). */
+function trailingSlashesCut(str: string): string {
+  let end = str.length;
+  while (end > 0 && str[end - 1] === '/') end--;
+  return str.slice(0, end);
+}
+
+/**
+ * `std::filesystem::path::parent_path`: the last element dropped, by name (`''` for a bare name) —
+ * Node's own path algebra (libstdc++), not the kernel's walk.
+ */
 function parentPath(p: string): string {
   const named = trailingSlashesCut(p);
   if (named === '') return p;
@@ -526,10 +536,8 @@ function copyLink(
 function weaklyCanonical(raw: string): string {
   const exists = (p: string): boolean => {
     try {
-      const np = resolvePath(p);
-      // `x/` and `x/.` name a directory; resolvePath drops the `.`.
-      if (p.endsWith('/') || p.endsWith('/.')) slashedDir(np);
-      else syncMirror().statSync(np);
+      // `x/` and `x/.` name a directory: the walk's `path` asks for one.
+      syncMirror().statSync(asked(p).path);
       return true;
     } catch (error) {
       if (error instanceof VfsError && (error.code === 'ENOENT' || error.code === 'ENOTDIR'))

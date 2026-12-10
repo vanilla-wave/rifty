@@ -6,7 +6,8 @@
  * its own path handling instead of importing this kit recreates that bug.
  */
 
-import { type FsStat, LINK_HOPS, VfsError, isAbsolute, normalizePath } from '@riftydev/vfs';
+import { type FsStat, VfsError } from '@riftydev/vfs';
+import { type AskedPath, askedPath, linkView } from '@riftydev/vfs/internal';
 import { type PathLike, pathToString } from './fs-path-like.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { getProcessCwd } from './process.ts';
@@ -14,29 +15,27 @@ import { getProcessCwd } from './process.ts';
 export { type PathLike, pathToString };
 
 /**
- * A path ending in `/` after a name: Linux takes its final name as a directory — a link there
- * followed (even by `lstat`/`O_NOFOLLOW`), anything but a directory `ENOTDIR`, a create `EISDIR`.
- * {@link resolvePath} drops the slash; each member that acts on the final name asks this.
+ * What `p` asks for: vfs's one reading of a path (`askedPath`), relative names anchored at the
+ * runtime's cwd (process.cwd(), default '/workspace'). No member reads the string itself.
+ */
+export function asked(p: PathLike): AskedPath {
+  const raw = pathToString(p);
+  // A member reads one path several times (`resolvePath`, `slashed`): read once (a cwd change
+  // only matters to a relative one).
+  const cwd = raw.startsWith('/') ? '/' : getProcessCwd();
+  if (lastAsked?.raw === raw && lastAsked.cwd === cwd) return lastAsked.asked;
+  const result = askedPath(raw, cwd);
+  lastAsked = { raw, cwd, asked: result };
+  return result;
+}
+let lastAsked: { raw: string; cwd: string; asked: AskedPath } | null = null;
+
+/**
+ * A `/` after the final name: Linux takes it as a directory — a link there followed (even by
+ * `lstat`/`O_NOFOLLOW`), anything but a directory `ENOTDIR`, a create `EISDIR`.
  */
 export function slashed(p: PathLike): boolean {
-  const str = pathToString(p);
-  // After a final `.`/`..` a slash changes nothing: that name is a directory already.
-  if (!str.endsWith('/') || trailingSlashesCut(str) === '') return false;
-  const last = finalName(str);
-  return last !== '.' && last !== '..';
-}
-
-/** `str` without its trailing slashes (string cuts: a guest may replace `RegExp` methods). */
-export function trailingSlashesCut(str: string): string {
-  let end = str.length;
-  while (end > 0 && str[end - 1] === '/') end--;
-  return str.slice(0, end);
-}
-
-/** The last name of `str`, trailing slashes dropped. */
-function finalName(str: string): string {
-  const cut = trailingSlashesCut(str);
-  return cut.slice(cut.lastIndexOf('/') + 1);
+  return asked(p).slashed;
 }
 
 /** A slashed path's final name followed: a directory's stat, else `ENOTDIR` (the walk's own errors as they are). */
@@ -48,9 +47,9 @@ export function slashedDir(np: string): FsStat {
 
 /** {@link resolvePath} for a member that follows its final name: a slashed one must be a directory. */
 export function followedPath(p: PathLike): string {
-  const np = resolvePath(p);
-  if (slashed(p)) slashedDir(np);
-  return np;
+  const { entry, path, slashed } = asked(p);
+  if (slashed) syncMirror().statSync(path);
+  return entry;
 }
 
 /**
@@ -64,66 +63,24 @@ export function slashedCreate(np: string): never {
 }
 
 /**
- * `open(O_CREAT)` without `O_EXCL` follows a final link; when the body of the last one names a
- * directory (`file/`, `x/.`) Linux refuses the create ({@link slashedCreate} at that body). Asked
- * only once the store refused the open (`ENOTDIR`/`ENOENT` at the body): no call on success.
+ * `open(O_CREAT)` without `O_EXCL` follows a final link; a link body naming a directory makes the
+ * create `EISDIR` (vfs `refuseDirectoryCreate`). Asked only once the store refused the open: no
+ * call on success.
  */
 export function refusingLinkBodyCreate<T>(np: string, call: () => T): T {
   try {
     return call();
   } catch (error) {
-    refuseDirNamedBody(np);
+    linkView(syncMirror()).refuseDirectoryCreate(np);
     throw error;
   }
 }
 
-function refuseDirNamedBody(np: string): void {
-  let at = np;
-  for (let hops = 0; hops < LINK_HOPS; hops++) {
-    let st: FsStat;
-    try {
-      st = syncMirror().lstatSync(at);
-    } catch {
-      return; // the open's own error stands
-    }
-    if (!st.isSymbolicLink) return;
-    const body = syncMirror().readlinkSync(at);
-    const up = at.slice(0, Math.max(at.lastIndexOf('/'), 1));
-    const next = resolvePath(
-      body.startsWith('/') ? body : `${syncMirror().realpathSync(up)}/${body}`,
-    );
-    if (body.endsWith('/') || body === '.' || body.endsWith('/.')) slashedCreate(next);
-    at = next;
-  }
-}
-
 /**
- * Resolve a user-facing fs path: relative names anchor at the runtime's cwd
- * (process.cwd(), default '/workspace'). `.`, empty parts and a `..` at the root
- * go; a `..` after a name stays — the kernel resolves it after the links before
- * it (the VFS link view does, ADR-0596) — and so does a final `.` (`x/.`: the directory
- * `x` names, which it must be). The syncMirror always sees absolute paths.
+ * The final entry `p` names ({@link asked}'s `entry`): `.`, empty parts and a `..` at the root
+ * gone, a `..` after a name kept — the kernel resolves it after the links before it (the VFS link
+ * view does, ADR-0596) — and a final `.` kept (`x/.`). The syncMirror always sees absolute paths.
  */
 export function resolvePath(p: PathLike): string {
-  const str = pathToString(p);
-  const resolved = walkedPath(isAbsolute(str) ? str : `${getProcessCwd()}/${str}`);
-  return resolved !== '/' && (str.endsWith('.') || str.endsWith('/')) && finalName(str) === '.'
-    ? `${resolved}/.`
-    : resolved;
-}
-
-function walkedPath(absolute: string): string {
-  // Fast path: no `..` part — the lexical form is the physical one.
-  if (!absolute.includes('..')) return normalizePath(absolute);
-  const kept: string[] = [];
-  let dotDot = false;
-  for (const part of absolute.split('/')) {
-    if (part === '' || part === '.') continue;
-    if (part === '..') {
-      if (kept.length === 0) continue;
-      dotDot = true;
-    }
-    kept.push(part);
-  }
-  return dotDot ? `/${kept.join('/')}` : normalizePath(absolute);
+  return asked(p).entry;
 }

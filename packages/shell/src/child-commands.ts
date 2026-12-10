@@ -8,7 +8,8 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { type FsSync, isAbsolute, joinPath, normalizePath, syncMirror } from '@riftydev/vfs';
+import { type FsSync, joinPath, syncMirror } from '@riftydev/vfs';
+import { askedPath, linkView } from '@riftydev/vfs/internal';
 import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
 import {
   DEFAULT_PATH,
@@ -229,6 +230,19 @@ function statLookup(fs: FsSync, path: string): 'file' | 'ENOENT' | 'EACCES' {
 }
 
 /**
+ * The physical name `entry` lands on, its final name unfollowed and a missing rest kept as written
+ * (no file for this machine's programs); `entry` itself when the walk to it fails (the lookup's
+ * `stat` meets that failure).
+ */
+function landedName(fs: FsSync, entry: string): string {
+  try {
+    return linkView(fs).canonical(entry, false, true);
+  } catch {
+    return entry;
+  }
+}
+
+/**
  * A name found in a program dir (no file there): the runtime's own program,
  * a shell command's refusal, or nothing (`null`: the search goes on).
  */
@@ -246,11 +260,14 @@ export function createShellChildCommands(
     lookup(file, args, at) {
       const fs = fileSystem?.() ?? syncMirror();
       if (file.includes('/')) {
-        const path = normalizePath(isAbsolute(file) ? file : joinPath(at.cwd, file));
-        if (SH_PATHS.has(path)) return shellLookup(args, fileSystem);
+        // execve walks the string as given: a `..` after a link physical, a trailing `/` a directory.
+        const { entry, path } = askedPath(file, at.cwd);
+        // This machine's own programs have no file: named by where the walk lands, links followed.
+        const named = landedName(fs, entry);
+        if (SH_PATHS.has(named)) return shellLookup(args, fileSystem);
         const stat = statLookup(fs, path);
-        if (stat === 'file') return fileLookup(fs, path, args, at);
-        const program = stat === 'ENOENT' ? programDirName(path) : undefined;
+        if (stat === 'file') return fileLookup(fs, entry, args, at);
+        const program = stat === 'ENOENT' ? programDirName(named) : undefined;
         return (program && programLookup(program, at.programs)) || { kind: 'error', code: stat };
       }
       if (file === '') return { kind: 'error', code: 'ENOENT' };

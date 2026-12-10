@@ -40,7 +40,7 @@ const KINDS={
  realDir:(d)=>{fs.mkdirSync(d+'/L');fs.writeFileSync(d+'/L/g','G2');},
  realFile:(d)=>fs.writeFileSync(d+'/L','R'),
 };
-const SHAPES=['L','L/','L/g','L/new','L/..','L/../f','L/new/..','L/g/','m/L/g','L/.','L/./','L/g/.','L/..//'];
+const SHAPES=['L','L/','L/g','L/new','L/..','L/../f','L/new/..','L/g/','m/L/g','L/.','L/./','L/g/.','L/..//','L//g'];
 const fixture=(d,kind)=>{
  fs.mkdirSync(d+'/real/sub',{recursive:true});fs.writeFileSync(d+'/real/f','F');fs.writeFileSync(d+'/real/sub/g','G');
  fs.writeFileSync(d+'/file','T');fs.writeFileSync(d+'/pf','P');fs.mkdirSync(d+'/pd');fs.writeFileSync(d+'/pd/q','Q');

@@ -8,7 +8,7 @@ import { invalidArgType } from '../internal/node-received.ts';
 import { toNodeFsError, withSyscall } from './fs-errors.ts';
 import { lstatOrNull } from './fs-fd-sync.ts';
 import { lstatImpl } from './fs-links.ts';
-import { followedPath, pathToString, resolvePath, slashed, slashedDir } from './fs-path.ts';
+import { asked, followedPath, pathToString, resolvePath, slashed, slashedDir } from './fs-path.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { masked, parseFileMode } from './process-umask.ts';
@@ -380,16 +380,18 @@ export function rmdirSync(p: string, opts?: { recursive?: boolean }): void {
     return;
   }
   withSyscall('rmdir', p, () => {
-    const np = resolvePath(p);
+    const { entry: np, name } = asked(p);
+    // `rmdir(2)` of the root: `EBUSY`; of a final `.`: `EINVAL`, of a final `..`: `ENOTEMPTY`, once
+    // its walk holds.
+    if (name === '') throw new VfsError('EBUSY', np);
+    if (name === '.' || name === '..') {
+      syncMirror().statSync(np);
+      throw new VfsError(name === '.' ? 'EINVAL' : 'ENOTEMPTY', np);
+    }
     // Node parity: rmdir on a non-directory is ENOTDIR — the shared rmSync
     // backend happily unlinks files, which would silently DELETE them here.
     const st = lstatOrNull(np);
     if (st && !st.isDirectory) throw new VfsError('ENOTDIR', np);
-    // `rmdir(2)` of a final `.`: `EINVAL` once its walk holds.
-    if (np.endsWith('/.')) {
-      syncMirror().statSync(np);
-      throw new VfsError('EINVAL', np);
-    }
     syncMirror().rmSync(np, {});
   });
 }

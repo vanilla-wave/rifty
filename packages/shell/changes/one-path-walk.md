@@ -1,0 +1,1 @@
+- `spawn`/`execFile` (no shell) of a path with `..` after a link walk it as `execve` does: `dir/../prog`, `dir` a link, reads the `#!` of the file after the link's target (was: `..` cut by name, the wrong file's `#!`, ENOENT).

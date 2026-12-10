@@ -1,0 +1,1 @@
+- `node:fs` reads every path through vfs `askedPath` (one implementation with the other consumers; `fs-path.ts` cuts nothing). `rmdir` of the root is `EBUSY`, of `/.` `EINVAL`, of `/..` (and a relative `..` past the root) `ENOTEMPTY`; `writeFile` of the root (`/`, `/.`, `/..`) `EISDIR` — were `EPERM`/`EINVAL` (parity `fs/walk-root`).

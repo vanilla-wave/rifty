@@ -10,7 +10,7 @@ import { getOptions, validatedPath } from './fs-arguments.ts';
 import { cbOf, deliver } from './fs-callback.ts';
 import { fsError, withSyscall } from './fs-errors.ts';
 import { ioTurn, rejected } from './fs-io-turn.ts';
-import { type PathLike, resolvePath, slashed, slashedDir } from './fs-path.ts';
+import { type PathLike, asked, resolvePath, slashed, slashedDir } from './fs-path.ts';
 import { type BigIntStats, type StatOptions, Stats, shapeStats } from './fs-stats.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { getProcessCwd } from './process.ts';
@@ -150,10 +150,8 @@ export function realpathJs(p: string): string {
 /** `realpath.native` (`realpath(3)`): the physical walk; errors name the path as passed. */
 export function realpathNative(p: string): string {
   return withSyscall('realpath', p, () => {
-    const resolved = syncMirror().realpathSync(resolvePath(p));
-    if (p.endsWith('/') && !syncMirror().statSync(resolved).isDirectory)
-      throw fsError('ENOTDIR', p, 'realpath');
-    return resolved;
+    // A slashed name walks as a directory (the walk's `path`).
+    return syncMirror().realpathSync(asked(p).path);
   });
 }
 

@@ -44,11 +44,25 @@ export interface MemoryFs extends Fs {
     ) => void,
   ): void;
 }
+/** vfs `AskedPath`: what a path asks for, as Linux's walk reads the string. */
+export interface AskedPath {
+  /** The final entry, absolute; a `..` after a name kept, a final `.` kept (`/x/.`). */
+  readonly entry: string;
+  /** What a lookup walks: `entry`, `/.` added when `slashed`. */
+  readonly path: string;
+  /** A `/` after the final name. */
+  readonly slashed: boolean;
+}
 /** vfs `LinkResolvingFsSync`: a store's paths as a namespace, links followed as Linux does. */
 export interface LinkView extends Fs {
   /** The physical path: no `.`, `..` or link before the final name, the final one followed if `follow`. */
   canonical(path: string, follow: boolean): string;
   rmSync(path: string, options: { recursive?: boolean; force?: boolean }): void;
+  /**
+   * Where `mkdir -p dirname(entry)` then `open(entry, O_CREAT)` land, one walk (40 links): the
+   * directories made, in order, and the file — `null` when the open is `EISDIR`.
+   */
+  landing(asked: AskedPath): { target: string | null; created: string[] };
 }
 export interface EntryTimes {
   readonly mtimeMs: number;
@@ -84,6 +98,8 @@ export interface Codec {
   GUEST_DIRS: readonly string[];
   /** `fs` as a namespace: its links followed (host ops, as Node's `fs` would). */
   linkView(fs: Fs): LinkView;
+  /** What `raw` asks for, a relative one anchored at `cwd`. */
+  askedPath(raw: string, cwd: string): AskedPath;
   snapshotFs(fs: Fs, options: SnapshotOptions): Uint8Array;
   /** The least `maxBytes` the snapshot of `fs` fits (ADR-0567 §7). */
   snapshotBudget(fs: Fs): number;
