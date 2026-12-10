@@ -58,7 +58,7 @@ export class MemoryFsSync implements FsSync {
   }
 
   existsSync(path: string): boolean {
-    return this.#backend.exists(normalizeAbsolute(path));
+    return this.#backend.existsNormalized(normalizeAbsolute(path));
   }
 
   readFileBytesSync(path: string): Uint8Array {
@@ -102,11 +102,7 @@ export class MemoryFsSync implements FsSync {
   }
 
   statSyncOrNull(path: string): FsStat | null {
-    // One normalize, no throw: exists() gates stat() so a miss returns null
-    // (ADR-0083). The wrapper's statSync normalizes twice (here + via exists);
-    // this path normalizes once.
-    const np = normalizeAbsolute(path);
-    return this.#backend.exists(np) ? this.#backend.stat(np) : null;
+    return this.#backend.statNormalizedOrNull(normalizeAbsolute(path));
   }
 
   utimes(path: string, atimeMs: number, mtimeMs: number): void {

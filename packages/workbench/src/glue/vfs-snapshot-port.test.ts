@@ -6,6 +6,7 @@ import {
   type SnapshotSource,
   type VfsSnapshotFrame,
   collectSnapshot,
+  createIncrementalSnapshotCollector,
   publishVfsSnapshot,
   requestVfsSnapshot,
   serveSnapshotRequests,
@@ -216,6 +217,51 @@ describe('collectSnapshot', () => {
       );
     },
   );
+
+  it('createIncrementalSnapshotCollector matches collectSnapshot and skips re-reading unchanged files', () => {
+    const authority = createOwnerVfsAuthority(new MemoryFsSync());
+    authority.mkdirSync('/workspace/src', { recursive: true });
+    authority.mkdirSync('/workspace/static', { recursive: true });
+    authority.writeFileSync('/workspace/src/app.ts', enc.encode('export const v = 1;\n'));
+    authority.writeFileSync('/workspace/static/readme.md', enc.encode('unchanged\n'));
+
+    const readCounts = new Map<string, number>();
+    const countedSource: SnapshotSource = {
+      get ownerEpoch() {
+        return authority.ownerEpoch;
+      },
+      get treeRevision() {
+        return authority.treeRevision;
+      },
+      readdirSync: (p) => authority.readdirSync(p),
+      statSync: (p) => authority.statSync(p),
+      readFileBytesSync: (p) => {
+        readCounts.set(p, (readCounts.get(p) ?? 0) + 1);
+        return authority.readFileBytesSync(p);
+      },
+      versionOf: (p) => authority.versionOf(p),
+    };
+
+    const collector = createIncrementalSnapshotCollector(countedSource, '/workspace');
+    const first = collector.collect();
+    expect(first).toEqual(collectSnapshot(authority, '/workspace'));
+    expect(readCounts.get('/workspace/static/readme.md')).toBe(1);
+
+    // Mutate only /workspace/src/app.ts: unchanged /workspace/static/readme.md must not be re-read.
+    authority.writeFileSync('/workspace/src/app.ts', enc.encode('export const v = 2;\n'));
+    const second = collector.collect();
+    expect(second).toEqual(collectSnapshot(authority, '/workspace'));
+    expect(readCounts.get('/workspace/static/readme.md')).toBe(1);
+    expect(readCounts.get('/workspace/src/app.ts')).toBe(2);
+
+    // Add node_modules and remove a file: still matches collectSnapshot byte-for-byte.
+    authority.mkdirSync('/workspace/node_modules/pkg', { recursive: true });
+    authority.writeFileSync('/workspace/node_modules/pkg/index.js', enc.encode('module.exports=1'));
+    authority.rmSync('/workspace/static/readme.md', { recursive: false, force: false });
+    const third = collector.collect();
+    expect(third).toEqual(collectSnapshot(authority, '/workspace'));
+    expect(third.nodeModulesPresent).toBe(true);
+  });
 });
 
 const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 20));

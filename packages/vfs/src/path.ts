@@ -13,13 +13,21 @@ export function normalizePath(p: string): string {
   // path is returned untouched — no split/stack alloc. Absolute-only by
   // design; relative inputs fall through to the slow path unchanged.
   if (p === '/') return '/';
-  if (p.startsWith('/') && !p.endsWith('/') && !p.includes('//')) {
+  if (p.charCodeAt(0) === 47 && p.charCodeAt(p.length - 1) !== 47 && !p.includes('//')) {
+    let idx = p.indexOf('/.');
     let dotted = false;
-    for (const seg of p.slice(1).split('/')) {
-      if (seg === '.' || seg === '..') {
+    while (idx !== -1) {
+      const after = idx + 2;
+      if (after === p.length) {
         dotted = true;
         break;
       }
+      const c = p.charCodeAt(after);
+      if (c === 47 || (c === 46 && (after + 1 === p.length || p.charCodeAt(after + 1) === 47))) {
+        dotted = true;
+        break;
+      }
+      idx = p.indexOf('/.', after);
     }
     if (!dotted) return p;
   }
@@ -44,7 +52,19 @@ export function normalizePath(p: string): string {
 }
 
 export function joinPath(...segments: string[]): string {
-  if (segments.length === 0) return '.';
+  const len = segments.length;
+  if (len === 0) return '.';
+  // Fast path for the hot 2-segment join (dir + child) when both are clean.
+  if (len === 2) {
+    const a = segments[0]!;
+    const b = segments[1]!;
+    if (a.length > 0 && b.length > 0) {
+      const raw =
+        a === '/' ? `/${b}` : a.charCodeAt(a.length - 1) === 47 ? `${a}${b}` : `${a}/${b}`;
+      const norm = normalizePath(raw);
+      return a.charCodeAt(0) === 47 && norm.charCodeAt(0) !== 47 ? `/${norm}` : norm;
+    }
+  }
   const filtered = segments.filter((s) => s.length > 0);
   if (filtered.length === 0) return '.';
   const first = filtered[0] ?? '';

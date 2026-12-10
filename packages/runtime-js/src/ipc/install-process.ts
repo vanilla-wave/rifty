@@ -137,7 +137,15 @@ export function installNodeRuntime(
     installMessagePortReference();
     // Node's DataCloneError for markAsUncloneable graphs (Fetch instances) on every clone surface.
     installCloneAdmission();
-    if (resolveVmEngineName() === 'quickjs') return ensureVmEngineReady().then(() => undefined);
+    // Infrastructure workers (workbench owner, TS LSP) never execute guest `node:vm`, so skip
+    // eagerly fetching and compiling QuickJS WASM on their boot path.
+    const isInfraWorker =
+      !isNodeEntry &&
+      processSpec.argv[0] === 'rifty' &&
+      (processSpec.argv[1] === 'workbench-owner' || processSpec.argv[1] === 'ts-lsp');
+    if (!isInfraWorker && resolveVmEngineName() === 'quickjs') {
+      return ensureVmEngineReady().then(() => undefined);
+    }
   }
 }
 

@@ -44,6 +44,16 @@ export interface PreviewOwnerResolver {
 // every fetch. Keyed by scope identity, stable across the SW's lifetime.
 const fallbackWarned = new WeakSet<ServiceWorkerGlobalScope>();
 
+/** Internal helper shared with FirstWindowOwnerBinding to avoid double matchAll. */
+export function warnNoClientIdFallback(scope: ServiceWorkerGlobalScope): void {
+  if (fallbackWarned.has(scope)) return;
+  fallbackWarned.add(scope);
+  // eslint-disable-next-line no-console
+  console.warn(
+    '[rifty/service-worker] preview fetch had no clientId; falling back to first controlled window',
+  );
+}
+
 /**
  * Default resolver, preserving M10 routing behaviour.
  *
@@ -75,13 +85,7 @@ export class FirstWindowOwnerResolver implements PreviewOwnerResolver {
       includeUncontrolled: false,
     });
     if (all.length === 0) return null;
-    if (!fallbackWarned.has(scope)) {
-      fallbackWarned.add(scope);
-      // eslint-disable-next-line no-console
-      console.warn(
-        '[rifty/service-worker] preview fetch had no clientId; falling back to first controlled window',
-      );
-    }
+    warnNoClientIdFallback(scope);
     return all[0] ?? null;
   }
 }

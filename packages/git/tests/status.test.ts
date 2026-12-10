@@ -222,3 +222,39 @@ it('status is byte-read-only with respect to the Git index', async () => {
   expect(await linesFor(g, 'a.txt')).toEqual([]);
   expect(await vfs.readFile('/repo/.git/index')).toEqual(before);
 });
+
+it('fastStatusMatrix matches raw isomorphic-git statusMatrix across nested untracked subtrees and nested .gitignore', async () => {
+  const { g, vfs } = await seeded();
+  await vfs.writeFile('/repo/a.txt', 'modified\n');
+  await vfs.writeFile('/repo/staged.txt', 'staged\n');
+  await g.add('staged.txt');
+  await vfs.mkdir('/repo/node_modules/pkg-a/dist', { recursive: true });
+  await vfs.writeFile('/repo/node_modules/pkg-a/dist/index.js', 'export const a = 1;\n');
+  await vfs.mkdir('/repo/node_modules/pkg-b/nested', { recursive: true });
+  await vfs.writeFile('/repo/node_modules/pkg-b/.gitignore', '*.tmp\nignored-dir/\n');
+  await vfs.writeFile('/repo/node_modules/pkg-b/keep.js', 'export const b = 2;\n');
+  await vfs.writeFile('/repo/node_modules/pkg-b/skip.tmp', 'tmp\n');
+  await vfs.writeFile('/repo/node_modules/pkg-b/nested/skip2.tmp', 'tmp2\n');
+  await vfs.mkdir('/repo/node_modules/pkg-b/ignored-dir', { recursive: true });
+  await vfs.writeFile('/repo/node_modules/pkg-b/ignored-dir/file.js', 'ignored\n');
+  await vfs.mkdir('/repo/node_modules/pkg-a/.git', { recursive: true });
+  await vfs.writeFile('/repo/node_modules/pkg-a/.git/HEAD', 'ref: refs/heads/main\n');
+
+  const actual = await g.status();
+  const raw = await isoGit.statusMatrix({
+    fs: vfsToGitFs(vfs) as never,
+    dir: '/repo',
+    refresh: false,
+  });
+  const expected = raw.map(([filepath, head, workdir, stage]) => ({
+    kind: 'supported' as const,
+    filepath,
+    status: `${head}${workdir}${stage}`,
+  }));
+  expect(actual).toEqual(expected);
+  expect(actual.some((e) => e.filepath === 'node_modules/pkg-a/dist/index.js')).toBe(true);
+  expect(actual.some((e) => e.filepath === 'node_modules/pkg-b/keep.js')).toBe(true);
+  expect(actual.some((e) => e.filepath.endsWith('.tmp'))).toBe(false);
+  expect(actual.some((e) => e.filepath.includes('ignored-dir'))).toBe(false);
+  expect(actual.some((e) => e.filepath.includes('/.git/'))).toBe(false);
+});

@@ -5,7 +5,7 @@ export interface Edit {
 }
 
 /** `source` with `\u` escapes decoded: an escaped identifier names the same binding. */
-function decodedNames(source: string): string {
+export function decodedNames(source: string): string {
   if (!source.includes('\\u')) return source;
   return source.replace(/\\u(?:\{([0-9a-fA-F]+)\}|([0-9a-fA-F]{4}))/gu, (escape, braced, plain) => {
     const code = Number.parseInt((braced ?? plain) as string, 16);
@@ -17,8 +17,9 @@ export function uniqueHelperName(
   sourceText: string,
   base: string,
   reserved: ReadonlySet<string> = new Set(),
+  predecoded?: string,
 ): string {
-  const source = decodedNames(sourceText);
+  const source = predecoded ?? decodedNames(sourceText);
   let candidate = base;
   let suffix = 0;
   while (reserved.has(candidate) || source.includes(candidate)) {
@@ -37,8 +38,9 @@ export function sameLengthHelperName(
   sourceText: string,
   length: number,
   reserved: ReadonlySet<string> = new Set(),
+  predecoded?: string,
 ): string {
-  const source = decodedNames(sourceText);
+  const source = predecoded ?? decodedNames(sourceText);
   for (let n = 0; ; n += 1) {
     const candidate = `$r${n.toString(36).padStart(length - 2, '0')}`;
     if (!reserved.has(candidate) && !source.includes(candidate)) return candidate;

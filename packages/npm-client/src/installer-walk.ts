@@ -14,6 +14,7 @@ import {
   type FetchAndUnpackCtx,
   type FetchAndUnpackResult,
   fetchAndUnpackToCache,
+  unpackFulfilledBounded,
 } from './fetch-and-unpack.ts';
 import { pinnedEntryForParent } from './installer-lockfile-reader.ts';
 import {
@@ -644,39 +645,41 @@ export async function walkAndPin(
     throw traversalFailure.error;
   }
 
-  // The ordered walk has assigned every installPath; now await the parallelized
-  // fetches and build `pinned`. Settle all before publishing any failure.
   const results = await Promise.allSettled(fetchTasks.map((t) => t.promise));
+  const unpackOutcomes = await unpackFulfilledBounded(
+    fetchTasks,
+    results,
+    new Set(pinned.keys()),
+    8,
+    (t, a) => pinToPackage(t.pin, a, t.installPath),
+  );
   for (let i = 0; i < fetchTasks.length; i++) {
     const task = fetchTasks[i];
     const outcome = results[i];
     if (!task || !outcome) continue;
     const optionalFailure = requiredDemandPaths.has(task.installPath) ? null : task.optional;
-    if (outcome.status === 'rejected') {
+    const fail = (err: unknown): void => {
       throwIfAborted(fetchCtx.signal);
-      if (optionalFailure !== null) {
-        recordReplaySkippedPin(replayAccounting, task.pin);
-        warnOptional(optionalFailure, outcome.reason);
-        continue;
-      }
-      throw outcome.reason;
+      if (optionalFailure === null) throw err;
+      recordReplaySkippedPin(replayAccounting, task.pin);
+      warnOptional(optionalFailure, err);
+    };
+    if (outcome.status === 'rejected') {
+      fail(outcome.reason);
+      continue;
     }
     if (pinned.has(task.installPath)) continue;
-    try {
-      pinned.set(task.installPath, await pinToPackage(task.pin, outcome.value, task.installPath));
+    const unpacked = unpackOutcomes.get(i);
+    if (!unpacked) continue;
+    if (unpacked.ok) {
+      pinned.set(task.installPath, unpacked.value);
       recordReplayReached(replayAccounting, task.pin);
-    } catch (error) {
-      throwIfAborted(fetchCtx.signal);
-      if (optionalFailure === null) throw error;
-      recordReplaySkippedPin(replayAccounting, task.pin);
-      warnOptional(optionalFailure, error);
-    }
+    } else fail(unpacked.error);
   }
   const companionOnlyBinInstallPaths = new Set<string>();
-  for (const [installPath, scheduledPackage] of scheduled) {
-    if (!scheduledPackage.ordinaryBinDemand && pinned.has(installPath)) {
+  for (const [installPath, sp] of scheduled) {
+    if (!sp.ordinaryBinDemand && pinned.has(installPath))
       companionOnlyBinInstallPaths.add(installPath);
-    }
   }
   return {
     packages: pinned,
@@ -694,14 +697,13 @@ function choosePlacement(
 ): string {
   const identity = resolvedPinIdentity(pin);
   const flat = flatByName.get(pin.name);
-  if (flat === undefined) {
-    flatByName.set(pin.name, { version: pin.version, identity });
-    return `node_modules/${pin.name}`;
+  if (flat !== undefined) {
+    return flat.identity === identity
+      ? `node_modules/${pin.name}`
+      : `${parentInstallPath}/node_modules/${pin.name}`;
   }
-  if (flat.identity === identity) {
-    return `node_modules/${pin.name}`;
-  }
-  return `${parentInstallPath}/node_modules/${pin.name}`;
+  flatByName.set(pin.name, { version: pin.version, identity });
+  return `node_modules/${pin.name}`;
 }
 
 /**
@@ -775,22 +777,18 @@ async function pinToPackage(
                   : pin.shadow.acquisition.integrity!,
             },
     });
+    const unprojected =
+      pin.shadow.recipe.acquisition.kind === 'registry' &&
+      pin.shadow.recipe.acquisition.dependencyProjection === null;
     pinnedShadowSubstitutions.set(pkg, {
       substitution: fact,
-      ...(embeddedDependencies.length === 0 &&
-      !(
-        pin.shadow.recipe.acquisition.kind === 'registry' &&
-        pin.shadow.recipe.acquisition.dependencyProjection === null
-      )
+      ...(embeddedDependencies.length === 0 && !unprojected
         ? {}
         : {
             embeddedSource: {
               acquisitionInstallPath: installPath,
               dependencies: embeddedDependencies,
-              ...(pin.shadow.recipe.acquisition.kind === 'registry' &&
-              pin.shadow.recipe.acquisition.dependencyProjection === null
-                ? { projection: pin.shadow.projection }
-                : {}),
+              ...(unprojected ? { projection: pin.shadow.projection } : {}),
             },
           }),
     });

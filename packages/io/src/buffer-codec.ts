@@ -35,6 +35,8 @@ export type CanonicalEncoding =
 // Captured at load: a guest's `String.prototype.toLowerCase = …` must not rename encodings (Node: primordial).
 const { apply } = Reflect;
 const strToLower = String.prototype.toLowerCase;
+const typedArraySubarray = Uint8Array.prototype.subarray;
+const typedArraySet = Uint8Array.prototype.set;
 const toLower = (s: unknown): string => apply(strToLower, s, []);
 
 /**
@@ -275,6 +277,55 @@ function base64Lenient(s: string): Uint8Array {
 }
 
 /** Node's `byteLength` per encoding: base64/hex are its estimates, not decoded sizes. */
+/** Exact UTF-8 byte length: fast zero-alloc loop for short strings, native SIMD TextEncoder for long ones. */
+function utf8ByteLength(s: string): number {
+  const len = s.length;
+  if (len >= 64) return UTF8_ENCODER.encode(s).length;
+  let bytes = 0;
+  for (let i = 0; i < len; i++) {
+    const code = s.charCodeAt(i);
+    if (code < 0x80) {
+      bytes += 1;
+    } else if (code < 0x800) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff) {
+      if (i + 1 < len) {
+        const next = s.charCodeAt(i + 1);
+        if (next >= 0xdc00 && next <= 0xdfff) {
+          bytes += 4;
+          i += 1;
+          continue;
+        }
+      }
+      bytes += 3;
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+}
+
+/** Encode string directly into `target` at `offset` (up to `maxLen`), returning bytes written. */
+export function writeEncodedString(
+  s: string,
+  enc: CanonicalEncoding,
+  target: Uint8Array,
+  offset: number,
+  maxLen: number,
+): number {
+  if (enc === 'utf8') {
+    const dest =
+      offset === 0 && maxLen === target.length
+        ? target
+        : apply(typedArraySubarray, target, [offset, offset + maxLen]);
+    return UTF8_ENCODER.encodeInto(s, dest).written ?? 0;
+  }
+  const bytes = encode(s, enc);
+  const actual = Math.min(bytes.length, maxLen);
+  apply(typedArraySet, target, [apply(typedArraySubarray, bytes, [0, actual]), offset]);
+  return actual;
+}
+
 export function byteLengthOf(s: string, enc: CanonicalEncoding): number {
   switch (enc) {
     case 'utf16le':
@@ -292,7 +343,7 @@ export function byteLengthOf(s: string, enc: CanonicalEncoding): number {
       return (n * 3) >>> 2;
     }
     default:
-      return UTF8_ENCODER.encode(s).length;
+      return utf8ByteLength(s);
   }
 }
 
@@ -395,9 +446,22 @@ function latin1Decode(view: Uint8Array): string {
   return s;
 }
 
+const HEX_LUT: readonly string[] = /* @__PURE__ */ (() => {
+  const lut: string[] = new Array(256);
+  for (let i = 0; i < 256; i++) lut[i] = i.toString(16).padStart(2, '0');
+  return lut;
+})();
+
 function hexDecode(view: Uint8Array): string {
+  const len = view.length;
+  if (len === 0) return '';
   let out = '';
-  for (let i = 0; i < view.length; i++) out += (view[i] ?? 0).toString(16).padStart(2, '0');
+  for (let off = 0; off < len; off += 4096) {
+    const end = off + 4096 < len ? off + 4096 : len;
+    let chunk = '';
+    for (let i = off; i < end; i++) chunk += HEX_LUT[view[i] as number] as string;
+    out += chunk;
+  }
   return out;
 }
 

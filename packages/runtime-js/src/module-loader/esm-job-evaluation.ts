@@ -95,7 +95,8 @@ export function evaluateAsyncJob(
         }
         markJobSuspended(job);
         const awaited = open ? child : target;
-        awaited.asyncParents = [...(awaited.asyncParents ?? []), job];
+        if (awaited.asyncParents === undefined) awaited.asyncParents = [job];
+        else awaited.asyncParents.push(job);
         const pending = open ? (child.evaluation ?? Promise.resolve()) : target.promise;
         const published = pending.then(() => {
           publishImportNamespace(job, dependency.specifier, child.record.exports);

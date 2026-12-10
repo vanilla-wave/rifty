@@ -44,6 +44,8 @@ export async function walkOpfsTree(
   out.set('/', { kind: 'dir', size: 0, children: new Set(), metadata: createStatMetadata(0) });
   async function recurse(dir: FileSystemDirectoryHandle, prefix: string): Promise<void> {
     const children = out.get(prefix)?.children;
+    const files: { readonly path: string; readonly handle: FileSystemFileHandle }[] = [];
+    const subdirs: { readonly path: string; readonly handle: FileSystemDirectoryHandle }[] = [];
     for await (const [name, handle] of dir as unknown as AsyncIterable<
       [string, FileSystemHandle]
     >) {
@@ -51,9 +53,7 @@ export async function walkOpfsTree(
       const path = prefix === '/' ? `/${name}` : `${prefix}/${name}`;
       children?.add(name);
       if (handle.kind === 'file') {
-        const file = await (handle as FileSystemFileHandle).getFile();
-        out.set(path, { kind: 'file', size: file.size, metadata: createStatMetadata(0) });
-        if (content) content.set(path, new Uint8Array(await file.arrayBuffer()));
+        files.push({ path, handle: handle as FileSystemFileHandle });
       } else if (handle.kind === 'directory') {
         out.set(path, {
           kind: 'dir',
@@ -61,9 +61,23 @@ export async function walkOpfsTree(
           children: new Set(),
           metadata: createStatMetadata(0),
         });
-        await recurse(handle as FileSystemDirectoryHandle, path);
+        subdirs.push({ path, handle: handle as FileSystemDirectoryHandle });
       }
     }
+    const tasks: Promise<void>[] = [];
+    for (const entry of files) {
+      tasks.push(
+        (async () => {
+          const file = await entry.handle.getFile();
+          out.set(entry.path, { kind: 'file', size: file.size, metadata: createStatMetadata(0) });
+          if (content) content.set(entry.path, new Uint8Array(await file.arrayBuffer()));
+        })(),
+      );
+    }
+    for (const sub of subdirs) {
+      tasks.push(recurse(sub.handle, sub.path));
+    }
+    if (tasks.length > 0) await Promise.all(tasks);
   }
   try {
     await recurse(root, '/');

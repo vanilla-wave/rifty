@@ -1,0 +1,1 @@
+- Pre-compile semver ranges once in `pickBestVersion`/`matchesRange`, parallelize tarball unpacking with bounded concurrency 8 while keeping deterministic resolution order, deduplicate `.bin` directory creation in `linker`, and hoist `TextDecoder`/fast zero-block check in `unpacker`.

@@ -8,17 +8,22 @@ export function opfsStat(
   times: { readonly atime: number; readonly mtime: number },
 ): FsStat {
   const directory = entry.kind === 'dir';
+  let nlink = 1;
+  if (directory) {
+    nlink = 2;
+    if (entry.children !== undefined) {
+      const prefix = path === '/' ? '/' : `${path}/`;
+      for (const name of entry.children) {
+        if (index.get(`${prefix}${name}`)?.kind === 'dir') nlink += 1;
+      }
+    }
+  }
   return {
     isFile: !directory,
     isDirectory: directory,
     size: directory ? 0 : entry.size,
     ...times,
     metadata: { ...entry.metadata },
-    nlink: directory
-      ? 2 +
-        [...(entry.children ?? [])].filter(
-          (name) => index.get(path === '/' ? `/${name}` : `${path}/${name}`)?.kind === 'dir',
-        ).length
-      : 1,
+    nlink,
   };
 }

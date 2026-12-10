@@ -1,5 +1,10 @@
 import { publishRuntimeGlobal, readRuntimeGlobal } from '../internal/worker-globals.ts';
-import { applyEdits, sameLengthHelperName, uniqueHelperName } from './cjs-source-rewrite.ts';
+import {
+  applyEdits,
+  decodedNames,
+  sameLengthHelperName,
+  uniqueHelperName,
+} from './cjs-source-rewrite.ts';
 import { ModuleLoadError } from './errors.ts';
 import { transformEsm } from './esm-ast.ts';
 import { syncTransformCeiling } from './esm-job-state.ts';
@@ -51,17 +56,27 @@ export function finishPreparation(
 ): PreparedEsm {
   // ADR-0444: runtime global-write keys are wrapped in the checker passed as
   // factory parameter `globalKeyCheck` before the ESM rewrite parses the module.
-  const globalKeyCheck = uniqueHelperName(source, '__riftyGlobalKey');
+  const predecoded = decodedNames(source);
+  const globalKeyCheck = uniqueHelperName(source, '__riftyGlobalKey', undefined, predecoded);
   // ADR-0171: `Function` called/constructed in place → this module's routed constructor; same length keeps columns.
-  const functionHelper = sameLengthHelperName(source, 'Function'.length, new Set([globalKeyCheck]));
-  const keyEdits = assertNoEsmFunctionRoutingCeiling(
+  const functionHelper = sameLengthHelperName(
+    source,
+    'Function'.length,
+    new Set([globalKeyCheck]),
+    predecoded,
+  );
+  const { keyEdits, program } = assertNoEsmFunctionRoutingCeiling(
     source,
     resolved.id,
     globalKeyCheck,
     functionHelper,
   );
   const guarded = keyEdits.length === 0 ? source : applyEdits(source, keyEdits);
-  const transformed = (deps.transformEsm ?? transformEsm)(guarded, resolved.id);
+  const preparsed = keyEdits.length === 0 ? program : undefined;
+  const transformed =
+    deps.transformEsm !== undefined
+      ? deps.transformEsm(guarded, resolved.id, preparsed)
+      : transformEsm(guarded, resolved.id, true, preparsed);
   deps.sourceMaps?.setGeneratedLineMap(resolved.id, transformed.lineMap);
   const stash: Record<string, string> = readRuntimeGlobal('esmStash') ?? {};
   stash[resolved.id] = transformed.body;

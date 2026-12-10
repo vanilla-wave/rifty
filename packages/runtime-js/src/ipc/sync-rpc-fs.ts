@@ -15,10 +15,10 @@ import {
   FS_METHODS,
   FS_RPC_CHUNK,
   type FsStatShape,
-  bytesToBase64,
   decodeReadFileHead,
   encodeFsPathRequest,
   encodeFsReadRangeRequest,
+  encodeFsWriteChunkRequest,
   encodeFsWriteRangeRequest,
   encodeReadFileHead,
 } from './fs-rpc-protocol.ts';
@@ -124,7 +124,7 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
   }
 
   readdirSync(path: string): readonly VfsDirent[] {
-    return this.callFs(FS_METHODS.readdir, { path }) as VfsDirent[];
+    return this.callFsBinary(FS_METHODS.readdir, encodeFsPathRequest(path)) as VfsDirent[];
   }
 
   readFileHeadReply(path: string): Uint8Array {
@@ -199,19 +199,14 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
 
   writeFileSync(path: string, data: Uint8Array): void {
     if (data.length === 0) {
-      this.callFs(FS_METHODS.writeChunk, { path, b64: '', offset: 0, truncate: true });
+      this.callFsBinary(FS_METHODS.writeChunk, encodeFsWriteChunkRequest(path, data, true));
       return;
     }
     let offset = 0;
     let first = true;
     while (offset < data.length) {
       const slice = data.subarray(offset, offset + FS_RPC_CHUNK);
-      this.callFs(FS_METHODS.writeChunk, {
-        path,
-        b64: bytesToBase64(slice),
-        offset,
-        truncate: first,
-      });
+      this.callFsBinary(FS_METHODS.writeChunk, encodeFsWriteChunkRequest(path, slice, first));
       offset += slice.length;
       first = false;
     }

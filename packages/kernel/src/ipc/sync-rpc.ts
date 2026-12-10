@@ -109,19 +109,36 @@ export interface SyncRpcReply {
 
 const UTF8_ENCODER = new TextEncoder();
 const UTF8_DECODER = new TextDecoder('utf-8', { fatal: true });
+const METHOD_BYTES_CACHE = new Map<string, Uint8Array>();
 
-/**
- * UTF-8 decode a frame body that may be a SharedArrayBuffer-backed view.
- * `TextDecoder.decode` rejects shared views in browsers ("The provided
- * ArrayBufferView value must not be shared") — Chromium/WebKit are strict where
- * Node is lax, so the SAB frame path passed every Node test yet threw the first
- * time it ran in a real cross-origin-isolated Worker (the COI execSync e2e).
- * Copying into a fresh (non-shared) buffer is the spec-portable read; the bodies
- * are small JSON (requests, `{ok,value|error}` / error replies). The binary
- * frame body already copies via `new Uint8Array`.
- */
+function encodeMethodBytes(method: string): Uint8Array {
+  let cached = METHOD_BYTES_CACHE.get(method);
+  if (cached !== undefined) return cached;
+  cached = UTF8_ENCODER.encode(method);
+  if (METHOD_BYTES_CACHE.size < 64) METHOD_BYTES_CACHE.set(method, cached);
+  return cached;
+}
+
+function decodeShortAsciiOrUtf8(bytes: Uint8Array, start: number, end: number): string {
+  const len = end - start;
+  if (len <= 64) {
+    let out = '';
+    for (let i = start; i < end; i += 1) {
+      const b = bytes[i] as number;
+      if (b >= 0x80) return decodeUtf8FromMaybeShared(bytes.subarray(start, end));
+      out += String.fromCharCode(b);
+    }
+    return out;
+  }
+  return decodeUtf8FromMaybeShared(bytes.subarray(start, end));
+}
+
 function decodeUtf8FromMaybeShared(body: Uint8Array): string {
-  return UTF8_DECODER.decode(new Uint8Array(body));
+  return UTF8_DECODER.decode(
+    typeof SharedArrayBuffer !== 'undefined' && body.buffer instanceof SharedArrayBuffer
+      ? new Uint8Array(body)
+      : body,
+  );
 }
 
 /** Prefix `body` with the 1-byte frame discriminator (ADR-0084 #23). */
@@ -149,7 +166,7 @@ export function encodeRequest(req: SyncRpcRequest): Uint8Array {
 
 /** Encode ADR-0366's binary request envelope. */
 export function encodeBinaryRequest(method: string, payload: Uint8Array): Uint8Array {
-  const methodBytes = UTF8_ENCODER.encode(method);
+  const methodBytes = encodeMethodBytes(method);
   if (methodBytes.byteLength === 0) {
     throw new TypeError('encodeBinaryRequest: method must not be empty');
   }
@@ -160,7 +177,8 @@ export function encodeBinaryRequest(method: string, payload: Uint8Array): Uint8A
   }
   const out = new Uint8Array(3 + methodBytes.byteLength + payload.byteLength);
   out[0] = FRAME_BINARY;
-  new DataView(out.buffer).setUint16(1, methodBytes.byteLength, true);
+  out[1] = methodBytes.byteLength & 0xff;
+  out[2] = (methodBytes.byteLength >> 8) & 0xff;
   out.set(methodBytes, 3);
   out.set(payload, 3 + methodBytes.byteLength);
   return out;
@@ -218,7 +236,7 @@ export function decodeRequest(bytes: Uint8Array): DecodedSyncRpcRequest {
     if (bytes.byteLength < 3) {
       throw new TypeError('decodeRequest: binary request is missing its u16 method length');
     }
-    const methodLength = new DataView(bytes.buffer, bytes.byteOffset + 1, 2).getUint16(0, true);
+    const methodLength = (bytes[1] as number) | ((bytes[2] as number) << 8);
     if (methodLength === 0) {
       throw new TypeError('decodeRequest: binary request method must not be empty');
     }
@@ -230,7 +248,7 @@ export function decodeRequest(bytes: Uint8Array): DecodedSyncRpcRequest {
     }
     let method: string;
     try {
-      method = decodeUtf8FromMaybeShared(bytes.subarray(3, payloadOffset));
+      method = decodeShortAsciiOrUtf8(bytes, 3, payloadOffset);
     } catch {
       throw new TypeError('decodeRequest: binary request method is not valid UTF-8');
     }

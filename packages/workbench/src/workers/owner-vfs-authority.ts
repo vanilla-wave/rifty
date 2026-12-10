@@ -152,6 +152,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
   readonly #claimGuard: InstallClaimGuard;
   readonly #initialRoots: readonly string[];
   readonly #entries = new Map<string, TrackedEntry>();
+  readonly #children = new Map<string, Set<string>>();
   readonly #appliedJournal: OwnerVfsAppliedJournal;
   #treeRevision: TreeRevision = 0;
   #versionSequence = 0n;
@@ -578,12 +579,47 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
     return missing;
   }
 
+  #setEntry(path: string, entry: TrackedEntry): void {
+    const existed = this.#entries.has(path);
+    this.#entries.set(path, entry);
+    if (!existed && path !== '/') {
+      const parent = dirname(path);
+      let siblings = this.#children.get(parent);
+      if (siblings === undefined) {
+        siblings = new Set();
+        this.#children.set(parent, siblings);
+      }
+      siblings.add(path);
+    }
+  }
+
+  #deleteEntry(path: string): void {
+    if (!this.#entries.delete(path)) return;
+    if (path !== '/') {
+      const parent = dirname(path);
+      const siblings = this.#children.get(parent);
+      if (siblings !== undefined) {
+        siblings.delete(path);
+        if (siblings.size === 0) this.#children.delete(parent);
+      }
+    }
+  }
+
   #trackedSubtree(root: string): string[] {
+    const entry = this.#entries.get(root);
+    if (entry === undefined) return [];
+    if (entry.kind === 'file') return [root];
     const logicalRoot = this.#logicalRoot(root);
-    const paths: string[] = [];
-    for (const path of this.#entries.keys()) {
-      if (this.#logicalRoot(path) === logicalRoot && (path === root || descendantOf(path, root))) {
-        paths.push(path);
+    const paths: string[] = [root];
+    const stack: string[] = [root];
+    while (stack.length > 0) {
+      const current = stack.pop()!;
+      const children = this.#children.get(current);
+      if (children === undefined) continue;
+      for (const child of children) {
+        if (this.#logicalRoot(child) !== logicalRoot) continue;
+        paths.push(child);
+        if (this.#entries.get(child)?.kind === 'dir') stack.push(child);
       }
     }
     return paths;
@@ -611,7 +647,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
   ): void {
     this.#treeRevision += 1;
     const revision = this.#treeRevision;
-    for (const path of removed) this.#entries.delete(path);
+    for (const path of removed) this.#deleteEntry(path);
 
     const assigned = new Set<string>();
     for (const root of refreshSubtrees) this.#assignSubtree(root, revision, assigned);
@@ -629,10 +665,10 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
       if (assigned.has(path)) continue;
       const stat = this.#fs.statSyncOrNull(path);
       if (stat === null) {
-        this.#entries.delete(path);
+        this.#deleteEntry(path);
         continue;
       }
-      this.#entries.set(path, {
+      this.#setEntry(path, {
         kind: stat.isDirectory ? 'dir' : 'file',
         version: this.#newVersion(revision),
       });
@@ -647,14 +683,14 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
   #recordClaimMutation(path: string, removed: readonly string[] = []): void {
     this.#treeRevision += 1;
     const revision = this.#treeRevision;
-    for (const item of removed) this.#entries.delete(item);
+    for (const item of removed) this.#deleteEntry(item);
     const stat = this.#fs.statSyncOrNull(path);
     if (stat === null) {
-      this.#entries.delete(path);
+      this.#deleteEntry(path);
       this.#appliedJournal.recordClaimRevision(revision);
       return;
     }
-    this.#entries.set(path, {
+    this.#setEntry(path, {
       kind: stat.isDirectory ? 'dir' : 'file',
       version: this.#newVersion(revision),
     });
@@ -664,7 +700,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
   #assignSubtree(path: string, revision: TreeRevision, assigned: Set<string>): void {
     if (assigned.has(path)) return;
     const stat = this.#fs.statSync(path);
-    this.#entries.set(path, {
+    this.#setEntry(path, {
       kind: stat.isDirectory ? 'dir' : 'file',
       version: this.#newVersion(revision),
     });

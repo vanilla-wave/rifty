@@ -11,7 +11,7 @@
 
 import type { Program } from 'acorn';
 import { parse as acornParse } from 'acorn';
-import { uniqueHelperName as freeHelperName } from './cjs-source-rewrite.ts';
+import { decodedNames, uniqueHelperName as freeHelperName } from './cjs-source-rewrite.ts';
 import { ModuleLoadError } from './errors.ts';
 import {
   type EsmAstEdit as Edit,
@@ -62,28 +62,33 @@ export interface TransformResult {
   readonly helpers: TransformHelperNames;
 }
 
-function uniqueHelperName(source: string, used: Set<string>, base: string): string {
-  const name = freeHelperName(source, base, used);
+function uniqueHelperName(
+  source: string,
+  used: Set<string>,
+  base: string,
+  predecoded: string,
+): string {
+  const name = freeHelperName(source, base, used, predecoded);
   used.add(name);
   return name;
 }
 
-function createHelperNames(source: string): TransformHelperNames {
+function createHelperNames(source: string, predecoded: string): TransformHelperNames {
   const used = new Set<string>();
   return {
-    dynamicImport: uniqueHelperName(source, used, '__import'),
-    importStatic: uniqueHelperName(source, used, '__importStatic'),
-    slots: uniqueHelperName(source, used, '__slots'),
-    rebuildExports: uniqueHelperName(source, used, '__rebuildExports'),
-    importMeta: uniqueHelperName(source, used, 'import_meta'),
-    importMetaUrl: uniqueHelperName(source, used, '__importMetaUrl'),
-    metaDirname: uniqueHelperName(source, used, '__metaDirname'),
-    metaFilename: uniqueHelperName(source, used, '__metaFilename'),
-    metaMain: uniqueHelperName(source, used, '__metaMain'),
-    assetPath: uniqueHelperName(source, used, '__assetPath'),
-    metaResolve: uniqueHelperName(source, used, '__metaResolve'),
-    runtimeObject: uniqueHelperName(source, used, RUNTIME_OBJECT_BINDING),
-    topLevelAwait: uniqueHelperName(source, used, '__tla'),
+    dynamicImport: uniqueHelperName(source, used, '__import', predecoded),
+    importStatic: uniqueHelperName(source, used, '__importStatic', predecoded),
+    slots: uniqueHelperName(source, used, '__slots', predecoded),
+    rebuildExports: uniqueHelperName(source, used, '__rebuildExports', predecoded),
+    importMeta: uniqueHelperName(source, used, 'import_meta', predecoded),
+    importMetaUrl: uniqueHelperName(source, used, '__importMetaUrl', predecoded),
+    metaDirname: uniqueHelperName(source, used, '__metaDirname', predecoded),
+    metaFilename: uniqueHelperName(source, used, '__metaFilename', predecoded),
+    metaMain: uniqueHelperName(source, used, '__metaMain', predecoded),
+    assetPath: uniqueHelperName(source, used, '__assetPath', predecoded),
+    metaResolve: uniqueHelperName(source, used, '__metaResolve', predecoded),
+    runtimeObject: uniqueHelperName(source, used, RUNTIME_OBJECT_BINDING, predecoded),
+    topLevelAwait: uniqueHelperName(source, used, '__tla', predecoded),
   };
 }
 
@@ -95,31 +100,37 @@ export function transformEsm(
   source: string,
   id: string,
   markTopLevelAwaits = true,
+  preparsed?: Program,
 ): TransformResult {
   let program: Program;
-  try {
-    program = acornParse(source, {
-      ecmaVersion: 'latest',
-      sourceType: 'module',
-      allowAwaitOutsideFunction: true,
-      allowHashBang: true,
-      allowImportExportEverywhere: false,
-      locations: false,
-    });
-  } catch (err) {
-    const msg = (err as Error).message ?? String(err);
-    throw new ModuleLoadError(
-      'SYNTAX_ERROR',
-      id,
-      `Failed to parse ESM source for ${id}: ${msg}`,
-      id,
-    );
+  if (preparsed !== undefined) {
+    program = preparsed;
+  } else {
+    try {
+      program = acornParse(source, {
+        ecmaVersion: 'latest',
+        sourceType: 'module',
+        allowAwaitOutsideFunction: true,
+        allowHashBang: true,
+        allowImportExportEverywhere: false,
+        locations: false,
+      });
+    } catch (err) {
+      const msg = (err as Error).message ?? String(err);
+      throw new ModuleLoadError(
+        'SYNTAX_ERROR',
+        id,
+        `Failed to parse ESM source for ${id}: ${msg}`,
+        id,
+      );
+    }
   }
 
-  const helpers = createHelperNames(source);
+  const predecoded = decodedNames(source);
+  const helpers = createHelperNames(source, predecoded);
   const generatedNames = new Set(Object.values(helpers));
   const declarationPlan = planEsmDeclarations(program, source, helpers, (base) =>
-    uniqueHelperName(source, generatedNames, base),
+    uniqueHelperName(source, generatedNames, base, predecoded),
   );
   const edits = declarationPlan.edits;
   collectImportReferenceRewrites(program, source, declarationPlan.importedBindings, edits, helpers);
@@ -157,34 +168,36 @@ function applyEdits(source: string, edits: Edit[]): AppliedEdits {
     lastEnd = e.end;
   }
   const lineStarts = lineStartsFor(source);
-  let out = '';
+  const parts: string[] = [];
   let outputLine = 1;
   const lineMap: number[] = [0];
   let cursor = 0;
 
   function appendGenerated(text: string): void {
-    for (const char of text) {
-      if (lineMap[outputLine - 1] === undefined) lineMap[outputLine - 1] = 0;
-      out += char;
-      if (char === '\n') {
-        outputLine += 1;
-        lineMap[outputLine - 1] = 0;
-      }
+    if (text.length === 0) return;
+    parts.push(text);
+    if (lineMap[outputLine - 1] === undefined) lineMap[outputLine - 1] = 0;
+    let nl = text.indexOf('\n');
+    while (nl !== -1) {
+      outputLine += 1;
+      lineMap[outputLine - 1] = 0;
+      nl = text.indexOf('\n', nl + 1);
     }
   }
 
   function appendSource(text: string, startOffset: number): void {
+    if (text.length === 0) return;
+    parts.push(text);
     let sourceLine = lineAtOffset(lineStarts, startOffset);
-    for (const char of text) {
-      if (lineMap[outputLine - 1] === 0 || lineMap[outputLine - 1] === undefined) {
-        lineMap[outputLine - 1] = sourceLine;
-      }
-      out += char;
-      if (char === '\n') {
-        outputLine += 1;
-        sourceLine += 1;
-        lineMap[outputLine - 1] = sourceLine;
-      }
+    if (lineMap[outputLine - 1] === 0 || lineMap[outputLine - 1] === undefined) {
+      lineMap[outputLine - 1] = sourceLine;
+    }
+    let nl = text.indexOf('\n');
+    while (nl !== -1) {
+      outputLine += 1;
+      sourceLine += 1;
+      lineMap[outputLine - 1] = sourceLine;
+      nl = text.indexOf('\n', nl + 1);
     }
   }
 
@@ -194,13 +207,15 @@ function applyEdits(source: string, edits: Edit[]): AppliedEdits {
     cursor = e.end;
   }
   appendSource(source.slice(cursor), cursor);
-  return { body: out, lineMap };
+  return { body: parts.join(''), lineMap };
 }
 
 function lineStartsFor(source: string): number[] {
   const starts = [0];
-  for (let i = 0; i < source.length; i++) {
-    if (source[i] === '\n') starts.push(i + 1);
+  let pos = source.indexOf('\n');
+  while (pos !== -1) {
+    starts.push(pos + 1);
+    pos = source.indexOf('\n', pos + 1);
   }
   return starts;
 }

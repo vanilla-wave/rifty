@@ -77,17 +77,23 @@ async function loadInitialStateAsync(
   store: TerminalStateVfs,
   legacyDefaultCwd: string,
 ): Promise<InitialTerminalState> {
+  let raw: Uint8Array | string;
   try {
-    await store.readFile(PROJECT_ROOTED_TERMINAL_STATE_PATH);
+    raw = await store.readFile(PROJECT_ROOTED_TERMINAL_STATE_PATH);
   } catch {
     return {
       initialState: projectTerminalState(await loadTerminalStateAsync(store, legacyDefaultCwd)),
       initialStateSource: 'legacy-absolute',
     };
   }
+  const singleReadStore: TerminalStateVfs = {
+    readFile: async () => raw,
+    writeFile: (path, data) => store.writeFile(path, data),
+    mkdir: (path, options) => store.mkdir(path, options),
+  };
   return {
     initialState: projectTerminalState(
-      await loadTerminalStateAsync(store, '/', PROJECT_ROOTED_TERMINAL_STATE_PATH),
+      await loadTerminalStateAsync(singleReadStore, '/', PROJECT_ROOTED_TERMINAL_STATE_PATH),
     ),
     initialStateSource: 'project-rooted',
   };
@@ -115,10 +121,13 @@ export async function createTerminalPersistence(
   const enqueue = createWriteQueue();
   try {
     const opfs = await (deps.createOpfs ?? createOpfsStore)();
-    const initial = await loadInitialStateAsync(opfs, defaultCwd);
+    const [initial, initialHistory] = await Promise.all([
+      loadInitialStateAsync(opfs, defaultCwd),
+      loadTerminalHistoryAsync(opfs),
+    ]);
     return {
       backend: 'opfs',
-      initialHistory: await loadTerminalHistoryAsync(opfs),
+      initialHistory,
       ...initial,
       saveHistory: (records) => enqueue(() => saveTerminalHistoryAsync(opfs, records)),
       saveState: (state) =>

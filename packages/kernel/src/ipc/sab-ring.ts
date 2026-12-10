@@ -47,6 +47,9 @@ function atomicsWaitAsync(ia: Int32Array, i: number, v: number, t: number): Wait
   return (Atomics as unknown as AtomicsWithWaitAsync).waitAsync(ia, i, v, t);
 }
 
+const WAIT_REPLY_SPIN_ITERS = 16_384;
+const WAIT_REPLY_SPIN_MS = 0.5;
+
 function waitDeadline(timeout: number): number {
   const duration = Number.isNaN(timeout) ? Number.POSITIVE_INFINITY : Math.max(0, timeout);
   return Number.isFinite(duration) ? performance.now() + duration : Number.POSITIVE_INFINITY;
@@ -284,11 +287,28 @@ export class SabRing {
    * only). Throws {@link RingTimeoutError} on timeout,
    * {@link SyncRpcProtocolMismatchError} on version mismatch (ADR-0032). */
   waitReply(timeoutMs?: number): Uint8Array {
+    this.assertCallerOwnsLiveRequest();
+    if (Atomics.load(this.i32, REP_STATE_INDEX) !== STATE_IDLE) return this.consumeReply();
     const timeout = timeoutMs ?? Number.POSITIVE_INFINITY;
     const deadline = waitDeadline(timeout);
+    const hasDeadline = Number.isFinite(deadline);
+    if (!hasDeadline || timeout > 0) {
+      const spinStart = performance.now();
+      const spinUntil = hasDeadline
+        ? Math.min(deadline, spinStart + WAIT_REPLY_SPIN_MS)
+        : spinStart + WAIT_REPLY_SPIN_MS;
+      for (let i = 0; i < WAIT_REPLY_SPIN_ITERS; i += 1) {
+        if (Atomics.load(this.i32, REP_STATE_INDEX) !== STATE_IDLE) return this.consumeReply();
+        if ((i & 127) === 127 && performance.now() >= spinUntil) break;
+      }
+    }
     for (;;) {
       this.assertCallerOwnsLiveRequest();
       if (Atomics.load(this.i32, REP_STATE_INDEX) !== STATE_IDLE) return this.consumeReply();
+      if (!hasDeadline) {
+        Atomics.wait(this.i32, REP_STATE_INDEX, STATE_IDLE);
+        continue;
+      }
       const remaining = deadline - performance.now();
       if (remaining <= 0) throw new RingTimeoutError(timeout, this.headerState());
       const result = Atomics.wait(this.i32, REP_STATE_INDEX, STATE_IDLE, remaining);
@@ -312,6 +332,11 @@ export class SabRing {
     }
   }
 
+  /** Non-blocking peek: true when a request is ready to be claimed. */
+  hasPendingRequest(): boolean {
+    return Atomics.load(this.i32, REQ_STATE_INDEX) === STATE_READY;
+  }
+
   /** Responder-side arm on REQ_STATE (ADR-0084 #17). Waits on the current
    * stable phase: IDLE until publication, WRITING until READY, or HANDLING
    * until caller release. Returns the raw `{async, value}` so the dispatcher
@@ -332,8 +357,6 @@ export class SabRing {
 
   private consumeReply(): Uint8Array {
     this.assertCallerOwnsLiveRequest();
-    // Pre-clear snapshot — the forensic state a corrupt-length throw reports.
-    const stateBefore = this.headerState();
     const replyState = Atomics.load(this.i32, REP_STATE_INDEX);
     if (replyState !== STATE_READY) {
       throw new Error(
@@ -353,8 +376,9 @@ export class SabRing {
     );
     this.callerPhase = 'idle';
     if (requestState !== STATE_HANDLING) {
+      const reqLen = Atomics.load(this.i32, REQ_LEN_INDEX);
       throw new Error(
-        `SabRing: cannot consume reply unless request is handling; found ${stateName(requestState)} (${stateBefore})`,
+        `SabRing: cannot consume reply unless request is handling; found ${stateName(requestState)} (header: version=${version} req=${stateName(requestState)} rep=${stateName(replyState)} reqLen=${reqLen} repLen=${len})`,
       );
     }
     Atomics.notify(this.i32, REQ_STATE_INDEX);
@@ -362,8 +386,9 @@ export class SabRing {
       throw new SyncRpcProtocolMismatchError(this.expectedVersion, version);
     }
     if (len < 0 || len > this.payloadCapacity) {
+      const reqLen = Atomics.load(this.i32, REQ_LEN_INDEX);
       throw new Error(
-        `SabRing: corrupt reply length ${len} (capacity ${this.payloadCapacity}) (${stateBefore})`,
+        `SabRing: corrupt reply length ${len} (capacity ${this.payloadCapacity}) (header: version=${version} req=${stateName(requestState)} rep=${stateName(replyState)} reqLen=${reqLen} repLen=${len})`,
       );
     }
     // ADR-0084 #18: zero-copy live VIEW into the reply slot — no copy-out. State
@@ -420,8 +445,6 @@ export class SabRing {
       );
     }
     this.responderPhase = 'handling';
-    // Pre-clear snapshot — the forensic state a corrupt-length throw reports.
-    const stateBefore = this.headerState();
     // Snapshot VERSION first. The handling claim stays live through reply write,
     // so a second caller cannot enter the gap between request read and reply.
     const version = Atomics.load(this.i32, VERSION_INDEX);
@@ -431,8 +454,10 @@ export class SabRing {
       throw new SyncRpcProtocolMismatchError(this.expectedVersion, version);
     }
     if (len < 0 || len > this.payloadCapacity) {
+      const rep = Atomics.load(this.i32, REP_STATE_INDEX);
+      const repLen = Atomics.load(this.i32, REP_LEN_INDEX);
       throw new RingCorruptRequestError(
-        `SabRing: corrupt request length ${len} (capacity ${this.payloadCapacity}) (${stateBefore})`,
+        `SabRing: corrupt request length ${len} (capacity ${this.payloadCapacity}) (header: version=${version} req=handling rep=${stateName(rep)} reqLen=${len} repLen=${repLen})`,
       );
     }
     // ADR-0084 #18: zero-copy live VIEW into the request slot (decode now).

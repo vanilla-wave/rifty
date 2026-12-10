@@ -37,6 +37,8 @@ async function gunzip(bytes: Uint8Array): Promise<Uint8Array> {
   throw new Error('No gzip support in this environment (need DecompressionStream)');
 }
 
+const TAR_UTF8_DECODER = new TextDecoder('utf-8');
+
 /**
  * Decode one 512-byte tar header: full member name (ustar `prefix` applied,
  * trailing `/` stripped), raw typeflag char, data size. Shared by the buffered
@@ -47,17 +49,23 @@ export function parseTarHeader(header: Uint8Array): {
   typeflag: string;
   size: number;
 } {
-  const dec = new TextDecoder('utf-8');
-  const headerName = readString(header, 0, 100, dec).replace(/\/$/, '');
+  const headerName = readString(header, 0, 100, TAR_UTF8_DECODER).replace(/\/$/, '');
   const typeflag = String.fromCharCode(header[156] ?? 0);
   const size = parseOctal(header, 124, 12);
-  let prefix = readString(header, 345, 155, dec);
+  let prefix = readString(header, 345, 155, TAR_UTF8_DECODER);
   if (prefix) prefix = `${prefix}/`;
   return { name: `${prefix}${headerName}`, typeflag, size };
 }
 
+function isZeroBlock(header: Uint8Array): boolean {
+  if (header[0] !== 0) return false;
+  for (let i = 1; i < header.length; i++) {
+    if (header[i] !== 0) return false;
+  }
+  return true;
+}
+
 function parseTar(bytes: Uint8Array): TarEntry[] {
-  const dec = new TextDecoder('utf-8');
   const out: TarEntry[] = [];
   let offset = 0;
   // Pending GNU long-name override applied to the next normal entry.
@@ -65,7 +73,7 @@ function parseTar(bytes: Uint8Array): TarEntry[] {
   while (offset + 512 <= bytes.length) {
     const header = bytes.subarray(offset, offset + 512);
     // End of archive: zero block.
-    if (header.every((b) => b === 0)) break;
+    if (isZeroBlock(header)) break;
     const { name: parsedName, typeflag: typeFlag, size } = parseTarHeader(header);
     const dataStart = offset + 512;
     const data = bytes.subarray(dataStart, dataStart + size);
@@ -73,7 +81,7 @@ function parseTar(bytes: Uint8Array): TarEntry[] {
 
     if (typeFlag === 'L') {
       // GNU long path: body is the NUL-terminated long name for the next entry.
-      pendingLongName = dec.decode(data).replace(/\0+$/, '');
+      pendingLongName = TAR_UTF8_DECODER.decode(data).replace(/\0+$/, '');
       offset = nextOffset;
       continue;
     }

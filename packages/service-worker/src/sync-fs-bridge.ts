@@ -121,7 +121,7 @@ export function installSyncFsInterceptor(scope: ServiceWorkerGlobalScope): void 
           };
           client.postMessage(
             { type: REQUEST, token, bytes, caller: url.searchParams.get('caller') ?? '' },
-            [channel.port2],
+            [channel.port2, bytes.buffer],
           );
         });
       })(),

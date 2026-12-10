@@ -136,6 +136,16 @@ async function handleEval(req: EvalRequest): Promise<EvalResult> {
 // posted only after `boot` resolves, so a post-marker write (OPFS round-trip
 // e2e) lands on the wired backend.
 const boot = (async () => {
+  // Overlap QuickJS WASM fetch+compile with OPFS preload when QuickJS is active (ADR-0142).
+  // Capture errors cleanly so an OPFS failure never leaves an unhandled rejection.
+  let vmReadyPromise: Promise<{ readonly error?: unknown }> | undefined;
+  if (resolveVmEngineName() === 'quickjs') {
+    vmReadyPromise = ensureVmEngineReady().then(
+      (): { readonly error?: unknown } => ({}),
+      (error: unknown): { readonly error?: unknown } => ({ error }),
+    );
+  }
+
   let backend: 'opfs' | 'memory';
   let reason: string | undefined;
   try {
@@ -170,11 +180,17 @@ const boot = (async () => {
   // (`getQuickJsModuleSync`). Eval awaits `boot`, so an early eval calling
   // `vm.runInNewContext` is safe. On preload failure, log + continue — the
   // opt-in rewrite engine still works without QuickJS.
-  try {
-    if (resolveVmEngineName() === 'quickjs') await ensureVmEngineReady();
-  } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
-    post({ type: 'stderr', chunk: `[rifty] QuickJS vm engine preload failed: ${reason}\n` });
+  if (resolveVmEngineName() === 'quickjs') {
+    const settled = await (vmReadyPromise ??
+      ensureVmEngineReady().then(
+        (): { readonly error?: unknown } => ({}),
+        (error: unknown): { readonly error?: unknown } => ({ error }),
+      ));
+    if (settled.error !== undefined) {
+      const vmReason =
+        settled.error instanceof Error ? settled.error.message : String(settled.error);
+      post({ type: 'stderr', chunk: `[rifty] QuickJS vm engine preload failed: ${vmReason}\n` });
+    }
   }
 
   // Build the loader from the active sync mirror (ADR-0014 + ADR-0037 +

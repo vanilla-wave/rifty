@@ -3,13 +3,20 @@ import {
   SyncRpcDispatcher,
   createSabRing,
   decodeReply,
+  encodeBinaryRequest,
   encodeRequest,
 } from '@riftydev/kernel';
 import type { VfsMutationGuard, VfsMutationIntent } from '@riftydev/vfs';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { installRuntimeJsFsHandlers } from './fs-handlers.ts';
-import { FS_METHODS, FS_RPC_CHUNK, bytesToBase64 } from './fs-rpc-protocol.ts';
+import {
+  FS_METHODS,
+  FS_RPC_CHUNK,
+  bytesToBase64,
+  decodeFsWriteChunkRequest,
+  encodeFsWriteChunkRequest,
+} from './fs-rpc-protocol.ts';
 
 /** Collect registered handlers into a map by driving a fake dispatcher. */
 function handlersOf(vfs: MemoryFsSync, guard?: VfsMutationGuard) {
@@ -166,5 +173,37 @@ describe('installRuntimeJsFsHandlers', () => {
     release();
     expect(decodeReply(await caller.waitReplyAsync(5_000))).toEqual({ ok: true, value: null });
     expect(vfs.readFileBytesSync('/guarded.txt')).toEqual(new Uint8Array([7]));
+  });
+
+  it('round-trips binary fs.writeChunk (truncate + append) and rejects malformed binary headers', async () => {
+    const vfs = new MemoryFsSync();
+    const dispatcher = new SyncRpcDispatcher({ pollIntervalMs: 60_000 });
+    installRuntimeJsFsHandlers(dispatcher, () => vfs);
+    const { sab, ring } = createSabRing({ payloadCapacity: 1024 });
+    const caller = SabRing.attach(sab, 1024);
+
+    const first = new Uint8Array([10, 20, 30]);
+    const second = new Uint8Array([40, 50]);
+    caller.writeRequest(
+      encodeBinaryRequest(
+        FS_METHODS.writeChunk,
+        encodeFsWriteChunkRequest('/bin.dat', first, true),
+      ),
+    );
+    dispatcher.pumpOnce(ring);
+    expect(decodeReply(await caller.waitReplyAsync(5_000))).toEqual({ ok: true, value: null });
+
+    caller.writeRequest(
+      encodeBinaryRequest(
+        FS_METHODS.writeChunk,
+        encodeFsWriteChunkRequest('/bin.dat', second, false),
+      ),
+    );
+    dispatcher.pumpOnce(ring);
+    expect(decodeReply(await caller.waitReplyAsync(5_000))).toEqual({ ok: true, value: null });
+    expect(vfs.readFileBytesSync('/bin.dat')).toEqual(new Uint8Array([10, 20, 30, 40, 50]));
+
+    expect(() => decodeFsWriteChunkRequest(new Uint8Array([0, 1, 2]))).toThrow(/5-byte header/);
+    expect(() => decodeFsWriteChunkRequest(new Uint8Array([2, 0, 0, 0, 0]))).toThrow(/flags/);
   });
 });

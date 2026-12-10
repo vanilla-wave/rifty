@@ -15,7 +15,7 @@
  * failure belongs to exactly the operation whose window observed it — never to
  * a concurrent sibling by timing. Distinct instances stay independent.
  */
-import type { GitFs } from './fs-adapter.ts';
+import { type GitFs, getGitFsReaddirWithTypes, setGitFsReaddirWithTypes } from './fs-adapter.ts';
 
 /** POSIX probe outcomes that encode semantic absence, not storage failure. */
 const ABSENCE_CODES = new Set(['ENOENT', 'ENOTDIR', 'EISDIR']);
@@ -130,6 +130,18 @@ export function carryExactReadFailures(base: GitFs): ExactReadFailureCarrier {
     },
   };
   // Per-instance FIFO: the queue key IS the carrier (one per makeGit).
+  const baseReaddirWithTypes = getGitFsReaddirWithTypes(base);
+  if (baseReaddirWithTypes !== undefined) {
+    setGitFsReaddirWithTypes(fs, async (p) => {
+      const issuer = current;
+      try {
+        return await baseReaddirWithTypes(p);
+      } catch (error) {
+        capture(issuer, error);
+        throw error;
+      }
+    });
+  }
   let queue: Promise<void> = Promise.resolve();
   return {
     fs,

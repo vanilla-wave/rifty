@@ -180,6 +180,28 @@ describe('assertCloneable', () => {
     cyclic.list.push(cyclic, new Map([[cyclic, cyclic]]));
     expect(() => assertCloneable(cyclic)).not.toThrow();
   });
+
+  it('plain-object fast path honors tagged null-proto, prototype-stripped Date, and prototype-stripped Error cause', () => {
+    const tagged = tag({});
+    const nullTagged = tag(Object.create(null));
+    refused(() => assertCloneable(nullTagged));
+
+    // A real Date whose prototype was stripped to Object.prototype is still an intrinsic (tag ignored).
+    const strippedDate = tag(new Date(10));
+    Object.setPrototypeOf(strippedDate, Object.prototype);
+    expect(() => assertCloneable({ d: strippedDate })).not.toThrow();
+
+    // A real Error whose prototype was stripped to Object.prototype still checks its cause.
+    const strippedErr = new Error('boom', { cause: { nested: tagged } });
+    Object.setPrototypeOf(strippedErr, Object.prototype);
+    refused(() => assertCloneable({ e: strippedErr }));
+
+    // Large array of plain frozen leaf objects passes cleanly.
+    const large = Array.from({ length: 2000 }, (_, i) =>
+      Object.freeze({ path: `/file-${i}.js`, code: '??', area: 'working' }),
+    );
+    expect(() => assertCloneable({ changes: large })).not.toThrow();
+  });
 });
 
 describe('installCloneAdmission', () => {

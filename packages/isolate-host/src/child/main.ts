@@ -419,9 +419,11 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
     closeBridge = bridge.close;
     if (state.reported) closeBridge();
     const names = Object.keys(bridge.functions);
-    for (const [name, fn] of Object.entries(bridge.functions)) {
-      await jail.set(`__riftyHost_${name}`, new ivm.Callback(fn));
-    }
+    await Promise.all(
+      Object.entries(bridge.functions).map(([name, fn]) =>
+        jail.set(`__riftyHost_${name}`, new ivm.Callback(fn)),
+      ),
+    );
     await context.eval(`{
       const bridge = { timeOrigin: ${bridge.timeOrigin}, allowSharedArrayBuffer: ${request.allowSharedArrayBuffer !== false}, functions: Object.freeze(${JSON.stringify(functions)}) };
       for (const name of ${JSON.stringify(names)}) {
@@ -443,21 +445,30 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
     else if (cache.cachedDataRejected === true) cachedData = undefined;
     await script.run(context);
     const guest = await jail.get('__riftyGuest', { reference: true });
-    guestFire.ref = await guest.get('fire', { reference: true });
-    if (functions.length > 0) guestSettle.ref = await guest.get('settle', { reference: true });
-    rejection = await guest.get('rejection', { reference: true });
     const sandbox = request.sandbox;
-    const start = await guest.get(sandbox ? 'runFile' : 'run', { reference: true });
-    const status = await guest.get('status', { reference: true });
+    const layer =
+      sandbox === undefined || sandbox.template === undefined
+        ? undefined
+        : templates.get(sandbox.template);
+    if (sandbox && sandbox.template !== undefined && layer === undefined)
+      throw new Error(`no template ${sandbox.template} on this worker`);
+    const [fireRef, settleRef, rejectionRef, start, status, snapshot, restore] = await Promise.all([
+      guest.get('fire', { reference: true }),
+      functions.length > 0 ? guest.get('settle', { reference: true }) : Promise.resolve(undefined),
+      guest.get('rejection', { reference: true }),
+      guest.get(sandbox ? 'runFile' : 'run', { reference: true }),
+      guest.get('status', { reference: true }),
+      sandbox ? guest.get('snapshot', { reference: true }) : Promise.resolve(undefined),
+      sandbox
+        ? guest.get(layer === undefined ? 'restore' : 'restoreLayered', { reference: true })
+        : Promise.resolve(undefined),
+      jail.delete('__riftyGuest'),
+    ]);
+    guestFire.ref = fireRef;
+    if (settleRef !== undefined) guestSettle.ref = settleRef;
+    rejection = rejectionRef;
     const snapshotOptions = { template: null, maxBytes: sandbox?.maxFsBytes ?? 0 };
-    const snapshot = sandbox ? await guest.get('snapshot', { reference: true }) : undefined;
-    if (sandbox) {
-      const layer = sandbox.template === undefined ? undefined : templates.get(sandbox.template);
-      if (sandbox.template !== undefined && layer === undefined)
-        throw new Error(`no template ${sandbox.template} on this worker`);
-      const restore = await guest.get(layer === undefined ? 'restore' : 'restoreLayered', {
-        reference: true,
-      });
+    if (sandbox && restore) {
       // Decoding and copying the state into the isolate is the restore.
       state.stateWork = 0;
       try {
@@ -482,7 +493,6 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
       }
       state.stateWork = undefined;
     }
-    await jail.delete('__riftyGuest');
     // From here a failure is the guest's run, not this worker's wiring.
     started = true;
     state.holdsState = false;

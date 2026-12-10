@@ -22,6 +22,7 @@ import {
   base64ToBytes,
   decodeFsPathRequest,
   decodeFsReadRangeRequest,
+  decodeFsWriteChunkRequest,
   decodeFsWriteRangeRequest,
 } from './fs-rpc-protocol.ts';
 import { readFileHeadReplyOf } from './sync-rpc-fs.ts';
@@ -81,9 +82,11 @@ export function installRuntimeJsFsHandlers(
     (p) => getVfs().statSyncOrNull(str(obj(p), 'path')) as FsStatShape | null,
     { decodeBinaryRequest: decodeFsPathRequest },
   );
-  dispatcher.register(FS_METHODS.readdir, (p): VfsDirent[] => [
-    ...getVfs().readdirSync(str(obj(p), 'path')),
-  ]);
+  dispatcher.register(
+    FS_METHODS.readdir,
+    (p): VfsDirent[] => [...getVfs().readdirSync(str(obj(p), 'path'))],
+    { decodeBinaryRequest: decodeFsPathRequest },
+  );
 
   // One current owner read carries total size + first chunk (ADR-0365). A relay
   // (nested Worker's dispatcher) forwards the request as-is: one upstream request.
@@ -105,23 +108,27 @@ export function installRuntimeJsFsHandlers(
   );
 
   // Write: truncate creates/replaces; later chunks append their bytes alone (ADR-0576 §2).
-  // TODO(backlog: perf/fs-rpc-chunk-perf) — base64 inflation
-  dispatcher.register(FS_METHODS.writeChunk, (p): null | Promise<null> => {
-    const r = obj(p);
-    const path = str(r, 'path');
-    const incoming = base64ToBytes(str(r, 'b64'));
-    const truncate = r.truncate === true;
-    return applyMutation(mutationGuard, { kind: 'write', path }, () => {
-      const vfs = getVfs();
-      if (truncate) {
-        vfs.writeFileSync(path, incoming);
-      } else if (vfs.existsSync(path)) {
-        vfs.writeFileRangeSync(path, incoming, null);
-      } else {
-        vfs.writeFileSync(path, incoming);
-      }
-    });
-  });
+  // Accepts binary ADR-0366 frames (default) and legacy base64 JSON frames.
+  dispatcher.register(
+    FS_METHODS.writeChunk,
+    (p): null | Promise<null> => {
+      const r = obj(p);
+      const path = str(r, 'path');
+      const incoming = r.data instanceof Uint8Array ? r.data : base64ToBytes(str(r, 'b64'));
+      const truncate = r.truncate === true;
+      return applyMutation(mutationGuard, { kind: 'write', path }, () => {
+        const vfs = getVfs();
+        if (truncate) {
+          vfs.writeFileSync(path, incoming);
+        } else if (vfs.existsSync(path)) {
+          vfs.writeFileRangeSync(path, incoming, null);
+        } else {
+          vfs.writeFileSync(path, incoming);
+        }
+      });
+    },
+    { decodeBinaryRequest: decodeFsWriteChunkRequest },
+  );
 
   // ADR-0576 §2: one positional store call per exchange; replies the offset after the bytes.
   dispatcher.register(

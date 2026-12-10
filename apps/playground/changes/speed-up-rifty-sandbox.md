@@ -1,0 +1,1 @@
+- Overlap storage persistence probe with Service Worker registration during playground boot, overlap `storage.estimate()` with `persisted()`/`persist()`, and eliminate duplicate OPFS reads in terminal state persistence.

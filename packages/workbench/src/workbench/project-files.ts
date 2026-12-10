@@ -73,7 +73,8 @@ export interface ProjectFiles {
 export interface ProjectFilesControllerOptions {
   readonly projectRoot: string;
   readonly versions: ProjectFileVersionBoundary;
-  readonly snapshots: Pick<SnapshotFs, 'entries' | 'subscribe'>;
+  readonly snapshots: Pick<SnapshotFs, 'entries' | 'subscribe'> &
+    Partial<Pick<SnapshotFs, 'metadataEntries'>>;
   readonly committer: Pick<VfsCommitCoordinator, 'commit'>;
   readonly readVersionedFile: (path: string) => Promise<OwnerVfsSnapshotEntry>;
   readonly readVersionedDirectory: (path: string) => Promise<readonly OwnerProjectFileEntry[]>;
@@ -157,10 +158,12 @@ export function createProjectFilesController(
   };
 
   const currentSnapshot = (): ProjectFilesSnapshot => {
+    const rawEntries =
+      typeof options.snapshots.metadataEntries === 'function'
+        ? options.snapshots.metadataEntries()
+        : options.snapshots.entries();
     const entries = sortEntries(
-      options.snapshots
-        .entries()
-        .map((entry) => toProjectFileEntry(options.projectRoot, entry, options.versions)),
+      rawEntries.map((entry) => toProjectFileEntry(options.projectRoot, entry, options.versions)),
     );
     const excludedRoots = entries
       .filter((entry) => entry.kind === 'dir' && EXCLUDED_DIRECTORIES.has(baseName(entry.path)))

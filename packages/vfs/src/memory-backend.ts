@@ -137,16 +137,44 @@ export interface MemoryStat {
 export class MemoryBackend {
   readonly root: DirNode = makeDir();
 
-  resolve(path: string): Node | null {
-    const parts = segments(path);
+  private resolveNormalized(normalized: string): Node | null {
+    if (normalized === '/' || normalized === '') return this.root;
     let node: Node = this.root;
-    for (const part of parts) {
+    let start = normalized.charCodeAt(0) === 47 ? 1 : 0;
+    const len = normalized.length;
+    while (start < len) {
       if (node.kind !== 'dir') return null;
+      const slash = normalized.indexOf('/', start);
+      const part = slash === -1 ? normalized.slice(start) : normalized.slice(start, slash);
       const next = node.children.get(part);
       if (!next) return null;
       node = next;
+      if (slash === -1) break;
+      start = slash + 1;
     }
     return node;
+  }
+
+  private resolveStrictNormalized(normalized: string, reportPath: string): Node | null {
+    if (normalized === '/' || normalized === '') return this.root;
+    let node: Node = this.root;
+    let start = normalized.charCodeAt(0) === 47 ? 1 : 0;
+    const len = normalized.length;
+    while (start < len) {
+      if (node.kind !== 'dir') throw new VfsError('ENOTDIR', reportPath);
+      const slash = normalized.indexOf('/', start);
+      const part = slash === -1 ? normalized.slice(start) : normalized.slice(start, slash);
+      const next = node.children.get(part);
+      if (!next) return null;
+      node = next;
+      if (slash === -1) break;
+      start = slash + 1;
+    }
+    return node;
+  }
+
+  resolve(path: string): Node | null {
+    return this.resolveNormalized(normalizeAbsolute(path));
   }
 
   /**
@@ -158,19 +186,20 @@ export class MemoryBackend {
    * the full target so the error points at what the user asked for.
    */
   resolveStrict(path: string, reportPath: string = path): Node | null {
-    const parts = segments(path);
-    let node: Node = this.root;
-    for (const part of parts) {
-      if (node.kind !== 'dir') throw new VfsError('ENOTDIR', reportPath);
-      const next = node.children.get(part);
-      if (!next) return null;
-      node = next;
-    }
-    return node;
+    return this.resolveStrictNormalized(normalizeAbsolute(path), reportPath);
   }
 
   exists(path: string): boolean {
     return this.resolve(path) !== null;
+  }
+
+  existsNormalized(normalized: string): boolean {
+    return this.resolveNormalized(normalized) !== null;
+  }
+
+  statNormalizedOrNull(normalized: string): MemoryStat | null {
+    const node = this.resolveNormalized(normalized);
+    return node ? this.statNode(node) : null;
   }
 
   readFile(path: string): Uint8Array {
@@ -327,9 +356,7 @@ export class MemoryBackend {
     parentNode.mtime = Date.now();
   }
 
-  stat(path: string): MemoryStat {
-    const node = this.resolveStrict(path);
-    if (!node) throw new VfsError('ENOENT', path);
+  private statNode(node: Node): MemoryStat {
     if (node.kind === 'file') {
       return {
         isFile: true,
@@ -341,6 +368,10 @@ export class MemoryBackend {
         nlink: 1,
       };
     }
+    let nlink = 2;
+    for (const child of node.children.values()) {
+      if (child.kind === 'dir') nlink += 1;
+    }
     return {
       isFile: false,
       isDirectory: true,
@@ -348,8 +379,14 @@ export class MemoryBackend {
       mtime: node.mtime,
       atime: node.atime,
       metadata: { ...node.metadata },
-      nlink: 2 + [...node.children.values()].filter((child) => child.kind === 'dir').length,
+      nlink,
     };
+  }
+
+  stat(path: string): MemoryStat {
+    const node = this.resolveStrict(path);
+    if (!node) throw new VfsError('ENOENT', path);
+    return this.statNode(node);
   }
 
   utimes(path: string, atimeMs: number, mtimeMs: number): void {

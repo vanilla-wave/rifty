@@ -37,10 +37,17 @@ interface KeyEdit {
 
 type ValueToken = Token & { readonly value?: unknown };
 
-initSync();
+let cjsLexerInitialized = false;
 
-/** Node-compatible static CJS surface; pure after one synchronous WASM init. */
+function ensureCjsLexerInitialized(): void {
+  if (cjsLexerInitialized) return;
+  initSync();
+  cjsLexerInitialized = true;
+}
+
+/** Node-compatible static CJS surface; pure after lazy one-time synchronous WASM init. */
 export function lexCjsStaticExports(source: string, id: string): CjsStaticExports {
+  ensureCjsLexerInitialized();
   const result = parse(source, id);
   const aliased = aliasDefinePropertyKeys(source);
   if (aliased.source === source) {

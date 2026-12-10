@@ -90,6 +90,26 @@ export interface SyncRpcDispatcherOptions {
 const BACKSTOP_MIN_MS = 50;
 const BACKSTOP_MAX_MS = 100;
 const DEFAULT_BACKSTOP_MS = 50;
+/** Bounded burst-drain budgets in Worker realms (avoids Atomics.waitAsync round-trips on hot RPC bursts while yielding to event-loop messages every 4 ms). */
+const BURST_SLICE_MS = 4;
+const BURST_INTER_REQ_MS = 0.25;
+const BURST_INTER_REQ_ITERS = 8_192;
+
+function isWorkerRealm(): boolean {
+  const g = globalThis as unknown as {
+    WorkerGlobalScope?: unknown;
+    postMessage?: unknown;
+    window?: unknown;
+  };
+  return (
+    typeof g.WorkerGlobalScope !== 'undefined' &&
+    typeof g.postMessage === 'function' &&
+    typeof g.window === 'undefined'
+  );
+}
+
+const WORKER_REALM = isWorkerRealm();
+const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
 
 /**
  * `Atomics.waitAsync` ships in ES2024; lib target is ES2023. Narrow structural
@@ -135,6 +155,26 @@ export class SyncRpcDispatcher {
    * The guard ensures each ring holds at most one arm.
    */
   private readonly pendingArm = new WeakSet<SabRing>();
+  /** Reusable macrotask yield channel for bursting rings (avoids 4ms setTimeout clamp and stays outside guest timer keepalive). */
+  private yieldChannel: MessageChannel | null = null;
+  private readonly yieldQueue: Array<() => void> = [];
+
+  private scheduleYield(fn: () => void): void {
+    if (typeof MessageChannel === 'function') {
+      if (this.yieldChannel === null) {
+        const ch = new MessageChannel();
+        ch.port1.onmessage = () => {
+          const batch = this.yieldQueue.splice(0);
+          for (const task of batch) task();
+        };
+        this.yieldChannel = ch;
+      }
+      this.yieldQueue.push(fn);
+      if (this.yieldQueue.length === 1) this.yieldChannel.port2.postMessage(null);
+      return;
+    }
+    hostSetTimeout(fn, 0);
+  }
 
   constructor(opts: SyncRpcDispatcherOptions = {}) {
     this.eventDriven = hasWaitAsync();
@@ -274,11 +314,44 @@ export class SyncRpcDispatcher {
     if (!this.attachments.has(ring)) return;
     // This arm has settled; clear the guard so the next arm is allowed.
     this.pendingArm.delete(ring);
-    this.pumpOnce(ring);
+    const outcome = this.pumpOnceOutcome(ring);
+    if (WORKER_REALM && outcome === 'sync') {
+      const sliceDeadline = performance.now() + BURST_SLICE_MS;
+      for (;;) {
+        if ((this.armGeneration.get(ring) ?? 0) !== generation || !this.attachments.has(ring)) {
+          return;
+        }
+        if (performance.now() >= sliceDeadline) {
+          // Yield one macrotask turn so worker postMessage/timers stay responsive.
+          this.pendingArm.add(ring);
+          this.scheduleYield(() => this.onArmSettled(ring, generation));
+          return;
+        }
+        let gotNext = ring.hasPendingRequest();
+        if (!gotNext) {
+          const spinUntil = Math.min(sliceDeadline, performance.now() + BURST_INTER_REQ_MS);
+          for (let i = 0; i < BURST_INTER_REQ_ITERS; i += 1) {
+            if (ring.hasPendingRequest()) {
+              gotNext = true;
+              break;
+            }
+            if ((i & 127) === 127 && performance.now() >= spinUntil) break;
+          }
+        }
+        if (!gotNext) break;
+        if (this.pumpOnceOutcome(ring) !== 'sync') break;
+      }
+    }
     this.arm(ring);
   }
 
   private stopTimer(): void {
+    if (this.yieldChannel !== null) {
+      this.yieldChannel.port1.close();
+      this.yieldChannel.port2.close();
+      this.yieldChannel = null;
+      this.yieldQueue.length = 0;
+    }
     if (this.timer === null) return;
     hostClearInterval(this.timer);
     this.timer = null;
@@ -290,6 +363,10 @@ export class SyncRpcDispatcher {
    * instead of waiting on the timer.
    */
   pumpOnce(ring: SabRing): void {
+    this.pumpOnceOutcome(ring);
+  }
+
+  private pumpOnceOutcome(ring: SabRing): 'empty' | 'sync' | 'async' {
     let bytes: Uint8Array | null;
     try {
       bytes = ring.readRequest();
@@ -300,37 +377,38 @@ export class SyncRpcDispatcher {
       // this versioned reply until that caller consumes it.
       if (err instanceof SyncRpcProtocolMismatchError) {
         this.writeVersionedError(ring, err.got, err);
-        return;
+        return 'sync';
       }
       if (err instanceof RingCorruptRequestError) {
         this.writeError(ring, err, '<readRequest>');
-        return;
+        return 'sync';
       }
       throw err;
     }
-    if (bytes === null) return;
+    if (bytes === null) return 'empty';
     let req: DecodedSyncRpcRequest;
     try {
       req = decodeRequest(bytes);
     } catch (err) {
       this.writeError(ring, err, '<decodeRequest>');
-      return;
+      return 'sync';
     }
     let result: unknown;
     try {
       result = this.dispatch(req, this.callerContexts.get(ring) ?? {});
     } catch (err) {
       this.writeError(ring, err, req.method);
-      return;
+      return 'sync';
     }
     if (isThenable(result)) {
       result.then(
         (value) => this.writeValue(ring, value, req.method),
         (err: unknown) => this.writeError(ring, err, req.method),
       );
-      return;
+      return 'async';
     }
     this.writeValue(ring, result, req.method);
+    return 'sync';
   }
 
   /** Semantic dispatch shared by SAB and no-COI SW transports (ADR-0539). */

@@ -299,19 +299,10 @@ function clonePlainData(value: unknown, label: string, ancestors = new Set<objec
   ancestors.add(value);
   try {
     if (Array.isArray(value)) {
-      if (Object.getPrototypeOf(value) !== Array.prototype) throw invalid(label);
-      const keys = Reflect.ownKeys(value);
-      if (
-        keys.length !== value.length + 1 ||
-        keys.at(-1) !== 'length' ||
-        keys.slice(0, -1).some((key, index) => key !== String(index))
-      ) {
-        throw invalid(label);
-      }
-      const copied = value.map((item, index) =>
-        clonePlainData(item, `${label}[${String(index)}]`, ancestors),
+      plainDenseArray(value, label);
+      return Object.freeze(
+        value.map((item, index) => clonePlainData(item, `${label}[${String(index)}]`, ancestors)),
       );
-      return Object.freeze(copied);
     }
 
     const record = plainRecord(value, label);
@@ -520,15 +511,23 @@ function cloneScmChange(value: unknown): PlaygroundScmChange {
   return Object.freeze({ path, code, area });
 }
 
+function plainDenseArray(value: unknown, label: string): readonly unknown[] {
+  if (!Array.isArray(value) || Object.getPrototypeOf(value) !== Array.prototype)
+    throw invalid(label);
+  const keys = Reflect.ownKeys(value);
+  if (keys.length !== value.length + 1 || keys[value.length] !== 'length') throw invalid(label);
+  for (let i = 0; i < value.length; i += 1) if (keys[i] !== String(i)) throw invalid(label);
+  return value;
+}
+
 export function inspectPlaygroundScmSnapshot(value: unknown): PlaygroundScmSnapshot {
   const record = plainRecord(value, 'SCM snapshot');
   const expected = Object.hasOwn(record, 'branch')
     ? ['branch', 'history', 'changes']
     : ['history', 'changes'];
   exact(record, expected, 'SCM snapshot');
-  const history = clonePlainData(field(record, 'history', 'SCM history'), 'SCM history');
-  const changes = clonePlainData(field(record, 'changes', 'SCM changes'), 'SCM changes');
-  if (!Array.isArray(history) || !Array.isArray(changes)) throw invalid('SCM snapshot');
+  const history = plainDenseArray(field(record, 'history', 'SCM history'), 'SCM history');
+  const changes = plainDenseArray(field(record, 'changes', 'SCM changes'), 'SCM changes');
   return Object.freeze({
     ...(Object.hasOwn(record, 'branch')
       ? { branch: nonEmptyString(record, 'branch', 'SCM branch') }

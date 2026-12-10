@@ -1,0 +1,1 @@
+- Speed up `Buffer` UTF-8 creation (`fromStringFast` direct single-encode wrap for large strings, `encodeInto` for pooled slices, hybrid `utf8ByteLength`) and `hex` decoding (256-entry lookup table) while keeping Node pool semantics exact.

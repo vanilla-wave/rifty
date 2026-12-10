@@ -1,0 +1,1 @@
+- Add bounded spin-before-park in `SabRing.waitReply`, bounded worker-realm burst drain in `SyncRpcDispatcher`, lazy forensic header snapshots (removing eager `Atomics.load`/string allocations on happy paths), and cached method encoding/fast ASCII decoding in `sync-rpc`.

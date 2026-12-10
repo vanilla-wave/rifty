@@ -58,10 +58,7 @@ function fullVersion(p: SemverParts): string {
   return `${p.major}.${p.minor}.${p.patch}${p.pre ? `-${p.pre}` : ''}`;
 }
 
-export function compare(a: string, b: string): number {
-  const pa = parse(a);
-  const pb = parse(b);
-  if (!pa || !pb) return a < b ? -1 : a > b ? 1 : 0;
+function compareParts(pa: SemverParts, pb: SemverParts): number {
   if (pa.major !== pb.major) return pa.major - pb.major;
   if (pa.minor !== pb.minor) return pa.minor - pb.minor;
   if (pa.patch !== pb.patch) return pa.patch - pb.patch;
@@ -69,6 +66,13 @@ export function compare(a: string, b: string): number {
   if (pa.pre === '') return 1; // release > prerelease
   if (pb.pre === '') return -1;
   return comparePreRelease(pa.pre, pb.pre);
+}
+
+export function compare(a: string, b: string): number {
+  const pa = parse(a);
+  const pb = parse(b);
+  if (!pa || !pb) return a < b ? -1 : a > b ? 1 : 0;
+  return compareParts(pa, pb);
 }
 
 /**
@@ -118,100 +122,120 @@ function comparePreRelease(a: string, b: string): number {
  *   - comparator sets `>=1.0.0 <2.0.0`
  *   - union `||` (any branch matches)
  */
-export function matchesRange(version: string, range: string | undefined | null): boolean {
-  if (!range || range === '*' || range === 'latest' || range === '') return true;
-  const branches = range
+type CompiledComparator = (version: string, parsed: SemverParts | null) => boolean;
+
+interface CompiledBranch {
+  readonly comparators: readonly CompiledComparator[];
+  readonly preTargets: readonly SemverParts[];
+}
+
+function compileComparator(cmp: string): CompiledComparator {
+  if (cmp.startsWith('^')) {
+    const bounds = caretBounds(cmp.slice(1));
+    if (!bounds) return () => false;
+    return (_v, p) =>
+      p !== null && compareParts(p, bounds.min) >= 0 && compareParts(p, bounds.maxExclusive) < 0;
+  }
+  if (cmp.startsWith('~')) {
+    const bounds = tildeBounds(cmp.slice(1));
+    if (!bounds) return () => false;
+    return (_v, p) =>
+      p !== null && compareParts(p, bounds.min) >= 0 && compareParts(p, bounds.maxExclusive) < 0;
+  }
+  if (cmp.startsWith('>=')) return compileBaseCmp(cmp.slice(2), (c) => c >= 0);
+  if (cmp.startsWith('<=')) return compileBaseCmp(cmp.slice(2), (c) => c <= 0);
+  if (cmp.startsWith('>')) return compileBaseCmp(cmp.slice(1), (c) => c > 0);
+  if (cmp.startsWith('<')) return compileBaseCmp(cmp.slice(1), (c) => c < 0);
+  if (cmp.startsWith('=')) return compileBaseCmp(cmp.slice(1), (c) => c === 0);
+  if (cmp.includes('x') || cmp.includes('X') || cmp.includes('*') || partsCount(cmp) < 3) {
+    const parts = cmp.replace(/^[v=]/, '').split('.');
+    const expected = parts.map((part) =>
+      part === 'x' || part === 'X' || part === '*' ? null : Number(part),
+    );
+    return (_v, p) => {
+      if (!p) return false;
+      const lookup = [p.major, p.minor, p.patch];
+      for (let i = 0; i < expected.length; i++) {
+        const want = expected[i];
+        if (want !== null && want !== lookup[i]) return false;
+      }
+      return true;
+    };
+  }
+  const exact = parse(cmp);
+  if (exact) return (_v, p) => (p ? compareParts(p, exact) === 0 : _v === cmp);
+  return (v) => v === cmp;
+}
+
+function compileBaseCmp(base: string, pred: (c: number) => boolean): CompiledComparator {
+  const target = coerce(base);
+  if (!target) {
+    return (v) => pred(v < base ? -1 : v > base ? 1 : 0);
+  }
+  const fallback = fullVersion(target);
+  return (v, p) => pred(p ? compareParts(p, target) : v < fallback ? -1 : v > fallback ? 1 : 0);
+}
+
+function compileRange(range: string | undefined | null): readonly CompiledBranch[] | null {
+  if (!range || range === '*' || range === 'latest' || range === '') return null;
+  const rawBranches = range
     .split('||')
     .map((b) => b.trim())
     .filter(Boolean);
-  for (const branch of branches) {
-    if (matchBranch(version, branch)) return true;
+  return rawBranches.map((branch) => {
+    const normalized = branch.replace(/([<>=^~])\s+/g, '$1');
+    const tokens = normalized.split(/\s+/).filter(Boolean);
+    const comparators = tokens.map(compileComparator);
+    const preTargets: SemverParts[] = [];
+    for (const tok of tokens) {
+      const cp = coerce(comparatorBase(tok));
+      if (cp !== null && cp.pre !== '') preTargets.push(cp);
+    }
+    return { comparators, preTargets };
+  });
+}
+
+function matchesCompiledRange(
+  version: string,
+  parsed: SemverParts | null,
+  branches: readonly CompiledBranch[] | null,
+): boolean {
+  if (branches === null) return true;
+  for (let bi = 0; bi < branches.length; bi++) {
+    const branch = branches[bi]!;
+    let ok = true;
+    for (let ci = 0; ci < branch.comparators.length; ci++) {
+      if (!branch.comparators[ci]!(version, parsed)) {
+        ok = false;
+        break;
+      }
+    }
+    if (!ok) continue;
+    if (parsed && parsed.pre !== '') {
+      let allowed = false;
+      for (let ti = 0; ti < branch.preTargets.length; ti++) {
+        const cp = branch.preTargets[ti]!;
+        if (cp.major === parsed.major && cp.minor === parsed.minor && cp.patch === parsed.patch) {
+          allowed = true;
+          break;
+        }
+      }
+      if (!allowed) continue;
+    }
+    return true;
   }
   return false;
 }
 
-function matchBranch(version: string, branch: string): boolean {
-  // npm allows whitespace between a comparator operator and its base
-  // (`>= 2.1.2 < 3` == `>=2.1.2 <3`). Without this, the split below emits four
-  // tokens (`>=`, `2.1.2`, `<`, `3`) and matching each independently is garbage.
-  const normalized = branch.replace(/([<>=^~])\s+/g, '$1');
-  const comparators = normalized.split(/\s+/).filter(Boolean);
-  for (const cmp of comparators) {
-    if (!matchComparator(version, cmp)) return false;
-  }
-  // npm prerelease-exclusion rule (node-semver): a version with a prerelease
-  // tag only satisfies this branch if some comparator targets the SAME
-  // [major,minor,patch] AND carries a prerelease. Otherwise `^4` would greedily
-  // accept `5.0.0-beta.3` (it sorts below the `<5.0.0` bound), mis-resolving
-  // `express: ^4` to an express 5 beta.
-  const v = parse(version);
-  if (v && v.pre !== '') {
-    const allowed = comparators.some((cmp) => {
-      const cp = coerce(comparatorBase(cmp));
-      return (
-        cp !== null &&
-        cp.pre !== '' &&
-        cp.major === v.major &&
-        cp.minor === v.minor &&
-        cp.patch === v.patch
-      );
-    });
-    if (!allowed) return false;
-  }
-  return true;
+export function matchesRange(version: string, range: string | undefined | null): boolean {
+  const compiled = compileRange(range);
+  if (compiled === null) return true;
+  return matchesCompiledRange(version, parse(version), compiled);
 }
 
 /** Strip a leading comparator operator (`^ ~ >= <= > < =`) to get the base. */
 function comparatorBase(cmp: string): string {
   return cmp.replace(/^(>=|<=|>|<|=|\^|~)/, '');
-}
-
-function matchComparator(version: string, cmp: string): boolean {
-  if (cmp.startsWith('^')) return matchCaret(version, cmp.slice(1));
-  if (cmp.startsWith('~')) return matchTilde(version, cmp.slice(1));
-  if (cmp.startsWith('>=')) return compareToBase(version, cmp.slice(2)) >= 0;
-  if (cmp.startsWith('<=')) return compareToBase(version, cmp.slice(2)) <= 0;
-  if (cmp.startsWith('>')) return compareToBase(version, cmp.slice(1)) > 0;
-  if (cmp.startsWith('<')) return compareToBase(version, cmp.slice(1)) < 0;
-  if (cmp.startsWith('=')) return compareToBase(version, cmp.slice(1)) === 0;
-  if (cmp.includes('x') || cmp.includes('X') || cmp.includes('*')) return matchXRange(version, cmp);
-  // Bare comparator: partial versions (`'4'`, `'4.1'`) are x-range patterns
-  // per npm semver; only fully-qualified `X.Y.Z` is treated as exact.
-  if (partsCount(cmp) < 3) return matchXRange(version, cmp);
-  return compare(version, cmp) === 0;
-}
-
-/**
- * Compare `version` against a possibly-partial `base` (e.g. `>=4` → base
- * `'4'`). Partial bases are zero-filled via {@link coerce} — slightly more
- * permissive than real `node-semver`, which interprets `>4` as `>=5.0.0`,
- * but acceptable for installer use: the only effect is that a few packages
- * may resolve to a narrower version than strict semver would allow.
- */
-function compareToBase(version: string, base: string): number {
-  const p = coerce(base);
-  if (!p) return version < base ? -1 : version > base ? 1 : 0;
-  return compare(version, fullVersion(p));
-}
-
-function matchCaret(version: string, base: string): boolean {
-  const bounds = caretBounds(base);
-  const v = parse(version);
-  if (!bounds || !v) return false;
-  return (
-    compare(version, fullVersion(bounds.min)) >= 0 &&
-    compare(version, fullVersion(bounds.maxExclusive)) < 0
-  );
-}
-
-function matchTilde(version: string, base: string): boolean {
-  const bounds = tildeBounds(base);
-  const v = parse(version);
-  if (!bounds || !v) return false;
-  return (
-    compare(version, fullVersion(bounds.min)) >= 0 &&
-    compare(version, fullVersion(bounds.maxExclusive)) < 0
-  );
 }
 
 /**
@@ -258,31 +282,28 @@ function tildeBounds(base: string): { min: SemverParts; maxExclusive: SemverPart
   return { min: p, maxExclusive: { major: p.major, minor: p.minor + 1, patch: 0, pre: '' } };
 }
 
-function matchXRange(version: string, range: string): boolean {
-  const parts = range.replace(/^[v=]/, '').split('.');
-  const v = parse(version);
-  if (!v) return false;
-  const lookup = [v.major, v.minor, v.patch];
-  for (let i = 0; i < parts.length; i++) {
-    const part = parts[i];
-    if (part === 'x' || part === 'X' || part === '*') continue;
-    if (Number(part) !== lookup[i]) return false;
-  }
-  return true;
-}
-
 export function pickBestVersion(
   versions: readonly string[],
   range: string | undefined | null,
 ): string | null {
-  // Single linear max-scan (#8, perf-audit 2026-06-05): drops the O(n log n) sort
-  // + intermediate array of the old filter+sort. Strict `> 0` keeps the
-  // earliest-encountered max among compare-equal inputs — byte-identical to the
-  // old stable descending sort + [0].
+  const compiled = compileRange(range);
   let best: string | null = null;
-  for (const v of versions) {
-    if (!matchesRange(v, range)) continue;
-    if (best === null || compare(v, best) > 0) best = v;
+  let bestParsed: SemverParts | null = null;
+  for (let i = 0; i < versions.length; i++) {
+    const v = versions[i]!;
+    const vp = parse(v);
+    if (!matchesCompiledRange(v, vp, compiled)) continue;
+    if (best === null) {
+      best = v;
+      bestParsed = vp;
+    } else {
+      const cmp =
+        vp && bestParsed ? compareParts(vp, bestParsed) : v < best ? -1 : v > best ? 1 : 0;
+      if (cmp > 0) {
+        best = v;
+        bestParsed = vp;
+      }
+    }
   }
   return best;
 }

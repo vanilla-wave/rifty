@@ -1,3 +1,4 @@
+import type { Program } from 'acorn';
 import type { TransformResult } from './esm-ast.ts';
 import type { NamespaceBox } from './namespace-box.ts';
 import type { ModuleRecord, ModuleRegistry } from './registry.ts';
@@ -29,7 +30,7 @@ export interface EsmLoaderDeps {
   readonly workspace: string;
   readonly sourceMaps?: SourceMapRegistry;
   readonly transformSource?: TransformSourceHook;
-  readonly transformEsm?: (source: string, id: string) => TransformResult;
+  readonly transformEsm?: (source: string, id: string, preparsed?: Program) => TransformResult;
 }
 
 export interface EsmEvaluationIterator {

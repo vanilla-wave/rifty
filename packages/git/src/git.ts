@@ -27,10 +27,10 @@ import {
   mapGitNetworkError,
 } from './errors.ts';
 import { absentOnProbe, carryExactReadFailures, guardSurface } from './exact-read-failures.ts';
+import { readGitStatus } from './fast-status.ts';
 import { riftyGitHttp } from './http-plugin.ts';
 import { lineDiff } from './line-diff.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
-import { isGitStatusMatrixCode } from './status.ts';
 import type {
   CheckoutInput,
   CheckoutResult,
@@ -687,14 +687,8 @@ export function makeGit(opts: MakeGitOptions): Git {
     async remove(filepath) {
       await git.remove({ fs, dir, filepath });
     },
-    async status() {
-      const matrix = await git.statusMatrix({ fs, dir, refresh: false });
-      return matrix.map(([filepath, head, workdir, stage]): StatusEntry => {
-        const rawStatusMatrixCode = `${head}${workdir}${stage}`;
-        return isGitStatusMatrixCode(rawStatusMatrixCode)
-          ? { kind: 'supported', filepath, status: rawStatusMatrixCode }
-          : { kind: 'unsupported', filepath, rawStatusMatrixCode };
-      });
+    status() {
+      return readGitStatus(carrier.fs, dir);
     },
     async commit({ message, author, committer, parents, amend }) {
       return git.commit({

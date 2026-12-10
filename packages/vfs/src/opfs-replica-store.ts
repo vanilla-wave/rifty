@@ -138,17 +138,23 @@ async function load(root: FileSystemDirectoryHandle): Promise<LoadedReplica> {
   const entries = emptyReplicaEntries();
   const images = new Map<string, ReplicaImage>();
   const sizes: number[] = [];
-  for (const digest of segments) {
-    let file: File;
-    try {
-      file = await (await root.getFileHandle(segmentName(digest))).getFile();
-    } catch (error) {
-      if (absent(error)) throw new ReplicaCorruptionError('Committed segment is missing');
-      throw error;
-    }
-    sizes.push(file.size);
-    const records = await decodeSegment(new Uint8Array(await file.arrayBuffer()), digest);
-    applyReplicaRecords(entries, records, images);
+  // Pipeline OPFS reads + SHA-256 verification across segments, then replay in exact order.
+  const loadedSegments = await Promise.all(
+    segments.map(async (digest) => {
+      let file: File;
+      try {
+        file = await (await root.getFileHandle(segmentName(digest))).getFile();
+      } catch (error) {
+        if (absent(error)) throw new ReplicaCorruptionError('Committed segment is missing');
+        throw error;
+      }
+      const records = await decodeSegment(new Uint8Array(await file.arrayBuffer()), digest);
+      return { size: file.size, records };
+    }),
+  );
+  for (const seg of loadedSegments) {
+    sizes.push(seg.size);
+    applyReplicaRecords(entries, seg.records, images);
   }
   return { segments, sizes, entries, images: [...images.values()] };
 }

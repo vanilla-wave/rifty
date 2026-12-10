@@ -1,0 +1,1 @@
+- Parallelize OPFS tree preload (`walkOpfsTree`) and replica segment reads/SHA-256 checks (`opfs-replica-store`), switch `OpfsDrainScheduler` ready queue from O(N) `shift()` to a head cursor, eliminate full-index scans in `OpfsFsSync.renameSync`, and remove path-splitting/array allocations in `normalizePath`, `MemoryFsSync`, and `OpfsStat`.

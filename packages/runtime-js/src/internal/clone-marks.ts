@@ -59,8 +59,10 @@ const apply = Reflect.apply;
 const WeakSetCtor = WeakSet;
 const weakHas = WeakSet.prototype.has;
 const weakAdd = WeakSet.prototype.add;
-const ownKeys = Reflect.ownKeys;
+const ownNames = Object.getOwnPropertyNames;
 const getDescriptor = Object.getOwnPropertyDescriptor;
+const getPrototypeOf = Object.getPrototypeOf;
+const ObjectPrototype = Object.prototype;
 const hasOwn = Object.prototype.hasOwnProperty;
 const DOMExceptionCtor = DOMException;
 const isArray = Array.isArray;
@@ -138,12 +140,8 @@ function errorBrand(value: object): boolean {
   return isError?.(value) === true;
 }
 
-function refuseTagged(value: object): void {
-  if (apply(weakHas, marks.uncloneable, [value]) === true) throw dataCloneError();
-}
-
 function walk(value: unknown, visited: WeakSet<object>): void {
-  if (!isObjectLike(value) || typeof value === 'function') return;
+  if (typeof value !== 'object' || value === null) return;
   if (apply(weakHas, visited, [value]) === true) return;
   apply(weakAdd, visited, [value]);
   if (installedProxyIdentity()?.isProxy(value) === true) return;
@@ -151,27 +149,67 @@ function walk(value: unknown, visited: WeakSet<object>): void {
     walkOwnData(value, visited);
     return;
   }
+  const proto = getPrototypeOf(value);
+  // Fast path for plain / null-prototype objects: avoids 11 brand-check TypeError
+  // throws per object on hot IPC/structuredClone graphs while still honoring tags
+  // and Error internal slots.
+  if (proto === ObjectPrototype || proto === null) {
+    if (apply(weakHas, marks.uncloneable, [value]) === true && !isIntrinsic(value)) {
+      throw dataCloneError();
+    }
+    if (errorBrand(value)) {
+      const cause = getDescriptor(value, 'cause');
+      if (
+        cause !== undefined &&
+        isData(cause) &&
+        typeof cause.value === 'object' &&
+        cause.value !== null
+      ) {
+        walk(cause.value, visited);
+      }
+      return;
+    }
+    walkOwnData(value, visited);
+    return;
+  }
+  if (isView(value)) return;
   if (branded(mapBrand, value)) {
     apply(mapForEach, value, [
       (entry: unknown, key: unknown) => {
-        walk(key, visited);
-        walk(entry, visited);
+        if (typeof key === 'object' && key !== null) walk(key, visited);
+        if (typeof entry === 'object' && entry !== null) walk(entry, visited);
       },
     ]);
     return;
   }
   if (branded(setBrand, value)) {
-    apply(setForEach, value, [(entry: unknown) => walk(entry, visited)]);
+    apply(setForEach, value, [
+      (entry: unknown) => {
+        if (typeof entry === 'object' && entry !== null) walk(entry, visited);
+      },
+    ]);
     return;
   }
-  if (isIntrinsic(value)) return;
-  refuseTagged(value);
+  const tagged = apply(weakHas, marks.uncloneable, [value]) === true;
+  if (tagged) {
+    if (isIntrinsic(value)) return;
+    throw dataCloneError();
+  }
   if (errorBrand(value)) {
     const cause = getDescriptor(value, 'cause');
-    if (cause !== undefined && isData(cause)) walk(cause.value, visited);
+    if (
+      cause !== undefined &&
+      isData(cause) &&
+      typeof cause.value === 'object' &&
+      cause.value !== null
+    ) {
+      walk(cause.value, visited);
+    }
     return;
   }
-  walkOwnData(value, visited);
+  // Defer intrinsic brand checks until an object-valued own property is actually found;
+  // untagged leaf objects (all primitive fields) need neither brand checks nor recursion.
+  walkOwnDataChecked(value, visited);
 }
 
 /** Descriptor is a fresh object; `in` would also see a guest `Object.prototype.value` accessor. */
@@ -181,13 +219,33 @@ function isData(descriptor: PropertyDescriptor): boolean {
 
 /** Own enumerable string-keyed data properties; accessors are never read. */
 function walkOwnData(source: object, visited: WeakSet<object>): void {
-  const keys = ownKeys(source);
+  const keys = ownNames(source);
   for (let i = 0; i < keys.length; i++) {
-    const key = keys[i];
-    if (typeof key !== 'string') continue;
+    const key = keys[i]!;
     const descriptor = getDescriptor(source, key);
     if (descriptor !== undefined && descriptor.enumerable === true && isData(descriptor)) {
-      walk(descriptor.value, visited);
+      const child = descriptor.value;
+      if (typeof child === 'object' && child !== null) walk(child, visited);
+    }
+  }
+}
+
+/** Like `walkOwnData`, checking `isIntrinsic` lazily only before descending into an object child. */
+function walkOwnDataChecked(source: object, visited: WeakSet<object>): void {
+  const keys = ownNames(source);
+  let checkedIntrinsic = false;
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i]!;
+    const descriptor = getDescriptor(source, key);
+    if (descriptor !== undefined && descriptor.enumerable === true && isData(descriptor)) {
+      const child = descriptor.value;
+      if (typeof child === 'object' && child !== null) {
+        if (!checkedIntrinsic) {
+          if (isIntrinsic(source)) return;
+          checkedIntrinsic = true;
+        }
+        walk(child, visited);
+      }
     }
   }
 }

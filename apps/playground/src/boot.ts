@@ -174,18 +174,20 @@ export async function bootstrapPlayground(deps: BootstrapPlaygroundDeps = {}): P
   (deps.assertCoi ?? assertCrossOriginIsolated)();
   (deps.injectPreconnects ?? injectDefaultPreconnects)();
   const vfsBoot = await bootstrap(deps.detectVfs);
-  const storage = await (deps.probeStorage ?? (() => probeStoragePersistence()))();
+  const storagePromise = (deps.probeStorage ?? (() => probeStoragePersistence()))();
   // Classic, as Workbench registers the same URL: a type unlike the active worker's is
   // an update — each load would install and claim a new version under a navigating
   // page (#627).
   const swRegister =
     deps.registerSw ?? ((url: string) => registerServiceWorker(url, { type: 'classic' }));
-  try {
-    await swRegister('/sw.js');
-    return { vfsBoot, storage };
-  } catch (err) {
-    const swError = reasonOf(err);
-    logger.warn(`[rifty] service worker registration failed: ${swError}`);
-    return { vfsBoot, storage, swError };
-  }
+  const swPromise = swRegister('/sw.js').then(
+    () => undefined as string | undefined,
+    (err: unknown) => {
+      const swError = reasonOf(err);
+      logger.warn(`[rifty] service worker registration failed: ${swError}`);
+      return swError;
+    },
+  );
+  const [storage, swError] = await Promise.all([storagePromise, swPromise]);
+  return swError === undefined ? { vfsBoot, storage } : { vfsBoot, storage, swError };
 }

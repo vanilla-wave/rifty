@@ -19,7 +19,7 @@ import {
   applyPackageAwareHostCommit,
   hostCommitMutationIntent,
 } from '../glue/package-mutation-executor.ts';
-import { collectSnapshot } from '../glue/vfs-snapshot-port.ts';
+import { createIncrementalSnapshotCollector } from '../glue/vfs-snapshot-port.ts';
 import { ClosedHandleError } from '../workbench/errors.ts';
 import type {
   OwnerProjectVfsFrame,
@@ -159,33 +159,22 @@ function projectMutation(
   treeRevision: number,
   mutation: OwnerVfsAppliedMutation,
 ): ProjectVfsAppliedMutation | null {
-  switch (mutation.kind) {
-    case 'rename':
-      if (
-        containsPath(projectRoot, mutation.sourcePath) &&
-        containsPath(projectRoot, mutation.targetPath)
-      ) {
-        return Object.freeze({ treeRevision, ...mutation });
-      }
-      return intersectsPath(projectRoot, mutation.sourcePath) ||
-        intersectsPath(projectRoot, mutation.targetPath)
-        ? Object.freeze({ kind: 'reset', treeRevision, rootPath: projectRoot })
-        : null;
-    case 'remove':
-      if (containsPath(projectRoot, mutation.path)) {
-        return Object.freeze({ treeRevision, ...mutation });
-      }
-      return containsPath(mutation.path, projectRoot)
-        ? Object.freeze({ kind: 'reset', treeRevision, rootPath: projectRoot })
-        : null;
-    case 'reset':
-      if (containsPath(projectRoot, mutation.rootPath)) {
-        return Object.freeze({ treeRevision, ...mutation });
-      }
-      return containsPath(mutation.rootPath, projectRoot)
-        ? Object.freeze({ kind: 'reset', treeRevision, rootPath: projectRoot })
-        : null;
+  if (mutation.kind === 'rename') {
+    if (
+      containsPath(projectRoot, mutation.sourcePath) &&
+      containsPath(projectRoot, mutation.targetPath)
+    )
+      return Object.freeze({ treeRevision, ...mutation });
+    return intersectsPath(projectRoot, mutation.sourcePath) ||
+      intersectsPath(projectRoot, mutation.targetPath)
+      ? Object.freeze({ kind: 'reset', treeRevision, rootPath: projectRoot })
+      : null;
   }
+  const target = mutation.kind === 'remove' ? mutation.path : mutation.rootPath;
+  if (containsPath(projectRoot, target)) return Object.freeze({ treeRevision, ...mutation });
+  return containsPath(target, projectRoot)
+    ? Object.freeze({ kind: 'reset', treeRevision, rootPath: projectRoot })
+    : null;
 }
 
 function projectMutations(
@@ -207,6 +196,7 @@ export function createWorkbenchProjectVfs(
   options: WorkbenchProjectVfsOptions,
 ): WorkbenchProjectVfs {
   const projectRoot = assertProjectRoot(options);
+  const snapshotCollector = createIncrementalSnapshotCollector(options.authority, projectRoot);
   const cursor = options.appliedMutations.openCursor();
   const pending = new Set<Promise<void>>();
   let accepting = true;
@@ -242,7 +232,7 @@ export function createWorkbenchProjectVfs(
   };
 
   const emitInitialSnapshot = (): void => {
-    const frame = collectSnapshot(options.authority, projectRoot);
+    const frame = snapshotCollector.collect();
     options.emit({ type: 'workbench:project-vfs-snapshot', frame });
     cursor.acknowledge(frame.treeRevision);
     publishedRevision = frame.treeRevision;
@@ -255,7 +245,7 @@ export function createWorkbenchProjectVfs(
     if (records.some((record) => record.treeRevision <= fromTreeRevision)) {
       throw new VfsCommitProtocolError('Project VFS journal replayed an acknowledged revision');
     }
-    const frame = collectSnapshot(options.authority, projectRoot);
+    const frame = snapshotCollector.collect();
     const finalJournalRevision = records.at(-1)?.treeRevision ?? fromTreeRevision;
     if (frame.treeRevision !== finalJournalRevision) {
       throw new VfsCommitProtocolError(
@@ -601,18 +591,35 @@ export function createWorkbenchProjectVfs(
   const startPump = (): void => {
     if (pump !== null) return;
     pump = (async () => {
+      let observed = publishedRevision ?? 0;
       while (accepting) {
         try {
-          await cursor.wait();
+          await cursor.wait(observed);
         } catch (error) {
+          if (fatalError !== null) throw new ClosedHandleError('Workbench Project VFS');
           if (!accepting) return;
           throw error;
+        }
+        if (fatalError !== null) throw new ClosedHandleError('Workbench Project VFS');
+        if (!accepting) return;
+        const pendingRecords = cursor.peek();
+        const latest = pendingRecords.at(-1)?.treeRevision;
+        if (latest === undefined || latest <= observed) continue;
+        if (
+          snapshotCollector.lastRootVersion !== null &&
+          options.authority.versionOf(projectRoot) === snapshotCollector.lastRootVersion &&
+          projectMutations(projectRoot, pendingRecords).length === 0
+        ) {
+          observed = latest;
+          continue;
         }
         try {
           await withPublicationBarrier(
             () => undefined,
             () => cursor.peek().length > 0,
           );
+          if (publishedRevision !== null && publishedRevision > observed)
+            observed = publishedRevision;
         } catch (error) {
           if (fatalError !== null) throw error;
           if (!accepting) return;
@@ -620,9 +627,7 @@ export function createWorkbenchProjectVfs(
         }
       }
     })();
-    void pump.catch((error: unknown) => {
-      failOwnerPreserving(error);
-    });
+    void pump.catch((error: unknown) => failOwnerPreserving(error));
   };
 
   const handleCommit = async (

@@ -42,10 +42,13 @@ export async function probeStoragePersistence(
   if (!storage) return { available: false };
 
   try {
+    const estimatePromise: Promise<StorageEstimateLike> = storage.estimate
+      ? storage.estimate()
+      : Promise.resolve({});
     const persistedBefore = storage.persisted ? await storage.persisted() : false;
     const persistedAfter =
       persistedBefore || !storage.persist ? persistedBefore : await storage.persist();
-    const estimate = storage.estimate ? await storage.estimate() : {};
+    const estimate = await estimatePromise;
 
     return {
       available: true,

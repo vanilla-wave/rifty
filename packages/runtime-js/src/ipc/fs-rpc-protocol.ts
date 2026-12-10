@@ -13,6 +13,7 @@ export const FS_RPC_CHUNK = 256 * 1024;
 const READ_HEAD_HEADER_BYTES = 8;
 const READ_RANGE_HEADER_BYTES = 16;
 const WRITE_RANGE_HEADER_BYTES = 12;
+const WRITE_CHUNK_HEADER_BYTES = 5;
 const UTF8_ENCODER = new TextEncoder();
 const UTF8_DECODER = new TextDecoder('utf-8', { fatal: true });
 
@@ -158,6 +159,60 @@ export function decodeFsWriteRangeRequest(payload: Uint8Array): FsWriteRangeRequ
   return { path, position: at === -1 ? null : at, data };
 }
 
+export interface FsWriteChunkRequest {
+  readonly path: string;
+  readonly data: Uint8Array;
+  readonly truncate: boolean;
+}
+
+/** ADR-0366 binary writeChunk: 1B flags (bit 0 = truncate) + u32LE pathLen + UTF-8 path + raw bytes. */
+export function encodeFsWriteChunkRequest(
+  path: string,
+  data: Uint8Array,
+  truncate: boolean,
+): Uint8Array {
+  const pathBytes = UTF8_ENCODER.encode(path);
+  const payload = new Uint8Array(WRITE_CHUNK_HEADER_BYTES + pathBytes.byteLength + data.byteLength);
+  payload[0] = truncate ? 1 : 0;
+  new DataView(payload.buffer).setUint32(1, pathBytes.byteLength, true);
+  payload.set(pathBytes, WRITE_CHUNK_HEADER_BYTES);
+  payload.set(data, WRITE_CHUNK_HEADER_BYTES + pathBytes.byteLength);
+  return payload;
+}
+
+/** Validate a binary writeChunk request; `data` is a view of the payload. */
+export function decodeFsWriteChunkRequest(payload: Uint8Array): FsWriteChunkRequest {
+  if (payload.byteLength < WRITE_CHUNK_HEADER_BYTES) {
+    throw new TypeError(
+      `fs binary writeChunk must contain a 5-byte header; got ${payload.byteLength} bytes`,
+    );
+  }
+  const flags = payload[0] as number;
+  if (flags !== 0 && flags !== 1) {
+    throw new TypeError(`fs binary writeChunk flags must be 0 or 1; got ${flags}`);
+  }
+  const pathLength = new DataView(
+    payload.buffer,
+    payload.byteOffset,
+    WRITE_CHUNK_HEADER_BYTES,
+  ).getUint32(1, true);
+  const dataStart = WRITE_CHUNK_HEADER_BYTES + pathLength;
+  if (dataStart > payload.byteLength) {
+    throw new TypeError('fs binary writeChunk path overruns its payload');
+  }
+  const data = payload.subarray(dataStart);
+  if (data.byteLength > FS_RPC_CHUNK) {
+    throw new TypeError(`fs binary writeChunk must not exceed FS_RPC_CHUNK (${FS_RPC_CHUNK})`);
+  }
+  let path: string;
+  try {
+    path = UTF8_DECODER.decode(payload.subarray(WRITE_CHUNK_HEADER_BYTES, dataStart));
+  } catch {
+    throw new TypeError('fs binary writeChunk path must be valid UTF-8');
+  }
+  return { path, data, truncate: flags === 1 };
+}
+
 /** ADR-0365: encode total size + exact first chunk as one binary reply. */
 export function encodeReadFileHead(bytes: Uint8Array): Uint8Array {
   const firstChunk = bytes.subarray(0, FS_RPC_CHUNK);
@@ -196,8 +251,12 @@ export function decodeReadFileHead(value: unknown): FsReadHead {
 
 /** Encode bytes to base64 (write requests; JSON-safe). */
 export function bytesToBase64(bytes: Uint8Array): string {
+  const CHUNK = 8192;
   let bin = '';
-  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i] as number);
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    const sub = bytes.subarray(i, Math.min(i + CHUNK, bytes.length));
+    bin += String.fromCharCode.apply(null, sub as unknown as number[]);
+  }
   return btoa(bin);
 }
 

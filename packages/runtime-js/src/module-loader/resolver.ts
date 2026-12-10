@@ -92,14 +92,15 @@ function isDeclarationFile(path: string): boolean {
   return DECLARATION_FILE.test(path);
 }
 
+export interface ResolvedTarget {
+  readonly id: string;
+  readonly isBuiltin: boolean;
+}
+
 export interface Resolver {
   resolve(specifier: string, opts: ResolveOptions): ResolvedModule;
-  /**
-   * Drop the resolver-internal caches (package.json parses + resolution memo).
-   * Called by `loader.invalidate()` on BOTH the full-clear and targeted arms —
-   * the caches are input-keyed and cannot be pruned by module id, so any
-   * invalidate clears them whole (perf #5/#15). See Q-2026-06-06-320/321.
-   */
+  resolveId(specifier: string, opts: ResolveOptions): ResolvedTarget;
+  readById(filePath: string): ResolvedModule;
   clearCaches(): void;
 }
 
@@ -122,109 +123,104 @@ export function createResolver(vfs: FsSync, resolverOpts: ResolverOptions = {}):
   // without firing invalidate) nor the ERR_PACKAGE_PATH_NOT_EXPORTED throw.
   // Cleared whole on ANY invalidate (input-keyed; cannot prune by resolved id).
   const resolveCache = new Map<string, string>();
+  const fromDirCache = new Map<string, string>();
   const nearestTsconfigCache = new Map<string, string | null>();
   const tsconfigResolutionCache = new Map<string, TsconfigPathResolution | null>();
+  function resolveId(specifier: string, opts: ResolveOptions): ResolvedTarget {
+    ensureRuntimeJsBuiltinsRegistered();
+    if (specifier.startsWith('node:') || isBuiltinSpecifier(specifier)) {
+      const prefixed = specifier.startsWith('node:');
+      const name = prefixed ? specifier.slice(5) : specifier;
+      if (!(prefixed ? isNodeBuiltinSpecifier(specifier) : isBuiltinSpecifier(name))) {
+        throw new ModuleLoadError(
+          'MODULE_NOT_FOUND',
+          specifier,
+          `Built-in '${specifier}' is not implemented`,
+          opts.fromFile,
+        );
+      }
+      return { id: `node:${name}`, isBuiltin: true };
+    }
+    if (opts.esm && hasURLScheme(specifier, 'data')) {
+      throw new ModuleLoadError(
+        'UNSUPPORTED_PROTOCOL',
+        specifier,
+        `Protocol in '${specifier}' is not supported in M2.`,
+        opts.fromFile,
+      );
+    }
+    if (opts.esm && hasURLScheme(specifier, 'file')) {
+      const filePath = fileUrlToVfsPath(specifier, opts.fromFile);
+      const resolved = resolveAsFileOrDir(vfs, pkgCache, filePath, IMPORT_RESOLUTION);
+      if (resolved === null) throw moduleNotFound(specifier, opts.fromFile, opts.esm);
+      return { id: resolved, isBuiltin: false };
+    }
+    let fromDir = fromDirCache.get(opts.fromFile);
+    if (fromDir === undefined) {
+      const fromFileStat = vfs.statSyncOrNull(opts.fromFile);
+      fromDir = fromFileStat?.isDirectory ? opts.fromFile : dirname(opts.fromFile);
+      if (fromFileStat !== null) fromDirCache.set(opts.fromFile, fromDir);
+    }
+    if (specifier.startsWith('#')) {
+      const filePath = resolveImportsSpecifier(vfs, pkgCache, specifier, fromDir, opts.esm);
+      if (filePath === null) {
+        throw new ModuleLoadError(
+          'MODULE_NOT_FOUND',
+          specifier,
+          `Cannot find package import '${specifier}' (imported from '${opts.fromFile}')`,
+          opts.fromFile,
+        );
+      }
+      return { id: filePath, isBuiltin: false };
+    }
+    if (!isRelativeSpecifier(specifier) && !isAbsolute(specifier)) {
+      const tsconfigResolution = resolutionFor(fromDir);
+      if (tsconfigResolution !== undefined) {
+        const aliased: PathAliasResolution =
+          tsconfigResolution.paths !== undefined
+            ? resolvePathAlias(vfs, pkgCache, specifier, tsconfigResolution.paths)
+            : { status: 'no-match' };
+        if (aliased.status === 'resolved') return { id: aliased.path, isBuiltin: false };
+        if (
+          aliased.status === 'no-match' &&
+          tsconfigResolution.baseUrl !== undefined &&
+          tsconfig?.shouldPrependTsconfigBaseUrl(specifier)
+        ) {
+          const baseUrlResolved = resolveAsFileOrDir(
+            vfs,
+            pkgCache,
+            joinPath(tsconfigResolution.baseUrl, specifier),
+            TSCONFIG_RESOLUTION,
+          );
+          if (baseUrlResolved !== null) return { id: baseUrlResolved, isBuiltin: false };
+        }
+      }
+    }
+    const resolveKey = `${opts.esm ? 1 : 0}\0${fromDir}\0${specifier}`;
+    const cached = resolveCache.get(resolveKey);
+    if (cached !== undefined) return { id: cached, isBuiltin: false };
+    const filePath = resolveSpecifierToFile(vfs, pkgCache, specifier, fromDir, opts.esm);
+    if (filePath === null) throw moduleNotFound(specifier, opts.fromFile, opts.esm);
+    resolveCache.set(resolveKey, filePath);
+    return { id: filePath, isBuiltin: false };
+  }
   return {
     clearCaches() {
       pkgCache.clear();
       resolveCache.clear();
+      fromDirCache.clear();
       nearestTsconfigCache.clear();
       tsconfigResolutionCache.clear();
     },
-    resolve(specifier, opts) {
-      const fromFileStat = vfs.statSyncOrNull(opts.fromFile);
-      const fromDir = fromFileStat?.isDirectory ? opts.fromFile : dirname(opts.fromFile);
-
-      ensureRuntimeJsBuiltinsRegistered();
-      if (specifier.startsWith('node:') || isBuiltinSpecifier(specifier)) {
-        const prefixed = specifier.startsWith('node:');
-        const name = prefixed ? specifier.slice(5) : specifier;
-        // `node:` names Node's builtins only, never an embedder's own module (`rifty:host`).
-        if (!(prefixed ? isNodeBuiltinSpecifier(specifier) : isBuiltinSpecifier(name))) {
-          throw new ModuleLoadError(
-            'MODULE_NOT_FOUND',
-            specifier,
-            `Built-in '${specifier}' is not implemented`,
-            opts.fromFile,
-          );
-        }
-        return { id: `node:${name}`, kind: 'builtin', source: '', packageRoot: null };
-      }
-      // URL dispatch is ESM-only. CJS sends every string through its ordinary
-      // alias/path/package pipeline; URL-looking names may resolve as filenames.
-      if (opts.esm && hasURLScheme(specifier, 'data')) {
-        throw new ModuleLoadError(
-          'UNSUPPORTED_PROTOCOL',
-          specifier,
-          `Protocol in '${specifier}' is not supported in M2.`,
-          opts.fromFile,
-        );
-      }
-      if (opts.esm && hasURLScheme(specifier, 'file')) {
-        const filePath = fileUrlToVfsPath(specifier, opts.fromFile);
-        const resolved = resolveAsFileOrDir(vfs, pkgCache, filePath, IMPORT_RESOLUTION);
-        if (resolved === null) {
-          throw moduleNotFound(specifier, opts.fromFile, opts.esm);
-        }
-        return readResolved(vfs, pkgCache, resolved);
-      }
-
-      if (specifier.startsWith('#')) {
-        const filePath = resolveImportsSpecifier(vfs, pkgCache, specifier, fromDir, opts.esm);
-        if (filePath === null) {
-          throw new ModuleLoadError(
-            'MODULE_NOT_FOUND',
-            specifier,
-            `Cannot find package import '${specifier}' (imported from '${opts.fromFile}')`,
-            opts.fromFile,
-          );
-        }
-        return readResolved(vfs, pkgCache, filePath);
-      }
-
-      // tsconfig-style path aliases (ADR-0066): only for bare specifiers and
-      // only when a pattern matches — so real `@scope/pkg` packages are untouched.
-      // A pattern match that resolves no file skips `baseUrl` (matching TypeScript),
-      // then falls through to the bare node_modules walk.
-      if (!isRelativeSpecifier(specifier) && !isAbsolute(specifier)) {
-        const tsconfigResolution = resolutionFor(fromDir);
-        if (tsconfigResolution !== undefined) {
-          const aliased: PathAliasResolution =
-            tsconfigResolution.paths !== undefined
-              ? resolvePathAlias(vfs, pkgCache, specifier, tsconfigResolution.paths)
-              : { status: 'no-match' };
-          if (aliased.status === 'resolved') return readResolved(vfs, pkgCache, aliased.path);
-          if (
-            aliased.status === 'no-match' &&
-            tsconfigResolution.baseUrl !== undefined &&
-            tsconfig?.shouldPrependTsconfigBaseUrl(specifier)
-          ) {
-            const baseUrlResolved = resolveAsFileOrDir(
-              vfs,
-              pkgCache,
-              joinPath(tsconfigResolution.baseUrl, specifier),
-              TSCONFIG_RESOLUTION,
-            );
-            if (baseUrlResolved !== null) return readResolved(vfs, pkgCache, baseUrlResolved);
-          }
-        }
-      }
-
-      // Resolution memo (perf #15): key by (esm,fromDir,specifier). A HIT skips
-      // the full node_modules walk; `readResolved` still re-reads source fresh.
-      // Only SUCCESSFUL (non-null) resolutions are cached — a miss leaves the
-      // memo untouched so a later-created file resolves, and the
-      // ERR_PACKAGE_PATH_NOT_EXPORTED throw propagates before any `set` is reached.
-      const resolveKey = `${opts.esm ? 1 : 0}\0${fromDir}\0${specifier}`;
-      const cached = resolveCache.get(resolveKey);
-      if (cached !== undefined) return readResolved(vfs, pkgCache, cached);
-
-      const filePath = resolveSpecifierToFile(vfs, pkgCache, specifier, fromDir, opts.esm);
-      if (filePath === null) {
-        throw moduleNotFound(specifier, opts.fromFile, opts.esm);
-      }
-      resolveCache.set(resolveKey, filePath);
+    resolveId,
+    readById(filePath) {
       return readResolved(vfs, pkgCache, filePath);
+    },
+    resolve(specifier, opts) {
+      const target = resolveId(specifier, opts);
+      if (target.isBuiltin)
+        return { id: target.id, kind: 'builtin', source: '', packageRoot: null };
+      return readResolved(vfs, pkgCache, target.id);
     },
   };
 

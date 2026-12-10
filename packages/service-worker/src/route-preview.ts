@@ -107,6 +107,7 @@ export async function routePreview(
 
   return new Promise<Response>((resolve) => {
     channel.port1.onmessage = (e): void => {
+      channel.port1.close();
       const data = e.data as
         | SerializedResponse
         | { error: string | SwProtocolVersionMismatchError };
@@ -141,9 +142,17 @@ export async function routePreview(
       if (raw instanceof ReadableStream) {
         body = raw;
       } else if (raw instanceof Uint8Array) {
-        const copy = new ArrayBuffer(raw.byteLength);
-        new Uint8Array(copy).set(raw);
-        body = copy;
+        if (
+          raw.buffer instanceof ArrayBuffer &&
+          raw.byteOffset === 0 &&
+          raw.byteLength === raw.buffer.byteLength
+        ) {
+          body = raw.buffer;
+        } else {
+          const copy = new ArrayBuffer(raw.byteLength);
+          new Uint8Array(copy).set(raw);
+          body = copy;
+        }
       } else if (raw != null) {
         // Defensive: plain ArrayBuffer. `data` is structured-cloned on the wire,
         // so an ArrayBuffer stays an ArrayBuffer.

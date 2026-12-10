@@ -23,6 +23,7 @@ import {
   normalizeEncoding,
   outOfRange,
   resolveEncoding,
+  writeEncodedString,
 } from './buffer-codec.ts';
 import { allocationFailed, kMaxLength, memoryAllocationFailed } from './buffer-limits.ts';
 import { installCoreMethods, installExtraMethods, installIntMethods } from './buffer-prototype.ts';
@@ -269,48 +270,47 @@ function fromString(value: string, encoding: unknown): Buffer {
   return value.length === 0 ? new FastBuffer() : fromStringFast(value, enc);
 }
 
-/** Node's `fromStringFast`: the worst case (`length * 4`, then the byte length) decides pool or own store. */
-function fromStringFast(value: string, enc: CanonicalEncoding): Buffer {
-  const maxLength = Buffer.poolSize >>> 1;
-  let length = value.length;
-  if (length >= maxLength) return createFromString(value, enc, byteLengthOf(value, enc));
-  length *= 4;
-  if (length >= maxLength) length = byteLengthOf(value, enc);
-  if (length >= maxLength) return createFromString(value, enc, length);
-  const pool = reserve(length);
-  const bytes = encode(value, enc);
-  const actual = Math.min(bytes.length, length);
-  reflectApply(typedArraySet, allocBuffer, [
-    reflectApply(typedArraySubarray, bytes, [0, actual]),
-    poolOffset,
-  ]);
+function sliceFromPool(pool: ArrayBuffer, actual: number): Buffer {
   const b = new FastBuffer(pool, poolOffset, actual);
   poolOffset += actual;
   alignPool();
   return b;
 }
 
-/** Node's `createFromString`: `Buffer.allocUnsafeSlow(length)`, a view of it when fewer bytes came out. */
+function fromStringFast(value: string, enc: CanonicalEncoding): Buffer {
+  const maxLength = Buffer.poolSize >>> 1;
+  let length = value.length;
+  if (enc === 'utf8' && length * 4 >= maxLength) {
+    const bytes = encode(value, 'utf8');
+    if (bytes.byteLength >= maxLength) {
+      if (bytes.byteLength > kMaxLength) throw memoryAllocationFailed();
+      return new FastBuffer(bytes.buffer as ArrayBuffer, bytes.byteOffset, bytes.byteLength);
+    }
+    const pool = reserve(bytes.byteLength);
+    reflectApply(typedArraySet, allocBuffer, [bytes, poolOffset]);
+    return sliceFromPool(pool, bytes.byteLength);
+  }
+  if (length >= maxLength) return createFromString(value, enc, byteLengthOf(value, enc));
+  length *= 4;
+  if (length >= maxLength) length = byteLengthOf(value, enc);
+  if (length >= maxLength) return createFromString(value, enc, length);
+  const pool = reserve(length);
+  return sliceFromPool(pool, writeEncodedString(value, enc, allocBuffer, poolOffset, length));
+}
+
 function createFromString(value: string, enc: CanonicalEncoding, length: number): Buffer {
   const buf = Buffer.allocUnsafeSlow(length);
-  const bytes = encode(value, enc);
-  const actual = Math.min(bytes.length, length);
-  reflectApply(typedArraySet, buf, [reflectApply(typedArraySubarray, bytes, [0, actual])]);
+  const actual = writeEncodedString(value, enc, buf, 0, length);
   return actual < length ? new FastBuffer(buf.buffer as ArrayBuffer, 0, actual) : buf;
 }
 
-/** Node's `fromArrayLike`: a slab slice below half a pool (`TypedArrayPrototypeSet`), else its own copy. */
 function fromArrayLike(obj: ArrayLike<number>): Buffer {
   const length = obj.length;
   if (length <= 0) return new FastBuffer();
-  if (length < Buffer.poolSize >>> 1) {
-    const b = new FastBuffer(reserve(length), poolOffset, length);
-    reflectApply(typedArraySet, b, [obj, 0]);
-    poolOffset += length;
-    alignPool();
-    return b;
-  }
-  return new FastBuffer(obj);
+  if (length >= Buffer.poolSize >>> 1) return new FastBuffer(obj);
+  const b = sliceFromPool(reserve(length), length);
+  reflectApply(typedArraySet, b, [obj, 0]);
+  return b;
 }
 
 /** Node's `fromObject`: an array-like / view (copy) or a `toJSON()` record; `undefined` otherwise. */

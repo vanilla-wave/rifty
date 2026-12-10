@@ -25,6 +25,54 @@ import {
   parseIntegrityAlgorithm,
 } from './tarball-cache.ts';
 
+/** Unpack unique fulfilled fetch results with bounded concurrency, keyed by task index. */
+export async function unpackFulfilledBounded<
+  Task extends { readonly installPath: string },
+  In,
+  Out,
+>(
+  tasks: readonly Task[],
+  results: readonly PromiseSettledResult<In>[],
+  alreadyPinned: ReadonlySet<string>,
+  concurrency: number,
+  unpack: (task: Task, value: In) => Promise<Out>,
+): Promise<
+  Map<
+    number,
+    { readonly ok: true; readonly value: Out } | { readonly ok: false; readonly error: unknown }
+  >
+> {
+  const seen = new Set(alreadyPinned);
+  const indices: number[] = [];
+  for (let i = 0; i < tasks.length; i++) {
+    const task = tasks[i];
+    if (task && results[i]?.status === 'fulfilled' && !seen.has(task.installPath)) {
+      seen.add(task.installPath);
+      indices.push(i);
+    }
+  }
+  const out = new Map<
+    number,
+    { readonly ok: true; readonly value: Out } | { readonly ok: false; readonly error: unknown }
+  >();
+  let cursor = 0;
+  const lanes = Array.from({ length: Math.min(concurrency, indices.length) }, async () => {
+    while (cursor < indices.length) {
+      const idx = indices[cursor++]!;
+      try {
+        out.set(idx, {
+          ok: true,
+          value: await unpack(tasks[idx]!, (results[idx] as PromiseFulfilledResult<In>).value),
+        });
+      } catch (error) {
+        out.set(idx, { ok: false, error });
+      }
+    }
+  });
+  await Promise.all(lanes);
+  return out;
+}
+
 export interface FetchSpec {
   readonly name: string;
   readonly version: string;

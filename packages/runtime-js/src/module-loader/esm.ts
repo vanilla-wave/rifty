@@ -53,26 +53,27 @@ const functionRoutingAnalysisToken =
   /\bFunction\b|\bconstructor\b|\bglobalThis\b|\bglobal\b|\bObject\b|\bReflect\b|__define(?:Getter|Setter)__|\beval\b|\bwith\b/;
 const directEvalImportProbeHelper = '__riftyDynamicImport';
 
-/** Throws the load-time ceilings; returns the global-key check (ADR-0444) and `Function` site edits. */
+/** Throws the load-time ceilings; returns the global-key check (ADR-0444), `Function` site edits, and parsed AST. */
 export function assertNoEsmFunctionRoutingCeiling(
   source: string,
   id: string,
   keyHelperName: string,
   functionHelperName: string,
-): readonly Edit[] {
-  if (!functionRoutingAnalysisToken.test(source)) return [];
+): { readonly keyEdits: readonly Edit[]; readonly program?: Program } {
+  if (!functionRoutingAnalysisToken.test(source)) return { keyEdits: [] };
   let program: Program;
   try {
     program = acornParse(source, {
       ecmaVersion: 'latest',
       sourceType: 'module',
+      allowAwaitOutsideFunction: true,
       allowHashBang: true,
+      allowImportExportEverywhere: false,
       locations: false,
     }) as Program;
   } catch {
-    return [];
+    return { keyEdits: [] };
   }
-
   const rootScope = createGuardScope();
   const body = program.body as unknown as GuardNodeShape[];
   predeclareGuardFunctionScope(body, rootScope);
@@ -93,9 +94,8 @@ export function assertNoEsmFunctionRoutingCeiling(
     hasEvalCall: false,
   };
   walkEsmFunctionGuard(program as unknown as GuardNodeShape, ctx);
-
   assertNoFunctionRoutingCeiling('ESM', id, ctx);
-  return ctx.keyEdits;
+  return { keyEdits: ctx.keyEdits, program };
 }
 
 function createGuardScope(): GuardScope {

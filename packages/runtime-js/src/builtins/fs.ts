@@ -192,12 +192,15 @@ export function readFileSync(
   if (typeof p === 'number') {
     const chunks: Uint8Array[] = [];
     let total = 0;
+    let chunkSize = 16 * 1024;
     for (;;) {
-      const buffer = new Uint8Array(16 * 1024);
+      const buffer = new Uint8Array(chunkSize);
       const count = readSync(p, buffer, 0, buffer.length, null);
       if (count === 0) break;
       chunks.push(buffer.subarray(0, count));
       total += count;
+      if (count === chunkSize && chunkSize < 256 * 1024)
+        chunkSize = Math.min(256 * 1024, chunkSize * 2);
     }
     const bytes = new Uint8Array(total);
     for (let i = 0, at = 0; i < chunks.length; at += (chunks[i] as Uint8Array).length, i++)
@@ -381,16 +384,12 @@ function statImpl(
   p: string,
   options: { throwIfNoEntry?: boolean; bigint?: boolean } | undefined,
 ): Stats | BigIntStats | undefined {
-  try {
-    const vs = withSyscall('stat', p, () => syncMirror().statSync(resolvePath(p)));
-    return shapeStats(new Stats(vs), options);
-  } catch (err) {
-    const code = (err as { code?: string } | null)?.code;
-    if (options?.throwIfNoEntry === false && (code === 'ENOENT' || code === 'ENOTDIR')) {
-      return undefined;
-    }
-    throw err;
+  if (options?.throwIfNoEntry === false) {
+    const vs = withSyscall('stat', p, () => syncMirror().statSyncOrNull(resolvePath(p)));
+    return vs === null ? undefined : shapeStats(new Stats(vs), options);
   }
+  const vs = withSyscall('stat', p, () => syncMirror().statSync(resolvePath(p)));
+  return shapeStats(new Stats(vs), options);
 }
 
 export function statSync(p: string): Stats;

@@ -1,0 +1,1 @@
+- Parallelize isolate guest bridge setup (`jail.set`) and guest handle extraction/cleanup (`Promise.all`) in `child/main.ts`.

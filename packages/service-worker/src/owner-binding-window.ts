@@ -30,7 +30,11 @@
  * - ADR-0160 — window port-keying for falsy-clientId traffic + anti-hijack.
  */
 
-import { FirstWindowOwnerResolver, type PreviewOwnerResolver } from './owner-resolver.ts';
+import {
+  FirstWindowOwnerResolver,
+  type PreviewOwnerResolver,
+  warnNoClientIdFallback,
+} from './owner-resolver.ts';
 import type {
   PreviewOwnerBinding,
   ReadinessSignal,
@@ -58,12 +62,14 @@ export interface FirstWindowOwnerBindingOptions {
 
 export class FirstWindowOwnerBinding implements PreviewOwnerBinding {
   readonly #resolver: PreviewOwnerResolver;
+  readonly #usesDefaultResolver: boolean;
   readonly #logger: ReadyClientsLogger | undefined;
   readonly #isUntrustedSource: ((id: string) => boolean) | undefined;
   readonly #readiness = new WeakMap<ServiceWorkerGlobalScope, ReadinessSignal>();
   readonly #registries = new WeakMap<ServiceWorkerGlobalScope, ReadyClientsRegistry>();
 
   constructor(opts: FirstWindowOwnerBindingOptions = {}) {
+    this.#usesDefaultResolver = opts.resolver === undefined;
     this.#resolver = opts.resolver ?? new FirstWindowOwnerResolver();
     this.#logger = opts.logger;
     this.#isUntrustedSource = opts.isUntrustedSource;
@@ -75,7 +81,19 @@ export class FirstWindowOwnerBinding implements PreviewOwnerBinding {
     clientId: string | null,
     port: number,
   ): Promise<Client | null> {
-    const owner = await this.#resolver.resolveOwner(scope, request, clientId);
+    let cachedWindows: readonly Client[] | undefined;
+    let owner: Client | null;
+    if (!clientId && this.#usesDefaultResolver) {
+      // Single matchAll shared across initial owner, port resolution, and ready fallback.
+      cachedWindows = await scope.clients.matchAll({
+        type: 'window',
+        includeUncontrolled: false,
+      });
+      if (cachedWindows.length > 0) warnNoClientIdFallback(scope);
+      owner = cachedWindows[0] ?? null;
+    } else {
+      owner = await this.#resolver.resolveOwner(scope, request, clientId);
+    }
     const registry = this.#registries.get(scope);
     if (clientId || !owner) {
       if (
@@ -88,7 +106,8 @@ export class FirstWindowOwnerBinding implements PreviewOwnerBinding {
       return owner; // real id -> direct; or none at all
     }
     // ADR-0160: port-key falsy-clientId preview traffic to the window owning it.
-    const portRes = await this.#resolvePortWindows(scope, port);
+    const portRes = await this.#resolvePortWindows(scope, port, cachedWindows);
+    if (portRes.windows !== undefined) cachedWindows = portRes.windows;
     if (portRes.kind === 'unique') return portRes.client;
     if (portRes.kind === 'multiple') return null; // ambiguous -> 503 (ADR-0123 isolation, now windows)
     if (registry?.clientAdvertisedPorts(owner.id)) return null;
@@ -101,10 +120,12 @@ export class FirstWindowOwnerBinding implements PreviewOwnerBinding {
     // enumeration may return that unready preview tab before the playground page
     // that actually mounted the preview bridge, so no-clientId fallback prefers
     // a ready window when one exists.
-    const windows = await scope.clients.matchAll({
-      type: 'window',
-      includeUncontrolled: false,
-    });
+    const windows =
+      cachedWindows ??
+      (await scope.clients.matchAll({
+        type: 'window',
+        includeUncontrolled: false,
+      }));
     return (
       (windows.find(
         (candidate) =>
@@ -121,19 +142,26 @@ export class FirstWindowOwnerBinding implements PreviewOwnerBinding {
   async #resolvePortWindows(
     scope: ServiceWorkerGlobalScope,
     port: number,
-  ): Promise<{ kind: 'none' } | { kind: 'unique'; client: Client } | { kind: 'multiple' }> {
+    cachedWindows?: readonly Client[],
+  ): Promise<
+    | { kind: 'none'; windows?: readonly Client[] }
+    | { kind: 'unique'; client: Client; windows?: readonly Client[] }
+    | { kind: 'multiple'; windows?: readonly Client[] }
+  > {
     const registry = this.#registries.get(scope);
     if (!registry) return { kind: 'none' };
     const ids = registry.readyOwnersOfPort(port);
     if (ids.length === 0) return { kind: 'none' };
-    const windows = await scope.clients.matchAll({ type: 'window', includeUncontrolled: false });
+    const windows =
+      cachedWindows ??
+      (await scope.clients.matchAll({ type: 'window', includeUncontrolled: false }));
     const byId = new Map(windows.map((w) => [w.id, w] as const));
     const live = ids
       .map((id) => byId.get(id))
       .filter((c): c is WindowClient => !!c && (!('type' in c) || c.type === 'window'));
-    if (live.length === 0) return { kind: 'none' };
-    if (live.length === 1) return { kind: 'unique', client: live[0]! };
-    return { kind: 'multiple' };
+    if (live.length === 0) return { kind: 'none', windows };
+    if (live.length === 1) return { kind: 'unique', client: live[0]!, windows };
+    return { kind: 'multiple', windows };
   }
 
   subscribeReadiness(scope: ServiceWorkerGlobalScope): ReadinessSubscription {

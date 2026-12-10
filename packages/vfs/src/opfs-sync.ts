@@ -1060,14 +1060,16 @@ export class OpfsFsSync implements FsSync {
       this.detachChild(d);
       this.removeSubtree(d);
     }
-    // Snapshot the src subtree paths BEFORE mutating, then re-key index /
-    // content / times across each — preserving the entry objects so the
-    // `times` mtime survives (the ADR-0090 win). Open handles point at the
-    // OLD on-disk file (which the async persist removes), so close+drop them;
-    // a fresh handle opens lazily on next access.
-    const moved = [...this.index.keys()]
-      .filter((p) => p === s || p.startsWith(`${s}/`))
-      .sort((a, b) => segments(a).length - segments(b).length || a.localeCompare(b));
+    const moved: string[] = [s];
+    if (srcEntry.kind === 'dir') {
+      for (let i = 0; i < moved.length; i++) {
+        const cur = moved[i]!;
+        const ce = this.index.get(cur);
+        if (ce?.kind !== 'dir' || !ce.children?.size) continue;
+        for (const name of [...ce.children].sort())
+          moved.push(cur === '/' ? `/${name}` : `${cur}/${name}`);
+      }
+    }
     this.detachChild(s);
     const dirCreates = new Set<string>();
     const fileMoves: Array<{

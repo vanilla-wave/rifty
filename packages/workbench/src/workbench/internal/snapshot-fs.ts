@@ -230,6 +230,25 @@ export class SnapshotFs {
     readOnlyThrow('renameSync', from);
   }
 
+  /** Metadata-only entry view (skips cloning every file's content bytes). */
+  metadataEntries(): VfsSnapshotEntry[] {
+    const out: VfsSnapshotEntry[] = [];
+    for (const [path, node] of this.#nodes) {
+      if (path === this.#root) continue;
+      if (node.version === undefined) {
+        throw new Error(`owner snapshot version missing for ${path}`);
+      }
+      out.push({
+        path,
+        kind: node.kind,
+        size: node.size,
+        version: node.version,
+        contentOmitted: node.contentOmitted,
+      });
+    }
+    return out;
+  }
+
   /** Convenience for callers building an entry list (kept for symmetry/tests). */
   entries(): VfsSnapshotEntry[] {
     return [...this.#nodes]

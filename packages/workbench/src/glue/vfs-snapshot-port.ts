@@ -140,6 +140,185 @@ export function collectSnapshot(
   };
 }
 
+function compareDirents(a: VfsDirent, b: VfsDirent): number {
+  if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
+  const an = a.name.toLowerCase();
+  const bn = b.name.toLowerCase();
+  return an < bn ? -1 : an > bn ? 1 : 0;
+}
+
+export interface IncrementalSnapshotCollector {
+  collect(): VfsSnapshotFrame;
+  readonly lastRootVersion: PathVersion | null;
+}
+
+interface CachedDirSnapshot {
+  readonly version: PathVersion;
+  readonly entries: readonly VfsSnapshotEntry[];
+  readonly nodeModulesPresent: boolean;
+  readonly childDirs: readonly string[];
+  readonly childFiles: readonly string[];
+}
+
+interface CachedFileSnapshot {
+  readonly version: PathVersion;
+  readonly entry: VfsSnapshotEntry;
+}
+
+/**
+ * Directory-version-keyed incremental snapshot collector: produces byte-identical
+ * {@link VfsSnapshotFrame}s to {@link collectSnapshot} while skipping unchanged
+ * subtrees and files whenever `fs.versionOf(path)` matches the cached version.
+ */
+export function createIncrementalSnapshotCollector(
+  fs: SnapshotSource,
+  root: string,
+  options: CollectOptions = {},
+): IncrementalSnapshotCollector {
+  const exclude = new Set(options.exclude ?? SNAPSHOT_EXCLUDE_DIRS);
+  const maxContent = options.maxContentBytes ?? SNAPSHOT_MAX_CONTENT_BYTES;
+  const dirCache = new Map<string, CachedDirSnapshot>();
+  const fileCache = new Map<string, CachedFileSnapshot>();
+  let cachedEpoch: string | null = null;
+  let cachedRootVersion: PathVersion | null = null;
+  let cachedEntries: readonly VfsSnapshotEntry[] | null = null;
+  let cachedNodeModulesPresent = false;
+
+  const pruneDir = (dir: string): void => {
+    const prev = dirCache.get(dir);
+    if (prev === undefined) return;
+    dirCache.delete(dir);
+    for (const f of prev.childFiles) fileCache.delete(f);
+    for (const d of prev.childDirs) pruneDir(d);
+  };
+
+  const walkDir = (dir: string, dirVersion: PathVersion | null): CachedDirSnapshot => {
+    const children = fs.readdirSync(dir);
+    const sorted = children.length > 1 ? [...children].sort(compareDirents) : children;
+    const prefix = dir === '/' ? '/' : `${dir}/`;
+    const entries: VfsSnapshotEntry[] = [];
+    const childDirs: string[] = [];
+    const childFiles: string[] = [];
+    let nodeModulesPresent = false;
+
+    for (let ci = 0; ci < sorted.length; ci++) {
+      const child = sorted[ci]!;
+      const path = `${prefix}${child.name}`;
+      if (child.isDirectory) {
+        if (exclude.has(child.name)) {
+          if (child.name === 'node_modules') nodeModulesPresent = true;
+          continue;
+        }
+        const version = requiredVersion(fs, path);
+        childDirs.push(path);
+        entries.push({ path, kind: 'dir', size: 0, version });
+        const hit = dirCache.get(path);
+        if (hit !== undefined && hit.version === version) {
+          for (let i = 0; i < hit.entries.length; i++) entries.push(hit.entries[i]!);
+          if (hit.nodeModulesPresent) nodeModulesPresent = true;
+        } else {
+          const sub = walkDir(path, version);
+          for (let i = 0; i < sub.entries.length; i++) entries.push(sub.entries[i]!);
+          if (sub.nodeModulesPresent) nodeModulesPresent = true;
+        }
+      } else {
+        const version = requiredVersion(fs, path);
+        childFiles.push(path);
+        const hit = fileCache.get(path);
+        if (hit !== undefined && hit.version === version) {
+          entries.push(hit.entry);
+        } else {
+          const entry = fileEntry(fs, path, maxContent);
+          fileCache.set(path, { version, entry });
+          entries.push(entry);
+        }
+      }
+    }
+
+    const prev = dirCache.get(dir);
+    if (prev !== undefined) {
+      if (prev.childFiles.length > 0) {
+        const currentFiles = new Set(childFiles);
+        for (const oldFile of prev.childFiles) {
+          if (!currentFiles.has(oldFile)) fileCache.delete(oldFile);
+        }
+      }
+      if (prev.childDirs.length > 0) {
+        const currentDirs = new Set(childDirs);
+        for (const oldDir of prev.childDirs) {
+          if (!currentDirs.has(oldDir)) pruneDir(oldDir);
+        }
+      }
+    }
+
+    const result: CachedDirSnapshot = {
+      version: dirVersion ?? '',
+      entries,
+      nodeModulesPresent,
+      childDirs,
+      childFiles,
+    };
+    if (dirVersion !== null) dirCache.set(dir, result);
+    return result;
+  };
+
+  return {
+    get lastRootVersion() {
+      return cachedRootVersion;
+    },
+    collect(): VfsSnapshotFrame {
+      const ownerEpoch = fs.ownerEpoch;
+      const treeRevision = fs.treeRevision;
+      if (typeof ownerEpoch !== 'string' || ownerEpoch.length === 0) {
+        throw new Error('owner snapshot epoch must be non-empty');
+      }
+      if (!Number.isSafeInteger(treeRevision) || treeRevision < 0) {
+        throw new Error(`invalid owner tree revision ${String(treeRevision)}`);
+      }
+      if (cachedEpoch !== ownerEpoch) {
+        dirCache.clear();
+        fileCache.clear();
+        cachedEntries = null;
+        cachedRootVersion = null;
+        cachedEpoch = ownerEpoch;
+      }
+      const rootVersion = fs.versionOf(root);
+      if (cachedEntries !== null && rootVersion !== null && rootVersion === cachedRootVersion) {
+        if (fs.ownerEpoch !== ownerEpoch || fs.treeRevision !== treeRevision) {
+          throw new Error(
+            `owner identity changed during snapshot collection from ${ownerEpoch}@${String(treeRevision)}`,
+          );
+        }
+        return {
+          type: 'snapshot',
+          root,
+          ownerEpoch,
+          treeRevision,
+          entries: cachedEntries,
+          nodeModulesPresent: cachedNodeModulesPresent,
+        };
+      }
+      const collected = walkDir(root, rootVersion);
+      if (fs.ownerEpoch !== ownerEpoch || fs.treeRevision !== treeRevision) {
+        throw new Error(
+          `owner identity changed during snapshot collection from ${ownerEpoch}@${String(treeRevision)}`,
+        );
+      }
+      cachedRootVersion = rootVersion;
+      cachedEntries = collected.entries;
+      cachedNodeModulesPresent = collected.nodeModulesPresent;
+      return {
+        type: 'snapshot',
+        root,
+        ownerEpoch,
+        treeRevision,
+        entries: collected.entries,
+        nodeModulesPresent: collected.nodeModulesPresent,
+      };
+    },
+  };
+}
+
 function fileEntry(fs: SnapshotSource, path: string, maxContent: number): VfsSnapshotEntry {
   const size = fs.statSync(path).size ?? 0;
   const version = requiredVersion(fs, path);

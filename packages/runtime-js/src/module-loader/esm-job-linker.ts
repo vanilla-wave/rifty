@@ -156,6 +156,7 @@ function linkedExportSyntaxError(
 
 function linkedExportCandidates(jobs: readonly EsmJob[], deps: EsmLoaderDeps) {
   const candidates = new Map<EsmJob, Set<string>>();
+  const cjsNamesCache = new Map<string, ReadonlySet<string>>();
   for (const job of jobs) {
     candidates.set(job, new Set(job.prepared?.transformed.linkedExports.explicitNames ?? []));
   }
@@ -172,8 +173,13 @@ function linkedExportCandidates(jobs: readonly EsmJob[], deps: EsmLoaderDeps) {
         if (!childNames) {
           const dependency = preparedDependency(job, specifier);
           if (!dependency || dependency.resolved.kind === 'esm') continue;
-          const names = deps.staticImportNames(dependency.resolved);
-          if (names === null) throw staticNamesCeiling(job, dependency);
+          let names = cjsNamesCache.get(dependency.resolved.id);
+          if (names === undefined) {
+            const computed = deps.staticImportNames(dependency.resolved);
+            if (computed === null) throw staticNamesCeiling(job, dependency);
+            cjsNamesCache.set(dependency.resolved.id, computed);
+            names = computed;
+          }
           childNames = names;
         }
         if (!childNames) continue;

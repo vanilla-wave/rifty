@@ -220,8 +220,9 @@ export class OpfsDrainScheduler {
   /** Last PENDING op registered on an IMMEDIATE child path of each dir (root
    * excluded — '/' can never be re-created). Feeds the create-chain fence. */
   private readonly lastChildIn = new Map<string, ScheduledOp>();
-  /** Ready (all deps settled), awaiting a lane — FIFO admission. */
+  /** Ready (all deps settled), awaiting a lane — FIFO admission via head cursor. */
   private readonly ready: ScheduledOp[] = [];
+  private readyHead = 0;
   /** ACTIVE ops past their report bound — still holding lanes (the browser op
    * cannot be cancelled). Non-empty + full window ⇒ capacity-starved READY
    * ops need bounded blocked reporting or flush() parks forever. */
@@ -400,9 +401,16 @@ export class OpfsDrainScheduler {
       this.admitBatch();
       return;
     }
-    while (this.activeCount < MAX_ACTIVE_PERSIST_LANES) {
-      const op = this.ready.shift();
-      if (!op) return;
+    while (this.activeCount < MAX_ACTIVE_PERSIST_LANES && this.readyHead < this.ready.length) {
+      const op = this.ready[this.readyHead]!;
+      this.readyHead += 1;
+      if (this.readyHead === this.ready.length) {
+        this.ready.length = 0;
+        this.readyHead = 0;
+      } else if (this.readyHead >= 64 && this.readyHead * 2 >= this.ready.length) {
+        this.ready.splice(0, this.readyHead);
+        this.readyHead = 0;
+      }
       this.activate(op);
     }
     // Lanes full with ready ops left over: if a holder already timed out,
@@ -412,10 +420,12 @@ export class OpfsDrainScheduler {
 
   /** One immutable capture/commit; logical operation identities retain the old barriers. */
   private admitBatch(): void {
-    if (this.activeCount > 0 || this.ready.length === 0) return;
+    if (this.activeCount > 0 || this.readyHead >= this.ready.length) return;
     const batch = this.batch;
     if (!batch) throw new Error('Missing OPFS batch executor');
-    const ops = this.ready.splice(0);
+    const ops = this.readyHead === 0 ? this.ready.splice(0) : this.ready.splice(this.readyHead);
+    this.ready.length = 0;
+    this.readyHead = 0;
     this.activeCount = ops.length;
     for (const op of ops) {
       op.phase = 'active';
@@ -548,7 +558,8 @@ export class OpfsDrainScheduler {
     if (!this.batch && this.activeCount < MAX_ACTIVE_PERSIST_LANES) return;
     const wedge: ScheduledOp | undefined = this.timedOutHolders.values().next().value;
     if (!wedge) return;
-    for (const op of this.ready) {
+    for (let i = this.readyHead; i < this.ready.length; i += 1) {
+      const op = this.ready[i]!;
       if (op.blockedBehind === null) this.reportBlocked(op, wedge.operation);
       this.reportBlockedDependents(op, wedge.operation);
     }

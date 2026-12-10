@@ -191,4 +191,44 @@ describe('createPreviewInterceptor with custom PreviewOwnerBinding', () => {
     expect(response.status).toBe(200);
     interceptor.teardown();
   });
+
+  it('FirstWindowOwnerBinding queries scope.clients.matchAll at most once per no-clientId fetch', async () => {
+    const unreadyPreview = makeMockClient('preview-tab', 'window');
+    const playgroundWin = makeMockClient('playground-tab', 'window');
+    const mockClients = makeMockClients([unreadyPreview, playgroundWin]);
+    const listeners: Record<string, ((event: unknown) => void)[]> = {};
+    const scope = {
+      clients: mockClients as unknown as Clients,
+      addEventListener(type: string, fn: (event: unknown) => void): void {
+        const list = listeners[type] ?? [];
+        list.push(fn);
+        listeners[type] = list;
+      },
+      removeEventListener(): void {},
+    } as unknown as ServiceWorkerGlobalScope;
+
+    const binding = new FirstWindowOwnerBinding();
+    const sub = binding.subscribeReadiness(scope);
+    for (const handler of listeners.message ?? []) {
+      handler({
+        data: {
+          type: SW_PREVIEW_READY,
+          frameVersion: SW_FRAME_VERSION,
+          routingVersion: SW_ROUTING_VERSION,
+          ports: [5173],
+        },
+        source: playgroundWin,
+      });
+    }
+
+    const owner = await binding.resolveOwner(
+      scope,
+      makeRequest('http://x/preview/5173/'),
+      '',
+      5173,
+    );
+    expect(owner?.id).toBe('playground-tab');
+    expect(mockClients.matchAll).toHaveBeenCalledTimes(1);
+    sub.teardown();
+  });
 });

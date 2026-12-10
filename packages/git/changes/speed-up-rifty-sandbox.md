@@ -1,0 +1,1 @@
+- Speed up `git.status()` up to ~100× on repos with large untracked trees (`fastStatusMatrix`: per-operation `.gitignore`/`.git/info/exclude` read cache and direct untracked-subtree traversal preserving exact `statusMatrix` and ADR-0357 read-failure semantics), and remove redundant `vfs.exists` pre-calls and per-read `TextDecoder` allocations in `vfsToGitFs`.

@@ -294,10 +294,14 @@ export async function linkInstallPackageBins(
   claims: readonly PackageBinClaim[],
   checkpoint: () => void,
 ): Promise<void> {
+  const createdBinDirs = new Set<string>();
   for (const claim of claims) {
     checkpoint();
     const binDir = joinPath(root, claim.nodeModulesDir, '.bin');
-    await vfs.mkdir(binDir, { recursive: true });
+    if (!createdBinDirs.has(binDir)) {
+      await vfs.mkdir(binDir, { recursive: true });
+      createdBinDirs.add(binDir);
+    }
     checkpoint();
     // Existence check: a manifest pointing at a file the tarball lacks fails
     // loudly here rather than at first exec.

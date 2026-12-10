@@ -94,22 +94,46 @@ function mtimeToIno(mtime: number): number {
   return Math.floor(mtime) % MAX_UINT32;
 }
 
+const UTF8_DECODER = new TextDecoder();
+
+/** Dirent shape for fast untracked-subtree directory walks (internal to @riftydev/git). */
+export interface GitDirent {
+  readonly name: string;
+  readonly isFile: boolean;
+  readonly isDirectory: boolean;
+}
+
+const READDIR_WITH_TYPES = new WeakMap<GitFs, (path: string) => Promise<readonly GitDirent[]>>();
+
+/** Internal hook: retrieve typed readdir when backed by a rifty Vfs. */
+export function getGitFsReaddirWithTypes(
+  fs: GitFs,
+): ((path: string) => Promise<readonly GitDirent[]>) | undefined {
+  return READDIR_WITH_TYPES.get(fs);
+}
+
+/** Internal hook: attach a guarded typed readdir to a derived GitFs wrapper. */
+export function setGitFsReaddirWithTypes(
+  fs: GitFs,
+  fn: (path: string) => Promise<readonly GitDirent[]>,
+): void {
+  READDIR_WITH_TYPES.set(fs, fn);
+}
+
 export function vfsToGitFs(vfs: Vfs): GitFs {
   const stat = async (p: string): Promise<GitStat> => {
-    if (!(await vfs.exists(p))) throw enoent(p);
     const s = await vfs.stat(p);
     return makeStat(s.isDirectory, s.size, s.mtime, mtimeToIno(s.mtime));
   };
 
-  return {
+  const gitFs: GitFs = {
     promises: {
       async readFile(p, opts) {
-        if (!(await vfs.exists(p))) throw enoent(p);
         const bytes = await vfs.readFile(p);
         // Encoding may arrive as `'utf8'` OR `{ encoding: 'utf8' }` (both are valid
         // Node fs.readFile calls); iso-git's ignore manager passes the string form.
         const encoding = typeof opts === 'string' ? opts : opts?.encoding;
-        return encoding === 'utf8' ? new TextDecoder().decode(bytes) : bytes;
+        return encoding === 'utf8' ? UTF8_DECODER.decode(bytes) : bytes;
       },
       async writeFile(p, data) {
         await vfs.writeFile(p, data);
@@ -118,8 +142,10 @@ export function vfsToGitFs(vfs: Vfs): GitFs {
         await vfs.rm(p);
       },
       async readdir(p) {
-        if (!(await vfs.exists(p))) throw enoent(p);
-        return (await vfs.readdir(p)).map((d) => d.name);
+        const entries = await vfs.readdir(p);
+        const names = new Array<string>(entries.length);
+        for (let i = 0; i < entries.length; i += 1) names[i] = entries[i]!.name;
+        return names;
       },
       async mkdir(p) {
         await vfs.mkdir(p);
@@ -141,4 +167,6 @@ export function vfsToGitFs(vfs: Vfs): GitFs {
       },
     },
   };
+  READDIR_WITH_TYPES.set(gitFs, (p) => vfs.readdir(p));
+  return gitFs;
 }

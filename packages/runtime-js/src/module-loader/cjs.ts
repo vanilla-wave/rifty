@@ -7,6 +7,7 @@ import { compileCjsFactory } from './cjs-factory.ts';
 import {
   type Edit,
   applyEdits,
+  decodedNames,
   sameLengthHelperName,
   uniqueHelperName,
 } from './cjs-source-rewrite.ts';
@@ -97,6 +98,7 @@ export interface CjsLoaderDeps {
    */
   loadSync(resolved: ResolvedModule, parent?: CjsModule): unknown;
   loadAsync(id: string): Promise<import('./namespace-box.ts').NamespaceBox>;
+  loadAsyncResolved?(resolved: ResolvedModule): Promise<import('./namespace-box.ts').NamespaceBox>;
   resolve(specifier: string, fromFile: string, esm: boolean): ResolvedModule;
   /** Node's `Module._cache`: the one `require.cache` object, keyed by filename. */
   readonly cjsCache?: Record<string, CjsModule>;
@@ -170,11 +172,9 @@ interface FunctionRewriteCtx {
 const functionRoutingAnalysisToken =
   /\bFunction\b|\bconstructor\b|\bglobalThis\b|\bglobal\b|\bObject\b|\bReflect\b|__define(?:Getter|Setter)__|\beval\b|\bwith\b/;
 
-function rewriteDynamicImports(source: string, id: string, helperName: string): string {
-  if (!/\bimport\b/.test(source)) return source;
-  let program: Program;
+function parseCjsProgram(source: string, id: string): Program {
   try {
-    program = acornParse(source, {
+    return acornParse(source, {
       ecmaVersion: 'latest',
       sourceType: 'script',
       allowAwaitOutsideFunction: true,
@@ -191,7 +191,15 @@ function rewriteDynamicImports(source: string, id: string, helperName: string): 
       id,
     );
   }
+}
 
+function rewriteDynamicImports(
+  source: string,
+  id: string,
+  helperName: string,
+): { readonly source: string; readonly program?: Program } {
+  if (!/\bimport\b/.test(source)) return { source };
+  const program = parseCjsProgram(source, id);
   const edits: Edit[] = [];
   const walk = (node: unknown): void => {
     if (!node || typeof node !== 'object') return;
@@ -199,19 +207,14 @@ function rewriteDynamicImports(source: string, id: string, helperName: string): 
     if (typeof n.type !== 'string') return;
     if (n.type === 'ImportExpression') {
       const ie = n as unknown as ImportExpression;
-      edits.push({
-        start: ie.start,
-        end: ie.start + 'import'.length,
-        text: helperName,
-      });
+      edits.push({ start: ie.start, end: ie.start + 'import'.length, text: helperName });
       walk(ie.source);
       if (ie.options) walk(ie.options);
       return;
     }
     for (const key of Object.keys(n)) {
-      if (key === 'type' || key === 'start' || key === 'end' || key === 'loc' || key === 'range') {
+      if (key === 'type' || key === 'start' || key === 'end' || key === 'loc' || key === 'range')
         continue;
-      }
       const value = n[key];
       if (!value) continue;
       if (Array.isArray(value)) {
@@ -221,10 +224,9 @@ function rewriteDynamicImports(source: string, id: string, helperName: string): 
       }
     }
   };
-
   walk(program);
-  if (edits.length === 0) return source;
-  return applyEdits(source, edits);
+  if (edits.length === 0) return { source, program };
+  return { source: applyEdits(source, edits) };
 }
 
 function rewriteCjsFunctionConstructorReferences(
@@ -233,27 +235,10 @@ function rewriteCjsFunctionConstructorReferences(
   functionHelperName: string,
   dynamicImportHelperName: string,
   globalKeyHelperName: string,
+  preparsed?: Program,
 ): string {
   if (!functionRoutingAnalysisToken.test(source)) return source;
-  let program: Program;
-  try {
-    program = acornParse(source, {
-      ecmaVersion: 'latest',
-      sourceType: 'script',
-      allowAwaitOutsideFunction: true,
-      allowReturnOutsideFunction: true,
-      allowHashBang: true,
-      locations: false,
-    }) as Program;
-  } catch (err) {
-    const msg = (err as Error).message ?? String(err);
-    throw new ModuleLoadError(
-      'SYNTAX_ERROR',
-      id,
-      `Failed to parse CJS source for ${id}: ${msg}`,
-      id,
-    );
-  }
+  const program = preparsed ?? parseCjsProgram(source, id);
 
   const rootScope = createScope();
   predeclareFunctionScope(program.body as unknown as AnyNodeShape[], rootScope);
@@ -1743,7 +1728,10 @@ function compileCjsSource(
     importStarted();
     try {
       const dep = deps.resolve(toDynamicImportSpecifier(specifier), filename, true);
-      return (await deps.loadAsync(dep.id)).namespace;
+      const box = deps.loadAsyncResolved
+        ? await deps.loadAsyncResolved(dep)
+        : await deps.loadAsync(dep.id);
+      return box.namespace;
     } finally {
       importSettled();
     }
@@ -1758,24 +1746,33 @@ function compileCjsSource(
   ) => void;
 
   const routedConstructors = createFunctionImportRouting(dynamicImport, filename);
-  const dynamicImportHelperName = uniqueHelperName(sourceText, '__riftyDynamicImport');
-  // As long as `Function`: the caller's columns on that line stay Node's.
+  const predecoded = decodedNames(sourceText);
+  const dynamicImportHelperName = uniqueHelperName(
+    sourceText,
+    '__riftyDynamicImport',
+    undefined,
+    predecoded,
+  );
   const functionHelperName = sameLengthHelperName(
     sourceText,
     'Function'.length,
     new Set([dynamicImportHelperName]),
+    predecoded,
   );
   const globalKeyHelperName = uniqueHelperName(
     sourceText,
     '__riftyGlobalKey',
     new Set([dynamicImportHelperName, functionHelperName]),
+    predecoded,
   );
+  const afterDynamicImport = rewriteDynamicImports(sourceText, filename, dynamicImportHelperName);
   const source = rewriteCjsFunctionConstructorReferences(
-    rewriteDynamicImports(sourceText, filename, dynamicImportHelperName),
+    afterDynamicImport.source,
     filename,
     functionHelperName,
     dynamicImportHelperName,
     globalKeyHelperName,
+    afterDynamicImport.program,
   );
   let fn: CjsFactory;
   try {

@@ -26,7 +26,7 @@ export interface OwnerVfsAppliedRevision {
 export interface OwnerVfsAppliedCursor {
   peek(): readonly OwnerVfsAppliedRevision[];
   acknowledge(throughTreeRevision: TreeRevision): void;
-  wait(): Promise<void>;
+  wait(afterTreeRevision?: TreeRevision): Promise<void>;
   close(): void;
 }
 
@@ -192,9 +192,15 @@ class AppliedCursor implements OwnerVfsAppliedCursor {
     if (removeCount > 0) this.#records.splice(0, removeCount);
   }
 
-  wait(): Promise<void> {
+  wait(afterTreeRevision?: TreeRevision): Promise<void> {
     if (this.#closed) return Promise.reject(this.#closedError());
-    if (this.#records.length > 0) return Promise.resolve();
+    const lastRevision = this.#records.at(-1)?.treeRevision;
+    if (
+      lastRevision !== undefined &&
+      (afterTreeRevision === undefined || lastRevision > afterTreeRevision)
+    ) {
+      return Promise.resolve();
+    }
     if (this.#wait) return this.#wait.promise;
 
     let resolveWait: (() => void) | undefined;

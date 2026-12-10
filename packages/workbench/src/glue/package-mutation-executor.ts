@@ -348,9 +348,16 @@ export function discoverPackageMutationTransitions(
     for (const path of mutationPaths(intent)) addPathDerivedStampRoots(path, candidateRoots);
     for (const path of mutationScanPaths(intent)) scanStampRoots(fs, path, candidateRoots);
   }
-  const physicalRoots = physicalStampRoots(fs, candidateRoots);
-  const invalidRoots = new Set<string>();
+  const relevantRoots = new Set<string>();
   for (const root of candidateRoots) {
+    if (classifyVfsMutationIntentsPackageImpact(intents, root) !== 'none') {
+      relevantRoots.add(root);
+    }
+  }
+  if (relevantRoots.size === 0) return [];
+  const physicalRoots = physicalStampRoots(fs, relevantRoots);
+  const invalidRoots = new Set<string>();
+  for (const root of relevantRoots) {
     const stamped = stampedProjectAt(fs, root);
     if (stamped) projects.set(root, stamped);
     else if (physicalRoots.has(root)) {
@@ -358,13 +365,13 @@ export function discoverPackageMutationTransitions(
       invalidRoots.add(root);
     }
   }
-  const transitions = packageMutationTransitionsForProjects(intents, [...projects.values()]);
+  const relevantProjects = [...projects.values()].filter((project) =>
+    relevantRoots.has(project.root),
+  );
+  const transitions = packageMutationTransitionsForProjects(intents, relevantProjects);
   const transitionedRoots = new Set(transitions.map(transitionRoot));
   for (const root of invalidRoots) {
-    if (
-      !transitionedRoots.has(root) &&
-      classifyVfsMutationIntentsPackageImpact(intents, root) !== 'none'
-    ) {
+    if (!transitionedRoots.has(root)) {
       transitions.push({ mode: 'revoke', root });
     }
   }

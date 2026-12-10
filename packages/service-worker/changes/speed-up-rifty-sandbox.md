@@ -1,0 +1,1 @@
+- Reuse a single `scope.clients.matchAll` call per no-clientId preview fetch in `FirstWindowOwnerBinding`, avoid copying `Uint8Array` response bodies in `route-preview` (closing `channel.port1` on settle), and transfer request `ArrayBuffer`s in `sync-fs-bridge`.
