@@ -24,7 +24,7 @@ import { jsTransferable } from '../node-internal.ts';
 import { DOMException } from '../web-shim.ts';
 import { deserializer } from './deserialize.ts';
 import createNodeTransferable from './generated/node-transferable.js';
-import { abByteLength, abDetached, apply, tries } from './kinds.ts';
+import { abByteLength, abDetached, abTransfer, apply, tries } from './kinds.ts';
 import { type Host, serialize } from './serialize.ts';
 
 type Fn = (...args: never[]) => unknown;
@@ -33,8 +33,6 @@ const mapHas = Map.prototype.has as Fn;
 const mapSet = Map.prototype.set as Fn;
 const push = Array.prototype.push as Fn;
 const ArrayBufferCtor = ArrayBuffer;
-// Native, captured before `installTransferGuard` wraps it (marked buffers are refused before here).
-const abTransfer = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'transfer')?.value as Fn;
 const StringSplit = String.prototype.split as Fn;
 const isObjectLike = (v: unknown): v is object =>
   (typeof v === 'object' && v !== null) || typeof v === 'function';

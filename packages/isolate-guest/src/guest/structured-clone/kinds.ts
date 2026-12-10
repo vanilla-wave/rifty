@@ -7,6 +7,7 @@
  * `Intl` object is told by its prototype chain, an `arguments` object by its `[[Class]]`.
  */
 import { proxyIdentity } from '@riftydev/runtime-js/internal';
+import { notImplemented } from '../loud.ts';
 
 type Fn = (...args: never[]) => unknown;
 export const apply = Reflect.apply as (fn: Fn, self: unknown, args: readonly unknown[]) => unknown;
@@ -20,10 +21,41 @@ const isError = (Error as unknown as { isError: (v: unknown) => boolean }).isErr
 const getter = (o: object, k: PropertyKey): Fn => gopd(o, k)?.get as Fn;
 
 export const abByteLength = getter(ArrayBuffer.prototype, 'byteLength');
-// ES2024: the isolate's V8 (Node 24's) has them; read as the floor check's guarded form.
-export const abMaxByteLength = gopd(ArrayBuffer.prototype, 'maxByteLength')?.get as Fn;
-export const abResizable = gopd(ArrayBuffer.prototype, 'resizable')?.get as Fn;
-export const abDetached = gopd(ArrayBuffer.prototype, 'detached')?.get as Fn;
+// ES2024 members: the isolate's V8 (Node 24's) has each; each use checks it (the ES floor's rule,
+// ADR-0481), an engine without one is a named gap.
+const AB = ArrayBuffer.prototype;
+const maxByteLengthGet = gopd(AB, 'maxByteLength')?.get as Fn | undefined;
+const resizableGet = gopd(AB, 'resizable')?.get as Fn | undefined;
+const detachedGet = gopd(AB, 'detached')?.get as Fn | undefined;
+const resizeValue = gopd(AB, 'resize')?.value as Fn | undefined;
+const transferValue = gopd(AB, 'transfer')?.value as Fn | undefined;
+const lacks = (member: string): never => {
+  throw notImplemented(
+    `isolate-host.structuredClone(ArrayBuffer.prototype.${member})`,
+    'this engine lacks it',
+  );
+};
+export function abMaxByteLength(this: unknown): unknown {
+  if (maxByteLengthGet === undefined) return lacks('maxByteLength');
+  return apply(maxByteLengthGet, this, []);
+}
+export function abResizable(this: unknown): unknown {
+  if (resizableGet === undefined) return lacks('resizable');
+  return apply(resizableGet, this, []);
+}
+export function abDetached(this: unknown): unknown {
+  if (detachedGet === undefined) return lacks('detached');
+  return apply(detachedGet, this, []);
+}
+export function abResize(this: unknown, length: number): unknown {
+  if (resizeValue === undefined) return lacks('resize');
+  return apply(resizeValue, this, [length]);
+}
+/** Native, captured before `installTransferGuard` wraps it (marked buffers are refused before here). */
+export function abTransfer(this: unknown): unknown {
+  if (transferValue === undefined) return lacks('transfer');
+  return apply(transferValue, this, []);
+}
 // Absent with `allowSharedArrayBuffer: false` (web-shim deletes it first): no value is one then.
 const SharedArrayBufferCtor = globalThis.SharedArrayBuffer as
   | SharedArrayBufferConstructor

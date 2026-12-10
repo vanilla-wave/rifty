@@ -10,6 +10,7 @@ import {
   abDetached,
   abMaxByteLength,
   abResizable,
+  abResize,
   apply,
   bigintValue,
   booleanValue,
@@ -51,7 +52,6 @@ const ArrayBufferCtor = ArrayBuffer as unknown as new (
 ) => ArrayBuffer;
 const Uint8ArrayCtor = Uint8Array;
 const taSet = Uint8Array.prototype.set as Fn;
-const abResize = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'resize')?.value as Fn;
 const hasOwn = Object.hasOwn;
 const defineProperty = Object.defineProperty;
 const floor = Math.floor;
