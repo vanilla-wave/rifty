@@ -352,7 +352,10 @@ describe('Worker terminal drain fault matrix', () => {
     expect(subject.manager.get(subject.handle.pid)).toBeNull();
   });
 
-  it('preserves an accepted signal when abrupt worker death strands its active write', async () => {
+  // Premise changed (#763 review, ADR-0340 Correction 2026-12-10): this row read a global error after
+  // an accepted signal as the writer's death and abandoned. A global error is a report from a running
+  // realm: the cut keeps waiting on the stranded write, a SIGKILL ends it, the signal stands.
+  it('keeps an accepted signal across a global error; a SIGKILL ends the cut a dead writer strands', async () => {
     const subject = spawnSubject(new BoundaryWorker());
     const observed = observeTerminal(subject.handle);
     const words = new Int32Array(subject.init.spec.outputState);
@@ -363,14 +366,15 @@ describe('Worker terminal drain fault matrix', () => {
       'error',
       Object.assign(new MessageEvent('error'), { message: 'worker died during output' }),
     );
+    expect(Atomics.load(words, 1)).toBe(1);
+    expect(subject.worker.terminate).not.toHaveBeenCalled();
 
-    const winner = await closesWithin(observed.closed);
-
-    expect.soft(winner).toBe('closed');
+    expect(subject.handle.kill('SIGKILL')).toBe(true);
+    await observed.closed;
     expect(observed.events).toEqual(['exit:null/SIGTERM', 'close:null/SIGTERM']);
     expect(subject.handle.signalCode).toBe('SIGTERM');
     expect(subject.manager.get(subject.handle.pid)).toBeNull();
-    expect(subject.worker.terminate).toHaveBeenCalledTimes(1);
+    expect(subject.worker.terminate).toHaveBeenCalled();
   });
 
   it('SIGKILL physically terminates without waiting for a stranded output write', async () => {
@@ -395,7 +399,9 @@ describe('Worker terminal drain fault matrix', () => {
     expect(subject.manager.get(subject.handle.pid)).toBeNull();
   });
 
-  it('releases a pending output waiter when unsealed death abandons an accepted signal', async () => {
+  // Premise changed (#763 review, ADR-0340 Correction 2026-12-10): the global error used to abandon
+  // here and release the waiter. It keeps waiting now; the SIGKILL releases it.
+  it('keeps the output waiter of an accepted signal across a global error; a SIGKILL releases it', async () => {
     const subject = spawnSubject(new BoundaryWorker());
     const observed = observeTerminal(subject.handle);
     const words = new Int32Array(subject.init.spec.outputState);
@@ -433,7 +439,9 @@ describe('Worker terminal drain fault matrix', () => {
     expect(subject.handle.kill('SIGTERM')).toBe(true);
     expect(pendingWaiters).toBe(1);
     subject.worker.fireError('worker died during admitted output');
+    expect(Atomics.load(words, 1)).toBe(1);
 
+    expect(subject.handle.kill('SIGKILL')).toBe(true);
     expect(await closesWithin(observed.closed)).toBe('closed');
     const waiterState = await Promise.race([
       waitersReleased.then(() => 'released' as const),
@@ -629,35 +637,81 @@ describe('Worker terminal drain fault matrix', () => {
     expect(subject.manager.get(subject.handle.pid)).toBeNull();
   });
 
-  // The realm died mid-write after its error: the stranded write never clears. Events end the wait,
-  // never a timer: a SIGKILL, the realm's close attestation, the owner's teardown (peer death).
-  it('ends the cut of an unsealed global error stranded by a dead writer on SIGKILL, committed output delivered', async () => {
-    const subject = spawnSubject(new BoundaryWorker());
-    const observed = outputEvents(subject);
-    writeChild(subject, 'stdout', 'committed\n');
-    Atomics.store(new Int32Array(subject.init.spec.outputState), 1, 1);
-    subject.worker.fireError('Uncaught Error: died mid-write');
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(observed.events.filter((event) => event.startsWith('close'))).toEqual([]);
+  /** Once the parent's stream emitted `text`: an event, not a turn. */
+  function delivered(subject: Subject, stream: WorkerOutputName, text: string): Promise<void> {
+    const readable = stream === 'stdout' ? subject.handle.stdout() : subject.handle.stderr();
+    return new Promise((resolve) => {
+      const onData = (chunk: unknown): void => {
+        if (decodeOutputChunk(chunk) !== text) return;
+        readable.off('data', onData);
+        resolve();
+      };
+      readable.on('data', onData);
+    });
+  }
 
-    expect(subject.handle.kill('SIGKILL')).toBe(true);
-    await observed.closed;
-    expect(observed.events).toEqual([
-      'stdout:committed\n',
-      'stderr:Uncaught Error: died mid-write\n',
-      'exit:1/null',
-      'close:1/null',
-    ]);
-    expect(subject.worker.terminate).toHaveBeenCalledTimes(1);
-  });
+  /** The child's `control:self-exit`, once the parent handled it (its `onmessage` runs first). */
+  async function selfExit(subject: Subject, code: number): Promise<void> {
+    const port = subject.handle.ports.ipc;
+    const handled = new Promise<void>((resolve) => {
+      const onMessage = (event: MessageEvent): void => {
+        if ((event.data as { readonly kind?: unknown }).kind !== 'control:self-exit') return;
+        port.removeEventListener('message', onMessage);
+        resolve();
+      };
+      port.addEventListener('message', onMessage);
+    });
+    subject.init.spec.stdio.ipc.postMessage({ kind: 'control:self-exit', code });
+    await handled;
+  }
+
+  // The realm died mid-write after its end: the stranded write never clears. Events end the wait,
+  // never a timer: a SIGKILL, the realm's close attestation, the owner's teardown (peer death). A
+  // SIGKILL abandons what is still in flight (`kernel/sigkill-abandons-committed-stdio`), so each row
+  // waits for its output's delivery before stranding the writer. Finding (#750 review): a SIGKILL
+  // after the accepted exit was refused; (#763 review) through the process table it still was.
+  const strandingEnds = {
+    'an unsealed global error': {
+      end: async (subject: Subject) => subject.worker.fireError('Uncaught Error: died mid-write'),
+      tail: ['stderr:Uncaught Error: died mid-write\n', 'exit:1/null', 'close:1/null'],
+    },
+    'a self-exit': {
+      end: (subject: Subject) => selfExit(subject, 3),
+      tail: ['exit:3/null', 'close:3/null'],
+    },
+  } as const;
+  const sigkills = {
+    'its handle': (subject: Subject) => subject.handle.kill('SIGKILL'),
+    'the process table': (subject: Subject) => subject.manager.kill(subject.handle.pid, 'SIGKILL'),
+  } as const;
+  for (const [endName, { end, tail }] of Object.entries(strandingEnds)) {
+    for (const [killName, kill] of Object.entries(sigkills)) {
+      it(`a SIGKILL through ${killName} ends the cut of ${endName} a dead writer strands; delivered output stays`, async () => {
+        const subject = spawnSubject(new BoundaryWorker());
+        const observed = outputEvents(subject);
+        const committed = delivered(subject, 'stdout', 'committed\n');
+        writeChild(subject, 'stdout', 'committed\n');
+        await committed;
+        Atomics.store(new Int32Array(subject.init.spec.outputState), 1, 1);
+        await end(subject);
+        expect(observed.events).toEqual(['stdout:committed\n']);
+
+        expect(kill(subject)).toBe(true);
+        expect(subject.worker.terminate).toHaveBeenCalledTimes(1);
+        await observed.closed;
+        expect(observed.events).toEqual(['stdout:committed\n', ...tail]);
+      });
+    }
+  }
 
   it('ends the cut of an unsealed global error stranded by a dead writer on its realm close', async () => {
     const subject = spawnSubject(new BoundaryWorker());
     const observed = outputEvents(subject);
+    const committed = delivered(subject, 'stdout', 'committed\n');
     writeChild(subject, 'stdout', 'committed\n');
+    await committed;
     Atomics.store(new Int32Array(subject.init.spec.outputState), 1, 1);
     subject.worker.fireError('Uncaught Error: died mid-write');
-    await new Promise((resolve) => setTimeout(resolve, 0));
     subject.init.spec.stdio.ipc.postMessage({ kind: 'control:peer-closing' });
 
     await observed.closed;
@@ -669,22 +723,61 @@ describe('Worker terminal drain fault matrix', () => {
     ]);
   });
 
-  // Finding (#750 review): the self-exit cut had the same wait, and a SIGKILL after its accepted exit
-  // was refused, so a dead writer kept the process until the owner's teardown.
-  it('ends a self-exit cut stranded by a dead writer on SIGKILL, committed output delivered', async () => {
-    const subject = spawnSubject(new BoundaryWorker());
-    const observed = outputEvents(subject);
-    writeChild(subject, 'stdout', 'committed\n');
-    Atomics.store(new Int32Array(subject.init.spec.outputState), 1, 1);
-    subject.init.spec.stdio.ipc.postMessage({ kind: 'control:self-exit', code: 3 });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(observed.events.filter((event) => event.startsWith('close'))).toEqual([]);
+  // Finding (#763 review): a global error after an accepted end (a natural or explicit exit, a
+  // SIGTERM) still abandoned the cut, dropping output committed but in flight. The test holds the
+  // bytes in flight on a relay until the error was seen. The accepted status stands.
+  async function writeChildInFlight(
+    subject: Subject,
+    stream: WorkerOutputName,
+    text: string,
+  ): Promise<() => void> {
+    const relay = new MessageChannel();
+    const held = new Promise<unknown>((resolve) => {
+      relay.port1.onmessage = (event) => resolve(event.data);
+    });
+    bindDesiredWorkerStdioOutput(
+      relay.port2,
+      subject.init.spec.outputState,
+      stream,
+      subject.init.spec.stdio.ipc,
+    ).write(new TextEncoder().encode(text));
+    const bytes = await held;
+    relay.port1.close();
+    return () => subject.init.spec.stdio[stream].postMessage(bytes);
+  }
+  const acceptedEnds = {
+    'a self-exit': { end: (subject: Subject) => selfExit(subject, 3), status: '3/null' },
+    // An explicit exit seals right after its request; the parent's cut may land first.
+    'an explicit exit whose seal lands after the cut': {
+      end: async (subject: Subject) => {
+        await selfExit(subject, 3);
+        expect(sealWorkerOutput(subject.init.spec.outputState)).toBe(false);
+      },
+      status: '3/null',
+    },
+    'a SIGTERM': {
+      end: async (subject: Subject) => expect(subject.handle.kill('SIGTERM')).toBe(true),
+      status: 'null/SIGTERM',
+    },
+  } as const;
+  for (const [endName, { end, status }] of Object.entries(acceptedEnds)) {
+    it(`delivers output in flight when an unsealed global error follows ${endName}`, async () => {
+      const subject = spawnSubject(new BoundaryWorker());
+      const observed = outputEvents(subject);
+      const release = await writeChildInFlight(subject, 'stdout', 'committed\n');
+      await end(subject);
+      subject.worker.fireError('Uncaught Error: late');
+      release();
 
-    expect(subject.handle.kill('SIGKILL')).toBe(true);
-    await observed.closed;
-    expect(observed.events).toEqual(['stdout:committed\n', 'exit:3/null', 'close:3/null']);
-    expect(subject.worker.terminate).toHaveBeenCalledTimes(1);
-  });
+      await observed.closed;
+      expect(observed.events).toEqual([
+        'stdout:committed\n',
+        'stderr:Uncaught Error: late\n',
+        `exit:${status}`,
+        `close:${status}`,
+      ]);
+    });
+  }
 
   // #649 seal: the wait ends once the child recorded it — the seal is already queued then.
   it('drains to the seal when SIGTERM lands after the child recorded it', async () => {

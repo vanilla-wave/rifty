@@ -30,3 +30,11 @@ open fork, capture at pickup. A fix replaces an accepted non-SIGKILL outcome
 with the SIGKILL one; that contradicts ADR-0347's single-ack shape, so it needs
 a superseding ADR plus RED cases: SIGKILL-after-stranded-SIGTERM closes,
 double-SIGKILL stays idempotent, exit/close report the killing signal.
+
+2026-12-10 (exit-output-seal PR #763): placed for a started cut. A `SIGKILL` after an accepted end, through
+the handle or `ProcessManager.kill` (`kill -9`, `process.kill`), ends a cut a dead writer strands
+(`killPendingCut`): output already delivered stays, in-flight output drops
+(`kernel/sigkill-abandons-committed-stdio`). Fault rows `a SIGKILL through … ends the cut of …` in
+`worker-terminal-drain.fault.test.ts`. Open here: the status stays the accepted one (a stranded SIGTERM
+reports `SIGTERM`, the item's oracle claim: `SIGKILL`), and a cut not yet started (a SIGTERM waiting on
+remote descendants) still cannot be escalated.

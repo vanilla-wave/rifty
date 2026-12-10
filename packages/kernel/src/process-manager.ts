@@ -992,24 +992,22 @@ export class ProcessManager {
         this.#terminalOutcome = outcome;
         return true;
       }
-      _workerError(message: string, outputSealedByChild: boolean): void {
+      _workerError(message: string): void {
         if (!manager.isLive(record) || this.#terminalFinishing) return;
         this._queueTerminalDiagnostic(message);
-        if (this.#terminalOutcome !== null) {
-          if (!outputSealedByChild) this._abandonTerminal();
-          else this._startOutputCut();
-          return;
-        }
-        record.terminationRequested = true;
-        this.#terminalOutcome = {
-          kind: 'exit',
-          code: 1,
-          cause: 'failure',
-          error: new Error(message.trimEnd() || 'Worker terminated by an uncaught error'),
-        };
         // The parent sees the error only when no guest canceled it, so the process ends here (Node
-        // runs nothing after its report). The child seals in a microtask after the event, which this
-        // thread may read before: cut either way, so output committed before the error arrives.
+        // runs nothing after its report). It is a report from a running realm, not its death: cut,
+        // sealed or not, after an accepted end too, so output committed before it arrives. A writer
+        // that died mid-write ends the cut on SIGKILL, realm close or the owner's teardown.
+        if (this.#terminalOutcome === null) {
+          record.terminationRequested = true;
+          this.#terminalOutcome = {
+            kind: 'exit',
+            code: 1,
+            cause: 'failure',
+            error: new Error(message.trimEnd() || 'Worker terminated by an uncaught error'),
+          };
+        }
         this._startOutputCut();
       }
       /** A SIGKILL after an accepted end: a cut a dead writer strands ends; delivered output stays. */
@@ -1283,8 +1281,8 @@ export class ProcessManager {
     // A worker error that escaped worker-entry's try/catch left no child-side
     // stack. The handle appends the parent diagnostic only after all attested
     // child output, then schedules terminal delivery behind local Readable flow.
-    spawnResult.onUncaughtError((message, outputSealedByChild) => {
-      handle._workerError(message, outputSealedByChild);
+    spawnResult.onUncaughtError((message) => {
+      handle._workerError(message);
     });
 
     return handle;
@@ -1313,10 +1311,10 @@ export class ProcessManager {
   kill(pid: number, signal = 'SIGTERM', realmEnding = false): boolean {
     if (realmEnding) this.realmEnding = true;
     const record = this.table.get(pid); // ADR-0347: manager confirms settlement; handles admit once.
-    // TODO(backlog: kernel/sigkill-escalation-after-accepted-outcome): the ack
-    // makes SIGKILL a no-op once any outcome was accepted — a stranded SIGTERM
-    // drain cannot be escalated.
-    if (record) return record.terminationRequested || this.killRecordTree(record, signal);
+    // After an accepted outcome the answer is the ack; a SIGKILL still ends a started cut a dead writer
+    // strands. TODO(backlog: kernel/sigkill-escalation-after-accepted-outcome): the status stays the
+    // accepted one, and a cut not yet started (remote descendants pending) cannot be escalated.
+    if (record) return this.killRecordTree(record, signal) || record.terminationRequested;
     const route = this.forwardedRoutes.get(pid);
     if (route === undefined || route.killRequested) return route !== undefined;
     const owner = this.physicalOwnerHandle(route.ownerPid, route.ownerRoute);
