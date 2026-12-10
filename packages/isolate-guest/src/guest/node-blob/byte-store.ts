@@ -246,6 +246,13 @@ function concat(chunks: readonly ArrayBuffer[]): ArrayBuffer {
   return apply(bufferOf, out, []) as ArrayBuffer;
 }
 
+/** A blob handle as Node's blob `BaseObject` clones it (`structuredClone`, ADR-0598): a new handle
+ * over the same immutable entries. */
+export const blobHandles = {
+  is: (value: unknown): boolean => isHandle(value),
+  clone: (handle: object): object => makeHandle(entriesOf(handle as BlobHandle)),
+};
+
 /** `internalBinding('blob')`; blob URLs and file-backed blobs are not reachable here. */
 export const blobBinding = {
   createBlob,

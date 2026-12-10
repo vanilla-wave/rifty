@@ -1,0 +1,282 @@
+/**
+ * What V8 13.6's `ValueSerializer` reads off a value without running guest code (ADR-0598): its
+ * instance type (here a brand check: an intrinsic that throws without the internal slot, captured at
+ * bundle load), and `Object::NoSideEffectsToString` for a DataCloneError's message. No trap, getter
+ * or `Symbol.toStringTag` read runs where V8 reads a map; a Proxy is told by the realm's record
+ * (`proxyIdentity`). Declared (no side-effect-free brand in JS): a Promise, generator, iterator or
+ * `Intl` object is told by its prototype chain, an `arguments` object by its `[[Class]]`.
+ */
+import { proxyIdentity } from '@riftydev/runtime-js/internal';
+
+type Fn = (...args: never[]) => unknown;
+export const apply = Reflect.apply as (fn: Fn, self: unknown, args: readonly unknown[]) => unknown;
+export const gopd = Object.getOwnPropertyDescriptor;
+export const getProto = Object.getPrototypeOf as (o: object) => object | null;
+const objToString = Object.prototype.toString as Fn;
+const errToString = Error.prototype.toString;
+const fnToString = Function.prototype.toString as Fn;
+export const isArray = Array.isArray;
+const isError = (Error as unknown as { isError: (v: unknown) => boolean }).isError;
+const getter = (o: object, k: PropertyKey): Fn => gopd(o, k)?.get as Fn;
+
+export const abByteLength = getter(ArrayBuffer.prototype, 'byteLength');
+export const abMaxByteLength = getter(ArrayBuffer.prototype, 'maxByteLength');
+export const abResizable = getter(ArrayBuffer.prototype, 'resizable');
+export const abDetached = getter(ArrayBuffer.prototype, 'detached');
+export const sabByteLength = getter(SharedArrayBuffer.prototype, 'byteLength');
+const TA = getProto(Uint8Array.prototype) as object;
+export const taTag = getter(TA, Symbol.toStringTag);
+export const taBuffer = getter(TA, 'buffer');
+export const taByteOffset = getter(TA, 'byteOffset');
+export const taByteLength = getter(TA, 'byteLength');
+export const taAt = (TA as { at: Fn }).at;
+export const dvBuffer = getter(DataView.prototype, 'buffer');
+export const dvByteOffset = getter(DataView.prototype, 'byteOffset');
+export const dvByteLength = getter(DataView.prototype, 'byteLength');
+export const dateValue = Date.prototype.getTime as Fn;
+export const reSource = getter(RegExp.prototype, 'source');
+export const reFlags = getter(RegExp.prototype, 'flags');
+const reGlobal = getter(RegExp.prototype, 'global');
+export const numberValue = Number.prototype.valueOf as Fn;
+export const stringValue = String.prototype.valueOf as Fn;
+export const booleanValue = Boolean.prototype.valueOf as Fn;
+export const bigintValue = BigInt.prototype.valueOf as Fn;
+export const symbolValue = Symbol.prototype.valueOf as Fn;
+const symbolDescription = getter(Symbol.prototype, 'description');
+export const mapHas = Map.prototype.has as Fn;
+export const setHas = Set.prototype.has as Fn;
+const wmHas = WeakMap.prototype.has as Fn;
+const wsHas = WeakSet.prototype.has as Fn;
+const wrDeref = WeakRef.prototype.deref as Fn;
+const frUnregister = FinalizationRegistry.prototype.unregister as Fn;
+const wasmModuleExports = WebAssembly.Module.exports as Fn;
+export const wasmMemoryBuffer = getter(WebAssembly.Memory.prototype, 'buffer');
+const wasmTableLength = getter(WebAssembly.Table.prototype, 'length');
+const wasmGlobalValue = getter(WebAssembly.Global.prototype, 'value');
+const wasmInstanceExports = getter(WebAssembly.Instance.prototype, 'exports');
+const realm = globalThis;
+const slice = String.prototype.slice as Fn;
+const cut = (s: string, start: number, end?: number): string =>
+  apply(slice, s, end === undefined ? [start] : [start, end]) as string;
+
+/** Prototypes of the instance types JS has no side-effect-free brand for (declared). */
+const intrinsicProtos: (readonly [string, object])[] = (() => {
+  const list: (readonly [string, object])[] = [];
+  const add = (name: string, proto: object | null | undefined): void => {
+    if (proto) list.push([name, proto]);
+  };
+  add('Promise', Promise.prototype);
+  type WithPrototype = { prototype: object } | null;
+  add('Generator', (getProto(function* () {}) as WithPrototype)?.prototype);
+  add('AsyncGenerator', (getProto(async function* () {}) as WithPrototype)?.prototype);
+  add('Array Iterator', getProto([][Symbol.iterator]()));
+  add('Map Iterator', getProto(new Map().entries()));
+  add('Set Iterator', getProto(new Set().values()));
+  add('String Iterator', getProto(''[Symbol.iterator]()));
+  add('RegExp String Iterator', getProto(/a/[Symbol.matchAll]('')));
+  const values = [].values() as unknown as { map(f: (x: unknown) => unknown): object };
+  add('Iterator Helper', getProto(values.map((x) => x)));
+  const intl = Intl as unknown as Record<string, { prototype: object } | undefined>;
+  for (const k of [
+    'Collator',
+    'DateTimeFormat',
+    'DisplayNames',
+    'ListFormat',
+    'Locale',
+    'NumberFormat',
+    'PluralRules',
+    'RelativeTimeFormat',
+    'Segmenter',
+    'DurationFormat',
+  ])
+    add(`Intl.${k}`, intl[k]?.prototype);
+  return list;
+})();
+
+export function tries(fn: Fn, self: unknown, args: readonly unknown[]): boolean {
+  try {
+    apply(fn, self, args);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const isProxy = (v: unknown): boolean => proxyIdentity().isProxy(v);
+/** A Proxy's target, `null` once revoked (V8's `JSProxy::target`). */
+const proxyTarget = (v: unknown): unknown => proxyIdentity().targetOf(v) ?? null;
+
+function proxyInChain(o: object): boolean {
+  for (let at = getProto(o); at !== null; at = getProto(at)) if (isProxy(at)) return true;
+  return false;
+}
+/** V8's `JSReceiver::GetDataProperty`: a data property along the chain; an accessor or a Proxy gives undefined. */
+export function dataProperty(o: object, key: PropertyKey): unknown {
+  for (let at: object | null = o; at !== null; at = getProto(at)) {
+    if (isProxy(at)) return undefined;
+    const d = gopd(at, key);
+    if (d !== undefined) return 'value' in d ? d.value : undefined;
+  }
+  return undefined;
+}
+
+function isIntrinsicProto(o: object): boolean {
+  for (let i = 0; i < intrinsicProtos.length; i++)
+    if ((intrinsicProtos[i] as readonly [string, object])[1] === o) return true;
+  return false;
+}
+function protoKind(o: object): string | undefined {
+  for (let at = getProto(o); at !== null; at = getProto(at)) {
+    if (isProxy(at)) return undefined;
+    for (let i = 0; i < intrinsicProtos.length; i++) {
+      const [name, proto] = intrinsicProtos[i] as readonly [string, object];
+      if (at === proto) return name;
+    }
+  }
+  return undefined;
+}
+
+const isArguments = (o: object): boolean =>
+  !proxyInChain(o) && apply(objToString, o, []) === '[object Arguments]';
+
+export type Kind =
+  | 'Array'
+  | 'ArrayBuffer'
+  | 'SharedArrayBuffer'
+  | 'TypedArray'
+  | 'DataView'
+  | 'Date'
+  | 'RegExp'
+  | 'Map'
+  | 'Set'
+  | 'Wrapper'
+  | 'Error'
+  | 'WasmModule'
+  | 'WasmMemory'
+  | 'Exotic'
+  | 'Object';
+
+/** The serializer's switch on the instance type (`ValueSerializer::WriteJSReceiver`). */
+export function kindOf(o: object): Kind {
+  if (isArray(o)) return 'Array';
+  if (tries(abByteLength, o, [])) return 'ArrayBuffer';
+  if (tries(sabByteLength, o, [])) return 'SharedArrayBuffer';
+  if (apply(taTag, o, []) !== undefined) return 'TypedArray';
+  if (tries(dvBuffer, o, [])) return 'DataView';
+  if (tries(dateValue, o, [])) return 'Date';
+  if (o !== RegExp.prototype && tries(reGlobal, o, [])) return 'RegExp';
+  if (tries(mapHas, o, [])) return 'Map';
+  if (tries(setHas, o, [])) return 'Set';
+  if (
+    tries(numberValue, o, []) ||
+    tries(stringValue, o, []) ||
+    tries(booleanValue, o, []) ||
+    tries(bigintValue, o, []) ||
+    tries(symbolValue, o, [])
+  )
+    return 'Wrapper';
+  if (isError(o)) return 'Error';
+  if (
+    tries(wmHas, o, [{}]) ||
+    tries(wsHas, o, [{}]) ||
+    tries(wrDeref, o, []) ||
+    tries(frUnregister, o, [{}])
+  )
+    return 'Exotic';
+  if (tries(wasmModuleExports, undefined, [o])) return 'WasmModule';
+  if (tries(wasmMemoryBuffer, o, [])) return 'WasmMemory';
+  if (
+    tries(wasmTableLength, o, []) ||
+    tries(wasmGlobalValue, o, []) ||
+    tries(wasmInstanceExports, o, [])
+  )
+    return 'Exotic';
+  if (o === realm) return 'Exotic';
+  if (protoKind(o) !== undefined && !isIntrinsicProto(o)) return 'Exotic';
+  if (isArguments(o) && dataProperty(o, Symbol.toStringTag) === undefined) return 'Exotic';
+  return 'Object';
+}
+
+/** V8's `JSReceiver::class_name` for `[object …]`. */
+function className(o: object): string {
+  if (typeof o === 'function') return 'Function';
+  if (isArray(o)) return 'Array';
+  if (tries(abByteLength, o, [])) return 'ArrayBuffer';
+  if (tries(sabByteLength, o, [])) return 'SharedArrayBuffer';
+  if (tries(dateValue, o, [])) return 'Date';
+  if (isError(o)) return 'Error';
+  if (tries(mapHas, o, [])) return 'Map';
+  if (tries(setHas, o, [])) return 'Set';
+  if (tries(reGlobal, o, []) && o !== RegExp.prototype) return 'RegExp';
+  const ta = apply(taTag, o, []) as string | undefined;
+  if (ta !== undefined) {
+    const b = apply(taBuffer, o, []);
+    return tries(abResizable, b, []) && apply(abResizable, b, []) ? 'Object' : ta;
+  }
+  if (tries(numberValue, o, [])) return 'Number';
+  if (tries(stringValue, o, [])) return 'String';
+  if (tries(booleanValue, o, [])) return 'Boolean';
+  if (tries(bigintValue, o, [])) return 'BigInt';
+  if (tries(symbolValue, o, [])) return 'Symbol';
+  if (tries(wmHas, o, [{}])) return 'WeakMap';
+  if (tries(wsHas, o, [{}])) return 'WeakSet';
+  if (o === realm) return 'global';
+  const p = protoKind(o);
+  if (p === 'Generator') return 'Generator';
+  if (p === 'Array Iterator') return 'ArrayIterator';
+  if (p === 'Map Iterator') return 'MapIterator';
+  if (p === 'Set Iterator') return 'SetIterator';
+  if (isArguments(o)) return 'Arguments';
+  return 'Object';
+}
+
+function functionText(f: unknown): string {
+  let s: string;
+  try {
+    s = apply(fnToString, f, []) as string;
+  } catch {
+    s = 'function () { [native code] }';
+  }
+  return s.length > 128 ? `${cut(s, 0, 111)}...<omitted>...${cut(s, -2)}` : s;
+}
+
+/** V8's `Object::NoSideEffectsToString`. */
+export function describe(v: unknown): string {
+  if (v === null) return 'null';
+  switch (typeof v) {
+    case 'symbol': {
+      const d = apply(symbolDescription, v, []) as string | undefined;
+      if (d === undefined) return 'Symbol()';
+      return `Symbol(${d.length > 128 ? `${cut(d, 0, 56)}...<omitted>...${cut(d, -56)}` : d})`;
+    }
+    case 'function':
+      if (isProxy(v)) return describe(proxyTarget(v));
+      return functionText(v);
+    case 'object':
+      break;
+    default:
+      return `${v as string}`;
+  }
+  if (isProxy(v)) return describe(proxyTarget(v));
+  const o = v as object;
+  const toString = dataProperty(o, 'toString');
+  if (isError(o) || toString === errToString) {
+    const name = dataProperty(o, 'name');
+    const msg = dataProperty(o, 'message');
+    const n = typeof name === 'string' ? name : '';
+    const m = typeof msg === 'string' ? msg : '';
+    if (n === '') return m;
+    if (m === '') return n;
+    return `${n}: ${m}`;
+  }
+  if (toString === objToString) {
+    const ctor = dataProperty(o, 'constructor');
+    if (typeof ctor === 'function' && !isProxy(ctor)) {
+      const nd = gopd(ctor, 'name');
+      const name = nd && typeof nd.value === 'string' ? nd.value : '';
+      if (name !== '') return `#<${name}>`;
+    }
+  }
+  const tag = dataProperty(o, Symbol.toStringTag);
+  return `[object ${typeof tag === 'string' ? tag : className(o)}]`;
+}

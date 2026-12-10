@@ -599,6 +599,9 @@ the 33 encodings where Node equals WHATWG; big5, euc-jp, iso-2022-jp, shift_jis,
 `URL`/`URLSearchParams` (Node v24.16.0's own `internal/url` over a wasm build of Node's `deps/ada`,
 ADR-0590: Node's parsing, setters and errors; the engine starts at the first parse; `URL.createObjectURL`
 throws `NotImplementedError`: no blob URL store).
+`structuredClone` and `worker_threads.markAsUncloneable`/`markAsUntransferable`/`isMarkedAsUntransferable`
+(a JS port of V8 13.6's `ValueSerializer` over Node v24.16.0's `js_transferable.js`, ADR-0598; its declared
+differences: compat isolate-host.md; transferring a `MessagePort`, stream or `FileHandle` throws `NotImplementedError`).
 Parity with `node -e` on Node 24 is tested on a corpus of model-style
 snippets (`tests/parity.test.ts`).
 
@@ -607,7 +610,7 @@ Not available. Each of these throws `NotImplementedError` naming the API:
 - network: `fetch`, `WebSocket`, any network use of `node:http`/`https`/`net`
   (they load with Node's shape; a request, server, socket or an Agent's pool
   throws when used), `node:tls`/`dgram`/`http2`;
-- `structuredClone`, web streams,
+- web streams,
   `AbortController`/`AbortSignal`, `Event`/`EventTarget`/`CustomEvent`,
   `Blob`/`File`, `Request`/`Response`/`Headers`/`FormData`,
   `MessageChannel`/`MessagePort`/`BroadcastChannel`, the other web-stream,

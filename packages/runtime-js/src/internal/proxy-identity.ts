@@ -1,12 +1,16 @@
 export interface ProxyIdentity {
   isProxy(value: unknown): boolean;
   record(value: object, isProxy: boolean): void;
+  /** A guest Proxy's target (`null` once revoked: V8 reads `[[ProxyTarget]]`); else `undefined`. */
+  targetOf(value: unknown): object | null | undefined;
   wrap<T extends object>(target: T, handler: ProxyHandler<T>): T;
 }
 
 /** Self-contained: the same bootstrap also runs inside a fresh QuickJS realm. */
 export function createProxyIdentity(): ProxyIdentity {
   const kinds = new WeakMap<object, boolean>();
+  const targets = new WeakMap<object, object>();
+  const isArray = Array.isArray;
   const Original = globalThis.Proxy;
   const apply = Reflect.apply;
   const construct = Reflect.construct;
@@ -19,6 +23,7 @@ export function createProxyIdentity(): ProxyIdentity {
     apply(original, self, args) {
       const pair = apply(original, self, args) as { proxy: object; revoke: () => void };
       record(pair.proxy, true);
+      apply(set, targets, [pair.proxy, args[0]]);
       return pair;
     },
   });
@@ -30,6 +35,7 @@ export function createProxyIdentity(): ProxyIdentity {
     construct(original, args, newTarget) {
       const proxy = construct(original, args, newTarget) as object;
       record(proxy, true);
+      apply(set, targets, [proxy, args[0]]);
       return proxy;
     },
   });
@@ -41,6 +47,17 @@ export function createProxyIdentity(): ProxyIdentity {
       );
     },
     record,
+    targetOf(value: unknown): object | null | undefined {
+      const target = apply(get, targets, [value]) as object | undefined;
+      if (target === undefined) return undefined;
+      // `IsArray` throws on a revoked Proxy and runs no trap on a live one.
+      try {
+        isArray(value);
+      } catch {
+        return null;
+      }
+      return target;
+    },
     wrap<T extends object>(target: T, handler: ProxyHandler<T>): T {
       return new Original(target, handler);
     },

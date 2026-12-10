@@ -1,0 +1,8 @@
+{
+  "node": "v24.16.0",
+  "esbuild": "0.28.0",
+  "sha256": "f3452b62ecc24fbd22a0fed9e7d43e2d8e7c157b87b3fbdfda44b12545713f27",
+  "sources": {
+    "lib/internal/worker/js_transferable.js": "8c48d8e6b57679c79eef01bb14a5adb96a24e0344e636bdfa76521bbd8fbb2ce"
+  }
+}

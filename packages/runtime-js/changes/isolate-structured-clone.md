@@ -1,0 +1,1 @@
+- `fs.promises` `FileHandle` carries Node's transfer mode (transferable, not cloneable); the proxy record keeps each Proxy's target (`targetOf`, `null` once revoked). Read by the isolate guest's `structuredClone` (ADR-0598); no browser-host behavior changes.

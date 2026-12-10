@@ -1,6 +1,6 @@
 {
   "node": "v24.16.0",
-  "source": "nodejs/node v24.16.0 test/fixtures/wpt (FileAPI 7f5130188818b6c12c636491186b459ec2bf131f, resources 1d2c5fb36a6e477c8f915bde7eca027be6abe792, encoding 5196b64c04865894642056b9d4d7b76314004a2d, common f0e91789ae4bd1465a47b2caf1163edd967e982c, dom/abort dc928169ee38969433af668319a73ed9196ffbee, dom/events 0a811c51619b14f78fec60ba7dd1603795ca6a21)",
+  "source": "nodejs/node v24.16.0 test/fixtures/wpt (FileAPI 7f5130188818b6c12c636491186b459ec2bf131f, resources 1d2c5fb36a6e477c8f915bde7eca027be6abe792, encoding 5196b64c04865894642056b9d4d7b76314004a2d, common f0e91789ae4bd1465a47b2caf1163edd967e982c, dom/abort dc928169ee38969433af668319a73ed9196ffbee, dom/events 0a811c51619b14f78fec60ba7dd1603795ca6a21, html/webappapis/structured-clone 47d3fb280c9c632e684dee3b78ae1f4c5d5ba640); html/infrastructure/safe-passing-of-structured-data from web-platform-tests/wpt at 47d3fb280c9c632e684dee3b78ae1f4c5d5ba640 (Node vendors none of it)",
   "files": {
     "FileAPI/blob/Blob-array-buffer.any.js": "eb5ac8ab115dfb3f91202132c144b33c1e530a456f463324066dbe11ade2f60b",
     "FileAPI/blob/Blob-bytes.any.js": "a305534e59646650d71826a838e499a57da1c2ea60ebb3fdb899f1ea0d6a5964",
@@ -66,6 +66,14 @@
     "encoding/textencoder-constructor-non-utf.any.js": "7d475912b1eb15e8bdd27f1b35797d1949c142134874715349a4679ba34a3c5d",
     "encoding/textencoder-utf16-surrogates.any.js": "192e02e865ccc3429a45113e31f24d11fabcd9db68f99e310227c7d7a4da9bf7",
     "encoding/unsupported-encodings.any.js": "e40c58a455527ee78ce33bd7972f31c4fa00f5fcc31d8fbaa57a6c405cb9ddfd",
+    "html/infrastructure/safe-passing-of-structured-data/messagechannel.any.js": "df14fc16cb5f607e17134dc88a61f6f7acc965cb5ed674a1e4839701391df1ce",
+    "html/infrastructure/safe-passing-of-structured-data/shared-array-buffers/no-coop-coep.https.any.js": "0275a34040a13aeefb1aad3975cb009bd1968e2ec86aa827fed755a7d02092ed",
+    "html/infrastructure/safe-passing-of-structured-data/shared-array-buffers/serialization-via-idb.any.js": "61c85933fc6cdc04a9e8d7ce64093222a5899b8f7338b66c3c31a73e10172231",
+    "html/infrastructure/safe-passing-of-structured-data/shared-array-buffers/serialization-via-notifications-api.any.js": "1effdcadb59eef4e81e414d997ca495c6870e8af6226adef08b56176549fae89",
+    "html/webappapis/structured-clone/structured-clone-battery-of-tests-harness.js": "aacca2e136dd8a4a837027b50422936560b37140cd8e3daa5884b1a2fe508d9b",
+    "html/webappapis/structured-clone/structured-clone-battery-of-tests-with-transferables.js": "25e16c9b4deba65c6dc11c0a2e554226f63d04ff62468b19885da954a7cf69df",
+    "html/webappapis/structured-clone/structured-clone-battery-of-tests.js": "49b8f5cf508fec8475d182afa8102ccd0bca34ae81d371fa0ac923cf3dc03eb4",
+    "html/webappapis/structured-clone/structured-clone.any.js": "b2836bcb3ea516cce6ff4687206cd0a4c34139d1216ffc5eb3251bbc8a048334",
     "resources/testharness.js": "0b44fbdd33bdff9cefc626229a0f5537197c37c271c4ea40ec3d9dd87498db22"
   }
 }

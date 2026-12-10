@@ -308,6 +308,7 @@ export const STAGES = {
     'check:node-comparisons-drift',
     'check:primordials-only',
     'check:node-event-target-drift',
+    'check:node-transferable-drift',
     'check:shadow-catalog-drift',
     'check:install-artifact-drift',
     'check:snapshot-artifact-drift',

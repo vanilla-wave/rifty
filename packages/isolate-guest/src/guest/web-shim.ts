@@ -8,6 +8,7 @@ import { bridge } from './host-bridge.ts';
 import { notImplemented } from './loud.ts';
 import { installNavigator } from './navigator.ts';
 import { TextDecoder, TextEncoder, bindSharedArrayBuffer } from './node-encoding.ts';
+import { jsTransferable } from './node-internal.ts';
 import { encodeUtf8 } from './text-codec.ts';
 
 const g = globalThis as unknown as Record<string, unknown>;
@@ -130,10 +131,29 @@ const LEGACY_CODES: Readonly<Record<string, number>> = {
   DataCloneError: 25,
 };
 export class DOMException extends Error {
-  readonly #name: string;
+  #name: string;
   constructor(message = '', name = 'Error') {
     super(String(message));
     this.#name = String(name);
+    // Node's constructor marks it cloneable (`transfer_mode_private_symbol = kCloneable`).
+    jsTransferable.markTransferMode(this, true, false);
+  }
+  // Node's serialization steps (`per_context/domexception.js`), `deserializeInfo` as Node's.
+  [jsTransferable.kClone](): { data: object; deserializeInfo: string } {
+    return {
+      data: { message: this.message, name: this.#name, stack: this.stack },
+      deserializeInfo: 'internal/worker/clone_dom_exception:DOMException',
+    };
+  }
+  [jsTransferable.kDeserialize](data: { message: string; name: string; stack: string }): void {
+    this.#name = data.name;
+    Object.defineProperty(this, 'message', {
+      value: data.message,
+      writable: true,
+      enumerable: false,
+      configurable: true,
+    });
+    this.stack = data.stack;
   }
   override get name(): string {
     return this.#name;
@@ -394,7 +414,6 @@ export const guestRandomUUID = (): string => crypto.randomUUID();
  * them absent — and before guest code, which then gets a loud, named throw.
  */
 export const CEILING_GLOBALS = [
-  'structuredClone',
   'ReadableStream',
   'WritableStream',
   'TransformStream',

@@ -22,6 +22,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./errors": "./src/errors.ts",
+    "./transfer-mode": "./src/transfer-mode.ts",
     "./streams/node": "./src/streams/node/index.ts"
   },
   "files": ["dist", "CHANGELOG.md"],
@@ -38,6 +39,10 @@
       "./errors": {
         "types": "./dist/errors.d.ts",
         "import": "./dist/errors.js"
+      },
+      "./transfer-mode": {
+        "types": "./dist/transfer-mode.d.ts",
+        "import": "./dist/transfer-mode.js"
       }
     }
   },

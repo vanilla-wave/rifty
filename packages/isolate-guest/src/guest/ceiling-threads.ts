@@ -3,16 +3,20 @@
  * 2026-11-24): Node v24.16.0's export lists in their order. Real: the main
  * thread's identity (`isMainThread`, `threadId`, `parentPort`, …) and the
  * environment-data map; Node's argument error of the port members (no port can
- * exist here). Processes, workers, transfer marks, Web Locks: named gaps.
+ * exist here); the transfer marks `structuredClone` reads (ADR-0598). Processes,
+ * workers, Web Locks: named gaps.
  */
 import { EventEmitter } from '@riftydev/io';
 import { gap, loudAsync, loudClass, loudFunction, named } from './egress-gaps.ts';
 import { nodeError } from './node-validators.ts';
+import {
+  isMarkedAsUntransferable,
+  markAsUncloneable,
+  markAsUntransferable,
+} from './structured-clone/install.ts';
 
 const NO_PROCESS = 'no child processes in the rifty isolate host, ADR-0557';
 const NO_WORKER = 'no worker threads in the rifty isolate host, ADR-0557';
-const NO_CLONE =
-  'no structured clone or transfer in the rifty isolate host (structuredClone, MessagePort absent), ADR-0557';
 const NO_LOCKS = 'no Web Locks in the rifty isolate host (navigator.locks absent), ADR-0557';
 
 const notAPort = (): TypeError =>
@@ -90,16 +94,15 @@ function lockManager(): object {
 
 export function createWorkerThreads(ports: PortGlobals): Record<string, unknown> {
   const environmentData = new Map<unknown, unknown>();
-  const fn = (name: string, length: number, hint: string) =>
-    loudFunction(name, length, `worker_threads.${name}`, hint);
   return {
     isInternalThread: false,
     isMainThread: true,
     MessagePort: ports.MessagePort,
     MessageChannel: ports.MessageChannel,
-    markAsUncloneable: fn('markAsUncloneable', 1, NO_CLONE),
-    markAsUntransferable: fn('markAsUntransferable', 1, NO_CLONE),
-    isMarkedAsUntransferable: fn('isMarkedAsUntransferable', 1, NO_CLONE),
+    // Node's declarations (a `prototype`), named as Node's: the bundler may rename a declaration.
+    markAsUncloneable: named(markAsUncloneable, 'markAsUncloneable'),
+    markAsUntransferable: named(markAsUntransferable, 'markAsUntransferable'),
+    isMarkedAsUntransferable: named(isMarkedAsUntransferable, 'isMarkedAsUntransferable'),
     // Node's native members: no port exists in the guest, so every call is Node's
     // argument error (`moveMessagePortToContext` has no `prototype`).
     moveMessagePortToContext: named(

@@ -1,0 +1,453 @@
+'use strict';
+// The enumerated structuredClone matrix (generated): value kinds × containers, the transfer
+// option × buffer kinds, argument shapes, and scenario rows (getter order, mutation during the
+// clone, marks). `program(cases)` builds one CommonJS file that runs every case and prints one
+// JSON line per case: `node p.cjs` and the guest run the same file. In each case `SC` is the
+// clone under test (`globalThis.__probeSC` or the global), `WT` the marks' module.
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+
+/** Values: [name, expression]. Expressions see `log` (getter order) and `WT`. */
+const ATOMS = [
+  // primitives
+  ['undefined', 'undefined'],
+  ['null', 'null'],
+  ['true', 'true'],
+  ['false', 'false'],
+  ['zero', '0'],
+  ['negzero', '-0'],
+  ['int', '42'],
+  ['int31', '2 ** 31'],
+  ['double', '-1.5'],
+  ['nan', 'NaN'],
+  ['inf', '-Infinity'],
+  ['bigint', '1n'],
+  ['bigint-big', '-(2n ** 70n)'],
+  ['str-empty', "''"],
+  ['str', "'abc'"],
+  ['str-2byte', "'é😀'"],
+  ['str-lone-surrogate', "'a\\ud800b'"],
+  ['str-long', "'x'.repeat(100000)"],
+  // boxed
+  ['box-number', 'new Number(-0)'],
+  ['box-nan', 'new Number(NaN)'],
+  ['box-bool', 'new Boolean(false)'],
+  ['box-string', "Object.assign(new String('ab'), { extra: 1 })"],
+  ['box-bigint', 'Object(5n)'],
+  ['box-symbol', "Object(Symbol('s'))"],
+  ['number-prototype', 'Number.prototype'],
+  // Date
+  ['date', 'new Date(0)'],
+  ['date-invalid', 'new Date(NaN)'],
+  ['date-max', 'new Date(8.64e15)'],
+  ['date-props', 'Object.assign(new Date(1), { extra: 1 })'],
+  ['date-subclass', 'new (class D extends Date {})(5)'],
+  // RegExp
+  ['regexp', '/a+b/'],
+  ['regexp-flags', '/a/dgimsy'],
+  ['regexp-v', '/[\\p{L}--a]/v'],
+  ['regexp-lastindex', '(() => { const r = /a/g; r.lastIndex = 3; return r; })()'],
+  ['regexp-props', 'Object.assign(/x/, { extra: 1 })'],
+  ['regexp-escape', '/\\/\\n[/]/'],
+  ['regexp-subclass', "new (class R extends RegExp {})('z', 'g')"],
+  // errors
+  ['error', "new Error('m')"],
+  ['error-empty', 'new Error()'],
+  ['evalerror', "new EvalError('m')"],
+  ['rangeerror', "new RangeError('m')"],
+  ['referenceerror', "new ReferenceError('m')"],
+  ['syntaxerror', "new SyntaxError('m')"],
+  ['typeerror', "new TypeError('m')"],
+  ['urierror', "new URIError('m')"],
+  ['aggregateerror', "new AggregateError([1, new Error('in')], 'agg')"],
+  ['error-cause-prim', "new Error('m', { cause: 7 })"],
+  ['error-cause-obj', "new Error('m', { cause: { a: [1] } })"],
+  ['error-cause-self', "(() => { const e = new Error('m'); e.cause = e; return e; })()"],
+  ['error-cause-undefined', "new Error('m', { cause: undefined })"],
+  ['error-cause-accessor', "(() => { const e = new Error('m'); Object.defineProperty(e, 'cause', { get() { log.push('get cause'); return 1; } }); return e; })()"],
+  ['error-props', "Object.assign(new Error('m'), { extra: 1, code: 'E' })"],
+  ['error-name-own', "(() => { const e = new Error('m'); e.name = 'TypeError'; return e; })()"],
+  ['error-name-custom', "(() => { const e = new RangeError('m'); e.name = 'Custom'; return e; })()"],
+  ['error-name-getter', "(() => { const e = new Error('m'); Object.defineProperty(e, 'name', { get() { log.push('get name'); return 'SyntaxError'; } }); return e; })()"],
+  ['error-name-object', "(() => { const e = new Error('m'); e.name = { toString() { log.push('name toString'); return 'URIError'; } }; return e; })()"],
+  ['error-message-number', "(() => { const e = new Error(); Object.defineProperty(e, 'message', { value: 12, writable: true, configurable: true }); return e; })()"],
+  ['error-message-object', "(() => { const e = new Error(); e.message = { toString() { log.push('message toString'); return 'tm'; } }; return e; })()"],
+  ['error-message-accessor', "(() => { const e = new Error(); Object.defineProperty(e, 'message', { get() { log.push('get message'); return 'am'; } }); return e; })()"],
+  ['error-message-inherited', "(() => { const e = Object.create(Error.prototype); return e; })()"],
+  ['error-stack-deleted', "(() => { const e = new Error('m'); delete e.stack; return e; })()"],
+  ['error-stack-number', "(() => { const e = new Error('m'); e.stack = 5; return e; })()"],
+  ['error-stack-string', "(() => { const e = new Error('m'); e.stack = 'custom stack'; return e; })()"],
+  ['error-stack-getter', "(() => { const e = new Error('m'); Object.defineProperty(e, 'stack', { get() { log.push('get stack'); return 'gs'; } }); return e; })()"],
+  ['error-subclass', "new (class MyError extends Error {})('m')"],
+  ['error-null-proto', "Object.setPrototypeOf(new TypeError('m'), null)"],
+  ['error-prototype', 'Error.prototype'],
+  ['domexception', "new DOMException('m', 'AbortError')"],
+  ['domexception-default', 'new DOMException()'],
+  ['domexception-custom', "new DOMException('m', 'Whatever')"],
+  ['domexception-props', "Object.assign(new DOMException('m', 'DataCloneError'), { extra: 1 })"],
+  // collections
+  ['map', "new Map([[1, 'a'], ['k', { v: 2 }], [{ o: 1 }, [3]]])"],
+  ['map-empty', 'new Map()'],
+  ['map-props', 'Object.assign(new Map([[1, 2]]), { extra: 1 })'],
+  ['map-subclass', 'new (class M extends Map {})([[1, 2]])'],
+  ['map-negzero-key', 'new Map([[-0, 1]])'],
+  ['set', "new Set([1, 'a', { v: 2 }, NaN])"],
+  ['set-empty', 'new Set()'],
+  ['set-subclass', 'new (class S extends Set {})([1])'],
+  // arrays
+  ['array-empty', '[]'],
+  ['array-smi', '[1, 2, 3]'],
+  ['array-double', '[1.5, -0, NaN]'],
+  ['array-mixed', "[1, 'a', { b: 2 }, [3], null, undefined]"],
+  ['array-holey', '[1, , 3]'],
+  ['array-holey-filled', '(() => { const a = [1, , 3]; a[1] = 2; return a; })()'],
+  ['array-sparse', '(() => { const a = []; a[1000] = 1; a[5] = 2; return a; })()'],
+  ['array-length-only', 'new Array(5)'],
+  ['array-props', "Object.assign([1, 2], { extra: 'x', 7: 'seven' })"],
+  ['array-accessor-elem', "(() => { const a = [1, 2]; Object.defineProperty(a, 0, { get() { log.push('get 0'); return 'g'; }, enumerable: true }); return a; })()"],
+  ['array-nonenum-elem', "(() => { const a = [1, 2, 3]; Object.defineProperty(a, 1, { value: 9, enumerable: false }); return a; })()"],
+  ['array-frozen', 'Object.freeze([1, { a: 1 }])'],
+  ['array-subclass', 'new (class A extends Array {})(1, 2)'],
+  ['array-prototype', 'Array.prototype'],
+  ['array-big-sparse', '(() => { const a = []; a.length = 2 ** 32 - 1; a[7] = 1; return a; })()'],
+  // objects
+  ['object-empty', '({})'],
+  ['object', "({ a: 1, b: 'x', c: [1], d: { e: null } })"],
+  ['object-int-keys', "({ b: 1, 2: 'two', a: 2, 1: 'one', '-1': 'neg', '01': 'lead' })"],
+  ['object-getters', "({ get a() { log.push('get a'); return 1; }, b: 2, get c() { log.push('get c'); return 3; } })"],
+  ['object-symbol-keys', "({ [Symbol('s')]: 1, a: 2, [Symbol.iterator]: 3 })"],
+  ['object-nonenum', "Object.defineProperty({ a: 1 }, 'hidden', { value: 2, enumerable: false })"],
+  ['object-setter-only', "Object.defineProperty({}, 'w', { set(v) { log.push('set w'); }, enumerable: true })"],
+  ['object-null-proto', "Object.assign(Object.create(null), { a: 1 })"],
+  ['object-proto-key', "JSON.parse('{\"__proto__\": {\"x\": 1}, \"a\": 2}')"],
+  ['object-frozen', 'Object.freeze({ a: 1 })'],
+  ['object-tojson', '({ a: 1, toJSON() { return 2; } })'],
+  ['object-inherited', "Object.create({ inherited: 1 }, { own: { value: 2, enumerable: true } })"],
+  ['object-spoofed-tag', "({ [Symbol.toStringTag]: 'Map', a: 1 })"],
+  ['object-proto-map', 'Object.setPrototypeOf({ a: 1 }, Map.prototype)'],
+  ['object-proto-array', 'Object.setPrototypeOf({ 0: 1, length: 1 }, Array.prototype)'],
+  ['class-instance', "new (class P { constructor() { this.x = 1; } get y() { return 2; } m() {} })()"],
+  ['class-private', 'new (class Q { #p = 1; pub = 2; })()'],
+  ['math', 'Math'],
+  ['json', 'JSON'],
+  ['reflect', 'Reflect'],
+  // buffers
+  ['arraybuffer', 'new Uint8Array([1, 2, 3]).buffer'],
+  ['arraybuffer-empty', 'new ArrayBuffer(0)'],
+  ['arraybuffer-resizable', '(() => { const b = new ArrayBuffer(2, { maxByteLength: 8 }); new Uint8Array(b).set([5, 6]); return b; })()'],
+  ['arraybuffer-detached', '(() => { const b = new ArrayBuffer(4); b.transfer(); return b; })()'],
+  ['arraybuffer-props', 'Object.assign(new ArrayBuffer(1), { extra: 1 })'],
+  ['sharedarraybuffer', '(() => { const s = new SharedArrayBuffer(4); new Uint8Array(s)[0] = 9; return s; })()'],
+  ['sharedarraybuffer-growable', 'new SharedArrayBuffer(2, { maxByteLength: 8 })'],
+  ...[
+    'Int8Array', 'Uint8Array', 'Uint8ClampedArray', 'Int16Array', 'Uint16Array', 'Int32Array',
+    'Uint32Array', 'Float16Array', 'Float32Array', 'Float64Array', 'BigInt64Array', 'BigUint64Array',
+  ].map((t) => [
+    `ta-${t}`,
+    `(() => { const b = new ArrayBuffer(32); for (let i = 0; i < 32; i++) new Uint8Array(b)[i] = i * 7; return new ${t}(b, 8, 2); })()`,
+  ]),
+  ['dataview', '(() => { const b = new Uint8Array([1, 2, 3, 4, 5]).buffer; return new DataView(b, 1, 3); })()'],
+  ['ta-props', 'Object.assign(new Uint8Array([1]), { extra: 1 })'],
+  ['ta-length-tracking', '(() => { const b = new ArrayBuffer(4, { maxByteLength: 16 }); return new Uint8Array(b, 1); })()'],
+  ['dataview-length-tracking', '(() => { const b = new ArrayBuffer(4, { maxByteLength: 16 }); return new DataView(b, 2); })()'],
+  ['ta-out-of-bounds', '(() => { const b = new ArrayBuffer(8, { maxByteLength: 16 }); const v = new Uint8Array(b, 4, 4); b.resize(2); return v; })()'],
+  ['dataview-out-of-bounds', '(() => { const b = new ArrayBuffer(8, { maxByteLength: 16 }); const v = new DataView(b, 4, 4); b.resize(2); return v; })()'],
+  ['ta-detached', '(() => { const b = new ArrayBuffer(4); const v = new Uint8Array(b); b.transfer(); return v; })()'],
+  ['ta-on-sab', '(() => { const s = new SharedArrayBuffer(8); new Uint8Array(s)[3] = 3; return new Uint16Array(s, 2, 2); })()'],
+  ['views-share-buffer', '(() => { const b = new ArrayBuffer(8); return [new Uint8Array(b, 0, 4), new Int16Array(b, 4, 2), b]; })()'],
+  ['buffer-pooled', "Buffer.from('hi')"],
+  ['buffer-alloc', 'Buffer.alloc(3, 1)'],
+  ['buffer-pool-slab', "Buffer.from('pool').buffer"],
+  // Blob, File
+  ['blob', "new Blob(['ab', new Uint8Array([99])], { type: 'text/x' })"],
+  ['blob-empty', 'new Blob()'],
+  ['blob-slice', "new Blob(['abcdef']).slice(1, 4, 'x/y')"],
+  ['blob-props', "Object.assign(new Blob(['a']), { extra: 1 })"],
+  ['file', "new File(['abc'], 'n.txt', { type: 't/p', lastModified: 42 })"],
+  // uncloneable
+  ['function', 'function f() {}'],
+  ['arrow', '() => 1'],
+  ['class', 'class K {}'],
+  ['bound', '(function g() {}).bind(null)'],
+  ['async-function', 'async function af() {}'],
+  ['long-function', `function longName() { return ${'1 + '.repeat(60)}1; }`],
+  ['symbol', "Symbol('d')"],
+  ['symbol-nodesc', 'Symbol()'],
+  ['symbol-registered', "Symbol.for('reg')"],
+  ['weakmap', 'new WeakMap()'],
+  ['weakset', 'new WeakSet()'],
+  ['weakref', 'new WeakRef({})'],
+  ['finalization-registry', 'new FinalizationRegistry(() => {})'],
+  ['promise', 'Promise.resolve(1)'],
+  ['proxy-object', 'new Proxy({ a: 1 }, {})'],
+  ['proxy-array', 'new Proxy([1], {})'],
+  ['proxy-function', 'new Proxy(function pf() {}, {})'],
+  ['proxy-revoked', '(() => { const p = Proxy.revocable({}, {}); p.revoke(); return p.proxy; })()'],
+  ['generator', '(function* gen() {})()'],
+  ['array-iterator', '[1][Symbol.iterator]()'],
+  ['map-iterator', 'new Map().entries()'],
+  ['arguments', '(function () { return arguments; })(1, 2)'],
+  ['global', 'globalThis'],
+  ['intl', 'new Intl.NumberFormat()'],
+  ['weakmap-null-proto', 'Object.setPrototypeOf(new WeakMap(), null)'],
+  ['promise-tag-spoof', "Object.defineProperty(Promise.resolve(), Symbol.toStringTag, { value: 'X' })"],
+  ['object-ctor-function-data', "({ constructor: function Named() {} , toString: Object.prototype.toString })"],
+  ['url', "new URL('https://example.com/a')"],
+  ['urlsearchparams', "new URLSearchParams('a=1')"],
+  ['abort-signal', 'new AbortController().signal'],
+  ['event-target', 'new EventTarget()'],
+  ['event', "new Event('x')"],
+  ['text-decoder', 'new TextDecoder()'],
+  ['wasm-memory', 'new WebAssembly.Memory({ initial: 1 })'],
+  // V8 kinds a JS brand check cannot see, and spoofs of them
+  ['promise-like-object', 'Object.create(Promise.prototype)'],
+  ['promise-null-proto', 'Object.setPrototypeOf(Promise.resolve(), null)'],
+  ['iterator-like-object', 'Object.create(Object.getPrototypeOf([][Symbol.iterator]()))'],
+  ['map-iterator-null-proto', 'Object.setPrototypeOf(new Map().keys(), null)'],
+  ['arguments-tagged', "(() => { const a = (function () { return arguments; })(1); Object.defineProperty(a, Symbol.toStringTag, { value: 'X' }); delete a.callee; return a; })()"],
+  ['arguments-strict', "(function () { 'use strict'; return arguments; })(1)"],
+  ['object-proxy-proto', "Object.setPrototypeOf({ a: 1 }, new Proxy({}, { get(t, k) { log.push('trap get ' + String(k)); }, getOwnPropertyDescriptor(t, k) { log.push('trap gopd ' + String(k)); } }))"],
+  ['error-captured-object', '(() => { const o = { a: 1 }; Error.captureStackTrace(o); return o; })()'],
+  ['wasm-module', 'new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]))'],
+  ['wasm-memory-shared', 'new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true })'],
+  ['wasm-global', "new WebAssembly.Global({ value: 'i32' }, 1)"],
+  ['wasm-memory-buffer', 'new WebAssembly.Memory({ initial: 1 }).buffer'],
+  // Node classes with a transfer mode (host objects in Node)
+  ['keyobject', "require('node:crypto').createSecretKey(Buffer.from('k'))"],
+  ['blocklist', "new (require('node:net').BlockList)()"],
+  ['socketaddress', "new (require('node:net').SocketAddress)()"],
+  ['histogram', "require('node:perf_hooks').createHistogram()"],
+  ['eventloop-histogram', "require('node:perf_hooks').monitorEventLoopDelay()"],
+  ['process', 'process'],
+  ['readable', "new (require('node:stream').Readable)()"],
+  // marks
+  ['uncloneable-object', '(() => { const o = { a: 1 }; WT.markAsUncloneable(o); return o; })()'],
+  ['uncloneable-class-instance', '(() => { const o = new (class C {})(); WT.markAsUncloneable(o); return o; })()'],
+  ['uncloneable-array', '(() => { const o = [1]; WT.markAsUncloneable(o); return o; })()'],
+  ['uncloneable-error', "(() => { const o = new Error('m'); WT.markAsUncloneable(o); return o; })()"],
+  ['uncloneable-map', '(() => { const o = new Map(); WT.markAsUncloneable(o); return o; })()'],
+  ['uncloneable-date', '(() => { const o = new Date(0); WT.markAsUncloneable(o); return o; })()'],
+  ['uncloneable-arraybuffer', '(() => { const o = new ArrayBuffer(1); WT.markAsUncloneable(o); return o; })()'],
+  ['uncloneable-null-proto', '(() => { const o = Object.create(null); WT.markAsUncloneable(o); return o; })()'],
+  ['uncloneable-blob', "(() => { const o = new Blob(['a']); WT.markAsUncloneable(o); return o; })()"],
+  ['uncloneable-domexception', "(() => { const o = new DOMException('m'); WT.markAsUncloneable(o); return o; })()"],
+  ['uncloneable-twice', '(() => { const o = {}; WT.markAsUncloneable(o); WT.markAsUncloneable(o); return o; })()'],
+  ['uncloneable-proto', '(() => { const p = {}; WT.markAsUncloneable(p); return Object.create(p); })()'],
+  ['untransferable-object', '(() => { const o = { a: 1 }; WT.markAsUntransferable(o); return o; })()'],
+  ['untransferable-arraybuffer', '(() => { const o = new ArrayBuffer(2); WT.markAsUntransferable(o); return o; })()'],
+];
+
+/** Containers: [name, wrap(expr) → expression]. */
+const CONTAINERS = [
+  ['top', (v) => v],
+  ['object', (v) => `({ a: 1, v: ${v}, z: 2 })`],
+  ['array', (v) => `[1, ${v}, 2]`],
+  ['map-value', (v) => `new Map([[1, ${v}], ['z', 2]])`],
+  ['map-key', (v) => `new Map([[${v}, 1]])`],
+  ['set', (v) => `new Set([1, ${v}])`],
+  ['error-cause', (v) => `new Error('outer', { cause: ${v} })`],
+  ['shared', (v) => `(() => { const x = ${v}; return { p: x, q: [x], r: new Map([[x, x]]) }; })()`],
+  ['cycle', (v) => `(() => { const o = { v: ${v} }; o.self = o; o.list = [o, o.v]; return o; })()`],
+  [
+    'getter-siblings',
+    (v) =>
+      `({ get a() { log.push('get a'); return 1; }, v: ${v}, get z() { log.push('get z'); return 2; } })`,
+  ],
+];
+
+/** Buffers for the transfer axis: [name, setup statements defining `buf` (and `value`)]. */
+const TRANSFER_BUFFERS = [
+  ['arraybuffer', "const buf = new Uint8Array([1, 2, 3]).buffer; const value = { buf, view: new Uint8Array(buf, 1) };"],
+  ['resizable', 'const buf = new ArrayBuffer(4, { maxByteLength: 8 }); const value = [buf, new Uint8Array(buf)];'],
+  ['empty', 'const buf = new ArrayBuffer(0); const value = buf;'],
+  ['not-in-value', 'const buf = new ArrayBuffer(4); const value = 1;'],
+  ['view-only', 'const buf = new ArrayBuffer(4); const value = new Uint16Array(buf, 2);'],
+];
+/** Transfer lists: [name, expression over `buf`]. */
+const TRANSFER_LISTS = [
+  ['none', null],
+  ['empty', '[]'],
+  ['buf', '[buf]'],
+  ['duplicate', '[buf, buf]'],
+  ['iterable-set', 'new Set([buf])'],
+  ['generator', '(function* () { log.push("yield"); yield buf; })()'],
+  ['with-view', '[new Uint8Array(buf)]'],
+  ['with-object', '[buf, {}]'],
+  ['with-primitive', '[buf, 1]'],
+  ['detached', '(() => { const d = new ArrayBuffer(1); d.transfer(); return [d]; })()'],
+  ['sab', '[new SharedArrayBuffer(1)]'],
+  ['blob', "[new Blob(['a'])]"],
+  ['untransferable', '(() => { WT.markAsUntransferable(buf); return [buf]; })()'],
+  ['pool-slab', "[Buffer.from('x').buffer]"],
+  ['getter-list', '{ get transfer() { log.push("get transfer"); return [buf]; } }'],
+];
+
+/** Argument shapes: [name, call expression]. */
+const ARGS = [
+  ['no-args', 'SC()'],
+  ['undefined-value', 'SC(undefined)'],
+  ['options-undefined', 'SC(1, undefined)'],
+  ['options-null', 'SC(1, null)'],
+  ['options-number', 'SC(1, 5)'],
+  ['options-string', "SC(1, 'x')"],
+  ['options-function', 'SC(1, () => {})'],
+  ['options-array', 'SC(1, [])'],
+  ['transfer-undefined', 'SC(1, { transfer: undefined })'],
+  ['transfer-null', 'SC(1, { transfer: null })'],
+  ['transfer-number', 'SC(1, { transfer: 5 })'],
+  ['transfer-string', "SC(1, { transfer: 'ab' })"],
+  ['transfer-array-like', 'SC(1, { transfer: { length: 1, 0: new ArrayBuffer(1) } })'],
+  ['transfer-getter-throws', "SC({ get a() { log.push('get a'); return 1; } }, { get transfer() { log.push('get transfer'); throw 'boom'; } })"],
+  ['transfer-iterator-throws', "SC({ get a() { log.push('get a'); return 1; } }, { transfer: { [Symbol.iterator]() { log.push('iter'); throw 'boom'; } } })"],
+  ['transfer-proto', 'SC(1, Object.create({ transfer: [1] }))'],
+  ['extra-args', "SC(1, undefined, 'extra')"],
+  ['this-bound', 'SC.call({}, 2)'],
+  ['options-before-value', "SC({ get a() { log.push('get a'); return 1; } }, { get transfer() { log.push('get transfer'); return []; } })"],
+];
+
+/** Scenarios: [name, statements ending in `return SC(...)`]. */
+const SCENARIOS = [
+  ['getter-throws-stops', "const v = { get a() { log.push('a'); return 1; }, get b() { log.push('b'); throw 'boom'; }, get c() { log.push('c'); return 3; } }; return SC(v);"],
+  ['getter-deletes-later', "const v = { get a() { log.push('a'); delete this.b; return 1; }, b: 2, c: 3 }; return SC(v);"],
+  ['getter-adds-later', "const v = { get a() { log.push('a'); this.z = 9; return 1; }, b: 2 }; return SC(v);"],
+  ['getter-hides-later', "const v = { get a() { log.push('a'); Object.defineProperty(this, 'b', { enumerable: false }); return 1; }, b: 2 }; return SC(v);"],
+  ['getter-redefines-later', "const v = { get a() { log.push('a'); Object.defineProperty(this, 'b', { get() { log.push('b2'); return 'new'; }, enumerable: true }); return 1; }, b: 2 }; return SC(v);"],
+  ['getter-changes-value-later', "const v = { get a() { log.push('a'); this.b = 'changed'; return 1; }, b: 2 }; return SC(v);"],
+  ['getter-int-keys-order', "const v = { get b() { log.push('b'); return 1; }, get 2() { log.push('2'); return 2; }, get 1() { log.push('1'); return 3; } }; return SC(v);"],
+  ['nested-getter-order', "const v = { a: { get x() { log.push('a.x'); return 1; } }, get b() { log.push('b'); return { get y() { log.push('b.y'); return 2; } }; } }; return SC(v);"],
+  ['getter-returns-function', "const v = { get a() { log.push('a'); return () => 1; }, get b() { log.push('b'); return 2; } }; return SC(v);"],
+  ['getter-after-uncloneable', "const v = { get a() { log.push('a'); return 1; }, f: Symbol('x'), get b() { log.push('b'); return 2; } }; return SC(v);"],
+  ['array-shrinks-during', "const a = [1, { get x() { log.push('x'); a.length = 1; return 2; } }, 3, 4]; return SC(a);"],
+  ['array-grows-during', "const a = [{ get x() { log.push('x'); a.push(5); return 2; } }, 3]; return SC(a);"],
+  ['array-hole-during', "const a = [{ get x() { log.push('x'); delete a[2]; return 2; } }, 3, 4]; return SC(a);"],
+  ['array-prop-added-during', "const a = [{ get x() { log.push('x'); a.extra = 'e'; return 2; } }, 3]; return SC(a);"],
+  ['holey-array-prop-added-during', "const a = [{ get x() { log.push('x'); a.extra = 'e'; return 2; } }, , 3]; return SC(a);"],
+  ['array-elem-getter-order', "const a = []; Object.defineProperty(a, 1, { get() { log.push('1'); return 'b'; }, enumerable: true }); Object.defineProperty(a, 0, { get() { log.push('0'); return 'a'; }, enumerable: true }); a.p = 1; return SC(a);"],
+  ['map-mutated-during', "const m = new Map(); m.set('a', { get x() { log.push('x'); m.delete('b'); m.set('c', 3); return 1; } }); m.set('b', 2); return SC(m);"],
+  ['set-mutated-during', "const s = new Set(); s.add({ get x() { log.push('x'); s.delete(2); s.add(3); return 1; } }); s.add(2); return SC(s);"],
+  ['map-key-getter-order', "const m = new Map([[{ get k() { log.push('key'); return 1; } }, { get v() { log.push('value'); return 2; } }]]); return SC(m);"],
+  ['buffer-mutated-after-seen', "const b = new Uint8Array([1, 2]).buffer; const v = { b, get later() { log.push('later'); new Uint8Array(b)[0] = 99; return 1; } }; return SC(v);"],
+  ['transferred-mutated-after-seen', "const b = new Uint8Array([1, 2]).buffer; const v = { b, get later() { log.push('later'); new Uint8Array(b)[0] = 99; return 1; } }; return SC(v, { transfer: [b] });"],
+  ['transferred-detached-during', "const b = new ArrayBuffer(2); const v = { get a() { log.push('a'); b.transfer(); return 1; } }; return SC(v, { transfer: [b] });"],
+  ['transferred-cloned-during', "const b = new ArrayBuffer(2); const v = { get a() { log.push('a'); SC(null, { transfer: [b] }); return 1; } }; return SC(v, { transfer: [b] });"],
+  ['detached-before-in-value', "const b = new ArrayBuffer(2); const v = { get a() { log.push('a'); b.transfer(); return 1; }, b }; return SC(v);"],
+  ['resized-during', "const b = new ArrayBuffer(4, { maxByteLength: 8 }); const v = { get a() { log.push('a'); b.resize(8); return 1; }, b }; return SC(v);"],
+  ['view-oob-during', "const b = new ArrayBuffer(8, { maxByteLength: 8 }); const v = { get a() { log.push('a'); b.resize(1); return 1; }, t: new Uint8Array(b, 4, 4) }; return SC(v);"],
+  ['view-before-buffer', 'const b = new ArrayBuffer(4); const v = [new Uint8Array(b, 1, 2), b]; return SC(v);'],
+  ['buffer-before-view', 'const b = new ArrayBuffer(4); const v = [b, new Uint8Array(b, 1, 2)]; return SC(v);'],
+  ['error-getter-order', "const e = new Error('m', { cause: { get c() { log.push('cause.c'); return 1; } } }); Object.defineProperty(e, 'name', { get() { log.push('name'); return 'TypeError'; } }); Object.defineProperty(e, 'stack', { get() { log.push('stack'); return 's'; } }); e.extra = { get x() { log.push('extra'); return 1; } }; return SC(e);"],
+  ['error-name-throws', "const e = new Error('m'); Object.defineProperty(e, 'name', { get() { log.push('name'); throw 'boom'; } }); return SC(e);"],
+  ['error-cause-uncloneable', "return SC(new Error('m', { cause: () => 1 }));"],
+  ['error-in-getter-sibling', "const v = { get a() { log.push('a'); return new Error('x'); }, b: 1 }; return SC(v);"],
+  ['uncloneable-in-cause-mark', "const o = {}; WT.markAsUncloneable(o); return SC(new Error('m', { cause: o }));"],
+  ['uncloneable-behind-getter', "const o = {}; WT.markAsUncloneable(o); return SC({ get a() { log.push('a'); return o; }, get b() { log.push('b'); return 2; } });"],
+  ['uncloneable-in-map', 'const o = {}; WT.markAsUncloneable(o); return SC(new Map([[1, o]]));'],
+  ['uncloneable-in-array', 'const o = {}; WT.markAsUncloneable(o); return SC([1, o]);'],
+  ['uncloneable-after-getter', "const o = {}; WT.markAsUncloneable(o); return SC({ get a() { log.push('a'); return 1; }, o, get b() { log.push('b'); return 2; } });"],
+  ['mark-returns', 'return [WT.markAsUncloneable({}), WT.markAsUncloneable(1), WT.markAsUntransferable(null), WT.markAsUntransferable(1)];'],
+  ['mark-args', 'return [WT.isMarkedAsUntransferable(), WT.isMarkedAsUntransferable(null), WT.isMarkedAsUntransferable(1)];'],
+  ['is-marked-pool', "return [WT.isMarkedAsUntransferable(Buffer.from('x').buffer), WT.isMarkedAsUntransferable(Buffer.alloc(9000).buffer), WT.isMarkedAsUntransferable(Buffer.allocUnsafe(1).buffer), WT.isMarkedAsUntransferable(new ArrayBuffer(1))];"],
+  ['is-marked-after-mark', 'const o = {}; const b = new ArrayBuffer(1); WT.markAsUntransferable(o); WT.markAsUntransferable(b); return [WT.isMarkedAsUntransferable(o), WT.isMarkedAsUntransferable(b), WT.isMarkedAsUntransferable(Object.create(o))];'],
+  ['untransferable-arraybuffer-transfer', 'const b = new ArrayBuffer(2); WT.markAsUntransferable(b); return b.transfer();'],
+  ['untransferable-view-marked', 'const b = new ArrayBuffer(2); const v = new Uint8Array(b); WT.markAsUntransferable(v); return [WT.isMarkedAsUntransferable(v), WT.isMarkedAsUntransferable(b), SC(v, { transfer: [b] })];'],
+  ['uncloneable-then-transfer', 'const b = new ArrayBuffer(2); WT.markAsUncloneable(b); return SC(b, { transfer: [b] });'],
+  ['mark-functions', "return ['markAsUncloneable', 'markAsUntransferable', 'isMarkedAsUntransferable'].map((k) => [k, WT[k].name, WT[k].length, 'prototype' in WT[k]]);"],
+  ['global-descriptor', "const d = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone'); return [typeof d.value, d.writable, d.enumerable, d.configurable, d.value.name, d.value.length, 'prototype' in d.value];"],
+  ['worker-threads-has-no-clone', "return 'structuredClone' in require('node:worker_threads');"],
+  ['blob-twice-identity', "const b = new Blob(['x']); return SC([b, b, { b }]);"],
+  ['blob-transfer-list', "const b = new Blob(['x']); return SC(b, { transfer: [b] });"],
+  ['process-env', "const r = SC(process.env); return [Object.getPrototypeOf(r) === Object.prototype, typeof r, Object.keys(r).length === Object.keys(process.env).length];"],
+  ['deep-nesting', 'let v = 1; for (let i = 0; i < 2000; i++) v = [v]; let r = SC(v); let n = 0; while (Array.isArray(r)) { r = r[0]; n++; } return n;'],
+  ['very-deep-nesting', 'let v = 1; for (let i = 0; i < 200000; i++) v = { v }; return SC(v) !== undefined;'],
+  ['large-array', 'const a = new Array(100000).fill(0).map((_, i) => i); const r = SC(a); return [r.length, r[99999]];'],
+  ['clone-result-mutable', 'const r = SC(Object.freeze({ a: 1 })); r.a = 2; return [r.a, Object.isFrozen(r)];'],
+  ['error-clone-stack-equals', "const e = new RangeError('x'); const r = SC(e); return [r.stack === e.stack, r instanceof RangeError, r.constructor === RangeError];"],
+  ['error-clone-toString', "return String(SC(new TypeError('tm')));"],
+  ['domexception-clone-stack-equals', "const e = new DOMException('m', 'AbortError'); const r = SC(e); return [r.stack === e.stack, r instanceof DOMException, r.code, Object.getOwnPropertyNames(r).join()];"],
+  ['regexp-clone-works', "const r = SC(/(a)(b)?/dg); return [r.exec('xab').indices.length, r.lastIndex];"],
+  ['date-clone-independent', 'const d = new Date(5); const r = SC(d); d.setTime(9); return r.getTime();'],
+  ['sab-shared', 'const s = new SharedArrayBuffer(4); const r = SC(s); new Uint8Array(s)[1] = 7; return [new Uint8Array(r)[1], r === s];'],
+  ['sab-twice-identity', 'const s = new SharedArrayBuffer(4); const r = SC([s, s]); return r[0] === r[1];'],
+  ['transfer-keeps-bytes', 'const b = new Uint8Array([4, 5]).buffer; const r = SC(b, { transfer: [b] }); return [new Uint8Array(r).join(), b.byteLength, b.detached];'],
+  ['transfer-resizable-keeps-max', 'const b = new ArrayBuffer(2, { maxByteLength: 9 }); const r = SC(b, { transfer: [b] }); return [r.resizable, r.maxByteLength, r.byteLength];'],
+  ['transfer-view-follows', 'const b = new ArrayBuffer(4); const v = new Uint8Array(b, 1); const r = SC(v, { transfer: [b] }); return [r.length, r.byteOffset, r.buffer.byteLength, v.length];'],
+  ['transfer-error-leaves-buffer', 'const b = new ArrayBuffer(4); try { SC({ b, f() {} }, { transfer: [b] }); } catch (e) { return [e.name, b.byteLength, b.detached]; } return "no throw";'],
+  ['new-call-object', 'return new SC({ a: 1 });'],
+  ['new-call-primitive', 'const r = new SC(1); return [typeof r, Object.getPrototypeOf(r) === SC.prototype];'],
+  ['esm-namespace', "require('node:fs').writeFileSync('ns-probe.mjs', 'export const a = 1;'); return SC(require('./ns-probe.mjs'));"],
+  ['esm-namespace-default', "require('node:fs').writeFileSync('ns-probe2.mjs', 'export default { a: 1 };'); return SC(require('./ns-probe2.mjs').default);"],
+  ['filehandle', "const fh = await require('node:fs').promises.open(tmpFile()); try { return SC(fh); } finally { await fh.close(); }"],
+  ['filehandle-transfer', "const fh = await require('node:fs').promises.open(tmpFile()); try { const r = SC(fh, { transfer: [fh] }); const fd = fh.fd; await r.close(); return [fd, r.constructor.name]; } finally { if (fh.fd !== -1) await fh.close(); }"],
+  ['proxy-in-transfer', 'return SC(1, { transfer: [new Proxy(new ArrayBuffer(1), {})] });'],
+  ['error-own-props-not-read', "const e = new Error('m'); Object.defineProperty(e, 'extra', { get() { log.push('extra'); return 1; }, enumerable: true }); return SC(e);"],
+  ['object-proxy-proto-read', "const o = Object.setPrototypeOf({ a: 1 }, new Proxy({}, { get(t, k) { log.push('get ' + String(k)); }, getOwnPropertyDescriptor(t, k) { log.push('gopd ' + String(k)); }, getPrototypeOf() { log.push('getPrototypeOf'); return null; } })); return SC({ o, f() {} });"],
+  ['depth-limit', 'let lo = 1000, hi = 400000; while (hi - lo > 1000) { const mid = (lo + hi) >> 1; let v = 1; for (let i = 0; i < mid; i++) v = [v]; try { SC(v); lo = mid; } catch { hi = mid; } } return lo > 2000;'],
+  ['transfer-arraybuffer-transfer-wrapper', 'const b = new ArrayBuffer(4); const t = ArrayBuffer.prototype.transfer; return [t.name, t.length];'],
+];
+
+function cases() {
+  const out = [];
+  for (const [aname, expr] of ATOMS) {
+    for (const [cname, wrap] of CONTAINERS) {
+      out.push({ id: `value/${aname}/${cname}`, body: `const input = ${wrap(expr)}; return { input, out: SC(input) };` });
+    }
+  }
+  for (const [bname, setup] of TRANSFER_BUFFERS) {
+    for (const [lname, list] of TRANSFER_LISTS) {
+      const call =
+        list === null
+          ? 'SC(value)'
+          : lname === 'getter-list'
+            ? `SC(value, ${list})`
+            : `SC(value, { transfer: ${list} })`;
+      out.push({
+        id: `transfer/${bname}/${lname}`,
+        body: `${setup} const out = ${call}; return { input: value, out, watch: [buf] };`,
+      });
+    }
+  }
+  for (const [name, call] of ARGS) {
+    out.push({ id: `args/${name}`, body: `return { input: null, out: ${call} };` });
+  }
+  for (const [name, body] of SCENARIOS) {
+    out.push({ id: `scenario/${name}`, body: `const run = async () => { ${body} }; return { input: null, out: await run() };` });
+  }
+  return out;
+}
+
+function program(list) {
+  const recorder = readFileSync(join(__dirname, 'recorder.cjs'), 'utf8');
+  const fns = list
+    .map((c) => `[${JSON.stringify(c.id)}, ${c.body.includes('await') ? 'async ' : ''}function (SC, WT, log) { ${c.body} }],`)
+    .join('\n');
+  return `'use strict';
+${recorder}
+const SC = globalThis.__probeSC || globalThis.structuredClone;
+const WT = globalThis.__probeWT || require('node:worker_threads');
+// A file both runs can open (\`runCode\`'s __filename is '[eval]', no file).
+const tmpFile = () => { const p = require('node:path').join(require('node:os').tmpdir(), 'sc-matrix-fh'); require('node:fs').writeFileSync(p, 'x'); return p; };
+const CASES = [
+${fns}
+];
+const fs = require('node:fs');
+const only = process.argv[2];
+(async () => {
+  for (const [id, fn] of CASES) {
+    if (only && !id.startsWith(only)) continue;
+    const log = [];
+    let rec;
+    try {
+      const r = await fn(SC, WT, log);
+      rec = { out: await R.describe(r.out, r.input === null ? R.inputSet(undefined) : R.inputSet(r.input)) };
+      if (r.watch) rec.after = r.watch.map(R.after);
+    } catch (e) {
+      rec = { error: R.error(e) };
+    }
+    if (log.length) rec.log = log.join('|');
+    fs.writeSync(1, JSON.stringify([id, rec]) + '\\n');
+  }
+})().catch((e) => { fs.writeSync(2, 'probe crashed: ' + (e && e.stack) + '\\n'); process.exitCode = 3; });
+`;
+}
+
+module.exports = { cases, program, ATOMS, CONTAINERS, TRANSFER_BUFFERS, TRANSFER_LISTS, ARGS, SCENARIOS };

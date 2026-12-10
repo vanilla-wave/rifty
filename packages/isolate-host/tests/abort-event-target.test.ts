@@ -58,7 +58,7 @@ const CASES_DECLARED: Declared = {
   'timers/promises.setTimeout abort later': NOT_ABORT,
   'timers/promises.setImmediate aborted': 'throw why',
   'timers/promises.setInterval aborted': NOT_ABORT,
-  // Transferring a signal (`structuredClone`/`postMessage` are ceilings): the MessageChannel gap.
+  // Transferring a signal: Node's kTransferList makes a MessageChannel, the guest's gap.
   'signal[kTransferList]()': `throw NotImplementedError|NotImplementedError: Not implemented: isolate-host.MessageChannel ${GAP}`,
 };
 /** `abort-intrinsics.cjs`: rifty's runtime patches `Promise.prototype.then` (its `nextTick` drain)

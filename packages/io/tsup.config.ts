@@ -7,6 +7,7 @@ export default defineConfig({
   entry: {
     index: 'src/index.ts',
     errors: 'src/errors.ts',
+    'transfer-mode': 'src/transfer-mode.ts',
   },
   format: ['esm'],
   dts: true,

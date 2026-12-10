@@ -1,0 +1,1 @@
+- New entry `@riftydev/io/transfer-mode`: Node's `markTransferMode` and transfer-mode read over a WeakMap (ADR-0598).

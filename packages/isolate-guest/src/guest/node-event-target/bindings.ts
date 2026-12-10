@@ -243,7 +243,7 @@ export function createEventClasses(webidl: unknown): EventClasses {
     'internal/util/inspect': { inspect },
     'internal/validators': validators,
     'internal/webidl': webidl,
-    // Reached only by transferring a signal (`structuredClone`/`postMessage`, ceilings here).
+    // Reached only by transferring a signal (`kTransferList`): MessageChannel is a gap here.
     'internal/worker/io': {
       get MessageChannel() {
         return messageChannelGap();
