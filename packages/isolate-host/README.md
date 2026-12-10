@@ -773,9 +773,12 @@ Node's `Blob`/`File` (ADR-0578, same machine): the bundle grew 41 655 B (`gzip -
 alternating, four runs: 15.0–17.3 → 15.3–17.6 ms (+0.27 to +0.72 ms). 200 000 parts `'ab'` →
 `new Blob` + `text()`: 3.2 s (Node 0.3 s).
 `structuredClone` (ADR-0598 §Cost, 2026-12-10, under the lock, base `b62f9555e`): `guest.js` 8 333 477 → 8 368 934 B
-(gzip -9 +8 494); warm `runCode('1')` p50 40.4–40.8 → 41.2 ms (2 × 200 alternating). A 16 MiB `ArrayBuffer` clones as fast as in
-Node (7.1 ms, Node 7.8); an object graph about 250× slower (1 MiB 3.6 s, Node 14 ms: every object meets ~16 throwing brand
-checks) and its clone needs `memoryLimitMb` 320 for 16 MiB (Node's heap 110 MB).
+(gzip -9 +8 494); warm `runCode('1')` p50 40.4–40.8 → 41.2 ms (2 × 200 alternating). Bytes (`ArrayBuffer`, typed arrays) clone
+at Node's speed (16 MiB: 7.1 ms, Node 7.8). An object graph costs about 3.6 s per MiB of graph (Node ≈ 14 ms); 16 MiB ≈ 54 s
+and needs `memoryLimitMb` ≈ 320 (Node's heap 110 MB): every object passes ~16 brand checks JS can make only by a throwing call.
+With the defaults (`timeoutMs` 30 000, `memoryLimitMb` 256) a clone of about 8 MiB of graph ends as `termination: 'timeout'`,
+and of about 12 MiB as `'memory'` (both estimated linearly from 1 and 16 MiB), where Node finishes; raise both for such data.
+Approximate, dated; not pinned by a test (backlog `distribution/isolate-guest-structured-clone-speed`).
 These are measurements, not promises.
 Node's fs streams (ADR-0575 §3, unit 9-i, 2026-12-01, linux-x64, 20 cores, under the machine's lock, before → this, medians of 7, 3 and 150): a
 sync call by descriptor checks that its file is still at its path, +0.6 µs: 200 000 × 16-byte `readSync` over one descriptor 0.75 → 1.38 µs

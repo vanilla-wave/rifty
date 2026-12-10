@@ -18,6 +18,9 @@ with branch `t3/node-buffer-exports` (stop B fixed), main 81ee83da4 merged, load
 `nanoid`, `nanoid-esm` re-run on branch `t3/esm-import-binding-as-node` (PR #746; runtime = `main`
 a419b6702 + the import-binding scope fix, writes to an import as on `main`), load 6–10: `results-2026-12-09-react-pdf-rerun.json`; the react-pdf rows and
 stop S-a below are that run's (nanoid unchanged), the first run's (stop S-a) in `results-2026-12-09.json`.
+`jsdom`, `jose`, `jose-esm`, `html-to-docx`, `html-to-docx-esm` re-run 2026-12-10 on PR #762 (stop C fixed,
+ADR-0598; base `main` b62f9555e), under the machine lock: `results-2026-12-10-structured-clone-rerun.json`; their
+rows and stop C below are that run's, the first run's (stop C) in `results-2026-12-09.json`.
 
 ## Run
 
@@ -115,7 +118,7 @@ Columns: guest `exec` wall ms / Node ms (process start included; Node: first of 
 | `handlebars.cjs` | handlebars@4.7.10 (60.7 M) | `compile` of a file, partial, helpers, `@index`, `with`, `precompile` | = Node | 375 / 70 | 24 / 20 | 58 | 1 |
 | `parse5.cjs` | parse5@8.1.1 (273.0 M) | `parse` with locations, tree walk, `parseFragment`, `serialize` — by `require` (ESM-only) | = Node | 1006 / 80 | 30 / 15 | 57 | 1 |
 | `parse5-esm.mjs` | parse5@8.1.1 | `parse`, `serialize` as `.mjs` | = Node | 430 / 70 | 30 / 15 | 58 | 1 |
-| `jsdom.cjs` | jsdom@31.0.1 (176.6 M) | `new JSDOM(html)`, DOM edits, `getComputedStyle`, `JSDOM.fragment`, `serialize` | stop C (`markAsUncloneable`, at `require`) | 6231 / 1490 | — / 51 | 130 | 1 |
+| `jsdom.cjs` | jsdom@31.0.1 (176.6 M) | `new JSDOM(html)`, DOM edits, `getComputedStyle`, `JSDOM.fragment`, `serialize` | = Node (re-run, stop C fixed; first run: stop C, `markAsUncloneable` at `require`) | 4455 / 620 | 101 / 51 | 128 | 1 |
 | `marked.cjs` | marked@18.4.1 (148.8 M) | `parse` (GFM), `Marked` with a renderer, `lexer` — by `require` (ESM-only) | = Node | 713 / 150 | 15 / 15 | 50 | 1 |
 | `marked-esm.mjs` | marked@18.4.1 | `parse` async as `.mjs` | = Node | 622 / 170 | 15 / 15 | 52 | 1 |
 | `turndown.cjs` | turndown@7.2.5 (19.1 M) | `turndown(html)` with a rule, `keep`, `remove` | = Node | 1012 / 140 | 19 / 15 | 59 | 1 |
@@ -137,17 +140,17 @@ Columns: guest `exec` wall ms / Node ms (process start included; Node: first of 
 | `nanoid-esm.mjs` | nanoid@6.0.2 | same as `.mjs` | = Node | 176 / 120 | 15 / 15 | 50 | 1 |
 | `uuid.cjs` | uuid@14.0.3 (406.4 M) | `v4`, `v5`, `v7` order, `validate`, `version`, `parse`/`stringify` — by `require` (ESM-only) | = Node (ids normalized) | 316 / 110 | 15 / 15 | 57 | 1 |
 | `uuid-esm.mjs` | uuid@14.0.3 | `v4`, `v5` as `.mjs` | = Node (ids normalized) | 176 / 50 | 15 / 15 | 57 | 1 |
-| `jose.cjs` | jose@6.3.1 (261.5 M) | HS256 and RS256 (`importPKCS8`) `SignJWT`, `jwtVerify`, `CompactSign`, JWK thumbprint — by `require` (ESM-only) | stop C (`structuredClone`), then K (`crypto.subtle`) | 696 / 170 | — / 15 | 60 | 1 |
-| `jose-esm.mjs` | jose@6.3.1 | HS256 `SignJWT`, `jwtVerify` as `.mjs` | stop C, then K | 607 / 160 | — / 15 | 60 | 1 |
+| `jose.cjs` | jose@6.3.1 (261.5 M) | HS256 and RS256 (`importPKCS8`) `SignJWT`, `jwtVerify`, `CompactSign`, JWK thumbprint — by `require` (ESM-only) | stop K (`crypto.subtle`; re-run past C, fixed; first run: stop C) | 488 / 60 | — / 15 | 59 | 1 |
+| `jose-esm.mjs` | jose@6.3.1 | HS256 `SignJWT`, `jwtVerify` as `.mjs` | stop K (re-run; first run: stop C) | 225 / 50 | — / 15 | 59 | 1 |
 | `noble-hashes.cjs` | @noble/hashes@2.5.0 (166.5 M) | sha256/512, sha3, blake3, hmac, pbkdf2 checksums — by `require` (ESM-only) | = Node | 683 / 100 | 23 / 15 | 62 | 1 |
 | `noble-hashes-esm.mjs` | @noble/hashes@2.5.0 | sha256 as `.mjs` | = Node | 324 / 70 | 15 / 15 | 56 | 1 |
 | `react-pdf.cjs` | @react-pdf/renderer@4.9.2 (10.8 M), react@19.3.1 | `createElement` tree, `StyleSheet`, image by path, page numbers, `renderToFile` — by `require` (ESM-only) | = Node (re-run after the import-binding scope fix; first run: stop S-a) | 1960 / 230 | 152 / 55 | 104 | 1 |
 | `react-pdf-esm.mjs` | same | `renderToBuffer` as `.mjs` | = Node (re-run after the import-binding scope fix; first run: stop S-a) | 1717 / 210 | 149 / 55 | 99 | 1 |
-| `html-to-docx.cjs` | html-to-docx@2.0.0 (0.41 M) | `HTMLtoDOCX(html, header, options, footer)`, data-URL image, page numbers | stop C (`structuredClone`, at load) | 1383 / 250 | — / 29 | 81 | 1 |
-| `html-to-docx-esm.mjs` | html-to-docx@2.0.0 | `HTMLtoDOCX(html)` as `.mjs` | stop C | 1430 / 230 | — / 29 | 81 | 1 |
+| `html-to-docx.cjs` | html-to-docx@2.0.0 (0.41 M) | `HTMLtoDOCX(html, header, options, footer)`, data-URL image, page numbers | = Node, image name normalized (re-run, stop C fixed; first run: stop C, `structuredClone` at load) | 1233 / 190 | — / 29 | 79 | 1 |
+| `html-to-docx-esm.mjs` | html-to-docx@2.0.0 | `HTMLtoDOCX(html)` as `.mjs` | = Node (re-run, stop C fixed; first run: stop C) | 1206 / 190 | 43 / 29 | 80 | 1 |
 | `epub-gen-memory.cjs` | epub-gen-memory@1.1.2 (0.22 M) | `epub(options, chapters)` EPUB 3, cover as a `File`, three chapters | = Node (ids normalized) | 1000 / 180 | 28 / 20 | 84 | 1 |
 
-Diagnostic routes past a first stop (program-supplied, not counted; each a reduced program, not
+Diagnostic routes past a first stop (first run; program-supplied, not counted; each a reduced program, not
 the route's whole program): `past-jsdom` (no-op `markAsUncloneable`; `new JSDOM`, DOM edits,
 `serialize`) = Node, 11996 / 1300 ms, 96 / 51 MiB; `past-html-to-docx` (`structuredClone` as a JSON
 round trip; a page only, no image, header or footer) = Node; `past-jimp` (`buffer.constants` = Node
@@ -155,16 +158,18 @@ v24's values; read, resize, `getBuffer`) = Node; `past-jose` (`structuredClone` 
 `new SignJWT`, then stops in `.sign` at `crypto.subtle` (`lib/key.js:145`, `rawKey`); verify not
 reached.
 
-**Totals**: 47 routes over 29 packages and `Intl` — **40 `= Node`** (3 with ids normalized; image-size's 2 re-run after PR #728, jimp's 2 with stop B fixed, @react-pdf/renderer's 2 after the import-binding scope fix),
-**0 silent, 0 hang, 0 `node-fails`, 0 `node-unstable`**, 6 `guest-stops` (all loud), 1
-`state-refused` (`echarts-esm`, `= Node` with `memoryLimitMb` 512). By package: 25 run every route
+**Totals**: 47 routes over 29 packages and `Intl` — **43 `= Node`** (4 with ids normalized; jsdom's and html-to-docx's 3 after stop C was fixed (PR #762); image-size's 2 re-run after PR #728, jimp's 2 with stop B fixed, @react-pdf/renderer's 2 after the import-binding scope fix),
+**0 silent, 0 hang, 0 `node-fails`, 0 `node-unstable`**, 3 `guest-stops` (all loud), 1
+`state-refused` (`echarts-esm`, `= Node` with `memoryLimitMb` 512). By package: 27 run every route
 as in Node (pngjs, image-size, jpeg-js, jimp, d3-shape, d3-scale, qrcode, echarts, ejs, handlebars, parse5, marked,
 turndown, js-yaml, yaml, xmlbuilder, fast-csv, date-fns, dayjs, pako, nanoid, uuid, @noble/hashes,
-epub-gen-memory, @react-pdf/renderer) — echarts's `.mjs` with a larger `memoryLimitMb`; fflate's synchronous API as in
-Node, its callback API stopped; 3 stopped: jose, jsdom, html-to-docx. Every `= Node` route's main output passes `verify any`
+epub-gen-memory, @react-pdf/renderer, jsdom, html-to-docx) — echarts's `.mjs` with a larger `memoryLimitMb`; fflate's synchronous API as in
+Node, its callback API stopped; 1 stopped: jose (at K). Every `= Node` route's main output passes `verify any`
 on both sides. Node's five runs agree on exit code, stdout and stderr on every route; files differ
 between Node runs only by random ids (uuid, EPUB book id: normalized) and, in html-to-docx's
-docx, a random 32-hex image name per run (that route stops in the guest, so nothing compared).
+docx, a random 32-hex image name per run (the probe's `diff-ids` does not normalize it: the run reports
+`html-to-docx.cjs` `silent` on that name alone, both parts and Node's own second run differ by it;
+`isolate-host/tests/structured-clone-consumers.test.ts` compares the parts with it masked).
 
 ## Stops, by weight
 
@@ -173,8 +178,8 @@ repro run on live Node v24.16.0 and in the guest (sandbox `exec`, same commit).
 
 | # | stop | blocks | compat | owner |
 |---|---|---|---|---|
-| C | structured clone: `structuredClone`, `worker_threads.markAsUncloneable` | 3: jose (261.5 M), jsdom (176.6 M), html-to-docx (0.41 M); 5 routes | `isolate-host.md` "`structuredClone`, web streams, …" ❌; "Child processes, worker threads" ❌ (`markAsUncloneable`) | `distribution/isolate-guest-structured-clone` (filed now: no owner) |
-| K | `crypto.subtle` | 1, behind C: jose (261.5 M) — every JWT/JWS sign or verify | `isolate-host.md` "`structuredClone`, … `crypto.subtle`" ❌ | `distribution/isolate-guest-crypto-subtle` (consumer added) |
+| C | structured clone: `structuredClone`, `worker_threads.markAsUncloneable` — fixed by PR #762 (ADR-0598), re-run: jsdom and html-to-docx all routes = Node, jose to K | 0 (first run: jose 261.5 M, jsdom 176.6 M, html-to-docx 0.41 M; 5 routes) | `isolate-host.md` "`structuredClone`; …" ⚠️ | done (ADR-0598) |
+| K | `crypto.subtle` | 1: jose (261.5 M) — every JWT/JWS sign or verify | `isolate-host.md` "Web streams, … `crypto.subtle`" ❌ | `distribution/isolate-guest-crypto-subtle` (consumer added) |
 | F | `fs.promises.open` read `undefined` — fixed by PR #728, re-run: image-size both routes = Node | 0 (first run: image-size, 40.3 M) | `fs.md` "`fs.promises.open` / `FileHandle`" ⚠️ | done (`runtime-js/fs-promises-filehandle`, PR #728) |
 | S-a | ESM import-binding rewriter: a `var` in a nested block does not shadow an import (silent class; loud form here) — fixed on branch `t3/esm-import-binding-as-node`, re-run: @react-pdf/renderer both routes = Node | 0 (first run: @react-pdf/renderer, 10.8 M, 2 routes) | `modules.md` §Known limitations (corrected) | done (scope model + generated corpus, parity `modules/esm-import-binding-corpus-*`) |
 | B | `require('buffer').constants` read `undefined` — fixed by branch `t3/node-buffer-exports`, re-run: jimp both routes = Node | 0 (first run: jimp, 4.6 M; beyond this probe tar@8 `extractSync` of a gzip, now = Node in `isolate-host/tests/buffer-exports.test.ts`) | `buffer.md` "`node:buffer` `kMaxLength`, `kStringMaxLength`, `constants`" ✅ | done (PR #743) |
@@ -183,7 +188,7 @@ repro run on live Node v24.16.0 and in the guest (sandbox `exec`, same commit).
 
 Repros (Node → guest):
 
-- **C** `console.log(JSON.stringify(structuredClone({ a: [1, { b: new Date(0) }] })))` →
+- **C** (first run, before PR #762) `console.log(JSON.stringify(structuredClone({ a: [1, { b: new Date(0) }] })))` →
   `{"a":[1,{"b":"1970-01-01T00:00:00.000Z"}]}` → exit 1 `NotImplementedError: Not implemented:
   isolate-host.structuredClone`. `require('node:worker_threads').markAsUncloneable({})` → returns →
   `NotImplementedError: … isolate-host.worker_threads.markAsUncloneable`. Sites: jsdom → undici
@@ -191,7 +196,8 @@ Repros (Node → guest):
   load; jose `lib/jwt_claims_set.js:130` in the `new SignJWT` constructor.
 - **K** `crypto.subtle.digest('SHA-256', new Uint8Array([1])).then(b => console.log(Buffer.from(b).toString('hex').slice(0, 16)))`
   → `4bf5122f344554c5` → `NotImplementedError: … isolate-host.crypto.subtle`. jose's site:
-  `lib/key.js:145` (`rawKey`, the HMAC key import), reached once C is supplied (`past-jose`).
+  `lib/key.js:145` (`rawKey`, the HMAC key import), reached once C is supplied (`past-jose`; since PR #762
+the routes themselves).
   `crypto.getRandomValues`/`randomUUID` = Node (nanoid, uuid).
 - **F** (first run, before PR #728) `console.log(typeof require('fs').promises.open)` → `function` →
   `undefined`; then
@@ -215,10 +221,9 @@ Repros (Node → guest):
   `from worker 42` → `NotImplementedError: … isolate-host.worker_threads.Worker`. Site: fflate
   `lib/node.cjs:48`.
 
-Ranking for what to build next, by packages a fix makes run as in Node: C (3; past it jsdom's and
-html-to-docx's reduced programs run as in Node) > K (jose, only after C) > W (an API of a
+Ranking for what to build next, by packages a fix makes run as in Node (C fixed since): K (jose) > W (an API of a
 package whose other API works) > R (a setting). `crypto.subtle`: of the packages a document
-generator takes here, only jose needs it (JWT/JWS), and only behind structured clone.
+generator takes here, only jose needs it (JWT/JWS).
 
 ## Costs (2026-12-09, load 11.7–26)
 
@@ -226,7 +231,7 @@ generator takes here, only jose needs it (JWT/JWS), and only behind structured c
   the empty file on the same state 0.05–1.2 s (`states[].noopExecMs`), 83 ms median on an empty
   sandbox. The large states set it: echarts (62 MiB of files) 0.9 s empty, 3.6 s CommonJS route.
 - `memoryLimitMb`: the state sets it, as in the first probe — 15 MiB empty for most closures,
-  routes 15–30; echarts 136 / 148, jimp 82, jsdom 51 (96 past its stop), @react-pdf 55,
+  routes 15–30; echarts 136 / 148, jimp 82, jsdom 51 / 101 (re-run past stop C), @react-pdf 55,
   date-fns's `.mjs` 107 on a 37 state (its index imports every function: Node's RSS 400 MiB,
   2.3 s). echarts as `.mjs` does not fit the probe's 258 (state not captured), fits 512.
 - States: 29 distinct closures in the main run (one more for the 512 re-run), up to 62 MiB of
