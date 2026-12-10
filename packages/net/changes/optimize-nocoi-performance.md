@@ -1,1 +1,1 @@
-- Added `@riftydev/net/preview` subpath export and dynamically loaded `preview-html-inject` (`browser-client-script`) only when serving HTML over `serveCrossRealmPreview`, removing ~17 KB from eager non-preview worker boots.
+- Added `@riftydev/net/preview` subpath export and dynamically loaded `preview-html-inject` (`browser-client-script`) only when serving HTML over `serveCrossRealmPreview`.

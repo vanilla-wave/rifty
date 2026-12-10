@@ -98,7 +98,8 @@ export function decodeFsReadRangeRequest(
     );
   }
   if (length > maxChunkBytes) {
-    throw new TypeError(`fs binary range length must not exceed FS_RPC_CHUNK (${maxChunkBytes})`);
+    const label = maxChunkBytes === FS_RPC_CHUNK ? 'FS_RPC_CHUNK' : 'maxChunkBytes';
+    throw new TypeError(`fs binary range length must not exceed ${label} (${maxChunkBytes})`);
   }
   let path: string;
   try {
@@ -155,7 +156,8 @@ export function decodeFsWriteRangeRequest(
   }
   const data = payload.subarray(dataStart);
   if (data.byteLength > maxChunkBytes) {
-    throw new TypeError(`fs binary range write must not exceed FS_RPC_CHUNK (${maxChunkBytes})`);
+    const label = maxChunkBytes === FS_RPC_CHUNK ? 'FS_RPC_CHUNK' : 'maxChunkBytes';
+    throw new TypeError(`fs binary range write must not exceed ${label} (${maxChunkBytes})`);
   }
   let path: string;
   try {

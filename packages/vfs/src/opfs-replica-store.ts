@@ -138,22 +138,30 @@ async function load(root: FileSystemDirectoryHandle): Promise<LoadedReplica> {
   const entries = emptyReplicaEntries();
   const images = new Map<string, ReplicaImage>();
   const sizes: number[] = [];
-  const loaded = await Promise.all(
-    segments.map(async (digest) => {
-      let file: File;
-      try {
-        file = await (await root.getFileHandle(segmentName(digest))).getFile();
-      } catch (error) {
-        if (absent(error)) throw new ReplicaCorruptionError('Committed segment is missing');
-        throw error;
-      }
-      const records = await decodeSegment(new Uint8Array(await file.arrayBuffer()), digest);
-      return { size: file.size, records };
-    }),
-  );
-  for (const { size, records } of loaded) {
-    sizes.push(size);
-    applyReplicaRecords(entries, records, images);
+  // Load segments in small batches for overlapped I/O + bounded peak memory, then inspect
+  // results strictly in segment order so earlier transient I/O errors are never masked by a
+  // later segment's ReplicaCorruptionError.
+  const SEGMENT_LOAD_BATCH = 4;
+  for (let start = 0; start < segments.length; start += SEGMENT_LOAD_BATCH) {
+    const batch = segments.slice(start, start + SEGMENT_LOAD_BATCH);
+    const settled = await Promise.allSettled(
+      batch.map(async (digest) => {
+        let file: File;
+        try {
+          file = await (await root.getFileHandle(segmentName(digest))).getFile();
+        } catch (error) {
+          if (absent(error)) throw new ReplicaCorruptionError('Committed segment is missing');
+          throw error;
+        }
+        const records = await decodeSegment(new Uint8Array(await file.arrayBuffer()), digest);
+        return { size: file.size, records };
+      }),
+    );
+    for (const outcome of settled) {
+      if (outcome.status === 'rejected') throw outcome.reason;
+      sizes.push(outcome.value.size);
+      applyReplicaRecords(entries, outcome.value.records, images);
+    }
   }
   return { segments, sizes, entries, images: [...images.values()] };
 }

@@ -1,5 +1,16 @@
 import type { QuickJSWASMModule } from 'quickjs-emscripten-core';
 import { readRuntimeGlobal } from '../../internal/worker-globals.ts';
+import type { VmEngine } from './types.ts';
+
+let registeredQuickjsEngine: VmEngine | null = null;
+
+export function registerQuickjsEngine(engine: VmEngine): void {
+  registeredQuickjsEngine = engine;
+}
+
+export function getRegisteredQuickjsEngine(): VmEngine | null {
+  return registeredQuickjsEngine;
+}
 
 /** Bootstrap-global key carrying the QuickJS `.wasm` URL (kept free of QuickJS/emscripten imports). */
 export const QUICKJS_WASM_URL_ENV = '__RIFTY_QUICKJS_WASM_URL' as const;

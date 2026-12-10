@@ -27,8 +27,6 @@ export default defineConfig({
     'builtins/path': 'src/builtins/path.ts',
     'builtins/perf_hooks': 'src/builtins/perf_hooks.ts',
     'builtins/fs': 'src/builtins/fs.ts',
-    host: 'src/host-entry.ts',
-    'worker-bootstrap': 'src/worker-bootstrap.ts',
   },
   format: ['esm'],
   dts: true,

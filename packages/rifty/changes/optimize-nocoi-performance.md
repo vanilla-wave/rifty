@@ -1,3 +1,3 @@
-- Reduced `@riftydev/sdk` main bundle by >50% by importing pure `@riftydev/runtime-js/host`, `@riftydev/vfs/storage-options`, and lazy-loading `@riftydev/net/preview` + `@riftydev/net/registry` only when `startBin` mounts a preview bridge.
-- Overlapped Service Worker registration and sync-FS bridge setup in parallel with no-COI toolchain Worker startup, transferred sync-FS request buffers zero-copy, and released retained controller/activation/resident references on `dispose()`.
-- Documented OPFS-to-memory restart loud failure (`SandboxRecoveryUnavailableError`, ADR-0597).
+- Reduced `@riftydev/sdk` main bundle by routing host imports through `@riftydev/runtime-js/internal` and lazy-loading `@riftydev/net/preview` + `@riftydev/net/registry` only when `startBin` mounts a preview bridge.
+- Overlapped Service Worker registration and sync-FS bridge setup in parallel with no-COI toolchain Worker startup, transferred sync-FS request buffers zero-copy, guarded async preview mounting against disposal/replacement races, and released retained controller/subscription/activation/resident references on `dispose()`.
+- Surfaced OPFS-to-memory flip errors (`SandboxRecoveryUnavailableError`, ADR-0597) across `restart()`, `stopResident()`, and Stop-triggered command replacement.

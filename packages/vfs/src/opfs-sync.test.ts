@@ -3302,51 +3302,124 @@ describe('OpfsFsSync owns its cached bytes', () => {
     expect(new TextDecoder().decode(fs.readFileBytesSync('/b'))).toBe('abc');
   });
 
-  it('replicaImage freezes cached bytes without copying so subsequent range writes do not mutate an in-flight commit', async () => {
-    const captured: Uint8Array[] = [];
-    let releaseCommit!: () => void;
-    const commitGate = new Promise<void>((resolve) => {
-      releaseCommit = resolve;
+  it('replicaImage freezes cached bytes without copying so an in-place overwrite within spare room cannot corrupt an in-flight replica commit', async () => {
+    const { createReplicaPair } = await import('./opfs-replica.ts');
+    const storage = new Map<string, Uint8Array>();
+    const makeDir = (prefix: string): FileSystemDirectoryHandle =>
+      ({
+        kind: 'directory',
+        name: prefix,
+        getDirectoryHandle: async (name: string) => makeDir(`${prefix}/${name}`),
+        getFileHandle: async (name: string, opts?: { create?: boolean }) => {
+          const key = `${prefix}/${name}`;
+          if (!opts?.create && !storage.has(key)) throw new DomError('NotFoundError');
+          if (opts?.create && !storage.has(key)) storage.set(key, new Uint8Array());
+          return {
+            kind: 'file',
+            name,
+            createSyncAccessHandle: async () => ({ close() {} }),
+            getFile: async () => {
+              const data = storage.get(key);
+              if (!data) throw new DomError('NotFoundError');
+              return new Blob([new Uint8Array(data)]);
+            },
+            createWritable: async () => {
+              let pending = new Uint8Array();
+              return {
+                write: async (chunk: Uint8Array) => {
+                  pending = new Uint8Array(chunk);
+                },
+                close: async () => {
+                  storage.set(key, pending);
+                },
+                abort: async () => {},
+              };
+            },
+          };
+        },
+        removeEntry: async (name: string) => {
+          storage.delete(`${prefix}/${name}`);
+        },
+        [Symbol.asyncIterator]: async function* () {},
+      }) as unknown as FileSystemDirectoryHandle;
+
+    let releaseSegmentWrite!: () => void;
+    let segmentWriteStarted!: () => void;
+    const segmentWriteStartedPromise = new Promise<void>((resolve) => {
+      segmentWriteStarted = resolve;
     });
-    const fakeReplica = {
-      assertWritable: () => {},
-      commit: async (
-        _records: readonly unknown[],
-        _paths: readonly string[],
-        image: () => readonly { kind: string; path: string; bytes?: Uint8Array }[],
+    const segmentWriteGate = new Promise<void>((resolve) => {
+      releaseSegmentWrite = resolve;
+    });
+    let pausedFirstSegment = false;
+    const root = makeDir('');
+    const origGetDir = root.getDirectoryHandle.bind(root);
+    (root as unknown as Record<string, unknown>).getDirectoryHandle = async (name: string) => {
+      const dir = await origGetDir(name);
+      const origGetFile = dir.getFileHandle.bind(dir);
+      (dir as unknown as Record<string, unknown>).getFileHandle = async (
+        fileName: string,
+        opts?: { create?: boolean },
       ) => {
-        for (const entry of image()) {
-          if (entry.kind === 'file' && entry.path === '/grow.txt' && entry.bytes) {
-            captured.push(entry.bytes);
-          }
+        const fh = await origGetFile(fileName, opts);
+        if (fileName.startsWith('segment-') && !pausedFirstSegment) {
+          pausedFirstSegment = true;
+          const origWritable = fh.createWritable.bind(fh);
+          (fh as unknown as Record<string, unknown>).createWritable = async () => {
+            const w = await origWritable();
+            const origWrite = w.write.bind(w);
+            (w as unknown as Record<string, unknown>).write = async (
+              chunk: FileSystemWriteChunkType,
+            ) => {
+              segmentWriteStarted();
+              await segmentWriteGate;
+              return origWrite(chunk);
+            };
+            return w;
+          };
         }
-        await commitGate;
-      },
-      readFile: async () => new Uint8Array(),
-      closeAfter: () => {},
+        return fh;
+      };
+      return dir;
     };
-    const fs = new OpfsFsSync(
-      buildFakeRoot({ files: new Map(), dirs: new Set(['/']) }),
-      {
-        readFile: async () => new Uint8Array(),
-        writeFile: async () => {},
-        rm: async () => {},
-      },
-      { replica: fakeReplica as never, initialImage: [] },
-    );
-    fs.writeFileSync('/grow.txt', enc.encode('hello'));
-    // Give the cached buffer spare room via a range append before snapshot capture.
-    fs.writeFileRangeSync('/grow.txt', enc.encode('-world'), null);
-    const flushing = fs.flush();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(captured).toHaveLength(1);
-    const snapshotBefore = new TextDecoder().decode(captured[0]);
-    expect(snapshotBefore).toBe('hello-world');
-    // Subsequent range append must allocate a fresh buffer rather than overwriting the frozen commit bytes.
+    const pair = await createReplicaPair(root, {});
+    const fs = pair.fsSync;
+    fs.writeFileSync('/grow.txt', enc.encode('0123456789'));
+    // Append 1 byte so roomOf allocates 20-byte spare room (size=11, backing=20).
     fs.writeFileRangeSync('/grow.txt', enc.encode('!'), null);
-    expect(new TextDecoder().decode(captured[0])).toBe('hello-world');
-    expect(new TextDecoder().decode(fs.readFileBytesSync('/grow.txt'))).toBe('hello-world!');
-    releaseCommit();
-    await flushing;
+    // Start the real replica commit; intercept crypto.subtle.digest on the file so we mutate
+    // AFTER replicaImage() has captured `cached` and BEFORE encodeSegment copies record.bytes.
+    const nativeDigest = crypto.subtle.digest.bind(crypto.subtle);
+    let mutatedDuringEncode = false;
+    const digestSpy = vi.spyOn(crypto.subtle, 'digest').mockImplementation(async (algo, data) => {
+      const result = await nativeDigest(algo, data);
+      if (!mutatedDuringEncode && (data as Uint8Array).byteLength === 11) {
+        mutatedDuringEncode = true;
+        // Overwrite offset 0 within the existing 11-byte length while record.bytes is queued for bytes.set:
+        // without roomOf.delete(cached), this overwrites record.bytes in place and corrupts the segment.
+        fs.writeFileRangeSync('/grow.txt', enc.encode('XXXX'), 0);
+      }
+      return result;
+    });
+    const firstFlush = fs.flush();
+    try {
+      await segmentWriteStartedPromise;
+      expect(mutatedDuringEncode).toBe(true);
+      releaseSegmentWrite();
+      const firstReport = await firstFlush;
+      expect(firstReport?.total ?? 0).toBe(0);
+    } finally {
+      digestSpy.mockRestore();
+    }
+    // Reopen before flushing the second mutation: durable replica holds the exact pre-overwrite bytes
+    // and passes both whole-segment and targeted per-file digest verification.
+    const verified = await createReplicaPair(root, {});
+    expect(new TextDecoder().decode(verified.fsSync.readFileBytesSync('/grow.txt'))).toBe(
+      '0123456789!',
+    );
+    expect(new TextDecoder().decode(await verified.vfs.readFile('/grow.txt'))).toBe('0123456789!');
+    expect(new TextDecoder().decode(fs.readFileBytesSync('/grow.txt'))).toBe('XXXX456789!');
+    const secondReport = await fs.flush();
+    expect(secondReport?.total ?? 0).toBe(0);
   });
 });

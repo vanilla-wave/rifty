@@ -5,7 +5,7 @@ import {
   type ToolchainProjectOptions,
   type ToolchainRuntimeController,
   validateProjectOptions,
-} from '@riftydev/runtime-js/host';
+} from '@riftydev/runtime-js/internal';
 import { delegateSandboxFs } from './sandbox-fs.ts';
 
 export type SandboxProjectOptions = ToolchainProjectOptions;
@@ -103,10 +103,14 @@ export function createSandboxProject(
       let settled = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
       let replacement: Promise<'replaced' | 'terminated'> | undefined;
+      let replacementError: SerializedRuntimeError | undefined;
       const replace = () => {
         replacement ??= Promise.resolve()
           .then(() => owner.replace(target))
-          .catch(() => 'terminated' as const);
+          .catch((error: unknown) => {
+            replacementError = serialized(error);
+            return 'terminated' as const;
+          });
         return replacement;
       };
       const arm = () => {
@@ -161,6 +165,7 @@ export function createSandboxProject(
             const effects =
               worker === 'retained' || result.retire === true ? result.effects : unknownEffects;
             owner.recordEffects(effects);
+            const outcomeError = result.error ?? replacementError;
             return {
               status:
                 result.status === 'failed'
@@ -173,7 +178,7 @@ export function createSandboxProject(
               stderr,
               effects,
               worker,
-              ...(result.error === undefined ? {} : { error: result.error }),
+              ...(outcomeError === undefined ? {} : { error: outcomeError }),
             };
           },
           async (error: unknown): Promise<SandboxCommandOutcome> => {
@@ -198,7 +203,7 @@ export function createSandboxProject(
               stderr,
               effects,
               worker,
-              error: inspected,
+              error: replacementError ?? inspected,
             };
           },
         )

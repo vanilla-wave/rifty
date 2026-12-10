@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 import { registerNetBuiltins } from '@riftydev/net/register-builtins';
+import { installFetchKeepalive, installHostAsyncKeepalive } from '@riftydev/runtime-js';
 import {
   installChildCommandExecutor,
   installNoCoiChildWorker,
@@ -10,5 +11,10 @@ export function startNoCoiChildWorker(): void {
   registerNetBuiltins();
   // Child `/bin/sh` is the rifty shell over the child's sync mirror (ADR-0595).
   installChildCommandExecutor(createShellChildCommands());
-  installNoCoiChildWorker();
+  installNoCoiChildWorker({
+    installKeepalive() {
+      installFetchKeepalive();
+      installHostAsyncKeepalive();
+    },
+  });
 }

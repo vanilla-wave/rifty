@@ -1,5 +1,5 @@
-- Added pure main-thread `@riftydev/runtime-js/host` and worker-side `@riftydev/runtime-js/worker-bootstrap` subpaths so `@riftydev/sdk` avoids worker builtins and side-effectful chunks.
+- Exported `RIFTY_LOGIN_ENV`, `installChildCommandExecutor`, and `spawnRuntime` from `@riftydev/runtime-js/internal` so `@riftydev/sdk` and no-COI Workers avoid the side-effectful root barrel without adding new published subpaths.
 - Lazy-loaded the QuickJS VM engine and membrane so default no-COI `rewrite` realms and child workers do not download or parse QuickJS machinery at boot.
-- Removed duplicate `keepNames` annotations from generated `fetch` classes (`-5.8 KB`).
+- Removed duplicate `keepNames` annotations from generated `fetch` classes.
 - Gated no-COI page recovery snapshots by backend (ADR-0597): OPFS skips page-side recovery writes and fails loudly with `SandboxRecoveryUnavailableError` (`ERR_OPFS_RECOVERY_UNAVAILABLE`) + `{ type: 'exit', reason: 'error' }` on OPFS-to-memory flip.
 - Enabled 4 MiB chunk ceiling (`NO_COI_FS_RPC_CHUNK`), binary `writeRange` tails, and transferable `ArrayBuffer` MessagePort replies on the no-COI sync-XHR child FS transport (keeping COI's 256 KiB SAB ring default unchanged).

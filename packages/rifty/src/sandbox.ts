@@ -11,7 +11,7 @@ import {
   captureRuntimeStartupOptions,
   spawnRuntime,
   spawnToolchainRuntime,
-} from '@riftydev/runtime-js/host';
+} from '@riftydev/runtime-js/internal';
 import {
   type SyncFsBridge,
   connectSyncFsBridge,
@@ -166,6 +166,10 @@ export interface SandboxDeps {
   readonly detect?: () => CapabilityCheck;
   readonly initVfs?: () => Promise<VfsBackend>;
   readonly registerSw?: (url: string) => Promise<unknown>;
+  readonly connectSyncFs?: (
+    handler: (bytes: Uint8Array, reply: MessagePort, caller: string) => void,
+  ) => Promise<{ readonly endpoint: string; dispose(): void }>;
+  readonly mountPreview?: (port: number, ownerToken: string) => Promise<() => void>;
   readonly spawn?: (opts: RuntimeOptions) => RuntimeController;
   readonly logger?: Pick<Console, 'warn' | 'error'>;
 }
@@ -278,6 +282,7 @@ async function bootSandbox(
         skipServiceWorker: options.skipServiceWorker === true,
       },
       swBoot,
+      deps,
       logger,
       events,
     );
@@ -329,9 +334,12 @@ async function bootToolchainSandbox(
     readonly skipServiceWorker: boolean;
   },
   swBoot: Promise<{ readonly swError?: string }>,
+  deps: SandboxDeps,
   logger: Pick<Console, 'warn' | 'error'>,
   events: ReturnType<typeof createSandboxEvents>,
 ): Promise<ToolchainSandbox> {
+  const connectBridge = deps.connectSyncFs ?? connectSyncFsBridge;
+  const mountPreview = deps.mountPreview ?? mountToolchainPreview;
   let current: ToolchainRuntimeController | null = spawnToolchainRuntime(options);
   const activeCurrent = (): ToolchainRuntimeController => {
     if (current === null) throw new Error('Sandbox is disposed');
@@ -352,11 +360,15 @@ async function bootToolchainSandbox(
     readonly port2: MessagePort;
   } | null> => {
     closeChildBridge();
-    if (!childProcessesEnabled || typeof navigator === 'undefined' || !navigator.serviceWorker)
+    if (
+      !childProcessesEnabled ||
+      (deps.connectSyncFs === undefined &&
+        (typeof navigator === 'undefined' || !navigator.serviceWorker))
+    )
       return null;
     const channel = new MessageChannel();
     try {
-      const bridge = await connectSyncFsBridge((bytes, reply, caller) => {
+      const bridge = await connectBridge((bytes, reply, caller) => {
         const transfer: Transferable[] =
           bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
             ? [reply, bytes.buffer]
@@ -386,7 +398,7 @@ async function bootToolchainSandbox(
   };
   let vfs: VfsBootInfo;
   let swError: string | undefined;
-  const initialWorker = current;
+  let initialWorker: ToolchainRuntimeController | null = current;
   const detachStartup = logToolchainStartup(initialWorker, logger);
   const detachOpening = initialWorker.on(events.emit);
   // Overlap Service Worker activation + sync-FS bridge handshake with Worker fetch/parse/OPFS boot.
@@ -395,12 +407,14 @@ async function bootToolchainSandbox(
     childProcessesEnabled = !options.skipServiceWorker && swError === undefined;
     return childProcessesEnabled ? await openChildChannel() : null;
   });
+  let residentRequest: ReturnType<ToolchainRuntimeController['snapshotResidentRequest']>;
   try {
     const [, openedChild] = await Promise.all([initialWorker.toolchainReady, swAndChildReady]);
     if (openedChild !== null) {
       initialWorker.connectChildProcesses(openedChild.endpoint, openedChild.port2);
     }
     vfs = initialWorker.toolchainVfs;
+    residentRequest = initialWorker.snapshotResidentRequest();
   } catch (error) {
     bootAborted = true;
     closeChildBridge();
@@ -414,18 +428,19 @@ async function bootToolchainSandbox(
   } finally {
     detachStartup();
     detachOpening();
+    initialWorker = null;
   }
 
   const ownerToken = `sdk-${crypto.randomUUID()}`;
   let detachCurrent: () => void = () => {};
   let tearPreview: (() => void) | null = null;
+  let previewMountToken = 0;
   let pendingWrites = 0;
   let unflushedMarker = false;
   let restarting = false;
   let disposed = false;
   let generation = 0;
   let activation: ReturnType<ToolchainRuntimeController['snapshotToolchainState']> = null;
-  let residentRequest = initialWorker.snapshotResidentRequest();
 
   const emit = events.emit;
 
@@ -435,6 +450,7 @@ async function bootToolchainSandbox(
     detachCurrent = target.on((event) => {
       if (event.type === 'exit' && event.reason === 'error') {
         if (pendingWrites > 0) unflushedMarker = true;
+        previewMountToken += 1;
         tearPreview?.();
         tearPreview = null;
       }
@@ -505,9 +521,21 @@ async function bootToolchainSandbox(
     isReady: () => !disposed && !restarting && current !== null && current.isReady(),
   };
 
-  const mountResidentPreview = async (port: number): Promise<SandboxResidentBin> => {
+  const mountResidentPreview = async (
+    port: number,
+    owner: ToolchainRuntimeController,
+  ): Promise<SandboxResidentBin> => {
+    const mountToken = ++previewMountToken;
     tearPreview?.();
-    tearPreview = await mountToolchainPreview(port, ownerToken);
+    tearPreview = null;
+    const tear = await mountPreview(port, ownerToken);
+    if (disposed || current !== owner || previewMountToken !== mountToken || !owner.isReady()) {
+      tear();
+      throw new Error(
+        disposed ? 'Sandbox is disposed' : 'Sandbox worker was replaced or terminated',
+      );
+    }
+    tearPreview = tear;
     return { port, previewUrl: previewUrl(port) };
   };
 
@@ -536,7 +564,7 @@ async function bootToolchainSandbox(
       const target = activeCurrent();
       const resident = await target.toolchain.startBin(input);
       residentRequest = target.snapshotResidentRequest();
-      return await mountResidentPreview(resident.port);
+      return await mountResidentPreview(resident.port, target);
     },
   };
   Object.defineProperty(runtime, 'toolchain', {
@@ -549,10 +577,12 @@ async function bootToolchainSandbox(
   function disposeSandbox(): void {
     if (disposed) return;
     disposed = true;
+    previewMountToken += 1;
     closeChildBridge();
     tearPreview?.();
     tearPreview = null;
     detachCurrent();
+    detachCurrent = () => {};
     current?.dispose();
     current = null;
     activation = null;
@@ -596,6 +626,7 @@ async function bootToolchainSandbox(
       const currentActivation = previous.snapshotToolchainState();
       if (currentActivation !== null) activation = currentActivation;
       if (pendingWrites > 0) unflushedMarker = true;
+      previewMountToken += 1;
       tearPreview?.();
       tearPreview = null;
       detachCurrent();
@@ -611,12 +642,15 @@ async function bootToolchainSandbox(
       const detachRestartStartup = logToolchainStartup(next, logger);
       try {
         await next.toolchainReady;
+        if (activation !== null) await next.restoreToolchainState(activation);
         if (childProcessesEnabled) await connectChildren(next);
         vfs = next.toolchainVfs;
+      } catch (error) {
+        closeChildBridge();
+        throw error;
       } finally {
         detachRestartStartup();
       }
-      if (activation !== null) await next.restoreToolchainState(activation);
       // The restored controller owns recovery now, including writes from a failing callback.
       activation = null;
       await relaunch?.beforeStart?.(callbackFs(next));
@@ -625,7 +659,7 @@ async function bootToolchainSandbox(
       if (relaunch !== null && residentRequest !== null) {
         const started = await next.toolchain.startBin(residentRequest);
         residentRequest = next.snapshotResidentRequest();
-        resident = await mountResidentPreview(started.port);
+        resident = await mountResidentPreview(started.port, next);
         generation += 1;
         relaunch.preview.src = `${resident.previewUrl}?riftyRestart=${generation}`;
       }

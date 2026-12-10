@@ -43,9 +43,9 @@ function contains(root: string, path: string): boolean {
 /** One permanent FS identity: ordinary guest and adapter writes share the active policy. */
 export function createNoCoiProjectFs(
   inner: NoCoiProjectFsInner,
-  options: { readonly innerDetaches?: boolean } = {},
+  options: { readonly innerDetachesReads?: boolean } = {},
 ): NoCoiProjectFsController {
-  const innerDetaches = options.innerDetaches === true;
+  const innerDetachesReads = options.innerDetachesReads === true;
   let active: readonly string[] | null = null;
   let applied: 'no' | 'yes' | 'unknown' = 'no';
 
@@ -73,11 +73,11 @@ export function createNoCoiProjectFs(
     existsSync: (path) => inner.existsSync(absolute(path)),
     readFileBytesSync: (path) => {
       const bytes = inner.readFileBytesSync(absolute(path));
-      return innerDetaches ? bytes : new Uint8Array(bytes);
+      return innerDetachesReads ? bytes : new Uint8Array(bytes);
     },
     readFileRangeSync: (path, position, length) => {
       const bytes = inner.readFileRangeSync(absolute(path), position, length);
-      return innerDetaches ? bytes : new Uint8Array(bytes);
+      return innerDetachesReads ? bytes : new Uint8Array(bytes);
     },
     readdirSync: (path) => inner.readdirSync(absolute(path)).map((entry) => ({ ...entry })),
     statSync: (path) => ({ ...inner.statSync(absolute(path)) }),
@@ -87,8 +87,8 @@ export function createNoCoiProjectFs(
     },
     writeFileSync(path, data) {
       const target = writable(path);
-      const bytes = innerDetaches ? data : new Uint8Array(data);
-      mutate(() => inner.writeFileSync(target, bytes));
+      // Always detach caller bytes: MemoryFsSync retains passed buffers by reference.
+      mutate(() => inner.writeFileSync(target, new Uint8Array(data)));
     },
     writeFileRangeSync(path, data, position) {
       const target = writable(path);

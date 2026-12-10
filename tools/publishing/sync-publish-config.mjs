@@ -104,10 +104,6 @@ const SPEC = {
     // harness). The playground page never require()s child_process, so the lazy
     // first-require install never fires on the dispatcher-owning realm.
     addExports: {
-      // Pure main-thread host entry (no worker builtins/VFS backends).
-      './host': './src/host-entry.ts',
-      // Worker bootstrap helper for no-COI owner entry (avoids Hop-3 dynamic import).
-      './worker-bootstrap': './src/worker-bootstrap.ts',
       // Repo-only composition seam shared by SDK + Workbench. The packed
       // consumer suite proves its JS and declaration graph; root stays closed.
       './internal': './src/internal/index.ts',

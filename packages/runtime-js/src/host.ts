@@ -676,7 +676,9 @@ function createRuntimeController(
       const backend = await toolchainReady;
       if (validated.vfsBackend === 'opfs' && backend === 'memory') {
         const error = Object.assign(
-          new Error('OPFS recovery requires OPFS; re-install or restore from a snapshot'),
+          new Error(
+            'OPFS recovery requires OPFS; re-install in a new sandbox or retry restart once OPFS is available',
+          ),
           { name: 'SandboxRecoveryUnavailableError', code: 'ERR_OPFS_RECOVERY_UNAVAILABLE' },
         );
         terminateToolchainPeer(error);

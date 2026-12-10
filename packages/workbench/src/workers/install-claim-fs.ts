@@ -45,7 +45,8 @@ export function createInstallClaimFs(raw: FsSync): {
     },
     existsSync: raw.existsSync.bind(raw),
     readFileBytesSync: (path) => new Uint8Array(raw.readFileBytesSync(path)),
-    readFileRangeSync: (path, position, length) => raw.readFileRangeSync(path, position, length),
+    readFileRangeSync: (path, position, length) =>
+      new Uint8Array(raw.readFileRangeSync(path, position, length)),
     readdirSync: raw.readdirSync.bind(raw),
     statSync: raw.statSync.bind(raw),
     statSyncOrNull: raw.statSyncOrNull.bind(raw),

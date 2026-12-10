@@ -5,8 +5,6 @@ import {
   publishKernelProcessSpec,
   publishKernelSyncApi,
 } from '@riftydev/kernel';
-import { installFetchKeepalive } from '../builtins/fetch-keepalive.ts';
-import { installHostAsyncKeepalive } from '../builtins/host-async-keepalive.ts';
 import { refreshRuntimeJsProcessBuiltin } from '../builtins/index.ts';
 import { buildNodeEntryWorkerEntry } from '../builtins/node-entry-runtime-config.ts';
 import { runNodeEntry } from '../builtins/node-entry.ts';
@@ -14,7 +12,7 @@ import { setActiveNodeProcessBootstrap } from '../builtins/process-bootstrap-ide
 import { exitNodeProcessNaturally } from '../builtins/process-lifecycle-events.ts';
 import { type NodeProcess, bindNodeProcessDescendantAuthority } from '../builtins/process.ts';
 import { installTimerGlobals } from '../builtins/timers.ts';
-import { setVmEngineOverride } from '../builtins/vm/engine-config.ts';
+import { setVmEngineOverride } from '../builtins/vm/engine-override.ts';
 import {
   awaitDrain,
   drainProgramEntry,
@@ -49,7 +47,12 @@ export interface NoCoiChildInit {
   readonly vmEngine: 'quickjs' | 'rewrite';
 }
 
-export function installNoCoiChildWorker(): void {
+export interface NoCoiChildWorkerOptions {
+  /** Realm keepalive installer run after `installEventLoopKeepalive()` (supplied by the workbench child entry). */
+  readonly installKeepalive?: () => void;
+}
+
+export function installNoCoiChildWorker(options?: NoCoiChildWorkerOptions): void {
   const scope = globalThis as unknown as DedicatedWorkerGlobalScope;
   const listener = (event: MessageEvent<NoCoiChildInit>): void => {
     if (event.data?.type !== 'no-coi-child-init') return;
@@ -114,8 +117,7 @@ export function installNoCoiChildWorker(): void {
       refreshRuntimeJsProcessBuiltin();
       installTimerGlobals();
       installEventLoopKeepalive();
-      installFetchKeepalive();
-      installHostAsyncKeepalive();
+      options?.installKeepalive?.();
       installConsole({
         stdout: (text) => proc.stdout.write(text),
         stderr: (text) => proc.stderr.write(text),

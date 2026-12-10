@@ -33,32 +33,28 @@ import {
   markSharedRealm,
   releaseSandboxToolchainResidentTransition,
   serializeRuntimeError,
-  setRuntimeWorkerFsComposition,
   takeUnhandledRejection,
   validateCommandInput,
   validateProjectOptions,
 } from '@riftydev/runtime-js/internal';
-import { startRuntimeWorker } from '@riftydev/runtime-js/worker-bootstrap';
 import type { CommandContext } from '@riftydev/shell';
 import { createShellChildCommands } from '@riftydev/shell/child-commands';
 import { dirname, syncMirror } from '@riftydev/vfs';
-import { setSyncMirror } from '@riftydev/vfs/internal';
 import { INSTALL_STAMP_BASENAME } from '../glue/install-stamp-paths.ts';
 import type { ParsedNpmInstallRequest } from '../glue/npm-shell-command.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { declaredGapCause } from './declared-gap-cause.ts';
-import { createNoCoiInstallContext } from './no-coi-install-context.ts';
 import { openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
-import { createNoCoiProjectFs } from './no-coi-project-fs.ts';
+import { getNoCoiOwnerContexts } from './no-coi-owner-fs-setup.ts';
+import { runtimeWorkerStorage } from './no-coi-owner-worker.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
 
-const TOOLCHAIN_REALM = Symbol.for('rifty.runtime-js.sandbox-toolchain.v1');
 let closeToolchainWorker: (error?: SerializedRuntimeError) => void = () => {};
 
 let runtimeBackend: 'opfs' | 'memory' | null = null;
-let installContext: ReturnType<typeof createNoCoiInstallContext>;
-let projectContext: ReturnType<typeof createNoCoiProjectFs>;
+let installContext: ReturnType<typeof getNoCoiOwnerContexts>['installContext'];
+let projectContext: ReturnType<typeof getNoCoiOwnerContexts>['projectContext'];
 let activationCwd: string | null = null;
 let activationBindings: ToolchainActivationState['bindings'] = [];
 let activeCommand: { id: number; controller: AbortController } | null = null;
@@ -312,7 +308,9 @@ async function restoreActivation(state: ToolchainActivationState): Promise<void>
   if (runtimeBackend === 'memory' || runtimeBackend !== state.vfsBackend) {
     if (state.vfsBackend === 'opfs' && runtimeBackend === 'memory') {
       throw Object.assign(
-        new Error('OPFS recovery requires OPFS; re-install or restore from a snapshot'),
+        new Error(
+          'OPFS recovery requires OPFS; re-install in a new sandbox or retry restart once OPFS is available',
+        ),
         { name: 'SandboxRecoveryUnavailableError', code: 'ERR_OPFS_RECOVERY_UNAVAILABLE' },
       );
     }
@@ -459,12 +457,6 @@ export function startNoCoiToolchainOwner(): void {
   if (ownerStarted) return;
   ownerStarted = true;
   installNoCoiChildFsOwner(self);
-  Object.defineProperty(globalThis, TOOLCHAIN_REALM, {
-    value: true,
-    configurable: false,
-    enumerable: false,
-    writable: false,
-  });
   installRealmStackHook();
   installEventLoopKeepalive();
   // ADR-0594 §7: this realm outlives its runs; a pending import holds the loop, as on main.
@@ -473,11 +465,6 @@ export function startNoCoiToolchainOwner(): void {
   // Owner `/bin/sh` is the rifty shell over the realm's sync mirror (ADR-0595).
   installChildCommandExecutor(createShellChildCommands());
   closeToolchainWorker = installToolchainCloseSignal();
-  setRuntimeWorkerFsComposition(() => {
-    installContext = createNoCoiInstallContext();
-    projectContext = createNoCoiProjectFs(installContext.fs, { innerDetaches: true });
-    setSyncMirror(projectContext.fs, { async: new SyncMirrorVfs() });
-  });
   self.addEventListener('message', (event: MessageEvent<{ type?: unknown; request?: unknown }>) => {
     if (event.data?.type === 'toolchain-command-stop') {
       if (activeCommand !== null && activeCommand.id === (event.data as { id?: unknown }).id)
@@ -507,7 +494,8 @@ export function startNoCoiToolchainOwner(): void {
       });
   });
 
-  void startRuntimeWorker().runtimeWorkerStorage.then(({ backend: vfsBackend, reason }) => {
+  void runtimeWorkerStorage.then(({ backend: vfsBackend, reason }) => {
+    ({ installContext, projectContext } = getNoCoiOwnerContexts());
     runtimeBackend = vfsBackend;
     installFetchKeepalive();
     installHostAsyncKeepalive();

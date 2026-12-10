@@ -10,12 +10,12 @@
  * unsupported (the run would silently re-contextify under the other engine).
  */
 
-import { isSandboxToolchainRealm } from '../../internal/sandbox-toolchain-realm.ts';
+import { resolveVmEngineName, setVmEngineOverride } from './engine-override.ts';
+import { getRegisteredQuickjsEngine, registerQuickjsEngine } from './quickjs-env.ts';
 import { rewriteEngine } from './rewrite-engine.ts';
 import type { CompiledScript, VmEngine } from './types.ts';
 
-let override: 'quickjs' | 'rewrite' | undefined;
-let registeredQuickjsEngine: VmEngine | null = null;
+export { registerQuickjsEngine, resolveVmEngineName, setVmEngineOverride };
 
 function unpreloadedQuickjsError(): Error {
   return new Error(
@@ -42,27 +42,8 @@ const unpreloadedQuickjsEngine: VmEngine = {
   disposeContext() {},
 };
 
-export function registerQuickjsEngine(engine: VmEngine): void {
-  registeredQuickjsEngine = engine;
-}
-
-export function setVmEngineOverride(name: 'quickjs' | 'rewrite' | undefined): void {
-  override = name;
-}
-
-export function resolveVmEngineName(): 'quickjs' | 'rewrite' {
-  if (override) return override;
-  if (typeof process !== 'undefined' && process.env?.__RIFTY_VM_ENGINE) {
-    const e = process.env.__RIFTY_VM_ENGINE;
-    if (e === 'quickjs' || e === 'rewrite') return e;
-  }
-  const g = (globalThis as Record<string, unknown>).__RIFTY_VM_ENGINE;
-  if (g === 'quickjs' || g === 'rewrite') return g;
-  return isSandboxToolchainRealm() ? 'rewrite' : 'quickjs'; // ADR-0383 tier exception.
-}
-
 export function selectEngine(): VmEngine {
   return resolveVmEngineName() === 'quickjs'
-    ? (registeredQuickjsEngine ?? unpreloadedQuickjsEngine)
+    ? (getRegisteredQuickjsEngine() ?? unpreloadedQuickjsEngine)
     : rewriteEngine;
 }

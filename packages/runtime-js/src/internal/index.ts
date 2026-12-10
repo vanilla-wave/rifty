@@ -2,6 +2,7 @@ export {
   setRuntimeWorkerFsComposition,
   invalidateRuntimeWorkerModules,
 } from './worker-fs-composition.ts';
+export { RIFTY_LOGIN_ENV } from '../builtins/account.ts';
 export { installChildCommandExecutor } from '../builtins/child_process-commands.ts';
 export { installNoCoiChildFsOwner, NO_COI_CHILD_NAME } from '../ipc/no-coi-child-transport.ts';
 export { installNoCoiChildWorker } from '../ipc/no-coi-child-worker.ts';

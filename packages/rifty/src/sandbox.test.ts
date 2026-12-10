@@ -1124,4 +1124,201 @@ describe('sandbox.project invocations', () => {
     releaseSw();
     await swGate;
   });
+
+  it('disposes a late sync-FS child bridge when Worker boot fails before connectSyncFs resolves', async () => {
+    let releaseBridge!: () => void;
+    const bridgeGate = new Promise<void>((resolve) => {
+      releaseBridge = resolve;
+    });
+    let bridgeDisposed = false;
+    class FailingBootWorker {
+      private receive?: (event: MessageEvent<WorkerMessage>) => void;
+      constructor() {
+        queueMicrotask(() => {
+          this.receive?.({
+            data: { type: 'toolchain-terminal', reason: 'closed' },
+          } as MessageEvent<WorkerMessage>);
+        });
+      }
+      addEventListener(type: string, listener: (event: MessageEvent<WorkerMessage>) => void) {
+        if (type === 'message') this.receive = listener;
+      }
+      postMessage() {}
+      terminate() {}
+    }
+    vi.stubGlobal('Worker', FailingBootWorker);
+    const opening = createSandbox(
+      {
+        requireCrossOriginIsolation: false,
+        toolchain: { workerUrl: '/toolchain.js' },
+      },
+      deps({
+        detect: () => capabilityCheck(false),
+        registerSw: async () => {},
+        connectSyncFs: async () => {
+          await bridgeGate;
+          return {
+            endpoint: 'http://localhost/__rifty_sync_fs',
+            dispose() {
+              bridgeDisposed = true;
+            },
+          };
+        },
+      }),
+    );
+    await expect(opening).rejects.toThrow();
+    releaseBridge();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(bridgeDisposed).toBe(true);
+  });
+
+  it('tears down a stale async preview mount immediately if disposed or restarted mid-mount', async () => {
+    let releaseMount!: () => void;
+    let tornCount = 0;
+    const mountGate = new Promise<void>((resolve) => {
+      releaseMount = resolve;
+    });
+    ScriptedWorker.instances = [];
+    ScriptedWorker.reply = (request, worker) => {
+      if (request.op === 'start-bin') {
+        worker.emit({
+          type: 'toolchain-result',
+          result: { id: request.id, ok: true, value: { port: 5174 } },
+        });
+      }
+    };
+    vi.stubGlobal('Worker', ScriptedWorker);
+    const sandbox = (await createSandbox(
+      {
+        requireCrossOriginIsolation: false,
+        skipServiceWorker: true,
+        toolchain: { workerUrl: '/toolchain.js' },
+      },
+      deps({
+        detect: () => capabilityCheck(false),
+        mountPreview: async () => {
+          await mountGate;
+          return () => {
+            tornCount += 1;
+          };
+        },
+      }),
+    )) as ToolchainSandbox;
+    const starting = sandbox.toolchain.startBin({
+      cwd: '/dev',
+      binPath: '/dev/node_modules/.bin/vite',
+      args: [],
+      port: 5174,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    sandbox.dispose();
+    releaseMount();
+    await expect(starting).rejects.toThrow(/Sandbox is disposed/);
+    expect(tornCount).toBe(1);
+  });
+
+  it('surfaces OPFS-to-memory flip loudly across stopResident and project command Stop, and recovers on retry restart', async () => {
+    let workerIndex = 0;
+    const backends: Array<'opfs' | 'memory'> = ['opfs', 'memory', 'opfs', 'memory'];
+    class FlipWorker {
+      static instances: FlipWorker[] = [];
+      readonly sent: HostMessage[] = [];
+      readonly backend: 'opfs' | 'memory';
+      terminated = false;
+      private receive?: (event: MessageEvent<WorkerMessage>) => void;
+      constructor() {
+        this.backend = backends[workerIndex++] ?? 'opfs';
+        FlipWorker.instances.push(this);
+        queueMicrotask(() => {
+          this.emit({ type: 'ready' });
+          this.emit({
+            type: 'toolchain-ready',
+            protocol: 'rifty.sandbox-toolchain/v7',
+            vfsBackend: this.backend,
+          });
+        });
+      }
+      addEventListener(type: string, listener: (event: MessageEvent<WorkerMessage>) => void) {
+        if (type === 'message') this.receive = listener;
+      }
+      terminate() {
+        this.terminated = true;
+      }
+      emit(data: WorkerMessage) {
+        this.receive?.({ data } as MessageEvent<WorkerMessage>);
+      }
+      postMessage(message: HostMessage) {
+        this.sent.push(message);
+        if (message.type !== 'toolchain') return;
+        if (message.request.op === 'install') {
+          this.emit({
+            type: 'toolchain-result',
+            result: {
+              id: message.request.id,
+              ok: true,
+              value: {
+                activationState: { cwd: '/dev', bindings: [], vfsBackend: this.backend, files: [] },
+              },
+            },
+          });
+        } else if (message.request.op === 'restore') {
+          this.emit({
+            type: 'toolchain-result',
+            result: { id: message.request.id, ok: true },
+          });
+        } else if (message.request.op === 'command') {
+          this.emit({
+            type: 'toolchain-result',
+            result: {
+              id: message.request.id,
+              ok: true,
+              value: {
+                command: {
+                  status: 'cancelled',
+                  exitCode: null,
+                  effects: { applied: 'unknown', persistence: 'unknown' },
+                  requiresTermination: true,
+                },
+              },
+            },
+          });
+        }
+      }
+    }
+    vi.stubGlobal('Worker', FlipWorker);
+    const sandbox = (await createSandbox(
+      {
+        requireCrossOriginIsolation: false,
+        skipServiceWorker: true,
+        toolchain: { workerUrl: '/toolchain.js' },
+      },
+      deps({ detect: () => capabilityCheck(false) }),
+    )) as ToolchainSandbox;
+    const exits: string[] = [];
+    sandbox.runtime.on((event) => {
+      if (event.type === 'exit') exits.push(event.reason);
+    });
+    await sandbox.toolchain.install({ cwd: '/dev', registryUrl: '/registry' });
+    // 1. stopResident() hits memory replacement → loud error, exit/error, vfs stays 'opfs'.
+    await expect(sandbox.stopResident()).rejects.toMatchObject({
+      name: 'SandboxRecoveryUnavailableError',
+      code: 'ERR_OPFS_RECOVERY_UNAVAILABLE',
+    });
+    expect(sandbox.vfs.backend).toBe('opfs');
+    expect(exits).toContain('error');
+    // 2. Retrying restart() once OPFS is available recovers cleanly.
+    await expect(sandbox.restart({ preview: { src: '' } })).resolves.toMatchObject({
+      resident: null,
+    });
+    // 3. Project command Stop/requiresTermination hitting OPFS→memory flip surfaces the error on outcome.
+    const outcome = await sandbox.project({ root: '/dev' }).run('sleep 10').completion;
+    expect(outcome).toMatchObject({
+      worker: 'terminated',
+      error: {
+        name: 'SandboxRecoveryUnavailableError',
+        code: 'ERR_OPFS_RECOVERY_UNAVAILABLE',
+      },
+    });
+    sandbox.dispose();
+  });
 });

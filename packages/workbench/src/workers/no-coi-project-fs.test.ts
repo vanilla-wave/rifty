@@ -154,9 +154,16 @@ describe('permanent no-COI project filesystem policy', () => {
     expect(detachedDefault.buffer).not.toBe(backing.buffer);
 
     const claims = createInstallClaimFs(raw);
-    const composed = createNoCoiProjectFs(claims.fs, { innerDetaches: true });
+    const composed = createNoCoiProjectFs(claims.fs, { innerDetachesReads: true });
     const bytes = composed.fs.readFileBytesSync('/project/file');
     bytes[0] = 99;
     expect(raw.readFileBytesSync('/project/file')[0]).toBe(1);
+
+    // Astra B1 / Opus M1: innerDetachesReads skips only read copies; writes MUST still detach
+    // from caller buffers because MemoryFsSync retains passed Uint8Arrays by reference.
+    const written = encoder.encode('keep');
+    composed.fs.writeFileSync('/project/written', written);
+    written.fill(0);
+    expect(new TextDecoder().decode(raw.readFileBytesSync('/project/written'))).toBe('keep');
   });
 });

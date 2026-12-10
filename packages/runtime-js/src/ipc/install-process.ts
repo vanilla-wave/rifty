@@ -41,7 +41,7 @@ import {
   bindNodeProcessDescendantAuthority,
   patchPromiseForNextTick,
 } from '../builtins/process.ts';
-import { resolveVmEngineName } from '../builtins/vm/engine-config.ts';
+import { resolveVmEngineName } from '../builtins/vm/engine-override.ts';
 import { QUICKJS_WASM_URL_ENV } from '../builtins/vm/quickjs-env.ts';
 import { installWebGlobals } from '../builtins/web-globals.ts';
 import { installCloneAdmission } from '../internal/clone-admission.ts';
