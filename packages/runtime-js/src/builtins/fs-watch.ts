@@ -18,6 +18,7 @@ import { toNodeFsError } from './fs-errors.ts';
 import { resolvePath } from './fs-path.ts';
 import { type BigIntStats, Stats, shapeStats } from './fs-stats.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
+import { resolve } from './path.ts';
 import { onTimerScopeDispose } from './timers.ts';
 
 export interface WatchOptions {
@@ -261,7 +262,7 @@ export function watch(
     throw invalidEncoding(enc);
   }
 
-  const target = resolvePath(path);
+  let target = '';
   const watcher = new FSWatcher();
 
   if (cb) watcher.on('change', cb as (...args: unknown[]) => void);
@@ -269,10 +270,12 @@ export function watch(
   // …then a missing target is ENOENT/watch (valid-encoding requests included)…
   let isDir = false;
   try {
+    target = resolvePath(path);
     const s = syncMirror().statSync(target);
     isDir = s.isDirectory;
   } catch (err) {
-    throw toNodeFsError(err, 'watch', path);
+    // Node's `uvException` names a path only when there is one (`''`: none).
+    throw toNodeFsError(err, 'watch', path === '' ? undefined : path);
   }
 
   // …and only where Node itself would SUCCEED does the rifty gap fire:
@@ -448,7 +451,8 @@ export function watchFile(
     cb = listener as WatchFileListener;
   }
   assertWatchFileOptions(opts);
-  const target = resolvePath(path);
+  // Node's `watchFile`: `path.resolve` (lexical; `''` the cwd), each poll a `stat` of that.
+  const target = resolve(path);
   const interval = opts.interval ?? 5007;
   const existing = pollers.get(target);
   if (existing) {
@@ -489,7 +493,7 @@ export function watchFile(
 }
 
 export function unwatchFile(path: string, listener?: WatchFileListener): void {
-  const target = resolvePath(path);
+  const target = resolve(path);
   const entry = pollers.get(target);
   if (!entry) return;
   if (listener) {

@@ -24,9 +24,9 @@ export function copyFileSync(src: string, dst: string, mode = 0): void {
     throw fsError('EINVAL', undefined, 'copyfile');
   }
   const store = syncMirror();
-  const srcAbs = resolvePath(src);
-  const dstAbs = resolvePath(dst);
   const at = <T>(op: () => T): T => withSyscall('copyfile', src, op, dst);
+  const srcAbs = at(() => resolvePath(src));
+  const dstAbs = at(() => resolvePath(dst));
   // Source is opened before COPYFILE_EXCL checks the destination: a missing
   // source reports ENOENT/copyfile even when dst already exists.
   const from = at(() => store.statSync(followedPath(src)));

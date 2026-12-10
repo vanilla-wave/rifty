@@ -236,9 +236,36 @@ function statLookup(fs: FsSync, path: string): 'file' | 'ENOENT' | 'EACCES' {
  */
 function landedName(fs: FsSync, entry: string): string {
   try {
-    return linkView(fs).canonical(entry, false, true);
+    return linkView(fs).canonical(machineDotDots(fs, entry), false, true);
   } catch {
     return entry;
+  }
+}
+
+/** This machine's program directories and those above them: real directories, no link. */
+const MACHINE_DIRS = new Set(['/bin', '/usr', '/usr/bin', '/usr/local', '/usr/local/bin']);
+
+/**
+ * `entry` with a `..` after one of {@link MACHINE_DIRS} the store does not hold taken by name: such
+ * a directory has no entry to walk (its programs are this machine's own), its parent is its name's.
+ */
+function machineDotDots(fs: FsSync, entry: string): string {
+  if (!entry.includes('/..')) return entry;
+  const kept: string[] = [];
+  for (const part of entry.split('/')) {
+    const dir = `/${kept.join('/')}`;
+    if (part === '..' && MACHINE_DIRS.has(dir) && !held(fs, dir)) kept.pop();
+    else if (part !== '') kept.push(part);
+  }
+  return `/${kept.join('/')}`;
+}
+
+function held(fs: FsSync, path: string): boolean {
+  try {
+    fs.lstatSync(path);
+    return true;
+  } catch {
+    return false;
   }
 }
 

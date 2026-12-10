@@ -2,6 +2,7 @@
  * POSIX-style path utilities for VFS. We don't depend on Node's `path` so this
  * works untouched inside Workers / browsers / Node.
  */
+import { VfsError } from './errors.ts';
 
 export function isAbsolute(p: string): boolean {
   return p.startsWith('/');
@@ -94,12 +95,19 @@ export interface AskedPath {
   readonly name: string;
 }
 
-/** {@link AskedPath} of `raw`, a relative one anchored at `cwd` (absolute). No RegExp: a guest may replace its methods. */
+/**
+ * {@link AskedPath} of `raw`, a relative one anchored at `cwd` (absolute). The empty path names
+ * nothing: `ENOENT` (path_resolution(7)), for every call. No RegExp, no string method a guest may
+ * replace beyond those the kit already reads paths with.
+ */
 export function askedPath(raw: string, cwd: string): AskedPath {
-  const absolute = raw.startsWith('/') ? raw : raw === '' ? cwd : `${cwd}/${raw}`;
+  if (raw === '') throw new VfsError('ENOENT', raw);
+  const absolute = raw.startsWith('/') ? raw : `${cwd}/${raw}`;
   let end = absolute.length;
   while (end > 1 && absolute[end - 1] === '/') end--;
-  const last = absolute.slice(absolute.lastIndexOf('/', end - 1) + 1, end);
+  let cut = end - 1;
+  while (cut >= 0 && absolute[cut] !== '/') cut--;
+  const last = absolute.slice(cut + 1, end);
   const walked = walkPath(absolute);
   const entry = last === '.' && walked !== '/' ? `${walked}/.` : walked;
   const slashed = end < absolute.length && last !== '' && last !== '.' && last !== '..';

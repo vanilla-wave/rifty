@@ -123,9 +123,13 @@ describe('askedPath: what a path asks for, as Linux reads the string', () => {
       ['/.', '/w', { entry: '/', path: '/', slashed: false, name: '.' }],
       ['/..', '/w', { entry: '/', path: '/', slashed: false, name: '..' }],
       ['../..', '/w', { entry: '/w/../..', path: '/w/../..', slashed: false, name: '..' }],
-      ['', '/w', { entry: '/w', path: '/w', slashed: false, name: 'w' }],
     ];
   it.each(cases)('%s (cwd %s)', (raw, cwd, expected) => {
     expect(askedPath(raw, cwd)).toEqual(expected);
+  });
+  it('the empty path names nothing: ENOENT (path_resolution(7)), never the cwd', () => {
+    expect(() => askedPath('', '/w')).toThrow(
+      expect.objectContaining({ code: 'ENOENT', path: '' }),
+    );
   });
 });

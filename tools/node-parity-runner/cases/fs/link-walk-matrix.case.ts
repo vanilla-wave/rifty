@@ -1,7 +1,8 @@
 import type { ParityCase } from '../../src/types.ts';
 
 /**
- * Generated: every sync path operation × path shape × link kind, each cell on a fresh fixture.
+ * Generated: every sync path operation × path shape × link kind, each cell on a fresh fixture; then
+ * every op on the empty path.
  * A cell prints the result (or code|syscall|path|dest) and the fixture tree after it (kinds, link
  * targets, contents, permission bits).
  *
@@ -15,6 +16,9 @@ import type { ParityCase } from '../../src/types.ts';
  * - `realDir L/g/ renameOntoL` (`rename("L/g/", "L")`, `g` a file, `L` its non-empty parent):
  *   Node 24.16 answers by kernel — ENOTEMPTY on the CI runner (ubuntu-24.04), ENOTDIR on WSL
  *   Linux 6.18; which check `rename(2)` takes first is the kernel's.
+ *
+ * Declared (`cp-empty-dest-declared.test.ts`): `"" cpTo` — Node's native cp takes an empty dest as
+ * libstdc++ does (a directory's copy `EINVAL`, `cp`), rifty answers the walk's `ENOENT` (`copyfile`).
  */
 export default {
   cwd: '/project',
@@ -81,8 +85,8 @@ const OPS={
  cpFileTo:(p,d)=>fs.cpSync(d+'/pf',p),
  openAsBlob:(p)=>{const b=fs.openAsBlob(p);Promise.resolve(b).catch(()=>{});return Object.prototype.toString.call(b);},
 };
-// No oracle (see the case's header).
-const SKIP=new Set(['loop * cpTo','loop * cpFileTo','realDir L/.. cpFrom','realDir L/.. cpFromDeref','realDir L/..// cpFrom','realDir L/..// cpFromDeref','realDir L/g/ renameOntoL']);
+// No oracle, or declared (see the case's header).
+const SKIP=new Set(['loop * cpTo','loop * cpFileTo','realDir L/.. cpFrom','realDir L/.. cpFromDeref','realDir L/..// cpFrom','realDir L/..// cpFromDeref','realDir L/g/ renameOntoL','"" cpTo']);
 const lines=[];let n=0;
 for(const kind of Object.keys(KINDS))for(const shape of SHAPES)for(const op of Object.keys(OPS)){
  if(SKIP.has(kind+' * '+op)||SKIP.has(kind+' '+shape+' '+op))continue;
@@ -90,6 +94,17 @@ for(const kind of Object.keys(KINDS))for(const shape of SHAPES)for(const op of O
  const p=d+'/'+shape;let r;
  try{r=show(OPS[op](p,d));}catch(e){r=[e.code,e.syscall,rel(e.path),rel(e.dest)].map((x)=>x===undefined?'':String(x).split(d+'/').join('')).join('|');}
  lines.push(kind+' '+shape+' '+op+' => '+r+' :: '+tree(d));
+ fs.rmSync(d,{recursive:true,force:true});
+}
+// The empty path (Linux: ENOENT in every syscall), each op run from inside a fresh fixture: a
+// call that took it for the cwd shows in that fixture's tree.
+for(const op of Object.keys(OPS)){
+ if(SKIP.has('"" '+op))continue;
+ const d='c'+(n++);fs.mkdirSync(d);fixture(d,'missing');const D=ROOT+'/'+d;let r;
+ try{P.chdir(D);r=show(OPS[op]('',D));}
+ catch(e){r=[e.code,e.syscall,rel(e.path),rel(e.dest)].map((x)=>x===undefined?'':String(x).split(d+'/').join('')).join('|');}
+ finally{P.chdir(ROOT);}
+ lines.push('missing "" '+op+' => '+r+' :: '+tree(d));
  fs.rmSync(d,{recursive:true,force:true});
 }
 P.noDeprecation=quiet;console.log(lines.join('\\n'));`,

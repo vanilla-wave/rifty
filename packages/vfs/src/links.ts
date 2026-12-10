@@ -501,8 +501,9 @@ export class LinkResolvingFsSync implements FsSync {
       try {
         this.store.writeFileSync(p, data, mode);
       } catch (error) {
-        // The root is a directory: `open(O_CREAT)` there is `EISDIR`, whatever a store says of it.
-        if (error instanceof VfsError && normalizeAbsolute(p) === '/')
+        // The root is a directory: `open(O_CREAT)` there is `EISDIR` — a store's `EINVAL` for a
+        // root-named file read as it; any other refusal (a closed store's `EPERM`) is the store's.
+        if (error instanceof VfsError && error.code === 'EINVAL' && normalizeAbsolute(p) === '/')
           throw new VfsError('EISDIR', path);
         throw error;
       }

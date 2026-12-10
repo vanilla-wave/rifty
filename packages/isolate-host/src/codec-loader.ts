@@ -52,6 +52,8 @@ export interface AskedPath {
   readonly path: string;
   /** A `/` after the final name. */
   readonly slashed: boolean;
+  /** The final component: `''` the root, `.`, `..`, else the name. */
+  readonly name: string;
 }
 /** vfs `LinkResolvingFsSync`: a store's paths as a namespace, links followed as Linux does. */
 export interface LinkView extends Fs {

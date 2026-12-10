@@ -216,7 +216,6 @@ export function readFileSync(
       bytes.set(chunks[i] as Uint8Array, at);
     return poolRead(bytes, enc);
   }
-  const np = resolvePath(p);
   const ps = pathToString(p);
   const flag = flagOf(opts);
   // Honor the `flag` option through the shared open preflight (was: silently
@@ -228,7 +227,7 @@ export function readFileSync(
     if (!parsed.readable) throw fsError('EBADF', ps, 'read');
   }
   const bytes = withSyscall({ default: 'open', EISDIR: 'read' }, p, () =>
-    syncMirror().readFileBytesSync(slashed(p) ? followedPath(p) : np),
+    syncMirror().readFileBytesSync(followedPath(p)),
   );
   return poolRead(bytes, enc);
 }
@@ -273,13 +272,13 @@ function writeFileImpl(
     for (let at = 0; at < bytes.byteLength; ) at += writeSync(p, bytes, at, bytes.byteLength - at);
     return;
   }
-  const np = resolvePath(p);
   const ps = pathToString(p);
   const flag = flagOf(opts) ?? defaultFlag;
   const parsed = parseOpenFlags(flag);
   const given = opts !== null && typeof opts === 'object' ? opts.mode : undefined;
   const mode = masked(parseFileMode(given, 'mode', 0o666));
   const next = encodeData(data, enc, native);
+  const np = withSyscall('open', p, () => resolvePath(p));
   // A store may keep what it is given (`MemoryFsSync`), never a guest's memory nor the Buffer
   // pool: one copy of a view or of a `Buffer.from` string; merged writes build their own bytes. A
   // truncating write copies before open's side effects, so a refused copy leaves no file.

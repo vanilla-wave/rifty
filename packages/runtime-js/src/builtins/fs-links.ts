@@ -30,10 +30,9 @@ export function lstatImpl(
   p: string,
   options: (StatOptions & { throwIfNoEntry?: boolean }) | undefined,
 ): Stats | BigIntStats | undefined {
-  const np = resolvePath(p);
   try {
     const vs = withSyscall('lstat', p, () =>
-      slashed(p) ? slashedDir(np) : syncMirror().lstatSync(np),
+      slashed(p) ? slashedDir(resolvePath(p)) : syncMirror().lstatSync(resolvePath(p)),
     );
     return shapeStats(new Stats(vs), options);
   } catch (err) {
@@ -50,9 +49,9 @@ export function lstatSync(p: string, options?: StatOptions & { throwIfNoEntry?: 
 
 export function readlinkSync(p: PathLike, options?: unknown): Encoded {
   const path = validatedPath(p);
-  const np = resolvePath(path);
   return encodedAs(
     withSyscall('readlink', path, () => {
+      const np = resolvePath(path);
       if (!slashed(path)) return syncMirror().readlinkSync(np);
       // Slashed: the final link followed — what it reaches is a directory, no link.
       slashedDir(np);

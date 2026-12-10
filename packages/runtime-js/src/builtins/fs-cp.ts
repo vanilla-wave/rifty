@@ -259,9 +259,10 @@ export function copyPaths(
   async: boolean,
 ): void {
   const o = opts ?? {};
-  const srcAbs = resolvePath(src);
-  const dstAbs = resolvePath(dst);
   if (o.filter && !o.filter(src, dst)) return;
+  // A walk that fails reading a name (the empty path) is its first call's: src's `stat`, dest's copy.
+  const srcAbs = withSyscall(o.dereference ? 'stat' : 'lstat', src, () => resolvePath(src));
+  const dstAbs = withSyscall('copyfile', src, () => resolvePath(dst), dst);
   if (!async) checkSync(src, dst, srcAbs, dstAbs, o);
   const { st, dest } = async
     ? checkAsync(srcAbs, dstAbs, src, dst, o)

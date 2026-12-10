@@ -148,7 +148,7 @@ export function rmSync(p: string, opts?: RmOptions): void {
   if (!force || !recursive) {
     if (lstatImpl(p, { throwIfNoEntry: !force })?.isDirectory() && !recursive) throw isDir(ps);
   }
-  const code = removed(resolvePath(p), slashed(p), recursive);
+  const code = removed(p, recursive);
   if (code !== null) throw rmError(code, ps);
 }
 
@@ -242,8 +242,11 @@ const climbs = (np: string): boolean => np.split('/').includes('..');
  * nothing to remove; any other error still goes on to the removal, which meets it), then libstdc++
  * `remove_all` or `remove`; `ENOENT` from them is done too.
  */
-function removed(np: string, dirNamed: boolean, recursive: boolean): Code | null {
+function removed(p: string, recursive: boolean): Code | null {
+  let np = '';
+  let dirNamed = false;
   const status = codeOf(() => {
+    ({ entry: np, slashed: dirNamed } = asked(p));
     if (dirNamed) slashedDir(np);
     else syncMirror().lstatSync(np);
   });
@@ -375,7 +378,7 @@ export function rmdirSync(p: string, opts?: { recursive?: boolean }): void {
   // slash follows) — then a directory goes as `rm -r`, anything else on to `rmdir(2)`.
   if (opts?.recursive) recursiveRmdirWarning();
   if (opts?.recursive && lstatImpl(p, undefined)?.isDirectory()) {
-    const code = removed(resolvePath(p), slashed(p), true);
+    const code = removed(p, true);
     if (code !== null) throw rmError(code, pathToString(p));
     return;
   }
