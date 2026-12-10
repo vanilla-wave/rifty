@@ -1,5 +1,11 @@
+import { readFileSync } from 'node:fs';
 import type { ParityCase } from '../../src/types.ts';
-import { DECLARED } from './path-argument-forms.declared.ts';
+
+type Pins = Record<string, { node: string; rifty: string }>;
+const pins = JSON.parse(
+  readFileSync(new URL('./path-argument-forms.declared.json', import.meta.url), 'utf8'),
+) as { sameAsMain: Pins; changedByThisPr: Pins };
+const DECLARED: Pins = { ...pins.sameAsMain, ...pins.changedByThisPr };
 
 /**
  * Generated: where a `node:fs` member fails for its path relative to its own argument checks, since
@@ -8,7 +14,7 @@ import { DECLARED } from './path-argument-forms.declared.ts';
  * of another scheme) × options (valid, invalid, one that returns before touching anything: `cp`'s
  * `filter` false). Each cell in a fresh directory; its answer: `ok`, or `throws`/`error` (thrown at
  * the call / given to the callback or promise) with code, syscall and whether the error has a
- * `path`. A cell rifty answers otherwise is declared (`path-argument-forms.declared.ts`: same as
+ * `path`. A cell rifty answers otherwise is declared (`path-argument-forms.declared.json`: same as
  * main, or changed by PR #757 where main acted on the cwd): each side prints `declared` only for its
  * own pinned answer, so either changing reds the cell.
  */

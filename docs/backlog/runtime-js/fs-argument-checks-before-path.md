@@ -15,10 +15,10 @@ Node's members validate their arguments first (`getValidatedPath`, `getOptions`,
 walk) and then check the rest, or never check it. Measured by the generated matrix
 `tools/node-parity-runner/cases/fs/path-argument-forms.case.ts` (member × sync/callback/promises ×
 path form × content × options, against live Node 24.16.0): 374 of 1884 cells declared in
-`path-argument-forms.declared.ts`, in two groups:
+`path-argument-forms.declared.json`, in two groups:
 
-- `SAME_AS_MAIN` (341): the answer main gave too;
-- `CHANGED_BY_THIS_PR` (33): the empty path with an option Node refuses first. Main acted on the
+- `sameAsMain` (341): the answer main gave too;
+- `changedByThisPr` (33): the empty path with an option Node refuses first. Main acted on the
   cwd (`EISDIR`, `ENOTEMPTY`, ok); PR #757 refuses `''` in the reading (Linux's `ENOENT`).
 
 | Member | Same as main | Changed by PR #757 |

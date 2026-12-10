@@ -10,7 +10,7 @@
  */
 
 import { bytesToString, deferPool, loadBuiltin, unpooledFromString } from '@riftydev/io';
-import { invalidArgType, outOfRange } from '../internal/node-received.ts';
+import { invalidArgType } from '../internal/node-received.ts';
 import { Buffer, type Encoding } from './buffer.ts';
 import { at, getOptions, readTwice, validatedInteger, validatedPath } from './fs-arguments.ts';
 import { type AnyCallback, cbOf, deliver } from './fs-callback.ts';
@@ -69,6 +69,7 @@ import {
   symlinkSync,
 } from './fs-links.ts';
 import * as members from './fs-members.ts';
+import { dirBufferSize, opendirFailure } from './fs-opendir.ts';
 import {
   type PathLike,
   followedPath,
@@ -441,33 +442,6 @@ const dirEntries = (p: PathLike): Dirent[] =>
     p,
     () => readdirSyncImpl(p as string, { withFileTypes: true }) as Dirent[],
   );
-
-/**
- * An async `opendir`'s failure as Node's `uvException` gives it: the path named (a sync one's is
- * pathless, `PATHLESS_SYSCALLS`).
- */
-function opendirFailure(error: unknown, path: string): unknown {
-  const e = error as NodeJS.ErrnoException;
-  if (!(error instanceof Error) || e.syscall !== 'opendir' || 'path' in e) return error;
-  return Object.assign(new Error(`${e.message} '${path}'`), {
-    errno: e.errno,
-    code: e.code,
-    syscall: 'opendir',
-    path,
-  });
-}
-
-/** Node's `Dir` constructor: `{ bufferSize: 32, ...options }`, a positive uint32. */
-function dirBufferSize(options: unknown): number {
-  const { bufferSize } = { bufferSize: 32, ...getOptions(options, { encoding: 'utf8' }) };
-  if (typeof bufferSize !== 'number')
-    throw invalidArgType('"options.bufferSize" property', 'of type number', bufferSize);
-  if (!Number.isInteger(bufferSize))
-    throw outOfRange('options.bufferSize', 'an integer', bufferSize);
-  if (bufferSize < 1 || bufferSize > 4_294_967_295)
-    throw outOfRange('options.bufferSize', '>= 1 && <= 4294967295', bufferSize);
-  return bufferSize;
-}
 
 export function opendirSync(p: PathLike, opts?: { encoding?: Encoding; bufferSize?: number }): Dir {
   const o = getOptions(opts, { encoding: 'utf8' });
