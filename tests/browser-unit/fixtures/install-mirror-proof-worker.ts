@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 import { OpfsFsSync, asyncVfs, initBackend } from '../../../packages/vfs/src/index.ts';
-import { syncMirror } from '../../../packages/vfs/src/index.ts';
+import { syncStore } from '../../../packages/vfs/src/index.ts';
 import { InstallMirrorVfs } from '../../../packages/workbench/src/glue/install-mirror-vfs.ts';
 import { SyncMirrorVfs } from '../../../packages/workbench/src/glue/sync-mirror-vfs.ts';
 
@@ -15,7 +15,7 @@ self.onmessage = () => {
 };
 async function run() {
   await initBackend();
-  const raw = syncMirror();
+  const raw = syncStore();
   if (!(raw instanceof OpfsFsSync)) throw new Error('real OPFS required');
   const native = asyncVfs();
   const install = new InstallMirrorVfs(raw, native);

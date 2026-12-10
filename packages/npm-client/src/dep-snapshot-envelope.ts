@@ -1,6 +1,8 @@
 /**
  * The dependency snapshot envelope (ADR-0387, ADR-0547): a POSIX ustar + PAX tar holding
  * `payload/{package.json,package-lock.json,node_modules/}` and `rifty/{manifest.json,replay-cache/}`.
+ * Each entry carries its header permission bits; a symbolic link (typeflag 2, `node_modules` only)
+ * its target (ADR-0596).
  * One reader for every consumer of `produceDependencySnapshot`'s artifact: `@riftydev/workbench`
  * (restore) and `@riftydev/isolate-host` (sandbox template).
  */
@@ -11,7 +13,12 @@ const dec = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 export interface DepSnapshotTarEntry {
   readonly path: string;
   readonly directory: boolean;
+  /** Empty for a directory or a link. */
   readonly bytes: Uint8Array;
+  /** Permission bits from the header mode field (writers before links wrote 0o644 / 0o755). */
+  readonly mode: number;
+  /** A symbolic link's target, verbatim (header linkname or PAX `linkpath`); absent = not a link. */
+  readonly link?: string;
   /** The entry's mtime in ms: PAX `mtime` when present (NaN if not a number), else the header's. */
   readonly mtimeMs: number;
 }
@@ -80,9 +87,18 @@ function paxFields(bytes: Uint8Array): Map<string, string> {
       equals <= 0 ||
       fields.has(key) ||
       (!xattr &&
-        !['path', 'size', 'uid', 'gid', 'uname', 'gname', 'mtime', 'atime', 'ctime'].includes(
-          key,
-        )) ||
+        ![
+          'path',
+          'linkpath',
+          'size',
+          'uid',
+          'gid',
+          'uname',
+          'gname',
+          'mtime',
+          'atime',
+          'ctime',
+        ].includes(key)) ||
       value.includes('\0')
     ) {
       failDepSnapshotTar(`unsupported or duplicate PAX field "${key}"`);
@@ -99,10 +115,10 @@ function paxFields(bytes: Uint8Array): Map<string, string> {
   return fields;
 }
 
-export function validateDepSnapshotEntries(
-  entries: readonly Pick<TarEntry, 'path' | 'directory'>[],
-): void {
-  const byPath = new Map<string, Pick<TarEntry, 'path' | 'directory'>>();
+type Validated = Pick<TarEntry, 'path' | 'directory' | 'link'>;
+
+export function validateDepSnapshotEntries(entries: readonly Validated[]): void {
+  const byPath = new Map<string, Validated>();
   for (const entry of entries) {
     if (safePath(entry.path, entry.directory) !== entry.path)
       failDepSnapshotTar('noncanonical entry path');
@@ -112,11 +128,13 @@ export function validateDepSnapshotEntries(
       ? ['payload', 'payload/node_modules', 'rifty', 'rifty/replay-cache'].includes(entry.path) ||
         entry.path.startsWith('payload/node_modules/') ||
         entry.path.startsWith('rifty/replay-cache/')
-      : ['payload/package.json', 'payload/package-lock.json', 'rifty/manifest.json'].includes(
-          entry.path,
-        ) ||
-        entry.path.startsWith('payload/node_modules/') ||
-        entry.path.startsWith('rifty/replay-cache/');
+      : entry.link !== undefined
+        ? entry.path.startsWith('payload/node_modules/')
+        : ['payload/package.json', 'payload/package-lock.json', 'rifty/manifest.json'].includes(
+            entry.path,
+          ) ||
+          entry.path.startsWith('payload/node_modules/') ||
+          entry.path.startsWith('rifty/replay-cache/');
     if (!allowed) failDepSnapshotTar(`unsupported envelope entry "${entry.path}"`);
   }
   for (const entry of entries) {
@@ -164,9 +182,10 @@ export function readDepSnapshotTar(bytes: Uint8Array): readonly TarEntry[] {
       octalField(header, start, length);
     }
     const type = header[156];
-    if (type !== 0 && type !== 48 && type !== 53 && type !== 120)
+    if (type !== 0 && type !== 48 && type !== 50 && type !== 53 && type !== 120)
       failDepSnapshotTar(`unsupported entry type ${type}`);
-    if (textField(header, 157, 100) !== '') failDepSnapshotTar('unexpected link target');
+    const linkname = textField(header, 157, 100);
+    if (type !== 50 && linkname !== '') failDepSnapshotTar('unexpected link target');
     const prefix = textField(header, 345, 155);
     const name = textField(header, 0, 100);
     const directory = type === 53;
@@ -184,7 +203,11 @@ export function readDepSnapshotTar(bytes: Uint8Array): readonly TarEntry[] {
     if (type === 120) {
       pax = paxFields(content);
     } else {
-      if (directory && size !== 0) failDepSnapshotTar('directory carries file bytes');
+      if ((directory || type === 50) && size !== 0)
+        failDepSnapshotTar('directory or link carries file bytes');
+      const link = type === 50 ? (pax?.get('linkpath') ?? linkname) : undefined;
+      if (link === '') failDepSnapshotTar('empty link target');
+      if (type !== 50 && pax?.has('linkpath')) failDepSnapshotTar('unexpected link target');
       // Read, not validated: Workbench ignores times and admits any PAX mtime (a signed one
       // for a file before 1970); a consumer that keeps times checks `mtimeMs` itself.
       const paxMtime = pax?.get('mtime');
@@ -192,6 +215,8 @@ export function readDepSnapshotTar(bytes: Uint8Array): readonly TarEntry[] {
         path: safePath(pax?.get('path') ?? headerPath, directory),
         directory,
         bytes: content,
+        mode: octalField(header, 100, 8) & 0o7777,
+        ...(link === undefined ? {} : { link }),
         mtimeMs: (paxMtime === undefined ? octalField(header, 136, 12) : Number(paxMtime)) * 1000,
       });
       pax = undefined;

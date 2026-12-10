@@ -21,6 +21,7 @@ import {
   fileExists,
   getDirectories,
   readFileUtf8,
+  realpath,
   vfsReadDirectory,
 } from './vfs-ts-host.ts';
 
@@ -48,6 +49,7 @@ export type VfsLanguageServiceHost = ts.LanguageServiceHost & {
 
 export interface VfsLanguageServiceHostDeps {
   readonly ts?: TypeScriptApi;
+  /** A namespace view: links followed (ADR-0596). */
   readonly fsSync: FsSync;
   /** Project root (POSIX-absolute); `getCurrentDirectory`. */
   readonly projectRoot: string;
@@ -101,14 +103,14 @@ export function createVfsLanguageServiceHost(
   /**
    * VFS-backed `ModuleResolutionHost` for `ts.resolveModuleName`. Lib files are
    * intercepted by basename so a `.d.ts` that imports a std-lib name still
-   * resolves. `realpath` is identity — the Memory VFS has no symlinks.
+   * resolves. `realpath` maps a linked package to its real path (pnpm layout), as tsc.
    */
   const moduleResolutionHost: ts.ModuleResolutionHost = {
     fileExists: (fileName) => libContents(fileName) !== undefined || fileExists(fsSync, fileName),
     readFile: (fileName) => libContents(fileName) ?? readFileUtf8(fsSync, fileName),
     directoryExists: (dirName) => dirName === LIB_DIR || directoryExists(fsSync, dirName),
     getDirectories: (dirName) => getDirectories(fsSync, dirName),
-    realpath: (p) => p,
+    realpath: (p) => realpath(fsSync, p),
     getCurrentDirectory: () => projectRoot,
     useCaseSensitiveFileNames: true,
   };
@@ -196,6 +198,8 @@ export function createVfsLanguageServiceHost(
     directoryExists: (dirName) => dirName === LIB_DIR || directoryExists(fsSync, dirName),
 
     getDirectories: (dirName) => getDirectories(fsSync, dirName),
+
+    realpath: (p) => realpath(fsSync, p),
 
     useCaseSensitiveFileNames: () => true,
 

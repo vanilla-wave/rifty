@@ -12,18 +12,21 @@ export type DurableOwnerFault = 'quota-report' | 'permission-rejection';
 export interface ExactFsTree {
   readonly directories: readonly string[];
   readonly files: Readonly<Record<string, Uint8Array>>;
+  /** Link path → verbatim target (ADR-0596); present only when the tree has one. */
+  readonly links?: Readonly<Record<string, string>>;
 }
 
 export interface DurableOwnerMutation {
-  readonly kind: 'mkdir' | 'write' | 'rm' | 'copy' | 'cp' | 'rename';
+  readonly kind: 'mkdir' | 'write' | 'rm' | 'copy' | 'cp' | 'rename' | 'symlink';
   readonly source?: string;
   readonly target: string;
 }
 
 export interface DurablePersistPrimitive {
-  readonly kind: 'mkdir' | 'write' | 'rm';
+  readonly kind: 'mkdir' | 'write' | 'rm' | 'symlink';
   readonly path: string;
   readonly bytes?: Uint8Array;
+  readonly target?: string;
   readonly recursive?: boolean;
   readonly operation: DurableOwnerMutation;
   readonly reportOp: PersistFailure['op'];
@@ -43,7 +46,17 @@ export interface DurablePersistBoundary {
 
 type TreeEntry =
   | { readonly path: string; readonly kind: 'dir' }
-  | { readonly path: string; readonly kind: 'file'; readonly bytes: Uint8Array };
+  | { readonly path: string; readonly kind: 'file'; readonly bytes: Uint8Array }
+  | { readonly path: string; readonly kind: 'link'; readonly target: string };
+
+/** The fixture's own link probe: the entry itself, `null` when absent. */
+function lstatOrNull(fs: FsSync, path: string) {
+  try {
+    return fs.lstatSync(path);
+  } catch {
+    return null;
+  }
+}
 
 function compareCodeUnits(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
@@ -81,16 +94,19 @@ function cloneTree(tree: ExactFsTree): ExactFsTree {
     files: Object.freeze(
       Object.fromEntries(Object.entries(tree.files).map(([path, bytes]) => [path, bytes.slice()])),
     ),
+    ...(tree.links === undefined ? {} : { links: Object.freeze({ ...tree.links }) }),
   });
 }
 
 export function snapshotExactFsTree(fs: FsSync): ExactFsTree {
   const directories: string[] = [];
   const files: Record<string, Uint8Array> = {};
+  const links: Record<string, string> = {};
   const walk = (directory: string): void => {
     for (const entry of fs.readdirSync(directory)) {
       const path = directory === '/' ? `/${entry.name}` : `${directory}/${entry.name}`;
-      if (entry.isDirectory) {
+      if (entry.isSymbolicLink === true) links[path] = fs.readlinkSync(path);
+      else if (entry.isDirectory) {
         directories.push(path);
         walk(path);
       } else {
@@ -109,22 +125,48 @@ export function snapshotExactFsTree(fs: FsSync): ExactFsTree {
           .map(([path, bytes]) => [path, bytes.slice()]),
       ),
     ),
+    ...(Object.keys(links).length === 0
+      ? {}
+      : {
+          links: Object.freeze(
+            Object.fromEntries(
+              Object.entries(links).sort(([left], [right]) => compareCodeUnits(left, right)),
+            ),
+          ),
+        }),
   });
 }
 
-export function restoreExactFsTree(tree: ExactFsTree): MemoryFsSync {
-  const fs = new MemoryFsSync();
+function loadTree(fs: MemoryFsSync, tree: ExactFsTree): void {
   for (const directory of tree.directories) fs.mkdirSync(directory, { recursive: true });
   for (const [path, bytes] of Object.entries(tree.files)) {
     fs.mkdirSync(dirname(path), { recursive: true });
     fs.writeFileSync(path, bytes.slice());
   }
+  for (const [path, target] of Object.entries(tree.links ?? {})) {
+    fs.mkdirSync(dirname(path), { recursive: true });
+    fs.symlinkSync(target, path);
+  }
+}
+
+export function restoreExactFsTree(tree: ExactFsTree): MemoryFsSync {
+  const fs = new MemoryFsSync();
+  loadTree(fs, tree);
   return fs;
 }
 
 function treeEntries(fs: MemoryFsSync, root: string): readonly TreeEntry[] {
   const normalized = absolute(root);
-  const stat = fs.statSync(normalized);
+  const stat = fs.lstatSync(normalized);
+  if (stat.isSymbolicLink === true) {
+    return Object.freeze([
+      Object.freeze({
+        path: normalized,
+        kind: 'link' as const,
+        target: fs.readlinkSync(normalized),
+      }),
+    ]);
+  }
   if (stat.isFile) {
     return Object.freeze([
       Object.freeze({
@@ -141,7 +183,9 @@ function treeEntries(fs: MemoryFsSync, root: string): readonly TreeEntry[] {
     );
     for (const entry of children) {
       const path = directory === '/' ? `/${entry.name}` : `${directory}/${entry.name}`;
-      if (entry.isDirectory) {
+      if (entry.isSymbolicLink === true) {
+        entries.push(Object.freeze({ path, kind: 'link' as const, target: fs.readlinkSync(path) }));
+      } else if (entry.isDirectory) {
         entries.push(Object.freeze({ path, kind: 'dir' as const }));
         walk(path);
       } else {
@@ -159,7 +203,7 @@ function renameTreeEntries(fs: MemoryFsSync, root: string): readonly TreeEntry[]
   const entries = treeEntries(fs, root);
   return Object.freeze(
     [...entries].sort((left, right) => {
-      if (left.kind !== right.kind) return left.kind === 'dir' ? -1 : 1;
+      if ((left.kind === 'dir') !== (right.kind === 'dir')) return left.kind === 'dir' ? -1 : 1;
       return (
         pathDepth(left.path) - pathDepth(right.path) || compareCodeUnits(left.path, right.path)
       );
@@ -326,10 +370,11 @@ export class DurableOwnerFs extends MemoryFsSync {
     });
   }
 
-  override writeFileSync(path: string, data: Uint8Array): void {
+  // Modes are live-only here (like utimes): the durable replay keeps no metadata.
+  override writeFileSync(path: string, data: Uint8Array, mode?: number): void {
     const normalized = absolute(path);
     const bytes = data.slice();
-    super.writeFileSync(normalized, bytes);
+    super.writeFileSync(normalized, bytes, mode);
     this.#queue({
       kind: 'write',
       path: normalized,
@@ -341,7 +386,7 @@ export class DurableOwnerFs extends MemoryFsSync {
 
   override rmSync(path: string, options: { recursive?: boolean; force?: boolean }): void {
     const normalized = absolute(path);
-    const existed = this.statSyncOrNull(normalized) !== null;
+    const existed = lstatOrNull(this, normalized) !== null;
     super.rmSync(normalized, options);
     if (!existed) return;
     this.#queue({
@@ -354,6 +399,18 @@ export class DurableOwnerFs extends MemoryFsSync {
 
   override utimes(path: string, atimeMs: number, mtimeMs: number): void {
     super.utimes(path, atimeMs, mtimeMs);
+  }
+
+  override symlinkSync(target: string, path: string): void {
+    const normalized = absolute(path);
+    super.symlinkSync(target, normalized);
+    this.#queue({
+      kind: 'symlink',
+      path: normalized,
+      target,
+      operation: { kind: 'symlink', target: normalized },
+      reportOp: 'write',
+    });
   }
 
   override copyFileSync(source: string, target: string): void {
@@ -393,6 +450,8 @@ export class DurableOwnerFs extends MemoryFsSync {
           operation,
           reportOp: 'mkdir',
         });
+      } else if (entry.kind === 'link') {
+        this.#queueLink(targetPath, entry.target, operation, 'write');
       } else {
         this.#queue({
           kind: 'write',
@@ -429,6 +488,8 @@ export class DurableOwnerFs extends MemoryFsSync {
           operation,
           reportOp: 'rename',
         });
+      } else if (entry.kind === 'link') {
+        this.#queueLink(targetPath, entry.target, operation, 'rename');
       } else {
         this.#queue({
           kind: 'write',
@@ -446,6 +507,15 @@ export class DurableOwnerFs extends MemoryFsSync {
     this.#pending.push(clonePrimitive(primitive));
   }
 
+  #queueLink(
+    path: string,
+    target: string,
+    operation: DurableOwnerMutation,
+    reportOp: PersistFailure['op'],
+  ): void {
+    this.#queue({ kind: 'symlink', path, target, operation, reportOp });
+  }
+
   #replay(primitive: DurablePersistPrimitive): void {
     if (primitive.kind === 'mkdir') {
       this.#durableFs.mkdirSync(primitive.path, { recursive: primitive.recursive });
@@ -456,6 +526,13 @@ export class DurableOwnerFs extends MemoryFsSync {
         throw new Error(`missing durable bytes for ${primitive.path}`);
       }
       this.#durableFs.writeFileSync(primitive.path, primitive.bytes.slice());
+      return;
+    }
+    if (primitive.kind === 'symlink') {
+      if (primitive.target === undefined)
+        throw new Error(`missing link target for ${primitive.path}`);
+      this.#durableFs.rmSync(primitive.path, { recursive: true, force: true });
+      this.#durableFs.symlinkSync(primitive.target, primitive.path);
       return;
     }
     this.#durableFs.rmSync(primitive.path, { recursive: true, force: true });
@@ -489,13 +566,7 @@ export class DurableOwnerFs extends MemoryFsSync {
 /** Hard-restart fixture from any recorded durability boundary, not only the final state. */
 export function createDurableOwnerFsFromTree(tree: ExactFsTree): DurableOwnerFs {
   const restarted = new DurableOwnerFs();
-  for (const directory of tree.directories) {
-    restarted.mkdirSync(directory, { recursive: true });
-  }
-  for (const [path, bytes] of Object.entries(tree.files)) {
-    restarted.mkdirSync(dirname(path), { recursive: true });
-    restarted.writeFileSync(path, bytes.slice());
-  }
+  loadTree(restarted, tree);
   restarted.sealDurableState();
   return restarted;
 }

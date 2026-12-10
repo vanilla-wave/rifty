@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { OpfsFsSync, OpfsVfs, initBackend, syncMirror } from '@riftydev/vfs';
+import { OpfsFsSync, OpfsVfs, initBackend, syncStore } from '@riftydev/vfs';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -74,7 +74,7 @@ async function run(mode: Mode) {
     if (mode === 'preload') {
       const start = performance.now();
       await initBackend();
-      const fsSync = syncMirror();
+      const fsSync = syncStore();
       if (!(fsSync instanceof OpfsFsSync)) throw new Error('OPFS backend required');
       const elapsedMs = performance.now() - start;
       const actual = names.map((name) =>
@@ -86,7 +86,7 @@ async function run(mode: Mode) {
     if (mode === 'empty') {
       await parent.getFileHandle('empty.txt', { create: true });
       await initBackend();
-      const fs = syncMirror();
+      const fs = syncStore();
       if (!(fs instanceof OpfsFsSync)) throw new Error('OPFS backend required');
       const source = `/${prefix}/empty.txt`;
       const target = `/${prefix}/copy.txt`;
@@ -100,7 +100,7 @@ async function run(mode: Mode) {
     if (mode === 'unreadable' || mode === 'unreadable-bytes') {
       const boot = await outcome(async () => {
         await initBackend();
-        const fs = syncMirror();
+        const fs = syncStore();
         if (fs instanceof OpfsFsSync) fs.closeAll();
       });
       const vfs = new OpfsVfs();

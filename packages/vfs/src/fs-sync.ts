@@ -14,6 +14,12 @@ import type { VfsDirent } from './types.ts';
  * **Path invariant** — every method asserts an absolute POSIX path on entry,
  * then normalises it: trailing slashes stripped, `.`/`..` collapsed. Relative
  * inputs throw (ADR-0199); cwd anchoring belongs to callers above VFS.
+ *
+ * **Links (ADR-0596)** — a store keeps link nodes and never follows one: a walk that meets a link
+ * mid-path, or a following call on a link, throws `VfsError('ELINK', <link path>)`. The FsSync a
+ * realm installs ({@link setSyncMirror}) is a {@link LinkResolvingFsSync} over it, which follows in
+ * that realm's namespace. "Follows" below = the final link is followed; every call follows the
+ * links before the final name.
  */
 export interface FsSync {
   existsSync(path: string): boolean;
@@ -29,9 +35,10 @@ export interface FsSync {
   /**
    * `data` is handed over: a store may keep it as the file's bytes
    * (`MemoryFsSync` does, `OpfsFsSync` copies). A caller passing memory a guest
-   * still holds copies first (runtime-js `fs` does).
+   * still holds copies first (runtime-js `fs` does). Follows. `mode` (permission bits, the
+   * caller's umask applied) only for a file it creates: default 0o644.
    */
-  writeFileSync(path: string, data: Uint8Array): void;
+  writeFileSync(path: string, data: Uint8Array, mode?: number): void;
   /**
    * Positional write (ADR-0576 §2): `data` (copied) at `position`, `null` = at the store's current end
    * in one store call (`O_APPEND`); a gap past EOF zero-filled; never creates, never truncates
@@ -53,7 +60,8 @@ export interface FsSync {
    * the kind (ADR-0041).
    */
   readdirSync(path: string): readonly VfsDirent[];
-  mkdirSync(path: string, options: { recursive?: boolean }): void;
+  /** `mode`: of each directory it creates (caller's umask applied), default 0o755. */
+  mkdirSync(path: string, options: { recursive?: boolean; mode?: number }): void;
   rmSync(path: string, options: { recursive?: boolean; force?: boolean }): void;
   statSync(path: string): FsStat;
   /**
@@ -100,6 +108,21 @@ export interface FsSync {
    * `src === dst` (post-normalize) → no-op; dir into its own subtree → `EINVAL`.
    */
   renameSync(src: string, dst: string): void;
+  /** The entry itself, a link not followed (`lstat(2)`): a link reports `isSymbolicLink`. */
+  lstatSync(path: string): FsStat;
+  /** A link's target, verbatim. @throws `EINVAL` not a link, `ENOENT` missing. */
+  readlinkSync(path: string): string;
+  /** Create link `path` holding `target` verbatim. @throws `EEXIST` when `path` exists (a link too). */
+  symlinkSync(target: string, path: string): void;
+  /** Set permission bits (`mode & 0o7777`); follows. */
+  chmodSync(path: string, mode: number): void;
+  /** {@link utimes} of a link itself. */
+  lutimesSync(path: string, atimeMs: number, mtimeMs: number): void;
+  /**
+   * The canonical path: no link, `.` or `..` in it (`realpath(3)`); follows. A store answers
+   * for its link-free paths (a link met is `ELINK`).
+   */
+  realpathSync(path: string): string;
 }
 
 /** ADR-0576 argument check shared by every range-serving store. */

@@ -1,15 +1,7 @@
-/**
- * Facade primitives for the shell's `commit --amend`, `git config`, and
- * `git restore --staged` — proven over a real {@link MemoryVfs} (no mocks).
- *   - amend    → `commit({amend:true})` replaces HEAD (oid changes, log length 1).
- *   - config   → `setConfig`/`getConfig` round-trip; unset → undefined.
- *   - unstage  → `unstage(path)` moves a staged file back to unstaged (stage code).
- */
-import { MemoryVfs } from '@riftydev/vfs';
 import { expect, it } from 'vitest';
-import { vfsToGitFs } from '../src/fs-adapter.ts';
 import { makeGit } from '../src/git.ts';
 import { requireSupportedStatusEntries } from '../src/status.ts';
+import { gitFsOf, memoryVfs } from './memory-fs.ts';
 
 const AUTHOR = {
   name: 'Test',
@@ -19,9 +11,9 @@ const AUTHOR = {
 };
 
 it('commit --amend replaces HEAD (log length unchanged, oid changes)', async () => {
-  const vfs = new MemoryVfs();
+  const vfs = memoryVfs();
   await vfs.mkdir('/repo', { recursive: true });
-  const g = makeGit({ fs: vfsToGitFs(vfs), dir: '/repo' });
+  const g = makeGit({ fs: gitFsOf(vfs), dir: '/repo' });
   await g.init();
   await vfs.writeFile('/repo/a.txt', 'hello\n');
   await g.add('a.txt');
@@ -40,9 +32,9 @@ it('commit --amend replaces HEAD (log length unchanged, oid changes)', async () 
 });
 
 it('setConfig/getConfig round-trips; unset key → undefined', async () => {
-  const vfs = new MemoryVfs();
+  const vfs = memoryVfs();
   await vfs.mkdir('/r', { recursive: true });
-  const g = makeGit({ fs: vfsToGitFs(vfs), dir: '/r' });
+  const g = makeGit({ fs: gitFsOf(vfs), dir: '/r' });
   await g.init();
   await g.setConfig('user.name', 'Ada');
   expect(await g.getConfig('user.name')).toBe('Ada');
@@ -50,9 +42,9 @@ it('setConfig/getConfig round-trips; unset key → undefined', async () => {
 });
 
 it('unstage moves a staged file back to unstaged', async () => {
-  const vfs = new MemoryVfs();
+  const vfs = memoryVfs();
   await vfs.mkdir('/r', { recursive: true });
-  const g = makeGit({ fs: vfsToGitFs(vfs), dir: '/r' });
+  const g = makeGit({ fs: gitFsOf(vfs), dir: '/r' });
   await g.init();
   await vfs.writeFile('/r/x.txt', 'x');
   await g.add('x.txt');

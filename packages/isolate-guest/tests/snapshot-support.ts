@@ -81,28 +81,37 @@ fs.writeFileSync('/tmp/outside', 'outside /workspace');
 for (const name of ${JSON.stringify(ODD_NAMES)}) fs.writeFileSync('/workspace/src/' + name, name);
 fs.utimesSync('/workspace/bin.dat', 1000, 2000);
 fs.utimesSync('/workspace/empty', 3000, 4000);
+fs.chmodSync('/workspace/src/index.js', 0o755);
+fs.mkdirSync('/workspace/private', { mode: 0o700 });
+fs.symlinkSync('src/index.js', '/workspace/run');
+fs.symlinkSync('/workspace/src', '/workspace/src-link');
+fs.symlinkSync('nowhere', '/workspace/dangling');
+fs.symlinkSync('.', '/workspace/src/self');
 }
 `;
 
 /**
- * Guest code printing every path from `/`: kind, the `fs.stat` fields a
- * restore keeps (not `ino`: renewed, ADR-0567 §1), `readdirSync` order, file
- * bytes. Reading changes nothing (no atime). One run per isolate: append it to
- * the code whose tree it lists.
+ * Guest code printing every path from `/`, links not followed: kind, the
+ * `fs.lstat` fields a restore keeps (not `ino`: renewed, ADR-0567 §1; `mode`'s
+ * permission bits), `readdirSync` order, file bytes, link target. Reading
+ * changes nothing (no atime). One run per isolate: append it to the code whose
+ * tree it lists.
  */
 export const LIST_TREE = `
 {
 const fs = require('fs');
 const out = [];
 const visit = (path) => {
-  const s = fs.statSync(path);
-  const row = { path, kind: s.isDirectory() ? 'dir' : 'file', size: s.size, nlink: s.nlink,
-    mode: s.mode, mtimeMs: s.mtimeMs, atimeMs: s.atimeMs, ctimeMs: s.ctimeMs, birthtimeMs: s.birthtimeMs };
+  const s = fs.lstatSync(path);
+  const kind = s.isSymbolicLink() ? 'link' : s.isDirectory() ? 'dir' : 'file';
+  const row = { path, kind, size: s.size, nlink: s.nlink, mode: s.mode & 0o7777,
+    mtimeMs: s.mtimeMs, atimeMs: s.atimeMs, ctimeMs: s.ctimeMs, birthtimeMs: s.birthtimeMs };
   out.push(row);
-  if (row.kind === 'dir') {
+  if (kind === 'dir') {
     row.names = fs.readdirSync(path);
     for (const name of row.names) visit(path === '/' ? '/' + name : path + '/' + name);
-  } else row.bytes = fs.readFileSync(path).toString('base64');
+  } else if (kind === 'link') row.target = fs.readlinkSync(path);
+  else row.bytes = fs.readFileSync(path).toString('base64');
 };
 visit('/');
 console.log(JSON.stringify(out));
@@ -111,36 +120,44 @@ console.log(JSON.stringify(out));
 
 export interface Row {
   readonly path: string;
-  readonly kind: 'dir' | 'file';
+  readonly kind: 'dir' | 'file' | 'link';
   readonly size: number;
   readonly nlink: number;
-  readonly mode?: number;
+  /** Permission bits. */
+  readonly mode: number;
   readonly mtimeMs: number;
   readonly atimeMs: number;
   readonly ctimeMs: number;
   readonly birthtimeMs: number;
   readonly names?: readonly string[];
   readonly bytes?: string;
+  readonly target?: string;
 }
 
-/** The guest listing's shape, read from a Node-realm rifty FS (no `mode`: it follows from kind). */
+/** The guest listing's shape, read from a Node-realm rifty FS store (no link followed). */
 export function listFs(fs: MemoryFsSync): Row[] {
   const out: Row[] = [];
   const stack = ['/'];
   while (stack.length > 0) {
     const path = stack.shift() as string;
-    const s = fs.statSync(path);
+    const s = fs.lstatSync(path);
     const base = {
       path,
-      kind: s.isDirectory ? ('dir' as const) : ('file' as const),
+      kind: s.isSymbolicLink
+        ? ('link' as const)
+        : s.isDirectory
+          ? ('dir' as const)
+          : ('file' as const),
       size: s.size ?? 0,
       nlink: s.nlink ?? 0,
+      mode: s.mode ?? -1,
       mtimeMs: s.mtime ?? 0,
       atimeMs: s.atime ?? 0,
       ctimeMs: s.metadata?.ctime ?? 0,
       birthtimeMs: s.metadata?.birthtime ?? 0,
     };
-    if (s.isDirectory) {
+    if (base.kind === 'link') out.push({ ...base, target: fs.readlinkSync(path) });
+    else if (s.isDirectory) {
       const names = fs.readdirSync(path).map((d) => d.name);
       out.push({ ...base, names });
       stack.unshift(...names.map((n) => (path === '/' ? `/${n}` : `${path}/${n}`)));
@@ -150,7 +167,3 @@ export function listFs(fs: MemoryFsSync): Row[] {
   }
   return out;
 }
-
-/** A guest listing without `mode`, for comparison with `listFs`. */
-export const withoutMode = (rows: readonly Row[]): Row[] =>
-  rows.map(({ mode: _mode, ...rest }) => rest);

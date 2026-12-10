@@ -12,6 +12,11 @@ export class VfsError extends Error {
   }
 }
 
+/** The store-internal signal (ADR-0596): `path` (normalized) is a link the walk must follow. */
+export function linkAt(path: string): VfsError {
+  return new VfsError('ELINK', path, `ELINK: ${path} is a symbolic link to follow`);
+}
+
 /**
  * Validate an `openReadable` window (shared by MemoryVfs and OPFS
  * `chunkedFileStream`). Loud RangeErrors instead of the old silent traps:

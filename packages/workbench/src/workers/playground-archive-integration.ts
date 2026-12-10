@@ -1,7 +1,9 @@
 import { dirname } from '@riftydev/vfs';
 import { InstallStampAuthorityError } from '../glue/install-stamp-authority.ts';
+import { lstatOrNull } from '../glue/vfs-entries.ts';
 import {
   PLAYGROUND_ARCHIVE_V1_LIMITS,
+  type PlaygroundArchiveExtras,
   exportPlaygroundArchiveV1,
   preparePlaygroundArchiveV1Import,
   readBoundedPlaygroundArchiveTree,
@@ -43,6 +45,10 @@ interface ArchiveTransactionPaths {
 interface ArchiveStageFile {
   readonly path: string;
   readonly bytes: Uint8Array;
+}
+
+interface ArchiveStage extends PlaygroundArchiveExtras {
+  readonly files: readonly ArchiveStageFile[];
 }
 
 function compareCodeUnits(left: string, right: string): number {
@@ -167,7 +173,7 @@ async function durableMkdir(
   projectRoot: string,
   path: string,
 ): Promise<void> {
-  if (authority.statSyncOrNull(path) !== null) return;
+  if (lstatOrNull(authority, path) !== null) return;
   authority.mkdirSync(path, { recursive: true });
   await requireDurable(authority, projectRoot);
 }
@@ -188,7 +194,8 @@ async function durableRemove(
   projectRoot: string,
   path: string,
 ): Promise<void> {
-  if (authority.statSyncOrNull(path) === null) return;
+  // The entry itself: a link is removed, never followed (ADR-0596).
+  if (lstatOrNull(authority, path) === null) return;
   authority.rmSync(path, { recursive: true, force: true });
   await requireDurable(authority, projectRoot);
 }
@@ -203,12 +210,12 @@ function inspectArchiveTransaction(
   authority: OwnerVfsAuthority,
   paths: ArchiveTransactionPaths,
 ): ArchiveTransactionState {
-  const root = authority.statSyncOrNull(paths.root);
+  const root = lstatOrNull(authority, paths.root);
   if (root === null) return Object.freeze({ kind: 'absent' });
   if (!root.isDirectory) {
     throw new Error('Playground archive transaction root is corrupt');
   }
-  const phaseEntry = authority.statSyncOrNull(paths.phase);
+  const phaseEntry = lstatOrNull(authority, paths.phase);
   if (phaseEntry === null) return Object.freeze({ kind: 'unarmed' });
   if (!phaseEntry.isFile) {
     throw new Error('Playground archive recovery phase is not a file');
@@ -226,21 +233,44 @@ function inspectArchiveTransaction(
   throw new Error(`Playground archive recovery phase is unknown: ${JSON.stringify(phase)}`);
 }
 
-function stageFiles(
-  authority: OwnerVfsAuthority,
-  paths: ArchiveTransactionPaths,
-): readonly ArchiveStageFile[] {
-  if (authority.statSyncOrNull(paths.stage)?.isDirectory !== true) {
+function stageFiles(authority: OwnerVfsAuthority, paths: ArchiveTransactionPaths): ArchiveStage {
+  if (lstatOrNull(authority, paths.stage)?.isDirectory !== true) {
     throw new Error('Playground archive recovery stage is missing');
   }
-  return Object.freeze(
-    readBoundedPlaygroundArchiveTree(
-      authority,
-      paths.stage,
-      PLAYGROUND_ARCHIVE_V1_LIMITS,
-      'reject',
-    ).map(({ path, bytes }) => Object.freeze({ path, bytes: new Uint8Array(bytes) })),
+  const tree = readBoundedPlaygroundArchiveTree(
+    authority,
+    paths.stage,
+    PLAYGROUND_ARCHIVE_V1_LIMITS,
+    'reject',
   );
+  return Object.freeze({
+    files: Object.freeze(
+      tree.files.map(({ path, bytes }) => Object.freeze({ path, bytes: new Uint8Array(bytes) })),
+    ),
+    links: tree.links,
+    modes: tree.modes,
+  });
+}
+
+/** Links, then modes, after `root`'s files (ADR-0596); durable as one step. */
+async function applyExtras(
+  authority: OwnerVfsAuthority,
+  projectRoot: string,
+  root: string,
+  extras: PlaygroundArchiveExtras,
+): Promise<void> {
+  for (const link of extras.links) {
+    await durableMkdir(authority, projectRoot, dirname(`${root}/${link.path}`));
+    authority.symlinkSync(link.target, `${root}/${link.path}`);
+  }
+  for (const [path, mode] of Object.entries(extras.modes)) {
+    const target = `${root}/${path}`;
+    // A directory mode may name one no file needs (the stage re-read names every directory).
+    await durableMkdir(authority, projectRoot, target);
+    authority.chmodSync(target, mode);
+  }
+  if (extras.links.length > 0 || Object.keys(extras.modes).length > 0)
+    await requireDurable(authority, projectRoot);
 }
 
 async function materializeStage(
@@ -248,6 +278,7 @@ async function materializeStage(
   authority: OwnerVfsAuthority,
   paths: ArchiveTransactionPaths,
   files: readonly { readonly path: string; readonly bytes: Uint8Array }[],
+  extras: PlaygroundArchiveExtras,
 ): Promise<void> {
   await durableMkdir(authority, projectRoot, paths.stage);
   const directories = new Set<string>();
@@ -267,14 +298,16 @@ async function materializeStage(
   for (const file of [...files].sort((left, right) => compareCodeUnits(left.path, right.path))) {
     await durableWrite(authority, projectRoot, `${paths.stage}/${file.path}`, file.bytes);
   }
+  await applyExtras(authority, projectRoot, paths.stage, extras);
 }
 
 async function promoteStage(
   projectRoot: string,
   authority: OwnerVfsAuthority,
-  staged: readonly ArchiveStageFile[],
+  stage: ArchiveStage,
 ): Promise<void> {
-  if (authority.statSyncOrNull(`${projectRoot}/node_modules`) !== null) {
+  const staged = stage.files;
+  if (lstatOrNull(authority, `${projectRoot}/node_modules`) !== null) {
     throw new Error('Playground archive package reset left node_modules present');
   }
   await durableMkdir(authority, projectRoot, projectRoot);
@@ -284,7 +317,9 @@ async function promoteStage(
   // V1 archives produced before ADR-0286 contain no Git bytes. Keep their
   // source-only import behavior; a current archive carrying `.git/*` replaces
   // the repository as part of the exact workspace snapshot.
-  const replacesGit = staged.some(({ path }) => path === '.git' || path.startsWith('.git/'));
+  const replacesGit = [...staged, ...stage.links].some(
+    ({ path }) => path === '.git' || path.startsWith('.git/'),
+  );
   for (const child of children) {
     if (child.name === '.git' && !replacesGit) continue;
     await durableRemove(authority, projectRoot, `${projectRoot}/${child.name}`);
@@ -307,6 +342,7 @@ async function promoteStage(
   for (const file of staged) {
     await durableWrite(authority, projectRoot, `${projectRoot}/${file.path}`, file.bytes);
   }
+  await applyExtras(authority, projectRoot, projectRoot, stage);
 }
 
 async function recoverArchiveTransaction(
@@ -387,12 +423,18 @@ export async function createOwnerPlaygroundArchive(
             archiveJson,
           );
           const files = prepared.decodedFiles();
-          let staged: readonly ArchiveStageFile[] | null = null;
+          let staged: ArchiveStage | null = null;
           await settleArchiveOperation(options.owner.authority, options.projectRoot, () =>
             options.projectVfs.recoverableProjectReplace(
               async (armPointOfNoReturn) => {
                 await beginArchiveTransaction(options.projectRoot, options.owner.authority, paths);
-                await materializeStage(options.projectRoot, options.owner.authority, paths, files);
+                await materializeStage(
+                  options.projectRoot,
+                  options.owner.authority,
+                  paths,
+                  files,
+                  prepared.extras,
+                );
                 armPointOfNoReturn();
                 await durableWrite(
                   options.owner.authority,

@@ -21,7 +21,7 @@ export {
   isAbsolute,
   segments,
 } from './path.ts';
-export { syncMirror, asyncVfs } from './sync-mirror.ts';
+export { syncMirror, syncStore, asyncVfs } from './sync-mirror.ts';
 export {
   type InterpreterLine,
   isNodeInterpreter,
@@ -43,3 +43,4 @@ export {
 } from './mutation-intent.ts';
 
 export type { FsStat, StatMetadata } from './stat-metadata.ts';
+export { LINK_HOPS } from './stat-metadata.ts';

@@ -12,7 +12,7 @@ Date: 2026-05
 > stop). Now `esm-import-references.ts`: ECMA-262's scopes for module code (var
 > vs lexical declarations, parameter scope before the body's, class/catch/for-head
 > scopes, no Annex B), tracking imported names only. Every edit it makes replaces
-> source text (no insertion; unit test `esm-import-references.test.ts`). A
+> source text (no insertion; `esm-edits.ts` throws on an empty range). A
 > callee/tag import renders `(0, …)`: no namespace receiver; `{ x }` of an import
 > expands to `x: <access>` (`["__proto__"]` for `__proto__`: an own property);
 > an import opening a statement after a line without `;` gets one; helper names

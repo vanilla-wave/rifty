@@ -1,4 +1,7 @@
-import type { FsSync, Vfs } from '@riftydev/vfs';
+import { vfsToGitFs } from '@riftydev/git';
+import { type FsSync, type Vfs, syncMirror } from '@riftydev/vfs';
+import { linkView } from '@riftydev/vfs/internal';
+import type { CommandContext } from '../types.ts';
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -22,10 +25,14 @@ function assertReadWindow(options: { chunkSize?: number; start?: number; end?: n
   }
 }
 
-/** Async facade over one injected synchronous namespace for the Git builtin. */
-export function syncVfs(fs: FsSync): Vfs {
-  const existing = views.get(fs);
+/**
+ * Async facade over one injected synchronous namespace for the Git builtin. Follows links as
+ * `asyncVfs()` does (ADR-0596); `readdir` dirents carry `isSymbolicLink`.
+ */
+export function syncVfs(namespace: FsSync): Vfs {
+  const existing = views.get(namespace);
   if (existing) return existing;
+  const fs = linkView(namespace);
 
   const vfs: Vfs = {
     async readFile(path) {
@@ -64,6 +71,9 @@ export function syncVfs(fs: FsSync): Vfs {
     async utimes(path, atimeMs, mtimeMs) {
       fs.utimes(path, atimeMs, mtimeMs);
     },
+    async chmod(path, mode) {
+      fs.chmodSync(path, mode);
+    },
     async openReadable(path, options = {}) {
       assertReadWindow(options);
       const bytes = new Uint8Array(fs.readFileBytesSync(path));
@@ -84,6 +94,11 @@ export function syncVfs(fs: FsSync): Vfs {
       });
     },
   };
-  views.set(fs, vfs);
+  views.set(namespace, vfs);
   return vfs;
+}
+
+/** `git`'s fs: the command's sync namespace, so links (120000) and the x bit (100755) reach it. */
+export function gitFs(ctx: CommandContext): ReturnType<typeof vfsToGitFs> {
+  return vfsToGitFs(linkView(ctx.fileSystem ?? syncMirror()));
 }

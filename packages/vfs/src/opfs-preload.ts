@@ -1,6 +1,11 @@
 /// <reference lib="webworker" />
 import { isCrswapArtifactName } from './opfs-errors.ts';
-import { type StatMetadata, createStatMetadata } from './stat-metadata.ts';
+import {
+  DEFAULT_DIR_MODE,
+  DEFAULT_FILE_MODE,
+  type StatMetadata,
+  createStatMetadata,
+} from './stat-metadata.ts';
 import type { VfsDirent } from './types.ts';
 
 /** Acquired persisted tree could not be read; never authorize memory fallback. */
@@ -16,7 +21,11 @@ export class OpfsPreloadError extends Error {
 
 export interface IndexEntry {
   readonly metadata: StatMetadata;
-  readonly kind: 'file' | 'dir';
+  readonly kind: 'file' | 'dir' | 'link';
+  /** Permission bits (a link's: 0o777). */
+  mode: number;
+  /** A link's target, verbatim. */
+  readonly target?: string;
   /** Last-known size in bytes (files only; `0` for dirs). */
   size: number;
   /**
@@ -41,7 +50,13 @@ export async function walkOpfsTree(
   content?: Map<string, Uint8Array>,
 ): Promise<Map<string, IndexEntry>> {
   const out = new Map<string, IndexEntry>();
-  out.set('/', { kind: 'dir', size: 0, children: new Set(), metadata: createStatMetadata(0) });
+  out.set('/', {
+    kind: 'dir',
+    size: 0,
+    mode: DEFAULT_DIR_MODE,
+    children: new Set(),
+    metadata: createStatMetadata(0),
+  });
   async function recurse(dir: FileSystemDirectoryHandle, prefix: string): Promise<void> {
     const children = out.get(prefix)?.children;
     for await (const [name, handle] of dir as unknown as AsyncIterable<
@@ -52,12 +67,18 @@ export async function walkOpfsTree(
       children?.add(name);
       if (handle.kind === 'file') {
         const file = await (handle as FileSystemFileHandle).getFile();
-        out.set(path, { kind: 'file', size: file.size, metadata: createStatMetadata(0) });
+        out.set(path, {
+          kind: 'file',
+          size: file.size,
+          mode: DEFAULT_FILE_MODE,
+          metadata: createStatMetadata(0),
+        });
         if (content) content.set(path, new Uint8Array(await file.arrayBuffer()));
       } else if (handle.kind === 'directory') {
         out.set(path, {
           kind: 'dir',
           size: 0,
+          mode: DEFAULT_DIR_MODE,
           children: new Set(),
           metadata: createStatMetadata(0),
         });

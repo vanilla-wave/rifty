@@ -12,10 +12,12 @@ import { type CpOptions, copyPaths } from './fs-cp.ts';
 import { fsError, withSyscall } from './fs-errors.ts';
 import { statStrictOrNull } from './fs-fd-sync.ts';
 import { ioTurn } from './fs-io-turn.ts';
-import { pathToString, resolvePath } from './fs-path.ts';
+import { setLinkTimes } from './fs-links.ts';
+import { chmodPromise } from './fs-modes.ts';
+import { followedPath, pathToString } from './fs-path.ts';
 import { setTimes } from './fs-times.ts';
 
-const MODES = 'file modes and owners are not modelled by the rifty VFS yet (W10)';
+const MODES = 'file owners are not modelled by the rifty VFS yet (W10)';
 const refuse = (name: string, why?: string) =>
   ({
     [name.slice(name.lastIndexOf('.') + 1)](..._args: unknown[]): never {
@@ -29,10 +31,7 @@ const refuseAsync = (name: string, why?: string) =>
     },
   })[name.slice(name.lastIndexOf('.') + 1)] as (...args: unknown[]) => Promise<never>;
 
-export const chmod = refuse('fs.chmod', MODES);
-export const chmodSync = refuse('fs.chmodSync', MODES);
-export const fchmod = refuse('fs.fchmod', MODES);
-export const fchmodSync = refuse('fs.fchmodSync', MODES);
+export { chmod, chmodSync, fchmod, fchmodSync } from './fs-modes.ts';
 export const chown = refuse('fs.chown', MODES);
 export const chownSync = refuse('fs.chownSync', MODES);
 export const fchown = refuse('fs.fchown', MODES);
@@ -51,8 +50,8 @@ export function Utf8Stream(): never {
 }
 
 /** Node's C++ check of `access`'s mode (its texts, no `code` suffix); `null`/`undefined` = `F_OK`. */
-function accessMode(mode: unknown): void {
-  if (mode === undefined || mode === null) return;
+function accessMode(mode: unknown): number {
+  if (mode === undefined || mode === null) return 0;
   const fail = (E: ErrorConstructor, message: string, code: string) =>
     Object.assign(new E(message), { code });
   if (typeof mode !== 'number')
@@ -60,16 +59,19 @@ function accessMode(mode: unknown): void {
   if (Number.isNaN(mode)) throw fail(RangeError, 'mode is out of range', 'ERR_OUT_OF_RANGE');
   if (mode < 0 || mode > 7)
     throw fail(RangeError, 'mode is out of range: >= 0 && <= 7', 'ERR_OUT_OF_RANGE');
+  return Math.trunc(mode);
 }
 
 /** `access`'s checks at the call (path, then mode); the returned probe is the operation. */
 export function accessProbe(path: unknown, mode: unknown): () => void {
   const p = validatedPath(path);
-  accessMode(mode);
+  const wanted = accessMode(mode);
   return () => {
-    // Strict probe: access through a file is ENOTDIR (Node), never ENOENT; mode bits: W10.
-    const st = withSyscall('access', p, () => statStrictOrNull(resolvePath(p)));
+    // Strict probe: access through a file is ENOTDIR (Node), never ENOENT. Every file is the process's
+    // own: the owner's bits answer (ADR-0596).
+    const st = withSyscall('access', p, () => statStrictOrNull(followedPath(p)));
     if (st === null) throw fsError('ENOENT', pathToString(p), 'access');
+    if ((wanted & ~(((st.mode ?? 0) >> 6) & 7)) !== 0) throw fsError('EACCES', p, 'access');
   };
 }
 
@@ -88,7 +90,7 @@ function setTimesLater(
   const r = at.utimes(path, atime, mtime);
   deliver(
     done,
-    ioTurn(() => withSyscall(syscall, r.path, () => setTimes(resolvePath(r.path), r.times))),
+    ioTurn(() => withSyscall(syscall, r.path, () => setTimes(followedPath(r.path), r.times))),
     true,
   );
 }
@@ -96,7 +98,13 @@ export function utimes(path: unknown, atime: unknown, mtime: unknown, cb?: unkno
   setTimesLater('utime', path, atime, mtime, cb);
 }
 export function lutimes(path: unknown, atime: unknown, mtime: unknown, cb?: unknown): void {
-  setTimesLater('lutime', path, atime, mtime, cb);
+  const done = cbOf(cb);
+  const r = at.utimes(path, atime, mtime);
+  deliver(
+    done,
+    ioTurn(() => setLinkTimes(r.path, { atime: r.times[0], mtime: r.times[1] })),
+    true,
+  );
 }
 
 export function cp(src: unknown, dest: unknown, options: unknown, cb?: unknown): void {
@@ -120,7 +128,7 @@ export function _toUnixTimestamp(time: unknown, name = 'time'): number {
 }
 
 export const promisesMembers = {
-  chmod: refuseAsync('fs.promises.chmod', MODES),
+  chmod: chmodPromise,
   chown: refuseAsync('fs.promises.chown', MODES),
   lchown: refuseAsync('fs.promises.lchown', MODES),
   /** Linux: Node itself refuses it (no `O_SYMLINK`). */

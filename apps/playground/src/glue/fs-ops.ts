@@ -8,6 +8,7 @@
  * visible immediately. Collisions throw (never a silent overwrite); rename uses
  * the VFS primitive so filesystem move semantics stay in the filesystem layer.
  */
+import { NotImplementedError } from '@riftydev/io';
 import type { VfsDirent } from '@riftydev/vfs';
 import { dirname, joinPath } from '@riftydev/vfs';
 
@@ -20,7 +21,16 @@ export interface FsOpsTarget {
   mkdirSync(path: string, options: { recursive?: boolean }): void;
   rmSync(path: string, options: { recursive?: boolean; force?: boolean }): void;
   renameSync(from: string, to: string): void;
-  statSync(path: string): { isFile: boolean; isDirectory: boolean; size?: number; mtime?: number };
+  statSync(path: string): {
+    isFile: boolean;
+    isDirectory: boolean;
+    /** A view that publishes links unfollowed (ADR-0596) says so here. */
+    isSymbolicLink?: boolean;
+    size?: number;
+    mtime?: number;
+  };
+  /** A link's target, verbatim; a view that never lists a link may omit it. */
+  readlinkSync?(path: string): string;
   /**
    * When true the target is a read-only view (e.g. the real-vite worker
    * project mirror, ADR-0076): mutations throw, and the editor opens its files
@@ -103,6 +113,8 @@ export async function deletePathAsync(fs: AsyncFsOpsTarget, path: string): Promi
  */
 export function copyTree(fs: FsOpsTarget, from: string, to: string): void {
   const st = fs.statSync(from);
+  if (st.isSymbolicLink === true)
+    throw new NotImplementedError('playground.copyTree(symlink)', from);
   if (st.isDirectory) {
     fs.mkdirSync(to, { recursive: true });
     for (const child of fs.readdirSync(from)) {

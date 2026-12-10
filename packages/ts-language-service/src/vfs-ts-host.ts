@@ -3,6 +3,7 @@
  * ({@link vfsReadDirectory} for `ParseConfigHost.readDirectory`), the language
  * service host, and the module resolver. One place so the three TS host shapes
  * agree on how the VFS is read (UTF-8 decode, dirent split, glob expansion).
+ * `fsSync` is a namespace view (links followed, ADR-0596).
  */
 
 import type { FsSync } from '@riftydev/vfs';
@@ -26,18 +27,18 @@ export function directoryExists(fsSync: FsSync, dirName: string): boolean {
   return fsSync.statSyncOrNull(dirName)?.isDirectory === true;
 }
 
-/** Immediate child directory names → absolute paths (TS `getDirectories`). */
-export function getDirectories(fsSync: FsSync, dirName: string): string[] {
-  if (!directoryExists(fsSync, dirName)) return [];
-  return fsSync
-    .readdirSync(dirName)
-    .filter((d) => d.isDirectory)
-    .map((d) => `${dirName === '/' ? '' : dirName}/${d.name}`);
+/** `realpath(3)`; a path it cannot resolve stays as written (ts.sys `realpath`). */
+export function realpath(fsSync: FsSync, path: string): string {
+  try {
+    return fsSync.realpathSync(path);
+  } catch {
+    return path;
+  }
 }
 
 /**
- * `getFileSystemEntries` for {@link ts.matchFiles}: immediate child *names*
- * split into files vs directories (matchFiles re-joins them with the dir).
+ * Immediate child *names* split into files vs directories, a link classed by its target and a
+ * broken one skipped (ts.sys `getAccessibleFileSystemEntries`).
  */
 function getFileSystemEntries(
   fsSync: FsSync,
@@ -50,10 +51,20 @@ function getFileSystemEntries(
   const files: string[] = [];
   const directories: string[] = [];
   for (const d of fsSync.readdirSync(path)) {
-    if (d.isFile) files.push(d.name);
-    else if (d.isDirectory) directories.push(d.name);
+    const kind = d.isSymbolicLink
+      ? fsSync.statSyncOrNull(`${path === '/' ? '' : path}/${d.name}`)
+      : d;
+    if (kind?.isFile) files.push(d.name);
+    else if (kind?.isDirectory) directories.push(d.name);
   }
   return { files, directories };
+}
+
+/** Immediate child directory names → absolute paths (TS `getDirectories`). */
+export function getDirectories(fsSync: FsSync, dirName: string): string[] {
+  return getFileSystemEntries(fsSync, dirName).directories.map(
+    (name) => `${dirName === '/' ? '' : dirName}/${name}`,
+  );
 }
 
 /**
@@ -98,6 +109,6 @@ export function vfsReadDirectory(
     rootDir,
     depth,
     (p) => getFileSystemEntries(fsSync, p),
-    (p) => p,
+    (p) => realpath(fsSync, p),
   );
 }

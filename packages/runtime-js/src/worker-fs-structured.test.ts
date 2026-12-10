@@ -33,14 +33,16 @@ describe('structured Worker FS operations over the real VFS', () => {
     h.fs.mkdirSync('/project/src', { recursive: true });
     h.fs.mkdirSync('/workspace/project', { recursive: true });
     h.fs.writeFileSync('/project/a.txt', encoder.encode('actual'));
+    h.fs.symlinkSync('a.txt', '/project/ln');
     h.fs.writeFileSync('/workspace/project/decoy.txt', encoder.encode('wrong cwd'));
 
     await expect(h.request({ op: 'readdir', path: './project/' })).resolves.toEqual({
       id: 1,
       ok: true,
       value: [
-        { name: 'a.txt', isFile: true, isDirectory: false },
-        { name: 'src', isFile: false, isDirectory: true },
+        { name: 'a.txt', isFile: true, isDirectory: false, isSymbolicLink: false },
+        { name: 'ln', isFile: false, isDirectory: false, isSymbolicLink: true },
+        { name: 'src', isFile: false, isDirectory: true, isSymbolicLink: false },
       ],
     });
     await expect(h.request({ op: 'stat', path: 'project/a.txt' })).resolves.toEqual({

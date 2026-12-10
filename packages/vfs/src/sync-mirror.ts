@@ -18,6 +18,7 @@ import type { FsStat } from './stat-metadata.ts';
  */
 
 import { type FsSync, assertReadRange, assertWriteRange } from './fs-sync.ts';
+import { LinkResolvingFsSync, LinkResolvingVfs, linkStore } from './links.ts';
 import { MemoryBackend, type Node } from './memory-backend.ts';
 import { MemoryVfs } from './memory.ts';
 import type { OpfsLayoutIssue } from './opfs-replica-types.ts';
@@ -35,13 +36,21 @@ export type MemoryNode =
       readonly kind: 'dir';
       readonly path: string;
       readonly times: NodeTimes;
+      readonly mode: number;
       readonly names: readonly string[];
     }
   | {
       readonly kind: 'file';
       readonly path: string;
       readonly times: NodeTimes;
+      readonly mode: number;
       readonly bytes: Uint8Array;
+    }
+  | {
+      readonly kind: 'link';
+      readonly path: string;
+      readonly times: NodeTimes;
+      readonly target: string;
     };
 interface NodeTimes {
   readonly mtimeMs: number;
@@ -71,8 +80,8 @@ export class MemoryFsSync implements FsSync {
     return this.#backend.readRange(normalizeAbsolute(path), position, length);
   }
 
-  writeFileSync(path: string, data: Uint8Array): void {
-    this.#backend.writeFile(normalizeAbsolute(path), data);
+  writeFileSync(path: string, data: Uint8Array, mode?: number): void {
+    this.#backend.writeFile(normalizeAbsolute(path), data, mode);
   }
 
   writeFileRangeSync(path: string, data: Uint8Array, position: number | null): number {
@@ -89,7 +98,7 @@ export class MemoryFsSync implements FsSync {
     return this.#backend.readdirEntries(normalizeAbsolute(path));
   }
 
-  mkdirSync(path: string, options: { recursive?: boolean }): void {
+  mkdirSync(path: string, options: { recursive?: boolean; mode?: number }): void {
     this.#backend.mkdir(normalizeAbsolute(path), options);
   }
 
@@ -107,6 +116,30 @@ export class MemoryFsSync implements FsSync {
     // this path normalizes once.
     const np = normalizeAbsolute(path);
     return this.#backend.exists(np) ? this.#backend.stat(np) : null;
+  }
+
+  lstatSync(path: string): FsStat {
+    return this.#backend.lstat(normalizeAbsolute(path));
+  }
+
+  readlinkSync(path: string): string {
+    return this.#backend.readlink(normalizeAbsolute(path));
+  }
+
+  symlinkSync(target: string, path: string): void {
+    this.#backend.symlink(target, normalizeAbsolute(path));
+  }
+
+  chmodSync(path: string, mode: number): void {
+    this.#backend.chmod(normalizeAbsolute(path), mode);
+  }
+
+  lutimesSync(path: string, atimeMs: number, mtimeMs: number): void {
+    this.#backend.utimes(normalizeAbsolute(path), atimeMs, mtimeMs, false);
+  }
+
+  realpathSync(path: string): string {
+    return this.#backend.realpath(normalizeAbsolute(path));
   }
 
   utimes(path: string, atimeMs: number, mtimeMs: number): void {
@@ -158,11 +191,15 @@ export class MemoryFsSync implements FsSync {
         birthtimeMs: n.metadata.birthtime,
       };
       if (n.kind === 'file') {
-        visit({ kind: 'file', path, times, bytes: n.data }, depth);
+        visit({ kind: 'file', path, times, mode: n.mode, bytes: n.data }, depth);
+        continue;
+      }
+      if (n.kind === 'link') {
+        visit({ kind: 'link', path, times, target: n.target }, depth);
         continue;
       }
       const names = [...n.children.keys()].sort();
-      visit({ kind: 'dir', path, times, names }, depth);
+      visit({ kind: 'dir', path, times, mode: n.mode, names }, depth);
       const prefix = path === '/' ? '/' : `${path}/`;
       for (let i = names.length - 1; i >= 0; i--) {
         const name = names[i] as string;
@@ -188,7 +225,7 @@ export function createMemoryFs(): { vfs: MemoryVfs; fsSync: MemoryFsSync; backen
 }
 
 let activeSync: FsSync & { loadFixture?(files: Readonly<Record<string, string>>): void } =
-  new MemoryFsSync();
+  new LinkResolvingFsSync(new MemoryFsSync());
 let activeAsync: Vfs | null = null;
 
 export function syncMirror(): FsSync & {
@@ -218,8 +255,8 @@ export function installMemoryFs(): MemoryBackend {
  * Install OPFS as both the async {@link Vfs} surface and the sync
  * {@link FsSync} surface (ADR-0013). Must be called from a Worker realm
  * where `FileSystemSyncAccessHandle` is available. After this call,
- * `syncMirror()` returns an `OpfsFsSync` and `asyncVfs()` returns the
- * paired `OpfsVfs`.
+ * `syncStore()` returns the `OpfsFsSync`; `syncMirror()`/`asyncVfs()` are the link views
+ * over it and the paired `OpfsVfs` (ADR-0596).
  */
 export function installOpfsFs(
   root?: FileSystemDirectoryHandle,
@@ -277,12 +314,24 @@ export function resetSyncMirror(): void {
  * Explicit pairing is why wrappers need no public `.backend` back-channel.
  */
 export function setSyncMirror(impl: FsSync, options: { async?: Vfs } = {}): void {
-  activeSync = impl;
-  activeAsync = options.async ?? null;
+  const links = impl instanceof LinkResolvingFsSync ? impl : new LinkResolvingFsSync(impl);
+  activeSync = links;
+  activeAsync = options.async ? asyncOver(options.async, links) : null;
 }
 
+const asyncOver = (vfs: Vfs, links: LinkResolvingFsSync): Vfs =>
+  vfs instanceof LinkResolvingVfs ? vfs : new LinkResolvingVfs(vfs, links);
+
 export function setAsyncVfs(vfs: Vfs): void {
-  activeAsync = vfs;
+  activeAsync = asyncOver(vfs, activeSync as LinkResolvingFsSync);
+}
+
+/**
+ * The store under the active mirror (ADR-0596): its own members (`flush`, `describe`, …) and an
+ * RPC server that must hand a link back to the caller's namespace unresolved.
+ */
+export function syncStore(): FsSync {
+  return linkStore(activeSync);
 }
 
 export { joinPath };

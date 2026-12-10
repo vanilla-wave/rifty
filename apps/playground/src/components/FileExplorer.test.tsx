@@ -113,6 +113,33 @@ describe('FileExplorer owner-routed file manager affordances', () => {
     expect(html).not.toContain('read-only');
   });
 
+  it('renders a link row with its target and no mutation or open affordance (ADR-0596)', () => {
+    const html = renderToString(() =>
+      FileExplorer({
+        vfs: {
+          ...vfs,
+          readdirSync: () => [
+            { name: 'lib', isFile: false, isDirectory: false, isSymbolicLink: true },
+          ],
+          readlinkSync: () => '../lib',
+        },
+        mutations,
+        root: '/workspace',
+        visible: true,
+        // git 2.43: an untracked link is `?? lib`, as a file.
+        gitStatus: new Map([['/workspace/lib', '??']]),
+        onOpenFile: () => {},
+        onDownloadFile: () => {},
+      }),
+    );
+
+    expect(html).toContain('data-kind="link"');
+    expect(html).toContain('data-target="../lib"');
+    expect(html).toContain('rf-row__gitbadge');
+    expect(html).not.toContain('aria-label="Delete lib"');
+    expect(html).not.toContain('aria-label="Download lib"');
+  });
+
   it('keeps node_modules rows out of owner mutation affordances', () => {
     const html = renderToString(() =>
       FileExplorer({

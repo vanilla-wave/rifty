@@ -13,7 +13,7 @@
 import { NotImplementedError } from '@riftydev/io';
 import { VfsError } from '@riftydev/vfs';
 import type { ShellCommand } from '../types.ts';
-import { commandFileSystem, dec, readAllStdin, resolve, strerror } from './_shared.ts';
+import { commandFileSystem, dec, readAllStdin, readPath, strerror } from './_shared.ts';
 
 interface Selected {
   lines: boolean;
@@ -122,7 +122,7 @@ export const wc: ShellCommand = async (args, ctx) => {
 
   for (const file of files) {
     try {
-      const data = fs.readFileBytesSync(resolve(ctx.cwd, file));
+      const data = fs.readFileBytesSync(readPath(ctx.cwd, file));
       const counts = countBytes(data);
       rows.push({ counts, label: file });
       total.lines += counts.lines;
@@ -132,6 +132,9 @@ export const wc: ShellCommand = async (args, ctx) => {
     } catch (e) {
       const msg = e instanceof VfsError ? strerror(e) : 'cannot read';
       ctx.stderr.write(`wc: ${file}: ${msg}\n`);
+      // Opened, then the read failed: GNU prints the counts it got.
+      if (e instanceof VfsError && e.code === 'EISDIR')
+        rows.push({ counts: { lines: 0, words: 0, bytes: 0, chars: 0 }, label: file });
       exit = 1;
     }
   }

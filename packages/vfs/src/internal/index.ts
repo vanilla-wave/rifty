@@ -25,7 +25,18 @@ export {
   createMemoryFs,
   MemoryFsSync,
   type MemoryNode,
+  syncStore,
 } from '../sync-mirror.ts';
+export {
+  type LinkMount,
+  type LinkRealm,
+  LinkResolvingFsSync,
+  LinkResolvingVfs,
+  type LinkViewOptions,
+  linkStore,
+  linkView,
+  mountedLinkRealm,
+} from '../links.ts';
 export { MemoryBackend } from '../memory-backend.ts';
 export {
   LayeredFsSync,
@@ -36,6 +47,7 @@ export {
   type TemplateIndex,
 } from '../layered-fs-sync.ts';
 export { assertReadRange, assertWriteRange } from '../fs-sync.ts';
+export { walkPath } from '../path.ts';
 export { assertReadWindow } from '../errors.ts';
 
 export { initializeBackend } from '../boot.ts';

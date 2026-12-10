@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { VfsError } from './errors.ts';
+import { VfsError, linkAt } from './errors.ts';
 import {
   PERSIST_OPERATION_REPORT_TIMEOUT_MS,
   type PersistOperation,
@@ -309,14 +309,18 @@ export class OpfsReplicaStore implements ReplicaPersistence {
     }
   }
 
+  /** The durable entry at `path`; a link on the way, or at `path`, is `ELINK` (ADR-0596). */
   private entry(path: string): CommittedReplicaEntry {
     this.assertWritable();
     const entry = this.#entries.get(path);
+    if (entry?.kind === 'link') throw linkAt(path);
     if (entry) return entry;
     let parent = path;
     while (parent !== '/') {
       parent = dirnameNormalized(parent);
-      if (this.#entries.get(parent)?.kind === 'file') throw new VfsError('ENOTDIR', path);
+      const kind = this.#entries.get(parent)?.kind;
+      if (kind === 'link') throw linkAt(parent);
+      if (kind === 'file') throw new VfsError('ENOTDIR', path);
     }
     throw new VfsError('ENOENT', path);
   }
@@ -374,6 +378,7 @@ export class OpfsReplicaStore implements ReplicaPersistence {
         isDirectory: entry.kind === 'dir',
         size: entry.location?.size ?? 0,
         mtime: entry.mtime,
+        ...(entry.mode === undefined ? {} : { mode: entry.mode }),
       };
     });
   }
@@ -392,6 +397,7 @@ export class OpfsReplicaStore implements ReplicaPersistence {
             name: child.path.slice(child.path.lastIndexOf('/') + 1),
             isFile: child.kind === 'file',
             isDirectory: child.kind === 'dir',
+            isSymbolicLink: child.kind === 'link',
           });
       }
       return children.sort((left, right) =>

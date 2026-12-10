@@ -10,7 +10,11 @@ export interface ParityCase {
    * is read by fs APIs as relative `data.txt`; a copy also sits beside
    * `/work/main.*` for relative module imports from the case entry.
    */
-  readonly setup?: { readonly files?: Readonly<Record<string, string>> };
+  readonly setup?: {
+    readonly files?: Readonly<Record<string, string>>;
+    /** Symbolic links (path → target as written), made beside every copy of the files. */
+    readonly links?: Readonly<Record<string, string>>;
+  };
   /**
    * Relative-path ANCHOR for both runtimes, as an absolute POSIX path from the
    * case's fs root (default `'/'`). Rifty: `setProcessCwd(cwd)`; Node child:

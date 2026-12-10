@@ -2,6 +2,7 @@
 import { RegistryClient } from '@riftydev/npm-client';
 import { MemoryFsSync, createMemoryFs } from '@riftydev/vfs/internal';
 import type { OwnerProjectVfsFrame } from '../../../packages/workbench/src/workbench/project-vfs-protocol.ts';
+import { DEFAULT_PUBLIC_PROJECT_ROOT } from '../../../packages/workbench/src/workers/guest-layout.ts';
 import { createOwnerPackageState } from '../../../packages/workbench/src/workers/owner-package-state.ts';
 import { createOwnerVfsAuthorityComposition } from '../../../packages/workbench/src/workers/owner-vfs-authority.ts';
 import { createWorkbenchProjectVfs } from '../../../packages/workbench/src/workers/workbench-project-vfs.ts';
@@ -72,6 +73,7 @@ function build(scale: Scale) {
   let result: OwnerProjectVfsFrame | undefined;
   const vfs = createWorkbenchProjectVfs({
     projectRoot: root,
+    publicRoot: DEFAULT_PUBLIC_PROJECT_ROOT,
     authority,
     appliedMutations,
     packageMutations: packages.mutations,

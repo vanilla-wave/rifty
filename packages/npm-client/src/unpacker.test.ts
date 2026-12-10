@@ -6,7 +6,7 @@ import {
   padToBlock,
   TAR_TRAILER as trailer,
 } from './_test-fixtures/tar-builder.ts';
-import { extractTarGz } from './unpacker.ts';
+import { extractPackageTarGz, extractTarGz, parseTarEntries } from './unpacker.ts';
 
 const enc = new TextEncoder();
 
@@ -40,24 +40,51 @@ describe('extractTarGz — typeflag handling', () => {
     },
   );
 
-  it("throws NotImplementedError('npm-client.tar.symlink') for symlink entries (typeflag '2')", async () => {
-    const data = enc.encode(''); // symlinks carry the target in linkname, not body
-    const header = buildHeader('package/link', 0, '2', { linkname: 'real.js' });
-    const tar = concat(header, padToBlock(data), trailer);
-    const tgz = await gzip(tar);
+  // npm 11.21.3 (pacote 21.5.2 lib/fetcher.js:427-430: `if (/Link$/.test(entry.type)) return false`)
+  // drops SymbolicLink and Link entries. Probed on WSL Linux: `npm install ./probe.tgz` with
+  // `package/sym -> exec` (typeflag 2) and `package/hard` linked to `package/exec` (typeflag 1)
+  // installed neither (`ls -la node_modules/probe-pkg`: no `sym`, no `hard`), files intact.
+  it.each([
+    ['2', 'symlink', 'exec'],
+    ['1', 'hard link', 'package/exec'],
+  ])(
+    "drops a typeflag '%s' (%s) entry as npm does, keeping the package's files",
+    async (flag, _kind, linkname) => {
+      const body = enc.encode('x');
+      const tar = concat(
+        buildHeader('package/exec', body.length),
+        padToBlock(body),
+        buildHeader('package/link', 0, flag, { linkname }),
+        trailer,
+      );
+      expect(await extractTarGz(await gzip(tar))).toEqual({ exec: body });
+    },
+  );
 
-    let caught: unknown;
-    try {
-      await extractTarGz(tgz);
-    } catch (err) {
-      caught = err;
-    }
-    expect(caught).toBeInstanceOf(Error);
-    const err = caught as Error & { feature?: string };
-    expect(err.message).toContain('npm-client.tar.symlink');
-    // NotImplementedError from @riftydev/io exposes `.feature`
-    expect(err.feature).toBe('npm-client.tar.symlink');
+  it("drops a link whose target needs a GNU 'K' long-linkname, as npm does", async () => {
+    const target = `${'deep/'.repeat(30)}exec`;
+    const longLink = concat(enc.encode(target), new Uint8Array([0]));
+    const body = enc.encode('x');
+    const tar = concat(
+      buildHeader('././@LongLink', longLink.length, 'K'),
+      padToBlock(longLink),
+      buildHeader('package/link', 0, '2', { linkname: target.slice(0, 100) }),
+      buildHeader('package/exec', body.length),
+      padToBlock(body),
+      trailer,
+    );
+    expect(await extractTarGz(await gzip(tar))).toEqual({ exec: body });
   });
+
+  it.each(['1', '2'])(
+    "parseTarEntries refuses a typeflag '%s' link member by name (rifty containers carry none)",
+    (flag) => {
+      const tar = concat(buildHeader('tarballs/x', 0, flag, { linkname: 'y' }), trailer);
+      expect(() => parseTarEntries(tar)).toThrow(
+        expect.objectContaining({ name: 'NotImplementedError', feature: 'npm-client.tar.link' }),
+      );
+    },
+  );
 
   it("decodes GNU long-name 'L' entries — the next header's name is the previous entry's data", async () => {
     const longName = `package/${'x'.repeat(120)}/deep/inside/file.js`;
@@ -114,5 +141,39 @@ describe('extractTarGz — typeflag handling', () => {
 
     const out = await extractTarGz(tgz);
     expect(out['a.txt']).toEqual(content);
+  });
+});
+
+describe('extractPackageTarGz — modes as npm leaves them', () => {
+  // `npm install ./pkg.tgz` (npm 11, Node 24.16.0, umask 022) on these tar modes, `stat -c %a`.
+  const NPM: ReadonlyArray<readonly [number, number]> = [
+    [0o755, 0o755],
+    [0o777, 0o755],
+    [0o700, 0o744],
+    [0o4755, 0o755],
+    [0o644, 0o644],
+    [0o600, 0o644],
+    [0o444, 0o644],
+    [0, 0o644],
+  ];
+  it("keeps each tar mode through npm's formula; 0o644 stays implicit", async () => {
+    const body = enc.encode('x');
+    const tar = concat(
+      ...NPM.flatMap(([mode]) => [
+        buildHeader(`package/m${mode.toString(8)}.js`, body.length, '0', { mode }),
+        padToBlock(body),
+      ]),
+      trailer,
+    );
+    const { files, modes } = await extractPackageTarGz(await gzip(tar));
+    expect(Object.keys(files)).toHaveLength(NPM.length);
+    expect(modes).toEqual(
+      Object.fromEntries(
+        NPM.filter(([, npm]) => npm !== 0o644).map(([mode, npm]) => [
+          `m${mode.toString(8)}.js`,
+          npm,
+        ]),
+      ),
+    );
   });
 });

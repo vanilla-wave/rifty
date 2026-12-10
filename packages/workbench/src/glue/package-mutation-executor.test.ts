@@ -824,3 +824,35 @@ describe('package mutation routing', () => {
     ).toBe('tree');
   });
 });
+
+describe('package mutation routing over links (ADR-0596)', () => {
+  it('scans a pnpm link path where its bytes live and never walks a link', () => {
+    const { fsSync } = createMemoryFs();
+    fsSync.mkdirSync(`${ROOT}/node_modules/.pnpm/y@1/node_modules/y/node_modules`, {
+      recursive: true,
+    });
+    fsSync.writeFileSync(`${ROOT}/package.json`, enc.encode(PACKAGE_JSON));
+    fsSync.symlinkSync('.pnpm/y@1/node_modules/y', `${ROOT}/node_modules/y`);
+    fsSync.symlinkSync('..', `${ROOT}/node_modules/loop`);
+    const nested = `${ROOT}/node_modules/.pnpm/y@1/node_modules/y`;
+    fsSync.writeFileSync(`${nested}/package.json`, enc.encode('{"name":"y"}\n'));
+    // A physical claim that cannot be trusted: revoked when its tree changes.
+    fsSync.writeFileSync(installStampPath(nested), enc.encode('{'));
+    // `rm node_modules/y/node_modules/z` reaches the nested tree through the link.
+    expect(
+      discoverPackageMutationTransitions(
+        fsSync,
+        [],
+        [{ kind: 'rm', path: `${ROOT}/node_modules/y/node_modules` }],
+      ),
+    ).toEqual([{ mode: 'revoke', root: nested }]);
+    // A link removed is the link itself: no walk through `loop` back into the project.
+    expect(
+      discoverPackageMutationTransitions(
+        fsSync,
+        [],
+        [{ kind: 'rm', path: `${ROOT}/node_modules/loop` }],
+      ),
+    ).toEqual([]);
+  });
+});

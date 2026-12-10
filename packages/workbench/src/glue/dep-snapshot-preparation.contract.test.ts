@@ -1,8 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { gunzipSync } from 'node:zlib';
 import { preparePackageEntryRuntime } from '@riftydev/shadow-registry/runtime';
-import { syncMirror } from '@riftydev/vfs';
-import { createMemoryFs, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
+import { createMemoryFs, resetSyncMirror, setSyncMirror, syncStore } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   inputFixture,
@@ -47,7 +46,7 @@ describe('dependency snapshot installed-file preparation', () => {
     setSyncMirror(ambient.fsSync, { async: ambient.vfs });
     const before = snapshotExactFsTree(ambient.fsSync);
     vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
-      expect(syncMirror(), 'producer cannot replace the owner during acquisition').toBe(
+      expect(syncStore(), 'producer cannot replace the owner during acquisition').toBe(
         ambient.fsSync,
       );
       return registry.fetch(...args);
@@ -58,7 +57,7 @@ describe('dependency snapshot installed-file preparation', () => {
         produceDependencySnapshot({ ...input, registryUrl, templateId }),
       ),
     );
-    expect(syncMirror()).toBe(ambient.fsSync);
+    expect(syncStore()).toBe(ambient.fsSync);
     expectExactTree(snapshotExactFsTree(ambient.fsSync), before);
     expect(outputs[0]?.snapshotId).not.toBe(outputs[1]?.snapshotId);
 

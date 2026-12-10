@@ -7,7 +7,8 @@ import {
   requireSupportedStatusEntries,
   vfsToGitFs,
 } from '@riftydev/git';
-import { MemoryVfs, type Vfs } from '@riftydev/vfs';
+import type { MemoryVfs, Vfs } from '@riftydev/vfs';
+import { createMemoryFs } from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
 import { createPlaygroundScmAdapter as createAdapter } from './playground-scm.ts';
 
@@ -173,9 +174,9 @@ const INITIAL_CHANGES = Object.freeze([
 ]);
 
 async function harness(): Promise<ScmHarness> {
-  const vfs = new MemoryVfs();
+  const { vfs, fsSync } = createMemoryFs();
   await vfs.mkdir(PROJECT_ROOT, { recursive: true });
-  const git = makeGit({ fs: vfsToGitFs(vfs), dir: PROJECT_ROOT });
+  const git = makeGit({ fs: vfsToGitFs(fsSync), dir: PROJECT_ROOT });
   await git.init();
   await write(vfs, MIXED, INITIAL_MIXED);
   await write(vfs, DISCARD, INITIAL_DISCARD);
@@ -205,9 +206,9 @@ async function harness(): Promise<ScmHarness> {
 async function commitRefusalHarness(
   state: 'clean' | 'staged' | 'unstaged' | 'untracked',
 ): Promise<ScmHarness> {
-  const vfs = new MemoryVfs();
+  const { vfs, fsSync } = createMemoryFs();
   await vfs.mkdir(PROJECT_ROOT, { recursive: true });
-  const git = makeGit({ fs: vfsToGitFs(vfs), dir: PROJECT_ROOT });
+  const git = makeGit({ fs: vfsToGitFs(fsSync), dir: PROJECT_ROOT });
   await git.init();
   await write(vfs, '/tracked.txt', Uint8Array.from([1]));
   await git.add('tracked.txt');
@@ -245,9 +246,9 @@ function withStatusEntries(
 }
 
 async function diffMatrixHarness(): Promise<ScmHarness> {
-  const vfs = new MemoryVfs();
+  const { vfs, fsSync } = createMemoryFs();
   await vfs.mkdir(PROJECT_ROOT, { recursive: true });
-  const git = makeGit({ fs: vfsToGitFs(vfs), dir: PROJECT_ROOT });
+  const git = makeGit({ fs: vfsToGitFs(fsSync), dir: PROJECT_ROOT });
   await git.init();
   await write(vfs, MODIFY_STAGED, MATRIX_BYTES.modifyStagedHead);
   await write(vfs, MODIFY_WORKING, MATRIX_BYTES.modifyWorkingHead);
@@ -487,9 +488,9 @@ describe('Playground SCM real-backend Contract+RED', () => {
   ] as const)(
     'projects matrix %s as staged deletion plus same-path untracked worktree bytes',
     async (matrixCode, recreated) => {
-      const vfs = new MemoryVfs();
+      const { vfs, fsSync } = createMemoryFs();
       await vfs.mkdir(PROJECT_ROOT, { recursive: true });
-      const git = makeGit({ fs: vfsToGitFs(vfs), dir: PROJECT_ROOT });
+      const git = makeGit({ fs: vfsToGitFs(fsSync), dir: PROJECT_ROOT });
       await git.init();
       await write(vfs, DISCARD, INITIAL_DISCARD);
       await git.add(DISCARD.slice(1));
@@ -528,9 +529,9 @@ describe('Playground SCM real-backend Contract+RED', () => {
   );
 
   it('filters the reserved root .rifty metadata namespace before public path validation', async () => {
-    const vfs = new MemoryVfs();
+    const { vfs, fsSync } = createMemoryFs();
     await vfs.mkdir(PROJECT_ROOT, { recursive: true });
-    const git = makeGit({ fs: vfsToGitFs(vfs), dir: PROJECT_ROOT });
+    const git = makeGit({ fs: vfsToGitFs(fsSync), dir: PROJECT_ROOT });
     await git.init();
     await write(vfs, '/package.json', Uint8Array.from([123, 125, 10]));
     await git.add('package.json');

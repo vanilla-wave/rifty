@@ -159,22 +159,25 @@ function conflictFromInternal(
     (conflict.remoteBytes == null ? undefined : new Uint8Array(conflict.remoteBytes)) ?? null;
   const actualVersion =
     conflict.remoteVersion === null ? null : versions.toPublic(conflict.remoteVersion);
-  const actualEntry =
+  const link = conflict.remoteEntry?.kind === 'link' ? conflict.remoteEntry : null;
+  const actualEntry: ProjectFileEntry | null =
     actualVersion === null
       ? null
-      : actualBytes === null
-        ? {
-            path,
-            kind: 'dir' as const,
-            size: 0,
-            version: actualVersion,
-          }
-        : {
-            path,
-            kind: 'file' as const,
-            size: actualBytes.byteLength,
-            version: actualVersion,
-          };
+      : link !== null
+        ? { path, kind: 'link', size: link.size, version: actualVersion, target: link.target }
+        : actualBytes === null
+          ? {
+              path,
+              kind: 'dir' as const,
+              size: 0,
+              version: actualVersion,
+            }
+          : {
+              path,
+              kind: 'file' as const,
+              size: actualBytes.byteLength,
+              version: actualVersion,
+            };
   return {
     actualVersion,
     actualEntry,

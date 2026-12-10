@@ -7,7 +7,7 @@ epic: isolate-guest-modern-code
 why: an import binding is immutable; Node throws `TypeError` on every write form, the guest runs on with no throw and the import unchanged (a write to the namespace binding itself throws `ReferenceError` instead)
 user_story: As a developer whose ES module writes to an imported name by mistake (`x = …`, `x++`, `[x] = …`), I want Node's `TypeError`, but today rifty runs on as if the write happened nowhere
 sources: [docs/backlog/distribution/reference/document-generator-probe/README.md, docs/public/compat/modules.md, tools/node-parity-runner/cases/modules/esm-import-binding-corpus-main-writes.ts]
-code: [packages/runtime-js/src/module-loader/esm-import-references.ts, packages/runtime-js/src/module-loader/esm-ast.ts, packages/runtime-js/src/module-loader/esm-tla-sites.ts]
+code: [packages/runtime-js/src/module-loader/esm-import-references.ts, packages/runtime-js/src/module-loader/esm-edits.ts, packages/runtime-js/src/module-loader/esm-tla-sites.ts]
 ---
 
 ## Context
@@ -82,6 +82,8 @@ edits only) held.
   references, await-site markers `esm-tla-sites.ts`). A wrapper is two zero-length edits; nobody
   owns their order at an equal offset across producers, the reference filter `isForbidden` drops a
   half at a declaration boundary (inclusive containment), the overlap filter drops silently.
+  Replaced (branch `t3/esm-edit-model`) by the required shape below: `esm-edits.ts`, a write
+  rendering emits through it (a wrap or a replacement; rank: declaration plan, references, await sites).
 - **Required shape.** An opener/closer pair is one record (span, open, close); edits ordered by
   containment (outer opens first, closes last); a producer rank only for equal ranges; a lost or
   overlapping edit throws, never drops. Axes first: every producer pair × equal offsets.

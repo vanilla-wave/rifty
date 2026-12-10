@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { OpfsFsSync, type PersistFailureReport, initBackend, syncMirror } from '@riftydev/vfs';
+import { OpfsFsSync, type PersistFailureReport, initBackend, syncStore } from '@riftydev/vfs';
 import { installOpfsFs } from '@riftydev/vfs/internal';
 import { installWorkbenchOwnerStorageAuthority } from '../../../packages/workbench/src/workers/workbench-owner-storage.ts';
 import { settleOpfsSetup } from './opfs-setup.ts';
@@ -11,6 +11,8 @@ interface Input {
   kind:
     | 'spin'
     | 'roundtrip'
+    | 'rename-links'
+    | 'stat-modes'
     | 'quota'
     | 'hold'
     | 'contend'
@@ -47,6 +49,24 @@ const report = (r: PersistFailureReport) => ({
   lastPathFailed: r.anyFailure?.((p) => p === '/tree/file-229'),
   otherPathFailed: r.anyFailure?.((p) => p === '/unrelated'),
 });
+/** Every entry, a link as itself (kind, target), each entry's permission bits. */
+const linkSnapshot = (fs: OpfsFsSync) => {
+  const out: string[] = [];
+  const visit = (path: string) => {
+    const stat = fs.lstatSync(path);
+    const mode = ((stat.mode ?? 0) & 0o7777).toString(8);
+    if (stat.isSymbolicLink) out.push(`${path} link ${fs.readlinkSync(path)}`);
+    else if (stat.isFile)
+      out.push(`${path} file ${mode} ${new TextDecoder().decode(fs.readFileBytesSync(path))}`);
+    else {
+      out.push(`${path} dir ${mode}`);
+      for (const child of fs.readdirSync(path))
+        visit(path === '/' ? `/${child.name}` : `${path}/${child.name}`);
+    }
+  };
+  visit('/');
+  return out;
+};
 const snapshot = (fs: OpfsFsSync) => {
   const out: { path: string; kind: string; content?: number[]; mtime?: number }[] = [];
   const visit = (path: string) => {
@@ -151,7 +171,7 @@ async function run(input: Input) {
     const authority = await installWorkbenchOwnerStorageAuthority(input.policy ?? 'required', {
       namespace: input.namespace,
     });
-    const raw = syncMirror();
+    const raw = syncStore();
     if (!(raw instanceof OpfsFsSync)) throw new Error('owner is not using OpfsFsSync');
     await seed(raw);
     const root = await (await navigator.storage.getDirectory()).getDirectoryHandle(input.namespace);
@@ -189,7 +209,7 @@ async function run(input: Input) {
   }
   if (input.kind === 'configured') {
     const backend = await initBackend({ persistence: 'required', namespace: input.namespace });
-    const raw = syncMirror();
+    const raw = syncStore();
     if (!(raw instanceof OpfsFsSync)) throw new Error('configured storage lost OpfsFsSync');
     await seed(raw);
     raw.closeAll();
@@ -460,6 +480,42 @@ async function run(input: Input) {
     current.closeAll();
     const fresh = await open(input.namespace);
     return { clean: report(clean), expected, actual: snapshot(fresh.fsSync), native: [...native] };
+  }
+  if (input.kind === 'rename-links') {
+    // ADR-0596: renames of a link, of a directory holding links, and of a link over a file.
+    current.mkdirSync('/tree/pkg/.bin', { recursive: true });
+    current.writeFileSync('/tree/pkg/cli.js', encoder.encode('cli'), 0o755);
+    current.symlinkSync('../cli.js', '/tree/pkg/.bin/cli');
+    current.symlinkSync('a.txt', '/tree/alias');
+    current.symlinkSync('nowhere', '/tree/dangling');
+    await current.flush();
+    current.renameSync('/tree/alias', '/tree/renamed-alias');
+    current.renameSync('/tree/pkg', '/tree/moved-pkg');
+    current.renameSync('/tree/dangling', '/tree/b.txt');
+    const clean = await current.flush();
+    const expected = linkSnapshot(current);
+    current.closeAll();
+    const fresh = await open(input.namespace);
+    return { clean: report(clean), expected, actual: linkSnapshot(fresh.fsSync) };
+  }
+  if (input.kind === 'stat-modes') {
+    // ADR-0596: the async view's `stat` reports the permission bits the sync view keeps.
+    current.mkdirSync('/tree/private', { recursive: true });
+    current.chmodSync('/tree/private', 0o700);
+    current.writeFileSync('/tree/run.sh', encoder.encode('x'), 0o755);
+    current.writeFileSync('/tree/secret', encoder.encode('s'), 0o600);
+    current.chmodSync('/tree/a.txt', 0o640);
+    const clean = await current.flush();
+    const paths = ['/tree', '/tree/private', '/tree/run.sh', '/tree/secret', '/tree/a.txt'];
+    const bits = (mode: number | undefined) =>
+      mode === undefined ? 'none' : (mode & 0o7777).toString(8);
+    const asyncModes = async (vfs: typeof pair.vfs) =>
+      Promise.all(paths.map(async (path) => `${path} ${bits((await vfs.stat(path)).mode)}`));
+    const sync = paths.map((path) => `${path} ${bits(current.statSync(path).mode)}`);
+    const before = await asyncModes(pair.vfs);
+    current.closeAll();
+    const fresh = await open(input.namespace);
+    return { clean: report(clean), sync, before, after: await asyncModes(fresh.vfs) };
   }
   if (input.kind === 'quota') {
     let failed = false;

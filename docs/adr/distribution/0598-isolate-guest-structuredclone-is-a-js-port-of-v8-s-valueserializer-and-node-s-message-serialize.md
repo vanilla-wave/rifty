@@ -14,7 +14,8 @@ Date: 2026-12
 Unit `distribution/isolate-guest-structured-clone` (deleted on done; its decisions are here, in
 compat and CHANGELOG). Both APIs were ceiling throwers; the document-generator probe's stop C
 (jsdom 31 at `require`, html-to-docx 2 at load, jose 6 in `new SignJWT`). The user lifted the
-ceiling 2026-12-10. Probe `docs/backlog/distribution/reference/isolate-guest-structured-clone/`:
+ceiling 2026-12-10 (manager thread 846de647, recorded by the manager): «ок» to «`structuredClone` в
+isolate — делать? … Рекомендую делать, а `crypto.subtle` следом отдельно.» Probe `docs/backlog/distribution/reference/isolate-guest-structured-clone/`:
 a generated matrix of 2340 rows (value kinds × containers, transfer buffers × lists, argument
 errors, scenarios: getter order, mutation during the walk, marks), Node stable over 20 plain runs
 and 20 beside a busy loop. Rows different from live Node: the guest before 2137, core-js-pure 3.51.0

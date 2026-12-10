@@ -3,10 +3,10 @@
  * The host owns the reserved-path policy; this package only owns the operation
  * planning seam.
  */
-import { MemoryVfs } from '@riftydev/vfs';
+import type { MemoryVfs } from '@riftydev/vfs';
 import { expect, it } from 'vitest';
-import { vfsToGitFs } from '../src/fs-adapter.ts';
 import { type Git, makeGit } from '../src/git.ts';
+import { gitFsOf, memoryVfs } from './memory-fs.ts';
 
 const AUTHOR = {
   name: 'Test',
@@ -22,7 +22,7 @@ function eperm(path: string): Error & { code: string } {
 
 function guardedGit(vfs: MemoryVfs, calls: string[][] = []): Git {
   return makeGit({
-    fs: vfsToGitFs(vfs),
+    fs: gitFsOf(vfs),
     dir: '/r',
     assertPortablePaths(paths) {
       calls.push([...paths]);
@@ -39,9 +39,9 @@ async function branchWithClaim(): Promise<{
   feat: string;
   calls: string[][];
 }> {
-  const vfs = new MemoryVfs();
+  const vfs = memoryVfs();
   await vfs.mkdir('/r', { recursive: true });
-  const git = makeGit({ fs: vfsToGitFs(vfs), dir: '/r' });
+  const git = makeGit({ fs: gitFsOf(vfs), dir: '/r' });
   await git.init();
   await vfs.writeFile('/r/a.txt', 'main\n');
   await git.add('a.txt');
@@ -86,7 +86,7 @@ it('multi-path restore rejects before its first worktree write', async () => {
 
 it('index restore publishes every staged path before restoring the first one', async () => {
   const { vfs, guarded } = await branchWithClaim();
-  const unguarded = makeGit({ fs: vfsToGitFs(vfs), dir: '/r' });
+  const unguarded = makeGit({ fs: gitFsOf(vfs), dir: '/r' });
   await unguarded.checkout({ op: 'restore', source: 'feat', pathspecs: ['a.txt', CLAIM] });
   await vfs.writeFile('/r/a.txt', 'dirty after stage\n');
 
@@ -148,9 +148,9 @@ it('cherry-pick rejects before its earlier ordinary tree change', async () => {
 });
 
 async function dirtyTrackedClaim(): Promise<{ vfs: MemoryVfs; guarded: Git }> {
-  const vfs = new MemoryVfs();
+  const vfs = memoryVfs();
   await vfs.mkdir('/r/node_modules', { recursive: true });
-  const git = makeGit({ fs: vfsToGitFs(vfs), dir: '/r' });
+  const git = makeGit({ fs: gitFsOf(vfs), dir: '/r' });
   await git.init();
   await vfs.writeFile('/r/a.txt', 'clean\n');
   await vfs.writeFile(`/r/${CLAIM}`, 'clean claim\n');
@@ -174,9 +174,9 @@ it('stash push preflights the tracked reset tree before cleaning worktree bytes'
 });
 
 async function stashWithClaim(): Promise<{ vfs: MemoryVfs; guarded: Git }> {
-  const vfs = new MemoryVfs();
+  const vfs = memoryVfs();
   await vfs.mkdir('/r', { recursive: true });
-  const git = makeGit({ fs: vfsToGitFs(vfs), dir: '/r' });
+  const git = makeGit({ fs: gitFsOf(vfs), dir: '/r' });
   await git.init();
   await vfs.writeFile('/r/a.txt', 'clean\n');
   await git.add('a.txt');
@@ -206,7 +206,7 @@ it.each(['apply', 'pop'] as const)(
 
 it('stash apply preflights the selected older reflog entry, not only refs/stash', async () => {
   const { vfs, guarded } = await stashWithClaim();
-  const unguarded = makeGit({ fs: vfsToGitFs(vfs), dir: '/r' });
+  const unguarded = makeGit({ fs: gitFsOf(vfs), dir: '/r' });
   await vfs.writeFile('/r/a.txt', 'newest stash\n');
   await unguarded.add('a.txt');
   await unguarded.stash('push');

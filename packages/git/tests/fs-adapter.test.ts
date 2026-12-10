@@ -2,21 +2,22 @@
  * VFS→isomorphic-git fs adapter: backed by a real {@link MemoryVfs} (no mocks).
  * Covers round-trips (bytes + utf8), readdir name-listing, POSIX stat
  * synthesis (field + method forms), ENOENT on missing paths, and the
- * symlink-less `readlink` loud-throw (VFS has no symlink layer — ADR-0050).
+ * `readlink` loud-throw of the async surface, which carries no links (the FsSync one does, ADR-0596).
  */
-import { MemoryVfs } from '@riftydev/vfs';
+import type { MemoryVfs } from '@riftydev/vfs';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { vfsToGitFs } from '../src/fs-adapter.ts';
+import type { vfsToGitFs } from '../src/fs-adapter.ts';
+import { gitFsOf, memoryVfs } from './memory-fs.ts';
 
 describe('vfsToGitFs', () => {
   let vfs: MemoryVfs;
   let fs: ReturnType<typeof vfsToGitFs>['promises'];
 
   beforeEach(async () => {
-    vfs = new MemoryVfs();
+    vfs = memoryVfs();
     // Recursive setup via the VFS directly — the adapter's mkdir is non-recursive.
     await vfs.mkdir('/repo', { recursive: true });
-    fs = vfsToGitFs(vfs).promises;
+    fs = gitFsOf(vfs).promises;
   });
 
   it('round-trips bytes via writeFile/readFile', async () => {
@@ -75,7 +76,7 @@ describe('vfsToGitFs', () => {
     expect(a.ino).toBe(b.ino);
   });
 
-  it('lstat mirrors stat (no symlink layer)', async () => {
+  it('lstat of a regular file is the file (links: modes-links.test.ts)', async () => {
     await fs.writeFile('/repo/h.txt', 'zz');
     const s = await fs.lstat('/repo/h.txt');
     expect(s.isFile()).toBe(true);
@@ -95,7 +96,10 @@ describe('vfsToGitFs', () => {
     await expect(fs.readdir('/repo/nope')).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
-  it('rejects readlink with code ENOENT (no symlink layer)', async () => {
+  // Node 24 `fs.promises.readlink`: a missing path ENOENT, a regular file EINVAL.
+  it('rejects readlink: ENOENT for a missing path, EINVAL for a regular file', async () => {
     await expect(fs.readlink('/repo/whatever')).rejects.toMatchObject({ code: 'ENOENT' });
+    await fs.writeFile('/repo/plain.txt', 'p');
+    await expect(fs.readlink('/repo/plain.txt')).rejects.toMatchObject({ code: 'EINVAL' });
   });
 });

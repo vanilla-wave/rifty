@@ -1,6 +1,7 @@
 import { type ReadFileHeadSource, readFileHeadReplyOf } from '@riftydev/runtime-js';
 import { type CommandContext, ShellCommandLifecycleError } from '@riftydev/shell';
 import {
+  type FsStat,
   type FsSync,
   type VfsDirent,
   VfsError,
@@ -8,6 +9,8 @@ import {
   type VfsMutationIntent,
   normalizePath,
 } from '@riftydev/vfs';
+import { LinkResolvingFsSync, linkView } from '@riftydev/vfs/internal';
+import { lstatOrNull } from '../glue/vfs-entries.ts';
 import {
   type GuestLayout,
   type GuestMount,
@@ -17,6 +20,7 @@ import {
   ownerToGuestPath,
   resolveGuestPath,
 } from './guest-layout.ts';
+import { ownerLinkRealm } from './owner-link-realm.ts';
 
 type MountResolution = Extract<GuestResolution, { kind: 'mount' }>;
 
@@ -70,7 +74,7 @@ function assertNoCollision(layout: GuestLayout, inner: FsSync, mount: GuestMount
   const below = project.guest === '/' ? mount.guest : mount.guest.slice(project.guest.length);
   const segment = below.split('/')[1] as string;
   const guestEntry = project.guest === '/' ? `/${segment}` : `${project.guest}/${segment}`;
-  if (inner.statSyncOrNull(`${project.owner}/${segment}`) !== null) {
+  if (lstatOrNull(inner, `${project.owner}/${segment}`) !== null) {
     throw new VfsError(
       'EEXIST',
       guestEntry,
@@ -89,7 +93,12 @@ function assertNotReserved(resolved: GuestResolution, guestPath: string): void {
   }
 }
 
-/** Guest view over the owner authority: mounts, virtual ancestors, and their edges (ADR-0531). */
+/**
+ * Guest view over the owner authority: mounts, virtual ancestors, and their edges (ADR-0531).
+ * A store in the guest namespace (ADR-0596): a link the owner store meets is rethrown as `ELINK`
+ * naming its guest path; the realm's view over this one follows it (an absolute target is a
+ * guest path, so a link may cross mounts).
+ */
 export class ProjectTerminalFsSync implements FsSync, ReadFileHeadSource {
   constructor(
     private readonly inner: FsSync,
@@ -103,7 +112,7 @@ export class ProjectTerminalFsSync implements FsSync, ReadFileHeadSource {
     if (resolved.kind === 'mount' && resolved.mount.area !== 'project') {
       assertNoCollision(this.layout, this.inner, resolved.mount);
       // A project-owned mount exists from its first use (no publication at open).
-      if (this.inner.statSyncOrNull(resolved.mount.owner) === null) {
+      if (lstatOrNull(this.inner, resolved.mount.owner) === null) {
         this.inner.mkdirSync(resolved.mount.owner, { recursive: true });
       }
     }
@@ -189,12 +198,12 @@ export class ProjectTerminalFsSync implements FsSync, ReadFileHeadSource {
     return this.run(() => readFileHeadReplyOf(this.inner, this.readable(path)));
   }
 
-  writeFileSync(path: string, data: Uint8Array): void {
+  writeFileSync(path: string, data: Uint8Array, mode?: number): void {
     this.run(() => {
       const resolved = this.writable(path);
       if (resolved.mount.guest === normalizePath(path))
         throw new VfsError('EISDIR', resolved.mount.guest);
-      this.inner.writeFileSync(resolved.owner, data);
+      this.inner.writeFileSync(resolved.owner, data, mode);
     });
   }
 
@@ -230,18 +239,18 @@ export class ProjectTerminalFsSync implements FsSync, ReadFileHeadSource {
     resolved: Extract<GuestResolution, { kind: 'virtual' }>,
   ): readonly VfsDirent[] {
     const own =
-      resolved.owner !== null && this.inner.statSyncOrNull(resolved.owner)?.isDirectory === true
+      resolved.owner !== null && lstatOrNull(this.inner, resolved.owner)?.isDirectory === true
         ? this.inner.readdirSync(resolved.owner)
         : [];
     const mounts = resolved.children.map((name) =>
-      Object.freeze({ name, isFile: false, isDirectory: true }),
+      Object.freeze({ name, isFile: false, isDirectory: true, isSymbolicLink: false }),
     );
     return [...own.filter((entry) => !resolved.children.includes(entry.name)), ...mounts].sort(
       (left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0),
     );
   }
 
-  mkdirSync(path: string, options: { recursive?: boolean }): void {
+  mkdirSync(path: string, options: { recursive?: boolean; mode?: number }): void {
     this.run(() => {
       const guest = normalizePath(path);
       const resolved = this.resolve(guest);
@@ -274,7 +283,7 @@ export class ProjectTerminalFsSync implements FsSync, ReadFileHeadSource {
   ): ReturnType<FsSync['statSync']> {
     // A colliding child mount must not make its existing ancestor inaccessible.
     const nlink = 2 + this.virtualEntries(resolved).filter((entry) => entry.isDirectory).length;
-    const covered = resolved.owner === null ? null : this.inner.statSyncOrNull(resolved.owner);
+    const covered = resolved.owner === null ? null : lstatOrNull(this.inner, resolved.owner);
     if (covered?.isDirectory) return { ...covered, nlink };
     // Share identity across transient namespace views and remote callers through the owner VFS.
     const backing = normalizePath(
@@ -318,11 +327,65 @@ export class ProjectTerminalFsSync implements FsSync, ReadFileHeadSource {
   }
 
   utimes(path: string, atimeMs: number, mtimeMs: number): void {
-    this.run(() => {
+    this.run(() => this.inner.utimes(this.settable(path), atimeMs, mtimeMs));
+  }
+
+  lutimesSync(path: string, atimeMs: number, mtimeMs: number): void {
+    this.run(() => this.inner.lutimesSync(this.settable(path), atimeMs, mtimeMs));
+  }
+
+  chmodSync(path: string, mode: number): void {
+    this.run(() => this.inner.chmodSync(this.settable(path), mode));
+  }
+
+  /** Owner path of an entry whose metadata may change: a virtual ancestor's may not. */
+  private settable(path: string): string {
+    const resolved = this.resolve(path);
+    if (resolved.kind === 'absent') throw new VfsError('ENOENT', normalizePath(path));
+    if (resolved.kind === 'virtual') throw new VfsError('EPERM', normalizePath(path));
+    return resolved.owner;
+  }
+
+  lstatSync(path: string): FsStat {
+    return this.run(() => {
       const resolved = this.resolve(path);
       if (resolved.kind === 'absent') throw new VfsError('ENOENT', normalizePath(path));
-      if (resolved.kind === 'virtual') throw new VfsError('EPERM', normalizePath(path));
-      this.inner.utimes(resolved.owner, atimeMs, mtimeMs);
+      if (resolved.kind === 'virtual') return this.virtualStat(path, resolved);
+      return this.inner.lstatSync(resolved.owner);
+    });
+  }
+
+  readlinkSync(path: string): string {
+    return this.run(() => {
+      const resolved = this.resolve(path);
+      if (resolved.kind === 'absent') throw new VfsError('ENOENT', normalizePath(path));
+      if (resolved.kind === 'virtual') throw new VfsError('EINVAL', normalizePath(path));
+      return this.inner.readlinkSync(resolved.owner);
+    });
+  }
+
+  /** `target` is kept verbatim: an absolute one names a guest path. */
+  symlinkSync(target: string, path: string): void {
+    this.run(() => {
+      const guest = normalizePath(path);
+      const resolved = this.resolve(guest);
+      if (
+        resolved.kind === 'virtual' ||
+        (resolved.kind === 'mount' && resolved.mount.guest === guest)
+      )
+        throw new VfsError('EEXIST', guest);
+      this.inner.symlinkSync(target, this.writable(guest).owner);
+    });
+  }
+
+  /** A store answers for its link-free paths: the guest path itself once the owner walk holds. */
+  realpathSync(path: string): string {
+    return this.run(() => {
+      const guest = normalizePath(path);
+      const resolved = this.resolve(guest);
+      if (resolved.kind === 'absent') throw new VfsError('ENOENT', guest);
+      if (resolved.kind === 'mount') this.inner.realpathSync(resolved.owner);
+      return guest;
     });
   }
 
@@ -392,14 +455,20 @@ function projectIntent(layout: GuestLayout, intent: VfsMutationIntent): VfsMutat
     resolved.mount.guest === normalizePath(path);
   switch (intent.kind) {
     case 'write':
+    case 'symlink':
     case 'mkdir':
-    case 'utimes': {
+    case 'utimes':
+    case 'chmod': {
       const virtual = ancestor(intent.path);
       if (virtual !== null && intent.kind === 'write') throw new VfsError('EISDIR', virtual);
+      if (virtual !== null && intent.kind === 'symlink') throw new VfsError('EEXIST', virtual);
       const target = at(intent.path);
       if (target === null) return null;
       if (intent.kind === 'write' && isMountPoint(intent.path, target)) {
         throw new VfsError('EISDIR', target.mount.guest);
+      }
+      if (intent.kind === 'symlink' && isMountPoint(intent.path, target)) {
+        throw new VfsError('EEXIST', target.mount.guest);
       }
       return target.mount.area === 'project' ? { kind: intent.kind, path: target.owner } : null;
     }
@@ -441,8 +510,36 @@ function projectIntent(layout: GuestLayout, intent: VfsMutationIntent): VfsMutat
   }
 }
 
+/**
+ * `intent` with each `..` after a name taken physically in the guest namespace (ADR-0596: `rm
+ * link/../x` removes where the link leads, maybe in another mount), or `null` when that walk
+ * fails — the call fails the same, nothing to publish.
+ */
+function guestPhysical(
+  fileSystem: LinkResolvingFsSync,
+  intent: VfsMutationIntent,
+): VfsMutationIntent | null {
+  const physical = (path: string): string | null => {
+    try {
+      return fileSystem.physical(path);
+    } catch (error) {
+      if (error instanceof VfsError && ['ENOENT', 'ENOTDIR', 'ELOOP'].includes(error.code))
+        return null;
+      throw error;
+    }
+  };
+  if ('path' in intent) {
+    const path = physical(intent.path);
+    return path === null ? null : { ...intent, path };
+  }
+  const sourcePath = physical(intent.sourcePath);
+  const targetPath = physical(intent.targetPath);
+  return sourcePath === null || targetPath === null ? null : { ...intent, sourcePath, targetPath };
+}
+
 export interface ProjectTerminalNamespace {
   readonly layout: GuestLayout;
+  /** The guest namespace, links followed in it (ADR-0596). */
   readonly fileSystem: FsSync;
   readonly mutationGuard?: VfsMutationGuard;
   readonly assertPortablePaths?: (paths: readonly string[]) => void;
@@ -479,7 +576,10 @@ export function createProjectTerminalNamespace(options: {
     if (guest === null) throw new TypeError('Owner entry is outside the guest namespace');
     return guest;
   };
-  const fileSystem = new ProjectTerminalFsSync(options.fileSystem, layout);
+  const fileSystem = linkView(new ProjectTerminalFsSync(options.fileSystem, layout));
+  const ownerFileSystem = new LinkResolvingFsSync(options.fileSystem, {
+    realm: ownerLinkRealm(() => layout),
+  });
   const ownerMutationGuard = options.mutationGuard;
   const mutationGuard: VfsMutationGuard | undefined =
     ownerMutationGuard === undefined
@@ -487,7 +587,8 @@ export function createProjectTerminalNamespace(options: {
       : (intents, apply) => {
           try {
             const project = intents
-              .map((intent) => projectIntent(layout, intent))
+              .map((intent) => guestPhysical(fileSystem, intent))
+              .map((intent) => (intent === null ? null : projectIntent(layout, intent)))
               .filter((intent): intent is VfsMutationIntent => intent !== null);
             // Private areas persist in the owner authority without project publication.
             if (project.length === 0) return apply();
@@ -529,7 +630,8 @@ export function createProjectTerminalNamespace(options: {
         cwd: toOwnerPath(context.cwd),
         stdout: guestWriter(context.stdout),
         stderr: guestWriter(context.stderr),
-        fileSystem: options.fileSystem,
+        // Owner paths; a link is read in the guest namespace, mapped back (ADR-0596 §2).
+        fileSystem: ownerFileSystem,
         mutationGuard: options.mutationGuard,
         assertPortablePaths: options.assertPortablePaths,
       };

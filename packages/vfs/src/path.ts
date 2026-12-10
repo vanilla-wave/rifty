@@ -43,14 +43,34 @@ export function normalizePath(p: string): string {
   return joined === '' ? '.' : joined;
 }
 
+/**
+ * Absolute `p` for a link view to walk (ADR-0596): `.`/empty parts and a `..` at the root dropped,
+ * a `..` after a name kept — collapsing it lexically would skip a link that name may be (Linux
+ * takes it physically). Without such a `..`: {@link normalizePath}.
+ */
+export function walkPath(p: string): string {
+  if (!p.includes('..')) return normalizePath(p);
+  const kept: string[] = [];
+  let dotDot = false;
+  for (const part of p.split('/')) {
+    if (part === '' || part === '.') continue;
+    if (part === '..') {
+      if (kept.length === 0) continue;
+      dotDot = true;
+    }
+    kept.push(part);
+  }
+  return dotDot ? `/${kept.join('/')}` : normalizePath(p);
+}
+
 export function joinPath(...segments: string[]): string {
   if (segments.length === 0) return '.';
   const filtered = segments.filter((s) => s.length > 0);
   if (filtered.length === 0) return '.';
   const first = filtered[0] ?? '';
   const absolute = isAbsolute(first);
-  const joined = filtered.join('/').replace(/\/+/g, '/');
-  const normalized = normalizePath(joined);
+  // `normalizePath` drops the empty parts a `//` makes (no RegExp: a guest may replace its methods).
+  const normalized = normalizePath(filtered.join('/'));
   if (absolute && !isAbsolute(normalized)) return `/${normalized}`;
   return normalized;
 }

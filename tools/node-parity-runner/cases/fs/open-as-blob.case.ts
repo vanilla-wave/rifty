@@ -1,6 +1,6 @@
 import type { ParityCase } from '../../src/types.ts';
 
-/** `fs.openAsBlob(path[, { type }])` → resolved Blob; default `type` is `''`. */
+/** `fs.openAsBlob(path[, { type }])` → resolved Blob; default `type` is `''`; an unopenable path throws. */
 const c: ParityCase = {
   code: `
     const fs = require('node:fs');
@@ -16,6 +16,9 @@ const c: ParityCase = {
       // Missing file → Node's generic ERR_INVALID_ARG_VALUE, not the raw ENOENT.
       try { await fs.openAsBlob('nope.txt'); console.log('MISSING', 'NO_THROW'); }
       catch (e) { console.log('MISSING', e.code); }
+      // ... thrown at the call (C++), a TypeError.
+      try { fs.openAsBlob('nope.txt'); console.log('MISSING_SYNC', 'NO_THROW'); }
+      catch (e) { console.log('MISSING_SYNC', e.constructor.name, e.code, e.message); }
     })();
   `,
 };

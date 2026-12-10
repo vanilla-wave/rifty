@@ -16,7 +16,7 @@ import {
   templateIndex,
   writeLayeredState,
 } from '../src/index.ts';
-import { BUILD_TREE, LIST_TREE, type Row, drive, listFs, withoutMode } from './snapshot-support.ts';
+import { BUILD_TREE, LIST_TREE, type Row, drive, listFs } from './snapshot-support.ts';
 
 const carrier = it;
 
@@ -66,20 +66,24 @@ describe('guest FS snapshot — scenario', () => {
     // Isolate → Node: the same tree, and the same bytes back (determinism across realms).
     const node = createMemoryFs().fsSync;
     restoreFs(node, isolateBytes, OPTIONS);
-    expect(listFs(node)).toEqual(withoutMode(rows(listed?.stdout)));
+    // Links kept as links, modes kept (ADR-0596).
+    expect(listFs(node)).toEqual(rows(listed?.stdout));
+    expect(listFs(node).filter((r) => r.kind === 'link')).toHaveLength(4);
     expect(Buffer.from(snapshotFs(node, OPTIONS)).equals(Buffer.from(isolateBytes))).toBe(true);
     // Node → isolate: a tree built here restores there.
     const built = createMemoryFs().fsSync;
     built.mkdirSync('/workspace/out', { recursive: true });
     built.writeFileSync('/workspace/out/report.pdf', new Uint8Array([37, 80, 68, 70, 0, 255]));
     built.utimes('/workspace/out/report.pdf', 5000, 6000);
+    built.chmodSync('/workspace/out/report.pdf', 0o600);
+    built.symlinkSync('out/report.pdf', '/workspace/report');
     const [, ok, seen] = await drive([
       { op: 'isolate' },
       { op: 'restore', bytes: b64(snapshotFs(built, OPTIONS)), options: OPTIONS },
       { op: 'run', code: LIST_TREE },
     ]);
     expect(ok).toMatchObject({ ok: true });
-    expect(withoutMode(rows(seen?.stdout))).toEqual(listFs(built));
+    expect(rows(seen?.stdout)).toEqual(listFs(built));
   });
 
   carrier('step 4: refused bytes leave the FS as it was, in both realms (I2, I3)', async () => {

@@ -146,9 +146,9 @@ it('too few operands: usage error, exit 1', async () => {
   expect(err()).toBe('cp: missing destination file operand\n');
 });
 
-it('-p (and other unimplemented flags) throws NotImplementedError', async () => {
-  // Failure mode: silently ignoring -p (would imply mtime preservation we lack).
+it('-a (and other unimplemented flags) throws NotImplementedError', async () => {
+  // Failure mode: silently ignoring -a (archive: -dR --preserve=all, not implemented).
   seed({ '/a.txt': 'x' });
   const { ctx } = makeCtx();
-  await expect(cp(['-p', '/a.txt', '/b.txt'], ctx)).rejects.toBeInstanceOf(NotImplementedError);
+  await expect(cp(['-a', '/a.txt', '/b.txt'], ctx)).rejects.toBeInstanceOf(NotImplementedError);
 });

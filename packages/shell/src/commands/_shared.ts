@@ -3,24 +3,41 @@
  * Text{En,De}coder instances. Kept allocation-free across commands.
  */
 
-import {
-  type FsSync,
-  type VfsError,
-  isAbsolute,
-  joinPath,
-  normalizePath,
-  syncMirror,
-} from '@riftydev/vfs';
+import { type FsSync, VfsError, isAbsolute, syncMirror } from '@riftydev/vfs';
+import { type LinkResolvingFsSync, linkView, walkPath } from '@riftydev/vfs/internal';
 import type { CommandContext, StdinReader } from '../types.ts';
 
-/** Resolve a command's instance-local namespace, preserving direct builtin callers. */
-export function commandFileSystem(ctx: Pick<CommandContext, 'fileSystem'>): FsSync {
-  return ctx.fileSystem ?? syncMirror();
+/**
+ * A command's instance-local namespace, preserving direct builtin callers. Always a view that
+ * follows links (ADR-0596): an injected raw store would answer `ELINK`.
+ */
+export function commandFileSystem(ctx: Pick<CommandContext, 'fileSystem'>): LinkResolvingFsSync {
+  return linkView(ctx.fileSystem ?? syncMirror());
 }
 
-/** Absolutize `p` against `cwd` (no-op if already absolute) and normalize. */
+/** Linux default umask: the shell's commands create as a login shell does. */
+export const SHELL_UMASK = 0o022;
+
+/**
+ * Absolutize `p` against `cwd` (no-op if already absolute) for the namespace to walk: a `..` after a
+ * name stays for the link view to take physically, as Linux does (`cat link/../f`, ADR-0596).
+ */
 export function resolve(cwd: string, p: string): string {
-  return normalizePath(isAbsolute(p) ? p : joinPath(cwd, p));
+  return walkPath(isAbsolute(p) ? p : `${cwd}/${p}`);
+}
+
+/**
+ * {@link resolve} for a reader: an operand ending in `/` or a final `.` asks for a directory there,
+ * its final link followed (path_resolution(7): `cat f/` ENOTDIR, `cat link/` EISDIR) — kept as the
+ * view's final `/.`.
+ */
+export function readPath(cwd: string, p: string): string {
+  const at = resolve(cwd, p);
+  let end = p.length;
+  while (end > 0 && p[end - 1] === '/') end--;
+  const name = p.slice(0, end);
+  const asks = end < p.length || name === '.' || name.endsWith('/.');
+  return asks && at !== '/' ? `${at}/.` : at;
 }
 
 export const enc = new TextEncoder();
@@ -52,6 +69,24 @@ export async function readAllStdin(ctx: { stdin?: StdinReader }): Promise<Uint8A
 }
 
 /**
+ * An errno a path walk (`stat(2)`, `realpath(3)`) gives: reported as GNU does. Any other
+ * `VfsError` (a namespace refusal with its own message) propagates, loud.
+ */
+export const isWalkErrno = (e: unknown): e is VfsError =>
+  e instanceof VfsError && ['ENOENT', 'ENOTDIR', 'ELOOP', 'EACCES'].includes(e.code);
+
+/** An entry at `path`, a final link not followed (lstat(2)); a failed walk is no entry. */
+export function present(fs: Pick<FsSync, 'lstatSync'>, path: string): boolean {
+  try {
+    fs.lstatSync(path);
+    return true;
+  } catch (error) {
+    if (isWalkErrno(error)) return false;
+    throw error;
+  }
+}
+
+/**
  * Map a {@link VfsError} code to the GNU `strerror` text the file builtins print
  * after the operand (`cmd: path: <text>`). Single source for every command so
  * the wording can't drift (was copy-pasted per-file before).
@@ -73,6 +108,8 @@ export function strerror(e: VfsError): string {
     case 'EACCES':
     case 'EPERM':
       return 'Permission denied';
+    case 'ELOOP':
+      return 'Too many levels of symbolic links';
     default:
       return e.code;
   }

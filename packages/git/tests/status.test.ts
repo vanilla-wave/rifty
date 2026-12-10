@@ -1,9 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { MemoryVfs } from '@riftydev/vfs';
+import type { MemoryVfs } from '@riftydev/vfs';
 import isoGit from 'isomorphic-git';
 import { expect, it, vi } from 'vitest';
-import { vfsToGitFs } from '../src/fs-adapter.ts';
 import { makeGit } from '../src/git.ts';
 import {
   type GitStatusMatrixCode,
@@ -11,6 +10,7 @@ import {
   requireSupportedStatusEntries,
 } from '../src/index.ts';
 import { inspectGitStatusMatrixCode } from '../src/status.ts';
+import { gitFsOf, memoryVfs } from './memory-fs.ts';
 
 const AUTHOR = { name: 'T', email: 't@e.com', timestamp: 1_600_000_000, timezoneOffset: 0 };
 
@@ -62,9 +62,9 @@ function statusMatrixOracle(): StatusMatrixOracle {
 }
 
 async function fresh(): Promise<{ g: ReturnType<typeof makeGit>; vfs: MemoryVfs }> {
-  const vfs = new MemoryVfs();
+  const vfs = memoryVfs();
   await vfs.mkdir('/repo', { recursive: true });
-  const g = makeGit({ fs: vfsToGitFs(vfs), dir: '/repo' });
+  const g = makeGit({ fs: gitFsOf(vfs), dir: '/repo' });
   await g.init();
   return { g, vfs };
 }
@@ -104,9 +104,9 @@ async function replayMatrixSetup(
 }
 
 async function seeded(): Promise<{ g: ReturnType<typeof makeGit>; vfs: MemoryVfs }> {
-  const vfs = new MemoryVfs();
+  const vfs = memoryVfs();
   await vfs.mkdir('/repo', { recursive: true });
-  const g = makeGit({ fs: vfsToGitFs(vfs), dir: '/repo' });
+  const g = makeGit({ fs: gitFsOf(vfs), dir: '/repo' });
   await g.init();
   await vfs.writeFile('/repo/a.txt', 'first\n');
   await g.add('a.txt');

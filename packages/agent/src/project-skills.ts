@@ -1,6 +1,7 @@
 import ignore, { type Ignore } from 'ignore';
 import { parse } from 'yaml';
 import {
+  type ResourceEntry,
   addIgnoreRules,
   resourceEntries,
   resourcePath,
@@ -15,7 +16,7 @@ export async function projectSkills(
   files: AgentFiles,
   root: string,
   diagnostics: AgentResourceDiagnostic[],
-  rootEntries: Awaited<ReturnType<AgentFiles['list']>>,
+  rootEntries: readonly ResourceEntry[],
 ): Promise<AgentSkill[]> {
   const paths: string[] = [];
   async function collect(dir: string, mode: 'pi' | 'agents', base: string, matcher: Ignore) {

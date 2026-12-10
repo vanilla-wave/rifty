@@ -33,7 +33,7 @@
  */
 
 import { readKernelSyncApi } from '@riftydev/kernel';
-import { createRpcFsSync } from './host-fs-rpc.ts';
+import { createRpcFsSync, guestMountsFromEnv } from './host-fs-rpc.ts';
 import { TS_IPC_TYPE, type TsResponseMessage, isTsRequestMessage } from './protocol.ts';
 import { createServiceEndpoint } from './service-endpoint.ts';
 
@@ -79,7 +79,8 @@ export function bootTsLanguageServiceWorker(): void {
   booted = true;
 
   const endpoint = createServiceEndpoint({
-    buildFsSync: createRpcFsSync,
+    buildFsSync: (call, callBinary) =>
+      createRpcFsSync(call, callBinary, guestMountsFromEnv(globalThis.process?.env)),
     syncApi,
     // Route cold-`ts:init` phase timings to stdout (owner → page console). The
     // first build is slow under contention (a 2-core CI runner co-resident with

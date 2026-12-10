@@ -5,7 +5,7 @@ import {
   type VfsMutationGuard,
   type VfsMutationIntent,
 } from '@riftydev/vfs';
-import { createMemoryFs } from '@riftydev/vfs/internal';
+import { createMemoryFs, linkStore } from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
 import { createGuestLayout } from './guest-layout.ts';
 import { createProjectTerminalNamespace } from './project-terminal-namespace.ts';
@@ -222,7 +222,9 @@ describe('project terminal namespace', () => {
     );
     expect(assertPortablePaths).toHaveBeenCalledWith([`${ROOT}/src/out.js`]);
     expect(owner.cwd).toBe(`${ROOT}/src`);
-    expect(owner.fileSystem).toBe(fsSync);
+    // Owner paths through the owner namespace's link view (ADR-0596).
+    expect(owner.fileSystem).toBeDefined();
+    expect(linkStore(owner.fileSystem as FsSync)).toBe(fsSync);
     expect(owner.mutationGuard).toBe(guard);
   });
 
@@ -396,5 +398,17 @@ describe('virtual ancestor metadata', () => {
     expect(fs.statSync('/')).toMatchObject({ isDirectory: true, nlink: before.nlink });
     expect(fs.statSyncOrNull('/')).toMatchObject({ isDirectory: true, nlink: before.nlink });
     expect(fs.existsSync('/')).toBe(true);
+  });
+
+  it('lists a mount point in the shape of a stored directory entry', () => {
+    const fsSync = seededProject();
+    fsSync.mkdirSync(`${ROOT}/feature`, { recursive: true });
+    const entries = createProjectTerminalNamespace({
+      layout: LAYOUT,
+      fileSystem: fsSync,
+    }).fileSystem.readdirSync('/');
+    const dir = { isFile: false, isDirectory: true, isSymbolicLink: false };
+    expect(entries.find((entry) => entry.name === 'feature')).toEqual({ name: 'feature', ...dir });
+    expect(entries.find((entry) => entry.name === 'tmp')).toEqual({ name: 'tmp', ...dir });
   });
 });

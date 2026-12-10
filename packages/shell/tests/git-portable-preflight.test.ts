@@ -1,6 +1,6 @@
 /** Terminal Git publishes exact worktree paths inside the outer mutation FIFO. */
 import { makeGit, vfsToGitFs } from '@riftydev/git';
-import { type VfsMutationGuard, type VfsMutationIntent, asyncVfs } from '@riftydev/vfs';
+import { type VfsMutationGuard, type VfsMutationIntent, asyncVfs, syncMirror } from '@riftydev/vfs';
 import { installMemoryFs, resetSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { Shell, type ShellOptions } from '../src/index.ts';
@@ -52,7 +52,7 @@ function rejectingShell(): {
 async function client() {
   const vfs = asyncVfs();
   if (!vfs) throw new Error('no async vfs');
-  return makeGit({ fs: vfsToGitFs(vfs), dir: '/repo' });
+  return makeGit({ fs: vfsToGitFs(syncMirror()), dir: '/repo' });
 }
 
 async function seedBranchWithClaim(claimPath = CLAIM): Promise<{ feature: string }> {

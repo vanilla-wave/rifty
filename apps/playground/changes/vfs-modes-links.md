@@ -1,0 +1,2 @@
+- File explorer shows a symbolic link as "name → target" (never expanded) with its git badge; copying a link throws `NotImplementedError('playground.files.copy(symlink)')` (ADR-0596).
+- An excluded (`node_modules`) editor read of a path that is a link reads through it (the owner follows it); was `ENOENT`.

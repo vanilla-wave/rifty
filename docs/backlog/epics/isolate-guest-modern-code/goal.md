@@ -37,7 +37,7 @@ a file; `sandbox.exec('main.mjs')` gives the stdout, stderr, exit code and files
 - ESM (`seam-esm` §3): with `URL` first and `declareNoEsmLoader` removed, the loader needs nothing
   else — `.mjs`, `"type": "module"`, typeless ESM, `import` of CommonJS, `import()`, top-level await,
   `require(esm)`, JSON import, `import.meta.*` equal Node; stops: nanoid 5
-  (`runtime-js/esm-import-binding-asi`, every host by source), ESM diagnostics text (direction F),
+  (fixed 2026-12-09 by PR #746; was `runtime-js/esm-import-binding-asi`, every host by source), ESM diagnostics text (direction F),
   `data:` imports (every host). `-e` ES modules are separate work (`runtime-js/node-cli-esm-eval-context`).
 - `URL` source (`sources-native`): whatwg-url 15.1.0's parser 0/886 WPT, 0/278 setters vs Node, but its
   host IDNA (tr46 6.0.0) differs from Node's ada on 308/6 357 IdnaTestV2 17.0.0 hosts, all Bidi
@@ -60,3 +60,7 @@ user opens it)
 
 - 2026-11-25 — user (recorded by the manager in goal `isolate-guest-web-api` Decisions): `URL`/
   `URLSearchParams` and ES modules leave that goal for this one; whether to do it now — later.
+- 2026-12-10 — the user, in the manager thread 846de647 (recorded by the manager): «ок», to «Приписка в
+  твоём файле цели `isolate-guest-modern-code`: там nanoid 5 всё ещё назван нерешённым, хотя исправлен в
+  #746. «ок» = допишу сам.» Under it the manager edited one phrase of §Measured (the nanoid 5 stop:
+  fixed by PR #746, the deleted item named as past); nothing else touched.

@@ -1,15 +1,18 @@
 import { Minimatch } from 'minimatch';
-import { NonTextFileError, type Project, ProjectToolError, resolve } from './files.ts';
+import {
+  type AgentFileEntry,
+  NonTextFileError,
+  type Project,
+  ProjectToolError,
+  resolve,
+} from './files.ts';
 
 const excluded = new Set(['node_modules', '.git', 'dist']);
 const ENTRY_CAP = 2000;
 const MATCH_CAP = 500;
 
-/** Project-relative entry. */
-export interface ProjectEntry {
-  readonly path: string;
-  readonly kind: 'file' | 'dir';
-}
+/** Project-relative entry; a `link` is listed, never descended (`find`). */
+export type ProjectEntry = AgentFileEntry;
 
 export interface GrepMatch {
   readonly path: string;
@@ -24,15 +27,16 @@ function relative(root: string, path: string): string {
 }
 
 /**
- * Depth-first; `node_modules`/`.git`/`dist` skipped by basename. Stops at 2000 entries; `capped`
- * only when a further entry exists. A failing listing of `directory` itself is classified
- * (`path-missing`, `not-a-directory`, the host error as `cause`).
+ * Depth-first; `node_modules`/`.git`/`dist` skipped by basename; a link listed, not descended
+ * (`find`, no loop). Stops at 2000 entries; `capped` only when a further entry exists. A failing
+ * listing of `directory` itself is classified (`path-missing`, `not-a-directory`, the host error
+ * as `cause`).
  */
 async function walk(
   project: Project,
   directory: string,
-): Promise<{ entries: { path: string; kind: 'file' | 'dir' }[]; capped: boolean }> {
-  const entries: { path: string; kind: 'file' | 'dir' }[] = [];
+): Promise<{ entries: AgentFileEntry[]; capped: boolean }> {
+  const entries: AgentFileEntry[] = [];
   const pending = [directory];
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     const listing = await project.files.list(next).catch(async (error: unknown) => {
@@ -58,15 +62,21 @@ async function walk(
     for (const entry of listing) {
       if (excluded.has(entry.path.split('/').at(-1) ?? '')) continue;
       if (entries.length === ENTRY_CAP) return { entries, capped: true };
-      entries.push({ path: entry.path, kind: entry.kind });
+      entries.push(entry);
       if (entry.kind === 'dir') pending.push(entry.path);
     }
   }
   return { entries, capped: false };
 }
 
-/** Kind of an absolute path under `root`, or null when absent. */
-export async function lookup(project: Project, path: string): Promise<'file' | 'dir' | null> {
+/**
+ * Kind of an absolute path under `root` (a final link not followed), or null when absent. A link
+ * before the final name is walked through: the host lists through it.
+ */
+export async function lookup(
+  project: Project,
+  path: string,
+): Promise<AgentFileEntry['kind'] | null> {
   const { files, root } = project;
   if (path === root) return 'dir';
   let directory = root;
@@ -76,7 +86,7 @@ export async function lookup(project: Project, path: string): Promise<'file' | '
     const entry = (await files.list(directory)).find((candidate) => candidate.path === selected);
     if (!entry) return null;
     if (index === parts.length - 1) return entry.kind;
-    if (entry.kind !== 'dir')
+    if (entry.kind === 'file')
       throw new ProjectToolError('not-a-directory', `Not a directory: ${selected}`, {
         path: selected,
       });
@@ -92,17 +102,14 @@ export async function list(
 ): Promise<{ entries: ProjectEntry[]; capped: boolean }> {
   const tree = await walk(project, resolve(project.root, path));
   return {
-    entries: tree.entries.map((entry) => ({
-      path: relative(project.root, entry.path),
-      kind: entry.kind,
-    })),
+    entries: tree.entries.map((entry) => ({ ...entry, path: relative(project.root, entry.path) })),
     capped: tree.capped,
   };
 }
 
 /**
- * Project-relative file paths matching `pattern` — Node's `path.matchesGlob` dialect (same
- * minimatch options) except dot names match `*`, `?`, `**`; case-sensitive.
+ * Project-relative file and link paths matching `pattern` — Node's `path.matchesGlob` dialect
+ * (same minimatch options) except dot names match `*`, `?`, `**`; case-sensitive.
  */
 export async function glob(
   project: Project,
@@ -130,7 +137,7 @@ export async function glob(
   const tree = await walk(project, project.root);
   const paths: string[] = [];
   for (const entry of tree.entries) {
-    if (entry.kind !== 'file') continue;
+    if (entry.kind === 'dir') continue;
     const path = relative(project.root, entry.path);
     let match: boolean;
     try {
@@ -145,8 +152,9 @@ export async function glob(
 
 /**
  * Lines matching a JavaScript regexp in text files under `path` (a file or directory, default the
- * root). Files whose `read` rejects with `NonTextFileError` are skipped. `capped`: `'matches'` —
- * a 501st match exists (the walk may also be bounded); `'entries'` — the walk left entries out.
+ * root). Files whose `read` rejects with `NonTextFileError` are skipped. Links met in the walk are
+ * skipped, a link named as `path` followed (GNU `grep -r`). `capped`: `'matches'` — a 501st match
+ * exists (the walk may also be bounded); `'entries'` — the walk left entries out.
  */
 export async function grep(
   project: Project,
@@ -163,7 +171,13 @@ export async function grep(
     );
   }
   const base = resolve(project.root, options.path || '.');
-  const kind = await lookup(project, base);
+  let kind = await lookup(project, base);
+  // A named link is followed: a directory when the host lists through it.
+  if (kind === 'link')
+    kind = await project.files.list(base).then(
+      () => 'dir' as const,
+      () => 'file' as const,
+    );
   if (kind === null)
     throw new ProjectToolError('path-missing', `Search path does not exist: ${base}`, {
       path: base,

@@ -112,6 +112,7 @@ describe('terminal Git owner-applied ordering', () => {
     let transport: ProjectContentTransport | null = null;
     const projectVfs = createWorkbenchProjectVfs({
       projectRoot: ROOT,
+      publicRoot: '/home/project',
       authority,
       appliedMutations,
       packageMutations: packageState.mutations,

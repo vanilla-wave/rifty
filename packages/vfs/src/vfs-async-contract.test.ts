@@ -193,6 +193,24 @@ describe.each(backends)('%s async contract', (_name, make) => {
     expect((await vfs.stat('/stamped-dir')).mtime).toBe(7_000);
   });
 
+  it('chmod is OBSERVABLE through stat (mode), defaults 0o644/0o755, ENOENT when missing, dropped by rm', async () => {
+    const vfs = make();
+    await vfs.writeFile('/m.sh', 'x');
+    await vfs.mkdir('/md');
+    expect((await vfs.stat('/m.sh')).mode).toBe(0o644);
+    expect((await vfs.stat('/md')).mode).toBe(0o755);
+    await vfs.chmod('/m.sh', 0o755);
+    await vfs.chmod('/md', 0o700);
+    expect((await vfs.stat('/m.sh')).mode).toBe(0o755);
+    expect((await vfs.stat('/md')).mode).toBe(0o700);
+    await vfs.writeFile('/m.sh', 'y');
+    expect((await vfs.stat('/m.sh')).mode).toBe(0o755);
+    expect(await codeOf(vfs.chmod('/missing', 0o600))).toBe('ENOENT');
+    await vfs.rm('/m.sh');
+    await vfs.writeFile('/m.sh', 'z');
+    expect((await vfs.stat('/m.sh')).mode).toBe(0o644);
+  });
+
   it('utimes on a missing path is ENOENT, never a silent success', async () => {
     const vfs = make();
     expect(await codeOf(vfs.utimes('/missing.txt', 1, 1))).toBe('ENOENT');

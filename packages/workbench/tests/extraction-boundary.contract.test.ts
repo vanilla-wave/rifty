@@ -381,8 +381,10 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 175 → 176 (ADR-0586 §Presets): first-install lockfile root check, shared by define and owner admission.
     // 176 → 177 (PR #651): one byte-exact base64 helper replaces three copies in glue.
     // 177 → 178: glue/brotli-in-turns.ts, the producer's Brotli in steps with a turn between.
-    // 178 → 179 (ADR-0595): workers/node-entry-main.ts — the program off the entry's top-level await.
-    expect(packageProductionFiles).toHaveLength(179);
+    // 178 → 184: link realm, owner VFS view, tree-image links, no-COI recovery tree, glue VFS
+    // entries (ADR-0596); workers/node-entry-main.ts — the program off the entry's top-level await
+    // (ADR-0595).
+    expect(packageProductionFiles).toHaveLength(184);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

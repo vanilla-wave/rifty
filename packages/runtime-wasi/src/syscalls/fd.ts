@@ -12,7 +12,7 @@
  * stubs (`fd_advise`, `fd_allocate`, `fd_datasync`, `fd_sync`,
  * `fd_filestat_set_times`, `fd_fdstat_set_rights`).
  */
-import { syncMirror } from '@riftydev/vfs';
+import { type VfsDirent, syncMirror } from '@riftydev/vfs';
 import {
   E_BADF,
   E_FAULT,
@@ -39,7 +39,11 @@ import {
   WHENCE_SET,
   type WasiCtx,
   enc,
+  filetypeOf,
 } from './shared.ts';
+
+/** preview1 `dirent` header size (witx); the name follows it. */
+const DIRENT_SIZE = 24;
 
 function filetypeFor(entry: FileDescriptor): number {
   switch (entry.type) {
@@ -351,7 +355,7 @@ export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       // FileSystemDirectoryHandle iterator). A backend that reordered between
       // calls would make paginating guests skip or duplicate; sort-by-name is a
       // possible future hardening.
-      let entries: readonly { name: string; isFile: boolean; isDirectory: boolean }[];
+      let entries: readonly VfsDirent[];
       try {
         entries = mirror.readdirSync(entry.path);
       } catch {
@@ -361,8 +365,8 @@ export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       const bytes = ctx.bytes();
       let off = bufPtr;
       const end = bufPtr + bufLen;
-      // preview1 dirent layout (21 bytes tightly packed):
-      //   0: d_next (u64), 8: d_ino (u64), 16: d_namlen (u32), 20: d_type (u8)
+      // preview1 dirent (witx: 24 bytes, 8-aligned; the name follows it — wasi-libc, Go, uvwasi):
+      //   0: d_next (u64), 8: d_ino (u64), 16: d_namlen (u32), 20: d_type (u8), 21..23 padding
       //
       // Cookie semantics: each entry emits `d_next = index + 1` (so cookie 0 =
       // start from the beginning). The guest re-invokes with the last cookie it
@@ -372,24 +376,18 @@ export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
         const dirent = entries[i];
         if (!dirent) continue;
         const nameBytes = enc.encode(dirent.name);
-        const headerSize = 21;
-        const recordSize = headerSize + nameBytes.length;
-        if (off + headerSize > end) break;
-        view.setBigUint64(off, BigInt(i + 1), true); // d_next (cookie)
-        view.setBigUint64(off + 8, 0n, true); // d_ino (not tracked)
-        view.setUint32(off + 16, nameBytes.length, true);
+        const record = new Uint8Array(DIRENT_SIZE + nameBytes.length);
+        const head = new DataView(record.buffer);
+        head.setBigUint64(0, BigInt(i + 1), true); // d_next (cookie)
+        head.setUint32(16, nameBytes.length, true); // d_ino stays 0 (not tracked)
         // d_type from the dirent shape (ADR-0041); saves guests like esbuild
-        // a re-stat per entry to tell files from subdirs.
-        const dType = dirent.isDirectory
-          ? FILETYPE_DIRECTORY
-          : dirent.isFile
-            ? FILETYPE_REGULAR_FILE
-            : FILETYPE_UNKNOWN;
-        view.setUint8(off + 20, dType);
-        const namePos = off + headerSize;
-        const room = Math.min(nameBytes.length, end - namePos);
-        if (room > 0) bytes.set(nameBytes.subarray(0, room), namePos);
-        off += Math.min(recordSize, end - off);
+        // a re-stat per entry to tell files from subdirs. A link is a link (ADR-0596).
+        head.setUint8(20, filetypeOf(dirent));
+        record.set(nameBytes, DIRENT_SIZE);
+        // The last record is cut at the buffer's end: `bufused == buf_len` tells the guest to read on.
+        const take = Math.min(record.length, end - off);
+        bytes.set(record.subarray(0, take), off);
+        off += take;
         if (off >= end) break;
       }
       view.setUint32(bufUsed, off - bufPtr, true);

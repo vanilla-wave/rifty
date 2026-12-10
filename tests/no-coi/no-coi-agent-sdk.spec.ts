@@ -234,7 +234,9 @@ for (const scenario of [
         rawAnchored: 'root',
         stat: { isFile: true, size: 5 },
       });
-      expect(observed.list).toEqual([{ name: 'a.txt', isDirectory: false, isFile: true }]);
+      expect(observed.list).toEqual([
+        { name: 'a.txt', isDirectory: false, isFile: true, isSymbolicLink: false },
+      ]);
       for (const key of ['mkdir', 'rename', 'rm'])
         expect(observed[key]).toMatchObject({ applied: 'yes', persistence: 'flushed' });
       for (const key of ['denied', 'deniedMove'])

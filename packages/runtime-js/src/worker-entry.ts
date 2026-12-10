@@ -14,7 +14,7 @@
  * Boot also installs Node-compatible globals (`process`, `Buffer`, timers).
  */
 
-import { OpfsPreloadError, syncMirror } from '@riftydev/vfs';
+import { OpfsPreloadError, syncMirror, syncStore } from '@riftydev/vfs';
 import type { PersistFailureReport } from '@riftydev/vfs';
 import { initializeBackend, installMemoryFs } from '@riftydev/vfs/internal';
 import { Buffer } from './builtins/buffer.ts';
@@ -116,8 +116,8 @@ async function evaluateExpression(req: EvalRequest): Promise<EvalResult> {
 }
 
 async function flushWorkerFs() {
-  const mirror = syncMirror() as { flush?: () => Promise<PersistFailureReport | undefined> };
-  return await mirror.flush?.();
+  const store = syncStore() as { flush?: () => Promise<PersistFailureReport | undefined> };
+  return await store.flush?.();
 }
 
 async function handleEval(req: EvalRequest): Promise<EvalResult> {

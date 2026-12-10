@@ -14,11 +14,11 @@ import { parse as acornParse } from 'acorn';
 import { uniqueHelperName as freeHelperName } from './cjs-source-rewrite.ts';
 import { ModuleLoadError } from './errors.ts';
 import {
-  type EsmAstEdit as Edit,
   type LinkedExports,
   type TransformHelperNames,
   planEsmDeclarations,
 } from './esm-declaration-plan.ts';
+import { applyEdits } from './esm-edits.ts';
 import { collectImportReferenceRewrites } from './esm-import-references.ts';
 import { topLevelAwaitEdits, topLevelAwaitSites } from './esm-tla-sites.ts';
 
@@ -121,13 +121,18 @@ export function transformEsm(
   const declarationPlan = planEsmDeclarations(program, source, helpers, (base) =>
     uniqueHelperName(source, generatedNames, base),
   );
-  const edits = declarationPlan.edits;
-  collectImportReferenceRewrites(program, source, declarationPlan.importedBindings, edits, helpers);
-  if (declarationPlan.hasTopLevelAwait && markTopLevelAwaits) {
-    edits.push(...topLevelAwaitEdits(topLevelAwaitSites(program, source), helpers.topLevelAwait));
-  }
-
-  const applied = applyEdits(source, edits);
+  const references = collectImportReferenceRewrites(
+    program,
+    source,
+    declarationPlan.importedBindings,
+    helpers,
+  );
+  const awaitSites =
+    declarationPlan.hasTopLevelAwait && markTopLevelAwaits
+      ? topLevelAwaitEdits(topLevelAwaitSites(program, source), helpers.topLevelAwait)
+      : [];
+  // Rank: at an equal range the declaration plan's wrap is outermost.
+  const applied = applyEdits(source, [declarationPlan.edits, references, awaitSites]);
   const body = `${helpers.rebuildExports}();\n${applied.body}`;
   return {
     body,
@@ -139,80 +144,4 @@ export function transformEsm(
     needsGeneratorInstantiation: declarationPlan.needsGeneratorInstantiation,
     helpers,
   };
-}
-
-interface AppliedEdits {
-  readonly body: string;
-  readonly lineMap: readonly number[];
-}
-
-function applyEdits(source: string, edits: Edit[]): AppliedEdits {
-  const sorted = [...edits].sort((a, b) => a.start - b.start || a.end - b.end);
-  // Filter overlaps: keep the outer/earlier one.
-  const kept: Edit[] = [];
-  let lastEnd = -1;
-  for (const e of sorted) {
-    if (e.start < lastEnd) continue;
-    kept.push(e);
-    lastEnd = e.end;
-  }
-  const lineStarts = lineStartsFor(source);
-  let out = '';
-  let outputLine = 1;
-  const lineMap: number[] = [0];
-  let cursor = 0;
-
-  function appendGenerated(text: string): void {
-    for (const char of text) {
-      if (lineMap[outputLine - 1] === undefined) lineMap[outputLine - 1] = 0;
-      out += char;
-      if (char === '\n') {
-        outputLine += 1;
-        lineMap[outputLine - 1] = 0;
-      }
-    }
-  }
-
-  function appendSource(text: string, startOffset: number): void {
-    let sourceLine = lineAtOffset(lineStarts, startOffset);
-    for (const char of text) {
-      if (lineMap[outputLine - 1] === 0 || lineMap[outputLine - 1] === undefined) {
-        lineMap[outputLine - 1] = sourceLine;
-      }
-      out += char;
-      if (char === '\n') {
-        outputLine += 1;
-        sourceLine += 1;
-        lineMap[outputLine - 1] = sourceLine;
-      }
-    }
-  }
-
-  for (const e of kept) {
-    appendSource(source.slice(cursor, e.start), cursor);
-    appendGenerated(e.text);
-    cursor = e.end;
-  }
-  appendSource(source.slice(cursor), cursor);
-  return { body: out, lineMap };
-}
-
-function lineStartsFor(source: string): number[] {
-  const starts = [0];
-  for (let i = 0; i < source.length; i++) {
-    if (source[i] === '\n') starts.push(i + 1);
-  }
-  return starts;
-}
-
-function lineAtOffset(lineStarts: readonly number[], offset: number): number {
-  let lo = 0;
-  let hi = lineStarts.length - 1;
-  while (lo <= hi) {
-    const mid = Math.floor((lo + hi) / 2);
-    const start = lineStarts[mid] ?? 0;
-    if (start <= offset) lo = mid + 1;
-    else hi = mid - 1;
-  }
-  return hi + 1;
 }
