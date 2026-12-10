@@ -139,17 +139,17 @@ export class Worker extends EventEmitter {
   private readonly launch: WorkerLaunch;
   /** ADR-0449 §1: Node's stdout/stderr streams; `null` on the same-realm fallback. */
   private readonly stdio: WorkerStdio | null;
-  private exited = false;
+  #exited = false;
   /** The kernel thread's end was observed; `terminate()` stopped it (its end brings 'exit'). */
-  private threadEnded = false;
-  private stopping = false;
+  #threadEnded = false;
+  #stopping = false;
   private sameRealmContext: WorkerThreadContext | null = null;
   private sameRealmParentPort: WorkerPort | null = null;
   private sameRealmGlobalOnMessage: WorkerMessageHandler | null = null;
   private readonly pendingParentMessages: unknown[] = [];
   private readonly pendingKernelMessages: KernelMessage[] = [];
   /** ADR-0011 phase 2: a real `kernel.spawnWorker` realm, when present. */
-  private workerHandle: ProcessHandle | null = null;
+  #workerHandle: ProcessHandle | null = null;
   private readonly references: WorkerReferences;
   /** Kernel path: the structured clone taken at construction, carried to the thread as is. */
   private readonly clonedWorkerData: KernelMessage | undefined;
@@ -281,7 +281,7 @@ export class Worker extends EventEmitter {
         { pid: this.processContext.pid, ppid: this.processContext.ppid },
         { cwd: this.processContext.cwd },
       );
-      this.workerHandle = handle;
+      this.#workerHandle = handle;
       if (handle.kind === 'worker') {
         this.stdio?.attach(handle.stdout(), handle.stderr());
         handle.on('message', (msg) => this.emitWorkerMessage(msg));
@@ -291,7 +291,7 @@ export class Worker extends EventEmitter {
         this.emitToOwner('online');
       }
       observeProcessTerminalOutcome(handle, (outcome) => {
-        this.threadEnded = true;
+        this.#threadEnded = true;
         if (outcome.kind === 'peererror') {
           // Own microtask: the kernel's emit collects a listener throw and
           // rethrows it after 'exit'; unlistened, it must be uncaught first.
@@ -368,11 +368,11 @@ export class Worker extends EventEmitter {
 
   postMessage(msg: unknown, transferList?: unknown): void {
     // Node: after 'exit' the port is gone; neither the value nor the list is read.
-    if (this.launch.kernelBacked && this.exited) return;
-    if (this.workerHandle?.kind === 'worker') {
+    if (this.launch.kernelBacked && this.#exited) return;
+    if (this.#workerHandle?.kind === 'worker') {
       const surface = 'worker_threads.Worker.postMessage';
       sendKernelMessage(
-        this.workerHandle,
+        this.#workerHandle,
         msg,
         readPostTransferList(transferList, surface),
         surface,
@@ -400,35 +400,35 @@ export class Worker extends EventEmitter {
   }
 
   /**
-   * Node's body: `this.ref()`, a callback (DEP0132) on 'exit'; exited, `undefined`. A running thread
-   * stops in the call (SIGKILL: no pthread code after its creator freed N-API state); 'exit' 1 and the
-   * settle come from its end, none once the owner is exiting (#754). No running thread: 'exit' now.
+   * Node's body, in its order: `this.ref()`, a callback (DEP0132), exited: `undefined`, the stop,
+   * then its own 'exit' listener. A running thread stops in the call (SIGKILL: no pthread code after
+   * its creator freed N-API state); 'exit' 1 and the settle come from its end, none once the owner is
+   * exiting (#754). No running thread: 'exit' now. State in `#` fields: a guest's own are its own.
    */
   terminate(callback?: unknown): Promise<number | undefined> {
     this.ref();
     if (typeof callback === 'function') {
       const process = publicNodeProcess() as { emitWarning(...args: string[]): void };
       process.emitWarning(DEP0132, 'DeprecationWarning', 'DEP0132');
-      if (!this.exited) this.once('exit', (code: unknown) => callback(null, code));
+      if (!this.#exited) this.once('exit', (code: unknown) => callback(null, code));
     }
-    if (this.exited) return settled(undefined);
-    const handle = this.workerHandle;
-    if (handle === null || this.threadEnded) {
+    if (this.#exited) return settled(undefined);
+    const handle = this.#workerHandle;
+    if (handle === null || this.#threadEnded) {
       this.end(1);
       return settled(1);
     }
-    const exited = new primordials.Promise<number | undefined>((resolve) => {
+    if (!this.#stopping) handle.kill('SIGKILL');
+    this.#stopping = true;
+    return new primordials.Promise<number | undefined>((resolve) => {
       this.once('exit', (code: unknown) => resolve(code as number));
     });
-    if (!this.stopping) handle.kill('SIGKILL');
-    this.stopping = true;
-    return exited;
   }
 
   /** The thread is gone or never ran: stop what runs in this realm, 'exit' with `code` now. */
   private end(code: number): void {
-    if (this.exited) return;
-    if (this.workerHandle !== null && !this.threadEnded) this.workerHandle.kill('SIGKILL');
+    if (this.#exited) return;
+    if (this.#workerHandle !== null && !this.#threadEnded) this.#workerHandle.kill('SIGKILL');
     // Node's MessagePort is a NodeEventTarget: closing it emits no 'removeListener'.
     if (this.sameRealmParentPort) retireEventEmitterListeners(this.sameRealmParentPort);
     this.sameRealmContext = null;
@@ -498,13 +498,13 @@ export class Worker extends EventEmitter {
   private threadFailed(wire: WorkerErrorWire): void {
     const error = deserializeWorkerError(wire);
     deferTask(() => {
-      if (!this.exited && !this.stopping) this.emitToOwner('error', error);
+      if (!this.#exited && !this.#stopping) this.emitToOwner('error', error);
     }, this.ownerProcess);
   }
 
   private finish(code: number): void {
-    if (this.exited) return;
-    this.exited = true;
+    if (this.#exited) return;
+    this.#exited = true;
     this.references.dispose();
     this.stdio?.end();
     this.emitToOwner('exit', code);

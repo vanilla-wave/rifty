@@ -298,6 +298,7 @@ globalThis.onmessage = ({ data }) => {
     try {
       await withProcessGlobal(parent, async () => {
         const events: string[] = [];
+        const spawned = vi.spyOn(globalProcessManager, 'spawnWorkerThread');
         // ADR-0449 §1: Node's Worker streams, captured instead of auto-piped.
         const worker = new Worker('/workspace/w-output-carrier.mjs', {
           stdout: true,
@@ -312,11 +313,7 @@ globalThis.onmessage = ({ data }) => {
         const exited = onceEvent<number>(worker, 'exit');
 
         const init = await initReady;
-        const kernelHandle = (
-          worker as unknown as {
-            readonly workerHandle: ProcessHandle | null;
-          }
-        ).workerHandle;
+        const kernelHandle = spawned.mock.results[0]?.value as ProcessHandle | undefined;
         if (kernelHandle?.kind !== 'worker') {
           throw new Error('expected kernel-backed Worker process handle');
         }
@@ -1110,7 +1107,8 @@ function makeFakeWorkerHandle(sent: unknown[], killSignals: string[] = []): Work
       killSignals.push(signal);
       this.signalCode = signal;
       this.exitCode = 1;
-      this.emit('exit', 1, signal);
+      // The kernel's contract: a kill's terminal comes a host task later (`_scheduleTerminalFinish`).
+      setTimeout(() => this.emit('exit', 1, signal), 0);
       return true;
     },
   });
