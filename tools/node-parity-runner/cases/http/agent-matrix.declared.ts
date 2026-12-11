@@ -76,10 +76,22 @@ const RULES: readonly Rule[] = [
         : `THROW TypeError: a.${id.includes('_getSession') ? '_getSession' : '_cacheSession'} is not a function`,
   },
   {
-    match: /\/https-agent-option\//,
+    match: /\/(https-agent-option|http-with-https-agent-option)\//,
     verdict: 'refused',
     why: "Node applies the agent's TLS options to its own TLS connection; the page fetch performs its own validated TLS, so the option is refused as on the request (ADR-0181 D3)",
     feature: (id) => `node:https.Agent.${last(id)}`,
+  },
+  {
+    match: /^request\/loopback\/queue-als\/onSocket-sync$/,
+    verdict: 'declared',
+    why: 'backlog runtime-js/async-local-storage-await-context: AsyncResource.runInAsyncScope in misc-stubs does not capture or restore AsyncLocalStorage stores (agent.ts also omits QueuedRequest)',
+    rifty: (node) => node.replace('onSocket=queued', 'onSocket=releasing'),
+  },
+  {
+    match: /^request\/loopback\/queue-als\/socket-event$/,
+    verdict: 'declared',
+    why: 'backlog runtime-js/async-local-storage-await-context: AsyncLocalStorage loses store across async continuations in rifty (agent.ts also omits QueuedRequest)',
+    rifty: (node) => node.replaceAll('=queued', '=undefined'),
   },
   {
     match: /\/agent-option\/(host|port|socketPath)$/,

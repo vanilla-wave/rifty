@@ -192,6 +192,12 @@ const OVERRIDES: Record<string, string> = {
   createConnection: `class A extends ctx.http.Agent { createConnection(o, cb) { ctx.saw('createConnection ' + o.port); return ctx.net.createConnection(o, cb); } }`,
   createSocket: `class A extends ctx.http.Agent { createSocket(req, o, cb) { ctx.saw('createSocket'); return super.createSocket(req, o, cb); } }`,
   'addRequest+super': `class A extends ctx.http.Agent { addRequest(req, o) { ctx.saw('addRequest ' + o.host + ' ' + o.path); req.setHeader('x-agent', 'yes'); return super.addRequest(req, o); } }`,
+  'addRequest+port-copy':
+    'class A extends ctx.http.Agent { addRequest(req, o) { return super.addRequest(req, { ...o, port: ctx.other }); } }',
+  'addRequest+port-mutate':
+    'class A extends ctx.http.Agent { addRequest(req, o) { o.port = ctx.other; return super.addRequest(req, o); } }',
+  'addRequest+this.options.port':
+    'class A extends ctx.http.Agent { addRequest(req, o) { this.options.port = ctx.other; return super.addRequest(req, o); } }',
   'addRequest+onSocket(net.connect)': `class A extends ctx.http.Agent { addRequest(req, o) { ctx.saw('addRequest'); req.onSocket(ctx.net.connect(o.port, o.host)); } }`,
   'addRequest+onSocket(Duplex)': `class A extends ctx.http.Agent { addRequest(req, o) { ctx.saw('addRequest'); req.onSocket(new (require('node:stream').Duplex)({ read() {}, write(c, e, cb) { ctx.saw('wrote'); cb(); } })); } }`,
   'addRequest+path': `class A extends ctx.http.Agent { addRequest(req, o) { req.path = '/echo?rewritten'; return super.addRequest(req, o); } }`,
@@ -205,10 +211,19 @@ const OVERRIDES: Record<string, string> = {
 /** The packages npm's network stack uses (`fixtures/npm/npm-agents`). */
 const PACKAGES: Record<string, string> = {
   '@npmcli/agent': `const { Agent } = require('@npmcli/agent'); const A = function (o) { return new Agent({ ...o, timeout: 0 }); };`,
+  '@npmcli/agent-plain-get': `const { Agent } = require('@npmcli/agent'); const A = function () { return new Agent(); };`,
   'agent-base connect()': `const { Agent: Base } = require('agent-base'); class A extends Base { connect(req, o) { ctx.saw('connect ' + o.port); return ctx.net.connect(o); } }`,
   'http-proxy-agent': `const { HttpProxyAgent } = require('http-proxy-agent'); const A = function (o) { return new HttpProxyAgent('http://u:p@127.0.0.1:' + ctx.dead, o); };`,
   'https-proxy-agent': `const { HttpsProxyAgent } = require('https-proxy-agent'); const A = function (o) { return new HttpsProxyAgent('http://127.0.0.1:' + ctx.dead, o); };`,
   'socks-proxy-agent': `const { SocksProxyAgent } = require('socks-proxy-agent'); const A = function (o) { return new SocksProxyAgent('socks5://127.0.0.1:' + ctx.dead, o); };`,
+};
+
+/** TLS security options `tls.connect`/`createSecureContext` read outside `https.Agent.prototype.getName`. */
+const EXTRA_TLS_AGENT_OPTIONS: Record<string, string> = {
+  checkServerIdentity: `() => Object.assign(new Error('pin'), { code: 'EPIN' })`,
+  secureContext: '{ context: {} }',
+  passphrase: "'x'",
+  ALPNProtocols: "['h2']",
 };
 
 const ROUTES: readonly Route[] = ['loopback', 'egress'];
@@ -402,6 +417,99 @@ function requestCells(names: Names): Cell[] {
       'agent-option/proxyEnv',
       `const a = new ctx.http.Agent({ proxyEnv: { HTTP_PROXY: 'http://127.0.0.1:' + ctx.dead } }); return ctx.get({ agent: a, path: '/echo' }, { brief: true });`,
     );
+    at(
+      'agent-option/port-same-string',
+      `const a = new ctx.http.Agent({ port: String(ctx.base.port) }); return ctx.get({ agent: a, path: '/echo' }, { brief: true });`,
+    );
+    at(
+      'agent-option/localAddress=nonlocal',
+      `const a = new ctx.http.Agent({ localAddress: '192.0.2.123' }); return ctx.get({ agent: a, path: '/echo' }, { brief: true });`,
+    );
+    at(
+      'request-option/socketPath',
+      `const a = new ctx.http.Agent(); return ctx.get({ agent: a, path: '/echo', socketPath: '/nonexistent/rifty-req.sock' }, { brief: true });`,
+    );
+    at(
+      'no-agent/req.path-rewrite',
+      `return await new Promise((resolve) => { const req = ctx.http.request({ host: ctx.base.host, port: ctx.base.port, path: '/echo?a=1' }, (res) => { let b = ''; res.on('data', (c) => (b += c)); res.on('end', () => resolve('status ' + res.statusCode + ' url ' + JSON.parse(b).u)); }); req.on('error', (e) => resolve('error ' + (e.code ?? e.name + ':' + String(e.message).split('\\n')[0]))); req.path = '/echo?b=2'; req.end(); });`,
+    );
+    // Queue fault rows: timeout-holder and dead-origin-maxTotalSockets kill the slot-release-on-close mutant (`onClose -> agent.removeSocket`).
+    at(
+      'queue-fault/destroy-queued',
+      `const a = new ctx.http.Agent({ maxSockets: 1 }); const tag = ctx.tag(); const p1 = ctx.get({ agent: a, path: '/order?ms=60&cell=' + tag + '&t=1' }, { brief: true }); let r2; const p2 = new Promise((resolve) => { r2 = ctx.http.get({ host: ctx.base.host, port: ctx.base.port, path: '/order?ms=0&cell=' + tag + '&t=2', agent: a }, (res) => { res.resume(); res.on('end', () => resolve('unexpected')); }); r2.on('error', (e) => resolve('error ' + e.code)); }); setTimeout(() => r2.destroy(), 15); const p3 = ctx.get({ agent: a, path: '/order?ms=0&cell=' + tag + '&t=3' }, { brief: true }); const out = [await p1, await p2, await p3]; await ctx.wait(30); const log = await ctx.order(tag); return out.join(' || ') + ' || max=' + ctx.maxInFlight(log) + ' || ' + ctx.pool(a);`,
+    );
+    at(
+      'queue-fault/abort-queued',
+      `const a = new ctx.http.Agent({ maxSockets: 1 }); const tag = ctx.tag(); const ac = new AbortController(); const p1 = ctx.get({ agent: a, path: '/order?ms=60&cell=' + tag + '&t=1' }, { brief: true }); const p2 = ctx.get({ agent: a, path: '/order?ms=0&cell=' + tag + '&t=2', signal: ac.signal }, { brief: true }); setTimeout(() => ac.abort(), 15); const p3 = ctx.get({ agent: a, path: '/order?ms=0&cell=' + tag + '&t=3' }, { brief: true }); const out = [await p1, await p2, await p3]; await ctx.wait(30); const log = await ctx.order(tag); return out.join(' || ') + ' || max=' + ctx.maxInFlight(log) + ' || ' + ctx.pool(a);`,
+    );
+    at(
+      'queue-fault/timeout-holder',
+      `const a = new ctx.http.Agent({ maxSockets: 1 }); const p1 = new Promise((resolve) => { const r = ctx.http.get({ host: ctx.base.host, port: ctx.base.port, path: '/echo?ms=200', agent: a, timeout: 30 }, (res) => { res.resume(); res.on('end', () => resolve('unexpected')); }); r.on('timeout', () => r.destroy()); r.on('error', (e) => resolve('error ' + e.code)); }); const p2 = ctx.get({ agent: a, path: '/echo' }, { brief: true }); const out = [await p1, await p2]; await ctx.wait(30); return out.join(' || ') + ' || ' + ctx.pool(a);`,
+    );
+    at(
+      'queue-fault/dead-origin-maxTotalSockets',
+      `const a = new ctx.http.Agent({ maxTotalSockets: 1 }); const p1 = ctx.get({ host: ctx.base.host, port: ctx.dead, agent: a, path: '/' }, { brief: true }); const p2 = ctx.get({ agent: a, path: '/echo' }, { brief: true }); const out = [await p1, await p2]; await ctx.wait(30); return out.join(' || ') + ' || ' + ctx.pool(a);`,
+    );
+    at(
+      'queue-fault/concurrency-30-max3',
+      `const a = new ctx.http.Agent({ maxSockets: 3 }); const tag = ctx.tag(); const all = await Promise.all(Array.from({ length: 30 }, (_, i) => ctx.get({ agent: a, path: '/order?ms=15&cell=' + tag + '&t=' + i }, { brief: true }))); await ctx.wait(30); const log = await ctx.order(tag); const ok = all.filter((s) => s.startsWith('status 200')).length; return 'ok=' + ok + '/' + all.length + ' max=' + ctx.maxInFlight(log) + ' || ' + ctx.pool(a);`,
+    );
+    if (route === 'loopback') {
+      at(
+        'agent-option/lookup',
+        `let calls = 0; const a = new ctx.http.Agent({ lookup(h, o, cb) { calls++; cb(Object.assign(new Error('denied'), { code: 'EPIN' })); } }); return (await ctx.get({ url: 'http://localhost:' + ctx.base.port + '/echo', agent: a }, { brief: true })) + ' calls=' + calls;`,
+      );
+      at(
+        'agent-option/family=6',
+        `const v4 = ctx.http.createServer((q, s) => s.end('v4')); await new Promise((r) => v4.listen(0, '127.0.0.1', r)); try { const a = new ctx.http.Agent({ family: 6 }); return await ctx.get({ url: 'http://localhost:' + v4.address().port + '/echo', agent: a }, { brief: true }); } finally { v4.closeAllConnections?.(); v4.close(); }`,
+      );
+      at(
+        'keepAlive-truthy-type',
+        `const a = new ctx.http.Agent({ keepAlive: 'yes' }); const r = ctx.http.request({ host: ctx.base.host, port: ctx.base.port, path: '/echo', agent: a }); const out = typeof r.shouldKeepAlive + ' ' + r.shouldKeepAlive; r.on('error', () => {}); r.destroy(); a.destroy(); return out;`,
+      );
+      at(
+        'globalAgent/http-agent-port',
+        `const saved = ctx.http.globalAgent; const a = new ctx.http.Agent({ port: ctx.other }); ctx.http.globalAgent = a; try { return await ctx.get({ omitAgent: true, path: '/echo' }, { brief: true }); } finally { if (saved === undefined) delete ctx.http.globalAgent; else ctx.http.globalAgent = saved; a.destroy(); }`,
+      );
+      at(
+        'globalAgent/http-proxy-agent/opts',
+        `const { HttpProxyAgent } = require('http-proxy-agent'); const proxy = ctx.http.createServer((q, s) => s.end('PROXY ' + q.url)); await new Promise((r) => proxy.listen(0, '127.0.0.1', r)); const saved = ctx.http.globalAgent; const a = new HttpProxyAgent('http://127.0.0.1:' + proxy.address().port); ctx.http.globalAgent = a; try { return await ctx.get({ omitAgent: true, path: '/echo' }, { brief: true }); } finally { if (saved === undefined) delete ctx.http.globalAgent; else ctx.http.globalAgent = saved; a.destroy(); proxy.closeAllConnections?.(); proxy.close(); }`,
+        true,
+      );
+      at(
+        'globalAgent/http-proxy-agent/url',
+        `const { HttpProxyAgent } = require('http-proxy-agent'); const proxy = ctx.http.createServer((q, s) => s.end('PROXY ' + q.url)); await new Promise((r) => proxy.listen(0, '127.0.0.1', r)); const saved = ctx.http.globalAgent; const a = new HttpProxyAgent('http://127.0.0.1:' + proxy.address().port); ctx.http.globalAgent = a; try { return await ctx.get({ omitAgent: true, url: ctx.url('/echo') }, { brief: true }); } finally { if (saved === undefined) delete ctx.http.globalAgent; else ctx.http.globalAgent = saved; a.destroy(); proxy.closeAllConnections?.(); proxy.close(); }`,
+        true,
+      );
+      at(
+        'defaultAgent/http-proxy-agent',
+        `const { HttpProxyAgent } = require('http-proxy-agent'); const proxy = ctx.http.createServer((q, s) => s.end('PROXY ' + q.url)); await new Promise((r) => proxy.listen(0, '127.0.0.1', r)); const a = new HttpProxyAgent('http://127.0.0.1:' + proxy.address().port); try { return await ctx.get({ omitAgent: true, _defaultAgent: a, path: '/echo' }, { brief: true }); } finally { a.destroy(); proxy.closeAllConnections?.(); proxy.close(); }`,
+        true,
+      );
+      at(
+        'queue-als/onSocket-sync',
+        `const { AsyncLocalStorage } = require('node:async_hooks'); const als = new AsyncLocalStorage(); const a = new ctx.http.Agent({ keepAlive: true, maxSockets: 1 }); const emit = a.emit; a.emit = function (name, ...args) { return name === 'free' ? als.run('releasing', () => emit.call(this, name, ...args)) : emit.call(this, name, ...args); }; const first = ctx.get({ agent: a, path: '/echo?ms=60' }, { brief: true }); let store; const second = als.run('queued', () => new Promise((resolve) => { const req = ctx.http.request({ host: ctx.base.host, port: ctx.base.port, path: '/echo', agent: a }, (res) => { res.resume(); res.on('end', resolve); }); req.on('error', resolve); const onSocket = req.onSocket; req.onSocket = function (...args) { store = als.getStore(); return onSocket.apply(this, args); }; req.end(); })); await Promise.all([first, second]); a.destroy(); return 'onSocket=' + store;`,
+      );
+      at(
+        'queue-als/socket-event',
+        `const { AsyncLocalStorage } = require('node:async_hooks'); const als = new AsyncLocalStorage(); const a = new ctx.http.Agent({ keepAlive: true, maxSockets: 1 }); const first = als.run('first', () => ctx.get({ agent: a, path: '/echo?ms=60' }, { brief: true })); const out = []; const second = als.run('queued', () => new Promise((resolve) => { const req = ctx.http.get({ host: ctx.base.host, port: ctx.base.port, path: '/echo', agent: a }, (res) => { out.push('response=' + als.getStore()); res.resume(); res.on('end', resolve); }); req.on('socket', () => out.push('socket=' + als.getStore())); req.on('error', resolve); })); await Promise.all([first, second]); a.destroy(); return out.join(' ');`,
+      );
+    }
+    if (route === 'egress') {
+      at(
+        'globalAgent/https-proxy-agent',
+        `const { HttpsProxyAgent } = require('https-proxy-agent'); const seen = []; const proxy = ctx.http.createServer((q, s) => s.end('x')); proxy.on('connect', (req, sock) => { seen.push('CONNECT ' + req.url); sock.end('HTTP/1.1 403 Forbidden\\r\\n\\r\\n'); }); await new Promise((r) => proxy.listen(0, '127.0.0.1', r)); const saved = ctx.https.globalAgent; const a = new HttpsProxyAgent('http://127.0.0.1:' + proxy.address().port); ctx.https.globalAgent = a; try { const r = await ctx.get({ mod: ctx.https, omitAgent: true, url: 'https://' + ctx.base.host + ':' + ctx.dead + '/' }, { brief: true }); return r + ' || proxy=' + (seen.join(';') || 'none'); } finally { ctx.https.globalAgent = saved; a.destroy(); proxy.closeAllConnections?.(); proxy.close(); }`,
+        true,
+      );
+      at(
+        'http-with-https-agent-option/ca',
+        `return ctx.get({ mod: ctx.http, url: 'https://' + ctx.base.host + ':' + ctx.dead + '/', agent: new ctx.https.Agent({ ca: 'x' }) }, { brief: true });`,
+      );
+      at(
+        'http-with-https-agent-option/checkServerIdentity',
+        `return ctx.get({ mod: ctx.http, url: 'https://' + ctx.base.host + ':' + ctx.dead + '/', agent: new ctx.https.Agent({ checkServerIdentity: () => Object.assign(new Error('pin'), { code: 'EPIN' }) }) }, { brief: true });`,
+      );
+    }
     for (const [label, cls] of Object.entries(OVERRIDES)) {
       at(
         `override/${label}`,
@@ -411,7 +519,7 @@ function requestCells(names: Names): Cell[] {
     for (const [label, make] of Object.entries(PACKAGES)) {
       at(
         `package/${label}`,
-        `${make} const a = new A({ keepAlive: true }); const r = await ctx.get({ agent: a, path: '/echo' }, { brief: true, timeoutMs: 1000 }); return r + ' || saw ' + ctx.seen();`,
+        `${make} const a = new A({ keepAlive: true }); try { const r = await ctx.get({ agent: a, path: '/echo' }, { brief: true, timeoutMs: 1000 }); return r + ' || saw ' + ctx.seen(); } finally { a.destroy?.(); }`,
         true,
       );
     }
@@ -424,6 +532,13 @@ function requestCells(names: Names): Cell[] {
       ['host', 'port', 'socketPath', 'localAddress', 'family'].includes(name)
     )
       continue;
+    cells.push({
+      id: `request/egress/https-agent-option/${name}`,
+      route: 'egress',
+      code: `return ctx.get({ mod: ctx.https, url: 'https://' + ctx.base.host + ':' + ctx.dead + '/', agent: new ctx.https.Agent({ ${name}: ${value} }) }, { brief: true });`,
+    });
+  }
+  for (const [name, value] of Object.entries(EXTRA_TLS_AGENT_OPTIONS)) {
     cells.push({
       id: `request/egress/https-agent-option/${name}`,
       route: 'egress',
@@ -531,10 +646,18 @@ function get(o, view = {}) {
     let done = false;
     const finish = (s) => { if (!done) { done = true; resolve(s); } };
     const mod = o.mod || http;
-    const opts = { host: ctx.base.host, port: ctx.base.port, path: o.path, agent: o.agent };
+    const opts = { host: o.host ?? ctx.base.host, port: o.port ?? ctx.base.port, path: o.path };
+    if (!o.omitAgent) opts.agent = o.agent;
+    if (o._defaultAgent !== undefined) opts._defaultAgent = o._defaultAgent;
+    if (o.socketPath !== undefined) opts.socketPath = o.socketPath;
+    if (o.signal !== undefined) opts.signal = o.signal;
     if (o.timeout !== undefined) opts.timeout = o.timeout;
     try {
-      req = o.url ? mod.get(o.url, { agent: o.agent }) : mod.get(opts);
+      req = o.url
+        ? o.omitAgent
+          ? mod.get(o.url)
+          : mod.get(o.url, { agent: o.agent })
+        : mod.get(opts);
     } catch (e) {
       return finish(E(e));
     }
@@ -575,6 +698,7 @@ const ctx = {
   tag: () => 'c' + ++tags + '-' + Math.random().toString(36).slice(2),
   url: (p) => 'http://' + ctx.base.host + ':' + ctx.base.port + p,
   order: (tag) => new Promise((r) => http.get(ctx.url('/order-log?cell=' + tag), { agent: false }, (res) => { let b = ''; res.on('data', (c) => (b += c)); res.on('end', () => r(b)); })),
+  maxInFlight: (log) => { let cur = 0, hi = 0; for (const ev of log.split(',')) { if (ev.startsWith('arrive ')) hi = Math.max(hi, ++cur); else if (ev.startsWith('end ')) cur--; } return hi; },
 };
 
 (async () => {
