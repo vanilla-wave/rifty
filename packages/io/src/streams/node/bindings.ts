@@ -27,8 +27,9 @@
  * - rifty modules (`buffer`, `events`, `fs`, `string_decoder`, `url`, `util`, `util/types`,
  *   `async_hooks`) through the builtin registry, when the core first reads them; one not registered
  *   throws by name.
- * - Named gaps: `internal/event_target`'s `kResistStopPropagation`/`kWeakHandler` are fresh symbols a
- *   host `EventTarget` ignores (`runtime-js/stream-core-abort-listeners-host-event-target`);
+ * - Named gaps: `internal/event_target`'s `kResistStopPropagation`/`kWeakHandler` read the symbols
+ *   bound by the isolate or the Cs patch (`boundEventTargetSymbols()`), falling back to fresh
+ *   ignored symbols if unbound;
  *   `FileHandle` (no rifty one: nothing is an instance); StreamBase handles (`stream_wrap`),
  *   `uv.errname`/`getErrorMap`, `emitWarningSync` throw `NotImplementedError` — no path the core
  *   runs without a native handle reaches them.
@@ -38,6 +39,7 @@
  */
 import { loadBuiltin } from '../../builtin-registry.ts';
 import { NotImplementedError, kIsNodeError } from '../../errors.ts';
+import { boundEventTargetSymbols } from '../../node-event-target-symbols.ts';
 import { primordials } from '../../primordials/node-primordials.ts';
 import { ZLIB_CONSTANTS } from './zlib-constants.ts';
 
@@ -184,10 +186,13 @@ const MODULES = {
   'internal/blob': () => ({ isBlob: (object: unknown) => branded(host().blobSize, object) }),
   'internal/buffer': () => ({ FastBuffer: atCreation().FastBuffer }),
   'internal/encoding': () => ({ TextEncoder: host().TextEncoder }),
-  'internal/event_target': () => ({
-    kResistStopPropagation: SymbolCtor('kResistStopPropagation'),
-    kWeakHandler: SymbolCtor('kWeak'),
-  }),
+  'internal/event_target': () => {
+    const bound = boundEventTargetSymbols();
+    return {
+      kResistStopPropagation: bound.kResistStopPropagation ?? SymbolCtor('kResistStopPropagation'),
+      kWeakHandler: bound.kWeakHandler ?? SymbolCtor('kWeak'),
+    };
+  },
   'internal/fs/promises': () => ({
     FileHandle: class FileHandle {
       constructor() {

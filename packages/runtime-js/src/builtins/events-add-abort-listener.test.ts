@@ -1,11 +1,10 @@
 /**
- * Declared difference, in-process host (Node's own `EventTarget`): Node's `addAbortListener` passes
- * its internal `kResistStopPropagation`, rifty's cannot, so an earlier listener's
- * `stopImmediatePropagation()` hides the abort from it. Pinned against live Node; owner
- * backlog runtime-js/stream-core-abort-listeners-host-event-target. Browser hosts: node-file row
- * `events-add-abort-listener-stop-propagation`.
+ * `events.addAbortListener` resists an earlier `stopImmediatePropagation()` on the host
+ * `AbortSignal` once the Cs patch (`installAbortSignalPatch`) is installed, matching live Node.
+ * Browser hosts: node-file row `events-add-abort-listener-stop-propagation`.
  */
 import { addAbortListener as nodeAddAbortListener } from 'node:events';
+import { installAbortSignalPatch } from '@riftydev/io';
 import { describe, expect, it } from 'vitest';
 import { addAbortListener } from './events.ts';
 
@@ -23,11 +22,10 @@ function afterStoppingListener(add: typeof addAbortListener): string[] {
 }
 
 describe('events.addAbortListener after a listener that stops propagation', () => {
-  it('Node runs it; rifty does not (pinned)', () => {
-    expect(afterStoppingListener(nodeAddAbortListener)).toEqual([
-      'first: stopImmediatePropagation',
-      'addAbortListener: ran',
-    ]);
-    expect(afterStoppingListener(addAbortListener)).toEqual(['first: stopImmediatePropagation']);
+  it('rifty matches Node after installAbortSignalPatch()', () => {
+    installAbortSignalPatch();
+    const expected = afterStoppingListener(nodeAddAbortListener);
+    expect(expected).toEqual(['first: stopImmediatePropagation', 'addAbortListener: ran']);
+    expect(afterStoppingListener(addAbortListener)).toEqual(expected);
   });
 });

@@ -26,6 +26,7 @@
  * `riftyProcess` — orphaning argv/cwd/stdin. Now there is ONE seeded process.
  */
 
+import { installAbortSignalPatch } from '@riftydev/io';
 import {
   type KernelProcessSpec,
   type WorkerSpawnSpec,
@@ -127,6 +128,7 @@ export function installNodeRuntime(
     patchPromiseForNextTick();
     (globalThis as unknown as { Buffer: typeof Buffer }).Buffer = Buffer;
     installWebGlobals();
+    installAbortSignalPatch();
     // Node-CJS realm-compat globals (`global`/writable `self`/shared-memory
     // `TextDecoder`) that Rolldown's emnapi pthread worker needs — see
     // `worker-realm-compat.ts`. Node workers only (a WASI guest runs raw WASI,

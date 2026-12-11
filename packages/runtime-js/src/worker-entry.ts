@@ -14,6 +14,7 @@
  * Boot also installs Node-compatible globals (`process`, `Buffer`, timers).
  */
 
+import { installAbortSignalPatch } from '@riftydev/io';
 import { OpfsPreloadError, syncMirror, syncStore } from '@riftydev/vfs';
 import type { PersistFailureReport } from '@riftydev/vfs';
 import { initializeBackend, installMemoryFs } from '@riftydev/vfs/internal';
@@ -53,6 +54,7 @@ installRealmStackHook();
 installProcessGlobals();
 installTimerGlobals();
 installWebGlobals();
+installAbortSignalPatch();
 installCloneAdmission();
 (globalThis as unknown as { Buffer: typeof Buffer }).Buffer = Buffer;
 

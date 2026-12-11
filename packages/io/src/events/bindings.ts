@@ -24,8 +24,8 @@
  *   {@link bindNodeEventTarget}); elsewhere the host's: `isEventTarget` its brand (prototype
  *   ancestry of the captured `EventTarget.prototype`; Node reads `constructor[kIsEventTarget]`),
  *   `kEvents` a symbol a host target lacks (`getEventListeners`/`listenerCount` of one then throw
- *   where Node reads its list), `kResistStopPropagation` a fresh symbol the host ignores — variant A
- *   of runtime-js/stream-core-abort-listeners-host-event-target, the user's open question.
+ *   where Node reads its list), `kResistStopPropagation` the Cs patch's symbol once
+ *   {@link bindHostEventTargetResistSymbol} binds it (otherwise a fresh ignored symbol).
  */
 import { loadBuiltin, readBuiltinUncached } from '../builtin-registry.ts';
 import { kIsNodeError } from '../errors.ts';
@@ -194,6 +194,7 @@ interface NodeEventTarget {
 }
 let eventTarget: NodeEventTarget | undefined;
 let eventTargetRead = false;
+let hostResistSymbol: symbol | undefined;
 /**
  * Node's `internal/event_target` where the realm's `EventTarget` is Node's (the isolate guest,
  * ADR-0579), before guest code. After the first read Node's events caches its members: a late bind
@@ -203,13 +204,21 @@ export function bindNodeEventTarget(module: NodeEventTarget): void {
   if (eventTargetRead) fail('node-events: internal/event_target bound after its first read');
   eventTarget = module;
 }
-/** A host `EventTarget`: its brand; none of Node's internals (`kEvents`, `kResistStopPropagation`). */
+/**
+ * Binds only `kResistStopPropagation` over the host `EventTarget` (`abort-signal-patch.ts`, Cs),
+ * keeping the host `isEventTarget` brand and unbound `kEvents`. Throws if read already.
+ */
+export function bindHostEventTargetResistSymbol(symbol: symbol): void {
+  if (eventTargetRead) fail('node-events: internal/event_target bound after its first read');
+  hostResistSymbol = symbol;
+}
+/** A host `EventTarget`: its brand; optional Cs resist symbol; no Node `kEvents`. */
 const hostEventTarget = (host: Host): NodeEventTarget => ({
   isEventTarget: (value) =>
     host.EventTarget !== undefined &&
     P().ObjectPrototypeIsPrototypeOf(host.EventTarget.prototype, value),
   kEvents: P().Symbol('kEvents'),
-  kResistStopPropagation: P().Symbol('kResistStopPropagation'),
+  kResistStopPropagation: hostResistSymbol ?? P().Symbol('kResistStopPropagation'),
 });
 
 type Kind = 'captured' | 'registry' | 'rifty';

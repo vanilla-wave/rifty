@@ -1,9 +1,9 @@
 /**
  * Node v24.16.0 `util.aborted(signal, resource)` (`internal/abort_controller`). The isolate binds
  * Node's own (its `AbortSignal` is Node's, ADR-0579); elsewhere this mirror over the host
- * `AbortSignal`: Node's weak listener (`kWeakHandler`) is a `WeakRef` on `resource`;
- * `kResistStopPropagation` is not honoured there (an earlier `stopImmediatePropagation()` hides the
- * abort; backlog runtime-js/stream-core-abort-listeners-host-event-target).
+ * `AbortSignal`: Node's weak listener (`kWeakHandler`) is a `WeakRef` on `resource`, and
+ * `resistingOnceOptions()` passes the Cs patch's `kResistStopPropagation` symbol on browser and
+ * in-process hosts (`packages/io/src/abort-signal-patch.ts`).
  */
 import { resistingOnceOptions } from '@riftydev/io';
 import { invalidArgTypeMessage } from '../internal/node-received.ts';

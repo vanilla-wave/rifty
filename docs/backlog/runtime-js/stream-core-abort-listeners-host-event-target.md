@@ -29,9 +29,41 @@ Variants:
 - (D) Node's `AbortController`/`AbortSignal`/`EventTarget`/`Event`/`CustomEvent` as guest globals on
   the browser hosts too, as in the isolate; (Df) the same plus one bridge at rifty's own `fetch`.
 
-**No variant is chosen; the choice is the user's** (the order is answered, 2026-12-01: §Candidates,
-«Answered in part»). The probe (route B product bindings) runs (A) as the measurement base. On browser
-hosts 8c-b stands on this unit (edge 8c ← AL in `results/ownership.txt`); 8c-i (the isolate) does not.
+**Decided (2026-12-11, user via manager thread `5a0ba59d`) and Cs shipped:** on browser hosts, take
+the patch family scoped to `AbortSignal.prototype` (**Cs**), **on the condition that its two open
+retention paths are closed** (if not, return to the user with D/Df). Both paths (a) and (b) are
+closed and verified under forced GC on Chromium 148, Chromium 108, and live Node v24.16.0
+(`packages/io/src/abort-signal-patch.ts`, installed in `packages/runtime-js/src/worker-entry.ts` and
+`packages/runtime-js/src/ipc/install-process.ts`, never in the isolate guest).
+
+- **Shipped under Cs:** `events.addAbortListener`, `events.once(…, { signal })`, `util.aborted`,
+  `stream.addAbortSignal`, and `readable.map({ signal })` now resist `stopImmediatePropagation()`
+  as in Node across browser hosts and in-process; the generated stream core's
+  `internal/event_target` binding (`packages/io/src/streams/node/bindings.ts`) reads the bound
+  `kResistStopPropagation`/`kWeakHandler` symbols; all four Chromium engine facts are asserted on
+  the blocking 148 COI + no-COI lanes and in `apps/playground/browser-support.js` (Chromium 108
+  floor); all 8 structure/path mutants are caught in the blocking Node `unit` lane
+  (`packages/io/src/abort-signal-patch.test.ts`) and on Chromium 108
+  (`tools/checks/abort-signal-patch-probe.mjs`), 6 of 8 on Chromium 148 (Blink 148 holds `{signal}`
+  strongly until removal, masking `entry.signal` and the direct `unlinkMany(target, cleanup)` path
+  there). The previously unexplained `rv4` `+574 KiB` row is flat V8 `WeakMap`
+  (`EphemeronHashTable`) capacity growth on `states` (halved to flat `+263–278 KiB` once Path (b)
+  deletes empty `registry` entries; raw `WeakMap` control reproduces `+255–262 KiB` flat across
+  20k waves, declared).
+- **Remainder (why this item remains):**
+  1. Host `EventTarget` gaps outside Cs (browser hosts keep the host's `EventTarget`):
+     `getEventListeners(t)`/`listenerCount(t)` throwing `TypeError`, `getMaxListeners(t)` before
+     `setMaxListeners` throwing `ERR_INVALID_ARG_TYPE`, no EventTarget MaxListeners warning,
+     `events-add-abort-listener-throw` synchronous `uncaughtException` timing on Workbench/SDK, and
+     plain-`EventTarget` / `AbortSignal` host differences (`event-target-listener-added-during-dispatch`,
+     `event-target-dispatch-recursion`, `abort-signal-structured-clone`, Cs declared divergences).
+  2. `m9` `promises.pipeline` with `{signal}` and `finished` after a stopping listener wait for
+     8c-b (wiring Node's stream core on browser hosts, after #770 deduplicates the production
+     playground worker bundle).
+  3. `AbortSignal.any` internal shim for Chromium 108 (own small follow-up PR for the core's
+     binding).
+
+Historical measurement study (2026-11-29) preserved below for provenance.
 
 ## Measured in Chromium (2026-11-29)
 
@@ -600,9 +632,10 @@ withdrawn: the COI page is at its Wasm memory limit (`docs/backlog/kernel/coi-pa
 and Node's lines in `epics/node-streams-as-in-node/reference/abort-listeners/results/withdrawn-pins.json`.
 No test guards them now; the unit that implements the user's choice brings its own.
 
-Still pinned, on main: `m9`/`m10` whole (`streams-scenario` specs, owners 8c and AL),
+Still pinned after Cs: `m9` `promises.pipeline` / `finished` and `m10` whole (`streams-scenario`
+specs, owner 8c-b), `events-add-abort-listener-throw` (`node-file-parity`). Moved to Node with Cs:
 `events-add-abort-listener-stop-propagation`, `events-once-signal-stop-propagation`,
-`events-add-abort-listener-throw`.
+`util-aborted-stop-propagation`, `m9` `addAbortSignal` and `readable.map({signal})`.
 
 ## Not verified
 
