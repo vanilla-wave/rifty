@@ -657,3 +657,13 @@ challenge: 2026-11-25 — none (child of a goal; premise in goal §Challenge)
 attach its listener with `resistingOnceOptions()` too, so a guest listener calling
 `stopImmediatePropagation()` before it hides the abort (the promise stays pending; Node resolves it). The
 isolate binds Node's own `aborted` (row `util-aborted-resists-stop-propagation`, `isolate-host/tests/corpus.ts`).
+
+`check:es-floor` tripwire and Chromium 108 realm note (2026-12-11, PR #767): `pnpm check:es-floor`
+(`tools/checks/es-floor.mjs`) now rejects `AbortSignal.any` in shipped browser bundles (including
+guarded expressions such as `typeof AbortSignal.any === 'function' ? AbortSignal.any(...) : ...`;
+only bare `typeof AbortSignal.any` probes pass). Wiring `packages/io/src/streams/node/generated/node-streams.js`
+(`Readable.prototype.map`) into browser bundles will therefore fail `check:es-floor` until this
+unit addresses `AbortSignal.any` on the Chromium 108 floor. Also note for precision on the 108 page
+realm: the `RangeError: WebAssembly.Compile is disallowed on the main thread, if the buffer size is
+larger than 4KB` block applies to the full SDK / `cjs-static-exports.ts` import graph; a standalone
+bundle of `fs` + primordials + stream core loads and runs in both Chromium 108 worker and page realms.

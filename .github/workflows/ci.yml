@@ -522,6 +522,45 @@ jobs:
           retention-days: 1
           overwrite: true
 
+  browser-floor-chromium:
+    needs: [change-scope, lint-and-typecheck]
+    # Real Chromium 108 worker-realm ES2022 floor lane (ADR-0469; manager decision on PR #767).
+    if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || github.event_name == 'merge_group' && needs.lint-and-typecheck.result == 'skipped') && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: CPU model
+        run: lscpu | grep 'Model name' || true
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.16.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - id: floor-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright-floor-1.28.1
+          key: ${{ runner.os }}-${{ env.ImageOS }}-playwright-1.28.1-chromium
+      - if: steps.floor-cache.outputs.cache-hit != 'true'
+        run: node tools/floor-lane/ensure-chromium108.mjs
+      - run: node tools/ci/run-shard.mjs browser-floor 1/1 pnpm test:browser-floor
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-browser-floor
+          path: test-results
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-ids-browser-floor-1
+          path: test-ids/*.json
+          if-no-files-found: warn
+          retention-days: 1
+          overwrite: true
+
   ci-gate:
     name: CI gate
     # !cancelled() is false only for a cancelled run (superseded push): the gate
@@ -541,6 +580,7 @@ jobs:
       - e2e-deploy
       - browser-unit-chromium
       - no-coi-chromium
+      - browser-floor-chromium
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -566,6 +606,7 @@ jobs:
           DEPLOY_RESULT: ${{ needs.e2e-deploy.result }}
           BROWSER_UNIT_RESULT: ${{ needs.browser-unit-chromium.result }}
           NO_COI_RESULT: ${{ needs.no-coi-chromium.result }}
+          BROWSER_FLOOR_RESULT: ${{ needs.browser-floor-chromium.result }}
           EVENT: ${{ github.event_name }}
           PROOF: ${{ needs.change-scope.outputs.proof }}
           TEST_IDS_DIR: test-ids
