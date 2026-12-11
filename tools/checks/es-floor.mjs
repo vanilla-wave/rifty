@@ -647,10 +647,12 @@ export function bundleViolations(
       const feature = nativeName(node);
       if (FEATURE_DETECTED.has(feature) && !featureAllowed(node, feature)) report(node, feature);
       const intrinsic = intrinsicName(node);
+      const chained = parent?.type === 'ChainExpression' && parent.expression === node;
+      const typeofHost = chained ? grandparent : parent;
       const isSafeTypeofProbe =
-        parent?.type === 'UnaryExpression' &&
-        parent.operator === 'typeof' &&
-        parent.argument === node &&
+        typeofHost?.type === 'UnaryExpression' &&
+        typeofHost.operator === 'typeof' &&
+        typeofHost.argument === (chained ? parent : node) &&
         (STATIC_BUILTINS.has(intrinsic) || PROTOTYPE_BUILTINS.has(intrinsic));
       if (
         intrinsic &&

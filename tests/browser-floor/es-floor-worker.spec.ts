@@ -29,8 +29,8 @@ async function buildWorkerBundle(): Promise<string> {
         setSyncMirror(vfs);
         ensureRuntimeJsBuiltinsRegistered();
 
-        const kDispose = Symbol.for('nodejs.dispose');
-        const kAsyncDispose = Symbol.for('nodejs.asyncDispose');
+        const kDispose = Symbol.dispose ?? Symbol.for('nodejs.dispose');
+        const kAsyncDispose = Symbol.asyncDispose ?? Symbol.for('nodejs.asyncDispose');
 
         const dSync = fs.mkdtempDisposableSync('/tmp/s-');
         const syncPath = dSync.path;
@@ -71,16 +71,26 @@ async function buildWorkerBundle(): Promise<string> {
         await readable[kAsyncDispose]();
         await writable[kAsyncDispose]();
 
-        const web = new ReadableStream({
-          start(controller) {
-            controller.enqueue(new Uint8Array([65, 66]));
-            controller.close();
+        // Real PromiseWithResolvers call sites in node-streams.js:
+        // Duplex.from(async function*) (fromAsyncGen) and Writable.toWeb (toWeb).
+        const fromGen = stream.Duplex.from(async function* () {
+          yield 'A';
+          yield 'B';
+        });
+        const genChunks = [];
+        for await (const chunk of fromGen) genChunks.push(String(chunk));
+
+        const sink = [];
+        const dec = new TextDecoder();
+        const toWebTarget = new stream.Writable({
+          write(chunk, _enc, cb) {
+            sink.push(typeof chunk === 'string' ? chunk : dec.decode(chunk));
+            cb();
           },
         });
-        const fromWeb = stream.Readable.fromWeb(web);
-        const chunks = [];
-        const dec = new TextDecoder();
-        for await (const chunk of fromWeb) chunks.push(dec.decode(chunk));
+        const webWriter = stream.Writable.toWeb(toWebTarget).getWriter();
+        await webWriter.write(new Uint8Array([67, 68]));
+        await webWriter.close();
 
         self.postMessage({
           ok: true,
@@ -89,6 +99,8 @@ async function buildWorkerBundle(): Promise<string> {
             dispose: String(primordials.SymbolDispose),
             asyncDispose: String(primordials.SymbolAsyncDispose),
             withResolversType: typeof primordials.PromiseWithResolvers,
+            matchesRealmDispose: primordials.SymbolDispose === kDispose,
+            matchesRealmAsyncDispose: primordials.SymbolAsyncDispose === kAsyncDispose,
           },
           fs: {
             syncHasUndef,
@@ -108,7 +120,8 @@ async function buildWorkerBundle(): Promise<string> {
             wAsyncType,
             rDestroyed: readable.destroyed,
             wDestroyed: writable.destroyed,
-            fromWeb: chunks.join(''),
+            fromGen: genChunks.join(''),
+            toWeb: sink.join(''),
           },
         });
       } catch (err) {
@@ -132,6 +145,24 @@ async function buildWorkerBundle(): Promise<string> {
   return out.text;
 }
 
+const PRELOADS: Record<string, string> = {
+  none: '',
+  inherited: `
+    const __proto = Object.create(Object.getPrototypeOf(Symbol));
+    Object.defineProperty(__proto, 'asyncDispose', { value: Symbol('inherited.asyncDispose'), configurable: true });
+    Object.setPrototypeOf(Symbol, __proto);
+    Object.defineProperty(Symbol, 'dispose', { value: Symbol('own.dispose'), configurable: false });
+  `,
+  getter: `
+    const __getterSym = Symbol('getter.asyncDispose');
+    Object.defineProperty(Symbol, 'dispose', { value: Symbol('own.dispose'), configurable: false });
+    Object.defineProperty(Symbol, 'asyncDispose', { get: () => __getterSym, configurable: true });
+  `,
+  'bad-type': `
+    Object.defineProperty(Symbol, 'dispose', { value: 42, configurable: true });
+  `,
+};
+
 test.describe('Chromium 108 worker-realm ES2022 floor', () => {
   let server: Server;
   let baseUrl: string;
@@ -139,9 +170,11 @@ test.describe('Chromium 108 worker-realm ES2022 floor', () => {
   test.beforeAll(async () => {
     const workerCode = await buildWorkerBundle();
     server = createServer((req, res) => {
-      if (req.url === '/worker.js') {
+      const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+      if (url.pathname === '/worker.js') {
+        const preload = PRELOADS[url.searchParams.get('preload') ?? 'none'] ?? '';
         res.writeHead(200, { 'content-type': 'application/javascript; charset=utf-8' });
-        res.end(workerCode);
+        res.end(`${preload}\n${workerCode}`);
         return;
       }
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
@@ -156,19 +189,19 @@ test.describe('Chromium 108 worker-realm ES2022 floor', () => {
     await new Promise<void>((r) => server.close(() => r()));
   });
 
-  test('seeds dispose symbols and PromiseWithResolvers for fs and node stream core in a real Chromium 108 worker', async ({
-    browser,
-    page,
-  }) => {
-    expect(browser.version()).toMatch(/^108\./u);
+  async function runWorker(
+    page: import('@playwright/test').Page,
+    preload: keyof typeof PRELOADS,
+  ): Promise<Record<string, unknown>> {
     await page.goto(baseUrl);
-    const result = await page.evaluate(
-      () =>
-        new Promise<Record<string, unknown>>((resolvePromise, rejectPromise) => {
-          const worker = new Worker('/worker.js');
+    return page.evaluate(
+      (mode) =>
+        new Promise<Record<string, unknown>>((resolvePromise) => {
+          const worker = new Worker(`/worker.js?preload=${mode}`);
           worker.onerror = (event) => {
+            event.preventDefault();
             worker.terminate();
-            rejectPromise(new Error(event.message || 'Worker error'));
+            resolvePromise({ ok: false, loadError: event.message || 'Worker error' });
           };
           worker.onmessage = (event) => {
             worker.terminate();
@@ -176,8 +209,16 @@ test.describe('Chromium 108 worker-realm ES2022 floor', () => {
           };
           worker.postMessage('run');
         }),
+      preload,
     );
-    expect(result).toEqual({
+  }
+
+  test('seeds dispose symbols and exercises PromiseWithResolvers for fs and stream core in a real Chromium 108 worker', async ({
+    browser,
+    page,
+  }) => {
+    expect(browser.version()).toMatch(/^108\./u);
+    expect(await runWorker(page, 'none')).toEqual({
       ok: true,
       globals: {
         dispose: 'undefined',
@@ -189,6 +230,8 @@ test.describe('Chromium 108 worker-realm ES2022 floor', () => {
         dispose: 'Symbol(nodejs.dispose)',
         asyncDispose: 'Symbol(nodejs.asyncDispose)',
         withResolversType: 'function',
+        matchesRealmDispose: true,
+        matchesRealmAsyncDispose: true,
       },
       fs: {
         syncHasUndef: false,
@@ -208,8 +251,55 @@ test.describe('Chromium 108 worker-realm ES2022 floor', () => {
         wAsyncType: 'function',
         rDestroyed: true,
         wDestroyed: true,
-        fromWeb: 'AB',
+        fromGen: 'AB',
+        toWeb: 'CD',
       },
     });
+  });
+
+  test('honors pre-loaded inherited and own-getter Symbol.asyncDispose polyfills on real Chromium 108', async ({
+    browser,
+    page,
+  }) => {
+    expect(browser.version()).toMatch(/^108\./u);
+    for (const [mode, expectedAsync] of [
+      ['inherited', 'Symbol(inherited.asyncDispose)'],
+      ['getter', 'Symbol(getter.asyncDispose)'],
+    ] as const) {
+      const result = await runWorker(page, mode);
+      expect(result, mode).toMatchObject({
+        ok: true,
+        primordials: {
+          dispose: 'Symbol(own.dispose)',
+          asyncDispose: expectedAsync,
+          matchesRealmDispose: true,
+          matchesRealmAsyncDispose: true,
+        },
+        fs: {
+          syncHasUndef: false,
+          syncRemoved: true,
+          asyncHasUndef: false,
+          asyncRemoved: true,
+          fhHasUndef: false,
+          fhClosed: true,
+        },
+        stream: {
+          rDestroyed: true,
+          wDestroyed: true,
+          fromGen: 'AB',
+          toWeb: 'CD',
+        },
+      });
+    }
+  });
+
+  test('fails loudly at load on real Chromium 108 when Symbol.dispose has the wrong type', async ({
+    browser,
+    page,
+  }) => {
+    expect(browser.version()).toMatch(/^108\./u);
+    const result = await runWorker(page, 'bad-type');
+    expect(result.ok).toBe(false);
+    expect(String(result.loadError)).toContain('SymbolDispose');
   });
 });

@@ -558,14 +558,21 @@ describe('shipped ES2022 floor', () => {
         typeof Promise.withResolvers;
         typeof AbortSignal.any;
         typeof ArrayBuffer.prototype.detached;
+        typeof Symbol?.dispose;
+        typeof Symbol?.asyncDispose;
+        typeof Promise?.withResolvers;
+        typeof AbortSignal?.any;
+        typeof ArrayBuffer.prototype?.detached;
       `),
     ).toEqual([]);
     // No data-flow guessing about guards: the guarded call still fails.
     expect(
       violations('typeof AbortSignal.any === "function" ? AbortSignal.any([a]) : null;').join('\n'),
     ).toContain('AbortSignal.any');
+    expect(violations('typeof AbortSignal?.any([a]);').join('\n')).toContain('AbortSignal.any');
     // Post-floor constructors themselves throw ReferenceError on 108 if accessed via member.
     expect(violations('typeof Iterator.from;').join('\n')).toContain('Iterator.from');
+    expect(violations('typeof Iterator?.from;').join('\n')).toContain('Iterator.from');
   });
 
   it('pins shipped quickjs-emscripten-core@0.32.0 and pi-ai@1.6.0 to exact package, version, bundle, and site', () => {

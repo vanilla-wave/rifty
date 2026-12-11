@@ -150,11 +150,16 @@ describe('stream core bindings = Node v24.16.0 bindings', () => {
           const wAsyncDisposeType = typeof w[OrigSymbol.for('nodejs.asyncDispose')];
           await r[OrigSymbol.for('nodejs.asyncDispose')]();
           await w[OrigSymbol.for('nodejs.asyncDispose')]();
-          // Exercise a PromiseWithResolvers call site inside the generated core (Readable.fromWeb).
-          const web = new ReadableStream({ start(c) { c.enqueue(new Uint8Array([65, 66])); c.close(); } });
-          const fromWeb = stream.Readable.fromWeb(web);
-          const chunks = [];
-          for await (const chunk of fromWeb) chunks.push(Buffer.from(chunk).toString('utf8'));
+          // Exercise real PromiseWithResolvers call sites inside the generated core:
+          // Duplex.from(async function*) (fromAsyncGen) and Writable.toWeb (toWeb).
+          const fromGen = stream.Duplex.from(async function* () { yield 'A'; yield 'B'; });
+          const genChunks = [];
+          for await (const chunk of fromGen) genChunks.push(String(chunk));
+          const sink = [];
+          const writable = new stream.Writable({ write(chunk, _e, cb) { sink.push(Buffer.from(chunk).toString('utf8')); cb(); } });
+          const webWriter = stream.Writable.toWeb(writable).getWriter();
+          await webWriter.write(new Uint8Array([67, 68]));
+          await webWriter.close();
           process.stdout.write(JSON.stringify({
             seedCheck,
             resolvedViaSeed,
@@ -163,7 +168,8 @@ describe('stream core bindings = Node v24.16.0 bindings', () => {
             wAsyncDisposeType,
             rDestroyed: r.destroyed,
             wDestroyed: w.destroyed,
-            fromWeb: chunks.join(''),
+            fromGen: genChunks.join(''),
+            toWeb: sink.join(''),
           }));
           `,
         ],
@@ -182,7 +188,8 @@ describe('stream core bindings = Node v24.16.0 bindings', () => {
       wAsyncDisposeType: 'function',
       rDestroyed: true,
       wDestroyed: true,
-      fromWeb: 'AB',
+      fromGen: 'AB',
+      toWeb: 'CD',
     });
   });
 

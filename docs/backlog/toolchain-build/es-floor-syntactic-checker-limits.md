@@ -24,6 +24,7 @@ Measured mutants (`bundleViolations('packages/io/dist/product.js', src)` vs real
 | `const k = 'dispose'; Symbol[k];` | Green (0 errors) | Evaluates to `undefined` | Evaluates to `Symbol.dispose` | False negative (computed const key) |
 | `function f(Symbol) { return Symbol.dispose; } f({ dispose: 42 });` | Red (`post-ES2022 builtin Symbol.dispose`) | Returns `42` | Returns `42` | False positive (lexical shadow) |
 | `const Symbol = { dispose: 42 }; Symbol.dispose;` | Red (`post-ES2022 builtin Symbol.dispose`) | Returns `42` | Returns `42` | False positive (lexical shadow) |
+| `export const d = Reflect.get(Symbol, 'dispose');` | Green (0 errors; `presenceGuarded` sees 0 in-file uses) | Exports `undefined` without guard | Exports `Symbol.dispose` | False negative (exported unguarded by-name binding) |
 
 Dedup: searched `docs/backlog/` (`es-floor` references historical PR #362 evidence only; no open draft for alias/computed/shadowing classification), `docs/process/traps.md`, and `docs/adr/README.md` §Declined concepts (no match).
 
