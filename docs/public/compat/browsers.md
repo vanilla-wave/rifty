@@ -84,7 +84,8 @@ exemptions distinguish Monaco/TypeScript own methods, the load-time primordial s
   125/127 still fail loudly without a pre-load polyfill; (2) **`events.on()` iterator (< 127)** —
   inherits from V8's `%AsyncIteratorPrototype%`, which lacks `[Symbol.asyncDispose]` below Chromium
   127 (same as live Node v20.19.0), so downleveled `await using` over `events.on()` throws
-  `TypeError: Object not disposable`.
+  `TypeError: Object not disposable.` (TypeScript 5.9) / `TypeError: Object not disposable`
+  (esbuild 0.28) ([events-on-async-dispose-below-chromium-127](../../backlog/runtime-js/events-on-async-dispose-below-chromium-127.md)).
 - **Playground AI panel `@earendil-works/pi-ai@1.6.0` (⚠️, Chromium < 116):** `Models.refresh()`
   rejects with `TypeError: AbortSignal.any is not a function` (`AbortSignal.any` landed in
   Chromium 116); pinned to exact package/version/bundle/line in `tools/checks/es-floor-third-party.mjs`

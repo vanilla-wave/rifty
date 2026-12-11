@@ -230,3 +230,11 @@ export function isSymbolDisposePolyfillInstall(
   seen.add(slot);
   return true;
 }
+
+/** Narrowly pinned rifty-owned floor sites: `node-primordials.ts` seed and `symbol-dispose-polyfill.ts` install. */
+export function isRiftyFloorSite(node, intrinsic, kind, ctx) {
+  return (
+    isNodePrimordialsSeed(node, intrinsic, kind, ctx) ||
+    (kind === 'call' && isSymbolDisposePolyfillInstall(node, intrinsic, ctx))
+  );
+}
