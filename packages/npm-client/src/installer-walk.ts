@@ -50,7 +50,7 @@ import {
   companionRequestsFor,
   resolveEffectivePackageRequest,
 } from './shadow-shims.ts';
-import { extractTarGz } from './unpacker.ts';
+import { extractPackageTarGz, syntheticTree } from './unpacker.ts';
 import { throwIfAborted } from './utils/abort-signal.ts';
 import { Semaphore } from './utils/semaphore.ts';
 
@@ -714,15 +714,10 @@ async function pinToPackage(
   acquisition: PinAcquisitionResult,
   installPath: string,
 ): Promise<PinnedPackage> {
-  const files =
+  const { files, modes } =
     acquisition.kind === 'synthetic'
-      ? Object.fromEntries(
-          pin.shadow!.recipe.materialization.files.map((file) => [
-            file.path,
-            new TextEncoder().encode(file.content),
-          ]),
-        )
-      : await extractTarGz(acquisition.result.bytes);
+      ? syntheticTree(pin.shadow!.recipe.materialization.files)
+      : await extractPackageTarGz(acquisition.result.bytes);
   const embeddedDependencies = assertRegistryShadowEmbeddedManifests(pin, files, installPath);
   const bin = normalizePackageBin(
     pin.registryName ?? pin.name,
@@ -737,6 +732,7 @@ async function pinToPackage(
     ...(pin.registryName === undefined ? {} : { registryName: pin.registryName }),
     version: pin.version,
     files,
+    ...(Object.keys(modes).length === 0 ? {} : { modes }),
     dependencies: pin.dependencies,
     ...(bin === undefined ? {} : { bin }),
     resolved: pin.resolved,

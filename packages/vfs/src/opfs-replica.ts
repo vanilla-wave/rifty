@@ -64,6 +64,13 @@ class ReplicaVfs implements Vfs {
     );
   }
 
+  async chmod(path: string, mode: number): Promise<void> {
+    const normalized = normalizeAbsolute(path);
+    return this.native(normalized, 'file', () =>
+      this.sync().persistMutation(() => this.sync().chmodSync(normalized, mode)),
+    );
+  }
+
   async stat(path: string): Promise<VfsStat> {
     const normalized = normalizeAbsolute(path);
     return this.native(normalized, 'file', () => this.store.stat(normalized));

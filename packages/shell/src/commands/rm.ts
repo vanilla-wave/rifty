@@ -1,7 +1,10 @@
-/** `rm [-r|-R] [-f] PATH...` — remove files/dirs. `-f` ignores missing operands. */
+/**
+ * `rm [-r|-R] [-f] PATH...` — remove files/dirs. `-f` ignores missing operands. A link is
+ * removed itself, never followed (`-r` included); `link/` names the directory it points to.
+ */
 
 import { NotImplementedError } from '@riftydev/io';
-import { VfsError, guardVfsMutations } from '@riftydev/vfs';
+import { type FsStat, VfsError, guardVfsMutations } from '@riftydev/vfs';
 import type { ShellCommand } from '../types.ts';
 import { commandFileSystem, resolve, strerror } from './_shared.ts';
 
@@ -40,20 +43,37 @@ export const rm: ShellCommand = async (args, ctx) => {
     () => {
       let exit = 0;
       for (const { path, absolute } of targets) {
-        // GNU refuses to remove ANY directory (empty or not) without -r/-d.
+        // GNU refuses to remove ANY directory (empty or not) without -r/-d. `link/` (coreutils
+        // 9.4, probed): "Is a directory" for a directory link without -r, else "Not a directory".
+        let own: FsStat | null = null;
         try {
-          if (!recursive && fs.existsSync(absolute) && fs.statSync(absolute).isDirectory) {
-            ctx.stderr.write(`rm: cannot remove '${path}': Is a directory\n`);
-            exit = 1;
-            continue;
-          }
+          own = fs.lstatSync(absolute);
         } catch {
-          // stat edge — fall through; rmSync reports authoritatively.
+          // missing — rmSync reports authoritatively (or -f ignores it).
+        }
+        let refusal: string | null = own?.isDirectory && !recursive ? 'Is a directory' : null;
+        // POSIX (coreutils remove.c): a directory operand whose last name is `.` or `..` is skipped.
+        if (own?.isDirectory && recursive && /(?:^|\/)\.\.?\/*$/.test(path)) {
+          ctx.stderr.write(`rm: refusing to remove '.' or '..' directory: skipping '${path}'\n`);
+          exit = 1;
+          continue;
+        }
+        if (own?.isSymbolicLink && path.endsWith('/')) {
+          const dir = fs.statSyncOrNull(absolute)?.isDirectory && !recursive;
+          refusal = dir ? 'Is a directory' : 'Not a directory';
+        }
+        if (refusal !== null) {
+          if (force && refusal === 'Not a directory') continue;
+          ctx.stderr.write(`rm: cannot remove '${path}': ${refusal}\n`);
+          exit = 1;
+          continue;
         }
         try {
           fs.rmSync(absolute, { recursive, force });
         } catch (err) {
-          if (force) continue; // -f suppresses errors (e.g. ENOENT).
+          // -f ignores a missing operand only (coreutils `ignorable_missing`: ENOENT, ENOTDIR).
+          if (force && err instanceof VfsError && (err.code === 'ENOENT' || err.code === 'ENOTDIR'))
+            continue;
           const msg = err instanceof VfsError ? strerror(err) : (err as Error).message;
           ctx.stderr.write(`rm: cannot remove '${path}': ${msg}\n`);
           exit = 1;

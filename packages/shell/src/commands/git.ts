@@ -19,7 +19,6 @@ import {
   pathspecMatch,
   porcelainStatusLines,
   requireSupportedStatusEntries,
-  vfsToGitFs,
 } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
 import {
@@ -45,8 +44,10 @@ import { doConfig } from './_git-config.ts';
 import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-errors.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
 import { doSwitch } from './_git-switch.ts';
+import { entryAt, sameEntry } from './_git-tree-entry.ts';
 import { hasGlobMeta } from './_glob.ts';
-import { syncVfs } from './_sync-vfs.ts';
+import { commandFileSystem, present } from './_shared.ts';
+import { gitFs, syncVfs } from './_sync-vfs.ts';
 
 /** Async VFS used by the `git` builtin (never undefined past the guard). */
 type Vfs = NonNullable<ReturnType<typeof asyncVfs>>;
@@ -77,10 +78,10 @@ interface ShellGit {
 }
 
 /** Bind Git to the Shell host's synchronous namespace authority. */
-function makeShellGit(vfs: Vfs, dir: string, ctx: CommandContext): ShellGit {
+function makeShellGit(dir: string, ctx: CommandContext): ShellGit {
   const hostAssertion = ctx.assertPortablePaths;
   if (hostAssertion === undefined) {
-    return { client: makeGit({ fs: vfsToGitFs(vfs), dir }) };
+    return { client: makeGit({ fs: gitFs(ctx), dir }) };
   }
 
   let accepted: Set<string> | undefined;
@@ -96,7 +97,7 @@ function makeShellGit(vfs: Vfs, dir: string, ctx: CommandContext): ShellGit {
     accepted = new Set(plan);
   };
   return {
-    client: makeGit({ fs: vfsToGitFs(vfs), dir, assertPortablePaths }),
+    client: makeGit({ fs: gitFs(ctx), dir, assertPortablePaths }),
     assertPortablePaths,
   };
 }
@@ -462,7 +463,6 @@ async function doAdd(
   g: Git,
   args: string[],
   ctx: CommandContext,
-  vfs: Vfs,
   root: string,
   mapPathspec: PathspecMapper = identityPathspec,
 ): Promise<number> {
@@ -507,8 +507,10 @@ async function doAdd(
   const [tracked, changed] = await Promise.all([g.listFiles(), strictStatus(g)]);
   const surfaced = (spec: string): boolean => changed.some((e) => pathspecMatch(e.filepath, spec));
   const resolved: { spec: string; exists: boolean }[] = [];
+  const namespace = commandFileSystem(ctx);
   for (const spec of pathspecs) {
-    const exists = await vfs.exists(normalizePath(joinPath(root, spec)));
+    // lstat(2), as git's: a dangling link is an entry (added as 120000), not a miss.
+    const exists = present(namespace, normalizePath(joinPath(root, spec)));
     const isTracked = tracked.some((p) => pathspecMatch(p, spec));
     if (plan.update && !isTracked) {
       ctx.stderr.write(`error: pathspec '${spec}' did not match any file(s) known to git\n`);
@@ -1350,16 +1352,16 @@ async function doGitMv(
     const srcName = src.replace(/\/+$/, '').split('/').pop() ?? src;
     const finalDst = dstIsDir ? normalizePath(joinPath(dst, srcName)) : dst;
     const finalDstAbs = dstIsDir ? normalizePath(joinPath(dstAbs, srcName)) : dstAbs;
-    if (!force && (await vfs.exists(finalDstAbs))) {
+    const namespace = commandFileSystem(ctx);
+    if (!force && present(namespace, finalDstAbs)) {
       ctx.stderr.write(`fatal: destination exists, source=${src}, destination=${dst}\n`);
       return 128;
     }
     ctx.assertPortablePaths?.([srcAbs, finalDstAbs].sort());
-    const bytes = await vfs.readFile(srcAbs);
     const parent = finalDstAbs.slice(0, finalDstAbs.lastIndexOf('/')) || '/';
     await vfs.mkdir(parent, { recursive: true });
-    await vfs.writeFile(finalDstAbs, bytes);
-    await vfs.rm(srcAbs);
+    // rename(2), as git's: the entry itself moves — a link stays a link, the mode stays.
+    namespace.renameSync(srcAbs, finalDstAbs);
     await g.remove(src);
     await g.add(finalDst);
     return 0;
@@ -1452,18 +1454,6 @@ function parseRevert(args: string[]): RevertPlan {
   return { rev: operands[0] as string };
 }
 
-function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.byteLength !== b.byteLength) return false;
-  for (let i = 0; i < a.byteLength; i++) if (a[i] !== b[i]) return false;
-  return true;
-}
-
-async function readRepoFile(vfs: Vfs, root: string, filepath: string): Promise<Uint8Array | null> {
-  const abs = normalizePath(joinPath(root, filepath));
-  if (!(await vfs.exists(abs))) return null;
-  return vfs.readFile(abs);
-}
-
 async function writeRepoFile(
   vfs: Vfs,
   root: string,
@@ -1479,17 +1469,6 @@ async function removeRepoFile(vfs: Vfs, root: string, filepath: string): Promise
   await vfs.rm(normalizePath(joinPath(root, filepath)), { force: true });
 }
 
-async function readBlobAt(g: Git, rev: string, filepath: string): Promise<Uint8Array | null> {
-  try {
-    const object = await g.show(`${rev}:${filepath}`);
-    if (object.type !== 'blob') throw new NotImplementedError('git.revert.non-blob');
-    return object.content;
-  } catch (e) {
-    if (isNotFound(e)) return null;
-    throw e;
-  }
-}
-
 async function assertCleanForRevert(g: Git): Promise<void> {
   const dirty = (await strictStatus(g)).filter((e) => e.status !== '111');
   if (dirty.length > 0) throw new NotImplementedError('git.revert.dirty-worktree');
@@ -1497,38 +1476,32 @@ async function assertCleanForRevert(g: Git): Promise<void> {
 
 type RevertAction =
   | { kind: 'delete'; filepath: string }
-  | { kind: 'write'; filepath: string; bytes: Uint8Array };
+  | { kind: 'restore'; filepath: string; source: string };
 
 async function planCleanRevert(
   g: Git,
-  vfs: Vfs,
-  root: string,
-  oid: string,
   commit: Extract<Awaited<ReturnType<Git['show']>>, { type: 'commit' }>,
 ): Promise<RevertAction[]> {
   if (commit.commit.parents.length > 1) throw new NotImplementedError('git.revert.merge');
   if (commit.diff.length === 0) throw new NotImplementedError('git.revert.empty');
 
   const parent = commit.commit.parents[0];
+  // A clean worktree (checked first) is HEAD's tree: each entry the commit left must be there as
+  // it left it, mode included, or the revert would merge.
+  const head = await g.show(await g.resolveRevision('HEAD'));
+  if (head.type !== 'commit') throw new NotImplementedError('git.revert.conflict');
   const actions: RevertAction[] = [];
   for (const entry of commit.diff) {
-    const current = await readRepoFile(vfs, root, entry.filepath);
-    const postImage = entry.change === 'delete' ? null : await readBlobAt(g, oid, entry.filepath);
-    if (postImage === null) {
-      if (current !== null) throw new NotImplementedError('git.revert.conflict');
-    } else if (current === null || !bytesEqual(current, postImage)) {
-      throw new NotImplementedError('git.revert.conflict');
-    }
-
+    const current = await entryAt(g, head.commit.tree, entry.filepath);
+    const postImage =
+      entry.change === 'delete' ? null : await entryAt(g, commit.commit.tree, entry.filepath);
+    if (!sameEntry(current, postImage)) throw new NotImplementedError('git.revert.conflict');
     if (entry.change === 'add') {
       actions.push({ kind: 'delete', filepath: entry.filepath });
       continue;
     }
-
     if (parent === undefined) throw new NotImplementedError('git.revert.conflict');
-    const preImage = await readBlobAt(g, parent, entry.filepath);
-    if (preImage === null) throw new NotImplementedError('git.revert.conflict');
-    actions.push({ kind: 'write', filepath: entry.filepath, bytes: preImage });
+    actions.push({ kind: 'restore', filepath: entry.filepath, source: parent });
   }
   return actions;
 }
@@ -1554,7 +1527,7 @@ async function doRevert(
     if (object.type !== 'commit') {
       return renderCheckoutError(new NotImplementedError('git.revert.non-commit'), ctx);
     }
-    const actions = await planCleanRevert(g, vfs, root, oid, object);
+    const actions = await planCleanRevert(g, object);
     assertRepoPaths(
       ctx.assertPortablePaths,
       root,
@@ -1565,8 +1538,8 @@ async function doRevert(
         await removeRepoFile(vfs, root, action.filepath);
         await g.remove(action.filepath);
       } else {
-        await writeRepoFile(vfs, root, action.filepath, action.bytes);
-        await g.add(action.filepath);
+        // The parent's entry, its mode with it (a link as a link), staged.
+        await g.checkout({ op: 'restore', pathspecs: [action.filepath], source: action.source });
       }
     }
 
@@ -2110,7 +2083,6 @@ async function doStash(
 
 async function doLsRemote(
   g: Git | undefined,
-  vfs: Vfs,
   args: string[],
   ctx: CommandContext,
 ): Promise<number> {
@@ -2141,7 +2113,7 @@ async function doLsRemote(
     return renderCheckoutError(new NotImplementedError('git.ls-remote.args'), ctx);
   const target = positionals[0] ?? 'origin';
   try {
-    const client = g ?? makeShellGit(vfs, ctx.cwd, ctx).client;
+    const client = g ?? makeShellGit(ctx.cwd, ctx).client;
     const url = isUrlLike(target)
       ? target
       : (await client.listRemotes()).find((r) => r.remote === target)?.url;
@@ -2445,7 +2417,7 @@ async function doClone(vfs: Vfs, args: string[], ctx: CommandContext): Promise<n
     assertSupportedTransport(url); // ssh/git/… → loud, before any "Cloning into".
     await vfs.mkdir(target, { recursive: true });
     ctx.stderr.write(`Cloning into '${display}'...\n`);
-    const g = makeShellGit(vfs, target, ctx).client;
+    const g = makeShellGit(target, ctx).client;
     await g.clone({
       url,
       ...(depth !== undefined ? { depth } : {}),
@@ -2769,7 +2741,7 @@ async function gitMutationPlan(
     let prepared: PreparedCheckoutPlan;
     let preparedInvocation: PreparedGitInvocation;
     try {
-      const g = makeGit({ fs: vfsToGitFs(vfs), dir: root });
+      const g = makeGit({ fs: gitFs(ctx), dir: root });
       prepared = await prepareCheckout(g, args, mapPathspec);
       preparedInvocation = { kind: 'checkout', plan: prepared };
     } catch (error) {
@@ -2918,7 +2890,7 @@ async function runGit(
 
   // `init`/`clone` CREATE a repo → no repository-existence guard.
   if (sub === 'init') {
-    const g = makeShellGit(vfs, ctx.cwd, ctx).client;
+    const g = makeShellGit(ctx.cwd, ctx).client;
     await g.init();
     ctx.stdout.write('Initialized empty Git repository\n');
     return 0;
@@ -2926,7 +2898,7 @@ async function runGit(
   if (sub === 'clone') return doClone(vfs, args, ctx);
   if (sub === 'ls-remote') {
     const target = args.slice(1).find((arg) => !arg.startsWith('-'));
-    if (target !== undefined && isUrlLike(target)) return doLsRemote(undefined, vfs, args, ctx);
+    if (target !== undefined && isUrlLike(target)) return doLsRemote(undefined, args, ctx);
   }
 
   // Every other known verb needs a repository. Real git verifies one governs the
@@ -2939,7 +2911,7 @@ async function runGit(
       return 128;
     }
     const mapPathspec = makeRepoPathspecMapper(root, ctx.cwd);
-    const shellGit = makeShellGit(vfs, root, ctx);
+    const shellGit = makeShellGit(root, ctx);
     const g = shellGit.client;
     const portableCtx =
       shellGit.assertPortablePaths === undefined
@@ -2949,7 +2921,7 @@ async function runGit(
       case 'status':
         return doStatus(g, args, ctx);
       case 'add':
-        return doAdd(g, args, ctx, vfs, root, mapPathspec);
+        return doAdd(g, args, ctx, root, mapPathspec);
       case 'commit':
         return doCommit(g, args, ctx);
       case 'log':
@@ -2994,7 +2966,7 @@ async function runGit(
       case 'remote':
         return doRemote(g, args, ctx);
       case 'ls-remote':
-        return doLsRemote(g, vfs, args, ctx);
+        return doLsRemote(g, args, ctx);
       case 'rm':
         return doGitRm(g, args, portableCtx, vfs, root, mapPathspec);
       case 'mv':

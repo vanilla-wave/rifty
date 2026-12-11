@@ -1,4 +1,4 @@
-import { OpfsFsSync, initBackend, syncMirror } from '@riftydev/vfs';
+import { OpfsFsSync, initBackend, syncStore } from '@riftydev/vfs';
 
 interface Seed {
   readonly namespace: string;
@@ -8,7 +8,7 @@ interface Seed {
 self.onmessage = ({ data }: MessageEvent<Seed>) => {
   void (async () => {
     await initBackend({ namespace: data.namespace, persistence: 'required' });
-    const fs = syncMirror();
+    const fs = syncStore();
     if (!(fs instanceof OpfsFsSync)) throw new Error('Packed VFS did not select native storage');
     try {
       const root = '/.rifty/workbench/v2/projects/scratch/tree';

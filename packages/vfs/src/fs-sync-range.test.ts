@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { VfsError } from './errors.ts';
 import type { FsSync } from './fs-sync.ts';
 import { LayeredFsSync, type TemplateEntry } from './layered-fs-sync.ts';
+import { LinkResolvingFsSync } from './links.ts';
 import { OpfsFsSync } from './opfs-sync.ts';
 import { MemoryFsSync } from './sync-mirror.ts';
 
@@ -41,9 +42,9 @@ const pattern = (size: number): Uint8Array =>
 function layered(): LayeredFsSync {
   const times = { mtimeMs: 1, atimeMs: 1, ctimeMs: 1, birthtimeMs: 1 };
   const entries = new Map<string, TemplateEntry>([
-    ['/', { dir: true, bytes: new Uint8Array(0), ...times }],
-    ['/t', { dir: true, bytes: new Uint8Array(0), ...times }],
-    ['/t/a', { dir: false, bytes: pattern(100), ...times }],
+    ['/', { dir: true, bytes: new Uint8Array(0), mode: 0o755, ...times }],
+    ['/t', { dir: true, bytes: new Uint8Array(0), mode: 0o755, ...times }],
+    ['/t/a', { dir: false, bytes: pattern(100), mode: 0o644, ...times }],
   ]);
   const names: Record<string, readonly string[]> = { '/': ['t'], '/t': ['a'] };
   return new LayeredFsSync({ get: (p) => entries.get(p), children: (p) => names[p] ?? [] });
@@ -207,3 +208,24 @@ describe('LayeredFsSync writeFileRangeSync over a template file', () => {
     expect(Array.from(layered().readFileBytesSync('/t/a'))).toEqual(Array.from(pattern(100)));
   });
 });
+
+// ADR-0596: a store never follows a link (`ELINK`); the link view reaches the target.
+describe.each(backends.filter(([name]) => name !== 'OpfsFsSync'))(
+  '%s range calls through a link',
+  (_name, make) => {
+    it('the store refuses a link as the final name; the view writes, reads and syncs its target', () => {
+      const store = make();
+      store.mkdirSync('/r', { recursive: true });
+      store.writeFileSync('/r/f', new Uint8Array([1, 2, 3]));
+      store.symlinkSync('f', '/r/l');
+      const one = new Uint8Array([9]);
+      expect(code(() => store.writeFileRangeSync('/r/l', one, 0))).toBe('ELINK');
+      expect(code(() => store.readFileRangeSync('/r/l', 0, 1))).toBe('ELINK');
+      const view = new LinkResolvingFsSync(store);
+      expect(view.writeFileRangeSync('/r/l', one, 1)).toBe(2);
+      expect(Array.from(view.readFileRangeSync('/r/l', 0, 3))).toEqual([1, 9, 3]);
+      expect(Array.from(store.readFileBytesSync('/r/f'))).toEqual([1, 9, 3]);
+      expect(view.syncFile('/r/l')).toBeUndefined();
+    });
+  },
+);

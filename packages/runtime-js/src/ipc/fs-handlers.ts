@@ -16,6 +16,7 @@ import {
   type VfsMutationIntent,
   guardVfsMutations,
 } from '@riftydev/vfs';
+import { linkStore } from '@riftydev/vfs/internal';
 import {
   FS_METHODS,
   type FsStatShape,
@@ -37,6 +38,13 @@ const str = (r: Req, k: string): string => {
 const num = (r: Req, k: string): number => {
   const v = r[k];
   if (typeof v !== 'number') throw new TypeError(`fs handler: ${k} must be a number`);
+  return v;
+};
+/** An optional create mode. */
+const modeOf = (r: Req): number | undefined => {
+  const v = r.mode;
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== 'number') throw new TypeError('fs handler: mode must be a number');
   return v;
 };
 const obj = (v: unknown): Req => {
@@ -65,9 +73,11 @@ function applyMutation(
  */
 export function installRuntimeJsFsHandlers(
   dispatcher: SyncRpcDispatcher,
-  getVfs: VfsAccessor,
+  realmVfs: VfsAccessor,
   mutationGuard?: VfsMutationGuard,
 ): void {
+  // The store, links unresolved: the caller's realm follows them in its own namespace (ADR-0596).
+  const getVfs = (): FsSync => linkStore(realmVfs());
   dispatcher.register(FS_METHODS.exists, (p) => getVfs().existsSync(str(obj(p), 'path')), {
     decodeBinaryRequest: decodeFsPathRequest,
   });
@@ -111,14 +121,15 @@ export function installRuntimeJsFsHandlers(
     const path = str(r, 'path');
     const incoming = base64ToBytes(str(r, 'b64'));
     const truncate = r.truncate === true;
+    const mode = modeOf(r);
     return applyMutation(mutationGuard, { kind: 'write', path }, () => {
       const vfs = getVfs();
       if (truncate) {
-        vfs.writeFileSync(path, incoming);
+        vfs.writeFileSync(path, incoming, mode);
       } else if (vfs.existsSync(path)) {
         vfs.writeFileRangeSync(path, incoming, null);
       } else {
-        vfs.writeFileSync(path, incoming);
+        vfs.writeFileSync(path, incoming, mode);
       }
     });
   });
@@ -149,8 +160,9 @@ export function installRuntimeJsFsHandlers(
     const r = obj(p);
     const path = str(r, 'path');
     const recursive = r.recursive === true;
+    const mode = modeOf(r);
     return applyMutation(mutationGuard, { kind: 'mkdir', path }, () => {
-      getVfs().mkdirSync(path, { recursive });
+      getVfs().mkdirSync(path, { recursive, mode });
     });
   });
   dispatcher.register(FS_METHODS.rm, (p): null | Promise<null> => {
@@ -194,6 +206,37 @@ export function installRuntimeJsFsHandlers(
     const recursive = r.recursive === true;
     return applyMutation(mutationGuard, { kind: 'copy', sourcePath, targetPath }, () => {
       getVfs().cpSync(sourcePath, targetPath, { recursive });
+    });
+  });
+  dispatcher.register(
+    FS_METHODS.lstat,
+    (p) => getVfs().lstatSync(str(obj(p), 'path')) as FsStatShape,
+  );
+  dispatcher.register(FS_METHODS.readlink, (p) => getVfs().readlinkSync(str(obj(p), 'path')));
+  dispatcher.register(FS_METHODS.realpath, (p) => getVfs().realpathSync(str(obj(p), 'path')));
+  dispatcher.register(FS_METHODS.symlink, (p): null | Promise<null> => {
+    const r = obj(p);
+    const target = str(r, 'target');
+    const path = str(r, 'path');
+    return applyMutation(mutationGuard, { kind: 'symlink', path }, () => {
+      getVfs().symlinkSync(target, path);
+    });
+  });
+  dispatcher.register(FS_METHODS.chmod, (p): null | Promise<null> => {
+    const r = obj(p);
+    const path = str(r, 'path');
+    const mode = num(r, 'mode');
+    return applyMutation(mutationGuard, { kind: 'chmod', path }, () => {
+      getVfs().chmodSync(path, mode);
+    });
+  });
+  dispatcher.register(FS_METHODS.lutimes, (p): null | Promise<null> => {
+    const r = obj(p);
+    const path = str(r, 'path');
+    const atimeMs = num(r, 'atimeMs');
+    const mtimeMs = num(r, 'mtimeMs');
+    return applyMutation(mutationGuard, { kind: 'utimes', path }, () => {
+      getVfs().lutimesSync(path, atimeMs, mtimeMs);
     });
   });
 }

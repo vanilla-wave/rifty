@@ -61,6 +61,10 @@ export class MemoryVfs implements Vfs {
     this.#backend.utimes(normalizeAbsolute(path), atimeMs, mtimeMs);
   }
 
+  async chmod(path: string, mode: number): Promise<void> {
+    this.#backend.chmod(normalizeAbsolute(path), mode);
+  }
+
   async openReadable(
     path: string,
     opts?: { chunkSize?: number; start?: number; end?: number },

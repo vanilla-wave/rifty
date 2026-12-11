@@ -11,12 +11,17 @@ export interface TreeChild {
   /** Absolute VFS path. */
   readonly path: string;
   readonly name: string;
-  readonly kind: 'file' | 'dir';
+  /** `link`: shown with its target, never expanded (a dir link may loop: ADR-0596). */
+  readonly kind: 'file' | 'dir' | 'link';
+  /** Present exactly on a link. */
+  readonly target?: string;
 }
 
 /** The slice of the sync mirror the tree reads (kept narrow for testing). */
 export interface DirentReader {
   readdirSync(path: string): readonly VfsDirent[];
+  /** Required once a listing holds a link. */
+  readlinkSync?(path: string): string;
 }
 
 /** Directories first, then files, each case-insensitive alphabetical. */
@@ -31,11 +36,15 @@ export function sortDirents(entries: readonly VfsDirent[]): VfsDirent[] {
 
 /** Read+sort immediate children of `dir` into {@link TreeChild}s (lazy: one level). */
 export function readChildren(reader: DirentReader, dir: string): TreeChild[] {
-  return sortDirents(reader.readdirSync(dir)).map((e) => ({
-    path: joinPath(dir, e.name),
-    name: e.name,
-    kind: e.isDirectory ? 'dir' : 'file',
-  }));
+  return sortDirents(reader.readdirSync(dir)).map((e) => {
+    const path = joinPath(dir, e.name);
+    if (e.isSymbolicLink === true) {
+      if (reader.readlinkSync === undefined)
+        throw new Error(`${path} is a link; reader has no readlink`);
+      return { path, name: e.name, kind: 'link', target: reader.readlinkSync(path) };
+    }
+    return { path, name: e.name, kind: e.isDirectory ? 'dir' : 'file' };
+  });
 }
 
 /**
@@ -94,9 +103,11 @@ export interface NmRow {
   readonly path: string;
   readonly name: string;
   readonly depth: number;
-  readonly kind: 'dir' | 'file' | 'loading' | 'error';
+  readonly kind: 'dir' | 'file' | 'link' | 'loading' | 'error';
   /** Present on `error` rows — the worker's message. */
   readonly message?: string;
+  /** Present on `link` rows — the link's target, verbatim. */
+  readonly target?: string;
 }
 
 function appendNmChildren(

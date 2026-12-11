@@ -1,5 +1,6 @@
 import { NotImplementedError } from '@riftydev/io';
-import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
+import { isAbsolute } from '@riftydev/vfs';
+import { walkPath } from '@riftydev/vfs/internal';
 import { isOp, tokenize } from './tokenize.ts';
 
 export type ShellCompletionMode = 'repl' | 'dev' | 'real-vite';
@@ -130,9 +131,9 @@ function isArgvZeroPosition(line: string, tokenStart: number): boolean {
 
 function isMissingDirectory(error: unknown): boolean {
   if (typeof error === 'object' && error !== null && 'code' in error) {
-    return error.code === 'ENOENT' || error.code === 'ENOTDIR';
+    return error.code === 'ENOENT' || error.code === 'ENOTDIR' || error.code === 'ELOOP';
   }
-  return error instanceof Error && /^(?:ENOENT|ENOTDIR)(?:\b|:)/u.test(error.message);
+  return error instanceof Error && /^(?:ENOENT|ENOTDIR|ELOOP)(?:\b|:)/u.test(error.message);
 }
 
 export function createShellCompleter(deps: ShellCompletionDeps) {
@@ -164,9 +165,8 @@ export function createShellCompleter(deps: ShellCompletionDeps) {
     const slash = fragment.lastIndexOf('/');
     const dirPart = slash >= 0 ? fragment.slice(0, slash + 1) : '';
     const base = slash >= 0 ? fragment.slice(slash + 1) : fragment;
-    const dir = isAbsolute(dirPart)
-      ? normalizePath(dirPart || '/')
-      : normalizePath(joinPath(deps.cwd(), dirPart || '.'));
+    // readline opens the directory as typed: `..` after a link physically (ADR-0596).
+    const dir = walkPath(isAbsolute(dirPart) ? dirPart : `${deps.cwd()}/${dirPart}`);
     try {
       const items: ShellCompletionItem[] = deps
         .readdirSync(dir)

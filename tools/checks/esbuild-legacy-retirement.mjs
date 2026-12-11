@@ -105,8 +105,8 @@ const WORKBENCH_COMPILER_OUTPUTS = Object.freeze({
   },
   // Pinned without its leading sibling-chunk imports (`compilerOutputPin`).
   'typescript-worker.js': {
-    bytes: 10_022_118,
-    sha256: '99d9acb6968693aa0698b9c81e572a79be82b4f45d6f75b08385caf3a28027a6',
+    bytes: 10_023_318,
+    sha256: 'cec45c04fb17a09109f320dd4c1a14ce64caa6041f803ff8b2a3c9d72d883903',
     siblingImports: true,
   },
 });

@@ -7,14 +7,13 @@
  * Type-flags handled:
  *   - `'0'` / NUL — regular file.
  *   - `'5'` — directory (skipped at extract time).
- *   - `'2'` — symlink — throws {@link NotImplementedError} (`npm-client.tar.symlink`).
- *     M9 doesn't support symlinks in the VFS; we'd rather break loudly with the
- *     offending package name in the trace than silently lose links.
+ *   - `'1'` / `'2'` — hard / symbolic link. A package tarball drops them, as npm does (pacote
+ *     21.5.2 `lib/fetcher.js` tar filter: `/Link$/` → false); a rifty container
+ *     ({@link parseTarEntries}) carries none and refuses one (`npm-client.tar.link`).
  *   - `'L'` — GNU long-name marker: the body of this entry is the long filename
  *     (NUL-terminated) for the NEXT entry. Required for npm tarballs with paths
  *     longer than the 100-byte `name` field.
- *   - `'K'` — GNU long-linkname marker: same idea but for `linkname`. Since we
- *     reject symlinks anyway, we only need to skip the metadata entry cleanly.
+ *   - `'K'` — GNU long-linkname marker: only a link uses it; skipped.
  *
  * Anything else maps to `'other'` and is filtered out of the file map.
  */
@@ -22,8 +21,24 @@ import { NotImplementedError } from '@riftydev/io';
 
 interface TarEntry {
   name: string;
-  type: 'file' | 'dir' | 'other';
+  type: 'file' | 'dir' | 'link' | 'other';
   data: Uint8Array;
+  mode: number;
+}
+
+/** A package's files, plus each mode npm would leave that differs from a fresh file's 0o644. */
+export interface PackageTree {
+  readonly files: Record<string, Uint8Array>;
+  readonly modes: Record<string, number>;
+}
+
+/**
+ * npm's file mode: pacote 21.5.2 `#entryMode` `((mode | fmode 0o666) & ~umask 0) | 0o600`, created
+ * by node-tar under the process umask 0o022, setuid/setgid/sticky dropped (npm 11, Node 24.16.0:
+ * 4755 → 755). Its `| 0o111` for a package bin is bin-links' `fixBin` here (linker).
+ */
+function npmFileMode(tarMode: number): number {
+  return (tarMode | 0o666) & 0o777 & ~0o022;
 }
 
 async function gunzip(bytes: Uint8Array): Promise<Uint8Array> {
@@ -46,14 +61,16 @@ export function parseTarHeader(header: Uint8Array): {
   name: string;
   typeflag: string;
   size: number;
+  mode: number;
 } {
   const dec = new TextDecoder('utf-8');
   const headerName = readString(header, 0, 100, dec).replace(/\/$/, '');
   const typeflag = String.fromCharCode(header[156] ?? 0);
   const size = parseOctal(header, 124, 12);
+  const mode = parseOctal(header, 100, 8);
   let prefix = readString(header, 345, 155, dec);
   if (prefix) prefix = `${prefix}/`;
-  return { name: `${prefix}${headerName}`, typeflag, size };
+  return { name: `${prefix}${headerName}`, typeflag, size, mode };
 }
 
 function parseTar(bytes: Uint8Array): TarEntry[] {
@@ -66,7 +83,7 @@ function parseTar(bytes: Uint8Array): TarEntry[] {
     const header = bytes.subarray(offset, offset + 512);
     // End of archive: zero block.
     if (header.every((b) => b === 0)) break;
-    const { name: parsedName, typeflag: typeFlag, size } = parseTarHeader(header);
+    const { name: parsedName, typeflag: typeFlag, size, mode } = parseTarHeader(header);
     const dataStart = offset + 512;
     const data = bytes.subarray(dataStart, dataStart + size);
     const nextOffset = dataStart + Math.ceil(size / 512) * 512;
@@ -78,27 +95,35 @@ function parseTar(bytes: Uint8Array): TarEntry[] {
       continue;
     }
     if (typeFlag === 'K') {
-      // GNU long linkname: irrelevant once we reject symlinks; drop without surfacing as a file.
+      // GNU long linkname: belongs to a link entry, which no reader here keeps.
       offset = nextOffset;
       continue;
-    }
-    if (typeFlag === '2') {
-      // Bail loudly so the user knows which package tripped the missing feature. See file-level doc.
-      // TODO(backlog: npm-client/tar-symlink-and-nonregistry-dep-tracking)
-      throw new NotImplementedError(
-        'npm-client.tar.symlink',
-        `tar symlinks not supported until M12 (entry: ${pendingLongName ?? parsedName})`,
-      );
     }
 
     const fullName = pendingLongName ?? parsedName;
     pendingLongName = null;
     const type: TarEntry['type'] =
-      typeFlag === '5' ? 'dir' : typeFlag === '0' || typeFlag === '\0' ? 'file' : 'other';
-    out.push({ name: fullName, type, data });
+      typeFlag === '5'
+        ? 'dir'
+        : typeFlag === '0' || typeFlag === '\0'
+          ? 'file'
+          : isTarLink(typeFlag)
+            ? 'link'
+            : 'other';
+    out.push({ name: fullName, type, data, mode });
     offset = nextOffset;
   }
   return out;
+}
+
+/** Hard (`'1'`) or symbolic (`'2'`) link typeflag. */
+export function isTarLink(typeflag: string): boolean {
+  return typeflag === '1' || typeflag === '2';
+}
+
+/** A link member in a rifty-written container (none carries one). */
+export function tarLinkRefused(name: string): NotImplementedError {
+  return new NotImplementedError('npm-client.tar.link', `link member in a rifty tar: ${name}`);
 }
 
 function readString(buf: Uint8Array, off: number, len: number, dec: TextDecoder): string {
@@ -126,9 +151,10 @@ function parseOctal(buf: Uint8Array, off: number, len: number): number {
  * a manifest + lockfile + already-gzipped tarballs.
  */
 export function parseTarEntries(tar: Uint8Array): Array<{ name: string; data: Uint8Array }> {
-  return parseTar(tar)
-    .filter((e) => e.type === 'file')
-    .map((e) => ({ name: e.name, data: e.data }));
+  const entries = parseTar(tar);
+  const link = entries.find((e) => e.type === 'link');
+  if (link) throw tarLinkRefused(link.name);
+  return entries.filter((e) => e.type === 'file').map((e) => ({ name: e.name, data: e.data }));
 }
 
 /**
@@ -137,9 +163,28 @@ export function parseTarEntries(tar: Uint8Array): Array<{ name: string; data: Ui
  * npm strips one path component, regardless of its name (including DefinitelyTyped roots).
  */
 export async function extractTarGz(tgz: Uint8Array): Promise<Record<string, Uint8Array>> {
+  return (await extractPackageTarGz(tgz)).files;
+}
+
+/** A materialized (not unpacked) package: its files at a fresh file's mode. */
+export function syntheticTree(
+  files: ReadonlyArray<{ path: string; content: string }>,
+): PackageTree {
+  const encoder = new TextEncoder();
+  return {
+    files: Object.fromEntries(files.map((f) => [f.path, encoder.encode(f.content)])),
+    modes: {},
+  };
+}
+
+/** {@link extractTarGz} plus the modes npm leaves (ADR-0596). */
+export async function extractPackageTarGz(tgz: Uint8Array): Promise<PackageTree> {
   const tar = await gunzip(tgz);
   const out: Record<string, Uint8Array> = Object.create(null);
-  for (const e of parseTarEntries(tar)) {
+  const modes: Record<string, number> = Object.create(null);
+  for (const e of parseTar(tar)) {
+    // Links dropped as npm does (file doc); dirs come from their files' paths.
+    if (e.type !== 'file') continue;
     // Validate the outer component too: stripping must not admit an escaping raw member.
     if (e.name.startsWith('/') || e.name.split('/')[0] === '..')
       throw invalidPackageTarPath(e.name);
@@ -149,8 +194,11 @@ export async function extractTarGz(tgz: Uint8Array): Promise<Record<string, Uint
     const path = normalizePackageEntryPath(stripped);
     if (path === null) continue;
     out[path] = e.data;
+    const mode = npmFileMode(e.mode);
+    if (mode !== 0o644) modes[path] = mode;
+    else delete modes[path];
   }
-  return out;
+  return { files: out, modes };
 }
 
 /** Tar member names are POSIX paths. Canonicalise `.` but never let a member

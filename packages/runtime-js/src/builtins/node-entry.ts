@@ -19,6 +19,7 @@
 
 import { NotImplementedError } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
+import { linkView } from '@riftydev/vfs/internal';
 import { registerNodeEvalDrainLifecycle } from '../internal/event-loop-keepalive.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { forgetUncountedSources } from '../internal/pending-imports.ts';
@@ -177,6 +178,21 @@ export function parseBinLauncherTarget(source: string): string | null {
   return m ? (m[1] as string) : null;
 }
 
+/**
+ * `.bin/<name>` as npm writes it: a link to the bin (ADR-0596). Linux execs the target by its
+ * shebang; a node one runs as `node <link>` (main resolved through the real path). Any other
+ * interpreter, or none (`sh` fallback), stays a loud gap.
+ */
+function binIsNodeLink(view: FsSync, path: string): boolean {
+  if (view.lstatSync(path).isSymbolicLink !== true) return false;
+  const head = utf8.decode(view.readFileRangeSync(path, 0, 256)).split('\n', 1)[0] as string;
+  if (head.startsWith('#!') && /\bnode\b/.test(head)) return true;
+  throw new NotImplementedError(
+    'runtime-js.bin-launcher',
+    `node_modules/.bin link to a non-node program: ${path} (${head.startsWith('#!') ? head : 'no shebang'})`,
+  );
+}
+
 export interface RunNodeProgramEntryOptions {
   readonly kind?: 'program';
   readonly vfs: FsSync;
@@ -295,8 +311,8 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
       requirePreload(loader, preload, opts.cwd);
     }
     preloading = false;
-    if (opts.bin) {
-      const shim = utf8.decode(opts.vfs.readFileBytesSync(opts.entryPath));
+    if (opts.bin && !binIsNodeLink(linkView(opts.vfs), opts.entryPath)) {
+      const shim = utf8.decode(linkView(opts.vfs).readFileBytesSync(opts.entryPath));
       const target = parseBinLauncherTarget(shim);
       if (target === null) {
         // Loud, never a silent no-op: the shell resolved a shim we can't launch.

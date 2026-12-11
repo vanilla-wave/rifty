@@ -100,6 +100,16 @@ export function invalidArgType(what: string, expected: string, value: unknown): 
   );
 }
 
+/** `TypeError` with Node's `ERR_INVALID_ARG_VALUE` code and message (`reason`: "must be …"). */
+export function invalidArgValue(name: string, value: unknown, reason: string): TypeError {
+  const what = name.includes('.') ? 'property' : 'argument';
+  const inspected = inspect(value);
+  const shown = inspected.length > 128 ? `${inspected.slice(0, 128)}...` : inspected;
+  return Object.assign(new TypeError(`The ${what} '${name}' ${reason}. Received ${shown}`), {
+    code: 'ERR_INVALID_ARG_VALUE',
+  });
+}
+
 /** `RangeError` with Node's `ERR_OUT_OF_RANGE` code and message for a number or bigint. */
 export function outOfRange(name: string, range: string, value: number | bigint): RangeError {
   const received =

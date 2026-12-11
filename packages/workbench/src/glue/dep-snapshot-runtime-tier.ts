@@ -42,11 +42,17 @@ export function projectDependencySnapshotTier(
       : { ...snapshot, installArtifactIdentity: selectedIdentity };
   let files = [...snapshot.nodeModules.files];
   let directories = [...(snapshot.nodeModules.directories ?? [])];
+  let links = [...(snapshot.nodeModules.links ?? [])];
+  const modes = { ...snapshot.nodeModules.modes };
   for (const replacement of result.replacements) {
     const root = replacement.installPath.slice('node_modules/'.length);
     const prefix = `${root}/`;
+    const replaced = (path: string): boolean => path === root || path.startsWith(prefix);
     files = files.filter((file) => !file.path.startsWith(prefix));
-    directories = directories.filter((path) => path !== root && !path.startsWith(prefix));
+    directories = directories.filter((path) => !replaced(path));
+    // The facade replaces the whole package: its links and modes go with it (files are 0o644).
+    links = links.filter((link) => !replaced(link.path));
+    for (const path of Object.keys(modes)) if (replaced(path)) delete modes[path];
     for (const file of replacement.files) {
       const path = `${prefix}${file.path}`;
       files.push({
@@ -67,6 +73,7 @@ export function projectDependencySnapshotTier(
       ...snapshot.nodeModules,
       files: files.sort((a, b) => a.path.localeCompare(b.path)),
       directories: [...new Set(directories)].sort(),
+      ...(snapshot.nodeModules.version === 2 ? { links, modes } : {}),
     },
   };
 }

@@ -10,8 +10,10 @@
 import {
   NotImplementedError,
   type Readable,
+  admitTask,
   bytesToString,
   deferTask,
+  primordials,
   retireEventEmitterListeners,
 } from '@riftydev/io';
 import {
@@ -122,6 +124,12 @@ export function setSameRealmWorkerModuleImporter(importer: SameRealmWorkerModule
   sameRealmWorkerModuleImporter = importer;
 }
 
+// Node's model (`kHandle`): a Proxy forwards them, a guest's string property or method can't collide.
+const kThreadEnded = Symbol('kThreadEnded');
+const kEnd = Symbol('kEnd');
+const DEP0132 =
+  'Passing a callback to worker.terminate() is deprecated. It returns a Promise instead.';
+
 export class Worker extends EventEmitter {
   static isMainThread = true;
   threadId: number;
@@ -135,13 +143,14 @@ export class Worker extends EventEmitter {
   /** ADR-0449 §1: Node's stdout/stderr streams; `null` on the same-realm fallback. */
   private readonly stdio: WorkerStdio | null;
   private exited = false;
+  /** The kernel thread's end was observed (its 'exit' follows, or was refused at the owner's exit). */
+  private [kThreadEnded] = false;
   private sameRealmContext: WorkerThreadContext | null = null;
   private sameRealmParentPort: WorkerPort | null = null;
   private sameRealmGlobalOnMessage: WorkerMessageHandler | null = null;
   private readonly pendingParentMessages: unknown[] = [];
   private readonly pendingKernelMessages: KernelMessage[] = [];
-  /** ADR-0011 phase 2: when present, backed by a real `kernel.spawnWorker`
-   * realm and `terminate` routes through it. */
+  /** ADR-0011 phase 2: a real `kernel.spawnWorker` realm, when present. */
   private workerHandle: ProcessHandle | null = null;
   private readonly references: WorkerReferences;
   /** Kernel path: the structured clone taken at construction, carried to the thread as is. */
@@ -175,8 +184,7 @@ export class Worker extends EventEmitter {
     try {
       // Node's workerData getter observes installed stdio and an allocated thread id.
       this.workerData = opts.workerData;
-      // Fail before a caller can block in Atomics.wait; no async error can
-      // reach that caller. Clone once at construction, as Node does.
+      // Fail before a caller can block in Atomics.wait (no async error reaches it); clone once, as Node.
       const transfer = this.launch.kernelBacked
         ? readConstructorTransferList(opts.transferList)
         : [];
@@ -223,8 +231,7 @@ export class Worker extends EventEmitter {
       return;
     }
     const script = this.entry.path;
-    // ADR-0011 phase 2: real Worker realm via kernel.spawnWorker when
-    // capability + host wiring permit.
+    // ADR-0011 phase 2: a real Worker realm via kernel.spawnWorker, when capability + wiring permit.
     if (this.launch.kernelBacked) {
       this.startViaKernel(script);
       return;
@@ -282,18 +289,19 @@ export class Worker extends EventEmitter {
         handle.on('message', (msg) => this.emitWorkerMessage(msg));
         handle.on('ipc:error', (wire) => this.threadFailed(wire as WorkerErrorWire));
         this.flushKernelMessages(handle);
-        // Node emits 'online' once the worker realm exists. Construction-start
-        // is already deferred at the shared entry above.
+        // Node: 'online' once the realm exists (the start is deferred at construction).
         this.emitToOwner('online');
       }
       observeProcessTerminalOutcome(handle, (outcome) => {
+        this[kThreadEnded] = true;
         if (outcome.kind === 'peererror') {
           // Own microtask: the kernel's emit collects a listener throw and
           // rethrows it after 'exit'; unlistened, it must be uncaught first.
           deferTask(() => this.fail(outcome.error), this.ownerProcess);
           return;
         }
-        this.finish(typeof outcome.code === 'number' ? outcome.code : 1);
+        const code = typeof outcome.code === 'number' ? outcome.code : 1;
+        admitTask(() => this.finish(code), this.ownerProcess); // a task of the owner's loop
       });
     } catch (err) {
       this.fail(err);
@@ -319,8 +327,7 @@ export class Worker extends EventEmitter {
       this.sameRealmContext = context;
       this.sameRealmParentPort = parentPort;
 
-      // Node emits 'online' when the worker starts executing — about to run the
-      // script body now.
+      // Node: 'online' when the worker starts executing (the script body, now).
       this.emitToOwner('online');
 
       const previousGlobalOnMessage = readGlobalOnMessage();
@@ -354,7 +361,7 @@ export class Worker extends EventEmitter {
         parentPort.listenerCount('message') > 0 ||
         parentPort.onmessage !== null ||
         this.sameRealmGlobalOnMessage !== null;
-      if (!keepsAlive) void this.terminate(0);
+      if (!keepsAlive) this[kEnd](0);
     } catch (err) {
       // Node: an unlistened 'error' is an uncaught exception, never a rejection.
       deferTask(() => this.fail(err), this.ownerProcess);
@@ -394,24 +401,41 @@ export class Worker extends EventEmitter {
     });
   }
 
-  async terminate(code = 1): Promise<number | undefined> {
-    // Node: terminate() takes no exit-code argument. On a STILL-RUNNING worker it
-    // resolves the forced-stop exit-event code (1); on an ALREADY-EXITED worker the
-    // handle is gone so it resolves `undefined` (verified vs Node v24). Internal
-    // callers pass `code` only to drive the synthesized 'exit' event.
-    if (this.exited) return undefined;
-    if (this.workerHandle) {
-      // Node Worker.terminate() is a forced stop. A drain-waiting SIGTERM lets
-      // pthread code run after its creator has destroyed shared N-API state.
-      this.workerHandle.kill('SIGKILL');
+  /**
+   * Node's body, in its order: `this.ref()`, a callback (DEP0132), exited: `undefined`, the stop,
+   * then its own 'exit' listener. A running thread stops in the call (SIGKILL: no pthread code after
+   * its creator freed N-API state); 'exit' 1 and the settle come from its end, none once the owner is
+   * exiting (#754). No running thread: 'exit' now. Names this adds are symbol-keyed, as Node's.
+   */
+  terminate(callback?: unknown): Promise<number | undefined> {
+    this.ref();
+    if (typeof callback === 'function') {
+      const process = publicNodeProcess() as { emitWarning(...args: string[]): void };
+      process.emitWarning(DEP0132, 'DeprecationWarning', 'DEP0132');
+      if (!this.exited) this.once('exit', (code: unknown) => callback(null, code));
     }
+    if (this.exited) return settled(undefined);
+    const handle = this.workerHandle;
+    if (handle === null || this[kThreadEnded]) {
+      this[kEnd](1);
+      return settled(1);
+    }
+    handle.kill('SIGKILL');
+    return new primordials.Promise<number | undefined>((resolve) => {
+      this.once('exit', (code: unknown) => resolve(code as number));
+    });
+  }
+
+  /** The thread is gone or never ran: stop what runs in this realm, 'exit' with `code` now. */
+  private [kEnd](code: number): void {
+    if (this.exited) return;
+    if (this.workerHandle !== null && !this[kThreadEnded]) this.workerHandle.kill('SIGKILL');
     // Node's MessagePort is a NodeEventTarget: closing it emits no 'removeListener'.
     if (this.sameRealmParentPort) retireEventEmitterListeners(this.sameRealmParentPort);
     this.sameRealmContext = null;
     this.sameRealmParentPort = null;
     this.sameRealmGlobalOnMessage = null;
     this.finish(code);
-    return code;
   }
 
   ref(): void {
@@ -466,12 +490,12 @@ export class Worker extends EventEmitter {
       this.emitToOwner('error', error);
     } finally {
       deferTask(() => {
-        if (!isNodeProcessExiting(this.ownerProcess)) void this.terminate(1);
+        if (!isNodeProcessExiting(this.ownerProcess)) this[kEnd](1);
       }, this.ownerProcess);
     }
   }
 
-  /** Node: the thread's fatal error ('exit' follows on the same port); none after terminate(). */
+  /** Node: the thread's fatal error ('exit' follows on the same port). */
   private threadFailed(wire: WorkerErrorWire): void {
     const error = deserializeWorkerError(wire);
     deferTask(() => {
@@ -508,14 +532,15 @@ export class Worker extends EventEmitter {
   }
 }
 
-// Node numbers the main thread 0 and assigns Workers 1, 2, … — so the first
-// Worker's id is 1 (see the `threadId` export below = 0 for the main thread).
+/** Settled with `value`, no guest-replaceable `Promise.resolve` read. */
+const settled = async <T>(value: T): Promise<T> => value;
+
+// Node: the main thread is 0 (`threadId` below), Workers 1, 2, …
 let nextThreadId = 1;
 let activeSameRealmContext: WorkerThreadContext | null = null;
 let cachedProcessWorkerContext: WorkerThreadContext | null | undefined;
 
-/** One-shot guard: same-realm warning fires once per module import. Reset via
- * {@link _resetFallbackWarnState} for tests only. */
+/** Same-realm warning once per import; tests reset it ({@link _resetFallbackWarnState}). */
 let fallbackWarnFired = false;
 
 function warnSameRealmFallbackOnce(): void {
@@ -539,8 +564,7 @@ export function _resetFallbackWarnState(): void {
   cachedProcessWorkerContext = undefined;
 }
 
-/** Test-only: rewind the threadId counter so the next Worker gets Node's
- * first-worker id (1). Not public API. */
+/** Test-only: the next Worker gets Node's first id (1). Not public API. */
 export function _resetThreadIdCounterForTests(): void {
   nextThreadId = 1;
 }
@@ -550,13 +574,8 @@ export const parentPort: EventEmitter | null = null;
 export const threadId = 0;
 export const workerData: unknown = undefined;
 
-/**
- * `markAsUntransferable` / `markAsUncloneable` live in `internal/clone-marks.ts`
- * with the admission walk; re-exported here as Node's module surface. The
- * same-realm `Worker` fallback passes by reference, so both port directions
- * run `assertCloneable` themselves (`createWorkerPort` is the only `postMessage`
- * writer) to keep Node's `DataCloneError` observable there too.
- */
+// `internal/clone-marks.ts` (with the admission walk), Node's module surface. The same-realm fallback
+// passes by reference: `createWorkerPort` runs `assertCloneable` both ways (Node's `DataCloneError`).
 export { isMarkedAsUncloneable, isMarkedAsUntransferable, markAsUncloneable, markAsUntransferable };
 
 function parseWorkerEntry(

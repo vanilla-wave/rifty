@@ -1,21 +1,7 @@
-/**
- * Fidelity guard (ADR-0167): a same-BYTE-LENGTH content edit after commit MUST be
- * reported by status/diff — never silently dropped by isomorphic-git's racy-clean
- * index stat shortcut. This is the realistic fast-agent path (toggling a flag,
- * fixing an equal-length typo). End-to-end over a real MemoryVfs.
- *
- * DETERMINISTIC: we FREEZE the clock (fake Date) so the staged write and the
- * post-commit overwrite land in the SAME tick — the exact race the fix targets.
- * Only the VFS's strictly-monotonic write mtime (+ the mtime-derived ino) makes
- * the same-tick, same-size edit visible. Revert that fix and this test goes RED
- * (no reliance on the wall clock advancing). The lower-level invariant is also
- * guarded directly in packages/vfs/src/mtime-monotonic.test.ts.
- */
-import { MemoryVfs } from '@riftydev/vfs';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { vfsToGitFs } from '../src/fs-adapter.ts';
 import { makeGit } from '../src/git.ts';
 import { requireSupportedStatusEntries } from '../src/status.ts';
+import { gitFsOf, memoryVfs } from './memory-fs.ts';
 
 const ID = { name: 'Test', email: 't@example.com', timestamp: 1_600_000_000, timezoneOffset: 0 };
 
@@ -29,9 +15,9 @@ afterEach(() => {
 });
 
 it('a same-size content edit after commit is reported as modified (status + diff)', async () => {
-  const vfs = new MemoryVfs();
+  const vfs = memoryVfs();
   await vfs.mkdir('/r', { recursive: true });
-  const g = makeGit({ fs: vfsToGitFs(vfs), dir: '/r' });
+  const g = makeGit({ fs: gitFsOf(vfs), dir: '/r' });
   await g.init();
   await vfs.writeFile('/r/x.txt', 'one\n');
   await g.add('x.txt');

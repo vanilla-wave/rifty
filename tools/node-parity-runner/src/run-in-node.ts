@@ -4,7 +4,7 @@
  * the user code.
  */
 import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -353,6 +353,12 @@ export async function runInNode(
       }
     } else {
       await mkdir(entryDir, { recursive: true });
+    }
+    for (const [rel, target] of Object.entries(testCase.setup?.links ?? {})) {
+      for (const root of [workDir, entryDir]) {
+        await mkdir(dirname(join(root, rel)), { recursive: true });
+        await symlink(target, join(root, rel));
+      }
     }
     const ext = testCase.kind === 'esm' ? 'mjs' : testCase.kind === 'ts-esm' ? 'ts' : 'js';
     const entry = join(entryDir, `main.${ext}`);

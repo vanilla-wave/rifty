@@ -61,8 +61,7 @@ Open: an fd of another realm stays on the new file unless each fd operation comp
 round trip per call) or rifty gets open-file handles (ADR-0576's limit).
 
 Owner: runtime-js fs + vfs. Compat: `fs.md` «`cp` over an existing file». Dedup (2026-12-01): `cp`,
-«inode», «identity» in titles, `code:`, traps, ADR Declined concepts: no item
-(`fs-cp-type-mismatch-error-codes` is the error codes).
+«inode», «identity» in titles, `code:`, traps, ADR Declined concepts: no item.
 
 ## Decisions
 

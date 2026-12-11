@@ -250,6 +250,7 @@ function adaptVfs(base: Vfs, writeFile: Vfs['writeFile']): Vfs {
     stat: (path) => base.stat(path),
     exists: (path) => base.exists(path),
     utimes: (path, atimeMs, mtimeMs) => base.utimes(path, atimeMs, mtimeMs),
+    chmod: (path, mode) => base.chmod(path, mode),
     openReadable: (path, options) => base.openReadable(path, options),
   };
 }

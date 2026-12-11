@@ -39,14 +39,17 @@ function parse(args: string[]): { opts: Opts; operands: string[] } {
 }
 
 /** Source mtimes onto the copy, children before their directory (a child write restamps it). */
-function copyMtimes(fs: FsSync, src: string, dst: string): void {
-  const stat = fs.statSync(src);
+/** GNU mv keeps both times of every moved node; a link's own (never followed). */
+function copyTimes(fs: FsSync, src: string, dst: string): void {
+  const stat = fs.lstatSync(src);
   if (stat.isDirectory) {
     for (const entry of fs.readdirSync(src))
-      copyMtimes(fs, `${src}/${entry.name}`, `${dst}/${entry.name}`);
+      copyTimes(fs, `${src}/${entry.name}`, `${dst}/${entry.name}`);
   }
-  // FsSync exposes no atime; GNU keeps both, the copy carries mtime for both.
-  if (stat.mtime !== undefined) fs.utimes(dst, stat.mtime, stat.mtime);
+  if (stat.mtime === undefined) return;
+  const atime = stat.atime ?? stat.mtime;
+  if (stat.isSymbolicLink) fs.lutimesSync(dst, atime, stat.mtime);
+  else fs.utimes(dst, atime, stat.mtime);
 }
 
 /**
@@ -60,7 +63,7 @@ function moveAcrossMounts(
   ctx: Parameters<ShellCommand>[1],
 ): boolean {
   const target = fs.statSyncOrNull(dstAbs);
-  if (target?.isDirectory && fs.statSync(srcAbs).isDirectory) {
+  if (target?.isDirectory && fs.lstatSync(srcAbs).isDirectory) {
     if (fs.readdirSync(dstAbs).length > 0) {
       ctx.stderr.write(
         `mv: inter-device move failed: '${srcAbs}' to '${dstAbs}'; unable to remove target: Directory not empty\n`,
@@ -69,8 +72,9 @@ function moveAcrossMounts(
     }
     fs.rmSync(dstAbs, { recursive: true });
   }
+  // The store's tree copy keeps links as links and modes verbatim, as mv does.
   fs.cpSync(srcAbs, dstAbs, { recursive: true });
-  copyMtimes(fs, srcAbs, dstAbs);
+  copyTimes(fs, srcAbs, dstAbs);
   fs.rmSync(srcAbs, { recursive: true });
   return true;
 }

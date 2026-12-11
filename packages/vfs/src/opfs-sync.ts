@@ -10,10 +10,19 @@
  * atime/mtime overrides are memory-only (ADR-0029), lost on reload.
  */
 
-import { NotImplementedError, VfsError } from './errors.ts';
+import { NotImplementedError, VfsError, linkAt } from './errors.ts';
 import { type FsSync, assertWriteRange, sliceReadRange } from './fs-sync.ts';
 import { OpfsDrainScheduler, type PersistOperation } from './opfs-drain-scheduler.ts';
 import { assertNotCrswapReserved } from './opfs-errors.ts';
+import {
+  assertMissWalk,
+  dirEntry,
+  entryImage,
+  followed,
+  imageEntry,
+  linkEntry,
+} from './opfs-index-entry.ts';
+import { PersistLedger } from './opfs-persist-ledger.ts';
 import { type IndexEntry, OpfsPreloadError, walkOpfsTree } from './opfs-preload.ts';
 import type { ReplicaImage, ReplicaPersistence, ReplicaRecord } from './opfs-replica-types.ts';
 import { opfsStat } from './opfs-stat.ts';
@@ -23,7 +32,6 @@ import {
   type PairedAsyncSurface,
   type PersistFailure,
   type PersistFailureReport,
-  type TrackedPersistFailure,
 } from './opfs-sync-types.ts';
 export type {
   FlushOptions,
@@ -31,7 +39,12 @@ export type {
   PersistFailure,
   PersistFailureReport,
 } from './opfs-sync-types.ts';
-import { type FsStat, createStatMetadata } from './stat-metadata.ts';
+import {
+  DEFAULT_FILE_MODE,
+  type FsStat,
+  PERMISSION_BITS,
+  createStatMetadata,
+} from './stat-metadata.ts';
 export { walkOpfsTree } from './opfs-preload.ts';
 import {
   basename,
@@ -47,6 +60,7 @@ declare const navigator: { storage?: { getDirectory(): Promise<FileSystemDirecto
 
 export class OpfsFsSync implements FsSync {
   private readonly handles = new Map<string, FileSystemSyncAccessHandle>();
+  private readonly ledger = new PersistLedger();
   private readonly index = new Map<string, IndexEntry>();
   /** atime/mtime side-table — see file header (ADR-0029). */
   private readonly times = new Map<string, { atime: number; mtime: number }>();
@@ -120,7 +134,7 @@ export class OpfsFsSync implements FsSync {
     this.scheduler = new OpfsDrainScheduler(
       {
         onReportTimeout: (operation) => {
-          this.recordOperationFailure(
+          this.ledger.recordOperation(
             operation,
             new Error(
               `OPFS ${operation.op} did not settle within ${this.scheduler.reportTimeoutMs}ms`,
@@ -129,7 +143,7 @@ export class OpfsFsSync implements FsSync {
           );
         },
         onBlockedBehindTimeout: (operation, blocker) => {
-          this.recordOperationFailure(
+          this.ledger.recordOperation(
             operation,
             new Error(
               `OPFS ${operation.op} blocked behind timed out ${blocker.op} ${blocker.paths[0] ?? '/'}`,
@@ -142,19 +156,10 @@ export class OpfsFsSync implements FsSync {
       this.replica ? (operations) => this.persistReplicaBatch(operations) : undefined,
     );
     // Seed root so `readdirSync('/')` works before `refreshIndex` runs.
-    this.index.set('/', {
-      kind: 'dir',
-      size: 0,
-      children: new Set(),
-      metadata: createStatMetadata(),
-    });
+    this.index.set('/', dirEntry());
     for (const entry of options.initialImage ?? []) {
-      this.index.set(
-        entry.path,
-        entry.kind === 'dir'
-          ? { kind: 'dir', size: 0, children: new Set(), metadata: createStatMetadata() }
-          : { kind: 'file', size: entry.bytes.length, metadata: createStatMetadata(0) },
-      );
+      this.index.set(entry.path, imageEntry(entry));
+      if (entry.kind === 'link') this.links++;
       this.times.set(entry.path, { atime: entry.atime, mtime: entry.mtime });
       if (entry.kind === 'file') this.content.set(entry.path, entry.bytes);
     }
@@ -265,6 +270,7 @@ export class OpfsFsSync implements FsSync {
       this.index.set(normalized, {
         kind: 'file',
         size: handle.getSize(),
+        mode: DEFAULT_FILE_MODE,
         metadata: createStatMetadata(0),
       });
       this.attachChild(normalized);
@@ -334,6 +340,7 @@ export class OpfsFsSync implements FsSync {
       }
       this.handles.delete(path);
     }
+    if (entry.kind === 'link') this.links--;
     this.index.delete(path);
     this.times.delete(path);
     // Drop cached content (ADR-0072) so a re-created path can't read stale
@@ -364,17 +371,17 @@ export class OpfsFsSync implements FsSync {
     this.enqueuePending({ paths, op: 'mkdir' }, async (operation) => {
       try {
         await this.persistDirectoryPath(path, recursive);
-        this.healPersistFailure(path, operation.sequence, true);
+        this.ledger.heal(path, operation.sequence, true);
         // A persisted dir proves its ancestors exist on disk too — heal any
         // stale ancestor mkdir failure.
-        this.healAncestorPersistFailures(path, operation.sequence);
+        this.ledger.healAncestors(path, operation.sequence);
       } catch (err) {
         // Mirror already reflects intent; a failed persist (quota, perm)
         // reconciles on next refresh — but the divergence is RECORDED so a
         // durability-gated caller (install stamp) can refuse to trust it.
         // Rethrow = the scheduler's failure-settle signal (ADR-0359); it
         // never escapes the scheduler.
-        this.recordPersistFailure(path, 'mkdir', err, operation.sequence);
+        this.ledger.record(path, 'mkdir', err, operation.sequence);
         throw err;
       }
     });
@@ -390,71 +397,36 @@ export class OpfsFsSync implements FsSync {
         // and mirror now agree the paths are gone, so an unhealed child write
         // failure is moot — leaving it would make a durable tree look torn
         // and wrongly skip/revoke install stamps.
-        this.clearPersistFailuresUnder(path, operation.sequence);
+        this.ledger.clearUnder(path, operation.sequence);
       } catch (err) {
         // See `persistMkdirAsync` — mismatch reconciles on refresh; recorded
         // meanwhile. A missing OPFS entry is already-removed = success.
         if ((err as { name?: string }).name === 'NotFoundError') {
-          this.clearPersistFailuresUnder(path, operation.sequence);
+          this.ledger.clearUnder(path, operation.sequence);
           return;
         }
         // Rethrow = failure-settle signal (see persistMkdirAsync).
-        this.recordPersistFailure(path, 'rm', err, operation.sequence);
+        this.ledger.record(path, 'rm', err, operation.sequence);
         throw err;
       }
     });
   }
 
-  /** Heal `path` and every ledger entry beneath it (recursive rm / moved-away
-   * subtree): once disk agrees the subtree is gone, its unhealed write
-   * failures no longer describe a divergence. */
-  private clearPersistFailuresUnder(path: string, operationSequence: number): void {
-    const prefix = path === '/' ? '/' : `${path}/`;
-    for (const key of [...this.persistFailures.keys()]) {
-      if (key === path || key.startsWith(prefix)) {
-        this.healPersistFailure(key, operationSequence);
-      }
-    }
-  }
-
-  /** A persisted write/dir at `path` proves each ANCESTOR directory exists on
-   * disk: mkdir creates the chain, and writeFile can now only succeed when the
-   * chain is already present. A stale ancestor mkdir failure no longer
-   * describes a divergence — clear it. Guarded on a non-empty ledger so the
-   * common (nothing-failed) path stays O(1). */
-  private healAncestorPersistFailures(path: string, operationSequence: number): void {
-    if (this.persistFailures.size === 0) return;
-    let parent = dirnameNormalized(path);
-    while (parent !== '/') {
-      this.healPersistFailure(parent, operationSequence, true);
-      const next = dirnameNormalized(parent);
-      if (next === parent) break;
-      parent = next;
-    }
-  }
-
   existsSync(path: string): boolean {
-    return this.index.has(normalizeAbsolute(path));
-  }
-
-  /**
-   * Strict-walk guard (Node parity; mirrors `MemoryBackend.resolveStrict`):
-   * when the nearest EXISTING ancestor of `normalized` is a file, the lookup
-   * traversed through a file → `ENOTDIR` named after `reportPath`, never a
-   * silent miss→ENOENT. A missing ancestor stays a miss (caller picks
-   * ENOENT vs `force`). Parity case: fs/error-shape-errno-syscall.
-   */
-  private assertNoFileAncestor(normalized: string, reportPath: string): void {
-    let p = normalized;
-    while (p !== '/') {
-      p = dirnameNormalized(p);
-      const e = this.index.get(p);
-      if (e) {
-        if (e.kind !== 'dir') throw new VfsError('ENOTDIR', reportPath);
-        return;
+    const normalized = normalizeAbsolute(path);
+    const entry = followed(this.index.get(normalized), normalized);
+    if (entry === undefined && this.links > 0) {
+      try {
+        assertMissWalk(this.index, normalized, path);
+      } catch (error) {
+        if ((error as VfsError).code === 'ELINK') throw error;
       }
     }
+    return entry !== undefined;
   }
+
+  /** Index entries that are links: a miss looks for one above it only while any exist. */
+  private links = 0;
 
   /** Hands the cache's bytes out: a later range write copies them once before extending. */
   readFileBytesSync(path: string): Uint8Array {
@@ -507,9 +479,9 @@ export class OpfsFsSync implements FsSync {
 
   private fileContent(path: string): Uint8Array {
     const normalized = normalizeAbsolute(path);
-    const entry = this.index.get(normalized);
+    const entry = followed(this.index.get(normalized), normalized);
     if (!entry) {
-      this.assertNoFileAncestor(normalized, path);
+      assertMissWalk(this.index, normalized, path);
       throw new VfsError('ENOENT', path);
     }
     if (entry.kind === 'dir') throw new VfsError('EISDIR', path);
@@ -524,7 +496,7 @@ export class OpfsFsSync implements FsSync {
     return bytes;
   }
 
-  writeFileSync(path: string, data: Uint8Array): void {
+  writeFileSync(path: string, data: Uint8Array, mode?: number): void {
     this.replica?.assertWritable();
     const normalized = normalizeAbsolute(path);
     assertNotCrswapReserved(normalized);
@@ -534,11 +506,13 @@ export class OpfsFsSync implements FsSync {
     // Errors name the TARGET path (Node parity); a file on the parent chain
     // is ENOTDIR, a missing chain is ENOENT.
     if (!parentEntry) {
-      this.assertNoFileAncestor(normalized, path);
+      assertMissWalk(this.index, normalized, path);
       throw new VfsError('ENOENT', path);
     }
+    if (parentEntry.kind === 'link') throw linkAt(parent);
     if (parentEntry.kind !== 'dir') throw new VfsError('ENOTDIR', path);
-    if (this.index.get(normalized)?.kind === 'dir') throw new VfsError('EISDIR', path);
+    if (followed(this.index.get(normalized), normalized)?.kind === 'dir')
+      throw new VfsError('EISDIR', path);
     // In-cache write (ADR-0072): ONE defensive copy shared by the content
     // cache and the async write-through (#3, perf audit 2026-06-05: 2N->N
     // copies/write). This single entry-point copy is the SOLE barrier
@@ -550,11 +524,11 @@ export class OpfsFsSync implements FsSync {
     // read-only, so the two surfaces can share one copy. `new Uint8Array`, never
     // `.slice()`: a Buffer's `slice` is a view, as Node's.
     // TODO(backlog: perf/opfs-writefilesync-shared-slice)
-    this.stampContent(normalized, new Uint8Array(data));
+    this.stampContent(normalized, new Uint8Array(data), mode);
   }
 
   /** `bytes` become the file's content: times, index, the parent's dirents, then the write-through. */
-  private stampContent(normalized: string, bytes: Uint8Array): void {
+  private stampContent(normalized: string, bytes: Uint8Array, mode?: number): void {
     this.content.set(normalized, bytes);
     const wasKnown = this.index.has(normalized);
     const previousTimes = this.times.get(normalized);
@@ -562,9 +536,11 @@ export class OpfsFsSync implements FsSync {
     const previousMtime = previousTimes?.mtime ?? 0;
     const mtime = now <= previousMtime ? previousMtime + 1 : now;
     this.times.set(normalized, { atime: previousTimes?.atime ?? now, mtime });
-    const metadata = this.index.get(normalized)?.metadata ?? createStatMetadata(now);
+    const previous = this.index.get(normalized);
+    const metadata = previous?.metadata ?? createStatMetadata(now);
     metadata.ctime = now;
-    this.index.set(normalized, { kind: 'file', size: bytes.byteLength, metadata });
+    const kept = previous?.mode ?? (mode ?? DEFAULT_FILE_MODE) & PERMISSION_BITS;
+    this.index.set(normalized, { kind: 'file', size: bytes.byteLength, mode: kept, metadata });
     if (!wasKnown) {
       this.attachChild(normalized); // attachChild invalidates the parent cache
     } else {
@@ -584,72 +560,22 @@ export class OpfsFsSync implements FsSync {
     this.enqueuePending({ paths: [normalized], op: 'write' }, async (operation) => {
       try {
         await surface.writeFile(normalized, data);
-        this.healPersistFailure(normalized, operation.sequence);
+        this.ledger.heal(normalized, operation.sequence);
         // A persisted write proves every ANCESTOR directory exists on disk:
         // OpfsVfs.writeFile no longer creates parents, so success itself is the
         // proof. Heal stale ancestor mkdir failures, else a durable tree can
         // wrongly revoke its install stamp.
-        this.healAncestorPersistFailures(normalized, operation.sequence);
+        this.ledger.healAncestors(normalized, operation.sequence);
       } catch (err) {
         // Persist failure (quota, perm) leaves OPFS behind the cache; next
         // refreshIndex/preload reconciles. Cache stays correct for sync
         // callers in this realm — but the divergence is RECORDED: a caller
         // that promises durability (install stamp) must be able to see it.
         // Rethrow = failure-settle signal (see persistMkdirAsync).
-        this.recordPersistFailure(normalized, 'write', err, operation.sequence);
+        this.ledger.record(normalized, 'write', err, operation.sequence);
         throw err;
       }
     });
-  }
-
-  /** Exact, uncapped logical-path failures; later successful state heals them. */
-  private readonly persistFailures = new Map<string, TrackedPersistFailure>();
-
-  private recordPersistFailure(
-    path: string,
-    op: PersistFailure['op'],
-    err: unknown,
-    operationSequence: number,
-    provisional = false,
-  ): void {
-    const current = this.persistFailures.get(path);
-    const subtreeSequence =
-      !provisional && (op === 'rm' || op === 'rename')
-        ? Math.max(operationSequence, current?.subtreeSequence ?? 0)
-        : current?.subtreeSequence;
-    if (current && current.operationSequence > operationSequence) {
-      current.subtreeSequence = subtreeSequence;
-      return;
-    }
-    const message = err instanceof Error ? err.message : String(err);
-    this.persistFailures.set(path, {
-      failure: { path, op, message },
-      operationSequence,
-      subtreeSequence,
-    });
-  }
-
-  private healPersistFailure(path: string, operationSequence: number, entryOnly = false): void {
-    const current = this.persistFailures.get(path);
-    if (!current || (entryOnly && current.subtreeSequence !== undefined)) return;
-    if (current.operationSequence <= operationSequence) {
-      this.persistFailures.delete(path);
-    } else if (
-      current.subtreeSequence !== undefined &&
-      current.subtreeSequence <= operationSequence
-    ) {
-      current.subtreeSequence = undefined;
-    }
-  }
-
-  private recordOperationFailure(
-    operation: PersistOperation,
-    err: unknown,
-    provisional = false,
-  ): void {
-    for (const path of operation.paths) {
-      this.recordPersistFailure(path, operation.op, err, operation.sequence, provisional);
-    }
   }
 
   private enqueuePending(
@@ -671,9 +597,7 @@ export class OpfsFsSync implements FsSync {
     const entry = this.index.get(path);
     if (!entry) throw new VfsError('EIO', path, 'Replica image lost an indexed path');
     const times = this.times.get(path) ?? { atime: 0, mtime: 0 };
-    return entry.kind === 'dir'
-      ? { kind: 'dir', path, ...times }
-      : { kind: 'file', path, ...times, bytes: new Uint8Array(this.readCachedContent(path, path)) };
+    return entryImage(path, entry, times, () => new Uint8Array(this.readCachedContent(path, path)));
   }
 
   private captureReplicaRecords(operations: readonly PersistOperation[]): readonly ReplicaRecord[] {
@@ -730,19 +654,18 @@ export class OpfsFsSync implements FsSync {
       );
       if (result.base) {
         // A complete image also proves absent paths and earlier failed state.
-        for (const path of this.persistFailures.keys())
-          this.healPersistFailure(path, last.sequence);
+        for (const path of this.ledger.failures.keys()) this.ledger.heal(path, last.sequence);
       } else {
         for (const record of records) {
-          if (record.kind === 'delete') this.clearPersistFailuresUnder(record.path, last.sequence);
+          if (record.kind === 'delete') this.ledger.clearUnder(record.path, last.sequence);
           else {
-            this.healPersistFailure(record.path, last.sequence, record.kind === 'dir');
-            this.healAncestorPersistFailures(record.path, last.sequence);
+            this.ledger.heal(record.path, last.sequence, record.kind === 'dir');
+            this.ledger.healAncestors(record.path, last.sequence);
           }
         }
       }
     } catch (error) {
-      for (const operation of operations) this.recordOperationFailure(operation, error);
+      for (const operation of operations) this.ledger.recordOperation(operation, error);
       throw error;
     }
   }
@@ -758,7 +681,7 @@ export class OpfsFsSync implements FsSync {
     if (onProgress !== undefined) this.scheduler.observeFlushProgress(onProgress);
     await this.scheduler.reportingBarrier();
     const failures: PersistFailure[] = [];
-    for (const tracked of this.persistFailures.values()) {
+    for (const tracked of this.ledger.failures.values()) {
       if (failures.length >= PERSIST_REPORT_SAMPLE) break;
       failures.push(tracked.failure);
     }
@@ -766,9 +689,9 @@ export class OpfsFsSync implements FsSync {
     // never misses a torn-tree path beyond the first PERSIST_REPORT_SAMPLE.
     return {
       failures,
-      total: this.persistFailures.size,
+      total: this.ledger.failures.size,
       anyFailure: (predicate) => {
-        for (const path of this.persistFailures.keys()) {
+        for (const path of this.ledger.failures.keys()) {
           if (predicate(path)) return true;
         }
         return false;
@@ -792,7 +715,7 @@ export class OpfsFsSync implements FsSync {
       this.scheduler.hasPendingAtOrAbove(normalized)
     )
       return false;
-    for (const failed of this.persistFailures.keys()) {
+    for (const failed of this.ledger.failures.keys()) {
       if (failed === normalized || failed === '/' || normalized.startsWith(`${failed}/`))
         return false;
     }
@@ -821,11 +744,12 @@ export class OpfsFsSync implements FsSync {
     }
   }
 
-  statSync(path: string): FsStat {
+  statSync(path: string, follow = true): FsStat {
     const normalized = normalizeAbsolute(path);
-    const entry = this.index.get(normalized);
+    const raw = this.index.get(normalized);
+    const entry = follow ? followed(raw, normalized) : raw;
     if (!entry) {
-      this.assertNoFileAncestor(normalized, path);
+      assertMissWalk(this.index, normalized, path);
       throw new VfsError('ENOENT', path);
     }
     // mtime: prefer `utimes` side-table; fall back to 0 — OPFS exposes no
@@ -843,15 +767,75 @@ export class OpfsFsSync implements FsSync {
     // One normalize; statSync re-normalizes the already-normalized arg cheaply
     // via the #10 fast-path.
     const norm = normalizeAbsolute(path);
-    if (!this.index.has(norm)) return null;
+    if (!this.existsSync(norm)) return null;
     return this.statSync(norm);
   }
 
-  utimes(path: string, atimeMs: number, mtimeMs: number): void {
+  lstatSync(path: string): FsStat {
+    return this.statSync(path, false);
+  }
+
+  readlinkSync(path: string): string {
+    const normalized = normalizeAbsolute(path);
+    const entry = this.index.get(normalized);
+    if (!entry) assertMissWalk(this.index, normalized, path);
+    if (!entry) throw new VfsError('ENOENT', path);
+    if (entry.kind !== 'link') throw new VfsError('EINVAL', path);
+    return entry.target as string;
+  }
+
+  realpathSync(path: string): string {
+    this.statSync(path);
+    return normalizeAbsolute(path);
+  }
+
+  /** A link only the replica layout persists (the native per-file tree has no link). */
+  symlinkSync(target: string, path: string): void {
+    if (!this.replica) throw new NotImplementedError('opfs.files.symlink');
+    this.replica.assertWritable();
+    const normalized = normalizeAbsolute(path);
+    assertNotCrswapReserved(normalized);
+    const parent = dirnameNormalized(normalized);
+    const parentEntry = this.index.get(parent);
+    if (!parentEntry) assertMissWalk(this.index, normalized, path);
+    if (!parentEntry) throw new VfsError('ENOENT', path);
+    if (parentEntry.kind === 'link') throw linkAt(parent);
+    if (parentEntry.kind !== 'dir') throw new VfsError('ENOTDIR', path);
+    if (normalized === '/' || this.index.has(normalized)) throw new VfsError('EEXIST', path);
+    this.index.set(normalized, linkEntry(target));
+    this.links++;
+    const now = Date.now();
+    this.times.set(normalized, { atime: now, mtime: now });
+    this.attachChild(normalized);
+    this.scheduler.enqueue('write', [normalized]);
+  }
+
+  /** Permission bits; on the per-file layout memory-only, as its times (ADR-0029). */
+  chmodSync(path: string, mode: number): void {
     this.replica?.assertWritable();
     const normalized = normalizeAbsolute(path);
+    const entry = followed(this.index.get(normalized), normalized);
+    if (!entry) assertMissWalk(this.index, normalized, path);
+    if (!entry) throw new VfsError('ENOENT', path);
+    const bits = mode & PERMISSION_BITS;
+    const changed = entry.mode !== bits;
+    entry.mode = bits;
+    entry.metadata.ctime = Date.now();
+    // The replica keeps bits, not ctime: the same bits again persist nothing new.
+    if (this.replica && changed)
+      this.scheduler.enqueue(entry.kind === 'dir' ? 'mkdir' : 'write', [normalized]);
+  }
+
+  lutimesSync(path: string, atimeMs: number, mtimeMs: number): void {
+    this.utimes(path, atimeMs, mtimeMs, false);
+  }
+
+  utimes(path: string, atimeMs: number, mtimeMs: number, follow = true): void {
+    this.replica?.assertWritable();
+    const normalized = normalizeAbsolute(path);
+    if (follow) followed(this.index.get(normalized), normalized);
     if (!this.index.has(normalized)) {
-      this.assertNoFileAncestor(normalized, path);
+      assertMissWalk(this.index, normalized, path);
       throw new VfsError('ENOENT', path);
     }
     this.times.set(normalized, { atime: atimeMs, mtime: mtimeMs });
@@ -866,9 +850,9 @@ export class OpfsFsSync implements FsSync {
   /** Cached immediate dirents, sorted and frozen. */
   readdirSync(path: string): readonly VfsDirent[] {
     const normalized = normalizeAbsolute(path);
-    const entry = this.index.get(normalized);
+    const entry = followed(this.index.get(normalized), normalized);
     if (!entry) {
-      this.assertNoFileAncestor(normalized, path);
+      assertMissWalk(this.index, normalized, path);
       throw new VfsError('ENOENT', path);
     }
     if (entry.kind !== 'dir') throw new VfsError('ENOTDIR', path);
@@ -882,7 +866,8 @@ export class OpfsFsSync implements FsSync {
       // entry — the two are maintained in lockstep. Defensive fallback:
       // treat an orphaned name as a file with unknown size.
       const isDir = childEntry?.kind === 'dir';
-      dirents.push({ name, isFile: !isDir, isDirectory: isDir });
+      const isLink = childEntry?.kind === 'link';
+      dirents.push({ name, isFile: !isDir && !isLink, isDirectory: isDir, isSymbolicLink: isLink });
     }
     // Cache the sorted, kind-resolved list (perf audit 2026-06-05). Frozen so
     // callers can't mutate the shared array.
@@ -892,7 +877,7 @@ export class OpfsFsSync implements FsSync {
   }
 
   /** Apply mkdir synchronously, then register its persistence footprint. */
-  mkdirSync(path: string, options: { recursive?: boolean } = {}): void {
+  mkdirSync(path: string, options: { recursive?: boolean; mode?: number } = {}): void {
     this.replica?.assertWritable();
     const recursive = options.recursive ?? false;
     const normalized = normalizeAbsolute(path);
@@ -908,6 +893,8 @@ export class OpfsFsSync implements FsSync {
       cumulative = `${cumulative}/${parts[i]}`;
       const existing = this.index.get(cumulative);
       if (existing) {
+        const last = i === parts.length - 1;
+        if (existing.kind === 'link' && (!last || recursive)) throw linkAt(cumulative);
         // Full target path in the error (Node parity: `mkdir 'plain.txt/sub'`).
         if (existing.kind !== 'dir') {
           throw new VfsError(i === parts.length - 1 ? 'EEXIST' : 'ENOTDIR', path);
@@ -921,12 +908,7 @@ export class OpfsFsSync implements FsSync {
         // Missing parent still names the TARGET (same rule as ENOTDIR above).
         throw new VfsError('ENOENT', path);
       }
-      this.index.set(cumulative, {
-        kind: 'dir',
-        size: 0,
-        children: new Set(),
-        metadata: createStatMetadata(),
-      });
+      this.index.set(cumulative, dirEntry(options.mode));
       this.attachChild(cumulative);
     }
     // Mirror is source of truth for sync callers; OPFS catches up best-effort.
@@ -963,7 +945,7 @@ export class OpfsFsSync implements FsSync {
     if (!entry) {
       // ENOTDIR (path through a file) throws even under `force` — Node's
       // force suppresses only ENOENT (verified against real Node, 2026-07-05).
-      this.assertNoFileAncestor(normalized, path);
+      assertMissWalk(this.index, normalized, path);
       if (force) return;
       throw new VfsError('ENOENT', path);
     }
@@ -980,24 +962,27 @@ export class OpfsFsSync implements FsSync {
     this.replica?.assertWritable();
     const s = normalizeAbsolute(src);
     const d = normalizeAbsolute(dst);
-    const srcEntry = this.index.get(s);
+    const srcEntry = followed(this.index.get(s), s);
     if (!srcEntry) {
-      this.assertNoFileAncestor(s, src);
+      assertMissWalk(this.index, s, src);
       throw new VfsError('ENOENT', src);
     }
     if (srcEntry.kind === 'dir') throw new VfsError('EISDIR', src);
-    const dstEntry = this.index.get(d);
+    const dstEntry = followed(this.index.get(d), d);
     if (dstEntry && dstEntry.kind === 'dir') throw new VfsError('EISDIR', dst);
     const parent = dirname(d);
     const parentEntry = this.index.get(parent);
     if (!parentEntry) {
-      this.assertNoFileAncestor(d, dst);
+      assertMissWalk(this.index, d, dst);
       throw new VfsError('ENOENT', dst);
     }
+    if (parentEntry.kind === 'link') throw linkAt(parent);
     if (parentEntry.kind !== 'dir') throw new VfsError('ENOTDIR', dst);
     const bytes = new Uint8Array(this.readCachedContent(s, src));
     // writeFileSync updates content/index/attachChild + enqueues OPFS write-through.
     this.writeFileSync(d, bytes);
+    // Node's copyFile keeps the source's mode (per-file layout: memory-only, as times).
+    (this.index.get(d) as IndexEntry).mode = srcEntry.mode;
     // A copy is a new file → dst mtime = now (ADR-0090; OPFS mtime via side-table).
     const now = Date.now();
     this.utimes(d, now, now);
@@ -1010,8 +995,16 @@ export class OpfsFsSync implements FsSync {
     const d = normalizeAbsolute(dst);
     const srcEntry = this.index.get(s);
     if (!srcEntry) {
-      this.assertNoFileAncestor(s, src);
+      assertMissWalk(this.index, s, src);
       throw new VfsError('ENOENT', src);
+    }
+    if (srcEntry.kind === 'link') {
+      // `cp -R` copies a link as a link, its target verbatim.
+      const existing = this.index.get(d);
+      if (existing?.kind === 'dir') throw new VfsError('EISDIR', dst);
+      if (existing) this.rmSync(d);
+      this.symlinkSync(srcEntry.target as string, d);
+      return;
     }
     if (srcEntry.kind === 'file') {
       this.copyFileSync(s, d);
@@ -1022,7 +1015,7 @@ export class OpfsFsSync implements FsSync {
     // a/b`) — without it the recursion never terminates → stack overflow.
     // Matches `renameSync`'s into-subtree EINVAL.
     if (d === s || d.startsWith(`${s}/`)) throw new VfsError('EINVAL', src);
-    this.mkdirSync(d, { recursive: true });
+    this.mkdirSync(d, { recursive: true, mode: srcEntry.mode });
     // Fail-fast: a child failure propagates; entries copied before remain.
     for (const name of [...(srcEntry.children ?? [])].sort()) {
       this.cpSync(`${s}/${name}`, `${d}/${name}`, { recursive: true });
@@ -1034,25 +1027,28 @@ export class OpfsFsSync implements FsSync {
     const s = normalizeAbsolute(src);
     const d = normalizeAbsolute(dst);
     assertNotCrswapReserved(d);
-    if (s === d) return;
     if (s === '/') throw new VfsError('EINVAL', src);
     const srcEntry = this.index.get(s);
     if (!srcEntry) {
-      this.assertNoFileAncestor(s, src);
+      assertMissWalk(this.index, s, src);
       throw new VfsError('ENOENT', src);
     }
+    if (s === d) return;
     if (srcEntry.kind === 'dir' && d.startsWith(`${s}/`)) throw new VfsError('EINVAL', src);
+    // The target an ancestor of the source (Linux's rename trap).
+    if (s.startsWith(`${d}/`)) throw new VfsError('ENOTEMPTY', dst);
     const dstParent = dirname(d);
     const dstParentEntry = this.index.get(dstParent);
     if (!dstParentEntry) {
-      this.assertNoFileAncestor(d, dst);
+      assertMissWalk(this.index, d, dst);
       throw new VfsError('ENOENT', dst);
     }
+    if (dstParentEntry.kind === 'link') throw linkAt(dstParent);
     if (dstParentEntry.kind !== 'dir') throw new VfsError('ENOTDIR', dst);
     const dstEntry = this.index.get(d);
     if (dstEntry) {
-      if (srcEntry.kind === 'file' && dstEntry.kind === 'dir') throw new VfsError('EISDIR', dst);
-      if (srcEntry.kind === 'dir' && dstEntry.kind === 'file') throw new VfsError('ENOTDIR', dst);
+      if (srcEntry.kind !== 'dir' && dstEntry.kind === 'dir') throw new VfsError('EISDIR', dst);
+      if (srcEntry.kind === 'dir' && dstEntry.kind !== 'dir') throw new VfsError('ENOTDIR', dst);
       if (dstEntry.kind === 'dir' && dstEntry.children && dstEntry.children.size > 0) {
         throw new VfsError('ENOTEMPTY', dst);
       }
@@ -1070,6 +1066,8 @@ export class OpfsFsSync implements FsSync {
       .sort((a, b) => segments(a).length - segments(b).length || a.localeCompare(b));
     this.detachChild(s);
     const dirCreates = new Set<string>();
+    // A link moves only in the replica (the per-file tree has none): its new path is imaged.
+    const linkMoves = new Set<string>();
     const fileMoves: Array<{
       readonly oldPath: string;
       readonly newPath: string;
@@ -1082,6 +1080,7 @@ export class OpfsFsSync implements FsSync {
         this.index.set(newP, entry);
         this.index.delete(oldP);
         if (entry.kind === 'dir') dirCreates.add(newP);
+        if (entry.kind === 'link') linkMoves.add(newP);
       }
       const bytes = this.content.get(oldP);
       if (bytes !== undefined) {
@@ -1111,7 +1110,7 @@ export class OpfsFsSync implements FsSync {
       }
     }
     this.attachChild(d);
-    this.persistRenameAsync(s, dirCreates, fileMoves);
+    this.persistRenameAsync(s, dirCreates, fileMoves, linkMoves);
   }
 
   /** Per-file rename effect; replica mode captures final images at admission. */
@@ -1123,11 +1122,13 @@ export class OpfsFsSync implements FsSync {
       readonly newPath: string;
       readonly bytes?: Uint8Array;
     }>,
+    linkMoves: ReadonlySet<string>,
   ): void {
     const surface = this.asyncSurface;
+    const moved = [srcRoot, ...dirCreates, ...fileMoves.map((m) => m.newPath), ...linkMoves];
     this.enqueuePending(
       {
-        paths: [...new Set([srcRoot, ...dirCreates, ...fileMoves.map(({ newPath }) => newPath)])],
+        paths: [...new Set(moved)],
         op: 'rename',
       },
       async (operation) => {
@@ -1138,8 +1139,8 @@ export class OpfsFsSync implements FsSync {
           );
           for (const dir of orderedDirs) {
             await this.persistDirectoryPath(dir, true);
-            this.healPersistFailure(dir, operation.sequence, true);
-            this.healAncestorPersistFailures(dir, operation.sequence);
+            this.ledger.heal(dir, operation.sequence, true);
+            this.ledger.healAncestors(dir, operation.sequence);
           }
           if (surface) {
             for (const move of fileMoves) {
@@ -1147,11 +1148,8 @@ export class OpfsFsSync implements FsSync {
               await surface.writeFile(move.newPath, bytes);
             }
           }
-          // Remove the source subtree AFTER the destinations wrote durably.
-          // Already-gone (NotFoundError) counts as a successful removal (same
-          // rule as persistRmAsync): a rename whose source never reached disk
-          // must still HEAL its durably-written destinations below, not record
-          // bogus per-destination failures for a move that actually persisted.
+          // Source removed AFTER the destinations wrote durably; already gone (NotFoundError)
+          // is removed (as persistRmAsync): its durably-written destinations still heal below.
           try {
             if (surface) {
               await surface.rm(srcRoot, { recursive: true });
@@ -1162,23 +1160,20 @@ export class OpfsFsSync implements FsSync {
           } catch (err) {
             if ((err as { name?: string }).name !== 'NotFoundError') throw err;
           }
-          // A fully-persisted move heals both sides of the ledger: each
-          // destination just got written durably, and the removed source
-          // subtree no longer describes any divergence (same rule as
-          // `persistRmAsync`). Without this, a pre-rename write failure on a
-          // moved path would read as torn forever.
+          // A fully-persisted move heals both ledger sides (as `persistRmAsync`): else a
+          // pre-rename write failure on a moved path would read as torn forever.
           for (const path of operation.paths) {
             if (path === srcRoot) continue;
-            this.healPersistFailure(path, operation.sequence, dirCreates.has(path));
-            this.healAncestorPersistFailures(path, operation.sequence);
+            this.ledger.heal(path, operation.sequence, dirCreates.has(path));
+            this.ledger.healAncestors(path, operation.sequence);
           }
-          this.clearPersistFailuresUnder(srcRoot, operation.sequence);
+          this.ledger.clearUnder(srcRoot, operation.sequence);
         } catch (err) {
           // Any source/destination can now differ from the atomic sync view.
           // Record the full move footprint so a root-scoped durability gate
           // cannot miss a cross-root rename; a later successful move heals it.
           // Rethrow = failure-settle signal (see persistMkdirAsync).
-          this.recordOperationFailure(operation, err);
+          this.ledger.recordOperation(operation, err);
           throw err;
         }
       },

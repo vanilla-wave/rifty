@@ -8,7 +8,7 @@
  */
 
 import { VfsError } from '@riftydev/vfs';
-import { type PathLike, pathToString } from './fs-path.ts';
+import { type PathLike, pathToString } from './fs-path-like.ts';
 
 // Node-shaped errno (negative Linux ABI, matches builtins/os.ts table) + the
 // message prose Node renders: "ENOENT: no such file or directory, open '/x'".
@@ -24,12 +24,14 @@ export const FS_ERRNO: Record<string, { errno: number; description: string }> = 
   EINVAL: { errno: -22, description: 'invalid argument' },
   EIO: { errno: -5, description: 'i/o error' },
   EISDIR: { errno: -21, description: 'illegal operation on a directory' },
+  ELOOP: { errno: -40, description: 'too many symbolic links encountered' },
   ENOENT: { errno: -2, description: 'no such file or directory' },
   ENOTDIR: { errno: -20, description: 'not a directory' },
   ENOTEMPTY: { errno: -39, description: 'directory not empty' },
   ENOTSUP: { errno: -95, description: 'operation not supported on socket' },
   EPERM: { errno: -1, description: 'operation not permitted' },
   EXDEV: { errno: -18, description: 'cross-device link not permitted' },
+  EBUSY: { errno: -16, description: 'resource busy or locked' },
 };
 
 // Syscalls Node renders WITHOUT a path (fd-level ops + opendir). Enforced
@@ -42,6 +44,7 @@ const PATHLESS_SYSCALLS = new Set([
   'ftruncate',
   'fstat',
   'futime',
+  'fchmod',
   'close',
   'opendir',
   'fsync',
@@ -65,10 +68,11 @@ export function fsError(
       : '';
   const message = info ? `${code}: ${info.description}${suffix}` : `${code}${suffix}`;
   const err = new Error(message) as NodeJS.ErrnoException & { dest?: string };
-  err.code = code;
+  // Node's own-key order (`uvException`): errno, code, syscall, path, dest.
   if (info) err.errno = info.errno;
-  if (path !== undefined) err.path = path;
+  err.code = code;
   err.syscall = syscall;
+  if (path !== undefined) err.path = path;
   if (dest !== undefined) err.dest = dest;
   return err;
 }

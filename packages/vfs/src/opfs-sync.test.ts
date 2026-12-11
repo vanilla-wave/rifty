@@ -318,6 +318,7 @@ describe('walkOpfsTree', () => {
     expect(idx.get('/foo.txt')).toEqual({
       kind: 'file',
       size: 3,
+      mode: 0o644,
       metadata: { ino: expect.any(Number), birthtime: 0, ctime: 0 },
     });
   });
@@ -336,11 +337,13 @@ describe('walkOpfsTree', () => {
     expect(idx.get('/a/b/leaf.txt')).toEqual({
       kind: 'file',
       size: 1,
+      mode: 0o644,
       metadata: { ino: expect.any(Number), birthtime: 0, ctime: 0 },
     });
     expect(idx.get('/a/sibling.txt')).toEqual({
       kind: 'file',
       size: 10,
+      mode: 0o644,
       metadata: { ino: expect.any(Number), birthtime: 0, ctime: 0 },
     });
   });
@@ -381,6 +384,7 @@ describe('crswap reservation (torn-state × OPFS read surface)', () => {
     expect(idx.get('/dir/x.js')).toEqual({
       kind: 'file',
       size: 1,
+      mode: 0o644,
       metadata: { ino: expect.any(Number), birthtime: 0, ctime: 0 },
     });
     expect(idx.get('/dir/x.js.crswap')).toBeUndefined();
@@ -397,6 +401,7 @@ describe('crswap reservation (torn-state × OPFS read surface)', () => {
     expect(idx.get('/odd.crswap/inner.txt')).toEqual({
       kind: 'file',
       size: 1,
+      mode: 0o644,
       metadata: { ino: expect.any(Number), birthtime: 0, ctime: 0 },
     });
   });

@@ -21,16 +21,15 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MemoryVfs } from '@riftydev/vfs';
 // `nodeHttp`: real-TCP node http client. Different structural shape from
 // rifty's GitHttp plugin (it's isomorphic-git's stock client) — cast at the
 // test boundary below; the facade only forwards it to git.clone, so the wire
 // behaviour is genuine.
 import nodeHttp from 'isomorphic-git/http/node';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { vfsToGitFs } from '../src/fs-adapter.ts';
 import { makeGit } from '../src/git.ts';
 import type { GitHttp } from '../src/http-plugin.ts';
+import { gitFsOf, memoryVfs } from './memory-fs.ts';
 
 /** Real git + git-http-backend usable on this host? */
 function gitHttpBackendAvailable(): boolean {
@@ -227,8 +226,8 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
   });
 
   it('clones a real smart-HTTP repo into the VFS (canonical objects)', async () => {
-    const vfs = new MemoryVfs();
-    const g = makeGit({ fs: vfsToGitFs(vfs), dir: '/c', http: HTTP, corsProxy: '' });
+    const vfs = memoryVfs();
+    const g = makeGit({ fs: gitFsOf(vfs), dir: '/c', http: HTTP, corsProxy: '' });
 
     await g.clone({ url: `http://127.0.0.1:${port}/repo.git`, singleBranch: true });
 
@@ -240,9 +239,9 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
   });
 
   it('rejects a real clone target before writing its earlier ordinary file', async () => {
-    const vfs = new MemoryVfs();
+    const vfs = memoryVfs();
     const g = makeGit({
-      fs: vfsToGitFs(vfs),
+      fs: gitFsOf(vfs),
       dir: '/c',
       http: HTTP,
       corsProxy: '',
@@ -259,11 +258,11 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
   });
 
   it('does not claim cleanup ownership of a pre-existing clone gitdir', async () => {
-    const vfs = new MemoryVfs();
+    const vfs = memoryVfs();
     await vfs.mkdir('/owned/.git', { recursive: true });
     await vfs.writeFile('/owned/.git/sentinel', 'caller-owned\n');
     const g = makeGit({
-      fs: vfsToGitFs(vfs),
+      fs: gitFsOf(vfs),
       dir: '/owned',
       http: HTTP,
       corsProxy: '',
@@ -279,9 +278,9 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
   });
 
   it('fetches then rejects a real pull target before changing HEAD or worktree bytes', async () => {
-    const vfs = new MemoryVfs();
+    const vfs = memoryVfs();
     const g = makeGit({
-      fs: vfsToGitFs(vfs),
+      fs: gitFsOf(vfs),
       dir: '/p',
       http: HTTP,
       corsProxy: '',
@@ -301,9 +300,9 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
   });
 
   it('applies an accepted two-phase pull over real smart-HTTP', async () => {
-    const vfs = new MemoryVfs();
+    const vfs = memoryVfs();
     const g = makeGit({
-      fs: vfsToGitFs(vfs),
+      fs: gitFsOf(vfs),
       dir: '/p',
       http: HTTP,
       corsProxy: '',

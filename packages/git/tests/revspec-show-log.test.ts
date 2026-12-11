@@ -1,8 +1,8 @@
 import { NotImplementedError } from '@riftydev/io';
-import { MemoryVfs } from '@riftydev/vfs';
+import type { MemoryVfs } from '@riftydev/vfs';
 import { expect, it } from 'vitest';
-import { vfsToGitFs } from '../src/fs-adapter.ts';
 import { makeGit } from '../src/git.ts';
+import { gitFsOf, memoryVfs } from './memory-fs.ts';
 
 const AUTHOR = {
   name: 'Test',
@@ -12,9 +12,9 @@ const AUTHOR = {
 };
 
 async function seededGit(): Promise<{ g: ReturnType<typeof makeGit>; vfs: MemoryVfs }> {
-  const vfs = new MemoryVfs();
+  const vfs = memoryVfs();
   await vfs.mkdir('/repo', { recursive: true });
-  const g = makeGit({ fs: vfsToGitFs(vfs), dir: '/repo' });
+  const g = makeGit({ fs: gitFsOf(vfs), dir: '/repo' });
   await g.init();
   await vfs.writeFile('/repo/a.txt', 'first\n');
   await g.add('a.txt');

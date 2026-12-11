@@ -4,12 +4,12 @@
  * branch-exists guard, detached HEAD, restore-from-index, pathspec no-match, and
  * the conflicting-switch guard. State conformance only (the shell renders text).
  */
-import { MemoryVfs } from '@riftydev/vfs';
+import type { MemoryVfs } from '@riftydev/vfs';
 import { beforeEach, expect, it } from 'vitest';
 import { BranchExistsError, CheckoutConflictError, PathspecError } from '../src/errors.ts';
-import { vfsToGitFs } from '../src/fs-adapter.ts';
 import { type Git, makeGit } from '../src/git.ts';
 import { requireSupportedStatusEntries } from '../src/status.ts';
+import { gitFsOf, memoryVfs } from './memory-fs.ts';
 
 const AUTHOR = {
   name: 'Test',
@@ -23,9 +23,9 @@ let g: Git;
 
 /** /r repo: main has f.txt 'one\n'; feat has f.txt 'two\n'. HEAD back on main. */
 beforeEach(async () => {
-  vfs = new MemoryVfs();
+  vfs = memoryVfs();
   await vfs.mkdir('/r', { recursive: true });
-  g = makeGit({ fs: vfsToGitFs(vfs), dir: '/r' });
+  g = makeGit({ fs: gitFsOf(vfs), dir: '/r' });
   await g.init();
   await vfs.writeFile('/r/f.txt', 'one\n');
   await g.add('f.txt');

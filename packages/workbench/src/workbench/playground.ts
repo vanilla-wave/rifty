@@ -152,6 +152,19 @@ export interface PlaygroundScratchRecoveryArchiveV1 {
   }[];
 }
 
+/** v2 (ADR-0596): v1 plus `links` (target verbatim) and `modes` (each one not 0o644/0o755), written only when the tree has either. */
+export interface PlaygroundScratchRecoveryArchiveV2
+  extends Omit<PlaygroundScratchRecoveryArchiveV1, 'version'> {
+  readonly version: 2;
+  readonly links: readonly { readonly path: string; readonly target: string }[];
+  readonly modes: Readonly<Record<string, number>>;
+}
+
+/** What `exportRetainedScratch` returns, parsed. */
+export type PlaygroundScratchRecoveryArchive =
+  | PlaygroundScratchRecoveryArchiveV1
+  | PlaygroundScratchRecoveryArchiveV2;
+
 export interface PlaygroundProjectCatalog {
   snapshot(): PlaygroundCatalogSnapshot;
   subscribe(listener: (snapshot: PlaygroundCatalogSnapshot) => void): () => void;

@@ -74,7 +74,7 @@ function workbench() {
         .entries.filter((entry) => entry.path.startsWith(`${ROOT}/`))
         .map((entry) => [
           entry.path.slice(ROOT.length + 1),
-          entry.kind === 'dir' ? 'dir' : new TextDecoder().decode(entry.content),
+          entry.kind === 'file' ? new TextDecoder().decode(entry.content) : entry.kind,
         ]),
     );
   return { files, operations, onDisk, close: () => controller.close() };

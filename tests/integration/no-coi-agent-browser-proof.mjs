@@ -42,7 +42,9 @@ export async function provePackedAgent(root, registryUrl) {
           assert.equal(value.rawAnchored, 'root');
           assert.equal(value.stat.isFile, true);
           assert.equal(value.stat.size, 5);
-          assert.deepEqual(value.list, [{ name: 'a.txt', isDirectory: false, isFile: true }]);
+          assert.deepEqual(value.list, [
+            { name: 'a.txt', isDirectory: false, isFile: true, isSymbolicLink: false },
+          ]);
           for (const key of ['mkdir', 'rename', 'rm'])
             assert.deepEqual(value[key], { applied: 'yes', persistence: 'flushed' });
           for (const key of ['denied', 'deniedMove']) assert.equal(value[key].code, 'EROFS');

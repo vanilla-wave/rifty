@@ -57,6 +57,7 @@ import type {
   NodeCliEvalVfsFault,
   PhysicalStdioDeliveryFault,
 } from './run-in-rifty.ts';
+import { writeSetupLinks } from './setup-links.ts';
 
 // #665: this thread can be ended mid-load, and Node 24.14–24.18 abort when that interrupts a parse
 // of CommonJS imported from ESM. The bundle inlines all of its CommonJS, so Node has loaded none
@@ -71,6 +72,7 @@ if (loadedCommonJs.length > 0) {
 
 interface WorkerEnvHarnessData {
   readonly files: Readonly<Record<string, string>>;
+  readonly links: Readonly<Record<string, string>>;
   readonly nodeCliEvalVfsAudit: boolean;
   readonly nodeCliEvalVfsFault?: NodeCliEvalVfsFault;
   readonly nodeCliEvalPreEntryFault?: NodeCliEvalPreEntryFault;
@@ -143,6 +145,7 @@ const vfs = new NodeCliEvalVfsObserver();
 vfs.loadFixture(
   Object.fromEntries(Object.entries(request.files).map(([path, source]) => [`/${path}`, source])),
 );
+writeSetupLinks(request.links, [vfs, '']);
 setSyncMirror(vfs);
 
 resetKeepalive();

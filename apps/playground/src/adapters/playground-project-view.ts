@@ -21,6 +21,7 @@ interface CachedFile {
 
 export interface PlaygroundProjectMirror extends FsOpsTarget {
   readonly root: '/';
+  readlinkSync(path: string): string;
   filePaths(): readonly string[];
   version(path: string): string | null;
   /** Admit bytes and version captured by the editor's exact Document handle. */
@@ -113,8 +114,11 @@ export async function readPlaygroundEditorRemoteFile(
   const entry = (await files.readdir(dirname(logical))).find(
     (candidate) => candidate.path === logical,
   );
-  if (entry?.kind !== 'file') throw new Error(`ENOENT: no such project file ${logical}`);
-  if (entry.size > NODE_MODULES_MAX_CONTENT_BYTES) {
+  if (entry?.kind !== 'file' && entry?.kind !== 'link') {
+    throw new Error(`ENOENT: no such project file ${logical}`);
+  }
+  // A link is read through (the owner follows it); its listed size is its own, not the target's.
+  if (entry.kind === 'file' && entry.size > NODE_MODULES_MAX_CONTENT_BYTES) {
     return Object.freeze({ size: entry.size, content: null });
   }
   const read = await files.readFile(logical);
@@ -122,7 +126,7 @@ export async function readPlaygroundEditorRemoteFile(
   if (size > NODE_MODULES_MAX_CONTENT_BYTES) {
     return Object.freeze({ size, content: null });
   }
-  if (read.version === entry.version && size !== entry.size) {
+  if (entry.kind === 'file' && read.version === entry.version && size !== entry.size) {
     throw new Error(`Project file ${logical} size changed without a version change`);
   }
   return Object.freeze({ size, content: read.bytes.slice() });
@@ -277,6 +281,7 @@ export function createPlaygroundProjectMirror(files: ProjectFiles): PlaygroundPr
           name: entry.path.slice(entry.path.lastIndexOf('/') + 1),
           isFile: entry.kind === 'file',
           isDirectory: entry.kind === 'dir',
+          ...(entry.kind === 'link' ? { isSymbolicLink: true } : {}),
         });
       }
       return children.sort((left, right) => {
@@ -292,11 +297,22 @@ export function createPlaygroundProjectMirror(files: ProjectFiles): PlaygroundPr
       if (logical === '/') return { isFile: false, isDirectory: true, size: 0 };
       const entry = entries.get(logical);
       if (entry === undefined) throw new Error(`ENOENT: no such project path ${logical}`);
+      // Links are published unfollowed (ADR-0596): the entry itself, said so.
       return {
         isFile: entry.kind === 'file',
         isDirectory: entry.kind === 'dir',
+        isSymbolicLink: entry.kind === 'link',
         size: entry.size,
       };
+    },
+
+    readlinkSync(path) {
+      const logical = projectPath(path);
+      const entry = entries.get(logical);
+      if (entry?.kind !== 'link' || entry.target === undefined) {
+        throw new Error(`EINVAL: not a project link ${logical}`);
+      }
+      return entry.target;
     },
 
     writeFileSync: (path) => readOnly('writeFileSync', path),
@@ -332,6 +348,10 @@ function requiredEntry(mirror: PlaygroundProjectMirror, path: string): ProjectFi
   const version = mirror.version(logical);
   if (version === null) throw new Error(`ENOENT: no such project path ${logical}`);
   const stat = mirror.statSync(logical);
+  if (stat.isSymbolicLink === true) {
+    const target = mirror.readlinkSync(logical);
+    return { path: logical, kind: 'link', size: stat.size ?? 0, version, target };
+  }
   return {
     path: logical,
     kind: stat.isDirectory ? 'dir' : 'file',
@@ -366,6 +386,9 @@ export function createPlaygroundFileMutations(
   const copy = async (from: string, to: string): Promise<void> => {
     const source = requiredEntry(mirror, from);
     if (mirror.existsSync(to)) throw new Error(`Project path already exists: ${to}`);
+    // ProjectFiles has no link-creating mutation: copying one would follow or drop it.
+    if (source.kind === 'link')
+      throw new NotImplementedError('playground.files.copy(symlink)', from);
     if (source.kind === 'dir') {
       await files.mkdir(to, { expectedVersion: null });
       for (const child of mirror.readdirSync(from)) {

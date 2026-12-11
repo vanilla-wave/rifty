@@ -11,19 +11,18 @@
  * proves the guard was cleared and the real isomorphic-git path was entered.
  */
 import { NotImplementedError } from '@riftydev/io';
-import { MemoryVfs } from '@riftydev/vfs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { mapGitNetworkError } from '../src/errors.ts';
-import { vfsToGitFs } from '../src/fs-adapter.ts';
 import { makeGit } from '../src/git.ts';
+import { gitFsOf, memoryVfs } from './memory-fs.ts';
 
 const g = globalThis as { location?: { origin?: string } };
 
 async function freshGit(over: Parameters<typeof makeGit>[0] | Record<string, unknown> = {}) {
-  const vfs = new MemoryVfs();
+  const vfs = memoryVfs();
   await vfs.mkdir('/repo', { recursive: true });
   return makeGit({
-    fs: vfsToGitFs(vfs),
+    fs: gitFsOf(vfs),
     dir: '/repo',
     corsProxy: '',
     ...(over as object),

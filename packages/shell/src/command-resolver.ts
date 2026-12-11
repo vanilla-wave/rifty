@@ -8,10 +8,13 @@
  * `/bin/sh` (dash): its builtins win; every other registered command is a
  * program file in each program dir, found in `PATH` order beside VFS files.
  * Every lookup reads the current filesystem — installs and cwd changes are
- * visible immediately.
+ * visible immediately. A `.bin` entry may be a link (`../pkg/cli.js`, as npm
+ * writes it): it is found through the link and handed on by its own path, as
+ * bash execs a PATH hit; the executable bit is carried, not enforced (ADR-0596).
  */
 
 import { type FsSync, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
+import { walkPath } from '@riftydev/vfs/internal';
 import {
   CORE_COMMAND_NAMES,
   DASH_BUILTIN_NAMES,
@@ -161,7 +164,11 @@ export class CommandResolver {
       const binDir = joinPath(dir, 'node_modules', '.bin');
       try {
         for (const entry of fs.readdirSync(binDir)) {
-          if (entry.isFile) names.add(entry.name);
+          const file =
+            entry.isFile ||
+            (entry.isSymbolicLink === true &&
+              fs.statSyncOrNull(joinPath(binDir, entry.name))?.isFile === true);
+          if (file) names.add(entry.name);
         }
       } catch (error) {
         const code = errorCode(error);
@@ -173,7 +180,8 @@ export class CommandResolver {
   }
 
   private resolveDirect(name: string, cwd: string): CommandResolution {
-    const path = normalizePath(isAbsolute(name) ? name : joinPath(cwd, name));
+    // `./link/../bin` as execve(2) takes it: `..` after a link physically (ADR-0596).
+    const path = walkPath(isAbsolute(name) ? name : `${cwd}/${name}`);
     try {
       const stat = this.fileSystem().statSync(path);
       if (stat.isFile) return { kind: 'file', path, source: 'direct' };

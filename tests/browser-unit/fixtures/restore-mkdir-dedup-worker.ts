@@ -10,7 +10,7 @@
  */
 import { OpfsFsSync, OpfsVfs } from '@riftydev/vfs';
 import {
-  type WorkspaceArchiveV1,
+  type WorkspaceArchive,
   applyWorkspaceArchive,
 } from '../../../packages/workbench/src/glue/workspace-archive.ts';
 
@@ -67,7 +67,7 @@ function countingRoot(
 /** Deterministic node_modules-shaped archive: 100 pkgs × 30 files, plus TWO
  * nonconsecutive root-level files (the root dirname must dedup too). */
 function buildArchive(): {
-  archive: WorkspaceArchiveV1;
+  archive: WorkspaceArchive;
   fileCount: number;
   dirCount: number;
   tailRel: string;

@@ -1,15 +1,16 @@
 import {
+  type FsStat,
   type FsSync,
   type PersistFailureReport,
   type Vfs,
   type VfsDirent,
+  VfsError,
   type VfsStat,
   asyncVfs,
   dirname,
   normalizePath,
-  syncMirror,
 } from '@riftydev/vfs';
-import { setSyncMirror } from '@riftydev/vfs/internal';
+import { setSyncMirror, syncStore } from '@riftydev/vfs/internal';
 
 function workspaceSlug(workspaceId: string): string {
   const slug = workspaceId.replace(/[^A-Za-z0-9._-]/g, '_');
@@ -34,6 +35,7 @@ function unscopePath(prefix: string, path: string): string {
   return normalized;
 }
 
+/** A store over a store (ADR-0596): a link met is `ELINK` naming its scoped path. */
 export class ScopedFsSync implements FsSync {
   constructor(
     private readonly inner: FsSync & {
@@ -48,16 +50,16 @@ export class ScopedFsSync implements FsSync {
   }
 
   existsSync(path: string): boolean {
-    return this.inner.existsSync(this.map(path));
+    return this.run(() => this.inner.existsSync(this.map(path)));
   }
   readFileBytesSync(path: string): Uint8Array {
-    return this.inner.readFileBytesSync(this.map(path));
+    return this.run(() => this.inner.readFileBytesSync(this.map(path)));
   }
   readFileRangeSync(path: string, position: number, length: number): Uint8Array {
-    return this.inner.readFileRangeSync(this.map(path), position, length);
+    return this.run(() => this.inner.readFileRangeSync(this.map(path), position, length));
   }
-  writeFileSync(path: string, data: Uint8Array): void {
-    this.inner.writeFileSync(this.map(path), data);
+  writeFileSync(path: string, data: Uint8Array, mode?: number): void {
+    this.run(() => this.inner.writeFileSync(this.map(path), data, mode));
   }
   writeFileRangeSync(path: string, data: Uint8Array, position: number | null): number {
     return this.inner.writeFileRangeSync(this.map(path), data, position);
@@ -66,33 +68,60 @@ export class ScopedFsSync implements FsSync {
     return this.inner.syncFile(this.map(path));
   }
   readdirSync(path: string): readonly VfsDirent[] {
-    return this.inner.readdirSync(this.map(path));
+    return this.run(() => this.inner.readdirSync(this.map(path)));
   }
-  mkdirSync(path: string, options: { recursive?: boolean }): void {
-    this.inner.mkdirSync(this.map(path), options);
+  mkdirSync(path: string, options: { recursive?: boolean; mode?: number }): void {
+    this.run(() => this.inner.mkdirSync(this.map(path), options));
   }
   rmSync(path: string, options: { recursive?: boolean; force?: boolean }): void {
-    this.inner.rmSync(this.map(path), options);
+    this.run(() => this.inner.rmSync(this.map(path), options));
   }
-  statSync(path: string): { isFile: boolean; isDirectory: boolean; size?: number; mtime?: number } {
-    return this.inner.statSync(this.map(path));
+  statSync(path: string): FsStat {
+    return this.run(() => this.inner.statSync(this.map(path)));
   }
-  statSyncOrNull(
-    path: string,
-  ): { isFile: boolean; isDirectory: boolean; size?: number; mtime?: number } | null {
-    return this.inner.statSyncOrNull(this.map(path));
+  statSyncOrNull(path: string): FsStat | null {
+    return this.run(() => this.inner.statSyncOrNull(this.map(path)));
   }
   utimes(path: string, atimeMs: number, mtimeMs: number): void {
-    this.inner.utimes(this.map(path), atimeMs, mtimeMs);
+    this.run(() => this.inner.utimes(this.map(path), atimeMs, mtimeMs));
   }
   copyFileSync(src: string, dst: string): void {
-    this.inner.copyFileSync(this.map(src), this.map(dst));
+    this.run(() => this.inner.copyFileSync(this.map(src), this.map(dst)));
   }
   cpSync(src: string, dst: string, options?: { recursive?: boolean }): void {
-    this.inner.cpSync(this.map(src), this.map(dst), options);
+    this.run(() => this.inner.cpSync(this.map(src), this.map(dst), options));
   }
   renameSync(src: string, dst: string): void {
-    this.inner.renameSync(this.map(src), this.map(dst));
+    this.run(() => this.inner.renameSync(this.map(src), this.map(dst)));
+  }
+  lstatSync(path: string): FsStat {
+    return this.run(() => this.inner.lstatSync(this.map(path)));
+  }
+  readlinkSync(path: string): string {
+    return this.run(() => this.inner.readlinkSync(this.map(path)));
+  }
+  symlinkSync(target: string, path: string): void {
+    this.run(() => this.inner.symlinkSync(target, this.map(path)));
+  }
+  chmodSync(path: string, mode: number): void {
+    this.run(() => this.inner.chmodSync(this.map(path), mode));
+  }
+  lutimesSync(path: string, atimeMs: number, mtimeMs: number): void {
+    this.run(() => this.inner.lutimesSync(this.map(path), atimeMs, mtimeMs));
+  }
+  realpathSync(path: string): string {
+    return this.run(() => unscopePath(this.prefix, this.inner.realpathSync(this.map(path))));
+  }
+  private run<T>(call: () => T): T {
+    try {
+      return call();
+    } catch (error) {
+      if (error instanceof VfsError && error.code === 'ELINK')
+        throw new VfsError('ELINK', unscopePath(this.prefix, error.path), undefined, {
+          cause: error,
+        });
+      throw error;
+    }
   }
   loadFixture(files: Readonly<Record<string, string>>): void {
     const mapped: Record<string, string> = {};
@@ -164,6 +193,9 @@ export class ScopedVfs implements Vfs {
   utimes(path: string, atimeMs: number, mtimeMs: number): Promise<void> {
     return this.inner.utimes(this.map(path), atimeMs, mtimeMs);
   }
+  chmod(path: string, mode: number): Promise<void> {
+    return this.inner.chmod(this.map(path), mode);
+  }
   openReadable(
     path: string,
     opts?: { chunkSize?: number; start?: number; end?: number },
@@ -174,7 +206,7 @@ export class ScopedVfs implements Vfs {
 
 export function scopeActiveVfsToWorkspace(workspaceId: string): string {
   const prefix = workspaceVfsPrefix(workspaceId);
-  const scopedSync = new ScopedFsSync(syncMirror(), prefix);
+  const scopedSync = new ScopedFsSync(syncStore(), prefix);
   const activeAsync = asyncVfs();
   const scopedAsync = activeAsync ? new ScopedVfs(activeAsync, prefix) : undefined;
   setSyncMirror(scopedSync, scopedAsync ? { async: scopedAsync } : {});

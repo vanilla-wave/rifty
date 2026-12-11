@@ -1,0 +1,6 @@
+{
+  "name": "pnpm-acceptance",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": { "express": "4.21.2", "semver": "7.7.2" }
+}

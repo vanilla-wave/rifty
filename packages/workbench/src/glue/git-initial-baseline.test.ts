@@ -1,6 +1,6 @@
 import { makeGit, vfsToGitFs } from '@riftydev/git';
 import { Shell } from '@riftydev/shell';
-import { type Vfs, dirname } from '@riftydev/vfs';
+import { type FsSync, type Vfs, dirname } from '@riftydev/vfs';
 import { createMemoryFs } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import {
@@ -24,8 +24,8 @@ async function seed(vfs: Vfs, root: string): Promise<void> {
   }
 }
 
-async function initialize(vfs: Vfs, root: string): Promise<string> {
-  const oid = await ensureStarterInitialCommit(vfs, root);
+async function initialize(fsSync: FsSync, root: string): Promise<string> {
+  const oid = await ensureStarterInitialCommit(fsSync, root);
   if (oid === null) throw new Error('Expected a fresh Starter initial commit');
   return oid;
 }
@@ -40,8 +40,8 @@ describe('starter git baseline', () => {
     await vfs.mkdir(`${root}/dist`, { recursive: true });
     await vfs.writeFile(`${root}/dist/bundle.js`, 'generated build output\n');
 
-    await expect(ensureStarterInitialCommit(vfs, root)).resolves.toMatch(/^[0-9a-f]{40}$/u);
-    await expect(ensureStarterInitialCommit(vfs, root)).resolves.toBeNull();
+    await expect(ensureStarterInitialCommit(fsSync, root)).resolves.toMatch(/^[0-9a-f]{40}$/u);
+    await expect(ensureStarterInitialCommit(fsSync, root)).resolves.toBeNull();
 
     const sh = new Shell({ cwd: root, fileSystem: fsSync });
     expect(await sh.run('git status --porcelain')).toMatchObject({
@@ -56,11 +56,11 @@ describe('starter git baseline', () => {
     const { vfs, fsSync } = createMemoryFs();
     const root = '/project';
     await seed(vfs, root);
-    const initialOid = await initialize(vfs, root);
-    const git = makeGit({ fs: vfsToGitFs(vfs), dir: root });
+    const initialOid = await initialize(fsSync, root);
+    const git = makeGit({ fs: vfsToGitFs(fsSync), dir: root });
     await vfs.writeFile(`${root}/package-lock.json`, lockfile);
 
-    await expect(amendStarterGeneratedBaseline(vfs, root, initialOid, lockfile)).resolves.toBe(
+    await expect(amendStarterGeneratedBaseline(fsSync, root, initialOid, lockfile)).resolves.toBe(
       true,
     );
 
@@ -75,10 +75,10 @@ describe('starter git baseline', () => {
     const { vfs, fsSync } = createMemoryFs();
     const root = '/mismatched-lock';
     await seed(vfs, root);
-    const initialOid = await initialize(vfs, root);
+    const initialOid = await initialize(fsSync, root);
     await vfs.writeFile(`${root}/package-lock.json`, '{"lockfileVersion":3,"user":true}\n');
 
-    await expect(amendStarterGeneratedBaseline(vfs, root, initialOid, lockfile)).resolves.toBe(
+    await expect(amendStarterGeneratedBaseline(fsSync, root, initialOid, lockfile)).resolves.toBe(
       false,
     );
 
@@ -91,13 +91,13 @@ describe('starter git baseline', () => {
     const { vfs, fsSync } = createMemoryFs();
     const root = '/staged-user-state';
     await seed(vfs, root);
-    const initialOid = await initialize(vfs, root);
-    const git = makeGit({ fs: vfsToGitFs(vfs), dir: root });
+    const initialOid = await initialize(fsSync, root);
+    const git = makeGit({ fs: vfsToGitFs(fsSync), dir: root });
     await vfs.writeFile(`${root}/src/main.js`, 'console.log("staged user edit");\n');
     await git.add('src/main.js');
     await vfs.writeFile(`${root}/package-lock.json`, lockfile);
 
-    await expect(amendStarterGeneratedBaseline(vfs, root, initialOid, lockfile)).resolves.toBe(
+    await expect(amendStarterGeneratedBaseline(fsSync, root, initialOid, lockfile)).resolves.toBe(
       false,
     );
 
@@ -110,11 +110,11 @@ describe('starter git baseline', () => {
     const { vfs, fsSync } = createMemoryFs();
     const root = '/manifest-drift';
     await seed(vfs, root);
-    const initialOid = await initialize(vfs, root);
+    const initialOid = await initialize(fsSync, root);
     await vfs.writeFile(`${root}/package.json`, '{"name":"user-edit"}\n');
     await vfs.writeFile(`${root}/package-lock.json`, lockfile);
 
-    await expect(amendStarterGeneratedBaseline(vfs, root, initialOid, lockfile)).resolves.toBe(
+    await expect(amendStarterGeneratedBaseline(fsSync, root, initialOid, lockfile)).resolves.toBe(
       false,
     );
 
@@ -131,12 +131,12 @@ describe('starter git baseline', () => {
     await vfs.mkdir(`${root}/src`, { recursive: true });
     await vfs.writeFile(`${root}/package.json`, '{"name":"starter","private":true}\n');
     await vfs.writeFile(`${root}/src/main.js`, 'console.log("baseline");\n');
-    const initialOid = await initialize(vfs, root);
+    const initialOid = await initialize(fsSync, root);
     await vfs.mkdir(`${root}/node_modules/dependency`, { recursive: true });
     await vfs.writeFile(`${root}/node_modules/dependency/package.json`, '{"name":"dependency"}\n');
     await vfs.writeFile(`${root}/package-lock.json`, lockfile);
 
-    await expect(amendStarterGeneratedBaseline(vfs, root, initialOid, lockfile)).resolves.toBe(
+    await expect(amendStarterGeneratedBaseline(fsSync, root, initialOid, lockfile)).resolves.toBe(
       true,
     );
 
@@ -151,11 +151,11 @@ describe('starter git baseline', () => {
     const { vfs, fsSync } = createMemoryFs();
     const root = '/unstaged-source';
     await seed(vfs, root);
-    const initialOid = await initialize(vfs, root);
+    const initialOid = await initialize(fsSync, root);
     await vfs.writeFile(`${root}/src/main.js`, 'console.log("user edit");\n');
     await vfs.writeFile(`${root}/package-lock.json`, lockfile);
 
-    await expect(amendStarterGeneratedBaseline(vfs, root, initialOid, lockfile)).resolves.toBe(
+    await expect(amendStarterGeneratedBaseline(fsSync, root, initialOid, lockfile)).resolves.toBe(
       true,
     );
 
@@ -168,8 +168,8 @@ describe('starter git baseline', () => {
     const { vfs, fsSync } = createMemoryFs();
     const root = '/head-drift';
     await seed(vfs, root);
-    const initialOid = await initialize(vfs, root);
-    const git = makeGit({ fs: vfsToGitFs(vfs), dir: root });
+    const initialOid = await initialize(fsSync, root);
+    const git = makeGit({ fs: vfsToGitFs(fsSync), dir: root });
     await vfs.writeFile(`${root}/src/main.js`, 'console.log("user commit");\n');
     await git.add('src/main.js');
     const identity = {
@@ -185,7 +185,7 @@ describe('starter git baseline', () => {
     });
     await vfs.writeFile(`${root}/package-lock.json`, lockfile);
 
-    await expect(amendStarterGeneratedBaseline(vfs, root, initialOid, lockfile)).resolves.toBe(
+    await expect(amendStarterGeneratedBaseline(fsSync, root, initialOid, lockfile)).resolves.toBe(
       false,
     );
 
@@ -198,8 +198,8 @@ describe('starter git baseline', () => {
     const { vfs, fsSync } = createMemoryFs();
     const root = '/spoofed-root';
     await seed(vfs, root);
-    const initialOid = await initialize(vfs, root);
-    const git = makeGit({ fs: vfsToGitFs(vfs), dir: root });
+    const initialOid = await initialize(fsSync, root);
+    const git = makeGit({ fs: vfsToGitFs(fsSync), dir: root });
     await vfs.writeFile(`${root}/src/main.js`, 'console.log("user root");\n');
     await git.add('src/main.js');
     const identity = {
@@ -216,7 +216,7 @@ describe('starter git baseline', () => {
     });
     await vfs.writeFile(`${root}/package-lock.json`, lockfile);
 
-    await expect(amendStarterGeneratedBaseline(vfs, root, initialOid, lockfile)).resolves.toBe(
+    await expect(amendStarterGeneratedBaseline(fsSync, root, initialOid, lockfile)).resolves.toBe(
       false,
     );
 
@@ -228,11 +228,11 @@ describe('starter git baseline', () => {
   });
 
   it('amends main without touching an existing user side branch', async () => {
-    const { vfs } = createMemoryFs();
+    const { vfs, fsSync } = createMemoryFs();
     const root = '/side-branch';
     await seed(vfs, root);
-    const initialOid = await initialize(vfs, root);
-    const git = makeGit({ fs: vfsToGitFs(vfs), dir: root });
+    const initialOid = await initialize(fsSync, root);
+    const git = makeGit({ fs: vfsToGitFs(fsSync), dir: root });
     await git.checkout({ op: 'switch', ref: 'user-side', create: true });
     await vfs.writeFile(`${root}/side.txt`, 'user-owned\n');
     await git.add('side.txt');
@@ -250,7 +250,7 @@ describe('starter git baseline', () => {
     await git.checkout({ op: 'switch', ref: 'main' });
     await vfs.writeFile(`${root}/package-lock.json`, lockfile);
 
-    await expect(amendStarterGeneratedBaseline(vfs, root, initialOid, lockfile)).resolves.toBe(
+    await expect(amendStarterGeneratedBaseline(fsSync, root, initialOid, lockfile)).resolves.toBe(
       true,
     );
 

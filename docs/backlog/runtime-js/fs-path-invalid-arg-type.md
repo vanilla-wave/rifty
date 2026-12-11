@@ -16,7 +16,7 @@ ended with ADR-0590: its `URL` is installed before the runtime).
 argument must be of type string or an instance of Buffer or URL. Received an instance of Object`;
 rifty's browser hosts (`fs-path.ts` `pathText`, code read) → `TypeError: fs path must be string, Buffer, or URL`, no `code`. Node's argument name
 differs per call (`oldPath`/`newPath`, `src`/`dest`, `target`, `existingPath`), so `pathText` alone
-does not know it. Not `path-arg-type-validation` (`node:path` only). Owner: runtime-js fs. Trigger:
+does not know it. Not `node:path` (validates since PR #733). Owner: runtime-js fs. Trigger:
 a user request or a package branching on the code. Compat ⚠️ fs.md row "a path that is neither a
 string, a `Buffer` nor a `URL`".
 

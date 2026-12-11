@@ -71,6 +71,7 @@ export type {
   ToolchainApplySnapshotRequest,
   ToolchainRequest,
   ToolchainRecoveryFile,
+  ToolchainRecoveryLink,
   ToolchainResult,
   ToolchainResultValue,
   ToolchainRunBinRequest,

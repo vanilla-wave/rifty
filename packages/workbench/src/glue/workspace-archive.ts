@@ -1,4 +1,4 @@
-import type { VfsDirent } from '@riftydev/vfs';
+import type { FsSync } from '@riftydev/vfs';
 import { dirname, joinPath, normalizePath } from '@riftydev/vfs';
 import { base64ToBytes, bytesToBase64 } from './base64.ts';
 import { isInstallStampPath } from './install-stamp.ts';
@@ -10,22 +10,44 @@ export interface WorkspaceArchiveFile {
   readonly content: string;
 }
 
-export interface WorkspaceArchiveV1 {
-  readonly version: 1;
+export interface WorkspaceArchiveLink {
+  readonly path: string;
+  /** Verbatim (ADR-0596). */
+  readonly target: string;
+}
+
+/**
+ * v2 (ADR-0596) adds `links` and `modes`; a tree with neither (every mode the default) is
+ * written as v1, which a v1 reader reads exactly. A v1 reader refuses v2 by its version.
+ */
+export interface WorkspaceArchive {
+  readonly version: 1 | 2;
   readonly root: string;
   readonly files: readonly WorkspaceArchiveFile[];
   /** Explicit directories, including empty ones; omitted by legacy exports. */
   readonly directories?: readonly string[];
+  /** v2: symbolic links, never followed. */
+  readonly links?: readonly WorkspaceArchiveLink[];
+  /** v2: permission bits of each file/directory whose mode is not 0o644/0o755. */
+  readonly modes?: Readonly<Record<string, number>>;
 }
 
-export interface WorkspaceArchiveFs {
-  existsSync(path: string): boolean;
-  readdirSync(path: string): readonly VfsDirent[];
-  readFileBytesSync(path: string): Uint8Array;
-  writeFileSync(path: string, data: Uint8Array): void;
-  mkdirSync(path: string, options: { recursive?: boolean }): void;
-  rmSync(path: string, options: { recursive?: boolean; force?: boolean }): void;
-}
+export type WorkspaceArchiveFs = Pick<
+  FsSync,
+  | 'existsSync'
+  | 'readdirSync'
+  | 'readFileBytesSync'
+  | 'writeFileSync'
+  | 'mkdirSync'
+  | 'rmSync'
+  | 'lstatSync'
+  | 'readlinkSync'
+  | 'symlinkSync'
+  | 'chmodSync'
+>;
+
+const DEFAULT_FILE_MODE = 0o644;
+const DEFAULT_DIR_MODE = 0o755;
 
 export interface ExportWorkspaceArchiveOptions {
   readonly exclude?: readonly string[];
@@ -66,10 +88,35 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function assertArchive(value: unknown): asserts value is WorkspaceArchiveV1 {
+function assertArchive(value: unknown): asserts value is WorkspaceArchive {
   if (!isRecord(value)) throw new Error('Workspace archive must be an object');
-  if (value.version !== 1)
+  if (value.version !== 1 && value.version !== 2)
     throw new Error(`Unsupported workspace archive version ${value.version}`);
+  if (value.version === 1 && (value.links !== undefined || value.modes !== undefined))
+    throw new Error('Workspace archive v1 carries no links or modes');
+  if (
+    value.links !== undefined &&
+    (!Array.isArray(value.links) ||
+      value.links.some(
+        (link) =>
+          !isRecord(link) ||
+          typeof link.path !== 'string' ||
+          typeof link.target !== 'string' ||
+          link.target === '' ||
+          link.target.includes('\0'),
+      ))
+  ) {
+    throw new Error('Workspace archive links must be {path, target} strings');
+  }
+  if (
+    value.modes !== undefined &&
+    (!isRecord(value.modes) ||
+      Object.values(value.modes).some(
+        (mode) => !Number.isInteger(mode) || (mode as number) < 0 || (mode as number) > 0o7777,
+      ))
+  ) {
+    throw new Error('Workspace archive modes must map paths to permission bits');
+  }
   if (typeof value.root !== 'string') throw new Error('Workspace archive root must be a string');
   if (!Array.isArray(value.files)) throw new Error('Workspace archive files must be an array');
   if (
@@ -93,8 +140,13 @@ function assertArchive(value: unknown): asserts value is WorkspaceArchiveV1 {
   }
 }
 
+type ExportFs = Pick<
+  WorkspaceArchiveFs,
+  'readdirSync' | 'readFileBytesSync' | 'lstatSync' | 'readlinkSync'
+>;
+
 export function exportWorkspaceArchive(
-  fs: Pick<WorkspaceArchiveFs, 'readdirSync' | 'readFileBytesSync'>,
+  fs: ExportFs,
   root: string,
   options: ExportWorkspaceArchiveOptions = {},
 ): string {
@@ -103,14 +155,20 @@ export function exportWorkspaceArchive(
 
 /** Object-form export — dep snapshots (ADR-0135) embed the archive directly. */
 export function buildWorkspaceArchive(
-  fs: Pick<WorkspaceArchiveFs, 'readdirSync' | 'readFileBytesSync'>,
+  fs: ExportFs,
   root: string,
   options: ExportWorkspaceArchiveOptions = {},
-): WorkspaceArchiveV1 {
+): WorkspaceArchive {
   const normalizedRoot = normalizePath(root);
   const exclude = new Set(options.exclude ?? SNAPSHOT_EXCLUDE_DIRS);
   const files: WorkspaceArchiveFile[] = [];
   const directories: string[] = [];
+  const links: WorkspaceArchiveLink[] = [];
+  const modes: Record<string, number> = Object.create(null);
+  const keepMode = (path: string, fallback: number): void => {
+    const mode = fs.lstatSync(path).mode ?? fallback;
+    if (mode !== fallback) modes[relativePath(normalizedRoot, path)] = mode;
+  };
 
   const walk = (dir: string): void => {
     const children = fs.readdirSync(dir);
@@ -123,13 +181,21 @@ export function buildWorkspaceArchive(
       // A corrupt marker may be a directory. Omit the whole authority-owned
       // namespace before descending, not only a marker-shaped file.
       if (isInstallStampPath(path)) continue;
+      // A link is stored, never followed (a dir link may loop): `cp -r` keeps it a link.
+      if (child.isSymbolicLink === true) {
+        if (!exclude.has(child.name))
+          links.push({ path: relativePath(normalizedRoot, path), target: fs.readlinkSync(path) });
+        continue;
+      }
       if (child.isDirectory) {
         if (!exclude.has(child.name)) {
           if (options.includeDirectories) directories.push(relativePath(normalizedRoot, path));
+          keepMode(path, DEFAULT_DIR_MODE);
           walk(path);
         }
         continue;
       }
+      keepMode(path, DEFAULT_FILE_MODE);
       // Install claims are owner authority state, never portable project or
       // dependency bytes (ADR-0261). The absolute walk path also catches a
       // top-level marker when `root` itself is a node_modules directory.
@@ -141,12 +207,15 @@ export function buildWorkspaceArchive(
     }
   };
 
+  keepMode(normalizedRoot, DEFAULT_DIR_MODE);
   walk(normalizedRoot);
+  const v2 = links.length > 0 || Object.keys(modes).length > 0;
   return {
-    version: 1,
+    version: v2 ? 2 : 1,
     root: normalizedRoot,
     files,
     ...(options.includeDirectories ? { directories } : {}),
+    ...(v2 ? { links, modes } : {}),
   };
 }
 
@@ -161,7 +230,7 @@ export function importWorkspaceArchive(
 /** Object-form import — dep snapshots (ADR-0135) embed the archive directly. */
 export function applyWorkspaceArchive(
   fs: WorkspaceArchiveFs,
-  archive: WorkspaceArchiveV1,
+  archive: WorkspaceArchive,
   options: ImportWorkspaceArchiveOptions = {},
 ): void {
   prepareWorkspaceArchiveImport(fs, archive, options).apply();
@@ -169,8 +238,16 @@ export function applyWorkspaceArchive(
 
 export interface DecodedWorkspaceArchive {
   readonly root: string;
-  readonly files: readonly { readonly target: string; readonly content: Uint8Array }[];
-  readonly directories: readonly { readonly target: string }[];
+  /** `mode`: the archive's (v2), absent for v1 (which states none). */
+  readonly files: readonly {
+    readonly target: string;
+    readonly content: Uint8Array;
+    readonly mode?: number;
+  }[];
+  readonly directories: readonly { readonly target: string; readonly mode?: number }[];
+  readonly links: readonly { readonly target: string; readonly link: string }[];
+  /** The root directory's mode, when the archive states one (v2, not the default). */
+  readonly rootMode?: number;
 }
 
 /** One path/namespace/decode boundary for replacement and entry-overlay imports. */
@@ -201,18 +278,38 @@ export function decodeWorkspaceArchive(
     if (!target.startsWith(`${root}/`)) throw new Error(`Archive path escaped root: ${path}`);
     return target;
   };
+  const modes = archive.modes ?? {};
+  // v2 states every mode (absent = default); v1 states none.
+  const modeOf = (path: string, fallback: number) =>
+    archive.version === 1
+      ? {}
+      : { mode: Object.hasOwn(modes, path) ? (modes[path] as number) : fallback };
   const decoded = archive.files.map((file) => ({
     path: file.path,
     target: targetFor(file.path),
     content: base64ToBytes(file.content),
+    ...modeOf(file.path, DEFAULT_FILE_MODE),
   }));
-  const directories = (archive.directories ?? []).map((path) => ({
+  const directoryPaths = new Set(archive.directories ?? []);
+  const filePaths = new Set(archive.files.map((file) => file.path));
+  // `''` is the root's own mode: applied to the root, never created as an entry.
+  for (const path of Object.keys(modes)) {
+    if (path !== '' && !filePaths.has(path)) directoryPaths.add(path);
+  }
+  const directories = [...directoryPaths].map((path) => ({
     path,
     target: targetFor(path),
+    ...modeOf(path, DEFAULT_DIR_MODE),
   }));
+  const links = (archive.links ?? []).map((entry) => ({
+    path: entry.path,
+    target: targetFor(entry.path),
+    link: entry.target,
+  }));
+  const linkTargets = new Set(links.map((entry) => entry.target));
 
   const archivePathByTarget = new Map<string, string>();
-  for (const file of [...decoded, ...directories]) {
+  for (const file of [...decoded, ...directories, ...links]) {
     const priorPath = archivePathByTarget.get(file.target);
     if (priorPath !== undefined) {
       throw new Error(
@@ -222,13 +319,14 @@ export function decodeWorkspaceArchive(
     archivePathByTarget.set(file.target, file.path);
   }
   const fileTargets = new Set(decoded.map((file) => file.target));
-  for (const file of [...decoded, ...directories]) {
+  for (const file of [...decoded, ...directories, ...links]) {
     let parent = dirname(file.target);
     while (parent !== root) {
       const parentArchivePath = archivePathByTarget.get(parent);
-      if (parentArchivePath !== undefined && fileTargets.has(parent)) {
+      // An entry below a link would be written through it, outside the tree it names.
+      if (parentArchivePath !== undefined && (fileTargets.has(parent) || linkTargets.has(parent))) {
         throw new Error(
-          `Workspace archive target collision: file "${parentArchivePath}" is an ancestor of "${file.path}"`,
+          `Workspace archive target collision: ${linkTargets.has(parent) ? 'link' : 'file'} "${parentArchivePath}" is an ancestor of "${file.path}"`,
         );
       }
       const next = dirname(parent);
@@ -237,7 +335,8 @@ export function decodeWorkspaceArchive(
     }
   }
 
-  return { root, files: decoded, directories };
+  const rootMode = Object.hasOwn(modes, '') ? { rootMode: modes[''] as number } : {};
+  return { root, files: decoded, directories, links, ...rootMode };
 }
 
 export function prepareWorkspaceArchiveImport(
@@ -245,7 +344,13 @@ export function prepareWorkspaceArchiveImport(
   archive: unknown,
   options: ImportWorkspaceArchiveOptions = {},
 ): PreparedWorkspaceArchiveImport {
-  const { root, files: decoded, directories } = decodeWorkspaceArchive(archive, options);
+  const {
+    root,
+    files: decoded,
+    directories,
+    links,
+    rootMode,
+  } = decodeWorkspaceArchive(archive, options);
   return {
     root,
     apply() {
@@ -274,6 +379,24 @@ export function prepareWorkspaceArchiveImport(
           fs.mkdirSync(dir.target, { recursive: true });
         }
       }
+      // Links last: no write above runs through one. An existing entry is replaced, as tar does.
+      for (const entry of links) {
+        const dir = dirname(entry.target);
+        if (!mkdirDone.has(dir)) {
+          mkdirDone.add(dir);
+          fs.mkdirSync(dir, { recursive: true });
+        }
+        fs.rmSync(entry.target, { recursive: true, force: true });
+        fs.symlinkSync(entry.link, entry.target);
+      }
+      // After the writes: a write keeps an existing file's mode (open(2)).
+      for (const entry of [...decoded, ...directories].sort(
+        (left, right) => right.target.length - left.target.length,
+      )) {
+        if (entry.mode !== undefined && fs.lstatSync(entry.target).mode !== entry.mode)
+          fs.chmodSync(entry.target, entry.mode);
+      }
+      if (rootMode !== undefined) fs.chmodSync(root, rootMode);
     },
   };
 }

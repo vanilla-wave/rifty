@@ -74,6 +74,25 @@ class TestFs implements FsSync {
   cpSync(): void {}
 
   renameSync(): void {}
+
+  lstatSync(): never {
+    throw new Error('TestFs: lstatSync unused');
+  }
+  readlinkSync(): never {
+    throw new Error('TestFs: readlinkSync unused');
+  }
+  symlinkSync(): never {
+    throw new Error('TestFs: symlinkSync unused');
+  }
+  chmodSync(): never {
+    throw new Error('TestFs: chmodSync unused');
+  }
+  lutimesSync(): never {
+    throw new Error('TestFs: lutimesSync unused');
+  }
+  realpathSync(): never {
+    throw new Error('TestFs: realpathSync unused');
+  }
 }
 
 describe('worker FS RPC', () => {

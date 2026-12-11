@@ -10,14 +10,15 @@
  */
 
 import { bytesToString, deferPool, loadBuiltin, unpooledFromString } from '@riftydev/io';
-import { VfsError } from '@riftydev/vfs';
-import { invalidArgType, outOfRange } from '../internal/node-received.ts';
+import { invalidArgType } from '../internal/node-received.ts';
 import { Buffer, type Encoding } from './buffer.ts';
 import { at, getOptions, readTwice, validatedInteger, validatedPath } from './fs-arguments.ts';
 import { type AnyCallback, cbOf, deliver } from './fs-callback.ts';
 import { copyFileSync } from './fs-copy-file.ts';
 import { type CpOptions, copyPaths, cpSync } from './fs-cp.ts';
 import { Dir } from './fs-dir.ts';
+import { mkdirSync, renameSync, rmLater, rmSync, rmdirSync, unlinkSync } from './fs-entry-ops.ts';
+import { rmdirLater } from './fs-entry-ops.ts';
 import { fsError, withSyscall } from './fs-errors.ts';
 import {
   fdatasync,
@@ -47,7 +48,7 @@ import {
   writeSync,
 } from './fs-fd-sync.ts';
 import { validatedFd } from './fs-fd.ts';
-import { fileBackedBlob } from './fs-file-backed-blob.ts';
+import { openAsBlob } from './fs-file-backed-blob.ts';
 import {
   FileHandle,
   open as openHandle,
@@ -55,8 +56,28 @@ import {
   writeFile as writeFileOf,
 } from './fs-filehandle.ts';
 import { apply, inTurn, ioTurn, rejected } from './fs-io-turn.ts';
+import {
+  lstatImpl,
+  lstatSync,
+  realpathNative as nativeRealpath,
+  promiseSymlink,
+  readlinkSync,
+  realpathJs,
+  realpathSync,
+  setLinkTimes,
+  symlink,
+  symlinkSync,
+} from './fs-links.ts';
 import * as members from './fs-members.ts';
-import { type PathLike, pathToString, resolvePath } from './fs-path.ts';
+import { dirBufferSize, opendirFailure } from './fs-opendir.ts';
+import {
+  type PathLike,
+  followedPath,
+  pathToString,
+  refusingLinkBodyCreate,
+  resolvePath,
+  slashed,
+} from './fs-path.ts';
 import {
   type FdReadOptions,
   type ReadPosition,
@@ -64,14 +85,16 @@ import {
   checkedSliceBounds,
   writePositionOf,
 } from './fs-read-arguments.ts';
+import { readdirRecursive } from './fs-readdir.ts';
 import { STORE_BYTES, calledBack, ownedBuffer } from './fs-signal.ts';
 import { readChecks, unaborted, writeChecks } from './fs-signal.ts';
-import { type BigIntStats, Dirent, type StatOptions, Stats, shapeStats } from './fs-stats.ts';
+import { type BigIntStats, Dirent, Stats, shapeStats } from './fs-stats.ts';
 import { readStdin } from './fs-stdio.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { setTimes, utimesArgs } from './fs-times.ts';
-import { link, linkSync, statfsSync, symlink, symlinkSync } from './loud-members.ts';
+import { link, linkSync, statfsSync } from './loud-members.ts';
 import { runNodeCallback } from './process-lifecycle-events.ts';
+import { masked, parseFileMode } from './process-umask.ts';
 import { bytesOf, copyBytes, isAnyArrayBuffer, isView, jsViewBytes } from './view-bytes.ts';
 const { Uint8Array } = globalThis; // as at load: a program replacing the global changes no write
 
@@ -94,16 +117,6 @@ interface ReadFileOptions {
 
 interface WriteFileOptions extends ReadFileOptions {
   mode?: number;
-}
-
-interface MkdirOptions {
-  recursive?: boolean;
-  mode?: number;
-}
-
-interface RmOptions {
-  recursive?: boolean;
-  force?: boolean;
 }
 
 // fsError / withSyscall / FS_ERRNO live in fs-errors.ts (shared with
@@ -204,7 +217,6 @@ export function readFileSync(
       bytes.set(chunks[i] as Uint8Array, at);
     return poolRead(bytes, enc);
   }
-  const np = resolvePath(p);
   const ps = pathToString(p);
   const flag = flagOf(opts);
   // Honor the `flag` option through the shared open preflight (was: silently
@@ -216,7 +228,7 @@ export function readFileSync(
     if (!parsed.readable) throw fsError('EBADF', ps, 'read');
   }
   const bytes = withSyscall({ default: 'open', EISDIR: 'read' }, p, () =>
-    syncMirror().readFileBytesSync(np),
+    syncMirror().readFileBytesSync(followedPath(p)),
   );
   return poolRead(bytes, enc);
 }
@@ -261,11 +273,13 @@ function writeFileImpl(
     for (let at = 0; at < bytes.byteLength; ) at += writeSync(p, bytes, at, bytes.byteLength - at);
     return;
   }
-  const np = resolvePath(p);
   const ps = pathToString(p);
   const flag = flagOf(opts) ?? defaultFlag;
   const parsed = parseOpenFlags(flag);
+  const given = opts !== null && typeof opts === 'object' ? opts.mode : undefined;
+  const mode = masked(parseFileMode(given, 'mode', 0o666));
   const next = encodeData(data, enc, native);
+  const np = withSyscall('open', p, () => resolvePath(p));
   // A store may keep what it is given (`MemoryFsSync`), never a guest's memory nor the Buffer
   // pool: one copy of a view or of a `Buffer.from` string; merged writes build their own bytes. A
   // truncating write copies before open's side effects, so a refused copy leaves no file.
@@ -280,15 +294,18 @@ function writeFileImpl(
     parsed.create &&
     !parsed.exclusive &&
     !parsed.append &&
-    !parsed.directory
+    !parsed.directory &&
+    !slashed(p)
   ) {
-    withSyscall('open', p, () => syncMirror().writeFileSync(np, own ?? copy()));
+    withSyscall('open', p, () =>
+      refusingLinkBodyCreate(np, () => syncMirror().writeFileSync(np, own ?? copy(), mode)),
+    );
     return;
   }
-  const { existed } = openPreflight(p, parsed);
+  const { existed } = openPreflight(p, parsed, mode);
   if (!parsed.writable) throw fsError('EBADF', ps, 'write');
   if (!parsed.append && (parsed.truncate || !existed)) {
-    withSyscall('open', p, () => syncMirror().writeFileSync(np, own ?? copy()));
+    withSyscall('open', p, () => syncMirror().writeFileSync(np, own ?? copy(), mode));
     return;
   }
   // A write at the end (`O_APPEND`) or from 0 over the tail ('r+'): one range call (ADR-0576 §2).
@@ -300,70 +317,32 @@ function writeFileImpl(
 
 export function readdirSync(
   p: string,
-  opts?: { withFileTypes?: boolean; recursive?: boolean },
+  opts?: { withFileTypes?: boolean; recursive?: boolean; promise?: boolean },
 ): string[] | Dirent[] {
   return withSyscall('scandir', p, () => readdirSyncImpl(p, opts));
 }
 
 function readdirSyncImpl(
   p: string,
-  opts?: { withFileTypes?: boolean; recursive?: boolean },
+  opts?: { withFileTypes?: boolean; recursive?: boolean; promise?: boolean },
 ): string[] | Dirent[] {
+  if (opts?.recursive)
+    return readdirRecursive(p, opts.withFileTypes === true, opts.promise === true);
   const root = resolvePath(p);
-  if (opts?.recursive) {
-    // Breadth-first full-tree walk (Node-identical ordering): each directory's
-    // sorted children, level by level. `names` collect the relative path from the
-    // arg; `Dirent.parentPath` echoes the arg joined with the containing subdir.
-    const names: string[] = [];
-    const dirents: Dirent[] = [];
-    const queue: Array<{ absDir: string; relPrefix: string; displayDir: string }> = [
-      { absDir: root, relPrefix: '', displayDir: p },
-    ];
-    for (let i = 0; i < queue.length; i++) {
-      const { absDir, relPrefix, displayDir } = queue[i] as {
-        absDir: string;
-        relPrefix: string;
-        displayDir: string;
-      };
-      for (const d of syncMirror().readdirSync(absDir)) {
-        const childRel = relPrefix ? `${relPrefix}/${d.name}` : d.name;
-        if (opts.withFileTypes) {
-          dirents.push(
-            new Dirent({
-              name: d.name,
-              isFile: d.isFile,
-              isDirectory: d.isDirectory,
-              parentPath: displayDir,
-            }),
-          );
-        } else {
-          names.push(childRel);
-        }
-        if (d.isDirectory) {
-          queue.push({
-            absDir: `${absDir}/${d.name}`,
-            relPrefix: childRel,
-            displayDir: `${displayDir}/${d.name}`,
-          });
-        }
-      }
-    }
-    return opts.withFileTypes ? dirents : names;
-  }
   const entries = syncMirror().readdirSync(root);
   if (opts?.withFileTypes) {
     return entries.map(
       (d) =>
-        new Dirent({ name: d.name, isFile: d.isFile, isDirectory: d.isDirectory, parentPath: p }),
+        new Dirent({
+          name: d.name,
+          isFile: d.isFile,
+          isDirectory: d.isDirectory,
+          isSymbolicLink: d.isSymbolicLink,
+          parentPath: p,
+        }),
     );
   }
   return entries.map((d) => d.name);
-}
-
-export function mkdirSync(p: string, opts?: MkdirOptions): void {
-  withSyscall('mkdir', p, () =>
-    syncMirror().mkdirSync(resolvePath(p), { recursive: opts?.recursive ?? false }),
-  );
 }
 
 /**
@@ -382,7 +361,7 @@ function statImpl(
   options: { throwIfNoEntry?: boolean; bigint?: boolean } | undefined,
 ): Stats | BigIntStats | undefined {
   try {
-    const vs = withSyscall('stat', p, () => syncMirror().statSync(resolvePath(p)));
+    const vs = withSyscall('stat', p, () => syncMirror().statSync(followedPath(p)));
     return shapeStats(new Stats(vs), options);
   } catch (err) {
     const code = (err as { code?: string } | null)?.code;
@@ -416,125 +395,11 @@ export function existsSync(p: string): boolean {
   } catch {
     return false; // Node: an invalid path (a NUL, a non-path) does not exist
   }
+  if (slashed(p)) return syncMirror().statSyncOrNull(np)?.isDirectory === true;
   return syncMirror().existsSync(np);
 }
 
-// Remove-family kind gates (review 2026-07-05 handoff r3): the generic VFS
-// rmSync removes any empty-or-file path, so each Node entry point enforces
-// its own target-kind contract here — unlink never removes a directory,
-// plain rm refuses one, rmdir refuses a file (the gate below).
-
-export function unlinkSync(p: string): void {
-  withSyscall('unlink', p, () => {
-    const np = resolvePath(p);
-    // Errno persona: Linux EISDIR (FS_ERRNO's Linux ABI + the WASI layer's
-    // E_ISDIR choice); darwin Node reports EPERM — host-divergent, so the
-    // guard is conformance-pinned, not parity-pinned.
-    if (syncMirror().statSyncOrNull(np)?.isDirectory) throw new VfsError('EISDIR', np);
-    syncMirror().rmSync(np, {});
-  });
-}
-
-/** Node's `validateRmOptions` type checks (at the call for `fs.rm`). */
-function rmOptionsOf(opts: unknown): void {
-  if (opts === undefined) return;
-  if (typeof opts !== 'object' || opts === null || Array.isArray(opts))
-    throw invalidArgType('"options" argument', 'of type object', opts);
-  for (const key of ['recursive', 'force'] as const) {
-    const value = (opts as RmOptions)[key];
-    if (value !== undefined && typeof value !== 'boolean')
-      throw invalidArgType(`"options.${key}" property`, 'of type boolean', value);
-  }
-}
-
-export function rmSync(p: string, opts?: RmOptions): void {
-  rmOptionsOf(opts);
-  const np = resolvePath(p);
-  // Node's rm refuses ANY directory without `recursive` — ERR_FS_EISDIR, a
-  // JS-layer SystemError (POSITIVE errno, message embeds the path AS PASSED).
-  // `force` does not suppress it, and a non-empty dir is the SAME error, not
-  // ENOTEMPTY (probed v24). Parity: fs/error-shape-errno-syscall.
-  if (!opts?.recursive && syncMirror().statSyncOrNull(np)?.isDirectory) {
-    const ps = pathToString(p);
-    throw Object.assign(
-      new Error(`Path is a directory: rm returned EISDIR (is a directory) ${ps}`),
-      { name: 'SystemError', code: 'ERR_FS_EISDIR', errno: 21, syscall: 'rm', path: ps },
-    );
-  }
-  // Node's rm stats the target before removing — a missing path (without
-  // `force`) reports syscall 'lstat', not 'unlink'.
-  try {
-    withSyscall('lstat', p, () =>
-      syncMirror().rmSync(np, { recursive: opts?.recursive, force: opts?.force }),
-    );
-  } catch (err) {
-    if (opts?.recursive && opts?.force && (err as { code?: string } | null)?.code === 'ENOTDIR') {
-      return;
-    }
-    throw err;
-  }
-}
-
-export function rmdirSync(p: string, opts?: { recursive?: boolean }): void {
-  withSyscall('rmdir', p, () => {
-    const np = resolvePath(p);
-    // Node parity: rmdir on a non-directory is ENOTDIR — the shared rmSync
-    // backend happily unlinks files, which would silently DELETE them here.
-    const st = syncMirror().statSyncOrNull(np);
-    if (st && !st.isDirectory) throw new VfsError('ENOTDIR', np);
-    syncMirror().rmSync(np, { recursive: opts?.recursive });
-  });
-}
-
-export function renameSync(src: string, dst: string): void {
-  // ADR-0090: native VFS rename — atomic-where-possible and mtime-preserving
-  // (the prior read+write+rm restamped mtime and copied subtrees).
-  withSyscall(
-    'rename',
-    src,
-    () => syncMirror().renameSync(resolvePath(src), resolvePath(dst)),
-    pathToString(dst),
-  );
-}
-
-// VFS has no symlinks until M12, so `lstat` === `stat` and `realpath` is just
-// the normalised absolute path. These are CORRECT for our fs model, not stubs:
-// real packages hit them on the happy path (chokidar/Vite's watcher calls
-// `fs.realpath`/`fs.lstat`; an earlier loud-throw aborted `vite createServer`).
-// Ratified by ADR-0050 (reverses the prior `NotImplementedError`).
-// TODO(M12): when a symlink layer lands, revisit `lstatSync`/`realpathSync`/
-// `readlinkSync`/`Stats.isSymbolicLink()` together to resolve/inspect links.
-function lstatImpl(p: string, options: StatOptions | undefined): Stats | BigIntStats {
-  const vs = withSyscall('lstat', p, () => syncMirror().statSync(resolvePath(p)));
-  return shapeStats(new Stats(vs), options);
-}
-
-export function lstatSync(p: string, options?: StatOptions): Stats | BigIntStats {
-  return lstatImpl(p, options);
-}
-
-export function readlinkSync(p: string): string {
-  // No symlinks: a path either doesn't exist (ENOENT) or is not a link (EINVAL).
-  const np = resolvePath(p);
-  const ps = pathToString(p);
-  withSyscall('readlink', p, () => syncMirror().statSync(np));
-  throw fsError('EINVAL', ps, 'readlink');
-}
-
-function _realpathSyncImpl(p: string): string {
-  const np = resolvePath(p);
-  // Node absolutizes before the failing lstat, so the error path is the
-  // RESOLVED one (unlike the as-passed rule everywhere else).
-  withSyscall('lstat', np, () => syncMirror().statSync(np));
-  return np;
-}
-
-// Node's `fs.realpathSync.native` is a separate (C++) impl; with no symlinks
-// it's identical to ours.
-export const realpathSync: ((p: string) => string) & { native: (p: string) => string } =
-  Object.assign(_realpathSyncImpl, { native: _realpathSyncImpl });
-
-export { copyFileSync, cpSync };
+export { copyFileSync, cpSync, mkdirSync, renameSync, rmSync, rmdirSync, unlinkSync };
 /** For the isolate guest's stream core (`fs.promises.pipeline` over a handle): Node's class, its refs. */
 export { FileHandle, kRef, kUnref } from './fs-filehandle.ts';
 export {
@@ -550,7 +415,7 @@ export {
 };
 
 export function truncateSync(p: PathLike, len = 0): void {
-  withSyscall('open', p, () => resizeFile(resolvePath(p), len));
+  withSyscall('open', p, () => resizeFile(followedPath(p), len));
 }
 
 export function mkdtempSync(
@@ -561,7 +426,7 @@ export function mkdtempSync(
   for (let attempt = 0; attempt < 128; attempt++) {
     const candidate = `${prefixText}${randomMkdtempSuffix()}`;
     try {
-      mkdirSync(resolvePath(candidate));
+      mkdirSync(resolvePath(candidate), { mode: 0o700 });
       return candidate;
     } catch (err) {
       if ((err as { code?: string }).code !== 'EEXIST') throw err;
@@ -578,18 +443,6 @@ const dirEntries = (p: PathLike): Dirent[] =>
     () => readdirSyncImpl(p as string, { withFileTypes: true }) as Dirent[],
   );
 
-/** Node's `Dir` constructor: `{ bufferSize: 32, ...options }`, a positive uint32. */
-function dirBufferSize(options: unknown): number {
-  const { bufferSize } = { bufferSize: 32, ...getOptions(options, { encoding: 'utf8' }) };
-  if (typeof bufferSize !== 'number')
-    throw invalidArgType('"options.bufferSize" property', 'of type number', bufferSize);
-  if (!Number.isInteger(bufferSize))
-    throw outOfRange('options.bufferSize', 'an integer', bufferSize);
-  if (bufferSize < 1 || bufferSize > 4_294_967_295)
-    throw outOfRange('options.bufferSize', '>= 1 && <= 4294967295', bufferSize);
-  return bufferSize;
-}
-
 export function opendirSync(p: PathLike, opts?: { encoding?: Encoding; bufferSize?: number }): Dir {
   const o = getOptions(opts, { encoding: 'utf8' });
   const entries = dirEntries(p);
@@ -598,15 +451,12 @@ export function opendirSync(p: PathLike, opts?: { encoding?: Encoding; bufferSiz
 
 export function utimesSync(p: string, atime: number | Date, mtime: number | Date): void {
   const times = utimesArgs(atime, mtime);
-  withSyscall('utime', p, () => setTimes(resolvePath(p), times));
+  withSyscall('utime', p, () => setTimes(followedPath(p), times));
 }
 
-// `fs.lutimesSync` — under the no-symlink VFS model (ADR-0050) a path is never a
-// link, so setting "the link's" times is exactly setting the file's (same
-// precedent as `lstatSync === statSync`).
 export function lutimesSync(p: string, atime: number | Date, mtime: number | Date): void {
-  const times = utimesArgs(atime, mtime);
-  withSyscall('lutime', p, () => setTimes(resolvePath(p), times));
+  const [a, m] = utimesArgs(atime, mtime);
+  setLinkTimes(p, { atime: a, mtime: m });
 }
 
 export function futimes(fd: number, atime: unknown, mtime: unknown, cb: unknown) {
@@ -618,25 +468,6 @@ export function futimes(fd: number, atime: unknown, mtime: unknown, cb: unknown)
     ioTurn(() => futimesAt(fd, times)),
     true,
   );
-}
-
-/**
- * `fs.openAsBlob(path[, options])` (v19.8) — read the VFS bytes into a resolved
- * `Blob` (default `type` is `''`). Eager read: not Node's lazy file-backed Blob (a later change of the
- * file leaves it readable; Node: `NotReadableError`) — backlog runtime-js/fs-open-as-blob-eager-read.
- */
-export async function openAsBlob(p: PathLike, options?: { type?: string }): Promise<Blob> {
-  let bytes: Uint8Array;
-  try {
-    bytes = syncMirror().readFileBytesSync(resolvePath(p));
-  } catch {
-    // Node wraps an unopenable path (missing file / directory) as a generic
-    // ERR_INVALID_ARG_VALUE, NOT the raw ENOENT — match that observable rejection.
-    throw Object.assign(new Error('Unable to open file as blob'), {
-      code: 'ERR_INVALID_ARG_VALUE',
-    });
-  }
-  return fileBackedBlob(bytes, options?.type ?? '');
 }
 
 /** A promise form: Node's synchronous part (a throw rejects) at the call, its operation in its turn. */
@@ -672,20 +503,20 @@ const op = {
     }, checks);
   },
   readdir: (r: ReturnType<typeof at.readdir>) => () => readdirSync(r.path, r),
-  mkdir: (r: ReturnType<typeof at.mkdir>) => () => {
-    mkdirSync(r.path, r);
-  },
-  rm: (r: ReturnType<typeof at.rm>) => () => rmSync(r.path, r),
-  rmdir: (r: ReturnType<typeof at.rmdir>) => () => rmdirSync(r.path, r),
+  mkdir: (r: ReturnType<typeof at.mkdir>) => () => mkdirSync(r.path, r, true),
+  rm: (r: ReturnType<typeof at.rm>) => () => rmLater(r.path, r),
+  rmdir: rmdirLater,
   stat: (r: ReturnType<typeof at.stat>) => () => {
     const stats = r.lstat ? lstatImpl(r.path, r) : statImpl(r.path, r);
     r.late();
     return stats;
   },
-  realpath: (r: ReturnType<typeof at.realpath>) => () => r.encode(realpathSync(r.path)),
+  // The callback form is Node's JS walk; the promise and `.native` forms its binding (`realpath(3)`).
+  realpath: (r: ReturnType<typeof at.realpath>, native: boolean) => () =>
+    r.encode(native ? nativeRealpath(r.path) : realpathJs(r.path)),
   cp: (r: ReturnType<typeof at.cp>) => () => copyPaths(r.src, r.dest, r.options as CpOptions, true),
   utimes: (r: ReturnType<typeof at.utimes>) => () =>
-    withSyscall('utime', r.path, () => setTimes(resolvePath(r.path), r.times)),
+    withSyscall('utime', r.path, () => setTimes(followedPath(r.path), r.times)),
 };
 
 export const promises = {
@@ -726,20 +557,18 @@ export const promises = {
   lstat: promised((path: unknown, options?: unknown) =>
     op.stat(at.stat(path, options, true, true)),
   ),
-  async symlink(...args: unknown[]): Promise<never> {
-    return symlink(...args);
-  },
+  symlink: promiseSymlink,
   async link(...args: unknown[]): Promise<never> {
     return link(...args);
   },
   readlink: promised((path: unknown, options?: unknown) =>
     (
       (r) => () =>
-        readlinkSync(r)
+        readlinkSync(r, options)
     )(at.encodingOnly(path, options, 'oldPath')),
   ),
   realpath: promised((path: unknown, options?: unknown) =>
-    op.realpath(at.realpath(path, options, true)),
+    op.realpath(at.realpath(path, options, true), true),
   ),
   access: promised(members.accessProbe),
   copyFile: promised((src: unknown, dest: unknown, mode?: unknown) =>
@@ -773,14 +602,22 @@ export const promises = {
     const p = validatedPath(path);
     const o = getOptions(options, { encoding: 'utf8' });
     // Node builds the Dir once the open settles: its options are read then.
-    return () => new Dir(p, dirEntries(p), dirBufferSize(o));
+    return () => {
+      let entries: Dirent[];
+      try {
+        entries = dirEntries(p);
+      } catch (error) {
+        throw opendirFailure(error, p);
+      }
+      return new Dir(p, entries, dirBufferSize(o));
+    };
   }),
   utimes: promised((path: unknown, atime: unknown, mtime: unknown) =>
     op.utimes(at.utimes(path, atime, mtime)),
   ),
   lutimes: promised((path: unknown, atime: unknown, mtime: unknown) => {
     const r = at.utimes(path, atime, mtime);
-    return () => withSyscall('lutime', r.path, () => setTimes(resolvePath(r.path), r.times));
+    return () => setLinkTimes(r.path, { atime: r.times[0], mtime: r.times[1] });
   }),
   constants,
 };
@@ -951,10 +788,9 @@ export function readdir(p: unknown, options: unknown, cb?: unknown): void {
 }
 
 export function mkdir(p: unknown, options: unknown, cb?: unknown): void {
-  const operation = op.mkdir(
-    at.mkdir(p, typeof options === 'function' ? undefined : options, false),
-  );
-  deliver(cbOf(typeof options === 'function' ? options : cb), ioTurn(operation), true);
+  const r = at.mkdir(p, typeof options === 'function' ? undefined : options, false);
+  // `recursive`: the first directory made (or `undefined`) is the callback's value.
+  deliver(cbOf(typeof options === 'function' ? options : cb), ioTurn(op.mkdir(r)), !r.recursive);
 }
 
 export function stat(p: unknown, options: unknown, cb?: unknown): void {
@@ -981,14 +817,14 @@ export function unlink(p: unknown, cb: unknown): void {
 
 const _realpath = (p: unknown, options: unknown, cb?: unknown): void => {
   const done = cbOf(typeof options === 'function' ? options : cb);
-  deliver(done, ioTurn(op.realpath(at.realpath(p, options, false))));
+  deliver(done, ioTurn(op.realpath(at.realpath(p, options, false), false)));
 };
 // `fs.realpath.native` mirrors `realpathSync.native` — chokidar/promisify reach
 // for the callback form; some code reads `.native`.
 // Its binding takes `encoding` at the call (Node's `realpath.native`).
 const realpathNative = (p: unknown, options: unknown, cb?: unknown): void => {
   const done = cbOf(typeof options === 'function' ? options : cb);
-  deliver(done, ioTurn(op.realpath(at.realpath(p, options, true))));
+  deliver(done, ioTurn(op.realpath(at.realpath(p, options, true), true)));
 };
 export const realpath: typeof _realpath & { native: typeof _realpath } = Object.assign(_realpath, {
   native: realpathNative,
@@ -1001,7 +837,7 @@ export function readlink(p: unknown, options: unknown, cb?: unknown): void {
     ioTurn(
       (
         (r) => () =>
-          readlinkSync(r)
+          readlinkSync(r, options)
       )(at.encodingOnly(p, options)),
     ),
   );
@@ -1075,11 +911,14 @@ export function opendir(p: unknown, options?: unknown, cb?: unknown): void {
       }
       runNodeCallback(callback, null, dir);
     },
-    (e) => runNodeCallback(callback, e),
+    (e) => runNodeCallback(callback, opendirFailure(e, path)),
   );
 }
 
 export { Stats, Dirent, Dir };
+export { lstatSync, readlinkSync, realpathSync, symlink, symlinkSync };
+export { chmod, chmodSync, fchmod, fchmodSync } from './fs-modes.ts';
+export { accessSync } from './fs-members.ts';
 export { createReadStream, createWriteStream } from './fs-streams.ts';
 export { watch, watchFile, unwatchFile, FSWatcher } from './fs-watch.ts';
 import {
@@ -1117,11 +956,7 @@ function rmdir(path: unknown, options: unknown, cb?: unknown): void {
   const [o, done] = typeof options === 'function' ? [undefined, options] : [options, cb];
   const callback = cbOf(done);
   const r = at.rmdir(path, o, false);
-  deliver(
-    callback,
-    ioTurn(() => rmdirSync(r.path, r)),
-    true,
-  );
+  deliver(callback, ioTurn(op.rmdir(r)), true);
 }
 
 /** `fs.mkdtempDisposableSync`: the directory, and its removal as `Symbol.dispose`. */
@@ -1178,6 +1013,8 @@ for (const [target, lengths] of [
       utimes: 3,
       lutimes: 3,
       symlink: 3,
+      chmod: 2,
+      lchmod: 2,
     },
   ],
 ] as const) {

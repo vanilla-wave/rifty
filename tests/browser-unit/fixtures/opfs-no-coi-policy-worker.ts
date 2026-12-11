@@ -7,8 +7,9 @@ import {
   asyncVfs,
   detectVfsBackend,
   initBackend,
-  syncMirror,
+  syncStore,
 } from '@riftydev/vfs';
+import { LinkResolvingVfs } from '@riftydev/vfs/internal';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -35,7 +36,7 @@ self.onmessage = (event: MessageEvent<PolicyRequest>) => {
   void (async () => {
     const { mode, operation, path, bytes, denyStorage, disableSyncHandle } = event.data;
     const workerId = crypto.randomUUID();
-    let fs: ReturnType<typeof syncMirror> | undefined;
+    let fs: ReturnType<typeof syncStore> | undefined;
     let publicAsyncVfs: ReturnType<typeof asyncVfs> = null;
     let initChoice: 'opfs' | 'memory' | null = null;
 
@@ -68,8 +69,9 @@ self.onmessage = (event: MessageEvent<PolicyRequest>) => {
         fs = await OpfsFsSync.init(vfs);
       } else {
         initChoice = await initBackend();
-        fs = syncMirror();
-        publicAsyncVfs = asyncVfs();
+        fs = syncStore();
+        const view = asyncVfs();
+        publicAsyncVfs = view instanceof LinkResolvingVfs ? view.store : view;
       }
 
       if (operation === 'write') {

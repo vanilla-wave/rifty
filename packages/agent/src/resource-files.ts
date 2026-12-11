@@ -1,4 +1,5 @@
 import type { Ignore } from 'ignore';
+import { NonTextFileError } from './project-tools/files.ts';
 import type { AgentFiles, AgentResourceDiagnostic } from './types.ts';
 
 const encoder = new TextEncoder();
@@ -30,11 +31,34 @@ export function resourceWarning(
   });
 }
 
+/** A directory entry as Pi classes it: a link by what it names. */
+export interface ResourceEntry {
+  readonly path: string;
+  readonly kind: 'file' | 'dir';
+}
+
+/** What a link names, as Pi's `statSync` on a link dirent; null for a broken link (Pi skips it). */
+async function linkedKind(files: AgentFiles, path: string): Promise<'file' | 'dir' | null> {
+  try {
+    await files.list(path);
+    return 'dir';
+  } catch {
+    // Not listable: a file when readable (text or not), else broken.
+  }
+  try {
+    await files.read(path);
+    return 'file';
+  } catch (error) {
+    return error instanceof NonTextFileError ? 'file' : null;
+  }
+}
+
+/** Direct children of `path`, a link classed by what it names (followed, as Pi). */
 export async function resourceEntries(
   files: AgentFiles,
   path: string,
   diagnostics: AgentResourceDiagnostic[],
-): Promise<Awaited<ReturnType<AgentFiles['list']>>> {
+): Promise<ResourceEntry[]> {
   try {
     const prefix = resourcePath(path, '');
     const entries = (await files.list(path)).filter((entry) => {
@@ -47,7 +71,12 @@ export async function resourceEntries(
       });
       return false;
     });
-    return entries.sort((a, b) => comparePaths(a.path, b.path));
+    const followed: ResourceEntry[] = [];
+    for (const entry of entries) {
+      const kind = entry.kind === 'link' ? await linkedKind(files, entry.path) : entry.kind;
+      if (kind !== null) followed.push({ path: entry.path, kind });
+    }
+    return followed.sort((a, b) => comparePaths(a.path, b.path));
   } catch (error) {
     if (
       !(
@@ -69,7 +98,7 @@ export async function addIgnoreRules(
   files: AgentFiles,
   dir: string,
   prefix: string,
-  entries: Awaited<ReturnType<AgentFiles['list']>>,
+  entries: readonly ResourceEntry[],
   matcher: Ignore,
 ): Promise<void> {
   for (const name of ['.gitignore', '.ignore', '.fdignore']) {

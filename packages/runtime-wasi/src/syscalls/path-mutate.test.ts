@@ -1,8 +1,9 @@
 /**
  * Unit tests for mutating path syscalls: `path_create_directory`,
- * `path_unlink_file`, `path_remove_directory`, `path_rename`, plus the link
- * family stubs (`path_link`, `path_readlink`). See {@link ./path-mutate.ts}.
+ * `path_unlink_file`, `path_remove_directory`, `path_rename`, plus `path_link`
+ * (`E_NOSYS`). Symbolic links: {@link ./path-links.test.ts}.
  */
+import { VfsError } from '@riftydev/vfs';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setupPathCtx } from './path-test-fixture.ts';
@@ -11,10 +12,12 @@ import {
   E_BADF,
   E_EXIST,
   E_INVAL,
+  E_LOOP,
   E_NOENT,
   E_NOSYS,
   E_NOTEMPTY,
   E_SUCCESS,
+  errToWasiErrno,
 } from './shared.ts';
 
 describe('path_create_directory', () => {
@@ -35,103 +38,16 @@ describe('path_create_directory', () => {
   it('maps EEXIST through to E_EXIST when the path exists as a directory', () => {
     const t = setupPathCtx();
     const len = t.writePath(100, 'existing');
-    setSyncMirror({
-      existsSync: () => true,
-      readFileBytesSync: () => {
-        throw new Error('unused');
-      },
-      readFileRangeSync: () => {
-        throw new Error('unused');
-      },
-      writeFileRangeSync: () => {
-        throw new Error('unused');
-      },
-      syncFile: () => undefined,
-      writeFileSync: () => {},
-      readdirSync: () => [],
-      mkdirSync: () => {
-        const err = new Error('EEXIST: /work/existing') as Error & { code: string };
-        err.code = 'EEXIST';
-        throw err;
-      },
-      rmSync: () => {},
-      statSync: () => ({ isFile: false, isDirectory: true, size: 0, mtime: 0 }),
-      statSyncOrNull: () => ({ isFile: false, isDirectory: true, size: 0, mtime: 0 }),
-      utimes: () => {},
-      copyFileSync: () => {},
-      cpSync: () => {},
-      renameSync: () => {},
-    });
-    const rc = t.ns.path_create_directory(3, 100, len);
-    expect(rc).toBe(E_EXIST);
+    expect(t.ns.path_create_directory(3, 100, len)).toBe(E_EXIST);
   });
+});
 
-  it('maps EACCES through to E_ACCES', () => {
-    const t = setupPathCtx();
-    const len = t.writePath(100, 'denied');
-    setSyncMirror({
-      existsSync: () => false,
-      readFileBytesSync: () => {
-        throw new Error('unused');
-      },
-      readFileRangeSync: () => {
-        throw new Error('unused');
-      },
-      writeFileRangeSync: () => {
-        throw new Error('unused');
-      },
-      syncFile: () => undefined,
-      writeFileSync: () => {},
-      readdirSync: () => [],
-      mkdirSync: () => {
-        const err = new Error('EACCES: /work/denied') as Error & { code: string };
-        err.code = 'EACCES';
-        throw err;
-      },
-      rmSync: () => {},
-      statSync: () => ({ isFile: false, isDirectory: false, size: 0, mtime: 0 }),
-      statSyncOrNull: () => null,
-      utimes: () => {},
-      copyFileSync: () => {},
-      cpSync: () => {},
-      renameSync: () => {},
-    });
-    const rc = t.ns.path_create_directory(3, 100, len);
-    expect(rc).toBe(E_ACCES);
-  });
-
-  it('maps EINVAL to E_INVAL', () => {
-    const t = setupPathCtx();
-    const len = t.writePath(100, 'bad-name');
-    setSyncMirror({
-      existsSync: () => false,
-      readFileBytesSync: () => {
-        throw new Error('unused');
-      },
-      readFileRangeSync: () => {
-        throw new Error('unused');
-      },
-      writeFileRangeSync: () => {
-        throw new Error('unused');
-      },
-      syncFile: () => undefined,
-      writeFileSync: () => {},
-      readdirSync: () => [],
-      mkdirSync: () => {
-        const err = new Error('EINVAL: bad path') as Error & { code: string };
-        err.code = 'EINVAL';
-        throw err;
-      },
-      rmSync: () => {},
-      statSync: () => ({ isFile: false, isDirectory: false, size: 0, mtime: 0 }),
-      statSyncOrNull: () => null,
-      utimes: () => {},
-      copyFileSync: () => {},
-      cpSync: () => {},
-      renameSync: () => {},
-    });
-    const rc = t.ns.path_create_directory(3, 100, len);
-    expect(rc).toBe(E_INVAL);
+describe('errToWasiErrno', () => {
+  // A memory store cannot refuse with EACCES/EINVAL; the mapping is checked on the errors stores throw.
+  it('maps store error codes to preview1 errnos', () => {
+    expect(errToWasiErrno(new VfsError('EACCES', '/work/denied'))).toBe(E_ACCES);
+    expect(errToWasiErrno(new VfsError('EINVAL', '/work/bad'))).toBe(E_INVAL);
+    expect(errToWasiErrno(new VfsError('ELOOP', '/work/loop'))).toBe(E_LOOP);
   });
 
   it('falls back to E_INVAL for unknown errors (no code field)', () => {
@@ -139,35 +55,7 @@ describe('path_create_directory', () => {
     // the parent dir was missing and emitted a misleading message. WASI spec
     // EINVAL ("Invalid argument") is the honest catch-all for unmapped errors
     // from the host VFS layer; guests retry / abort accordingly.
-    const t = setupPathCtx();
-    const len = t.writePath(100, 'oops');
-    setSyncMirror({
-      existsSync: () => false,
-      readFileBytesSync: () => {
-        throw new Error('unused');
-      },
-      readFileRangeSync: () => {
-        throw new Error('unused');
-      },
-      writeFileRangeSync: () => {
-        throw new Error('unused');
-      },
-      syncFile: () => undefined,
-      writeFileSync: () => {},
-      readdirSync: () => [],
-      mkdirSync: () => {
-        throw new Error('no specific code attached');
-      },
-      rmSync: () => {},
-      statSync: () => ({ isFile: false, isDirectory: false, size: 0, mtime: 0 }),
-      statSyncOrNull: () => null,
-      utimes: () => {},
-      copyFileSync: () => {},
-      cpSync: () => {},
-      renameSync: () => {},
-    });
-    const rc = t.ns.path_create_directory(3, 100, len);
-    expect(rc).toBe(E_INVAL);
+    expect(errToWasiErrno(new Error('no specific code attached'))).toBe(E_INVAL);
   });
 });
 
@@ -279,20 +167,6 @@ describe('path_rename', () => {
     const dstLen = t.writePath(200, 'dst.txt');
     const rc = t.ns.path_rename(9, 100, srcLen, 3, 200, dstLen);
     expect(rc).toBe(E_BADF);
-  });
-});
-
-describe('path_readlink', () => {
-  beforeEach(() => {
-    setSyncMirror(new MemoryFsSync());
-  });
-  afterEach(() => resetSyncMirror());
-
-  it('returns E_NOSYS — VFS does not model symlinks', () => {
-    const t = setupPathCtx();
-    const len = t.writePath(100, 'some-link');
-    const rc = t.ns.path_readlink(3, 100, len, 300, 100, 400);
-    expect(rc).toBe(E_NOSYS);
   });
 });
 

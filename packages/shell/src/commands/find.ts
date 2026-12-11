@@ -1,15 +1,15 @@
 import { NotImplementedError } from '@riftydev/io';
-import { type FsSync, VfsError } from '@riftydev/vfs';
+import type { FsSync } from '@riftydev/vfs';
 import type { ShellCommand } from '../types.ts';
 import { matchSegment } from './_glob.ts';
-import { commandFileSystem, resolve } from './_shared.ts';
+import { commandFileSystem, isWalkErrno, readPath, resolve, strerror } from './_shared.ts';
 import { walk } from './_walk.ts';
 
-type TypeFilter = 'f' | 'd';
+type TypeFilter = 'f' | 'd' | 'l';
 
 interface Opts {
   name: string | null; // -name GLOB (basename match via matchSegment)
-  type: TypeFilter | null; // -type f|d
+  type: TypeFilter | null; // -type f|d|l
   maxDepth: number; // -maxdepth N (start path = depth 0); default +Inf
   minDepth: number; // -mindepth N; default 0
 }
@@ -42,6 +42,15 @@ function parse(args: string[]): { paths: string[]; opts: Opts } {
   const paths: string[] = [];
   const opts: Opts = { name: null, type: null, maxDepth: Number.POSITIVE_INFINITY, minDepth: 0 };
   let i = 0;
+  // GNU options before the paths: -P (never follow, the default) only; -H/-L would follow links.
+  for (; i < args.length && /^-[HLP]$/.test(args[i]!); i++) {
+    if (args[i] !== '-P') {
+      throw new NotImplementedError(
+        `shell.find.${args[i]}`,
+        `${args[i]} (follow links) not implemented`,
+      );
+    }
+  }
   // GNU grammar: leading operands are start PATHs; the first `-`/expression token
   // ends the path list, after which everything is a predicate.
   while (i < args.length && !args[i]!.startsWith('-')) {
@@ -56,8 +65,8 @@ function parse(args: string[]): { paths: string[]; opts: Opts } {
         break;
       case '-type': {
         const t = args[++i];
-        if (t !== 'f' && t !== 'd') {
-          // -type l/c/b/p/s (symlink, devices, fifo, socket) unsupported in VFS.
+        if (t !== 'f' && t !== 'd' && t !== 'l') {
+          // -type c/b/p/s (devices, fifo, socket) unsupported in VFS.
           throw new NotImplementedError('shell.find.-type', `-type ${t ?? ''} not supported`);
         }
         opts.type = t;
@@ -98,9 +107,13 @@ function joinAsGiven(startPath: string, rel: string): string {
   return base === '' ? `/${rel}` : `${base}/${rel}`;
 }
 
-function typeMatches(filter: TypeFilter | null, isDirectory: boolean): boolean {
-  if (filter === null) return true;
-  return filter === 'd' ? isDirectory : !isDirectory;
+/** The entry's own kind (`-P`: a link is `l`, never what it names). */
+function kindOf(entry: { isDirectory: boolean; isSymbolicLink?: boolean }): TypeFilter {
+  return entry.isSymbolicLink ? 'l' : entry.isDirectory ? 'd' : 'f';
+}
+
+function typeMatches(filter: TypeFilter | null, kind: TypeFilter): boolean {
+  return filter === null || filter === kind;
 }
 
 function nameMatches(name: string | null, basename: string): boolean {
@@ -118,12 +131,14 @@ function walkOne(
 ): number {
   const root = resolve(cwd, startPath);
 
-  let rootIsDir: boolean;
+  // A start path that is a link is not followed (`-P`) unless it asks for a directory (`l/`, `l/.`).
+  const asked = readPath(cwd, startPath);
+  let rootKind: TypeFilter;
   try {
-    rootIsDir = fs.statSync(root).isDirectory;
+    rootKind = kindOf(asked === root ? fs.lstatSync(root) : fs.statSync(asked));
   } catch (e) {
-    if (e instanceof VfsError && e.code === 'ENOENT') {
-      stderr.write(`find: '${startPath}': No such file or directory\n`);
+    if (isWalkErrno(e)) {
+      stderr.write(`find: '${startPath}': ${strerror(e)}\n`);
       return 1;
     }
     throw e;
@@ -133,20 +148,20 @@ function walkOne(
   if (
     opts.minDepth <= 0 &&
     opts.maxDepth >= 0 &&
-    typeMatches(opts.type, rootIsDir) &&
+    typeMatches(opts.type, rootKind) &&
     nameMatches(opts.name, startName(startPath))
   ) {
     stdout.write(`${startPath}\n`);
   }
 
-  if (!rootIsDir) return 0; // a file start point has no descendants
+  if (rootKind !== 'd') return 0; // a file or link start point has no descendants
 
   // walk yields depth 1+; its maxDepth caps descent (entries at maxDepth kept,
   // children not visited) — pass the SAME cap so -maxdepth bounds the walk too.
   const cap = opts.maxDepth === Number.POSITIVE_INFINITY ? undefined : opts.maxDepth;
   for (const entry of walk(root, { maxDepth: cap, includeDirs: true }, fs)) {
     if (entry.depth < opts.minDepth || entry.depth > opts.maxDepth) continue;
-    if (!typeMatches(opts.type, entry.isDirectory)) continue;
+    if (!typeMatches(opts.type, kindOf(entry))) continue;
     if (!nameMatches(opts.name, entry.name)) continue;
     const rel = entry.path.slice(root.length).replace(/^\/+/, '');
     stdout.write(`${joinAsGiven(startPath, rel)}\n`);
@@ -155,14 +170,14 @@ function walkOne(
 }
 
 /**
- * `find [PATH...] [-name GLOB] [-type f|d] [-maxdepth N] [-mindepth N]` —
+ * `find [-P] [PATH...] [-name GLOB] [-type f|d|l] [-maxdepth N] [-mindepth N]` —
  * recursive path lister (default PATH `.`).
  *
  * GNU traversal: the start path is emitted first (depth 0), then descendants
  * depth-first, byte-sorted within each directory (per {@link walk}). Child paths
  * are the start path AS GIVEN joined with the relative walk path — never
  * absolutized (`find .` → `.`, `./a`, …). `-name` matches the basename via
- * {@link matchSegment}; `-type f|d` filters; `-maxdepth`/`-mindepth` bound depth.
+ * {@link matchSegment}; `-type f|d|l` filters; links are never followed (`-P`); `-maxdepth`/`-mindepth` bound depth.
  *
  * Exit 0 normally; a missing start path is reported to stderr and forces exit 1
  * (other paths still walk). Unimplemented predicates (`-exec`, `-print0`, …)

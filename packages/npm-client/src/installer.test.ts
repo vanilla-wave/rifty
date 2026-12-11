@@ -1,5 +1,6 @@
 import { NotImplementedError } from '@riftydev/io';
 import { MemoryVfs, type Vfs } from '@riftydev/vfs';
+import { createMemoryFs } from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
 import {
   TAR_TRAILER,
@@ -1678,5 +1679,41 @@ describe('install — onPackage progress hook (ADR-0134)', () => {
       console.warn = originalWarn;
     }
     expect(events.map((e) => e.name)).toEqual(['host']);
+  });
+});
+
+describe('install — file modes (ADR-0596)', () => {
+  it('leaves tarball modes and the linked bin as npm does', async () => {
+    // npm 11 / Node 24.16.0, umask 022: run.sh 0700 → 744, bin 0644 → 755 (bin-links), lib.js 0644.
+    const files: Record<string, readonly [string, number]> = {
+      'package.json': ['{"name":"modes","version":"1.0.0","bin":{"modes":"cli.js"}}', 0o644],
+      'cli.js': ['#!/usr/bin/env node\n', 0o644],
+      'run.sh': ['echo\n', 0o700],
+      'lib.js': ['', 0o644],
+    };
+    const chunks = Object.entries(files).flatMap(([path, [body, mode]]) => {
+      const bytes = new TextEncoder().encode(body);
+      return [buildHeader(`package/${path}`, bytes.length, '0', { mode }), padToBlock(bytes)];
+    });
+    const db = new Map<string, Map<string, FakeRegistryEntry>>();
+    const entry = await makeEntry('modes', '1.0.0', {}, { bin: { modes: 'cli.js' } });
+    entry.tarball = await gzip(concat(...chunks, TAR_TRAILER));
+    db.set('modes', new Map([['1.0.0', entry]]));
+    const { vfs, fsSync } = createMemoryFs();
+    await vfs.mkdir('/proj', { recursive: true });
+
+    await install(
+      'root',
+      '1.0.0',
+      { modes: '1.0.0' },
+      { vfs, cwd: '/proj', registry: new FakeRegistry(db) },
+    );
+
+    const mode = (path: string) =>
+      (fsSync.statSync(`/proj/node_modules/${path}`).mode ?? 0) & 0o777;
+    expect(mode('modes/run.sh')).toBe(0o744);
+    expect(mode('modes/cli.js')).toBe(0o755);
+    expect(mode('.bin/modes')).toBe(0o755);
+    expect(mode('modes/lib.js')).toBe(0o644);
   });
 });

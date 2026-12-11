@@ -18,19 +18,13 @@ memoryUsage.rss = function rss(): never {
 };
 
 /**
- * Links (`fs.symlink*`, `fs.link*`): rifty's VFS has none (ADR-0050). Named-loud
- * for model-written programs in the isolate sandbox (ADR-0568), so a call names
- * the gap instead of `TypeError: … is not a function`.
+ * Hard links (`fs.link*`): the OPFS index keys a file by its path, so one file under two names
+ * has no store (ADR-0596; symbolic links are real). Named-loud for model-written programs in the
+ * isolate sandbox (ADR-0568), so a call names the gap instead of `TypeError: … is not a function`.
  */
-export function symlinkSync(..._args: unknown[]): never {
-  throw new NotImplementedError('fs.symlinkSync', 'the rifty VFS has no links, ADR-0050');
-}
 export function linkSync(..._args: unknown[]): never {
-  throw new NotImplementedError('fs.linkSync', 'the rifty VFS has no links, ADR-0050');
-}
-export function symlink(..._args: unknown[]): never {
-  throw new NotImplementedError('fs.symlink', 'the rifty VFS has no links, ADR-0050');
+  throw new NotImplementedError('fs.linkSync', 'the rifty VFS has no hard links, ADR-0596');
 }
 export function link(..._args: unknown[]): never {
-  throw new NotImplementedError('fs.link', 'the rifty VFS has no links, ADR-0050');
+  throw new NotImplementedError('fs.link', 'the rifty VFS has no hard links, ADR-0596');
 }

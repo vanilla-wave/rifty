@@ -64,6 +64,8 @@ export interface ProjectDocumentCommitter {
 export interface ProjectDocumentConflict {
   readonly remoteVersion: PathVersion | null;
   readonly remoteBytes: Uint8Array | null;
+  /** The owner's entry at the path, bytes elided (a link keeps its target). */
+  readonly remoteEntry?: Exclude<OwnerVfsSnapshotEntry, { readonly kind: 'file' }> | null;
   readonly ownerEpoch: string;
   readonly treeRevision: number;
 }
@@ -210,6 +212,7 @@ export async function openProjectDocument(
               remoteVersion: error.actualVersion,
               remoteBytes:
                 (error.actualBytes == null ? undefined : new Uint8Array(error.actualBytes)) ?? null,
+              remoteEntry: error.actualEntry?.kind === 'file' ? null : error.actualEntry,
               ownerEpoch: error.ownerEpoch,
               treeRevision: error.treeRevision,
             };

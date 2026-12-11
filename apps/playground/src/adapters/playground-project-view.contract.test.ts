@@ -3,6 +3,8 @@ import type { ProjectFileRead, ProjectFiles, ProjectFilesSnapshot } from '@rifty
 import type { ProjectFileEntry } from '@riftydev/workbench';
 import type { PlaygroundScm, PlaygroundScmChange } from '@riftydev/workbench/playground';
 import { describe, expect, it, vi } from 'vitest';
+import { rowActivation } from '../components/file-explorer-core.ts';
+import { readChildren } from '../glue/file-tree.ts';
 import {
   createPlaygroundDocumentWriter,
   createPlaygroundFileMutations,
@@ -241,6 +243,30 @@ describe('Playground logical project view', () => {
     expect(readFile).toHaveBeenCalledTimes(1);
   });
 
+  it('reads an excluded entry that is a link through it (the owner follows it, ADR-0596)', async () => {
+    const shim = encoder.encode('#!/usr/bin/env node\n');
+    const readFile = vi.fn(async (path: string): Promise<ProjectFileRead> => {
+      if (path !== '/node_modules/.bin/tsc') throw new Error(`unexpected read ${path}`);
+      return Object.freeze({ path, bytes: shim.slice(), version: 'target-v1' });
+    });
+    const readdir = vi.fn(async (path: string): Promise<readonly ProjectFileEntry[]> => {
+      if (path !== '/node_modules/.bin') throw new Error(`unexpected readdir ${path}`);
+      const link = {
+        path: '/node_modules/.bin/tsc',
+        kind: 'link' as const,
+        version: 'link-v1',
+        size: 21,
+      };
+      return Object.freeze([Object.freeze({ ...link, target: '../typescript/bin/tsc' })]);
+    });
+    const files = { readFile, readdir } satisfies Pick<ProjectFiles, 'readFile' | 'readdir'>;
+
+    await expect(readPlaygroundEditorRemoteFile(files, '/node_modules/.bin/tsc')).resolves.toEqual({
+      size: shim.byteLength,
+      content: shim,
+    });
+  });
+
   it('renders only logical / paths and admits editable bytes after an exact-version read', async () => {
     const h = filesHarness({
       entries: [entry('/src', 'dir', 'v1'), entry('/src/main.ts', 'file', 'v2', 18)],
@@ -378,6 +404,49 @@ describe('Playground logical project view', () => {
     expect(h.files.writeFile).not.toHaveBeenCalled();
     expect(new TextDecoder().decode(h.contents.get('/src/a.js'))).toBe('a');
     mirror.dispose();
+  });
+});
+
+describe('Playground project view with links (ADR-0596)', () => {
+  const link = (path: string, target: string): ProjectFileEntry =>
+    Object.freeze({
+      path,
+      kind: 'link',
+      version: 'l1',
+      size: encoder.encode(target).byteLength,
+      target,
+    });
+
+  it('lists a link as a tree row with its target, never expanded or opened', () => {
+    const { files } = filesHarness({
+      entries: [entry('/src', 'dir', 'd1'), link('/src/lib', '../lib'), link('/loop', '.')],
+      bytes: {},
+    });
+    const mirror = createPlaygroundProjectMirror(files);
+    expect(readChildren(mirror, '/')).toEqual([
+      { path: '/src', name: 'src', kind: 'dir' },
+      { path: '/loop', name: 'loop', kind: 'link', target: '.' },
+    ]);
+    expect(readChildren(mirror, '/src')).toEqual([
+      { path: '/src/lib', name: 'lib', kind: 'link', target: '../lib' },
+    ]);
+    expect(rowActivation('link')).toBeNull();
+    expect(mirror.filePaths()).toEqual([]);
+  });
+
+  it('removes a link by its own version and refuses copying one by name', async () => {
+    const { files } = filesHarness({
+      entries: [entry('/src', 'dir', 'd1'), link('/src/lib', '../lib')],
+      bytes: {},
+    });
+    const mirror = createPlaygroundProjectMirror(files);
+    const mutations = createPlaygroundFileMutations(files, mirror, async () => {});
+    await expect(mutations.copyTree('/src', '/copy')).rejects.toMatchObject({
+      name: 'NotImplementedError',
+      feature: 'playground.files.copy(symlink)',
+    });
+    await mutations.deletePath('/src/lib');
+    expect(files.remove).toHaveBeenCalledWith('/src/lib', { expectedVersion: 'l1' });
   });
 });
 

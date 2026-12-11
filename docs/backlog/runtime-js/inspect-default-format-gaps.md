@@ -81,3 +81,7 @@ Node's `wellKnownPrototypes` is not modelled (`max-listeners-well-known-prototyp
 `Object[Symbol.hasInstance]` replaced `[Object]`, 0 calls / `[Object <Complex prototype>]`, 1 call of the
 guest's; `{}` after `delete Object.prototype.constructor` `[Object]` / `[Object <Complex prototype>]`;
 `new Map()` with `Map.prototype.constructor` replaced `[Map]` / `[Object]`.
+
+2026-12-09 (PR #733, `fs/invalid-arg-value-received`, v24.16.0): an anonymous function — Node
+`[Function (anonymous)]`, rifty `[Function: (anonymous)]` (`util.inspect(() => 1)`, and every
+`ERR_INVALID_ARG_VALUE` "Received" now that it inspects the value).

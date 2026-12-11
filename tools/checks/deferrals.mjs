@@ -191,7 +191,7 @@ export function checkDeferrals(counts, allowed = LISTED) {
 }
 
 const GATE =
-  /\b(?:deferTick|deferPool|deferTask|deferTickThenPool|deferDestroyTick|deferDraw|deferFill|admitTick|admitPool|tickRefused|loopStopped|(?<!get )exiting)\(/g;
+  /\b(?:deferTick|deferPool|deferTask|deferTickThenPool|deferDestroyTick|deferDraw|deferFill|admitTick|admitPool|admitTask|tickRefused|loopStopped|(?<!get )exiting)\(/g;
 const GATE_HOMES = ['packages/io/src/deferral.ts', 'packages/io/src/streams/once-exiting.ts'];
 
 /** Every gate call in `file` belongs to a site; every site says its cells or why it has none. */

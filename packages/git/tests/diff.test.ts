@@ -1,14 +1,7 @@
-/**
- * diff() — unstaged per-file changes (index ↔ working dir, like bare `git diff`),
- * proven over a real {@link MemoryVfs} (no mocks). Structured (not byte-exact
- * git-diff text). UNTRACKED and IGNORED files are NOT shown (real git diff never
- * shows them). lineDiff is exercised directly as a pure string→hunks unit.
- */
-import { MemoryVfs } from '@riftydev/vfs';
 import { expect, it } from 'vitest';
-import { vfsToGitFs } from '../src/fs-adapter.ts';
 import { makeGit } from '../src/git.ts';
 import { lineDiff } from '../src/line-diff.ts';
+import { gitFsOf, memoryVfs } from './memory-fs.ts';
 
 const AUTHOR = {
   name: 'Test',
@@ -23,9 +16,9 @@ function allLines(hunks: { lines: string[] }[]): string[] {
 }
 
 it('reports a modified file with line-level changes + context', async () => {
-  const vfs = new MemoryVfs();
+  const vfs = memoryVfs();
   await vfs.mkdir('/repo', { recursive: true });
-  const g = makeGit({ fs: vfsToGitFs(vfs), dir: '/repo' });
+  const g = makeGit({ fs: gitFsOf(vfs), dir: '/repo' });
   await g.init();
   await vfs.writeFile('/repo/a.txt', 'one\ntwo\nthree\n');
   await g.add('a.txt');
@@ -46,9 +39,9 @@ it('reports a modified file with line-level changes + context', async () => {
 });
 
 it('does NOT show an untracked file (bare git diff = index ↔ workdir)', async () => {
-  const vfs = new MemoryVfs();
+  const vfs = memoryVfs();
   await vfs.mkdir('/repo', { recursive: true });
-  const g = makeGit({ fs: vfsToGitFs(vfs), dir: '/repo' });
+  const g = makeGit({ fs: gitFsOf(vfs), dir: '/repo' });
   await g.init();
   await vfs.writeFile('/repo/base.txt', 'base\n');
   await g.add('base.txt');
@@ -63,9 +56,9 @@ it('does NOT show an untracked file (bare git diff = index ↔ workdir)', async 
 });
 
 it('does NOT show a .gitignore-ignored file', async () => {
-  const vfs = new MemoryVfs();
+  const vfs = memoryVfs();
   await vfs.mkdir('/repo', { recursive: true });
-  const g = makeGit({ fs: vfsToGitFs(vfs), dir: '/repo' });
+  const g = makeGit({ fs: gitFsOf(vfs), dir: '/repo' });
   await g.init();
   await vfs.writeFile('/repo/.gitignore', 'node_modules/\n');
   await g.add('.gitignore');
@@ -79,9 +72,9 @@ it('does NOT show a .gitignore-ignored file', async () => {
 });
 
 it('shows a staged-then-further-edited file as the UNSTAGED delta only', async () => {
-  const vfs = new MemoryVfs();
+  const vfs = memoryVfs();
   await vfs.mkdir('/repo', { recursive: true });
-  const g = makeGit({ fs: vfsToGitFs(vfs), dir: '/repo' });
+  const g = makeGit({ fs: gitFsOf(vfs), dir: '/repo' });
   await g.init();
   await vfs.writeFile('/repo/f.txt', 'v1\n');
   await g.add('f.txt');
@@ -102,9 +95,9 @@ it('shows a staged-then-further-edited file as the UNSTAGED delta only', async (
 });
 
 it('reports a deleted (committed-then-removed) file as all - lines', async () => {
-  const vfs = new MemoryVfs();
+  const vfs = memoryVfs();
   await vfs.mkdir('/repo', { recursive: true });
-  const g = makeGit({ fs: vfsToGitFs(vfs), dir: '/repo' });
+  const g = makeGit({ fs: gitFsOf(vfs), dir: '/repo' });
   await g.init();
   await vfs.writeFile('/repo/gone.txt', 'x\ny\n');
   await g.add('gone.txt');
@@ -120,9 +113,9 @@ it('reports a deleted (committed-then-removed) file as all - lines', async () =>
 });
 
 it('head-workdir diff reports an index deletion even if the file remains untracked on disk', async () => {
-  const vfs = new MemoryVfs();
+  const vfs = memoryVfs();
   await vfs.mkdir('/repo', { recursive: true });
-  const g = makeGit({ fs: vfsToGitFs(vfs), dir: '/repo' });
+  const g = makeGit({ fs: gitFsOf(vfs), dir: '/repo' });
   await g.init();
   await vfs.writeFile('/repo/a.txt', 'tracked\n');
   await g.add('a.txt');
@@ -138,9 +131,9 @@ it('head-workdir diff reports an index deletion even if the file remains untrack
 });
 
 it('diff with a missing pathspec is an empty diff, not a pathspec error', async () => {
-  const vfs = new MemoryVfs();
+  const vfs = memoryVfs();
   await vfs.mkdir('/repo', { recursive: true });
-  const g = makeGit({ fs: vfsToGitFs(vfs), dir: '/repo' });
+  const g = makeGit({ fs: gitFsOf(vfs), dir: '/repo' });
   await g.init();
   await vfs.writeFile('/repo/a.txt', 'tracked\n');
   await g.add('a.txt');
@@ -154,9 +147,9 @@ it('diff with a missing pathspec is an empty diff, not a pathspec error', async 
 });
 
 it('diff pathspecs accept a directory with a trailing slash', async () => {
-  const vfs = new MemoryVfs();
+  const vfs = memoryVfs();
   await vfs.mkdir('/repo/d', { recursive: true });
-  const g = makeGit({ fs: vfsToGitFs(vfs), dir: '/repo' });
+  const g = makeGit({ fs: gitFsOf(vfs), dir: '/repo' });
   await g.init();
   await vfs.writeFile('/repo/d/a.txt', 'one\n');
   await g.add('d/a.txt');
@@ -169,9 +162,9 @@ it('diff pathspecs accept a directory with a trailing slash', async () => {
 });
 
 it('emits no entry for an unchanged committed file', async () => {
-  const vfs = new MemoryVfs();
+  const vfs = memoryVfs();
   await vfs.mkdir('/repo', { recursive: true });
-  const g = makeGit({ fs: vfsToGitFs(vfs), dir: '/repo' });
+  const g = makeGit({ fs: gitFsOf(vfs), dir: '/repo' });
   await g.init();
   await vfs.writeFile('/repo/same.txt', 'unchanged\n');
   await g.add('same.txt');
@@ -182,9 +175,9 @@ it('emits no entry for an unchanged committed file', async () => {
 });
 
 it('reports a changed BINARY file as binary (no mojibake line-diff)', async () => {
-  const vfs = new MemoryVfs();
+  const vfs = memoryVfs();
   await vfs.mkdir('/repo', { recursive: true });
-  const g = makeGit({ fs: vfsToGitFs(vfs), dir: '/repo' });
+  const g = makeGit({ fs: gitFsOf(vfs), dir: '/repo' });
   await g.init();
   // A blob with a NUL byte is binary (git's heuristic).
   await vfs.writeFile('/repo/img.bin', new Uint8Array([0x89, 0x50, 0x00, 0x01, 0xff]));

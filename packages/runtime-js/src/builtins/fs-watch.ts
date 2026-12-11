@@ -15,9 +15,10 @@ import { basename, joinPath } from '@riftydev/vfs';
 import { Buffer } from './buffer.ts';
 import { EventEmitter } from './events.ts';
 import { toNodeFsError } from './fs-errors.ts';
-import { resolvePath } from './fs-path.ts';
+import { followedPath, pathToString } from './fs-path.ts';
 import { type BigIntStats, Stats, shapeStats } from './fs-stats.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
+import { resolve } from './path.ts';
 import { onTimerScopeDispose } from './timers.ts';
 
 export interface WatchOptions {
@@ -155,6 +156,7 @@ interface FileSnapshot {
   metadata?: import('@riftydev/vfs').StatMetadata;
   atime?: number;
   nlink?: number;
+  mode?: number;
   exists: boolean;
   size: number;
   mtime: number;
@@ -162,9 +164,10 @@ interface FileSnapshot {
   isDirectory: boolean;
 }
 
-function snapshotFile(p: string): FileSnapshot {
+/** A directory's entry is its own (a link not followed: inotify watches the directory, not the targets). */
+function snapshotFile(p: string, follow = true): FileSnapshot {
   try {
-    const s = syncMirror().statSync(p);
+    const s = follow ? syncMirror().statSync(p) : syncMirror().lstatSync(p);
     return {
       ...s,
       exists: true,
@@ -189,8 +192,14 @@ function snapshotChanged(a: FileSnapshot, b: FileSnapshot): boolean {
     a.isFile !== b.isFile ||
     a.isDirectory !== b.isDirectory ||
     a.size !== b.size ||
-    a.mtime !== b.mtime
+    a.mtime !== b.mtime ||
+    a.mode !== b.mode
   );
+}
+
+/** A `change` for Node's `fs.watch`: a write (IN_MODIFY) or a chmod (IN_ATTRIB). */
+function contentOrModeChanged(a: FileSnapshot, b: FileSnapshot): boolean {
+  return a.mtime !== b.mtime || a.size !== b.size || a.mode !== b.mode;
 }
 
 /** Existence or kind change — Node's `fs.watch` reports these as 'rename'. */
@@ -215,7 +224,7 @@ function snapshotDir(root: string, recursive: boolean): Map<string, FileSnapshot
     for (const { name, isDirectory } of entries) {
       const childAbs = joinPath(abs, name);
       const childRel = rel === '' ? name : `${rel}/${name}`;
-      out.set(childRel, snapshotFile(childAbs));
+      out.set(childRel, snapshotFile(childAbs, false));
       if (recursive && isDirectory) walk(childAbs, childRel);
     }
   };
@@ -253,7 +262,7 @@ export function watch(
     throw invalidEncoding(enc);
   }
 
-  const target = resolvePath(path);
+  let target = '';
   const watcher = new FSWatcher();
 
   if (cb) watcher.on('change', cb as (...args: unknown[]) => void);
@@ -261,10 +270,16 @@ export function watch(
   // …then a missing target is ENOENT/watch (valid-encoding requests included)…
   let isDir = false;
   try {
+    target = followedPath(path);
     const s = syncMirror().statSync(target);
     isDir = s.isDirectory;
   } catch (err) {
-    throw toNodeFsError(err, 'watch', path);
+    // Node's `uvException`: an empty path is no `path` property (an empty Buffer's message still
+    // quotes it, a string's does not).
+    const empty = pathToString(path) === '';
+    const error = toNodeFsError(err, 'watch', empty && typeof path === 'string' ? undefined : path);
+    if (empty) Reflect.deleteProperty(error as object, 'path');
+    throw error;
   }
 
   // …and only where Node itself would SUCCEED does the rifty gap fire:
@@ -302,7 +317,7 @@ export function watch(
           if (!old) continue;
           if (kindChanged(old, snap)) {
             watcher.emit('change', 'rename', name);
-          } else if (old.mtime !== snap.mtime || old.size !== snap.size) {
+          } else if (contentOrModeChanged(old, snap)) {
             watcher.emit('change', 'change', name);
           }
         }
@@ -319,7 +334,7 @@ export function watch(
         const next = snapshotFile(target);
         if (kindChanged(prev, next)) {
           watcher.emit('change', 'rename', filename);
-        } else if (next.exists && (prev.mtime !== next.mtime || prev.size !== next.size)) {
+        } else if (next.exists && contentOrModeChanged(prev, next)) {
           watcher.emit('change', 'change', filename);
         }
         prev = next;
@@ -440,7 +455,8 @@ export function watchFile(
     cb = listener as WatchFileListener;
   }
   assertWatchFileOptions(opts);
-  const target = resolvePath(path);
+  // Node's `watchFile`: `path.resolve` (lexical; `''` the cwd), each poll a `stat` of that.
+  const target = watchedFile(path);
   const interval = opts.interval ?? 5007;
   const existing = pollers.get(target);
   if (existing) {
@@ -480,8 +496,18 @@ export function watchFile(
   addPollListener(target, entry, cb);
 }
 
+/**
+ * Node's `watchFile` path: `getValidatedPath` (a file URL taken, a NUL refused, bytes too), then
+ * `path.resolve` — which refuses bytes (`paths[0]`), as Node.
+ */
+function watchedFile(path: string): string {
+  const given: unknown = path;
+  const text = pathToString(path);
+  return resolve((given instanceof Uint8Array ? given : text) as string);
+}
+
 export function unwatchFile(path: string, listener?: WatchFileListener): void {
-  const target = resolvePath(path);
+  const target = watchedFile(path);
   const entry = pollers.get(target);
   if (!entry) return;
   if (listener) {

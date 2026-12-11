@@ -90,9 +90,12 @@ export class StdinClosedError extends Error {
 
 export interface ProjectFileEntry {
   readonly path: string;
-  readonly kind: 'file' | 'dir';
+  /** `link`: a symbolic link, never followed; `size` is its target's UTF-8 bytes. */
+  readonly kind: 'file' | 'dir' | 'link';
   readonly size: number;
   readonly version: string;
+  /** Present exactly on a link: its target, verbatim. */
+  readonly target?: string;
 }
 
 export interface FileConflictDetails {

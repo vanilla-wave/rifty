@@ -1,36 +1,25 @@
 ---
 area: runtime-js
 status: draft
-title: fs calls on a path with a trailing slash, or on an empty path, do not give Node's errors
+title: WASI unlink on a trailing slash does not give Node's error
 created: 2026-11-30
-why: `fs.promises.writeFile('f/', …)` over a file writes the file where Node fails, and `readFile('f/')` reads it; a program relying on ENOTDIR/EISDIR/ENOENT is misled
-sources: [PR-494]
-code: [packages/runtime-js/src/builtins/fs.ts, packages/runtime-js/src/builtins/fs-path.ts]
+why: a WASI guest's `unlink('dl/')` removes the link where Node refuses; a program relying on that error is misled
+sources: [PR-494, PR-733]
+code: [packages/runtime-wasi/src/syscalls/path-resolve.ts]
 ---
 
 ## Context
 
-Found by review round 3 of PR #494, measured in-process by the reviewer, main `e7bdee0f3` and head
-`83543c60c` equal on every row (so older than `signal`). File `f` holds `old`, `d` is a directory;
-each cell read / write outcome, `fs.promises`:
+Found by review round 3 of PR #494 (main `e7bdee0f3`). Its trailing-slash rows went to Node's
+answers in PR #733, its empty-path rows (`fs.promises` `readFile`/`writeFile('')`: `ENOENT`) in PR
+one-path-walk (vfs `askedPath`: the empty path is `ENOENT` for every call; parity
+`fs/link-walk-matrix` `missing ""` rows). Left:
 
-| path | flag | Node v24.16.0 | rifty |
-|---|---|---|---|
-| `f/` | `r` | ENOTDIR / ENOTDIR | ok / EBADF |
-| `f/` | `w` | EISDIR / EISDIR | EBADF / ok, the file holds the data |
-| `f/` | `wx` | EISDIR / EISDIR | EEXIST / EEXIST |
-| `d/` | `r` | EISDIR / EBADF | EISDIR / EBADF |
-| `d/` | `w` | EISDIR / EISDIR | EISDIR / EISDIR |
-| `d/` | `wx` | EISDIR / EISDIR | EEXIST / EEXIST |
-| `""` | `r` | ENOENT / ENOENT | EISDIR / EBADF |
-| `""` | `w` | ENOENT / ENOENT | EISDIR / EINVAL |
-| `""` | `wx` | ENOENT / ENOENT | EEXIST / EEXIST |
+WASI (PR #733 review round 2, live `node:wasi` 24.16.0, not re-measured since): `path_unlink_file('dl/')`
+with `dl -> dir` is `ENOTDIR` (54) and keeps the link; rifty removes it (0). No row yet: the
+`path-uvwasi.test.ts` harness has no unlink op.
 
-Visible with an abort (declared here): `readFile('')` and `readFile('f/')` aborted in the tick of the
-call give `ABORT_ERR`; Node gives `ENOENT` and `ENOTDIR` (its open failed first). All 360 differing rows
-of the review's 1944-row abort matrix are on these three targets.
-
-Owner: runtime-js fs. Trigger: a program relying on one of these errors. Compat: none yet.
+Owner: runtime-wasi (`dl/`). Trigger: a program relying on this error. Compat: none yet.
 
 Dedup (2026-11-30): «trailing slash», «empty path» in titles, `code:` and traps: no item.
 

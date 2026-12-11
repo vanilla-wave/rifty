@@ -19,6 +19,7 @@ import {
   applyNodeProcessTerminalBootstrap,
   setProcessCwd,
 } from '@riftydev/runtime-js/builtins/process';
+import { syncMirror } from '@riftydev/vfs';
 import { setSyncMirror } from '@riftydev/vfs/internal';
 import { installOwnerSyncRuntimeHandlers } from '../glue/owner-sync-runtime-handlers.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
@@ -79,7 +80,8 @@ async function bootstrapDevServerChild(): Promise<void> {
     args: [],
     entryPath: c.cfg.entryPath,
     runtimeBindings: c.runtimeBindings ?? [],
-    fs: remoteFs,
+    // The realm's view: links followed in the guest namespace (ADR-0596).
+    fs: syncMirror(),
   });
   // A node-server child may spawn nested workers whose `fs.*` sync-RPC calls
   // land on THIS realm's dispatcher. The child has no OPFS of its own

@@ -13,18 +13,17 @@
  * Do NOT weaken this assertion. A divergence here means object fidelity is
  * broken (line endings, tz handling, tree ordering) — investigate, never relax.
  */
-import { MemoryVfs } from '@riftydev/vfs';
 import { expect, it } from 'vitest';
-import { vfsToGitFs } from '../src/fs-adapter.ts';
 import { makeGit } from '../src/git.ts';
+import { gitFsOf, memoryVfs } from './memory-fs.ts';
 
 const EXPECTED_SHA = '54276705f178d8b238806c5df4808092c8b73729';
 const ID = { name: 'Test', email: 't@example.com', timestamp: 1_600_000_000, timezoneOffset: 0 };
 
 it('produces the SAME commit SHA-1 as canonical git (object fidelity)', async () => {
-  const vfs = new MemoryVfs();
+  const vfs = memoryVfs();
   await vfs.mkdir('/r', { recursive: true });
-  const g = makeGit({ fs: vfsToGitFs(vfs), dir: '/r' });
+  const g = makeGit({ fs: gitFsOf(vfs), dir: '/r' });
   await g.init();
   await vfs.writeFile('/r/a.txt', 'hello\n');
   await g.add('a.txt');

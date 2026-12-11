@@ -37,10 +37,12 @@ import {
   writeSync,
 } from './fs-fd-sync.ts';
 import { ioTurn } from './fs-io-turn.ts';
+import { fchmodSync } from './fs-modes.ts';
 import { checkReadArguments, checkedSliceBounds } from './fs-read-arguments.ts';
 import { abortErrorOf } from './fs-signal.ts';
 import type { Stats } from './fs-stats.ts';
 import { utimesArgs } from './fs-times.ts';
+import { parseFileMode } from './process-umask.ts';
 import { isView, jsViewBytes } from './view-bytes.ts';
 const { Uint8Array } = globalThis;
 
@@ -382,8 +384,10 @@ async function fdatasyncOp(handle: FileHandle): Promise<void> {
 }
 Object.defineProperty(fdatasyncOp, 'name', { value: 'fdatasync' });
 
-async function fchmod(_handle: FileHandle, _mode: unknown): Promise<void> {
-  throw new NotImplementedError('fs.FileHandle.chmod', 'file modes arrive with fs.chmod');
+async function fchmod(handle: FileHandle, mode: unknown): Promise<void> {
+  const fd = handle.fd;
+  const bits = parseFileMode(mode, 'mode');
+  return ioTurn(() => fchmodSync(fd, bits));
 }
 async function fchown(_handle: FileHandle, _uid: unknown, _gid: unknown): Promise<void> {
   throw new NotImplementedError('fs.FileHandle.chown', 'file owners arrive with fs.chown');

@@ -11,6 +11,7 @@ import {
   E_SUCCESS,
   FILETYPE_DIRECTORY,
   FILETYPE_REGULAR_FILE,
+  FILETYPE_SYMBOLIC_LINK,
 } from './shared.ts';
 
 describe('fd_filestat_get', () => {
@@ -99,21 +100,63 @@ describe('fd_readdir', () => {
     const view = new DataView(t.memory.buffer);
     const used = view.getUint32(400, true);
     expect(used).toBeGreaterThan(0);
-    // Walk the dirent stream and collect names. dirent layout (21 bytes):
-    //   0: d_next (u64), 8: d_ino (u64), 16: d_namlen (u32), 20: d_type (u8)
+    // Walk the dirent stream and collect names. dirent layout (24 bytes, witx; Node 24 uvwasi
+    // puts the name at +24, probed): 0: d_next (u64), 8: d_ino (u64), 16: d_namlen (u32), 20: d_type (u8)
     const names: string[] = [];
     const dec = new TextDecoder();
     let off = 100;
     const end = 100 + used;
     while (off < end) {
       const namlen = view.getUint32(off + 16, true);
-      const headerEnd = off + 21;
+      const headerEnd = off + 24;
       if (headerEnd + namlen > end) break;
       const name = dec.decode(new Uint8Array(t.memory.buffer, headerEnd, namlen));
       names.push(name);
       off = headerEnd + namlen;
     }
     expect(names).toEqual(['a.txt', 'b.txt', 'sub']);
+  });
+
+  it('reports d_type 7 for a link entry, never its target kind (ADR-0596)', () => {
+    // Node 24 uvwasi on Linux (probed): a link entry is d_type 7 whatever it names, a dangling one too.
+    const t = setupFdCtx();
+    const mirror = new MemoryFsSync();
+    mirror.loadFixture({ '/work/d/a.txt': 'a' });
+    mirror.mkdirSync('/work/d/sub', { recursive: false });
+    mirror.symlinkSync('a.txt', '/work/d/to-file');
+    mirror.symlinkSync('sub', '/work/d/to-dir');
+    mirror.symlinkSync('nope', '/work/d/dangling');
+    setSyncMirror(mirror);
+    t.fds.set(5, { type: 'dir', path: '/work/d' });
+    expect(t.ns.fd_readdir(5, 100, 1024, 0n, 2000)).toBe(E_SUCCESS);
+    const view = new DataView(t.memory.buffer);
+    const used = view.getUint32(2000, true);
+    const types: Record<string, number> = {};
+    for (let off = 100; off + 24 <= 100 + used; ) {
+      const namlen = view.getUint32(off + 16, true);
+      const name = new TextDecoder().decode(new Uint8Array(t.memory.buffer, off + 24, namlen));
+      types[name] = view.getUint8(off + 20);
+      off += 24 + namlen;
+    }
+    expect(types).toEqual({
+      'a.txt': FILETYPE_REGULAR_FILE,
+      sub: FILETYPE_DIRECTORY,
+      'to-file': FILETYPE_SYMBOLIC_LINK,
+      'to-dir': FILETYPE_SYMBOLIC_LINK,
+      dangling: FILETYPE_SYMBOLIC_LINK,
+    });
+  });
+
+  it('fills the buffer when a record is cut, so the guest reads on (bufused == buf_len)', () => {
+    // preview1: bufused < buf_len means the end of the directory; wasi-libc readdir stops there.
+    const t = setupFdCtx();
+    const mirror = new MemoryFsSync();
+    mirror.loadFixture({ '/work/d/a.txt': 'a', '/work/d/b.txt': 'b' });
+    setSyncMirror(mirror);
+    t.fds.set(5, { type: 'dir', path: '/work/d' });
+    // One whole record (24 + 5) and 10 bytes of the next one's header.
+    expect(t.ns.fd_readdir(5, 100, 39, 0n, 400)).toBe(E_SUCCESS);
+    expect(new DataView(t.memory.buffer).getUint32(400, true)).toBe(39);
   });
 
   it('honours the cookie across paginated calls (no duplicates, no skips)', () => {
@@ -136,10 +179,10 @@ describe('fd_readdir', () => {
     const view = new DataView(t.memory.buffer);
     const dec = new TextDecoder();
 
-    // Each name is 5 bytes (`a.txt`), each dirent header is 21 bytes,
-    // so each record is 26 bytes. Two records ≈ 52 bytes; sizing the
-    // buffer at 60 leaves room for two complete records but cuts off the
-    // third's header (21 bytes > 60 - 52 = 8).
+    // Each name is 5 bytes (`a.txt`), each dirent header is 24 bytes,
+    // so each record is 29 bytes. Two records = 58 bytes; sizing the
+    // buffer at 60 leaves room for two complete records and cuts the
+    // third's header (24 bytes > 60 - 58 = 2).
     const bufA = 100;
     const lenA = 60;
     const usedPtrA = 400;
@@ -152,10 +195,10 @@ describe('fd_readdir', () => {
     {
       let off = bufA;
       const end = bufA + usedA;
-      while (off + 21 <= end) {
+      while (off + 24 <= end) {
         const d_next = view.getBigUint64(off, true);
         const namlen = view.getUint32(off + 16, true);
-        const headerEnd = off + 21;
+        const headerEnd = off + 24;
         if (headerEnd + namlen > end) break;
         namesA.push(dec.decode(new Uint8Array(t.memory.buffer, headerEnd, namlen)));
         nextCookie = d_next;
@@ -177,9 +220,9 @@ describe('fd_readdir', () => {
     {
       let off = bufB;
       const end = bufB + usedB;
-      while (off + 21 <= end) {
+      while (off + 24 <= end) {
         const namlen = view.getUint32(off + 16, true);
-        const headerEnd = off + 21;
+        const headerEnd = off + 24;
         if (headerEnd + namlen > end) break;
         namesB.push(dec.decode(new Uint8Array(t.memory.buffer, headerEnd, namlen)));
         off = headerEnd + namlen;

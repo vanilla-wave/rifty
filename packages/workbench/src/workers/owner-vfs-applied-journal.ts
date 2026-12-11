@@ -135,7 +135,7 @@ function semanticCandidates(intents: readonly VfsMutationIntent[]): readonly Sem
   };
   for (const intent of intents) {
     if (intent.kind === 'replace') add('replace', intent.path);
-    else if (intent.kind === 'write') add('ordinary', intent.path);
+    else if (intent.kind === 'write' || intent.kind === 'symlink') add('ordinary', intent.path);
     else if (intent.kind === 'copy') add('ordinary', intent.targetPath);
   }
   return Object.freeze([...candidates].map(([path, kind]) => Object.freeze({ kind, path })));

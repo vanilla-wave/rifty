@@ -2,13 +2,8 @@
  * Node-compatible `node:path` (POSIX flavour). Built on the same primitives as
  * `@riftydev/vfs/path`, plus the methods specific to the Node API.
  */
-import {
-  normalizePath,
-  basename as vfsBasename,
-  dirname as vfsDirname,
-  extname as vfsExtname,
-  isAbsolute as vfsIsAbsolute,
-} from '@riftydev/vfs';
+import { normalizePath, isAbsolute as vfsIsAbsolute } from '@riftydev/vfs';
+import { invalidArgTypeMessage } from '../internal/node-received.ts';
 import { win32 as nodeWin32 } from './path-node/bindings.ts';
 import { getProcessCwd } from './process.ts';
 
@@ -20,10 +15,21 @@ export interface ParsedPath {
   name: string;
 }
 
+/** Node's `validateString`/`validateObject` (`ERR_INVALID_ARG_TYPE`). */
+function argType(name: string, expected: string, value: unknown): TypeError {
+  return Object.assign(new TypeError(invalidArgTypeMessage(name, expected, value)), {
+    code: 'ERR_INVALID_ARG_TYPE',
+  });
+}
+function validateString(value: unknown, name: string): asserts value is string {
+  if (typeof value !== 'string') throw argType(name, 'string', value);
+}
+
 export const sep = '/';
 export const delimiter = ':';
 
 export function join(...parts: string[]): string {
+  for (const part of parts) validateString(part, 'path');
   const joined = parts.filter((part) => part.length > 0).join('/');
   return normalize(joined);
 }
@@ -37,7 +43,8 @@ export function resolve(...parts: string[]): string {
   const collected: string[] = [];
   for (let i = parts.length - 1; i >= 0; i--) {
     const part = parts[i];
-    if (part === undefined || part === '') continue;
+    validateString(part, `paths[${i}]`);
+    if (part === '') continue;
     collected.unshift(part);
     if (vfsIsAbsolute(part)) {
       lastAbsolute = true;
@@ -55,18 +62,132 @@ export function resolve(...parts: string[]): string {
 }
 
 export function normalize(p: string): string {
+  validateString(p, 'path');
   if (p === '' || p === '.') return '.';
   const trailing = p.endsWith('/') && p !== '/';
   const out = normalizePath(p);
   if (trailing && !out.endsWith('/')) return `${out}/`;
   return out;
 }
-export const isAbsolute = (p: string): boolean => vfsIsAbsolute(p);
-export const dirname = (p: string): string => vfsDirname(p);
-export const basename = (p: string, ext?: string): string => vfsBasename(p, ext);
-export const extname = (p: string): string => vfsExtname(p);
+export function isAbsolute(p: string): boolean {
+  validateString(p, 'path');
+  return vfsIsAbsolute(p);
+}
+
+// `dirname`/`basename`/`extname`/`parse`/`format`: Node 24.16.0's posix string cuts (lib/path.js),
+// nothing collapsed (parity: path/dirname-basename-raw).
+
+export function dirname(p: string): string {
+  validateString(p, 'path');
+  if (p.length === 0) return '.';
+  const hasRoot = p[0] === '/';
+  let end = -1;
+  let matchedSlash = true;
+  for (let i = p.length - 1; i >= 1; --i) {
+    if (p[i] === '/') {
+      if (!matchedSlash) {
+        end = i;
+        break;
+      }
+    } else matchedSlash = false;
+  }
+  if (end === -1) return hasRoot ? '/' : '.';
+  if (hasRoot && end === 1) return '//';
+  return p.slice(0, end);
+}
+
+export function basename(p: string, suffix?: string): string {
+  if (suffix !== undefined) validateString(suffix, 'suffix');
+  validateString(p, 'path');
+  let start = 0;
+  let end = -1;
+  let matchedSlash = true;
+  if (suffix !== undefined && suffix.length > 0 && suffix.length <= p.length) {
+    if (suffix === p) return '';
+    let extIdx = suffix.length - 1;
+    let firstNonSlashEnd = -1;
+    for (let i = p.length - 1; i >= 0; --i) {
+      if (p[i] === '/') {
+        if (!matchedSlash) {
+          start = i + 1;
+          break;
+        }
+      } else {
+        if (firstNonSlashEnd === -1) {
+          matchedSlash = false;
+          firstNonSlashEnd = i + 1;
+        }
+        if (extIdx >= 0) {
+          if (p[i] === suffix[extIdx]) {
+            if (--extIdx === -1) end = i;
+          } else {
+            extIdx = -1;
+            end = firstNonSlashEnd;
+          }
+        }
+      }
+    }
+    if (start === end) end = firstNonSlashEnd;
+    else if (end === -1) end = p.length;
+    return p.slice(start, end);
+  }
+  for (let i = p.length - 1; i >= 0; --i) {
+    if (p[i] === '/') {
+      if (!matchedSlash) {
+        start = i + 1;
+        break;
+      }
+    } else if (end === -1) {
+      matchedSlash = false;
+      end = i + 1;
+    }
+  }
+  return end === -1 ? '' : p.slice(start, end);
+}
+
+/** The last name's extent and its last dot (Node's `extname`/`parse` scan, from `from`). */
+function lastName(p: string, from: number) {
+  let startDot = -1;
+  let startPart = 0;
+  let end = -1;
+  let matchedSlash = true;
+  // 0: no dot seen past the first; 1: a dot run; -1: a char before the dot.
+  let preDotState = 0;
+  for (let i = p.length - 1; i >= from; --i) {
+    const c = p[i];
+    if (c === '/') {
+      if (!matchedSlash) {
+        startPart = i + 1;
+        break;
+      }
+      continue;
+    }
+    if (end === -1) {
+      matchedSlash = false;
+      end = i + 1;
+    }
+    if (c === '.') {
+      if (startDot === -1) startDot = i;
+      else if (preDotState !== 1) preDotState = 1;
+    } else if (startDot !== -1) preDotState = -1;
+  }
+  const noExt =
+    startDot === -1 ||
+    end === -1 ||
+    preDotState === 0 ||
+    (preDotState === 1 && startDot === end - 1 && startDot === startPart + 1);
+  return { startDot, startPart, end, noExt };
+}
+
+export function extname(p: string): string {
+  validateString(p, 'path');
+  const { startDot, end, noExt } = lastName(p, 0);
+  return noExt ? '' : p.slice(startDot, end);
+}
 
 export function relative(from: string, to: string): string {
+  validateString(from, 'from');
+  validateString(to, 'to');
   const fromAbs = resolve(from);
   const toAbs = resolve(to);
   if (fromAbs === toAbs) return '';
@@ -89,20 +210,34 @@ export function relative(from: string, to: string): string {
 }
 
 export function parse(p: string): ParsedPath {
-  const root = vfsIsAbsolute(p) ? '/' : '';
-  const dir = dirname(p);
-  const base = basename(p);
-  const ext = extname(p);
-  const name = ext ? base.slice(0, base.length - ext.length) : base;
-  return { root, dir, base, ext, name };
+  validateString(p, 'path');
+  const ret = { root: '', dir: '', base: '', ext: '', name: '' };
+  if (p.length === 0) return ret;
+  const absolute = p[0] === '/';
+  if (absolute) ret.root = '/';
+  const { startDot, startPart, end, noExt } = lastName(p, absolute ? 1 : 0);
+  if (end !== -1) {
+    const start = startPart === 0 && absolute ? 1 : startPart;
+    ret.base = p.slice(start, end);
+    if (noExt) ret.name = ret.base;
+    else {
+      ret.name = p.slice(start, startDot);
+      ret.ext = p.slice(startDot, end);
+    }
+  }
+  if (startPart > 0) ret.dir = p.slice(0, startPart - 1);
+  else if (absolute) ret.dir = '/';
+  return ret;
 }
 
 export function format(o: Partial<ParsedPath>): string {
-  const dir = o.dir ?? o.root ?? '';
-  const base = o.base ?? `${o.name ?? ''}${o.ext ?? ''}`;
+  if (o === null || typeof o !== 'object' || Array.isArray(o))
+    throw argType('pathObject', 'object', o);
+  const dir = o.dir || o.root;
+  const ext = o.ext ? `${o.ext[0] === '.' ? '' : '.'}${o.ext}` : '';
+  const base = o.base || `${o.name || ''}${ext}`;
   if (!dir) return base;
-  if (dir.endsWith('/')) return `${dir}${base}`;
-  return `${dir}/${base}`;
+  return dir === o.root ? `${dir}${base}` : `${dir}/${base}`;
 }
 
 // `path.toNamespacedPath` (v9): on POSIX Node returns the input verbatim.

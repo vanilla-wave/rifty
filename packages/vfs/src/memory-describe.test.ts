@@ -14,19 +14,24 @@ function byPath(fs: Fs): [MemoryNode, number][] {
   const stack: [string, number][] = [['/', 0]];
   for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
     const [path, depth] = next;
-    const s = fs.statSync(path);
+    const s = fs.lstatSync(path);
     const times = {
       mtimeMs: s.mtime as number,
       atimeMs: s.atime as number,
       ctimeMs: s.metadata?.ctime as number,
       birthtimeMs: s.metadata?.birthtime as number,
     };
+    const mode = s.mode as number;
+    if (s.isSymbolicLink) {
+      out.push([{ kind: 'link', path, times, target: fs.readlinkSync(path) }, depth]);
+      continue;
+    }
     if (!s.isDirectory) {
-      out.push([{ kind: 'file', path, times, bytes: fs.readFileBytesSync(path) }, depth]);
+      out.push([{ kind: 'file', path, times, mode, bytes: fs.readFileBytesSync(path) }, depth]);
       continue;
     }
     const names = fs.readdirSync(path).map((d) => d.name);
-    out.push([{ kind: 'dir', path, times, names }, depth]);
+    out.push([{ kind: 'dir', path, times, mode, names }, depth]);
     for (let i = names.length - 1; i >= 0; i--)
       stack.push([path === '/' ? `/${names[i]}` : `${path}/${names[i]}`, depth + 1]);
   }
@@ -47,7 +52,12 @@ describe('MemoryFsSync.describe', () => {
     for (const p of ['/a/B/c/f', '/a/b/x', '/a/10', '/a/9', '/top'])
       fs.writeFileSync(p, new TextEncoder().encode(p));
     fs.restoreStatSync('/a/b/x', { mtimeMs: 1, atimeMs: -2, ctimeMs: 3.5, birthtimeMs: 4 });
+    fs.symlinkSync('../top', '/a/link');
+    fs.chmodSync('/top', 0o751);
+    fs.mkdirSync('/private', { mode: 0o700 });
     const got = described(fs);
+    expect(got.find(([n]) => n.path === '/a/link')?.[0]).toMatchObject({ target: '../top' });
+    expect(got.find(([n]) => n.path === '/top')?.[0]).toMatchObject({ mode: 0o751 });
     expect(got).toEqual(byPath(fs));
     const file = got.find(([n]) => n.path === '/a/b/x')?.[0];
     expect(file?.kind === 'file' && file.bytes).toBe(fs.readFileBytesSync('/a/b/x'));

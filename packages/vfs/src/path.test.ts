@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  askedPath,
   basename,
   basenameNormalized,
   dirname,
@@ -8,6 +9,7 @@ import {
   joinPath,
   normalizePath,
   segments,
+  walkPath,
 } from './path.ts';
 
 describe('vfs/path', () => {
@@ -93,5 +95,41 @@ describe('vfs/path', () => {
   it('segments splits absolute path', () => {
     expect(segments('/a/b/c')).toEqual(['a', 'b', 'c']);
     expect(segments('/')).toEqual([]);
+  });
+
+  it('walkPath keeps a `..` after a name for the link walk, drops `.`, empty and a root `..`', () => {
+    expect(walkPath('/a/link/../f')).toBe('/a/link/../f');
+    expect(walkPath('/a/./link//./../f/')).toBe('/a/link/../f');
+    expect(walkPath('/../../a/b')).toBe('/a/b');
+    expect(walkPath('/a/b/./c/')).toBe('/a/b/c');
+    expect(walkPath('/')).toBe('/');
+  });
+});
+
+describe('askedPath: what a path asks for, as Linux reads the string', () => {
+  const cases: [string, string, { entry: string; path: string; slashed: boolean; name: string }][] =
+    [
+      ['a/b', '/w', { entry: '/w/a/b', path: '/w/a/b', slashed: false, name: 'b' }],
+      ['a/b/', '/w', { entry: '/w/a/b', path: '/w/a/b/.', slashed: true, name: 'b' }],
+      ['a/b//', '/w', { entry: '/w/a/b', path: '/w/a/b/.', slashed: true, name: 'b' }],
+      ['a/b/.', '/w', { entry: '/w/a/b/.', path: '/w/a/b/.', slashed: false, name: '.' }],
+      ['a/b/./', '/w', { entry: '/w/a/b/.', path: '/w/a/b/.', slashed: false, name: '.' }],
+      ['a/../b', '/w', { entry: '/w/a/../b', path: '/w/a/../b', slashed: false, name: 'b' }],
+      ['a/..', '/w', { entry: '/w/a/..', path: '/w/a/..', slashed: false, name: '..' }],
+      ['a/../', '/w', { entry: '/w/a/..', path: '/w/a/..', slashed: false, name: '..' }],
+      ['a//b', '/w', { entry: '/w/a/b', path: '/w/a/b', slashed: false, name: 'b' }],
+      ['/', '/w', { entry: '/', path: '/', slashed: false, name: '' }],
+      ['//', '/w', { entry: '/', path: '/', slashed: false, name: '' }],
+      ['/.', '/w', { entry: '/', path: '/', slashed: false, name: '.' }],
+      ['/..', '/w', { entry: '/', path: '/', slashed: false, name: '..' }],
+      ['../..', '/w', { entry: '/w/../..', path: '/w/../..', slashed: false, name: '..' }],
+    ];
+  it.each(cases)('%s (cwd %s)', (raw, cwd, expected) => {
+    expect(askedPath(raw, cwd)).toEqual(expected);
+  });
+  it('the empty path names nothing: ENOENT (path_resolution(7)), never the cwd', () => {
+    expect(() => askedPath('', '/w')).toThrow(
+      expect.objectContaining({ code: 'ENOENT', path: '' }),
+    );
   });
 });

@@ -54,6 +54,8 @@ export const deferTask = (run: Run, owner?: unknown): void => defer(run, loopSto
 export const deferTickThenPool = (run: Run): void => defer(run, loopStopped() || tickRefused());
 export const admitTick = (run: Run): void => admit(run, tickRefused());
 export const admitPool = (run: Run): void => admit(run, loopStopped());
+/** `owner`'s task a host already delivers a task later (a thread's end, from the kernel). */
+export const admitTask = (run: Run, owner?: unknown): void => admit(run, loopStopped(owner));
 
 /** `deferTick` for `destroy()`, where Node catches what reading `_exiting` throws: no tick then. */
 export function deferDestroyTick(run: Run): void {

@@ -1,7 +1,7 @@
 import type { FsSync } from '@riftydev/vfs';
 import { isAbsolute, normalizePath } from '@riftydev/vfs';
 import { isInstallStampPath } from '../../glue/install-stamp.ts';
-import type { PlaygroundScratchRecoveryArchiveV1 } from '../playground.ts';
+import type { PlaygroundScratchRecoveryArchive } from '../playground.ts';
 
 const MEBIBYTE = 1024 * 1024;
 const DERIVED_DIRECTORY_SEGMENTS = new Set(['node_modules', 'dist']);
@@ -32,11 +32,34 @@ interface PlaygroundArchiveFileV1 {
   readonly content: string;
 }
 
-interface PlaygroundArchiveV1 {
-  readonly version: 1;
-  readonly root: '/';
-  readonly files: readonly PlaygroundArchiveFileV1[];
+interface PlaygroundArchiveLink {
+  readonly path: string;
+  /** Verbatim, never followed (ADR-0596). */
+  readonly target: string;
 }
+
+/**
+ * v2 (ADR-0596) adds `links` and `modes` (each file/directory mode that is not 0o644/0o755). A
+ * tree with neither is written as v1, read exactly by a v1 reader; a v1 reader refuses v2.
+ */
+type PlaygroundArchive =
+  | { readonly version: 1; readonly root: '/'; readonly files: readonly PlaygroundArchiveFileV1[] }
+  | {
+      readonly version: 2;
+      readonly root: '/';
+      readonly files: readonly PlaygroundArchiveFileV1[];
+      readonly links: readonly PlaygroundArchiveLink[];
+      readonly modes: Readonly<Record<string, number>>;
+    };
+
+/** Links + modes of an archive tree; empty for v1. */
+export interface PlaygroundArchiveExtras {
+  readonly links: readonly PlaygroundArchiveLink[];
+  readonly modes: Readonly<Record<string, number>>;
+}
+
+const DEFAULT_FILE_MODE = 0o644;
+const DEFAULT_DIR_MODE = 0o755;
 
 export interface PlaygroundArchiveImportCodec {
   parseJson(json: string): unknown;
@@ -46,6 +69,8 @@ export interface PlaygroundArchiveImportCodec {
 export interface PreparedPlaygroundArchiveV1Import {
   /** Owner-private materialization view; every call returns fresh bytes. */
   decodedFiles(): readonly { readonly path: string; readonly bytes: Uint8Array }[];
+  /** v2 links and modes, applied after the files. */
+  readonly extras: PlaygroundArchiveExtras;
 }
 
 interface DecodedArchiveFile {
@@ -215,12 +240,28 @@ function decodedBase64Size(content: string): number {
 function parsedArchiveFiles(
   value: unknown,
   limits: PlaygroundArchiveV1Limits,
-): readonly { readonly path: string; readonly content: string; readonly decodedSize: number }[] {
-  if (!plainRecord(value) || !exactKeys(value, ['version', 'root', 'files'])) {
-    throw new TypeError('Playground archive must have exact version, root, and files keys');
+): {
+  readonly files: readonly {
+    readonly path: string;
+    readonly content: string;
+    readonly decodedSize: number;
+  }[];
+  readonly extras: PlaygroundArchiveExtras;
+} {
+  const v2 = plainRecord(value) && Object.getOwnPropertyDescriptor(value, 'version')?.value === 2;
+  if (
+    !plainRecord(value) ||
+    !exactKeys(
+      value,
+      v2 ? ['version', 'root', 'files', 'links', 'modes'] : ['version', 'root', 'files'],
+    )
+  ) {
+    throw new TypeError(
+      'Playground archive must have exact version, root, and files keys (v2: links, modes)',
+    );
   }
-  if (dataValue(value, 'version') !== 1) {
-    throw new TypeError('Playground archive version must be 1');
+  if (dataValue(value, 'version') !== 1 && !v2) {
+    throw new TypeError('Playground archive version must be 1 or 2');
   }
   if (dataValue(value, 'root') !== '/') {
     throw new TypeError('Playground archive public root must be /');
@@ -271,6 +312,13 @@ function parsedArchiveFiles(
     parsed.push({ path, content, decodedSize });
   }
 
+  const extras = v2
+    ? parsedExtras(dataValue(value, 'links'), dataValue(value, 'modes'), paths, limits, {
+        count: parsed.length,
+        topology,
+        totalDecodedBytes,
+      })
+    : { links: [], modes: {} };
   for (const path of paths) {
     const segments = path.split('/');
     for (let end = 1; end < segments.length; end += 1) {
@@ -280,7 +328,68 @@ function parsedArchiveFiles(
       }
     }
   }
-  return parsed;
+  return { files: parsed, extras };
+}
+
+/** v2 `links` / `modes`; `paths` gains the link paths (the ancestor check then covers them). */
+function parsedExtras(
+  rawLinks: unknown,
+  rawModes: unknown,
+  paths: Set<string>,
+  limits: PlaygroundArchiveV1Limits,
+  budget: { count: number; topology: Set<string>; totalDecodedBytes: number },
+): PlaygroundArchiveExtras {
+  if (!Array.isArray(rawLinks)) throw new TypeError('Playground archive links must be an array');
+  const links: PlaygroundArchiveLink[] = [];
+  for (const candidate of rawLinks) {
+    if (!plainRecord(candidate) || !exactKeys(candidate, ['path', 'target'])) {
+      throw new TypeError('Playground archive link must have exact path and target keys');
+    }
+    const path = dataValue(candidate, 'path');
+    const target = dataValue(candidate, 'target');
+    if (
+      typeof path !== 'string' ||
+      typeof target !== 'string' ||
+      target === '' ||
+      target.includes('\0')
+    )
+      throw new TypeError('Playground archive link path and target must be strings');
+    const segments = assertPortableRelativePath(path, limits);
+    assertNoReservedSegment(segments);
+    if (paths.has(path)) throw new TypeError(`Playground archive path collision: ${path}`);
+    paths.add(path);
+    if (++budget.count > limits.maxFiles)
+      throw new RangeError('Playground archive file limit exceeded');
+    for (let end = 1; end <= segments.length; end += 1) {
+      budget.topology.add(segments.slice(0, end).join('/'));
+      if (budget.topology.size > limits.maxTraversalEntries)
+        throw new RangeError('Playground archive traversal entry limit exceeded');
+    }
+    budget.totalDecodedBytes += new TextEncoder().encode(target).byteLength;
+    if (budget.totalDecodedBytes > limits.maxTotalDecodedBytes)
+      throw new RangeError('Playground archive total byte limit exceeded');
+    links.push(Object.freeze({ path, target }));
+  }
+  const linkPaths = new Set(links.map((link) => link.path));
+  if (!plainRecord(rawModes)) throw new TypeError('Playground archive modes must be an object');
+  // No prototype: a `__proto__` path is a key like any other.
+  const modes: Record<string, number> = Object.create(null);
+  for (const path of Object.keys(rawModes)) {
+    const mode = dataValue(rawModes, path);
+    // A mode names an archived file or a directory above an entry; a link has none.
+    if (
+      typeof mode !== 'number' ||
+      !Number.isInteger(mode) ||
+      mode < 0 ||
+      mode > 0o7777 ||
+      linkPaths.has(path) ||
+      !(paths.has(path) || budget.topology.has(path))
+    ) {
+      throw new TypeError(`Playground archive mode is invalid: ${JSON.stringify(path)}`);
+    }
+    modes[path] = mode;
+  }
+  return Object.freeze({ links: Object.freeze(links), modes: Object.freeze(modes) });
 }
 
 function childPath(directory: string, name: string): string {
@@ -313,14 +422,19 @@ function directoryFrame(fs: FsSync, directory: string): DirectoryFrame {
   };
 }
 
+export interface BoundedPlaygroundArchiveTree extends PlaygroundArchiveExtras {
+  readonly files: readonly BoundedPlaygroundArchiveTreeFile[];
+  readonly directories: readonly string[];
+}
+
 /** One iterative, finite tree reader shared by export and crash recovery. */
 export function readBoundedPlaygroundArchiveTree(
   fs: FsSync,
   rawRoot: string,
   limits: PlaygroundArchiveV1Limits = PLAYGROUND_ARCHIVE_V1_LIMITS,
   reservedPolicy: 'exclude' | 'reject' = 'reject',
-): readonly BoundedPlaygroundArchiveTreeFile[] {
-  return readBoundedArchiveTree(fs, rawRoot, limits, reservedPolicy).files;
+): BoundedPlaygroundArchiveTree {
+  return readBoundedArchiveTree(fs, rawRoot, limits, reservedPolicy);
 }
 
 function readBoundedArchiveTree(
@@ -328,14 +442,14 @@ function readBoundedArchiveTree(
   rawRoot: string,
   limits: PlaygroundArchiveV1Limits,
   policy: 'exclude' | 'reject' | 'scratch-recovery',
-): {
-  readonly files: readonly BoundedPlaygroundArchiveTreeFile[];
-  readonly directories: readonly string[];
-} {
+): BoundedPlaygroundArchiveTree {
   assertLimits(limits);
   const root = assertProjectRoot(fs, rawRoot, true);
   const files: BoundedPlaygroundArchiveTreeFile[] = [];
   const directories: string[] = [];
+  const links: PlaygroundArchiveLink[] = [];
+  // No prototype: a `__proto__` path is a key like any other.
+  const modes: Record<string, number> = Object.create(null);
   const recovery = policy === 'scratch-recovery';
   const stack: DirectoryFrame[] = [directoryFrame(fs, root)];
   let traversalEntries = 0;
@@ -364,18 +478,35 @@ function readBoundedArchiveTree(
       if (policy === 'exclude') continue;
       assertNoReservedSegment(segments);
     }
+    if (child.isSymbolicLink === true) {
+      // Stored as a link: never followed, so a dir link cannot loop the walk.
+      if (files.length + links.length >= limits.maxFiles) {
+        throw new RangeError('Playground archive file limit exceeded');
+      }
+      const target = fs.readlinkSync(path);
+      totalDecodedBytes += new TextEncoder().encode(target).byteLength;
+      if (totalDecodedBytes > limits.maxTotalDecodedBytes) {
+        throw new RangeError('Playground archive total byte limit exceeded');
+      }
+      links.push(Object.freeze({ path: relative, target }));
+      continue;
+    }
     if (child.isDirectory) {
       if (recovery) directories.push(relative);
+      const mode = fs.lstatSync(path).mode ?? DEFAULT_DIR_MODE;
+      if (mode !== DEFAULT_DIR_MODE) modes[relative] = mode;
       stack.push(directoryFrame(fs, path));
       continue;
     }
     if (!child.isFile) throw new TypeError(`Playground archive entry is not a file: ${relative}`);
-    if (files.length >= limits.maxFiles) {
+    if (files.length + links.length >= limits.maxFiles) {
       throw new RangeError('Playground archive file limit exceeded');
     }
 
-    const stat = fs.statSync(path);
+    const stat = fs.lstatSync(path);
     if (!stat.isFile) throw new TypeError(`Playground archive entry changed kind: ${relative}`);
+    if ((stat.mode ?? DEFAULT_FILE_MODE) !== DEFAULT_FILE_MODE)
+      modes[relative] = stat.mode as number;
     if (
       stat.size !== undefined &&
       (!Number.isSafeInteger(stat.size) || stat.size < 0 || stat.size > limits.maxDecodedFileBytes)
@@ -403,11 +534,26 @@ function readBoundedArchiveTree(
   }
 
   files.sort((left, right) => compareCodeUnits(left.path, right.path));
+  links.sort((left, right) => compareCodeUnits(left.path, right.path));
+  // Without its directory list, an archive keeps the modes of directories it names.
+  if (!recovery) {
+    const named = new Set<string>();
+    for (const { path } of [...files, ...links])
+      for (let at = path.indexOf('/'); at !== -1; at = path.indexOf('/', at + 1))
+        named.add(path.slice(0, at));
+    for (const { path } of files) named.add(path);
+    for (const path of Object.keys(modes)) if (!named.has(path)) delete modes[path];
+  }
   return {
     files: Object.freeze(files),
     directories: Object.freeze(directories.sort(compareCodeUnits)),
+    links: Object.freeze(links),
+    modes: Object.freeze(modes),
   };
 }
+
+const hasExtras = (tree: PlaygroundArchiveExtras): boolean =>
+  tree.links.length > 0 || Object.keys(tree.modes).length > 0;
 
 /** Bounded, non-consuming recovery download; ordinary project bytes carry no install trust. */
 export function exportPlaygroundScratchRecoveryV1(
@@ -416,17 +562,22 @@ export function exportPlaygroundScratchRecoveryV1(
   limits: PlaygroundArchiveV1Limits = PLAYGROUND_ARCHIVE_V1_LIMITS,
 ): string {
   const tree = readBoundedArchiveTree(fs, rawRoot, limits, 'scratch-recovery');
-  const json = JSON.stringify({
+  const v1 = {
     format: 'rifty-scratch-recovery',
     version: 1,
     root: '/',
     directories: tree.directories,
     files: tree.files.map(({ path, bytes }) => ({
       path,
-      encoding: 'base64',
+      encoding: 'base64' as const,
       content: bytesToBase64(bytes),
     })),
-  } satisfies PlaygroundScratchRecoveryArchiveV1);
+  } as const;
+  const json = JSON.stringify(
+    (hasExtras(tree)
+      ? { ...v1, version: 2, links: tree.links, modes: tree.modes }
+      : v1) satisfies PlaygroundScratchRecoveryArchive,
+  );
   if (json.length > limits.maxJsonCodeUnits) {
     throw new RangeError('Playground archive JSON code-unit limit exceeded');
   }
@@ -439,13 +590,17 @@ export function exportPlaygroundArchiveV1(
   limits: PlaygroundArchiveV1Limits = PLAYGROUND_ARCHIVE_V1_LIMITS,
 ): string {
   assertLimits(limits);
-  const files: PlaygroundArchiveFileV1[] = readBoundedPlaygroundArchiveTree(
-    fs,
-    rawRoot,
-    limits,
-    'exclude',
-  ).map(({ path, bytes }) => ({ path, encoding: 'base64', content: bytesToBase64(bytes) }));
-  const json = JSON.stringify({ version: 1, root: '/', files } satisfies PlaygroundArchiveV1);
+  const tree = readBoundedPlaygroundArchiveTree(fs, rawRoot, limits, 'exclude');
+  const files: PlaygroundArchiveFileV1[] = tree.files.map(({ path, bytes }) => ({
+    path,
+    encoding: 'base64',
+    content: bytesToBase64(bytes),
+  }));
+  const json = JSON.stringify(
+    (hasExtras(tree)
+      ? { version: 2, root: '/', files, links: tree.links, modes: tree.modes }
+      : { version: 1, root: '/', files }) satisfies PlaygroundArchive,
+  );
   if (json.length > limits.maxJsonCodeUnits) {
     throw new RangeError('Playground archive JSON code-unit limit exceeded');
   }
@@ -465,7 +620,7 @@ export function preparePlaygroundArchiveV1Import(
   if (json.length > limits.maxJsonCodeUnits) {
     throw new RangeError('Playground archive JSON code-unit limit exceeded');
   }
-  const parsed = parsedArchiveFiles(codec.parseJson(json), limits);
+  const { files: parsed, extras } = parsedArchiveFiles(codec.parseJson(json), limits);
   const decoded: DecodedArchiveFile[] = parsed.map(({ path, content, decodedSize }) => {
     const bytes = codec.decodeCanonicalBase64(content);
     if (!(bytes instanceof Uint8Array) || bytes.byteLength !== decodedSize) {
@@ -478,6 +633,7 @@ export function preparePlaygroundArchiveV1Import(
   });
 
   return Object.freeze({
+    extras,
     decodedFiles: () =>
       Object.freeze(
         decoded.map(({ path, bytes }) => Object.freeze({ path, bytes: new Uint8Array(bytes) })),

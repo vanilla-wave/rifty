@@ -1,7 +1,9 @@
 /** Catalog-owned tree copies, claims and durability; no catalog state. */
 import { dirname } from '@riftydev/vfs';
 import type { InstallStampClaimIo } from '../glue/install-stamp-authority.ts';
+import { lstatOrNull } from '../glue/vfs-entries.ts';
 import type { OwnerVfsAuthority } from './owner-vfs-authority.ts';
+import { applyTreeLinksAndModes, keepMode, sameLinksAndModes } from './tree-image-links.ts';
 
 const INSTALL_CLAIM_NAME = '.rifty-install-stamp.json';
 const encoder = new TextEncoder();
@@ -12,9 +14,19 @@ export interface TreeImageFile {
   readonly bytes: Uint8Array;
 }
 
+export interface TreeImageLink {
+  readonly path: string;
+  /** Verbatim, never followed (ADR-0596). */
+  readonly target: string;
+}
+
 export interface TreeImage {
   readonly directories: readonly string[];
   readonly files: readonly TreeImageFile[];
+  /** Absent = none. */
+  readonly links?: readonly TreeImageLink[];
+  /** Permission bits of each entry whose mode is not 0o644 / 0o755; absent = all default. */
+  readonly modes?: Readonly<Record<string, number>>;
 }
 
 export function compareCodeUnits(left: string, right: string): number {
@@ -52,24 +64,31 @@ export function writeJson(authority: OwnerVfsAuthority, path: string, value: unk
   authority.writeFileSync(path, jsonBytes(value));
 }
 
+/** The entry itself: a link is neither (ADR-0596). */
 export function isDirectory(authority: OwnerVfsAuthority, path: string): boolean {
-  return authority.statSyncOrNull(path)?.isDirectory === true;
+  return lstatOrNull(authority, path)?.isDirectory === true;
 }
 
 export function isFile(authority: OwnerVfsAuthority, path: string): boolean {
-  return authority.statSyncOrNull(path)?.isFile === true;
+  return lstatOrNull(authority, path)?.isFile === true;
 }
+
+const exists = (authority: OwnerVfsAuthority, path: string): boolean =>
+  lstatOrNull(authority, path) !== null;
 
 export function captureTree(
   authority: OwnerVfsAuthority,
   root: string,
   include: (relativePath: string, kind: 'file' | 'directory') => boolean = () => true,
 ): TreeImage | null {
-  const rootStat = authority.statSyncOrNull(root);
+  const rootStat = lstatOrNull(authority, root);
   if (rootStat === null) return null;
   if (!rootStat.isDirectory) throw new TypeError(`Managed tree is not a directory: ${root}`);
   const directories = new Set<string>(['']);
   const files: TreeImageFile[] = [];
+  const links: TreeImageLink[] = [];
+  const modes: Record<string, number> = Object.create(null);
+  keepMode(authority, root, '', modes);
   const walk = (directory: string, relativeDirectory: string): void => {
     const children = [...authority.readdirSync(directory)].sort((left, right) =>
       compareCodeUnits(left.name, right.name),
@@ -77,11 +96,17 @@ export function captureTree(
     for (const child of children) {
       const path = `${directory}/${child.name}`;
       const relative = relativeDirectory === '' ? child.name : `${relativeDirectory}/${child.name}`;
-      if (child.isDirectory) {
+      if (child.isSymbolicLink === true) {
+        // A link is a non-directory entry: kept as a link, never walked into.
+        if (include(relative, 'file'))
+          links.push(Object.freeze({ path: relative, target: authority.readlinkSync(path) }));
+      } else if (child.isDirectory) {
         if (!include(relative, 'directory')) continue;
         directories.add(relative);
+        keepMode(authority, path, relative, modes);
         walk(path, relative);
       } else if (include(relative, 'file')) {
+        keepMode(authority, path, relative, modes);
         files.push(
           Object.freeze({
             path: relative,
@@ -99,6 +124,8 @@ export function captureTree(
       ),
     ),
     files: Object.freeze(files.sort((left, right) => compareCodeUnits(left.path, right.path))),
+    ...(links.length > 0 ? { links: Object.freeze(links) } : {}),
+    ...(Object.keys(modes).length > 0 ? { modes: Object.freeze(modes) } : {}),
   });
 }
 
@@ -163,6 +190,7 @@ export function applyTree(
       authority.writeFileSync(target, bytes);
     }
   }
+  applyTreeLinksAndModes(authority, root, image);
 }
 
 export function legacyTree(
@@ -179,7 +207,8 @@ export function legacyTree(
   });
   if (source === null) throw new TypeError(`Legacy migration source is missing: ${sourceRoot}`);
   const retainedDirectories = new Set<string>(preserveDependencies ? source.directories : ['']);
-  for (const file of source.files) {
+  const filePaths = new Set(source.files.map((file) => file.path));
+  for (const file of [...source.files, ...(source.links ?? [])]) {
     let parent = dirname(file.path);
     while (parent !== '.' && parent !== '') {
       retainedDirectories.add(parent);
@@ -199,6 +228,24 @@ export function legacyTree(
     files: Object.freeze(
       source.files.map((file) => Object.freeze({ path: `tree/${file.path}`, bytes: file.bytes })),
     ),
+    ...(source.links === undefined
+      ? {}
+      : {
+          links: Object.freeze(
+            source.links.map((link) => Object.freeze({ ...link, path: `tree/${link.path}` })),
+          ),
+        }),
+    ...(source.modes === undefined
+      ? {}
+      : {
+          modes: Object.freeze(
+            Object.fromEntries(
+              Object.entries(source.modes)
+                .filter(([path]) => retainedDirectories.has(path) || filePaths.has(path))
+                .map(([path, mode]) => [`tree/${path}`, mode]),
+            ),
+          ),
+        }),
   });
 }
 
@@ -227,6 +274,7 @@ export function imageMatches(
     const bytes = expectedFiles.get(file.path);
     if (bytes === undefined || !bytesEqual(new Uint8Array(file.bytes), bytes)) return false;
   }
+  if (!sameLinksAndModes(actual, expected, allowSubset)) return false;
   if (allowSubset) return true;
   return (
     actual.directories.length === expected.directories.length &&
@@ -259,7 +307,7 @@ export async function durableWriteJson(
 }
 
 export async function durableRemove(authority: OwnerVfsAuthority, path: string): Promise<void> {
-  if (authority.statSyncOrNull(path) === null) return;
+  if (!exists(authority, path)) return;
   authority.rmSync(path, { recursive: true, force: true });
   await flushRequired(authority);
 }
@@ -270,7 +318,7 @@ export async function applyTreeDurably(
   root: string,
   image: TreeImage | null,
 ): Promise<void> {
-  if (authority.statSyncOrNull(root) !== null) {
+  if (exists(authority, root)) {
     removeManagedTree(authority, claims, root);
   }
   if (image === null) {
@@ -297,7 +345,9 @@ export async function applyTreeDurably(
       authority.writeFileSync(target, bytes);
     }
   }
-  if (image.files.length > 0) await flushRequired(authority);
+  applyTreeLinksAndModes(authority, root, image);
+  if (image.files.length > 0 || image.links !== undefined || image.modes !== undefined)
+    await flushRequired(authority);
 }
 
 export async function removeManagedTreeDurably(
@@ -305,7 +355,7 @@ export async function removeManagedTreeDurably(
   claims: InstallStampClaimIo,
   root: string,
 ): Promise<void> {
-  if (authority.statSyncOrNull(root) === null) return;
+  if (!exists(authority, root)) return;
   removeManagedTree(authority, claims, root);
   await flushRequired(authority);
 }
@@ -315,7 +365,7 @@ export function tombstoneManagedTree(
   claims: InstallStampClaimIo,
   root: string,
 ): void {
-  if (authority.statSyncOrNull(root) === null) {
+  if (!exists(authority, root)) {
     authority.mkdirSync(root, { recursive: true });
   }
   removeManagedTree(authority, claims, root);
@@ -332,6 +382,8 @@ interface ManagedCopyPlan {
   readonly targetRoot: string;
   readonly directories: readonly string[];
   readonly files: readonly ManagedCopyPlanFile[];
+  /** Links and modes as a {@link TreeImage} carries them (a file copy keeps its mode). */
+  readonly image: TreeImage;
 }
 
 function planManagedTreeCopy(
@@ -343,16 +395,19 @@ function planManagedTreeCopy(
     readonly include?: (relativePath: string, kind: 'file' | 'directory') => boolean;
   },
 ): ManagedCopyPlan {
-  const source = authority.statSyncOrNull(sourceRoot);
+  const source = lstatOrNull(authority, sourceRoot);
   if (source === null || !source.isDirectory) {
     throw new TypeError(`Managed copy source is not a directory: ${sourceRoot}`);
   }
-  if (authority.statSyncOrNull(targetRoot) !== null) {
+  if (exists(authority, targetRoot)) {
     throw new TypeError(`Managed copy target already exists: ${targetRoot}`);
   }
   const include = options.include ?? (() => true);
   const directories: string[] = [];
   const files: ManagedCopyPlanFile[] = [];
+  const links: TreeImageLink[] = [];
+  const modes: Record<string, number> = Object.create(null);
+  keepMode(authority, sourceRoot, '', modes);
   const walk = (sourceDirectory: string, relativeDirectory: string): void => {
     const children = [...authority.readdirSync(sourceDirectory)].sort((left, right) =>
       compareCodeUnits(left.name, right.name),
@@ -360,9 +415,15 @@ function planManagedTreeCopy(
     for (const child of children) {
       const sourcePath = `${sourceDirectory}/${child.name}`;
       const relative = relativeDirectory === '' ? child.name : `${relativeDirectory}/${child.name}`;
+      if (child.isSymbolicLink === true) {
+        if (include(relative, 'file'))
+          links.push(Object.freeze({ path: relative, target: authority.readlinkSync(sourcePath) }));
+        continue;
+      }
       if (child.isDirectory) {
         if (!include(relative, 'directory')) continue;
         directories.push(relative);
+        keepMode(authority, sourcePath, relative, modes);
         walk(sourcePath, relative);
         continue;
       }
@@ -381,6 +442,12 @@ function planManagedTreeCopy(
     targetRoot,
     directories: Object.freeze(directories),
     files: Object.freeze(files),
+    image: Object.freeze({
+      directories: Object.freeze([]),
+      files: Object.freeze([]),
+      links: Object.freeze(links),
+      modes: Object.freeze(modes),
+    }),
   });
 }
 
@@ -430,6 +497,7 @@ export function copyManagedTree(
   const plan = planManagedTreeCopy(authority, sourceRoot, targetRoot, options);
   applyManagedCopyDirectories(authority, plan);
   applyManagedCopyFiles(authority, claims, plan);
+  applyTreeLinksAndModes(authority, plan.targetRoot, plan.image);
 }
 
 export async function copyManagedTreeDurably(
@@ -446,5 +514,11 @@ export async function copyManagedTreeDurably(
   applyManagedCopyDirectories(authority, plan);
   await flushRequired(authority);
   applyManagedCopyFiles(authority, claims, plan);
-  if (plan.files.length > 0) await flushRequired(authority);
+  applyTreeLinksAndModes(authority, plan.targetRoot, plan.image);
+  if (
+    plan.files.length > 0 ||
+    plan.image.links?.length ||
+    Object.keys(plan.image.modes ?? {}).length
+  )
+    await flushRequired(authority);
 }
