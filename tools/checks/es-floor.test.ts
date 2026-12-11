@@ -737,6 +737,45 @@ describe('shipped ES2022 floor', () => {
     ).toContain('Symbol.dispose');
   });
 
+  it('pins the one symbol-dispose-polyfill.ts install site narrowly and rejects extra or foreign writes', () => {
+    const emitted = transformSync(
+      readFileSync('packages/runtime-js/src/internal/symbol-dispose-polyfill.ts', 'utf8'),
+      { loader: 'ts', target: 'es2022' },
+    ).code;
+    const minified = transformSync(
+      readFileSync('packages/runtime-js/src/internal/symbol-dispose-polyfill.ts', 'utf8'),
+      { loader: 'ts', target: 'es2022', minify: true },
+    ).code;
+    const polyfillPath = 'packages/runtime-js/src/internal/symbol-dispose-polyfill.ts';
+    // Accepted at its own source path (both unminified and minified).
+    expect(bundleViolations(polyfillPath, emitted)).toEqual([]);
+    expect(bundleViolations(polyfillPath, minified)).toEqual([]);
+    // Accepted inside a workbench asset bundle that lists the polyfill input.
+    expect(
+      bundleViolations(
+        'packages/workbench/dist/assets/chunk-XYZ.js',
+        minified,
+        () => null,
+        () => [polyfillPath],
+      ),
+    ).toEqual([]);
+    // Rejected in an unrelated file with no symbol-dispose-polyfill provenance.
+    expect(bundleViolations('packages/runtime-js/dist/unrelated.js', emitted).join('\n')).toContain(
+      'Symbol.dispose',
+    );
+    // Duplicate install in the same bundle is rejected.
+    expect(
+      bundleViolations(
+        polyfillPath,
+        `${emitted}\nObjectDefineProperty(Symbol, 'dispose', { value: SymbolDispose, writable: false, enumerable: false, configurable: false });`,
+      ).join('\n'),
+    ).toContain('Symbol.dispose');
+    // An extra bare read in symbol-dispose-polyfill.ts outside the pinned calls is rejected.
+    expect(
+      bundleViolations(polyfillPath, `${emitted}\nconst leak = Symbol.dispose;`).join('\n'),
+    ).toContain('Symbol.dispose');
+  });
+
   it.each([
     'packages/runtime-js/src/builtins/fs.ts',
     'packages/runtime-js/src/builtins/fs-filehandle.ts',

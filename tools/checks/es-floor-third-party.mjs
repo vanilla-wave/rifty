@@ -47,6 +47,13 @@ const NODE_PRIMORDIALS_SEEDS = new Map([
   ['Promise.withResolvers', ['withResolvers', 'PromiseWithResolvers']],
 ]);
 
+const SYMBOL_DISPOSE_POLYFILL_INPUT = 'packages/runtime-js/src/internal/symbol-dispose-polyfill.ts';
+const SYMBOL_DISPOSE_POLYFILL_KEYS = new Map([
+  ['Symbol.dispose', 'dispose'],
+  ['Symbol.asyncDispose', 'asyncDispose'],
+]);
+const SYMBOL_DISPOSE_DESCRIPTOR_KEYS = ['value', 'writable', 'enumerable', 'configurable'];
+
 export function isMonacoOwnWith(origin) {
   const path = origin?.source.split('monaco-editor@0.52.2/node_modules/monaco-editor/esm/vs/')[1];
   const calls = MONACO_WITH_CALLS[path];
@@ -175,6 +182,50 @@ export function isNodePrimordialsSeed(
   )
     return false;
   const slot = `node-primordials:${kind}:${intrinsic}`;
+  if (seen.has(slot)) return false;
+  seen.add(slot);
+  return true;
+}
+
+function isSymbolDisposePolyfillOrigin(file, origin, inputs) {
+  if (origin) {
+    if (
+      origin.source.endsWith(`/${SYMBOL_DISPOSE_POLYFILL_INPUT}`) ||
+      origin.source === SYMBOL_DISPOSE_POLYFILL_INPUT
+    )
+      return true;
+    return (
+      file.startsWith('packages/runtime-js/dist/') &&
+      origin.source.endsWith('/src/internal/symbol-dispose-polyfill.ts')
+    );
+  }
+  if (file === SYMBOL_DISPOSE_POLYFILL_INPUT) return true;
+  return (
+    WORKBENCH_ASSET_BUNDLE.test(file) && Boolean(inputs?.includes(SYMBOL_DISPOSE_POLYFILL_INPUT))
+  );
+}
+
+// Exact guest-realm Symbol.dispose / Symbol.asyncDispose define site in
+// `packages/runtime-js/src/internal/symbol-dispose-polyfill.ts` (Node v20.19 rule).
+export function isSymbolDisposePolyfillInstall(
+  node,
+  intrinsic,
+  { file, origin, inputs, seen, memberName, propertyName, stringValue },
+) {
+  const expectedKey = SYMBOL_DISPOSE_POLYFILL_KEYS.get(intrinsic);
+  if (!expectedKey || !isSymbolDisposePolyfillOrigin(file, origin, inputs)) return false;
+  if (node?.type !== 'CallExpression' || node.arguments.length !== 3) return false;
+  if (memberName(node.arguments[0]) !== 'Symbol') return false;
+  if (stringValue(node.arguments[1]) !== expectedKey) return false;
+  const descriptor = node.arguments[2];
+  if (descriptor?.type !== 'ObjectExpression') return false;
+  const propNames = new Set(
+    descriptor.properties
+      .filter((p) => p.type === 'Property' && !p.computed)
+      .map((p) => propertyName({ property: p.key })),
+  );
+  if (!SYMBOL_DISPOSE_DESCRIPTOR_KEYS.every((k) => propNames.has(k))) return false;
+  const slot = `symbol-dispose-polyfill:${intrinsic}`;
   if (seen.has(slot)) return false;
   seen.add(slot);
   return true;

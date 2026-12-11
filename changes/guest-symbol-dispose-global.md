@@ -1,0 +1,2 @@
+- `check:es-floor`: pin the one owned-worker `Symbol.dispose` / `Symbol.asyncDispose` installer site in `packages/runtime-js/src/internal/symbol-dispose-polyfill.ts` narrowly (exact source/input provenance, 3-arg `Symbol` descriptor define, once per slot).
+- `browser-floor-chromium`: cover guest global `Symbol.dispose` / `Symbol.asyncDispose` descriptors, primordial identity, TS 5.9 / esbuild 0.28 lowered `using` / `await using`, post-load `core-js`, pre-load/partial polyfills, all owned worker hosts, and page-realm non-pollution on real Chromium 108.

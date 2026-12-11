@@ -48,6 +48,7 @@ import { installCloneAdmission } from '../internal/clone-admission.ts';
 import { installRealmStackHook } from '../internal/error-stack-hook.ts';
 import { installMessagePortReference } from '../internal/message-port-ref.ts';
 import { installNodeStartupOptions } from '../internal/node-startup-options.ts';
+import { installSymbolDisposePolyfill } from '../internal/symbol-dispose-polyfill.ts';
 import { installGlobalAlias, installWorkerRealmCompat } from './worker-realm-compat.ts';
 
 /** Host bootstrap key for the QuickJS asset consumed by this pre-entry installer. */
@@ -124,6 +125,7 @@ export function installNodeRuntime(
   if (!isNodeEntry) bindNodeProcessDescendantAuthority(process, globalProcessManager);
   if (isNode) {
     installRealmStackHook();
+    installSymbolDisposePolyfill();
     patchPromiseForNextTick();
     (globalThis as unknown as { Buffer: typeof Buffer }).Buffer = Buffer;
     installWebGlobals();

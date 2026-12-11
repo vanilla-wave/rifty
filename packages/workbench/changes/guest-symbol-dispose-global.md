@@ -1,0 +1,1 @@
+- Call `installSymbolDisposePolyfill()` at startup in `no-coi-toolchain-owner` so in-place guest runs on Chromium < 125/127 see `Symbol.dispose` / `Symbol.asyncDispose` matching rifty's disposables.

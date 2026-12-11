@@ -19,6 +19,7 @@ import {
   isNodePrimordialsSeed,
   isPiAiAbortAny,
   isQuickJsDispose,
+  isSymbolDisposePolyfillInstall,
 } from './es-floor-third-party.mjs';
 
 // Reuse the parser already owned by the architecture gate; no second parser dependency.
@@ -555,6 +556,8 @@ export function bundleViolations(
   const quickJsDispose = (node) => isQuickJsDispose(node, pinCtx(node));
   const nodePrimordialsSeed = (node, name, kind) =>
     isNodePrimordialsSeed(node, name, kind, pinCtx(node));
+  const symbolDisposePolyfillInstall = (node, name) =>
+    isSymbolDisposePolyfillInstall(node, name, pinCtx(node));
   function ownMethod(node, name) {
     for (let current = parents.get(node); current; current = parents.get(current)) {
       if (current.type === 'ArrowFunctionExpression') continue;
@@ -704,7 +707,8 @@ export function bundleViolations(
         named &&
         !presenceGuarded(node) &&
         !(FEATURE_DETECTED.has(named) && featureAllowed(node, named)) &&
-        !nodePrimordialsSeed(node, named, 'call')
+        !nodePrimordialsSeed(node, named, 'call') &&
+        !symbolDisposePolyfillInstall(node, named)
       )
         report(node, `${named} (by name)`);
     }

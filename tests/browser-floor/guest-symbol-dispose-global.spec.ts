@@ -440,7 +440,7 @@ const GUEST_EVAL_PROGRAM = `
   const a2 = await esbAsync(() => fs.promises.mkdtempDisposable('/tmp/w-esb-a-'));
   const h1 = await tsAsync(() => fs.promises.open('/tmp/f.txt', 'r'));
   const h2 = await esbAsync(() => fs.promises.open('/tmp/f.txt', 'r'));
-  return JSON.stringify({
+  console.log(JSON.stringify({
     descDispose: desc('dispose'),
     descAsyncDispose: desc('asyncDispose'),
     tsSyncRemoved: !fs.existsSync(d1.path),
@@ -449,27 +449,85 @@ const GUEST_EVAL_PROGRAM = `
     esbAsyncRemoved: !fs.existsSync(a2.path),
     tsFhClosed: h1.fd === -1,
     esbFhClosed: h2.fd === -1,
-  });
+  }));
 })()
 `;
+
+async function createNoCoiSyncFsHandler(): Promise<(bytes: Uint8Array) => Promise<Uint8Array>> {
+  const result = await build({
+    stdin: {
+      contents: `
+        import { decodeRequest, encodeBinaryReply, encodeReply, getKernelDispatcher } from ${JSON.stringify(resolve(root, 'packages/kernel/src/index.ts'))};
+        import { installRuntimeJsFsHandlers } from ${JSON.stringify(resolve(root, 'packages/runtime-js/src/ipc/fs-handlers.ts'))};
+        import { MemoryFsSync } from ${JSON.stringify(resolve(root, 'packages/runtime-js/src/builtins/fs-sync-mirror.ts'))};
+        const fs = new MemoryFsSync();
+        fs.mkdirSync('/tmp', { recursive: true });
+        fs.writeFileSync('/tmp/f.txt', new TextEncoder().encode('hi'));
+        const dispatcher = getKernelDispatcher();
+        installRuntimeJsFsHandlers(dispatcher, () => fs);
+        export async function handle(bytes) {
+          try {
+            const decoded = decodeRequest(bytes);
+            const value = await dispatcher.dispatch(decoded, { callerPid: 3 });
+            return value instanceof Uint8Array ? encodeBinaryReply(value) : encodeReply({ ok: true, value });
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            return encodeReply({ ok: false, error: { name: 'Error', message } });
+          }
+        }
+      `,
+      resolveDir: root,
+      loader: 'ts',
+    },
+    bundle: true,
+    format: 'esm',
+    platform: 'node',
+    target: 'es2022',
+    write: false,
+  });
+  const out = result.outputFiles[0];
+  if (!out) throw new Error('esbuild produced no sync-fs handler output');
+  const mod = (await import(
+    `data:text/javascript;base64,${Buffer.from(out.text).toString('base64')}`
+  )) as { handle: (bytes: Uint8Array) => Promise<Uint8Array> };
+  return mod.handle;
+}
 
 test.describe('Chromium 108 guest global Symbol.dispose / Symbol.asyncDispose', () => {
   let server: Server;
   let baseUrl: string;
 
   test.beforeAll(async () => {
-    const [coreJsCode, workerEntryCode, toolchainOwnerCode, noCoiChildCode, pageSdkCode] =
-      await Promise.all([
-        buildCoreJsPostLoadBundle(),
-        buildWorkerEntryBundle(),
-        buildNoCoiToolchainOwnerBundle(),
-        buildNoCoiChildWorkerBundle(),
-        buildPageSdkBundle(),
-      ]);
+    const [
+      coreJsCode,
+      workerEntryCode,
+      toolchainOwnerCode,
+      noCoiChildCode,
+      pageSdkCode,
+      handleNoCoiSyncFs,
+    ] = await Promise.all([
+      buildCoreJsPostLoadBundle(),
+      buildWorkerEntryBundle(),
+      buildNoCoiToolchainOwnerBundle(),
+      buildNoCoiChildWorkerBundle(),
+      buildPageSdkBundle(),
+      createNoCoiSyncFsHandler(),
+    ]);
     const kernelWorkerCode = await buildKernelWorkerBundle(coreJsCode);
 
     server = createServer((req, res) => {
       const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+      if (url.pathname === '/no-coi-sync-fs' && req.method === 'POST') {
+        const chunks: Buffer[] = [];
+        req.on('data', (chunk: Buffer) => chunks.push(chunk));
+        req.on('end', () => {
+          void handleNoCoiSyncFs(new Uint8Array(Buffer.concat(chunks))).then((bytes) => {
+            res.writeHead(200, { 'content-type': 'application/octet-stream' });
+            res.end(Buffer.from(bytes));
+          });
+        });
+        return;
+      }
       if (url.pathname === '/kernel-worker.js') {
         const preload = PRELOADS[url.searchParams.get('preload') ?? 'none'] ?? '';
         res.writeHead(200, { 'content-type': 'application/javascript; charset=utf-8' });
@@ -505,7 +563,7 @@ test.describe('Chromium 108 guest global Symbol.dispose / Symbol.asyncDispose', 
   });
 
   test.afterAll(async () => {
-    await new Promise<void>((r) => server.close(() => r()));
+    if (server) await new Promise<void>((r) => server.close(() => r()));
   });
 
   async function runKernelWorker(
@@ -750,7 +808,7 @@ test.describe('Chromium 108 guest global Symbol.dispose / Symbol.asyncDispose', 
       { name: workerName, code: GUEST_EVAL_PROGRAM },
     );
     expect(replResult.ok, JSON.stringify(replResult.error ?? null)).toBe(true);
-    expect(JSON.parse(JSON.parse(String(replResult.stdout).trim()) as string)).toEqual(expected);
+    expect(JSON.parse(String(replResult.stdout).trim())).toEqual(expected);
 
     // 3. No-COI toolchain owner worker (`packages/workbench/src/workers/no-coi-toolchain-owner.ts`).
     const ownerResult = await page.evaluate(
@@ -782,7 +840,7 @@ test.describe('Chromium 108 guest global Symbol.dispose / Symbol.asyncDispose', 
       { name: workerName, code: GUEST_EVAL_PROGRAM },
     );
     expect(ownerResult.ok, JSON.stringify(ownerResult.error ?? null)).toBe(true);
-    expect(JSON.parse(JSON.parse(String(ownerResult.stdout).trim()) as string)).toEqual(expected);
+    expect(JSON.parse(String(ownerResult.stdout).trim())).toEqual(expected);
 
     // 4. No-COI child worker (`packages/runtime-js/src/ipc/no-coi-child-worker.ts`).
     const childCode = `
@@ -825,7 +883,10 @@ test.describe('Chromium 108 guest global Symbol.dispose / Symbol.asyncDispose', 
               worker.postMessage(
                 {
                   type: 'no-coi-child-init',
-                  transport: { endpoint: '/unused', workerUrl: '/no-coi-child.js' },
+                  transport: {
+                    endpoint: `${location.origin}/no-coi-sync-fs`,
+                    workerUrl: '/no-coi-child.js',
+                  },
                   pid: 3,
                   ppid: 1,
                   argv: ['node', '-e', code],
