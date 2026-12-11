@@ -8,14 +8,14 @@ import { URLConstructor, fileURLToPathPosix } from '../internal/posix-file-url.t
 
 export type PathLike = string | URL | Uint8Array;
 
-export function pathToString(p: PathLike): string {
+export function pathToString(p: PathLike, name = 'path'): string {
   const str = pathText(p);
   // Node's `nullCheck`: a NUL never reaches the filesystem (ERR_INVALID_ARG_VALUE).
   if (str.includes('\0')) {
     const shown = `'${str.replaceAll('\\', '\\\\').replaceAll("'", "\\'").replaceAll('\0', '\\x00')}'`;
     throw Object.assign(
       new TypeError(
-        `The argument 'path' must be a string, Uint8Array, or URL without null bytes. Received ${shown}`,
+        `The argument '${name}' must be a string, Uint8Array, or URL without null bytes. Received ${shown}`,
       ),
       { code: 'ERR_INVALID_ARG_VALUE' },
     );

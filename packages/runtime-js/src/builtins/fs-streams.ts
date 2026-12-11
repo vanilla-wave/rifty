@@ -344,11 +344,10 @@ class FileReadStream extends EventEmitter {
 
   private start(): void {
     const hwm = this.opts.highWaterMark ?? 64 * 1024;
-    const np = resolvePath(this.path);
     // open(2) O_RDONLY as openSync: a slashed name must be a directory.
     const opened = (): { isDirectory: boolean } => {
       openPreflight(this.path, READ_ONLY);
-      return syncMirror().statSync(np);
+      return syncMirror().statSync(resolvePath(this.path));
     };
     if (this.destroyed) {
       // Aborted or destroy()ed before open: Node still completes the open —
@@ -385,9 +384,11 @@ class FileReadStream extends EventEmitter {
     const exclusiveEnd = this.opts.end !== undefined ? this.opts.end + 1 : undefined;
     let openedStat: { isDirectory: boolean };
     // The open binds the file a link names then: a link re-pointed later does not move it.
-    let real = np;
+    let np: string;
+    let real: string;
     try {
       openedStat = opened();
+      np = resolvePath(this.path);
       real = syncMirror().realpathSync(np);
     } catch (err) {
       this.emitError(err);
@@ -585,8 +586,6 @@ class FileWriteStream extends EventEmitter {
    */
   private open(): void {
     if (this.destroyed && !this.destroyBeforeOpen) return;
-    const np = resolvePath(this.path);
-    this.np = np;
     let buffered: PendingWrite[] | null = null;
     // Node's write-dispatch boundary: writes issued synchronously DURING the
     // open-completion turn (e.g. inside the 'ready' handler) are not yet
@@ -596,6 +595,8 @@ class FileWriteStream extends EventEmitter {
     try {
       // open(2) as openSync: links, a slashed name, O_EXCL on any entry; creates/truncates.
       openPreflight(this.path, this.flags, masked(parseFileMode(this.mode, 'mode', 0o666)));
+      const np = resolvePath(this.path);
+      this.np = np;
       this.unflushedAt = 0;
       this.opened = true;
       buffered = this.preOpen ?? [];

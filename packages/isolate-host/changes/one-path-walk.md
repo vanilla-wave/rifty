@@ -1,0 +1,1 @@
+- Sandbox `writeFile` walks the path once (vfs `askedPath` + the link view's `landing`): its `mkdir -p` of the parents counts 40 links across the whole path, as Node — a path whose links come to 41 or more is `ELOOP` (was: 40 per component, written).

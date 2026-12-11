@@ -87,8 +87,6 @@ const IO_TURN = 'runtime-js/src/builtins/fs-io-turn.ts';
 // rifty's fs completion turn after a submitting immediate: Node's later order, always.
 // TODO(backlog: runtime-js/loop-phase-of-current-turn)
 const LOOP_PHASE = 'runtime-js/loop-phase-of-current-turn';
-// TODO(backlog: runtime-js/fs-empty-path-opens-cwd)
-const EMPTY_PATH = 'runtime-js/fs-empty-path-opens-cwd';
 // TODO(backlog: runtime-js/post-guest-paths-use-replaceable-intrinsics)
 const LIVE = 'runtime-js/post-guest-paths-use-replaceable-intrinsics';
 // m10 reads the listener count through `process.getBuiltinModule('events')`, which rifty's process lacks.
@@ -387,14 +385,6 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
       STDIO_END,
       'pipeline(src, process.stderr): cb => args=2 undefined undefined\npipeline(src, process.stderr): stderr => writableEnded=false\npipeline(src, process.stderr): uncaught => (none)\ntail => done\n',
       'pipeline(src, process.stderr): cb => (none)\npipeline(src, process.stderr): stderr => (none)\npipeline(src, process.stderr): uncaught => TypeError:dst.end is not a function\nuncaught: TypeError:dst.end is not a function => seen\ntail => done\n',
-    ),
-  },
-  // rifty's fs resolves an empty path to the cwd (a directory) and opens it; Node: ENOENT.
-  'p5-process-members: fs.createReadStream(empty Uint8Array path)': {
-    'fs.createReadStream(empty Uint8Array path)': pin(
-      EMPTY_PATH,
-      "error Error[ENOENT]: ENOENT: no such file or directory, open ''",
-      'open',
     ),
   },
 };
