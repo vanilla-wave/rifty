@@ -24,12 +24,12 @@ export function copyFileSync(src: string, dst: string, mode = 0): void {
     throw fsError('EINVAL', undefined, 'copyfile');
   }
   const store = syncMirror();
-  const srcAbs = resolvePath(src);
-  const dstAbs = resolvePath(dst);
   const at = <T>(op: () => T): T => withSyscall('copyfile', src, op, dst);
+  const srcAbs = at(() => resolvePath(src));
   // Source is opened before COPYFILE_EXCL checks the destination: a missing
-  // source reports ENOENT/copyfile even when dst already exists.
+  // source reports ENOENT/copyfile even when dst already exists (or is empty).
   const from = at(() => store.statSync(followedPath(src)));
+  const dstAbs = at(() => resolvePath(dst));
   // A dest named as a directory: the open(O_CREAT) refuses it (its walk first).
   if (slashed(dst)) at(() => slashedCreate(dstAbs));
   // O_EXCL: any entry at dst, a link (dangling too) included.

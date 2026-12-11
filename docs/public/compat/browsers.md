@@ -62,8 +62,33 @@ does not certify the older asynchronous handle methods.
 
 Bindings use MDN BCD 8.1.1 (retrieved 2026-09-28), prior pinned research and the
 ES2022 shipped-bundle guard. Shipped `toSorted`/`findLast` uses were rewritten;
-`pnpm check:es-floor` rejects newer builtin callsites/syntax. The guard's named
-own-method exceptions distinguish Monaco/TypeScript methods from Array builtins.
+`pnpm check:es-floor` rejects newer builtin callsites/syntax (including `Symbol.dispose`,
+`Symbol.asyncDispose`, `Promise.withResolvers`, and `AbortSignal.any`). The guard's named
+exemptions distinguish Monaco/TypeScript own methods, the load-time primordial seed site in
+`packages/io/src/primordials/node-primordials.ts`, and two declared third-party ceilings below.
+
+### Declared Chromium 108 floor ceilings
+
+- **Guest `Symbol.dispose` (< 125) / `Symbol.asyncDispose` (< 127) (⚠️):** rifty seeds internal
+  primordials (`Symbol.for('nodejs.dispose')` / `Symbol.for('nodejs.asyncDispose')`) so `events`,
+  `stream`, and `fs` (`mkdtempDisposable*`, `FileHandle`) carry no `"undefined"` key, and honors
+  any polyfill installed before rifty loads; global `Symbol.dispose` / `Symbol.asyncDispose` remain
+  undefined in the guest realm until [guest-symbol-dispose-below-chromium-125](../../backlog/runtime-js/guest-symbol-dispose-below-chromium-125.md),
+  so downleveled `using` / `await using` fails loudly without a pre-load polyfill.
+- **Playground AI panel `@earendil-works/pi-ai@1.6.0` (⚠️, Chromium < 116):** `Models.refresh()`
+  rejects with `TypeError: AbortSignal.any is not a function` (`AbortSignal.any` landed in
+  Chromium 116); pinned to exact package/version/bundle/line in `tools/checks/es-floor-third-party.mjs`
+  ([ceiling](../../backlog/playground/pi-ai-abortsignal-any-chromium108.md)).
+- **QuickJS VM `quickjs-emscripten-core@0.32.0` (⚠️, Chromium < 125):** `UsingDisposable.prototype`
+  and `ContextMemory.prototype` receive an own string-keyed `"undefined"` method from bare
+  `[Symbol.dispose]()` (`UsingDisposable` also wires `Symbol.for('Symbol.dispose')`); pinned to
+  exact package/version/bundle/sites in `tools/checks/es-floor-third-party.mjs`
+  ([ceiling](../../backlog/runtime-js/quickjs-emscripten-symbol-dispose-chromium108.md)).
+- **Blocking Chromium 108 worker-realm lane:** `browser-floor-chromium` (`tests/browser-floor/`,
+  run locally with `pnpm test:browser-floor`) runs on real Playwright 1.28.1 `chromium-1033`
+  (Chromium 108.0.5359.29) in `merge_group` and gates `CI gate`. It covers worker-realm runtime
+  bundles (`fs` + primordials + stream core) directly and does not exercise the page-realm SDK
+  import path blocked by `chromium108-sdk-sync-wasm-import`.
 
 ## Executed observations
 

@@ -99,15 +99,6 @@ function riftyOutcome(read: () => string | readonly string[]): Outcome {
   }
 }
 
-/**
- * Declared (backlog vfs/one-path-walk-for-consumers): the owner's realm view lands a link whose
- * target ends in `/` on a file (Node: `ENOTDIR`). Pinned both ways: a fix reds the row.
- */
-const DECLARED_READS: Readonly<Record<string, Outcome>> = {
-  'src/aslash': { read: 'a' },
-  'src/absaslash': { read: 'a' },
-};
-
 const reads = () => {
   const authority = createOwnerVfsAuthority(store());
   return { authority, view: projectReads(authority, GUEST, ROOT) };
@@ -123,12 +114,6 @@ describe('atomic project reads follow links in the guest namespace (Node fs orac
     const { view } = reads();
     const expected = nodeOutcome(() => nodeFs.readFileSync(`${tmp}/${path}`, 'utf8'));
     const entry = () => atomicFile(view, `${ROOT}/${path}`);
-    const pin = DECLARED_READS[path];
-    if (pin !== undefined) {
-      expect(riftyOutcome(() => dec.decode(entry().content))).toEqual(pin);
-      expect(expected).not.toEqual(pin);
-      return;
-    }
     expect(riftyOutcome(() => dec.decode(entry().content))).toEqual(expected);
     if (typeof expected === 'object') expect(entry().path).toBe(`${ROOT}/${path}`);
   });

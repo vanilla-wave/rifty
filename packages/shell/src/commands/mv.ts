@@ -1,7 +1,7 @@
 import { NotImplementedError } from '@riftydev/io';
-import { type FsSync, VfsError, basename, guardVfsMutations, joinPath } from '@riftydev/vfs';
+import { type FsSync, VfsError, basename, joinPath } from '@riftydev/vfs';
 import type { ShellCommand } from '../types.ts';
-import { commandFileSystem, resolve, strerror } from './_shared.ts';
+import { commandFileSystem, guardOperands, operandPath, strerror } from './_shared.ts';
 
 interface Opts {
   noClobber: boolean; // -n
@@ -79,6 +79,32 @@ function moveAcrossMounts(
   return true;
 }
 
+/**
+ * The destination `''` (coreutils 9.4, probed): its checks read it as `.`, an existing directory —
+ * a non-directory can't overwrite it, a directory's rename onto it is `EBUSY`. Names as typed.
+ */
+function moveToNothing(
+  source: string,
+  srcAbs: string,
+  opts: Opts,
+  ctx: Parameters<ShellCommand>[1],
+): number {
+  let message: string;
+  try {
+    const st = commandFileSystem(ctx).lstatSync(srcAbs);
+    message = opts.noClobber
+      ? "not replacing ''"
+      : st.isDirectory
+        ? `cannot move '${source}' to '': Device or resource busy`
+        : "cannot overwrite directory '' with non-directory";
+  } catch (e) {
+    if (!(e instanceof VfsError)) throw e;
+    message = `cannot stat '${srcAbs}': ${strerror(e)}`;
+  }
+  ctx.stderr.write(`mv: ${message}\n`);
+  return 1;
+}
+
 /** One src→dst move honoring -n/-v. Returns 0 on success/skip, 1 on VfsError. */
 function move(
   srcAbs: string,
@@ -132,25 +158,38 @@ export const mv: ShellCommand = async (args, ctx) => {
   // Guarded by `operands.length < 2` above; assert through noUncheckedIndexedAccess.
   const dst = operands[operands.length - 1] as string;
   const sources = operands.slice(0, -1);
-  const dstAbs = resolve(ctx.cwd, dst);
-  const dstIsDir = fs.existsSync(dstAbs) && fs.statSync(dstAbs).isDirectory;
+  const dstAbs = operandPath(ctx.cwd, dst);
+  const dstIsDir =
+    typeof dstAbs === 'string' && fs.existsSync(dstAbs) && fs.statSync(dstAbs).isDirectory;
 
   if (sources.length > 1 && !dstIsDir) {
     ctx.stderr.write(`mv: target '${dst}' is not a directory\n`);
     return 1;
   }
   const moves = sources.map((source) => {
-    const sourcePath = resolve(ctx.cwd, source);
-    const targetPath = dstIsDir ? joinPath(dstAbs, basename(sourcePath)) : dstAbs;
-    return { sourcePath, targetPath };
+    const sourcePath = operandPath(ctx.cwd, source);
+    const targetPath =
+      dstIsDir && typeof dstAbs === 'string' && typeof sourcePath === 'string'
+        ? joinPath(dstAbs, basename(sourcePath))
+        : dstAbs;
+    return { source, sourcePath, targetPath };
   });
-  return await guardVfsMutations(
+  return await guardOperands(
     ctx.mutationGuard,
-    moves.map(({ sourcePath, targetPath }) => ({ kind: 'rename', sourcePath, targetPath })),
+    moves.flatMap(({ sourcePath, targetPath }) =>
+      typeof sourcePath === 'string' && typeof targetPath === 'string'
+        ? [{ kind: 'rename' as const, sourcePath, targetPath }]
+        : [],
+    ),
     () => {
       let exit = 0;
-      for (const { sourcePath, targetPath } of moves) {
-        if (move(sourcePath, targetPath, opts, ctx) !== 0) exit = 1;
+      for (const { source, sourcePath, targetPath } of moves) {
+        if (sourcePath instanceof VfsError) {
+          ctx.stderr.write(`mv: cannot stat '': ${strerror(sourcePath)}\n`);
+          exit = 1;
+        } else if (targetPath instanceof VfsError) {
+          exit = moveToNothing(source, sourcePath, opts, ctx);
+        } else if (move(sourcePath, targetPath, opts, ctx) !== 0) exit = 1;
       }
       return exit;
     },

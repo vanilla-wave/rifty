@@ -4,9 +4,9 @@
  * packed host carries it with no `@riftydev/*` dependency.
  */
 import { decodeLayeredState as decode } from '@riftydev/isolate-guest';
-import { LayeredFsSync, MemoryFsSync, linkView } from '@riftydev/vfs/internal';
+import { LayeredFsSync, MemoryFsSync, askedPath, linkView } from '@riftydev/vfs/internal';
 
-export { LayeredFsSync, MemoryFsSync, linkView };
+export { LayeredFsSync, MemoryFsSync, askedPath, linkView };
 /** A run's layered state over `index` (ADR-0572 §5), as a new host FS. */
 export const decodeLayeredState = (
   index: Parameters<typeof decode>[1],

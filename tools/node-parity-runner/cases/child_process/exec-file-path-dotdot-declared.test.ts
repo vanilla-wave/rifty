@@ -1,7 +1,7 @@
 // Declared: `spawn`/`execFile` of a path with `..` after a link (no shell). Linux's execve walks it
 // physically (`dir/../prog`, `dir -> deep/sub`: `deep/prog`, a node program; node then loads `prog`
 // by name); rifty's child-command lookup (`packages/shell/src/child-commands.ts`) cuts the `..` by
-// name and reads `prog`'s absent interpreter: ENOENT (backlog vfs/one-path-walk-for-consumers).
+// name and reads `prog`'s absent interpreter: ENOENT (backlog kernel/machine-system-directories).
 // The `exec` row (through `/bin/sh`) is Node's: `exec-path-dotdot-after-link.case.ts`.
 // Pinned both ways: Node's lines as measured, rifty's as they are — either changing reds the row.
 import { describe, expect, it } from 'vitest';

@@ -11,7 +11,7 @@
  */
 import { NotImplementedError, VfsError } from './errors.ts';
 import type { FsSync } from './fs-sync.ts';
-import { dirnameNormalized, normalizeAbsolute } from './path.ts';
+import { type AskedPath, dirnameNormalized, normalizeAbsolute } from './path.ts';
 import { type FsStat, LINK_HOPS } from './stat-metadata.ts';
 import type { Vfs, VfsDirent, VfsStat } from './types.ts';
 
@@ -161,7 +161,9 @@ export class LinkResolvingFsSync implements FsSync {
       if (segments[at] === '..') throw mappedDotDot(target);
       head = join(head, segments[at] as string);
     }
-    return { path: realm.toStore(head), realm };
+    const path = realm.toStore(head);
+    // A target ending in `/` or `.` asks for a directory there: the mapped path keeps that.
+    return { path: namesDirectory(target) && path !== '/' ? `${path}/.` : path, realm };
   }
 
   /**
@@ -290,8 +292,13 @@ export class LinkResolvingFsSync implements FsSync {
 
   /** `path` with each `..` after a name taken physically; a path without one is returned as is. */
   physical(path: string, walk: Walk = newWalk()): string {
-    // A final `.`: the directory the walk reached, its name gone through (it must be one).
-    if (path.endsWith('/.')) return this.canonical(path, true, false, walk);
+    // A final `.`: the directory the walk reached, its name gone through (it must be one). A
+    // directory the store reaches with no link and no `..` on the way is that already.
+    if (path.endsWith('/.')) {
+      const dir = path.slice(0, -2) || '/';
+      if (!(dir.includes('..') && dotDotAfterName(dir)) && this.#storeDirectory(dir)) return dir;
+      return this.canonical(path, true, false, walk);
+    }
     return path.includes('..') && dotDotAfterName(path) ? this.#collapse(path, walk) : path;
   }
 
@@ -350,6 +357,113 @@ export class LinkResolvingFsSync implements FsSync {
   }
 
   /**
+   * `open(O_CREAT)` without `O_EXCL` follows a final link; a link body naming a directory (`file/`,
+   * `x/.`) makes the create `EISDIR` once the walk to that body's directory holds (that walk's own
+   * error otherwise), whatever is there. Asked once the store refused the create: returns when no
+   * body on the final chain names a directory (the refusal stands). One walk: 40 links.
+   */
+  refuseDirectoryCreate(path: string): void {
+    const walk = newWalk();
+    let at: string;
+    try {
+      at = this.canonical(path, false, false, walk);
+    } catch {
+      return;
+    }
+    for (;;) {
+      let st: FsStat;
+      try {
+        st = this.store.lstatSync(at);
+      } catch {
+        return;
+      }
+      if (!st.isSymbolicLink || ++walk.hops > LINK_HOPS) return;
+      const body = this.store.readlinkSync(at);
+      const { path: next } = this.#targetIn(at, body);
+      if (namesDirectory(body)) {
+        // `x/.` walks to `x` (a directory), `file/` to the directory holding `file`.
+        let named = next;
+        while (named.length > 1 && (named.endsWith('/') || named.endsWith('/.')))
+          named = named.slice(0, named.endsWith('/') ? -1 : -2) || '/';
+        let end = body.length;
+        while (end > 1 && body[end - 1] === '/') end--;
+        const dot = body.slice(0, end) === '.' || body.slice(0, end).endsWith('/.');
+        const dir = dot ? named : dirnameNormalized(named);
+        this.canonical(dir === '/' ? '/' : `${dir}/.`, true, false, walk);
+        throw new VfsError('EISDIR', path);
+      }
+      try {
+        at = this.canonical(next, false, false, walk);
+      } catch {
+        return;
+      }
+    }
+  }
+
+  /**
+   * Where `mkdir -p dirname(entry)` then `open(entry, O_CREAT)` land, as Node's `MKDirpSync` and
+   * `open` walk them: one walk, its 40 links counted across every component (the open's own walk
+   * takes the same links). `created`: the directories `mkdir -p` makes, in order; `target`: the
+   * file, link-free — `null` when the open is `EISDIR` (`slashed`, a final `.`/`..`). A dangling
+   * link or a loop where a directory goes is the walk's error, a file there `ENOTDIR` (`EEXIST`
+   * when it is the directory `mkdir -p` makes).
+   */
+  landing(asked: AskedPath): { target: string | null; created: string[] } {
+    const { entry, slashed } = asked;
+    const cut = entry.lastIndexOf('/');
+    const last = entry.slice(cut + 1);
+    const names = (cut <= 0 ? '/' : entry.slice(0, cut)).split('/');
+    const walk = newWalk();
+    const created: string[] = [];
+    let dir = '/';
+    for (let i = 0; i < names.length; i++) {
+      const name = names[i] as string;
+      if (name === '' || name === '.') continue;
+      if (name === '..') {
+        dir = dirnameNormalized(dir);
+        continue;
+      }
+      const next = join(dir, name);
+      if (created.includes(next) || this.#statLinkFree(next) === null) {
+        if (!created.includes(next)) created.push(next);
+        dir = next;
+        continue;
+      }
+      dir = this.canonical(next, true, false, walk);
+      if (!this.store.statSync(dir).isDirectory)
+        throw new VfsError(
+          names.slice(i + 1).some((n) => n !== '' && n !== '.') ? 'ENOTDIR' : 'EEXIST',
+          next,
+        );
+    }
+    if (slashed || last === '.' || last === '..') return { target: null, created };
+    const target = join(dir, last);
+    return {
+      target: created.includes(dir) ? target : this.canonical(target, true, false, walk),
+      created,
+    };
+  }
+
+  /** `dir` is a directory the store reaches itself (no link on the way); any failure: not known. */
+  #storeDirectory(dir: string): boolean {
+    try {
+      return this.store.statSync(dir).isDirectory;
+    } catch {
+      return false;
+    }
+  }
+
+  /** `lstat` of a path with no link before its final name: `null` when nothing is there. */
+  #statLinkFree(path: string): FsStat | null {
+    try {
+      return this.store.lstatSync(path);
+    } catch (error) {
+      if (error instanceof VfsError && error.code === 'ENOENT') return null;
+      throw error;
+    }
+  }
+
+  /**
    * `mkdir -p` meets a link: one to a directory is gone through, a dangling one (or a loop) is
    * `ENOENT` naming `path` — never its target made (Node's `MKDirpSync` `stat`s what exists).
    */
@@ -383,7 +497,17 @@ export class LinkResolvingFsSync implements FsSync {
     return this.#one(path, (p) => this.store.readFileRangeSync(p, position, length));
   }
   writeFileSync(path: string, data: Uint8Array, mode?: number): void {
-    this.#one(path, (p) => this.store.writeFileSync(p, data, mode));
+    this.#one(path, (p) => {
+      try {
+        this.store.writeFileSync(p, data, mode);
+      } catch (error) {
+        // The root is a directory: `open(O_CREAT)` there is `EISDIR` — a store's `EINVAL` for a
+        // root-named file read as it; any other refusal (a closed store's `EPERM`) is the store's.
+        if (error instanceof VfsError && error.code === 'EINVAL' && normalizeAbsolute(p) === '/')
+          throw new VfsError('EISDIR', path);
+        throw error;
+      }
+    });
   }
   writeFileRangeSync(path: string, data: Uint8Array, position: number | null): number {
     return this.#one(path, (p) => this.store.writeFileRangeSync(p, data, position));

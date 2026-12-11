@@ -9,8 +9,14 @@
  * Node.
  */
 
-import { bytesToString, deferPool, loadBuiltin, unpooledFromString } from '@riftydev/io';
-import { invalidArgType, outOfRange } from '../internal/node-received.ts';
+import {
+  bytesToString,
+  deferPool,
+  loadBuiltin,
+  primordials,
+  unpooledFromString,
+} from '@riftydev/io';
+import { invalidArgType } from '../internal/node-received.ts';
 import { Buffer, type Encoding } from './buffer.ts';
 import { at, getOptions, readTwice, validatedInteger, validatedPath } from './fs-arguments.ts';
 import { type AnyCallback, cbOf, deliver } from './fs-callback.ts';
@@ -69,6 +75,7 @@ import {
   symlinkSync,
 } from './fs-links.ts';
 import * as members from './fs-members.ts';
+import { dirBufferSize, opendirFailure } from './fs-opendir.ts';
 import {
   type PathLike,
   followedPath,
@@ -216,7 +223,6 @@ export function readFileSync(
       bytes.set(chunks[i] as Uint8Array, at);
     return poolRead(bytes, enc);
   }
-  const np = resolvePath(p);
   const ps = pathToString(p);
   const flag = flagOf(opts);
   // Honor the `flag` option through the shared open preflight (was: silently
@@ -228,7 +234,7 @@ export function readFileSync(
     if (!parsed.readable) throw fsError('EBADF', ps, 'read');
   }
   const bytes = withSyscall({ default: 'open', EISDIR: 'read' }, p, () =>
-    syncMirror().readFileBytesSync(slashed(p) ? followedPath(p) : np),
+    syncMirror().readFileBytesSync(followedPath(p)),
   );
   return poolRead(bytes, enc);
 }
@@ -273,13 +279,13 @@ function writeFileImpl(
     for (let at = 0; at < bytes.byteLength; ) at += writeSync(p, bytes, at, bytes.byteLength - at);
     return;
   }
-  const np = resolvePath(p);
   const ps = pathToString(p);
   const flag = flagOf(opts) ?? defaultFlag;
   const parsed = parseOpenFlags(flag);
   const given = opts !== null && typeof opts === 'object' ? opts.mode : undefined;
   const mode = masked(parseFileMode(given, 'mode', 0o666));
   const next = encodeData(data, enc, native);
+  const np = withSyscall('open', p, () => resolvePath(p));
   // A store may keep what it is given (`MemoryFsSync`), never a guest's memory nor the Buffer
   // pool: one copy of a view or of a `Buffer.from` string; merged writes build their own bytes. A
   // truncating write copies before open's side effects, so a refused copy leaves no file.
@@ -443,18 +449,6 @@ const dirEntries = (p: PathLike): Dirent[] =>
     () => readdirSyncImpl(p as string, { withFileTypes: true }) as Dirent[],
   );
 
-/** Node's `Dir` constructor: `{ bufferSize: 32, ...options }`, a positive uint32. */
-function dirBufferSize(options: unknown): number {
-  const { bufferSize } = { bufferSize: 32, ...getOptions(options, { encoding: 'utf8' }) };
-  if (typeof bufferSize !== 'number')
-    throw invalidArgType('"options.bufferSize" property', 'of type number', bufferSize);
-  if (!Number.isInteger(bufferSize))
-    throw outOfRange('options.bufferSize', 'an integer', bufferSize);
-  if (bufferSize < 1 || bufferSize > 4_294_967_295)
-    throw outOfRange('options.bufferSize', '>= 1 && <= 4294967295', bufferSize);
-  return bufferSize;
-}
-
 export function opendirSync(p: PathLike, opts?: { encoding?: Encoding; bufferSize?: number }): Dir {
   const o = getOptions(opts, { encoding: 'utf8' });
   const entries = dirEntries(p);
@@ -614,7 +608,15 @@ export const promises = {
     const p = validatedPath(path);
     const o = getOptions(options, { encoding: 'utf8' });
     // Node builds the Dir once the open settles: its options are read then.
-    return () => new Dir(p, dirEntries(p), dirBufferSize(o));
+    return () => {
+      let entries: Dirent[];
+      try {
+        entries = dirEntries(p);
+      } catch (error) {
+        throw opendirFailure(error, p);
+      }
+      return new Dir(p, entries, dirBufferSize(o));
+    };
   }),
   utimes: promised((path: unknown, atime: unknown, mtime: unknown) =>
     op.utimes(at.utimes(path, atime, mtime)),
@@ -915,7 +917,7 @@ export function opendir(p: unknown, options?: unknown, cb?: unknown): void {
       }
       runNodeCallback(callback, null, dir);
     },
-    (e) => runNodeCallback(callback, e),
+    (e) => runNodeCallback(callback, opendirFailure(e, path)),
   );
 }
 
@@ -933,10 +935,8 @@ import {
 } from './fs-streams.ts';
 import { unwatchFile, watch, watchFile } from './fs-watch.ts';
 
-// `exists`, `rmdir`, `mkdtempDisposable*`: members over this module's path ops (`fs-members.ts` holds the rest).
-// The dispose symbols as plain `symbol`s: the published d.ts stays ES2022 (`published-dts.test.ts`).
-const dispose: symbol = Symbol.dispose;
-const asyncDispose: symbol = Symbol.asyncDispose;
+// `exists`, `rmdir`, `mkdtempDisposable*` (`fs-members.ts` has the rest); `symbol` keeps ES2022 d.ts.
+const { SymbolDispose: dispose, SymbolAsyncDispose: asyncDispose } = primordials;
 /** `fs.exists(path, cb)`: `cb(boolean)`; a path Node's `access` refuses is `false` at the call. */
 function exists(path: unknown, cb: unknown): void {
   const done = cbOf(cb) as unknown as (found: boolean) => void;

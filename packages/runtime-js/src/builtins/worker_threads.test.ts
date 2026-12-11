@@ -298,6 +298,7 @@ globalThis.onmessage = ({ data }) => {
     try {
       await withProcessGlobal(parent, async () => {
         const events: string[] = [];
+        const spawned = vi.spyOn(globalProcessManager, 'spawnWorkerThread');
         // ADR-0449 §1: Node's Worker streams, captured instead of auto-piped.
         const worker = new Worker('/workspace/w-output-carrier.mjs', {
           stdout: true,
@@ -312,11 +313,7 @@ globalThis.onmessage = ({ data }) => {
         const exited = onceEvent<number>(worker, 'exit');
 
         const init = await initReady;
-        const kernelHandle = (
-          worker as unknown as {
-            readonly workerHandle: ProcessHandle | null;
-          }
-        ).workerHandle;
+        const kernelHandle = spawned.mock.results[0]?.value as ProcessHandle | undefined;
         if (kernelHandle?.kind !== 'worker') {
           throw new Error('expected kernel-backed Worker process handle');
         }
@@ -1069,6 +1066,20 @@ describe('worker_threads Node parity (threadId / online / terminate)', () => {
     expect(await onceEvent<number>(w, 'exit')).toBe(0);
     expect(await w.terminate()).toBeUndefined();
   });
+
+  it("a subclass's own end() is not the Worker's internal end (Node: natural exit 0)", async () => {
+    // Node 24.16.0, 20 of 20 runs: 'exit' 0, the subclass's `end` never called (PR #759 review).
+    writeFileSync('/w-subclass-end.js', '');
+    const ended: string[] = [];
+    class SubWorker extends Worker {
+      end(): void {
+        ended.push('guest end');
+      }
+    }
+    const w = new SubWorker('/w-subclass-end.js');
+    expect(await onceEvent<number>(w, 'exit')).toBe(0);
+    expect(ended).toEqual([]);
+  });
 });
 
 function makeFakeWorkerHandle(sent: unknown[], killSignals: string[] = []): WorkerProcessHandle {
@@ -1110,7 +1121,8 @@ function makeFakeWorkerHandle(sent: unknown[], killSignals: string[] = []): Work
       killSignals.push(signal);
       this.signalCode = signal;
       this.exitCode = 1;
-      this.emit('exit', 1, signal);
+      // The kernel's contract: a kill's terminal comes a host task later (`_scheduleTerminalFinish`).
+      setTimeout(() => this.emit('exit', 1, signal), 0);
       return true;
     },
   });

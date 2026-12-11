@@ -1,0 +1,1 @@
+- Owner page reads (`atomicFile`/`atomicDirectory`) through a link whose target ends in `/` or `.` ask for a directory there, as the guest's `fs` does: a link to `a.js/` is no file (was: read as `a.js`).

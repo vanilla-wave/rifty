@@ -218,7 +218,12 @@ describe('CI change scope', () => {
     expect(jobBlock(workflow, 'unit-and-conformance')).toContain(
       `${common} && needs.change-scope.outputs.proof == '' }}`,
     );
-    for (const job of ['e2e-chromium', 'browser-unit-chromium', 'no-coi-chromium']) {
+    for (const job of [
+      'e2e-chromium',
+      'browser-unit-chromium',
+      'no-coi-chromium',
+      'browser-floor-chromium',
+    ]) {
       const block = jobBlock(workflow, job);
       expect(block, job).toContain('needs: [change-scope, lint-and-typecheck]');
       expect(block, job).toContain(`${common} && ${browser}`);
@@ -269,6 +274,7 @@ describe('CI change scope', () => {
       'e2e-deploy',
       'browser-unit-chromium',
       'no-coi-chromium',
+      'browser-floor-chromium',
     ]) {
       expect(gate, dependency).toContain(`- ${dependency}`);
     }
@@ -343,6 +349,7 @@ describe('CI change scope: merge queue (ADR-0588)', () => {
     { name: 'e2e-deploy', conclusion: 'success' },
     { name: 'browser-unit-chromium (1)', conclusion: 'success' },
     { name: 'no-coi-chromium (1)', conclusion: 'success' },
+    { name: 'browser-floor-chromium', conclusion: 'success' },
     { name: 'CI gate', conclusion: 'success' },
   ];
   const heavy = (j: Job) => (QUEUE_PROOF_JOBS.heavy as string[]).some((h) => j.name.startsWith(h));

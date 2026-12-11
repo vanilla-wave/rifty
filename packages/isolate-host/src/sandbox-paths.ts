@@ -2,7 +2,7 @@
  * The sandbox's paths on the host side: a call's path as a sandbox path, Node's error shape, and
  * where a host op lands in a store that never follows a link (ADR-0596).
  */
-import type { EntryTimes, Fs, LinkView } from './codec-loader.ts';
+import type { AskedPath, Codec, EntryTimes, Fs, LinkView } from './codec-loader.ts';
 
 export const WORKSPACE = '/workspace';
 const DESCRIPTION: Record<string, string> = {
@@ -71,35 +71,21 @@ export function sandboxPath(p: unknown, name = 'path'): string {
 }
 
 /**
- * A host op's path: `at` as Node's `fs` hands it to the kernel — a `..` after a name kept for the
- * walk to take physically (after a link, ADR-0596) — and `name`, its {@link sandboxPath}, what
- * errors report. `tail`: a trailing `/` or a final `.` after a name, both asking the kernel for a
- * directory there (a link followed). A name the snapshot cannot hold is Node's `ENAMETOOLONG`.
+ * A host op's path: what it asks for (vfs `askedPath`, read as Node's `fs` hands the string to the
+ * kernel — a `..` after a name walked physically, a trailing `/` or final `.` a directory) and
+ * `name`, its {@link sandboxPath}, what errors report. A name the snapshot cannot hold is Node's
+ * `ENAMETOOLONG`.
  */
 export function opPath(
+  codec: Pick<Codec, 'askedPath'>,
   p: unknown,
   syscall: string,
-): { at: string; name: string; tail: '' | '/' | '/.' } {
-  const parts: string[] = [];
-  const segs = checked(p, 'path').split('/');
-  for (const seg of segs) {
-    if (seg === '' || seg === '.' || (seg === '..' && parts.length === 0)) continue;
-    parts.push(seg);
-  }
+): { asked: AskedPath; name: string } {
+  const anchored = checked(p, 'path');
   const name = sandboxPath(p);
-  if (parts.some((part) => part.length > MAX_NAME)) throw fsError('ENAMETOOLONG', syscall, name);
-  let end = segs.length - 1;
-  while (end > 0 && segs[end] === '') end--;
-  const last = segs[end];
-  const tail =
-    parts.length === 0 || last === '..'
-      ? ''
-      : last === '.'
-        ? '/.'
-        : end < segs.length - 1
-          ? '/'
-          : '';
-  return { at: `/${parts.join('/')}`, name, tail };
+  if (anchored.split('/').some((part) => part.length > MAX_NAME))
+    throw fsError('ENAMETOOLONG', syscall, name);
+  return { asked: codec.askedPath(anchored, WORKSPACE), name };
 }
 
 /** An entry at `path`, a link not followed; a walk to it that fails is that walk's error. */
@@ -111,51 +97,6 @@ export function present(view: LinkView, path: string): boolean {
     if ((error as { code?: unknown }).code === 'ENOENT') return false;
     throw error;
   }
-}
-
-const child = (dir: string, name: string): string => (dir === '/' ? `/${name}` : `${dir}/${name}`);
-
-/**
- * Where a host write of `path` lands, as Node's `mkdir -p dirname(path)` then `writeFile` would:
- * the directories that creates, in order, and the target — all link-free (links followed, a `..`
- * taken after the directory before it, a created one included).
- */
-export function landing(view: LinkView, path: string): { target: string; created: string[] } {
-  const slash = path.lastIndexOf('/');
-  const { dir, created } = landingDir(view, path.slice(0, slash));
-  const target = child(dir, path.slice(slash + 1));
-  return { target: created.includes(dir) ? target : view.canonical(target, true), created };
-}
-
-/**
- * Node's `mkdir -p path`: the directory it ends at, link-free, and those it creates, in order. A
- * dangling link or a loop where a directory is needed is the stat's error, a file there `ENOTDIR`
- * (`EEXIST` when it is the directory itself).
- */
-export function landingDir(view: LinkView, path: string): { dir: string; created: string[] } {
-  const names = path.split('/');
-  const created: string[] = [];
-  let dir = '/';
-  for (let i = 0; i < names.length; i++) {
-    const name = names[i] as string;
-    if (name === '' || name === '.') continue;
-    if (name === '..') {
-      dir = dir.slice(0, dir.lastIndexOf('/')) || '/';
-      continue;
-    }
-    const next = child(dir, name);
-    if (created.includes(next) || !present(view, next)) {
-      if (!created.includes(next)) created.push(next);
-      dir = next;
-      continue;
-    }
-    if (!view.statSync(next).isDirectory)
-      throw Object.assign(new Error(), {
-        code: names.slice(i + 1).some((n) => n !== '' && n !== '.') ? 'ENOTDIR' : 'EEXIST',
-      });
-    dir = view.canonical(next, true);
-  }
-  return { dir, created };
 }
 
 /** `/`, each existing directory down to `path`, and `path` itself when it exists. */

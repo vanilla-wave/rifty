@@ -2,8 +2,6 @@
  * One 40-link budget per path walk (Linux `MAXSYMLINKS`), generated: host file ops on paths whose
  * links, summed over the walk's components, come to 40 or more. Oracle: real Node on a real
  * directory read as `/workspace`, made by the same program (`sandbox-links-paths.test.ts`'s ops).
- * Cells the sandbox answers otherwise are declared with its outcome (backlog
- * vfs/one-path-walk-for-consumers): pinned both ways, a fix reds its row.
  *
  *   D/  D/E/  pN -> pN_1 -> … -> D (N links)  D/qM -> … -> E (M links)  g, v* in D and E
  */
@@ -78,18 +76,6 @@ const ops: Op[] = [
   })),
 ];
 
-/** The sandbox's outcome where it is not Node's (declared). */
-/** `writeFile`'s landing walk budgets each component apart: 41/42 links land (Node: ELOOP). */
-const written: Outcome = { value: null };
-const DECLARED: Readonly<Record<string, Outcome>> = {
-  'writeFile p20/q21/w': written,
-  'writeFile p20/q21/nd1/w': written,
-  'writeFile p21/q20/w': written,
-  'writeFile p21/q20/nd3/w': written,
-  'writeFile p21/q21/w': written,
-  'writeFile p21/q21/nd4/w': written,
-};
-
 async function outcome(run: () => unknown): Promise<Outcome> {
   try {
     const value = await run();
@@ -126,11 +112,6 @@ describe('a path walk takes 40 links in all, across its components', () => {
 
   for (const op of ops)
     it(op.name, () => {
-      const pin = DECLARED[op.name];
-      if (pin === undefined) expect(sandbox.get(op.name)).toEqual(node.get(op.name));
-      else {
-        expect(sandbox.get(op.name)).toEqual(pin);
-        expect(node.get(op.name)).not.toEqual(pin);
-      }
+      expect(sandbox.get(op.name)).toEqual(node.get(op.name));
     });
 });
