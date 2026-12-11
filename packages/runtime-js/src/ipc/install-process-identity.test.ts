@@ -58,7 +58,7 @@ describe('installNodeProcessShim identity fields (ADR-0150: supervised child wor
     const proc = installNodeProcessShim(spec());
     expect(proc.version).toBe('v24.0.0');
     expect(proc.platform).toBe('rifty');
-    expect(proc.arch).toBe('wasm');
+    expect(proc.arch).toBe('wasm32');
     expect(proc.argv0).toBe('rifty');
     expect(proc.execPath).toBe('/usr/local/bin/rifty');
     expect(proc.title).toBe('rifty');
