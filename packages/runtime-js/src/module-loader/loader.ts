@@ -570,7 +570,7 @@ function createModuleLoaderCore(
       ) {
         return executeCjs(
           { ...resolved, kind: 'cjs' },
-          { ...deps, registry: customJsRegistry },
+          { ...deps, registry: customJsRegistry, withCarriedResolved: undefined },
           parent,
         );
       }

@@ -10,7 +10,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
-import { createHostBridge, packTemplate } from '@riftydev/isolate-guest';
+import { createHostBridge, packTemplate, templateIndexAsync } from '@riftydev/isolate-guest';
 import ivm from 'isolated-vm';
 import { describe, expect, it } from 'vitest';
 import { templateHostCallbacks } from '../src/child/host-template.ts';
@@ -176,6 +176,30 @@ describe('lazy eval-ts.js TypeScript -e detection (worker + classic embedder)', 
       expect(lowCaret.exitCode).toBe(1);
       expect(lowCaret.stderr.split('\n').find((l) => /^\s*\^+\s*$/.test(l))).toBe(nodeCaret);
     }
+
+    // 4 concurrent 8 MiB invalid-JS calls stay within the single-slot classifier RSS budget.
+    const concurrentLow = await Promise.all([
+      runCode('const x: number = 1;', { memoryLimitMb: 8 }),
+      runCode('const x = ;', { memoryLimitMb: 8 }),
+      runCode(malformedTyped, { memoryLimitMb: 8 }),
+      runCode('const y: string = "a";', { memoryLimitMb: 8 }),
+    ]);
+    expect(concurrentLow.map((r) => r.termination)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(concurrentLow[0]?.stderr).toContain('runtime-js.node-eval-typescript-context');
+    expect(concurrentLow[1]?.stderr).toContain('SyntaxError');
+    expect(concurrentLow[2]?.stderr.split('\n').find((l) => /^\s*\^+\s*$/.test(l))).toBe(nodeCaret);
+    expect(concurrentLow[3]?.stderr).toContain('runtime-js.node-eval-typescript-context');
+
+    // Fault test: cancelling/timing out mid-classification cleans up and leaves neighbours healthy.
+    const timedOut = await runCode('const x: number = 1;', { timeoutMs: 1 });
+    expect(timedOut.termination === 'timeout' || timedOut.exitCode === 1).toBe(true);
+    const afterAbort = await runCode('console.log("alive")', { memoryLimitMb: 8 });
+    expect(afterAbort).toEqual({ stdout: 'alive\n', stderr: '', exitCode: 0 });
   });
 
   it('works in a classic createHostBridge() embedder (frozen bridge, with and without loadEvalTs)', async () => {
@@ -460,6 +484,33 @@ describe('host-backed lazy template, CJS cache & loader hardening', () => {
         exitCode: 0,
       });
 
+      await sb.writeFile(
+        'esm-wasm-nonconfig.mjs',
+        `Object.defineProperty(globalThis, 'WebAssembly', { configurable: false, get() { throw new Error('locked'); } });
+         const m = await import('./lib.cjs');
+         console.log(m.default.n, m.n);`,
+      );
+      expect(await sb.exec('esm-wasm-nonconfig.mjs')).toEqual({
+        stdout: '42 42\n',
+        stderr: '',
+        exitCode: 0,
+      });
+
+      // 5b. Alternating `require.extensions['.js']` accessor returning custom then default on an ESM `.js` file.
+      await sb.writeFile('esm-flip.js', 'export const ok = 123;');
+      await sb.writeFile(
+        'flip-ext.cjs',
+        `const origJs = require.extensions['.js'];
+         let reads = 0;
+         Object.defineProperty(require.extensions, '.js', {
+           configurable: true,
+           enumerable: true,
+           get() { return ++reads === 1 ? () => {} : origJs; },
+         });
+         console.log(require('./esm-flip.js').ok);`,
+      );
+      expect(await sb.exec('flip-ext.cjs')).toEqual({ stdout: '123\n', stderr: '', exitCode: 0 });
+
       // 5. Custom `.foo` hook that rewrites its file and delegates to saved default `.js` hook sees new bytes.
       await sb.writeFile('target.foo', 'exports.v = "OLD";');
       await sb.writeFile(
@@ -597,7 +648,37 @@ describe('host-backed lazy template, CJS cache & loader hardening', () => {
         probeIso.dispose();
       }
 
-      // 12. Neighbouring call meets its deadline concurrently with BOTH cold template indexing/warming AND invalid-JS TS `-e`.
+      // 12. Cooperative `templateIndexAsync` yields to event-loop callbacks before finishing a wide unsorted dir.
+      const wideEntries: { path: string; dir: boolean; bytes?: Uint8Array; times: typeof times }[] =
+        [
+          { path: '/', dir: true, times },
+          { path: '/wide', dir: true, times },
+        ];
+      for (let i = 599; i >= 0; i--) {
+        wideEntries.push({
+          path: `/wide/f${String(i).padStart(4, '0')}.js`,
+          dir: false,
+          bytes: enc.encode(`exports.i = ${i};\n`),
+          times,
+        });
+      }
+      const widePack = packTemplate(wideEntries);
+      let indexDone = false;
+      let ticksBeforeDone = 0;
+      const probeTick = () => {
+        if (!indexDone) {
+          ticksBeforeDone++;
+          setImmediate(probeTick);
+        }
+      };
+      setImmediate(probeTick);
+      const wideIdx = await templateIndexAsync(widePack, 64);
+      indexDone = true;
+      expect(ticksBeforeDone).toBeGreaterThan(0);
+      expect(wideIdx.children('/wide')[0]).toBe('f0000.js');
+      expect(wideIdx.children('/wide')[599]).toBe('f0599.js');
+
+      // 13. Neighbouring call meets its deadline concurrently with BOTH cold template indexing/warming AND invalid-JS TS `-e`.
       const manyFiles: Record<string, string> = {};
       for (let i = 0; i < 600; i++) {
         manyFiles[`pkg/f${i}.js`] =

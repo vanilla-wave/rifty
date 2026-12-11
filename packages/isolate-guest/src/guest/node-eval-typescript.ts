@@ -5,8 +5,9 @@
  *   the worker classify `source` in a dedicated resource-limited isolate off the control thread,
  *   so even 8 MiB guests keep full Node syntax/TS/caret parity without heap pressure.
  * - In classic embedders (`createHostBridge()`), loads minified `eval-ts.js` once via
- *   `takeEvalTsLoader()`. If omitted (or if the classic isolate heap cannot eval it), falls back
+ *   `takeEvalTsLoader()`. If the embedder omitted `loadEvalTs` (or returned `null`), falls back
  *   to `false`/`null` so ordinary malformed JS (`const x = ;`) still reports Node's `SyntaxError`.
+ *   If `loadEvalTs` returns source that fails to evaluate, the failure propagates loudly.
  */
 import { takeEvalTsLoader } from './host-bridge.ts';
 
@@ -62,11 +63,7 @@ function loadEvalTsCompiler(): EvalTsModule | null {
     loaded = null;
     return null;
   }
-  try {
-    loaded = indirectEval(`${source};\n__riftyEvalTs`) as EvalTsModule;
-  } catch {
-    loaded = null;
-  }
+  loaded = indirectEval(`${source};\n__riftyEvalTs`) as EvalTsModule;
   return loaded;
 }
 

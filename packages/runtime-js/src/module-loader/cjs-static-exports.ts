@@ -60,6 +60,12 @@ export function captureCjsLexerWebAssembly(): void {
   capturedWasm = snapshotWebAssembly();
 }
 
+/** Captured `{ Module, Instance }` for the bundled `cjs-module-lexer` (immune even to non-configurable `globalThis.WebAssembly`). */
+export function getCapturedCjsLexerWebAssembly(): CapturedWebAssembly {
+  if (capturedWasm !== undefined) return capturedWasm;
+  return WebAssembly;
+}
+
 /** Node-compatible static CJS surface; pure after one lazy synchronous WASM init. */
 export function lexCjsStaticExports(source: string, id: string): CjsStaticExports {
   if (!initialized) {

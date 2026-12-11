@@ -38,7 +38,7 @@ import {
   rssCeilingBytes,
 } from '../protocol.ts';
 import { OutputBudget, importGapError } from './bridge.ts';
-import { classifyEvalTsOffThread } from './eval-ts.ts';
+import { EvalTsMemoryError, classifyEvalTsOffThread } from './eval-ts.ts';
 import { type StoredTemplate, resumeTemplateWarm, templateHostCallbacks } from './host-template.ts';
 import { SnapshotPool } from './snapshots.ts';
 
@@ -564,14 +564,26 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
       },
     );
     if (code === NEEDS_EVAL_TS && !sandbox && !state.cancelled) {
-      const verdict = await classifyEvalTsOffThread(
-        request.code,
-        (aux) => {
-          state.auxIsolate = aux;
-          if (aux !== undefined && state.cancelled && !aux.isDisposed) aux.dispose();
-        },
-        dieAfterFlush,
-      );
+      let verdict: Awaited<ReturnType<typeof classifyEvalTsOffThread>>;
+      try {
+        verdict = await classifyEvalTsOffThread(request.code, {
+          isCancelled: () => state.cancelled,
+          onIsolate: (aux) => {
+            state.auxIsolate = aux;
+            if (aux !== undefined && state.cancelled && !aux.isDisposed) aux.dispose();
+          },
+          onWorkerFatal: dieAfterFlush,
+        });
+      } catch (error) {
+        if (error instanceof EvalTsMemoryError) {
+          state.unwound = true;
+          state.report(KIND.memory, new Uint8Array(0));
+          return;
+        }
+        // Infrastructure failure before any guest code ran: report `KIND.error`, not exit 1.
+        started = false;
+        throw error;
+      }
       if (state.cancelled) throw new Error('cancelled');
       code = await dispatch.apply(
         undefined,

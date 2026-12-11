@@ -407,11 +407,52 @@ export async function templateIndexAsync(
     }
     list.push(nameOf(path));
   }
-  let sorted = 0;
+  let ops = 0;
   for (const list of kids.values()) {
-    if (sorted > 0 && sorted % yieldEvery === 0) await yieldTurn();
-    list.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-    sorted++;
+    let sorted = true;
+    for (let i = 1; i < list.length; i++) {
+      if ((list[i - 1] as string) > (list[i] as string)) {
+        sorted = false;
+        break;
+      }
+      if (++ops % yieldEvery === 0) await yieldTurn();
+    }
+    if (!sorted) {
+      // Cooperative bottom-up merge sort so a single wide unsorted directory never stalls a turn.
+      const n = list.length;
+      const scratch = new Array<string>(n);
+      for (let width = 1; width < n; width *= 2) {
+        for (let left = 0; left < n; left += 2 * width) {
+          const mid = Math.min(left + width, n);
+          const right = Math.min(left + 2 * width, n);
+          let i = left;
+          let j = mid;
+          let k = left;
+          while (i < mid && j < right) {
+            const a = list[i] as string;
+            const b = list[j] as string;
+            if (a <= b) {
+              scratch[k++] = a;
+              i++;
+            } else {
+              scratch[k++] = b;
+              j++;
+            }
+          }
+          while (i < mid) scratch[k++] = list[i++] as string;
+          while (j < right) scratch[k++] = list[j++] as string;
+          for (let m = left; m < right; m++) list[m] = scratch[m] as string;
+          ops += right - left;
+          if (ops >= yieldEvery) {
+            ops = 0;
+            await yieldTurn();
+          }
+        }
+      }
+    } else if (++ops >= yieldEvery) {
+      ops = 0;
+      await yieldTurn();
+    }
   }
   return finishTemplateIndex(view, entries, kids, trees);
 }

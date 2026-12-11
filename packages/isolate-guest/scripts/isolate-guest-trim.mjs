@@ -4,6 +4,7 @@
  * `tsconfig-paths`, and the 5.3 MB browser TypeScript compiler). Every path must be reached by the
  * build (or it fails loudly) so a refactor never silently restores dead weight.
  */
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
@@ -14,6 +15,8 @@ const QUICKJS_ENGINE = `${ROOT}packages/runtime-js/src/builtins/vm/quickjs-engin
 const TSCONFIG_PATHS = `${ROOT}packages/runtime-js/src/module-loader/tsconfig-paths.ts`;
 const NODE_EVAL_TS = `${ROOT}packages/runtime-js/src/module-loader/node-eval-typescript.ts`;
 const GUEST_EVAL_TS = `${ROOT}packages/isolate-guest/src/guest/node-eval-typescript.ts`;
+const CJS_STATIC_EXPORTS = `${ROOT}packages/runtime-js/src/module-loader/cjs-static-exports.ts`;
+const CJS_LEXER_PATCH = 'cjs-module-lexer/dist/lexer.mjs';
 
 const QUICKJS_UNPRELOADED = `
 function notPreloaded() {
@@ -53,6 +56,24 @@ export const isolateGuestTrim = {
       reached.add(NODE_EVAL_TS);
       return { path: GUEST_EVAL_TS };
     });
+    build.onLoad({ filter: /cjs-module-lexer[\\/]dist[\\/]lexer\.mjs$/ }, ({ path }) => {
+      const src = readFileSync(path, 'utf8');
+      const patched = src
+        .replace('new WebAssembly.Module(', 'new (__riftyCjsWasm().Module)(')
+        .replace('new WebAssembly.Instance(', 'new (__riftyCjsWasm().Instance)(');
+      if (
+        patched === src ||
+        !patched.includes('__riftyCjsWasm().Module') ||
+        !patched.includes('__riftyCjsWasm().Instance')
+      ) {
+        throw new Error(`guest bundle: cjs-module-lexer patch failed to match ${path}`);
+      }
+      reached.add(CJS_LEXER_PATCH);
+      return {
+        contents: `import { getCapturedCjsLexerWebAssembly as __riftyCjsWasm } from ${JSON.stringify(CJS_STATIC_EXPORTS)};\n${patched}`,
+        loader: 'js',
+      };
+    });
     build.onLoad({ filter: /\.ts$/ }, ({ path }) => {
       const contents = STUBS[path];
       if (contents === undefined) return undefined;
@@ -60,7 +81,7 @@ export const isolateGuestTrim = {
       return { contents, loader: 'ts' };
     });
     build.onEnd(({ errors }) => {
-      const expected = [NODE_EVAL_TS, ...Object.keys(STUBS)];
+      const expected = [NODE_EVAL_TS, CJS_LEXER_PATCH, ...Object.keys(STUBS)];
       const missed = expected.filter((p) => !reached.has(p));
       if (errors.length === 0 && missed.length > 0) {
         throw new Error(`guest bundle: isolate-guest-trim did not meet ${missed}`);

@@ -128,7 +128,8 @@ spawn); a call whose `timeoutMs` is below ~115 ms placed then can time out witho
   also holds one parsed template index, cached directory rows for accessed template dirs, and a
   worker-wide CJS transform cache (capped at 4 MiB / 8,192 entries) inside its own 256 MiB idle
   budget (they are not subtracted in H, so an idle worker that grows past 256 MiB + H still
-  retires as above).
+  retires as above). Invalid-JS `runCode` inputs are classified off-thread in at most one
+  serialized ephemeral 64 MiB isolate per worker, immediately disposed after classifying.
 - A: as above, for the busy period in which it retired, if it did.
 - R: 0, or for a retired worker the sum of `memoryLimitMb` of those up to 4 calls.
 - Q: the request it is receiving or parsing, not yet any call's: the bytes of a
