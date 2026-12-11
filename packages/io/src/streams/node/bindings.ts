@@ -10,9 +10,9 @@
  * Two capture moments:
  * - module evaluation (before guest code): JS intrinsics — the bindings' own reads come from that
  *   object; plus `LOAD_GLOBALS`. A guest's later `Array.prototype.push = …` or
- *   `globalThis.Promise = …` does not reach the core. One the realm lacks (Chromium 108:
- *   `PromiseWithResolvers`, `SymbolAsyncDispose`; `SymbolDispose` is seeded there by Node v20's rule)
- *   is absent; creating the core then throws by name (the ES floor is 8c's).
+ *   `globalThis.Promise = …` does not reach the core. Chromium 108 floor gaps
+ *   (`SymbolDispose`, `SymbolAsyncDispose`, `PromiseWithResolvers`) are seeded in
+ *   `node-primordials.ts` only when absent on the engine.
  * - the first `coreBindings()` (after the host installs its web classes — the isolate guest's
  *   `setUp()` — and before guest code): `HOST_GLOBALS`, and the rifty members re-bound as Node
  *   internals (`util.inspect`/`format`/`debuglog`, `util/types` brands, `Buffer[Symbol.species]`): io's
