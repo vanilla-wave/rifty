@@ -382,6 +382,19 @@ export function cutWorkerOutput(
 }
 
 /**
+ * A SIGKILL after the parent's cut began: the writer is ended, so a write it left unfinished never
+ * commits. Releases only the cut's wait on it; the targets still count every committed chunk.
+ */
+export function releaseWorkerOutputWriter(state: WorkerOutputState): void {
+  const access = stateAccess(state);
+  const active = access.exchange(ACTIVE_INDEX, 0);
+  access.notify(ACTIVE_INDEX);
+  if (active !== 0 && active !== 1) {
+    throw new Error(`Worker output state has invalid active value ${String(active)}`);
+  }
+}
+
+/**
  * Physical-death cut: blocks any surviving writer but deliberately does not
  * wait or return targets. Abrupt death cannot attest complete drain.
  */

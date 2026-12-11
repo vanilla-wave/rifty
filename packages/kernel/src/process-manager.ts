@@ -37,6 +37,7 @@ import {
   bindWorkerStdioOutputReceiver,
   cutWorkerOutput,
   isWorkerOutputChildSealed,
+  releaseWorkerOutputWriter,
 } from './worker-stdio-drain.ts';
 
 export interface ProcessIO {
@@ -1010,12 +1011,20 @@ export class ProcessManager {
         }
         this._startOutputCut();
       }
-      /** A SIGKILL after an accepted end: a cut a dead writer strands ends; delivered output stays. */
+      /**
+       * A SIGKILL after an accepted end: the writer ends, the cut stops waiting on a write it left
+       * unfinished, and committed output keeps arriving (Chromium delivers what a terminated Worker
+       * posted, in order).
+       */
       _killPendingCut(): boolean {
         if (!this.#cutStarted || this.#outputDrained || this.#terminalAbandoned) return false;
         if (!manager.isLive(record) || this.#terminalFinishing) return false;
         endWorker();
-        this._abandonTerminal();
+        try {
+          releaseWorkerOutputWriter(spawnResult.spec.outputState);
+        } catch (error) {
+          this._failStdioProtocol(error instanceof Error ? error : new Error(String(error)));
+        }
         return true;
       }
       _startOutputCut(): void {

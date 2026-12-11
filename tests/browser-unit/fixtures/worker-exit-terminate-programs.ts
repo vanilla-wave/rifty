@@ -48,27 +48,19 @@ worker.once('message', () => {
 });
 `;
 
-// `terminate()` settles a microtask after the end's request, racing the parent's cut: `natural`
-// 2/40 runs without it, `uncaught` 2/40 (load 21–26). Node prints neither.
-const SETTLED_RACE = {
-  line: 'terminate settled 1',
-  owner: 'runtime-js/kernel-child-exit-listener-queued-output-lost',
-} as const;
-
-const program = (shape: string, nodeStdout: string, racy = false): NodeFileProgram => ({
+const program = (shape: string, nodeStdout: string): NodeFileProgram => ({
   name: `worker-threads-terminate-in-exit-listener-${shape}`,
   files: { 'main.js': MAIN, 'late.js': LATE },
   argv: ['main.js', shape],
   witness: 'late.txt',
   nodeStdout,
-  ...(racy ? { riftyRace: SETTLED_RACE } : {}),
 });
 
 // Node 24.16.0, 21 runs per shape, 2026-12-09: the same lines every run.
 export const workerExitTerminatePrograms: readonly NodeFileProgram[] = [
   program('exit', 'exit listener 3\nwitness=absent\n'),
-  program('natural', 'exit listener 0\nwitness=absent\n', true),
-  program('uncaught', 'exit listener 1\nwitness=absent\n', true),
+  program('natural', 'exit listener 0\nwitness=absent\n'),
+  program('uncaught', 'exit listener 1\nwitness=absent\n'),
   program(
     'called-off',
     'exit listener 3\nexit threw called off\nworker exit 1\nterminate settled 1\nalive, exitCode=3\nwitness=absent\n',

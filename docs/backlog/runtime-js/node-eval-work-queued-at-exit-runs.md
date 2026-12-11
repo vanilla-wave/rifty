@@ -126,6 +126,12 @@ write, and stored to a `SharedArrayBuffer` its Worker waits on. Results: a `main
 `witness=absent`, as live Node (20/20 each). What keeps them out is not placed, and the `main` probe
 printed nothing from that work, so how far it gets is open. A write that lands is not excluded.
 
+2026-12-11 (#763 review): under `node -e` such a realm handed its explicit `exit()` to the eval drain
+(`beginNodeEvalExplicitExit` not `direct`: only a parked realm was), so the end request and the seal waited
+for the drain's next turn and the queued microtask and tick printed (rows `exit-output-seal-eval-{timer,promise}-child`
+20/20, Node none; from a file 10/10 = Node). Now every kernel child sends both inside `exit()` when the eval
+flush is synchronous; `-p` with a promise value keeps the drain path (its print first).
+
 ## Challenge
 
 challenge: 2026-11-22 — finding capture; no premise critic (README §Challenge)

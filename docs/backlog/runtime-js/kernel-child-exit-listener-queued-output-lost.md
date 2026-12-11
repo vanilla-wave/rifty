@@ -50,20 +50,17 @@ Dedup 2026-11-29: searched `docs/backlog` for «exit listener queues», «queued
 with «exit»; titles and `code:` of the neighbours above; `docs/process/traps.md`; `docs/adr/README.md`
 §Declined concepts — no item on the stdout of this work on the COI kernel child.
 
-2026-12-10 (exit-output-seal PR): the mechanism is placed for the spawn path. At a natural end the child
+2026-12-10 (exit-output-seal PR #763): the mechanism is placed for the spawn path. At a natural end the child
 posts its end request as the `'exit'` listeners return. The microtasks they queued (Node runs them;
-live Node 24.16.0, 3/3 runs) then race the parent's cut. node-file COI row
-`worker-threads-terminate-in-exit-listener-natural` loses its `terminate settled 1` (`terminate()` in a
-listener settles a microtask later) in 2/40 runs at load 21–26. Its pin compares that line through
-`riftyRace` (`tests/browser-unit/fixtures/node-file-programs.ts`, the one declared place), owner this
-item; every other line is exact. **Closes it:** a natural end posts its request (and seals) only after
-the microtask drain that follows the listeners, as Node; that PR restores the exact pin.
-The `uncaught` row compares the same line through the same declaration, but it stays declared after
-that change: a fatal ends through the browser's Worker error, and the child cannot seal before it
-knows whether a guest cancels the report (ADR-0340), so the line races the parent's cut. It goes away
-only if `terminate()` in an `'exit'` listener stops settling before the thread ends (Node: it never
-settles there; compat process.md row «A nested Worker ended shortly before its process's end begins»,
-`kernel/nested-worker-notice-drop-residuals`).
+live Node 24.16.0, 3/3 runs) then race the parent's cut. After #759 the node-file row
+`worker-threads-terminate-in-exit-listener-natural` no longer shows it (`terminate()` in a listener no
+longer settles; 40/40 runs equal Node after the merge), so no row in a blocking lane carries the race.
+A throw such a microtask makes (`process.on('exit', () => queueMicrotask(() => { throw … }))`, spawned
+COI child, 20 runs per cell, #763 review): Node prints the listener's lines, then the error report, status
+1, every run. rifty prints the listener's lines every run, but the report in 13 of 20 runs without a Worker
+at `eba6414ed`, and in 2 of 20 without and 1 of 20 with a Worker on the PR's final code; status 0 every run.
+**Closes it:** a natural end posts its request only after the microtask drain that follows the
+listeners, as Node; acceptance includes the queued line, that throw's report and its status 1.
 
 ## Challenge
 

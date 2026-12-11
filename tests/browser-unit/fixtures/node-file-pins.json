@@ -1546,6 +1546,13 @@
       "stderr": "microtask err\ntick err\ntimer err\n",
       "exitCode": 3
     },
+    "exit-output-seal-eval-main-child": "node",
+    "exit-output-seal-eval-timer-child": "node",
+    "exit-output-seal-eval-promise-child": "node",
+    "exit-output-seal-eval-message-child": "node",
+    "exit-output-seal-eval-main-plain": "node",
+    "exit-output-seal-eval-timer-plain": "node",
+    "exit-output-seal-eval-promise-plain": "node",
     "exit-output-seal-fatal-main": "node",
     "exit-output-seal-fatal-timer": "node",
     "exit-output-seal-fatal-promise": "node",

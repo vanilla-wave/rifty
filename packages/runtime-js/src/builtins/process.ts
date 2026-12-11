@@ -313,13 +313,15 @@ export class NodeProcess extends EventEmitter {
         // Node's `exit()` ends the output with it: what an unwinding realm still runs prints nothing.
         if (explicit) this.#sealOutput?.();
       };
+      // A kernel child is ended on the frame, parked or unwinding: `-e` sends it (and seals) inside
+      // `exit()` when its flush is synchronous, as a file entry does, not after the drain's next tick.
       const evalLifecycleOwned = beginNodeEvalExplicitExit(
         signal,
         () => {
           request();
           return signal;
         },
-        park !== null,
+        explicit && this.#awaitTermination !== null,
       );
       if (!evalLifecycleOwned && this.#ipcPort !== null) request();
       // Node's `exit()` never returns: the kernel ends this Worker on the frame, nothing queued runs.

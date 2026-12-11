@@ -473,15 +473,9 @@ describe('Worker terminal drain fault matrix', () => {
     expect(Atomics.load(words, 1)).toBe(1);
 
     expect(subject.handle.kill('SIGKILL')).toBe(true);
-    expect(await closesWithin(observed.closed)).toBe('closed');
-    const waiterState = await Promise.race([
-      waitersReleased.then(() => 'released' as const),
-      new Promise<'pending'>((resolve) => {
-        setTimeout(() => resolve('pending'), 25);
-      }),
-    ]);
+    await observed.closed;
+    await waitersReleased;
 
-    expect(waiterState).toBe('released');
     expect(pendingWaiters).toBe(0);
     expect(Atomics.load(words, 1)).toBe(0);
     expect(observed.events).toEqual(['exit:null/SIGTERM', 'close:null/SIGTERM']);
@@ -807,6 +801,20 @@ describe('Worker terminal drain fault matrix', () => {
         `exit:${status}`,
         `close:${status}`,
       ]);
+    });
+
+    // Finding (#763 review, F1): a SIGKILL after the accepted end abandoned the cut, so output
+    // committed but in flight was dropped (`main` refused that SIGKILL and delivered it).
+    it(`keeps delivering output in flight when a SIGKILL follows ${endName}`, async () => {
+      const subject = spawnSubject(new BoundaryWorker());
+      const observed = outputEvents(subject);
+      const release = await writeChildInFlight(subject, 'stdout', 'committed\n');
+      await end(subject);
+      expect(subject.handle.kill('SIGKILL')).toBe(true);
+      release();
+
+      await observed.closed;
+      expect(observed.events).toEqual(['stdout:committed\n', `exit:${status}`, `close:${status}`]);
     });
   }
 

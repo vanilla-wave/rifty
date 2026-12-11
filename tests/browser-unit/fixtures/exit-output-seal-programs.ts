@@ -5,8 +5,8 @@ import type { NodeFileProgram } from './node-file-programs.ts';
 // created a Worker unwinds instead of blocking (ADR-0548), so its queued work may still run; it seals its
 // own output when the exit is requested, so nothing that work writes arrives (compat process.md «Work
 // already queued when `process.exit()` runs»). Rows: the route of the exit × the queued work (microtask,
-// tick, timer, fs callback) × the stream, with and without a Worker (without one the realm blocks);
-// `called-off`: the end is called off, the output stays open (pinned: order, lost fs callback);
+// tick, timer, fs callback) × the stream, with and without a Worker (without one the realm blocks),
+// from a file and from `node -e` (`eval-*`); `called-off`: the end is called off, the output stays open (pinned: order, lost fs callback);
 // `effects-*`: what else the work does; `large-*`: output written before the exit and in `'exit'`
 // listeners, read through a spawned child's pipes (pinned: rifty delivers it whole, Node truncates it).
 const WORKER = `const { parentPort } = require('node:worker_threads');
@@ -14,11 +14,24 @@ parentPort.postMessage('up');
 setInterval(() => {}, 1000);
 `;
 
+// An async child is a nested Worker too (ADR-0548); the `-e` rows use one (rifty refuses a `worker_threads`
+// Worker in a `node -e` process: its `-e` execArgv is not carried, a loud NotImplementedError). `send` has no
+// callback (rifty: NotImplementedError, backlog `runtime-js/process-send-callback-argument`); `'error'` takes
+// Node's EPIPE once the parent is gone.
+const CHILD = `process.on('error', () => {});
+process.on('disconnect', () => process.exit());
+process.send('up');
+setTimeout(() => {}, 10000);
+`;
+
 const ROUTES = `const { Worker } = require('node:worker_threads');
 const fs = require('node:fs');
 const path = require('node:path');
-const [route, mode] = process.argv.slice(2);
-const worker = mode === 'worker' ? new Worker(path.join(__dirname, 'w.js')) : null;
+const [route, mode] = process.argv.slice(-2);
+const worker =
+  mode === 'worker' ? new Worker(path.join(__dirname, 'w.js'))
+  : mode === 'child' ? require('node:child_process').fork(path.join(__dirname, 'c.js'), [], { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] })
+  : null;
 function queue() {
   queueMicrotask(() => { console.log('microtask out'); console.error('microtask err'); });
   process.nextTick(() => { console.log('tick out'); console.error('tick err'); });
@@ -175,6 +188,27 @@ const route = (name: string, mode: 'worker' | 'plain'): NodeFileProgram => ({
   argv: ['main.js', name, mode],
 });
 
+// The same routes in a `node -e` child (spawned with an argv array: the carrier's shell line takes no
+// parentheses): its explicit exit is settled by the eval lifecycle, which requests the end (and
+// seals) only after its flush (#763 review).
+const EVAL_PARENT = `const { spawn } = require('node:child_process');
+const child = spawn('node', ['-e', "require('./routes.js')", ...process.argv.slice(2)], { cwd: __dirname, stdio: ['ignore', 'pipe', 'pipe'] });
+let out = '';
+let err = '';
+child.stdout.setEncoding('utf8').on('data', (chunk) => { out += chunk; });
+child.stderr.setEncoding('utf8').on('data', (chunk) => { err += chunk; });
+child.on('close', (code) => {
+  process.stdout.write(out + 'code=' + code + '\\n');
+  process.stderr.write(err);
+});
+`;
+
+const evalRoute = (name: string, mode: 'child' | 'plain'): NodeFileProgram => ({
+  name: `exit-output-seal-eval-${name}-${mode}`,
+  files: { 'main.js': EVAL_PARENT, 'routes.js': ROUTES, 'c.js': CHILD },
+  argv: ['main.js', name, mode],
+});
+
 // Node truncates each stream to a prefix that varies with the parent's reads (its stdio to a
 // `'pipe'` parent is a socket, written asynchronously on Linux; 60/60 runs truncated, load ~29):
 // only «a prefix, in order» is Node's. rifty's pin: whole.
@@ -208,6 +242,8 @@ export const exitOutputSealPrograms: readonly NodeFileProgram[] = [
   ...['main', 'timer', 'promise', 'really-exit', 'twice', 'called-off'].map((name) =>
     route(name, 'plain'),
   ),
+  ...['main', 'timer', 'promise', 'message'].map((name) => evalRoute(name, 'child')),
+  ...['main', 'timer', 'promise'].map((name) => evalRoute(name, 'plain')),
   ...['main', 'timer', 'promise', 'rejection', 'message'].map(fatal),
   effects('microtask'),
   effects('timer'),
