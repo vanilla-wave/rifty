@@ -18,6 +18,7 @@ import {
   readFileSync,
   readdirSync,
   readlinkSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -368,7 +369,7 @@ const DECLARED: Record<string, { readonly why: string; readonly row: Row }> = {
   },
   'mv d p/d': {
     why: CP_DIAG,
-    row: failed("mv: cannot move '/t/d' to '/t/p/d/d': Invalid argument\n"),
+    row: failed("mv: cannot move '/t/d' to '/t/d/d': Invalid argument\n"),
   },
   'mv -n d d': {
     why: CP_DIAG,
@@ -380,7 +381,7 @@ const DECLARED: Record<string, { readonly why: string; readonly row: Row }> = {
   },
   'mv d ld': {
     why: CP_DIAG,
-    row: failed("mv: cannot move '/t/d' to '/t/ld/d': Invalid argument\n"),
+    row: failed("mv: cannot move '/t/d' to '/t/d/d': Invalid argument\n"),
   },
   'mv d d/sub': {
     why: CP_DIAG,
@@ -400,7 +401,7 @@ const DECLARED: Record<string, { readonly why: string; readonly row: Row }> = {
   },
   'mv d lsub': {
     why: CP_DIAG,
-    row: failed("mv: cannot move '/t/d' to '/t/lsub/d': Invalid argument\n"),
+    row: failed("mv: cannot move '/t/d' to '/t/d/sub/d': Invalid argument\n"),
   },
   'mv d lsub/new': {
     why: CP_DIAG,
@@ -430,11 +431,11 @@ const DECLARED: Record<string, { readonly why: string; readonly row: Row }> = {
   },
   'cp -r d ../t/d': {
     why: CP_INTO_SUBTREE,
-    row: failed("cp: cannot copy a directory, '/t/d', into itself, '/t/../t/d/d'\n"),
+    row: failed("cp: cannot copy a directory, '/t/d', into itself, '/t/d/d'\n"),
   },
   'cp -r d p/d': {
     why: CP_INTO_SUBTREE,
-    row: failed("cp: cannot copy a directory, '/t/d', into itself, '/t/p/d/d'\n"),
+    row: failed("cp: cannot copy a directory, '/t/d', into itself, '/t/d/d'\n"),
   },
   'cp -rn d d': {
     why: CP_INTO_SUBTREE,
@@ -454,7 +455,7 @@ const DECLARED: Record<string, { readonly why: string; readonly row: Row }> = {
   },
   'cp -r d ld': {
     why: CP_INTO_SUBTREE,
-    row: failed("cp: cannot copy a directory, '/t/d', into itself, '/t/ld/d'\n"),
+    row: failed("cp: cannot copy a directory, '/t/d', into itself, '/t/d/d'\n"),
   },
   'cp -r d/ d': {
     why: CP_INTO_SUBTREE,
@@ -486,7 +487,7 @@ const DECLARED: Record<string, { readonly why: string; readonly row: Row }> = {
   },
   'cp -r d lsub': {
     why: CP_INTO_SUBTREE,
-    row: failed("cp: cannot copy a directory, '/t/d', into itself, '/t/lsub/d'\n"),
+    row: failed("cp: cannot copy a directory, '/t/d', into itself, '/t/d/sub/d'\n"),
   },
   'cp -r d lsub/new': {
     why: CP_INTO_SUBTREE,
@@ -1369,6 +1370,415 @@ describe('declared gaps owned by backlog shell/cp-mv-per-operand-plan (pinned ag
       expect(row).toEqual(pin.row);
       expect(row).not.toEqual(gnu);
       expect(undeclaredMutations).toEqual([]);
+    });
+  }
+});
+
+describe('multi-operand continuation on refusal: first, middle, and last (live GNU tree + exit)', () => {
+  const CONTINUE_SPEC: CustomTreeSpec = {
+    d: ['d', 0o750],
+    'd/a': ['f', 'da', 0o644],
+    e: ['d', 0o755],
+    'e/s': ['f', 'same', 0o644],
+    f: ['f', 'f', 0o640],
+    g: ['f', 'g', 0o644],
+  };
+
+  for (const command of [
+    'cp nope f g e',
+    'cp f nope g e',
+    'cp f g nope e',
+    'cp e/s f g e',
+    'cp f e/s g e',
+    'cp f g e/s e',
+    'cp d f g e',
+    'cp f d g e',
+    'cp f g d e',
+    'cp -r nope f g e',
+    'cp -r f nope g e',
+    'cp -r f g nope e',
+    'cp -r e/s f g e',
+    'cp -r f e/s g e',
+    'cp -r f g e/s e',
+    'mv nope f g e',
+    'mv f nope g e',
+    'mv f g nope e',
+    'mv e/s f g e',
+    'mv f e/s g e',
+    'mv f g e/s e',
+    'mv e f g e',
+    'mv f e g e',
+    'mv f g e e',
+  ]) {
+    it(command, async () => {
+      const gnu = runLinuxCustom(command, CONTINUE_SPEC);
+      const fs = seedCustom(CONTINUE_SPEC);
+      const { row, undeclaredMutations } = await runWithIntentCoverage(command, fs);
+      expect(row.exit).toBe(gnu.exit);
+      expect(row.stdout).toBe(gnu.stdout);
+      expect(row.tree).toBe(gnu.tree);
+      expect(undeclaredMutations).toEqual([]);
+    });
+  }
+});
+
+describe('fault: -n re-evaluates inside apply after async mutationGuard wait', () => {
+  for (const [command, expectedExit, targetPath] of [
+    ['cp -n f g', 0, '/t/g'],
+    ['cp -rn f g', 0, '/t/g'],
+    ['mv -n f g', 1, '/t/g'],
+    ['cp -n f d', 0, '/t/d/f'],
+    ['mv -n f d', 1, '/t/d/f'],
+  ] as const) {
+    it(`${command} preserves concurrent file created while waiting on mutationGuard`, async () => {
+      const fs = seedCustom({ d: ['d', 0o755], f: ['f', 'F', 0o644] });
+      const got = await new Shell({
+        cwd: '/t',
+        fileSystem: fs,
+        mutationGuard: async (_intents, apply) => {
+          fs.writeFileSync(targetPath, enc.encode('SAVED'), 0o644);
+          return await apply();
+        },
+      }).run(command);
+      expect(got.exitCode).toBe(expectedExit);
+      expect(dec.decode(fs.readFileBytesSync(targetPath))).toBe('SAVED');
+      expect(dec.decode(fs.readFileBytesSync('/t/f'))).toBe('F');
+    });
+  }
+});
+
+describe('symlink-to-self replacement and destination directory target_dirfd pinning (live GNU)', () => {
+  const SELF_LINK_SPEC: CustomTreeSpec = {
+    D: ['d', 0o755],
+    'D/f': ['f', 'Df', 0o644],
+    f: ['f', 'f', 0o640],
+    p: ['l', '.'],
+    q: ['d', 0o755],
+    'q/p': ['l', 'D'],
+  };
+
+  for (const command of [
+    'cp -r q/p p',
+    'cp -r q/p ./p',
+    'cp -r q/p p/',
+    'cp -r q/p p/p',
+    'cp -rp q/p p',
+    'cp -r q/p f p',
+    'mv q/p f p',
+  ]) {
+    it(command, async () => {
+      const gnu = runLinuxCustom(command, SELF_LINK_SPEC);
+      const fs = seedCustom(SELF_LINK_SPEC);
+      const { row, undeclaredMutations } = await runWithIntentCoverage(command, fs);
+      expect(row).toEqual(gnu);
+      expect(undeclaredMutations).toEqual([]);
+    });
+  }
+});
+
+describe('declared DATA-LOSS rows owned by backlog vfs/one-path-walk-for-consumers (pinned against live GNU)', () => {
+  const TRAILING_SPEC: CustomTreeSpec = {
+    d: ['d', 0o750],
+    f: ['f', 'f', 0o640],
+    ld: ['l', 'd'],
+    p: ['l', '.'],
+  };
+
+  const VFS_WALK_DATA_LOSS: ReadonlyArray<{
+    readonly command: string;
+    readonly dataLoss: true;
+    readonly owner: 'vfs/one-path-walk-for-consumers';
+    readonly row: Row;
+  }> = [
+    {
+      command: 'cp -r p/. f',
+      dataLoss: true,
+      owner: 'vfs/one-path-walk-for-consumers',
+      row: { exit: 0, stdout: '', stderr: '', tree: 'd[750]/ f@. ld@d p@.' },
+    },
+    {
+      command: 'mv p/. f',
+      dataLoss: true,
+      owner: 'vfs/one-path-walk-for-consumers',
+      row: { exit: 0, stdout: '', stderr: '', tree: 'd[750]/ f@. ld@d' },
+    },
+    {
+      command: 'cp -r ld/ f',
+      dataLoss: true,
+      owner: 'vfs/one-path-walk-for-consumers',
+      row: { exit: 0, stdout: '', stderr: '', tree: 'd[750]/ f@d ld@d p@.' },
+    },
+    {
+      command: 'mv ld/ f',
+      dataLoss: true,
+      owner: 'vfs/one-path-walk-for-consumers',
+      row: { exit: 0, stdout: '', stderr: '', tree: 'd[750]/ f@d p@.' },
+    },
+  ];
+
+  for (const pin of VFS_WALK_DATA_LOSS) {
+    it(`[DATA-LOSS ${pin.owner}] ${pin.command}`, async () => {
+      const gnu = runLinuxCustom(pin.command, TRAILING_SPEC);
+      const fs = seedCustom(TRAILING_SPEC);
+      const { row, undeclaredMutations } = await runWithIntentCoverage(pin.command, fs);
+      expect(row).toEqual(pin.row);
+      expect(row).not.toEqual(gnu);
+      expect(undeclaredMutations).toEqual([]);
+    });
+  }
+});
+
+describe('generated dimension: symlink to ., parent (..), and sibling dir (with/without trailing /) in nested jail', () => {
+  const TMP_REAL = realpathSync(tmpdir());
+  const assertInsideJail = (jail: string, target: string): void => {
+    const realJail = realpathSync(jail);
+    if (!realJail.startsWith(`${TMP_REAL}/same-entry-jail-`)) {
+      throw new Error(`Refusing unsafe jail outside tmpdir: ${realJail}`);
+    }
+    const realTarget = realpathSync(target);
+    if (realTarget !== realJail && !realTarget.startsWith(`${realJail}/`)) {
+      throw new Error(`Refusing path escaping jail: ${realTarget}`);
+    }
+  };
+
+  const seedJail = (
+    mkd: (p: string, m: number) => void,
+    mkf: (p: string, t: string, m: number) => void,
+    mkl: (to: string, p: string) => void,
+    base: string,
+  ): void => {
+    mkd(`${base}/jail/a/b/sib`, 0o755);
+    mkf(`${base}/jail/a/b/sib/s`, 's', 0o644);
+    const w = `${base}/jail/a/b/workspace`;
+    mkd(`${w}/d`, 0o750);
+    mkf(`${w}/d/a`, 'da', 0o644);
+    mkd(`${w}/sibdir`, 0o755);
+    mkf(`${w}/sibdir/x`, 'sx', 0o644);
+    mkd(`${w}/q`, 0o755);
+    mkf(`${w}/f`, 'f', 0o640);
+    mkl('.', `${w}/pself`);
+    mkl('..', `${w}/pparent`);
+    mkl('sibdir', `${w}/psib`);
+    mkl('sibdir', `${w}/q/pself`);
+    mkl('../sib', `${w}/q/psib`);
+  };
+
+  const runLinuxJail = (command: string): Row => {
+    const outer = mkdtempSync(join(tmpdir(), 'same-entry-jail-'));
+    try {
+      seedJail(
+        (p, m) => {
+          mkdirSync(p, { recursive: true });
+          chmodSync(p, m);
+        },
+        (p, t, m) => {
+          writeFileSync(p, t);
+          chmodSync(p, m);
+        },
+        (to, p) => symlinkSync(to, p),
+        outer,
+      );
+      const cwd = join(outer, 'jail', 'a', 'b', 'workspace');
+      const dumpRoot = join(outer, 'jail', 'a', 'b');
+      assertInsideJail(outer, cwd);
+      assertInsideJail(outer, dumpRoot);
+      const got = spawnSync('bash', ['-c', command], {
+        cwd,
+        env: { PATH: '/usr/bin:/bin', LC_ALL: 'C' },
+        encoding: 'utf8',
+      });
+      const tree = dump((p) => {
+        const st = lstatSync(p);
+        return {
+          dir: st.isDirectory(),
+          link: st.isSymbolicLink() ? readlinkSync(p) : null,
+          mode: st.mode,
+          children: () => readdirSync(p),
+          text: () => readFileSync(p, 'utf8'),
+        };
+      }, dumpRoot);
+      return {
+        exit: got.status,
+        stdout: got.stdout.replaceAll(cwd, '/jail/a/b/workspace').replaceAll(dumpRoot, '/jail/a/b'),
+        stderr: got.stderr
+          .replaceAll('bash: line 1: ', '')
+          .replaceAll(cwd, '/jail/a/b/workspace')
+          .replaceAll(dumpRoot, '/jail/a/b'),
+        tree,
+      };
+    } finally {
+      assertInsideJail(outer, outer);
+      rmSync(outer, { recursive: true, force: true });
+    }
+  };
+
+  const runRiftyJail = async (command: string) => {
+    const fs = new MemoryFsSync();
+    seedJail(
+      (p, m) => {
+        fs.mkdirSync(p, { recursive: true });
+        fs.chmodSync(p, m);
+      },
+      (p, t, m) => {
+        fs.writeFileSync(p, enc.encode(t), m);
+        fs.chmodSync(p, m);
+      },
+      (to, p) => fs.symlinkSync(to, p),
+      '',
+    );
+    const before = snapshotEntries(fs, '/jail/a/b');
+    const coveredRoots: string[] = [];
+    const got = await new Shell({
+      cwd: '/jail/a/b/workspace',
+      fileSystem: fs,
+      mutationGuard: async (intents, apply) => {
+        coveredRoots.push(...resolveCoverageRoots(fs, intents));
+        return await apply();
+      },
+    }).run(command);
+    const after = snapshotEntries(fs, '/jail/a/b');
+    const mutated: string[] = [];
+    for (const [p, v] of before) if (after.get(p) !== v) mutated.push(p);
+    for (const p of after.keys()) if (!before.has(p)) mutated.push(p);
+    const undeclaredMutations = mutated.filter(
+      (p) => !coveredRoots.some((root) => p === root || p.startsWith(`${root}/`)),
+    );
+    const tree = dump((p) => {
+      const st = fs.lstatSync(p);
+      return {
+        dir: st.isDirectory,
+        link: st.isSymbolicLink ? fs.readlinkSync(p) : null,
+        mode: st.mode ?? 0,
+        children: () => fs.readdirSync(p).map((e) => e.name),
+        text: () => dec.decode(fs.readFileBytesSync(p)),
+      };
+    }, '/jail/a/b');
+    return {
+      row: { exit: got.exitCode, stdout: got.stdout, stderr: got.stderr, tree },
+      undeclaredMutations,
+    };
+  };
+
+  const JAIL_INIT =
+    'sib[755]/ sib/s[644]="s" workspace[755]/ workspace/d[750]/ workspace/d/a[644]="da" workspace/f[640]="f" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]="sx"';
+
+  const JAIL_TRAILING_DECLARED: Readonly<
+    Record<string, { readonly dataLoss: boolean; readonly tree: string }>
+  > = {
+    'cp -r pself/ f': {
+      dataLoss: true,
+      tree: 'sib[755]/ sib/s[644]="s" workspace[755]/ workspace/d[750]/ workspace/d/a[644]="da" workspace/f@. workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]="sx"',
+    },
+    'cp -r pself/ q/pself': {
+      dataLoss: true,
+      tree: 'sib[755]/ sib/s[644]="s" workspace[755]/ workspace/d[750]/ workspace/d/a[644]="da" workspace/f[640]="f" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@. workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]="sx"',
+    },
+    'cp -r pself/ d': {
+      dataLoss: false,
+      tree: 'sib[755]/ sib/s[644]="s" workspace[755]/ workspace/d[750]/ workspace/d/a[644]="da" workspace/d/pself@. workspace/f[640]="f" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]="sx"',
+    },
+    'cp -r pparent/ f': {
+      dataLoss: true,
+      tree: 'sib[755]/ sib/s[644]="s" workspace[755]/ workspace/d[750]/ workspace/d/a[644]="da" workspace/f@.. workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]="sx"',
+    },
+    'cp -r pparent/ q/pself': {
+      dataLoss: true,
+      tree: 'sib[755]/ sib/s[644]="s" workspace[755]/ workspace/d[750]/ workspace/d/a[644]="da" workspace/f[640]="f" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@.. workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]="sx"',
+    },
+    'cp -r pparent/ d': {
+      dataLoss: false,
+      tree: 'sib[755]/ sib/s[644]="s" workspace[755]/ workspace/d[750]/ workspace/d/a[644]="da" workspace/d/pparent@.. workspace/f[640]="f" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]="sx"',
+    },
+    'cp -r psib/ f': {
+      dataLoss: true,
+      tree: 'sib[755]/ sib/s[644]="s" workspace[755]/ workspace/d[750]/ workspace/d/a[644]="da" workspace/f@sibdir workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]="sx"',
+    },
+    'cp -r psib/ q/pself': {
+      dataLoss: false,
+      tree: JAIL_INIT,
+    },
+    'cp -r psib/ d': {
+      dataLoss: false,
+      tree: 'sib[755]/ sib/s[644]="s" workspace[755]/ workspace/d[750]/ workspace/d/a[644]="da" workspace/d/psib@sibdir workspace/f[640]="f" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]="sx"',
+    },
+    'mv pself/ f': {
+      dataLoss: true,
+      tree: 'sib[755]/ sib/s[644]="s" workspace[755]/ workspace/d[750]/ workspace/d/a[644]="da" workspace/f@. workspace/pparent@.. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]="sx"',
+    },
+    'mv pself/ q/pself': {
+      dataLoss: true,
+      tree: 'sib[755]/ sib/s[644]="s" workspace[755]/ workspace/d[750]/ workspace/d/a[644]="da" workspace/f[640]="f" workspace/pparent@.. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@. workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]="sx"',
+    },
+    'mv pself/ d': {
+      dataLoss: true,
+      tree: 'sib[755]/ sib/s[644]="s" workspace[755]/ workspace/d[750]/ workspace/d/a[644]="da" workspace/d/pself@. workspace/f[640]="f" workspace/pparent@.. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]="sx"',
+    },
+    'mv pparent/ f': {
+      dataLoss: true,
+      tree: 'sib[755]/ sib/s[644]="s" workspace[755]/ workspace/d[750]/ workspace/d/a[644]="da" workspace/f@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]="sx"',
+    },
+    'mv pparent/ q/pself': {
+      dataLoss: true,
+      tree: 'sib[755]/ sib/s[644]="s" workspace[755]/ workspace/d[750]/ workspace/d/a[644]="da" workspace/f[640]="f" workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@.. workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]="sx"',
+    },
+    'mv pparent/ d': {
+      dataLoss: true,
+      tree: 'sib[755]/ sib/s[644]="s" workspace[755]/ workspace/d[750]/ workspace/d/a[644]="da" workspace/d/pparent@.. workspace/f[640]="f" workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]="sx"',
+    },
+    'mv psib/ f': {
+      dataLoss: true,
+      tree: 'sib[755]/ sib/s[644]="s" workspace[755]/ workspace/d[750]/ workspace/d/a[644]="da" workspace/f@sibdir workspace/pparent@.. workspace/pself@. workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]="sx"',
+    },
+    'mv psib/ q/pself': {
+      dataLoss: true,
+      tree: 'sib[755]/ sib/s[644]="s" workspace[755]/ workspace/d[750]/ workspace/d/a[644]="da" workspace/f[640]="f" workspace/pparent@.. workspace/pself@. workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]="sx"',
+    },
+    'mv psib/ d': {
+      dataLoss: true,
+      tree: 'sib[755]/ sib/s[644]="s" workspace[755]/ workspace/d[750]/ workspace/d/a[644]="da" workspace/d/psib@sibdir workspace/f[640]="f" workspace/pparent@.. workspace/pself@. workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]="sx"',
+    },
+  };
+
+  const DIR_LINKS = ['pself', 'pself/', 'pparent', 'pparent/', 'psib', 'psib/'] as const;
+  const PARTNERS = ['f', 'q/pself', 'd'] as const;
+  const JAIL_CELLS: string[] = [];
+  for (const c of ['cp', 'cp -r', 'mv'] as const) {
+    for (const dl of DIR_LINKS) {
+      for (const p of PARTNERS) {
+        JAIL_CELLS.push(`${c} ${dl} ${p}`);
+        JAIL_CELLS.push(`${c} ${p} ${dl}`);
+      }
+    }
+  }
+
+  for (const command of JAIL_CELLS) {
+    const trail = JAIL_TRAILING_DECLARED[command];
+    const cpDiagMatch = /^cp (pself|pparent|psib|d|q\/pself)\/? /.exec(command);
+    const label = trail
+      ? `[${trail.dataLoss ? 'DATA-LOSS ' : ''}vfs/one-path-walk-for-consumers] ${command}`
+      : cpDiagMatch
+        ? `[shell/cp-mv-diagnostics-name-operand] ${command}`
+        : command;
+    it(label, async () => {
+      const gnu = runLinuxJail(command);
+      const { row, undeclaredMutations } = await runRiftyJail(command);
+      expect(undeclaredMutations).toEqual([]);
+      if (trail !== undefined) {
+        expect(row).toEqual({ exit: 0, stdout: '', stderr: '', tree: trail.tree });
+        expect(row).not.toEqual(gnu);
+        return;
+      }
+      if (cpDiagMatch !== null) {
+        const srcName = cpDiagMatch[1]!;
+        const expectedErr =
+          srcName === 'q/pself'
+            ? "cp: cannot stat '/jail/a/b/workspace/q/pself': No such file or directory\n"
+            : `cp: -r not specified; omitting directory '/jail/a/b/workspace/${srcName}'\n`;
+        expect(row).toEqual({ exit: 1, stdout: '', stderr: expectedErr, tree: JAIL_INIT });
+        expect(row).not.toEqual(gnu);
+        return;
+      }
+      expect(row).toEqual(gnu);
     });
   }
 });

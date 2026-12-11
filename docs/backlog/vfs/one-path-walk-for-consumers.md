@@ -144,6 +144,15 @@ error text, 3 (`rm -r` of a link to a directory) leave another tree, 2 (`realpat
   - `mv . x`: GNU exit 1 `mv: cannot move '.' to 'x': Device or resource busy`; rifty exit 1
     `mv: cannot move '/t' to '/t/x': Invalid argument`.
   Declared cells (`MV_DOT`): `packages/shell/tests/empty-operand-declared.test.ts`.
+- Trailing `/` or `/.` on a symlink to a directory as `cp -r` / `mv` source loses data today because
+  `walkPath` strips the trailing `/` / `/.`, acting on the symlink itself instead of the directory
+  (measured live against GNU coreutils 9.4, `LC_ALL=C`, same on `main` and PR #773):
+  - `cp -r p/. f` (`p@.`, `f="f"`): GNU exit 1 `cannot overwrite non-directory 'f' with directory 'p/.'` (`f` kept); rifty exit 0, replaces `f` with `f@.` (`"f"` lost).
+  - `mv p/. f` (`p@.`, `f="f"`): GNU exit 1 (`f` and `p` kept); rifty exit 0, replaces `f` with `f@.` and removes `p` (`"f"` lost).
+  - `cp -r ld/ f` (`ld@d`, `f="f"`): GNU exit 1 (`f` kept); rifty exit 0, replaces `f` with `f@d` (`"f"` lost).
+  - `mv ld/ f` (`ld@d`, `f="f"`): GNU exit 1 (`f` and `ld` kept); rifty exit 0, replaces `f` with `f@d` and removes `ld` (`"f"` lost).
+  - Nested-jail dir-symlink dimension (`pself/` `@.`, `pparent/` `@..`, `psib/` `@sibdir` × `f`, `q/pself`, `d` under `cp -r` / `mv`): 18 cells differ (14 data-losing where rifty overwrites `f`/`q/pself` or moves the symlink away while GNU refuses).
+  Declared `DATA-LOSS` rows: `packages/shell/tests/cp-mv-same-entry-declared.test.ts`.
 
 Direction: the unit, then each shell member on it, cutting nothing; `walkPath` then has no user
 left and goes.

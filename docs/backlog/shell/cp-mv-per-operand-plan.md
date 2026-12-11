@@ -73,15 +73,16 @@ directory-without-`-r` decisions into it (closing those cells plus `[/] cp -r . 
    - `mv`: `mv d d`, `mv d d/`, `mv d ./d`, `mv d ../t/d`, `mv d p/d`, `mv -n d d`, `mv -v d d`,
      `mv d ld`, `mv d d/sub`, `mv d d/sub/new`, `mv -n d d/sub`, `mv -v d d/sub`, `mv d lsub`,
      `mv d lsub/new`, `mv d f d/sub` (multi-source: declares intent for refused `d` alongside `f`).
-2. **Kind mismatch & dangling destination**: `cp -n f dangling`, `cp -rn f dangling`, `cp f dangling`,
-   `cp` overwriting a directory with a non-directory or non-directory with a directory, `mv` onto a
-   non-empty directory or kind mismatch.
+2. **Kind mismatch, `ELOOP`, & dangling destination**: `cp -n f dangling`, `cp -rn f dangling`,
+   `cp f dangling`, `cp -r d loop` (`ELOOP`), `cp` overwriting a directory with a non-directory or
+   non-directory with a directory, `mv` onto a non-empty directory or kind mismatch.
 3. **Workbench mount-point `EPERM` abort**: on `/home/project`, `mv . .` and `mv . d` declare
    `{ kind: 'rename', sourcePath: '/home/project', targetPath: '/home/project/...' }`; on `/`,
    `mv . d`, `cp -r . d`, and `cp -r . d/new` declare a rename/copy from `/`; `projectIntent` in
-   `createProjectTerminalNamespace` aborts with `EPERM: <mount> is a mount point` before the
-   command runs. (On `/`, `mv . .` and `cp -r . .` already resolve `sourcePath === targetPath === '/'`
-   and are closed by `planOne`'s same-entry check with zero intents.)
+   `createProjectTerminalNamespace` throws `EPERM: <mount> is a mount point` (PR #773 now catches
+   per-operand `VfsError` in `cp`/`mv` so remaining operands continue, matching GNU's tree).
+   Note: `rm.ts`, `mkdir.ts`, and `touch.ts` still use a single-batch `guardOperands` (untouched by
+   PR #773) and carry the same «one item's guard refusal aborts the rest» question.
 
 ### Declared `cp -r` into-subtree cells owned here (25 cells) & open fork
 

@@ -149,13 +149,33 @@ const parentSlice = (path: string): string => {
   return cut <= 0 ? '/' : path.slice(0, cut);
 };
 
-/**
- * GNU coreutils 9.4 `same_file_ok`: `'refuse'` when `src` and `dst` name the same entry (or a
- * symlink onto its non-symlink target), `'skip'` for `cp -r` of a symlink onto itself when
- * `same_nameat(AT_FDCWD, src, dstDirFd, dstRel)` sees distinct parent entries (`dstParentFollowed`
- * is `true` for directory-target form where GNU opened the target directory following symlinks,
- * `false` for explicit target paths), else `'distinct'`.
- */
+/** Run each item in order; `onError` reports item-scoped errors (rethrows all else) and continues. */
+export async function runEachItem<T>(
+  items: readonly T[],
+  run: (item: T) => number | Promise<number>,
+  onError: (error: unknown) => void,
+): Promise<number> {
+  let exit = 0;
+  for (const item of items) {
+    try {
+      if ((await run(item)) !== 0) exit = 1;
+    } catch (error) {
+      onError(error);
+      exit = 1;
+    }
+  }
+  return exit;
+}
+
+/** Report a per-operand `VfsError` (including namespace mount-guard refusals); rethrow all else. */
+export const operandVfsError =
+  (cmd: string, stderr: { write(s: string): void }) =>
+  (error: unknown): void => {
+    if (!(error instanceof VfsError)) throw error;
+    stderr.write(`${cmd}: ${error.message}\n`);
+  };
+
+/** GNU 9.4 `same_file_ok`: `'refuse'` on same entry or link→target; `'skip'` for `cp -r` link onto self with distinct parent entries; else `'distinct'`. */
 export function sameEntryOutcome(
   fs: LinkResolvingFsSync,
   src: string,
@@ -163,7 +183,6 @@ export function sameEntryOutcome(
   srcStat: FsStat,
   dstStat: FsStat | null,
   mode: 'cp-follow' | 'cp-link' | 'mv',
-  dstParentFollowed = false,
 ): 'distinct' | 'refuse' | 'skip' {
   if (dstStat === null) return 'distinct';
   if (mode === 'cp-follow') {
@@ -175,7 +194,7 @@ export function sameEntryOutcome(
   if (srcEntry !== null && srcEntry === dstEntry) {
     if (mode !== 'cp-link') return 'refuse';
     return canonicalOrNull(fs, parentSlice(src), false) ===
-      canonicalOrNull(fs, parentSlice(dst), dstParentFollowed)
+      canonicalOrNull(fs, parentSlice(dst), false)
       ? 'refuse'
       : 'skip';
   }

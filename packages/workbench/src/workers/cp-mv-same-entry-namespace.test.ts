@@ -286,5 +286,109 @@ describe('workbench project-terminal-namespace: cp/mv same-entry and -n dangling
         },
       ]);
     });
+
+    for (const command of [
+      'mv . f g e',
+      'mv f . g e',
+      'mv f g . e',
+      'cp -r . f g e',
+      'cp -r f . g e',
+      'cp -r f g . e',
+    ]) {
+      it(`[${mount}] ${command} continues remaining operands when mount-point operand is refused`, async () => {
+        const fs = new MemoryFsSync();
+        fs.mkdirSync(`${OWNER_ROOT}/e`, { recursive: true });
+        fs.writeFileSync(`${OWNER_ROOT}/f`, enc.encode('f'), 0o644);
+        fs.writeFileSync(`${OWNER_ROOT}/g`, enc.encode('g'), 0o644);
+        const ownerIntents: VfsMutationIntent[] = [];
+        const ns = createProjectTerminalNamespace({
+          layout: createGuestLayout(mount, OWNER_ROOT),
+          fileSystem: fs,
+          mutationGuard: async (intents, apply) => {
+            ownerIntents.push(...intents);
+            return await apply();
+          },
+        });
+        const got = await new Shell({
+          cwd: mount,
+          fileSystem: ns.fileSystem,
+          mutationGuard: ns.mutationGuard,
+        }).run(command);
+        const isMv = command.startsWith('mv ');
+        expect(got.exitCode).toBe(1);
+        expect(got.stderr.length).toBeGreaterThan(0);
+        expect(dec.decode(fs.readFileBytesSync(`${OWNER_ROOT}/e/f`))).toBe('f');
+        expect(dec.decode(fs.readFileBytesSync(`${OWNER_ROOT}/e/g`))).toBe('g');
+        expect(fs.existsSync(`${OWNER_ROOT}/f`)).toBe(!isMv);
+        expect(fs.existsSync(`${OWNER_ROOT}/g`)).toBe(!isMv);
+        const kind = isMv ? 'rename' : 'copy';
+        expect(ownerIntents).toContainEqual({
+          kind,
+          sourcePath: `${OWNER_ROOT}/f`,
+          targetPath: `${OWNER_ROOT}/e/f`,
+        });
+        expect(ownerIntents).toContainEqual({
+          kind,
+          sourcePath: `${OWNER_ROOT}/g`,
+          targetPath: `${OWNER_ROOT}/e/g`,
+        });
+      });
+    }
+
+    it(`[${mount}] non-operand guard failure stops mv/cp immediately without running later operands`, async () => {
+      for (const command of ['mv f g e', 'cp f g e']) {
+        const fs = new MemoryFsSync();
+        fs.mkdirSync(`${OWNER_ROOT}/e`, { recursive: true });
+        fs.writeFileSync(`${OWNER_ROOT}/f`, enc.encode('f'), 0o644);
+        fs.writeFileSync(`${OWNER_ROOT}/g`, enc.encode('g'), 0o644);
+        let calls = 0;
+        const ns = createProjectTerminalNamespace({
+          layout: createGuestLayout(mount, OWNER_ROOT),
+          fileSystem: fs,
+          mutationGuard: async (_intents, apply) => {
+            calls++;
+            if (calls === 1) throw new Error('owner gone');
+            return await apply();
+          },
+        });
+        const got = await new Shell({
+          cwd: mount,
+          fileSystem: ns.fileSystem,
+          mutationGuard: ns.mutationGuard,
+        }).run(command);
+        expect(got.exitCode).toBe(1);
+        expect(got.stderr).toContain('owner gone');
+        expect(calls).toBe(1);
+        expect(fs.existsSync(`${OWNER_ROOT}/e/f`)).toBe(false);
+        expect(fs.existsSync(`${OWNER_ROOT}/e/g`)).toBe(false);
+      }
+    });
+
+    it(`[${mount}] -n re-checks destination inside apply so concurrent write during guard wait is preserved`, async () => {
+      for (const [command, exit] of [
+        ['cp -n f g', 0],
+        ['mv -n f g', 1],
+      ] as const) {
+        const fs = new MemoryFsSync();
+        fs.mkdirSync(OWNER_ROOT, { recursive: true });
+        fs.writeFileSync(`${OWNER_ROOT}/f`, enc.encode('F'), 0o644);
+        const ns = createProjectTerminalNamespace({
+          layout: createGuestLayout(mount, OWNER_ROOT),
+          fileSystem: fs,
+          mutationGuard: async (_intents, apply) => {
+            fs.writeFileSync(`${OWNER_ROOT}/g`, enc.encode('SAVED'), 0o644);
+            return await apply();
+          },
+        });
+        const got = await new Shell({
+          cwd: mount,
+          fileSystem: ns.fileSystem,
+          mutationGuard: ns.mutationGuard,
+        }).run(command);
+        expect(got.exitCode).toBe(exit);
+        expect(dec.decode(fs.readFileBytesSync(`${OWNER_ROOT}/g`))).toBe('SAVED');
+        expect(dec.decode(fs.readFileBytesSync(`${OWNER_ROOT}/f`))).toBe('F');
+      }
+    });
   }
 });

@@ -7,6 +7,8 @@ import {
   guardOperands,
   lstatOrNull,
   operandPath,
+  operandVfsError,
+  runEachItem,
   sameEntryOutcome,
   strerror,
 } from './_shared.ts';
@@ -173,12 +175,14 @@ export const mv: ShellCommand = async (args, ctx) => {
     ctx.stderr.write(`mv: target '${dst}' is not a directory\n`);
     return 1;
   }
+  // Pin the destination directory once per command (GNU `open(dst, O_DIRECTORY)` target_dirfd).
+  const dstDir = dstIsDir && typeof dstAbs === 'string' ? fs.realpathSync(dstAbs) : dstAbs;
   const moves = sources.map((source) => {
     const sourcePath = operandPath(ctx.cwd, source);
     const targetPath =
-      dstIsDir && typeof dstAbs === 'string' && typeof sourcePath === 'string'
-        ? joinPath(dstAbs, basename(sourcePath))
-        : dstAbs;
+      dstIsDir && typeof dstDir === 'string' && typeof sourcePath === 'string'
+        ? joinPath(dstDir, basename(sourcePath))
+        : dstDir;
     return { source, sourcePath, targetPath, targetDisplay: displayTarget(source, dst, dstIsDir) };
   });
 
@@ -186,10 +190,10 @@ export const mv: ShellCommand = async (args, ctx) => {
   const planOne = (item: (typeof moves)[number]) => {
     const { source, sourcePath, targetPath, targetDisplay } = item;
     if (sourcePath instanceof VfsError || targetPath instanceof VfsError) {
-      return { kind: 'move' as const, intent: false };
+      return { kind: 'move' as const, intent: null };
     }
     const srcStat = lstatOrNull(fs, sourcePath);
-    if (srcStat === null) return { kind: 'move' as const, intent: false };
+    if (srcStat === null) return { kind: 'move' as const, intent: null };
     const dstStat = lstatOrNull(fs, targetPath);
     if (opts.noClobber && dstStat !== null) {
       return { kind: 'error' as const, message: `mv: not replacing '${targetDisplay}'\n` };
@@ -200,33 +204,29 @@ export const mv: ShellCommand = async (args, ctx) => {
         message: `mv: '${source}' and '${targetDisplay}' are the same file\n`,
       };
     }
-    return { kind: 'move' as const, intent: true };
+    return { kind: 'move' as const, intent: { kind: 'rename' as const, sourcePath, targetPath } };
   };
 
-  let exit = 0;
-  for (const item of moves) {
-    const entry = planOne(item);
-    const intents =
-      entry.kind === 'move' &&
-      entry.intent &&
-      typeof item.sourcePath === 'string' &&
-      typeof item.targetPath === 'string'
-        ? [{ kind: 'rename' as const, sourcePath: item.sourcePath, targetPath: item.targetPath }]
-        : [];
-    const code = await guardOperands(ctx.mutationGuard, intents, () => {
-      if (entry.kind === 'error') {
-        ctx.stderr.write(entry.message);
-        return 1;
-      }
-      const { source, sourcePath, targetPath } = item;
-      if (sourcePath instanceof VfsError) {
-        ctx.stderr.write(`mv: cannot stat '': ${strerror(sourcePath)}\n`);
-        return 1;
-      }
-      if (targetPath instanceof VfsError) return moveToNothing(source, sourcePath, opts, ctx);
-      return move(sourcePath, targetPath, opts, ctx);
-    });
-    if (code !== 0) exit = 1;
-  }
-  return exit;
+  return await runEachItem(
+    moves,
+    async (item) => {
+      const pre = planOne(item);
+      const intents = pre.kind === 'move' && pre.intent ? [pre.intent] : [];
+      return await guardOperands(ctx.mutationGuard, intents, () => {
+        const entry = planOne(item);
+        if (entry.kind === 'error') {
+          ctx.stderr.write(entry.message);
+          return 1;
+        }
+        const { source, sourcePath, targetPath } = item;
+        if (sourcePath instanceof VfsError) {
+          ctx.stderr.write(`mv: cannot stat '': ${strerror(sourcePath)}\n`);
+          return 1;
+        }
+        if (targetPath instanceof VfsError) return moveToNothing(source, sourcePath, opts, ctx);
+        return move(sourcePath, targetPath, opts, ctx);
+      });
+    },
+    operandVfsError('mv', ctx.stderr),
+  );
 };
