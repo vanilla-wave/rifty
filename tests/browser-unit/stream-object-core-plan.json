@@ -1,5 +1,5 @@
 {
-  "generatedAtHead": "0e86b6dde3bac5e334c1b2a4fc8065aca85758d0",
+  "generatedAtHead": "99bac9d4ec6b2bb04926888a53bfe7cd6476c889",
   "host": "coi-workbench",
   "command": "GENERATE_CORE_PLAN=1 pnpm exec playwright test --config playwright.browser-unit.config.ts tests/browser-unit/stream-objects.spec.ts",
   "excludedCoreObjects": {
@@ -11,19 +11,45 @@
     ]
   },
   "totals": {
-    "total": 78,
-    "todayEqual": 11,
-    "todayPinned": 67,
+    "total": 130,
+    "todayEqual": 21,
+    "todayPinned": 109,
     "todayHang": 0,
     "todayFalseSuccess": 1,
-    "coreEqual": 67,
-    "corePinned": 11,
-    "coreHang": 0,
+    "coreEqual": 107,
+    "corePinned": 23,
+    "coreHang": 8,
     "coreFalseSuccess": 0,
     "lost": 0,
-    "gained": 56
+    "gained": 86
   },
   "summaryByObject": {
+    "stream/web.CompressionStream": {
+      "total": 26,
+      "todayEqual": 5,
+      "todayPinned": 21,
+      "todayHang": 0,
+      "todayFalseSuccess": 0,
+      "coreEqual": 20,
+      "corePinned": 6,
+      "coreHang": 4,
+      "coreFalseSuccess": 0,
+      "lost": 0,
+      "gained": 15
+    },
+    "stream/web.DecompressionStream": {
+      "total": 26,
+      "todayEqual": 5,
+      "todayPinned": 21,
+      "todayHang": 0,
+      "todayFalseSuccess": 0,
+      "coreEqual": 20,
+      "corePinned": 6,
+      "coreHang": 4,
+      "coreFalseSuccess": 0,
+      "lost": 0,
+      "gained": 15
+    },
     "stream/web.ReadableStream": {
       "total": 26,
       "todayEqual": 4,
@@ -66,20 +92,34 @@
   },
   "summaryByOwner": {
     "runtime-js/stream-web-streams-in-finished-pipeline": {
-      "total": 78,
-      "todayEqual": 11,
-      "todayPinned": 67,
+      "total": 130,
+      "todayEqual": 21,
+      "todayPinned": 109,
       "todayHang": 0,
       "todayFalseSuccess": 1,
-      "coreEqual": 67,
-      "corePinned": 11,
-      "coreHang": 0,
+      "coreEqual": 107,
+      "corePinned": 23,
+      "coreHang": 8,
       "coreFalseSuccess": 0,
       "lost": 0,
-      "gained": 56
+      "gained": 86
     }
   },
   "cells": {
+    "addAbortSignal stream/web.CompressionStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "addAbortSignal stream/web.DecompressionStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
     "addAbortSignal stream/web.ReadableStream": {
       "node": "same=true",
       "today": "threw TypeError",
@@ -98,6 +138,20 @@
       "today": "threw TypeError",
       "core": "threw TypeError",
       "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
+    "compose stream/web.CompressionStream": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=true writable=true false/false",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "compose stream/web.DecompressionStream": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=true writable=true false/false",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
     },
     "compose stream/web.ReadableStream": {
       "node": "same=false readable=true writable=false false/true",
@@ -120,6 +174,20 @@
       "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
       "gained": true
     },
+    "composeEnd stream/web.CompressionStream": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "coreForbidden": "hang"
+    },
+    "composeEnd stream/web.DecompressionStream": {
+      "node": "cb Z_BUF_ERROR [error Z_BUF_ERROR]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "coreForbidden": "hang"
+    },
     "composeEnd stream/web.ReadableStream": {
       "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
       "today": "threw ERR_INVALID_ARG_TYPE",
@@ -138,6 +206,20 @@
       "node": "cb null",
       "today": "threw ERR_INVALID_ARG_TYPE",
       "core": "cb null",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeFinished stream/web.CompressionStream": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeFinished stream/web.DecompressionStream": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
       "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
       "gained": true
     },
@@ -162,6 +244,18 @@
       "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
       "gained": true
     },
+    "composeInto stream/web.CompressionStream": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw TypeError",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
+    "composeInto stream/web.DecompressionStream": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw TypeError",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
     "composeInto stream/web.ReadableStream": {
       "node": "threw ERR_INVALID_ARG_VALUE",
       "today": "threw ERR_INVALID_ARG_TYPE",
@@ -177,6 +271,18 @@
     },
     "composeInto stream/web.WritableStream": {
       "node": "same=false readable=false writable=true true/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw TypeError",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
+    "composeIntoEnd stream/web.CompressionStream": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw TypeError",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
+    "composeIntoEnd stream/web.DecompressionStream": {
+      "node": "cb null [error Z_BUF_ERROR]",
       "today": "threw ERR_INVALID_ARG_TYPE",
       "core": "threw TypeError",
       "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
@@ -200,6 +306,20 @@
       "core": "threw TypeError",
       "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
     },
+    "composeOutOf stream/web.CompressionStream": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeOutOf stream/web.DecompressionStream": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
     "composeOutOf stream/web.ReadableStream": {
       "node": "ended \"ab\"",
       "today": "threw ERR_INVALID_ARG_TYPE",
@@ -218,6 +338,20 @@
       "node": "threw ERR_INVALID_ARG_VALUE",
       "today": "threw ERR_INVALID_ARG_TYPE",
       "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeRead stream/web.CompressionStream": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeRead stream/web.DecompressionStream": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
       "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
       "gained": true
     },
@@ -242,6 +376,20 @@
       "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
       "gained": true
     },
+    "composeWrite stream/web.CompressionStream": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "coreForbidden": "hang"
+    },
+    "composeWrite stream/web.DecompressionStream": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "coreForbidden": "hang"
+    },
     "composeWrite stream/web.ReadableStream": {
       "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
       "today": "threw ERR_INVALID_ARG_TYPE",
@@ -263,6 +411,18 @@
       "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
       "gained": true
     },
+    "finished stream/web.CompressionStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
+    "finished stream/web.DecompressionStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
     "finished stream/web.ReadableStream": {
       "node": "does not settle",
       "today": "threw NotImplementedError stream.finished.webStream",
@@ -279,6 +439,18 @@
       "node": "does not settle",
       "today": "threw NotImplementedError stream.finished.webStream",
       "core": "threw TypeError",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
+    "finishedOnFinish stream/web.CompressionStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
+    "finishedOnFinish stream/web.DecompressionStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
       "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
     },
     "finishedOnFinish stream/web.ReadableStream": {
@@ -301,6 +473,18 @@
       "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
       "gained": true
     },
+    "forAwait stream/web.CompressionStream": {
+      "node": "threw TypeError",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
+    "forAwait stream/web.DecompressionStream": {
+      "node": "threw TypeError",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
     "forAwait stream/web.ReadableStream": {
       "node": "ended \"ab\"",
       "today": "ended \"ab\"",
@@ -318,6 +502,20 @@
       "today": "threw TypeError",
       "core": "threw TypeError",
       "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
+    "from stream/web.CompressionStream": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=true writable=true false/false",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "from stream/web.DecompressionStream": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=true writable=true false/false",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
     },
     "from stream/web.ReadableStream": {
       "node": "same=false readable=true writable=false false/true",
@@ -339,6 +537,20 @@
       "core": "same=false readable=false writable=true true/false",
       "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
       "gained": true
+    },
+    "fromEnd stream/web.CompressionStream": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "coreForbidden": "hang"
+    },
+    "fromEnd stream/web.DecompressionStream": {
+      "node": "cb Z_BUF_ERROR [error Z_BUF_ERROR]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "coreForbidden": "hang"
     },
     "fromEnd stream/web.ReadableStream": {
       "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
@@ -362,6 +574,20 @@
       "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
       "gained": true
     },
+    "fromRead stream/web.CompressionStream": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "fromRead stream/web.DecompressionStream": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
     "fromRead stream/web.ReadableStream": {
       "node": "ended \"ab\"",
       "today": "ended \"ab\"",
@@ -379,6 +605,20 @@
       "node": "ended \"\" [error ABORT_ERR]",
       "today": "threw ERR_INVALID_ARG_TYPE",
       "core": "ended \"\" [error ABORT_ERR]",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pairRead stream/web.CompressionStream": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pairRead stream/web.DecompressionStream": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
       "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
       "gained": true
     },
@@ -403,6 +643,20 @@
       "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
       "gained": true
     },
+    "pairWritable stream/web.CompressionStream": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=true writable=true false/false",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pairWritable stream/web.DecompressionStream": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=true writable=true false/false",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
     "pairWritable stream/web.ReadableStream": {
       "node": "same=false readable=true writable=false false/true",
       "today": "threw ERR_INVALID_ARG_TYPE",
@@ -421,6 +675,20 @@
       "node": "same=false readable=true writable=true false/false",
       "today": "threw ERR_INVALID_ARG_TYPE",
       "core": "same=false readable=true writable=true false/false",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pairWrite stream/web.CompressionStream": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb null",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pairWrite stream/web.DecompressionStream": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb null",
       "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
       "gained": true
     },
@@ -444,6 +712,18 @@
       "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
       "gained": true
     },
+    "pipeFrom stream/web.CompressionStream": {
+      "node": "threw TypeError",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
+    "pipeFrom stream/web.DecompressionStream": {
+      "node": "threw TypeError",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
     "pipeFrom stream/web.ReadableStream": {
       "node": "threw TypeError",
       "today": "threw TypeError",
@@ -461,6 +741,20 @@
       "today": "threw TypeError",
       "core": "threw TypeError",
       "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
+    "pipeInto stream/web.CompressionStream": {
+      "node": "threw TypeError",
+      "today": "threw TypeError [uncaught TypeError]",
+      "core": "threw TypeError",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pipeInto stream/web.DecompressionStream": {
+      "node": "threw TypeError",
+      "today": "threw TypeError [uncaught TypeError]",
+      "core": "threw TypeError",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
     },
     "pipeInto stream/web.ReadableStream": {
       "node": "threw TypeError",
@@ -480,6 +774,20 @@
       "node": "threw TypeError",
       "today": "threw TypeError [uncaught TypeError]",
       "core": "threw TypeError",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pipelineFrom stream/web.CompressionStream": {
+      "node": "does not settle",
+      "today": "threw NotImplementedError stream.pipeline.webStream",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pipelineFrom stream/web.DecompressionStream": {
+      "node": "does not settle",
+      "today": "threw NotImplementedError stream.pipeline.webStream",
+      "core": "does not settle",
       "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
       "gained": true
     },
@@ -504,6 +812,20 @@
       "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
       "gained": true
     },
+    "pipelineInto stream/web.CompressionStream": {
+      "node": "cb undefined",
+      "today": "threw NotImplementedError stream.pipeline.webStream",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "coreForbidden": "hang"
+    },
+    "pipelineInto stream/web.DecompressionStream": {
+      "node": "cb Z_BUF_ERROR",
+      "today": "threw NotImplementedError stream.pipeline.webStream",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "coreForbidden": "hang"
+    },
     "pipelineInto stream/web.ReadableStream": {
       "node": "throws uncaught, unsettled [uncaught TypeError]",
       "today": "threw NotImplementedError stream.pipeline.webStream",
@@ -525,6 +847,18 @@
       "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
       "gained": true
     },
+    "predicates stream/web.CompressionStream": {
+      "node": ",,false,false",
+      "today": ",,false,false",
+      "core": ",,false,false",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
+    "predicates stream/web.DecompressionStream": {
+      "node": ",,false,false",
+      "today": ",,false,false",
+      "core": ",,false,false",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
     "predicates stream/web.ReadableStream": {
       "node": "true,,false,false",
       "today": ",,false,false",
@@ -542,6 +876,20 @@
       "today": ",,false,false",
       "core": ",,false,false",
       "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
+    "readableFrom stream/web.CompressionStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "readableFrom stream/web.DecompressionStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
     },
     "readableFrom stream/web.ReadableStream": {
       "node": "ended \"ab\"",
@@ -563,6 +911,20 @@
       "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
       "gained": true
     },
+    "readableToWeb stream/web.CompressionStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "readableToWeb stream/web.DecompressionStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
     "readableToWeb stream/web.ReadableStream": {
       "node": "threw ERR_INVALID_ARG_TYPE",
       "today": "threw TypeError",
@@ -578,6 +940,20 @@
       "gained": true
     },
     "readableToWeb stream/web.WritableStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "writableToWeb stream/web.CompressionStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "writableToWeb stream/web.DecompressionStream": {
       "node": "threw ERR_INVALID_ARG_TYPE",
       "today": "threw TypeError",
       "core": "threw ERR_INVALID_ARG_TYPE",
