@@ -43,6 +43,8 @@ Minimal calls (Node v24.16.0 verified 2026-11-25; rifty from `gen.out.txt` and t
   `ENOENT … copyfile 'm/n/d'`, Node creates the parents and copies.
 - **Silent success** — `cpSync(src, dst, 'nope')` and `cpSync(src, dst, { mode: -1 })` (isolate guest vs Node v24.16.0,
   2026-12-06): rifty copies, Node throws `ERR_INVALID_ARG_TYPE` (options of type object) / `ERR_OUT_OF_RANGE` (`mode` 0–7).
+- `cpSync('f', 'missing/', { force: false, errorOnExist: true })` (Node v24.16.0 vs in-process, 2026-12-11):
+  Node throws `ERR_FS_CP_EEXIST` with `errno: 17`, `syscall: 'cp'`, `path: 'missing/'`; rifty omits `errno`/`syscall` and reports the resolved absolute path (`/work/missing`) in `path` and message (both leave `missing/` created).
 - At the `FsSync` level a non-recursive `rm` of a directory is `ENOTEMPTY` (Node's `fs.rmSync`:
   `ERR_FS_EISDIR`); the guest's `fs.rmSync` maps it (absent from the guest sample) — interface,
   not observable.

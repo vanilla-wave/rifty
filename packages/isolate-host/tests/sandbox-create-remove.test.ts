@@ -139,13 +139,12 @@ async function outcome(run: () => unknown): Promise<{ code: string; message: str
   }
 }
 
-/** Runs the guest-side matrix inside `cwd` (fresh tree per op × shape, with a guest-created link). */
-function guestMatrixProgram(shapes: readonly string[], jailRoot: string | null): string {
+/** Runs the guest-side matrix inside the isolate sandbox (fresh tree per op × shape). */
+function guestMatrixProgram(shapes: readonly string[]): string {
   return `const fs = require('node:fs');
 const path = require('node:path');
 const C = fs.constants;
 const SHAPES = ${JSON.stringify(shapes)};
-const JAIL = ${JSON.stringify(jailRoot)};
 const OPS = {
   openW: (p) => { const fd = fs.openSync(p, C.O_WRONLY | C.O_CREAT); fs.closeSync(fd); },
   openRC: (p) => { const fd = fs.openSync(p, C.O_RDONLY | C.O_CREAT); fs.closeSync(fd); },
@@ -158,48 +157,12 @@ const OPS = {
   stat: (p) => { fs.statSync(p); },
   lstat: (p) => { fs.lstatSync(p); },
 };
-function assertInJail(raw, followLast) {
-  if (!JAIL || raw === '') return;
-  const full = path.isAbsolute(raw) ? raw : path.join(process.cwd(), raw);
-  const slashed = full.length > 1 && full.endsWith('/');
-  const trimmed = full.replace(/\\/+$/, '') || '/';
-  const base = trimmed.slice(trimmed.lastIndexOf('/') + 1);
-  const follow = followLast || slashed || base === '' || base === '.' || base === '..';
-  const resolvePrefix = (p) => {
-    const abs = path.resolve(p);
-    const tail = [];
-    let cur = abs;
-    while (cur !== '/') {
-      try {
-        const real = fs.realpathSync(cur);
-        return tail.length === 0 ? real : path.resolve(real, ...tail.reverse());
-      } catch {
-        const idx = cur.lastIndexOf('/');
-        tail.push(cur.slice(idx + 1));
-        cur = idx <= 0 ? '/' : cur.slice(0, idx);
-      }
-    }
-    return path.resolve('/', ...tail.reverse());
-  };
-  let target;
-  if (follow) target = resolvePrefix(trimmed);
-  else {
-    const idx = trimmed.lastIndexOf('/');
-    const parentRaw = idx <= 0 ? '/' : trimmed.slice(0, idx);
-    target = path.resolve(resolvePrefix(parentRaw), base);
-  }
-  if (target === JAIL || !target.startsWith(JAIL + '/')) {
-    throw new Error('ORACLE_JAIL_ESCAPE: ' + raw + ' -> ' + target);
-  }
-}
 const root = process.cwd();
 const out = {};
 let n = 0;
 for (const shape of SHAPES) {
   for (const op of Object.keys(OPS)) {
-    if (!JAIL) {
-      try { fs.rmSync('/above', { recursive: true, force: true }); } catch {}
-    }
+    try { fs.rmSync('/above', { recursive: true, force: true }); } catch {}
     const box = path.join(root, 'runs', 'c' + n++);
     const w = path.join(box, 'workspace');
     fs.mkdirSync(path.join(w, 'deep', 'sub'), { recursive: true });
@@ -223,11 +186,8 @@ for (const shape of SHAPES) {
     let res = 'ok';
     let msg = '';
     try {
-      if (op === 'openW' || op === 'openRC' || op === 'openWx' || op === 'writeFile') assertInJail(shape, true);
-      else if (op === 'unlink' || op === 'rmdir' || op === 'renameFrom' || op === 'renameTo') assertInJail(shape, false);
       OPS[op](shape);
     } catch (e) {
-      if (String(e && e.message).startsWith('ORACLE_JAIL_ESCAPE')) throw e;
       res = String(e.code);
       msg = String(e.message || '');
     } finally {
@@ -241,12 +201,86 @@ console.log(JSON.stringify(out));
 `;
 }
 
+/** Runs the Node-side oracle for the guest matrix using the single shared {@link assertInsideJail}. */
+function runGuestOracleInJail(
+  shapes: readonly string[],
+): Record<string, { code: string; msg: string }> {
+  const C = fs.constants;
+  const jail = createOracleJail('isolate-host-guest-matrix-');
+  const prevCwd = process.cwd();
+  const out: Record<string, { code: string; msg: string }> = {};
+  let n = 0;
+  try {
+    for (const shape of shapes) {
+      for (const op of GUEST_OPS) {
+        const box = join(jail.workspace, 'runs', `c${n++}`);
+        const w = join(box, 'workspace');
+        fs.mkdirSync(join(w, 'deep', 'sub'), { recursive: true });
+        fs.writeFileSync(join(w, 'deep', 'f'), 'deep');
+        fs.writeFileSync(join(w, 'deep', 'sub', 's'), 'sub');
+        fs.writeFileSync(join(w, 'file'), 'F');
+        fs.writeFileSync(join(box, 'sib'), 'SIB');
+        fs.mkdirSync(join(box, 'sibdir'), { recursive: true });
+        fs.symlinkSync('deep/sub', join(w, 'ldir'));
+        fs.symlinkSync('ldir', join(w, 'lchain'));
+        fs.symlinkSync('deep', join(w, 'lpar'));
+        fs.symlinkSync('..', join(w, 'lup'));
+        fs.symlinkSync('file', join(w, 'lfile'));
+        fs.symlinkSync('nope', join(w, 'ldang'));
+        fs.symlinkSync('file/', join(w, 'fs'));
+        fs.symlinkSync('ghost/', join(w, 'ds'));
+        fs.symlinkSync('/', join(w, 'root'));
+        fs.symlinkSync('deep/sub', join(w, 'lguest'));
+        process.chdir(w);
+        const abs = shape === '' ? '' : shape.startsWith('/') ? shape : `${w}/${shape}`;
+        let res = 'ok';
+        let msg = '';
+        try {
+          if (abs !== '') {
+            if (op === 'openW' || op === 'openRC' || op === 'openWx' || op === 'writeFile')
+              assertInsideJail(jail.jailRoot, abs, true);
+            else if (op === 'unlink' || op === 'rmdir' || op === 'renameFrom' || op === 'renameTo')
+              assertInsideJail(jail.jailRoot, abs, false);
+          }
+          if (op === 'openW') fs.closeSync(fs.openSync(shape, C.O_WRONLY | C.O_CREAT));
+          else if (op === 'openRC') fs.closeSync(fs.openSync(shape, C.O_RDONLY | C.O_CREAT));
+          else if (op === 'openWx')
+            fs.closeSync(fs.openSync(shape, C.O_WRONLY | C.O_CREAT | C.O_EXCL));
+          else if (op === 'writeFile') fs.writeFileSync(shape, 'X');
+          else if (op === 'unlink') fs.unlinkSync(shape);
+          else if (op === 'rmdir') fs.rmdirSync(shape);
+          else if (op === 'renameFrom') fs.renameSync(shape, 'out');
+          else if (op === 'renameTo') fs.renameSync('file', shape);
+          else if (op === 'stat') fs.statSync(shape);
+          else fs.lstatSync(shape);
+        } catch (error) {
+          if (messageOf(error).startsWith('oracle guard:')) throw error;
+          res = code(error);
+          msg = messageOf(error);
+        } finally {
+          process.chdir(prevCwd);
+        }
+        out[`${op} ${shape}`] = { code: res, msg };
+        assertInsideJail(jail.jailRoot, box, false);
+        fs.rmSync(box, { recursive: true, force: true });
+      }
+    }
+    return out;
+  } finally {
+    process.chdir(prevCwd);
+    jail.cleanup();
+  }
+}
+
 describe('oracle jail guard rejects escapes', () => {
-  it('throws for /, /tmp, jail root itself, and a symlink pointing outside the jail', () => {
+  it('throws for /, /tmp, jail root itself, symlink escapes, and symlink/../victim escapes', () => {
     const jail = createOracleJail('isolate-host-guard-');
+    const outside = createOracleJail('isolate-host-outside-');
     try {
+      fs.mkdirSync(join(outside.workspace, 'sub'), { recursive: true });
       fs.symlinkSync('/', join(jail.workspace, 'esc'));
       fs.symlinkSync('/nonexistent-escape', join(jail.workspace, 'escdang'));
+      fs.symlinkSync(join(outside.workspace, 'sub'), join(jail.workspace, 'escape'));
       expect(() => assertInsideJail(jail.jailRoot, '/', true)).toThrow(/oracle guard/u);
       expect(() => assertInsideJail(jail.jailRoot, '/tmp', true)).toThrow(/oracle guard/u);
       expect(() => assertInsideJail(jail.jailRoot, jail.jailRoot, true)).toThrow(/oracle guard/u);
@@ -259,8 +293,15 @@ describe('oracle jail guard rejects escapes', () => {
       expect(() => assertInsideJail(jail.jailRoot, join(jail.workspace, 'escdang'), true)).toThrow(
         /oracle guard/u,
       );
+      expect(() =>
+        assertInsideJail(jail.jailRoot, `${jail.workspace}/escape/../victim`, false),
+      ).toThrow(/oracle guard/u);
+      expect(() =>
+        assertInsideJail(jail.jailRoot, `${jail.workspace}/escape/../victim`, true),
+      ).toThrow(/oracle guard/u);
     } finally {
       jail.cleanup();
+      outside.cleanup();
     }
   });
 });
@@ -488,28 +529,16 @@ describe('generated guest exec matrix (node:fs ops × path shapes × states)', (
   let guestRoot: Record<string, { code: string; msg: string }> = {};
 
   it('runs guest exec matrix against live guarded Node (in-jail) and unshare fixture (root)', async () => {
-    const jail = createOracleJail('isolate-host-guest-matrix-');
-    try {
-      const prog = guestMatrixProgram(GUEST_IN_JAIL_SHAPES, jail.jailRoot);
-      const progPath = join(jail.workspace, 'run.cjs');
-      fs.writeFileSync(progPath, prog);
-      const rawNode = execFileSync(process.execPath, [progPath], {
-        cwd: jail.workspace,
-        encoding: 'utf8',
-      });
-      nodeInJail = JSON.parse(rawNode) as Record<string, { code: string; msg: string }>;
-    } finally {
-      jail.cleanup();
-    }
+    nodeInJail = runGuestOracleInJail(GUEST_IN_JAIL_SHAPES);
 
     const sb = await createSandbox();
     try {
-      await sb.writeFile('run.cjs', guestMatrixProgram(GUEST_IN_JAIL_SHAPES, null));
+      await sb.writeFile('run.cjs', guestMatrixProgram(GUEST_IN_JAIL_SHAPES));
       const r1 = await sb.exec('run.cjs');
       expect(r1.exitCode).toBe(0);
       guestInJail = JSON.parse(r1.stdout) as Record<string, { code: string; msg: string }>;
 
-      await sb.writeFile('run-root.cjs', guestMatrixProgram(ROOT_SHAPES, null));
+      await sb.writeFile('run-root.cjs', guestMatrixProgram(ROOT_SHAPES));
       const r2 = await sb.exec('run-root.cjs');
       expect(r2.exitCode).toBe(0);
       guestRoot = JSON.parse(r2.stdout) as Record<string, { code: string; msg: string }>;

@@ -7,7 +7,9 @@
  */
 import * as fs from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
+
+const MAX_LINK_HOPS = 40;
 
 function readLinkOrNull(p: string): string | null {
   try {
@@ -18,9 +20,10 @@ function readLinkOrNull(p: string): string | null {
 }
 
 /**
- * Resolve `rawPath` as the kernel walks it (symlinks in existing ancestors followed via
- * `realpathSync`; final component followed when `followLast` is true or when the path ends in `/`,
- * `.`, or `..`) and throw unless the result lies strictly inside `jailRoot`.
+ * Physically walk `rawPath` component-by-component as the Linux kernel does — resolving symlinks
+ * BEFORE consuming any subsequent `..` component (final component followed when `followLast` is
+ * true or when the path ends in `/`, `.`, or `..`) — and throw unless the resolved target lies
+ * strictly inside `jailRoot`.
  */
 export function assertInsideJail(jailRoot: string, rawPath: string, followLast: boolean): string {
   const root = fs.realpathSync(jailRoot);
@@ -32,38 +35,50 @@ export function assertInsideJail(jailRoot: string, rawPath: string, followLast: 
   const base = trimmed.slice(trimmed.lastIndexOf('/') + 1);
   const follow = followLast || slashed || base === '' || base === '.' || base === '..';
 
-  const resolveExistingPrefix = (p: string): string => {
-    const abs = resolve(p);
-    const tail: string[] = [];
-    let cur = abs;
-    while (cur !== '/' && !fs.existsSync(cur)) {
-      const idx = cur.lastIndexOf('/');
-      tail.push(cur.slice(idx + 1));
-      cur = idx <= 0 ? '/' : cur.slice(0, idx);
-    }
-    const real = cur === '/' ? '/' : fs.realpathSync(cur);
-    let out = tail.length === 0 ? real : resolve(real, ...tail.reverse());
-    const dangling = readLinkOrNull(out);
-    if (dangling !== null) out = resolve(dirname(out), dangling);
-    return out;
-  };
+  const pending = trimmed.split('/').reverse();
+  let current = '/';
+  let hops = 0;
+  let steppedInside = false;
 
-  let target: string;
-  if (follow) {
-    target = resolveExistingPrefix(trimmed);
-  } else {
-    const idx = trimmed.lastIndexOf('/');
-    const parentRaw = idx <= 0 ? '/' : trimmed.slice(0, idx);
-    const realParent = resolveExistingPrefix(parentRaw);
-    target = resolve(realParent, base);
+  while (pending.length > 0) {
+    const seg = pending.pop() as string;
+    if (seg === '' || seg === '.') continue;
+    if (seg === '..') {
+      current = dirname(current);
+      if (steppedInside && (current === root || !current.startsWith(`${root}/`))) {
+        throw new Error(
+          `oracle guard: ${JSON.stringify(rawPath)} climbs outside jail ${JSON.stringify(root)} at ${JSON.stringify(current)}`,
+        );
+      }
+      continue;
+    }
+    const next = current === '/' ? `/${seg}` : `${current}/${seg}`;
+    const isLast = pending.length === 0;
+    if (!isLast || follow) {
+      const target = readLinkOrNull(next);
+      if (target !== null) {
+        if (++hops > MAX_LINK_HOPS) {
+          if (current !== root && current.startsWith(`${root}/`)) return current;
+          throw new Error(
+            `oracle guard: ELOOP outside jail ${JSON.stringify(root)} on ${JSON.stringify(rawPath)}`,
+          );
+        }
+        if (target.startsWith('/')) current = '/';
+        const parts = target.split('/');
+        for (let i = parts.length - 1; i >= 0; i--) pending.push(parts[i] as string);
+        continue;
+      }
+    }
+    current = next;
+    if (current.startsWith(`${root}/`)) steppedInside = true;
   }
 
-  if (target === root || !target.startsWith(`${root}/`)) {
+  if (current === root || !current.startsWith(`${root}/`)) {
     throw new Error(
-      `oracle guard: ${JSON.stringify(rawPath)} resolves to ${JSON.stringify(target)}, outside jail ${JSON.stringify(root)}`,
+      `oracle guard: ${JSON.stringify(rawPath)} resolves to ${JSON.stringify(current)}, outside jail ${JSON.stringify(root)}`,
     );
   }
-  return target;
+  return current;
 }
 
 export interface OracleJail {
@@ -88,7 +103,9 @@ export function createOracleJail(prefix: string): OracleJail {
     jailRoot,
     workspace,
     write(rawPath: string, data: string): void {
-      assertInsideJail(jailRoot, dirname(rawPath), true);
+      const cut = rawPath.replace(/\/+$/u, '').lastIndexOf('/');
+      const parentRaw = cut <= 0 ? '/' : rawPath.slice(0, cut);
+      assertInsideJail(jailRoot, parentRaw, true);
       assertInsideJail(jailRoot, rawPath, true);
       fs.mkdirSync(dirname(rawPath), { recursive: true });
       fs.writeFileSync(rawPath, data);
