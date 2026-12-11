@@ -29,6 +29,19 @@ const isMiss = (error: unknown): boolean =>
   error instanceof VfsError &&
   (error.code === 'ELOOP' || error.code === 'ENOENT' || error.code === 'ENOTDIR');
 
+/**
+ * A refusal the open's own rules may explain (a walk's, a store's for a path it cannot create);
+ * any other (a closed store's `EPERM`, `EIO`, quota) is the store's and stands.
+ */
+const pathRefusal = (error: unknown): boolean =>
+  error instanceof VfsError &&
+  (error.code === 'EINVAL' ||
+    error.code === 'EISDIR' ||
+    error.code === 'ENOTDIR' ||
+    error.code === 'ENOENT' ||
+    error.code === 'ELOOP' ||
+    error.code === 'EEXIST');
+
 /** A `..` segment after a name: lexical collapse would skip a link the name may be. */
 function dotDotAfterName(path: string): boolean {
   let named = false;
@@ -361,13 +374,14 @@ export class LinkResolvingFsSync implements FsSync {
    * own answers allow it. `EISDIR`: a slashed name (once its directory's walk holds), a final
    * `.`/`..`, the root (`EEXIST` with `exclusive`, as Linux), and — asked only once `call` failed —
    * a directory there or a final link whose body names a directory (`file/`, `x/.`, `/`: once the
-   * walk to that body's directory holds); that walk's own error otherwise. `exclusive` (`O_EXCL`):
+   * walk to that body's directory holds); that walk's own error otherwise. A refusal no path explains
+   * (a closed store's `EPERM`) stands. `exclusive` (`O_EXCL`):
    * any entry, a link (dangling too) included, is `EEXIST`; no final link followed.
    */
   create<T>(asked: AskedPath, call: (entry: string) => T, exclusive = false): T {
     const { entry, name } = asked;
     const dots = name === '' || name === '.' || name === '..';
-    if (asked.slashed || (dots && !exclusive)) this.#createTarget(asked);
+    if (asked.slashed || (dots && !exclusive)) this.#refuseCreate(asked);
     if (exclusive) {
       if (this.#entryOrNull(entry) !== null) throw new VfsError('EEXIST', entry);
       return call(entry);
@@ -375,16 +389,16 @@ export class LinkResolvingFsSync implements FsSync {
     try {
       return call(entry);
     } catch (error) {
-      this.#createTarget(asked);
+      if (pathRefusal(error)) this.#refuseCreate(asked);
       throw error;
     }
   }
 
   /**
-   * Where `open(O_CREAT)` of `asked` lands, link-free (the final links followed, one walk: 40),
-   * or {@link create}'s `EISDIR`; the walk's errors as they are.
+   * {@link create}'s refusals of `asked` (`EISDIR`), the walk's errors as they are; returns when the
+   * open's own rules allow it. One walk: 40.
    */
-  #createTarget(asked: AskedPath): string {
+  #refuseCreate(asked: AskedPath): void {
     const walk = newWalk();
     const { entry, name } = asked;
     if (asked.slashed) {
@@ -399,9 +413,9 @@ export class LinkResolvingFsSync implements FsSync {
     let at = this.canonical(entry, false, false, walk);
     for (;;) {
       const st = this.#statLinkFree(at);
-      if (st === null) return at;
+      if (st === null) return;
       if (st.isDirectory) throw new VfsError('EISDIR', entry);
-      if (!st.isSymbolicLink) return at;
+      if (!st.isSymbolicLink) return;
       if (++walk.hops > LINK_HOPS) throw new VfsError('ELOOP', entry);
       const body = this.store.readlinkSync(at);
       const { path: next } = this.#targetIn(at, body);
@@ -587,7 +601,7 @@ export class LinkResolvingFsSync implements FsSync {
     try {
       this.#one(path, (p) => this.store.writeFileSync(p, data, mode));
     } catch (error) {
-      if (path.startsWith('/')) this.#createTarget(askedPath(path, '/'));
+      if (pathRefusal(error) && path.startsWith('/')) this.#refuseCreate(askedPath(path, '/'));
       throw error;
     }
   }

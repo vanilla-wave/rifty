@@ -42,6 +42,22 @@ Of the shell's 156: 117 succeed where bash refuses (the demand dropped), 34 refu
 error text, 3 (`rm -r` of a link to a directory) leave another tree, 2 (`realpath dangling/`,
 `realpath nothere/`) fail where bash prints the path. Compat ⚠️: `docs/public/compat/shell.md`.
 
+### A final `.`/`..` operand (measured, not yet a test)
+
+`node:fs` answers as Node v24.16.0 for every operation × `. ./ .. ../ d/. d/./ d/.. d/../`
+(`tools/node-parity-runner/cases/fs/dot-operands.case.ts`, 72 cells; Node's on main too). The shell
+against bash 5.2.21/coreutils 9.4, cwd `c` holding `d/` and `f` (scratch, 104 cells: `mv`/`rmdir`/
+`rm`/`rm -r`/`rm -rf`/`>`/`touch`/`mkdir`/`ln -s`/`ln`/`cp`): 54 differ —
+- `mv X x`, X a dot shape (8): bash `EBUSY`; rifty `EINVAL` (`.`, `./`), no strerror (`..` shapes),
+  and `mv d/. x` / `mv d/./ x` move `d` to `x` — `rename`'s rule, the unit's;
+- `mv d d/.`, `mv d d/./` (2): bash "subdirectory of itself", no strerror; rifty adds `EINVAL`;
+- `mv f|d .|./|d/..|d/../`, `cp f .|./|d/..|d/../` (12): bash "are the same file", rifty exit 0 (a
+  no-op) — coreutils' own same-file refusal, the shell's policy;
+- `echo z > X` (8): both `EISDIR`; rifty's text is `redirect write failed: …: EISDIR` in place of
+  strerror's "Is a directory" — the scratch's `>` turns them;
+- `rmdir X`, `ln -s f X`, `ln f X` (24): the shell has no `rmdir` or `ln` (command not found) —
+  outside the unit, not in `docs/public/compat/shell.md`.
+
 ### libstdc++ `remove_all` stated per consumer
 
 `node:fs` `rm` (`runtime-js/src/builtins/fs-entry-ops.ts` `removeAll`), the sandbox's `remove`
