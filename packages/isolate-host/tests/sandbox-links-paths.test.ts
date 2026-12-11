@@ -9,10 +9,10 @@
  */
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import * as pkg from '../src/index.ts';
+import { type OracleJail, createOracleJail } from './oracle-jail.ts';
 
 interface Entry {
   readonly name: string;
@@ -56,7 +56,7 @@ fs.symlinkSync('loop', 'loop'); fs.symlinkSync('f', 'tofile');`;
 type Outcome = { value: unknown } | { code: string };
 interface Op {
   readonly name: string;
-  readonly node: (path: string) => unknown;
+  readonly node: (jail: OracleJail, path: string) => unknown;
   readonly sandbox: (sb: Sandbox, path: string) => Promise<unknown>;
 }
 
@@ -66,21 +66,18 @@ function ops(): Op[] {
     for (const shape of SHAPES) {
       list.push({
         name: `readFile ${at(shape, link, 'f')}`,
-        node: (p) => fs.readFileSync(p, 'utf8'),
+        node: (_jail, p) => fs.readFileSync(p, 'utf8'),
         sandbox: async (sb, p) => Buffer.from(await sb.readFile(p)).toString(),
       });
       list.push({
         name: `list ${at(shape, link, '')}`,
-        node: (p) => fs.readdirSync(p).sort(),
+        node: (_jail, p) => fs.readdirSync(p).sort(),
         sandbox: async (sb, p) => (await sb.list(p)).map((e) => e.name),
       });
       for (const name of [`w-${link}-${list.length}`, `nd-${link}-${list.length}/x`])
         list.push({
           name: `writeFile ${at(shape, link, name)}`,
-          node: (p) => {
-            fs.mkdirSync(dirname(p), { recursive: true });
-            fs.writeFileSync(p, name);
-          },
+          node: (jail, p) => jail.write(p, name),
           sandbox: (sb, p) => sb.writeFile(p, name),
         });
     }
@@ -89,27 +86,24 @@ function ops(): Op[] {
       const p = at(shape, link, '');
       list.push({
         name: `readFile ${p}`,
-        node: (q) => fs.readFileSync(q, 'utf8'),
+        node: (_jail, q) => fs.readFileSync(q, 'utf8'),
         sandbox: async (sb, q) => Buffer.from(await sb.readFile(q)).toString(),
       });
       list.push({
         name: `list ${p}`,
-        node: (q) => fs.readdirSync(q).sort(),
+        node: (_jail, q) => fs.readdirSync(q).sort(),
         sandbox: async (sb, q) => (await sb.list(q)).map((e) => e.name),
       });
       list.push({
         name: `writeFile ${p}`,
-        node: (q) => {
-          fs.mkdirSync(dirname(q), { recursive: true });
-          fs.writeFileSync(q, 'w');
-        },
+        node: (jail, q) => jail.write(q, 'w'),
         sandbox: (sb, q) => sb.writeFile(q, 'w'),
       });
     }
   removes.forEach(({ link, shape }, i) =>
     list.push({
       name: `remove ${at(shape, link, `v${i}`)}`,
-      node: (p) => fs.rmSync(p, { recursive: true }),
+      node: (jail, p) => jail.remove(p),
       sandbox: (sb, p) => sb.remove(p),
     }),
   );
@@ -117,7 +111,7 @@ function ops(): Op[] {
     for (const shape of FINAL)
       list.push({
         name: `remove ${at(shape, link, '')}`,
-        node: (p) => fs.rmSync(p, { recursive: true }),
+        node: (jail, p) => jail.remove(p),
         sandbox: (sb, p) => sb.remove(p),
       });
   return list;
@@ -173,15 +167,16 @@ describe('host file ops take a path across a link as Node does', () => {
   const trees: { node?: string[]; sandbox?: string[] } = {};
 
   it('runs every op on both sides', async () => {
-    const dir = fs.mkdtempSync(join(tmpdir(), 'isolate-host-link-paths-'));
+    const jail = createOracleJail('isolate-host-link-paths-');
+    const dir = jail.workspace;
     try {
       fs.writeFileSync(join(dir, 'make.cjs'), MAKE);
       execFileSync(process.execPath, ['make.cjs'], { cwd: dir });
       for (const op of table)
-        node.set(op.name, await outcome(() => op.node(paths(op.name, dir).node)));
+        node.set(op.name, await outcome(() => op.node(jail, paths(op.name, dir).node)));
       trees.node = dumpNode(dir);
     } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
+      jail.cleanup();
     }
     const sb = await createSandbox();
     try {
