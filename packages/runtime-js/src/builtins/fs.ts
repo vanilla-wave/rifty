@@ -72,9 +72,10 @@ import * as members from './fs-members.ts';
 import { dirBufferSize, opendirFailure } from './fs-opendir.ts';
 import {
   type PathLike,
+  asked,
   followedPath,
+  linked,
   pathToString,
-  refusingLinkBodyCreate,
   resolvePath,
   slashed,
 } from './fs-path.ts';
@@ -279,7 +280,8 @@ function writeFileImpl(
   const given = opts !== null && typeof opts === 'object' ? opts.mode : undefined;
   const mode = masked(parseFileMode(given, 'mode', 0o666));
   const next = encodeData(data, enc, native);
-  const np = withSyscall('open', p, () => resolvePath(p));
+  const a = withSyscall('open', p, () => asked(p));
+  const np = a.entry;
   // A store may keep what it is given (`MemoryFsSync`), never a guest's memory nor the Buffer
   // pool: one copy of a view or of a `Buffer.from` string; merged writes build their own bytes. A
   // truncating write copies before open's side effects, so a refused copy leaves no file.
@@ -294,11 +296,10 @@ function writeFileImpl(
     parsed.create &&
     !parsed.exclusive &&
     !parsed.append &&
-    !parsed.directory &&
-    !slashed(p)
+    !parsed.directory
   ) {
     withSyscall('open', p, () =>
-      refusingLinkBodyCreate(np, () => syncMirror().writeFileSync(np, own ?? copy(), mode)),
+      linked().create(a, (path) => syncMirror().writeFileSync(path, own ?? copy(), mode)),
     );
     return;
   }
@@ -361,7 +362,7 @@ function statImpl(
   options: { throwIfNoEntry?: boolean; bigint?: boolean } | undefined,
 ): Stats | BigIntStats | undefined {
   try {
-    const vs = withSyscall('stat', p, () => syncMirror().statSync(followedPath(p)));
+    const vs = withSyscall('stat', p, () => linked().lookup(asked(p), true));
     return shapeStats(new Stats(vs), options);
   } catch (err) {
     const code = (err as { code?: string } | null)?.code;

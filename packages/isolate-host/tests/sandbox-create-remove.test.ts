@@ -1,10 +1,8 @@
 /**
- * Declared: host `writeFile`/`remove` cells where the sandbox's create and remove rules answer
- * otherwise than Node, the same on main (backlog vfs/one-path-walk-for-consumers: `create(asked)` /
- * `removeAll(asked)` on the view). Oracle as `sandbox-links-paths`: real Node on a real directory
- * read as `/workspace` (`writeFile` = `mkdirSync(dirname, {recursive})` + `writeFileSync`, `remove`
- * = `rmSync(p, {recursive})`). Pinned both ways: Node's answers as measured, the sandbox's as they
- * are — either changing reds the row.
+ * Host `writeFile`/`remove` on a link body naming a directory, the root and a final `..`: vfs's
+ * `create` and `unlink`/`rmdir` answer as Node. Oracle as `sandbox-links-paths`: real Node on a real
+ * directory read as `/workspace` (`writeFile` = `mkdirSync(dirname, {recursive})` + `writeFileSync`,
+ * `remove` = `rmSync(p, {recursive})`).
  */
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -45,7 +43,7 @@ async function outcome(run: () => unknown): Promise<string> {
 }
 const nodePath = (dir: string, p: string): string => (p.startsWith('/') ? p : `${dir}/${p}`);
 
-describe('declared: sandbox writeFile/remove where its create and remove rules are not Node’s', () => {
+describe('sandbox writeFile/remove: create and remove rules as Node', () => {
   it('writeFile: a link body naming a directory, the root', async () => {
     const dir = fs.mkdtempSync(join(tmpdir(), 'isolate-host-declared-'));
     const node: string[] = [];
@@ -80,14 +78,7 @@ describe('declared: sandbox writeFile/remove where its create and remove rules a
       '/. EISDIR',
       '/.. EISDIR',
     ]);
-    expect(sandbox).toEqual([
-      'fs ENOTDIR',
-      'ds ENOENT',
-      'root EINVAL',
-      '/ EINVAL',
-      '/. EINVAL',
-      '/.. EINVAL',
-    ]);
+    expect(sandbox).toEqual(node);
   }, 60_000);
 
   it('remove of a final `..`: what is left of `deep`', async () => {
@@ -124,9 +115,7 @@ describe('declared: sandbox writeFile/remove where its create and remove rules a
         await sb.destroy();
       }
     }
-    expect(left).toEqual({
-      node: ['L/.. ok (empty)', 'deep/sub/.. ok (empty)'],
-      sandbox: ['L/.. ok GONE', 'deep/sub/.. ok GONE'],
-    });
+    expect(left.node).toEqual(['L/.. ok (empty)', 'deep/sub/.. ok (empty)']);
+    expect(left.sandbox).toEqual(left.node);
   }, 60_000);
 });

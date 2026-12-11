@@ -3,12 +3,12 @@
  * `rename` (the callback/promise forms run these). Linux's walk is the VFS link view's; these add
  * each call's own demands on the final name (kind, a trailing slash, Node's own steps).
  */
-import { type FsStat, VfsError, type VfsErrorCode, dirname } from '@riftydev/vfs';
+import { type FsStat, VfsError, type VfsErrorCode } from '@riftydev/vfs';
+import type { AskedPath } from '@riftydev/vfs/internal';
 import { invalidArgType } from '../internal/node-received.ts';
 import { toNodeFsError, withSyscall } from './fs-errors.ts';
-import { lstatOrNull } from './fs-fd-sync.ts';
 import { lstatImpl } from './fs-links.ts';
-import { asked, followedPath, pathToString, resolvePath, slashed, slashedDir } from './fs-path.ts';
+import { asked, followedPath, linked, pathToString, resolvePath } from './fs-path.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { masked, parseFileMode } from './process-umask.ts';
@@ -106,24 +106,10 @@ function mkdirp(given: string, mode: number, later: boolean): string | undefined
   return first;
 }
 
-// Remove-family kind gates (review 2026-07-05 handoff r3): the generic VFS
-// rmSync removes any empty-or-file path, so each Node entry point enforces
-// its own target-kind contract here — unlink never removes a directory,
-// plain rm refuses one, rmdir refuses a file (the gate below).
-
+/** `unlink(2)`: vfs `unlink`. */
 export function unlinkSync(p: string): void {
-  withSyscall('unlink', p, () => {
-    const np = resolvePath(p);
-    // Errno persona: Linux EISDIR (FS_ERRNO's Linux ABI + the WASI layer's
-    // E_ISDIR choice); darwin Node reports EPERM — host-divergent, so the
-    // guard is conformance-pinned, not parity-pinned.
-    if (slashed(p)) {
-      // `unlink(2)` with a trailing slash: the final name unfollowed, and no non-directory.
-      throw new VfsError(syncMirror().lstatSync(np).isDirectory ? 'EISDIR' : 'ENOTDIR', np);
-    }
-    if (lstatOrNull(np)?.isDirectory) throw new VfsError('EISDIR', np);
-    syncMirror().rmSync(np, {});
-  });
+  // Errno persona: Linux EISDIR for a directory; darwin Node reports EPERM — host-divergent.
+  withSyscall('unlink', p, () => linked().unlink(asked(p)));
 }
 
 /** Node's `validateRmOptions` type checks (at the call for `fs.rm`). */
@@ -243,20 +229,20 @@ const climbs = (np: string): boolean => np.split('/').includes('..');
  * `remove_all` or `remove`; `ENOENT` from them is done too.
  */
 function removed(p: string, recursive: boolean): Code | null {
-  let np = '';
-  let dirNamed = false;
+  let a: AskedPath | null = null;
   const status = codeOf(() => {
-    ({ entry: np, slashed: dirNamed } = asked(p));
-    if (dirNamed) slashedDir(np);
-    else syncMirror().lstatSync(np);
+    a = asked(p);
+    linked().lookup(a, false);
   });
   if (status === 'ENOENT' || status === 'ENOTDIR') return null;
+  const at = a as AskedPath | null;
+  if (at === null) return status;
   let code: Code | null;
-  if (!recursive) code = removeOne(np, dirNamed);
-  else if (dirNamed || status !== null || climbs(np) || np.endsWith('/.'))
-    code = removeAll(np, dirNamed);
+  if (!recursive) code = removeOne(at);
+  else if (at.slashed || status !== null || climbs(at.entry) || at.entry.endsWith('/.'))
+    code = removeAll(at);
   // A plain path: the store's own walk removes the same entries.
-  else code = codeOf(() => syncMirror().rmSync(np, { recursive: true }));
+  else code = codeOf(() => syncMirror().rmSync(at.entry, { recursive: true }));
   return code === 'ENOENT' ? null : code;
 }
 
@@ -266,11 +252,10 @@ function removed(p: string, recursive: boolean): Code | null {
  * removed relative to the directory opened (`unlinkat` on its fd: where it is, not its name), then
  * the path itself by name, walked again.
  */
-function removeAll(path: string, dirNamed: boolean): Code | null {
+function removeAll(a: AskedPath): Code | null {
   let opened: string | null = null;
   const code = codeOf(() => {
-    const st = dirNamed ? syncMirror().statSync(path) : syncMirror().lstatSync(path);
-    if (st.isDirectory) opened = syncMirror().realpathSync(path);
+    if (linked().lookup(a, false).isDirectory) opened = syncMirror().realpathSync(a.entry);
   });
   if (code === 'ENOENT') return null;
   if (code !== null && code !== 'ENOTDIR' && code !== 'ELOOP') return code;
@@ -282,27 +267,14 @@ function removeAll(path: string, dirNamed: boolean): Code | null {
       if (failed !== null && failed !== 'ENOENT') return failed;
     }
   }
-  return removeOne(path, dirNamed);
+  return removeOne(a);
 }
 
-/** C `remove(3)`: `unlink(2)`, a directory then `rmdir(2)`. */
-function removeOne(path: string, dirNamed: boolean): Code | null {
-  const unlinked = codeOf(() => {
-    const last = path.slice(path.lastIndexOf('/') + 1);
-    const st = syncMirror().lstatSync(path);
-    if (st.isDirectory || last === '..') throw new VfsError('EISDIR', path);
-    if (dirNamed) throw new VfsError('ENOTDIR', path);
-    syncMirror().rmSync(path, {});
-  });
+/** C `remove(3)`: `unlink(2)`, a directory then `rmdir(2)` (vfs's). */
+function removeOne(a: AskedPath): Code | null {
+  const unlinked = codeOf(() => linked().unlink(a));
   if (unlinked !== 'EISDIR') return unlinked;
-  return codeOf(() => {
-    // `rmdir(2)` of a final `..`: `ENOTEMPTY`, of a final `.`: `EINVAL`, once its walk holds.
-    if (path.endsWith('/..') || path.endsWith('/.')) {
-      syncMirror().statSync(path);
-      throw new VfsError(path.endsWith('/.') ? 'EINVAL' : 'ENOTEMPTY', path);
-    }
-    syncMirror().rmSync(path, {});
-  });
+  return codeOf(() => linked().rmdir(a));
 }
 
 /** glibc's `strerror`, for the codes `rm` reports as Node's "Unknown error". */
@@ -382,41 +354,10 @@ export function rmdirSync(p: string, opts?: { recursive?: boolean }): void {
     if (code !== null) throw rmError(code, pathToString(p));
     return;
   }
-  withSyscall('rmdir', p, () => {
-    const { entry: np, name } = asked(p);
-    // `rmdir(2)` of the root: `EBUSY`; of a final `.`: `EINVAL`, of a final `..`: `ENOTEMPTY`, once
-    // its walk holds.
-    if (name === '') throw new VfsError('EBUSY', np);
-    if (name === '.' || name === '..') {
-      syncMirror().statSync(np);
-      throw new VfsError(name === '.' ? 'EINVAL' : 'ENOTEMPTY', np);
-    }
-    // Node parity: rmdir on a non-directory is ENOTDIR — the shared rmSync
-    // backend happily unlinks files, which would silently DELETE them here.
-    const st = lstatOrNull(np);
-    if (st && !st.isDirectory) throw new VfsError('ENOTDIR', np);
-    syncMirror().rmSync(np, {});
-  });
+  withSyscall('rmdir', p, () => linked().rmdir(asked(p)));
 }
 
 export function renameSync(src: string, dst: string): void {
-  // ADR-0090: native VFS rename — atomic-where-possible and mtime-preserving
-  // (the prior read+write+rm restamped mtime and copied subtrees).
-  withSyscall(
-    'rename',
-    src,
-    () => {
-      const from = resolvePath(src);
-      const to = resolvePath(dst);
-      // `rename(2)`: both directories walked, then a slash on either name demands the source
-      // (unfollowed) be a directory.
-      if (slashed(src) || slashed(dst)) {
-        slashedDir(dirname(from));
-        slashedDir(dirname(to));
-        if (!syncMirror().lstatSync(from).isDirectory) throw new VfsError('ENOTDIR', from);
-      }
-      syncMirror().renameSync(from, to);
-    },
-    pathToString(dst),
-  );
+  // ADR-0090: native VFS rename — atomic-where-possible and mtime-preserving.
+  withSyscall('rename', src, () => linked().rename(asked(src), asked(dst)), pathToString(dst));
 }
