@@ -63,14 +63,14 @@ with other sessions; median [min–max]; load is the 1-min average at the run's 
 | `tar.x` express → `/tmp`, n=3 | 8.28 s [8.12–8.55] (load 3) | 2.35 s [2.33–2.38] (load 14) | 1336 / 1336 → 0 / 0 per sample |
 | `writeFileSync` express files → `/tmp`, n=3 | 9.04 s [5.18–9.31] | 0.53 s [0.51–0.54] | 722 / 722 → 0 / 0 |
 | `tar.x` → gitignored `node_modules`, n=3 | 8.74 s [8.45–8.87] | 2.04 s [2.02–2.08] | 1335 / 1335 → 0 / 0 |
-| `tar.x` → `node_modules`, no `.gitignore`, fresh project, n=3 sessions | 203 s [159–232] (load 7→26) | 113 s [107–134] (load 13→1) | 1337 / 1337 → 1 / 1337 |
+| `tar.x` → `node_modules`, no `.gitignore`, fresh project, interleaved, n=4 sessions | 151.8 s [128.6–212.6] | 161.7 s [117.9–257.8]; equal-load pair 128.6 → 117.9 s | 1337 / 1337 → 1 / 1337 |
 | rifty installer reinstall (bu-express), interleaved A/B, n=8 | 812 ms [623–1032] | 528 ms [483–553] | 3 / 2 → 1 / 2 |
 
 **Remainder (this item).** A write the snapshot reads, under the root outside
 `node_modules`/`.git`/`dist`, still pays a full `collectSnapshot`, O(project files). A write
 SCM's `status()` can see (un-ignored untracked dirs, `dist` unless ignored, any `.git` write)
-still pays a full `statusMatrix`, and that grows with untracked files: the 113 s row is almost
-all SCM. Both are one reaction per revision. Fixing that means coalescing or an incremental
+still pays a full `statusMatrix`, and that grows with untracked files. The no-`.gitignore` row is
+almost all SCM: dropping its 1336 frames is within noise; an earlier unpaired 203 → 113 s was load. Both are one reaction per revision. Fixing that means coalescing or an incremental
 snapshot/status (`perf/child-fs-write-publication-coalescing`). The table at the top predates
 this split.
 
