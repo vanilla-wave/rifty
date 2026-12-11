@@ -8,6 +8,43 @@ sources: [packages/shell/tests/cp-mv-same-entry-declared.test.ts, packages/workb
 code: [packages/shell/src/commands/cp.ts, packages/shell/src/commands/mv.ts, packages/shell/src/commands/rm.ts]
 ---
 
+## Destroys data today (first in acceptance)
+
+Pre-existing on `main` (`a1adfb9df`) and unchanged on PR #773 (`t3/shell-cp-mv-same-entry`); pinned
+as declared rows in `packages/shell/tests/cp-mv-same-entry-declared.test.ts` (live GNU bash 5.2.21,
+coreutils 9.4, `LC_ALL=C`, seed tree `D/f[600]="old" D/l@../g D/d[755]/ D/d/a[644]="old-a" d[750]/ d/a[644]="da" d/b[644]="db" e[755]/ f[640]="f" g[644]="g" l@f ld@d`).
+
+### Colliding destination basenames (`will not overwrite just-created`)
+
+GNU coreutils tracks destinations created within one invocation and refuses to overwrite a
+just-created entry with a later source; rifty has no invocation-wide destination set yet, so
+multi-source `mv` loses the earlier source's bytes or symlink target:
+
+- **`mv D/f f e` (DATA LOSS)**:
+  - GNU: exit `1`, stderr `mv: will not overwrite just-created 'e/f' with 'f'`, `e/f[600]="old"`, `f[640]="f"` kept.
+  - Rifty (`main` and head): exit `0`, stderr `""`, `e/f[640]="f"`, `f` gone (`"old"` from `D/f` lost).
+- **`mv D/l l e` (DATA LOSS)**:
+  - GNU: exit `1`, stderr `mv: will not overwrite just-created 'e/l' with 'l'`, `e/l@../g`, `l@f` kept.
+  - Rifty (`main` and head): exit `0`, stderr `""`, `e/l@f`, `l` gone (`D/l@../g` lost).
+- **`cp D/f f e`** (sources kept; destination bytes overwritten):
+  - GNU: exit `1`, stderr `cp: will not overwrite just-created 'e/f' with 'f'`, `e/f[600]="old"`.
+  - Rifty (`main` and head): exit `0`, stderr `""`, `e/f[600]="f"`.
+- **`cp d/a ld/a e`** (duplicate colliding destination):
+  - GNU: exit `1`, stderr `cp: will not overwrite just-created 'e/a' with 'ld/a'`, `e/a[644]="da"`.
+  - Rifty (`main` and head): exit `0`, stderr `""`, `e/a[644]="da"`.
+
+### `cp -rn` directory merge and kind-mismatch gaps (pre-existing on `main`)
+
+`cp.ts` checks `-n` on the top-level operand before recursing or checking directory-vs-non-directory
+kind mismatch:
+
+- **`cp -rn d D`** (where `D/d` already exists with `D/d/a="old-a"` and `d` has `a="da"`, `b="db"`):
+  - GNU: exit `0` (plus `-n` deprecation warning), `D/d/a[644]="old-a"` kept, **`D/d/b[644]="db"` copied**.
+  - Rifty (`main` and head): exit `0`, stderr `""`, skips `d` whole (`D/d/b` absent).
+- **`cp -rn d f`** (directory onto existing regular file):
+  - GNU: exit `1`, stderr `cp: cannot overwrite non-directory 'f' with directory 'd'` (plus `-n` warning), tree unchanged.
+  - Rifty (`main` and head): exit `0`, stderr `""`, tree unchanged.
+
 ## Context
 
 Observed live during `t3/shell-cp-mv-same-entry` against `main` (`a1adfb9df`, bash 5.2.21,
@@ -18,16 +55,15 @@ and per operand during execution (so sequential operands see live tree state).
 
 On `main`, **121 / 188** probed `cp`/`mv` cells left the tree unchanged yet declared mutation
 intents because `cp.ts` and `mv.ts` emitted `{ kind: 'copy' | 'rename' }` for every operand with
-string paths before validating it. PR `t3/shell-cp-mv-same-entry` introduced `planOne` in `cp.ts`
-and `mv.ts` and moved same-entry, symlink-onto-target, and `-n` decisions into it (closing those
-cells plus `[/] cp -r . .` and `[/] mv . .`), leaving the remaining refusal classes to extend the
-same `planOne`:
+string paths before validating it. PR `t3/shell-cp-mv-same-entry` introduced `planOne` +
+`runPlannedOperands` in `cp.ts` and `mv.ts` and moved same-entry, symlink-onto-target, `-n`,
+missing/dangling-source, and directory-without-`-r` decisions into it (closing those cells plus
+`[/] cp -r . .` and `[/] mv . .`), leaving the remaining refusal classes to extend the same
+`planOne`:
 
 ### Remaining refusal classes still declaring intents (from the 121-cell probe)
 
-1. **Missing / dangling source**: `cp dangling dangling`, `cp dangling .`, `cp nope x`, `mv nope x`.
-2. **Directory without `-r`**: `cp d d`, `cp d x`.
-3. **Directory into itself / its own subtree** (43 cells, including multi-source where the refused
+1. **Directory into itself / its own subtree** (43 cells, including multi-source where the refused
    operand leaks an intent alongside the accepted one):
    - `cp -r`: `cp -r d d`, `cp -R d d`, `cp -r d d/`, `cp -r d ./d`, `cp -r d ../t/d`, `cp -r d p/d`,
      `cp -r . .`, `cp -r d/. d`, `cp -r d/. d/.`, `cp -rn d d`, `cp -rp d d`, `cp -rv d d`,
@@ -38,10 +74,10 @@ same `planOne`:
    - `mv`: `mv d d`, `mv d d/`, `mv d ./d`, `mv d ../t/d`, `mv d p/d`, `mv -n d d`, `mv -v d d`,
      `mv d ld`, `mv d d/sub`, `mv d d/sub/new`, `mv -n d d/sub`, `mv -v d d/sub`, `mv d lsub`,
      `mv d lsub/new`, `mv d f d/sub` (multi-source: declares intent for refused `d` alongside `f`).
-4. **Kind mismatch & dangling destination**: `cp -n f dangling`, `cp -rn f dangling`, `cp f dangling`,
+2. **Kind mismatch & dangling destination**: `cp -n f dangling`, `cp -rn f dangling`, `cp f dangling`,
    `cp` overwriting a directory with a non-directory or non-directory with a directory, `mv` onto a
    non-empty directory or kind mismatch.
-5. **Workbench mount-point `EPERM` abort**: on `/home/project`, `mv . .` and `mv . d` declare
+3. **Workbench mount-point `EPERM` abort**: on `/home/project`, `mv . .` and `mv . d` declare
    `{ kind: 'rename', sourcePath: '/home/project', targetPath: '/home/project/...' }`; on `/`,
    `mv . d`, `cp -r . d`, and `cp -r . d/new` declare a rename/copy from `/`; `projectIntent` in
    `createProjectTerminalNamespace` aborts with `EPERM: <mount> is a mount point` before the

@@ -6,10 +6,10 @@ import {
   SHELL_UMASK,
   commandFileSystem,
   displayTarget,
-  guardOperands,
   lstatOrNull,
   operandPath,
   resolve,
+  runPlannedOperands,
   sameEntryOutcome,
   strerror,
 } from './_shared.ts';
@@ -63,13 +63,28 @@ function parse(args: string[]): { opts: Opts; operands: string[] } {
   return { opts, operands };
 }
 
+function reportCopyError(e: unknown, stderr: { write(s: string): void }): void {
+  if (e instanceof CpRefusal) stderr.write(`cp: ${e.message}\n`);
+  else if (e instanceof VfsError) stderr.write(`cp: ${strerror(e)}\n`);
+  else throw e;
+}
+
 /**
  * Copy the node `src` (its own stat `st`) to `dst`, GNU cp 9.4 (probed): a link is made anew
  * with its target verbatim; a directory is created `mode & ~umask` (kept when it exists) and
  * filled; a file is written through an existing `dst` (link too) keeping that file's mode, or
- * created `mode & 0o777 & ~umask`. `-p` keeps the mode exactly and the times.
+ * created `mode & 0o777 & ~umask`. `-p` keeps the mode exactly and the times. Returns `false`
+ * when any child failed (remaining siblings are still copied, matching GNU).
  */
-function copyNode(fs: LinkResolvingFsSync, src: string, dst: string, st: FsStat, opts: Opts): void {
+function copyNode(
+  fs: LinkResolvingFsSync,
+  src: string,
+  dst: string,
+  st: FsStat,
+  opts: Opts,
+  stderr: { write(s: string): void },
+  dstParentFollowed: boolean,
+): boolean {
   const existing = lstatOrNull(fs, dst);
   const same = sameEntryOutcome(
     fs,
@@ -78,8 +93,9 @@ function copyNode(fs: LinkResolvingFsSync, src: string, dst: string, st: FsStat,
     st,
     existing,
     st.isSymbolicLink ? 'cp-link' : 'cp-follow',
+    dstParentFollowed,
   );
-  if (same === 'skip') return;
+  if (same === 'skip') return true;
   if (same === 'refuse') throw new CpRefusal(`'${src}' and '${dst}' are the same file`);
   const times = (set: (atime: number, mtime: number) => void): void => {
     if (opts.preserve && st.mtime !== undefined) set(st.atime ?? st.mtime, st.mtime);
@@ -91,7 +107,7 @@ function copyNode(fs: LinkResolvingFsSync, src: string, dst: string, st: FsStat,
     if (existing) fs.rmSync(dst, {});
     fs.symlinkSync(fs.readlinkSync(src), dst);
     times((a, m) => fs.lutimesSync(dst, a, m));
-    return;
+    return true;
   }
   if (st.isDirectory) {
     const real = fs.realpathSync(src);
@@ -105,16 +121,24 @@ function copyNode(fs: LinkResolvingFsSync, src: string, dst: string, st: FsStat,
     } else if (!existing.isDirectory) {
       throw new CpRefusal(`cannot overwrite non-directory '${dst}' with directory '${src}'`);
     }
+    let ok = true;
     for (const name of fs
       .readdirSync(src)
       .map((d) => d.name)
       .sort()) {
       const child = joinPath(src, name);
-      copyNode(fs, child, joinPath(dst, name), fs.lstatSync(child), opts);
+      try {
+        if (!copyNode(fs, child, joinPath(dst, name), fs.lstatSync(child), opts, stderr, true)) {
+          ok = false;
+        }
+      } catch (e) {
+        reportCopyError(e, stderr);
+        ok = false;
+      }
     }
     if (opts.preserve && st.mode !== undefined) fs.chmodSync(dst, st.mode);
     times((a, m) => fs.utimes(dst, a, m));
-    return;
+    return ok;
   }
   if (existing?.isDirectory) {
     throw new CpRefusal(`cannot overwrite directory '${dst}' with non-directory`);
@@ -131,6 +155,7 @@ function copyNode(fs: LinkResolvingFsSync, src: string, dst: string, st: FsStat,
         : st.mode & 0o777 & ~SHELL_UMASK;
   if (mode !== undefined) fs.chmodSync(dst, mode);
   times((a, m) => fs.utimes(dst, a, m));
+  return true;
 }
 
 /**
@@ -144,6 +169,7 @@ function copyOne(
   opts: Opts,
   stdout: { write(s: string): void },
   stderr: { write(s: string): void },
+  destIsDir: boolean,
 ): number {
   if (src instanceof VfsError) {
     stderr.write(`cp: cannot stat '': ${strerror(src)}\n`);
@@ -179,13 +205,11 @@ function copyOne(
     return 1;
   }
   try {
-    copyNode(fs, src, dst, st, opts);
-    if (opts.verbose) stdout.write(`'${src}' -> '${dst}'\n`);
-    return 0;
+    const ok = copyNode(fs, src, dst, st, opts, stderr, destIsDir);
+    if (ok && opts.verbose) stdout.write(`'${src}' -> '${dst}'\n`);
+    return ok ? 0 : 1;
   } catch (e) {
-    if (e instanceof CpRefusal) stderr.write(`cp: ${e.message}\n`);
-    else if (e instanceof VfsError) stderr.write(`cp: ${strerror(e)}\n`);
-    else throw e;
+    reportCopyError(e, stderr);
     return 1;
   }
 }
@@ -253,10 +277,10 @@ export const cp: ShellCommand = async (args, ctx) => {
     try {
       st = opts.recursive ? fs.lstatSync(sourcePath) : fs.statSync(sourcePath);
     } catch (e) {
-      if (e instanceof VfsError) return { kind: 'copy' as const, intent: true };
+      if (e instanceof VfsError) return { kind: 'copy' as const, intent: false };
       throw e;
     }
-    if (st.isDirectory && !opts.recursive) return { kind: 'copy' as const, intent: true };
+    if (st.isDirectory && !opts.recursive) return { kind: 'copy' as const, intent: false };
     const dstStat = lstatOrNull(fs, targetPath);
     if (opts.noClobber && dstStat !== null) {
       const danglingTarget =
@@ -264,7 +288,7 @@ export const cp: ShellCommand = async (args, ctx) => {
       if (!danglingTarget) return { kind: 'skip' as const };
     }
     const mode = st.isSymbolicLink ? 'cp-link' : 'cp-follow';
-    const same = sameEntryOutcome(fs, sourcePath, targetPath, st, dstStat, mode);
+    const same = sameEntryOutcome(fs, sourcePath, targetPath, st, dstStat, mode, destIsDir);
     if (same === 'skip') return { kind: 'skip' as const };
     if (same === 'refuse') {
       return {
@@ -275,32 +299,25 @@ export const cp: ShellCommand = async (args, ctx) => {
     return { kind: 'copy' as const, intent: true };
   };
 
-  return await guardOperands(
+  return await runPlannedOperands(
+    fs,
     ctx.mutationGuard,
-    copies.flatMap((item) => {
-      const entry = planOne(item);
-      return entry.kind === 'copy' &&
-        entry.intent &&
-        typeof item.sourcePath === 'string' &&
-        typeof item.targetPath === 'string'
-        ? [{ kind: 'copy' as const, sourcePath: item.sourcePath, targetPath: item.targetPath }]
-        : [];
-    }),
-    () => {
-      let exit = 0;
-      for (const item of copies) {
-        const entry = planOne(item);
-        if (entry.kind === 'skip') continue;
-        if (entry.kind === 'error') {
-          ctx.stderr.write(entry.message);
-          exit = 1;
-          continue;
-        }
-        if (copyOne(fs, item.sourcePath, item.targetPath, opts, ctx.stdout, ctx.stderr) !== 0) {
-          exit = 1;
-        }
+    copies,
+    planOne,
+    (item, entry) =>
+      entry.kind === 'copy' &&
+      entry.intent &&
+      typeof item.sourcePath === 'string' &&
+      typeof item.targetPath === 'string'
+        ? { kind: 'copy', sourcePath: item.sourcePath, targetPath: item.targetPath }
+        : null,
+    (item, entry) => {
+      if (entry.kind === 'skip') return 0;
+      if (entry.kind === 'error') {
+        ctx.stderr.write(entry.message);
+        return 1;
       }
-      return exit;
+      return copyOne(fs, item.sourcePath, item.targetPath, opts, ctx.stdout, ctx.stderr, destIsDir);
     },
   );
 };

@@ -4,9 +4,9 @@ import type { ShellCommand } from '../types.ts';
 import {
   commandFileSystem,
   displayTarget,
-  guardOperands,
   lstatOrNull,
   operandPath,
+  runPlannedOperands,
   sameEntryOutcome,
   strerror,
 } from './_shared.ts';
@@ -189,7 +189,7 @@ export const mv: ShellCommand = async (args, ctx) => {
       return { kind: 'move' as const, intent: false };
     }
     const srcStat = lstatOrNull(fs, sourcePath);
-    if (srcStat === null) return { kind: 'move' as const, intent: true };
+    if (srcStat === null) return { kind: 'move' as const, intent: false };
     const dstStat = lstatOrNull(fs, targetPath);
     if (opts.noClobber && dstStat !== null) {
       return { kind: 'error' as const, message: `mv: not replacing '${targetDisplay}'\n` };
@@ -203,35 +203,30 @@ export const mv: ShellCommand = async (args, ctx) => {
     return { kind: 'move' as const, intent: true };
   };
 
-  return await guardOperands(
+  return await runPlannedOperands(
+    fs,
     ctx.mutationGuard,
-    moves.flatMap((item) => {
-      const entry = planOne(item);
-      return entry.kind === 'move' &&
-        entry.intent &&
-        typeof item.sourcePath === 'string' &&
-        typeof item.targetPath === 'string'
-        ? [{ kind: 'rename' as const, sourcePath: item.sourcePath, targetPath: item.targetPath }]
-        : [];
-    }),
-    () => {
-      let exit = 0;
-      for (const item of moves) {
-        const entry = planOne(item);
-        if (entry.kind === 'error') {
-          ctx.stderr.write(entry.message);
-          exit = 1;
-          continue;
-        }
-        const { source, sourcePath, targetPath } = item;
-        if (sourcePath instanceof VfsError) {
-          ctx.stderr.write(`mv: cannot stat '': ${strerror(sourcePath)}\n`);
-          exit = 1;
-        } else if (targetPath instanceof VfsError) {
-          exit = moveToNothing(source, sourcePath, opts, ctx);
-        } else if (move(sourcePath, targetPath, opts, ctx) !== 0) exit = 1;
+    moves,
+    planOne,
+    (item, entry) =>
+      entry.kind === 'move' &&
+      entry.intent &&
+      typeof item.sourcePath === 'string' &&
+      typeof item.targetPath === 'string'
+        ? { kind: 'rename', sourcePath: item.sourcePath, targetPath: item.targetPath }
+        : null,
+    (item, entry) => {
+      if (entry.kind === 'error') {
+        ctx.stderr.write(entry.message);
+        return 1;
       }
-      return exit;
+      const { source, sourcePath, targetPath } = item;
+      if (sourcePath instanceof VfsError) {
+        ctx.stderr.write(`mv: cannot stat '': ${strerror(sourcePath)}\n`);
+        return 1;
+      }
+      if (targetPath instanceof VfsError) return moveToNothing(source, sourcePath, opts, ctx);
+      return move(sourcePath, targetPath, opts, ctx);
     },
   );
 };

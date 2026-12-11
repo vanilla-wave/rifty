@@ -102,6 +102,10 @@ describe('workbench project-terminal-namespace: cp/mv same-entry and -n dangling
     { command: 'cp -r l l', exit: 1, stderr: "cp: 'l' and 'l' are the same file\n" },
     { command: 'cp -r l p/l', exit: 0, stderr: '' },
     { command: 'cp -r d/lf ld/lf', exit: 0, stderr: '' },
+    { command: 'cp -r d/lf ld', exit: 1, stderr: "cp: 'd/lf' and 'ld/lf' are the same file\n" },
+    { command: 'cp -r l p', exit: 1, stderr: "cp: 'l' and 'p/l' are the same file\n" },
+    { command: 'cp -r p/l p', exit: 0, stderr: '' },
+    { command: 'cp -r ld/lf ld', exit: 0, stderr: '' },
     { command: 'cp -r l f', exit: 1, stderr: "cp: 'l' and 'f' are the same file\n" },
     { command: 'cp -r l3 f', exit: 1, stderr: "cp: 'l3' and 'f' are the same file\n" },
     { command: 'cp -r f l', exit: 1, stderr: "cp: 'f' and 'l' are the same file\n" },
@@ -216,5 +220,71 @@ describe('workbench project-terminal-namespace: cp/mv same-entry and -n dangling
         expect(res.ownerIntents).toEqual(intents);
       });
     }
+
+    it(`[${mount}] sequential cp -r symlink retarget declares both owner intents`, async () => {
+      const fs = new MemoryFsSync();
+      for (const d of ['src1', 'dest', 'a', 'b'])
+        fs.mkdirSync(`${OWNER_ROOT}/${d}`, { recursive: true });
+      fs.writeFileSync(`${OWNER_ROOT}/a/x`, enc.encode('A'), 0o644);
+      fs.writeFileSync(`${OWNER_ROOT}/b/x`, enc.encode('B'), 0o644);
+      fs.symlinkSync('../b', `${OWNER_ROOT}/src1/d`);
+      fs.symlinkSync('../a', `${OWNER_ROOT}/dest/d`);
+      fs.symlinkSync('../a/x', `${OWNER_ROOT}/dest/x`);
+      const ownerIntents: VfsMutationIntent[] = [];
+      const ns = createProjectTerminalNamespace({
+        layout: createGuestLayout(mount, OWNER_ROOT),
+        fileSystem: fs,
+        mutationGuard: async (intents, apply) => {
+          ownerIntents.push(...intents);
+          return await apply();
+        },
+      });
+      const got = await new Shell({
+        cwd: mount,
+        fileSystem: ns.fileSystem,
+        mutationGuard: ns.mutationGuard,
+      }).run('cp -r src1/d dest/d/x dest');
+      expect(got.exitCode).toBe(0);
+      expect(dec.decode(fs.readFileBytesSync(`${OWNER_ROOT}/a/x`))).toBe('B');
+      expect(ownerIntents).toEqual([
+        { kind: 'copy', sourcePath: `${OWNER_ROOT}/src1/d`, targetPath: `${OWNER_ROOT}/dest/d` },
+        { kind: 'copy', sourcePath: `${OWNER_ROOT}/dest/d/x`, targetPath: `${OWNER_ROOT}/dest/x` },
+      ]);
+    });
+
+    it(`[${mount}] sequential mv symlink retarget declares both owner intents`, async () => {
+      const fs = new MemoryFsSync();
+      for (const d of ['src1', 'dest', 'b'])
+        fs.mkdirSync(`${OWNER_ROOT}/${d}`, { recursive: true });
+      fs.writeFileSync(`${OWNER_ROOT}/b/x`, enc.encode('B'), 0o644);
+      fs.writeFileSync(`${OWNER_ROOT}/dest/x`, enc.encode('A'), 0o644);
+      fs.symlinkSync('../b', `${OWNER_ROOT}/src1/d`);
+      fs.symlinkSync('.', `${OWNER_ROOT}/dest/d`);
+      const ownerIntents: VfsMutationIntent[] = [];
+      const ns = createProjectTerminalNamespace({
+        layout: createGuestLayout(mount, OWNER_ROOT),
+        fileSystem: fs,
+        mutationGuard: async (intents, apply) => {
+          ownerIntents.push(...intents);
+          return await apply();
+        },
+      });
+      const got = await new Shell({
+        cwd: mount,
+        fileSystem: ns.fileSystem,
+        mutationGuard: ns.mutationGuard,
+      }).run('mv src1/d dest/d/x dest');
+      expect(got.exitCode).toBe(0);
+      expect(dec.decode(fs.readFileBytesSync(`${OWNER_ROOT}/dest/x`))).toBe('B');
+      expect(fs.existsSync(`${OWNER_ROOT}/b/x`)).toBe(false);
+      expect(ownerIntents).toEqual([
+        { kind: 'rename', sourcePath: `${OWNER_ROOT}/src1/d`, targetPath: `${OWNER_ROOT}/dest/d` },
+        {
+          kind: 'rename',
+          sourcePath: `${OWNER_ROOT}/dest/d/x`,
+          targetPath: `${OWNER_ROOT}/dest/x`,
+        },
+      ]);
+    });
   }
 });

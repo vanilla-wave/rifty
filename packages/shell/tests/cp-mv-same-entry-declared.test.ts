@@ -25,7 +25,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { VfsMutationIntent } from '@riftydev/vfs';
-import { MemoryFsSync } from '@riftydev/vfs/internal';
+import { MemoryFsSync, linkView } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { Shell } from '../src/index.ts';
 
@@ -114,6 +114,24 @@ const CELLS = [
   'cp -a l l',
   'cp -T l l',
   'cp -r d/lf ld/lf',
+  'cp -r d/lf ld',
+  'cp -r d/lf ld/',
+  'cp -r ld/lf d',
+  'cp -r ld/lf ld',
+  'cp -r l p',
+  'cp -r l p/',
+  'cp -r p/l .',
+  'cp -r p/l l',
+  'cp -r p/l p',
+  'cp -r d/lf p/ld',
+  'cp -r ld/lf p/ld',
+  'cp -r d/lf p/d/lf',
+  'cp -r ld/lf p/ld/lf',
+  'cp -r d/lf p/ld/lf',
+  'cp -r ld/lf p/d/lf',
+  'cp -r p/l p/p/l',
+  'cp -r l p/p/l',
+  'cp -r p/l p/p',
 
   // Dangling symlink and symlink loop
   'cp dangling dangling',
@@ -794,7 +812,16 @@ describe('mutation guard declarations: refused/skipped same-entry and -n operand
     { command: 'cp -r l .', expected: [] },
     { command: 'cp -r l p/l', expected: [] },
     { command: 'cp -r d/lf ld/lf', expected: [] },
+    { command: 'cp -r d/lf ld', expected: [] },
+    { command: 'cp -r l p', expected: [] },
+    { command: 'cp -r p/l p', expected: [] },
+    { command: 'cp -r ld/lf ld', expected: [] },
     { command: 'cp -r dangling dangling', expected: [] },
+    { command: 'cp dangling dangling', expected: [] },
+    { command: 'cp dangling .', expected: [] },
+    { command: 'cp nope x', expected: [] },
+    { command: 'cp d d', expected: [] },
+    { command: 'mv nope x', expected: [] },
     { command: 'cp -r dangling p/dangling', expected: [] },
     { command: 'cp -r dangling .', expected: [] },
     { command: 'cp -r loop loop', expected: [] },
@@ -887,6 +914,461 @@ describe('mutation guard declarations: refused/skipped same-entry and -n operand
       const seen: VfsMutationIntent[] = [];
       await rifty(command, { onIntents: (intents) => seen.push(...intents) });
       expect(seen).toEqual(expected);
+    });
+  }
+});
+
+type CustomTreeSpec = Readonly<
+  Record<string, readonly ['d', number] | readonly ['f', string, number] | readonly ['l', string]>
+>;
+
+function runLinuxCustom(command: string, spec: CustomTreeSpec): Row {
+  const outer = mkdtempSync(join(tmpdir(), 'same-entry-custom-'));
+  const dir = join(outer, 't');
+  try {
+    mkdirSync(dir);
+    chmodSync(dir, 0o755);
+    for (const [rel, entry] of Object.entries(spec)) {
+      const at = join(dir, rel);
+      if (entry[0] === 'd') {
+        mkdirSync(at, { recursive: true });
+        chmodSync(at, entry[1]);
+      } else if (entry[0] === 'f') {
+        writeFileSync(at, entry[1]);
+        chmodSync(at, entry[2]);
+      } else {
+        symlinkSync(entry[1], at);
+      }
+    }
+    const got = spawnSync('bash', ['-c', command], {
+      cwd: dir,
+      env: { PATH: '/usr/bin:/bin', LC_ALL: 'C' },
+      encoding: 'utf8',
+    });
+    const tree = dump((p) => {
+      const st = lstatSync(p);
+      return {
+        dir: st.isDirectory(),
+        link: st.isSymbolicLink() ? readlinkSync(p) : null,
+        mode: st.mode,
+        children: () => readdirSync(p),
+        text: () => readFileSync(p, 'utf8'),
+      };
+    }, dir);
+    return {
+      exit: got.status,
+      stdout: got.stdout.replaceAll(dir, '/t'),
+      stderr: got.stderr.replaceAll('bash: line 1: ', '').replaceAll(dir, '/t'),
+      tree,
+    };
+  } finally {
+    rmSync(outer, { recursive: true, force: true });
+  }
+}
+
+function seedCustom(spec: CustomTreeSpec): MemoryFsSync {
+  const fs = new MemoryFsSync();
+  fs.mkdirSync('/t', { recursive: true });
+  fs.chmodSync('/t', 0o755);
+  for (const [rel, entry] of Object.entries(spec)) {
+    const at = `/t/${rel}`;
+    if (entry[0] === 'd') {
+      fs.mkdirSync(at, { recursive: true });
+      fs.chmodSync(at, entry[1]);
+    } else if (entry[0] === 'f') {
+      fs.writeFileSync(at, enc.encode(entry[1]), entry[2]);
+      fs.chmodSync(at, entry[2]);
+    } else {
+      fs.symlinkSync(entry[1], at);
+    }
+  }
+  return fs;
+}
+
+function snapshotEntries(fs: MemoryFsSync, root: string): Map<string, string> {
+  const out = new Map<string, string>();
+  const walk = (p: string): void => {
+    const st = fs.lstatSync(p);
+    const m = ((st.mode ?? 0) & 0o7777).toString(8);
+    if (st.isSymbolicLink) {
+      out.set(p, `@${fs.readlinkSync(p)}@${st.mtime ?? 0}`);
+      return;
+    }
+    if (!st.isDirectory) {
+      out.set(p, `[${m}]=${JSON.stringify(dec.decode(fs.readFileBytesSync(p)))}@${st.mtime ?? 0}`);
+      return;
+    }
+    out.set(p, `[${m}]/`);
+    for (const c of fs
+      .readdirSync(p)
+      .map((e) => e.name)
+      .sort()) {
+      walk(`${p}/${c}`);
+    }
+  };
+  for (const c of fs
+    .readdirSync(root)
+    .map((e) => e.name)
+    .sort()) {
+    walk(`${root}/${c}`);
+  }
+  return out;
+}
+
+function resolveCoverageRoots(fs: MemoryFsSync, intents: readonly VfsMutationIntent[]): string[] {
+  const lv = linkView(fs);
+  const roots: string[] = [];
+  const add = (p: string, follow: boolean): void => {
+    try {
+      roots.push(lv.canonical(p, follow));
+    } catch {
+      roots.push(p);
+    }
+  };
+  for (const intent of intents) {
+    if ('path' in intent) {
+      add(intent.path, false);
+    } else {
+      add(intent.targetPath, false);
+      add(intent.targetPath, true);
+      if (intent.kind === 'rename') add(intent.sourcePath, false);
+    }
+  }
+  return roots;
+}
+
+async function runWithIntentCoverage(
+  command: string,
+  fs: MemoryFsSync,
+): Promise<{
+  readonly row: Row;
+  readonly batches: readonly (readonly VfsMutationIntent[])[];
+  readonly undeclaredMutations: readonly string[];
+}> {
+  const before = snapshotEntries(fs, '/t');
+  const batches: VfsMutationIntent[][] = [];
+  const coveredRoots: string[] = [];
+  const got = await new Shell({
+    cwd: '/t',
+    fileSystem: fs,
+    mutationGuard: async (intents, apply) => {
+      batches.push([...intents]);
+      coveredRoots.push(...resolveCoverageRoots(fs, intents));
+      return await apply();
+    },
+  }).run(command);
+  const after = snapshotEntries(fs, '/t');
+  const mutated: string[] = [];
+  for (const [p, v] of before) if (after.get(p) !== v) mutated.push(p);
+  for (const p of after.keys()) if (!before.has(p)) mutated.push(p);
+  const undeclaredMutations = mutated.filter(
+    (p) => !coveredRoots.some((root) => p === root || p.startsWith(`${root}/`)),
+  );
+  const tree = dump((p) => {
+    const st = fs.lstatSync(p);
+    return {
+      dir: st.isDirectory,
+      link: st.isSymbolicLink ? fs.readlinkSync(p) : null,
+      mode: st.mode ?? 0,
+      children: () => fs.readdirSync(p).map((e) => e.name),
+      text: () => dec.decode(fs.readFileBytesSync(p)),
+    };
+  }, '/t');
+  return {
+    row: { exit: got.exitCode, stdout: got.stdout, stderr: got.stderr, tree },
+    batches,
+    undeclaredMutations,
+  };
+}
+
+describe('recursive copyNode: child same-entry and kind-mismatch errors do not abort sibling traversal', () => {
+  const SAME_CHILD_SPEC: CustomTreeSpec = {
+    d: ['d', 0o750],
+    'd/a': ['f', 'A', 0o644],
+    'd/z': ['f', 'Z', 0o644],
+    e: ['d', 0o755],
+    'e/d': ['d', 0o755],
+    'e/d/a': ['l', '../../d/a'],
+  };
+
+  for (const command of ['cp -r d e', 'cp -rp d e']) {
+    it(`${command} refuses same-file child, preserves d/a mtime, and still copies sibling e/d/z as GNU`, async () => {
+      const gnu = runLinuxCustom(command, SAME_CHILD_SPEC);
+      const fs = seedCustom(SAME_CHILD_SPEC);
+      fs.utimes('/t/d/a', 1000, 1000);
+      const { row, undeclaredMutations } = await runWithIntentCoverage(command, fs);
+      expect(row.exit).toBe(gnu.exit);
+      expect(row.stdout).toBe(gnu.stdout);
+      expect(row.tree).toBe(gnu.tree);
+      expect(row.stderr).toBe("cp: '/t/d/a' and '/t/e/d/a' are the same file\n");
+      expect(fs.statSync('/t/d/a').mtime).toBe(1000);
+      expect(undeclaredMutations).toEqual([]);
+    });
+  }
+
+  it('cp -r d e with recursive symlink-onto-target refuses link loop and still copies sibling e/d/z', async () => {
+    const spec: CustomTreeSpec = {
+      d: ['d', 0o750],
+      'd/l': ['l', '../e/d/l'],
+      'd/z': ['f', 'Z', 0o644],
+      e: ['d', 0o755],
+      'e/d': ['d', 0o755],
+      'e/d/l': ['f', 'keep', 0o644],
+    };
+    const gnu = runLinuxCustom('cp -r d e', spec);
+    const fs = seedCustom(spec);
+    const { row, undeclaredMutations } = await runWithIntentCoverage('cp -r d e', fs);
+    expect(row.exit).toBe(gnu.exit);
+    expect(row.stdout).toBe(gnu.stdout);
+    expect(row.tree).toBe(gnu.tree);
+    expect(row.stderr).toBe("cp: '/t/d/l' and '/t/e/d/l' are the same file\n");
+    expect(undeclaredMutations).toEqual([]);
+  });
+
+  it('cp -r d e with child directory kind-mismatch still copies sibling e/d/z as GNU', async () => {
+    const spec: CustomTreeSpec = {
+      d: ['d', 0o750],
+      'd/a': ['f', 'A', 0o644],
+      'd/z': ['f', 'Z', 0o644],
+      e: ['d', 0o755],
+      'e/d': ['d', 0o755],
+      'e/d/a': ['d', 0o755],
+    };
+    const gnu = runLinuxCustom('cp -r d e', spec);
+    const fs = seedCustom(spec);
+    const { row, undeclaredMutations } = await runWithIntentCoverage('cp -r d e', fs);
+    expect(row.exit).toBe(gnu.exit);
+    expect(row.stdout).toBe(gnu.stdout);
+    expect(row.tree).toBe(gnu.tree);
+    expect(undeclaredMutations).toEqual([]);
+  });
+});
+
+describe('intent-equals-mutated property: every mutated entry is covered by declared intents', () => {
+  it('holds for every cp/mv cell in the table (zero undeclared mutations)', async () => {
+    for (const command of CELLS) {
+      if (!command.startsWith('cp ') && !command.startsWith('mv ')) continue;
+      const fs = seedTree();
+      const { undeclaredMutations } = await runWithIntentCoverage(command, fs);
+      expect(undeclaredMutations, command).toEqual([]);
+    }
+  });
+
+  const sequentialCases: ReadonlyArray<{
+    readonly name: string;
+    readonly command: string;
+    readonly spec: CustomTreeSpec;
+    readonly minIntents: number;
+    readonly skipExactGnuStderr?: boolean;
+  }> = [
+    {
+      name: 'cp -r sequential symlink retarget flips operand 2 from same-entry refusal to mutating',
+      command: 'cp -r src1/d dest/d/x dest',
+      spec: {
+        src1: ['d', 0o755],
+        dest: ['d', 0o755],
+        a: ['d', 0o755],
+        b: ['d', 0o755],
+        'src1/d': ['l', '../b'],
+        'dest/d': ['l', '../a'],
+        'a/x': ['f', 'A', 0o644],
+        'b/x': ['f', 'B', 0o644],
+        'dest/x': ['l', '../a/x'],
+      },
+      minIntents: 2,
+    },
+    {
+      name: 'mv sequential symlink retarget flips operand 2 from same-entry refusal to mutating',
+      command: 'mv src1/d dest/d/x dest',
+      spec: {
+        src1: ['d', 0o755],
+        dest: ['d', 0o755],
+        b: ['d', 0o755],
+        'src1/d': ['l', '../b'],
+        'dest/d': ['l', '.'],
+        'b/x': ['f', 'B', 0o644],
+        'dest/x': ['f', 'A', 0o644],
+      },
+      minIntents: 2,
+    },
+    {
+      name: 'mv sequential symlink retarget shifts operand 2 physical source from a/x to b/x',
+      command: 'mv src1/d dest/d/x dest',
+      spec: {
+        src1: ['d', 0o755],
+        dest: ['d', 0o755],
+        a: ['d', 0o755],
+        b: ['d', 0o755],
+        'src1/d': ['l', '../b'],
+        'dest/d': ['l', '../a'],
+        'a/x': ['f', 'A', 0o644],
+        'b/x': ['f', 'B', 0o644],
+      },
+      minIntents: 2,
+    },
+    {
+      name: 'cp creates d/f on operand 1 so operand 2 becomes same-entry refusal with only 1 intent',
+      command: 'cp f d/f d/',
+      spec: {
+        d: ['d', 0o755],
+        f: ['f', 'F', 0o644],
+      },
+      minIntents: 1,
+    },
+    {
+      name: 'mv removes parent dir on operand 1 so operand 2 inside it declares no stale intent',
+      command: 'mv a a/x d/',
+      spec: {
+        a: ['d', 0o755],
+        'a/x': ['f', 'X', 0o644],
+        d: ['d', 0o755],
+      },
+      minIntents: 1,
+      skipExactGnuStderr: true,
+    },
+    {
+      name: 'mv symlink-aliased source shifts physical path from a/x to b/x and re-guards live source',
+      command: 'mv src1/d p/dest/d/x dest',
+      spec: {
+        src1: ['d', 0o755],
+        dest: ['d', 0o755],
+        a: ['d', 0o755],
+        b: ['d', 0o755],
+        p: ['l', '.'],
+        'src1/d': ['l', '../b'],
+        'dest/d': ['l', '../a'],
+        'a/x': ['f', 'A', 0o644],
+        'b/x': ['f', 'B', 0o644],
+      },
+      minIntents: 3,
+    },
+  ];
+
+  for (const tc of sequentialCases) {
+    it(tc.name, async () => {
+      const gnu = runLinuxCustom(tc.command, tc.spec);
+      const fs = seedCustom(tc.spec);
+      const { row, batches, undeclaredMutations } = await runWithIntentCoverage(tc.command, fs);
+      if (tc.skipExactGnuStderr) {
+        expect(row.exit).toBe(gnu.exit);
+        expect(row.stdout).toBe(gnu.stdout);
+        expect(row.tree).toBe(gnu.tree);
+      } else {
+        expect(row).toEqual(gnu);
+      }
+      expect(undeclaredMutations).toEqual([]);
+      const allIntents = batches.flat();
+      expect(allIntents.length).toBe(tc.minIntents);
+    });
+  }
+});
+
+describe('declared gaps owned by backlog shell/cp-mv-per-operand-plan (pinned against live GNU)', () => {
+  const PLAN_GAP_SPEC: CustomTreeSpec = {
+    D: ['d', 0o755],
+    'D/f': ['f', 'old', 0o600],
+    'D/l': ['l', '../g'],
+    'D/d': ['d', 0o755],
+    'D/d/a': ['f', 'old-a', 0o644],
+    d: ['d', 0o750],
+    'd/a': ['f', 'da', 0o644],
+    'd/b': ['f', 'db', 0o644],
+    e: ['d', 0o755],
+    f: ['f', 'f', 0o640],
+    g: ['f', 'g', 0o644],
+    l: ['l', 'f'],
+    ld: ['l', 'd'],
+  };
+
+  const PLAN_DECLARED: ReadonlyArray<{
+    readonly command: string;
+    readonly dataLoss: boolean;
+    readonly owner: 'shell/cp-mv-per-operand-plan';
+    readonly why: string;
+    readonly row: Row;
+  }> = [
+    {
+      command: 'mv D/f f e',
+      dataLoss: true,
+      owner: 'shell/cp-mv-per-operand-plan',
+      why: 'DATA LOSS (pre-existing on main): GNU refuses `will not overwrite just-created` keeping e/f="old"; rifty overwrites e/f with f and loses "old"',
+      row: {
+        exit: 0,
+        stdout: '',
+        stderr: '',
+        tree: 'D[755]/ D/d[755]/ D/d/a[644]="old-a" D/l@../g d[750]/ d/a[644]="da" d/b[644]="db" e[755]/ e/f[640]="f" g[644]="g" l@f ld@d',
+      },
+    },
+    {
+      command: 'mv D/l l e',
+      dataLoss: true,
+      owner: 'shell/cp-mv-per-operand-plan',
+      why: 'DATA LOSS (pre-existing on main): GNU refuses `will not overwrite just-created` keeping e/l@../g; rifty overwrites e/l with @f and loses D/l@../g',
+      row: {
+        exit: 0,
+        stdout: '',
+        stderr: '',
+        tree: 'D[755]/ D/d[755]/ D/d/a[644]="old-a" D/f[600]="old" d[750]/ d/a[644]="da" d/b[644]="db" e[755]/ e/l@f f[640]="f" g[644]="g" ld@d',
+      },
+    },
+    {
+      command: 'cp D/f f e',
+      dataLoss: false,
+      owner: 'shell/cp-mv-per-operand-plan',
+      why: 'GNU refuses `will not overwrite just-created` keeping e/f="old"; rifty overwrites e/f with f (sources kept)',
+      row: {
+        exit: 0,
+        stdout: '',
+        stderr: '',
+        tree: 'D[755]/ D/d[755]/ D/d/a[644]="old-a" D/f[600]="old" D/l@../g d[750]/ d/a[644]="da" d/b[644]="db" e[755]/ e/f[600]="f" f[640]="f" g[644]="g" l@f ld@d',
+      },
+    },
+    {
+      command: 'cp d/a ld/a e',
+      dataLoss: false,
+      owner: 'shell/cp-mv-per-operand-plan',
+      why: 'GNU refuses `will not overwrite just-created` on duplicate colliding destination; rifty exits 0',
+      row: {
+        exit: 0,
+        stdout: '',
+        stderr: '',
+        tree: 'D[755]/ D/d[755]/ D/d/a[644]="old-a" D/f[600]="old" D/l@../g d[750]/ d/a[644]="da" d/b[644]="db" e[755]/ e/a[644]="da" f[640]="f" g[644]="g" l@f ld@d',
+      },
+    },
+    {
+      command: 'cp -rn d D',
+      dataLoss: false,
+      owner: 'shell/cp-mv-per-operand-plan',
+      why: 'GNU merges missing children into existing destination directory D/d under -rn; rifty skips the directory operand whole',
+      row: {
+        exit: 0,
+        stdout: '',
+        stderr: '',
+        tree: 'D[755]/ D/d[755]/ D/d/a[644]="old-a" D/f[600]="old" D/l@../g d[750]/ d/a[644]="da" d/b[644]="db" e[755]/ f[640]="f" g[644]="g" l@f ld@d',
+      },
+    },
+    {
+      command: 'cp -rn d f',
+      dataLoss: false,
+      owner: 'shell/cp-mv-per-operand-plan',
+      why: 'GNU refuses directory-over-non-directory even under -rn (exit 1); rifty skips with exit 0',
+      row: {
+        exit: 0,
+        stdout: '',
+        stderr: '',
+        tree: 'D[755]/ D/d[755]/ D/d/a[644]="old-a" D/f[600]="old" D/l@../g d[750]/ d/a[644]="da" d/b[644]="db" e[755]/ f[640]="f" g[644]="g" l@f ld@d',
+      },
+    },
+  ];
+
+  for (const pin of PLAN_DECLARED) {
+    it(`[${pin.dataLoss ? 'DATA-LOSS ' : ''}${pin.owner}] ${pin.command}`, async () => {
+      const gnu = runLinuxCustom(pin.command, PLAN_GAP_SPEC);
+      const fs = seedCustom(PLAN_GAP_SPEC);
+      const { row, undeclaredMutations } = await runWithIntentCoverage(pin.command, fs);
+      expect(row).toEqual(pin.row);
+      expect(row).not.toEqual(gnu);
+      expect(undeclaredMutations).toEqual([]);
     });
   }
 });
