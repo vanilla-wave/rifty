@@ -25,6 +25,8 @@ Measured mutants (`bundleViolations('packages/io/dist/product.js', src)` vs real
 | `function f(Symbol) { return Symbol.dispose; } f({ dispose: 42 });` | Red (`post-ES2022 builtin Symbol.dispose`) | Returns `42` | Returns `42` | False positive (lexical shadow) |
 | `const Symbol = { dispose: 42 }; Symbol.dispose;` | Red (`post-ES2022 builtin Symbol.dispose`) | Returns `42` | Returns `42` | False positive (lexical shadow) |
 | `export const d = Reflect.get(Symbol, 'dispose');` | Green (0 errors; `presenceGuarded` sees 0 in-file uses) | Exports `undefined` without guard | Exports `Symbol.dispose` | False negative (exported unguarded by-name binding) |
+| `globalThis.self.Symbol.dispose;` / `(0, Symbol).dispose;` | Green (0 errors; `GLOBAL_PREFIX` stripped once, sequence expr ignored) | Evaluates to `undefined` | Evaluates to `Symbol.dispose` | False negative (nested global / sequence expr) |
+| `Object.defineProperty(Symbol, 'dispose', { value: s });` | Red (`post-ES2022 builtin Symbol.dispose (by name)`) | Defines property safely (Node v20 polyfill shape) | Throws on non-configurable native `Symbol.dispose` unless guarded | False positive (by-name write flagged as read; affects `guest-symbol-dispose-below-chromium-125`) |
 
 Dedup: searched `docs/backlog/` (`es-floor` references historical PR #362 evidence only; no open draft for alias/computed/shadowing classification), `docs/process/traps.md`, and `docs/adr/README.md` §Declined concepts (no match).
 

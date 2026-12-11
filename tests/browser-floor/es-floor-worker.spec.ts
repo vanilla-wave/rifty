@@ -71,26 +71,45 @@ async function buildWorkerBundle(): Promise<string> {
         await readable[kAsyncDispose]();
         await writable[kAsyncDispose]();
 
-        // Real PromiseWithResolvers call sites in node-streams.js:
-        // Duplex.from(async function*) (fromAsyncGen) and Writable.toWeb (toWeb).
-        const fromGen = stream.Duplex.from(async function* () {
-          yield 'A';
-          yield 'B';
-        });
+        // Replace globalThis.Promise after load to prove PromiseWithResolvers captured the
+        // load-time intrinsic (and does not call the replaced global during core operations).
+        const SavedPromise = globalThis.Promise;
+        globalThis.Promise = function ReplacedPromise() {
+          throw new Error('replaced Promise called');
+        };
+        let wrResolved = null;
+        let wrRejected = null;
         const genChunks = [];
-        for await (const chunk of fromGen) genChunks.push(String(chunk));
-
         const sink = [];
-        const dec = new TextDecoder();
-        const toWebTarget = new stream.Writable({
-          write(chunk, _enc, cb) {
-            sink.push(typeof chunk === 'string' ? chunk : dec.decode(chunk));
-            cb();
-          },
-        });
-        const webWriter = stream.Writable.toWeb(toWebTarget).getWriter();
-        await webWriter.write(new Uint8Array([67, 68]));
-        await webWriter.close();
+        try {
+          const p1 = primordials.PromiseWithResolvers();
+          p1.resolve('ok-seed');
+          wrResolved = await p1.promise;
+          const p2 = primordials.PromiseWithResolvers();
+          p2.reject(new Error('rej-seed'));
+          wrRejected = await p2.promise.catch((e) => e.message);
+
+          // Real PromiseWithResolvers call sites in node-streams.js:
+          // Duplex.from(async function*) (fromAsyncGen) and Writable.toWeb (toWeb).
+          const fromGen = stream.Duplex.from(async function* () {
+            yield 'A';
+            yield 'B';
+          });
+          for await (const chunk of fromGen) genChunks.push(String(chunk));
+
+          const dec = new TextDecoder();
+          const toWebTarget = new stream.Writable({
+            write(chunk, _enc, cb) {
+              sink.push(typeof chunk === 'string' ? chunk : dec.decode(chunk));
+              cb();
+            },
+          });
+          const webWriter = stream.Writable.toWeb(toWebTarget).getWriter();
+          await webWriter.write(new Uint8Array([67, 68]));
+          await webWriter.close();
+        } finally {
+          globalThis.Promise = SavedPromise;
+        }
 
         self.postMessage({
           ok: true,
@@ -101,6 +120,8 @@ async function buildWorkerBundle(): Promise<string> {
             withResolversType: typeof primordials.PromiseWithResolvers,
             matchesRealmDispose: primordials.SymbolDispose === kDispose,
             matchesRealmAsyncDispose: primordials.SymbolAsyncDispose === kAsyncDispose,
+            wrResolved,
+            wrRejected,
           },
           fs: {
             syncHasUndef,
@@ -158,8 +179,29 @@ const PRELOADS: Record<string, string> = {
     Object.defineProperty(Symbol, 'dispose', { value: Symbol('own.dispose'), configurable: false });
     Object.defineProperty(Symbol, 'asyncDispose', { get: () => __getterSym, configurable: true });
   `,
-  'bad-type': `
+  'promise-getter': `
+    const __OrigPromise = Promise;
+    Object.defineProperty(Promise, 'withResolvers', {
+      get() {
+        return function customWithResolvers() {
+          if (this !== __OrigPromise) throw new Error('wrong this');
+          let resolve;
+          let reject;
+          const promise = new __OrigPromise((res, rej) => {
+            resolve = res;
+            reject = rej;
+          });
+          return { promise, resolve, reject };
+        };
+      },
+      configurable: true,
+    });
+  `,
+  'bad-symbol-type': `
     Object.defineProperty(Symbol, 'dispose', { value: 42, configurable: true });
+  `,
+  'bad-promise-type': `
+    Object.defineProperty(Promise, 'withResolvers', { value: 42, configurable: true });
   `,
 };
 
@@ -213,7 +255,7 @@ test.describe('Chromium 108 worker-realm ES2022 floor', () => {
     );
   }
 
-  test('seeds dispose symbols and exercises PromiseWithResolvers for fs and stream core in a real Chromium 108 worker', async ({
+  test('seeds dispose symbols and exercises PromiseWithResolvers (ignoring post-load Promise replacement) in a real Chromium 108 worker', async ({
     browser,
     page,
   }) => {
@@ -232,6 +274,8 @@ test.describe('Chromium 108 worker-realm ES2022 floor', () => {
         withResolversType: 'function',
         matchesRealmDispose: true,
         matchesRealmAsyncDispose: true,
+        wrResolved: 'ok-seed',
+        wrRejected: 'rej-seed',
       },
       fs: {
         syncHasUndef: false,
@@ -257,23 +301,26 @@ test.describe('Chromium 108 worker-realm ES2022 floor', () => {
     });
   });
 
-  test('honors pre-loaded inherited and own-getter Symbol.asyncDispose polyfills on real Chromium 108', async ({
+  test('honors pre-loaded inherited/getter Symbol.asyncDispose and own-getter Promise.withResolvers on real Chromium 108', async ({
     browser,
     page,
   }) => {
     expect(browser.version()).toMatch(/^108\./u);
-    for (const [mode, expectedAsync] of [
-      ['inherited', 'Symbol(inherited.asyncDispose)'],
-      ['getter', 'Symbol(getter.asyncDispose)'],
+    for (const [mode, expectedDispose, expectedAsync] of [
+      ['inherited', 'Symbol(own.dispose)', 'Symbol(inherited.asyncDispose)'],
+      ['getter', 'Symbol(own.dispose)', 'Symbol(getter.asyncDispose)'],
+      ['promise-getter', 'Symbol(nodejs.dispose)', 'Symbol(nodejs.asyncDispose)'],
     ] as const) {
       const result = await runWorker(page, mode);
       expect(result, mode).toMatchObject({
         ok: true,
         primordials: {
-          dispose: 'Symbol(own.dispose)',
+          dispose: expectedDispose,
           asyncDispose: expectedAsync,
           matchesRealmDispose: true,
           matchesRealmAsyncDispose: true,
+          wrResolved: 'ok-seed',
+          wrRejected: 'rej-seed',
         },
         fs: {
           syncHasUndef: false,
@@ -293,13 +340,17 @@ test.describe('Chromium 108 worker-realm ES2022 floor', () => {
     }
   });
 
-  test('fails loudly at load on real Chromium 108 when Symbol.dispose has the wrong type', async ({
+  test('fails loudly at load on real Chromium 108 when Symbol.dispose or Promise.withResolvers has the wrong type', async ({
     browser,
     page,
   }) => {
     expect(browser.version()).toMatch(/^108\./u);
-    const result = await runWorker(page, 'bad-type');
-    expect(result.ok).toBe(false);
-    expect(String(result.loadError)).toContain('SymbolDispose');
+    const badSymbol = await runWorker(page, 'bad-symbol-type');
+    expect(badSymbol.ok).toBe(false);
+    expect(String(badSymbol.loadError)).toContain('SymbolDispose');
+
+    const badPromise = await runWorker(page, 'bad-promise-type');
+    expect(badPromise.ok).toBe(false);
+    expect(String(badPromise.loadError)).toContain('PromiseWithResolvers');
   });
 });
