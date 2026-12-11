@@ -788,17 +788,19 @@ describe('ClientRequest — socket controls the transport cannot apply are refus
 });
 
 describe('options.agent', () => {
-  it('an Agent-like object is refused loud, never bypassed (parity: client-request-agent-option)', () => {
-    let taken = false;
+  it('an Agent-like object takes the request, never bypassed (Node: its addRequest runs)', () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    let taken: unknown;
     const agent = {
-      addRequest: () => {
-        taken = true;
+      addRequest: (req: unknown) => {
+        taken = req;
       },
     };
-    expect(() => request({ hostname: 'example.com', agent })).toThrow(
-      expect.objectContaining({ name: 'NotImplementedError', feature: 'http.request.agent' }),
-    );
-    expect(taken).toBe(false);
+    const req = request({ hostname: 'example.com', agent });
+    req.end();
+    expect(taken).toBe(req);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    req.destroy();
   });
 
   it('https.globalAgent is the default pool on http.request too (Node: a valid agent)', () => {

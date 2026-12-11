@@ -220,8 +220,8 @@ export class ClientRequest extends EventEmitter {
     const agent = init.agent?.agent;
     if (agent) {
       this.agent = agent;
-      // `_http_client.js:143`: a socket the agent will never reuse is closed after the exchange.
-      this.shouldKeepAlive = agent.keepAlive || Number.isFinite(agent.maxSockets);
+      // `_http_client.js:341`: a socket the agent will never reuse is closed after the exchange.
+      this.shouldKeepAlive = Boolean(agent.keepAlive) || Number.isFinite(agent.maxSockets);
       this[kAgentTimeout] = (agent.options?.timeout as number) || 0;
     } else {
       this.shouldKeepAlive = !init.agentFalse;
@@ -249,7 +249,8 @@ export class ClientRequest extends EventEmitter {
     // Node: `if (options.signal)`: a falsy signal is none.
     if (init.signal) this.#listenSignal(init.signal);
     if (init.agent) {
-      transportExchange.set(this, (timeout) => this.#mint(timeout));
+      const { host, port } = init.agent.options as { host: string; port: number };
+      transportExchange.set(this, { host, port, mint: (t, refusal) => this.#mint(t, refusal) });
       init.agent.agent.addRequest(this as unknown as AgentRequest, init.agent.options);
       return;
     }
@@ -271,22 +272,38 @@ export class ClientRequest extends EventEmitter {
     return socket;
   }
 
-  /** rifty: an agent's `createSocket` takes the request's own exchange (`agent.ts`); one per request. */
-  #mint(timeout: number | undefined): ClientSocket {
+  /**
+   * rifty: the agent's base `createConnection` takes the request's own exchange
+   * (`agent.ts`); one per request. A `refusal` is its connect error, as Node's socket reports one.
+   */
+  #mint(timeout: number | undefined, refusal: Error | undefined): ClientSocket {
     if (this.#minted !== null) {
       throw new NotImplementedError(
-        'http.Agent.createSocket',
+        'http.Agent.createConnection',
         'a request rides one transport exchange; the agent asked for a second',
       );
     }
-    this.#minted = this.#socket();
-    if (timeout) this.#minted.setTimeout(timeout);
-    return this.#minted;
+    const socket = this.#socket();
+    this.#minted = socket;
+    if (timeout) socket.setTimeout(timeout);
+    if (refusal) loopTask(() => socket.destroy(refusal));
+    return socket;
   }
 
-  /** `_http_client.js:972`: the agent hands the request its socket — only its own exchange here. */
+  /** `_http_client.js:968`: the agent hands the request its socket — only its own exchange here. */
   onSocket(socket: unknown, err?: unknown): void {
-    if (err !== undefined || socket !== this.#minted || socket === null) {
+    if (err) {
+      // `onSocketNT`'s error branch (`:981`): the agent could not create one.
+      (socket as { destroy?: (e: unknown) => void } | null | undefined)?.destroy?.(err);
+      deferTick(() => {
+        this.destroyed = true;
+        this.emit('error', err);
+        this._closed = true;
+        this.emit('close');
+      });
+      return;
+    }
+    if (socket !== this.#minted || socket === null) {
       throw new NotImplementedError(
         'http.ClientRequest.onSocket',
         'rifty has no socket layer: a request rides its own transport exchange, not a socket the agent supplies',
@@ -313,6 +330,14 @@ export class ClientRequest extends EventEmitter {
     const drop = (): void => s.removeEventListener('abort', onAbort);
     this.on('error', drop);
     this.on('close', drop);
+  }
+
+  /** Node renders the head into `_header`/`outputData` (a proxy agent re-renders it); rifty keeps no head string. */
+  _implicitHeader(): never {
+    throw new NotImplementedError(
+      'http.ClientRequest._implicitHeader',
+      'rifty renders the request head into the transport, not a `_header` string the agent can rewrite',
+    );
   }
 
   get headersSent(): boolean {
@@ -645,19 +670,25 @@ export class ClientRequest extends EventEmitter {
     // The exchange goes out once the socket has connected (`#connect`).
     await new Promise<void>((go) => loopTask(go));
     if (socket.destroyed) return;
+    let url = this.#url;
     if (this.path !== this.#builtPath) {
-      socket.destroy(
-        new NotImplementedError(
-          'http.request.path',
-          "the agent rewrote the request path (a proxy agent's absolute form); the transport sends the request to the URL it was built with",
-        ),
-      );
-      return;
+      // A rewritten `req.path` is the request target Node writes; fetch takes only origin-form.
+      if (!String(this.path).startsWith('/')) {
+        socket.destroy(
+          new NotImplementedError(
+            'http.request.path',
+            "the request target is not a path (a proxy agent's absolute form); fetch sends only origin-form",
+          ),
+        );
+        return;
+      }
+      // The connected origin; an unparseable URL fails in the transport, as unrewritten.
+      if (URL.canParse(url)) url = new URL(url).origin + this.path;
     }
     let result: TransportResult;
     try {
       result = await this.#transport(this, {
-        url: this.#url,
+        url,
         method: this.method,
         headers: this.#wire ?? [],
         body: this.#body,

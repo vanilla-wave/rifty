@@ -24,9 +24,12 @@ interface Rule {
   readonly rifty?: (node: string, id: string) => string;
 }
 
-const last = (id: string): string => id.slice(id.lastIndexOf('/') + 1);
+/** The option a cell names: its last segment, without `=value`/`@condition`. */
+const last = (id: string): string => id.slice(id.lastIndexOf('/') + 1).replace(/[=@].*$/, '');
 const OWN_CONNECTIONS =
-  'the agent creates its own connections (its createSocket/createConnection): rifty has no socket layer to give it one, and bypassing it would send a proxy agent straight out (backlog net/http-agent-connect-intent)';
+  "the agent's own connect runs, as in Node, and reaches rifty's net.connect, which has no socket to open (backlog net/http-agent-connect-intent)";
+const WHERE_NODE_CONNECTS =
+  "decided at the base createConnection, on the options Node would connect with: the transport goes to the request's own target and cannot apply this option, so the connect is refused by name (ADR-0600)";
 
 /**
  * No pool (ADR-0600): a finished exchange leaves the agent's books, so
@@ -47,24 +50,20 @@ function noPool(node: string): string {
   );
   return out.replace(/saw (\S*)$/, (_, list: string) => {
     const seen = list.split(';').filter((s) => s !== 'keepSocketAlive' && s !== 'reuseSocket');
-    if (seen.includes('getName')) for (let i = 0; i < reuses; i++) seen.push('getName');
+    for (const fresh of ['createSocket', 'getName'])
+      if (seen.includes(fresh)) for (let i = 0; i < reuses; i++) seen.push(fresh);
     return `saw ${seen.filter(Boolean).join(';')}`;
   });
 }
 
 const RULES: readonly Rule[] = [
   {
-    match: /^member\/https?\/createConnection\/call\/direct$/,
+    match:
+      /^member\/https?\/(createConnection\/call\/direct|createSocket\/call\/direct|addRequest\/call\/fake-req)$/,
     verdict: 'refused',
-    why: 'a connection the agent opens itself needs a socket layer rifty does not have',
+    why: 'the base createConnection connects only the http.request whose createSocket runs it; any other connection needs a socket layer rifty does not have',
     feature: (id) =>
       id.includes('/https/') ? 'https.Agent.createConnection' : 'http.Agent.createConnection',
-  },
-  {
-    match: /^member\/https?\/(createSocket\/call\/direct|addRequest\/call\/fake-req)$/,
-    verdict: 'refused',
-    why: 'the agent gets a transport exchange only for an http.request it carries; anything else would need a socket',
-    feature: () => 'http.Agent.createSocket',
   },
   {
     match: /^member\/https\/_(get|cache|evict)Session\//,
@@ -84,33 +83,71 @@ const RULES: readonly Rule[] = [
   {
     match: /^request\/loopback\/queue-als\/onSocket-sync$/,
     verdict: 'declared',
-    why: 'backlog runtime-js/async-local-storage-await-context: AsyncResource.runInAsyncScope in misc-stubs does not capture or restore AsyncLocalStorage stores (agent.ts also omits QueuedRequest)',
+    why: "backlog runtime-js/async-local-storage-await-context: rifty's AsyncResource captures no AsyncLocalStorage store, so agent.ts does not transcribe QueuedRequest (Node runs the queued request's socket assignment in its original async scope)",
     rifty: (node) => node.replace('onSocket=queued', 'onSocket=releasing'),
   },
   {
     match: /^request\/loopback\/queue-als\/socket-event$/,
     verdict: 'declared',
-    why: 'backlog runtime-js/async-local-storage-await-context: AsyncLocalStorage loses store across async continuations in rifty (agent.ts also omits QueuedRequest)',
+    why: "backlog runtime-js/async-local-storage-await-context: rifty's AsyncLocalStorage loses its store across async continuations, and agent.ts does not transcribe QueuedRequest",
     rifty: (node) => node.replaceAll('=queued', '=undefined'),
   },
   {
-    match: /\/agent-option\/(host|port|socketPath)$/,
+    match:
+      /\/agent-option\/(host|port|socketPath|localAddress|lookup|family=6|noDelay|allowHalfOpen|typeOfService|autoSelectFamily)(=[^@]*)?$/,
     verdict: 'refused',
-    why: "Node merges the agent's option over the request's and connects there; the transport goes to the request's URL",
+    why: WHERE_NODE_CONNECTS,
     feature: (id) => `http.Agent.${last(id)}`,
+  },
+  {
+    match:
+      /\/(globalAgent\/http-agent-port|override\/addRequest\+(port-copy|port-mutate|this\.options\.port))$/,
+    verdict: 'refused',
+    why: `the agent's addRequest/options give the connect another port; ${WHERE_NODE_CONNECTS}`,
+    feature: () => 'http.Agent.port',
+  },
+  {
+    match: /\/(request-option\/socketPath|no-agent\/request-option\/(localAddress|lookup))$/,
+    verdict: 'refused',
+    why: `the request's own option reaches the connect (no agent: the default agent's); ${WHERE_NODE_CONNECTS}`,
+    feature: (id) => `http.request.${last(id)}`,
   },
   {
     match: /\/agent-option\/proxyEnv$/,
     verdict: 'refused',
-    why: 'a proxyEnv agent connects to the proxy; the transport goes to the URL',
+    why: "a proxyEnv agent's createConnection connects to the proxy; rifty has no socket to it",
     feature: () => 'http.Agent.proxyEnv',
   },
   {
-    match:
-      /\/(override\/(createConnection|createSocket|own createConnection property)|package\/.*)$/,
+    match: /\/(package\/http-proxy-agent|(globalAgent|defaultAgent)\/http-proxy-agent(\/.*)?)$/,
+    verdict: 'refused',
+    why: "http-proxy-agent's connect re-renders the request head (`req._implicitHeader()`, then `outputData`) before its net.connect; rifty keeps no head string (backlog net/http-agent-connect-intent)",
+    feature: () => 'http.ClientRequest._implicitHeader',
+  },
+  {
+    match: /^request\/loopback\/package\/socks-proxy-agent$/,
+    verdict: 'refused',
+    why: "socks-proxy-agent's own connect runs, as in Node, and reaches rifty's net.Socket, which has no socket to open (backlog net/http-agent-connect-intent)",
+    feature: () => 'net.Socket.connect',
+  },
+  {
+    match: /^request\/egress\/package\/socks-proxy-agent$/,
+    verdict: 'refused',
+    why: "socks-proxy-agent's own connect runs, as in Node, and resolves the target first; rifty's dns.lookup is refused (backlog net/http-agent-connect-intent)",
+    feature: () => "dns.lookup('HOST')",
+  },
+  {
+    match: /^request\/egress\/globalAgent\/https-proxy-agent$/,
+    verdict: 'declared',
+    why: "agent-base's `protocol` getter sniffs the call stack for Node's `node:https` frame, which rifty's https module does not show, so the agent claims http: and the request's protocol check throws, before its own connect (backlog net/http-agent-connect-intent)",
+    rifty: () =>
+      'THROW TypeError ERR_INVALID_PROTOCOL: Protocol "https:" not supported. Expected "http:" || proxy=none',
+  },
+  {
+    match: /\/(override\/(createConnection|own createConnection property)|package\/.*)$/,
     verdict: 'refused',
     why: OWN_CONNECTIONS,
-    feature: () => 'http.request.agent',
+    feature: () => 'net.connect',
   },
   {
     match: /\/override\/addRequest\+onSocket\(net\.connect\)$/,
@@ -125,10 +162,10 @@ const RULES: readonly Rule[] = [
     feature: () => 'http.ClientRequest.onSocket',
   },
   {
-    match: /\/override\/addRequest\+path$/,
-    verdict: 'refused',
-    why: "the agent rewrote req.path (a proxy agent's absolute form); the transport sends to the URL the request was built with",
-    feature: () => 'http.request.path',
+    match: /^request\/loopback\/no-agent\/request-option\//,
+    verdict: 'declared',
+    why: "pre-existing, unchanged here: a request without an agent renders no Connection header (Node's default agent sends keep-alive; backlog net/http-client-connection-header-without-agent)",
+    rifty: (node) => node.replace('"conn":"keep-alive"', '"conn":null'),
   },
   {
     match: /^request\/egress\/agent\.destroy\(\)\/at-response$/,
@@ -160,14 +197,15 @@ export function expectedRifty(id: string, node: string): Expected | undefined {
   if (!rule) return undefined;
   if (rule.verdict === 'refused') {
     // Thrown by the call (`THROW …`) or emitted as the request's `'error'` (`error …`).
-    const named = `NotImplementedError: Not implemented: ${rule.feature?.(id)} (`;
+    const named = `NotImplementedError: Not implemented: ${rule.feature?.(id)}`;
+    // The feature, then its hint (` (…`) or nothing more.
+    const at = (part: string, head: string): boolean =>
+      part === head || part.startsWith(`${head} (`);
     const matches = (rifty: string): boolean =>
       rifty
         .split(' || ')
         .some(
-          (part) =>
-            part.startsWith(`THROW ${named}`) ||
-            part.startsWith(`error ${named.replace(': ', ':')}`),
+          (part) => at(part, `THROW ${named}`) || at(part, `error ${named.replace(': ', ':')}`),
         );
     return { verdict: 'refused', why: rule.why, expected: `…${named}…`, matches };
   }

@@ -244,11 +244,12 @@ describe('node:https TLS/socket controls throw, never silently honored (ADR-0181
     ).toThrow(expect.objectContaining({ code: 'ERR_INVALID_ARG_TYPE' }));
   });
 
-  it("an https.Agent's TLS option is refused as on the request (parity http/agent-matrix)", () => {
+  it("an https.Agent's TLS option is refused where it connects (parity http/agent-matrix)", async () => {
     const agent = new https.Agent({ ca: 'x' });
-    expect(() => https.request({ hostname: 'api.example.com', agent })).toThrow(
-      /node:https\.Agent\.ca/,
-    );
+    const req = https.request({ hostname: 'api.example.com', agent });
+    const error = new Promise<Error>((resolve) => req.on('error', (e) => resolve(e as Error)));
+    req.end();
+    expect((await error).message).toMatch(/node:https\.Agent\.ca/);
   });
 
   it('does NOT throw for rejectUnauthorized:true — the browser already validates TLS', () => {

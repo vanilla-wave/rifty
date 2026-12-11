@@ -263,6 +263,10 @@ function constructCells(mod: 'http' | 'https', names: Names): Cell[] {
       `return ${JSON.stringify(names.statics)}.map((k) => k + '=' + ctx.S(${C}[k])).join(' ');`,
     ),
     cell(
+      'option/scheduling/object',
+      `try { new ${C}({ scheduling: {} }); return 'no throw'; } catch (e) { return e.code + ' ' + e.message; }`,
+    ),
+    cell(
       'free-listeners',
       `const a = new ${C}(); return a.listenerCount('free') + ' ' + a.eventNames().join();`,
     ),
@@ -455,6 +459,24 @@ function requestCells(names: Names): Cell[] {
       `const a = new ctx.http.Agent({ maxSockets: 3 }); const tag = ctx.tag(); const all = await Promise.all(Array.from({ length: 30 }, (_, i) => ctx.get({ agent: a, path: '/order?ms=15&cell=' + tag + '&t=' + i }, { brief: true }))); await ctx.wait(30); const log = await ctx.order(tag); const ok = all.filter((s) => s.startsWith('status 200')).length; return 'ok=' + ok + '/' + all.length + ' max=' + ctx.maxInFlight(log) + ' || ' + ctx.pool(a);`,
     );
     if (route === 'loopback') {
+      // Connect options (`connect-options.ts`): `@`-rows have no effect over the transport, the rest refuse by name.
+      const viaAgent = (opts: string, url = `ctx.url('/echo')`): string =>
+        `let calls = 0; const a = new ctx.http.Agent({ ${opts} }); return (await ctx.get({ url: ${url}, agent: a }, { brief: true })) + ' calls=' + calls;`;
+      const localhost = `'http://localhost:' + ctx.base.port + '/echo'`;
+      const failingLookup = `lookup(h, o, cb) { calls++; cb(Object.assign(new Error('denied'), { code: 'EPIN' })); }`;
+      at('agent-option/lookup@ip-host', viaAgent(failingLookup));
+      at('agent-option/family=6@ip-host', viaAgent('family: 6'));
+      at('agent-option/family=0@localhost', viaAgent('family: 0', localhost));
+      at('agent-option/localPort=0@ip-host', viaAgent('localPort: 0'));
+      at('agent-option/noDelay=false', viaAgent('noDelay: false'));
+      at('agent-option/allowHalfOpen', viaAgent('allowHalfOpen: true'));
+      at('agent-option/typeOfService', viaAgent('typeOfService: 8'));
+      at('agent-option/autoSelectFamily=false', viaAgent('autoSelectFamily: false', localhost));
+      const direct = (extra: string, url = `ctx.url('/echo')`): string =>
+        `let calls = 0; const req = await ctx.get({ omitAgent: true, url: undefined, host: new URL(${url}).hostname, path: '/echo', extra: { ${extra} } }, { brief: true }); return req + ' calls=' + calls;`;
+      at('no-agent/request-option/localAddress', direct(`localAddress: '127.0.0.1'`));
+      at('no-agent/request-option/lookup', direct(failingLookup, localhost));
+      at('no-agent/request-option/family=6@ip-host', direct('family: 6'));
       at(
         'agent-option/lookup',
         `let calls = 0; const a = new ctx.http.Agent({ lookup(h, o, cb) { calls++; cb(Object.assign(new Error('denied'), { code: 'EPIN' })); } }); return (await ctx.get({ url: 'http://localhost:' + ctx.base.port + '/echo', agent: a }, { brief: true })) + ' calls=' + calls;`,
@@ -538,6 +560,23 @@ function requestCells(names: Names): Cell[] {
       code: `return ctx.get({ mod: ctx.https, url: 'https://' + ctx.base.host + ':' + ctx.dead + '/', agent: new ctx.https.Agent({ ${name}: ${value} }) }, { brief: true });`,
     });
   }
+  // No effect over the page fetch: Node's default, or the request's own host as servername.
+  for (const [label, value] of [
+    ['servername=host', 'servername: ctx.base.host'],
+    ['rejectUnauthorized=true', 'rejectUnauthorized: true'],
+    ['minDHSize=1024', 'minDHSize: 1024'],
+  ]) {
+    cells.push({
+      id: `request/egress/https-agent-inert/${label}`,
+      route: 'egress',
+      code: `return ctx.get({ mod: ctx.https, url: 'https://' + ctx.base.host + ':' + ctx.dead + '/', agent: new ctx.https.Agent({ ${value} }) }, { brief: true });`,
+    });
+  }
+  cells.push({
+    id: 'request/egress/https-agent-option/minDHSize=2048',
+    route: 'egress',
+    code: `return ctx.get({ mod: ctx.https, url: 'https://' + ctx.base.host + ':' + ctx.dead + '/', agent: new ctx.https.Agent({ minDHSize: 2048 }) }, { brief: true });`,
+  });
   for (const [name, value] of Object.entries(EXTRA_TLS_AGENT_OPTIONS)) {
     cells.push({
       id: `request/egress/https-agent-option/${name}`,
@@ -555,7 +594,7 @@ export function matrixCells(names: Enumerated): Cell[] {
     ...memberCells('http', names.http),
     ...memberCells('https', names.https),
     ...requestCells(names.http),
-    ...requestCells(names.https).filter((c) => c.id.includes('/https-agent-option/')),
+    ...requestCells(names.https).filter((c) => /\/https-agent-(option|inert)\//.test(c.id)),
   ].filter((c, i, all) => all.findIndex((d) => d.id === c.id) === i);
 }
 
@@ -652,6 +691,7 @@ function get(o, view = {}) {
     if (o.socketPath !== undefined) opts.socketPath = o.socketPath;
     if (o.signal !== undefined) opts.signal = o.signal;
     if (o.timeout !== undefined) opts.timeout = o.timeout;
+    Object.assign(opts, o.extra);
     try {
       req = o.url
         ? o.omitAgent

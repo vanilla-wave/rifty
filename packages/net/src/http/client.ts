@@ -9,13 +9,13 @@
  * cannot get the wire bytes on this transport (compat `http.md`). A length the
  * transport cannot vouch for (CORS hid the coding) is not shown.
  */
-import { NotImplementedError, fetchNodeNetwork } from '@riftydev/io';
+import { fetchNodeNetwork } from '@riftydev/io';
 import { dispatchCrossRealmLoopback } from '../cross-realm/preview-port.ts';
 import { dispatchToPort, getHandler } from '../registry.ts';
-import { type AgentInstance as Agent, httpsGlobalAgent } from './agent.ts';
-import { baseConnection } from './client-connection.ts';
+import { type AgentInstance as Agent, Agent as HttpAgent, httpsGlobalAgent } from './agent.ts';
 import { type OutgoingHeaderValue, invalidArgType } from './client-headers.ts';
 import { ClientRequest, type ClientTransport, type TransportResult } from './client-request.ts';
+import { connectRefusal } from './connect-options.ts';
 import type { IncomingMessageFromFetch } from './request.ts';
 import {
   connRefusedError,
@@ -36,6 +36,9 @@ export interface RequestOptions {
   protocol?: string;
   /** `false`: no pool (the response keeps its socket); an Agent assigns the socket (ADR-0600). */
   agent?: unknown;
+  /** The module's default agent (`node:https` passes its `globalAgent`). */
+  _defaultAgent?: unknown;
+  socketPath?: string;
   setHost?: boolean;
   timeout?: number;
   auth?: string;
@@ -234,8 +237,8 @@ export function request(
   const opts: RequestOptions = fromUrl
     ? { ...optionsFromUrl(urlOrOpts), ...overrides }
     : { ...urlOrOpts, ...overrides };
+  const agent = resolveAgent(opts);
   const protocol = opts.protocol ?? 'http:';
-  const agent = resolveAgent(opts.agent, protocol);
   let defaultPort = protocol === 'https:' ? 443 : 80;
   // `_http_client.js:197`: the agent's `defaultPort` where the request names none.
   const agentPort = agent?.defaultPort || defaultPort;
@@ -243,13 +246,22 @@ export function request(
     defaultPort = agentPort;
     opts.port ??= agentPort;
   }
+  // `node:https` adds its default agent to a bare URL.
+  const urlOnly = Object.keys(overrides ?? {}).every((key) => key === '_defaultAgent');
   const url =
-    fromUrl && !overrides && opts.port === optionsFromUrl(urlOrOpts).port
+    fromUrl && urlOnly && opts.port === optionsFromUrl(urlOrOpts).port
       ? withoutCredentials(urlOrOpts)
       : buildRequestUrl(opts);
   const host = unbracket(opts.hostname ?? opts.host ?? 'localhost');
   const port = opts.port;
-  if (agent) assertAgentRoute(agent, host, Number(port ?? defaultPort));
+  const target = { host, port: Number(port ?? defaultPort) };
+  if (!agent) {
+    // The default agent's connect (`_http_client.js:399`): the request's own options.
+    const { signal: _signal, socketPath, ...rest } = opts;
+    const options = { ...rest, ...target, path: socketPath };
+    const refusal = connectRefusal(options, target, protocol === 'https:');
+    if (refusal) throw refusal;
+  }
   const hostHeader =
     opts.setHost === undefined || opts.setHost
       ? `${bracketIpv6Host(host)}${port !== undefined && Number(port) !== defaultPort ? `:${port}` : ''}`
@@ -267,24 +279,51 @@ export function request(
       auth: opts.auth,
       signal: opts.signal,
       agentFalse: opts.agent === false,
-      agent: agent && { agent, options: agentOptions(opts, host, Number(port ?? defaultPort)) },
+      agent: agent && { agent, options: agentOptions(opts, target.host, target.port) },
     },
     transport,
     cb,
   );
 }
 
+/** `http.globalAgent` (`_http_agent.js:630`): made on first read, assignable. */
+const globals: { agent?: unknown; builtin?: Agent } = {};
+export const httpGlobalAgent = {
+  get: (): unknown => {
+    if (!('agent' in globals)) globals.agent = builtinAgent();
+    return globals.agent;
+  },
+  set: (value: unknown): void => {
+    globals.agent = value;
+  },
+};
+function builtinAgent(): Agent {
+  globals.builtin ??= new HttpAgent({ keepAlive: true, scheduling: 'lifo', timeout: 5000 });
+  return globals.builtin;
+}
+
 /**
- * `_http_client.js:126`: `false`/nullish (rifty's default path), or an Agent-like
- * object, which takes the request itself; its `protocol` must be the request's.
+ * `_http_client.js:215`: `options.agent`, else `_defaultAgent`, else the module's
+ * current `globalAgent`; `false` → a fresh one of the default's kind. `undefined`:
+ * the built-in default, whose connection rifty's own path makes (`ClientRequest`
+ * without agent: Node 24's default agent, without its books).
  */
-function resolveAgent(agent: unknown, protocol: string): Agent | undefined {
-  if (agent == null || agent === false || agent === httpsGlobalAgent) return undefined;
+function resolveAgent(opts: RequestOptions): Agent | undefined {
+  const defaultAgent = (opts._defaultAgent || httpGlobalAgent.get()) as Agent;
+  const builtin = (a: unknown): boolean => a === globals.builtin || a === httpsGlobalAgent;
+  let agent = opts.agent ?? defaultAgent;
+  if (agent === false) {
+    if (builtin(defaultAgent)) return undefined;
+    agent = new (defaultAgent.constructor as new () => Agent)();
+  }
+  if (builtin(agent)) return undefined;
   if (typeof (agent as { addRequest?: unknown }).addRequest !== 'function') {
     throw invalidArgType('options.agent', 'one of Agent-like Object, undefined, or false', agent);
   }
-  const expected = (agent as Agent).protocol;
-  if (expected && protocol !== expected) {
+  // rifty: without an agent of its own, a request keeps the transport's protocol (no check).
+  const protocol = opts.protocol || defaultAgent.protocol;
+  const expected = (agent as Agent).protocol || defaultAgent.protocol;
+  if (protocol !== expected) {
     throw Object.assign(
       new TypeError(`Protocol "${protocol}" not supported. Expected "${expected}"`),
       { code: 'ERR_INVALID_PROTOCOL' },
@@ -297,42 +336,6 @@ function resolveAgent(agent: unknown, protocol: string): Agent | undefined {
 function agentOptions(opts: RequestOptions, host: string, port: number): Record<string, unknown> {
   const { signal: _signal, ...rest } = opts;
   return { __proto__: null, ...rest, host, port };
-}
-
-/**
- * The one decision on where a request through an agent goes (ADR-0600). The
- * transport goes to the request's URL; an agent that decides otherwise is
- * refused, never silently bypassed. Its own `createSocket`/`createConnection`
- * (npm's `@npmcli/agent`, every proxy agent) is backlog
- * `net/http-agent-connect-intent`, which replaces {@link ownConnectionCreation}.
- */
-function assertAgentRoute(agent: Agent, host: string, port: number): void {
-  if (ownConnectionCreation(agent)) {
-    throw new NotImplementedError(
-      'http.request.agent',
-      'the agent creates its own connections (createSocket/createConnection); rifty has no socket layer to give it one',
-    );
-  }
-  const options = agent.options ?? {};
-  const target: Record<string, unknown> = { host, port, socketPath: undefined };
-  for (const key of ['host', 'port', 'socketPath'] as const) {
-    if (options[key] != null && options[key] !== target[key]) {
-      throw new NotImplementedError(
-        `http.Agent.${key}`,
-        "the agent's option sends the request elsewhere than its URL; the transport goes to the URL",
-      );
-    }
-  }
-  if (options.proxyEnv !== null && typeof options.proxyEnv === 'object') {
-    throw new NotImplementedError(
-      'http.Agent.proxyEnv',
-      'a proxy-configured agent connects to the proxy; the transport goes to the URL',
-    );
-  }
-}
-
-function ownConnectionCreation(agent: Agent): boolean {
-  return !baseConnection.has(agent.createSocket) || !baseConnection.has(agent.createConnection);
 }
 
 async function drainRequestBodyChunks(

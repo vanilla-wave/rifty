@@ -1,9 +1,8 @@
 /**
  * Rifty contract beside parity (ADR-0600): `http.Agent` constructs and carries
- * a request over the transport, its connection creation bypassed (behaviour vs
- * Node: generated parity `http/agent-matrix`). An agent creating its own
- * connections is refused on the request, by identity of its resolved
- * `createSocket`/`createConnection` — one decision point (`assertAgentRoute`).
+ * a request over the transport (behaviour vs Node: generated parity
+ * `http/agent-matrix`). Its methods run by dispatch, a subclass's too; the base
+ * `createConnection` decides, on the options Node would connect with.
  */
 import { describe, expect, it } from 'vitest';
 import https from '../https.ts';
@@ -39,23 +38,47 @@ describe('node:http.Agent', () => {
     expect(taken).toBe(1);
   });
 
-  it.each([
-    ['createConnection', http.Agent],
-    ['createSocket', http.Agent],
-    ['createConnection', https.Agent],
-  ] as const)('an agent with its own %s is refused on the request, not taken', (method, Base) => {
-    let called = false;
-    const agent = new Base();
-    Object.defineProperty(agent, method, {
-      value: () => {
-        called = true;
-      },
-    });
-    const request = Base === https.Agent ? https.request : http.request;
-    expect(() => request({ hostname: 'example.com', agent })).toThrow(
-      notImplemented('http.request.agent'),
-    );
-    expect(called).toBe(false);
+  it('an override of createConnection runs, and super.createConnection carries the request', () => {
+    const seen: unknown[] = [];
+    class Own extends http.Agent {
+      override createConnection(...args: unknown[]) {
+        seen.push((args[0] as { port: unknown }).port);
+        return super.createConnection(...args);
+      }
+    }
+    const req = http.request({ hostname: 'example.com', port: 8080, agent: new Own() });
+    req.on('error', () => {});
+    req.destroy();
+    expect(seen).toEqual([8080]);
+  });
+
+  it('a connect elsewhere than the request target is the request error, named', async () => {
+    class Moved extends http.Agent {
+      override addRequest(req: never, o: Record<string, unknown>) {
+        return super.addRequest(req, { ...o, port: 9 });
+      }
+    }
+    const req = http.request({ hostname: 'example.com', agent: new Moved() });
+    const error = new Promise((resolve) => req.on('error', resolve));
+    req.end();
+    expect(await error).toEqual(notImplemented('http.Agent.port'));
+  });
+
+  it('http.globalAgent is an Agent, assignable, and a request without agent uses the current one', async () => {
+    const saved = http.globalAgent;
+    expect(saved).toBeInstanceOf(http.Agent);
+    const local = createNetBuiltinOverrides(Symbol('loader')).get('node:http') as typeof http;
+    const moved = new http.Agent({ port: 9 });
+    local.globalAgent = moved;
+    try {
+      expect(http.globalAgent).toBe(moved);
+      const req = http.request({ hostname: 'example.com' });
+      const error = new Promise((resolve) => req.on('error', resolve));
+      req.end();
+      expect(await error).toEqual(notImplemented('http.Agent.port'));
+    } finally {
+      http.globalAgent = saved;
+    }
   });
 
   it('the base connection creation called outside a request is loud', () => {

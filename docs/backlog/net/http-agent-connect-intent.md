@@ -1,21 +1,33 @@
 ---
 area: net
 status: draft
-title: "An agent that opens its own connection (npm's `@npmcli/agent`, proxy agents) is answered by where it asks to connect, not refused for having its own `createSocket`"
+title: "An agent's own `net.connect`/`tls.connect` to its request's target rides the transport (npm's `@npmcli/agent`); any other connect stays loud"
 created: 2026-12-11
-why: real npm 11.21.3 cannot make its first request — `@npmcli/agent` (agent-base 7) opens connections in `connect()`, which the agent-on-fetch PR refuses on the request by structure; the same structure is every proxy agent, so only behaviour (where it connects) tells npm's direct agent from a proxy
-user_story: As a developer running real npm in rifty, I want `npm install` to reach the registry through npm's own agent, but today `http.request` refuses `@npmcli/agent` with `NotImplementedError('http.request.agent')`
+why: real npm 11.21.3 cannot make its first request — `@npmcli/agent` (agent-base 7) opens connections in `connect()` with rifty's `net.connect`/`tls.connect`, which have no socket; the same calls are every proxy agent's, so only where it connects tells npm's direct agent from a proxy
+user_story: As a developer running real npm in rifty, I want `npm install` to reach the registry through npm's own agent, but today its connect ends in `NotImplementedError('net.connect')` (`tls.connect` for https)
 sources: [docs/adr/net/0600-http-agent-and-https-agent-ride-the-transport-their-connection-creation-is-bypassed.md, docs/public/compat/http.md, tools/node-parity-runner/cases/http/agent-matrix.declared.ts]
 code: [packages/net/src/http/client.ts, packages/net/src/http/agent.ts, packages/net/src/net.ts, packages/runtime-js/src/builtins/null-net-stubs.ts]
 ---
 
 ## Context
 
-The agent-on-fetch PR (ADR-0600) carries a request through any Agent whose
-`createSocket`/`createConnection` are rifty's base ones (`client.ts`
-`assertAgentRoute`, one decision point: `ownConnectionCreation`). An agent with
-its own refuses on the request. Matrix rows `request/*/package/*`,
-`request/*/override/createConnection|createSocket|own createConnection property`.
+The agent-on-fetch PR (ADR-0600) resolves a request's agent as `_http_client.js`
+does and runs its methods by dispatch; the one decision point is the base
+`createConnection` (`agent.ts` `connectExchange`): on the options Node would
+connect with, the request's own target rides the transport, anything else is
+refused by name (`connect-options.ts`). An agent with its own connect
+(`@npmcli/agent`, proxy agents, an override not calling the base) runs it as in
+Node and meets rifty's socket layer: `net.connect`, `net.Socket#connect`,
+`tls.connect`, `dns.lookup` refuse; `http-proxy-agent` refuses earlier at
+`req._implicitHeader`. Matrix rows `request/*/package/*`,
+`request/*/override/createConnection|own createConnection property`,
+`request/*/(globalAgent|defaultAgent)/*proxy-agent*`.
+
+What remains here: an agent's own `net.connect`/`tls.connect` (or
+`net.createConnection`) to its in-flight request's own target rides the
+transport, classified as the base `createConnection` classifies its options
+(`connect-options.ts`); any other target or any byte written into that socket
+stays loud.
 
 Measured 2026-12-11, Node v24.16.0, packages at npm 11.21.3's bundled versions
 (fixture `tools/node-parity-runner/fixtures/npm/npm-agents`; probe: own names +
@@ -50,6 +62,13 @@ request is written:
 Today `net.connect`/`net.createConnection` throw (`packages/net/src/net.ts:269`),
 `tls.connect` throws (`packages/runtime-js/src/builtins/null-net-stubs.ts:270`).
 
+Found by ADR-0600's round 1 (matrix row `request/egress/globalAgent/https-proxy-agent`,
+declared): agent-base 7's `protocol` getter, with no `secureEndpoint`/`protocol`
+option, sniffs `new Error().stack` for `(https.js:` / `node:https:` frames
+(`agent-base/dist/index.js` `isSecureEndpoint`). Rifty's `node:https` shows no such
+frame, so an agent-base agent on an `https:` request reports `http:` and
+`https.request` throws `ERR_INVALID_PROTOCOL` before its connect runs.
+
 ## Question
 
 Can the socket-layer boundary answer an agent's connection by its intent —
@@ -57,8 +76,8 @@ Can the socket-layer boundary answer an agent's connection by its intent —
 connection path for an in-flight request, with the request's own target →
 a transport-backed socket (the request rides fetch / the port registry);
 another address, or any byte written into that socket → loud
-`NotImplementedError` — and replace `ownConnectionCreation` in
-`assertAgentRoute` as the single decision?
+`NotImplementedError` — with the base `createConnection`'s classification
+(`connect-options.ts`) as the one rule for both?
 
 Open points the answer must carry:
 - **Tie to its request, not its address.** 15 parallel npm requests to one
@@ -77,11 +96,18 @@ Open points the answer must carry:
   (`/home/user/rifty-npm-pnpm-research/virtual-socket-prototype.md`) returning
   real sockets from the same calls: state it as "a connect for an in-flight
   request to that request's own target", not "a connect returns a fake".
-- `lookup`/`family` npm always passes: applied, declared or refused (compat
-  `http.md` request-level row says not applied).
+- **Open, not decided:** `@npmcli/agent`'s connect passes `lookup` (a caching
+  wrapper over `dns.lookup`, `lib/agents.js:108`) and `family: 0`. The base
+  `createConnection` today refuses a set `lookup` for a hostname target
+  (`http.Agent.lookup`; no effect for an IP literal) and treats `family: 0` as
+  no effect. Whether npm's wrapper is "no effect over the transport" (it resolves
+  the same host the transport resolves) or a refusal needs a probe with npm's
+  own call site (matrix row `package/@npmcli/agent` information cells).
+- agent-base's stack-sniffed `protocol` on `https:` (Context): set
+  `secureEndpoint`, show a `node:https` frame, or refuse by name.
 
 ## Next
 
 Owner net, after ADR-0600 lands. Its own matrix (the agent matrix's
-`package/*` and `override/*` rows move from refused to equal or loud-by-behaviour)
-and the §Class-kill sweep before code.
+`package/*`, `override/createConnection` and `*proxy-agent*` rows move from refused
+to equal, or stay loud by where they connect) and the §Class-kill sweep before code.

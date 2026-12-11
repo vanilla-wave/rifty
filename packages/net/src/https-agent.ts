@@ -2,12 +2,14 @@
  * `node:https.Agent`, transcribed from Node v24.16.0 `lib/https.js` (ADR-0600):
  * an `http.Agent` with `https:` defaults and a TLS-keyed `getName`. rifty: no
  * session cache methods (`_getSession`/`_cacheSession`/`_evictSession`: only
- * Node's TLS `createConnection` calls them). A request through it refuses the
- * TLS options the page fetch cannot apply (`https.ts`).
+ * Node's TLS `createConnection` calls them). Its `createConnection` refuses the
+ * TLS options the page fetch cannot apply (`http/connect-options.ts`).
  */
-import { NotImplementedError } from '@riftydev/io';
-import { Agent as HttpAgent, type AgentInstance as HttpAgentInstance } from './http/agent.ts';
-import { baseConnection } from './http/client-connection.ts';
+import {
+  Agent as HttpAgent,
+  type AgentInstance as HttpAgentInstance,
+  connectExchange,
+} from './http/agent.ts';
 
 type Options = Record<string, unknown>;
 
@@ -23,7 +25,7 @@ export interface HttpsAgentConstructor {
 }
 
 /** `getName`'s TLS keys after the http part, in Node's order. */
-export const TLS_NAME_KEYS = [
+const TLS_NAME_KEYS = [
   'ca',
   'cert',
   'clientCertEngine',
@@ -64,15 +66,10 @@ function defineHttpsAgent(): HttpsAgentConstructor {
   Object.setPrototypeOf(Agent, HttpAgent);
   const proto = Agent.prototype as HttpsAgent;
 
-  /** `https.js:326`. rifty: no TLS socket layer. */
-  proto.createConnection = function createConnection(): never {
-    throw new NotImplementedError(
-      'https.Agent.createConnection',
-      'rifty has no TLS socket layer: a request through the agent rides the page fetch, never a connection the agent opens',
-    );
+  /** `https.js:326` → `tls.connect`. */
+  proto.createConnection = function createConnection(...args: unknown[]): object {
+    return connectExchange(this, args, true);
   };
-
-  baseConnection.add(proto.createConnection);
 
   /** `https.js:484` */
   proto.getName = function getName(options: Options = {}): string {

@@ -1,14 +1,16 @@
 /**
  * `node:http.Agent`, transcribed from Node v24.16.0 `lib/_http_agent.js` (line
  * cited beside each function; ADR-0600). A request it carries rides rifty's
- * transport: `createSocket` takes the request's own exchange where Node calls
- * `createConnection`. Each deviation is marked `rifty:`. An agent that creates
- * its own connections is refused on the request (`client.ts` `assertAgentRoute`).
+ * transport. Its methods run by ordinary dispatch, a subclass's too; only the
+ * base `createConnection` decides, on the options Node would connect with
+ * (`connect-options.ts`): it hands out the request's own exchange. Each
+ * deviation is marked `rifty:`.
  */
-import { EventEmitter, NotImplementedError } from '@riftydev/io';
+import { EventEmitter, NotImplementedError, loadBuiltin } from '@riftydev/io';
 import { isIP } from '../ip-address.ts';
-import { baseConnection, transportExchange } from './client-connection.ts';
+import { type TransportExchange, transportExchange } from './client-connection.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
+import { connectRefusal } from './connect-options.ts';
 
 type Options = Record<string, unknown>;
 const kRequestOptions = Symbol('requestOptions');
@@ -34,7 +36,7 @@ export interface AgentRequest {
   shouldKeepAlive: boolean;
   res?: { headers: Record<string, unknown> } | null;
   getHeader(name: string): unknown;
-  onSocket(socket: AgentSocket): void;
+  onSocket(socket: AgentSocket | undefined, err?: Error): void;
   [kRequestOptions]?: Options | undefined;
 }
 
@@ -58,7 +60,7 @@ export interface AgentInstance extends EventEmitter {
   getName(options?: Options): string;
   addRequest(req: AgentRequest, options: Options | string, port?: unknown, local?: unknown): void;
   createSocket(req: AgentRequest, options: Options, cb: Callback): void;
-  createConnection(...args: unknown[]): never;
+  createConnection(...args: unknown[]): object | undefined;
   removeSocket(s: AgentSocket, options: Options): void;
   keepSocketAlive(socket: AgentSocket): boolean;
   reuseSocket(socket: AgentSocket, req: AgentRequest): void;
@@ -157,11 +159,44 @@ function installListeners(agent: Keyed, s: AgentSocket, options: Options): void 
 /** `validateOneOf(scheduling, 'scheduling', ['fifo', 'lifo'])` */
 function validateScheduling(value: unknown): void {
   if (value === 'fifo' || value === 'lifo') return;
-  const shown = typeof value === 'string' ? `'${value}'` : String(value);
+  // Node: `inspect(value)`; `util` is the guest's (a bare `@riftydev/net` has none).
+  const inspect = loadBuiltin('util')?.inspect as ((v: unknown) => string) | undefined;
+  const shown = inspect ? inspect(value) : typeof value === 'string' ? `'${value}'` : String(value);
   throw Object.assign(
     new TypeError(`The argument 'scheduling' must be one of: 'fifo', 'lifo'. Received ${shown}`),
     { code: 'ERR_INVALID_ARG_VALUE' },
   );
+}
+
+/** The request whose `createSocket` is running (`connectExchange`). */
+let connecting: TransportExchange | undefined;
+
+/**
+ * The base `createConnection` (`net.createConnection`; an https agent's `tls.connect`).
+ * rifty: the request's own transport exchange, on the options Node would connect
+ * with; one the transport cannot carry is that exchange's connect error.
+ */
+export function connectExchange(agent: AgentInstance, args: unknown[], tls: boolean): object {
+  const exchange = connecting;
+  if (exchange === undefined) {
+    throw new NotImplementedError(
+      `${tls ? 'https' : 'http'}.Agent.createConnection`,
+      'rifty has no socket layer: the base createConnection connects only the http.request whose createSocket runs it',
+    );
+  }
+  const first = args[0];
+  const options = (
+    first !== null && typeof first === 'object' ? first : { port: first, host: args[1] }
+  ) as Options;
+  const proxyEnv = agent.options.proxyEnv;
+  const refusal =
+    proxyEnv !== null && typeof proxyEnv === 'object'
+      ? new NotImplementedError(
+          'http.Agent.proxyEnv',
+          'a proxy-configured agent connects to the proxy; rifty has no socket to it',
+        )
+      : connectRefusal(options, exchange, tls, agent.options);
+  return exchange.mint(options.timeout as number | undefined, refusal);
 }
 
 function defineAgent(): AgentConstructor {
@@ -188,7 +223,7 @@ function defineAgent(): AgentConstructor {
     const buffer = this.options.agentKeepAliveTimeoutBuffer;
     this.agentKeepAliveTimeoutBuffer =
       typeof buffer === 'number' && buffer >= 0 && Number.isFinite(buffer) ? buffer : 1000;
-    // rifty: no `kProxyConfig` from `proxyEnv`; a request through such an agent is refused.
+    // rifty: no `kProxyConfig` from `proxyEnv`; `createConnection` refuses to connect through it.
     validateScheduling(this.scheduling);
     if (this.maxTotalSockets === undefined) this.maxTotalSockets = Number.POSITIVE_INFINITY;
     else if (typeof this.maxTotalSockets !== 'number')
@@ -232,12 +267,9 @@ function defineAgent(): AgentConstructor {
   const proto = Agent.prototype as AgentInstance;
   Agent.defaultMaxSockets = Number.POSITIVE_INFINITY;
 
-  /** `_http_agent.js:231`. rifty: no socket layer to connect with. */
-  proto.createConnection = function createConnection(): never {
-    throw new NotImplementedError(
-      'http.Agent.createConnection',
-      'rifty has no socket layer: a request through the agent rides the transport, never a connection the agent opens',
-    );
+  /** `_http_agent.js:231` → `net.createConnection`. */
+  proto.createConnection = function createConnection(...args: unknown[]): object {
+    return connectExchange(this, args, false);
   };
 
   /** `_http_agent.js:261` */
@@ -265,17 +297,19 @@ function defineAgent(): AgentConstructor {
     const sockLen = this.sockets[name].length;
     if (sockLen < this.maxSockets && this.totalSocketCount < this.maxTotalSockets) {
       this.createSocket(req, options, (err, s) => {
-        if (!err) setRequestSocket(this, req, s as AgentSocket);
+        if (err) req.onSocket(s, err);
+        else setRequestSocket(this, req, s as AgentSocket);
       });
     } else {
       // We are over limit so we'll add it to the queue.
       this.requests[name] ||= [];
       req[kRequestOptions] = options;
+      // rifty: no `kRequestAsyncResource` (`QueuedRequest`): an async scope captures no store here.
       this.requests[name].push(req);
     }
   };
 
-  /** `_http_agent.js:363`. rifty: the request's exchange where Node calls `createConnection`. */
+  /** `_http_agent.js:363` */
   proto.createSocket = function createSocket(req, opts, cb): void {
     const options: Options = { __proto__: null, ...opts, ...this.options };
     if (options.socketPath) options.path = options.socketPath;
@@ -286,20 +320,34 @@ function defineAgent(): AgentConstructor {
     const name = this.getName(options);
     options._agentKey = name;
     options.encoding = null;
-    // rifty: the request's own transport exchange; only an `http.request` has one.
-    const exchange = transportExchange.get(req);
-    if (exchange === undefined) {
-      throw new NotImplementedError(
-        'http.Agent.createSocket',
-        'rifty has no socket layer: the agent gets a connection only for an http.request it carries',
-      );
+    let created = false;
+    const oncreate = (err: Error | null, s?: AgentSocket): void => {
+      if (created) return;
+      created = true;
+      if (err) {
+        cb(err);
+        return;
+      }
+      this.sockets[name] ||= [];
+      this.sockets[name].push(s as AgentSocket);
+      this.totalSocketCount++;
+      installListeners(this, s as AgentSocket, options);
+      cb(null, s);
+    };
+    if (this.keepAlive) {
+      options.keepAlive = this.keepAlive;
+      options.keepAliveInitialDelay = this.keepAliveMsecs;
     }
-    const s = exchange(timeout) as AgentSocket;
-    this.sockets[name] ||= [];
-    this.sockets[name].push(s);
-    this.totalSocketCount++;
-    installListeners(this, s, options);
-    cb(null, s);
+    // rifty: the base `createConnection` connects the request this call is for.
+    const outer = connecting;
+    connecting = transportExchange.get(req);
+    let newSocket: unknown;
+    try {
+      newSocket = this.createConnection(options, oncreate);
+    } finally {
+      connecting = outer;
+    }
+    if (newSocket) oncreate(null, newSocket as AgentSocket);
   };
 
   /** `_http_agent.js:491` */
@@ -334,7 +382,8 @@ function defineAgent(): AgentConstructor {
       req[kRequestOptions] = undefined;
       // If we have pending requests and a socket gets closed make a new one
       this.createSocket(req, options, (err, socket) => {
-        if (!err) socket?.emit('free');
+        if (err) req.onSocket(undefined, err);
+        else socket?.emit('free');
       });
     }
   };
@@ -367,9 +416,6 @@ function defineAgent(): AgentConstructor {
     req.reusedSocket = true;
     (socket as Required<AgentSocket>).ref();
   };
-
-  baseConnection.add(proto.createConnection);
-  baseConnection.add(proto.createSocket);
 
   /** `_http_agent.js:595` */
   proto.destroy = function destroy(): void {

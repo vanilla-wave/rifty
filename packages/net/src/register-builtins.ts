@@ -57,7 +57,9 @@ function createOwnedHttpBuiltin(owner: PortRegistrationOwner): Record<string, un
     if (typeof optionsOrHandler !== 'function') assertSupportedServerOptions(optionsOrHandler);
     return new HttpServer(handler);
   }
-  return { ...http, createServer, Server: HttpServer } as Record<string, unknown>;
+  // Descriptors, not values: `globalAgent` stays the module's accessor.
+  const local = Object.defineProperties({}, Object.getOwnPropertyDescriptors(http));
+  return Object.assign(local, { createServer, Server: HttpServer });
 }
 
 function createOwnedNetBuiltin(owner: PortRegistrationOwner): Record<string, unknown> {

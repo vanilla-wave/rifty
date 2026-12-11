@@ -1,29 +1,24 @@
 ---
 area: net
 status: draft
-title: "`https.request` drops TLS options outside its nine-name guard (`minVersion`, `maxVersion`, `crl`, `sigalgs`, …) without a trace"
+title: "Which TLS options of an `https` request or agent are no effect over the page fetch (`minVersion: 'TLSv1.2'`, …) rather than refused"
 created: 2026-12-11
-why: a client pinning `minVersion: 'TLSv1.3'` or a `crl` on the request believes the connection honours it; rifty's fetch ignores it silently, a dropped security choice (AGENTS §Fidelity)
+why: every TLS option Node's `tls.connect` reads now refuses by name when set (ADR-0600 `connect-options.ts`), on the request and on its agent; a value the browser's TLS already holds (Chromium's TLS 1.2 floor) may be no effect, and refusing it breaks a client that pins it
 sources: [docs/adr/net/0181-client-node-https-request-and-get-over-browser-fetch.md, docs/adr/net/0600-http-agent-and-https-agent-ride-the-transport-their-connection-creation-is-bypassed.md]
-code: [packages/net/src/https.ts, packages/net/src/https-agent.ts]
+code: [packages/net/src/http/connect-options.ts]
 ---
 
 ## Context
 
-`guardTlsAndSocketOptions` (`packages/net/src/https.ts`) refuses on the request only `cert`, `key`, `ca`,
-`pfx`, `passphrase`, `ciphers`, `secureProtocol`, `servername` and `rejectUnauthorized: false`
-(ADR-0181 D3). Node v24.16.0 passes every TLS option of the request to `tls.connect` (`https.js`
-`createConnection`); the ones Node's `https.Agent.getName` keys on (`https.js:484`, rifty `TLS_NAME_KEYS`)
-include `clientCertEngine`, `minVersion`, `maxVersion`, `crl`, `honorCipherOrder`, `ecdhCurve`,
-`dhparam`, `secureOptions`, `sessionIdContext`, `sigalgs`, `privateKeyIdentifier`, `privateKeyEngine`.
-
-The agent-on-fetch PR (ADR-0600) refuses all of those on an `https.Agent`'s options
-(`node:https.Agent.<name>`, parity `http/agent-matrix` cells `https-agent-option/*`); the same option on
-the request itself still passes unrefused and unapplied. Not changed there: its brief keeps requests'
-own options as they are.
+Before ADR-0600's round 1, `guardTlsAndSocketOptions` (`https.ts`) refused on the request only nine names
+(ADR-0181 D3) and dropped the rest silently. Now the base `createConnection` and the no-agent path classify
+every key Node v24.16.0's `tls.connect`/`createSecureContext`/`configSecureContext` read
+(`packages/net/src/http/connect-options.ts`, guarded by parity `http/connect-options-keys`): any set value
+refuses (`node:https.<name>`, `node:https.Agent.<name>`), except `rejectUnauthorized: true`,
+`minDHSize: 1024` and `servername` equal to the host (no effect, matrix rows `https-agent-inert/*`).
 
 ## Question
 
-Refuse each on the request as on the agent (`node:https.<name>`), or are some honoured because the page
-fetch already behaves that way (e.g. `minVersion: 'TLSv1.2'` where Chromium's floor is TLS 1.2)? Needs a
-per-option Node-vs-rifty probe and the browser's actual TLS floor/ceiling before deciding.
+Which set values are no effect because the page fetch already behaves that way (e.g. `minVersion: 'TLSv1.2'`
+where Chromium's floor is TLS 1.2, `ciphers` naming only suites the browser offers)? Needs a per-option
+Node-vs-rifty probe and the browser's actual TLS floor/ceiling before moving any from refused to no effect.

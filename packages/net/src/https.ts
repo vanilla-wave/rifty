@@ -23,86 +23,18 @@ import {
   isLoopbackHost,
   optionsFromUrl,
 } from './http/client.ts';
-import { HttpsAgent as Agent, TLS_NAME_KEYS } from './https-agent.ts';
+import { HttpsAgent as Agent } from './https-agent.ts';
 
 type HttpsCallback = (res: ClientResponse) => void;
 type HttpsUrlInput = string | URL;
 
-/**
- * `RequestOptions` plus the TLS/socket-control surface we explicitly refuse.
- * Typed as `unknown` because the values are never honoured — only their
- * presence is detected so the gap throws loudly.
- */
-type HttpsRequestOptions = RequestOptions & {
-  rejectUnauthorized?: boolean;
-  cert?: unknown;
-  key?: unknown;
-  ca?: unknown;
-  pfx?: unknown;
-  passphrase?: unknown;
-  ciphers?: unknown;
-  secureProtocol?: unknown;
-  servername?: unknown;
-  agent?: unknown;
-};
+type HttpsRequestOptions = RequestOptions & Record<string, unknown>;
 
-/** ADR-0181 D2: a readable config object (`http/agent.ts`). */
+/** ADR-0181 D2: a readable config object (`http/agent.ts`); assignable, read per request. */
 const globalAgent = httpsGlobalAgent;
-
-// TLS/cert material that cannot be honoured in the browser — fetch performs its
-// own validated TLS, so none of these can be applied (ADR-0181 D3).
-const TLS_MATERIAL_OPTIONS = [
-  'cert',
-  'key',
-  'ca',
-  'pfx',
-  'passphrase',
-  'ciphers',
-  'secureProtocol',
-  'servername',
-] as const;
 
 function tlsCeiling(feature: string, hint: string): never {
   throw new NotImplementedError(`node:https.${feature}`, hint);
-}
-
-/**
- * Refuse any TLS/socket-control option on an options object. Each is named
- * individually so the thrown error points at the exact refused capability —
- * never silently honoured OR ignored (Fidelity; ADR-0181 D3).
- */
-function guardTlsAndSocketOptions(opts: HttpsRequestOptions): void {
-  for (const name of TLS_MATERIAL_OPTIONS) {
-    if (opts[name] != null) {
-      tlsCeiling(
-        name,
-        'TLS/cert controls cannot be honoured in the browser — fetch performs its own validated TLS, so custom certificate material/ciphers are not applied',
-      );
-    }
-  }
-  // `rejectUnauthorized: false` would disable certificate validation — the
-  // browser cannot skip it, so refuse loudly rather than lie about security.
-  // `rejectUnauthorized: true` IS the browser's behaviour, so it is honoured
-  // (left to pass through), not ignored.
-  if (opts.rejectUnauthorized === false) {
-    tlsCeiling(
-      'rejectUnauthorized',
-      'the browser always validates TLS certificates — validation cannot be disabled',
-    );
-  }
-  // An Agent's TLS options are applied to its connections in Node: here the page
-  // fetch owns TLS, so the agent must not carry what the request itself may not.
-  const agentOptions = (opts.agent as { options?: Record<string, unknown> } | null)?.options;
-  if (agentOptions === null || typeof agentOptions !== 'object') return;
-  for (const name of TLS_NAME_KEYS) {
-    const value = agentOptions[name];
-    if (value != null && !(name === 'rejectUnauthorized' && value === true)) {
-      tlsCeiling(
-        `Agent.${name}`,
-        "the agent's TLS option cannot be honoured in the browser — fetch performs its own validated TLS",
-      );
-    }
-  }
 }
 
 /**
@@ -159,8 +91,10 @@ type HttpClientImpl = (
 ) => ClientRequest;
 
 /**
- * Shared `request`/`get` dispatch: refuse the TLS ceiling + loopback, then hand
- * off to the http client machinery with `protocol: 'https:'` forced.
+ * Shared `request`/`get` dispatch: refuse loopback, then hand off to the http
+ * client machinery with `protocol: 'https:'` forced and this module's current
+ * `globalAgent` as the default (`https.js:626`); TLS options are decided where
+ * Node connects (`http/connect-options.ts`).
  */
 function dispatchHttps(
   impl: HttpClientImpl,
@@ -171,24 +105,19 @@ function dispatchHttps(
   const overrides = typeof optsOrCb === 'object' && optsOrCb !== null ? optsOrCb : undefined;
   const cb = typeof optsOrCb === 'function' ? optsOrCb : maybeCb;
 
-  if (typeof urlOrOpts === 'object' && urlOrOpts !== null && !(urlOrOpts instanceof URL)) {
-    guardTlsAndSocketOptions(urlOrOpts);
-  }
-  if (overrides) guardTlsAndSocketOptions(overrides);
-
   // Build the EXACT url the http client will dispatch, refuse it if it
   // canonicalises to loopback, then hand off with `protocol: 'https:'` forced.
   if (typeof urlOrOpts === 'string' || urlOrOpts instanceof URL) {
     const url = validateHttpsUrl(urlOrOpts);
     if (overrides) {
-      const forced = { ...overrides, protocol: 'https:' };
+      const forced = { _defaultAgent: https.globalAgent, ...overrides, protocol: 'https:' };
       guardLoopback(buildRequestUrl({ ...optionsFromUrl(url), ...forced }));
       return impl(url, forced, cb);
     }
     guardLoopback(url);
-    return impl(url, cb);
+    return impl(url, { _defaultAgent: https.globalAgent }, cb);
   }
-  const forced = { ...urlOrOpts, protocol: 'https:' };
+  const forced = { _defaultAgent: https.globalAgent, ...urlOrOpts, protocol: 'https:' };
   guardLoopback(buildRequestUrl(forced));
   return impl(forced, cb);
 }
