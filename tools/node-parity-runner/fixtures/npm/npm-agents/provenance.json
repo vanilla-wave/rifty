@@ -1,0 +1,94 @@
+{
+  "node": "v24.16.0",
+  "npm": "11.21.3",
+  "packages": [
+    {
+      "name": "agent-base",
+      "version": "7.1.4",
+      "file": "agent-base-7.1.4",
+      "tarball": "https://registry.npmjs.org/agent-base/-/agent-base-7.1.4.tgz",
+      "integrity": "sha512-MnA+YT8fwfJPgBx3m60MNqakm30XOkyIoH1y6huTQvC0PwZG7ki8NacLBcrPbNoo8vEZy7Jpuk7+jMO+CUovTQ==",
+      "bytes": 7812
+    },
+    {
+      "name": "debug",
+      "version": "4.4.3",
+      "file": "debug-4.4.3",
+      "tarball": "https://registry.npmjs.org/debug/-/debug-4.4.3.tgz",
+      "integrity": "sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA==",
+      "bytes": 13449
+    },
+    {
+      "name": "http-proxy-agent",
+      "version": "7.0.2",
+      "file": "http-proxy-agent-7.0.2",
+      "tarball": "https://registry.npmjs.org/http-proxy-agent/-/http-proxy-agent-7.0.2.tgz",
+      "integrity": "sha512-T1gkAiYYDWYx3V5Bmyu7HcfcvL7mUrTWiM6yOfa3PIphViJ/gFPbvidQ+veqSOHci/PxBcDabeUNCzpOODJZig==",
+      "bytes": 6290
+    },
+    {
+      "name": "https-proxy-agent",
+      "version": "7.0.6",
+      "file": "https-proxy-agent-7.0.6",
+      "tarball": "https://registry.npmjs.org/https-proxy-agent/-/https-proxy-agent-7.0.6.tgz",
+      "integrity": "sha512-vK9P5/iUfdl95AI+JVyUuIcVtd4ofvtrOr3HNtM2yxC9bnMbEdp3x01OhQNnjb8IJYi38VlTE3mBXwcfvywuSw==",
+      "bytes": 8998
+    },
+    {
+      "name": "ip-address",
+      "version": "10.7.7",
+      "file": "ip-address-10.7.7",
+      "tarball": "https://registry.npmjs.org/ip-address/-/ip-address-10.7.7.tgz",
+      "integrity": "sha512-He15rAs4jip5AEAz7XM9L+S6Y8LBMIDj6YewbYuJfmDnOCKWb+3TLOGnHFBTAIW7wpm5ohtZ+Xyo5PEaG+O2vQ==",
+      "bytes": 85754
+    },
+    {
+      "name": "lru-cache",
+      "version": "11.6.0",
+      "file": "lru-cache-11.6.0",
+      "tarball": "https://registry.npmjs.org/lru-cache/-/lru-cache-11.6.0.tgz",
+      "integrity": "sha512-YkzBl7mf6lJnQyG73hQg/cP4ScPVne3glI5MWlBRdHawpugolNHSQE6hQQ98JhSLldiMpC0JC38DUgZsKqXrDQ==",
+      "bytes": 829195
+    },
+    {
+      "name": "ms",
+      "version": "2.1.3",
+      "file": "ms-2.1.3",
+      "tarball": "https://registry.npmjs.org/ms/-/ms-2.1.3.tgz",
+      "integrity": "sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==",
+      "bytes": 2967
+    },
+    {
+      "name": "@npmcli/agent",
+      "version": "4.0.2",
+      "file": "npmcli-agent-4.0.2",
+      "tarball": "https://registry.npmjs.org/@npmcli/agent/-/agent-4.0.2.tgz",
+      "integrity": "sha512-EUEuWAxnL07Sp5/iC/1X6Xj+XThUvnbei9zfRWZdEXa7lss9RTHMhAHBeg+MZ5To9s/gGaSI+UwZTPdYMvKSeg==",
+      "bytes": 6730
+    },
+    {
+      "name": "smart-buffer",
+      "version": "4.2.0",
+      "file": "smart-buffer-4.2.0",
+      "tarball": "https://registry.npmjs.org/smart-buffer/-/smart-buffer-4.2.0.tgz",
+      "integrity": "sha512-94hK0Hh8rPqQl2xXc3HsaBoOXKV20MToPkcXvwbISWLEs+64sBq5kFgn2kJDHb1Pry9yrP0dxrCI9RRci7RXKg==",
+      "bytes": 21539
+    },
+    {
+      "name": "socks",
+      "version": "2.8.11",
+      "file": "socks-2.8.11",
+      "tarball": "https://registry.npmjs.org/socks/-/socks-2.8.11.tgz",
+      "integrity": "sha512-2H/uQ7+SNP0hK16RorTak0mWrFoqo4AnAVGSUl2dT07obgWdWt9grml+VDl1LklgUOPWM4Abo0u86Cvp8vFjYw==",
+      "bytes": 29740
+    },
+    {
+      "name": "socks-proxy-agent",
+      "version": "8.0.5",
+      "file": "socks-proxy-agent-8.0.5",
+      "tarball": "https://registry.npmjs.org/socks-proxy-agent/-/socks-proxy-agent-8.0.5.tgz",
+      "integrity": "sha512-HehCEsotFqbPW9sJ8WVYB6UbmIMv7kUUORIF2Nncq4VQvBfNBLibW9YZR5dlYCSUhwcD628pRllm7n+E+YTzJw==",
+      "bytes": 6814
+    }
+  ]
+}

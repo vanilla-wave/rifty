@@ -235,13 +235,20 @@ describe('node:https TLS/socket controls throw, never silently honored (ADR-0181
     },
   );
 
-  it('throws for a custom agent instance (no socket pool in the browser)', () => {
+  it('an agent object without addRequest is ERR_INVALID_ARG_TYPE (Node)', () => {
     expect(() =>
       https.request({ hostname: 'api.example.com', agent: { maxSockets: 1 } } as Record<
         string,
         unknown
       >),
-    ).toThrow(/node:https\.agent/);
+    ).toThrow(expect.objectContaining({ code: 'ERR_INVALID_ARG_TYPE' }));
+  });
+
+  it("an https.Agent's TLS option is refused as on the request (parity http/agent-matrix)", () => {
+    const agent = new https.Agent({ ca: 'x' });
+    expect(() => https.request({ hostname: 'api.example.com', agent })).toThrow(
+      /node:https\.Agent\.ca/,
+    );
   });
 
   it('does NOT throw for rejectUnauthorized:true — the browser already validates TLS', () => {
@@ -252,7 +259,13 @@ describe('node:https TLS/socket controls throw, never silently honored (ADR-0181
     ).not.toThrow();
   });
 
-  it('does NOT throw when agent is the benign globalAgent or false', () => {
+  it('does NOT throw when agent is the globalAgent, a new https.Agent or false', () => {
+    const req = https.request({
+      hostname: 'api.example.com',
+      agent: new https.Agent({ keepAlive: true }),
+    });
+    req.on('error', () => {});
+    req.destroy();
     expect(() =>
       https.request({ hostname: 'api.example.com', agent: https.globalAgent } as Record<
         string,
@@ -265,7 +278,7 @@ describe('node:https TLS/socket controls throw, never silently honored (ADR-0181
   });
 });
 
-describe('node:https server + Agent surface stays a loud throw (ADR-0010 ceiling)', () => {
+describe('node:https server stays a loud throw (ADR-0010 ceiling)', () => {
   it('createServer throws NotImplementedError naming createServer + TLS termination', () => {
     let caught: Error | undefined;
     try {
@@ -276,18 +289,6 @@ describe('node:https server + Agent surface stays a loud throw (ADR-0010 ceiling
     expect(caught?.name).toBe('NotImplementedError');
     expect(caught?.message).toContain('node:https.createServer');
     expect(caught?.message).toContain('TLS termination');
-  });
-
-  it('new Agent() throws NotImplementedError', () => {
-    const construct = () => new https.Agent();
-    let caught: Error | undefined;
-    try {
-      construct();
-    } catch (err) {
-      caught = err as Error;
-    }
-    expect(caught?.name).toBe('NotImplementedError');
-    expect(caught?.message).toContain('node:https.Agent');
   });
 });
 

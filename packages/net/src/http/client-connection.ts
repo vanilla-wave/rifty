@@ -14,6 +14,11 @@ export const kError = Symbol('kError');
 /** The default agent's socket timeout (Node 24 `globalAgent`: 5000 ms); `null`: `agent: false`. */
 export const kAgentTimeout = Symbol('kAgentTimeout');
 export const GLOBAL_AGENT_TIMEOUT_MS = 5000;
+/** rifty: a request through an agent → its transport exchange's minting, for the agent's `createSocket` (`agent.ts`). */
+export const transportExchange: WeakMap<object, (timeout: number | undefined) => object> =
+  /* @__PURE__ */ new WeakMap();
+/** rifty: the Agent methods that create no connection of their own (`agent.ts`, `https-agent.ts`). */
+export const baseConnection: WeakSet<object> = /* @__PURE__ */ new WeakSet();
 
 /** Node `ConnResetException`. */
 export function connResetException(message: string): Error {

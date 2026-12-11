@@ -33,3 +33,9 @@ ADR-0010 registered `node:https` as a loud-throw stub — correctly killing the 
 
 - ADR-0010 (`node:https` loud-throw stub — corrected clause), ADR-0017 (net scope), ADR-0054 (additive http shape-widening precedent).
 - `packages/net/src/https.ts`, `packages/net/src/http/server.ts` (`routeClientRequest`, fetch egress), `packages/net/src/http/request.ts` (`IncomingMessageFromFetch`), `packages/net/src/register-builtins.ts`.
+
+## Corrections (active)
+
+- 2026-12-11 — ADR-0600: `https.Agent` is Node's (constructs; a request through it rides the fetch egress).
+  D2's "constructing a custom agent throws" and D3's `new https.Agent()` / "a custom `agent` instance" are
+  superseded; an agent's TLS options and an agent creating its own connections stay refused.

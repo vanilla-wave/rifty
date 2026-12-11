@@ -50,8 +50,8 @@ describe('node:https — client request/get over fetch, TLS ceiling throws (ADR-
     }
   });
 
-  it('Agent constructor throws NotImplementedError', () => {
-    expect(() => new https.Agent()).toThrow(/NotImplementedError|Not implemented/);
+  it('Agent constructs (connection creation bypassed: ADR-0596)', () => {
+    expect(new https.Agent({ keepAlive: true })).toBeInstanceOf(https.Agent);
   });
 
   it('a TLS control option (rejectUnauthorized:false) throws, never silently ignored', () => {

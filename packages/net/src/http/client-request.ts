@@ -13,12 +13,14 @@
 import {
   Buffer,
   EventEmitter,
+  NotImplementedError,
   deferTask,
   deferTick,
   normalizeEncoding,
   unknownEncodingError,
   unpooledFromString,
 } from '@riftydev/io';
+import type { AgentInstance as Agent, AgentRequest } from './agent.ts';
 import {
   GLOBAL_AGENT_TIMEOUT_MS,
   connResetException,
@@ -28,6 +30,7 @@ import {
   onSocket,
   parserOnIncomingClient,
   responseComplete,
+  transportExchange,
 } from './client-connection.ts';
 import {
   type OutgoingHeaderValue,
@@ -111,6 +114,8 @@ export interface ClientRequestInit {
   readonly signal: unknown;
   /** `agent: false` — no pool: the response keeps its socket after the body. */
   readonly agentFalse: boolean;
+  /** A constructed Agent (`client.ts` `resolveAgent`): it assigns the socket, and its options (Node `optsWithoutSignal`). */
+  readonly agent?: { readonly agent: Agent; readonly options: Record<string, unknown> };
 }
 
 function abortError(cause: unknown): Error {
@@ -144,11 +149,14 @@ function streamAlreadyFinishedError(method: string): Error {
 
 export class ClientRequest extends EventEmitter {
   readonly method: string;
-  readonly path: string;
+  /** Writable as in Node (a proxy agent rewrites it); the request still goes to the path it was built with. */
+  path: string;
   readonly host: string;
   readonly protocol: string;
   /** Each request gets a fresh transport view; none is reused. */
-  readonly reusedSocket = false;
+  reusedSocket = false;
+  /** Own only when a constructed Agent carries the request. */
+  declare agent: Agent;
   aborted = false;
   destroyed = false;
   /** `end()` was called. */
@@ -171,7 +179,10 @@ export class ClientRequest extends EventEmitter {
   declare readonly [kAgentTimeout]: number | null;
 
   readonly #url: string;
+  readonly #builtPath: string;
   readonly #transport: ClientTransport;
+  /** The transport exchange minted for this request (an agent's `createSocket`). */
+  #minted: ClientSocket | null = null;
   readonly #headers = new OutgoingHeaders();
   #wire: [string, string][] | null = null;
   #dispatchStarted = false;
@@ -201,17 +212,26 @@ export class ClientRequest extends EventEmitter {
     }
     this.method = typeof method === 'string' && method ? method.toUpperCase() : 'GET';
     this.path = init.path;
+    this.#builtPath = init.path;
     this.host = init.host;
     this.protocol = init.protocol;
     this.#url = init.url;
     this.#transport = transport;
-    this.shouldKeepAlive = !init.agentFalse;
-    this[kAgentTimeout] = init.agentFalse ? null : GLOBAL_AGENT_TIMEOUT_MS;
+    const agent = init.agent?.agent;
+    if (agent) {
+      this.agent = agent;
+      // `_http_client.js:143`: a socket the agent will never reuse is closed after the exchange.
+      this.shouldKeepAlive = agent.keepAlive || Number.isFinite(agent.maxSockets);
+      this[kAgentTimeout] = (agent.options?.timeout as number) || 0;
+    } else {
+      this.shouldKeepAlive = !init.agentFalse;
+      this[kAgentTimeout] = init.agentFalse ? null : GLOBAL_AGENT_TIMEOUT_MS;
+    }
     if (init.timeout !== undefined) this.timeout = timerDuration(init.timeout, 'timeout');
     if (cb) this.once('response', cb as (...args: unknown[]) => void);
     if (Array.isArray(init.headers)) {
       // Node renders array (raw-pair) headers at once: sent, none to introspect, no Host added.
-      this.#wire = rawHeaderPairs(init.headers);
+      this.#wire = this.#withConnection(rawHeaderPairs(init.headers));
       this.#headers.sent = true;
     } else {
       const headers = init.headers as Record<string, unknown> | null | undefined;
@@ -228,16 +248,51 @@ export class ClientRequest extends EventEmitter {
     }
     // Node: `if (options.signal)`: a falsy signal is none.
     if (init.signal) this.#listenSignal(init.signal);
+    if (init.agent) {
+      transportExchange.set(this, (timeout) => this.#mint(timeout));
+      init.agent.agent.addRequest(this as unknown as AgentRequest, init.agent.options);
+      return;
+    }
     // Node `agent.addRequest` → `createConnection` (its `timeout`: the request's, else the agent's).
-    const socket = new ClientSocket();
-    socket.onWritableEnd(() => this.#closeBody());
-    socket.signal.addEventListener('abort', () => this.#failBody(), { once: true });
+    const socket = this.#socket();
     const agentTimeout = this[kAgentTimeout];
     // `_http_agent.js:609` `setRequestSocket`: a given request timeout wins, `0` included.
     const timeout =
       agentTimeout === null || this.timeout !== undefined ? this.timeout : agentTimeout;
     if (timeout) socket.setTimeout(timeout);
     onSocket(this, socket);
+  }
+
+  /** The transport exchange that is this request's socket. */
+  #socket(): ClientSocket {
+    const socket = new ClientSocket();
+    socket.onWritableEnd(() => this.#closeBody());
+    socket.signal.addEventListener('abort', () => this.#failBody(), { once: true });
+    return socket;
+  }
+
+  /** rifty: an agent's `createSocket` takes the request's own exchange (`agent.ts`); one per request. */
+  #mint(timeout: number | undefined): ClientSocket {
+    if (this.#minted !== null) {
+      throw new NotImplementedError(
+        'http.Agent.createSocket',
+        'a request rides one transport exchange; the agent asked for a second',
+      );
+    }
+    this.#minted = this.#socket();
+    if (timeout) this.#minted.setTimeout(timeout);
+    return this.#minted;
+  }
+
+  /** `_http_client.js:972`: the agent hands the request its socket — only its own exchange here. */
+  onSocket(socket: unknown, err?: unknown): void {
+    if (err !== undefined || socket !== this.#minted || socket === null) {
+      throw new NotImplementedError(
+        'http.ClientRequest.onSocket',
+        'rifty has no socket layer: a request rides its own transport exchange, not a socket the agent supplies',
+      );
+    }
+    onSocket(this, socket as ClientSocket);
   }
 
   /**
@@ -500,8 +555,15 @@ export class ClientRequest extends EventEmitter {
 
   #renderHeaders(): void {
     if (this.#wire !== null) return;
-    this.#wire = this.#headers.wire();
+    this.#wire = this.#withConnection(this.#headers.wire());
     this.#headers.sent = true;
+  }
+
+  /** `_http_outgoing.js:484`: an Agent's request says whether its connection stays. */
+  #withConnection(wire: [string, string][]): [string, string][] {
+    if (this.agent && !wire.some(([name]) => name.toLowerCase() === 'connection'))
+      wire.push(['Connection', this.shouldKeepAlive ? 'keep-alive' : 'close']);
+    return wire;
   }
 
   #ensureBody(): ReadableStream<Uint8Array> {
@@ -583,6 +645,15 @@ export class ClientRequest extends EventEmitter {
     // The exchange goes out once the socket has connected (`#connect`).
     await new Promise<void>((go) => loopTask(go));
     if (socket.destroyed) return;
+    if (this.path !== this.#builtPath) {
+      socket.destroy(
+        new NotImplementedError(
+          'http.request.path',
+          "the agent rewrote the request path (a proxy agent's absolute form); the transport sends the request to the URL it was built with",
+        ),
+      );
+      return;
+    }
     let result: TransportResult;
     try {
       result = await this.#transport(this, {

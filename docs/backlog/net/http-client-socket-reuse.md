@@ -37,4 +37,5 @@ ceiling, the fetch pool being out of sight?
 ## Next
 
 Owner net. Trigger: a client whose behaviour depends on reuse (`reusedSocket` retry in got/axios on
-`ECONNRESET`), or the `http.Agent` unit (`net/http-agent-call-shape`).
+`ECONNRESET`). The `http.Agent` unit (ADR-0600) declares the same answer for agents: no pool,
+`reusedSocket` `false`, `freeSockets` empty (parity `http/agent-matrix`).

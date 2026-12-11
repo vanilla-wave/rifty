@@ -6,10 +6,10 @@
  * `routeClientRequest` → `{ kind: 'fetch' }` → `fetch` → `IncomingMessageFromFetch`),
  * so a plain `https.get('https://api…')` works without an in-realm TLS stack.
  *
- * The TLS *ceiling* from ADR-0010 stands: `createServer`, `new Agent()`, every
- * TLS/socket-control option, and loopback `https:` (no in-browser TLS server)
- * throw `NotImplementedError` — never a silent plaintext fallback or a silently
- * ignored option. Defensive top-level imports keep resolving.
+ * The TLS *ceiling* from ADR-0010 stands: `createServer`, every TLS/socket-control
+ * option (on the request or its `Agent`), and loopback `https:` (no in-browser TLS
+ * server) throw `NotImplementedError` — never a silent plaintext fallback or a
+ * silently ignored option. An `Agent` carries the request over the fetch (ADR-0600).
  */
 import { NotImplementedError } from '@riftydev/io';
 import { httpsGlobalAgent } from './http/agent.ts';
@@ -23,6 +23,7 @@ import {
   isLoopbackHost,
   optionsFromUrl,
 } from './http/client.ts';
+import { HttpsAgent as Agent, TLS_NAME_KEYS } from './https-agent.ts';
 
 type HttpsCallback = (res: ClientResponse) => void;
 type HttpsUrlInput = string | URL;
@@ -89,14 +90,18 @@ function guardTlsAndSocketOptions(opts: HttpsRequestOptions): void {
       'the browser always validates TLS certificates — validation cannot be disabled',
     );
   }
-  // A custom `Agent` instance configures a socket pool that does not exist here.
-  // The benign `globalAgent` and `agent: false` (no pool) are allowed.
-  const agent = opts.agent;
-  if (agent != null && agent !== false && agent !== globalAgent) {
-    tlsCeiling(
-      'agent',
-      'a custom https Agent controls a socket pool that does not exist in the browser runtime',
-    );
+  // An Agent's TLS options are applied to its connections in Node: here the page
+  // fetch owns TLS, so the agent must not carry what the request itself may not.
+  const agentOptions = (opts.agent as { options?: Record<string, unknown> } | null)?.options;
+  if (agentOptions === null || typeof agentOptions !== 'object') return;
+  for (const name of TLS_NAME_KEYS) {
+    const value = agentOptions[name];
+    if (value != null && !(name === 'rejectUnauthorized' && value === true)) {
+      tlsCeiling(
+        `Agent.${name}`,
+        "the agent's TLS option cannot be honoured in the browser — fetch performs its own validated TLS",
+      );
+    }
   }
 }
 
@@ -211,15 +216,6 @@ export function createServer(..._args: unknown[]): never {
   );
 }
 
-export class Agent {
-  constructor(..._args: unknown[]) {
-    tlsCeiling(
-      'Agent',
-      'TLS termination is not available in the browser — a custom https Agent has no socket pool to manage',
-    );
-  }
-}
-
 const https = {
   request,
   get,
@@ -228,5 +224,5 @@ const https = {
   globalAgent,
 };
 
-export { globalAgent };
+export { globalAgent, Agent };
 export default https;
