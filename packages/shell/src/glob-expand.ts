@@ -14,7 +14,18 @@
 
 import type { FsSync } from '@riftydev/vfs';
 import { hasGlobMeta, matchSegment } from './commands/_glob.ts';
-import { isWalkErrno, resolve } from './commands/_shared.ts';
+import { enc, isWalkErrno, resolve } from './commands/_shared.ts';
+
+function compareUtf8Bytes(a: string, b: string): number {
+  const ba = enc.encode(a);
+  const bb = enc.encode(b);
+  const len = Math.min(ba.length, bb.length);
+  for (let i = 0; i < len; i++) {
+    const diff = ba[i]! - bb[i]!;
+    if (diff !== 0) return diff;
+  }
+  return ba.length - bb.length;
+}
 
 function isDirectoryTarget(fs: FsSync, path: string): boolean {
   try {
@@ -59,6 +70,6 @@ export function expandGlob(word: string, cwd: string, fs: FsSync): string[] {
     matches.push(`${dirPrefix}${entry.name}${trailingSlash ? '/' : ''}`);
   }
   if (matches.length === 0) return [word];
-  matches.sort();
+  matches.sort(compareUtf8Bytes);
   return matches;
 }

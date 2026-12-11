@@ -106,6 +106,10 @@ const CELLS = [
   "printf '[%s]\\n' 'f'*",
   "printf '[%s]\\n' f\\*",
   "printf '[%s]\\n' /\\*",
+  "printf '[%s]\\n' \\/\\*",
+  "printf '[%s]\\n' /\\*/",
+  "printf '[%s]\\n' \\*/",
+  "printf '[%s]\\n' d\\*/",
   "printf '[%s]\\n' f\\**",
   "printf '[%s]\\n' /\\a*",
   "printf '[%s]\\n' \\*",
@@ -127,6 +131,70 @@ const CELLS = [
   'rm -rf //*',
   'rm -rf /./*',
   'rm -rf /../*',
+  // Destructive escaped-glob cells (bash keeps all; isolated pure-tmpfs chroot ONLY)
+  'rm -rf /\\*',
+  'rm -rf \\/\\*',
+  'rm -rf -- /\\*',
+  'rm -rf /\\*/',
+  'rm -rf \\*/',
+  'rm -rf d\\*/',
+  'rm -f /\\*',
+  'mv /\\* /rd/',
+  'rm -rf \\*',
+  'rm -rf f\\*',
+  'rm -rf f\\**',
+];
+
+// Optional extra-tree and custom-tree cells (isolated chroot).
+const EXTRA_CELLS = [
+  {
+    id: "utf8-byte-sort: printf '[%s]\\n' /u/*",
+    command: "printf '[%s]\\n' /u/*",
+    extra: [
+      ['/u/\uE000', 'p'],
+      ['/u/\u{10000}', 'a'],
+    ],
+  },
+  {
+    id: "literal-bracket-dir: printf '[%s]\\n' [a]/*",
+    command: "printf '[%s]\\n' [a]/*",
+    extra: [['/t/[a]/g', 'g']],
+  },
+  {
+    id: 'literal-bracket-dir: rm -rf [a]/*',
+    command: 'rm -rf [a]/*',
+    extra: [['/t/[a]/g', 'g']],
+  },
+  {
+    id: "literal-star-dir: printf '[%s]\\n' */*",
+    command: "printf '[%s]\\n' */*",
+    customTree: true,
+    files: [['/t/*/one', 'KEEP']],
+  },
+  {
+    id: 'literal-star-dir: rm -rf */*',
+    command: 'rm -rf */*',
+    customTree: true,
+    files: [['/t/*/one', 'KEEP']],
+  },
+  {
+    id: "dotfile-only-cwd: printf '[%s]\\n' /\\*",
+    command: "printf '[%s]\\n' /\\*",
+    customTree: true,
+    files: [
+      ['/important', 'KEEP'],
+      ['/t/.keep', 'keep'],
+    ],
+  },
+  {
+    id: 'dotfile-only-cwd: rm -rf /\\*',
+    command: 'rm -rf /\\*',
+    customTree: true,
+    files: [
+      ['/important', 'KEEP'],
+      ['/t/.keep', 'keep'],
+    ],
+  },
 ];
 
 if (process.env.RIFTY_GLOB_CHROOT_INNER !== '1') {
@@ -138,12 +206,23 @@ if (process.env.RIFTY_GLOB_CHROOT_INNER !== '1') {
   process.exit(r.status ?? 1);
 }
 
+// Fail closed if somehow invoked with RIFTY_GLOB_CHROOT_INNER=1 in the host user namespace.
+const uidMap = readFileSync('/proc/self/uid_map', 'utf8').trim();
+if (/^\s*0\s+0\s+/.test(uidMap)) {
+  throw new Error(`Refusing to run outside an isolated user namespace (uid_map=${uidMap})`);
+}
+
 const BASH_PATH = '/usr/bin/bash';
 const RM_PATH = '/usr/bin/rm';
+const MV_PATH = '/usr/bin/mv';
 const CAT_PATH = '/usr/bin/cat';
 const LIBS = [
   ['/lib/x86_64-linux-gnu/libtinfo.so.6', 'libtinfo.so.6'],
   ['/lib/x86_64-linux-gnu/libc.so.6', 'libc.so.6'],
+  ['/lib/x86_64-linux-gnu/libselinux.so.1', 'libselinux.so.1'],
+  ['/lib/x86_64-linux-gnu/libacl.so.1', 'libacl.so.1'],
+  ['/lib/x86_64-linux-gnu/libattr.so.1', 'libattr.so.1'],
+  ['/lib/x86_64-linux-gnu/libpcre2-8.so.0', 'libpcre2-8.so.0'],
   ['/lib64/ld-linux-x86-64.so.2', 'ld-linux-x86-64.so.2'],
 ];
 
@@ -174,6 +253,7 @@ function seedSys(root) {
   mkdirSync(join(root, '.sys', 'lib'), { recursive: true });
   copyFileSync(BASH_PATH, join(root, '.sys', 'bin', 'bash'));
   copyFileSync(RM_PATH, join(root, '.sys', 'bin', 'rm'));
+  copyFileSync(MV_PATH, join(root, '.sys', 'bin', 'mv'));
   copyFileSync(CAT_PATH, join(root, '.sys', 'bin', 'cat'));
   for (const [src, name] of LIBS) copyFileSync(src, join(root, '.sys', 'lib', name));
 }
@@ -210,18 +290,46 @@ const root = mkdtempSync(join(tmpdir(), 'glob-pathname-'));
 execFileSync('mount', ['-t', 'tmpfs', 'tmpfs', root]);
 
 try {
+  const allCells = [
+    ...CELLS.map((command) => ({
+      id: undefined,
+      command,
+      extra: undefined,
+      customTree: false,
+      files: undefined,
+    })),
+    ...EXTRA_CELLS,
+  ];
   const cells = [];
-  for (const command of CELLS) {
+  for (const { id, command, extra, customTree, files } of allCells) {
     clearDir(root);
     seedSys(root);
-    seedTree(root);
+    if (customTree) {
+      mkdirSync(join(root, 't'), { recursive: true });
+      for (const [relPath, content] of files ?? []) {
+        const full = join(root, relPath);
+        mkdirSync(join(full, '..'), { recursive: true });
+        writeFileSync(full, content);
+      }
+    } else {
+      seedTree(root);
+      if (extra) {
+        for (const [relPath, content] of extra) {
+          const full = join(root, relPath);
+          mkdirSync(join(full, '..'), { recursive: true });
+          writeFileSync(full, content);
+        }
+      }
+    }
 
-    const needsExternal = command.startsWith('rm ') || command.startsWith('cat ');
+    const needsExternal =
+      command.startsWith('rm ') || command.startsWith('mv ') || command.startsWith('cat ');
     // When no external binary is needed, delete `/.sys` inside the chroot before running `command`
     // so `/.*` observes zero harness entries in `/`.
     const prelude = needsExternal
       ? [
           'rm() { /.sys/lib/ld-linux-x86-64.so.2 --library-path /.sys/lib /.sys/bin/rm "$@"; }',
+          'mv() { /.sys/lib/ld-linux-x86-64.so.2 --library-path /.sys/lib /.sys/bin/mv "$@"; }',
           'cat() { /.sys/lib/ld-linux-x86-64.so.2 --library-path /.sys/lib /.sys/bin/cat "$@"; }',
           'export LC_ALL=C',
           'cd /t',
@@ -252,10 +360,14 @@ try {
 
     const stderr = r.stderr
       .replace(/^\/\.sys\/bin\/bash: line \d+: /gm, '')
-      .replace(/^bash: line \d+: /gm, '');
+      .replace(/^bash: line \d+: /gm, '')
+      .replace(/^\/\.sys\/bin\/(rm|mv|cat): /gm, '$1: ');
 
     cells.push({
+      ...(id ? { id } : {}),
       command,
+      ...(extra ? { extra } : {}),
+      ...(customTree ? { customTree, files } : {}),
       exit: r.status,
       stdout: r.stdout,
       stderr,

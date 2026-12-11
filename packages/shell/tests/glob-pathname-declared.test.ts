@@ -3,9 +3,10 @@
  * matches are spelled, against GNU bash 5.2 / coreutils 9.4 (`LC_ALL=C`) recorded in an isolated
  * `unshare -Urm` pure tmpfs chroot (`fixtures/glob-pathname/linux.json`, `capture.mjs`).
  *
- * Cells outside this single-segment directory/spelling class (multi-segment globs, whole-word
- * `Token.quoted` partial quoting, backslash-escaped glob metacharacters, redirect target globs)
- * are declared with rifty's row and their backlog owner: pinned both ways so a fix reds its row.
+ * Cells outside this single-segment directory/spelling class (multi-segment globs, redirect target
+ * globs) are declared with rifty's row and their backlog owner: pinned both ways so a fix reds its
+ * row. Escaped and partially quoted words assert GNU bash's answer directly (per-character quote
+ * provenance is part of this PR).
  *
  *   /a "a"  /ab "ab"  /1 "1"  /.dot "dot"  /rd/r "r"  /rld -> /rd  /rlf -> /a
  *   /t/d/g "g"  /t/d/.dh "dh"  /t/d/sub/s "s"  /t/f "f"  /t/foo "foo"  /t/.h "h"
@@ -25,7 +26,11 @@ interface Row {
 }
 
 interface Cell extends Row {
+  readonly id?: string;
   readonly command: string;
+  readonly extra?: ReadonlyArray<readonly [string, string]>;
+  readonly customTree?: boolean;
+  readonly files?: ReadonlyArray<readonly [string, string]>;
 }
 
 const fixture = JSON.parse(
@@ -88,15 +93,62 @@ function dumpTree(fs: MemoryFsSync): string {
   return out.join(' ');
 }
 
+function seedForCell(cell: Cell): MemoryFsSync {
+  const fs = cell.customTree ? new MemoryFsSync() : seedTree();
+  if (cell.customTree) fs.mkdirSync('/t', { recursive: true });
+  for (const [path, content] of cell.files ?? cell.extra ?? []) {
+    const dir = path.slice(0, path.lastIndexOf('/')) || '/';
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path, enc.encode(content));
+  }
+  return fs;
+}
+
+function cellKey(cell: Cell): string {
+  return cell.id ?? cell.command;
+}
+
+function parseTreeEntries(tree: string): Map<string, string> {
+  const entries = new Map<string, string>();
+  let i = 0;
+  while (i < tree.length) {
+    while (i < tree.length && tree[i] === ' ') i++;
+    if (i >= tree.length) break;
+    const start = i;
+    let inStr = false;
+    let esc = false;
+    while (i < tree.length) {
+      const c = tree[i]!;
+      if (inStr) {
+        if (esc) esc = false;
+        else if (c === '\\') esc = true;
+        else if (c === '"') inStr = false;
+        i++;
+        continue;
+      }
+      if (c === ' ') break;
+      if (c === '"') inStr = true;
+      i++;
+    }
+    const token = tree.slice(start, i);
+    const eq = token.indexOf('=');
+    const at = token.indexOf('@');
+    let path = token;
+    if (eq !== -1 && (at === -1 || eq < at)) path = token.slice(0, eq);
+    else if (at !== -1) path = token.slice(0, at);
+    else if (token.endsWith('/')) path = token.slice(0, -1);
+    entries.set(path, token);
+  }
+  return entries;
+}
+
 const TREE = dumpTree(seedTree());
 const ok = (stdout: string, tree = TREE): Row => ({ exit: 0, stdout, stderr: '', tree });
 
 const MULTI_SEGMENT =
   'multi-segment globs (metacharacters in a non-final path segment) pass through literally (backlog shell/glob-expansion)';
-const PARTIAL_QUOTING =
-  'whole-word Token.quoted flag (ADR-0091) suppresses globbing whenever any quoted segment/expansion sets quoted=true (backlog shell/escaped-glob-quoting)';
-const ESCAPED_META =
-  'backslash-escaped glob metacharacters lose escape provenance in tokenize and still expand (backlog shell/escaped-glob-quoting)';
+const MULTI_SEGMENT_LITERAL_STAR =
+  "multi-segment glob with a directory literally named '*' passes through literally (backlog shell/glob-expansion; bash-equal on main by accident; head keeps what bash removes)";
 const REDIRECT_GLOB =
   'redirect targets bypass glob expansion and bash ambiguous-redirect checks (backlog shell/redirect-target-glob-and-quote-handling)';
 
@@ -106,26 +158,13 @@ const DECLARED: Record<string, { readonly why: string; readonly row: Row }> = {
   "printf '[%s]\\n' /*/*": { why: MULTI_SEGMENT, row: ok('[/*/*]\n') },
   "printf '[%s]\\n' /t/*/*": { why: MULTI_SEGMENT, row: ok('[/t/*/*]\n') },
   "printf '[%s]\\n' */g": { why: MULTI_SEGMENT, row: ok('[*/g]\n') },
-
-  // Partially-quoted words (ADR-0091 whole-word quoted flag; backlog shell/escaped-glob-quoting)
-  'printf \'[%s]\\n\' "$UNSET"/*': { why: PARTIAL_QUOTING, row: ok('[/*]\n') },
-  'rm -rf "$UNSET"/*': { why: PARTIAL_QUOTING, row: ok('') },
-  'printf \'[%s]\\n\' "/t/"*': { why: PARTIAL_QUOTING, row: ok('[/t/*]\n') },
-  "printf '[%s]\\n' '/'*": { why: PARTIAL_QUOTING, row: ok('[/*]\n') },
-  'printf \'[%s]\\n\' f"o"*': { why: PARTIAL_QUOTING, row: ok('[fo*]\n') },
-  'printf \'[%s]\\n\' "f"*': { why: PARTIAL_QUOTING, row: ok('[f*]\n') },
-  "printf '[%s]\\n' 'f'*": { why: PARTIAL_QUOTING, row: ok('[f*]\n') },
-
-  // Backslash-escaped glob metacharacters (backlog shell/escaped-glob-quoting)
-  "printf '[%s]\\n' f\\*": { why: ESCAPED_META, row: ok('[f]\n[foo]\n') },
-  "printf '[%s]\\n' /\\*": {
-    why: ESCAPED_META,
-    row: ok('[/1]\n[/a]\n[/ab]\n[/rd]\n[/rld]\n[/rlf]\n[/t]\n'),
+  "literal-star-dir: printf '[%s]\\n' */*": {
+    why: MULTI_SEGMENT_LITERAL_STAR,
+    row: ok('[*/*]\n', 't/ t/*/ t/*/one="KEEP"'),
   },
-  "printf '[%s]\\n' f\\**": { why: ESCAPED_META, row: ok('[f]\n[foo]\n') },
-  "printf '[%s]\\n' \\*": {
-    why: ESCAPED_META,
-    row: ok('[d]\n[dangling]\n[f]\n[foo]\n[l]\n[ld]\n[loop]\n'),
+  'literal-star-dir: rm -rf */*': {
+    why: MULTI_SEGMENT_LITERAL_STAR,
+    row: ok('', 't/ t/*/ t/*/one="KEEP"'),
   },
 
   // Redirect target globs (backlog shell/redirect-target-glob-and-quote-handling)
@@ -169,8 +208,9 @@ const DECLARED: Record<string, { readonly why: string; readonly row: Row }> = {
 
 describe('glob pathname expansion: rifty as GNU bash 5.2 / coreutils 9.4, or declared', () => {
   for (const cell of fixture.cells) {
-    it(cell.command, async () => {
-      const fs = seedTree();
+    const key = cellKey(cell);
+    it(key, async () => {
+      const fs = seedForCell(cell);
       const got = await new Shell({ cwd: '/t', fileSystem: fs }).run(cell.command);
       const row: Row = {
         exit: got.exitCode,
@@ -184,7 +224,7 @@ describe('glob pathname expansion: rifty as GNU bash 5.2 / coreutils 9.4, or dec
         stderr: cell.stderr,
         tree: cell.tree,
       };
-      const pin = DECLARED[cell.command];
+      const pin = DECLARED[key];
       if (pin === undefined) {
         expect(row).toEqual(gnu);
         return;
@@ -194,4 +234,27 @@ describe('glob pathname expansion: rifty as GNU bash 5.2 / coreutils 9.4, or dec
       expect(row).not.toEqual(gnu);
     });
   }
+
+  it('mutating cells: entries rifty removes or moves are a subset of bash', async () => {
+    const mutating = fixture.cells.filter(
+      (c) =>
+        c.command.startsWith('rm ') || c.command.startsWith('mv ') || c.command.startsWith('cp '),
+    );
+    const violations: Array<{ readonly cell: string; readonly extraRemovedOrMoved: string[] }> = [];
+    for (const cell of mutating) {
+      const before = parseTreeEntries(dumpTree(seedForCell(cell)));
+      const fs = seedForCell(cell);
+      await new Shell({ cwd: '/t', fileSystem: fs }).run(cell.command);
+      const afterRifty = parseTreeEntries(dumpTree(fs));
+      const afterBash = parseTreeEntries(cell.tree);
+      const bashRemovedOrMoved = new Set([...before.keys()].filter((p) => !afterBash.has(p)));
+      const extraRemovedOrMoved = [...before.keys()].filter(
+        (p) => !afterRifty.has(p) && !bashRemovedOrMoved.has(p),
+      );
+      if (extraRemovedOrMoved.length > 0) {
+        violations.push({ cell: cellKey(cell), extraRemovedOrMoved });
+      }
+    }
+    expect(violations).toEqual([]);
+  });
 });

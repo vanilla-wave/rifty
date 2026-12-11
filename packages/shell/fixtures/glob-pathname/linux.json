@@ -539,6 +539,34 @@
       "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
     },
     {
+      "command": "printf '[%s]\\n' \\/\\*",
+      "exit": 0,
+      "stdout": "[/*]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' /\\*/",
+      "exit": 0,
+      "stdout": "[/*/]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' \\*/",
+      "exit": 0,
+      "stdout": "[*/]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' d\\*/",
+      "exit": 0,
+      "stdout": "[d*/]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
       "command": "printf '[%s]\\n' f\\**",
       "exit": 0,
       "stdout": "[f**]\n",
@@ -670,6 +698,150 @@
       "stdout": "",
       "stderr": "",
       "tree": ".dot=\"dot\""
+    },
+    {
+      "command": "rm -rf /\\*",
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "rm -rf \\/\\*",
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "rm -rf -- /\\*",
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "rm -rf /\\*/",
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "rm -rf \\*/",
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "rm -rf d\\*/",
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "rm -f /\\*",
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "mv /\\* /rd/",
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot stat '/*': No such file or directory\n",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "rm -rf \\*",
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "rm -rf f\\*",
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "rm -rf f\\**",
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "id": "utf8-byte-sort: printf '[%s]\\n' /u/*",
+      "command": "printf '[%s]\\n' /u/*",
+      "extra": [["/u/", "p"], ["/u/𐀀", "a"]],
+      "exit": 0,
+      "stdout": "[/u/]\n[/u/𐀀]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop u/ u/𐀀=\"a\" u/=\"p\""
+    },
+    {
+      "id": "literal-bracket-dir: printf '[%s]\\n' [a]/*",
+      "command": "printf '[%s]\\n' [a]/*",
+      "extra": [["/t/[a]/g", "g"]],
+      "exit": 0,
+      "stdout": "[[a]/*]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/[a]/ t/[a]/g=\"g\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "id": "literal-bracket-dir: rm -rf [a]/*",
+      "command": "rm -rf [a]/*",
+      "extra": [["/t/[a]/g", "g"]],
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/[a]/ t/[a]/g=\"g\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "id": "literal-star-dir: printf '[%s]\\n' */*",
+      "command": "printf '[%s]\\n' */*",
+      "customTree": true,
+      "files": [["/t/*/one", "KEEP"]],
+      "exit": 0,
+      "stdout": "[*/one]\n",
+      "stderr": "",
+      "tree": "t/ t/*/ t/*/one=\"KEEP\""
+    },
+    {
+      "id": "literal-star-dir: rm -rf */*",
+      "command": "rm -rf */*",
+      "customTree": true,
+      "files": [["/t/*/one", "KEEP"]],
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "t/ t/*/"
+    },
+    {
+      "id": "dotfile-only-cwd: printf '[%s]\\n' /\\*",
+      "command": "printf '[%s]\\n' /\\*",
+      "customTree": true,
+      "files": [["/important", "KEEP"], ["/t/.keep", "keep"]],
+      "exit": 0,
+      "stdout": "[/*]\n",
+      "stderr": "",
+      "tree": "important=\"KEEP\" t/ t/.keep=\"keep\""
+    },
+    {
+      "id": "dotfile-only-cwd: rm -rf /\\*",
+      "command": "rm -rf /\\*",
+      "customTree": true,
+      "files": [["/important", "KEEP"], ["/t/.keep", "keep"]],
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "important=\"KEEP\" t/ t/.keep=\"keep\""
     }
   ]
 }
