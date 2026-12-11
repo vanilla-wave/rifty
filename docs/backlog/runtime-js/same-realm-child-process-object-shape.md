@@ -40,6 +40,26 @@ identity fields stay absent (`version`, `platform`, `arch`, `release`, …).
 Only builtins load in this child: `require('./dep.js')` →
 `NotImplementedError: child_process.same-realm.require` (Node: the module).
 
+PR-1 stream-object matrix (2026-12-11, `tests/integration/browser-stream-objects.test.ts` +
+`tests/integration/browser-stream-objects/inproc-core-plan.json`, in-process vs live Node v24.16.0):
+
+- Inventory: `child_process.spawn('node', …) child process.{stdin,stdout,stderr}` are all
+  `other EventEmitter` (`SameRealmStdinPipe` for `stdin`, `makeStdioWriter` for `stdout`/`stderr`;
+  Node: `core` `Socket`). The parent-side stdio of `spawn`, `exec`, `execFile`, `fork(…, [], {silent:true})`,
+  and `spawn(…, {shell:true})` are all `core`.
+- `child.process.stdin (same-realm)` (26 ops, parent closes `child.stdin` as in `runInNode`):
+  1/26 equal today, 25/26 pinned — 3 `todayForbidden: false success` (`finished` and
+  `finishedOnFinish` return `cb undefined` where Node does not settle; `pipelineInto` returns
+  `cb undefined` where Node returns `cb ERR_STREAM_WRITE_AFTER_END`) and 2 `todayForbidden: hang`
+  (`pipeInto`, `pipelineFrom`). Under Node's generated stream core (`8a`), 0/26 equal (`finished`/
+  `finishedOnFinish`/`pipelineInto`/`pipelineFrom` throw `ERR_INVALID_ARG_TYPE`), 1 `lost`
+  (`writableToWeb` `[object WritableStream]` → `threw ERR_INVALID_ARG_TYPE`).
+- `child.process.stdout (same-realm)` & `child.process.stderr (same-realm)` (26 ops each,
+  `makeStdioWriter`): 6/26 equal today, 20/26 pinned, 2 `todayForbidden: hang` (`pipelineFrom`,
+  `pipelineInto`); under `8a` core 4 hangs (`composeRead`, `fromRead`, `pipelineFrom`,
+  `pipelineInto`), 2 `lost` (`pairWritable`, `pairWrite`), 2 `gained` (`composeFinished`,
+  `composeOutOf`).
+
 ## Next
 
 Owner runtime-js. Trigger: reading a `NodeProcess` member in a same-realm

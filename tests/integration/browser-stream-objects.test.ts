@@ -1,24 +1,24 @@
 /**
- * Browser / in-process stream-object inventory & 3-column operation table (PR-1 of the browser
- * `node:stream` core cut; precedes PR-2..PR-8 wiring):
+ * Browser / in-process stream-object inventory & 2-column blocking operation table (PR-1 of the
+ * browser `node:stream` core cut; precedes PR-2..PR-8 wiring):
  *
  * 1. Classification of every object that is a stream in live Node v24.16.0 (superset of
  *    `packages/isolate-host/tests/fixtures/stream-core/stream-objects.cjs`) plus browser/host
- *    runtime objects (`http`, `https`, `net`, upgrade sockets, `child_process`, `worker_threads`,
- *    `fs.FileHandle`, `stream/web`): `core | ceiling | absent | other <Class>`.
- * 2. For every `other` object × all 26 operations of `stream-object-ops.cjs`, three columns run
- *    against live Node v24.16.0 in the same test run:
- *      - `node`:  live Node v24.16.0
- *      - `today`: rifty's in-process runtime with its hand-written `@riftydev/io` stream core
- *      - `core`:  Node v24.16.0's generated stream core (`createNodeStreamCore`) over rifty's
- *                 objects as they are on `main` today
- *    Every `other` object and every FORBIDDEN (`hang`, `false success`) or `LOST` cell carries a
- *    declared owner (planned PR or backlog item).
+ *    runtime objects (`http`, `https`, `net`, upgrade sockets, `child_process` spawn/exec/execFile/
+ *    fork/shell forms and same-realm child stdio, `worker_threads`, `fs.FileHandle`, `stream/web`):
+ *    `core | ceiling | absent | other <Class>`.
+ * 2. Blocking CI gate asserts two columns (`live Node v24.16.0` | `rifty today`) for all 21 `other`
+ *    objects × all 26 operations of `stream-object-ops.cjs`. Every non-Node cell is pinned in
+ *    `inproc-ops.json` with a declared owner. Stateless and child-spawned objects run batched
+ *    (1 process per object); singleton `process.std*` objects run 1 process per op.
+ * 3. On-demand 3rd-column planning table (`Node core 8a over rifty today`) is NOT asserted in CI;
+ *    regenerate `inproc-core-plan.json` on demand:
+ *      GENERATE_CORE_PLAN=1 pnpm exec vitest run --project integration tests/integration/browser-stream-objects.test.ts
  *
  * Pin regeneration (never hand-edited):
  *   UPDATE_PINS=1 pnpm exec vitest run --project integration tests/integration/browser-stream-objects.test.ts
  */
-import { spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -26,8 +26,10 @@ import { fileURLToPath } from 'node:url';
 import esbuild from 'esbuild';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  type CorePlanCell,
   type ForbiddenKind,
   type OpCellPin,
+  buildCorePlanFile,
   forbidden,
   outcome,
   summarizeObject,
@@ -43,6 +45,21 @@ const RUNNER_SRC = join(FIXTURES, 'rifty-runner.mts');
 const CLASSIFY_TEXT = readFileSync(join(FIXTURES, 'classify.cjs'), 'utf8');
 const OPS_TEXT = readFileSync(join(FIXTURES, 'ops.cjs'), 'utf8');
 const UPDATE_PINS = process.env.UPDATE_PINS === '1';
+const GENERATE_CORE_PLAN = process.env.GENERATE_CORE_PLAN === '1';
+
+/** Singleton process stdio objects mutate `process.std*` and must run 1 process per op. */
+const SINGLETON_OBJECTS = new Set(['process.stdout', 'process.stderr', 'process.stdin']);
+
+const INPROC_CORE_PLAN_COMMAND =
+  'GENERATE_CORE_PLAN=1 pnpm exec vitest run --project integration tests/integration/browser-stream-objects.test.ts';
+
+const INPROC_EXCLUDED_CORE_OBJECTS = [
+  'http.IncomingMessage (`http.createServer() req`, `http.request() res`)',
+  'IncomingMessageFromFetch',
+  'zlib.Gzip (`zlib.createGzip()`)',
+  'child_process.{spawn,exec,execFile,fork,spawn({shell:true})} parent stdio (`stdin`/`stdout`/`stderr`)',
+  'worker_threads.Worker stdio (`stdin`/`stdout`/`stderr`)',
+] as const;
 
 let bundledRunnerDir: string | undefined;
 let bundledRunnerPath: string | undefined;
@@ -61,6 +78,10 @@ function getBundledRunner(): string {
     external: ['@exodus/bytes/*', 'esbuild', 'isolated-vm', 'ws', 'undici'],
   });
   return bundledRunnerPath;
+}
+
+function gitHeadSha(): string {
+  return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim();
 }
 
 /**
@@ -142,21 +163,25 @@ const INPROC_OTHERS: Readonly<
     entries: ['stream/web TransformStream'],
     owner: 'runtime-js/stream-web-streams-in-finished-pipeline',
   },
-};
-
-/**
- * Entries classified as `other` that are not direct top-level factories in `ops.cjs` (documented
- * explicitly rather than silently omitted).
- */
-const EXTRA_OTHER_ENTRIES: Readonly<Record<string, string>> = {
-  "child_process.spawn('node', …) child process.stdin":
-    'PR-2 / runtime-js/same-realm-child-process-object-shape (SameRealmStdinPipe bare EventEmitter)',
+  'child.process.stdin (same-realm)': {
+    entries: ["child_process.spawn('node', …) child process.stdin"],
+    owner: 'PR-2 / runtime-js/same-realm-child-process-object-shape',
+  },
+  'child.process.stdout (same-realm)': {
+    entries: ["child_process.spawn('node', …) child process.stdout"],
+    owner: 'PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)',
+  },
+  'child.process.stderr (same-realm)': {
+    entries: ["child_process.spawn('node', …) child process.stderr"],
+    owner: 'PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)',
+  },
 };
 
 function runInNode(
   scriptText: string,
   args: readonly string[],
   outFileName?: string,
+  timeoutMs = 60_000,
 ): Promise<string> {
   const dir = mkdtempSync(join(tmpdir(), 'bso-node-'));
   writeFileSync(join(dir, 'main.cjs'), scriptText);
@@ -164,18 +189,23 @@ function runInNode(
   return new Promise((resolve) => {
     const child = spawn(process.execPath, ['main.cjs', ...fullArgs], {
       cwd: dir,
-      env: { PATH: process.env.PATH ?? '/usr/bin:/bin' },
+      env: {
+        PATH: process.env.PATH ?? '/usr/bin:/bin',
+        ...(process.env.BSO_TIMINGS ? { BSO_TIMINGS: process.env.BSO_TIMINGS } : {}),
+      },
       stdio: 'pipe',
     });
     let out = '';
     child.stdout.on('data', (d) => {
       out += d;
     });
-    child.stderr.resume();
+    child.stderr.on('data', (d) => {
+      if (process.env.BSO_TIMINGS === '1') process.stderr.write(d);
+    });
     child.stdin.end();
     const killTimer = setTimeout(() => {
       child.kill('SIGKILL');
-    }, 15_000);
+    }, timeoutMs);
     child.on('close', () => {
       clearTimeout(killTimer);
       if (outFileName) {
@@ -194,6 +224,7 @@ function runInRifty(
   scriptText: string,
   args: readonly string[],
   outFileName?: string,
+  timeoutMs = 60_000,
 ): Promise<{ stdout: string; stderr: string; exitCode: number | null }> {
   const dir = mkdtempSync(join(tmpdir(), `bso-rifty-${mode}-`));
   const specPath = join(dir, 'spec.json');
@@ -214,7 +245,10 @@ function runInRifty(
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [getBundledRunner(), specPath], {
       cwd: dir,
-      env: { PATH: process.env.PATH ?? '/usr/bin:/bin' },
+      env: {
+        PATH: process.env.PATH ?? '/usr/bin:/bin',
+        ...(process.env.BSO_TIMINGS ? { BSO_TIMINGS: process.env.BSO_TIMINGS } : {}),
+      },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let stdout = '';
@@ -224,10 +258,11 @@ function runInRifty(
     });
     child.stderr.on('data', (d) => {
       stderr += d;
+      if (process.env.BSO_TIMINGS === '1') process.stderr.write(d);
     });
     const killTimer = setTimeout(() => {
       child.kill('SIGKILL');
-    }, 15_000);
+    }, timeoutMs);
     child.on('close', (exitCode) => {
       clearTimeout(killTimer);
       if (outHostPath) {
@@ -259,7 +294,7 @@ function parseTagJson<T>(stdout: string, tag: string): T {
   return JSON.parse(line.slice(prefix.length)) as T;
 }
 
-describe('browser/in-process stream-object inventory & 3-column operation matrix', () => {
+describe('browser/in-process stream-object inventory & 2-column operation matrix', () => {
   afterAll(() => {
     if (bundledRunnerDir !== undefined) rmSync(bundledRunnerDir, { recursive: true, force: true });
   });
@@ -317,57 +352,112 @@ describe('browser/in-process stream-object inventory & 3-column operation matrix
       }
 
       const others = Object.keys(sorted).filter((k) => sorted[k]?.startsWith('other '));
-      const ownedOthers = [
-        ...Object.values(INPROC_OTHERS).flatMap((o) => o.entries),
-        ...Object.keys(EXTRA_OTHER_ENTRIES),
-      ].sort();
+      const ownedOthers = Object.values(INPROC_OTHERS)
+        .flatMap((o) => o.entries)
+        .sort();
       expect(others.sort()).toEqual(ownedOthers);
       expect([...objectNames].sort()).toEqual(Object.keys(INPROC_OTHERS).sort());
     },
   );
 
-  describe('26 operations × 18 other objects across Node | rifty today | Node core (8a) over today', () => {
-    const observed = new Map<string, { node: string; today: string; core: string }>();
+  describe('26 operations × 21 other objects across Node | rifty today', () => {
+    const observed = new Map<string, { node: string; today: string; core?: string }>();
 
     beforeAll(async () => {
-      const cells = objectNames.flatMap((name) => ops.map((op) => [op, name] as const));
       const nodeMap = new Map<string, string>();
       const todayMap = new Map<string, string>();
       const coreMap = new Map<string, string>();
-      type Job = readonly [op: string, name: string, side: 'node' | 'today' | 'core'];
-      const queue: Job[] = cells.flatMap(([op, name]) => [
-        [op, name, 'node'] as const,
-        [op, name, 'today'] as const,
-        [op, name, 'core'] as const,
-      ]);
-      // Cap total concurrent child processes (not cells × 3): on a 4-core CI runner, spawning
-      // many processes at once starves sibling Vitest workers past their 5 s timeouts
-      // (compare `stream-lifecycle.test.ts:154` and `node-streams-differential.test.ts:672`).
-      const concurrency = availableParallelism() >= 16 ? 12 : 2;
+      const sides: readonly ('node' | 'today' | 'core')[] = GENERATE_CORE_PLAN
+        ? ['node', 'today', 'core']
+        : ['node', 'today'];
+
+      type Job =
+        | {
+            readonly kind: 'batch';
+            readonly name: string;
+            readonly side: 'node' | 'today' | 'core';
+          }
+        | {
+            readonly kind: 'single';
+            readonly op: string;
+            readonly name: string;
+            readonly side: 'node' | 'today' | 'core';
+          };
+
+      const queue: Job[] = [];
+      for (const name of objectNames) {
+        if (SINGLETON_OBJECTS.has(name)) {
+          for (const op of ops) {
+            for (const side of sides) queue.push({ kind: 'single', op, name, side });
+          }
+        } else {
+          for (const side of sides) queue.push({ kind: 'batch', name, side });
+        }
+      }
+
+      // Cap concurrent child processes to avoid starving sibling Vitest workers on 4-core CI
+      // runners. Stateless/child-spawned objects run 1 batch process per object (36 processes for
+      // 18 objects × 2 sides; 156 single-op processes for the 3 singleton process.std* objects).
+      const concurrency = availableParallelism() >= 16 ? 8 : 4;
       const worker = async (): Promise<void> => {
         for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
-          const [op, name, side] = next;
-          const cell = `${op} ${name}`;
-          if (side === 'node') {
-            nodeMap.set(
-              cell,
-              parseOpLine(await runInNode(OPS_TEXT, [op, name], 'op-result.txt'), cell),
-            );
+          const targetMap =
+            next.side === 'node' ? nodeMap : next.side === 'today' ? todayMap : coreMap;
+          if (next.kind === 'batch') {
+            let out: string;
+            if (next.side === 'node') {
+              out = await runInNode(OPS_TEXT, ['batch', next.name], 'batch.txt', 90_000);
+            } else {
+              const res = await runInRifty(
+                next.side,
+                OPS_TEXT,
+                ['batch', next.name],
+                'batch.txt',
+                90_000,
+              );
+              out = res.stdout;
+            }
+            const batch = parseTagJson<Record<string, string>>(out, 'BATCH');
+            for (const op of ops) {
+              targetMap.set(`${op} ${next.name}`, batch[op] ?? 'no line');
+            }
           } else {
-            const res = await runInRifty(side, OPS_TEXT, [op, name], 'op-result.txt');
-            const line = `${parseOpLine(res.stdout, cell)}${res.exitCode === 0 ? '' : ` exit ${res.exitCode}`}`;
-            (side === 'today' ? todayMap : coreMap).set(cell, line);
+            const cell = `${next.op} ${next.name}`;
+            if (next.side === 'node') {
+              targetMap.set(
+                cell,
+                parseOpLine(
+                  await runInNode(OPS_TEXT, [next.op, next.name], 'op-result.txt', 20_000),
+                  cell,
+                ),
+              );
+            } else {
+              const res = await runInRifty(
+                next.side,
+                OPS_TEXT,
+                [next.op, next.name],
+                'op-result.txt',
+                20_000,
+              );
+              targetMap.set(
+                cell,
+                `${parseOpLine(res.stdout, cell)}${res.exitCode === 0 ? '' : ` exit ${res.exitCode}`}`,
+              );
+            }
           }
         }
       };
       await Promise.all(Array.from({ length: concurrency }, worker));
-      for (const [op, name] of cells) {
-        const cell = `${op} ${name}`;
-        observed.set(cell, {
-          node: nodeMap.get(cell) ?? 'no line',
-          today: todayMap.get(cell) ?? 'no line',
-          core: coreMap.get(cell) ?? 'no line',
-        });
+
+      for (const name of objectNames) {
+        for (const op of ops) {
+          const cell = `${op} ${name}`;
+          observed.set(cell, {
+            node: nodeMap.get(cell) ?? 'no line',
+            today: todayMap.get(cell) ?? 'no line',
+            ...(GENERATE_CORE_PLAN ? { core: coreMap.get(cell) ?? 'no line' } : {}),
+          });
+        }
       }
 
       if (UPDATE_PINS) {
@@ -379,10 +469,33 @@ describe('browser/in-process stream-object inventory & 3-column operation matrix
             const row = observed.get(cell);
             if (!row) continue;
             const tf: ForbiddenKind | undefined = forbidden(row.node, row.today);
-            const cf: ForbiddenKind | undefined = forbidden(row.node, row.core);
-            const isLost =
-              outcome(row.today) === outcome(row.node) && outcome(row.core) !== outcome(row.node);
             out[cell] = {
+              node: row.node,
+              today: row.today,
+              owner,
+              ...(tf !== undefined ? { todayForbidden: tf } : {}),
+            };
+          }
+        }
+        writeFileSync(join(FIXTURES, 'inproc-ops.json'), `${JSON.stringify(out, null, 2)}\n`);
+      }
+
+      if (GENERATE_CORE_PLAN) {
+        const planCells: Record<string, CorePlanCell> = {};
+        for (const name of objectNames) {
+          const owner = INPROC_OTHERS[name]?.owner ?? 'UNOWNED';
+          for (const op of ops) {
+            const cell = `${op} ${name}`;
+            const row = observed.get(cell);
+            if (!row || row.core === undefined) continue;
+            const tf = forbidden(row.node, row.today);
+            const cf = forbidden(row.node, row.core);
+            const nOut = outcome(row.node);
+            const tOut = outcome(row.today);
+            const cOut = outcome(row.core);
+            const isLost = tOut === nOut && cOut !== nOut;
+            const isGained = tOut !== nOut && cOut === nOut;
+            planCells[cell] = {
               node: row.node,
               today: row.today,
               core: row.core,
@@ -390,12 +503,23 @@ describe('browser/in-process stream-object inventory & 3-column operation matrix
               ...(tf !== undefined ? { todayForbidden: tf } : {}),
               ...(cf !== undefined ? { coreForbidden: cf } : {}),
               ...(isLost ? { lost: true } : {}),
+              ...(isGained ? { gained: true } : {}),
             };
           }
         }
-        writeFileSync(join(FIXTURES, 'inproc-ops.json'), `${JSON.stringify(out, null, 2)}\n`);
+        const plan = buildCorePlanFile({
+          generatedAtHead: gitHeadSha(),
+          host: 'in-process',
+          command: INPROC_CORE_PLAN_COMMAND,
+          excludedEntries: INPROC_EXCLUDED_CORE_OBJECTS,
+          cells: planCells,
+        });
+        writeFileSync(
+          join(FIXTURES, 'inproc-core-plan.json'),
+          `${JSON.stringify(plan, null, 2)}\n`,
+        );
       }
-    }, 420_000);
+    }, 180_000);
 
     const pins = recordedOps as Readonly<Record<string, OpCellPin>>;
 
@@ -405,13 +529,13 @@ describe('browser/in-process stream-object inventory & 3-column operation matrix
           const cell = `${op} ${name}`;
           const obs = observed.get(cell);
           expect(obs, `missing observation for ${cell}`).toBeDefined();
-          const row = obs as { node: string; today: string; core: string };
+          const row = obs as { node: string; today: string; core?: string };
           expect(row.node, `${cell} node`).not.toBe('no line');
           expect(row.today, `${cell} today`).not.toBe('no line');
-          expect(row.core, `${cell} core`).not.toBe('no line');
+          if (GENERATE_CORE_PLAN) expect(row.core, `${cell} core`).not.toBe('no line');
           return { cell, obs: row };
         });
-        if (UPDATE_PINS) {
+        if (UPDATE_PINS || GENERATE_CORE_PLAN) {
           const summary = summarizeObject(rows.map((r) => r.obs));
           expect(summary.total).toBe(26);
           return;
@@ -424,25 +548,16 @@ describe('browser/in-process stream-object inventory & 3-column operation matrix
             continue;
           }
           const tf = forbidden(obs.node, obs.today);
-          const cf = forbidden(obs.node, obs.core);
-          const isLost =
-            outcome(obs.today) === outcome(obs.node) && outcome(obs.core) !== outcome(obs.node);
           const actual: OpCellPin = {
             node: obs.node,
             today: obs.today,
-            core: obs.core,
             owner: pin.owner,
             ...(tf !== undefined ? { todayForbidden: tf } : {}),
-            ...(cf !== undefined ? { coreForbidden: cf } : {}),
-            ...(isLost ? { lost: true } : {}),
           };
           if (
             actual.node !== pin.node ||
             actual.today !== pin.today ||
-            actual.core !== pin.core ||
             actual.todayForbidden !== pin.todayForbidden ||
-            actual.coreForbidden !== pin.coreForbidden ||
-            actual.lost !== pin.lost ||
             !pin.owner
           ) {
             diffs[cell] = { actual, pin };

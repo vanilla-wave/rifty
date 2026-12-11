@@ -1,35 +1,38 @@
 /**
- * COI Workbench stream-object inventory & host-specific 3-column operation tables (PR-1 of the
- * browser `node:stream` core cut):
+ * COI Workbench stream-object inventory & 2-column blocking host-specific operation tables (PR-1
+ * of the browser `node:stream` core cut):
  *
  * 1. Classification of all live-Node stream entries + browser/runtime objects + Workbench's
  *    file-backed `process.stdout` (`process-file-stdout.ts`).
- * 2. 3-column (`live Node` | `Workbench today` | `Node core 8a over Workbench today` loaded via
- *    the test-only `guest-core-bundle.ts` with 0 product code) for Workbench's host-specific
- *    objects:
- *      - Chromium native `stream/web.{ReadableStream,WritableStream,TransformStream}` (which lack
- *        Node's `Symbol.for('nodejs.webstream.*')` internal slots!)
+ * 2. Blocking CI gate asserts two columns (`live Node v24.16.0` | `Workbench today`) for
+ *    Workbench's host-specific objects:
+ *      - Chromium native `stream/web.{ReadableStream,WritableStream,TransformStream}`
  *      - Workbench file-backed `process.stdout` (`node … > out`, `process-file-stdout.ts`)
  *      - Workbench kernel `worker-stdin-writer` (`child_process.spawn('node', …).stdin`)
+ * 3. On-demand 3rd-column planning table (`Node core 8a over Workbench today`) is NOT asserted in
+ *    CI and excludes `core`-class objects (`process.stdout (file)` and `child.stdin`, which switch
+ *    onto Node's `Writable` during wiring, by the same rule as `IncomingMessage`/`zlib.Gzip`):
+ *      GENERATE_CORE_PLAN=1 RIFTY_PLAYGROUND_PORT=5741 pnpm exec playwright test --config playwright.browser-unit.config.ts tests/browser-unit/stream-objects.spec.ts
  *
  * COI Wasm ceiling (`docs/backlog/kernel/coi-page-wasm-out-of-memory-after-many-children.md`):
  * each test group opens a fresh page and stays well under 30 spawns per page.
  *
- * Pin regeneration:
- *   UPDATE_PINS=1 RIFTY_PLAYGROUND_PORT=5741 npx playwright test --config playwright.browser-unit.config.ts tests/browser-unit/stream-objects.spec.ts
+ * Pin regeneration (never hand-edited):
+ *   UPDATE_PINS=1 RIFTY_PLAYGROUND_PORT=5741 pnpm exec playwright test --config playwright.browser-unit.config.ts tests/browser-unit/stream-objects.spec.ts
  */
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Page, expect, test } from '@playwright/test';
 import {
+  type CorePlanCell,
   type OpCellPin,
+  buildCorePlanFile,
   forbidden,
   outcome,
 } from '../integration/browser-stream-objects/analysis.ts';
-import { buildGuestCoreBundle } from '../integration/browser-stream-objects/guest-core-bundle.ts';
 import {
   bootOwner,
   closeOwner,
@@ -42,10 +45,21 @@ import recordedOps from './stream-object-ops.json' with { type: 'json' };
 import recordedClasses from './stream-objects.json' with { type: 'json' };
 
 const here = dirname(fileURLToPath(import.meta.url));
+const repo = join(here, '../..');
 const SHARED = join(here, '../integration/browser-stream-objects');
 const CLASSIFY_TEXT = readFileSync(join(SHARED, 'classify.cjs'), 'utf8');
 const OPS_TEXT = readFileSync(join(SHARED, 'ops.cjs'), 'utf8');
 const UPDATE_PINS = process.env.UPDATE_PINS === '1';
+const GENERATE_CORE_PLAN = process.env.GENERATE_CORE_PLAN === '1';
+
+const WB_CORE_PLAN_COMMAND =
+  'GENERATE_CORE_PLAN=1 pnpm exec playwright test --config playwright.browser-unit.config.ts tests/browser-unit/stream-objects.spec.ts';
+
+const WB_EXCLUDED_CORE_OBJECTS = [
+  'process.stdout (file) (`process-file-stdout.ts` — classified `core`, `new Writable`)',
+  'child.stdin (worker-stdin-writer) (`worker-stdin-writer.ts` — classified `core`, `new Writable`)',
+  'http.IncomingMessage / IncomingMessageFromFetch / zlib.Gzip (classified `core`)',
+] as const;
 
 const FILE_STDOUT_CLASSIFY = `
 const fs = require('node:fs');
@@ -67,6 +81,10 @@ const WORKBENCH_OP_OWNERS: Readonly<Record<string, string>> = {
 const [OPS_LIST] = JSON.parse(
   spawnSync(process.execPath, [join(SHARED, 'ops.cjs'), 'list'], { encoding: 'utf8' }).stdout,
 ) as [string[], string[]];
+
+function gitHeadSha(): string {
+  return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim();
+}
 
 function parseTagJson<T>(stdout: string, tag: string): T {
   const prefix = `@@${tag} `;
@@ -97,43 +115,73 @@ function nodeEntries(): string[] {
   }
 }
 
-function nodeBatchOps(name: string): Record<string, string> {
+function nodeBatchOps(name: string): Promise<Record<string, string>> {
   const dir = mkdtempSync(join(tmpdir(), 'wb-bso-node-batch-'));
   writeFileSync(join(dir, 'ops.cjs'), OPS_TEXT);
-  try {
-    const r = spawnSync(process.execPath, ['ops.cjs', 'batch', name, '--out=batch.txt'], {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['ops.cjs', 'batch', name, '--out=batch.txt'], {
       cwd: dir,
-      encoding: 'utf8',
-      timeout: 60_000,
+      env: { PATH: process.env.PATH ?? '/usr/bin:/bin' },
+      stdio: ['ignore', 'ignore', 'pipe'],
     });
-    const out = readFileSync(join(dir, 'batch.txt'), 'utf8');
-    if (r.status !== 0 && !out.includes('@@BATCH ')) {
-      throw new Error(`node batch ${name} failed: ${r.stderr}`);
-    }
-    return parseTagJson<Record<string, string>>(out, 'BATCH');
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+    let stderr = '';
+    child.stderr.on('data', (d) => {
+      stderr += d;
+    });
+    const timer = setTimeout(() => child.kill('SIGKILL'), 60_000);
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      try {
+        const out = readFileSync(join(dir, 'batch.txt'), 'utf8');
+        if (code !== 0 && !out.includes('@@BATCH ')) {
+          reject(new Error(`node batch ${name} failed: ${stderr}`));
+          return;
+        }
+        resolve(parseTagJson<Record<string, string>>(out, 'BATCH'));
+      } catch (e) {
+        reject(e);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  });
 }
 
 const quote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`;
 
-function nodeFileStdoutOp(op: string): string {
+function nodeFileStdoutOp(op: string): Promise<string> {
   const dir = mkdtempSync(join(tmpdir(), 'wb-bso-node-fso-'));
   writeFileSync(join(dir, 'ops.cjs'), OPS_TEXT);
-  try {
-    execFileSync(
+  return new Promise((resolve) => {
+    execFile(
       'sh',
       [
         '-c',
         `${quote(process.execPath)} ops.cjs ${quote(op)} process.stdout --out=res.txt > out.txt`,
       ],
       { cwd: dir, timeout: 15_000 },
+      () => {
+        let out = 'no line';
+        try {
+          out = parseOpLine(readFileSync(join(dir, 'res.txt'), 'utf8'), `${op} process.stdout`);
+        } catch {}
+        rmSync(dir, { recursive: true, force: true });
+        resolve(out);
+      },
     );
-    return parseOpLine(readFileSync(join(dir, 'res.txt'), 'utf8'), `${op} process.stdout`);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  });
+}
+
+async function nodeFileStdoutAll(): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  const queue = [...OPS_LIST];
+  const worker = async (): Promise<void> => {
+    for (let op = queue.shift(); op !== undefined; op = queue.shift()) {
+      out[op] = await nodeFileStdoutOp(op);
+    }
+  };
+  await Promise.all(Array.from({ length: 4 }, worker));
+  return out;
 }
 
 async function bootWithFiles(
@@ -187,7 +235,6 @@ function assertObjectCells(
   label: string,
   nodeMap: Record<string, string>,
   todayMap: Record<string, string>,
-  coreMap: Record<string, string>,
 ): void {
   const owner = WORKBENCH_OP_OWNERS[label] ?? 'UNOWNED';
   const built: Record<string, OpCellPin> = {};
@@ -195,27 +242,21 @@ function assertObjectCells(
     const cell = `${op} ${label}`;
     const n = nodeMap[op] ?? 'no line';
     const t = todayMap[op] ?? 'no line';
-    const c = coreMap[op] ?? 'no line';
     expect(n, `${cell} node`).not.toBe('no line');
     expect(t, `${cell} today`).not.toBe('no line');
-    expect(c, `${cell} core`).not.toBe('no line');
     const tf = forbidden(n, t);
-    const cf = forbidden(n, c);
-    const isLost = outcome(t) === outcome(n) && outcome(c) !== outcome(n);
     built[cell] = {
       node: n,
       today: t,
-      core: c,
       owner,
       ...(tf !== undefined ? { todayForbidden: tf } : {}),
-      ...(cf !== undefined ? { coreForbidden: cf } : {}),
-      ...(isLost ? { lost: true } : {}),
     };
   }
   if (UPDATE_PINS) {
     mergePinFile(join(here, 'stream-object-ops.json'), built);
     return;
   }
+  if (GENERATE_CORE_PLAN) return;
   const pins = recordedOps as Readonly<Record<string, OpCellPin>>;
   const diffs: Record<string, unknown> = {};
   for (const [cell, actual] of Object.entries(built)) {
@@ -224,10 +265,7 @@ function assertObjectCells(
       pin === undefined ||
       actual.node !== pin.node ||
       actual.today !== pin.today ||
-      actual.core !== pin.core ||
       actual.todayForbidden !== pin.todayForbidden ||
-      actual.coreForbidden !== pin.coreForbidden ||
-      actual.lost !== pin.lost ||
       !pin.owner
     ) {
       diffs[cell] = { actual, pin };
@@ -240,6 +278,7 @@ test('COI Workbench: classifies all live-Node stream entries + runtime objects +
   page,
 }) => {
   test.setTimeout(180_000);
+  if (GENERATE_CORE_PLAN) return;
   const entries = nodeEntries();
   await bootWithFiles(
     page,
@@ -283,141 +322,133 @@ test('COI Workbench: classifies all live-Node stream entries + runtime objects +
   }
 });
 
-test('COI Workbench: Chromium WHATWG web streams × 26 ops (Node | today | 8a core)', async ({
-  page,
-}) => {
+test('COI Workbench: Chromium WHATWG web streams × 26 ops (Node | today)', async ({ page }) => {
   test.setTimeout(180_000);
   const webObjects = [
     'stream/web.ReadableStream',
     'stream/web.WritableStream',
     'stream/web.TransformStream',
   ] as const;
-  const nodeResults = Object.fromEntries(webObjects.map((o) => [o, nodeBatchOps(o)]));
+  const nodePromise = Promise.all(webObjects.map(async (o) => [o, await nodeBatchOps(o)] as const));
 
   await bootWithFiles(page, 'bu-stream-objects-web', {
     '/ops.cjs': OPS_TEXT,
-    '/guest-node-core.cjs': buildGuestCoreBundle(),
   });
+  if (GENERATE_CORE_PLAN) {
+    const { buildGuestCoreBundle } = await import(
+      '../integration/browser-stream-objects/guest-core-bundle.ts'
+    );
+    await writeGuestFile(page, '/scratch/guest-node-core.cjs', buildGuestCoreBundle());
+  }
+  const todayMaps: Record<string, Record<string, string>> = {};
+  const coreMaps: Record<string, Record<string, string>> = {};
   try {
     for (const obj of webObjects) {
       const rToday = await execLine(page, `node ops.cjs batch ${obj} --out=today.txt`);
       expect(rToday.exit, rToday.out).toBe(0);
       const todayFile = await readOwnerFile(page, '/scratch/today.txt');
       expect(todayFile.ok, todayFile.error).toBe(true);
-      const todayMap = parseTagJson<Record<string, string>>(todayFile.text, 'BATCH');
+      todayMaps[obj] = parseTagJson<Record<string, string>>(todayFile.text, 'BATCH');
 
-      const rCore = await execLine(
-        page,
-        `node ops.cjs batch ${obj} --core=./guest-node-core.cjs --out=core.txt`,
-      );
-      expect(rCore.exit, rCore.out).toBe(0);
-      const coreFile = await readOwnerFile(page, '/scratch/core.txt');
-      expect(coreFile.ok, coreFile.error).toBe(true);
-      const coreMap = parseTagJson<Record<string, string>>(coreFile.text, 'BATCH');
-
-      assertObjectCells(obj, nodeResults[obj]!, todayMap, coreMap);
+      if (GENERATE_CORE_PLAN) {
+        const rCore = await execLine(
+          page,
+          `node ops.cjs batch ${obj} --core=./guest-node-core.cjs --out=core.txt`,
+        );
+        expect(rCore.exit, rCore.out).toBe(0);
+        const coreFile = await readOwnerFile(page, '/scratch/core.txt');
+        expect(coreFile.ok, coreFile.error).toBe(true);
+        coreMaps[obj] = parseTagJson<Record<string, string>>(coreFile.text, 'BATCH');
+      }
     }
   } finally {
     await closeOwner(page);
   }
+  const nodeResults = Object.fromEntries(await nodePromise);
+  const planCells: Record<string, CorePlanCell> = {};
+  for (const obj of webObjects) {
+    assertObjectCells(obj, nodeResults[obj]!, todayMaps[obj]!);
+    if (GENERATE_CORE_PLAN) {
+      const owner = WORKBENCH_OP_OWNERS[obj] ?? 'UNOWNED';
+      for (const op of OPS_LIST) {
+        const cell = `${op} ${obj}`;
+        const n = nodeResults[obj]![op] ?? 'no line';
+        const t = todayMaps[obj]![op] ?? 'no line';
+        const c = coreMaps[obj]![op] ?? 'no line';
+        const tf = forbidden(n, t);
+        const cf = forbidden(n, c);
+        const nOut = outcome(n);
+        const tOut = outcome(t);
+        const cOut = outcome(c);
+        planCells[cell] = {
+          node: n,
+          today: t,
+          core: c,
+          owner,
+          ...(tf !== undefined ? { todayForbidden: tf } : {}),
+          ...(cf !== undefined ? { coreForbidden: cf } : {}),
+          ...(tOut === nOut && cOut !== nOut ? { lost: true } : {}),
+          ...(tOut !== nOut && cOut === nOut ? { gained: true } : {}),
+        };
+      }
+    }
+  }
+  if (GENERATE_CORE_PLAN) {
+    const plan = buildCorePlanFile({
+      generatedAtHead: gitHeadSha(),
+      host: 'coi-workbench',
+      command: WB_CORE_PLAN_COMMAND,
+      excludedEntries: WB_EXCLUDED_CORE_OBJECTS,
+      cells: planCells,
+    });
+    writeFileSync(join(here, 'stream-object-core-plan.json'), `${JSON.stringify(plan, null, 2)}\n`);
+  }
 });
 
-test.describe
-  .serial('COI Workbench: file-backed process.stdout × 26 ops (Node | today | 8a core)', () => {
-    const nodeMap: Record<string, string> = {};
-    const todayMap: Record<string, string> = {};
+test('COI Workbench: file-backed process.stdout × 26 ops (Node | today)', async ({ page }) => {
+  test.setTimeout(180_000);
+  if (GENERATE_CORE_PLAN) return;
+  const nodePromise = nodeFileStdoutAll();
+  const todayMap: Record<string, string> = {};
 
-    test('today (26 ops, fresh page)', async ({ page }) => {
-      test.setTimeout(300_000);
-      for (const op of OPS_LIST) nodeMap[op] = nodeFileStdoutOp(op);
-
-      await bootWithFiles(page, 'bu-stream-objects-fso-today', {
-        '/ops.cjs': OPS_TEXT,
-      });
-      try {
-        for (const op of OPS_LIST) {
-          const r = await execLine(
-            page,
-            `node ops.cjs ${op} process.stdout --out=res.txt > out.txt`,
-          );
-          expect(r.exit, `${op} today: ${r.out}`).toBe(0);
-          const f = await readOwnerFile(page, '/scratch/res.txt');
-          expect(f.ok, `${op} today: ${f.error}`).toBe(true);
-          todayMap[op] = parseOpLine(f.text, `${op} process.stdout`);
-        }
-      } finally {
-        await closeOwner(page);
-      }
-    });
-
-    test('8a core (26 ops, fresh page) and assert pins', async ({ page }) => {
-      test.setTimeout(300_000);
-      const coreMap: Record<string, string> = {};
-      await bootWithFiles(page, 'bu-stream-objects-fso-core', {
-        '/ops.cjs': OPS_TEXT,
-      });
-      await writeGuestFile(page, '/scratch/guest-node-core.cjs', buildGuestCoreBundle());
-      try {
-        for (const op of OPS_LIST) {
-          const r = await execLine(
-            page,
-            `node ops.cjs ${op} process.stdout --core=./guest-node-core.cjs --out=res.txt > out.txt`,
-          );
-          expect(r.exit, `${op} core: ${r.out}`).toBe(0);
-          const f = await readOwnerFile(page, '/scratch/res.txt');
-          expect(f.ok, `${op} core: ${f.error}`).toBe(true);
-          coreMap[op] = parseOpLine(f.text, `${op} process.stdout`);
-        }
-      } finally {
-        await closeOwner(page);
-      }
-
-      assertObjectCells('process.stdout (file)', nodeMap, todayMap, coreMap);
-    });
+  await bootWithFiles(page, 'bu-stream-objects-fso-today', {
+    '/ops.cjs': OPS_TEXT,
   });
+  try {
+    for (const op of OPS_LIST) {
+      const r = await execLine(page, `node ops.cjs ${op} process.stdout --out=res.txt > out.txt`);
+      expect(r.exit, `${op} today: ${r.out}`).toBe(0);
+      const f = await readOwnerFile(page, '/scratch/res.txt');
+      expect(f.ok, `${op} today: ${f.error}`).toBe(true);
+      todayMap[op] = parseOpLine(f.text, `${op} process.stdout`);
+    }
+  } finally {
+    await closeOwner(page);
+  }
 
-test.describe
-  .serial('COI Workbench: worker-stdin-writer (child.stdin) × 26 ops (Node | today | 8a core)', () => {
-    let nodeMap: Record<string, string> = {};
-    let todayMap: Record<string, string> = {};
+  assertObjectCells('process.stdout (file)', await nodePromise, todayMap);
+});
 
-    test('today (fresh page)', async ({ page }) => {
-      test.setTimeout(180_000);
-      nodeMap = nodeBatchOps('child.stdin');
-      await bootWithFiles(page, 'bu-stream-objects-cstdin-today', {
-        '/ops.cjs': OPS_TEXT,
-      });
-      try {
-        const r = await execLine(page, 'node ops.cjs batch child.stdin --out=today.txt');
-        expect(r.exit, r.out).toBe(0);
-        const f = await readOwnerFile(page, '/scratch/today.txt');
-        expect(f.ok, f.error).toBe(true);
-        todayMap = parseTagJson<Record<string, string>>(f.text, 'BATCH');
-      } finally {
-        await closeOwner(page);
-      }
-    });
+test('COI Workbench: worker-stdin-writer (child.stdin) × 26 ops (Node | today)', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  if (GENERATE_CORE_PLAN) return;
+  const nodePromise = nodeBatchOps('child.stdin');
+  let todayMap: Record<string, string> = {};
 
-    test('8a core (fresh page) and assert pins', async ({ page }) => {
-      test.setTimeout(180_000);
-      let coreMap: Record<string, string>;
-      await bootWithFiles(page, 'bu-stream-objects-cstdin-core', {
-        '/ops.cjs': OPS_TEXT,
-      });
-      await writeGuestFile(page, '/scratch/guest-node-core.cjs', buildGuestCoreBundle());
-      try {
-        const r = await execLine(
-          page,
-          'node ops.cjs batch child.stdin --core=./guest-node-core.cjs --out=core.txt',
-        );
-        expect(r.exit, r.out).toBe(0);
-        const f = await readOwnerFile(page, '/scratch/core.txt');
-        expect(f.ok, f.error).toBe(true);
-        coreMap = parseTagJson<Record<string, string>>(f.text, 'BATCH');
-      } finally {
-        await closeOwner(page);
-      }
-
-      assertObjectCells('child.stdin (worker-stdin-writer)', nodeMap, todayMap, coreMap);
-    });
+  await bootWithFiles(page, 'bu-stream-objects-cstdin-today', {
+    '/ops.cjs': OPS_TEXT,
   });
+  try {
+    const r = await execLine(page, 'node ops.cjs batch child.stdin --out=today.txt');
+    expect(r.exit, r.out).toBe(0);
+    const f = await readOwnerFile(page, '/scratch/today.txt');
+    expect(f.ok, f.error).toBe(true);
+    todayMap = parseTagJson<Record<string, string>>(f.text, 'BATCH');
+  } finally {
+    await closeOwner(page);
+  }
+
+  assertObjectCells('child.stdin (worker-stdin-writer)', await nodePromise, todayMap);
+});

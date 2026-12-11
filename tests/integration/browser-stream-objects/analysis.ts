@@ -23,14 +23,20 @@ export function forbidden(node: string, candidate: string): ForbiddenKind | unde
 export const outcome = (line: string): string =>
   line.replace(/^cb (?:undefined|null)(?= |$)/, 'cb success');
 
+/** Blocking 2-column pin (`live Node` | `rifty today`), asserted in CI. */
 export interface OpCellPin {
   readonly node: string;
   readonly today: string;
-  readonly core?: string;
   readonly owner: string;
   readonly todayForbidden?: ForbiddenKind;
+}
+
+/** On-demand 3rd-column prediction (`Node core 8a over rifty today`), not asserted in CI. */
+export interface CorePlanCell extends OpCellPin {
+  readonly core: string;
   readonly coreForbidden?: ForbiddenKind;
   readonly lost?: boolean;
+  readonly gained?: boolean;
 }
 
 export interface ObjectSummary {
@@ -45,6 +51,75 @@ export interface ObjectSummary {
   readonly coreFalseSuccess: number;
   readonly lost: number;
   readonly gained: number;
+}
+
+export interface CorePlanFile {
+  readonly generatedAtHead: string;
+  readonly host: 'in-process' | 'coi-workbench' | 'no-coi-sdk';
+  readonly command: string;
+  readonly excludedCoreObjects: {
+    readonly rule: string;
+    readonly entries: readonly string[];
+  };
+  readonly totals: ObjectSummary;
+  readonly summaryByObject: Readonly<Record<string, ObjectSummary>>;
+  readonly summaryByOwner: Readonly<Record<string, ObjectSummary>>;
+  readonly cells: Readonly<Record<string, CorePlanCell>>;
+}
+
+export function buildCorePlanFile(params: {
+  readonly generatedAtHead: string;
+  readonly host: CorePlanFile['host'];
+  readonly command: string;
+  readonly excludedEntries: readonly string[];
+  readonly cells: Readonly<Record<string, CorePlanCell>>;
+}): CorePlanFile {
+  const sortedCells = Object.fromEntries(
+    Object.entries(params.cells).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+  );
+  const byObject = new Map<string, CorePlanCell[]>();
+  const byOwner = new Map<string, CorePlanCell[]>();
+  const all: CorePlanCell[] = [];
+  for (const [cellKey, cell] of Object.entries(sortedCells)) {
+    all.push(cell);
+    const space = cellKey.indexOf(' ');
+    const obj = space === -1 ? cellKey : cellKey.slice(space + 1);
+    let objList = byObject.get(obj);
+    if (!objList) {
+      objList = [];
+      byObject.set(obj, objList);
+    }
+    objList.push(cell);
+    let ownerList = byOwner.get(cell.owner);
+    if (!ownerList) {
+      ownerList = [];
+      byOwner.set(cell.owner, ownerList);
+    }
+    ownerList.push(cell);
+  }
+  const summaryByObject = Object.fromEntries(
+    [...byObject.entries()]
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([k, v]) => [k, summarizeObject(v)]),
+  );
+  const summaryByOwner = Object.fromEntries(
+    [...byOwner.entries()]
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([k, v]) => [k, summarizeObject(v)]),
+  );
+  return {
+    generatedAtHead: params.generatedAtHead,
+    host: params.host,
+    command: params.command,
+    excludedCoreObjects: {
+      rule: 'Objects classified as `core` (`instanceof` @riftydev/io Stream/Readable/Writable) switch onto Node stream core during wiring and are excluded from column 3 (guest-core over unchanged @riftydev/io Writable produces transient cross-core errors such as ERR_UNKNOWN_ENCODING that do not occur after wiring).',
+      entries: [...params.excludedEntries],
+    },
+    totals: summarizeObject(all),
+    summaryByObject,
+    summaryByOwner,
+    cells: sortedCells,
+  };
 }
 
 export function summarizeObject(

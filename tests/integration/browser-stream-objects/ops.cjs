@@ -13,17 +13,29 @@ const net = require('node:net');
 const rawArgs = process.argv.slice(2);
 let corePath = null;
 let outFile = null;
+let recordTimings = process.env.BSO_TIMINGS === '1';
 const positional = [];
 for (const a of rawArgs) {
   if (a.startsWith('--core=')) corePath = a.slice('--core='.length);
   else if (a.startsWith('--out=')) outFile = a.slice('--out='.length);
+  else if (a === '--timings') recordTimings = true;
   else positional.push(a);
 }
 const [op, name] = positional;
 
-const stream = corePath ? require(corePath).createGuestStreamCore(process) : require('node:stream');
+const stream =
+  globalThis.__bsoCoreStream ??
+  (corePath ? require(corePath).createGuestStreamCore(process) : require('node:stream'));
 const { compose, Duplex, Readable, Writable, PassThrough, finished, pipeline, addAbortSignal } =
   stream;
+
+// Hang bound applied strictly AFTER object factory setup has settled (never includes server listen,
+// handshake, or child-process spawn latency). Measured max non-hang post-factory settle on a
+// loaded 4-core run (`taskset -c 0-3`, 751 Node+rifty samples): 44 ms (`addAbortSignal fs.ReadStream`;
+// next: `pipeInto` 27 ms, all other ops <= 13 ms). 350 ms gives 7.9x margin (>= 2x required).
+const OP_HANG_MS = 350;
+const FACTORY_TIMEOUT_MS = 10_000;
+const RECORD_TIMINGS = recordTimings;
 
 const KEY = 'dGhlIHNhbXBsZSBub25jZQ==';
 const ACCEPT = crypto
@@ -41,7 +53,10 @@ let hasOpenServer = false;
 function openHttpPair() {
   hasOpenServer = true;
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('http pair setup timeout')), 5000);
+    const timer = setTimeout(
+      () => reject(new Error('http pair setup timeout')),
+      FACTORY_TIMEOUT_MS,
+    );
     if (timer.unref) timer.unref();
     let serverReq;
     let serverRes;
@@ -85,7 +100,10 @@ function openHttpPair() {
 function openServerRequestResponse() {
   hasOpenServer = true;
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('http server setup timeout')), 5000);
+    const timer = setTimeout(
+      () => reject(new Error('http server setup timeout')),
+      FACTORY_TIMEOUT_MS,
+    );
     if (timer.unref) timer.unref();
     const server = http.createServer((req, res) => {
       clearTimeout(timer);
@@ -117,7 +135,10 @@ function openServerRequestResponse() {
 function openLiveClientRequest() {
   hasOpenServer = true;
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('client request setup timeout')), 5000);
+    const timer = setTimeout(
+      () => reject(new Error('client request setup timeout')),
+      FACTORY_TIMEOUT_MS,
+    );
     if (timer.unref) timer.unref();
     const server = http.createServer((req, res) => {
       req.resume();
@@ -157,7 +178,7 @@ function openLiveClientRequest() {
 function openUpgradePair() {
   hasOpenServer = true;
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('upgrade setup timeout')), 5000);
+    const timer = setTimeout(() => reject(new Error('upgrade setup timeout')), FACTORY_TIMEOUT_MS);
     if (timer.unref) timer.unref();
     let serverSocket;
     const server = http.createServer();
@@ -206,7 +227,7 @@ function openUpgradePair() {
 function openNetServerSocket() {
   hasOpenServer = true;
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('net setup timeout')), 5000);
+    const timer = setTimeout(() => reject(new Error('net setup timeout')), FACTORY_TIMEOUT_MS);
     if (timer.unref) timer.unref();
     const server = net.createServer((sock) => {
       clearTimeout(timer);
@@ -271,6 +292,15 @@ const OBJECTS = {
       write() {},
     }),
   'stream/web.TransformStream': () => new (require('node:stream/web').TransformStream)(),
+  'child.process.stdin (same-realm)': null,
+  'child.process.stdout (same-realm)': null,
+  'child.process.stderr (same-realm)': null,
+};
+
+const CHILD_STDIO_PROP = {
+  'child.process.stdin (same-realm)': 'stdin',
+  'child.process.stdout (same-realm)': 'stdout',
+  'child.process.stderr (same-realm)': 'stderr',
 };
 
 const EXTRA_OBJECTS = {
@@ -305,7 +335,10 @@ const say = (v) => {
   if (outFile) fs.writeFileSync(outFile, line);
   else fs.writeSync(1, `\n${line}`);
 };
-process.on('uncaughtException', (e) => activeL.push(`uncaught ${e2s(e)}`));
+process.on('uncaughtException', (e) => {
+  const targetLog = globalThis.__bsoActiveLog ?? activeL;
+  targetLog.push(`uncaught ${e2s(e)}`);
+});
 const makeOps = (log) => {
   const heard = (d) => {
     d?.on?.('error', (e) => log.push(`error ${e2s(e)}`));
@@ -386,39 +419,163 @@ const makeOps = (log) => {
 };
 const OPS = makeOps(activeL);
 
+function runChildStdioOp(opName, objName, prop) {
+  return new Promise((resolve) => {
+    const resFile = `child-op-${prop}-${opName}-${Math.random().toString(36).slice(2, 8)}.txt`;
+    const scriptPath = process.argv[1] || 'ops.cjs';
+    // In rifty's same-realm fallback, the child shares globalThis with the parent while its own
+    // `require('node:stream')` bypasses parent module-loader overrides; passing the active core
+    // stream via globalThis measures the real generated core over the child's stdio object. In
+    // live Node the child is a separate OS process and ignores the parent's globalThis.
+    const prevCore = globalThis.__bsoCoreStream;
+    globalThis.__bsoCoreStream = stream;
+    let settled = false;
+    const done = (val) => {
+      if (settled) return;
+      settled = true;
+      globalThis.__bsoCoreStream = prevCore;
+      try {
+        fs.unlinkSync(resFile);
+      } catch {}
+      resolve(val);
+    };
+    const c = require('node:child_process').spawn('node', [
+      scriptPath,
+      'child-op',
+      opName,
+      prop,
+      `--out=${resFile}`,
+    ]);
+    c.on('error', (e) => done(`threw ${e2s(e)}`));
+    c.stdout?.resume();
+    c.stderr?.resume();
+    // Match `runInNode` (top-level `process.stdin`): close stdin pipe so EOF state is apples-to-apples.
+    try {
+      c.stdin?.end();
+    } catch {}
+    const guard = setTimeout(() => {
+      try {
+        c.kill?.();
+      } catch {}
+      done('child-op parent timeout');
+    }, FACTORY_TIMEOUT_MS);
+    c.on('close', () => {
+      clearTimeout(guard);
+      let raw = '';
+      try {
+        raw = fs.readFileSync(resFile, 'utf8');
+      } catch {}
+      const prefix = `@@${opName} ${objName} => `;
+      const line = raw.split(/\r?\n/).find((l) => l.startsWith(prefix));
+      done(line !== undefined ? line.slice(prefix.length) : 'no line');
+    });
+  });
+}
+
 if (op === 'list') {
   console.log(JSON.stringify([Object.keys(OPS), Object.keys(OBJECTS)]));
+} else if (op === 'child-op') {
+  // Runs one operation inside a spawned child process on `process.<prop>` (`stdin|stdout|stderr`).
+  const [, childOpName, prop] = positional;
+  const objName = `child.process.${prop} (same-realm)`;
+  const opLog = [];
+  activeL = opLog;
+  const prevLog = globalThis.__bsoActiveLog;
+  globalThis.__bsoActiveLog = opLog;
+  const ops = makeOps(opLog);
+  let childEmitted = false;
+  let v;
+  const emitChild = (timedOut) => {
+    if (childEmitted) return;
+    childEmitted = true;
+    globalThis.__bsoActiveLog = prevLog;
+    if (v === undefined) {
+      v = opLog.some((l) => l.startsWith('uncaught ')) ? 'throws uncaught, unsettled' : UNSETTLED;
+    }
+    const line = `@@${childOpName} ${objName} => ${v}${opLog.length > 0 ? ` [${opLog.join('; ')}]` : ''}\n`;
+    if (outFile) fs.writeFileSync(outFile, line);
+    else fs.writeSync(1, `\n${line}`);
+    if (timedOut) {
+      process.exitCode = 0;
+      process.exit(0);
+    }
+  };
+  const t0 = Date.now();
+  const hangTimer = setTimeout(() => emitChild(true), OP_HANG_MS);
+  (async () => {
+    try {
+      v = await ops[childOpName](process[prop]);
+    } catch (e) {
+      v = `threw ${e2s(e)}`;
+    }
+    clearTimeout(hangTimer);
+    if (RECORD_TIMINGS && v !== undefined) {
+      fs.writeSync(2, `@@TIMING ${childOpName} ${objName} ${Date.now() - t0}ms\n`);
+    }
+    setTimeout(() => emitChild(true), 50);
+  })();
+  process.on('exit', () => emitChild(false));
 } else if (op === 'batch') {
-  // Runs all 26 ops sequentially in one process for a stateless factory object (e.g. Chromium
-  // WHATWG web streams or fresh child.stdin) to stay well under COI's Wasm spawn ceiling.
-  // Each op receives its own log array so teardown events from op N never bleed into op N+1.
+  // Runs all 26 ops sequentially in one process for a stateless factory object (or a child-spawned
+  // stdio object). Hang timer starts strictly AFTER `await factory()` settles so server/worker
+  // startup latency is never misclassified as a stream hang.
   (async () => {
     const results = {};
+    const timings = {};
+    const childProp = CHILD_STDIO_PROP[name];
     const factory = getObjectFactory(name);
     for (const opName of Object.keys(OPS)) {
+      if (childProp) {
+        results[opName] = await runChildStdioOp(opName, name, childProp);
+        continue;
+      }
       const opLog = [];
       activeL = opLog;
       const ops = makeOps(opLog);
       let v;
       let timedOut = false;
-      const runOne = (async () => {
-        try {
-          const target = await factory();
-          v = await ops[opName](target);
-        } catch (e) {
-          v = `threw ${e2s(e)}`;
+      let target;
+      let factoryErr;
+      try {
+        target = await Promise.race([
+          Promise.resolve().then(() => factory()),
+          new Promise((_, rej) => {
+            const ft = setTimeout(
+              () => rej(new Error(`factory setup timeout (${FACTORY_TIMEOUT_MS}ms)`)),
+              FACTORY_TIMEOUT_MS,
+            );
+            if (ft.unref) ft.unref();
+          }),
+        ]);
+      } catch (e) {
+        factoryErr = e;
+      }
+      if (factoryErr !== undefined) {
+        v = `threw ${e2s(factoryErr)}`;
+      } else {
+        const t0 = Date.now();
+        const runOne = (async () => {
+          try {
+            v = await ops[opName](target);
+          } catch (e) {
+            v = `threw ${e2s(e)}`;
+          }
+        })();
+        let hangTimer;
+        await Promise.race([
+          runOne.finally(() => clearTimeout(hangTimer)),
+          new Promise((resolve) => {
+            hangTimer = setTimeout(() => {
+              timedOut = true;
+              resolve();
+            }, OP_HANG_MS);
+          }),
+        ]);
+        if (!timedOut) {
+          timings[opName] = Date.now() - t0;
+          await new Promise((resolve) => setTimeout(resolve, 50));
         }
-      })();
-      await Promise.race([
-        runOne,
-        new Promise((resolve) =>
-          setTimeout(() => {
-            timedOut = true;
-            resolve();
-          }, 600),
-        ),
-      ]);
-      if (!timedOut) await new Promise((resolve) => setTimeout(resolve, 50));
+      }
       if (v === undefined)
         v = opLog.some((l) => l.startsWith('uncaught ')) ? 'throws uncaught, unsettled' : UNSETTLED;
       results[opName] = `${v}${opLog.length > 0 ? ` [${opLog.join('; ')}]` : ''}`;
@@ -430,6 +587,9 @@ if (op === 'list') {
       }
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
+    if (RECORD_TIMINGS) {
+      fs.writeSync(2, `@@BATCH_TIMINGS ${name} ${JSON.stringify(timings)}\n`);
+    }
     const line = `@@BATCH ${JSON.stringify(results)}\n`;
     if (outFile) fs.writeFileSync(outFile, line);
     else fs.writeSync(1, `\n${line}`);
@@ -437,49 +597,83 @@ if (op === 'list') {
     setTimeout(() => process.exit(0), 0);
   })();
 } else {
-  let v;
-  const finish = (timedOut) => {
-    if (v === undefined)
-      v = activeL.some((l) => l.startsWith('uncaught ')) ? 'throws uncaught, unsettled' : UNSETTLED;
-    say(`${v}${activeL.length > 0 ? ` [${activeL.join('; ')}]` : ''}`);
-    for (const fn of CLEANUPS.splice(0).reverse()) {
-      try {
-        fn();
-      } catch {}
-    }
-    if (timedOut || hasOpenServer) {
+  const childProp = CHILD_STDIO_PROP[name];
+  if (childProp) {
+    (async () => {
+      const val = await runChildStdioOp(op, name, childProp);
+      say(val);
       process.exitCode = 0;
       process.exit(0);
-    }
-  };
-  // Bound hangs even when an open server/socket or keepalive ref holds the event loop.
-  // Unref'd so an idle event loop exits immediately via `process.on('exit')`.
-  const hangTimer = setTimeout(() => finish(true), 800);
-  if (hangTimer.unref) hangTimer.unref();
-
-  (async () => {
-    try {
-      const target = await getObjectFactory(name)();
-      v = await OPS[op](target);
-    } catch (e) {
-      v = `threw ${e2s(e)}`;
-    }
-    clearTimeout(hangTimer);
-    if (hasOpenServer) {
-      // Allow deferred nextTick/microtask error or close listeners to fire before closing server.
-      const tail = setTimeout(() => finish(true), 60);
-      if (tail.unref) tail.unref();
-    }
-  })();
-
-  process.on('exit', () => {
-    if (!emitted) {
+    })();
+  } else {
+    let v;
+    const finish = (timedOut) => {
       if (v === undefined)
         v = activeL.some((l) => l.startsWith('uncaught '))
           ? 'throws uncaught, unsettled'
           : UNSETTLED;
       say(`${v}${activeL.length > 0 ? ` [${activeL.join('; ')}]` : ''}`);
-    }
-    process.exitCode = 0;
-  });
+      for (const fn of CLEANUPS.splice(0).reverse()) {
+        try {
+          fn();
+        } catch {}
+      }
+      if (timedOut || hasOpenServer) {
+        process.exitCode = 0;
+        process.exit(0);
+      }
+    };
+
+    (async () => {
+      let target;
+      try {
+        target = await Promise.race([
+          Promise.resolve().then(() => getObjectFactory(name)()),
+          new Promise((_, rej) => {
+            const ft = setTimeout(
+              () => rej(new Error(`factory setup timeout (${FACTORY_TIMEOUT_MS}ms)`)),
+              FACTORY_TIMEOUT_MS,
+            );
+            if (ft.unref) ft.unref();
+          }),
+        ]);
+      } catch (e) {
+        v = `threw ${e2s(e)}`;
+        finish(true);
+        return;
+      }
+
+      // Bound hangs strictly AFTER factory setup has settled. Unref'd so an idle event loop exits
+      // immediately via `process.on('exit')`.
+      const t0 = Date.now();
+      const hangTimer = setTimeout(() => finish(true), OP_HANG_MS);
+      if (hangTimer.unref) hangTimer.unref();
+
+      try {
+        v = await OPS[op](target);
+      } catch (e) {
+        v = `threw ${e2s(e)}`;
+      }
+      clearTimeout(hangTimer);
+      if (RECORD_TIMINGS) {
+        fs.writeSync(2, `@@TIMING ${op} ${name} ${Date.now() - t0}ms\n`);
+      }
+      if (hasOpenServer) {
+        // Allow deferred nextTick/microtask error or close listeners to fire before closing server.
+        const tail = setTimeout(() => finish(true), 60);
+        if (tail.unref) tail.unref();
+      }
+    })();
+
+    process.on('exit', () => {
+      if (!emitted) {
+        if (v === undefined)
+          v = activeL.some((l) => l.startsWith('uncaught '))
+            ? 'throws uncaught, unsettled'
+            : UNSETTLED;
+        say(`${v}${activeL.length > 0 ? ` [${activeL.join('; ')}]` : ''}`);
+      }
+      process.exitCode = 0;
+    });
+  }
 }

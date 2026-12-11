@@ -103,7 +103,7 @@ let httpPairPromise = null;
 function getHttpPair() {
   if (httpPairPromise) return httpPairPromise;
   httpPairPromise = new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('http pair timeout')), 5000);
+    const timer = setTimeout(() => reject(new Error('http pair timeout')), 15_000);
     if (timer.unref) timer.unref();
     let serverReq;
     let serverRes;
@@ -148,7 +148,7 @@ let upgradePairPromise = null;
 function getUpgradePair() {
   if (upgradePairPromise) return upgradePairPromise;
   upgradePairPromise = new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('upgrade pair timeout')), 5000);
+    const timer = setTimeout(() => reject(new Error('upgrade pair timeout')), 15_000);
     if (timer.unref) timer.unref();
     let serverSocket;
     const server = http.createServer();
@@ -200,7 +200,7 @@ let netSocketPromise = null;
 function getNetServerSocket() {
   if (netSocketPromise) return netSocketPromise;
   netSocketPromise = new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('net server timeout')), 5000);
+    const timer = setTimeout(() => reject(new Error('net server timeout')), 15_000);
     if (timer.unref) timer.unref();
     let connSocket;
     const server = net.createServer((sock) => {
@@ -233,29 +233,47 @@ function getNetServerSocket() {
 }
 
 let nodeChild = null;
-let nodeChildStdinClassPromise = null;
+let nodeChildStdioPromise = null;
 function getNodeChild() {
   if (nodeChild) return nodeChild;
   fs.writeFileSync(
     'noop-child.cjs',
     [
       "const s = require('node:stream');",
-      'const v = process.stdin;',
-      'const isCore = typeof v === "object" && v !== null && (v instanceof s || v instanceof s.Readable || v instanceof s.Writable);',
-      'process.stdout.write("@@CHILD_STDIN " + (isCore ? "core" : "other " + (v?.constructor?.name ?? typeof v)) + "\\n");',
+      'const cls = (v) => {',
+      '  if (v === undefined) return "absent undefined";',
+      '  if (v === null) return "absent null";',
+      '  const isCore = typeof v === "object" && (v instanceof s || v instanceof s.Readable || v instanceof s.Writable);',
+      '  return isCore ? "core" : "other " + (v?.constructor?.name ?? typeof v);',
+      '};',
+      'const out = { stdin: cls(process.stdin), stdout: cls(process.stdout), stderr: cls(process.stderr) };',
+      'process.stdout.write("@@CHILD_STDIO " + JSON.stringify(out) + "\\n");',
     ].join('\n'),
   );
   const c = require('node:child_process').spawn('node', ['noop-child.cjs']);
   c.on('error', () => {});
   let buf = '';
-  nodeChildStdinClassPromise = new Promise((resolve) => {
-    const timer = setTimeout(() => resolve('absent timeout'), 4000);
+  const parse = () => {
+    const m = /@@CHILD_STDIO (\{[^\r\n]+\})/.exec(buf);
+    if (!m) return null;
+    try {
+      return JSON.parse(m[1]);
+    } catch {
+      return null;
+    }
+  };
+  nodeChildStdioPromise = new Promise((resolve) => {
+    const timer = setTimeout(
+      () =>
+        resolve({ stdin: 'absent timeout', stdout: 'absent timeout', stderr: 'absent timeout' }),
+      20_000,
+    );
     if (timer.unref) timer.unref();
     const check = () => {
-      const m = /@@CHILD_STDIN ([^\r\n]+)/.exec(buf);
-      if (m) {
+      const parsed = parse();
+      if (parsed) {
         clearTimeout(timer);
-        resolve(m[1]);
+        resolve(parsed);
       }
     };
     c.stdout?.on('data', (d) => {
@@ -264,8 +282,13 @@ function getNodeChild() {
     });
     c.on('close', () => {
       clearTimeout(timer);
-      const m = /@@CHILD_STDIN ([^\r\n]+)/.exec(buf);
-      resolve(m ? m[1] : 'absent no output');
+      resolve(
+        parse() ?? {
+          stdin: 'absent no output',
+          stdout: 'absent no output',
+          stderr: 'absent no output',
+        },
+      );
     });
   });
   track(() => {
@@ -274,6 +297,21 @@ function getNodeChild() {
     } catch {}
   });
   nodeChild = c;
+  return c;
+}
+
+const cpForms = Object.create(null);
+function getCpForm(key, create) {
+  if (key in cpForms) return cpForms[key];
+  fs.writeFileSync('noop-cp.cjs', 'process.exit(0);\n');
+  const c = create(require('node:child_process'));
+  c.on('error', () => {});
+  track(() => {
+    try {
+      c.kill?.();
+    } catch {}
+  });
+  cpForms[key] = c;
   return c;
 }
 
@@ -320,8 +358,40 @@ const EXTRA_RUNTIME = {
   "child_process.spawn('node', …).stderr": () => getNodeChild().stderr,
   "child_process.spawn('node', …) child process.stdin": async () => {
     getNodeChild();
-    return { __preclassified: await nodeChildStdinClassPromise };
+    return { __preclassified: (await nodeChildStdioPromise).stdin };
   },
+  "child_process.spawn('node', …) child process.stdout": async () => {
+    getNodeChild();
+    return { __preclassified: (await nodeChildStdioPromise).stdout };
+  },
+  "child_process.spawn('node', …) child process.stderr": async () => {
+    getNodeChild();
+    return { __preclassified: (await nodeChildStdioPromise).stderr };
+  },
+  "child_process.exec('node …').stdin": () =>
+    getCpForm('exec', (cp) => cp.exec('node noop-cp.cjs')).stdin,
+  "child_process.exec('node …').stdout": () =>
+    getCpForm('exec', (cp) => cp.exec('node noop-cp.cjs')).stdout,
+  "child_process.exec('node …').stderr": () =>
+    getCpForm('exec', (cp) => cp.exec('node noop-cp.cjs')).stderr,
+  "child_process.execFile('node', …).stdin": () =>
+    getCpForm('execFile', (cp) => cp.execFile('node', ['noop-cp.cjs'])).stdin,
+  "child_process.execFile('node', …).stdout": () =>
+    getCpForm('execFile', (cp) => cp.execFile('node', ['noop-cp.cjs'])).stdout,
+  "child_process.execFile('node', …).stderr": () =>
+    getCpForm('execFile', (cp) => cp.execFile('node', ['noop-cp.cjs'])).stderr,
+  'child_process.fork(…, [], { silent: true }).stdin': () =>
+    getCpForm('fork', (cp) => cp.fork('noop-cp.cjs', [], { silent: true })).stdin,
+  'child_process.fork(…, [], { silent: true }).stdout': () =>
+    getCpForm('fork', (cp) => cp.fork('noop-cp.cjs', [], { silent: true })).stdout,
+  'child_process.fork(…, [], { silent: true }).stderr': () =>
+    getCpForm('fork', (cp) => cp.fork('noop-cp.cjs', [], { silent: true })).stderr,
+  "child_process.spawn('node …', { shell: true }).stdin": () =>
+    getCpForm('spawnShell', (cp) => cp.spawn('node noop-cp.cjs', { shell: true })).stdin,
+  "child_process.spawn('node …', { shell: true }).stdout": () =>
+    getCpForm('spawnShell', (cp) => cp.spawn('node noop-cp.cjs', { shell: true })).stdout,
+  "child_process.spawn('node …', { shell: true }).stderr": () =>
+    getCpForm('spawnShell', (cp) => cp.spawn('node noop-cp.cjs', { shell: true })).stderr,
   "child_process.spawn('nonexistent').stdin": () => getFailedChild().stdin,
   "child_process.spawn('nonexistent').stdout": () => getFailedChild().stdout,
   "child_process.spawn('nonexistent').stderr": () => getFailedChild().stderr,
