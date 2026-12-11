@@ -1,15 +1,30 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { NotImplementedError } from '@riftydev/io';
-import { createModuleLoader } from '@riftydev/runtime-js/loader';
-import type { TwinRedirectEvent } from '@riftydev/runtime-js/loader';
-import { TWIN_CATALOGUE } from '@riftydev/shadow-registry/twins';
-import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it } from 'vitest';
+import { NotImplementedError } from '../../packages/io/src/index.ts';
+import {
+  clearKernelWorkerUrl,
+  getKernelWorkerUrl,
+  setKernelWorkerUrl,
+} from '../../packages/kernel/src/spawn-worker.ts';
+import {
+  configureNodeEntryWorker,
+  resetNodeEntryWorkerUrl,
+} from '../../packages/runtime-js/src/builtins/node-entry-url.ts';
+import {
+  type TwinRedirectEvent,
+  createModuleLoader,
+} from '../../packages/runtime-js/src/module-loader/index.ts';
+import {
+  MemoryFsSync,
+  resetSyncMirror,
+  setSyncMirror,
+} from '../../packages/vfs/src/internal/index.ts';
+import { TWIN_CATALOGUE } from '../../tools/shadow-registry/src/twins/index.ts';
 import oracleFixture from './fixtures/twin-substitution-node-oracle.json';
 
 const encoder = new TextEncoder();
@@ -82,7 +97,14 @@ function readTarballEntries(key: TarballKey): ReadonlyMap<string, Uint8Array> {
     unpackedCache.set(key, files);
     return files;
   } finally {
-    rmSync(scratch, { recursive: true, force: true });
+    const resolvedTmp = realpathSync(tmpdir());
+    const resolvedScratch = realpathSync(scratch);
+    if (
+      resolvedScratch.startsWith(`${resolvedTmp}${sep}rifty-twin-tgz-`) &&
+      !resolvedScratch.includes('..')
+    ) {
+      rmSync(resolvedScratch, { recursive: true, force: true });
+    }
   }
 }
 
@@ -230,9 +252,9 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
         expect(cjs.crMatches).toBe(true);
         // Every redirected file was dist/native.js; pure-JS rollup modules stayed in /project/node_modules
         expect(events.length).toBeGreaterThanOrEqual(1);
-        expect(events.every((e) => e.packageName === 'rollup' && e.from.endsWith('/dist/native.js'))).toBe(
-          true,
-        );
+        expect(
+          events.every((e) => e.packageName === 'rollup' && e.from.endsWith('/dist/native.js')),
+        ).toBe(true);
 
         // ESM check on a fresh loader to assert exact redirect count for ESM relative ../native.js
         const esmEvents: TwinRedirectEvent[] = [];
@@ -452,7 +474,26 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
           `,
         );
 
-        const cjs = loader.require('/project/cjs.cjs', '/project') as Record<string, unknown>;
+        const prevCoi = Object.getOwnPropertyDescriptor(globalThis, 'crossOriginIsolated');
+        const prevKernelUrl = getKernelWorkerUrl();
+        Object.defineProperty(globalThis, 'crossOriginIsolated', {
+          value: true,
+          configurable: true,
+        });
+        setKernelWorkerUrl('https://rifty.test/kernel-worker.js');
+        configureNodeEntryWorker('https://rifty.test/node-entry.js', {
+          RIFTY_KERNEL_WORKER_URL: 'https://rifty.test/kernel-worker.js',
+        });
+        let cjs: Record<string, unknown>;
+        try {
+          cjs = loader.require('/project/cjs.cjs', '/project') as Record<string, unknown>;
+        } finally {
+          resetNodeEntryWorkerUrl();
+          if (prevKernelUrl === null) clearKernelWorkerUrl();
+          else setKernelWorkerUrl(prevKernelUrl);
+          if (prevCoi === undefined) Reflect.deleteProperty(globalThis, 'crossOriginIsolated');
+          else Object.defineProperty(globalThis, 'crossOriginIsolated', prevCoi);
+        }
         expect(cjs.version).toBe('0.28.2');
         expect(cjs.evalVersion).toBe('0.28.2');
         expect(cjs.hasAsyncApi).toBe(true);
@@ -463,7 +504,10 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
         expect(cjs.binResolved).toBe(
           '/.rifty/twins/esbuild-wasm@0.28.2/node_modules/esbuild-wasm/bin/esbuild',
         );
-        expect(cjs.syncErr).not.toBeNull();
+        expect(cjs.syncErr).toMatchObject({
+          name: 'NotImplementedError',
+          feature: 'worker_threads.Worker.transferList.MessagePort',
+        });
         expect(events.every((e) => e.packageName === 'esbuild')).toBe(true);
 
         writeText(
@@ -569,7 +613,9 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
         err = e;
       }
       expect(err).toBeInstanceOf(NotImplementedError);
-      expect((err as NotImplementedError).feature).toBe(`twin-catalogue.${tc.pkg}@${tc.badVer}.range`);
+      expect((err as NotImplementedError).feature).toBe(
+        `twin-catalogue.${tc.pkg}@${tc.badVer}.range`,
+      );
     }
 
     // Missing twin on in-range lightningcss@1.33.0
@@ -598,7 +644,11 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
       installPackageLayout(vfs, 'npm', 'lightningcss', '1.33.0', 'lightningcss@1.33.0');
       const twinRoot = '/.rifty/twins/lightningcss-wasm@1.33.0/node_modules/lightningcss-wasm';
       vfs.mkdirSync(twinRoot, { recursive: true });
-      writeText(vfs, `${twinRoot}/package.json`, JSON.stringify({ name: 'lightningcss-wasm', version: '1.33.0' }));
+      writeText(
+        vfs,
+        `${twinRoot}/package.json`,
+        JSON.stringify({ name: 'lightningcss-wasm', version: '1.33.0' }),
+      );
       const loader = createModuleLoader(vfs, {
         cwd: '/project',
         twinSubstitution: { catalogue: TWIN_CATALOGUE, ensureTwin: () => twinRoot },

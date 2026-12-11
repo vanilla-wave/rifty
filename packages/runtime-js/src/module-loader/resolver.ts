@@ -20,6 +20,11 @@ import {
 } from './resolver-profile.ts';
 import type { TsconfigPathResolution } from './tsconfig-paths.ts';
 import { requireTsconfigPaths } from './tsconfig-preload.ts';
+import {
+  type TwinSubstitutionHook,
+  type TwinSubstitutionOptions,
+  createTwinSubstitutionHook,
+} from './twin-substitution.ts';
 
 const safeReflectApply = Reflect.apply.bind(Reflect);
 const stringEndsWithPrimordial = String.prototype.endsWith;
@@ -77,6 +82,8 @@ export interface ResolverOptions {
    * Explicit {@link paths} win when both are supplied; no preload required there.
    */
   readonly autoDiscoverTsconfigPaths?: boolean;
+  /** Optional load-time native-package → twin redirect hook. */
+  readonly twinSubstitution?: TwinSubstitutionOptions;
 }
 
 // Declaration files (`.d.ts`/`.d.cts`/`.d.mts`) are types-only — no runnable JS;
@@ -125,12 +132,17 @@ export function createResolver(vfs: FsSync, resolverOpts: ResolverOptions = {}):
   const resolveCache = new Map<string, string>();
   const nearestTsconfigCache = new Map<string, string | null>();
   const tsconfigResolutionCache = new Map<string, TsconfigPathResolution | null>();
+  const twinHook = resolverOpts.twinSubstitution
+    ? createTwinSubstitutionHook(vfs, resolverOpts.twinSubstitution)
+    : undefined;
+  const finish = (p: string) => readResolved(vfs, pkgCache, p, twinHook);
   return {
     clearCaches() {
       pkgCache.clear();
       resolveCache.clear();
       nearestTsconfigCache.clear();
       tsconfigResolutionCache.clear();
+      twinHook?.clearCaches();
     },
     resolve(specifier, opts) {
       const fromFileStat = vfs.statSyncOrNull(opts.fromFile);
@@ -167,7 +179,7 @@ export function createResolver(vfs: FsSync, resolverOpts: ResolverOptions = {}):
         if (resolved === null) {
           throw moduleNotFound(specifier, opts.fromFile, opts.esm);
         }
-        return readResolved(vfs, pkgCache, resolved);
+        return finish(resolved);
       }
 
       if (specifier.startsWith('#')) {
@@ -180,7 +192,7 @@ export function createResolver(vfs: FsSync, resolverOpts: ResolverOptions = {}):
             opts.fromFile,
           );
         }
-        return readResolved(vfs, pkgCache, filePath);
+        return finish(filePath);
       }
 
       // tsconfig-style path aliases (ADR-0066): only for bare specifiers and
@@ -194,7 +206,7 @@ export function createResolver(vfs: FsSync, resolverOpts: ResolverOptions = {}):
             tsconfigResolution.paths !== undefined
               ? resolvePathAlias(vfs, pkgCache, specifier, tsconfigResolution.paths)
               : { status: 'no-match' };
-          if (aliased.status === 'resolved') return readResolved(vfs, pkgCache, aliased.path);
+          if (aliased.status === 'resolved') return finish(aliased.path);
           if (
             aliased.status === 'no-match' &&
             tsconfigResolution.baseUrl !== undefined &&
@@ -206,7 +218,7 @@ export function createResolver(vfs: FsSync, resolverOpts: ResolverOptions = {}):
               joinPath(tsconfigResolution.baseUrl, specifier),
               TSCONFIG_RESOLUTION,
             );
-            if (baseUrlResolved !== null) return readResolved(vfs, pkgCache, baseUrlResolved);
+            if (baseUrlResolved !== null) return finish(baseUrlResolved);
           }
         }
       }
@@ -218,14 +230,14 @@ export function createResolver(vfs: FsSync, resolverOpts: ResolverOptions = {}):
       // ERR_PACKAGE_PATH_NOT_EXPORTED throw propagates before any `set` is reached.
       const resolveKey = `${opts.esm ? 1 : 0}\0${fromDir}\0${specifier}`;
       const cached = resolveCache.get(resolveKey);
-      if (cached !== undefined) return readResolved(vfs, pkgCache, cached);
+      if (cached !== undefined) return finish(cached);
 
       const filePath = resolveSpecifierToFile(vfs, pkgCache, specifier, fromDir, opts.esm);
       if (filePath === null) {
         throw moduleNotFound(specifier, opts.fromFile, opts.esm);
       }
       resolveCache.set(resolveKey, filePath);
-      return readResolved(vfs, pkgCache, filePath);
+      return finish(filePath);
     },
   };
 
@@ -877,10 +889,17 @@ export function findPackageScope(
   }
 }
 
-function readResolved(vfs: FsSync, pkgCache: PkgCache, resolvedPath: string): ResolvedModule {
+function readResolved(
+  vfs: FsSync,
+  pkgCache: PkgCache,
+  resolvedPath: string,
+  twinHook?: TwinSubstitutionHook,
+): ResolvedModule {
   // The module is its real path: its id, file name and URL, its deps' base.
   const read = vfs instanceof LinkResolvingFsSync ? vfs.readFileReal(resolvedPath) : null;
-  const filePath = read ? read.path : resolvedPath;
+  const filePath = read ? read.path : vfs.realpathSync(resolvedPath);
+  const redirected = twinHook?.redirect(filePath, (p) => cachedParse(vfs, pkgCache, p));
+  if (redirected !== undefined) return readResolved(vfs, pkgCache, redirected);
   // Node's CJS loader reads the file as is: a BOM stays (whitespace to V8, so
   // `\uFEFF#!` is a SyntaxError); JSON and the ESM loader strip it.
   const kept = utf8KeepingBom.decode(read ? read.bytes : vfs.readFileBytesSync(filePath));

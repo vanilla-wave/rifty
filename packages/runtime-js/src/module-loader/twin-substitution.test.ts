@@ -44,7 +44,10 @@ const CATALOGUE: readonly TwinRedirectRule[] = [
   },
 ];
 
-function createTrees(layout: 'npm' | 'pnpm', version = '1.5.0'): {
+function createTrees(
+  layout: 'npm' | 'pnpm',
+  version = '1.5.0',
+): {
   vfs: MemoryFsSync;
   twinRootFor: (name: string, ver: string) => string | null;
 } {
@@ -363,7 +366,9 @@ describe('generic load-time twin substitution hook', () => {
 
   it('refuses twin lacking target file loudly with entry-drift', () => {
     const { vfs, twinRootFor } = createTrees('npm', '1.5.0');
-    vfs.rmSync('/.rifty/twins/pkg-native-wasm@1.5.0/node_modules/pkg-native-wasm/lib/main.js');
+    vfs.rmSync('/.rifty/twins/pkg-native-wasm@1.5.0/node_modules/pkg-native-wasm/lib/main.js', {
+      force: true,
+    });
     const loader = createModuleLoader(vfs, {
       cwd: '/project',
       twinSubstitution: { catalogue: CATALOGUE, ensureTwin: twinRootFor },
