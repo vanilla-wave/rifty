@@ -399,3 +399,33 @@ test('opening retains asynchronous validation and a real generic event subscript
   ).toBe(true);
   expect(result.after).toEqual(result.before);
 });
+
+test('guest identity reports platform rifty and arch/machine wasm32 in no-COI SDK (ADR-0601)', async ({
+  page,
+}) => {
+  await page.goto('/no-coi-harness.html');
+  const observed = await page.evaluate(async (root) => {
+    const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+    const sandbox = await createSandbox({
+      requireCrossOriginIsolation: false,
+      skipServiceWorker: true,
+      toolchain: {
+        workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+      },
+    });
+    try {
+      const project = sandbox.project({ root: '/guest-identity' });
+      const done = await project.run(
+        `node -e "const os=require('node:os');console.log(JSON.stringify([process.platform,process.arch,os.platform(),os.arch(),os.machine()]))"`,
+      ).completion;
+      return { status: done.status, exitCode: done.exitCode, stdout: done.stdout.trim() };
+    } finally {
+      sandbox.dispose();
+    }
+  }, root);
+  expect(observed).toEqual({
+    status: 'exited',
+    exitCode: 0,
+    stdout: '["rifty","wasm32","rifty","wasm32","wasm32"]',
+  });
+});

@@ -3,13 +3,13 @@ area: runtime-js
 status: draft
 title: Reconcile process.versions.node='24.0.0' impersonation with ADR-0026 honesty
 created: 2026-06-08
-why: platform/arch are honest ('rifty'/'wasm') but version/versions.node lie; the inconsistency has no ADR carve-out
+why: platform/arch are honest ('rifty'/'wasm32', ADR-0026 / ADR-0601) but version/versions.node lie; the inconsistency has no ADR carve-out
 user_story: As a developer running a package that gates Node code paths on `process.versions.node`, I want that gate to stay enabled, but the honesty principle means it could be dropped to `versions.rifty`-only — then the package silently takes its "no Node" branch
 sources: [ADR-0026, ADR-0164, ADR-0345, audit P1-4, npm-client/reference/sass-1.100-node-selector-probe]
 code: [packages/runtime-js/src/builtins/process-identity.ts:11]
 ---
 ## Context
-`RiftyProcess` reports honest `platform='rifty'`/`arch='wasm'` (ADR-0026) but `version='v24.0.0'` + `versions={node:'24.0.0',v8:'13.6.0',rifty:'0.0.0'}` (tracks the Node 24 target). Exact `sass@1.100.0` is concrete load-bearing evidence: its preamble selects the Node path by the own-key presence of `process.versions.node`, before its separate `process.release.name` path-API gate (ADR-0345). Dropping the key makes Sass take its browser path. The wider impersonation choice still has no ADR-0026 carve-out. `TODO(backlog: runtime-js/process-versions-node-honesty)` remains beside the identity constant. The fatal report's trailer prints this
+`RiftyProcess` reports honest `platform='rifty'`/`arch='wasm32'` (ADR-0026, `arch` amended by ADR-0601) but `version='v24.0.0'` + `versions={node:'24.0.0',v8:'13.6.0',rifty:'0.0.0'}` (tracks the Node 24 target). Exact `sass@1.100.0` is concrete load-bearing evidence: its preamble selects the Node path by the own-key presence of `process.versions.node`, before its separate `process.release.name` path-API gate (ADR-0345). Dropping the key makes Sass take its browser path. The wider impersonation choice still has no ADR-0026 carve-out. `TODO(backlog: runtime-js/process-versions-node-honesty)` remains beside the identity constant. The fatal report's trailer prints this
 `process.version` (ADR-0571 P2). Owner: runtime-js (process identity).
 Trigger: a package that mis-routes on `versions.node`, or the next ADR-0026
 amendment.

@@ -29,8 +29,9 @@ terminal) vs `node g.cjs` on Node v24.16.0:
 
 In the toolchain lanes `navigator.hardwareConcurrency` (12) disagrees with
 `os.availableParallelism()` (1). Guest `process.platform`/`arch`/`version`
-are `rifty`/`wasm`/`v24.0.0` on every host, so a Node-rule `navigator` would
-read `Node.js/24`, `Rifty wasm`. Compat process.md row "Guest `navigator`
+are `rifty`/`wasm32`/`v24.0.0` on every host (ADR-0601 amended `arch` from
+`wasm` to `wasm32`), so a Node-rule `navigator` would
+read `Node.js/24`, `Rifty wasm32`. Compat process.md row "Guest `navigator`
 (browser hosts)" ⚠️.
 
 ## Question
