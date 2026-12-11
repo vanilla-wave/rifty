@@ -142,6 +142,8 @@ export const tail: ShellCommand = async (args, ctx) => {
     ctx.stderr.write(`${parsed.error}\n`);
     return 1;
   }
+  // GNU tail skips opening files when asked for the last 0 lines/bytes (no -f here).
+  if (parsed.count.from === 0 && parsed.count.count === 0) return 0;
 
   const fs = commandFileSystem(ctx);
   const files = parsed.files.length > 0 ? parsed.files : ['-'];

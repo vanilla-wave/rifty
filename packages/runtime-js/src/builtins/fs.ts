@@ -9,7 +9,13 @@
  * Node.
  */
 
-import { bytesToString, deferPool, loadBuiltin, unpooledFromString } from '@riftydev/io';
+import {
+  bytesToString,
+  deferPool,
+  loadBuiltin,
+  primordials,
+  unpooledFromString,
+} from '@riftydev/io';
 import { invalidArgType } from '../internal/node-received.ts';
 import { Buffer, type Encoding } from './buffer.ts';
 import { at, getOptions, readTwice, validatedInteger, validatedPath } from './fs-arguments.ts';
@@ -930,10 +936,8 @@ import {
 } from './fs-streams.ts';
 import { unwatchFile, watch, watchFile } from './fs-watch.ts';
 
-// `exists`, `rmdir`, `mkdtempDisposable*`: members over this module's path ops (`fs-members.ts` holds the rest).
-// The dispose symbols as plain `symbol`s: the published d.ts stays ES2022 (`published-dts.test.ts`).
-const dispose: symbol = Symbol.dispose;
-const asyncDispose: symbol = Symbol.asyncDispose;
+// `exists`, `rmdir`, `mkdtempDisposable*` (`fs-members.ts` has the rest); `symbol` keeps ES2022 d.ts.
+const { SymbolDispose: dispose, SymbolAsyncDispose: asyncDispose } = primordials;
 /** `fs.exists(path, cb)`: `cb(boolean)`; a path Node's `access` refuses is `false` at the call. */
 function exists(path: unknown, cb: unknown): void {
   const done = cbOf(cb) as unknown as (found: boolean) => void;

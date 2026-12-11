@@ -3,52 +3,53 @@ area: runtime-js
 status: draft
 title: A guest on Chromium below 125 has no Symbol.dispose (below 127 no Symbol.asyncDispose), where Node 24 has both
 created: 2026-11-25
-why: ADR-0469's tier floor is Chromium 108; rifty defines neither symbol in the guest realm, so on browser hosts below 125/127 a rifty member keyed by them sits under the string 'undefined' and lowered guest `using` does not recognise it
-sources: [docs/adr/runtime-js/0575-stream-core-and-fs-streams-are-node-v24-16-0-s-own-sources.md, docs/public/compat/process.md, docs/backlog/runtime-js/stream-core-node-sources.md, docs/backlog/epics/node-streams-as-in-node/reference/route-b/product/bindings.ts]
-code: [packages/runtime-js/src/builtins/events.ts]
+why: ADR-0469's tier floor is Chromium 108; rifty seeds only internal primordials (`Symbol.for('nodejs.dispose')` / `Symbol.for('nodejs.asyncDispose')`) and does not define global `Symbol.dispose` / `Symbol.asyncDispose` in the guest realm, so lowered guest `using` / `await using` fails loudly without a pre-load polyfill
+sources: [docs/adr/runtime-js/0575-stream-core-and-fs-streams-are-node-v24-16-0-s-own-sources.md, docs/public/compat/process.md, docs/public/compat/fs.md, docs/public/compat/browsers.md, docs/backlog/runtime-js/stream-core-node-sources.md]
+code: [packages/io/src/primordials/node-primordials.ts, packages/runtime-js/src/builtins/events.ts, packages/runtime-js/src/builtins/fs.ts, packages/runtime-js/src/builtins/fs-filehandle.ts]
 ---
 
 ## Context
 
 - `@mdn/browser-compat-data` 8.1.10 (2026-11-19): Chrome `Symbol.dispose` 125, `Symbol.asyncDispose` 127,
-  `using`/`await using` 134. Node v24.16.0 has both symbols natively; Node 20 defined them itself
-  when V8 lacked them (v20.10.0 `lib/internal/process/pre_execution.js` `setupSymbolDisposePolyfill`:
-  non-writable, non-configurable `Symbol.dispose`/`Symbol.asyncDispose` from primordials
-  `SymbolFor('nodejs.dispose')`/`SymbolFor('nodejs.asyncDispose')`).
-- rifty defines neither in the guest realm (`git grep -n "Symbol.dispose\|asyncDispose" -- ':(glob)packages/*/src/**'`,
-  2026-11-25: uses only), and `check:es-floor` does not know them.
+  `using`/`await using` 134. Node v24.16.0 has both symbols natively.
+- **Node v20.19.0's two-part rule** (verified against live `node@20.19.0` and Node v20.19.0 source):
+  1. `lib/internal/util.js:919`: `SymbolDispose = Symbol.dispose || SymbolFor('nodejs.dispose')` and
+     `SymbolAsyncDispose = Symbol.asyncDispose || SymbolFor('nodejs.asyncDispose')`.
+  2. `lib/internal/process/pre_execution.js:167-190` (`setupSymbolDisposePolyfill`): installs those
+     symbols on global `Symbol` before guest modules run via `ObjectDefineProperty(Symbol, 'dispose',
+     { __proto__: null, value: SymbolDispose, writable: false, enumerable: false, configurable: false })`
+     (and matching `'asyncDispose'`), so guest code sees `Symbol.dispose === Symbol.for('nodejs.dispose')`.
+- **Current rifty state (PR #767, 2026-12-11):** rifty implements only half (1) in
+  `packages/io/src/primordials/node-primordials.ts` (reading what the realm reads at load and
+  seeding `Symbol.for('nodejs.dispose')` / `Symbol.for('nodejs.asyncDispose')` only when absent).
+  All internal dispose surfaces — `events.addAbortListener` / `events.on`, `stream` (`Readable` /
+  `Writable`), `fs.mkdtempDisposableSync()`, `fs.promises.mkdtempDisposable()`, and
+  `FileHandle.prototype` — read `primordials.SymbolDispose` / `primordials.SymbolAsyncDispose` and
+  never create `"undefined"` string keys; `pnpm check:es-floor` rejects new bare reads of
+  `Symbol.dispose` and `Symbol.asyncDispose` in browser bundles.
+- **Guest-realm gap:** rifty does not yet install global `Symbol.dispose` / `Symbol.asyncDispose`
+  below Chromium 125/127. Measured on real **Chromium 108.0.5359.29** (Playwright 1.28.1
+  `chromium-1033`, worker and page realms) across all three `fs` disposable surfaces
+  (`mkdtempDisposableSync`, `promises.mkdtempDisposable`, `FileHandle`) with TypeScript 5.9.3 and
+  esbuild 0.28.0 downleveled `using` / `await using`:
+
+| Guest setup on Chromium 108 | TypeScript 5.9.3 downleveled `using` / `await using` | esbuild 0.28.0 downleveled `using` / `await using` | Outcome |
+|---|---|---|---|
+| No polyfill | Throws `TypeError: Symbol.dispose is not defined.` / `Symbol.asyncDispose is not defined.` | Throws `TypeError: Object not disposable` (falls back to `Symbol.for('Symbol.dispose')`) | Loud throw (no silent non-disposal) |
+| Post-load polyfill (`core-js@3.51.0` or `disposablestack@1.1.8` loaded after rifty) | Throws `TypeError: Object not disposable.` (polyfill symbols differ from load-time `nodejs.*` symbols) | Throws `TypeError: Object not disposable` | Loud throw (no silent non-disposal) |
+| Pre-load polyfill (defined on `Symbol` before rifty loads) | Disposes cleanly (temp dir removed, `FileHandle.fd === -1`) | Disposes cleanly (temp dir removed, `FileHandle.fd === -1`) | Works |
+
+- Every failure on head is loud (no silent non-disposal); note that `mkdtempDisposable*` may have
+  created the directory before the downlevel helper rejects the returned disposable.
 - Hosts: browser hosts below Chromium 125/127 only; in-process and isolate run Node 24's V8.
-- The stream core's reach is already owned: ADR-0575 §2 («the bindings supply them or the core waits
-  on a floor shim») and unit 8c (`runtime-js/stream-core-node-sources`: `check:es-floor` lists, floor
-  lane). This item is the guest-realm side: what guest code reads as `Symbol.dispose`.
-- First browser call site: `events.addAbortListener` (PR #455) returns `{ [Symbol.dispose]() {} }`.
-  Without the symbol the key is the string `'undefined'` (`Reflect.ownKeys(d)` → `['undefined']`);
-  derived from the language, not run on a Chromium below 125 (PR #455 review).
-
-2026-11-29 (unit E, ADR-0580): `node:events` is Node's file; its `SymbolDispose` primordial is
-`Symbol.dispose || Symbol.for('nodejs.dispose')` (Node v20's `internal/util.js:919`), so
-`addAbortListener`'s disposable and `events.on`'s iterator key on `Symbol.for('nodejs.dispose')` below
-125, not `'undefined'`; the guest realm's `Symbol.dispose` stays undefined (this item).
-
-Who it reaches (below the floor):
-- `events.addAbortListener`'s `Disposable` (compat `process.md` row `events.addAbortListener`): a
-  direct `d[Symbol.dispose]()` works only because both sides read `'undefined'`; `Reflect.ownKeys(d)`
-  is `['undefined']`;
-- Node's stream core from Node's sources: the probe's bindings take primordials `SymbolDispose`/
-  `SymbolAsyncDispose` from `Symbol.dispose`/`Symbol.asyncDispose` (`reference/route-b/product/bindings.ts:198-200`),
-  so `[SymbolDispose]` and `[SymbolAsyncDispose]` members land on one key `'undefined'`, the last wins;
-  a binding-private symbol (8c's option) would leave guest `r[Symbol.asyncDispose]` absent;
-- guest `using` lowered for an older target: esbuild's helper falls back to `Symbol.for('Symbol.dispose')`
-  and throws «Object not disposable» on rifty's object (esbuild 0.28.0 `--target=es2020`, review);
-  TypeScript's `__addDisposableResource` throws `TypeError: Symbol.dispose is not defined.`
-  (`packages/runtime-js/src/module-loader/generated/typescript-browser.js`);
-- a guest polyfill that defines its own `Symbol.dispose` does not see rifty's `'undefined'`-keyed members.
+- Public declaration: `docs/public/compat/fs.md` and `docs/public/compat/browsers.md`.
 
 ## Question
 
-Owner: the user (tier floor behaviour). Options seen:
-- define `Symbol.dispose`/`Symbol.asyncDispose` in the guest realm at startup when absent, as Node 20 did;
-- declare the gap below Chromium 125/127 per member (compat ⚠️/❌).
+Owner: the user (tier floor behaviour; manager queued as next small PR after #767). Options seen:
+- define `Symbol.dispose`/`Symbol.asyncDispose` in the guest realm at startup when absent, matching
+  Node v20.19.0 `setupSymbolDisposePolyfill` (`writable: false, enumerable: false, configurable: false`);
+- keep the gap declared below Chromium 125/127 per member (compat ⚠️/❌).
 
 ## Challenge
 
