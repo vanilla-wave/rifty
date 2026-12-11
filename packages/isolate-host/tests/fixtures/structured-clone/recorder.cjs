@@ -21,6 +21,8 @@ const R = (() => {
   const abMax = getter(ArrayBuffer.prototype, 'maxByteLength');
   const abResizable = getter(ArrayBuffer.prototype, 'resizable');
   const abDetached = getter(ArrayBuffer.prototype, 'detached');
+  const abResize = ArrayBuffer.prototype.resize;
+  const taAt = TA.at;
   const sabLen = getter(SharedArrayBuffer.prototype, 'byteLength');
   const sabGrowable = getter(SharedArrayBuffer.prototype, 'growable');
   const dvBuffer = getter(DataView.prototype, 'buffer');
@@ -150,6 +152,26 @@ const R = (() => {
         return v === null ? { null: 1 } : undefined;
     }
   }
+  const isTracked = (v, isDv, b, off, byteLen) => {
+    if (!tries(abResizable, b) || !apply(abResizable, b, [])) return undefined;
+    const len = apply(abLen, b, []);
+    const max = apply(abMax, b, []);
+    if (byteLen > 0) {
+      const target = off + byteLen - 1;
+      const saved = new Uint8Array(b.slice(target, len));
+      apply(abResize, b, [target]);
+      const inBounds = isDv ? tries(dvLength, v) : tries(taAt, v, [0]);
+      apply(abResize, b, [len]);
+      new Uint8Array(b, target, saved.length).set(saved);
+      return inBounds;
+    }
+    const bpe = isDv ? 1 : v.constructor.BYTES_PER_ELEMENT;
+    if (len >= off + bpe || max < off + bpe) return false;
+    apply(abResize, b, [off + bpe]);
+    const grown = (isDv ? apply(dvLength, v, []) : apply(taLength, v, [])) > 0;
+    apply(abResize, b, [len]);
+    return grown;
+  };
   const keyName = (k) => (typeof k === 'symbol' ? `@@${String(k.description)}` : k);
   async function describe(root, inputObjects) {
     const seen = new Map();
@@ -178,15 +200,19 @@ const R = (() => {
           if (o.len <= 1024) o.bytes = hex(new Uint8Array(v));
           o.sharedWithInput = inputObjects.sharesMemory(v);
           break;
-        case 'DataView':
-          o.buffer = d(apply(dvBuffer, v, []));
+        case 'DataView': {
+          const buf = apply(dvBuffer, v, []);
+          o.buffer = d(buf);
           try {
             o.off = apply(dvOffset, v, []);
             o.len = apply(dvLength, v, []);
+            const tr = isTracked(v, true, buf, o.off, o.len);
+            if (tr !== undefined) o.tracking = tr;
           } catch (e) {
             o.oob = String(e ? e.name : e);
           }
           break;
+        }
         case 'Date':
           o.time = String(apply(dateTime, v, []));
           break;
@@ -236,9 +262,14 @@ const R = (() => {
             o.value = prim(apply(f, v, []));
           } else if (kind.endsWith('Array') && kind !== 'Array') {
             skipIndices = true;
-            o.buffer = d(apply(taBuffer, v, []));
+            const buf = apply(taBuffer, v, []);
+            o.buffer = d(buf);
             o.off = apply(taOffset, v, []);
             o.len = apply(taLength, v, []);
+            if (tries(taAt, v, [0])) {
+              const tr = isTracked(v, false, buf, o.off, o.len * v.constructor.BYTES_PER_ELEMENT);
+              if (tr !== undefined) o.tracking = tr;
+            }
             const items = [];
             for (let i = 0; i < Math.min(o.len, 16); i++) items.push(String(v[i]));
             o.items = items.join(',');

@@ -4,11 +4,13 @@
  * object's `kDeserialize(data)`. Each record becomes one object, so shared and cyclic references
  * stay shared.
  */
+import { abByteLength, abDetached, sabByteLength, tries } from './kinds.ts';
 import { HOLE, type Rec } from './serialize.ts';
 
 type Fn = (...args: never[]) => unknown;
 const apply = Reflect.apply as (fn: Fn, self: unknown, args: readonly unknown[]) => unknown;
 const defineProperty = Object.defineProperty;
+const ErrorCtor = Error;
 const ObjectCtor = Object;
 const MapCtor = Map;
 const SetCtor = Set;
@@ -47,12 +49,14 @@ const VIEWS: Readonly<Record<string, ViewCtor & { BYTES_PER_ELEMENT?: number }>>
   BigUint64Array,
   DataView,
 } as unknown as Readonly<Record<string, ViewCtor & { BYTES_PER_ELEMENT?: number }>>;
-const data = (value: unknown) => ({
-  value,
-  writable: true,
-  enumerable: true,
-  configurable: true,
-});
+const data = (value: unknown): PropertyDescriptor =>
+  ({
+    __proto__: null,
+    value,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  }) as PropertyDescriptor;
 
 export interface Materials {
   /** Transfer-list buffers, detached from their source, by index. */
@@ -129,9 +133,17 @@ export function deserializer(m: Materials): (r: unknown) => unknown {
         const C = VIEWS[r.ctor as string] as ViewCtor & { BYTES_PER_ELEMENT?: number };
         const off = r.off as number;
         const len = r.len as number;
-        if (r.tracking) o = new C(b, off);
-        else if (C === DataViewCtor) o = new C(b, off, len);
-        else o = new C(b, off, len / (C.BYTES_PER_ELEMENT as number));
+        const isAb = tries(abByteLength, b, []);
+        const bLen = (isAb ? apply(abByteLength, b, []) : apply(sabByteLength, b, [])) as number;
+        if ((isAb && apply(abDetached, b, [])) || off > bLen || (!r.tracking && off + len > bLen))
+          throw new ErrorCtor('Unable to deserialize cloned data.');
+        try {
+          if (r.tracking) o = new C(b, off);
+          else if (C === DataViewCtor) o = new C(b, off, len);
+          else o = new C(b, off, len / (C.BYTES_PER_ELEMENT as number));
+        } catch {
+          throw new ErrorCtor('Unable to deserialize cloned data.');
+        }
         break;
       }
       case 'Error': {
@@ -142,11 +154,12 @@ export function deserializer(m: Materials): (r: unknown) => unknown {
         e.stack = r.stack as string;
         if (r.hasCause)
           defineProperty(e, 'cause', {
+            __proto__: null,
             value: read(r.cause),
             writable: true,
             enumerable: false,
             configurable: true,
-          });
+          } as PropertyDescriptor);
         return e;
       }
       case 'Host':

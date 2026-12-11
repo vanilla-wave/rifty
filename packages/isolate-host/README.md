@@ -780,8 +780,10 @@ alternating, four runs: 15.0–17.3 → 15.3–17.6 ms (+0.27 to +0.72 ms). 200 
 (gzip -9 +8 494); warm `runCode('1')` p50 40.4–40.8 → 41.2 ms (2 × 200 alternating). Bytes (`ArrayBuffer`, typed arrays) clone
 at Node's speed (16 MiB: 7.1 ms, Node 7.8). An object graph costs about 3.6 s per MiB of graph (Node ≈ 14 ms); 16 MiB ≈ 54 s
 and needs `memoryLimitMb` ≈ 320 (Node's heap 110 MB): every object passes ~21 brand checks JS can make only by a throwing call.
-With the defaults (`timeoutMs` 30 000, `memoryLimitMb` 256) a clone of about 8 MiB of graph ends as `termination: 'timeout'`,
-and of about 12 MiB as `'memory'` (both estimated linearly from 1 and 16 MiB), where Node finishes; raise both for such data.
+With the defaults (`timeoutMs` 30 000, `memoryLimitMb` 256), measured 2026-12-11 (linux-x64, load 6.7–15.6, under the lock):
+an 8 MiB graph finished in 21.8 s (timed out at load ~16), 10–12 MiB ended as `termination: 'timeout'`; with `timeoutMs` raised
+(180 000) and `memoryLimitMb` 256, 12 MiB finished (47.2 s) and 14 MiB ended as `termination: 'memory'` — where Node finishes;
+raise both for such data.
 Approximate, dated; not pinned by a test (backlog `distribution/isolate-guest-structured-clone-speed`).
 These are measurements, not promises.
 Node's fs streams (ADR-0575 §3, unit 9-i, 2026-12-01, linux-x64, 20 cores, under the machine's lock, before → this, medians of 7, 3 and 150): a

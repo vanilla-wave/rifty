@@ -13,12 +13,20 @@ type Fn = (...args: never[]) => unknown;
 export const apply = Reflect.apply as (fn: Fn, self: unknown, args: readonly unknown[]) => unknown;
 export const gopd = Object.getOwnPropertyDescriptor;
 export const getProto = Object.getPrototypeOf as (o: object) => object | null;
+const setProto = Object.setPrototypeOf;
+/** Null-prototype array: writes (`arr[arr.length] = v`) never invoke `Array.prototype` setters. */
+export const nullList = <T>(): T[] => setProto([], null) as T[];
 const objToString = Object.prototype.toString as Fn;
 const errToString = Error.prototype.toString;
 const fnToString = Function.prototype.toString as Fn;
 export const isArray = Array.isArray;
-const isError = (Error as unknown as { isError: (v: unknown) => boolean }).isError;
+const ErrorCtor = Error;
+const rawIsError = (Error as unknown as { isError?: (v: unknown) => boolean }).isError;
+const isError = (v: unknown): boolean =>
+  rawIsError !== undefined ? rawIsError(v) : v instanceof ErrorCtor;
 const getter = (o: object, k: PropertyKey): Fn => gopd(o, k)?.get as Fn;
+const maybeGetter = (o: object | undefined, k: PropertyKey): Fn | undefined =>
+  o === undefined ? undefined : (gopd(o, k)?.get as Fn | undefined);
 
 export const abByteLength = getter(ArrayBuffer.prototype, 'byteLength');
 // ES2024 members: the isolate's V8 (Node 24's) has each; each use checks it (the ES floor's rule,
@@ -76,9 +84,29 @@ export const dvBuffer = getter(DataView.prototype, 'buffer');
 export const dvByteOffset = getter(DataView.prototype, 'byteOffset');
 export const dvByteLength = getter(DataView.prototype, 'byteLength');
 export const dateValue = Date.prototype.getTime as Fn;
-export const reSource = getter(RegExp.prototype, 'source');
-export const reFlags = getter(RegExp.prototype, 'flags');
-const reGlobal = getter(RegExp.prototype, 'global');
+const RegExpProto = RegExp.prototype;
+export const reSource = getter(RegExpProto, 'source');
+const reHasIndices = maybeGetter(RegExpProto, 'hasIndices');
+const reGlobal = getter(RegExpProto, 'global');
+const reIgnoreCase = getter(RegExpProto, 'ignoreCase');
+const reMultiline = getter(RegExpProto, 'multiline');
+const reDotAll = getter(RegExpProto, 'dotAll');
+const reUnicode = getter(RegExpProto, 'unicode');
+const reUnicodeSets = maybeGetter(RegExpProto, 'unicodeSets');
+const reSticky = getter(RegExpProto, 'sticky');
+/** Reads V8's RegExp flag slots directly, never invoking guest getters on the receiver. */
+export function reFlagsOf(o: object): string {
+  let out = '';
+  if (reHasIndices !== undefined && apply(reHasIndices, o, [])) out += 'd';
+  if (apply(reGlobal, o, [])) out += 'g';
+  if (apply(reIgnoreCase, o, [])) out += 'i';
+  if (apply(reMultiline, o, [])) out += 'm';
+  if (apply(reDotAll, o, [])) out += 's';
+  if (apply(reUnicode, o, [])) out += 'u';
+  if (reUnicodeSets !== undefined && apply(reUnicodeSets, o, [])) out += 'v';
+  if (apply(reSticky, o, [])) out += 'y';
+  return out;
+}
 export const numberValue = Number.prototype.valueOf as Fn;
 export const stringValue = String.prototype.valueOf as Fn;
 export const booleanValue = Boolean.prototype.valueOf as Fn;
@@ -91,11 +119,13 @@ const wmHas = WeakMap.prototype.has as Fn;
 const wsHas = WeakSet.prototype.has as Fn;
 const wrDeref = WeakRef.prototype.deref as Fn;
 const frUnregister = FinalizationRegistry.prototype.unregister as Fn;
-const wasmModuleExports = WebAssembly.Module.exports as Fn;
-export const wasmMemoryBuffer = getter(WebAssembly.Memory.prototype, 'buffer');
-const wasmTableLength = getter(WebAssembly.Table.prototype, 'length');
-const wasmGlobalValue = getter(WebAssembly.Global.prototype, 'value');
-const wasmInstanceExports = getter(WebAssembly.Instance.prototype, 'exports');
+const Wasm = typeof WebAssembly === 'object' && WebAssembly !== null ? WebAssembly : undefined;
+const wasmModuleExports = Wasm?.Module?.exports as Fn | undefined;
+export const wasmMemoryBuffer = maybeGetter(Wasm?.Memory?.prototype, 'buffer');
+const wasmMemoryGrow = Wasm?.Memory?.prototype?.grow as Fn | undefined;
+const wasmTableLength = maybeGetter(Wasm?.Table?.prototype, 'length');
+const wasmGlobalValue = maybeGetter(Wasm?.Global?.prototype, 'value');
+const wasmInstanceExports = maybeGetter(Wasm?.Instance?.prototype, 'exports');
 const realm = globalThis;
 const slice = String.prototype.slice as Fn;
 const cut = (s: string, start: number, end?: number): string =>
@@ -116,26 +146,37 @@ const intrinsicProtos: (readonly [string, object])[] = (() => {
   add('Set Iterator', getProto(new Set().values()));
   add('String Iterator', getProto(''[Symbol.iterator]()));
   add('RegExp String Iterator', getProto(/a/[Symbol.matchAll]('')));
-  const values = [].values() as unknown as { map(f: (x: unknown) => unknown): object };
-  add('Iterator Helper', getProto(values.map((x) => x)));
-  const intl = Intl as unknown as Record<string, { prototype: object } | undefined>;
-  for (const k of [
-    'Collator',
-    'DateTimeFormat',
-    'DisplayNames',
-    'ListFormat',
-    'Locale',
-    'NumberFormat',
-    'PluralRules',
-    'RelativeTimeFormat',
-    'Segmenter',
-    'DurationFormat',
-  ])
-    add(`Intl.${k}`, intl[k]?.prototype);
+  const values = [].values() as unknown as { map?: (f: (x: unknown) => unknown) => object };
+  if (typeof values.map === 'function') add('Iterator Helper', getProto(values.map((x) => x)));
+  if (typeof Intl === 'object' && Intl !== null) {
+    const intl = Intl as unknown as Record<string, { prototype: object } | undefined>;
+    for (const k of [
+      'Collator',
+      'DateTimeFormat',
+      'DisplayNames',
+      'ListFormat',
+      'Locale',
+      'NumberFormat',
+      'PluralRules',
+      'RelativeTimeFormat',
+      'Segmenter',
+      'DurationFormat',
+    ])
+      add(`Intl.${k}`, intl[k]?.prototype);
+    const Segmenter = intl.Segmenter as
+      | (new () => { segment(s: string): Iterable<unknown> })
+      | undefined;
+    if (typeof Segmenter === 'function') {
+      const seg = new Segmenter().segment('');
+      add('Segments', getProto(seg));
+      add('Segmenter String Iterator', getProto(seg[Symbol.iterator]()));
+    }
+  }
   return list;
 })();
 
-export function tries(fn: Fn, self: unknown, args: readonly unknown[]): boolean {
+export function tries(fn: Fn | undefined, self: unknown, args: readonly unknown[]): boolean {
+  if (fn === undefined) return false;
   try {
     apply(fn, self, args);
     return true;
@@ -148,10 +189,6 @@ export const isProxy = (v: unknown): boolean => proxyIdentity().isProxy(v);
 /** A Proxy's target, `null` once revoked (V8's `JSProxy::target`). */
 const proxyTarget = (v: unknown): unknown => proxyIdentity().targetOf(v) ?? null;
 
-function proxyInChain(o: object): boolean {
-  for (let at = getProto(o); at !== null; at = getProto(at)) if (isProxy(at)) return true;
-  return false;
-}
 /** V8's `JSReceiver::GetDataProperty`: a data property along the chain; an accessor or a Proxy gives undefined. */
 export function dataProperty(o: object, key: PropertyKey): unknown {
   for (let at: object | null = o; at !== null; at = getProto(at)) {
@@ -178,8 +215,17 @@ function protoKind(o: object): string | undefined {
   return undefined;
 }
 
+function hasPropertyInChain(o: object, key: PropertyKey): boolean {
+  for (let at: object | null = o; at !== null; at = getProto(at)) {
+    if (isProxy(at)) return true;
+    if (gopd(at, key) !== undefined) return true;
+  }
+  return false;
+}
+
+/** Never invokes any `Symbol.toStringTag` getter or Proxy trap along the chain. */
 const isArguments = (o: object): boolean =>
-  !proxyInChain(o) && apply(objToString, o, []) === '[object Arguments]';
+  !hasPropertyInChain(o, Symbol.toStringTag) && apply(objToString, o, []) === '[object Arguments]';
 
 export type Kind =
   | 'Array'
@@ -206,7 +252,7 @@ export function kindOf(o: object): Kind {
   if (apply(taTag, o, []) !== undefined) return 'TypedArray';
   if (tries(dvBuffer, o, [])) return 'DataView';
   if (tries(dateValue, o, [])) return 'Date';
-  if (o !== RegExp.prototype && tries(reGlobal, o, [])) return 'RegExp';
+  if (o !== RegExpProto && tries(reGlobal, o, [])) return 'RegExp';
   if (tries(mapHas, o, [])) return 'Map';
   if (tries(setHas, o, [])) return 'Set';
   if (
@@ -226,7 +272,8 @@ export function kindOf(o: object): Kind {
   )
     return 'Exotic';
   if (tries(wasmModuleExports, undefined, [o])) return 'WasmModule';
-  if (tries(wasmMemoryBuffer, o, [])) return 'WasmMemory';
+  // `grow(0)` checks the Wasm Memory slot without reading `.buffer` (which `allowSharedArrayBuffer: false` wraps).
+  if (tries(wasmMemoryGrow, o, [0])) return 'WasmMemory';
   if (
     tries(wasmTableLength, o, []) ||
     tries(wasmGlobalValue, o, []) ||
@@ -235,7 +282,7 @@ export function kindOf(o: object): Kind {
     return 'Exotic';
   if (o === realm) return 'Exotic';
   if (protoKind(o) !== undefined && !isIntrinsicProto(o)) return 'Exotic';
-  if (isArguments(o) && dataProperty(o, Symbol.toStringTag) === undefined) return 'Exotic';
+  if (isArguments(o)) return 'Exotic';
   return 'Object';
 }
 
@@ -249,7 +296,7 @@ function className(o: object): string {
   if (isError(o)) return 'Error';
   if (tries(mapHas, o, [])) return 'Map';
   if (tries(setHas, o, [])) return 'Set';
-  if (tries(reGlobal, o, []) && o !== RegExp.prototype) return 'RegExp';
+  if (tries(reGlobal, o, []) && o !== RegExpProto) return 'RegExp';
   const ta = apply(taTag, o, []) as string | undefined;
   if (ta !== undefined) {
     const b = apply(taBuffer, o, []);
@@ -272,6 +319,19 @@ function className(o: object): string {
   return 'Object';
 }
 
+const ctorNameRe = /^(?:async\s+)?(?:function\*?|class)\s+([^( {\s]+)/;
+const reExec = RegExp.prototype.exec as Fn;
+function ctorInternalName(ctor: object): string {
+  const nd = gopd(ctor, 'name');
+  if (nd && 'value' in nd && typeof nd.value === 'string') return nd.value;
+  try {
+    const src = apply(fnToString, ctor, []) as string;
+    const m = apply(reExec, ctorNameRe, [src]) as RegExpExecArray | null;
+    return m !== null && typeof m[1] === 'string' ? m[1] : '';
+  } catch {
+    return '';
+  }
+}
 function functionText(f: unknown): string {
   let s: string;
   try {
@@ -314,8 +374,7 @@ export function describe(v: unknown): string {
   if (toString === objToString) {
     const ctor = dataProperty(o, 'constructor');
     if (typeof ctor === 'function' && !isProxy(ctor)) {
-      const nd = gopd(ctor, 'name');
-      const name = nd && typeof nd.value === 'string' ? nd.value : '';
+      const name = ctorInternalName(ctor);
       if (name !== '') return `#<${name}>`;
     }
   }

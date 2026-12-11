@@ -112,7 +112,8 @@ it('rejects invalid policy values before starting guest code', async () => {
   }
 });
 
-// ADR-0598: the guest's structuredClone loads and clones with the constructor removed.
+// ADR-0598: the guest's structuredClone loads and clones with the constructor removed,
+// and a shared WebAssembly.Memory stays the named gap (never silently cloned as `{}`).
 it('structuredClone with SharedArrayBuffer disabled: as V8 without it', async () => {
   const code = `const ab = new ArrayBuffer(4);
     const c = structuredClone({ a: [1, new Map([[1, new Date(0)]])], ab }, { transfer: [ab] });
@@ -121,4 +122,10 @@ it('structuredClone with SharedArrayBuffer disabled: as V8 without it', async ()
   const oracle = await nodeEval(code, ['--enable-sharedarraybuffer-per-context']);
   expect(oracle.code).toBe(0);
   expect(await runCode(code, off)).toEqual(ok(oracle.stdout));
+
+  const sharedWasm = `try { structuredClone(new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true })); console.log('cloned'); }
+    catch (e) { console.log(e.name, e.feature); }`;
+  expect(await runCode(sharedWasm, off)).toEqual(
+    ok('NotImplementedError isolate-host.structuredClone(shared WebAssembly.Memory)\n'),
+  );
 });

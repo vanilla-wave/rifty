@@ -88,6 +88,7 @@ import {
   bindEventClasses,
   fireTimer,
   installCeilingGlobals,
+  isWasmMemoryBuffer,
   onSettled,
   setUncaughtHandler,
   writeHost,
@@ -522,12 +523,18 @@ function setUp(): void {
     });
   installCeilingGlobals();
   // Browser hosts' hold (ADR-0529) on the one host-async Node surface here: async WebAssembly.
-  installWebAssemblyHold({ Function, WebAssembly }, () => isNodeProcessExiting(riftyProcess));
+  if (typeof WebAssembly !== 'undefined')
+    installWebAssemblyHold({ Function, WebAssembly }, () => isNodeProcessExiting(riftyProcess));
   gatePlatformTasks(riftyProcess);
   setFileBackedBlobScope(asFileBacked);
   const { webidl, blob, file } = installBlobGlobals();
   // Node's `structuredClone` (ADR-0598), over the same `internal/webidl` and Node's own classes.
-  installStructuredClone({ webidl, blob, file }, riftyProcess.env);
+  installStructuredClone(
+    { webidl, blob, file },
+    riftyProcess.env,
+    (o) => o instanceof FileHandle,
+    isWasmMemoryBuffer,
+  );
   bindUrlRuntime({
     inspect,
     querystring: () => loadBuiltin('querystring') as never,

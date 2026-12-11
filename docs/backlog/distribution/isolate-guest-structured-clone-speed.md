@@ -3,7 +3,7 @@ area: distribution
 status: draft
 title: The isolate guest's `structuredClone` of an object graph is ~250× Node's time — every object passes 21 throwing brand checks
 created: 2026-12-10
-why: a program cloning a few MiB of plain objects (state snapshots, parsed JSON, a DOM's data) takes seconds where Node takes milliseconds; with the default `timeoutMs`/`memoryLimitMb` about 8 / 12 MiB of graph (estimated linearly from 1 and 16 MiB) ends the run where Node finishes
+why: a program cloning a few MiB of plain objects (state snapshots, parsed JSON, a DOM's data) takes seconds where Node takes milliseconds; under the default `timeoutMs`/`memoryLimitMb` (30 000 / 256, measured 2026-12-11 linux-x64 load 6.7–15.6) 10–12 MiB of graph ends as `timeout` and with `timeoutMs` raised 14 MiB ends as `memory` where Node finishes
 sources: [docs/adr/distribution/0598-isolate-guest-structuredclone-is-a-js-port-of-v8-s-valueserializer-and-node-s-message-serialize.md, docs/backlog/distribution/reference/isolate-guest-structured-clone/cost.mjs, packages/isolate-host/README.md]
 code: [packages/isolate-guest/src/guest/structured-clone/kinds.ts, packages/isolate-guest/src/guest/structured-clone/serialize.ts]
 ---

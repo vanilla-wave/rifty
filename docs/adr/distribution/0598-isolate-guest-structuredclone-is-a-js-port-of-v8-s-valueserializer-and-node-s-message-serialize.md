@@ -13,13 +13,23 @@ Date: 2026-12
 
 Unit `distribution/isolate-guest-structured-clone` (deleted on done; its decisions are here, in
 compat and CHANGELOG). Both APIs were ceiling throwers; the document-generator probe's stop C
-(jsdom 31 at `require`, html-to-docx 2 at load, jose 6 in `new SignJWT`). The user lifted the
-ceiling 2026-12-10 (manager thread 846de647, recorded by the manager): «ок» to «`structuredClone` в
-isolate — делать? … Рекомендую делать, а `crypto.subtle` следом отдельно.» Probe `docs/backlog/distribution/reference/isolate-guest-structured-clone/`:
-a generated matrix of 2340 rows (value kinds × containers, transfer buffers × lists, argument
-errors, scenarios: getter order, mutation during the walk, marks), Node stable over 20 plain runs
-and 20 beside a busy loop. Rows different from live Node: the guest before 2137, core-js-pure 3.51.0
-1604, @ungap/structured-clone 1.4.0 2136, realistic-structured-clone 3.0.0 1627, this port (probe) 247.
+(jsdom 31 at `require`, html-to-docx 2 at load, jose 6 in `new SignJWT`). Probe
+`docs/backlog/distribution/reference/isolate-guest-structured-clone/`: a generated matrix (2140 rows
+during candidate scoring; extended to 2536 rows in `structured-clone-matrix.test.ts` with value
+kinds × containers, transfer buffers × lists, argument errors, scenarios: getter order, mutation
+during the walk, marks, prototype pollution, view tracking), Node stable over 20 plain runs and 20
+beside a busy loop. Rows different from live Node on the 2140-row probe matrix: the guest before
+2137, core-js-pure 3.51.0 1604, @ungap/structured-clone 1.4.0 2136, realistic-structured-clone 3.0.0
+1627, this port (probe) 247.
+
+## Decisions
+
+- 2026-12-10 — the user, in the manager thread 846de647 (recorded by the manager): «ок», to
+  «`structuredClone` в isolate — делать? Он откроет jose, jsdom, html-to-docx (5 маршрутов из
+  оставшихся семи), но сейчас вне записанной цели. Рекомендую делать, а `crypto.subtle` следом
+  отдельно.» So this item is in work (`structuredClone` and `worker_threads.markAsUncloneable` in
+  the isolate guest; ADR-0557 §5 amended by its PR); `crypto.subtle` follows as its own unit
+  (`distribution/isolate-guest-crypto-subtle`).
 
 V8's serializer is C++ (nothing to generate); what it decides is observable from JS: the walk
 order, which getters run when, each `DataCloneError` text (`Object::NoSideEffectsToString`), the
@@ -51,12 +61,15 @@ transfer-list checks, what a clone's prototype and descriptors are.
 | blob `BaseObject` clone (a new handle over the same data queue) | `byte-store.ts` `blobHandles.clone` |
 
    Not ported: the wire format and its versions (nothing leaves the isolate: the tree is read once),
-   `SharedArrayBuffer`/`WebAssembly.Module` transfer ids, `MessagePort` and every other
-   `BaseObject` (absent in the guest), `kTransferList` (no guest class has one).
+   `SharedArrayBuffer`/`WebAssembly.Module` transfer ids, V8's shared-object conveyor branches
+   (JS shared structs/arrays, behind non-default flags), `MessagePort` and every other
+   `BaseObject` (absent in the guest), `kTransferList` transfer execution (no guest class has a
+   transferable port; calling a transferable object's `kTransferList` surfaces its gap).
 4. Proxy: runtime-js's `proxyIdentity` also keeps each guest Proxy's target (`targetOf`, `null`
    once revoked: `Array.isArray` throws only then) — V8's text of a Proxy is its target's.
-5. Declared differences, each a pinned row class of `structured-clone-matrix.test.ts` (194 of 2340
-   rows, the same in `exec` and `runCode`; a declared row that equals Node is red):
+5. Declared differences, each a pinned row class of `structured-clone-matrix.test.ts` (194 pinned
+   rows after masking thrown `DOMException` own `message` on `DataCloneError` rows, the same in
+   `exec` and `runCode`; a declared row that equals Node is red):
 
 | class | rows | why | owner |
 |---|---|---|---|
@@ -84,7 +97,8 @@ transfer-list checks, what a clone's prototype and descriptors are.
 
 - WPT `html/webappapis/structured-clone` and `safe-passing-of-structured-data`: every subtest
   gives live Node's result but `structured-clone.any.js`'s 6 Blob read-backs (`Response`) and
-  `MessagePort`, `no-coop-coep`'s 2 channel rows; `messagechannel.any.js` not run (`MessageChannel`).
+  `MessagePort`, `no-coop-coep`'s 2 channel rows; `messagechannel.any.js` (`MessageChannel`) and
+  `serialization-via-idb.any.js` (`indexedDB`, absent in Node too) not run.
 - jsdom 31, html-to-docx 2 run as in Node; jose 6's claims builder runs, its signing stops at
   `crypto.subtle` (`distribution/isolate-guest-crypto-subtle`).
 - Browser hosts: no reader of the transfer mode; bundles: `@riftydev/io` byte-identical,

@@ -22,8 +22,9 @@ import {
   gopd,
   isProxy,
   kindOf,
+  nullList,
   numberValue,
-  reFlags,
+  reFlagsOf,
   reSource,
   sabByteLength,
   stringValue,
@@ -45,7 +46,6 @@ const mapSet = Map.prototype.set as Fn;
 const mapHas = Map.prototype.has as Fn;
 const mapForEach = Map.prototype.forEach as Fn;
 const setForEach = Set.prototype.forEach as Fn;
-const push = Array.prototype.push as Fn;
 const ArrayBufferCtor = ArrayBuffer as unknown as new (
   length: number,
   options?: { maxByteLength: number },
@@ -55,6 +55,22 @@ const taSet = Uint8Array.prototype.set as Fn;
 const hasOwn = Object.hasOwn;
 const defineProperty = Object.defineProperty;
 const floor = Math.floor;
+const BPE: Readonly<Record<string, number>> = {
+  __proto__: null,
+  Int8Array: 1,
+  Uint8Array: 1,
+  Uint8ClampedArray: 1,
+  Int16Array: 2,
+  Uint16Array: 2,
+  Float16Array: 2,
+  Int32Array: 4,
+  Uint32Array: 4,
+  Float32Array: 4,
+  Float64Array: 8,
+  BigInt64Array: 8,
+  BigUint64Array: 8,
+  DataView: 1,
+} as unknown as Readonly<Record<string, number>>;
 /** The prototypes V8 restores an error to by its `name` (else `Error`). */
 const ERROR_PROTOS = {
   __proto__: null,
@@ -104,7 +120,7 @@ export function serialize(
   transferMap: Map<object, number>,
 ): Serialized {
   const ids = new MapCtor<unknown, Rec>();
-  const hostObjects: object[] = [];
+  const hostObjects = nullList<object>();
   const cannotClone = (v: unknown): Error =>
     host.dataCloneError(`${describe(v)} could not be cloned.`);
 
@@ -140,7 +156,6 @@ export function serialize(
       case 'Array':
         return writeArray(o as unknown[], r);
       case 'Object': {
-        if (o === host.env) return writeEnv(r);
         if (host.isBlobHandle(o)) {
           r.type = 'BlobHandle';
           r.handle = o;
@@ -148,6 +163,7 @@ export function serialize(
         }
         const mode = host.modeOf(o);
         if (mode !== undefined) return writeHost(o, r, mode);
+        if (o === host.env) return writeEnv(r);
         writeProperties(o, enumerableKeys(o), r);
         return r;
       }
@@ -158,18 +174,27 @@ export function serialize(
         return writeWrapper(o, r);
       case 'RegExp':
         r.source = apply(reSource, o, []);
-        r.flags = apply(reFlags, o, []);
+        r.flags = reFlagsOf(o);
         return r;
       case 'Map': {
-        const entries: unknown[] = [];
-        apply(mapForEach, o, [(val: unknown, key: unknown) => apply(push, entries, [key, val])]);
+        const entries = nullList<unknown>();
+        apply(mapForEach, o, [
+          (val: unknown, key: unknown) => {
+            entries[entries.length] = key;
+            entries[entries.length] = val;
+          },
+        ]);
         r.entries = entries;
         for (let i = 0; i < entries.length; i++) entries[i] = write(entries[i]);
         return r;
       }
       case 'Set': {
-        const values: unknown[] = [];
-        apply(setForEach, o, [(val: unknown) => apply(push, values, [val])]);
+        const values = nullList<unknown>();
+        apply(setForEach, o, [
+          (val: unknown) => {
+            values[values.length] = val;
+          },
+        ]);
         r.values = values;
         for (let i = 0; i < values.length; i++) values[i] = write(values[i]);
         return r;
@@ -190,19 +215,29 @@ export function serialize(
           'isolate-host.structuredClone(WebAssembly.Module)',
           'a compiled module cannot be shared from JS',
         );
-      case 'WasmMemory':
-        if (!tries(sabByteLength, apply(wasmMemoryBuffer, o, []), [])) throw cannotClone(o);
+      case 'WasmMemory': {
+        // When `allowSharedArrayBuffer: false`, reading `.buffer` throws `isolate-host.SharedArrayBuffer`
+        // for a shared memory: still a shared memory, never falls through to an ordinary object.
+        let shared = false;
+        try {
+          const buf = apply(wasmMemoryBuffer as Fn, o, []);
+          shared = tries(sabByteLength, buf, []);
+        } catch {
+          shared = true;
+        }
+        if (!shared) throw cannotClone(o);
         throw host.gap(
           'isolate-host.structuredClone(shared WebAssembly.Memory)',
           'a second Memory over the same memory cannot be made from JS',
         );
+      }
       default:
         throw cannotClone(o);
     }
   }
 
   function writeProperties(o: object, keys: readonly PropertyKey[], r: Rec): void {
-    const props: unknown[] = [];
+    const props = nullList<unknown>();
     r.props = props;
     for (let i = 0; i < keys.length; i++) {
       const key = keys[i] as PropertyKey;
@@ -210,16 +245,17 @@ export function serialize(
       const d = gopd(o, key);
       if (d === undefined) continue;
       const value = 'value' in d ? d.value : d.get === undefined ? undefined : apply(d.get, o, []);
-      apply(push, props, [key, write(value)]);
+      props[props.length] = key;
+      props[props.length] = write(value);
     }
   }
   function enumerableKeys(o: object): string[] {
-    const out: string[] = [];
+    const out = nullList<string>();
     const keys = ownKeys(o);
     for (let i = 0; i < keys.length; i++) {
       const k = keys[i];
       if (typeof k !== 'string') continue;
-      if (gopd(o, k)?.enumerable) apply(push, out, [k]);
+      if (gopd(o, k)?.enumerable) out[out.length] = k;
     }
     return out;
   }
@@ -250,21 +286,21 @@ export function serialize(
       writeProperties(a, keys, r);
       return r;
     }
-    const elements: unknown[] = [];
+    const elements = nullList<unknown>();
     r.elements = elements;
     for (let i = 0; i < length; i++) {
       const d = gopd(a, i);
-      if (d === undefined) apply(push, elements, [HOLE]);
+      if (d === undefined) elements[elements.length] = HOLE;
       else
-        apply(push, elements, [
-          write('value' in d ? d.value : d.get === undefined ? undefined : apply(d.get, a, [])),
-        ]);
+        elements[elements.length] = write(
+          'value' in d ? d.value : d.get === undefined ? undefined : apply(d.get, a, []),
+        );
     }
-    const rest: string[] = [];
+    const rest = nullList<string>();
     // Collected after the elements, as V8's dense path does (a getter may have added one).
     const after = enumerableKeys(a);
     for (let i = 0; i < after.length; i++)
-      if (!isIndex(after[i] as string)) apply(push, rest, [after[i]]);
+      if (!isIndex(after[i] as string)) rest[rest.length] = after[i] as string;
     writeProperties(a, rest, r);
     return r;
   }
@@ -288,9 +324,15 @@ export function serialize(
     if (apply(abDetached, b, []))
       throw host.dataCloneError('An ArrayBuffer is detached and could not be cloned.');
     const len = apply(abByteLength, b, []) as number;
-    const copy = apply(abResizable, b, [])
-      ? new ArrayBufferCtor(len, { maxByteLength: apply(abMaxByteLength, b, []) as number })
-      : new ArrayBufferCtor(len);
+    let copy: ArrayBuffer;
+    if (apply(abResizable, b, [])) {
+      const max = apply(abMaxByteLength, b, []) as number;
+      // V8's `WriteJSArrayBuffer` refuses resizable buffers with max_byte_length > uint32 max.
+      if (max > 0xffffffff) throw cannotClone(b);
+      copy = new ArrayBufferCtor(len, { maxByteLength: max });
+    } else {
+      copy = new ArrayBufferCtor(len);
+    }
     apply(taSet, new Uint8ArrayCtor(copy), [new Uint8ArrayCtor(b as ArrayBuffer, 0, len)]);
     r.copy = copy;
     return r;
@@ -300,24 +342,31 @@ export function serialize(
     apply(mapSet, ids, [v, r]);
     const buffer = kind === 'TypedArray' ? apply(taBuffer, v, []) : apply(dvBuffer, v, []);
     r.buffer = apply(mapGet, ids, [buffer]);
+    let ctor: string;
+    let off: number;
+    let len: number;
     try {
       if (kind === 'TypedArray') {
-        r.ctor = apply(taTag, v, []);
-        r.off = apply(taByteOffset, v, []);
-        r.len = apply(taByteLength, v, []);
+        ctor = apply(taTag, v, []) as string;
+        off = apply(taByteOffset, v, []) as number;
+        len = apply(taByteLength, v, []) as number;
       } else {
-        r.ctor = 'DataView';
-        r.off = apply(dvByteOffset, v, []);
-        r.len = apply(dvByteLength, v, []);
+        ctor = 'DataView';
+        off = apply(dvByteOffset, v, []) as number;
+        len = apply(dvByteLength, v, []) as number;
       }
     } catch {
       throw cannotClone(v);
     }
     if (kind === 'TypedArray' && isOutOfBounds(v)) throw cannotClone(v);
-    r.tracking = isLengthTracking(v, kind, buffer as object);
+    r.ctor = ctor;
+    r.off = off;
+    r.len = len;
+    r.tracking = isLengthTracking(v, kind, buffer as object, off, len, BPE[ctor] ?? 1);
     return r;
   }
   function writeError(e: object, r: Rec): Rec {
+    // V8 reads own `message` and `cause` data descriptors before running `name`/`stack` getters.
     const messageDesc = gopd(e, 'message');
     const causeDesc = gopd(e, 'cause');
     const name = `${(e as { name?: unknown }).name as string}`;
@@ -341,7 +390,7 @@ export function serialize(
       );
     r.type = 'Host';
     r.index = hostObjects.length;
-    apply(push, hostObjects, [o]);
+    hostObjects[hostObjects.length] = o;
     return r;
   }
   function writeEnv(r: Rec): Rec {
@@ -352,11 +401,12 @@ export function serialize(
       const k = keys[i];
       if (typeof k === 'string')
         defineProperty(plain, k, {
+          __proto__: null,
           value: env[k],
           writable: true,
           enumerable: true,
           configurable: true,
-        });
+        } as PropertyDescriptor);
     }
     r.type = 'Alias';
     r.to = write(plain);
@@ -373,32 +423,40 @@ function isOutOfBounds(v: object): boolean {
 }
 
 /**
- * A view built without a length over a resizable buffer follows the buffer: resize it by one byte
- * and back (no guest code runs in between) and see whether the view's length moved.
+ * A view built without a length over a resizable buffer follows the buffer:
+ * - If `byteLen > 0`, temporarily shrink `b` to `off + byteLen - 1` (saving the removed tail):
+ *   a fixed-length view goes out of bounds, while a length-tracking view stays in bounds (`off <= newLen`).
+ * - If `byteLen === 0`, if `len >= off + bpe` it is fixed-length; otherwise grow to `off + bpe`
+ *   (if `max >= off + bpe`) and see if its byteLength becomes non-zero.
  */
-function isLengthTracking(v: object, kind: 'TypedArray' | 'DataView', b: object): boolean {
+function isLengthTracking(
+  v: object,
+  kind: 'TypedArray' | 'DataView',
+  b: object,
+  off: number,
+  byteLen: number,
+  bpe: number,
+): boolean {
   if (!tries(abResizable, b, []) || !apply(abResizable, b, [])) return false;
   const len = apply(abByteLength, b, []) as number;
   const max = apply(abMaxByteLength, b, []) as number;
-  const size = (): number =>
-    (kind === 'TypedArray' ? apply(taByteLength, v, []) : apply(dvByteLength, v, [])) as number;
-  const before = size();
-  if (len < max) {
-    apply(abResize, b, [len + 1]);
-    const after = size();
+  if (byteLen > 0) {
+    const target = off + byteLen - 1;
+    const tailLen = len - target;
+    const saved = new Uint8ArrayCtor(tailLen);
+    apply(taSet, saved, [new Uint8ArrayCtor(b as ArrayBuffer, target, tailLen)]);
+    apply(abResize, b, [target]);
+    const inBounds = kind === 'TypedArray' ? !isOutOfBounds(v) : tries(dvByteLength, v, []);
     apply(abResize, b, [len]);
-    return after !== before;
+    apply(taSet, new Uint8ArrayCtor(b as ArrayBuffer, target, tailLen), [saved]);
+    return inBounds;
   }
-  if (len === 0) return false;
-  const last = new Uint8ArrayCtor(b as ArrayBuffer, len - 1, 1)[0] as number;
-  apply(abResize, b, [len - 1]);
-  let after: number;
-  try {
-    after = size();
-  } catch {
-    after = -1;
-  }
+  if (len >= off + bpe) return false;
+  if (max < off + bpe) return false;
+  apply(abResize, b, [off + bpe]);
+  const grown =
+    ((kind === 'TypedArray' ? apply(taByteLength, v, []) : apply(dvByteLength, v, [])) as number) >
+    0;
   apply(abResize, b, [len]);
-  new Uint8ArrayCtor(b as ArrayBuffer, len - 1, 1)[0] = last;
-  return after !== before && after !== -1;
+  return grown;
 }

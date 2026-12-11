@@ -28,16 +28,25 @@ const mapDeletePrimordial = Map.prototype.delete;
 const { allowSharedArrayBuffer = true } = bridge;
 if (typeof allowSharedArrayBuffer !== 'boolean')
   throw new TypeError('isolate-host guest: allowSharedArrayBuffer must be a boolean');
+const wasmBuffers = new WeakSet<object>();
+const weakSetAdd = WeakSet.prototype.add;
+const weakSetHas = WeakSet.prototype.has;
+/** Whether `v` is an ArrayBuffer backed by a WebAssembly.Memory (non-detachable). */
+export const isWasmMemoryBuffer = (v: unknown): boolean =>
+  typeof v === 'object' &&
+  v !== null &&
+  (reflectApplyPrimordial(weakSetHas, wasmBuffers, [v]) as boolean);
 if (!allowSharedArrayBuffer) {
   // biome-ignore lint/performance/noDelete: runtime feature detection must see the constructor absent.
   delete g.SharedArrayBuffer;
-  if (typeof WebAssembly !== 'undefined') restrictWasmBuffers(WebAssembly.Memory.prototype);
 } else if (typeof SharedArrayBuffer === 'function') bindSharedArrayBuffer(SharedArrayBuffer);
+if (typeof WebAssembly !== 'undefined')
+  wrapWasmBuffers(WebAssembly.Memory.prototype, !allowSharedArrayBuffer);
 
-/** Only release native ArrayBuffers. The captured getter tests V8 internal slots
- * without asking the guest for a brand, prototype or property. Applies equally
- * to JS-constructed memories and memories exported from a compiled module. */
-function restrictWasmBuffers(prototype: object): void {
+/** Track every non-detachable Wasm backing ArrayBuffer (for structuredClone transfer validation),
+ * and when `denyShared` is set only release native ArrayBuffers. The captured getter tests V8
+ * internal slots without asking the guest for a brand, prototype or property. */
+function wrapWasmBuffers(prototype: object, denyShared: boolean): void {
   const byteLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')!.get!;
   for (const key of ['buffer', 'toFixedLengthBuffer', 'toResizableBuffer']) {
     const descriptor = Object.getOwnPropertyDescriptor(prototype, key);
@@ -48,11 +57,15 @@ function restrictWasmBuffers(prototype: object): void {
     const checked = {
       [native.name](this: WebAssembly.Memory) {
         const buffer: unknown = reflectApplyPrimordial(native, this, []);
+        let isAb = false;
         try {
           reflectApplyPrimordial(byteLength, buffer, []);
+          isAb = true;
         } catch {
-          throw notImplemented('isolate-host.SharedArrayBuffer', 'disabled for this guest');
+          if (denyShared)
+            throw notImplemented('isolate-host.SharedArrayBuffer', 'disabled for this guest');
         }
+        if (isAb) reflectApplyPrimordial(weakSetAdd, wasmBuffers, [buffer as object]);
         return buffer;
       },
     };
@@ -107,29 +120,32 @@ function argType(name: string, expected: string, value: unknown): TypeError {
 }
 
 // --- DOMException (WebIDL legacy codes) ---
-const LEGACY_CODES: Readonly<Record<string, number>> = {
-  IndexSizeError: 1,
-  HierarchyRequestError: 3,
-  WrongDocumentError: 4,
-  InvalidCharacterError: 5,
-  NoModificationAllowedError: 7,
-  NotFoundError: 8,
-  NotSupportedError: 9,
-  InvalidStateError: 11,
-  SyntaxError: 12,
-  InvalidModificationError: 13,
-  NamespaceError: 14,
-  InvalidAccessError: 15,
-  TypeMismatchError: 17,
-  SecurityError: 18,
-  NetworkError: 19,
-  AbortError: 20,
-  URLMismatchError: 21,
-  QuotaExceededError: 22,
-  TimeoutError: 23,
-  InvalidNodeTypeError: 24,
-  DataCloneError: 25,
-};
+const LEGACY_CODES: Readonly<Record<string, number>> = Object.assign(
+  Object.create(null) as Record<string, number>,
+  {
+    IndexSizeError: 1,
+    HierarchyRequestError: 3,
+    WrongDocumentError: 4,
+    InvalidCharacterError: 5,
+    NoModificationAllowedError: 7,
+    NotFoundError: 8,
+    NotSupportedError: 9,
+    InvalidStateError: 11,
+    SyntaxError: 12,
+    InvalidModificationError: 13,
+    NamespaceError: 14,
+    InvalidAccessError: 15,
+    TypeMismatchError: 17,
+    SecurityError: 18,
+    NetworkError: 19,
+    AbortError: 20,
+    URLMismatchError: 21,
+    QuotaExceededError: 22,
+    TimeoutError: 23,
+    InvalidNodeTypeError: 24,
+    DataCloneError: 25,
+  },
+);
 export class DOMException extends Error {
   #name: string;
   constructor(message = '', name = 'Error') {
@@ -487,13 +503,15 @@ export function installCeilingGlobals(): void {
       return rejectLoud('WebAssembly.instantiateStreaming');
     },
   };
-  for (const [name, value] of Object.entries(streaming))
-    Object.defineProperty(WebAssembly, name, {
-      value,
-      writable: true,
-      enumerable: true,
-      configurable: true,
-    });
+  if (typeof WebAssembly !== 'undefined') {
+    for (const [name, value] of Object.entries(streaming))
+      Object.defineProperty(WebAssembly, name, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+  }
   define('fetch', function fetch(): Promise<never> {
     return rejectLoud('fetch');
   });

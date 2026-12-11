@@ -45,6 +45,7 @@ const ATOMS = [
   // RegExp
   ['regexp', '/a+b/'],
   ['regexp-flags', '/a/dgimsy'],
+  ['regexp-u', '/\\p{L}+/dgimsuy'],
   ['regexp-v', '/[\\p{L}--a]/v'],
   ['regexp-lastindex', '(() => { const r = /a/g; r.lastIndex = 3; return r; })()'],
   ['regexp-props', 'Object.assign(/x/, { extra: 1 })'],
@@ -214,8 +215,48 @@ const ATOMS = [
     '(() => { const b = new ArrayBuffer(4, { maxByteLength: 16 }); return new Uint8Array(b, 1); })()',
   ],
   [
+    'ta-length-tracking-int16',
+    '(() => { const b = new ArrayBuffer(4, { maxByteLength: 12 }); return new Uint16Array(b, 2); })()',
+  ],
+  [
+    'ta-length-tracking-int32',
+    '(() => { const b = new ArrayBuffer(4, { maxByteLength: 16 }); return new Int32Array(b); })()',
+  ],
+  [
+    'ta-length-tracking-float16',
+    '(() => { const b = new ArrayBuffer(2, { maxByteLength: 8 }); return new Float16Array(b); })()',
+  ],
+  [
+    'ta-length-tracking-float64',
+    '(() => { const b = new ArrayBuffer(8, { maxByteLength: 24 }); return new Float64Array(b); })()',
+  ],
+  [
+    'ta-fixed-len-eq-max',
+    '(() => { const b = new ArrayBuffer(4, { maxByteLength: 4 }); return new Uint8Array(b, 0, 4); })()',
+  ],
+  [
+    'ta-fixed-int32-len-eq-max',
+    '(() => { const b = new ArrayBuffer(8, { maxByteLength: 8 }); return new Int32Array(b, 0, 2); })()',
+  ],
+  [
+    'ta-zero-fixed-resizable',
+    '(() => { const b = new ArrayBuffer(0, { maxByteLength: 8 }); return new Uint8Array(b, 0, 0); })()',
+  ],
+  [
+    'ta-zero-tracking-resizable',
+    '(() => { const b = new ArrayBuffer(0, { maxByteLength: 8 }); return new Uint8Array(b); })()',
+  ],
+  [
     'dataview-length-tracking',
     '(() => { const b = new ArrayBuffer(4, { maxByteLength: 16 }); return new DataView(b, 2); })()',
+  ],
+  [
+    'dataview-fixed-len-eq-max',
+    '(() => { const b = new ArrayBuffer(4, { maxByteLength: 4 }); return new DataView(b, 0, 4); })()',
+  ],
+  [
+    'dataview-length-tracking-len-eq-max',
+    '(() => { const b = new ArrayBuffer(4, { maxByteLength: 4 }); return new DataView(b); })()',
   ],
   [
     'ta-out-of-bounds',
@@ -283,9 +324,17 @@ const ATOMS = [
   ['url', "new URL('https://example.com/a')"],
   ['urlsearchparams', "new URLSearchParams('a=1')"],
   ['abort-signal', 'new AbortController().signal'],
+  ['abort-controller', 'new AbortController()'],
   ['event-target', 'new EventTarget()'],
   ['event', "new Event('x')"],
+  ['custom-event', "new CustomEvent('x', { detail: 1 })"],
   ['text-decoder', 'new TextDecoder()'],
+  ['text-encoder', 'new TextEncoder()'],
+  ['intl-segmenter-segments', "new Intl.Segmenter('en', { granularity: 'word' }).segment('a b')"],
+  [
+    'intl-segmenter-iterator',
+    "new Intl.Segmenter('en', { granularity: 'word' }).segment('a b')[Symbol.iterator]()",
+  ],
   ['wasm-memory', 'new WebAssembly.Memory({ initial: 1 })'],
   // V8 kinds a JS brand check cannot see, and spoofs of them
   ['promise-like-object', 'Object.create(Promise.prototype)'],
@@ -726,6 +775,121 @@ const SCENARIOS = [
     'transfer-arraybuffer-transfer-wrapper',
     'const b = new ArrayBuffer(4); const t = ArrayBuffer.prototype.transfer; return [t.name, t.length];',
   ],
+  [
+    'toStringTag-getter-plain',
+    "const o = { a: 1, get [Symbol.toStringTag]() { log.push('tag'); return 'X'; } }; return SC(o);",
+  ],
+  [
+    'toStringTag-getter-throws',
+    "const o = { a: 1, get [Symbol.toStringTag]() { log.push('tag'); throw new Error('boom'); } }; return SC(o);",
+  ],
+  [
+    'toStringTag-getter-arguments',
+    "const o = { a: 1, get [Symbol.toStringTag]() { log.push('tag'); return 'Arguments'; } }; return SC(o);",
+  ],
+  [
+    'toStringTag-getter-proto',
+    "const p = { get [Symbol.toStringTag]() { log.push('proto-tag'); return 'Arguments'; } }; return SC(Object.assign(Object.create(p), { a: 1 }));",
+  ],
+  [
+    'toStringTag-getter-uncloneable',
+    "const o = Object.setPrototypeOf(new WeakRef({}), null); Object.defineProperty(o, Symbol.toStringTag, { get() { log.push('tag'); return 'Custom'; } }); return SC(o);",
+  ],
+  [
+    'regexp-own-global-getter',
+    "const r = /a/g; Object.defineProperty(r, 'global', { get() { log.push('global'); return false; }, configurable: true }); return SC(r);",
+  ],
+  [
+    'regexp-subclass-unicode-getter',
+    "class R extends RegExp { get unicode() { log.push('unicode'); throw new Error('u-boom'); } } return SC(new R('a', 'u'));",
+  ],
+  [
+    'global-regexp-replaced',
+    'const orig = globalThis.RegExp; try { globalThis.RegExp = undefined; return SC({ a: 1 }); } finally { globalThis.RegExp = orig; }',
+  ],
+  [
+    'object-proto-get-accessor',
+    "Object.defineProperty(Object.prototype, 'get', { get() { log.push('proto-get'); return () => 1; }, configurable: true }); try { return SC({ x: 1 }); } finally { delete Object.prototype.get; }",
+  ],
+  [
+    'array-proto-0-setter',
+    "Object.defineProperty(Array.prototype, '0', { set() { log.push('arr-set-0'); }, get() { return undefined; }, configurable: true }); try { return SC({ x: 1 }); } finally { delete Array.prototype['0']; }",
+  ],
+  [
+    'transfer-wasm-buffer-no-partial-detach',
+    "const b1 = new ArrayBuffer(4); const wb = new WebAssembly.Memory({ initial: 1 }).buffer; try { SC({ get a() { log.push('a'); return 1; } }, { transfer: [b1, wb] }); return ['ok', b1.detached]; } catch (e) { return [e.name, e.code, e.message, b1.detached]; }",
+  ],
+  [
+    'transfer-marked-untransferable-during',
+    "const b1 = new ArrayBuffer(4), b2 = new ArrayBuffer(4); try { SC({ get x() { log.push('x'); WT.markAsUntransferable(b2); return 1; } }, { transfer: [b1, b2] }); return ['ok', b1.detached, b2.detached]; } catch (e) { return [e.name, e.message, b1.detached, b2.detached]; }",
+  ],
+  [
+    'transfer-view-resized-smaller-during',
+    "const ab = new ArrayBuffer(4, { maxByteLength: 8 }); const v = new Uint8Array(ab, 0, 4); return SC({ v, get x() { log.push('x'); ab.resize(2); return 1; } }, { transfer: [ab] });",
+  ],
+  [
+    'transfer-view-detached-during',
+    "const ab = new ArrayBuffer(4); const v = new Uint8Array(ab, 0, 4); return SC({ v, get x() { log.push('x'); ab.transfer(); return 1; } }, { transfer: [ab] });",
+  ],
+  [
+    'rab-resized-larger-during-view',
+    'const b = new ArrayBuffer(8, { maxByteLength: 16 }); return SC({ b, get x() { b.resize(16); return new Uint8Array(b, 8, 8); } });',
+  ],
+  ['rab-max-2-32', 'return SC(new ArrayBuffer(0, { maxByteLength: 2 ** 32 }));'],
+  ['rab-max-uint32', 'return SC(new ArrayBuffer(0, { maxByteLength: 2 ** 32 - 1 }));'],
+  ['mark-uncloneable-live-proxy', 'WT.markAsUncloneable(new Proxy({}, {})); return "ok";'],
+  [
+    'mark-uncloneable-revoked-proxy',
+    'const p = Proxy.revocable({}, {}); p.revoke(); WT.markAsUncloneable(p.proxy); return "ok";',
+  ],
+  ['mark-untransferable-live-proxy', 'WT.markAsUntransferable(new Proxy({}, {})); return "ok";'],
+  [
+    'mark-untransferable-revoked-proxy',
+    'const p = Proxy.revocable({}, {}); p.revoke(); WT.markAsUntransferable(p.proxy); return "ok";',
+  ],
+  [
+    'proxy-ctor-accessor-name',
+    "function Named() {} Object.defineProperty(Named, 'name', { get() { log.push('name'); return 'X'; }, configurable: true }); return SC(new Proxy(new Named(), {}));",
+  ],
+  [
+    'domexception-legacy-code-constructor',
+    "const d = new DOMException('m', 'constructor'); return [typeof d.code, d.code];",
+  ],
+  [
+    'host-finish-order-and-nested-blob',
+    "const b1 = new Blob(['a']), b2 = new Blob(['b']), b3 = new Blob(['c']); const kC = Object.getOwnPropertySymbols(Blob.prototype).find((s) => s.description === 'messaging_clone_symbol'); const orig = Blob.prototype[kC]; b1[kC] = function () { log.push('h1'); const r = orig.call(this); const d = r.data; r.data = { get handle() { log.push('d1'); return d.handle; }, type: d.type, size: d.size, extra: b3 }; return r; }; b2[kC] = function () { log.push('h2'); const r = orig.call(this); const d = r.data; r.data = { get handle() { log.push('d2'); return d.handle; }, type: d.type, size: d.size }; return r; }; b3[kC] = function () { log.push('h3'); return orig.call(this); }; const [c1, c2] = SC([b1, b2]); return [c1.size, c2.size];",
+  ],
+  [
+    'host-deserialize-null',
+    "const b = new Blob(['a']); const kD = Object.getOwnPropertySymbols(Blob.prototype).find((s) => s.description === 'messaging_deserialize_symbol'); const orig = Blob.prototype[kD]; Blob.prototype[kD] = null; try { return SC(b).size; } finally { Blob.prototype[kD] = orig; }",
+  ],
+  ['cycle-array-direct', 'const a = []; a[0] = a; const c = SC(a); return [c[0] === c, c.length];'],
+  [
+    'cycle-map-key-direct',
+    'const m = new Map(); m.set(m, 1); const c = SC(m); return [c.has(c), c.get(c)];',
+  ],
+  [
+    'cycle-map-value-direct',
+    'const m = new Map(); m.set(1, m); const c = SC(m); return c.get(1) === c;',
+  ],
+  ['cycle-set-direct', 'const s = new Set(); s.add(s); const c = SC(s); return c.has(c);'],
+  [
+    'datacloneerror-identity',
+    'try { SC(() => {}); return "no"; } catch (e) { return [e instanceof DOMException, e.constructor === globalThis.DOMException, Object.getPrototypeOf(e) === DOMException.prototype, e.name, e.code]; }',
+  ],
+  [
+    'error-name-mutates-message-cause',
+    "const e = new Error('orig', { cause: 'origCause' }); Object.defineProperty(e, 'name', { get() { log.push('name'); e.message = 'newMsg'; e.cause = 'newCause'; return 'TypeError'; } }); return SC(e);",
+  ],
+  [
+    'error-stack-mutates-cause',
+    "const e = new Error('orig', { cause: 'origCause' }); Object.defineProperty(e, 'stack', { get() { log.push('stack'); e.cause = 'afterStack'; return 'myStack'; } }); return SC(e);",
+  ],
+  ['error-message-undefined', 'const e = new Error(); e.message = undefined; return SC(e);'],
+  ['error-wasm-compile', "return SC(new WebAssembly.CompileError('wc'));"],
+  ['process-env-shared-twice', 'const c = SC([process.env, process.env]); return c[0] === c[1];'],
+  // Last among process.env cases: mutates process.env's mark for the remainder of the process.
+  ['process-env-uncloneable', 'WT.markAsUncloneable(process.env); return SC(process.env);'],
 ];
 
 function cases() {
