@@ -23,6 +23,43 @@ export function forbidden(node: string, candidate: string): ForbiddenKind | unde
 export const outcome = (line: string): string =>
   line.replace(/^cb (?:undefined|null)(?= |$)/, 'cb success');
 
+/**
+ * Monotonic pin merge for `UPDATE_PINS=1`:
+ * - May add new cells not present in `existing`.
+ * - May move an existing pinned non-Node cell to Node's value (`outcome(today) === outcome(node)`).
+ * - NEVER rewrites an existing pinned non-Node cell's `today` value to another non-Node value;
+ *   throws listing every blocked cell (a human deletes the pin manually to move it).
+ */
+export function mergeMonotonicPins(
+  existing: Readonly<Record<string, OpCellPin>>,
+  updates: Readonly<Record<string, OpCellPin>>,
+): Record<string, OpCellPin> {
+  const blocked: string[] = [];
+  const merged: Record<string, OpCellPin> = { ...existing };
+  for (const [cell, next] of Object.entries(updates)) {
+    const prev = existing[cell];
+    if (prev !== undefined) {
+      const prevWasPinnedDiff = outcome(prev.today) !== outcome(prev.node);
+      const nextIsNode = outcome(next.today) === outcome(next.node);
+      if (prevWasPinnedDiff && next.today !== prev.today && !nextIsNode) {
+        blocked.push(
+          `${cell}: pinned today=${JSON.stringify(prev.today)} -> observed today=${JSON.stringify(next.today)} (node=${JSON.stringify(next.node)})`,
+        );
+        continue;
+      }
+    }
+    merged[cell] = next;
+  }
+  if (blocked.length > 0) {
+    throw new Error(
+      `UPDATE_PINS=1 refuses to rewrite existing pinned non-Node cell(s) to another non-Node value (delete the pin manually to move it):\n${blocked.join('\n')}`,
+    );
+  }
+  return Object.fromEntries(
+    Object.entries(merged).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+  );
+}
+
 /** Blocking 2-column pin (`live Node` | `rifty today`), asserted in CI. */
 export interface OpCellPin {
   readonly node: string;

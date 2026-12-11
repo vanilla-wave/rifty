@@ -1,25 +1,34 @@
-// Classification of every object that is a stream in Node v24.16.0, plus browser/host runtime
-// stream objects (`http`, `https`, `net`, upgrade sockets, `child_process`, `worker_threads`,
-// `fs.FileHandle`, `stream/web`).
+// Closed-world classification of every stream / stream-like object reachable on live Node v24.16.0
+// across four generated/audited families:
+//   1. legacyStream        — builtin exports & `process.*` where `instanceof stream` (generated)
+//   2. webStream           — builtin exports & `globalThis` constructors whose prototype has
+//                            `getReader`, `getWriter`, or both `readable` and `writable`
+//                            (generated, deduplicated by identity with all paths recorded)
+//   3. streamLikeNonStream — builtin exports & `globalThis` constructors whose prototype is an
+//                            `EventEmitter` with `write`+`end` (or `read`/`pipe`), not in 1–2
+//                            (generated)
+//   4. handedAndExtra      — call-reached objects (`HANDED` + `EXTRA_RUNTIME`), audited against
+//                            `stream-member-audit.json` by a closed-world member-name walk over
+//                            every visited builtin/global container and `FileHandle.prototype`
 //
-// Modes:
+// CLI modes (when run as main):
 //   node classify.cjs list
-//     Runs on live Node v24.16.0: prints JSON array of every entry (live builtin walk + process +
-//     HANDED + EXTRA_RUNTIME).
-//   node classify.cjs classify [--extra-only] [entries...]
+//     Runs on live Node v24.16.0; emits `@@LIST`, `@@FAMILIES`, `@@ALIASES`, `@@MEMBERS`.
+//   node classify.cjs classify [--aliases=<file>] [entries...]
 //     Classifies each entry on the current host as:
 //       core | ceiling <NotImplementedError ...> | absent <error|undefined> | other <Class>
-//     Also prints a `@@META` line with `legacyStreamChain` (whether Readable.prototype instanceof Stream).
+//     Also prints `@@META` (`legacyStreamChain`).
 'use strict';
 
 const crypto = require('node:crypto');
+const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const http = require('node:http');
 const net = require('node:net');
 const stream = require('node:stream');
 
-const [mode, ...rawArgs] = process.argv.slice(2);
-const entries = rawArgs;
+const MEMBER_NAME_RE =
+  /stream|toWeb|fromWeb|readable|writable|body|stdin|stdout|stderr|stdio|socket|pipe/i;
 
 const KEY = 'dGhlIHNhbXBsZSBub25jZQ==';
 const ACCEPT = crypto
@@ -324,7 +333,11 @@ function getFailedChild() {
   return c;
 }
 
-/** Extra runtime objects beyond isolate-host's 59-entry list (sync or async). */
+/**
+ * Call-reached runtime objects beyond the generated Families 1–3 (`legacyStream`, `webStream`,
+ * `streamLikeNonStream`). Every factory member discovered by the closed-world member walk is
+ * audited in `stream-member-audit.json` against `HANDED` + `EXTRA_RUNTIME`.
+ */
 const EXTRA_RUNTIME = {
   'http.createServer() req': async () => (await getHttpPair()).serverReq,
   'http.createServer() req.socket': async () => (await getHttpPair()).serverReq.socket,
@@ -338,6 +351,18 @@ const EXTRA_RUNTIME = {
   'net.createServer() socket': async () => getNetServerSocket(),
   'new net.Socket()': () => {
     const s = new net.Socket();
+    track(() => s.destroy?.());
+    return s;
+  },
+  'net.connect()': () => {
+    const s = net.connect({ host: '127.0.0.1', port: 1 });
+    s.on('error', () => {});
+    track(() => s.destroy?.());
+    return s;
+  },
+  'tls.connect()': () => {
+    const s = require('node:tls').connect({ host: '127.0.0.1', port: 1 });
+    s.on('error', () => {});
     track(() => s.destroy?.());
     return s;
   },
@@ -436,23 +461,31 @@ const EXTRA_RUNTIME = {
     track(() => s.destroy?.());
     return s;
   },
-  'stream/web ReadableStream': () => new (require('node:stream/web').ReadableStream)(),
-  'stream/web WritableStream': () => new (require('node:stream/web').WritableStream)(),
-  'stream/web TransformStream': () => new (require('node:stream/web').TransformStream)(),
-  'stream/web TextEncoderStream': () => new (require('node:stream/web').TextEncoderStream)(),
-  'stream/web TextDecoderStream': () => new (require('node:stream/web').TextDecoderStream)(),
-  'net.connect()': () => {
-    const s = net.connect({ host: '127.0.0.1', port: 1 });
-    s.on('error', () => {});
-    track(() => s.destroy?.());
+  'fs.promises.open().readableWebStream()': async () => {
+    fs.writeFileSync('fh-rws.txt', 'hello\n');
+    const fh = await fs.promises.open('fh-rws.txt', 'r');
+    track(() => fh.close().catch(() => {}));
+    const s = fh.readableWebStream();
+    track(() => s?.cancel?.().catch(() => {}));
     return s;
   },
-  'tls.connect()': () => {
-    const s = require('node:tls').connect({ host: '127.0.0.1', port: 1 });
-    s.on('error', () => {});
-    track(() => s.destroy?.());
+  "new Blob(['hi']).stream()": () => {
+    const BlobCtor = require('node:buffer').Blob ?? globalThis.Blob;
+    const s = new BlobCtor(['hi']).stream();
+    track(() => s?.cancel?.().catch(() => {}));
     return s;
   },
+  'new Request(…).body': () => {
+    const s = new globalThis.Request('http://127.0.0.1/', { method: 'POST', body: 'hi' }).body;
+    track(() => s?.cancel?.().catch(() => {}));
+    return s;
+  },
+  'new Response(…).body': () => {
+    const s = new globalThis.Response('hi').body;
+    track(() => s?.cancel?.().catch(() => {}));
+    return s;
+  },
+  'process.openStdin()': () => process.openStdin(),
 };
 
 const ARGUMENTS = {
@@ -460,6 +493,9 @@ const ARGUMENTS = {
   'crypto Hmac': ['sha256', 'k'],
   'fs ReadStream': ['handed-rs.txt'],
   'fs WriteStream': ['constructed-ws.txt'],
+  'fs Utf8Stream': [{ dest: 'constructed-utf8.txt' }],
+  'stream/web CompressionStream': ['gzip'],
+  'stream/web DecompressionStream': ['gzip'],
 };
 
 // In Node (and 8a), Readable/Writable extend Stream. On rifty's hand-written core today,
@@ -488,22 +524,98 @@ const isNodeStreamClass = (v) =>
   (v === stream || v.prototype instanceof stream);
 const isNodeStream = (v) => typeof v === 'object' && v !== null && v instanceof stream;
 
-const at = (path) => {
+const isWebStreamClass = (v) => {
+  if (typeof v !== 'function' || typeof v.prototype !== 'object' || v.prototype === null) {
+    return false;
+  }
+  const p = v.prototype;
+  return 'getReader' in p || 'getWriter' in p || ('readable' in p && 'writable' in p);
+};
+
+const isStreamLikeNonStreamClass = (v) => {
+  if (typeof v !== 'function' || typeof v.prototype !== 'object' || v.prototype === null) {
+    return false;
+  }
+  if (isNodeStreamClass(v) || isWebStreamClass(v)) return false;
+  if (!(v.prototype instanceof EventEmitter)) return false;
+  const p = v.prototype;
+  const hasFn = (k) => typeof p[k] === 'function';
+  return (hasFn('write') && hasFn('end')) || hasFn('read') || hasFn('pipe');
+};
+
+function resolvePath(path) {
+  if (path.startsWith('globalThis.')) {
+    const key = path.slice('globalThis.'.length);
+    return globalThis[key];
+  }
   const [id, ...keys] = path.split(' ');
   let v = id === 'process' ? process : require(`node:${id}`);
   for (const k of keys) v = v[k];
   return v;
-};
+}
 
-function list() {
-  const found = [];
+function loadLiveNodeBuiltins() {
   const { builtinModules } = require('node:module');
-  const ids = builtinModules
-    .filter((id) => !id.startsWith('_'))
-    .map((id) => id.replace(/^node:/, ''));
+  const ids = [
+    ...new Set([
+      ...builtinModules.filter((id) => !id.startsWith('_')).map((id) => id.replace(/^node:/, '')),
+      'sea',
+      'sqlite',
+      'test',
+      'test/reporters',
+    ]),
+  ];
+  const builtins = Object.create(null);
+  process.removeAllListeners('warning');
+  process.on('warning', () => {});
+  for (const id of ids) {
+    if (id === 'process') continue;
+    try {
+      builtins[id] = require(`node:${id}`);
+    } catch {}
+  }
+  return builtins;
+}
+
+/**
+ * Pure closed-world discovery over live Node (or injected sources for mutant tests):
+ * - Family 1 (`legacyStream`): builtin exports & `process.*` where `instanceof stream`
+ * - Family 2 (`webStream`): builtin exports & `globalThis` constructors matching the web-stream
+ *   prototype predicate, deduplicated by constructor identity (`===`) with all paths recorded
+ * - Family 3 (`streamLikeNonStream`): builtin exports & `globalThis` EventEmitter subclasses with
+ *   `write`+`end` (or `read`/`pipe`), not in Families 1–2
+ * Also returns `visited` containers for the Family 4 member-name walk.
+ */
+function discoverFamilies(sources) {
+  const builtins = sources?.builtins ?? loadLiveNodeBuiltins();
+  const processObj = sources?.processObj ?? process;
+  const globalObj = sources?.globalObj ?? globalThis;
+
+  const legacyPaths = [];
+  const webByRef = new Map();
+  const streamLikeByRef = new Map();
+  const visited = new Map();
+
+  const recordPath = (map, ref, path) => {
+    let list = map.get(ref);
+    if (!list) {
+      list = [];
+      map.set(ref, list);
+    }
+    if (!list.includes(path)) list.push(path);
+  };
+
   const look = (path, v, depth) => {
-    if (isNodeStreamClass(v) || (isNodeStream(v) && !path.endsWith(' prototype'))) found.push(path);
-    if (depth === 0 || v === null || !/^(?:object|function)$/.test(typeof v)) return;
+    if (v === null || (typeof v !== 'object' && typeof v !== 'function')) return;
+    if (isNodeStreamClass(v) || (isNodeStream(v) && !path.endsWith(' prototype'))) {
+      legacyPaths.push(path);
+    } else if (isWebStreamClass(v)) {
+      recordPath(webByRef, v, path);
+    } else if (isStreamLikeNonStreamClass(v)) {
+      recordPath(streamLikeByRef, v, path);
+    }
+    if (!visited.has(v)) visited.set(v, path);
+    if (depth === 0) return;
     for (const k of Object.getOwnPropertyNames(v)) {
       if (/\s/.test(k) || k === 'constructor') continue;
       let next;
@@ -515,18 +627,147 @@ function list() {
       if (next !== v) look(`${path} ${k}`, next, depth - 1);
     }
   };
-  process.removeAllListeners('warning');
-  process.on('warning', () => {});
-  for (const id of [...ids, 'sea', 'sqlite', 'test', 'test/reporters']) {
-    let m;
+
+  for (const [id, mod] of Object.entries(builtins)) {
+    look(id, mod, 2);
+  }
+  visited.set(processObj, 'process');
+  for (const k of Object.getOwnPropertyNames(processObj)) {
     try {
-      m = require(`node:${id}`);
+      look(`process ${k}`, processObj[k], 0);
+    } catch {}
+  }
+  for (const k of Object.getOwnPropertyNames(globalObj)) {
+    let v;
+    try {
+      v = globalObj[k];
     } catch {
       continue;
     }
-    if (id !== 'process') look(id, m, 2);
+    if (typeof v !== 'function' || typeof v.prototype !== 'object' || v.prototype === null) {
+      continue;
+    }
+    const gPath = `globalThis.${k}`;
+    if (isWebStreamClass(v)) recordPath(webByRef, v, gPath);
+    else if (isStreamLikeNonStreamClass(v)) recordPath(streamLikeByRef, v, gPath);
+    if (!visited.has(v)) visited.set(v, gPath);
   }
-  for (const k of Object.getOwnPropertyNames(process)) look(`process ${k}`, process[k], 0);
+
+  const legacyStream = [...new Set(legacyPaths)];
+  const webStream = [...webByRef.values()].map((paths) => ({ entry: paths[0], paths }));
+  const streamLikeNonStream = [...streamLikeByRef.values()].map((paths) => ({
+    entry: paths[0],
+    paths,
+  }));
+
+  return { legacyStream, webStream, streamLikeNonStream, visited };
+}
+
+/**
+ * Family 4 closed-world member-name walk over every visited container (statics + prototypes) plus
+ * any non-exported runtime prototypes (e.g. `FileHandle.prototype`).
+ */
+function discoverMatchingMembers(visited, extraPrototypes = []) {
+  const members = new Set();
+  const inspect = (owner, obj) => {
+    if (!obj || (typeof obj !== 'object' && typeof obj !== 'function')) return;
+    for (const k of Object.getOwnPropertyNames(obj)) {
+      if (!MEMBER_NAME_RE.test(k)) continue;
+      let desc;
+      try {
+        desc = Object.getOwnPropertyDescriptor(obj, k);
+      } catch {
+        continue;
+      }
+      if (!desc) continue;
+      if (
+        typeof desc.value === 'function' ||
+        typeof desc.get === 'function' ||
+        typeof desc.set === 'function'
+      ) {
+        members.add(`${owner}.${k}`);
+      }
+    }
+  };
+  for (const [ref, label] of visited) {
+    if (label.endsWith(' prototype') || label.endsWith(' _events')) continue;
+    inspect(label, ref);
+    if (typeof ref === 'function' && ref.prototype && typeof ref.prototype === 'object') {
+      inspect(`${label}.prototype`, ref.prototype);
+    }
+  }
+  for (const [label, proto] of extraPrototypes) {
+    inspect(label, proto);
+  }
+  return [...members].sort();
+}
+
+/**
+ * Validates that a committed inventory + member audit matches the closed-world generated families
+ * and member walk. Returns an array of human-readable violation strings (empty = valid).
+ */
+function validateEnumeration({ families, members, committedEntries, audit }) {
+  const errors = [];
+  const committedSet = new Set(committedEntries);
+  const expectedByFamily = [
+    ['legacyStream', families.legacyStream],
+    ['webStream', families.webStream.map((w) => w.entry)],
+    ['streamLikeNonStream', families.streamLikeNonStream.map((s) => s.entry)],
+    ['handedAndExtra', families.handedAndExtra],
+  ];
+  const expectedSet = new Set();
+  for (const [family, entries] of expectedByFamily) {
+    for (const entry of entries) {
+      expectedSet.add(entry);
+      if (!committedSet.has(entry)) {
+        errors.push(`missing ${family} entry in committed inventory: ${entry}`);
+      }
+    }
+  }
+  for (const entry of committedSet) {
+    if (!expectedSet.has(entry)) {
+      errors.push(`stale entry in committed inventory not produced by enumeration: ${entry}`);
+    }
+  }
+
+  const factoryMap = audit?.factoryToEntries ?? {};
+  const notSourceMap = audit?.notStreamSource ?? {};
+  const memberSet = new Set(members);
+
+  for (const m of members) {
+    const inFactory = Object.prototype.hasOwnProperty.call(factoryMap, m);
+    const inNot = Object.prototype.hasOwnProperty.call(notSourceMap, m);
+    if (!inFactory && !inNot) {
+      errors.push(
+        `unaudited stream-matching member (neither factoryToEntries nor notStreamSource): ${m}`,
+      );
+    } else if (inFactory && inNot) {
+      errors.push(`member listed in both factoryToEntries and notStreamSource: ${m}`);
+    }
+  }
+  for (const [m, targets] of Object.entries(factoryMap)) {
+    if (!memberSet.has(m)) errors.push(`stale factoryToEntries member not in live walk: ${m}`);
+    if (!Array.isArray(targets) || targets.length === 0) {
+      errors.push(`factoryToEntries[${m}] must name at least one entry`);
+    } else {
+      for (const t of targets) {
+        if (!committedSet.has(t)) {
+          errors.push(`factoryToEntries[${m}] references missing inventory entry: ${t}`);
+        }
+      }
+    }
+  }
+  for (const [m, reason] of Object.entries(notSourceMap)) {
+    if (!memberSet.has(m)) errors.push(`stale notStreamSource member not in live walk: ${m}`);
+    if (typeof reason !== 'string' || reason.trim().length === 0) {
+      errors.push(`notStreamSource[${m}] requires a non-empty reason`);
+    }
+  }
+  return errors;
+}
+
+async function listAll() {
+  const { legacyStream, webStream, streamLikeNonStream, visited } = discoverFamilies();
   const handed = [];
   for (const [entry, make] of Object.entries(HANDED)) {
     let v;
@@ -537,17 +778,69 @@ function list() {
     }
     if (isNodeStream(v)) handed.push(entry);
   }
-  return [...new Set(found), ...handed, ...Object.keys(EXTRA_RUNTIME)];
+  const handedAndExtra = [...handed, ...Object.keys(EXTRA_RUNTIME)];
+  const entries = [
+    ...new Set([
+      ...legacyStream,
+      ...webStream.map((w) => w.entry),
+      ...streamLikeNonStream.map((s) => s.entry),
+      ...handedAndExtra,
+    ]),
+  ];
+  const aliases = {};
+  for (const item of [...webStream, ...streamLikeNonStream]) {
+    if (item.paths.length > 1) aliases[item.entry] = item.paths;
+  }
+
+  fs.writeFileSync('fh-proto-probe.txt', 'hi');
+  const fh = await fs.promises.open('fh-proto-probe.txt', 'r');
+  const fhProto = Object.getPrototypeOf(fh);
+  await fh.close();
+  try {
+    fs.unlinkSync('fh-proto-probe.txt');
+  } catch {}
+
+  const members = discoverMatchingMembers(visited, [['fs.promises.FileHandle.prototype', fhProto]]);
+  return {
+    entries,
+    families: { legacyStream, webStream, streamLikeNonStream, handedAndExtra },
+    aliases,
+    members,
+  };
 }
 
-async function classify(entry) {
+async function classify(entry, aliases) {
   const why = (e) =>
     `${e.name}${e.feature ? ` ${e.feature}` : e.code ? ` ${e.code}` : `: ${e.message}`}`;
   let v;
   try {
-    if (entry in EXTRA_RUNTIME) v = await EXTRA_RUNTIME[entry]();
-    else if (entry in HANDED) v = HANDED[entry]();
-    else v = at(entry);
+    if (entry in EXTRA_RUNTIME) {
+      v = await EXTRA_RUNTIME[entry]();
+    } else if (entry in HANDED) {
+      v = HANDED[entry]();
+    } else {
+      const candidatePaths = aliases?.[entry] ?? [entry];
+      // Also allow multi-path fallback for `stream/web <Name>` -> `globalThis.<Name>` when callers
+      // pass plain entry lists without `--aliases`.
+      const paths =
+        candidatePaths.length === 1 && entry.startsWith('stream/web ')
+          ? [entry, `globalThis.${entry.slice('stream/web '.length)}`]
+          : candidatePaths;
+      let lastErr;
+      for (const p of paths) {
+        try {
+          const resolved = resolvePath(p);
+          if (resolved !== undefined) {
+            v = resolved;
+            lastErr = undefined;
+            break;
+          }
+        } catch (e) {
+          lastErr = e;
+        }
+      }
+      if (v === undefined && lastErr !== undefined) throw lastErr;
+    }
   } catch (e) {
     return e && e.name === 'NotImplementedError' ? `ceiling ${why(e)}` : `absent ${why(e)}`;
   }
@@ -566,27 +859,53 @@ async function classify(entry) {
   return isCoreClass(v) ? 'core' : `other ${v.name}`;
 }
 
-process.on('uncaughtException', () => {});
+module.exports = {
+  MEMBER_NAME_RE,
+  HANDED,
+  EXTRA_RUNTIME,
+  isNodeStreamClass,
+  isWebStreamClass,
+  isStreamLikeNonStreamClass,
+  discoverFamilies,
+  discoverMatchingMembers,
+  validateEnumeration,
+  listAll,
+  classify,
+};
 
-(async () => {
-  if (mode === 'list') {
-    const out = list();
-    fs.writeSync(1, `\n@@LIST ${JSON.stringify(out)}\n`);
-  } else {
-    const out = {};
-    for (const entry of entries) {
-      out[entry] = await classify(entry);
+const [cliMode, ...cliRawArgs] = process.argv.slice(2);
+if (cliMode === 'list' || cliMode === 'classify') {
+  let aliasesFile = null;
+  const entries = [];
+  for (const a of cliRawArgs) {
+    if (a.startsWith('--aliases=')) aliasesFile = a.slice('--aliases='.length);
+    else entries.push(a);
+  }
+  process.on('uncaughtException', () => {});
+  (async () => {
+    if (cliMode === 'list') {
+      const result = await listAll();
+      fs.writeSync(1, `\n@@LIST ${JSON.stringify(result.entries)}\n`);
+      fs.writeSync(1, `@@FAMILIES ${JSON.stringify(result.families)}\n`);
+      fs.writeSync(1, `@@ALIASES ${JSON.stringify(result.aliases)}\n`);
+      fs.writeSync(1, `@@MEMBERS ${JSON.stringify(result.members)}\n`);
+    } else {
+      const aliases = aliasesFile ? JSON.parse(fs.readFileSync(aliasesFile, 'utf8')) : undefined;
+      const out = {};
+      for (const entry of entries) {
+        out[entry] = await classify(entry, aliases);
+      }
+      const meta = {
+        legacyStreamChain: stream.Readable.prototype instanceof stream,
+      };
+      fs.writeSync(1, `\n@@META ${JSON.stringify(meta)}\n`);
+      fs.writeSync(1, `@@CLASSIFY ${JSON.stringify(out)}\n`);
     }
-    const meta = {
-      legacyStreamChain: stream.Readable.prototype instanceof stream,
-    };
-    fs.writeSync(1, `\n@@META ${JSON.stringify(meta)}\n`);
-    fs.writeSync(1, `@@CLASSIFY ${JSON.stringify(out)}\n`);
-  }
-  for (const fn of CLEANUPS.splice(0).reverse()) {
-    try {
-      fn();
-    } catch {}
-  }
-  setTimeout(() => process.exit(0), 50);
-})();
+    for (const fn of CLEANUPS.splice(0).reverse()) {
+      try {
+        fn();
+      } catch {}
+    }
+    setTimeout(() => process.exit(0), 50);
+  })();
+}

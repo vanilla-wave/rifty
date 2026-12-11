@@ -9,8 +9,9 @@
  *    host-specific objects:
  *      - SDK `process.stdout` & `process.stderr` (`no-coi-project-command.ts:117-125` monkey-patched
  *        `write` that drops its callback and encoding)
- *      - Chromium native `stream/web.{ReadableStream,WritableStream,TransformStream}`
+ *      - Chromium native `stream/web.{ReadableStream,WritableStream,TransformStream,CompressionStream,DecompressionStream}`
  *      - SDK no-COI child process `child.stdin` (`no-coi-child-process.ts`)
+ *    Other `core` instances have no rows here, owner `runtime-js/stream-core-node-sources`.
  * 3. On-demand 3rd-column planning table (`Node core 8a over SDK today`) is NOT asserted in CI and
  *    excludes `core`-class objects (`child.stdin`, which switches onto Node's `Writable` during
  *    wiring, by the same rule as `IncomingMessage`/`zlib.Gzip`):
@@ -29,6 +30,7 @@ import {
   type OpCellPin,
   buildCorePlanFile,
   forbidden,
+  mergeMonotonicPins,
   outcome,
 } from '../integration/browser-stream-objects/analysis.ts';
 import { type Page, expect, test } from './fixtures/test.ts';
@@ -60,6 +62,8 @@ const SDK_OP_OWNERS: Readonly<Record<string, string>> = {
   'stream/web.ReadableStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
   'stream/web.WritableStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
   'stream/web.TransformStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
+  'stream/web.CompressionStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
+  'stream/web.DecompressionStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
   'child.stdin (no-coi-child-process)':
     'PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)',
 };
@@ -72,12 +76,20 @@ const SDK_OP_OWNERS: Readonly<Record<string, string>> = {
  */
 const SDK_OTHER_COVERAGE: Readonly<Record<string, string>> = {
   'stream/web ReadableStream': 'measured here (Chromium WHATWG ReadableStream)',
+  "new Blob(['hi']).stream()":
+    'returns Chromium WHATWG ReadableStream (measured here via `stream/web.ReadableStream`)',
+  'new Request(…).body':
+    'returns Chromium WHATWG ReadableStream (measured here via `stream/web.ReadableStream`)',
+  'new Response(…).body':
+    'returns Chromium WHATWG ReadableStream (measured here via `stream/web.ReadableStream`)',
   'stream/web WritableStream': 'measured here (Chromium WHATWG WritableStream)',
   'stream/web TransformStream': 'measured here (Chromium WHATWG TransformStream)',
   'stream/web TextEncoderStream':
     'identical 26-op behavior to TransformStream (measured here via `stream/web.TransformStream`)',
   'stream/web TextDecoderStream':
     'identical 26-op behavior to TransformStream (measured here via `stream/web.TransformStream`)',
+  'stream/web CompressionStream': 'measured here (Chromium WHATWG CompressionStream)',
+  'stream/web DecompressionStream': 'measured here (Chromium WHATWG DecompressionStream)',
   'process stdout': 'measured here (`process.stdout (SDK)`)',
   'process stderr': 'measured here (`process.stderr (SDK)`)',
   'process stdin': 'shared factory `NodeStdinEmitter` — measured in-process (`process.stdin`)',
@@ -300,11 +312,8 @@ function mergePinFile(filePath: string, updates: Record<string, OpCellPin>): voi
   try {
     existing = JSON.parse(readFileSync(filePath, 'utf8')) as Record<string, OpCellPin>;
   } catch {}
-  const merged = { ...existing, ...updates };
-  const sorted = Object.fromEntries(
-    Object.entries(merged).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
-  );
-  writeFileSync(filePath, `${JSON.stringify(sorted, null, 2)}\n`);
+  const merged = mergeMonotonicPins(existing, updates);
+  writeFileSync(filePath, `${JSON.stringify(merged, null, 2)}\n`);
 }
 
 function assertObjectCells(
@@ -342,7 +351,7 @@ function assertObjectCells(
       actual.node !== pin.node ||
       actual.today !== pin.today ||
       actual.todayForbidden !== pin.todayForbidden ||
-      !pin.owner
+      pin.owner !== owner
     ) {
       diffs[cell] = { actual, pin };
     }
@@ -428,6 +437,8 @@ test('No-COI SDK: Chromium WHATWG web streams + process.stdout/stderr × 26 ops 
     'stream/web.ReadableStream',
     'stream/web.WritableStream',
     'stream/web.TransformStream',
+    'stream/web.CompressionStream',
+    'stream/web.DecompressionStream',
   ] as const;
   const stdioTargets = ['process.stdout', 'process.stderr'] as const;
 

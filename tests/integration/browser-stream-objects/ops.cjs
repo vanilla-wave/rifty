@@ -289,6 +289,8 @@ const OBJECTS = {
       write() {},
     }),
   'stream/web.TransformStream': () => new (require('node:stream/web').TransformStream)(),
+  'stream/web.CompressionStream': () => new globalThis.CompressionStream('gzip'),
+  'stream/web.DecompressionStream': () => new globalThis.DecompressionStream('gzip'),
   'child.process.stdin (same-realm)': null,
   'child.process.stdout (same-realm)': null,
   'child.process.stderr (same-realm)': null,

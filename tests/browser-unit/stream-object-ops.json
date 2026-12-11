@@ -9,6 +9,16 @@
     "today": "same=true [error ABORT_ERR; close]",
     "owner": "PR-6 (8c-b / process-file-stdout.ts on Node Writable)"
   },
+  "addAbortSignal stream/web.CompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "addAbortSignal stream/web.DecompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
   "addAbortSignal stream/web.ReadableStream": {
     "node": "same=true",
     "today": "threw TypeError",
@@ -33,6 +43,16 @@
     "node": "same=false readable=false writable=true true/false",
     "today": "same=false readable=true writable=true false/false",
     "owner": "PR-6 (8c-b / process-file-stdout.ts on Node Writable)"
+  },
+  "compose stream/web.CompressionStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "compose stream/web.DecompressionStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
   },
   "compose stream/web.ReadableStream": {
     "node": "same=false readable=true writable=false false/true",
@@ -59,6 +79,16 @@
     "today": "cb null",
     "owner": "PR-6 (8c-b / process-file-stdout.ts on Node Writable)"
   },
+  "composeEnd stream/web.CompressionStream": {
+    "node": "cb null",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeEnd stream/web.DecompressionStream": {
+    "node": "cb Z_BUF_ERROR [error Z_BUF_ERROR]",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
   "composeEnd stream/web.ReadableStream": {
     "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
     "today": "threw ERR_INVALID_ARG_TYPE",
@@ -83,6 +113,16 @@
     "node": "does not settle",
     "today": "does not settle",
     "owner": "PR-6 (8c-b / process-file-stdout.ts on Node Writable)"
+  },
+  "composeFinished stream/web.CompressionStream": {
+    "node": "does not settle",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeFinished stream/web.DecompressionStream": {
+    "node": "does not settle",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
   },
   "composeFinished stream/web.ReadableStream": {
     "node": "does not settle",
@@ -109,6 +149,16 @@
     "today": "same=false readable=true writable=true false/false",
     "owner": "PR-6 (8c-b / process-file-stdout.ts on Node Writable)"
   },
+  "composeInto stream/web.CompressionStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeInto stream/web.DecompressionStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
   "composeInto stream/web.ReadableStream": {
     "node": "threw ERR_INVALID_ARG_VALUE",
     "today": "threw ERR_INVALID_ARG_TYPE",
@@ -133,6 +183,16 @@
     "node": "cb null",
     "today": "cb null",
     "owner": "PR-6 (8c-b / process-file-stdout.ts on Node Writable)"
+  },
+  "composeIntoEnd stream/web.CompressionStream": {
+    "node": "does not settle",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeIntoEnd stream/web.DecompressionStream": {
+    "node": "cb null [error Z_BUF_ERROR]",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
   },
   "composeIntoEnd stream/web.ReadableStream": {
     "node": "threw ERR_INVALID_ARG_VALUE",
@@ -161,6 +221,16 @@
     "owner": "PR-6 (8c-b / process-file-stdout.ts on Node Writable)",
     "todayForbidden": "false success"
   },
+  "composeOutOf stream/web.CompressionStream": {
+    "node": "does not settle",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeOutOf stream/web.DecompressionStream": {
+    "node": "does not settle",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
   "composeOutOf stream/web.ReadableStream": {
     "node": "ended \"ab\"",
     "today": "threw ERR_INVALID_ARG_TYPE",
@@ -185,6 +255,16 @@
     "node": "ended \"\" [error ABORT_ERR]",
     "today": "ended \"\"",
     "owner": "PR-6 (8c-b / process-file-stdout.ts on Node Writable)"
+  },
+  "composeRead stream/web.CompressionStream": {
+    "node": "does not settle",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeRead stream/web.DecompressionStream": {
+    "node": "does not settle",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
   },
   "composeRead stream/web.ReadableStream": {
     "node": "ended \"ab\"",
@@ -211,6 +291,16 @@
     "today": "cb null",
     "owner": "PR-6 (8c-b / process-file-stdout.ts on Node Writable)"
   },
+  "composeWrite stream/web.CompressionStream": {
+    "node": "cb null",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeWrite stream/web.DecompressionStream": {
+    "node": "cb null",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
   "composeWrite stream/web.ReadableStream": {
     "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
     "today": "threw ERR_INVALID_ARG_TYPE",
@@ -235,6 +325,16 @@
     "node": "does not settle",
     "today": "does not settle",
     "owner": "PR-6 (8c-b / process-file-stdout.ts on Node Writable)"
+  },
+  "finished stream/web.CompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "finished stream/web.DecompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
   },
   "finished stream/web.ReadableStream": {
     "node": "does not settle",
@@ -262,6 +362,16 @@
     "owner": "PR-6 (8c-b / process-file-stdout.ts on Node Writable)",
     "todayForbidden": "false success"
   },
+  "finishedOnFinish stream/web.CompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "finishedOnFinish stream/web.DecompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
   "finishedOnFinish stream/web.ReadableStream": {
     "node": "threw TypeError",
     "today": "threw NotImplementedError stream.finished.webStream",
@@ -286,6 +396,16 @@
     "node": "threw TypeError",
     "today": "threw TypeError",
     "owner": "PR-6 (8c-b / process-file-stdout.ts on Node Writable)"
+  },
+  "forAwait stream/web.CompressionStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "forAwait stream/web.DecompressionStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
   },
   "forAwait stream/web.ReadableStream": {
     "node": "ended \"ab\"",
@@ -312,6 +432,16 @@
     "today": "threw ERR_INVALID_ARG_TYPE",
     "owner": "PR-6 (8c-b / process-file-stdout.ts on Node Writable)"
   },
+  "from stream/web.CompressionStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "from stream/web.DecompressionStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
   "from stream/web.ReadableStream": {
     "node": "same=false readable=true writable=false false/true",
     "today": "same=false readable=true writable=true false/false",
@@ -336,6 +466,16 @@
     "node": "cb null",
     "today": "threw ERR_INVALID_ARG_TYPE",
     "owner": "PR-6 (8c-b / process-file-stdout.ts on Node Writable)"
+  },
+  "fromEnd stream/web.CompressionStream": {
+    "node": "cb null",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "fromEnd stream/web.DecompressionStream": {
+    "node": "cb Z_BUF_ERROR [error Z_BUF_ERROR]",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
   },
   "fromEnd stream/web.ReadableStream": {
     "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
@@ -363,6 +503,16 @@
     "today": "threw ERR_INVALID_ARG_TYPE",
     "owner": "PR-6 (8c-b / process-file-stdout.ts on Node Writable)"
   },
+  "fromRead stream/web.CompressionStream": {
+    "node": "does not settle",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "fromRead stream/web.DecompressionStream": {
+    "node": "does not settle",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
   "fromRead stream/web.ReadableStream": {
     "node": "ended \"ab\"",
     "today": "ended \"ab\"",
@@ -387,6 +537,16 @@
     "node": "ended \"\" [error ABORT_ERR; uncaught ABORT_ERR]",
     "today": "threw ERR_INVALID_ARG_TYPE",
     "owner": "PR-6 (8c-b / process-file-stdout.ts on Node Writable)"
+  },
+  "pairRead stream/web.CompressionStream": {
+    "node": "does not settle",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pairRead stream/web.DecompressionStream": {
+    "node": "does not settle",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
   },
   "pairRead stream/web.ReadableStream": {
     "node": "ended \"ab\" [error ABORT_ERR]",
@@ -413,6 +573,16 @@
     "today": "same=false readable=true writable=true false/false",
     "owner": "PR-6 (8c-b / process-file-stdout.ts on Node Writable)"
   },
+  "pairWritable stream/web.CompressionStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pairWritable stream/web.DecompressionStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
   "pairWritable stream/web.ReadableStream": {
     "node": "same=false readable=true writable=false false/true",
     "today": "threw ERR_INVALID_ARG_TYPE",
@@ -437,6 +607,16 @@
     "node": "cb null",
     "today": "cb null",
     "owner": "PR-6 (8c-b / process-file-stdout.ts on Node Writable)"
+  },
+  "pairWrite stream/web.CompressionStream": {
+    "node": "cb null",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pairWrite stream/web.DecompressionStream": {
+    "node": "cb null",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
   },
   "pairWrite stream/web.ReadableStream": {
     "node": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END; error ERR_STREAM_WRITE_AFTER_END]",
@@ -463,6 +643,16 @@
     "today": "threw TypeError",
     "owner": "PR-6 (8c-b / process-file-stdout.ts on Node Writable)"
   },
+  "pipeFrom stream/web.CompressionStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipeFrom stream/web.DecompressionStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
   "pipeFrom stream/web.ReadableStream": {
     "node": "threw TypeError",
     "today": "threw TypeError",
@@ -487,6 +677,16 @@
     "node": "source ended",
     "today": "source ended",
     "owner": "PR-6 (8c-b / process-file-stdout.ts on Node Writable)"
+  },
+  "pipeInto stream/web.CompressionStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError [uncaught TypeError]",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipeInto stream/web.DecompressionStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError [uncaught TypeError]",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
   },
   "pipeInto stream/web.ReadableStream": {
     "node": "threw TypeError",
@@ -515,6 +715,16 @@
     "owner": "PR-6 (8c-b / process-file-stdout.ts on Node Writable)",
     "todayForbidden": "hang"
   },
+  "pipelineFrom stream/web.CompressionStream": {
+    "node": "does not settle",
+    "today": "threw NotImplementedError stream.pipeline.webStream",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipelineFrom stream/web.DecompressionStream": {
+    "node": "does not settle",
+    "today": "threw NotImplementedError stream.pipeline.webStream",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
   "pipelineFrom stream/web.ReadableStream": {
     "node": "cb undefined",
     "today": "threw NotImplementedError stream.pipeline.webStream",
@@ -539,6 +749,16 @@
     "node": "cb undefined",
     "today": "cb undefined",
     "owner": "PR-6 (8c-b / process-file-stdout.ts on Node Writable)"
+  },
+  "pipelineInto stream/web.CompressionStream": {
+    "node": "cb undefined",
+    "today": "threw NotImplementedError stream.pipeline.webStream",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipelineInto stream/web.DecompressionStream": {
+    "node": "cb Z_BUF_ERROR",
+    "today": "threw NotImplementedError stream.pipeline.webStream",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
   },
   "pipelineInto stream/web.ReadableStream": {
     "node": "throws uncaught, unsettled [uncaught TypeError]",
@@ -565,6 +785,16 @@
     "today": ",true,false,false",
     "owner": "PR-6 (8c-b / process-file-stdout.ts on Node Writable)"
   },
+  "predicates stream/web.CompressionStream": {
+    "node": ",,false,false",
+    "today": ",,false,false",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "predicates stream/web.DecompressionStream": {
+    "node": ",,false,false",
+    "today": ",,false,false",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
   "predicates stream/web.ReadableStream": {
     "node": "true,,false,false",
     "today": ",,false,false",
@@ -589,6 +819,16 @@
     "node": "threw ERR_INVALID_ARG_TYPE",
     "today": "threw TypeError",
     "owner": "PR-6 (8c-b / process-file-stdout.ts on Node Writable)"
+  },
+  "readableFrom stream/web.CompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "readableFrom stream/web.DecompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
   },
   "readableFrom stream/web.ReadableStream": {
     "node": "ended \"ab\"",
@@ -615,6 +855,16 @@
     "today": "threw TypeError",
     "owner": "PR-6 (8c-b / process-file-stdout.ts on Node Writable)"
   },
+  "readableToWeb stream/web.CompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "readableToWeb stream/web.DecompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
   "readableToWeb stream/web.ReadableStream": {
     "node": "threw ERR_INVALID_ARG_TYPE",
     "today": "threw TypeError",
@@ -639,6 +889,16 @@
     "node": "[object WritableStream]",
     "today": "[object WritableStream]",
     "owner": "PR-6 (8c-b / process-file-stdout.ts on Node Writable)"
+  },
+  "writableToWeb stream/web.CompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "writableToWeb stream/web.DecompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
   },
   "writableToWeb stream/web.ReadableStream": {
     "node": "threw ERR_INVALID_ARG_TYPE",

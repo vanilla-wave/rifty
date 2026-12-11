@@ -2,26 +2,31 @@
  * Browser / in-process stream-object inventory & 2-column blocking operation table (PR-1 of the
  * browser `node:stream` core cut; precedes PR-2..PR-8 wiring):
  *
- * 1. Classification of every object that is a stream in live Node v24.16.0 (superset of
- *    `packages/isolate-host/tests/fixtures/stream-core/stream-objects.cjs`) plus browser/host
- *    runtime objects (`http`, `https`, `net`, upgrade sockets, `child_process` spawn/exec/execFile/
- *    fork/shell forms and same-realm child stdio, `worker_threads`, `fs.FileHandle`, `stream/web`):
- *    `core | ceiling | absent | other <Class>`.
- * 2. Blocking CI gate asserts two columns (`live Node v24.16.0` | `rifty today`) for all 21 `other`
+ * 1. Closed-world classification of every object reachable on live Node v24.16.0 across four
+ *    families: `legacyStream` (generated), `webStream` (generated, deduplicated with all paths),
+ *    `streamLikeNonStream` (generated), and `handedAndExtra` (audited against
+ *    `stream-member-audit.json` by a member-name walk over all visited containers +
+ *    `FileHandle.prototype`).
+ * 2. Blocking CI gate asserts two columns (`live Node v24.16.0` | `rifty today`) for all 23 `other`
  *    objects × all 26 operations of `stream-object-ops.cjs`. Every non-Node cell is pinned in
- *    `inproc-ops.json` with a declared owner. Stateless and child-spawned objects run batched
- *    (1 process per object); singleton `process.std*` objects run 1 process per op.
+ *    `inproc-ops.json` with an exact declared owner (`pin.owner === expectedOwner`). `UPDATE_PINS=1`
+ *    is monotonic: it may add new cells or move a pinned cell to Node's value, never rewrite a
+ *    pinned non-Node cell to another non-Node value.
+ *    `core` instances have no rows here, owner `runtime-js/stream-core-node-sources`.
  * 3. On-demand 3rd-column planning table (`Node core 8a over rifty today`) is NOT asserted in CI;
  *    regenerate `inproc-core-plan.json` on demand:
  *      GENERATE_CORE_PLAN=1 pnpm exec vitest run --project integration tests/integration/browser-stream-objects.test.ts
  *
- * Pin regeneration (never hand-edited):
+ * Pin regeneration (monotonic, never hand-edited):
  *   UPDATE_PINS=1 pnpm exec vitest run --project integration tests/integration/browser-stream-objects.test.ts
  */
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { Stream } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import esbuild from 'esbuild';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -31,11 +36,13 @@ import {
   type OpCellPin,
   buildCorePlanFile,
   forbidden,
+  mergeMonotonicPins,
   outcome,
   summarizeObject,
 } from './browser-stream-objects/analysis.ts';
 import recordedClasses from './browser-stream-objects/inproc-objects.json' with { type: 'json' };
 import recordedOps from './browser-stream-objects/inproc-ops.json' with { type: 'json' };
+import memberAudit from './browser-stream-objects/stream-member-audit.json' with { type: 'json' };
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, '../..');
@@ -46,6 +53,35 @@ const CLASSIFY_TEXT = readFileSync(join(FIXTURES, 'classify.cjs'), 'utf8');
 const OPS_TEXT = readFileSync(join(FIXTURES, 'ops.cjs'), 'utf8');
 const UPDATE_PINS = process.env.UPDATE_PINS === '1';
 const GENERATE_CORE_PLAN = process.env.GENERATE_CORE_PLAN === '1';
+
+const requireCjs = createRequire(import.meta.url);
+interface ClassifyFamilies {
+  readonly legacyStream: readonly string[];
+  readonly webStream: ReadonlyArray<{ readonly entry: string; readonly paths: readonly string[] }>;
+  readonly streamLikeNonStream: ReadonlyArray<{
+    readonly entry: string;
+    readonly paths: readonly string[];
+  }>;
+  readonly handedAndExtra: readonly string[];
+}
+const classifyMod = requireCjs('./browser-stream-objects/classify.cjs') as {
+  discoverFamilies(sources?: {
+    builtins?: Record<string, unknown>;
+    processObj?: Record<string, unknown>;
+    globalObj?: Record<string, unknown>;
+  }): {
+    legacyStream: string[];
+    webStream: Array<{ entry: string; paths: string[] }>;
+    streamLikeNonStream: Array<{ entry: string; paths: string[] }>;
+    visited: Map<unknown, string>;
+  };
+  validateEnumeration(args: {
+    families: ClassifyFamilies;
+    members: readonly string[];
+    committedEntries: readonly string[];
+    audit: typeof memberAudit;
+  }): string[];
+};
 
 /** Singleton process stdio objects mutate `process.std*` and must run 1 process per op. */
 const SINGLETON_OBJECTS = new Set(['process.stdout', 'process.stderr', 'process.stdin']);
@@ -152,7 +188,12 @@ const INPROC_OTHERS: Readonly<
     owner: 'PR-2 (http/socket shapes / net/net-socket-not-a-duplex)',
   },
   'stream/web.ReadableStream': {
-    entries: ['stream/web ReadableStream'],
+    entries: [
+      'stream/web ReadableStream',
+      "new Blob(['hi']).stream()",
+      'new Request(…).body',
+      'new Response(…).body',
+    ],
     owner: 'runtime-js/stream-web-streams-in-finished-pipeline',
   },
   'stream/web.WritableStream': {
@@ -165,6 +206,14 @@ const INPROC_OTHERS: Readonly<
       'stream/web TextEncoderStream',
       'stream/web TextDecoderStream',
     ],
+    owner: 'runtime-js/stream-web-streams-in-finished-pipeline',
+  },
+  'stream/web.CompressionStream': {
+    entries: ['stream/web CompressionStream'],
+    owner: 'runtime-js/stream-web-streams-in-finished-pipeline',
+  },
+  'stream/web.DecompressionStream': {
+    entries: ['stream/web DecompressionStream'],
     owner: 'runtime-js/stream-web-streams-in-finished-pipeline',
   },
   'child.process.stdin (same-realm)': {
@@ -312,6 +361,149 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
     expect(ops).toHaveLength(26);
   });
 
+  it('closed-world enumeration guard: generated families & member audit match committed inventory and reject mutants', async () => {
+    const listOut = await runInNode(CLASSIFY_TEXT, ['list']);
+    const families = parseTagJson<ClassifyFamilies>(listOut, 'FAMILIES');
+    const members = parseTagJson<string[]>(listOut, 'MEMBERS');
+
+    // Verify all four families generate the expected stream classes without hand-listing.
+    expect(families.webStream.map((w) => w.entry).sort()).toEqual([
+      'stream/web CompressionStream',
+      'stream/web DecompressionStream',
+      'stream/web ReadableStream',
+      'stream/web TextDecoderStream',
+      'stream/web TextEncoderStream',
+      'stream/web TransformStream',
+      'stream/web WritableStream',
+    ]);
+    for (const w of families.webStream) {
+      expect(w.paths.length).toBeGreaterThanOrEqual(2);
+    }
+    expect(families.streamLikeNonStream.map((s) => s.entry)).toContain('fs Utf8Stream');
+    expect(members).toContain('fs.promises.FileHandle.prototype.readableWebStream');
+
+    const committedEntries = Object.keys(recordedClasses);
+    if (!UPDATE_PINS) {
+      expect(
+        classifyMod.validateEnumeration({
+          families,
+          members,
+          committedEntries,
+          audit: memberAudit,
+        }),
+      ).toEqual([]);
+    }
+
+    // Mutant 1: delete one entry from each family in committedEntries -> guard must red.
+    const validEntries = [
+      ...new Set([
+        ...families.legacyStream,
+        ...families.webStream.map((w) => w.entry),
+        ...families.streamLikeNonStream.map((s) => s.entry),
+        ...families.handedAndExtra,
+      ]),
+    ];
+    for (const [familyName, sample] of [
+      ['legacyStream', families.legacyStream[0]!],
+      ['webStream', families.webStream[0]!.entry],
+      ['streamLikeNonStream', families.streamLikeNonStream[0]!.entry],
+      ['handedAndExtra', families.handedAndExtra[0]!],
+    ] as const) {
+      const mutated = validEntries.filter((e) => e !== sample);
+      const errs = classifyMod.validateEnumeration({
+        families,
+        members,
+        committedEntries: mutated,
+        audit: memberAudit,
+      });
+      expect(errs.some((e) => e.includes(`missing ${familyName}`) && e.includes(sample))).toBe(
+        true,
+      );
+    }
+
+    // Mutant 2: inject a fake builtin-shaped export of each generated family -> guard must red.
+    class FakeLegacyStream extends Stream {}
+    class FakeWebStream {
+      getReader() {
+        return null;
+      }
+    }
+    class FakeStreamLikeEmitter extends EventEmitter {
+      write() {
+        return true;
+      }
+      end() {
+        return this;
+      }
+    }
+    for (const [familyKey, fakeBuiltin] of [
+      ['legacyStream', { FakeLegacyStream }],
+      ['webStream', { FakeWebStream }],
+      ['streamLikeNonStream', { FakeStreamLikeEmitter }],
+    ] as const) {
+      const discovered = classifyMod.discoverFamilies({
+        builtins: { fake_mod: fakeBuiltin },
+        processObj: {},
+        globalObj: {},
+      });
+      const fakeFamilies: ClassifyFamilies = {
+        legacyStream: [...families.legacyStream, ...discovered.legacyStream],
+        webStream: [...families.webStream, ...discovered.webStream],
+        streamLikeNonStream: [...families.streamLikeNonStream, ...discovered.streamLikeNonStream],
+        handedAndExtra: families.handedAndExtra,
+      };
+      const errs = classifyMod.validateEnumeration({
+        families: fakeFamilies,
+        members,
+        committedEntries: validEntries,
+        audit: memberAudit,
+      });
+      expect(errs.some((e) => e.includes(`missing ${familyKey}`) && e.includes('fake_mod'))).toBe(
+        true,
+      );
+    }
+
+    // Mutant 3: remove one name from `notStreamSource` -> guard must red.
+    const removedKey = Object.keys(memberAudit.notStreamSource)[0]!;
+    const mutatedNotSource = { ...memberAudit.notStreamSource };
+    delete (mutatedNotSource as Record<string, string>)[removedKey];
+    const memberErrs = classifyMod.validateEnumeration({
+      families,
+      members,
+      committedEntries: validEntries,
+      audit: { ...memberAudit, notStreamSource: mutatedNotSource },
+    });
+    expect(
+      memberErrs.some(
+        (e) => e.includes('unaudited stream-matching member') && e.includes(removedKey),
+      ),
+    ).toBe(true);
+  });
+
+  it('mergeMonotonicPins refuses rewriting a pinned non-Node cell to another non-Node value', () => {
+    const existing: Record<string, OpCellPin> = {
+      'op obj': { node: 'cb null', today: 'threw ERR_A', owner: 'owner-x' },
+    };
+    // Moving to another non-Node value must throw:
+    expect(() =>
+      mergeMonotonicPins(existing, {
+        'op obj': { node: 'cb null', today: 'threw ERR_B', owner: 'owner-x' },
+      }),
+    ).toThrow(/refuses to rewrite existing pinned non-Node cell/);
+    // Moving to Node's value is allowed:
+    expect(
+      mergeMonotonicPins(existing, {
+        'op obj': { node: 'cb null', today: 'cb undefined', owner: 'owner-x' },
+      })['op obj']?.today,
+    ).toBe('cb undefined');
+    // Adding a brand-new cell is allowed:
+    expect(
+      mergeMonotonicPins(existing, {
+        'newOp obj': { node: 'x', today: 'y', owner: 'owner-x' },
+      })['newOp obj']?.today,
+    ).toBe('y');
+  });
+
   it(
     'classifies every live-Node stream entry plus browser/runtime objects (in-process)',
     {
@@ -325,7 +517,8 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
       )
         .trim()
         .split('\n');
-      const entries = parseTagJson<string[]>(await runInNode(CLASSIFY_TEXT, ['list']), 'LIST');
+      const listOut = await runInNode(CLASSIFY_TEXT, ['list']);
+      const entries = parseTagJson<string[]>(listOut, 'LIST');
       for (const e of isoEntries) expect(entries).toContain(e);
 
       const r = await runInRifty('today', CLASSIFY_TEXT, ['classify', ...entries]);
@@ -355,7 +548,7 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
     },
   );
 
-  describe('26 operations × 21 other objects across Node | rifty today', () => {
+  describe('26 operations × 23 other objects across Node | rifty today', () => {
     const observed = new Map<string, { node: string; today: string; core?: string }>();
 
     beforeAll(async () => {
@@ -391,11 +584,11 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
       }
 
       // Cap concurrent child processes to avoid starving sibling Vitest workers on 4-core CI
-      // runners: 21 objects total — 18 stateless/child-spawned objects run batched (36 processes
+      // runners: 23 objects total — 20 stateless/child-spawned objects run batched (40 processes
       // across 2 sides) and 3 singleton `process.std*` objects run per-op (156 processes across
-      // 2 sides; 192 total vs 1,404 unbatched). Measured on 4-core CI (`48721020165` /
-      // `149768067177`): 48.8 s with concurrency 4 and 527/527 sibling test files passing (most
-      // wall time is idle `OP_HANG_MS` timer wait, not CPU).
+      // 2 sides; 196 total vs 1,404 unbatched). Measured on green 4-core CI (`48723742088` on
+      // `b098a96`): 47.8 s with concurrency 4 and all sibling test files passing (most wall time
+      // is idle `OP_HANG_MS` timer wait, not CPU).
       const concurrency = availableParallelism() >= 16 ? 8 : 4;
       const worker = async (): Promise<void> => {
         for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
@@ -459,7 +652,7 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
       }
 
       if (UPDATE_PINS) {
-        const out: Record<string, OpCellPin> = {};
+        const updates: Record<string, OpCellPin> = {};
         for (const name of objectNames) {
           const owner = INPROC_OTHERS[name]?.owner ?? 'UNOWNED';
           for (const op of ops) {
@@ -467,7 +660,7 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
             const row = observed.get(cell);
             if (!row) continue;
             const tf: ForbiddenKind | undefined = forbidden(row.node, row.today);
-            out[cell] = {
+            updates[cell] = {
               node: row.node,
               today: row.today,
               owner,
@@ -475,7 +668,11 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
             };
           }
         }
-        writeFileSync(join(FIXTURES, 'inproc-ops.json'), `${JSON.stringify(out, null, 2)}\n`);
+        const merged = mergeMonotonicPins(
+          recordedOps as Readonly<Record<string, OpCellPin>>,
+          updates,
+        );
+        writeFileSync(join(FIXTURES, 'inproc-ops.json'), `${JSON.stringify(merged, null, 2)}\n`);
       }
 
       if (GENERATE_CORE_PLAN) {
@@ -522,7 +719,8 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
     const pins = recordedOps as Readonly<Record<string, OpCellPin>>;
 
     for (const name of objectNames) {
-      it(`${name}: all 26 cells match pins and carry owners`, () => {
+      it(`${name}: all 26 cells match pins and carry exact owners`, () => {
+        const expectedOwner = INPROC_OTHERS[name]?.owner ?? 'UNOWNED';
         const rows = ops.map((op) => {
           const cell = `${op} ${name}`;
           const obs = observed.get(cell);
@@ -549,14 +747,14 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
           const actual: OpCellPin = {
             node: obs.node,
             today: obs.today,
-            owner: pin.owner,
+            owner: expectedOwner,
             ...(tf !== undefined ? { todayForbidden: tf } : {}),
           };
           if (
             actual.node !== pin.node ||
             actual.today !== pin.today ||
             actual.todayForbidden !== pin.todayForbidden ||
-            !pin.owner
+            pin.owner !== expectedOwner
           ) {
             diffs[cell] = { actual, pin };
           }
