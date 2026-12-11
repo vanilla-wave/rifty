@@ -94,7 +94,7 @@ const RULES: readonly Rule[] = [
   },
   {
     match:
-      /\/agent-option\/(host|port|socketPath|localAddress|lookup|family=6|noDelay|allowHalfOpen|typeOfService|autoSelectFamily)(=[^@]*)?$/,
+      /\/agent-option\/(host|port|socketPath|localAddress|lookup|family=6|noDelay|allowHalfOpen|typeOfService|autoSelectFamily|fd|onread|signal|highWaterMark)(=[^@]*)?$/,
     verdict: 'refused',
     why: WHERE_NODE_CONNECTS,
     feature: (id) => `http.Agent.${last(id)}`,
