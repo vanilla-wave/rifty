@@ -13,6 +13,7 @@ import { gzipSync } from 'node:zlib';
 import { createHostBridge, packTemplate, templateIndexAsync } from '@riftydev/isolate-guest';
 import ivm from 'isolated-vm';
 import { describe, expect, it } from 'vitest';
+import { EvalTsMemoryError, classifyEvalTsOffThread } from '../src/child/eval-ts.ts';
 import { templateHostCallbacks } from '../src/child/host-template.ts';
 import { SnapshotPool } from '../src/child/snapshots.ts';
 import { createSandbox, registerTemplate, runCode } from '../src/index.ts';
@@ -195,11 +196,103 @@ describe('lazy eval-ts.js TypeScript -e detection (worker + classic embedder)', 
     expect(concurrentLow[2]?.stderr.split('\n').find((l) => /^\s*\^+\s*$/.test(l))).toBe(nodeCaret);
     expect(concurrentLow[3]?.stderr).toContain('runtime-js.node-eval-typescript-context');
 
-    // Fault test: cancelling/timing out mid-classification cleans up and leaves neighbours healthy.
-    const timedOut = await runCode('const x: number = 1;', { timeoutMs: 1 });
-    expect(timedOut.termination === 'timeout' || timedOut.exitCode === 1).toBe(true);
-    const afterAbort = await runCode('console.log("alive")', { memoryLimitMb: 8 });
-    expect(afterAbort).toEqual({ stdout: 'alive\n', stderr: '', exitCode: 0 });
+    // Direct concurrency & fault proofs on `classifyEvalTsOffThread`:
+    // (a) Single-slot FIFO serialization: 4 concurrent classifications never exceed 1 live auxiliary isolate.
+    let liveAux = 0;
+    let maxLiveAux = 0;
+    const tracked = await Promise.all(
+      ['const a: number = 1;', 'const b = ;', 'const c: string = "x";', 'const d: number;'].map(
+        (src) =>
+          classifyEvalTsOffThread(src, {
+            isCancelled: () => false,
+            onIsolate: (iso) => {
+              if (iso !== undefined) {
+                liveAux++;
+                maxLiveAux = Math.max(maxLiveAux, liveAux);
+              } else {
+                liveAux--;
+              }
+            },
+            onWorkerFatal: () => {},
+          }),
+      ),
+    );
+    expect(maxLiveAux).toBe(1);
+    expect(liveAux).toBe(0);
+    expect(tracked.map((v) => v.isTs)).toEqual([true, false, true, false]);
+
+    // (b) Queued cancellation settles immediately before the active classification finishes.
+    let firstDone = false;
+    let secondSettledBeforeFirst = false;
+    let secondCancelled = false;
+    let cancelSecond: (() => void) | undefined;
+    const firstP = classifyEvalTsOffThread('const slow: number = 1;', {
+      isCancelled: () => false,
+      onIsolate: (iso) => {
+        if (iso !== undefined) {
+          secondCancelled = true;
+          cancelSecond?.();
+        }
+      },
+      onWorkerFatal: () => {},
+    }).then((v) => {
+      firstDone = true;
+      return v;
+    });
+    const secondP = classifyEvalTsOffThread('const queued: number = 2;', {
+      isCancelled: () => secondCancelled,
+      onCancel: (fn) => {
+        cancelSecond = fn;
+      },
+      onIsolate: () => {},
+      onWorkerFatal: () => {},
+    }).catch((err: Error) => {
+      secondSettledBeforeFirst = !firstDone;
+      return err.message;
+    });
+    const [firstVerdict, secondOutcome] = await Promise.all([firstP, secondP]);
+    expect(firstVerdict.isTs).toBe(true);
+    expect(secondOutcome).toBe('cancelled');
+    expect(secondSettledBeforeFirst).toBe(true);
+
+    // (c) Mid-classification cancellation disposes the live auxiliary isolate while a parallel neighbour runs.
+    let midCancelled = false;
+    let midIso: ivm.Isolate | undefined;
+    const [midOutcome, parallelNeighbour] = await Promise.all([
+      classifyEvalTsOffThread('const mid: number = 3;', {
+        isCancelled: () => midCancelled,
+        onIsolate: (iso) => {
+          if (iso !== undefined) {
+            midIso = iso;
+            midCancelled = true;
+            iso.dispose();
+          }
+        },
+        onWorkerFatal: () => {},
+      }).catch((err: Error) => err.message),
+      runCode('console.log("alive")', { memoryLimitMb: 8 }),
+    ]);
+    expect(midOutcome).toBe('cancelled');
+    expect(midIso?.isDisposed).toBe(true);
+    expect(parallelNeighbour).toEqual({ stdout: 'alive\n', stderr: '', exitCode: 0 });
+
+    // (d) Explicit error propagation: missing eval-ts bundle rejects loudly; auxiliary heap exhaustion throws EvalTsMemoryError.
+    await expect(
+      classifyEvalTsOffThread('const x: number = 1;', {
+        isCancelled: () => false,
+        onIsolate: () => {},
+        onWorkerFatal: () => {},
+        evalTsPath: '/nonexistent/rifty-eval-ts-missing.js',
+      }),
+    ).rejects.toThrow(/eval-ts\.js chunk missing or unreadable/);
+    await expect(
+      classifyEvalTsOffThread('const x: number = 1;', {
+        isCancelled: () => false,
+        onIsolate: () => {},
+        onWorkerFatal: () => {},
+        memoryLimitMb: 8,
+      }),
+    ).rejects.toBeInstanceOf(EvalTsMemoryError);
   });
 
   it('works in a classic createHostBridge() embedder (frozen bridge, with and without loadEvalTs)', async () => {
@@ -674,7 +767,9 @@ describe('host-backed lazy template, CJS cache & loader hardening', () => {
       setImmediate(probeTick);
       const wideIdx = await templateIndexAsync(widePack, 64);
       indexDone = true;
-      expect(ticksBeforeDone).toBeGreaterThan(0);
+      // Read+build of 602 entries yields at most 2 * floor(601 / 64) = 18 times; > 40 proves the
+      // cooperative merge-sort itself yielded repeatedly across its merge/copy loops.
+      expect(ticksBeforeDone).toBeGreaterThan(40);
       expect(wideIdx.children('/wide')[0]).toBe('f0000.js');
       expect(wideIdx.children('/wide')[599]).toBe('f0599.js');
 

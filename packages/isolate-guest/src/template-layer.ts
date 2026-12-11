@@ -438,14 +438,31 @@ export async function templateIndexAsync(
               scratch[k++] = b;
               j++;
             }
+            if (++ops >= yieldEvery) {
+              ops = 0;
+              await yieldTurn();
+            }
           }
-          while (i < mid) scratch[k++] = list[i++] as string;
-          while (j < right) scratch[k++] = list[j++] as string;
-          for (let m = left; m < right; m++) list[m] = scratch[m] as string;
-          ops += right - left;
-          if (ops >= yieldEvery) {
-            ops = 0;
-            await yieldTurn();
+          while (i < mid) {
+            scratch[k++] = list[i++] as string;
+            if (++ops >= yieldEvery) {
+              ops = 0;
+              await yieldTurn();
+            }
+          }
+          while (j < right) {
+            scratch[k++] = list[j++] as string;
+            if (++ops >= yieldEvery) {
+              ops = 0;
+              await yieldTurn();
+            }
+          }
+          for (let m = left; m < right; m++) {
+            list[m] = scratch[m] as string;
+            if (++ops >= yieldEvery) {
+              ops = 0;
+              await yieldTurn();
+            }
           }
         }
       }

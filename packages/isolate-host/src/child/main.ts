@@ -113,6 +113,8 @@ interface Live {
   readonly isolate: ivm.Isolate;
   /** Optional ephemeral off-thread isolate (e.g. eval-ts classifier), disposed on cancel. */
   auxIsolate?: ivm.Isolate;
+  /** Optional queued cancellation hook (e.g. waiting for the single eval-ts classifier slot). */
+  cancelWait?: () => void;
   /** This worker disposed the isolate (cancel, end of call); anything else was its heap limit. */
   disposedHere: boolean;
   reported: boolean;
@@ -568,6 +570,9 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
       try {
         verdict = await classifyEvalTsOffThread(request.code, {
           isCancelled: () => state.cancelled,
+          onCancel: (fn) => {
+            state.cancelWait = fn;
+          },
           onIsolate: (aux) => {
             state.auxIsolate = aux;
             if (aux !== undefined && state.cancelled && !aux.isDisposed) aux.dispose();
@@ -652,6 +657,7 @@ function cancel(id: number): void {
   state.cancelled = true;
   state.disposedHere = true;
   // Its heap limit may have disposed it already (inside the 25 ms poll window).
+  state.cancelWait?.();
   if (!state.isolate.isDisposed) state.isolate.dispose();
   if (state.auxIsolate !== undefined && !state.auxIsolate.isDisposed) state.auxIsolate.dispose();
   // The run unwinds into `run`'s catch, which sends its terminal frame; a builtin that

@@ -7,8 +7,8 @@
  * immediately disposes it in `finally`:
  * - Async disk read (`fs/promises.readFile`) + background isolate execution keep the shared
  *   worker control thread responsive for neighbouring timers, cancellation, and the RSS sampler.
- * - Never allocates the 3.6 MB TypeScript compiler inside a low-memory guest isolate (even 8 MiB
- *   guests get exact Node syntax/TS/caret parity).
+ * - Queued waiters settle immediately on cancellation (preserving FIFO order for live waiters)
+ *   so a cancelled call never waits for a predecessor or trips the worker's stuck-call retirement.
  * - Holds zero permanent worker memory (source read on demand, isolate disposed immediately).
  * - Propagates missing/broken bundle failures explicitly (never downgrading TS to JS SyntaxError),
  *   and reports auxiliary-isolate heap exhaustion as `EvalTsMemoryError` (`termination: 'memory'`).
@@ -39,11 +39,18 @@ export class EvalTsMemoryError extends Error {
 const EVAL_TS_MEMORY_MB = 64;
 const CANCELLED_ERR = new Error('cancelled');
 
-async function readEvalTsSource(): Promise<string> {
+async function readEvalTsSource(customPath?: string | URL): Promise<string> {
+  const candidates: readonly (string | URL)[] =
+    customPath !== undefined
+      ? [customPath]
+      : [
+          new URL('./eval-ts.js', import.meta.url),
+          new URL('../../dist/eval-ts.js', import.meta.url),
+        ];
   let lastError: unknown;
-  for (const rel of ['./eval-ts.js', '../../dist/eval-ts.js']) {
+  for (const path of candidates) {
     try {
-      return await readFile(new URL(rel, import.meta.url), 'utf8');
+      return await readFile(path, 'utf8');
     } catch (error) {
       lastError = error;
     }
@@ -51,25 +58,55 @@ async function readEvalTsSource(): Promise<string> {
   throw new Error('isolate-host: eval-ts.js chunk missing or unreadable', { cause: lastError });
 }
 
-/** Worker-wide single-slot FIFO lock so at most one 64 MiB classifier isolate exists at a time. */
-let activeSlot: Promise<void> = Promise.resolve();
+interface SlotWaiter {
+  readonly grant: () => void;
+  readonly abort: () => void;
+}
 
-async function withSingleClassifierSlot<T>(
+/** Worker-wide single-slot FIFO lock with immediate cancellation of queued waiters. */
+let slotBusy = false;
+const slotWaiters: SlotWaiter[] = [];
+
+function releaseSlot(): void {
+  const next = slotWaiters.shift();
+  if (next !== undefined) next.grant();
+  else slotBusy = false;
+}
+
+function acquireSlot(
   isCancelled: () => boolean,
-  run: () => Promise<T>,
-): Promise<T> {
-  const prev = activeSlot;
-  let release!: () => void;
-  activeSlot = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await prev;
-  try {
-    if (isCancelled()) throw CANCELLED_ERR;
-    return await run();
-  } finally {
-    release();
+  onCancel: (fn: (() => void) | undefined) => void,
+): Promise<void> {
+  if (isCancelled()) return Promise.reject(CANCELLED_ERR);
+  if (!slotBusy) {
+    slotBusy = true;
+    return Promise.resolve();
   }
+  return new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const waiter: SlotWaiter = {
+      grant() {
+        if (settled) {
+          releaseSlot();
+          return;
+        }
+        settled = true;
+        onCancel(undefined);
+        resolve();
+      },
+      abort() {
+        if (settled) return;
+        settled = true;
+        const idx = slotWaiters.indexOf(waiter);
+        if (idx !== -1) slotWaiters.splice(idx, 1);
+        onCancel(undefined);
+        reject(CANCELLED_ERR);
+      },
+    };
+    slotWaiters.push(waiter);
+    onCancel(() => waiter.abort());
+    if (isCancelled()) waiter.abort();
+  });
 }
 
 export async function classifyEvalTsOffThread(
@@ -78,14 +115,20 @@ export async function classifyEvalTsOffThread(
     readonly isCancelled: () => boolean;
     readonly onIsolate: (isolate: ivm.Isolate | undefined) => void;
     readonly onWorkerFatal: () => void;
+    readonly onCancel?: (fn: (() => void) | undefined) => void;
+    readonly memoryLimitMb?: number;
+    readonly evalTsPath?: string | URL;
   },
 ): Promise<EvalTsVerdict> {
-  return withSingleClassifierSlot(hooks.isCancelled, async () => {
-    const evalTsSource = await readEvalTsSource();
+  const setCancel = hooks.onCancel ?? (() => {});
+  await acquireSlot(hooks.isCancelled, setCancel);
+  try {
+    if (hooks.isCancelled()) throw CANCELLED_ERR;
+    const evalTsSource = await readEvalTsSource(hooks.evalTsPath);
     if (hooks.isCancelled()) throw CANCELLED_ERR;
     let disposedHere = false;
     const iso = new ivm.Isolate({
-      memoryLimit: EVAL_TS_MEMORY_MB,
+      memoryLimit: hooks.memoryLimitMb ?? EVAL_TS_MEMORY_MB,
       onCatastrophicError: hooks.onWorkerFatal,
     });
     hooks.onIsolate(iso);
@@ -115,5 +158,8 @@ export async function classifyEvalTsOffThread(
       disposedHere = true;
       if (!iso.isDisposed) iso.dispose();
     }
-  });
+  } finally {
+    setCancel(undefined);
+    releaseSlot();
+  }
 }
