@@ -1,9 +1,9 @@
 /** `mkdir [-p|--parents] DIR...` — create directories. `-p` ⇒ recursive. */
 
 import { NotImplementedError } from '@riftydev/io';
-import { VfsError, guardVfsMutations } from '@riftydev/vfs';
+import { VfsError } from '@riftydev/vfs';
 import type { ShellCommand } from '../types.ts';
-import { commandFileSystem, resolve, strerror } from './_shared.ts';
+import { commandFileSystem, guardOperands, operandPath, strerror } from './_shared.ts';
 
 export const mkdir: ShellCommand = async (args, ctx) => {
   let recursive = false;
@@ -36,14 +36,17 @@ export const mkdir: ShellCommand = async (args, ctx) => {
     return 1;
   }
   const fs = commandFileSystem(ctx);
-  const targets = paths.map((path) => ({ path, absolute: resolve(ctx.cwd, path) }));
-  return await guardVfsMutations(
+  const targets = paths.map((path) => ({ path, absolute: operandPath(ctx.cwd, path) }));
+  return await guardOperands(
     ctx.mutationGuard,
-    targets.map(({ absolute }) => ({ kind: 'mkdir' as const, path: absolute })),
+    targets.flatMap(({ absolute }) =>
+      typeof absolute === 'string' ? [{ kind: 'mkdir' as const, path: absolute }] : [],
+    ),
     () => {
       let exit = 0;
       for (const { path, absolute } of targets) {
         try {
+          if (absolute instanceof VfsError) throw absolute;
           fs.mkdirSync(absolute, { recursive });
         } catch (err) {
           const msg = err instanceof VfsError ? strerror(err) : (err as Error).message;

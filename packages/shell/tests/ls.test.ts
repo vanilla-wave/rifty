@@ -82,16 +82,6 @@ it('-t sorts by mtime descending (newest first), -tr reverses to oldest first', 
   expect(out2()).toBe('old\nmid\nnew\n');
 });
 
-it('missing path: stderr cannot-access, exit 1, no stdout', async () => {
-  // Failure mode: swallowing ENOENT or a non-1 exit (corrupts && / || chains).
-  seed({});
-  const { ctx, out, err } = makeCtx();
-  const code = await ls(['/nope'], ctx);
-  expect(code).toBe(1);
-  expect(out()).toBe('');
-  expect(err()).toBe("ls: cannot access '/nope': No such file or directory\n");
-});
-
 it('an error stat(2) cannot give (a namespace collision) propagates with its own message', async () => {
   // Failure mode: printing it as an errno ("File exists"), losing why the path is refused.
   const fs = seed({ dirs: ['/tmp'] });

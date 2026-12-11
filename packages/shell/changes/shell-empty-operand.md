@@ -1,0 +1,2 @@
+- The empty operand `""` names nothing, as GNU coreutils: `rm -rf "$UNSET"` no longer removes the cwd; every command taking a path answers `No such file or directory` with its own message and exit (`wc`: `invalid zero-length file name`; `mv f ""`/`mv d ""` as coreutils). `cp -r DIR ""` (GNU merges DIR into the cwd) throws `NotImplementedError('shell.cp.empty-dest-directory')`.
+- `ls` exits 2 for an operand it cannot access, as GNU.

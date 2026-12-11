@@ -4,9 +4,9 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { type FsStat, VfsError, guardVfsMutations } from '@riftydev/vfs';
+import { type FsStat, VfsError } from '@riftydev/vfs';
 import type { ShellCommand } from '../types.ts';
-import { commandFileSystem, resolve, strerror } from './_shared.ts';
+import { commandFileSystem, guardOperands, operandPath, strerror } from './_shared.ts';
 
 export const rm: ShellCommand = async (args, ctx) => {
   let recursive = false;
@@ -36,13 +36,22 @@ export const rm: ShellCommand = async (args, ctx) => {
     return 1;
   }
   const fs = commandFileSystem(ctx);
-  const targets = paths.map((path) => ({ path, absolute: resolve(ctx.cwd, path) }));
-  return await guardVfsMutations(
+  const targets = paths.map((path) => ({ path, absolute: operandPath(ctx.cwd, path) }));
+  return await guardOperands(
     ctx.mutationGuard,
-    targets.map(({ absolute }) => ({ kind: 'rm' as const, path: absolute })),
+    targets.flatMap(({ absolute }) =>
+      typeof absolute === 'string' ? [{ kind: 'rm' as const, path: absolute }] : [],
+    ),
     () => {
       let exit = 0;
       for (const { path, absolute } of targets) {
+        if (absolute instanceof VfsError) {
+          // Names nothing: a missing operand, `-f` ignores it.
+          if (force) continue;
+          ctx.stderr.write(`rm: cannot remove '${path}': ${strerror(absolute)}\n`);
+          exit = 1;
+          continue;
+        }
         // GNU refuses to remove ANY directory (empty or not) without -r/-d. `link/` (coreutils
         // 9.4, probed): "Is a directory" for a directory link without -r, else "Not a directory".
         let own: FsStat | null = null;

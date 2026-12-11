@@ -125,7 +125,6 @@ error text, 3 (`rm -r` of a link to a directory) leave another tree, 2 (`realpat
   `ERR_INVALID_FILE_URL_HOST` says `on a POSIX platform` (Node `on linux`); `watchFile` returns
   `undefined` (Node a `StatWatcher`); `fs.watch` errors carry no `filename`.
 - `require('')`: Node `ERR_INVALID_ARG_VALUE`, rifty `MODULE_NOT_FOUND` (runtime-js module loader).
-- shell's empty operand names the cwd (`rm -rf ""` removes it): `shell/empty-operand-names-cwd`.
 - The view's walk through a link reads paths with guest-replaceable `String.prototype` methods
   (`lastIndexOf` in `dirnameNormalized`, `startsWith`, `split`, `slice`): a guest that replaces one
   breaks `fs.statSync('d/L/')` (Node never reads them); the reading itself no longer calls
