@@ -13,5 +13,5 @@ Refreshed 2026-12-11 after `glob-absolute-root` and per-character quote provenan
 Remaining gaps:
 - Multi-segment globbing (unquoted metacharacters in a non-final path segment, e.g. `*/*`, `/*/*`, `/t/*/*`, `*/g`, `src/*/index.ts`) — currently passed through literally without half-expanding.
 - Globstar `**` and brace expansion `{a,b}` (documented deferrals in `docs/public/compat/shell.md`).
-- Bracket-expression / non-ASCII byte-matching defects (`[z-a]`, `[[:alpha:]]`, `?` byte widths) — owned by `docs/backlog/shell/glob-char-class-and-byte-matching.md`.
+- Bracket-expression defects (`[z-a]`, `[[:alpha:]]`) — owned by `docs/backlog/shell/glob-char-class-defects.md`.
 - Redirect target globs (`> /t/f*o`, `> /t/f*`, `< /t/f*`) — owned by `docs/backlog/shell/redirect-target-glob-and-quote-handling.md`.

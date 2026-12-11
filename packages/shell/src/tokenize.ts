@@ -57,6 +57,8 @@ export interface WordToken {
 export interface ShellWordToken extends WordToken {
   /** Per-UTF-16-code-unit quoting mask (`'…'`, `"…"`, unquoted `\`, `~`), same length as `value`. */
   readonly quotedChars: readonly boolean[];
+  /** `true` iff the word has an unquoted, unexpanded `NAME=` prefix (POSIX assignment). */
+  readonly assignment?: boolean;
 }
 
 /** A shell operator token. */
@@ -320,6 +322,7 @@ function lex(input: string, env: Readonly<Record<string, string>>): Lexeme[] {
     let hasQuoteChar = false;
     let hasQuoteSyntax = false;
     let plain = true;
+    let assignment = false;
     const append = (text: string, isQuoted: boolean): void => {
       if (text.length === 0) return;
       buf += text;
@@ -405,6 +408,9 @@ function lex(input: string, env: Readonly<Record<string, string>>): Lexeme[] {
         // Unquoted backtick is command substitution (bash) — loud, not literal.
         throwCommandSubstitution();
       } else {
+        if (!assignment && c === '=' && plain && /^[A-Za-z_][A-Za-z_0-9]*$/.test(buf)) {
+          assignment = true;
+        }
         append(c, false);
         i++;
       }
@@ -422,7 +428,7 @@ function lex(input: string, env: Readonly<Record<string, string>>): Lexeme[] {
       if (!plainRedirect && !isGap(op)) throwGap('shell.fd-redirect', `${buf}${text}`);
       continue;
     }
-    push({ value: buf, quoted, quotedChars }, plain);
+    push({ value: buf, quoted, quotedChars, ...(assignment ? { assignment: true } : {}) }, plain);
   }
   return lexemes;
 }
@@ -494,8 +500,8 @@ export function assertSimpleCommands(line: string): void {
     }
     commandStart = false;
     if (!nameNext) continue;
-    // Quotes change neither (`A="1" test`, `"exit"`); an expansion is unknown until run.
-    if (/^[A-Za-z_][A-Za-z0-9_]*=/u.test(token.value)) continue;
+    // Only an unquoted, unexpanded `NAME=` prefix is an assignment (`'X'=1 export` runs `X=1`).
+    if (token.assignment) continue;
     // Before anything runs: `[ -f x ] && a || b` must not branch on a refusal.
     if (MISSING_BUILTIN_NAMES.has(token.value)) throwGap('shell.builtin', token.value);
     nameNext = false;

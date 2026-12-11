@@ -1,11 +1,14 @@
-// Records GNU bash 5.2 / coreutils 9.4 (`LC_ALL=C`) pathname expansion (exit, stdout, stderr,
-// tree after) inside an isolated `unshare -Urm` pure tmpfs chroot (zero host bind mounts — safe
-// for destructive `rm -rf /*` cells and reproducible for root-anchored `echo`/`printf /*` cells).
+// Records GNU bash 5.2 / coreutils 9.4 pathname expansion (exit, stdout, stderr, tree after)
+// inside an isolated `unshare -Urm` pure tmpfs chroot (zero host bind mounts — safe for
+// destructive `rm -rf /*` cells and reproducible for root-anchored `echo`/`printf /*` cells).
+// Locale contract (declared): cells with non-ASCII names run under `LC_ALL=C.UTF-8` (matching and
+// collation by Unicode code point); ASCII cells run under `LC_ALL=C` (ASCII message quoting).
 // Run on Linux: `node packages/shell/fixtures/glob-pathname/capture.mjs > packages/shell/fixtures/glob-pathname/linux.json`.
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   copyFileSync,
+  cpSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -119,6 +122,23 @@ const CELLS = [
   "X=/*; printf '[%s]\\n' $X",
   'X=f\\*; printf \'[%s]\\n\' "$X"',
   "X='a*'; printf '[%s]\\n' \"$X\"",
+  '\\X=1; printf \'[%s]\\n\' "$X"',
+  "'X'=1; printf '[%s]\\n' \"$X\"",
+  'X\\=1; printf \'[%s]\\n\' "$X"',
+  '"X=1"; printf \'[%s]\\n\' "$X"',
+  "X'='1; printf '[%s]\\n' \"$X\"",
+  '""X=1; printf \'[%s]\\n\' "$X"',
+  'V="X=1"; $V; printf \'[%s]\\n\' "$X"',
+  "X='1'; printf '[%s]\\n' \"$X\"",
+  'X="1"; printf \'[%s]\\n\' "$X"',
+  "'X'=1 export; printf '[%s]\\n' \"$X\"",
+  '\\X=1 export; printf \'[%s]\\n\' "$X"',
+  'X\\=1 export; printf \'[%s]\\n\' "$X"',
+  "env -i 'X'=1",
+  'env -i \\X=1',
+  'env -i X\\=1',
+  'env -i "X=1"',
+  "env -i X'='1",
   "HOME=/t; printf '[%s]\\n' ~",
   "HOME=/t; printf '[%s]\\n' ~/*",
   "HOME='*'; printf '[%s]\\n' ~",
@@ -158,14 +178,110 @@ const CELLS = [
 ];
 
 // Optional extra-tree and custom-tree cells (isolated chroot).
+const UNICODE_C_UTF8_FILES = [
+  ['/a', 'A'],
+  ['/ab', 'AB'],
+  ['/é', 'BMP'],
+  ['/ｱ', 'HALF'],
+  ['/😀', 'ASTRAL'],
+  ['/t/a', 'a'],
+  ['/t/ab', 'ab'],
+  ['/t/é', 'bmp'],
+  ['/t/ｱ', 'half'],
+  ['/t/😀', 'astral'],
+  ['/t/.keep', 'keep'],
+];
+
+const DATA_LOSS_FILES = [
+  ['/t/*', 'KEEP'],
+  ['/t/a', 'A'],
+  ['/t/dest/keep', 'D'],
+  ['/t/dest/*', 'OLD'],
+];
+
+const BRACKET_QUOTE_FILES = [
+  ['/t/a', 'A'],
+  ['/t/b', 'B'],
+  ['/t/z', 'Z'],
+  ['/t/^', 'C'],
+  ['/t/-', 'D'],
+  ['/t/!', 'E'],
+  ['/t/]', 'F'],
+];
+
 const EXTRA_CELLS = [
   {
     id: "utf8-byte-sort: printf '[%s]\\n' /u/*",
     command: "printf '[%s]\\n' /u/*",
+    locale: 'C.UTF-8',
     extra: [
       ['/u/\uE000', 'p'],
       ['/u/\u{10000}', 'a'],
     ],
+  },
+  // Non-ASCII BMP & astral matching under LC_ALL=C.UTF-8 (code-point width & order)
+  ...[
+    "printf '[%s]\\n' /?",
+    "printf '[%s]\\n' /??",
+    "printf '[%s]\\n' /[!a]",
+    "printf '[%s]\\n' /[é]",
+    "printf '[%s]\\n' /[é-😀]",
+    'rm -rf /?',
+    'rm -rf /??',
+    'rm -rf /[!a]',
+    'rm -rf /[é]',
+    'rm -rf /[é-😀]',
+    "printf '[%s]\\n' ?",
+    "printf '[%s]\\n' ??",
+    "printf '[%s]\\n' [!a]",
+    "printf '[%s]\\n' [é]",
+    "printf '[%s]\\n' [é-😀]",
+    'rm -rf ?',
+    'rm -rf ??',
+    'rm -rf [!a]',
+    'rm -rf [é]',
+    'rm -rf [é-😀]',
+  ].map((command) => ({
+    id: `unicode-c-utf8: ${command}`,
+    command,
+    locale: 'C.UTF-8',
+    customTree: true,
+    files: UNICODE_C_UTF8_FILES,
+  })),
+  // Quoted bracket-expression metacharacters (`^`, `-`, `!`, `]`)
+  ...[
+    "printf '[%s]\\n' ['^'a]",
+    "printf '[%s]\\n' [\\^a]",
+    "printf '[%s]\\n' ['!'a]",
+    "printf '[%s]\\n' [\\!a]",
+    "printf '[%s]\\n' [a'-'z]",
+    "printf '[%s]\\n' [a\\-z]",
+    "printf '[%s]\\n' [a']'z]",
+    "printf '[%s]\\n' [a\\]z]",
+  ].map((command) => ({
+    id: `bracket-quote: ${command}`,
+    command,
+    customTree: true,
+    files: BRACKET_QUOTE_FILES,
+  })),
+  // Explicit pre-existing DATA-LOSS rows owned outside this PR
+  {
+    id: 'data-loss-redirect: echo hi > *',
+    command: 'echo hi > *',
+    customTree: true,
+    files: DATA_LOSS_FILES,
+  },
+  {
+    id: 'data-loss-mv-slashed: mv \\*/ dest/',
+    command: 'mv \\*/ dest/',
+    customTree: true,
+    files: DATA_LOSS_FILES,
+  },
+  {
+    id: 'data-loss-cp-slashed: cp -r \\*/ dest/',
+    command: 'cp -r \\*/ dest/',
+    customTree: true,
+    files: DATA_LOSS_FILES,
   },
   {
     id: "literal-bracket-dir: printf '[%s]\\n' [a]/*",
@@ -419,7 +535,10 @@ if (/^\s*0\s+0\s+/.test(uidMap)) {
 const BASH_PATH = '/usr/bin/bash';
 const RM_PATH = '/usr/bin/rm';
 const MV_PATH = '/usr/bin/mv';
+const CP_PATH = '/usr/bin/cp';
+const ENV_PATH = '/usr/bin/env';
 const CAT_PATH = '/usr/bin/cat';
+const C_UTF8_LOCALE_DIR = '/usr/lib/locale/C.utf8';
 const LIBS = [
   ['/lib/x86_64-linux-gnu/libtinfo.so.6', 'libtinfo.so.6'],
   ['/lib/x86_64-linux-gnu/libc.so.6', 'libc.so.6'],
@@ -452,14 +571,19 @@ function seedTree(root) {
   writeFileSync(join(root, 't', '.h'), 'h');
 }
 
-function seedSys(root) {
+function seedSys(root, withUtf8Locale) {
   mkdirSync(join(root, '.sys', 'bin'), { recursive: true });
   mkdirSync(join(root, '.sys', 'lib'), { recursive: true });
   copyFileSync(BASH_PATH, join(root, '.sys', 'bin', 'bash'));
   copyFileSync(RM_PATH, join(root, '.sys', 'bin', 'rm'));
   copyFileSync(MV_PATH, join(root, '.sys', 'bin', 'mv'));
+  copyFileSync(CP_PATH, join(root, '.sys', 'bin', 'cp'));
+  copyFileSync(ENV_PATH, join(root, '.sys', 'bin', 'env'));
   copyFileSync(CAT_PATH, join(root, '.sys', 'bin', 'cat'));
   for (const [src, name] of LIBS) copyFileSync(src, join(root, '.sys', 'lib', name));
+  if (withUtf8Locale) {
+    cpSync(C_UTF8_LOCALE_DIR, join(root, '.sys', 'locale', 'C.utf8'), { recursive: true });
+  }
 }
 
 function dumpTree(root) {
@@ -498,6 +622,7 @@ try {
     ...CELLS.map((command) => ({
       id: undefined,
       command,
+      locale: undefined,
       extra: undefined,
       customTree: false,
       files: undefined,
@@ -506,9 +631,11 @@ try {
     ...GENERATED_QUOTE_CELLS,
   ];
   const cells = [];
-  for (const { id, command, extra, customTree, files } of allCells) {
+  for (const { id, command, locale, extra, customTree, files } of allCells) {
+    const cellLocale = locale ?? 'C';
+    const isUtf8 = cellLocale === 'C.UTF-8';
     clearDir(root);
-    seedSys(root);
+    seedSys(root, isUtf8);
     if (customTree) {
       mkdirSync(join(root, 't'), { recursive: true });
       for (const [relPath, content] of files ?? []) {
@@ -527,20 +654,21 @@ try {
       }
     }
 
-    const needsExternal = /\b(?:rm|mv|cat)\b/.test(command);
+    const needsExternal = /\b(?:rm|mv|cp|env|cat)\b/.test(command);
     // When no external binary is needed, delete `/.sys` inside the chroot before running `command`
-    // so `/.*` observes zero harness entries in `/`.
+    // so `/.*` observes zero harness entries in `/` (bash has already loaded `LC_ALL` at startup).
     const prelude = needsExternal
       ? [
           'rm() { /.sys/lib/ld-linux-x86-64.so.2 --library-path /.sys/lib /.sys/bin/rm "$@"; }',
           'mv() { /.sys/lib/ld-linux-x86-64.so.2 --library-path /.sys/lib /.sys/bin/mv "$@"; }',
+          'cp() { /.sys/lib/ld-linux-x86-64.so.2 --library-path /.sys/lib /.sys/bin/cp "$@"; }',
+          'env() { /.sys/lib/ld-linux-x86-64.so.2 --library-path /.sys/lib /.sys/bin/env "$@"; }',
           'cat() { /.sys/lib/ld-linux-x86-64.so.2 --library-path /.sys/lib /.sys/bin/cat "$@"; }',
-          'export LC_ALL=C',
+          `export LC_ALL=${cellLocale}`,
           'cd /t',
         ].join('\n')
       : [
           '/.sys/lib/ld-linux-x86-64.so.2 --library-path /.sys/lib /.sys/bin/rm -rf /.sys',
-          'export LC_ALL=C',
           'cd /t',
         ].join('\n');
 
@@ -557,7 +685,11 @@ try {
       ],
       {
         encoding: 'utf8',
-        env: { LC_ALL: 'C', PATH: '/.sys/bin' },
+        env: {
+          LC_ALL: cellLocale,
+          ...(isUtf8 ? { LOCPATH: '/.sys/locale' } : {}),
+          PATH: '/.sys/bin',
+        },
       },
     );
     if (r.error) throw r.error;
@@ -565,11 +697,12 @@ try {
     const stderr = r.stderr
       .replace(/^\/\.sys\/bin\/bash: line \d+: /gm, '')
       .replace(/^bash: line \d+: /gm, '')
-      .replace(/^\/\.sys\/bin\/(rm|mv|cat): /gm, '$1: ');
+      .replace(/^\/\.sys\/bin\/(rm|mv|cp|env|cat): /gm, '$1: ');
 
     cells.push({
       ...(id ? { id } : {}),
       command,
+      ...(locale ? { locale } : {}),
       ...(extra ? { extra } : {}),
       ...(customTree ? { customTree, files } : {}),
       exit: r.status,
@@ -588,6 +721,8 @@ try {
           coreutils: version('rm'),
           kernel: execFileSync('uname', ['-r'], { encoding: 'utf8' }).trim(),
           isolation: 'unshare -Urm pure tmpfs chroot',
+          locale:
+            'C.UTF-8 for cells with non-ASCII names (matching and collation by Unicode code point); C for ASCII cells (ASCII message quoting)',
         },
         cells,
       },

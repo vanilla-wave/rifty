@@ -96,6 +96,10 @@ error text, 3 (`rm -r` of a link to a directory) leave another tree, 2 (`realpat
 `realpath nothere/`) fail where bash prints the path. Shell readers and walkers (`cat`, `head`,
 `tail`, `wc`, `grep`, `<`, `find`, `grep -r`) answer as bash. Compat ⚠️: `docs/public/compat/shell.md`.
 
+Measured DATA-LOSS cells for `mv`/`cp` on a regular file with trailing `/` (GNU bash 5.2.21 / coreutils 9.4, `LC_ALL=C`, tree `t/ t/*="KEEP" t/a="A" t/dest/keep="D" t/dest/*="OLD"`, cwd `/t`; pinned in `packages/shell/tests/glob-pathname-declared.test.ts`):
+- `mv \*/ dest/` (`data-loss-mv-slashed: mv \*/ dest/`): bash exits 1 (`mv: cannot stat '*/': Not a directory`), tree unchanged; rifty exits 0 and moves `t/*` onto `t/dest/*`.
+- `cp -r \*/ dest/` (`data-loss-cp-slashed: cp -r \*/ dest/`): bash exits 1 (`cp: cannot stat '*/': Not a directory`), tree unchanged; rifty exits 0 and overwrites `t/dest/*` (`"OLD"` → `"KEEP"`).
+
 ### Other consumers that still cut a path (none measured)
 
 - shell program lookups with a `/` in the name: `command-resolver.ts` (a command `dir/../prog`),

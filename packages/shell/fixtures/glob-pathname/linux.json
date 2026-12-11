@@ -3,7 +3,8 @@
     "bash": "GNU bash, version 5.2.21(1)-release (x86_64-pc-linux-gnu)",
     "coreutils": "rm (GNU coreutils) 9.4",
     "kernel": "6.18.33.2-microsoft-standard-WSL2",
-    "isolation": "unshare -Urm pure tmpfs chroot"
+    "isolation": "unshare -Urm pure tmpfs chroot",
+    "locale": "C.UTF-8 for cells with non-ASCII names (matching and collation by Unicode code point); C for ASCII cells (ASCII message quoting)"
   },
   "cells": [
     {
@@ -623,6 +624,125 @@
       "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
     },
     {
+      "command": "\\X=1; printf '[%s]\\n' \"$X\"",
+      "exit": 0,
+      "stdout": "[]\n",
+      "stderr": "X=1: command not found\n",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "'X'=1; printf '[%s]\\n' \"$X\"",
+      "exit": 0,
+      "stdout": "[]\n",
+      "stderr": "X=1: command not found\n",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "X\\=1; printf '[%s]\\n' \"$X\"",
+      "exit": 0,
+      "stdout": "[]\n",
+      "stderr": "X=1: command not found\n",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "\"X=1\"; printf '[%s]\\n' \"$X\"",
+      "exit": 0,
+      "stdout": "[]\n",
+      "stderr": "X=1: command not found\n",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "X'='1; printf '[%s]\\n' \"$X\"",
+      "exit": 0,
+      "stdout": "[]\n",
+      "stderr": "X=1: command not found\n",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "\"\"X=1; printf '[%s]\\n' \"$X\"",
+      "exit": 0,
+      "stdout": "[]\n",
+      "stderr": "X=1: command not found\n",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "V=\"X=1\"; $V; printf '[%s]\\n' \"$X\"",
+      "exit": 0,
+      "stdout": "[]\n",
+      "stderr": "X=1: command not found\n",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "X='1'; printf '[%s]\\n' \"$X\"",
+      "exit": 0,
+      "stdout": "[1]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "X=\"1\"; printf '[%s]\\n' \"$X\"",
+      "exit": 0,
+      "stdout": "[1]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "'X'=1 export; printf '[%s]\\n' \"$X\"",
+      "exit": 0,
+      "stdout": "[]\n",
+      "stderr": "X=1: command not found\n",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "\\X=1 export; printf '[%s]\\n' \"$X\"",
+      "exit": 0,
+      "stdout": "[]\n",
+      "stderr": "X=1: command not found\n",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "X\\=1 export; printf '[%s]\\n' \"$X\"",
+      "exit": 0,
+      "stdout": "[]\n",
+      "stderr": "X=1: command not found\n",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "env -i 'X'=1",
+      "exit": 0,
+      "stdout": "X=1\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "env -i \\X=1",
+      "exit": 0,
+      "stdout": "X=1\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "env -i X\\=1",
+      "exit": 0,
+      "stdout": "X=1\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "env -i \"X=1\"",
+      "exit": 0,
+      "stdout": "X=1\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "env -i X'='1",
+      "exit": 0,
+      "stdout": "X=1\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
       "command": "HOME=/t; printf '[%s]\\n' ~",
       "exit": 0,
       "stdout": "[/t]\n",
@@ -863,11 +983,646 @@
     {
       "id": "utf8-byte-sort: printf '[%s]\\n' /u/*",
       "command": "printf '[%s]\\n' /u/*",
+      "locale": "C.UTF-8",
       "extra": [["/u/", "p"], ["/u/𐀀", "a"]],
       "exit": 0,
       "stdout": "[/u/]\n[/u/𐀀]\n",
       "stderr": "",
       "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop u/ u/𐀀=\"a\" u/=\"p\""
+    },
+    {
+      "id": "unicode-c-utf8: printf '[%s]\\n' /?",
+      "command": "printf '[%s]\\n' /?",
+      "locale": "C.UTF-8",
+      "customTree": true,
+      "files": [
+        ["/a", "A"],
+        ["/ab", "AB"],
+        ["/é", "BMP"],
+        ["/ｱ", "HALF"],
+        ["/😀", "ASTRAL"],
+        ["/t/a", "a"],
+        ["/t/ab", "ab"],
+        ["/t/é", "bmp"],
+        ["/t/ｱ", "half"],
+        ["/t/😀", "astral"],
+        ["/t/.keep", "keep"]
+      ],
+      "exit": 0,
+      "stdout": "[/a]\n[/t]\n[/é]\n[/ｱ]\n[/😀]\n",
+      "stderr": "",
+      "tree": "a=\"A\" ab=\"AB\" t/ t/.keep=\"keep\" t/a=\"a\" t/ab=\"ab\" t/é=\"bmp\" t/😀=\"astral\" t/ｱ=\"half\" é=\"BMP\" 😀=\"ASTRAL\" ｱ=\"HALF\""
+    },
+    {
+      "id": "unicode-c-utf8: printf '[%s]\\n' /??",
+      "command": "printf '[%s]\\n' /??",
+      "locale": "C.UTF-8",
+      "customTree": true,
+      "files": [
+        ["/a", "A"],
+        ["/ab", "AB"],
+        ["/é", "BMP"],
+        ["/ｱ", "HALF"],
+        ["/😀", "ASTRAL"],
+        ["/t/a", "a"],
+        ["/t/ab", "ab"],
+        ["/t/é", "bmp"],
+        ["/t/ｱ", "half"],
+        ["/t/😀", "astral"],
+        ["/t/.keep", "keep"]
+      ],
+      "exit": 0,
+      "stdout": "[/ab]\n",
+      "stderr": "",
+      "tree": "a=\"A\" ab=\"AB\" t/ t/.keep=\"keep\" t/a=\"a\" t/ab=\"ab\" t/é=\"bmp\" t/😀=\"astral\" t/ｱ=\"half\" é=\"BMP\" 😀=\"ASTRAL\" ｱ=\"HALF\""
+    },
+    {
+      "id": "unicode-c-utf8: printf '[%s]\\n' /[!a]",
+      "command": "printf '[%s]\\n' /[!a]",
+      "locale": "C.UTF-8",
+      "customTree": true,
+      "files": [
+        ["/a", "A"],
+        ["/ab", "AB"],
+        ["/é", "BMP"],
+        ["/ｱ", "HALF"],
+        ["/😀", "ASTRAL"],
+        ["/t/a", "a"],
+        ["/t/ab", "ab"],
+        ["/t/é", "bmp"],
+        ["/t/ｱ", "half"],
+        ["/t/😀", "astral"],
+        ["/t/.keep", "keep"]
+      ],
+      "exit": 0,
+      "stdout": "[/t]\n[/é]\n[/ｱ]\n[/😀]\n",
+      "stderr": "",
+      "tree": "a=\"A\" ab=\"AB\" t/ t/.keep=\"keep\" t/a=\"a\" t/ab=\"ab\" t/é=\"bmp\" t/😀=\"astral\" t/ｱ=\"half\" é=\"BMP\" 😀=\"ASTRAL\" ｱ=\"HALF\""
+    },
+    {
+      "id": "unicode-c-utf8: printf '[%s]\\n' /[é]",
+      "command": "printf '[%s]\\n' /[é]",
+      "locale": "C.UTF-8",
+      "customTree": true,
+      "files": [
+        ["/a", "A"],
+        ["/ab", "AB"],
+        ["/é", "BMP"],
+        ["/ｱ", "HALF"],
+        ["/😀", "ASTRAL"],
+        ["/t/a", "a"],
+        ["/t/ab", "ab"],
+        ["/t/é", "bmp"],
+        ["/t/ｱ", "half"],
+        ["/t/😀", "astral"],
+        ["/t/.keep", "keep"]
+      ],
+      "exit": 0,
+      "stdout": "[/é]\n",
+      "stderr": "",
+      "tree": "a=\"A\" ab=\"AB\" t/ t/.keep=\"keep\" t/a=\"a\" t/ab=\"ab\" t/é=\"bmp\" t/😀=\"astral\" t/ｱ=\"half\" é=\"BMP\" 😀=\"ASTRAL\" ｱ=\"HALF\""
+    },
+    {
+      "id": "unicode-c-utf8: printf '[%s]\\n' /[é-😀]",
+      "command": "printf '[%s]\\n' /[é-😀]",
+      "locale": "C.UTF-8",
+      "customTree": true,
+      "files": [
+        ["/a", "A"],
+        ["/ab", "AB"],
+        ["/é", "BMP"],
+        ["/ｱ", "HALF"],
+        ["/😀", "ASTRAL"],
+        ["/t/a", "a"],
+        ["/t/ab", "ab"],
+        ["/t/é", "bmp"],
+        ["/t/ｱ", "half"],
+        ["/t/😀", "astral"],
+        ["/t/.keep", "keep"]
+      ],
+      "exit": 0,
+      "stdout": "[/é]\n[/ｱ]\n[/😀]\n",
+      "stderr": "",
+      "tree": "a=\"A\" ab=\"AB\" t/ t/.keep=\"keep\" t/a=\"a\" t/ab=\"ab\" t/é=\"bmp\" t/😀=\"astral\" t/ｱ=\"half\" é=\"BMP\" 😀=\"ASTRAL\" ｱ=\"HALF\""
+    },
+    {
+      "id": "unicode-c-utf8: rm -rf /?",
+      "command": "rm -rf /?",
+      "locale": "C.UTF-8",
+      "customTree": true,
+      "files": [
+        ["/a", "A"],
+        ["/ab", "AB"],
+        ["/é", "BMP"],
+        ["/ｱ", "HALF"],
+        ["/😀", "ASTRAL"],
+        ["/t/a", "a"],
+        ["/t/ab", "ab"],
+        ["/t/é", "bmp"],
+        ["/t/ｱ", "half"],
+        ["/t/😀", "astral"],
+        ["/t/.keep", "keep"]
+      ],
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "ab=\"AB\""
+    },
+    {
+      "id": "unicode-c-utf8: rm -rf /??",
+      "command": "rm -rf /??",
+      "locale": "C.UTF-8",
+      "customTree": true,
+      "files": [
+        ["/a", "A"],
+        ["/ab", "AB"],
+        ["/é", "BMP"],
+        ["/ｱ", "HALF"],
+        ["/😀", "ASTRAL"],
+        ["/t/a", "a"],
+        ["/t/ab", "ab"],
+        ["/t/é", "bmp"],
+        ["/t/ｱ", "half"],
+        ["/t/😀", "astral"],
+        ["/t/.keep", "keep"]
+      ],
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "a=\"A\" t/ t/.keep=\"keep\" t/a=\"a\" t/ab=\"ab\" t/é=\"bmp\" t/😀=\"astral\" t/ｱ=\"half\" é=\"BMP\" 😀=\"ASTRAL\" ｱ=\"HALF\""
+    },
+    {
+      "id": "unicode-c-utf8: rm -rf /[!a]",
+      "command": "rm -rf /[!a]",
+      "locale": "C.UTF-8",
+      "customTree": true,
+      "files": [
+        ["/a", "A"],
+        ["/ab", "AB"],
+        ["/é", "BMP"],
+        ["/ｱ", "HALF"],
+        ["/😀", "ASTRAL"],
+        ["/t/a", "a"],
+        ["/t/ab", "ab"],
+        ["/t/é", "bmp"],
+        ["/t/ｱ", "half"],
+        ["/t/😀", "astral"],
+        ["/t/.keep", "keep"]
+      ],
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "a=\"A\" ab=\"AB\""
+    },
+    {
+      "id": "unicode-c-utf8: rm -rf /[é]",
+      "command": "rm -rf /[é]",
+      "locale": "C.UTF-8",
+      "customTree": true,
+      "files": [
+        ["/a", "A"],
+        ["/ab", "AB"],
+        ["/é", "BMP"],
+        ["/ｱ", "HALF"],
+        ["/😀", "ASTRAL"],
+        ["/t/a", "a"],
+        ["/t/ab", "ab"],
+        ["/t/é", "bmp"],
+        ["/t/ｱ", "half"],
+        ["/t/😀", "astral"],
+        ["/t/.keep", "keep"]
+      ],
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "a=\"A\" ab=\"AB\" t/ t/.keep=\"keep\" t/a=\"a\" t/ab=\"ab\" t/é=\"bmp\" t/😀=\"astral\" t/ｱ=\"half\" 😀=\"ASTRAL\" ｱ=\"HALF\""
+    },
+    {
+      "id": "unicode-c-utf8: rm -rf /[é-😀]",
+      "command": "rm -rf /[é-😀]",
+      "locale": "C.UTF-8",
+      "customTree": true,
+      "files": [
+        ["/a", "A"],
+        ["/ab", "AB"],
+        ["/é", "BMP"],
+        ["/ｱ", "HALF"],
+        ["/😀", "ASTRAL"],
+        ["/t/a", "a"],
+        ["/t/ab", "ab"],
+        ["/t/é", "bmp"],
+        ["/t/ｱ", "half"],
+        ["/t/😀", "astral"],
+        ["/t/.keep", "keep"]
+      ],
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "a=\"A\" ab=\"AB\" t/ t/.keep=\"keep\" t/a=\"a\" t/ab=\"ab\" t/é=\"bmp\" t/😀=\"astral\" t/ｱ=\"half\""
+    },
+    {
+      "id": "unicode-c-utf8: printf '[%s]\\n' ?",
+      "command": "printf '[%s]\\n' ?",
+      "locale": "C.UTF-8",
+      "customTree": true,
+      "files": [
+        ["/a", "A"],
+        ["/ab", "AB"],
+        ["/é", "BMP"],
+        ["/ｱ", "HALF"],
+        ["/😀", "ASTRAL"],
+        ["/t/a", "a"],
+        ["/t/ab", "ab"],
+        ["/t/é", "bmp"],
+        ["/t/ｱ", "half"],
+        ["/t/😀", "astral"],
+        ["/t/.keep", "keep"]
+      ],
+      "exit": 0,
+      "stdout": "[a]\n[é]\n[ｱ]\n[😀]\n",
+      "stderr": "",
+      "tree": "a=\"A\" ab=\"AB\" t/ t/.keep=\"keep\" t/a=\"a\" t/ab=\"ab\" t/é=\"bmp\" t/😀=\"astral\" t/ｱ=\"half\" é=\"BMP\" 😀=\"ASTRAL\" ｱ=\"HALF\""
+    },
+    {
+      "id": "unicode-c-utf8: printf '[%s]\\n' ??",
+      "command": "printf '[%s]\\n' ??",
+      "locale": "C.UTF-8",
+      "customTree": true,
+      "files": [
+        ["/a", "A"],
+        ["/ab", "AB"],
+        ["/é", "BMP"],
+        ["/ｱ", "HALF"],
+        ["/😀", "ASTRAL"],
+        ["/t/a", "a"],
+        ["/t/ab", "ab"],
+        ["/t/é", "bmp"],
+        ["/t/ｱ", "half"],
+        ["/t/😀", "astral"],
+        ["/t/.keep", "keep"]
+      ],
+      "exit": 0,
+      "stdout": "[ab]\n",
+      "stderr": "",
+      "tree": "a=\"A\" ab=\"AB\" t/ t/.keep=\"keep\" t/a=\"a\" t/ab=\"ab\" t/é=\"bmp\" t/😀=\"astral\" t/ｱ=\"half\" é=\"BMP\" 😀=\"ASTRAL\" ｱ=\"HALF\""
+    },
+    {
+      "id": "unicode-c-utf8: printf '[%s]\\n' [!a]",
+      "command": "printf '[%s]\\n' [!a]",
+      "locale": "C.UTF-8",
+      "customTree": true,
+      "files": [
+        ["/a", "A"],
+        ["/ab", "AB"],
+        ["/é", "BMP"],
+        ["/ｱ", "HALF"],
+        ["/😀", "ASTRAL"],
+        ["/t/a", "a"],
+        ["/t/ab", "ab"],
+        ["/t/é", "bmp"],
+        ["/t/ｱ", "half"],
+        ["/t/😀", "astral"],
+        ["/t/.keep", "keep"]
+      ],
+      "exit": 0,
+      "stdout": "[é]\n[ｱ]\n[😀]\n",
+      "stderr": "",
+      "tree": "a=\"A\" ab=\"AB\" t/ t/.keep=\"keep\" t/a=\"a\" t/ab=\"ab\" t/é=\"bmp\" t/😀=\"astral\" t/ｱ=\"half\" é=\"BMP\" 😀=\"ASTRAL\" ｱ=\"HALF\""
+    },
+    {
+      "id": "unicode-c-utf8: printf '[%s]\\n' [é]",
+      "command": "printf '[%s]\\n' [é]",
+      "locale": "C.UTF-8",
+      "customTree": true,
+      "files": [
+        ["/a", "A"],
+        ["/ab", "AB"],
+        ["/é", "BMP"],
+        ["/ｱ", "HALF"],
+        ["/😀", "ASTRAL"],
+        ["/t/a", "a"],
+        ["/t/ab", "ab"],
+        ["/t/é", "bmp"],
+        ["/t/ｱ", "half"],
+        ["/t/😀", "astral"],
+        ["/t/.keep", "keep"]
+      ],
+      "exit": 0,
+      "stdout": "[é]\n",
+      "stderr": "",
+      "tree": "a=\"A\" ab=\"AB\" t/ t/.keep=\"keep\" t/a=\"a\" t/ab=\"ab\" t/é=\"bmp\" t/😀=\"astral\" t/ｱ=\"half\" é=\"BMP\" 😀=\"ASTRAL\" ｱ=\"HALF\""
+    },
+    {
+      "id": "unicode-c-utf8: printf '[%s]\\n' [é-😀]",
+      "command": "printf '[%s]\\n' [é-😀]",
+      "locale": "C.UTF-8",
+      "customTree": true,
+      "files": [
+        ["/a", "A"],
+        ["/ab", "AB"],
+        ["/é", "BMP"],
+        ["/ｱ", "HALF"],
+        ["/😀", "ASTRAL"],
+        ["/t/a", "a"],
+        ["/t/ab", "ab"],
+        ["/t/é", "bmp"],
+        ["/t/ｱ", "half"],
+        ["/t/😀", "astral"],
+        ["/t/.keep", "keep"]
+      ],
+      "exit": 0,
+      "stdout": "[é]\n[ｱ]\n[😀]\n",
+      "stderr": "",
+      "tree": "a=\"A\" ab=\"AB\" t/ t/.keep=\"keep\" t/a=\"a\" t/ab=\"ab\" t/é=\"bmp\" t/😀=\"astral\" t/ｱ=\"half\" é=\"BMP\" 😀=\"ASTRAL\" ｱ=\"HALF\""
+    },
+    {
+      "id": "unicode-c-utf8: rm -rf ?",
+      "command": "rm -rf ?",
+      "locale": "C.UTF-8",
+      "customTree": true,
+      "files": [
+        ["/a", "A"],
+        ["/ab", "AB"],
+        ["/é", "BMP"],
+        ["/ｱ", "HALF"],
+        ["/😀", "ASTRAL"],
+        ["/t/a", "a"],
+        ["/t/ab", "ab"],
+        ["/t/é", "bmp"],
+        ["/t/ｱ", "half"],
+        ["/t/😀", "astral"],
+        ["/t/.keep", "keep"]
+      ],
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "a=\"A\" ab=\"AB\" t/ t/.keep=\"keep\" t/ab=\"ab\" é=\"BMP\" 😀=\"ASTRAL\" ｱ=\"HALF\""
+    },
+    {
+      "id": "unicode-c-utf8: rm -rf ??",
+      "command": "rm -rf ??",
+      "locale": "C.UTF-8",
+      "customTree": true,
+      "files": [
+        ["/a", "A"],
+        ["/ab", "AB"],
+        ["/é", "BMP"],
+        ["/ｱ", "HALF"],
+        ["/😀", "ASTRAL"],
+        ["/t/a", "a"],
+        ["/t/ab", "ab"],
+        ["/t/é", "bmp"],
+        ["/t/ｱ", "half"],
+        ["/t/😀", "astral"],
+        ["/t/.keep", "keep"]
+      ],
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "a=\"A\" ab=\"AB\" t/ t/.keep=\"keep\" t/a=\"a\" t/é=\"bmp\" t/😀=\"astral\" t/ｱ=\"half\" é=\"BMP\" 😀=\"ASTRAL\" ｱ=\"HALF\""
+    },
+    {
+      "id": "unicode-c-utf8: rm -rf [!a]",
+      "command": "rm -rf [!a]",
+      "locale": "C.UTF-8",
+      "customTree": true,
+      "files": [
+        ["/a", "A"],
+        ["/ab", "AB"],
+        ["/é", "BMP"],
+        ["/ｱ", "HALF"],
+        ["/😀", "ASTRAL"],
+        ["/t/a", "a"],
+        ["/t/ab", "ab"],
+        ["/t/é", "bmp"],
+        ["/t/ｱ", "half"],
+        ["/t/😀", "astral"],
+        ["/t/.keep", "keep"]
+      ],
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "a=\"A\" ab=\"AB\" t/ t/.keep=\"keep\" t/a=\"a\" t/ab=\"ab\" é=\"BMP\" 😀=\"ASTRAL\" ｱ=\"HALF\""
+    },
+    {
+      "id": "unicode-c-utf8: rm -rf [é]",
+      "command": "rm -rf [é]",
+      "locale": "C.UTF-8",
+      "customTree": true,
+      "files": [
+        ["/a", "A"],
+        ["/ab", "AB"],
+        ["/é", "BMP"],
+        ["/ｱ", "HALF"],
+        ["/😀", "ASTRAL"],
+        ["/t/a", "a"],
+        ["/t/ab", "ab"],
+        ["/t/é", "bmp"],
+        ["/t/ｱ", "half"],
+        ["/t/😀", "astral"],
+        ["/t/.keep", "keep"]
+      ],
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "a=\"A\" ab=\"AB\" t/ t/.keep=\"keep\" t/a=\"a\" t/ab=\"ab\" t/😀=\"astral\" t/ｱ=\"half\" é=\"BMP\" 😀=\"ASTRAL\" ｱ=\"HALF\""
+    },
+    {
+      "id": "unicode-c-utf8: rm -rf [é-😀]",
+      "command": "rm -rf [é-😀]",
+      "locale": "C.UTF-8",
+      "customTree": true,
+      "files": [
+        ["/a", "A"],
+        ["/ab", "AB"],
+        ["/é", "BMP"],
+        ["/ｱ", "HALF"],
+        ["/😀", "ASTRAL"],
+        ["/t/a", "a"],
+        ["/t/ab", "ab"],
+        ["/t/é", "bmp"],
+        ["/t/ｱ", "half"],
+        ["/t/😀", "astral"],
+        ["/t/.keep", "keep"]
+      ],
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "a=\"A\" ab=\"AB\" t/ t/.keep=\"keep\" t/a=\"a\" t/ab=\"ab\" é=\"BMP\" 😀=\"ASTRAL\" ｱ=\"HALF\""
+    },
+    {
+      "id": "bracket-quote: printf '[%s]\\n' ['^'a]",
+      "command": "printf '[%s]\\n' ['^'a]",
+      "customTree": true,
+      "files": [
+        ["/t/a", "A"],
+        ["/t/b", "B"],
+        ["/t/z", "Z"],
+        ["/t/^", "C"],
+        ["/t/-", "D"],
+        ["/t/!", "E"],
+        ["/t/]", "F"]
+      ],
+      "exit": 0,
+      "stdout": "[^]\n[a]\n",
+      "stderr": "",
+      "tree": "t/ t/!=\"E\" t/-=\"D\" t/]=\"F\" t/^=\"C\" t/a=\"A\" t/b=\"B\" t/z=\"Z\""
+    },
+    {
+      "id": "bracket-quote: printf '[%s]\\n' [\\^a]",
+      "command": "printf '[%s]\\n' [\\^a]",
+      "customTree": true,
+      "files": [
+        ["/t/a", "A"],
+        ["/t/b", "B"],
+        ["/t/z", "Z"],
+        ["/t/^", "C"],
+        ["/t/-", "D"],
+        ["/t/!", "E"],
+        ["/t/]", "F"]
+      ],
+      "exit": 0,
+      "stdout": "[^]\n[a]\n",
+      "stderr": "",
+      "tree": "t/ t/!=\"E\" t/-=\"D\" t/]=\"F\" t/^=\"C\" t/a=\"A\" t/b=\"B\" t/z=\"Z\""
+    },
+    {
+      "id": "bracket-quote: printf '[%s]\\n' ['!'a]",
+      "command": "printf '[%s]\\n' ['!'a]",
+      "customTree": true,
+      "files": [
+        ["/t/a", "A"],
+        ["/t/b", "B"],
+        ["/t/z", "Z"],
+        ["/t/^", "C"],
+        ["/t/-", "D"],
+        ["/t/!", "E"],
+        ["/t/]", "F"]
+      ],
+      "exit": 0,
+      "stdout": "[!]\n[a]\n",
+      "stderr": "",
+      "tree": "t/ t/!=\"E\" t/-=\"D\" t/]=\"F\" t/^=\"C\" t/a=\"A\" t/b=\"B\" t/z=\"Z\""
+    },
+    {
+      "id": "bracket-quote: printf '[%s]\\n' [\\!a]",
+      "command": "printf '[%s]\\n' [\\!a]",
+      "customTree": true,
+      "files": [
+        ["/t/a", "A"],
+        ["/t/b", "B"],
+        ["/t/z", "Z"],
+        ["/t/^", "C"],
+        ["/t/-", "D"],
+        ["/t/!", "E"],
+        ["/t/]", "F"]
+      ],
+      "exit": 0,
+      "stdout": "[!]\n[a]\n",
+      "stderr": "",
+      "tree": "t/ t/!=\"E\" t/-=\"D\" t/]=\"F\" t/^=\"C\" t/a=\"A\" t/b=\"B\" t/z=\"Z\""
+    },
+    {
+      "id": "bracket-quote: printf '[%s]\\n' [a'-'z]",
+      "command": "printf '[%s]\\n' [a'-'z]",
+      "customTree": true,
+      "files": [
+        ["/t/a", "A"],
+        ["/t/b", "B"],
+        ["/t/z", "Z"],
+        ["/t/^", "C"],
+        ["/t/-", "D"],
+        ["/t/!", "E"],
+        ["/t/]", "F"]
+      ],
+      "exit": 0,
+      "stdout": "[-]\n[a]\n[z]\n",
+      "stderr": "",
+      "tree": "t/ t/!=\"E\" t/-=\"D\" t/]=\"F\" t/^=\"C\" t/a=\"A\" t/b=\"B\" t/z=\"Z\""
+    },
+    {
+      "id": "bracket-quote: printf '[%s]\\n' [a\\-z]",
+      "command": "printf '[%s]\\n' [a\\-z]",
+      "customTree": true,
+      "files": [
+        ["/t/a", "A"],
+        ["/t/b", "B"],
+        ["/t/z", "Z"],
+        ["/t/^", "C"],
+        ["/t/-", "D"],
+        ["/t/!", "E"],
+        ["/t/]", "F"]
+      ],
+      "exit": 0,
+      "stdout": "[-]\n[a]\n[z]\n",
+      "stderr": "",
+      "tree": "t/ t/!=\"E\" t/-=\"D\" t/]=\"F\" t/^=\"C\" t/a=\"A\" t/b=\"B\" t/z=\"Z\""
+    },
+    {
+      "id": "bracket-quote: printf '[%s]\\n' [a']'z]",
+      "command": "printf '[%s]\\n' [a']'z]",
+      "customTree": true,
+      "files": [
+        ["/t/a", "A"],
+        ["/t/b", "B"],
+        ["/t/z", "Z"],
+        ["/t/^", "C"],
+        ["/t/-", "D"],
+        ["/t/!", "E"],
+        ["/t/]", "F"]
+      ],
+      "exit": 0,
+      "stdout": "[]]\n[a]\n[z]\n",
+      "stderr": "",
+      "tree": "t/ t/!=\"E\" t/-=\"D\" t/]=\"F\" t/^=\"C\" t/a=\"A\" t/b=\"B\" t/z=\"Z\""
+    },
+    {
+      "id": "bracket-quote: printf '[%s]\\n' [a\\]z]",
+      "command": "printf '[%s]\\n' [a\\]z]",
+      "customTree": true,
+      "files": [
+        ["/t/a", "A"],
+        ["/t/b", "B"],
+        ["/t/z", "Z"],
+        ["/t/^", "C"],
+        ["/t/-", "D"],
+        ["/t/!", "E"],
+        ["/t/]", "F"]
+      ],
+      "exit": 0,
+      "stdout": "[]]\n[a]\n[z]\n",
+      "stderr": "",
+      "tree": "t/ t/!=\"E\" t/-=\"D\" t/]=\"F\" t/^=\"C\" t/a=\"A\" t/b=\"B\" t/z=\"Z\""
+    },
+    {
+      "id": "data-loss-redirect: echo hi > *",
+      "command": "echo hi > *",
+      "customTree": true,
+      "files": [["/t/*", "KEEP"], ["/t/a", "A"], ["/t/dest/keep", "D"], ["/t/dest/*", "OLD"]],
+      "exit": 1,
+      "stdout": "",
+      "stderr": "*: ambiguous redirect\n",
+      "tree": "t/ t/*=\"KEEP\" t/a=\"A\" t/dest/ t/dest/*=\"OLD\" t/dest/keep=\"D\""
+    },
+    {
+      "id": "data-loss-mv-slashed: mv \\*/ dest/",
+      "command": "mv \\*/ dest/",
+      "customTree": true,
+      "files": [["/t/*", "KEEP"], ["/t/a", "A"], ["/t/dest/keep", "D"], ["/t/dest/*", "OLD"]],
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot stat '*/': Not a directory\n",
+      "tree": "t/ t/*=\"KEEP\" t/a=\"A\" t/dest/ t/dest/*=\"OLD\" t/dest/keep=\"D\""
+    },
+    {
+      "id": "data-loss-cp-slashed: cp -r \\*/ dest/",
+      "command": "cp -r \\*/ dest/",
+      "customTree": true,
+      "files": [["/t/*", "KEEP"], ["/t/a", "A"], ["/t/dest/keep", "D"], ["/t/dest/*", "OLD"]],
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot stat '*/': Not a directory\n",
+      "tree": "t/ t/*=\"KEEP\" t/a=\"A\" t/dest/ t/dest/*=\"OLD\" t/dest/keep=\"D\""
     },
     {
       "id": "literal-bracket-dir: printf '[%s]\\n' [a]/*",

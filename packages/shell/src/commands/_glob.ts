@@ -1,11 +1,12 @@
 /**
  * Single-segment glob matching (ADR-0091 part 2). Scope: ONE path segment —
- * `*` (any run incl. empty, never `/`), `?` (one non-`/` char), `[…]` char
- * class with ranges and `[!…]`/`[^…]` negation. NO `**`, NO braces, NO
- * multi-segment globbing. One rule decides whether a character is a pattern
- * metacharacter: quoted characters (from `'…'`, `"…"`, unquoted `\`, `~`) are
- * always literal; unquoted characters are pattern characters (with an unquoted
- * `\` — from `$VAR` or a direct string caller — escaping the next character).
+ * `*` (any run incl. empty, never `/`), `?` (one non-`/` Unicode code point,
+ * matching `C.UTF-8`), `[…]` char class with code-point ranges and `[!…]`/`[^…]`
+ * negation. NO `**`, NO braces, NO multi-segment globbing. One rule decides
+ * whether a character is a pattern metacharacter: quoted characters (from `'…'`,
+ * `"…"`, unquoted `\`, `~`) are always literal; unquoted characters are pattern
+ * characters (with an unquoted `\` — from `$VAR` or a direct string caller —
+ * escaping the next character).
  */
 
 import { escapeRegExp } from './_shared.ts';
@@ -71,13 +72,14 @@ function segmentToRegExpSource(input: string | GlobPattern): string {
       continue;
     }
     if (c === '\\') {
-      const next = pattern[i + 1];
-      if (next === undefined) {
+      const nextCp = pattern.codePointAt(i + 1);
+      if (nextCp === undefined) {
         src += '\\\\'; // trailing unquoted backslash → literal backslash
         i++;
       } else {
+        const next = String.fromCodePoint(nextCp);
         src += escapeRegExp(next);
-        i += 2;
+        i += 1 + next.length;
       }
       continue;
     }
@@ -150,11 +152,11 @@ function classToRegExp(
   }
   const nextChar = (): string => {
     if (isUnquotedPatternChar(quoted, i) && pattern[i] === '\\' && i + 1 < end) {
-      i += 2;
-      return pattern[i - 1]!;
+      i++;
     }
-    i++;
-    return pattern[i - 1]!;
+    const ch = String.fromCodePoint(pattern.codePointAt(i)!);
+    i += ch.length;
+    return ch;
   };
   let inner = '';
   while (i < end) {
@@ -181,5 +183,5 @@ function escapeClassChar(c: string): string {
  * name must match. `/` never matches `*`/`?`/`[…]` (single-segment scope).
  */
 export function matchSegment(pattern: string | GlobPattern, name: string): boolean {
-  return new RegExp(segmentToRegExpSource(pattern)).test(name);
+  return new RegExp(segmentToRegExpSource(pattern), 'u').test(name);
 }

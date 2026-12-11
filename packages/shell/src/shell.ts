@@ -707,10 +707,9 @@ export class Shell {
     while (i < segmentTokens.length) {
       const t = segmentTokens[i]!;
       if (isOp(t)) break;
-      const v = t.value;
-      const eq = v.indexOf('=');
-      if (eq > 0 && /^[A-Za-z_][A-Za-z_0-9]*$/.test(v.slice(0, eq))) {
-        overrides[v.slice(0, eq)] = v.slice(eq + 1);
+      if (t.assignment) {
+        const eq = t.value.indexOf('=');
+        overrides[t.value.slice(0, eq)] = t.value.slice(eq + 1);
         i++;
       } else break;
     }

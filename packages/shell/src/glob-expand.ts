@@ -11,7 +11,7 @@
  * half-expanding; quoted metacharacters in `dirPrefix` (e.g. `'[a]'/*`) are literal directory
  * names. Dotfiles match only when `seg` starts with `.` (or unquoted `\.`). Zero matches or a
  * walk error returns `[word]` verbatim (bash nullglob-off). Matches are sorted by UTF-8 bytes
- * (`LC_ALL=C`).
+ * (equivalent to Unicode code-point order under `C.UTF-8`).
  */
 
 import type { FsSync } from '@riftydev/vfs';

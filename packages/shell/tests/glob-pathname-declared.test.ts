@@ -1,12 +1,15 @@
 /**
  * Pathname expansion (glob) parity table: which directory a pattern is expanded in and how its
- * matches are spelled, against GNU bash 5.2 / coreutils 9.4 (`LC_ALL=C`) recorded in an isolated
+ * matches are spelled, against GNU bash 5.2 / coreutils 9.4 recorded in an isolated
  * `unshare -Urm` pure tmpfs chroot (`fixtures/glob-pathname/linux.json`, `capture.mjs`).
  *
+ * Locale contract (declared): matching and collation by Unicode code point as `LC_ALL=C.UTF-8`
+ * (used for cells with non-ASCII names); message quoting as `LC_ALL=C` (used for ASCII cells).
+ *
  * Cells outside this single-segment directory/spelling class (multi-segment globs, redirect target
- * globs) are declared with rifty's row and their backlog owner: pinned both ways so a fix reds its
- * row. Escaped and partially quoted words assert GNU bash's answer directly (per-character quote
- * provenance is part of this PR).
+ * globs, pre-existing consumer trailing-slash `mv`/`cp` gaps) are declared with rifty's row and
+ * their backlog owner: pinned both ways so a fix reds its row. Escaped and partially quoted words
+ * assert GNU bash's answer directly (per-character quote provenance is part of this PR).
  *
  *   /a "a"  /ab "ab"  /1 "1"  /.dot "dot"  /rd/r "r"  /rld -> /rd  /rlf -> /a
  *   /t/d/g "g"  /t/d/.dh "dh"  /t/d/sub/s "s"  /t/f "f"  /t/foo "foo"  /t/.h "h"
@@ -17,6 +20,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { NotImplementedError } from '@riftydev/io';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import {
@@ -159,6 +163,27 @@ const MULTI_SEGMENT_LITERAL_STAR =
   "multi-segment glob with a directory literally named '*' passes through literally (backlog shell/glob-expansion; bash-equal on main by accident; head keeps what bash removes)";
 const REDIRECT_GLOB =
   'redirect targets bypass glob expansion and bash ambiguous-redirect checks (backlog shell/redirect-target-glob-and-quote-handling)';
+const DATA_LOSS_REDIRECT =
+  'DATA-LOSS: redirect target bypasses glob expansion and ambiguous-redirect check, overwriting a literal file bash keeps (backlog shell/redirect-target-glob-and-quote-handling)';
+const DATA_LOSS_TRAILING_SLASH =
+  'DATA-LOSS: consumer drops trailing-slash directory demand on a regular file, moving/overwriting where bash errors Not a directory (backlog vfs/one-path-walk-for-consumers)';
+
+const DATA_LOSS_EXCLUDED: Readonly<
+  Record<string, { readonly owner: string; readonly why: string }>
+> = {
+  'data-loss-redirect: echo hi > *': {
+    owner: 'shell/redirect-target-glob-and-quote-handling',
+    why: DATA_LOSS_REDIRECT,
+  },
+  'data-loss-mv-slashed: mv \\*/ dest/': {
+    owner: 'vfs/one-path-walk-for-consumers',
+    why: DATA_LOSS_TRAILING_SLASH,
+  },
+  'data-loss-cp-slashed: cp -r \\*/ dest/': {
+    owner: 'vfs/one-path-walk-for-consumers',
+    why: DATA_LOSS_TRAILING_SLASH,
+  },
+};
 
 const DECLARED: Record<string, { readonly why: string; readonly row: Row }> = {
   // Multi-segment globs (backlog shell/glob-expansion)
@@ -212,6 +237,20 @@ const DECLARED: Record<string, { readonly why: string; readonly row: Row }> = {
     why: REDIRECT_GLOB,
     row: { exit: 1, stdout: '', stderr: 'cat: /t/f*: No such file or directory\n', tree: TREE },
   },
+
+  // Pre-existing DATA-LOSS rows outside this PR (also listed in DATA_LOSS_EXCLUDED)
+  'data-loss-redirect: echo hi > *': {
+    why: DATA_LOSS_REDIRECT,
+    row: ok('', 't/ t/*="hi\\n" t/a="A" t/dest/ t/dest/*="OLD" t/dest/keep="D"'),
+  },
+  'data-loss-mv-slashed: mv \\*/ dest/': {
+    why: DATA_LOSS_TRAILING_SLASH,
+    row: ok('', 't/ t/a="A" t/dest/ t/dest/*="KEEP" t/dest/keep="D"'),
+  },
+  'data-loss-cp-slashed: cp -r \\*/ dest/': {
+    why: DATA_LOSS_TRAILING_SLASH,
+    row: ok('', 't/ t/*="KEEP" t/a="A" t/dest/ t/dest/*="KEEP" t/dest/keep="D"'),
+  },
 };
 
 describe('glob pathname expansion: rifty as GNU bash 5.2 / coreutils 9.4, or declared', () => {
@@ -243,24 +282,41 @@ describe('glob pathname expansion: rifty as GNU bash 5.2 / coreutils 9.4, or dec
     });
   }
 
-  it('mutating cells: entries rifty removes or moves are a subset of bash', async () => {
-    const mutating = fixture.cells.filter((c) => /\b(?:rm|mv|cp)\b/.test(c.command));
-    const violations: Array<{ readonly cell: string; readonly extraRemovedOrMoved: string[] }> = [];
-    for (const cell of mutating) {
+  it('every cell: entries rifty removes, moves, or overwrites are a subset of bash (bar explicit DATA-LOSS exclusions)', async () => {
+    const violations: Array<{ readonly cell: string; readonly extraChanged: string[] }> = [];
+    const seenExcluded = new Set<string>();
+    for (const cell of fixture.cells) {
+      const key = cellKey(cell);
       const before = parseTreeEntries(dumpTree(seedForCell(cell)));
       const fs = seedForCell(cell);
       await new Shell({ cwd: '/t', fileSystem: fs }).run(cell.command);
       const afterRifty = parseTreeEntries(dumpTree(fs));
       const afterBash = parseTreeEntries(cell.tree);
-      const bashRemovedOrMoved = new Set([...before.keys()].filter((p) => !afterBash.has(p)));
-      const extraRemovedOrMoved = [...before.keys()].filter(
-        (p) => !afterRifty.has(p) && !bashRemovedOrMoved.has(p),
-      );
-      if (extraRemovedOrMoved.length > 0) {
-        violations.push({ cell: cellKey(cell), extraRemovedOrMoved });
+      const extraChanged = [...before.entries()]
+        .filter(([p, prev]) => afterRifty.get(p) !== prev && afterBash.get(p) === prev)
+        .map(([p]) => p);
+      if (key in DATA_LOSS_EXCLUDED) {
+        seenExcluded.add(key);
+        // Pinned both ways: if the backlog owner fixes a DATA-LOSS row, this fails so it is removed.
+        expect(
+          extraChanged.length,
+          `DATA-LOSS exclusion ${key} is now clean — remove it`,
+        ).toBeGreaterThan(0);
+        continue;
+      }
+      if (extraChanged.length > 0) {
+        violations.push({ cell: key, extraChanged });
       }
     }
+    expect([...seenExcluded].sort()).toEqual(Object.keys(DATA_LOSS_EXCLUDED).sort());
     expect(violations).toEqual([]);
+  });
+
+  it('export remains a loud shell.builtin refusal when command position (including after valid assignment)', async () => {
+    for (const command of ["export 'X'=1", 'export X=1', 'X="1" export']) {
+      const sh = new Shell({ cwd: '/t', fileSystem: seedTree() });
+      await expect(sh.run(command)).rejects.toThrow(NotImplementedError);
+    }
   });
 });
 
