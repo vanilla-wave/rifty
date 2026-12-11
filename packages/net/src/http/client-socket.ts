@@ -8,7 +8,7 @@
  * body chunks), and the TCP options the transports already hold. Its addresses
  * are not known to rifty: `undefined` (compat `http.md`).
  */
-import { EventEmitter, NotImplementedError, deferTask, deferTick } from '@riftydev/io';
+import { EventEmitter, NotImplementedError, deferTask, deferTick, loadBuiltin } from '@riftydev/io';
 import { invalidArgType, outOfRange } from './client-headers.ts';
 
 export function timerDuration(value: unknown, name: string): number {
@@ -55,13 +55,16 @@ export function closedByPeer(err: unknown): boolean {
 }
 
 /**
- * The host fetch's connect failure (undici's `cause`): the socket's own system
- * error (`connect ECONNREFUSED …`, `code`, `syscall`), the one Node's socket
- * emits. Chromium names no cause (compat `http.md`).
+ * The host fetch's connect failure (undici's `cause`): the socket's own error, the
+ * one Node's socket emits — a system error (`connect ECONNREFUSED …`, `code`,
+ * `syscall`) or the TLS handshake's (`UNABLE_TO_VERIFY_LEAF_SIGNATURE`,
+ * `ERR_TLS_CERT_ALTNAME_INVALID`); undici's own (`UND_ERR_*`) is not a socket's.
+ * Chromium names no cause (compat `http.md`).
  */
 export function systemCause(err: unknown): Error | undefined {
   const cause = (err as { cause?: { code?: unknown; syscall?: unknown } } | null)?.cause;
-  return typeof cause?.code === 'string' && typeof cause.syscall === 'string'
+  if (typeof cause?.code !== 'string') return undefined;
+  return typeof cause.syscall === 'string' || !cause.code.startsWith('UND_ERR_')
     ? (cause as Error)
     : undefined;
 }
@@ -69,6 +72,18 @@ export function systemCause(err: unknown): Error | undefined {
 /** A handle's completion: a later turn of the loop, after every tick queued now. */
 export function loopTask(run: () => void): void {
   setTimeout(() => deferTask(run), 0);
+}
+
+/**
+ * A handle's close callback: Node's close phase — after this turn's immediates, before
+ * any timer. The guest's `setImmediate` where a runtime is loaded; else a loop task.
+ */
+function closePhase(run: () => void): void {
+  const setImmediate = loadBuiltin('timers')?.setImmediate as
+    | ((fn: () => void) => unknown)
+    | undefined;
+  if (setImmediate) setImmediate(() => deferTask(run));
+  else loopTask(run);
 }
 
 export class ClientSocket extends EventEmitter {
@@ -133,8 +148,7 @@ export class ClientSocket extends EventEmitter {
       this.#error = err;
       deferTick(() => this.emit('error', err));
     }
-    // The handle's close callback.
-    loopTask(() => this.emit('close', err !== undefined));
+    closePhase(() => this.emit('close', err !== undefined));
     return this;
   }
 

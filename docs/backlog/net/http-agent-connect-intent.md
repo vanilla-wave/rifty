@@ -5,7 +5,7 @@ title: "An agent's own `net.connect`/`tls.connect` to its request's target rides
 created: 2026-12-11
 why: real npm 11.21.3 cannot make its first request — `@npmcli/agent` (agent-base 7) opens connections in `connect()` with rifty's `net.connect`/`tls.connect`, which have no socket; the same calls are every proxy agent's, so only where it connects tells npm's direct agent from a proxy
 user_story: As a developer running real npm in rifty, I want `npm install` to reach the registry through npm's own agent, but today its connect ends in `NotImplementedError('net.connect')` (`tls.connect` for https)
-sources: [docs/adr/net/0600-http-agent-and-https-agent-ride-the-transport-their-connection-creation-is-bypassed.md, docs/public/compat/http.md, tools/node-parity-runner/cases/http/agent-matrix.declared.ts]
+sources: [docs/adr/net/0600-http-agent-and-https-agent-run-as-in-node-the-transport-takes-the-connection-node-would-make.md, docs/public/compat/http.md, tools/node-parity-runner/cases/http/agent-matrix.declared.ts]
 code: [packages/net/src/http/client.ts, packages/net/src/http/agent.ts, packages/net/src/net.ts, packages/runtime-js/src/builtins/null-net-stubs.ts]
 ---
 
@@ -22,6 +22,15 @@ Node and meets rifty's socket layer: `net.connect`, `net.Socket#connect`,
 `req._implicitHeader`. Matrix rows `request/*/package/*`,
 `request/*/override/createConnection|own createConnection property`,
 `request/*/(globalAgent|defaultAgent)/*proxy-agent*`.
+
+**Owned here, wrong destination (declared silent difference):** matrix cell
+`request/loopback/create-connection/other-target` — `http.request` with
+`options.createConnection` and no agent, the function connecting to another
+loopback port. Node calls it and reaches that server (`status 200 body other
+calls=1`); rifty takes the default agent (`resolveAgent`, `client.ts`), does
+not call the function and reaches the URL's target (`calls=0`). The rest of
+that branch (function not called, own target) is `net/http-client-socket-options`.
+Kill: the cell equals Node or refuses by name.
 
 What remains here: an agent's own `net.connect`/`tls.connect` (or
 `net.createConnection`) to its in-flight request's own target rides the

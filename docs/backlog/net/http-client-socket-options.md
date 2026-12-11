@@ -10,24 +10,23 @@ code: [packages/net/src/http/client.ts]
 
 ## Context
 
-Since ADR-0600's round 1 the connection options Node's `net.connect`/`tls.connect` read (`lookup`,
-`family`, `hints`, `socketPath`, `localAddress`, `localPort`, …) are classified on every request
-(`packages/net/src/http/connect-options.ts`, guarded by parity `http/connect-options-keys`): no effect where
-the transport already behaves that way (an IP-literal host skips the lookup, defaults), else a named
-`NotImplementedError` (`http.request.<key>`, `http.Agent.<key>`). Matrix rows `request/*/agent-option/*`,
-`request/loopback/no-agent/request-option/*`.
+Since ADR-0600 every request goes through an agent object and the options Node's `net.connect`/`tls.connect`
+read are decided where Node connects (`packages/net/src/http/connect-options.ts`, guarded by parity
+`http/connect-options-keys` and the generated connect-option boundary matrix).
 
-Left: `options.createConnection` without an agent (`_http_client.js:217,412`): Node calls it for the
-socket; `request()` in `packages/net/src/http/client.ts` never reads it. Compat `http.md` row
-`ClientRequest` members names the gap.
-
-Also left: without an agent of its own (Node's built-in default agent) the refusal throws synchronously
-from `http.request()` (`client.ts` `if (!agent)`, the ADR-0181 D3 shape main's `https.test.ts` pins);
-Node's default agent connects and its socket's error reaches the request's `'error'` (row
-`no-agent/request-option/lookup`: Node `error EPIN`, rifty `THROW`). An agent's refusal already arrives
-that way.
+Left: `options.createConnection` without an agent (`_http_client.js:220,420`). Node calls it for the socket;
+rifty takes the default agent and does not call it (`resolveAgent` in `packages/net/src/http/client.ts`,
+the one branch of `_http_client.js` that is not an agent). Real `ws` takes this path (its `netConnect`/
+`tlsConnect` connect to the request's own target), so the request is the one Node makes; what differs is
+declared in parity `http/agent-matrix`:
+- `create-connection/own-target`: equal but the function is not called (Node `calls=1`, rifty `calls=0`);
+- `create-connection/throws`, `returns-nothing`: Node's request error / no answer; rifty completes;
+- `create-connection/with-agent`: equal (Node ignores the option for an agent).
+The function connecting elsewhere (`create-connection/other-target`) is a wrong destination owned by
+`net/http-agent-connect-intent`. Compat `http.md` ⚠️ row `http.request({ createConnection })`.
 
 ## Question
 
-Run the guest's `createConnection` as Node does (its socket then meets `onSocket`'s rule: only the request's
-own exchange) or refuse it by name? Probe with a real call site first.
+Once `net/http-agent-connect-intent` lands (a `net.connect`/`tls.connect` to the request's own target rides
+the transport), call the guest's `createConnection` as Node does — its socket then meets `onSocket`'s rule —
+and drop the default-agent branch?

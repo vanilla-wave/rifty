@@ -5,7 +5,7 @@ title: "zlib stream classes accept Node's call-without-`new` and `X.call(this)` 
 created: 2026-11-18
 why: Node 24's zlib classes (except Zstd*) are callable legacy constructors; rifty's ES classes throw V8's bare class-constructor TypeError, so the PR #403 reasoned ceiling is never reached on that path
 epic: node-zlib-on-every-host
-sources: [docs/adr/runtime-js/0178-node-zlib-gzip-transform-stream-subset.md, docs/adr/runtime-js/0353-callable-node-stream-constructors-preserve-legacy-initialization.md, docs/adr/runtime-js/0464-named-loud-members-for-charted-unclaimed-mode-ceilings.md, docs/adr/net/0600-http-agent-and-https-agent-ride-the-transport-their-connection-creation-is-bypassed.md]
+sources: [docs/adr/runtime-js/0178-node-zlib-gzip-transform-stream-subset.md, docs/adr/runtime-js/0353-callable-node-stream-constructors-preserve-legacy-initialization.md, docs/adr/runtime-js/0464-named-loud-members-for-charted-unclaimed-mode-ceilings.md, docs/adr/net/0600-http-agent-and-https-agent-run-as-in-node-the-transport-takes-the-connection-node-would-make.md]
 code: [packages/runtime-js/src/builtins/zlib.ts, packages/io/src/streams/callable-constructor.ts]
 ---
 

@@ -22,7 +22,6 @@ import {
 } from '@riftydev/io';
 import type { AgentInstance as Agent, AgentRequest } from './agent.ts';
 import {
-  GLOBAL_AGENT_TIMEOUT_MS,
   connResetException,
   kAgentTimeout,
   kError,
@@ -49,6 +48,7 @@ import {
   systemCause,
   timerDuration,
 } from './client-socket.ts';
+import { isLoopbackHost } from './loopback.ts';
 import { IncomingMessageFromFetch } from './request.ts';
 
 /** OutgoingMessage's `kHighWaterMark`: `getDefaultHighWaterMark()`; `options.highWaterMark` unread. */
@@ -103,7 +103,10 @@ export interface ClientRequestInit {
   readonly url: string;
   readonly method: unknown;
   readonly host: string;
+  /** `options.path || '/'`, as Node keeps it (`req.path`). */
   readonly path: string;
+  /** The path the URL carries: `path` in origin-form, else `/` and `path` is refused when sent. */
+  readonly urlPath: string;
   readonly protocol: string;
   readonly headers: unknown;
   /** The `Host` value Node derives; `undefined` with `setHost: false`. */
@@ -112,10 +115,20 @@ export interface ClientRequestInit {
   /** `user:password` for `Authorization: Basic` (Node `options.auth`). */
   readonly auth: unknown;
   readonly signal: unknown;
-  /** `agent: false` — no pool: the response keeps its socket after the body. */
-  readonly agentFalse: boolean;
-  /** A constructed Agent (`client.ts` `resolveAgent`): it assigns the socket, and its options (Node `optsWithoutSignal`). */
-  readonly agent?: { readonly agent: Agent; readonly options: Record<string, unknown> };
+  /** The resolved agent (`client.ts` `resolveAgent`): it assigns the socket, and its options (Node `optsWithoutSignal`). */
+  readonly agent: { readonly agent: Agent; readonly options: Record<string, unknown> };
+}
+
+/** The scheme of the connection the agent created (`tls.connect` / `net.connect`), its port kept. */
+function connectionUrl(url: string, tls: boolean): string {
+  const scheme = tls ? 'https:' : 'http:';
+  if (!URL.canParse(url)) return url;
+  const parsed = new URL(url);
+  if (parsed.protocol === scheme) return url;
+  const port = parsed.port || (parsed.protocol === 'https:' ? '443' : '80');
+  parsed.protocol = scheme;
+  parsed.port = port;
+  return parsed.href;
 }
 
 function abortError(cause: unknown): Error {
@@ -176,13 +189,15 @@ export class ClientRequest extends EventEmitter {
   // Set in the constructor: a computed field key is a side effect to a bundler, which then keeps
   // this class (and `@riftydev/io` under it) in every bundle importing `@riftydev/net`.
   declare [kError]: Error | undefined;
-  declare readonly [kAgentTimeout]: number | null;
+  declare readonly [kAgentTimeout]: number;
 
   readonly #url: string;
   readonly #builtPath: string;
   readonly #transport: ClientTransport;
   /** The transport exchange minted for this request (an agent's `createSocket`). */
   #minted: ClientSocket | null = null;
+  /** The connection the agent created speaks TLS: the transport's scheme (not the URL's). */
+  #tls = false;
   readonly #headers = new OutgoingHeaders();
   #wire: [string, string][] | null = null;
   #dispatchStarted = false;
@@ -212,21 +227,16 @@ export class ClientRequest extends EventEmitter {
     }
     this.method = typeof method === 'string' && method ? method.toUpperCase() : 'GET';
     this.path = init.path;
-    this.#builtPath = init.path;
+    this.#builtPath = init.urlPath;
     this.host = init.host;
     this.protocol = init.protocol;
     this.#url = init.url;
     this.#transport = transport;
-    const agent = init.agent?.agent;
-    if (agent) {
-      this.agent = agent;
-      // `_http_client.js:341`: a socket the agent will never reuse is closed after the exchange.
-      this.shouldKeepAlive = Boolean(agent.keepAlive) || Number.isFinite(agent.maxSockets);
-      this[kAgentTimeout] = (agent.options?.timeout as number) || 0;
-    } else {
-      this.shouldKeepAlive = !init.agentFalse;
-      this[kAgentTimeout] = init.agentFalse ? null : GLOBAL_AGENT_TIMEOUT_MS;
-    }
+    const agent = init.agent.agent;
+    this.agent = agent;
+    // `_http_client.js:341`: a socket the agent will never reuse is closed after the exchange.
+    this.shouldKeepAlive = Boolean(agent.keepAlive) || Number.isFinite(agent.maxSockets);
+    this[kAgentTimeout] = (agent.options?.timeout as number) || 0;
     if (init.timeout !== undefined) this.timeout = timerDuration(init.timeout, 'timeout');
     if (cb) this.once('response', cb as (...args: unknown[]) => void);
     if (Array.isArray(init.headers)) {
@@ -248,20 +258,13 @@ export class ClientRequest extends EventEmitter {
     }
     // Node: `if (options.signal)`: a falsy signal is none.
     if (init.signal) this.#listenSignal(init.signal);
-    if (init.agent) {
-      const { host, port } = init.agent.options as { host: string; port: number };
-      transportExchange.set(this, { host, port, mint: (t, refusal) => this.#mint(t, refusal) });
-      init.agent.agent.addRequest(this as unknown as AgentRequest, init.agent.options);
-      return;
-    }
-    // Node `agent.addRequest` → `createConnection` (its `timeout`: the request's, else the agent's).
-    const socket = this.#socket();
-    const agentTimeout = this[kAgentTimeout];
-    // `_http_agent.js:609` `setRequestSocket`: a given request timeout wins, `0` included.
-    const timeout =
-      agentTimeout === null || this.timeout !== undefined ? this.timeout : agentTimeout;
-    if (timeout) socket.setTimeout(timeout);
-    onSocket(this, socket);
+    const { host, port } = init.agent.options as { host: string; port: number };
+    transportExchange.set(this, {
+      host,
+      port: Number(port),
+      mint: (t, refusal, tls) => this.#mint(t, refusal, tls),
+    });
+    agent.addRequest(this as unknown as AgentRequest, init.agent.options);
   }
 
   /** The transport exchange that is this request's socket. */
@@ -276,7 +279,8 @@ export class ClientRequest extends EventEmitter {
    * rifty: the agent's base `createConnection` takes the request's own exchange
    * (`agent.ts`); one per request. A `refusal` is its connect error, as Node's socket reports one.
    */
-  #mint(timeout: number | undefined, refusal: Error | undefined): ClientSocket {
+  #mint(timeout: number | undefined, given: Error | undefined, tls: boolean): ClientSocket {
+    let refusal = given;
     if (this.#minted !== null) {
       throw new NotImplementedError(
         'http.Agent.createConnection',
@@ -285,6 +289,13 @@ export class ClientRequest extends EventEmitter {
     }
     const socket = this.#socket();
     this.#minted = socket;
+    this.#tls = tls;
+    if (tls && !refusal && URL.canParse(this.#url) && isLoopbackHost(new URL(this.#url).hostname)) {
+      refusal = new NotImplementedError(
+        'node:https.loopback',
+        'a TLS connection to a loopback host has no in-browser TLS server; only external https: rides the page fetch (ADR-0180 D4)',
+      );
+    }
     if (timeout) socket.setTimeout(timeout);
     if (refusal) loopTask(() => socket.destroy(refusal));
     return socket;
@@ -670,7 +681,7 @@ export class ClientRequest extends EventEmitter {
     // The exchange goes out once the socket has connected (`#connect`).
     await new Promise<void>((go) => loopTask(go));
     if (socket.destroyed) return;
-    let url = this.#url;
+    let url = connectionUrl(this.#url, this.#tls);
     if (this.path !== this.#builtPath) {
       // A rewritten `req.path` is the request target Node writes; fetch takes only origin-form.
       if (!String(this.path).startsWith('/')) {

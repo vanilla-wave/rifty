@@ -159,7 +159,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0189 | Preview loopback WebSocket bridge |
 | 0315 | Report the effective virtual server address |
 | 0354 | Preview WebSocket browser Origin propagation |
-| 0600 | http.Agent and https.Agent ride the transport; their connection creation is bypassed |
+| 0600 | http.Agent and https.Agent run as in Node; the transport takes the connection Node would make |
 
 ### service-worker
 

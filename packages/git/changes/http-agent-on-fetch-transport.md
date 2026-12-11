@@ -1,0 +1,1 @@
+- The `@riftydev/git` http plugin sends an `https:` URL through `node:https` (as a Node client does), so it takes `https.globalAgent`; previously both schemes went through `node:http`.

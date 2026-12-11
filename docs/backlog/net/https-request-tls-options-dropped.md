@@ -4,7 +4,7 @@ status: draft
 title: "Which TLS options of an `https` request or agent are no effect over the page fetch (`minVersion: 'TLSv1.2'`, …) rather than refused"
 created: 2026-12-11
 why: every TLS option Node's `tls.connect` reads now refuses by name when set (ADR-0600 `connect-options.ts`), on the request and on its agent; a value the browser's TLS already holds (Chromium's TLS 1.2 floor) may be no effect, and refusing it breaks a client that pins it
-sources: [docs/adr/net/0181-client-node-https-request-and-get-over-browser-fetch.md, docs/adr/net/0600-http-agent-and-https-agent-ride-the-transport-their-connection-creation-is-bypassed.md]
+sources: [docs/adr/net/0181-client-node-https-request-and-get-over-browser-fetch.md, docs/adr/net/0600-http-agent-and-https-agent-run-as-in-node-the-transport-takes-the-connection-node-would-make.md]
 code: [packages/net/src/http/connect-options.ts]
 ---
 

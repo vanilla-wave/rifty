@@ -1,27 +1,18 @@
 /**
  * `node:https` — client `request`/`get` over the page's TLS-validated `fetch`
- * (ADR-0181), reusing the `node:http` client machinery with `protocol: 'https:'`
- * forced. The browser already performs validated TLS for external `https:` URLs
- * (the exact path `node:http` takes for external `https:` targets:
- * `routeClientRequest` → `{ kind: 'fetch' }` → `fetch` → `IncomingMessageFromFetch`),
- * so a plain `https.get('https://api…')` works without an in-realm TLS stack.
- *
- * The TLS *ceiling* from ADR-0010 stands: `createServer`, every TLS/socket-control
- * option (on the request or its `Agent`), and loopback `https:` (no in-browser TLS
- * server) throw `NotImplementedError` — never a silent plaintext fallback or a
- * silently ignored option. An `Agent` carries the request over the fetch (ADR-0600).
+ * (ADR-0181): the `node:http` client with `https.globalAgent` as default agent.
+ * The agent decides the connection as in Node; a TLS one to an external host rides
+ * the fetch, everything the transport cannot deliver (TLS options, a loopback TLS
+ * target) is the request's `NotImplementedError` where Node connects (ADR-0600).
+ * `createServer` throws: no in-browser TLS server (ADR-0010 ceiling).
  */
 import { NotImplementedError } from '@riftydev/io';
-import { httpsGlobalAgent } from './http/agent.ts';
 import {
   type ClientRequest,
   type ClientResponse,
   type RequestOptions,
-  buildRequestUrl,
   get as httpGet,
   request as httpRequest,
-  isLoopbackHost,
-  optionsFromUrl,
 } from './http/client.ts';
 import { HttpsAgent as Agent } from './https-agent.ts';
 
@@ -30,58 +21,15 @@ type HttpsUrlInput = string | URL;
 
 type HttpsRequestOptions = RequestOptions & Record<string, unknown>;
 
-/** ADR-0181 D2: a readable config object (`http/agent.ts`); assignable, read per request. */
-const globalAgent = httpsGlobalAgent;
+/** `https.js:634`: Node's default https agent; assignable, read per request. */
+const globalAgent = /* @__PURE__ */ new Agent({
+  keepAlive: true,
+  scheduling: 'lifo',
+  timeout: 5000,
+});
 
 function tlsCeiling(feature: string, hint: string): never {
   throw new NotImplementedError(`node:https.${feature}`, hint);
-}
-
-/**
- * Refuse a dispatch URL whose host canonicalises to loopback. Parsing with
- * `new URL()` mirrors `routeClientRequest` exactly, so non-canonical IPv4
- * (`2130706433`, `127.1`, `0177.0.0.1`) and compressed/bracketed IPv6 reach the
- * SAME loopback verdict the http client uses — never leaking to the real
- * loopback, never falsely refusing an external host (the guard sees the exact
- * URL that would be dispatched, built by `buildRequestUrl`).
- */
-function guardLoopback(dispatchUrl: string): void {
-  let host: string;
-  try {
-    host = new URL(dispatchUrl).hostname;
-  } catch {
-    return; // unparseable target — fetch will surface its own error, not ours
-  }
-  if (isLoopbackHost(host)) {
-    tlsCeiling(
-      'loopback',
-      'loopback https targets have no in-browser TLS server — only external https: URLs route over the page fetch (pairs with ADR-0180 D4)',
-    );
-  }
-}
-
-function invalidProtocolError(protocol: string): TypeError & { code: string } {
-  return Object.assign(new TypeError(`Protocol "${protocol}" not supported. Expected "https:"`), {
-    code: 'ERR_INVALID_PROTOCOL',
-  });
-}
-
-function validateHttpsUrl(url: HttpsUrlInput): string {
-  try {
-    const parsed = url instanceof URL ? url : new URL(url);
-    if (parsed.protocol !== 'https:') throw invalidProtocolError(parsed.protocol);
-    return parsed.href;
-  } catch (err) {
-    if (
-      typeof err === 'object' &&
-      err !== null &&
-      (err as { code?: unknown }).code === 'ERR_INVALID_PROTOCOL'
-    ) {
-      throw err;
-    }
-    if (url instanceof URL) throw invalidProtocolError(url.protocol);
-    return url;
-  }
 }
 
 type HttpClientImpl = (
@@ -91,10 +39,9 @@ type HttpClientImpl = (
 ) => ClientRequest;
 
 /**
- * Shared `request`/`get` dispatch: refuse loopback, then hand off to the http
- * client machinery with `protocol: 'https:'` forced and this module's current
- * `globalAgent` as the default (`https.js:626`); TLS options are decided where
- * Node connects (`http/connect-options.ts`).
+ * `https.js:609` `request`: the http client with this module's current
+ * `globalAgent` as the default agent (`_defaultAgent`, `:626`). Protocol, TLS and
+ * the loopback refusal are decided where Node connects (ADR-0600).
  */
 function dispatchHttps(
   impl: HttpClientImpl,
@@ -102,24 +49,12 @@ function dispatchHttps(
   optsOrCb?: HttpsRequestOptions | HttpsCallback,
   maybeCb?: HttpsCallback,
 ): ClientRequest {
-  const overrides = typeof optsOrCb === 'object' && optsOrCb !== null ? optsOrCb : undefined;
+  const overrides = optsOrCb && typeof optsOrCb !== 'function' ? optsOrCb : undefined;
   const cb = typeof optsOrCb === 'function' ? optsOrCb : maybeCb;
-
-  // Build the EXACT url the http client will dispatch, refuse it if it
-  // canonicalises to loopback, then hand off with `protocol: 'https:'` forced.
   if (typeof urlOrOpts === 'string' || urlOrOpts instanceof URL) {
-    const url = validateHttpsUrl(urlOrOpts);
-    if (overrides) {
-      const forced = { _defaultAgent: https.globalAgent, ...overrides, protocol: 'https:' };
-      guardLoopback(buildRequestUrl({ ...optionsFromUrl(url), ...forced }));
-      return impl(url, forced, cb);
-    }
-    guardLoopback(url);
-    return impl(url, { _defaultAgent: https.globalAgent }, cb);
+    return impl(urlOrOpts, { ...overrides, _defaultAgent: https.globalAgent }, cb);
   }
-  const forced = { _defaultAgent: https.globalAgent, ...urlOrOpts, protocol: 'https:' };
-  guardLoopback(buildRequestUrl(forced));
-  return impl(forced, cb);
+  return impl({ ...urlOrOpts, _defaultAgent: https.globalAgent }, cb);
 }
 
 export function request(

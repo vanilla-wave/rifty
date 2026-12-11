@@ -7,6 +7,7 @@
  * async program step whose one-line log is compared (`agent-matrix.test.ts`).
  */
 
+import { createConnectionCells } from './agent-matrix-create-connection.ts';
 import { round2Cells } from './agent-matrix-r2.ts';
 
 /** Node-only: the names the matrix is generated from, as JSON. */
@@ -598,6 +599,7 @@ export function matrixCells(names: Enumerated): Cell[] {
     ...requestCells(names.http),
     ...requestCells(names.https).filter((c) => /\/https-agent-(option|inert)\//.test(c.id)),
     ...round2Cells(),
+    ...createConnectionCells(),
   ].filter((c, i, all) => all.findIndex((d) => d.id === c.id) === i);
 }
 

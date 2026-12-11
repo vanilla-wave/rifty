@@ -75,7 +75,11 @@ const RULES: readonly Rule[] = [
         : `THROW TypeError: a.${id.includes('_getSession') ? '_getSession' : '_cacheSession'} is not a function`,
   },
   {
-    match: /\/(https-agent-option|http-with-https-agent-option)\//,
+    // Equal to Node (no row-specific rule): `passphrase`/`privateKeyEngine` Node does not read
+    // without a key, `secureOptions: 0` is falsy, `privateKeyIdentifier: 'x'` throws Node's own
+    // error, `servername: ''` on an IP host sends no SNI in Node either (connect-options.ts).
+    match:
+      /^(?!.*\/https-agent-option\/(passphrase|privateKeyEngine|privateKeyIdentifier|secureOptions|servername=empty)$).*\/(https-agent-option|http-with-https-agent-option)\//,
     verdict: 'refused',
     why: "Node applies the agent's TLS options to its own TLS connection; the page fetch performs its own validated TLS, so the option is refused as on the request (ADR-0181 D3)",
     feature: (id) => `node:https.Agent.${last(id)}`,
@@ -111,6 +115,43 @@ const RULES: readonly Rule[] = [
     verdict: 'refused',
     why: `the request's own option reaches the connect (no agent: the default agent's); ${WHERE_NODE_CONNECTS}`,
     feature: (id) => `http.request.${last(id)}`,
+  },
+  {
+    match:
+      /^request\/loopback\/globalAgent-mutate\/(options\.port|explicit-agent-options\.port|addRequest|createConnection)$/,
+    verdict: 'refused',
+    why: `the built-in global agent runs as any agent (ADR-0600 one path); its connect goes to another port than the request's target: ${WHERE_NODE_CONNECTS} (executing other routes: backlog net/http-agent-connect-intent)`,
+    feature: () => 'http.Agent.port',
+  },
+  {
+    match: /^request\/loopback\/globalAgent-mutate\/options\.lookup$/,
+    verdict: 'refused',
+    why: `the global agent's own lookup would resolve the host: ${WHERE_NODE_CONNECTS}`,
+    feature: () => 'http.Agent.lookup',
+  },
+  {
+    match: /^request\/loopback\/protocol-mismatch\/https-agent-on-http$/,
+    verdict: 'refused',
+    why: "an https.Agent connects with tls.connect whatever the request's protocol; a TLS connection to a loopback host has no in-browser TLS server, so it is refused, never sent as plaintext",
+    feature: () => 'node:https.loopback',
+  },
+  {
+    match: /^request\/loopback\/create-connection\/own-target$/,
+    verdict: 'declared',
+    why: "not equal: the createConnection function is not called (Node calls=1, rifty calls=0, _http_client.js:220,420); the request rides the default agent to the URL's target, the same target this function connects to (backlog net/http-client-socket-options)",
+    rifty: (node) => node.replace(/ calls=1$/, ' calls=0'),
+  },
+  {
+    match: /^request\/loopback\/create-connection\/other-target$/,
+    verdict: 'declared',
+    why: "a declared SILENT difference (wrong destination): Node's createConnection connects to another server and the request goes there; rifty does not call it and goes to the URL's target. Owner: backlog net/http-agent-connect-intent",
+    rifty: () => 'status 200 body {"m":"GET","u":"/echo"," calls=0',
+  },
+  {
+    match: /^request\/loopback\/create-connection\/(throws|returns-nothing)$/,
+    verdict: 'declared',
+    why: "the createConnection function is not called (Node: its throw is the request's error / no socket means no answer); rifty rides the default agent to the URL's target (backlog net/http-client-socket-options)",
+    rifty: () => 'status 200 body {"m":"GET","u":"/echo"," calls=0',
   },
   {
     match: /\/agent-option\/proxyEnv$/,
@@ -162,27 +203,11 @@ const RULES: readonly Rule[] = [
     feature: () => 'http.ClientRequest.onSocket',
   },
   {
-    match: /^request\/loopback\/no-agent\/request-option\//,
-    verdict: 'declared',
-    why: "pre-existing, unchanged here: a request without an agent renders no Connection header (Node's default agent sends keep-alive; backlog net/http-client-connection-header-without-agent)",
-    rifty: (node) => node.replace('"conn":"keep-alive"', '"conn":null'),
-  },
-  {
     match: /^request\/egress\/agent\.destroy\(\)\/at-response$/,
     verdict: 'declared',
     why: "fetch hands the body after the head: Node's first read already held this short body when the socket is destroyed at 'response'; the transport has not read it, so the response breaks off (ECONNRESET)",
     rifty: (node) =>
       `${node.slice(0, node.indexOf(' status '))} no answer events socket,response 200,close,res-error ECONNRESET`,
-  },
-  {
-    match: /^request\/(loopback|egress)\/agent:false\/one$/,
-    verdict: 'declared',
-    why: "pre-existing, unchanged here: a request without an agent renders no Connection header (Node's agent:false sends close); loopback shows none, the host fetch sends its own keep-alive (backlog net/http-client-connection-header-without-agent)",
-    rifty: (node, id) =>
-      node.replace(
-        '"conn":"close"',
-        id.includes('/egress/') ? '"conn":"keep-alive"' : '"conn":null',
-      ),
   },
   {
     match: /^request\//,

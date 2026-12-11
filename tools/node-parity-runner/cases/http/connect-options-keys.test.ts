@@ -1,9 +1,9 @@
 /**
- * Every key Node v24.16.0's connect reads is classified by rifty's
- * `connect-options.ts` (ADR-0600): an unlisted key cannot slip in as ignored.
- * Node prints, from its own `lib/` sources, the keys each connect site reads off
- * its options (`x.key`, `x?.key`, `{ key } = x`); a key outside
- * `classifiedConnectKeys()` fails, named with its site.
+ * Every key Node v24.16.0's connect reads is a row of rifty's
+ * `connect-options.ts` (ADR-0600): an unlisted key cannot slip in as ignored, and
+ * a row no site reads is stale. Node prints, from its own `lib/` sources, the
+ * keys each connect site reads off its options (`x.key`, `x?.key`,
+ * `{ key } = x`); a key outside `classifiedConnectKeys()` fails, named with its site.
  */
 import { describe, expect, it } from 'vitest';
 import { classifiedConnectKeys } from '../../../../packages/net/src/http/connect-options.ts';
@@ -45,6 +45,8 @@ for (const [mod, head, names] of ${JSON.stringify(SITES)}) {
   const keys = new Set();
   for (const n of names) {
     for (const m of body.matchAll(new RegExp('\\\\b' + n + '\\\\??\\\\.([A-Za-z_]\\\\w*)', 'g'))) keys.add(m[1]);
+    // A key read by name: \`getHighWaterMark(this, options, 'readableHighWaterMark', …)\`.
+    for (const m of body.matchAll(new RegExp('getHighWaterMark\\\\(\\\\w+, ' + n + ", '(\\\\w+)'", 'g'))) keys.add(m[1]);
     for (const m of body.matchAll(new RegExp('\\\\{([^{}]*)\\\\}\\\\s*=\\\\s*' + n + '\\\\b', 'g')))
       for (const k of m[1].split(',')) { const key = k.trim().split(/[\\s=:]/)[0]; if (key) keys.add(key); }
   }
@@ -54,7 +56,7 @@ console.log(JSON.stringify(out));
 `;
 
 describe('connect options classified (connect-options.ts)', () => {
-  it('every key a Node v24.16.0 connect site reads is classified', async () => {
+  it('every key a Node v24.16.0 connect site reads is classified, and only those', async () => {
     const sites = JSON.parse(await runInNode({ code: READ_KEYS })) as Record<
       string,
       string[] | null
@@ -67,5 +69,7 @@ describe('connect options classified (connect-options.ts)', () => {
       (keys ?? []).filter((k) => !classified.has(k)).map((k) => `${site}: ${k}`),
     );
     expect(unclassified).toEqual([]);
+    const read = new Set(found.flatMap(([, keys]) => keys ?? []));
+    expect([...classified].filter((k) => !read.has(k))).toEqual([]);
   });
 });

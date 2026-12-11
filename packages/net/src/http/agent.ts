@@ -11,6 +11,7 @@ import { isIP } from '../ip-address.ts';
 import { type TransportExchange, transportExchange } from './client-connection.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
 import { connectRefusal } from './connect-options.ts';
+import { type ProxyConfig, checkShouldUseProxy, parseProxyConfigFromEnv } from './proxy-config.ts';
 
 type Options = Record<string, unknown>;
 const kRequestOptions = Symbol('requestOptions');
@@ -170,6 +171,8 @@ function validateScheduling(value: unknown): void {
 
 /** The request whose `createSocket` is running (`connectExchange`). */
 let connecting: TransportExchange | undefined;
+/** `kProxyConfig` (`_http_agent.js:126`). */
+const proxyConfigs: WeakMap<object, ProxyConfig | null> = /* @__PURE__ */ new WeakMap();
 
 /**
  * The base `createConnection` (`net.createConnection`; an https agent's `tls.connect`).
@@ -188,15 +191,14 @@ export function connectExchange(agent: AgentInstance, args: unknown[], tls: bool
   const options = (
     first !== null && typeof first === 'object' ? first : { port: first, host: args[1] }
   ) as Options;
-  const proxyEnv = agent.options.proxyEnv;
-  const refusal =
-    proxyEnv !== null && typeof proxyEnv === 'object'
-      ? new NotImplementedError(
-          'http.Agent.proxyEnv',
-          'a proxy-configured agent connects to the proxy; rifty has no socket to it',
-        )
-      : connectRefusal(options, exchange, tls, agent.options);
-  return exchange.mint(options.timeout as number | undefined, refusal);
+  // `_http_agent.js:237`: a request the agent's `proxyEnv` proxies connects to the proxy.
+  const refusal = checkShouldUseProxy(proxyConfigs.get(agent), options)
+    ? new NotImplementedError(
+        'http.Agent.proxyEnv',
+        'the agent connects to its proxy; rifty has no socket to it',
+      )
+    : connectRefusal(options, exchange, tls, agent.options);
+  return exchange.mint(options.timeout as number | undefined, refusal, tls);
 }
 
 function defineAgent(): AgentConstructor {
@@ -223,7 +225,10 @@ function defineAgent(): AgentConstructor {
     const buffer = this.options.agentKeepAliveTimeoutBuffer;
     this.agentKeepAliveTimeoutBuffer =
       typeof buffer === 'number' && buffer >= 0 && Number.isFinite(buffer) ? buffer : 1000;
-    // rifty: no `kProxyConfig` from `proxyEnv`; `createConnection` refuses to connect through it.
+    const proxyEnv = this.options.proxyEnv;
+    if (typeof proxyEnv === 'object' && proxyEnv !== null) {
+      proxyConfigs.set(this, parseProxyConfigFromEnv(proxyEnv as never, this.protocol));
+    }
     validateScheduling(this.scheduling);
     if (this.maxTotalSockets === undefined) this.maxTotalSockets = Number.POSITIVE_INFINITY;
     else if (typeof this.maxTotalSockets !== 'number')
@@ -429,20 +434,3 @@ function defineAgent(): AgentConstructor {
 /** Bound under another local name: a top-level `Agent` makes a bundler rename Node's `function AgentInstance`. */
 const HttpAgent: AgentConstructor = /* @__PURE__ */ defineAgent();
 export { HttpAgent as Agent };
-
-/**
- * `https.globalAgent` is a benign, READABLE config object (ADR-0181 D2). Libraries do
- * `if (https.globalAgent)` / read `agent.maxSockets`; those must not throw. It
- * controls no real socket pool — there is no socket layer behind it. Here so
- * `http.request` takes it as the default pool, as Node takes the real one.
- */
-export const httpsGlobalAgent = {
-  maxSockets: Number.POSITIVE_INFINITY,
-  maxFreeSockets: 256,
-  maxTotalSockets: Number.POSITIVE_INFINITY,
-  maxCachedSessions: 100,
-  keepAlive: false,
-  keepAliveMsecs: 1000,
-  protocol: 'https:',
-  defaultPort: 443,
-};

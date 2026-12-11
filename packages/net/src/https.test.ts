@@ -3,6 +3,11 @@ import https from './https.ts';
 
 const decoder = new TextDecoder();
 
+/** The request's `'error'` (Node: a connect error arrives there, ADR-0600). */
+function errorOf(req: { on(event: 'error', cb: (e: unknown) => void): unknown }): Promise<Error> {
+  return new Promise((resolve) => req.on('error', (e) => resolve(e as Error)));
+}
+
 async function waitFor(predicate: () => boolean): Promise<void> {
   const deadline = Date.now() + 1000;
   while (Date.now() < deadline) {
@@ -212,26 +217,27 @@ describe('node:https client request/get over the page fetch (ADR-0181)', () => {
 });
 
 describe('node:https TLS/socket controls throw, never silently honored (ADR-0181 D3)', () => {
-  it('throws NotImplementedError for rejectUnauthorized:false naming the refused option', () => {
-    let caught: Error | undefined;
-    try {
-      https.request({ hostname: 'api.example.com', rejectUnauthorized: false });
-    } catch (err) {
-      caught = err as Error;
-    }
-    expect(caught?.name).toBe('NotImplementedError');
-    expect(caught?.message).toContain('node:https.rejectUnauthorized');
+  // Node: these reach `tls.connect` through `https.globalAgent` (`createConnection`); rifty
+  // refuses them there, as the request's error (was a synchronous throw before ADR-0600).
+  it('rejectUnauthorized:false is the request error naming the refused option', async () => {
+    const err = await errorOf(
+      https.request({ hostname: 'api.example.com', rejectUnauthorized: false }),
+    );
+    expect(err.name).toBe('NotImplementedError');
+    expect(err.message).toContain('node:https.rejectUnauthorized');
   });
 
-  it.each(['cert', 'key', 'ca', 'pfx', 'passphrase', 'ciphers', 'secureProtocol', 'servername'])(
-    'throws NotImplementedError for TLS option %s',
-    (option) => {
-      expect(() =>
+  // `passphrase` alone: Node reads it only with `key`/`pfx` (no effect; boundary matrix).
+  it.each(['cert', 'key', 'ca', 'pfx', 'ciphers', 'secureProtocol', 'servername'])(
+    'TLS option %s is the request error naming it',
+    async (option) => {
+      const err = await errorOf(
         https.request({ hostname: 'api.example.com', [option]: 'value' } as Record<
           string,
           unknown
         >),
-      ).toThrow(new RegExp(`node:https\\.${option}`));
+      );
+      expect(err.message).toMatch(new RegExp(`node:https\\.${option}`));
     },
   );
 
@@ -293,8 +299,10 @@ describe('node:https server stays a loud throw (ADR-0010 ceiling)', () => {
   });
 });
 
-describe('node:https.globalAgent is a benign config object (ADR-0181 D2)', () => {
-  it('is a truthy object whose config reads never throw', () => {
+describe('node:https.globalAgent is an https.Agent (Node `https.js:634`)', () => {
+  it("is an Agent with Node's default options", () => {
+    expect(https.globalAgent).toBeInstanceOf(https.Agent);
+    expect(https.globalAgent.keepAlive).toBe(true);
     expect(typeof https.globalAgent).toBe('object');
     expect(https.globalAgent).toBeTruthy();
     expect(() => https.globalAgent.maxSockets).not.toThrow();
@@ -304,37 +312,35 @@ describe('node:https.globalAgent is a benign config object (ADR-0181 D2)', () =>
 });
 
 describe('loopback https has no in-browser TLS server (pairs with ADR-0180 D4)', () => {
-  it('throws naming the loopback gap instead of leaking to the real loopback', () => {
-    expect(() => https.get('https://localhost:8443/x')).toThrow(
-      /loopback https targets have no in-browser TLS server/,
-    );
-    expect(() => https.request({ hostname: '127.0.0.1', port: 8443, path: '/' })).toThrow(
-      /loopback https targets have no in-browser TLS server/,
-    );
+  const LOOPBACK = /node:https\.loopback/;
+
+  it('is the request error naming the loopback gap instead of leaking to the real loopback', async () => {
+    expect((await errorOf(https.get('https://localhost:8443/x'))).message).toMatch(LOOPBACK);
+    expect(
+      (await errorOf(https.request({ hostname: '127.0.0.1', port: 8443, path: '/' }))).message,
+    ).toMatch(LOOPBACK);
   });
 
   it.each(['2130706433', '0177.0.0.1', '127.1'])(
     'refuses a non-canonical IPv4 loopback encoding (%s → 127.0.0.1)',
-    (hostname) => {
-      expect(() => https.request({ hostname, port: 8443, path: '/' })).toThrow(
-        /loopback https targets have no in-browser TLS server/,
-      );
+    async (hostname) => {
+      const req = https.request({ hostname, port: 8443, path: '/' });
+      req.end();
+      expect((await errorOf(req)).message).toMatch(LOOPBACK);
     },
   );
 
-  it('refuses an unbracketed IPv6 loopback host option', () => {
-    expect(() =>
-      https.request({ host: '::1', port: 8443, path: '/' } as Record<string, unknown>),
-    ).toThrow(/loopback https targets have no in-browser TLS server/);
+  it('refuses an unbracketed IPv6 loopback host option', async () => {
+    const req = https.request({ host: '::1', port: 8443, path: '/' } as Record<string, unknown>);
+    req.end();
+    expect((await errorOf(req)).message).toMatch(LOOPBACK);
   });
 
-  it('refuses IPv4-mapped IPv6 loopback hosts after WHATWG canonicalization', () => {
-    expect(() => https.request({ hostname: '::ffff:127.0.0.1', port: 8443, path: '/' })).toThrow(
-      /loopback https targets have no in-browser TLS server/,
-    );
-    expect(() => https.get('https://[::ffff:7f00:1]:8443/x')).toThrow(
-      /loopback https targets have no in-browser TLS server/,
-    );
+  it('refuses IPv4-mapped IPv6 loopback hosts after WHATWG canonicalization', async () => {
+    const req = https.request({ hostname: '::ffff:127.0.0.1', port: 8443, path: '/' });
+    req.end();
+    expect((await errorOf(req)).message).toMatch(LOOPBACK);
+    expect((await errorOf(https.get('https://[::ffff:7f00:1]:8443/x'))).message).toMatch(LOOPBACK);
   });
 
   it('does NOT refuse an external hostname when a host override is loopback (dispatch precedence)', () => {
@@ -345,10 +351,9 @@ describe('loopback https has no in-browser TLS server (pairs with ADR-0180 D4)',
     ).not.toThrow();
   });
 
-  it('does not call fetch for a loopback https target, even after the dispatch tick', async () => {
+  it('does not call fetch for a loopback https target', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('leak'));
-    expect(() => https.get('https://localhost:8443/x')).toThrow();
-    // Drain the deferred-dispatch microtask: a leak would issue the fetch here.
+    await errorOf(https.get('https://localhost:8443/x'));
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(fetchSpy).not.toHaveBeenCalled();
   });
