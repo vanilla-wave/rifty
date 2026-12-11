@@ -1,5 +1,5 @@
 {
-  "generatedAtHead": "3da3845055f4024f30cfa58e9245be7cbe5f0b0d",
+  "generatedAtHead": "0e86b6dde3bac5e334c1b2a4fc8065aca85758d0",
   "host": "in-process",
   "command": "GENERATE_CORE_PLAN=1 pnpm exec vitest run --project integration tests/integration/browser-stream-objects.test.ts",
   "excludedCoreObjects": {
@@ -16,7 +16,7 @@
     "total": 546,
     "todayEqual": 91,
     "todayPinned": 455,
-    "todayHang": 17,
+    "todayHang": 16,
     "todayFalseSuccess": 18,
     "coreEqual": 186,
     "corePinned": 360,
@@ -225,7 +225,7 @@
       "total": 26,
       "todayEqual": 2,
       "todayPinned": 24,
-      "todayHang": 2,
+      "todayHang": 1,
       "todayFalseSuccess": 1,
       "coreEqual": 7,
       "corePinned": 19,
@@ -344,7 +344,7 @@
       "total": 78,
       "todayEqual": 14,
       "todayPinned": 64,
-      "todayHang": 4,
+      "todayHang": 3,
       "todayFalseSuccess": 1,
       "coreEqual": 21,
       "corePinned": 57,
@@ -2529,10 +2529,9 @@
     },
     "pairRead process.stdin": {
       "node": "ended \"\" [error ABORT_ERR]",
-      "today": "does not settle",
+      "today": "ended \"\"",
       "core": "ended \"\" [uncaught ABORT_ERR; error ABORT_ERR]",
-      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)",
-      "todayForbidden": "hang"
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
     },
     "pairRead process.stdout": {
       "node": "ended \"\" [uncaught ABORT_ERR; error ABORT_ERR]",

@@ -1,5 +1,5 @@
 {
-  "generatedAtHead": "3da3845055f4024f30cfa58e9245be7cbe5f0b0d",
+  "generatedAtHead": "0e86b6dde3bac5e334c1b2a4fc8065aca85758d0",
   "host": "coi-workbench",
   "command": "GENERATE_CORE_PLAN=1 pnpm exec playwright test --config playwright.browser-unit.config.ts tests/browser-unit/stream-objects.spec.ts",
   "excludedCoreObjects": {
