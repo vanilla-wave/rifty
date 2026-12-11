@@ -13,10 +13,18 @@
  *   /t/l -> f  /t/ld -> d  /t/dangling -> nope  /t/loop -> loop
  */
 
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
-import { Shell } from '../src/index.ts';
+import {
+  Shell,
+  createShellCompleter,
+  shellLineHighlightSpans,
+  validateShellInput,
+} from '../src/index.ts';
 
 interface Row {
   readonly exit: number | null;
@@ -236,10 +244,7 @@ describe('glob pathname expansion: rifty as GNU bash 5.2 / coreutils 9.4, or dec
   }
 
   it('mutating cells: entries rifty removes or moves are a subset of bash', async () => {
-    const mutating = fixture.cells.filter(
-      (c) =>
-        c.command.startsWith('rm ') || c.command.startsWith('mv ') || c.command.startsWith('cp '),
-    );
+    const mutating = fixture.cells.filter((c) => /\b(?:rm|mv|cp)\b/.test(c.command));
     const violations: Array<{ readonly cell: string; readonly extraRemovedOrMoved: string[] }> = [];
     for (const cell of mutating) {
       const before = parseTreeEntries(dumpTree(seedForCell(cell)));
@@ -256,5 +261,69 @@ describe('glob pathname expansion: rifty as GNU bash 5.2 / coreutils 9.4, or dec
       }
     }
     expect(violations).toEqual([]);
+  });
+});
+
+describe('other token consumers: find -name, grep patterns, and language-service unchanged', () => {
+  const hostCommands = [
+    'find . -name \\*.ts',
+    "find . -name '*.ts'",
+    'find . -name "*.ts"',
+    "grep 'a*' f",
+    'grep a\\* f',
+    "grep 'f*' f",
+  ];
+
+  for (const command of hostCommands) {
+    it(`live GNU parity: ${command}`, async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'glob-consumers-'));
+      try {
+        mkdirSync(join(dir, 'sub'), { recursive: true });
+        writeFileSync(join(dir, 'a.ts'), 'ts\n');
+        writeFileSync(join(dir, 'sub', 'b.ts'), 'ts\n');
+        writeFileSync(join(dir, 'f'), 'aaa\nbbb\nfoo\n');
+        const gnu = spawnSync('bash', ['-c', command], {
+          cwd: dir,
+          env: { PATH: '/usr/bin:/bin', LC_ALL: 'C' },
+          encoding: 'utf8',
+        });
+
+        const fs = new MemoryFsSync();
+        fs.mkdirSync('/t/sub', { recursive: true });
+        fs.writeFileSync('/t/a.ts', enc.encode('ts\n'));
+        fs.writeFileSync('/t/sub/b.ts', enc.encode('ts\n'));
+        fs.writeFileSync('/t/f', enc.encode('aaa\nbbb\nfoo\n'));
+        const got = await new Shell({ cwd: '/t', fileSystem: fs }).run(command);
+
+        expect(got.exitCode).toBe(gnu.status);
+        expect(got.stderr).toBe(gnu.stderr);
+        const normLines = (s: string) => s.split('\n').filter(Boolean).sort();
+        expect(normLines(got.stdout)).toEqual(normLines(gnu.stdout));
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  }
+
+  it('language-service completion, highlight, and validation keep exact behavior', () => {
+    const complete = createShellCompleter({
+      mode: () => 'dev',
+      commandNames: () => ['echo', 'ls', 'rm'],
+      cwd: () => '/t',
+      readdirSync: () => [
+        { name: 'alpha.ts', isDirectory: false },
+        { name: 'dir', isDirectory: true },
+      ],
+    });
+    expect(complete('ec', 2)?.items).toEqual([{ value: 'echo ', display: 'echo' }]);
+    expect(complete('X=1 ec', 6)?.items).toEqual([{ value: 'echo ', display: 'echo' }]);
+    expect(complete('echo al', 7)?.items).toEqual([{ value: 'alpha.ts ', display: 'alpha.ts' }]);
+    expect(shellLineHighlightSpans('echo "a*" \\*')).toEqual([
+      { start: 0, end: 4, foreground: '#7fb2ff' },
+      { start: 5, end: 9, foreground: '#c4f042' },
+    ]);
+    expect(validateShellInput('echo a\\*')).toBe('complete');
+    expect(validateShellInput('echo a\\')).toBe('incomplete');
+    expect(validateShellInput('echo "unterminated')).toBe('incomplete');
   });
 });

@@ -1,19 +1,26 @@
 /**
  * Single-segment pathname (glob) expansion (ADR-0091 part 2).
  *
- * Splits one unquoted word into:
+ * Splits one word token (with per-character quoting provenance) into:
  * - optional trailing `/` run (directory-only filter, following symlinks, emitting one `/`),
  * - `dirPrefix` (empty for cwd, else through the last `/` of the stem — preserving `'/'` for
  *   root-anchored globs like `/*`, `'//'` for `//*`, `'d/'` for `d/*`),
  * - final pattern `seg`.
  *
- * Multi-segment globs (metacharacters in `dirPrefix`) pass through literally without half-expanding.
- * Dotfiles match only when `seg` starts with `.` (bash). Zero matches or a walk error returns
- * `[word]` verbatim (bash nullglob-off). Matches are byte-sorted (`LC_ALL=C`).
+ * Multi-segment globs (unquoted metacharacters in `dirPrefix`) pass through literally without
+ * half-expanding; quoted metacharacters in `dirPrefix` (e.g. `'[a]'/*`) are literal directory
+ * names. Dotfiles match only when `seg` starts with `.` (or unquoted `\.`). Zero matches or a
+ * walk error returns `[word]` verbatim (bash nullglob-off). Matches are sorted by UTF-8 bytes
+ * (`LC_ALL=C`).
  */
 
 import type { FsSync } from '@riftydev/vfs';
-import { hasGlobMeta, matchSegment } from './commands/_glob.ts';
+import {
+  type GlobPattern,
+  hasGlobMeta,
+  isUnquotedPatternChar,
+  matchSegment,
+} from './commands/_glob.ts';
 import { enc, isWalkErrno, resolve } from './commands/_shared.ts';
 
 function compareUtf8Bytes(a: string, b: string): number {
@@ -36,20 +43,47 @@ function isDirectoryTarget(fs: FsSync, path: string): boolean {
   }
 }
 
-export function expandGlob(word: string, cwd: string, fs: FsSync): string[] {
+function unescapeDirPrefix(prefix: string, quoted: readonly boolean[] | undefined): string {
+  let out = '';
+  for (let i = 0; i < prefix.length; i++) {
+    if (isUnquotedPatternChar(quoted, i) && prefix[i] === '\\' && i + 1 < prefix.length) {
+      out += prefix[++i]!;
+    } else {
+      out += prefix[i]!;
+    }
+  }
+  return out;
+}
+
+export function expandGlob(token: GlobPattern, cwd: string, fs: FsSync): string[] {
+  const { value: word, quotedChars } = token;
+  if (!hasGlobMeta(token)) return [word];
+
   const trailingSlash = word.endsWith('/');
-  const stem = trailingSlash ? word.replace(/\/+$/, '') : word;
-  if (stem === '') return [word];
+  let stemEnd = word.length;
+  while (trailingSlash && stemEnd > 0 && word[stemEnd - 1] === '/') stemEnd--;
+  if (stemEnd === 0) return [word];
 
+  const stem = word.slice(0, stemEnd);
   const slash = stem.lastIndexOf('/');
-  const dirPrefix = slash === -1 ? '' : stem.slice(0, slash + 1);
+  const rawDirPrefix = slash === -1 ? '' : stem.slice(0, slash + 1);
+  const dirPrefixQuoted = slash === -1 ? undefined : quotedChars?.slice(0, slash + 1);
   const seg = slash === -1 ? stem : stem.slice(slash + 1);
+  const segQuoted =
+    slash === -1 ? quotedChars?.slice(0, stemEnd) : quotedChars?.slice(slash + 1, stemEnd);
 
-  // Multi-segment globs (glob in a non-final segment) pass through literally, never half-expanded.
-  if (hasGlobMeta(dirPrefix) || !hasGlobMeta(seg)) return [word];
+  // Multi-segment globs (unquoted glob in a non-final segment) pass through literally.
+  if (
+    hasGlobMeta({ value: rawDirPrefix, quotedChars: dirPrefixQuoted }) ||
+    !hasGlobMeta({ value: seg, quotedChars: segQuoted })
+  ) {
+    return [word];
+  }
 
+  const dirPrefix = unescapeDirPrefix(rawDirPrefix, dirPrefixQuoted);
   const dir = resolve(cwd, dirPrefix === '' ? '.' : dirPrefix);
-  const includeDot = seg.startsWith('.');
+  const includeDot =
+    seg.startsWith('.') || (seg.startsWith('\\.') && isUnquotedPatternChar(segQuoted, 0));
 
   let entries: readonly { name: string }[];
   try {
@@ -59,10 +93,11 @@ export function expandGlob(word: string, cwd: string, fs: FsSync): string[] {
     throw err;
   }
 
+  const segPattern: GlobPattern = { value: seg, quotedChars: segQuoted };
   const matches: string[] = [];
   for (const entry of entries) {
     if (!includeDot && entry.name.startsWith('.')) continue;
-    if (!matchSegment(seg, entry.name)) continue;
+    if (!matchSegment(segPattern, entry.name)) continue;
     if (trailingSlash) {
       const entryPath = dir === '/' ? `/${entry.name}` : `${dir}/${entry.name}`;
       if (!isDirectoryTarget(fs, entryPath)) continue;

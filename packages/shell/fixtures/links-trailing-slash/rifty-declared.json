@@ -409,19 +409,7 @@
       "errno": "",
       "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop"
     },
-    "rm | rm f/": {
-      "ok": true,
-      "stdout": "",
-      "errno": "",
-      "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub loop@loop tofile@f"
-    },
     "rm | rm f/.": {
-      "ok": true,
-      "stdout": "",
-      "errno": "",
-      "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub loop@loop tofile@f"
-    },
-    "rm | rm /t/f/./": {
       "ok": true,
       "stdout": "",
       "errno": "",
@@ -493,19 +481,7 @@
       "errno": "",
       "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop"
     },
-    "rm -r | rm -r f/": {
-      "ok": true,
-      "stdout": "",
-      "errno": "",
-      "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub loop@loop tofile@f"
-    },
     "rm -r | rm -r f/.": {
-      "ok": true,
-      "stdout": "",
-      "errno": "",
-      "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub loop@loop tofile@f"
-    },
-    "rm -r | rm -r /t/f/./": {
       "ok": true,
       "stdout": "",
       "errno": "",

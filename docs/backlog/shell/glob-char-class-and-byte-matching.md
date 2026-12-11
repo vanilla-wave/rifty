@@ -32,4 +32,4 @@ Live probe against GNU bash 5.2.21 (`LC_ALL=C`) vs rifty `Shell` (`MemoryFsSync`
 - Should unsupported POSIX bracket classes (`[[:alpha:]]`, `[=a=]`, `[.ch.]`) be implemented or throw `NotImplementedError`?
 
 Owner: shell (`packages/shell/src/commands/_glob.ts`, also used by `find -name`).
-Dedup (2026-12-11): `shell/glob-expansion` (multi-segment, `**`, `{a,b}`); `shell/escaped-glob-quoting` (tokenize quote/escape provenance); `runtime-js/fs-glob-matchesglob-minimatch` (`node:fs.glob`); `docs/adr/README.md` §Declined concepts / `docs/process/traps.md`: no match.
+Dedup (2026-12-11): `shell/glob-expansion` (multi-segment, `**`, `{a,b}`); `runtime-js/fs-glob-matchesglob-minimatch` (`node:fs.glob`); `docs/adr/README.md` §Declined concepts / `docs/process/traps.md`: no match. (Note: `shell/escaped-glob-quoting` landed in PR #772.)

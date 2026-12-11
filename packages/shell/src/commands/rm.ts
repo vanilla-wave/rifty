@@ -89,9 +89,9 @@ export const rm: ShellCommand = async (args, ctx) => {
     if (own.isDirectory && !recursive) {
       return { kind: 'error', message: `rm: cannot remove '${path}': Is a directory\n` };
     }
-    // `link/` (coreutils 9.4, probed): "Is a directory" for a directory link without -r, else "Not a directory".
-    if (own.isSymbolicLink && path.endsWith('/')) {
-      const dir = fs.statSyncOrNull(absolute)?.isDirectory && !recursive;
+    // `file/` or `link/` (path_resolution(7) / coreutils 9.4): "Is a directory" for a directory link without -r, else "Not a directory" (`-f` skips ENOTDIR).
+    if (!own.isDirectory && path.endsWith('/')) {
+      const dir = own.isSymbolicLink && fs.statSyncOrNull(absolute)?.isDirectory && !recursive;
       if (dir) return { kind: 'error', message: `rm: cannot remove '${path}': Is a directory\n` };
       return force
         ? { kind: 'skip' }

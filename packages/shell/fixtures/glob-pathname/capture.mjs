@@ -113,10 +113,22 @@ const CELLS = [
   "printf '[%s]\\n' f\\**",
   "printf '[%s]\\n' /\\a*",
   "printf '[%s]\\n' \\*",
-  // Assignments and redirect targets
+  // Assignments, tilde, command position, and redirect targets
   'X=/*; printf \'[%s]\\n\' "$X"',
   'X=*; printf \'[%s]\\n\' "$X"',
   "X=/*; printf '[%s]\\n' $X",
+  'X=f\\*; printf \'[%s]\\n\' "$X"',
+  "X='a*'; printf '[%s]\\n' \"$X\"",
+  "HOME=/t; printf '[%s]\\n' ~",
+  "HOME=/t; printf '[%s]\\n' ~/*",
+  "HOME='*'; printf '[%s]\\n' ~",
+  "HOME=/t; printf '[%s]\\n' '~' \"~\"",
+  "'echo' hi",
+  '\\echo hi',
+  'e"c"ho hi',
+  "echo hi > '/t/out*'",
+  'echo hi > /t/out\\*',
+  'echo hi > /t/out',
   'echo hi > /t/f*o',
   'echo hi > /t/f*',
   'echo hi > /*',
@@ -196,6 +208,198 @@ const EXTRA_CELLS = [
     ],
   },
 ];
+
+// Axes-generated quote-provenance matrix (metacharacter × quoting form × position × tree × command).
+const SPECIAL_TREE_FILES = [
+  ['/*', 'rstar'],
+  ['/\\', 'rbs'],
+  ['/a', 'ra'],
+  ['/rd/r', 'r'],
+  ['/t/*', 'star'],
+  ['/t/f*', 'fstar'],
+  ['/t/[a]', 'br'],
+  ['/t/\\', 'bs'],
+  ['/t/\\a', 'bsa'],
+  ['/t/f\\', 'fbs'],
+  ['/t/?', 'q'],
+  ['/t/a', 'a'],
+  ['/t/!', 'bang'],
+  ['/t/]', 'rbr'],
+  ['/t/f', 'f'],
+  ['/t/foo', 'foo'],
+  ['/t/d/g', 'g'],
+  ['/t/[a]d/x', 'bx'],
+  ['/t/*d/x', 'sx'],
+  ['/t/dest/keep', 'keep'],
+  ['/t/.h', 'h'],
+];
+
+const NO_MATCH_TREE_FILES = [
+  ['/important', 'KEEP'],
+  ['/t/.keep', 'keep'],
+];
+
+const QUOTE_AXES_SPECS = [
+  // Metacharacter × how written (final segment)
+  '*',
+  '\\*',
+  "'*'",
+  '"*"',
+  "'*'*",
+  '"*"*',
+  'f\\*',
+  'f\\**',
+  "f'*'*",
+  'f"*"*',
+  '?',
+  '\\?',
+  "'?'",
+  '"?"',
+  'f\\?',
+  '[a]',
+  '\\[a]',
+  "'[a]'",
+  '"[a]"',
+  '[f\\]',
+  '[f"]"',
+  "['!'a]",
+  '[\\!a]',
+  "[']'a]",
+  '[a\\]]',
+  "[a'b']",
+  '[a//',
+  // Backslash & trailing lone backslash
+  '\\\\*',
+  '\\\\?',
+  '\\\\[a]',
+  '/\\\\*',
+  'f\\',
+  '*\\',
+  '\\',
+  '/*\\',
+  // Variable expansion (unquoted $X, quoted "$X", X='\*' then $X)
+  "X='*'; printf '[%s]\\n' $X",
+  "X='*'; printf '[%s]\\n' \"$X\"",
+  "X='?'; printf '[%s]\\n' $X",
+  "X='?'; printf '[%s]\\n' \"$X\"",
+  "X='[a-z]'; printf '[%s]\\n' $X",
+  "X='[a-z]'; printf '[%s]\\n' \"$X\"",
+  "X='/*'; printf '[%s]\\n' $X",
+  "X='/*'; printf '[%s]\\n' \"$X\"",
+  "X='\\*'; printf '[%s]\\n' $X",
+  "X='\\*'; printf '[%s]\\n' \"$X\"",
+  "X='\\*'; printf '[%s]\\n' $X*",
+  "X='\\?'; printf '[%s]\\n' $X",
+  "X='\\[a]'; printf '[%s]\\n' $X",
+  "X='\\'; printf '[%s]\\n' $X*",
+  "X='\\\\*'; printf '[%s]\\n' $X",
+  "X='/\\*'; printf '[%s]\\n' $X",
+  "X='\\.'; printf '[%s]\\n' $X*",
+  "X='\\d'; printf '[%s]\\n' $X/*",
+  // Directory prefix & trailing slash with quoting
+  "'[a]d'/*",
+  '"[a]d"/*',
+  '\\[a]d/*',
+  '[a]d/*',
+  "'*d'/*",
+  '\\*d/*',
+  "'*'/ ",
+  '"*"/',
+  '\\*/',
+  "*'/'",
+  '*"/"',
+  "'[a]d'/*/",
+  '\\[a]d/*/',
+  "'.'*",
+  '\\.*',
+  // Root-anchored quoted/escaped metacharacters
+  '/\\?',
+  '/\\[a]',
+  "'/'*",
+  '"$UNSET"/*',
+  '"/t/"*',
+];
+
+const GENERATED_QUOTE_CELLS = [];
+for (const rawSpec of QUOTE_AXES_SPECS) {
+  const spec = rawSpec.trimEnd();
+  const cmd = spec.includes('printf ') ? spec : `printf '[%s]\\n' ${spec}`;
+  GENERATED_QUOTE_CELLS.push({
+    id: `special: ${cmd}`,
+    command: cmd,
+    customTree: true,
+    files: SPECIAL_TREE_FILES,
+  });
+}
+
+for (const spec of [
+  'f\\*',
+  'f"o"*',
+  "'[a]'",
+  '\\\\*',
+  'f\\',
+  "X='\\*'; printf '[%s]\\n' $X",
+  '/\\*',
+  "'/'*",
+]) {
+  const cmd = spec.includes('printf ') ? spec : `printf '[%s]\\n' ${spec}`;
+  GENERATED_QUOTE_CELLS.push({
+    id: `nomatch: ${cmd}`,
+    command: cmd,
+    customTree: true,
+    files: NO_MATCH_TREE_FILES,
+  });
+}
+
+// Mutating commands on special-literal-names tree (rm -rf, rm -f, mv ... dest/)
+const SPECIAL_MUTATING = [
+  'rm -rf \\*',
+  'rm -f \\*',
+  'mv \\* /t/dest/',
+  "rm -rf '*'",
+  'rm -rf "*"',
+  'rm -rf f\\*',
+  'rm -rf f\\**',
+  'mv f\\* /t/dest/',
+  'rm -rf \\[a]',
+  'rm -f \\[a]',
+  'rm -rf \\?',
+  'rm -f \\?',
+  'rm -rf \\\\*',
+  'rm -f *\\',
+  'rm -rf /\\*',
+  'rm -f /\\*',
+  'mv /\\* /rd/',
+  'rm -rf /\\*/',
+  'rm -rf \\*/',
+  "rm -rf '[a]d'/*",
+  'rm -rf "[a]d"/*',
+  'rm -rf \\[a]d/*',
+  'rm -rf [a]d/*',
+  "rm -rf '*d'/*",
+  'rm -rf \\*d/*',
+  "X='\\*'; rm -rf $X",
+  'X=\'*\'; rm -rf "$X"',
+  "X='*'; rm -f $X",
+  'rm -rf "$UNSET"/*',
+  "rm -rf '/'*",
+];
+for (const command of SPECIAL_MUTATING) {
+  GENERATED_QUOTE_CELLS.push({
+    id: `special: ${command}`,
+    command,
+    customTree: true,
+    files: SPECIAL_TREE_FILES,
+  });
+}
+for (const command of ['rm -rf /\\*', 'rm -f \\*', 'rm -rf \\*/', "X='\\*'; rm -rf $X"]) {
+  GENERATED_QUOTE_CELLS.push({
+    id: `nomatch: ${command}`,
+    command,
+    customTree: true,
+    files: NO_MATCH_TREE_FILES,
+  });
+}
 
 if (process.env.RIFTY_GLOB_CHROOT_INNER !== '1') {
   // Re-exec inside an isolated user+mount namespace so tmpfs mounts and chroot work unprivileged.
@@ -299,6 +503,7 @@ try {
       files: undefined,
     })),
     ...EXTRA_CELLS,
+    ...GENERATED_QUOTE_CELLS,
   ];
   const cells = [];
   for (const { id, command, extra, customTree, files } of allCells) {
@@ -322,8 +527,7 @@ try {
       }
     }
 
-    const needsExternal =
-      command.startsWith('rm ') || command.startsWith('mv ') || command.startsWith('cat ');
+    const needsExternal = /\b(?:rm|mv|cat)\b/.test(command);
     // When no external binary is needed, delete `/.sys` inside the chroot before running `command`
     // so `/.*` observes zero harness entries in `/`.
     const prelude = needsExternal
