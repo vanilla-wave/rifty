@@ -1,0 +1,244 @@
+{
+  "nodeVersion": "v24.16.0",
+  "platform": "linux",
+  "arch": "x64",
+  "entries": {
+    "esbuild@0.28.2": {
+      "cjs": {
+        "version": "0.28.2",
+        "transformSha": "c00606d2c0de61f5ee6521e214a2406ba34c929672fd764a898e06b80e73c54f",
+        "buildSha": "44f238f580a233a3c9f042ffa21eb06776bbf1dc88e0dbd8ba3f4763c6497622",
+        "formatMessagesSha": "df6684e62ebf57c2518c08b511cad1e3369368525ea72983aae6a5e27599238c",
+        "contextRebuildSha": "44f238f580a233a3c9f042ffa21eb06776bbf1dc88e0dbd8ba3f4763c6497622",
+        "badErr": {
+          "name": "Error",
+          "hasErrorsArray": true,
+          "errorCount": 1,
+          "firstText": "Expected identifier but found \"=\""
+        },
+        "syncTransformSha": "a794935bd8826387da730c06b97c5767044e6284eb477ace7799c72fe04cc62a",
+        "resolveSuffix": "node_modules/esbuild/lib/main.js",
+        "createRequireMatch": true,
+        "readFileEvalSha": "f0cad7f8a43432a16813c83feb3dcc28abed95c08c8b1b93045af47a4c77ad81"
+      },
+      "esm": {
+        "version": "0.28.2",
+        "transformSha": "c00606d2c0de61f5ee6521e214a2406ba34c929672fd764a898e06b80e73c54f",
+        "buildSha": "44f238f580a233a3c9f042ffa21eb06776bbf1dc88e0dbd8ba3f4763c6497622",
+        "formatMessagesSha": "df6684e62ebf57c2518c08b511cad1e3369368525ea72983aae6a5e27599238c",
+        "contextRebuildSha": "44f238f580a233a3c9f042ffa21eb06776bbf1dc88e0dbd8ba3f4763c6497622",
+        "badErr": {
+          "name": "Error",
+          "hasErrorsArray": true,
+          "errorCount": 1,
+          "firstText": "Expected identifier but found \"=\""
+        },
+        "importMetaResolveEndsWith": true
+      }
+    },
+    "rollup@4.70.2": {
+      "cjs": {
+        "parseAstSha": "15436f87f9baede3623777da63054aa26fccdd980e14ffca2d07c52498865f98",
+        "rollupSha": "beae01c910594eed7b374081a421893cca9e852bbba9cf48df6067b55a957e03",
+        "watchType": "function",
+        "badErr": {
+          "name": "RollupError",
+          "code": "PARSE_ERROR",
+          "messagePrefix": "Unexpected token `=`. Expected yield, an"
+        },
+        "resolvePkgSuffix": "node_modules/rollup/dist/rollup.js",
+        "resolveNativeSuffix": "node_modules/rollup/dist/native.js",
+        "createRequireMatch": true,
+        "readFileEvalHash": "YOFJeqs95x38-Gwetwem1"
+      },
+      "esm": {
+        "parseAstSha": "15436f87f9baede3623777da63054aa26fccdd980e14ffca2d07c52498865f98",
+        "rollupSha": "beae01c910594eed7b374081a421893cca9e852bbba9cf48df6067b55a957e03",
+        "watchType": "function",
+        "badErr": {
+          "name": "RollupError",
+          "code": "PARSE_ERROR",
+          "messagePrefix": "Unexpected token `=`. Expected yield, an"
+        },
+        "importMetaResolveEndsWith": true
+      }
+    },
+    "lightningcss@1.33.0": {
+      "cjs": {
+        "transformSha": "8f26b534d7de1c7ac39f25053cdac1cb8886c9a803a250c7b4cd09b60865ab57",
+        "bundleSha": "d80ca3308566ee016439d2282aec607b01a82787b250f8e63e0284d338282979",
+        "targetsSha": "cb16e7c68f49415c95135597209a673d89d3b46598d5096470322973afa52e3d",
+        "badErr": {
+          "name": "SyntaxError",
+          "hasLoc": true,
+          "line": 1,
+          "message": "Unexpected end of input"
+        },
+        "resolveSuffix": "node_modules/lightningcss/node/index.js",
+        "createRequireMatch": true,
+        "readFileEvalSha": "c83fc818881c0a8f17d2443e8583e339489772dde40117d094790cfaa37f2bcd"
+      },
+      "esm": {
+        "transformSha": "8f26b534d7de1c7ac39f25053cdac1cb8886c9a803a250c7b4cd09b60865ab57",
+        "bundleSha": "d80ca3308566ee016439d2282aec607b01a82787b250f8e63e0284d338282979",
+        "targetsSha": "cb16e7c68f49415c95135597209a673d89d3b46598d5096470322973afa52e3d",
+        "badErr": {
+          "name": "SyntaxError",
+          "hasLoc": true,
+          "line": 1,
+          "message": "Unexpected end of input"
+        },
+        "importMetaResolveEndsWith": true
+      }
+    },
+    "rollup@4.42.0": {
+      "cjs": {
+        "parseAstSha": "15436f87f9baede3623777da63054aa26fccdd980e14ffca2d07c52498865f98",
+        "rollupSha": "beae01c910594eed7b374081a421893cca9e852bbba9cf48df6067b55a957e03",
+        "watchType": "function",
+        "badErr": {
+          "name": "RollupError",
+          "code": "PARSE_ERROR",
+          "messagePrefix": "Unexpected token `=`. Expected yield, an"
+        },
+        "readFileEvalHash": "YOFJeqs95x38-Gwetwem1"
+      },
+      "esm": {
+        "parseAstSha": "15436f87f9baede3623777da63054aa26fccdd980e14ffca2d07c52498865f98",
+        "rollupSha": "beae01c910594eed7b374081a421893cca9e852bbba9cf48df6067b55a957e03",
+        "watchType": "function",
+        "badErr": {
+          "name": "RollupError",
+          "code": "PARSE_ERROR",
+          "messagePrefix": "Unexpected token `=`. Expected yield, an"
+        }
+      }
+    },
+    "rollup@4.64.5": {
+      "cjs": {
+        "parseAstSha": "15436f87f9baede3623777da63054aa26fccdd980e14ffca2d07c52498865f98",
+        "rollupSha": "beae01c910594eed7b374081a421893cca9e852bbba9cf48df6067b55a957e03",
+        "watchType": "function",
+        "badErr": {
+          "name": "RollupError",
+          "code": "PARSE_ERROR",
+          "messagePrefix": "Unexpected token `=`. Expected yield, an"
+        },
+        "readFileEvalHash": "YOFJeqs95x38-Gwetwem1"
+      },
+      "esm": {
+        "parseAstSha": "15436f87f9baede3623777da63054aa26fccdd980e14ffca2d07c52498865f98",
+        "rollupSha": "beae01c910594eed7b374081a421893cca9e852bbba9cf48df6067b55a957e03",
+        "watchType": "function",
+        "badErr": {
+          "name": "RollupError",
+          "code": "PARSE_ERROR",
+          "messagePrefix": "Unexpected token `=`. Expected yield, an"
+        }
+      }
+    },
+    "lightningcss@1.32.0": {
+      "cjs": {
+        "transformSha": "8f26b534d7de1c7ac39f25053cdac1cb8886c9a803a250c7b4cd09b60865ab57",
+        "bundleSha": "d80ca3308566ee016439d2282aec607b01a82787b250f8e63e0284d338282979",
+        "targetsSha": "cb16e7c68f49415c95135597209a673d89d3b46598d5096470322973afa52e3d",
+        "badErr": {
+          "name": "SyntaxError",
+          "hasLoc": true,
+          "line": 1,
+          "message": "Unexpected end of input"
+        },
+        "readFileEvalSha": "c83fc818881c0a8f17d2443e8583e339489772dde40117d094790cfaa37f2bcd"
+      },
+      "esm": {
+        "transformSha": "8f26b534d7de1c7ac39f25053cdac1cb8886c9a803a250c7b4cd09b60865ab57",
+        "bundleSha": "d80ca3308566ee016439d2282aec607b01a82787b250f8e63e0284d338282979",
+        "targetsSha": "cb16e7c68f49415c95135597209a673d89d3b46598d5096470322973afa52e3d",
+        "badErr": {
+          "name": "SyntaxError",
+          "hasLoc": true,
+          "line": 1,
+          "message": "Unexpected end of input"
+        }
+      }
+    }
+  },
+  "rangeBounds": {
+    "esbuild": {
+      "0.21.5": {
+        "version": "0.21.5",
+        "transformSha": "c00606d2c0de61f5ee6521e214a2406ba34c929672fd764a898e06b80e73c54f"
+      },
+      "0.25.12": {
+        "version": "0.25.12",
+        "transformSha": "c00606d2c0de61f5ee6521e214a2406ba34c929672fd764a898e06b80e73c54f"
+      },
+      "0.28.1": {
+        "version": "0.28.1",
+        "transformSha": "c00606d2c0de61f5ee6521e214a2406ba34c929672fd764a898e06b80e73c54f"
+      },
+      "0.28.2": {
+        "version": "0.28.2",
+        "transformSha": "c00606d2c0de61f5ee6521e214a2406ba34c929672fd764a898e06b80e73c54f"
+      }
+    },
+    "rollup": {
+      "4.2.0": {
+        "parseAstSha": "7089a9afa80901fbd6b20b3d26971088bba0cfd13b1d14b379cc577363be896f"
+      },
+      "4.42.0": {
+        "parseAstSha": "15436f87f9baede3623777da63054aa26fccdd980e14ffca2d07c52498865f98"
+      },
+      "4.64.5": {
+        "parseAstSha": "15436f87f9baede3623777da63054aa26fccdd980e14ffca2d07c52498865f98"
+      },
+      "4.70.2": {
+        "parseAstSha": "15436f87f9baede3623777da63054aa26fccdd980e14ffca2d07c52498865f98"
+      }
+    },
+    "lightningcss": {
+      "1.23.0": {
+        "transformSha": "018915ff051a5c4cf58bda6774dd6f7885c51d95454e3e0e8dc7b6acc2bb6d27"
+      },
+      "1.29.3": {
+        "transformSha": "018915ff051a5c4cf58bda6774dd6f7885c51d95454e3e0e8dc7b6acc2bb6d27"
+      },
+      "1.32.0": {
+        "transformSha": "018915ff051a5c4cf58bda6774dd6f7885c51d95454e3e0e8dc7b6acc2bb6d27"
+      },
+      "1.33.0": {
+        "transformSha": "018915ff051a5c4cf58bda6774dd6f7885c51d95454e3e0e8dc7b6acc2bb6d27"
+      }
+    }
+  },
+  "scenarios": {
+    "vite@7.3.8": {
+      "assets/index-Bz_K_3O6.css": {
+        "bytes": 28,
+        "sha256": "17952101c17dbbcf45d972c182c88a2c27f6439b546c9bb89a89ef0feeffe746"
+      },
+      "assets/index-CtqC4mjI.js": {
+        "bytes": 765,
+        "sha256": "93f4bfda45834bd40b607d7abfbd43b09faafb9e2817acbb231fecbaaa297f88"
+      },
+      "index.html": {
+        "bytes": 243,
+        "sha256": "2ee196ff8d49fe3309c53ee8b192d47112faa7ada6ccb20cb2a0a915919023bb"
+      }
+    },
+    "vite@8.4.2": {
+      "assets/index-BkfhqYou.js": {
+        "bytes": 724,
+        "sha256": "60079146fa0dab7e69b41f8091944b741fbbb8e95769428ebcfe766cad388792"
+      },
+      "assets/index-Bz_K_3O6.css": {
+        "bytes": 28,
+        "sha256": "17952101c17dbbcf45d972c182c88a2c27f6439b546c9bb89a89ef0feeffe746"
+      },
+      "index.html": {
+        "bytes": 243,
+        "sha256": "6d1ef2e5c5a35ee874794f2e1abe29674c82133ec3cbef19afe0d7bb3fa3f971"
+      }
+    }
+  }
+}
