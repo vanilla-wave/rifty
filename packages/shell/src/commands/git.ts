@@ -35,6 +35,7 @@ import {
   type PathspecMapper,
   type PreparedCheckoutPlan,
   doCheckout,
+  hasEmptyInitDir,
   identityPathspec,
   makeRepoPathspecMapper,
   prepareCheckout,
@@ -999,6 +1000,7 @@ async function doReset(
     if (positionals[0] !== undefined) target = positionals[0];
     pathspecs = afterDash;
   } else if (positionals.length > 0) {
+    if (positionals.includes('')) return renderAmbiguousArgument('', ctx);
     const first = positionals[0] as string;
     let firstIsRev: boolean;
     try {
@@ -2728,7 +2730,7 @@ async function gitMutationPlan(
     return intents.length > 0 ? { intents, verifyRepoRoot: false, expectedRepoRoot: null } : null;
   }
   if (sub === 'init') {
-    if (args.slice(1).includes('')) return null;
+    if (hasEmptyInitDir(args)) return null;
     return {
       intents: [{ kind: 'write', path: normalizePath(joinPath(ctx.cwd, '.git')) }],
       verifyRepoRoot: false,
@@ -2907,7 +2909,7 @@ async function runGit(
 
   // `init`/`clone` CREATE a repo → no repository-existence guard.
   if (sub === 'init') {
-    if (args.slice(1).includes('')) {
+    if (hasEmptyInitDir(args)) {
       ctx.stderr.write('fatal: cannot mkdir : No such file or directory\n');
       return 128;
     }

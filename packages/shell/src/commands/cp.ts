@@ -137,7 +137,6 @@ function copyOne(
   fs: LinkResolvingFsSync,
   src: string | VfsError,
   dst: string | VfsError,
-  cwd: string,
   opts: Opts,
   stderr: { write(s: string): void },
 ): number {
@@ -159,19 +158,24 @@ function copyOne(
     stderr.write(`cp: -r not specified; omitting directory '${src}'\n`);
     return 1;
   }
-  const target = dst instanceof VfsError ? (st.isDirectory ? cwd : null) : dst;
-  if (target === null) {
-    // Coreutils 9.4 copy.c: `''` is read as `.` for the existence check (a link meets a directory),
-    // while a regular file's openat/create fails ENOENT.
-    stderr.write(
-      st.isSymbolicLink
-        ? "cp: cannot overwrite directory '' with non-directory\n"
-        : `cp: cannot create regular file '': ${strerror(dst as VfsError)}\n`,
-    );
+  if (dst instanceof VfsError) {
+    if (st.isDirectory) {
+      throw new NotImplementedError(
+        'shell.cp.empty-dest-directory',
+        'merging a directory into the cwd ("") needs per-child intent planning and -n/-p semantics; backlog shell/cp-empty-dest-directory',
+      );
+    }
+    if (st.isSymbolicLink) {
+      // Coreutils 9.4 copy.c reads `''` as `.` (existing dir): `-n` skips replacing it.
+      if (opts.noClobber) return 0;
+      stderr.write("cp: cannot overwrite directory '' with non-directory\n");
+      return 1;
+    }
+    stderr.write(`cp: cannot create regular file '': ${strerror(dst)}\n`);
     return 1;
   }
   try {
-    copyNode(fs, src, target, st, opts);
+    copyNode(fs, src, dst, st, opts);
     return 0;
   } catch (e) {
     if (e instanceof CpRefusal) stderr.write(`cp: ${e.message}\n`);
@@ -230,30 +234,17 @@ export const cp: ShellCommand = async (args, ctx) => {
   });
   return await guardOperands(
     ctx.mutationGuard,
-    copies.flatMap(({ sourcePath, targetPath }) => {
-      if (typeof sourcePath !== 'string') return [];
-      if (typeof targetPath === 'string') {
-        return [{ kind: 'copy' as const, sourcePath, targetPath }];
-      }
-      if (opts.recursive) {
-        try {
-          if (fs.lstatSync(sourcePath).isDirectory) {
-            return [{ kind: 'copy' as const, sourcePath, targetPath: ctx.cwd }];
-          }
-        } catch {
-          // missing source: copyOne reports ENOENT without mutating.
-        }
-      }
-      return [];
-    }),
+    copies.flatMap(({ sourcePath, targetPath }) =>
+      typeof sourcePath === 'string' && typeof targetPath === 'string'
+        ? [{ kind: 'copy' as const, sourcePath, targetPath }]
+        : [],
+    ),
     () => {
       let exit = 0;
       for (const { sourcePath, targetPath } of copies) {
-        const code = copyOne(fs, sourcePath, targetPath, ctx.cwd, opts, ctx.stderr);
+        const code = copyOne(fs, sourcePath, targetPath, opts, ctx.stderr);
         if (code === 0 && opts.verbose) {
-          ctx.stdout.write(
-            `'${sourcePath}' -> '${typeof targetPath === 'string' ? targetPath : ctx.cwd}'\n`,
-          );
+          ctx.stdout.write(`'${sourcePath}' -> '${targetPath}'\n`);
         }
         if (code !== 0) exit = 1;
       }

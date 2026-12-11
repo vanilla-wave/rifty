@@ -44,66 +44,82 @@ export const rm: ShellCommand = async (args, ctx) => {
   }
   const fs = commandFileSystem(ctx);
   const isDotOrDotDot = (path: string): boolean => /(?:^|\/)\.\.?\/*$/.test(path);
-  const targets = paths.map((path) => ({ path, absolute: operandPath(ctx.cwd, path) }));
+  type RmPlan =
+    | { readonly kind: 'skip' }
+    | { readonly kind: 'error'; readonly message: string }
+    | { readonly kind: 'remove'; readonly path: string; readonly absolute: string };
+
+  // Build ONE per-operand decision plan before guarding: intents derive strictly from `remove`
+  // entries and execution runs that exact plan, so intents and filesystem effects cannot diverge.
+  const plan: RmPlan[] = paths.map((path): RmPlan => {
+    const absolute = operandPath(ctx.cwd, path);
+    if (absolute instanceof VfsError) {
+      return force
+        ? { kind: 'skip' }
+        : { kind: 'error', message: `rm: cannot remove '${path}': ${strerror(absolute)}\n` };
+    }
+    let own: FsStat;
+    try {
+      own = fs.lstatSync(absolute);
+    } catch (err) {
+      if (err instanceof VfsError) {
+        // -f ignores a missing operand only (coreutils `ignorable_missing`: ENOENT, ENOTDIR).
+        if (force && (err.code === 'ENOENT' || err.code === 'ENOTDIR')) return { kind: 'skip' };
+        return { kind: 'error', message: `rm: cannot remove '${path}': ${strerror(err)}\n` };
+      }
+      throw err;
+    }
+    // POSIX (coreutils remove.c): a directory operand whose last name is `.` or `..` is skipped.
+    if (own.isDirectory && recursive && isDotOrDotDot(path)) {
+      return {
+        kind: 'error',
+        message: `rm: refusing to remove '.' or '..' directory: skipping '${path}'\n`,
+      };
+    }
+    // GNU default --preserve-root: never remove `/` recursively (checked after `.`/`..`).
+    if (own.isDirectory && recursive && absolute === '/') {
+      const same = path === '/' ? '' : " (same as '/')";
+      return {
+        kind: 'error',
+        message: `rm: it is dangerous to operate recursively on '${path}'${same}\nrm: use --no-preserve-root to override this failsafe\n`,
+      };
+    }
+    // GNU refuses to remove ANY directory (empty or not) without -r/-d.
+    if (own.isDirectory && !recursive) {
+      return { kind: 'error', message: `rm: cannot remove '${path}': Is a directory\n` };
+    }
+    // `link/` (coreutils 9.4, probed): "Is a directory" for a directory link without -r, else "Not a directory".
+    if (own.isSymbolicLink && path.endsWith('/')) {
+      const dir = fs.statSyncOrNull(absolute)?.isDirectory && !recursive;
+      if (dir) return { kind: 'error', message: `rm: cannot remove '${path}': Is a directory\n` };
+      return force
+        ? { kind: 'skip' }
+        : { kind: 'error', message: `rm: cannot remove '${path}': Not a directory\n` };
+    }
+    return { kind: 'remove', path, absolute };
+  });
+
   return await guardOperands(
     ctx.mutationGuard,
-    targets.flatMap(({ path, absolute }) => {
-      if (typeof absolute !== 'string') return [];
-      if (recursive && (isDotOrDotDot(path) || absolute === '/')) return [];
-      return [{ kind: 'rm' as const, path: absolute }];
-    }),
+    plan.flatMap((entry) =>
+      entry.kind === 'remove' ? [{ kind: 'rm' as const, path: entry.absolute }] : [],
+    ),
     () => {
       let exit = 0;
-      for (const { path, absolute } of targets) {
-        if (absolute instanceof VfsError) {
-          // Names nothing: a missing operand, `-f` ignores it.
-          if (force) continue;
-          ctx.stderr.write(`rm: cannot remove '${path}': ${strerror(absolute)}\n`);
-          exit = 1;
-          continue;
-        }
-        // GNU refuses to remove ANY directory (empty or not) without -r/-d. `link/` (coreutils
-        // 9.4, probed): "Is a directory" for a directory link without -r, else "Not a directory".
-        let own: FsStat | null = null;
-        try {
-          own = fs.lstatSync(absolute);
-        } catch {
-          // missing — rmSync reports authoritatively (or -f ignores it).
-        }
-        let refusal: string | null = own?.isDirectory && !recursive ? 'Is a directory' : null;
-        // POSIX (coreutils remove.c): a directory operand whose last name is `.` or `..` is skipped.
-        if (own?.isDirectory && recursive && isDotOrDotDot(path)) {
-          ctx.stderr.write(`rm: refusing to remove '.' or '..' directory: skipping '${path}'\n`);
-          exit = 1;
-          continue;
-        }
-        // GNU default --preserve-root: never remove `/` recursively (checked after `.`/`..`).
-        if (own?.isDirectory && recursive && absolute === '/') {
-          const same = path === '/' ? '' : " (same as '/')";
-          ctx.stderr.write(
-            `rm: it is dangerous to operate recursively on '${path}'${same}\nrm: use --no-preserve-root to override this failsafe\n`,
-          );
-          exit = 1;
-          continue;
-        }
-        if (own?.isSymbolicLink && path.endsWith('/')) {
-          const dir = fs.statSyncOrNull(absolute)?.isDirectory && !recursive;
-          refusal = dir ? 'Is a directory' : 'Not a directory';
-        }
-        if (refusal !== null) {
-          if (force && refusal === 'Not a directory') continue;
-          ctx.stderr.write(`rm: cannot remove '${path}': ${refusal}\n`);
+      for (const entry of plan) {
+        if (entry.kind === 'skip') continue;
+        if (entry.kind === 'error') {
+          ctx.stderr.write(entry.message);
           exit = 1;
           continue;
         }
         try {
-          fs.rmSync(absolute, { recursive, force });
+          fs.rmSync(entry.absolute, { recursive, force });
         } catch (err) {
-          // -f ignores a missing operand only (coreutils `ignorable_missing`: ENOENT, ENOTDIR).
           if (force && err instanceof VfsError && (err.code === 'ENOENT' || err.code === 'ENOTDIR'))
             continue;
           const msg = err instanceof VfsError ? strerror(err) : (err as Error).message;
-          ctx.stderr.write(`rm: cannot remove '${path}': ${msg}\n`);
+          ctx.stderr.write(`rm: cannot remove '${entry.path}': ${msg}\n`);
           exit = 1;
         }
       }

@@ -3,10 +3,10 @@
  * construct that takes a path: each cell against GNU bash 5.2 / coreutils 9.4 / grep / findutils /
  * git, measured live (bash in a temp dir, `LC_ALL=C`): exit status, stdout, stderr, the tree after.
  * GNU's own per-command answers stay theirs (`rm -f ""` 0, `wc` its zero-length check, `cd ""` no
- * error, `cp -r d ""`/`mv f ""` reading the destination as `.`). Root-operand `rm` rows pin GNU's
- * coreutils 9.4 output measured inside an isolated `unshare -Urm` pure tmpfs chroot so neither host
- * nor CI ever runs recursive `rm` against `/`. Cells rifty answers otherwise are declared with
- * rifty's row and the reason: pinned both ways, a fix reds its row.
+ * error, `mv f ""` reading the destination as `.`). Root-operand `rm` rows pin GNU's coreutils 9.4
+ * output measured inside an isolated `unshare -Urm` pure tmpfs chroot so neither host nor CI ever
+ * runs recursive `rm` against `/`. Cells rifty answers otherwise are declared with rifty's row and
+ * the reason: pinned both ways, a fix reds its row.
  *
  *   /t/d/g "g"  /t/f "f"  /t/l -> f
  */
@@ -39,7 +39,9 @@ const CELLS = [
   'rm -rf "$A$B"',
   'rm -rf -- ""',
   'rm "" f',
+  'rm "" .',
   'rm -rf "" d',
+  'rm -rf "" .',
   'cd "" && rm -rf *',
   'rm -rf .',
   'rm -rf ..',
@@ -57,7 +59,11 @@ const CELLS = [
   'cp "" x',
   'cp -r "" x',
   'cp -r d ""',
+  'cp -rn d ""',
+  'cp -rp d ""',
+  'cp -rv d ""',
   'cp -r l ""',
+  'cp -rn l ""',
   'cp -r . ""',
   'cp -r . .',
   'cp f d ""',
@@ -82,6 +88,10 @@ const CELLS = [
   'cat f ""',
   'head ""',
   'tail ""',
+  'tail -n 0 ""',
+  'tail -c 0 ""',
+  'tail -n 0 "" f',
+  'tail -n 0 nope',
   'wc ""',
   'wc -l ""',
   'wc f ""',
@@ -110,6 +120,7 @@ const CELLS = [
   'env ""',
   'git init ""',
   'git init -q ""',
+  'git init -- ""',
   'git clone https://example.com/repo.git ""',
 ];
 
@@ -124,11 +135,18 @@ const GIT_REPO_CELLS = [
   'git restore ""',
   'git checkout ""',
   'git checkout -- ""',
+  'git checkout -b x ""',
+  'git checkout -b x -- ""',
   'git status ""',
   'git diff ""',
   'git diff -- ""',
   'git log ""',
   'git log -- ""',
+  'git reset ""',
+  'git reset --hard ""',
+  'git reset --soft ""',
+  'git reset --mixed ""',
+  'git reset "" f',
   'git reset -- ""',
   'git mv "" x',
   'git mv f ""',
@@ -152,16 +170,22 @@ const COMMANDLESS_REDIRECT =
 const TARGET =
   'cp/mv multi-source wording predates coreutils 9.4, same for every operand (backlog shell/cp-mv-diagnostics-name-operand)';
 const CP_DIAG =
-  'cp diagnostic names absolute paths / same-file wording differs (backlog shell/cp-mv-diagnostics-name-operand)';
+  'cp diagnostic names absolute paths / -n warning / same-file wording differs (backlog shell/cp-mv-diagnostics-name-operand)';
+const CP_EMPTY_DEST_DIR =
+  'GNU merges directory children into cwd (copy.c reads `""` as `.`); honest delivery needs per-child intents and -n/-p semantics (backlog shell/cp-empty-dest-directory)';
+const CP_EMPTY_DEST_DIR_STDERR =
+  'cp: Not implemented: shell.cp.empty-dest-directory (merging a directory into the cwd ("") needs per-child intent planning and -n/-p semantics; backlog shell/cp-empty-dest-directory)\n';
 const MV_DOT =
   'rename of `.`/`..` is a kernel EBUSY rule owned by the vfs syscall-operations unit (backlog vfs/one-path-walk-for-consumers)';
 
 /** Rifty's row where it is not GNU's, with why. */
 const DECLARED: Record<string, { readonly why: string; readonly row: Row }> = {
-  'cp -r . ""': {
-    why: CP_DIAG,
-    row: failed("cp: cannot copy a directory, '/t', into itself, '/t'\n"),
-  },
+  'cp -r d ""': { why: CP_EMPTY_DEST_DIR, row: failed(CP_EMPTY_DEST_DIR_STDERR) },
+  'cp -rn d ""': { why: CP_EMPTY_DEST_DIR, row: failed(CP_EMPTY_DEST_DIR_STDERR) },
+  'cp -rp d ""': { why: CP_EMPTY_DEST_DIR, row: failed(CP_EMPTY_DEST_DIR_STDERR) },
+  'cp -rv d ""': { why: CP_EMPTY_DEST_DIR, row: failed(CP_EMPTY_DEST_DIR_STDERR) },
+  'cp -r . ""': { why: CP_EMPTY_DEST_DIR, row: failed(CP_EMPTY_DEST_DIR_STDERR) },
+  'cp -rn l ""': { why: CP_DIAG, row: { exit: 0, stdout: '', stderr: '', tree: TREE } },
   'cp -r . .': {
     why: CP_DIAG,
     row: failed("cp: cannot copy a directory, '/t', into itself, '/t/t'\n"),
@@ -247,6 +271,10 @@ const ROOT_RM_ROWS: ReadonlyArray<{
     ),
   },
   {
+    command: 'rm / f',
+    gnu: failed("rm: cannot remove '/': Is a directory\n", 1, 'd/ d/g="g" l@f'),
+  },
+  {
     command: 'rm -f /',
     gnu: failed("rm: cannot remove '/': Is a directory\n"),
   },
@@ -274,7 +302,15 @@ const ROOT_RM_ROWS: ReadonlyArray<{
     command: 'rm -rf /*',
     gnu: { exit: 0, stdout: '', stderr: '', tree: 'GONE' },
     declared: {
-      why: 'single-segment glob expands `/*` in cwd rather than `/` (backlog shell/glob-expansion)',
+      why: 'single-segment glob expands `/*` in cwd rather than `/` (backlog shell/glob-absolute-root)',
+      row: { exit: 0, stdout: '', stderr: '', tree: '' },
+    },
+  },
+  {
+    command: 'rm -rf $UNSET/*',
+    gnu: { exit: 0, stdout: '', stderr: '', tree: 'GONE' },
+    declared: {
+      why: 'unquoted `$UNSET/*` expands `/*` in cwd rather than `/` (backlog shell/glob-absolute-root)',
       row: { exit: 0, stdout: '', stderr: '', tree: '' },
     },
   },
@@ -317,14 +353,17 @@ function linux(command: string, initGit = false): Row {
     writeFileSync(join(dir, 'f'), 'f');
     symlinkSync('f', join(dir, 'l'));
     if (initGit) {
-      spawnSync('git', ['init', '-q'], {
-        cwd: dir,
-        env: { PATH: '/usr/bin:/bin', LC_ALL: 'C' },
-      });
-      spawnSync('git', ['add', '.'], {
-        cwd: dir,
-        env: { PATH: '/usr/bin:/bin', LC_ALL: 'C' },
-      });
+      const env = {
+        PATH: '/usr/bin:/bin',
+        LC_ALL: 'C',
+        GIT_AUTHOR_NAME: 'test',
+        GIT_AUTHOR_EMAIL: 'test@example.com',
+        GIT_COMMITTER_NAME: 'test',
+        GIT_COMMITTER_EMAIL: 'test@example.com',
+      };
+      spawnSync('git', ['init', '-q', '-b', 'main'], { cwd: dir, env });
+      spawnSync('git', ['add', '.'], { cwd: dir, env });
+      spawnSync('git', ['commit', '-q', '-m', 'init'], { cwd: dir, env });
     }
     const got = spawnSync('bash', ['-c', command], {
       cwd: dir,
@@ -367,18 +406,36 @@ const dec = new TextDecoder();
 
 async function rifty(
   command: string,
-  options: { initGit?: boolean; onIntents?: (intents: readonly VfsMutationIntent[]) => void } = {},
+  options: {
+    initGit?: boolean;
+    extraLinks?: Readonly<Record<string, string>>;
+    onIntents?: (intents: readonly VfsMutationIntent[]) => void;
+    onAfter?: (fs: MemoryFsSync) => void;
+  } = {},
 ): Promise<Row> {
   const fs = new MemoryFsSync();
   fs.mkdirSync('/t/d', { recursive: true });
   fs.writeFileSync('/t/d/g', new TextEncoder().encode('g'));
   fs.writeFileSync('/t/f', new TextEncoder().encode('f'));
   fs.symlinkSync('f', '/t/l');
+  for (const [name, target] of Object.entries(options.extraLinks ?? {})) {
+    fs.symlinkSync(target, `/t/${name}`);
+  }
   const initGit = options.initGit ?? false;
   if (initGit) {
-    const setup = new Shell({ cwd: '/t', fileSystem: fs });
+    const setup = new Shell({
+      cwd: '/t',
+      fileSystem: fs,
+      env: {
+        GIT_AUTHOR_NAME: 'test',
+        GIT_AUTHOR_EMAIL: 'test@example.com',
+        GIT_COMMITTER_NAME: 'test',
+        GIT_COMMITTER_EMAIL: 'test@example.com',
+      },
+    });
     await setup.run('git init');
     await setup.run('git add .');
+    await setup.run('git commit -m init');
   }
   const got = await new Shell({
     cwd: '/t',
@@ -392,6 +449,7 @@ async function rifty(
         }
       : {}),
   }).run(command);
+  options.onAfter?.(fs);
   const tree = fs.existsSync('/t')
     ? dump(
         (p) => ({
@@ -432,6 +490,20 @@ describe('git empty pathspec and path operands: rifty git as live GNU git', () =
       expect(row).toEqual(gnu);
     });
   }
+
+  it('git init --template "" still accepts an empty option value (matches GNU exit 0)', async () => {
+    const gnu = linux('git init --template ""', true);
+    expect(gnu.exit).toBe(0);
+    const seen: VfsMutationIntent[] = [];
+    const row = await rifty('git init --template ""', {
+      initGit: true,
+      onIntents: (intents) => seen.push(...intents),
+    });
+    expect(row.exit).toBe(0);
+    expect(row.stderr).toBe('');
+    expect(row.tree).toBe(TREE);
+    expect(seen).toEqual([{ kind: 'write', path: '/t/.git' }]);
+  });
 });
 
 describe('rm preserve-root: rifty rm against pinned coreutils 9.4 (isolated chroot)', () => {
@@ -448,42 +520,88 @@ describe('rm preserve-root: rifty rm against pinned coreutils 9.4 (isolated chro
   }
 });
 
-describe('mutation guard declarations: refused empty/root/dot operands declare no mutation', () => {
+describe('rm intent-equals-removed property across every rm row', () => {
+  const rmCommands = [
+    ...CELLS.filter((c) => c.startsWith('rm ') || c.includes('&& rm ')),
+    ...ROOT_RM_ROWS.map((r) => r.command),
+    'rm -r f/.',
+    'rm -rf l/.',
+    'rm -rf ld/.',
+  ];
+
+  for (const command of rmCommands) {
+    it(`declared intents equal removed paths: ${command}`, async () => {
+      const seen: VfsMutationIntent[] = [];
+      let removed: string[] = [];
+      await rifty(command, {
+        extraLinks: { ld: 'd' },
+        onIntents: (intents) => seen.push(...intents),
+        onAfter: (fs) => {
+          const initial = ['/t/d', '/t/f', '/t/l', '/t/ld'];
+          removed = initial.filter((p) => {
+            try {
+              fs.lstatSync(p);
+              return false;
+            } catch {
+              return true;
+            }
+          });
+        },
+      });
+      expect(seen).toEqual(removed.map((path) => ({ kind: 'rm', path })));
+    });
+  }
+});
+
+describe('mutation guard declarations: refused empty/root/dot/cp-dir-empty operands declare no mutation', () => {
   const cases: ReadonlyArray<{
     readonly command: string;
     readonly initGit?: boolean;
     readonly expected: readonly VfsMutationIntent[];
   }> = [
-    { command: 'rm -rf ""', expected: [] },
-    { command: 'rm "" f', expected: [{ kind: 'rm', path: '/t/f' }] },
-    { command: 'rm -rf "" .', expected: [] },
-    { command: 'rm -rf /', expected: [] },
-    { command: 'rm -rf / d', expected: [{ kind: 'rm', path: '/t/d' }] },
     { command: 'touch "" g', expected: [{ kind: 'write', path: '/t/g' }] },
     { command: 'mkdir "" n', expected: [{ kind: 'mkdir', path: '/t/n' }] },
     {
       command: 'cp "" f d',
       expected: [{ kind: 'copy', sourcePath: '/t/f', targetPath: '/t/d/f' }],
     },
-    { command: 'cp -r d ""', expected: [{ kind: 'copy', sourcePath: '/t/d', targetPath: '/t' }] },
+    { command: 'cp -r d ""', expected: [] },
+    { command: 'cp -rn d ""', expected: [] },
+    { command: 'cp -rp d ""', expected: [] },
+    { command: 'cp -rv d ""', expected: [] },
+    { command: 'cp -rn l ""', expected: [] },
     {
       command: 'mv "" f d',
       expected: [{ kind: 'rename', sourcePath: '/t/f', targetPath: '/t/d/f' }],
     },
     { command: 'git init ""', expected: [] },
+    { command: 'git init -- ""', expected: [] },
     { command: 'git rm -rf ""', initGit: true, expected: [] },
     { command: 'git rm -rf "" f', initGit: true, expected: [] },
     { command: 'git add ""', initGit: true, expected: [] },
     { command: 'git restore ""', initGit: true, expected: [] },
+    { command: 'git checkout ""', initGit: true, expected: [] },
     { command: 'git checkout -- ""', initGit: true, expected: [] },
+    { command: 'git checkout -b x ""', initGit: true, expected: [] },
+    { command: 'git checkout -b x -- ""', initGit: true, expected: [] },
+    { command: 'git reset ""', initGit: true, expected: [] },
+    { command: 'git reset --hard ""', initGit: true, expected: [] },
     { command: 'git apply ""', initGit: true, expected: [] },
   ];
 
   for (const { command, initGit, expected } of cases) {
     it(command, async () => {
       const seen: VfsMutationIntent[] = [];
-      await rifty(command, { initGit, onIntents: (intents) => seen.push(...intents) });
+      let cwdModeAfter: number | undefined;
+      await rifty(command, {
+        initGit,
+        onIntents: (intents) => seen.push(...intents),
+        onAfter: (fs) => {
+          cwdModeAfter = (fs.statSync('/t').mode ?? 0o755) & 0o777;
+        },
+      });
       expect(seen).toEqual(expected);
+      expect(cwdModeAfter).toBe(0o755);
     });
   }
 });

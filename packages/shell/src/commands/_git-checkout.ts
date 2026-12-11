@@ -31,6 +31,39 @@ export type PathspecMapper = (pathspec: string) => string;
 
 export const identityPathspec: PathspecMapper = (pathspec) => pathspec;
 
+const INIT_VALUE_OPTS = new Set([
+  '-b',
+  '--initial-branch',
+  '--template',
+  '--separate-git-dir',
+  '--object-format',
+  '--ref-format',
+  '--shared',
+]);
+
+/** True when `git init` receives an empty positional directory operand (not an option value). */
+export function hasEmptyInitDir(args: readonly string[]): boolean {
+  let flagsDone = false;
+  for (let i = 1; i < args.length; i++) {
+    const arg = args[i] as string;
+    if (flagsDone) {
+      if (arg === '') return true;
+      continue;
+    }
+    if (arg === '--') {
+      flagsDone = true;
+      continue;
+    }
+    if (INIT_VALUE_OPTS.has(arg)) {
+      i++;
+      continue;
+    }
+    if (arg.startsWith('-')) continue;
+    if (arg === '') return true;
+  }
+  return false;
+}
+
 export function makeRepoPathspecMapper(root: string, cwd: string): PathspecMapper {
   const repoRoot = normalizePath(root);
   const repoCwd = normalizePath(cwd);
@@ -332,6 +365,7 @@ export function parseCheckout(args: string[]): CheckoutPlan {
   }
 
   if (createName !== undefined) {
+    if (afterDashDash.includes('') || positionals[0] === '') throw new EmptyPathspecError();
     if (positionals.length > 1) throw new NotImplementedError('git.checkout.args');
     startPoint = positionals[0];
     return { kind: 'create', name: createName, startPoint, force };

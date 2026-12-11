@@ -132,6 +132,18 @@ error text, 3 (`rm -r` of a link to a directory) leave another tree, 2 (`realpat
 - A realm view's error through a link whose target ends in `/` names the store path with its `/.`
   (`realpath`/`readdir`/`writeFile` of `/p/lf`, `lf → /home/project/f/`: `ENOTDIR: /p/f/.`), owner
   side only (`node:fs` names the guest's path).
+- `rename(2)` of a path whose final component is `.` or `..` must fail `EBUSY` (kernel rule,
+  owned by the vfs syscall-operations unit `t3/vfs-syscall-operations`). Measured live (coreutils
+  9.4, `LC_ALL=C`, cwd `/t` holding `d/ d/g="g" f="f" l@f`):
+  - `mv . ../x`: GNU exit 1 `mv: cannot move '.' to '../x': Device or resource busy` (unchanged);
+    rifty exit 0, moves `/t` to `/x` (cwd `GONE`).
+  - `mv .. x`: GNU exit 1 `mv: cannot move '..' to 'x': Device or resource busy`; rifty exit 1
+    `mv: cannot move '/t/..' to '/t/x': EBUSY`.
+  - `mv d/. x`: GNU exit 1 `mv: cannot move 'd/.' to 'x': Device or resource busy` (unchanged);
+    rifty exit 0, moves `d` to `x`.
+  - `mv . x`: GNU exit 1 `mv: cannot move '.' to 'x': Device or resource busy`; rifty exit 1
+    `mv: cannot move '/t' to '/t/x': Invalid argument`.
+  Declared cells (`MV_DOT`): `packages/shell/tests/empty-operand-declared.test.ts`.
 
 Direction: the unit, then each shell member on it, cutting nothing; `walkPath` then has no user
 left and goes.

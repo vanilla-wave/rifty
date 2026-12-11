@@ -1,0 +1,268 @@
+/**
+ * Product-namespace acceptance for PR #765: runs the empty-operand, `rm` preserve-root/intent
+ * property, `cp -r <dir> ""` refusal, and `git` empty-operand rows through `Shell` wired to
+ * `createProjectTerminalNamespace` (both `/home/project` and `/` mounts), proving that no row
+ * passes only because the owner guard was absent.
+ */
+
+import { Shell } from '@riftydev/shell';
+import type { VfsMutationIntent } from '@riftydev/vfs';
+import { MemoryFsSync } from '@riftydev/vfs/internal';
+import { describe, expect, it } from 'vitest';
+import { createGuestLayout } from './guest-layout.ts';
+import { createProjectTerminalNamespace } from './project-terminal-namespace.ts';
+
+const OWNER_ROOT = '/.rifty/workbench/v2/projects/p/tree';
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+
+function dumpTree(fs: MemoryFsSync, root: string, skipGit = false): string {
+  if (!fs.existsSync(root)) return 'GONE';
+  const out: string[] = [];
+  const walk = (p: string, n: string): void => {
+    const st = fs.lstatSync(p);
+    if (st.isSymbolicLink) {
+      out.push(`${n}@${fs.readlinkSync(p)}`);
+      return;
+    }
+    if (!st.isDirectory) {
+      out.push(`${n}=${JSON.stringify(dec.decode(fs.readFileBytesSync(p)))}`);
+      return;
+    }
+    out.push(`${n}/`);
+    for (const c of fs
+      .readdirSync(p)
+      .map((e) => e.name)
+      .sort()) {
+      walk(`${p}/${c}`, `${n}/${c}`);
+    }
+  };
+  for (const c of fs
+    .readdirSync(root)
+    .map((e) => e.name)
+    .sort()) {
+    if (skipGit && c === '.git') continue;
+    walk(`${root}/${c}`, c);
+  }
+  return out.join(' ');
+}
+
+interface RunResult {
+  readonly exit: number;
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly tree: string;
+  readonly ownerIntents: readonly VfsMutationIntent[];
+  readonly cwdMode: number;
+  readonly removedEntries: readonly string[];
+}
+
+async function runInWorkbench(
+  command: string,
+  options: {
+    readonly mount?: '/' | '/home/project';
+    readonly initGit?: boolean;
+    readonly extraLinks?: Readonly<Record<string, string>>;
+    readonly preExistingG?: boolean;
+  } = {},
+): Promise<RunResult> {
+  const mount = options.mount ?? '/home/project';
+  const fs = new MemoryFsSync();
+  fs.mkdirSync(`${OWNER_ROOT}/d`, { recursive: true });
+  fs.chmodSync(OWNER_ROOT, 0o755);
+  fs.chmodSync(`${OWNER_ROOT}/d`, 0o700);
+  fs.writeFileSync(`${OWNER_ROOT}/d/g`, enc.encode('g'));
+  fs.writeFileSync(`${OWNER_ROOT}/f`, enc.encode('f'));
+  fs.symlinkSync('f', `${OWNER_ROOT}/l`);
+  if (options.preExistingG) fs.writeFileSync(`${OWNER_ROOT}/g`, enc.encode('old\n'));
+  for (const [name, target] of Object.entries(options.extraLinks ?? {})) {
+    fs.symlinkSync(target, `${OWNER_ROOT}/${name}`);
+  }
+  const ownerIntents: VfsMutationIntent[] = [];
+  const ns = createProjectTerminalNamespace({
+    layout: createGuestLayout(mount, OWNER_ROOT),
+    fileSystem: fs,
+    mutationGuard: async (intents, apply) => {
+      ownerIntents.push(...intents);
+      return await apply();
+    },
+  });
+  if (options.initGit) {
+    const setup = new Shell({
+      cwd: mount,
+      fileSystem: ns.fileSystem,
+      env: {
+        GIT_AUTHOR_NAME: 'test',
+        GIT_AUTHOR_EMAIL: 'test@example.com',
+        GIT_COMMITTER_NAME: 'test',
+        GIT_COMMITTER_EMAIL: 'test@example.com',
+      },
+    });
+    await setup.run('git init');
+    await setup.run('git add .');
+    await setup.run('git commit -m init');
+    ownerIntents.length = 0;
+  }
+  const sh = new Shell({
+    cwd: mount,
+    fileSystem: ns.fileSystem,
+    mutationGuard: ns.mutationGuard,
+  });
+  const got = await sh.run(command);
+  const initial = ['d', 'f', 'l', ...Object.keys(options.extraLinks ?? {})];
+  const removedEntries = initial.filter((name) => {
+    try {
+      fs.lstatSync(`${OWNER_ROOT}/${name}`);
+      return false;
+    } catch {
+      return true;
+    }
+  });
+  return {
+    exit: got.exitCode,
+    stdout: got.stdout,
+    stderr: got.stderr,
+    tree: dumpTree(fs, OWNER_ROOT, options.initGit ?? false),
+    ownerIntents,
+    cwdMode: (fs.statSync(OWNER_ROOT).mode ?? 0o755) & 0o777,
+    removedEntries,
+  };
+}
+
+const TREE = 'd/ d/g="g" f="f" l@f';
+
+describe('workbench project-terminal-namespace: rm intent-equals-removed property', () => {
+  const rmCases = [
+    'rm ""',
+    'rm -f ""',
+    'rm -r ""',
+    'rm -rf ""',
+    'rm -rf "$UNSET"',
+    'rm -rf -- ""',
+    'rm "" f',
+    'rm "" .',
+    'rm -rf "" d',
+    'rm -rf "" .',
+    'rm -rf .',
+    'rm -rf ..',
+    'rm -rf ./',
+    'rm -rf /',
+    'rm -r /',
+    'rm -rf //',
+    'rm -rf /.',
+    'rm -rf /..',
+    'rm -rf "$UNSET/"',
+    'rm -rf / d',
+    'rm / f',
+    'rm -f /',
+    'rm /',
+    'rm -rf --preserve-root /',
+    'rm -rf --no-preserve-root /',
+    'rm -r f/.',
+    'rm -rf l/.',
+    'rm -rf ld/.',
+  ];
+
+  for (const mount of ['/home/project', '/'] as const) {
+    for (const command of rmCases) {
+      it(`[${mount}] ${command}`, async () => {
+        const res = await runInWorkbench(command, { mount, extraLinks: { ld: 'd' } });
+        expect(res.ownerIntents).toEqual(
+          res.removedEntries.map((name) => ({ kind: 'rm', path: `${OWNER_ROOT}/${name}` })),
+        );
+      });
+    }
+  }
+
+  it('rm / f removes f and prints GNU Is a directory (no mount-point EPERM abort)', async () => {
+    for (const mount of ['/home/project', '/'] as const) {
+      const res = await runInWorkbench('rm / f', { mount });
+      expect(res.exit).toBe(1);
+      expect(res.stderr).toBe("rm: cannot remove '/': Is a directory\n");
+      expect(res.tree).toBe('d/ d/g="g" l@f');
+      expect(res.ownerIntents).toEqual([{ kind: 'rm', path: `${OWNER_ROOT}/f` }]);
+    }
+  });
+});
+
+describe('workbench project-terminal-namespace: cp -r <dir> "" refusal and -n/-p safety', () => {
+  const cpRefusalCases = ['cp -r d ""', 'cp -rn d ""', 'cp -rp d ""', 'cp -rv d ""', 'cp -r . ""'];
+
+  for (const mount of ['/home/project', '/'] as const) {
+    for (const command of cpRefusalCases) {
+      it(`[${mount}] ${command} throws shell.cp.empty-dest-directory with no intent or mode change`, async () => {
+        const res = await runInWorkbench(command, { mount, preExistingG: true });
+        expect(res.exit).toBe(1);
+        expect(res.stderr).toContain('Not implemented: shell.cp.empty-dest-directory');
+        expect(res.ownerIntents).toEqual([]);
+        expect(res.cwdMode).toBe(0o755);
+        expect(res.tree).toBe('d/ d/g="g" f="f" g="old\\n" l@f');
+      });
+    }
+  }
+
+  it('cp -rn l "" skips cleanly with exit 0 and no intent', async () => {
+    const res = await runInWorkbench('cp -rn l ""');
+    expect(res.exit).toBe(0);
+    expect(res.stderr).toBe('');
+    expect(res.tree).toBe(TREE);
+    expect(res.ownerIntents).toEqual([]);
+  });
+});
+
+describe('workbench project-terminal-namespace: git empty operands and option values', () => {
+  const refusedGitCases = [
+    {
+      command: 'git init ""',
+      initGit: false,
+      stderr: 'fatal: cannot mkdir : No such file or directory\n',
+    },
+    {
+      command: 'git init -- ""',
+      initGit: false,
+      stderr: 'fatal: cannot mkdir : No such file or directory\n',
+    },
+    {
+      command: 'git rm -rf ""',
+      initGit: true,
+      stderr:
+        'fatal: empty string is not a valid pathspec. please use . instead if you meant to match all paths\n',
+    },
+    {
+      command: 'git checkout -b x ""',
+      initGit: true,
+      stderr:
+        'fatal: empty string is not a valid pathspec. please use . instead if you meant to match all paths\n',
+    },
+    {
+      command: 'git checkout -b x -- ""',
+      initGit: true,
+      stderr:
+        'fatal: empty string is not a valid pathspec. please use . instead if you meant to match all paths\n',
+    },
+    {
+      command: 'git reset --hard ""',
+      initGit: true,
+      stderr:
+        "fatal: ambiguous argument '': unknown revision or path not in the working tree.\nUse '--' to separate paths from revisions, like this:\n'git <command> [<revision>...] -- [<file>...]'\n",
+    },
+  ];
+
+  for (const { command, initGit, stderr } of refusedGitCases) {
+    it(command, async () => {
+      const res = await runInWorkbench(command, { initGit });
+      expect(res.exit).toBe(128);
+      expect(res.stderr).toBe(stderr);
+      expect(res.tree).toBe(TREE);
+      expect(res.ownerIntents).toEqual([]);
+    });
+  }
+
+  it('git init --template "" succeeds and declares owner .git write', async () => {
+    const res = await runInWorkbench('git init --template ""', { initGit: true });
+    expect(res.exit).toBe(0);
+    expect(res.stderr).toBe('');
+    expect(res.tree).toBe(TREE);
+    expect(res.ownerIntents).toEqual([{ kind: 'write', path: `${OWNER_ROOT}/.git` }]);
+  });
+});
