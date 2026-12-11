@@ -1,15 +1,16 @@
 ---
 area: shell
 status: draft
-title: Shell glob expansion (`*`, `?`, `[abc]`)
+title: Shell multi-segment glob (`a/*/b`), globstar (`**`), and brace expansion (`{a,b}`)
 created: 2026-06-08
-why: not parsed — wildcards pass through literally, no pathname expansion
-user_story: As a developer at the rifty shell prompt, I want `rm *.log` or `ls src/*.ts` to expand against my VFS dir, but today `*`/`?`/`[abc]` reach the command as literal chars — tokenizer deliberately skips pathname expansion.
-sources: []
+why: "single-segment globs (`*`, `?`, `[abc]`) are implemented in `shell.ts` (`expandGlob`, ADR-0091), but multi-segment globs, `**`, and `{a,b}` still pass through literally"
+sources: [docs/public/compat/shell.md, packages/shell/tests/glob.test.ts]
+code: [packages/shell/src/shell.ts, packages/shell/src/commands/_glob.ts]
 ---
 ## Context
-m10-tooling ❌. tokenize.ts deliberately does NOT expand `*` / `?` / `[abc]` — listed in the tokenizer's "Deliberately NOT supported" header. Wildcards reach the command as literal argument characters; no VFS directory matching.
-## Options / Next
-Deferred (no verified call-site need). Next when needed: post-tokenize pass that, for any unquoted token containing glob metachars, lists the cwd dir via FsSync and matches (POSIX: no match → literal token unchanged, `nullglob` off). Quote-awareness already tracked by tokenizer (only unquoted segments glob). A real matcher is small enough to hand-write (`*`/`?`/`[…]`) — avoid pulling minimatch (new dep).
-## Reversibility
-REVERSIBLE if hand-written matcher stays zero-dep. Pulling a glob lib (minimatch) → IRREVERSIBLE (new dep, needs ADR). Default to in-package matcher; record here.
+Refreshed 2026-12-11 (previously stale: claimed no glob expansion existed). Single-segment pathname expansion (`*`, `?`, `[…]`) is implemented in `packages/shell/src/shell.ts` (`expandGlob`, `glob.test.ts`). Remaining gaps:
+- Multi-segment globbing (metacharacters in a non-final path segment, e.g. `src/*/index.ts`)
+- Globstar `**` and brace expansion `{a,b}` (documented deferrals in `docs/public/compat/shell.md`)
+- Absolute single-segment globs (`/*`, `$UNSET/*`) expanding from cwd instead of `/` — owned separately by `docs/backlog/shell/glob-absolute-root.md`.
+- Escaped glob characters (`\*`) — owned by `docs/backlog/shell/escaped-glob-quoting.md`.
+- Redirect target globs — owned by `docs/backlog/shell/redirect-target-glob-and-quote-handling.md`.

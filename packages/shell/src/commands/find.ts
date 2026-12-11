@@ -129,12 +129,12 @@ function walkOne(
   stderr: { write(s: string): void },
   cwd: string,
 ): number {
-  const root = resolve(cwd, startPath);
-
-  // A start path that is a link is not followed (`-P`) unless it asks for a directory (`l/`, `l/.`).
-  const asked = readPath(cwd, startPath);
+  let root: string;
   let rootKind: TypeFilter;
   try {
+    root = resolve(cwd, startPath);
+    // A start path that is a link is not followed (`-P`) unless it asks for a directory (`l/`, `l/.`).
+    const asked = readPath(cwd, startPath);
     rootKind = kindOf(asked === root ? fs.lstatSync(root) : fs.statSync(asked));
   } catch (e) {
     if (isWalkErrno(e)) {

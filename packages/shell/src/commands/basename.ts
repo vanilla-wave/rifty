@@ -15,8 +15,9 @@ import type { ShellCommand } from '../types.ts';
 const USAGE =
   'usage: basename NAME [SUFFIX]\n   or: basename -a NAME...\n   or: basename -s SUFFIX NAME...\n';
 
-/** GNU `basename`: root collapses to '/' (VFS basename returns '' there). */
+/** GNU `basename`: empty stays '', root collapses to '/' (VFS basename returns '' for both). */
 function baseOf(name: string, suffix?: string): string {
+  if (name === '') return '';
   const b = vfsBasename(name, suffix);
   return b === '' ? '/' : b;
 }
