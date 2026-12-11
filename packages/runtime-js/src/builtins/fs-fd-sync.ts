@@ -260,6 +260,7 @@ export function openPreflight(
           (path) => {
             const there = statStrictOrNull(path);
             if (there === null) syncMirror().writeFileSync(path, new Uint8Array(), mode);
+            else if (there.isDirectory) throw new VfsError('EISDIR', path);
             return there;
           },
           parsed.exclusive,

@@ -214,6 +214,7 @@ export class LinkResolvingFsSync implements FsSync {
     let entered: LinkRealm | null = null;
     // Names on top of `pending` that came from a link's target, not from `path`.
     let linked = 0;
+    let probed = false;
     while (pending.length > 0) {
       const name = pending.pop() as string;
       const fromLink = linked > 0;
@@ -230,6 +231,7 @@ export class LinkResolvingFsSync implements FsSync {
       if (last && !follow) return next;
       let stat: FsStat;
       try {
+        probed = true;
         stat = this.store.lstatSync(next);
       } catch (error) {
         if (last && error instanceof VfsError && error.code === 'ENOENT') return next;
@@ -270,6 +272,8 @@ export class LinkResolvingFsSync implements FsSync {
       if (!last && !stat.isDirectory) throw new VfsError('ENOTDIR', path);
       current = next;
     }
+    // A root-only walk (`/`, `/.`, `/..`) made no store call: ask the store once so its refusal stands.
+    if (!probed) this.store.lstatSync('/');
     return current;
   }
 
@@ -379,9 +383,8 @@ export class LinkResolvingFsSync implements FsSync {
    * any entry, a link (dangling too) included, is `EEXIST`; no final link followed.
    */
   create<T>(asked: AskedPath, call: (entry: string) => T, exclusive = false): T {
-    const { entry, name } = asked;
-    const dots = name === '' || name === '.' || name === '..';
-    if (asked.slashed || (dots && !exclusive)) this.#refuseCreate(asked);
+    const { entry } = asked;
+    if (asked.slashed) this.#refuseCreate(asked);
     if (exclusive) {
       if (this.#entryOrNull(entry) !== null) throw new VfsError('EEXIST', entry);
       return call(entry);
@@ -413,9 +416,7 @@ export class LinkResolvingFsSync implements FsSync {
     let at = this.canonical(entry, false, false, walk);
     for (;;) {
       const st = this.#statLinkFree(at);
-      if (st === null) return;
-      if (st.isDirectory) throw new VfsError('EISDIR', entry);
-      if (!st.isSymbolicLink) return;
+      if (st === null || !st.isSymbolicLink) return;
       if (++walk.hops > LINK_HOPS) throw new VfsError('ELOOP', entry);
       const body = this.store.readlinkSync(at);
       const { path: next } = this.#targetIn(at, body);
@@ -465,33 +466,32 @@ export class LinkResolvingFsSync implements FsSync {
    */
   rmdir(asked: AskedPath): void {
     const { entry, name } = asked;
-    if (name === '') throw new VfsError('EBUSY', entry);
-    if (name === '.' || name === '..') {
-      this.statSync(entry);
-      throw new VfsError(name === '.' ? 'EINVAL' : 'ENOTEMPTY', entry);
+    if (name === '' || name === '.' || name === '..') {
+      this.canonical(entry, true);
+      throw new VfsError(name === '' ? 'EBUSY' : name === '.' ? 'EINVAL' : 'ENOTEMPTY', entry);
     }
     if (!this.lstatSync(entry).isDirectory) throw new VfsError('ENOTDIR', entry);
     this.rmSync(entry, {});
   }
 
   /**
-   * `rename(2)`, no final name followed: the root or a final `.`/`..` on either name `EBUSY` once
-   * its walk holds; a slashed name on either side: both directories walked, then a source (not
-   * followed) that is no directory `ENOTDIR`.
+   * `rename(2)`, no final name followed: both parents walked (`from`, then `to`), then the root or
+   * a final `.`/`..` on either side `EBUSY`, then a slashed name's source (not followed) must be a
+   * directory (`ENOTDIR`).
    */
   rename(from: AskedPath, to: AskedPath): void {
     for (const { entry, name } of [from, to]) {
-      if (name !== '' && name !== '.' && name !== '..') continue;
-      this.statSync(entry);
-      throw new VfsError('EBUSY', entry);
-    }
-    if (from.slashed || to.slashed) {
-      for (const { entry } of [from, to]) {
+      if (name === '' || name === '.' || name === '..') this.canonical(entry, true);
+      else {
         const cut = entry.lastIndexOf('/');
         this.canonical(cut <= 0 ? '/' : `${entry.slice(0, cut)}/.`, true);
       }
-      if (!this.lstatSync(from.entry).isDirectory) throw new VfsError('ENOTDIR', from.entry);
     }
+    for (const { entry, name } of [from, to]) {
+      if (name === '' || name === '.' || name === '..') throw new VfsError('EBUSY', entry);
+    }
+    if ((from.slashed || to.slashed) && !this.lstatSync(from.entry).isDirectory)
+      throw new VfsError('ENOTDIR', from.entry);
     this.#run([from.entry, to.entry], (s, d) => this.store.renameSync(s as string, d as string), [
       false,
       false,
@@ -510,6 +510,7 @@ export class LinkResolvingFsSync implements FsSync {
     const walk = newWalk();
     const created: string[] = [];
     let dir = '/';
+    let probed = false;
     for (let i = 0; i < names.length; i++) {
       const name = names[i] as string;
       if (name === '' || name === '.') continue;
@@ -518,8 +519,13 @@ export class LinkResolvingFsSync implements FsSync {
         continue;
       }
       const next = join(dir, name);
-      if (created.includes(next) || this.#statLinkFree(next) === null) {
-        if (!created.includes(next)) created.push(next);
+      if (created.includes(next)) {
+        dir = next;
+        continue;
+      }
+      probed = true;
+      if (this.#statLinkFree(next) === null) {
+        created.push(next);
         dir = next;
         continue;
       }
@@ -530,6 +536,7 @@ export class LinkResolvingFsSync implements FsSync {
           next,
         );
     }
+    if (!probed) this.canonical('/', true, false, walk);
     return created;
   }
 
@@ -596,14 +603,18 @@ export class LinkResolvingFsSync implements FsSync {
   readFileRangeSync(path: string, position: number, length: number): Uint8Array {
     return this.#one(path, (p) => this.store.readFileRangeSync(p, position, length));
   }
-  /** `open(O_CREAT|O_TRUNC)` and a write: a refusal is {@link create}'s. */
   writeFileSync(path: string, data: Uint8Array, mode?: number): void {
-    try {
-      this.#one(path, (p) => this.store.writeFileSync(p, data, mode));
-    } catch (error) {
-      if (pathRefusal(error) && path.startsWith('/')) this.#refuseCreate(askedPath(path, '/'));
-      throw error;
-    }
+    this.#one(path, (p) => {
+      try {
+        this.store.writeFileSync(p, data, mode);
+      } catch (error) {
+        // The root is a directory: `open(O_CREAT)` there is `EISDIR` — a store's `EINVAL` for a
+        // root-named file read as it; any other refusal (a closed store's `EPERM`) is the store's.
+        if (error instanceof VfsError && error.code === 'EINVAL' && normalizeAbsolute(p) === '/')
+          throw new VfsError('EISDIR', path);
+        throw error;
+      }
+    });
   }
   writeFileRangeSync(path: string, data: Uint8Array, position: number | null): number {
     return this.#one(path, (p) => this.store.writeFileRangeSync(p, data, position));

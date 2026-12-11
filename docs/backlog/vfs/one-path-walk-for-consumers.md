@@ -79,8 +79,8 @@ leave each consumer its policy only. Decide with the shell's `rm -r`.
 - `walkPath` users outside the shell commands: `shell/src/language-service.ts` (completion dir),
   `workbench/src/glue/package-mutation-executor.ts`;
 - the view's `FsSync` members called with a string (`writeFileSync`, `renameSync`, …): `renameSync`
-  reads it with `askedPath`; `writeFileSync` applies `create`'s rule on a refusal only, so a
-  `/x/f/` it is given still writes `f` — no `node:fs` path reaches it slashed.
+  reads it with `askedPath`; `writeFileSync` keeps its consumer-era root-only `/` → `EISDIR` check
+  (leaving the shell untouched until it moves onto `create`, at which point that check goes).
 
 ### Rows outside the unit, found on the way (wrong on main too)
 

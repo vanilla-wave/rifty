@@ -4,7 +4,7 @@
  * filesystem (Node 24.16.0 on ext4, probed): the source and destination opened (their errors first), the clone
  * refused with `ENOTSUP`, the destination removed; a file onto itself succeeds untouched.
  */
-import { VfsError, dirname } from '@riftydev/vfs';
+import { VfsError } from '@riftydev/vfs';
 import { fsError, withSyscall } from './fs-errors.ts';
 import { asked, followedPath, linked, resolvePath } from './fs-path.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
@@ -23,25 +23,28 @@ export function copyFileSync(src: string, dst: string, mode = 0): void {
   // source reports ENOENT/copyfile even when dst already exists (or is empty).
   const from = at(() => store.statSync(followedPath(src)));
   const dest = at(() => asked(dst));
-  const dstAbs = dest.entry;
   const excl = (mode & EXCL) !== 0;
   if ((mode & FICLONE_FORCE) === 0) {
     // ADR-0090: native VFS copy (single regular file; dst mtime=now), opened as vfs `create`.
     at(() => linked().create(dest, (path) => store.copyFileSync(srcAbs, path), excl));
     return;
   }
-  // The clone's open(O_CREAT) refusals of the name (a slashed one, O_EXCL) before its own steps.
-  at(() => linked().create(dest, () => undefined, excl));
-  const cloned = at(() => {
-    if (from.isDirectory) throw new VfsError('EISDIR', srcAbs);
-    const to = store.statSyncOrNull(dstAbs);
-    if (to?.isDirectory) throw new VfsError('EISDIR', dstAbs);
-    if (srcAbs === dstAbs) return true;
-    if (to === null && !store.statSync(dirname(dstAbs)).isDirectory) {
-      throw new VfsError('ENOTDIR', dstAbs);
-    }
-    if (to !== null) store.rmSync(dstAbs, {});
-    return false;
-  });
+  const cloned = at(() =>
+    linked().create(
+      dest,
+      (path) => {
+        const dstReal = linked().canonical(path, true);
+        const to = store.statSyncOrNull(dstReal);
+        if (to?.isDirectory) throw new VfsError('EISDIR', path);
+        if (linked().canonical(srcAbs, true) === dstReal) return true;
+        if (from.isDirectory) throw new VfsError('EISDIR', srcAbs);
+        // libuv opens dest with O_CREAT|O_TRUNC, fails FICLONE, then unlinks dest.
+        store.writeFileSync(dstReal, new Uint8Array());
+        store.rmSync(path, {});
+        return false;
+      },
+      excl,
+    ),
+  );
   if (!cloned) throw fsError('ENOTSUP', src, 'copyfile', dst);
 }
