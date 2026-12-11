@@ -11,12 +11,27 @@ type Bag = Record<string, unknown>;
 
 function build(): Readonly<Bag> {
   const p: Bag = {};
-  // The one rifty addition (declared, ADR-0580 portability): an engine without `Symbol.dispose`
-  // (Chromium < 125; the ADR-0469 floor is 108) gets Node v20's own rule for it
-  // (`lib/internal/util.js` at v20.19.0: `SymbolDispose = Symbol.dispose ?? SymbolFor('nodejs.dispose')`),
-  // seeded only where Node's file finds no `Symbol.dispose` to copy: nothing it builds is replaced.
-  if ((Symbol as { dispose?: symbol }).dispose === undefined)
-    p.SymbolDispose = Symbol.for('nodejs.dispose');
+  // Declared floor seeds (ADR-0580 portability, ADR-0469 Chromium 108 floor): engines lacking
+  // `Symbol.dispose` / `Symbol.asyncDispose` (Chromium < 125) or `Promise.withResolvers` (< 119)
+  // get Node v20's symbol rule (`lib/internal/util.js` at v20.19.0: `Symbol.for('nodejs.dispose')`
+  // / `Symbol.for('nodejs.asyncDispose')`) and an ES2022 `Promise` wrapper over the load-time
+  // intrinsic. Seeded only when absent as an own property, so engines that have them keep Node's
+  // exact values, descriptors, and key order.
+  if (!Object.hasOwn(Symbol, 'dispose')) p.SymbolDispose = Symbol.for('nodejs.dispose');
+  if (!Object.hasOwn(Symbol, 'asyncDispose'))
+    p.SymbolAsyncDispose = Symbol.for('nodejs.asyncDispose');
+  if (!Object.hasOwn(Promise, 'withResolvers')) {
+    const NativePromise = Promise;
+    p.PromiseWithResolvers = function withResolvers<T>() {
+      let resolve!: (value: T | PromiseLike<T>) => void;
+      let reject!: (reason?: unknown) => void;
+      const promise = new NativePromise<T>((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      return { promise, resolve, reject };
+    };
+  }
   nodePrimordials(undefined, p);
   return p;
 }
@@ -63,6 +78,11 @@ export interface Primordials {
   ) => unknown;
   readonly Promise: PromiseConstructor;
   readonly PromisePrototypeThen: Uncurried<unknown, [onFulfilled: (value: unknown) => void]>;
+  readonly PromiseWithResolvers: <T = unknown>() => {
+    promise: Promise<T>;
+    resolve: (value: T | PromiseLike<T>) => void;
+    reject: (reason?: unknown) => void;
+  };
   readonly RangeError: RangeErrorConstructor;
   readonly ReflectConstruct: (
     target: new (...args: never[]) => unknown,
@@ -80,6 +100,8 @@ export interface Primordials {
   readonly StringPrototypeStartsWith: Uncurried<boolean, [search: string]>;
   readonly StringPrototypeTrim: Uncurried<string, []>;
   readonly Symbol: SymbolConstructor;
+  readonly SymbolAsyncDispose: symbol;
+  readonly SymbolDispose: symbol;
   readonly SymbolHasInstance: symbol;
   readonly TypeError: TypeErrorConstructor;
 }

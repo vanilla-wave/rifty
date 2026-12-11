@@ -1,0 +1,172 @@
+/**
+ * ES2022 floor (Chromium 108, ADR-0469) for `fs` disposable members:
+ * - On an engine with `Symbol.dispose` / `Symbol.asyncDispose`, `fs.mkdtempDisposableSync`,
+ *   `fs.promises.mkdtempDisposable`, and `FileHandle` answer to the engine's own symbols.
+ * - On an engine lacking them, no member is keyed by `"undefined"`; they answer to
+ *   `primordials.SymbolDispose` / `primordials.SymbolAsyncDispose` (`Symbol.for('nodejs.dispose')` /
+ *   `Symbol.for('nodejs.asyncDispose')`).
+ * - If a polyfill sets `Symbol.dispose` / `Symbol.asyncDispose` before rifty loads, they answer to
+ *   that pre-load symbol.
+ */
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { FileHandle } from '../src/builtins/fs-filehandle.ts';
+import { MemoryFsSync, setSyncMirror } from '../src/builtins/fs-sync-mirror.ts';
+import fs from '../src/builtins/fs.ts';
+import { ensureRuntimeJsBuiltinsRegistered } from '../src/builtins/index.ts';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const tsx = createRequire(import.meta.url).resolve('tsx');
+
+function runFloorChild(setupSymbol: string): Record<string, unknown> {
+  const fsSyncMirrorPath = JSON.stringify(join(here, '../src/builtins/fs-sync-mirror.ts'));
+  const builtinsIndexPath = JSON.stringify(join(here, '../src/builtins/index.ts'));
+  const fsPath = JSON.stringify(join(here, '../src/builtins/fs.ts'));
+  const fhPath = JSON.stringify(join(here, '../src/builtins/fs-filehandle.ts'));
+  const raw = execFileSync(
+    process.execPath,
+    [
+      '--import',
+      tsx,
+      '--input-type=module',
+      '-e',
+      `
+      const OrigSymbol = Symbol;
+      const FloorSymbol = function Symbol(d) { return OrigSymbol(d); };
+      for (const k of Reflect.ownKeys(OrigSymbol)) {
+        if (k === 'dispose' || k === 'asyncDispose' || k === 'length' || k === 'name' || k === 'prototype') continue;
+        Object.defineProperty(FloorSymbol, k, Object.getOwnPropertyDescriptor(OrigSymbol, k));
+      }
+      Object.defineProperty(FloorSymbol, 'prototype', { value: OrigSymbol.prototype, writable: false, enumerable: false, configurable: false });
+      ${setupSymbol}
+      Object.defineProperty(globalThis, 'Symbol', { value: FloorSymbol, writable: true, enumerable: false, configurable: true });
+
+      const { MemoryFsSync, setSyncMirror } = await import(${fsSyncMirrorPath});
+      const { ensureRuntimeJsBuiltinsRegistered } = await import(${builtinsIndexPath});
+      const { default: fsMod } = await import(${fsPath});
+      const { FileHandle: FH } = await import(${fhPath});
+
+      const vfs = new MemoryFsSync();
+      vfs.mkdirSync('/tmp', true);
+      vfs.writeFileSync('/tmp/f.txt', new TextEncoder().encode('hi'));
+      setSyncMirror(vfs);
+      ensureRuntimeJsBuiltinsRegistered();
+
+      const expectedDispose = FloorSymbol.dispose ?? OrigSymbol.for('nodejs.dispose');
+      const expectedAsyncDispose = FloorSymbol.asyncDispose ?? OrigSymbol.for('nodejs.asyncDispose');
+
+      const dSync = fsMod.mkdtempDisposableSync('/tmp/s-');
+      const syncPath = dSync.path;
+      const syncHasUndef = Object.hasOwn(dSync, 'undefined');
+      const syncStringKeys = Object.keys(dSync);
+      const syncFnType = typeof dSync[expectedDispose];
+      dSync[expectedDispose]?.();
+      const syncRemoved = !fsMod.existsSync(syncPath);
+
+      const dAsync = await fsMod.promises.mkdtempDisposable('/tmp/a-');
+      const asyncPath = dAsync.path;
+      const asyncHasUndef = Object.hasOwn(dAsync, 'undefined');
+      const asyncStringKeys = Object.keys(dAsync);
+      const asyncFnType = typeof dAsync[expectedAsyncDispose];
+      await dAsync[expectedAsyncDispose]?.();
+      const asyncRemoved = !fsMod.existsSync(asyncPath);
+
+      const fh = await fsMod.promises.open('/tmp/f.txt', 'r');
+      const fhHasUndef = Object.hasOwn(FH.prototype, 'undefined');
+      const fhFnType = typeof fh[expectedAsyncDispose];
+      await fh[expectedAsyncDispose]?.();
+      const fhClosed = fh.fd === -1;
+
+      process.stdout.write(JSON.stringify({
+        syncHasUndef,
+        syncStringKeys,
+        syncFnType,
+        syncRemoved,
+        asyncHasUndef,
+        asyncStringKeys,
+        asyncFnType,
+        asyncRemoved,
+        fhHasUndef,
+        fhFnType,
+        fhClosed,
+      }));
+      `,
+    ],
+    { encoding: 'utf8' },
+  );
+  return JSON.parse(raw) as Record<string, unknown>;
+}
+
+describe('fs disposable members at the ES2022 floor', () => {
+  it('answers to the engine native Symbol.dispose and Symbol.asyncDispose when present', async () => {
+    const vfs = new MemoryFsSync();
+    vfs.mkdirSync('/tmp', true);
+    vfs.writeFileSync('/tmp/f.txt', new TextEncoder().encode('hi'));
+    setSyncMirror(vfs);
+    ensureRuntimeJsBuiltinsRegistered();
+
+    const dSync = fs.mkdtempDisposableSync('/tmp/s-') as unknown as Record<PropertyKey, unknown>;
+    expect(Object.hasOwn(dSync, 'undefined')).toBe(false);
+    expect(Object.keys(dSync)).toEqual(['path', 'remove']);
+    expect(typeof dSync[Symbol.dispose]).toBe('function');
+    (dSync[Symbol.dispose] as () => void)();
+    expect(fs.existsSync(dSync.path as string)).toBe(false);
+
+    const dAsync = (await fs.promises.mkdtempDisposable('/tmp/a-')) as unknown as Record<
+      PropertyKey,
+      unknown
+    >;
+    expect(Object.hasOwn(dAsync, 'undefined')).toBe(false);
+    expect(Object.keys(dAsync)).toEqual(['path', 'remove']);
+    expect(typeof dAsync[Symbol.asyncDispose]).toBe('function');
+    await (dAsync[Symbol.asyncDispose] as () => Promise<void>)();
+    expect(fs.existsSync(dAsync.path as string)).toBe(false);
+
+    const fh = (await fs.promises.open('/tmp/f.txt', 'r')) as unknown as FileHandle &
+      Record<PropertyKey, unknown>;
+    expect(Object.hasOwn(FileHandle.prototype, 'undefined')).toBe(false);
+    expect(typeof fh[Symbol.asyncDispose]).toBe('function');
+    await (fh[Symbol.asyncDispose] as () => Promise<void>)();
+    expect(fh.fd).toBe(-1);
+  });
+
+  it('uses nodejs.dispose / nodejs.asyncDispose with no "undefined" key when the engine lacks the symbols', () => {
+    expect(runFloorChild('')).toEqual({
+      syncHasUndef: false,
+      syncStringKeys: ['path', 'remove'],
+      syncFnType: 'function',
+      syncRemoved: true,
+      asyncHasUndef: false,
+      asyncStringKeys: ['path', 'remove'],
+      asyncFnType: 'function',
+      asyncRemoved: true,
+      fhHasUndef: false,
+      fhFnType: 'function',
+      fhClosed: true,
+    });
+  });
+
+  it('honors a polyfill Symbol.dispose / Symbol.asyncDispose installed before rifty loads', () => {
+    expect(
+      runFloorChild(`
+        Object.defineProperty(FloorSymbol, 'dispose', { value: OrigSymbol('polyfill.dispose'), configurable: false });
+        Object.defineProperty(FloorSymbol, 'asyncDispose', { value: OrigSymbol('polyfill.asyncDispose'), configurable: false });
+      `),
+    ).toEqual({
+      syncHasUndef: false,
+      syncStringKeys: ['path', 'remove'],
+      syncFnType: 'function',
+      syncRemoved: true,
+      asyncHasUndef: false,
+      asyncStringKeys: ['path', 'remove'],
+      asyncFnType: 'function',
+      asyncRemoved: true,
+      fhHasUndef: false,
+      fhFnType: 'function',
+      fhClosed: true,
+    });
+  });
+});

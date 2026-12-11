@@ -94,4 +94,95 @@ describe('stream core bindings = Node v24.16.0 bindings', () => {
       internalBindings: [...INTERNAL_BINDINGS].sort(),
     });
   });
+
+  it('creates and runs the generated core when Symbol.dispose, Symbol.asyncDispose and Promise.withResolvers are absent', () => {
+    const out = JSON.parse(
+      execFileSync(
+        process.execPath,
+        [
+          '--import',
+          tsx,
+          '--input-type=module',
+          '-e',
+          `
+          delete Promise.withResolvers;
+          const OrigSymbol = Symbol;
+          const FloorSymbol = function Symbol(d) { return OrigSymbol(d); };
+          for (const k of Reflect.ownKeys(OrigSymbol)) {
+            if (k === 'dispose' || k === 'asyncDispose' || k === 'length' || k === 'name' || k === 'prototype') continue;
+            Object.defineProperty(FloorSymbol, k, Object.getOwnPropertyDescriptor(OrigSymbol, k));
+          }
+          Object.defineProperty(FloorSymbol, 'prototype', { value: OrigSymbol.prototype, writable: false, enumerable: false, configurable: false });
+          Object.defineProperty(globalThis, 'Symbol', { value: FloorSymbol, writable: true, enumerable: false, configurable: true });
+
+          const { primordials } = await import(${JSON.stringify(join(here, '../src/primordials/node-primordials.ts'))});
+          const { coreBindings, createNodeStreamCore } = await import(${JSON.stringify(join(here, '../src/streams/node/index.ts'))});
+          const { ensureRuntimeJsBuiltinsRegistered } = await import(${JSON.stringify(join(here, '../../runtime-js/src/builtins/index.ts'))});
+          ensureRuntimeJsBuiltinsRegistered();
+
+          const seedCheck = {
+            symbolDispose: primordials.SymbolDispose === OrigSymbol.for('nodejs.dispose'),
+            symbolAsyncDispose: primordials.SymbolAsyncDispose === OrigSymbol.for('nodejs.asyncDispose'),
+            promiseWithResolversType: typeof primordials.PromiseWithResolvers,
+          };
+          // Seeded PromiseWithResolvers captures load-time Promise and ignores later global replacement.
+          const SavedPromise = globalThis.Promise;
+          globalThis.Promise = function FakePromise() { throw new Error('replaced Promise called'); };
+          let resolvedViaSeed = null;
+          let rejectedViaSeed = null;
+          if (typeof primordials.PromiseWithResolvers === 'function') {
+            const p1 = primordials.PromiseWithResolvers();
+            p1.resolve('ok-seed');
+            resolvedViaSeed = await p1.promise;
+            const p2 = primordials.PromiseWithResolvers();
+            p2.reject(new Error('rej-seed'));
+            rejectedViaSeed = await p2.promise.catch((e) => e.message);
+          }
+          globalThis.Promise = SavedPromise;
+
+          const b = coreBindings();
+          const fakeProcess = { emitWarning() {}, nextTick: (fn, ...a) => queueMicrotask(() => fn(...a)), platform: 'linux', stdout: {}, stderr: {} };
+          const core = createNodeStreamCore(b.internalBinding, b.bind, fakeProcess);
+          const stream = core('stream');
+          const r = new stream.Readable({ read() {} });
+          const w = new stream.Writable({ write(_c, _e, cb) { cb(); } });
+          const rAsyncDisposeType = typeof r[OrigSymbol.for('nodejs.asyncDispose')];
+          const wAsyncDisposeType = typeof w[OrigSymbol.for('nodejs.asyncDispose')];
+          await r[OrigSymbol.for('nodejs.asyncDispose')]();
+          await w[OrigSymbol.for('nodejs.asyncDispose')]();
+          // Exercise a PromiseWithResolvers call site inside the generated core (Readable.fromWeb).
+          const web = new ReadableStream({ start(c) { c.enqueue(new Uint8Array([65, 66])); c.close(); } });
+          const fromWeb = stream.Readable.fromWeb(web);
+          const chunks = [];
+          for await (const chunk of fromWeb) chunks.push(Buffer.from(chunk).toString('utf8'));
+          process.stdout.write(JSON.stringify({
+            seedCheck,
+            resolvedViaSeed,
+            rejectedViaSeed,
+            rAsyncDisposeType,
+            wAsyncDisposeType,
+            rDestroyed: r.destroyed,
+            wDestroyed: w.destroyed,
+            fromWeb: chunks.join(''),
+          }));
+          `,
+        ],
+        { encoding: 'utf8' },
+      ),
+    );
+    expect(out).toEqual({
+      seedCheck: {
+        symbolDispose: true,
+        symbolAsyncDispose: true,
+        promiseWithResolversType: 'function',
+      },
+      resolvedViaSeed: 'ok-seed',
+      rejectedViaSeed: 'rej-seed',
+      rAsyncDisposeType: 'function',
+      wAsyncDisposeType: 'function',
+      rDestroyed: true,
+      wDestroyed: true,
+      fromWeb: 'AB',
+    });
+  });
 });

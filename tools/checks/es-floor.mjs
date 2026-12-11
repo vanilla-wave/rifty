@@ -14,6 +14,7 @@ import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMonacoOwnWith, isPiAiAbortAny, isQuickJsDispose } from './es-floor-third-party.mjs';
 
 // Reuse the parser already owned by the architecture gate; no second parser dependency.
 const require = createRequire(import.meta.url);
@@ -28,12 +29,15 @@ const { parse } = createRequire(
 const FEATURE_DETECTED = new Set(['Atomics.waitAsync', 'Float16Array']);
 
 const STATIC_BUILTINS = new Set([
+  'AbortSignal.any',
   'Array.fromAsync',
   'Object.groupBy',
   'Map.groupBy',
   'Promise.withResolvers',
   'Promise.try',
   'RegExp.escape',
+  'Symbol.dispose',
+  'Symbol.asyncDispose',
   'Uint8Array.fromBase64',
   'Uint8Array.fromHex',
   'Atomics.pause',
@@ -120,23 +124,6 @@ function intrinsicName(member) {
   return PROTOTYPE_BUILTINS.has(prototype) ? prototype : null;
 }
 
-// Exact own-method calls in the currently shipped Monaco version; maps bind minified receivers.
-const MONACO_WITH_CALLS = {
-  'editor/common/core/position.js': [
-    'this.with(this.lineNumber + deltaLineNumber, this.column + deltaColumn)',
-  ],
-  'editor/common/cursor/cursorDeleteOperations.js': ['position.with(undefined, idx + 1)'],
-  'editor/contrib/inlayHints/browser/inlayHintsController.js': ['obj.item.with({ anchor })'],
-  'editor/contrib/inlineCompletions/browser/model/provideInlineCompletions.js': [
-    'position.with(undefined, maxColumn)',
-  ],
-  'editor/contrib/suggest/browser/suggestWidgetDetails.js': [
-    'maxSizeTop.with(undefined, anchorBox.top + anchorBox.height - info.borderHeight - info.verticalPadding)',
-    'defaultMinSize.with(Math.min(width, defaultMinSize.width))',
-    'defaultMinSize.with(maxSizeBottom.width)',
-  ],
-  'editor/contrib/suggest/browser/suggestWidget.js': ['dim.with(undefined, minPersistedHeight)'],
-};
 const OWN_WITH_FIELDS = new Set(['scheme', 'authority', 'path', 'query', 'fragment', 'prerelease']);
 
 function propertyName(node) {
@@ -520,23 +507,25 @@ export function bundleViolations(file, source, loadSourceMap = () => null) {
     errors.push(`${file}:${line}:${column}: post-ES2022 builtin ${name}`);
   }
   let sourceMap;
-  function monacoOwnWith(node) {
+  function originOf(node) {
     if (sourceMap === undefined) {
       const raw = loadSourceMap();
       sourceMap = raw ? new TraceMap(raw) : null;
     }
-    if (!sourceMap) return false;
+    if (!sourceMap) return null;
     const before = source.slice(0, node.start);
     const origin = originalPositionFor(sourceMap, {
       line: before.split('\n').length,
       column: node.start - before.lastIndexOf('\n') - 1,
     });
-    const path = origin.source?.split('monaco-editor@0.52.2/node_modules/monaco-editor/esm/vs/')[1];
-    const calls = MONACO_WITH_CALLS[path];
-    if (!calls || origin.line === null || origin.column === null) return false;
+    if (!origin.source || origin.line === null || origin.column === null) return null;
     const line = sourceContentFor(sourceMap, origin.source)?.split('\n')[origin.line - 1];
-    return calls.some((call) => line?.slice(origin.column).startsWith(call));
+    return { source: origin.source, column: origin.column, line };
   }
+  const monacoOwnWith = (node) => isMonacoOwnWith(originOf(node));
+  const piAiAbortAny = (node) => isPiAiAbortAny(originOf(node));
+  const quickJsDispose = (node) =>
+    isQuickJsDispose(node, { parents, memberName, propertyName, stringValue });
   function ownMethod(node, name) {
     for (let current = parents.get(node); current; current = parents.get(current)) {
       if (current.type === 'ArrowFunctionExpression') continue;
@@ -629,7 +618,13 @@ export function bundleViolations(file, source, loadSourceMap = () => null) {
       const feature = nativeName(node);
       if (FEATURE_DETECTED.has(feature) && !featureAllowed(node, feature)) report(node, feature);
       const intrinsic = intrinsicName(node);
-      if (intrinsic && !FEATURE_DETECTED.has(intrinsic)) report(node, intrinsic);
+      if (
+        intrinsic &&
+        !FEATURE_DETECTED.has(intrinsic) &&
+        !(intrinsic === 'Symbol.dispose' && quickJsDispose(node)) &&
+        !(intrinsic === 'AbortSignal.any' && piAiAbortAny(node))
+      )
+        report(node, intrinsic);
       // esbuild's import attributes are data; Monaco URI predicates only inspect availability.
       const fields =
         grandparent?.type === 'ObjectExpression'
@@ -724,7 +719,10 @@ export function shippedBundleRoots(root = process.cwd()) {
     .filter((entry) => entry.isDirectory())
     .filter((entry) => {
       const path = join(root, 'packages', entry.name, 'package.json');
-      return existsSync(path) && JSON.parse(readFileSync(path, 'utf8')).scripts?.build;
+      if (!existsSync(path)) return false;
+      const pkg = JSON.parse(readFileSync(path, 'utf8'));
+      // Node-only packages (`engines.node`, e.g. isolate-host/isolate-guest) do not run in browsers.
+      return Boolean(pkg.scripts?.build) && !pkg.engines?.node;
     })
     .map((entry) => join(root, 'packages', entry.name, 'dist'));
   return [

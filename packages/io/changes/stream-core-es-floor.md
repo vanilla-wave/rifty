@@ -1,0 +1,1 @@
+- Seed `SymbolDispose`, `SymbolAsyncDispose`, and `PromiseWithResolvers` in `primordials` when absent on the engine (Chromium 108 ES2022 floor, ADR-0469), using Node v20's `Symbol.for('nodejs.dispose' | 'nodejs.asyncDispose')` rule and an ES2022 `Promise` wrapper over the load-time intrinsic; expose them on `Primordials` with ES2022 types.

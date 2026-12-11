@@ -34,6 +34,16 @@ describe('shipped ES2022 floor', () => {
     ['items.map(f).with(0, 3)', 'with'],
     ['unknown.with(0, 3)', 'with'],
     ['new RegExp("x", "v")', 'RegExp v'],
+    ['Symbol.dispose', 'Symbol.dispose'],
+    ['Symbol["dispose"]', 'Symbol.dispose'],
+    ['const { dispose } = Symbol; obj[dispose]()', 'Symbol.dispose'],
+    ['class C { [Symbol.dispose]() { return this.dispose(); } }', 'Symbol.dispose'],
+    ['Symbol.asyncDispose', 'Symbol.asyncDispose'],
+    ['Symbol["asyncDispose"]', 'Symbol.asyncDispose'],
+    ['const { asyncDispose } = Symbol; obj[asyncDispose]()', 'Symbol.asyncDispose'],
+    ['AbortSignal.any([a, b])', 'AbortSignal.any'],
+    ['AbortSignal["any"]([a, b])', 'AbortSignal.any'],
+    ['const { any } = AbortSignal; any([a, b])', 'AbortSignal.any'],
   ])('rejects %s with file and builtin', (source, builtin) => {
     expect(violations(source).join('\n')).toContain('worker.js:1:');
     expect(violations(source).join('\n')).toContain(builtin);
@@ -511,5 +521,82 @@ describe('shipped ES2022 floor', () => {
       'Missing build',
     );
     expect(checkBundleRoots([directory]).errors.join('\n')).toContain('No JavaScript');
+  });
+
+  it('rejects by-name Symbol.dispose, Symbol.asyncDispose, AbortSignal.any and accepts Object.hasOwn presence probes', () => {
+    expect(violations('Reflect.get(Symbol, "dispose")').join('\n')).toContain(
+      'Symbol.dispose (by name)',
+    );
+    expect(violations('Reflect.get(Symbol, "asyncDispose")').join('\n')).toContain(
+      'Symbol.asyncDispose (by name)',
+    );
+    expect(violations('Reflect.get(AbortSignal, "any")').join('\n')).toContain(
+      'AbortSignal.any (by name)',
+    );
+    expect(
+      violations(`
+        Object.hasOwn(Symbol, 'dispose');
+        Object.hasOwn(Symbol, 'asyncDispose');
+        Object.hasOwn(Promise, 'withResolvers');
+      `),
+    ).toEqual([]);
+  });
+
+  it('pins shipped quickjs-emscripten-core and pi-ai post-floor sites narrowly', () => {
+    expect(
+      violations(
+        'var U = class { [Symbol.dispose]() { return this.dispose(); } }, S = Symbol.dispose ?? Symbol.for("Symbol.dispose");',
+      ),
+    ).toEqual([]);
+    expect(
+      violations(
+        'class Q { dispose() { return this.scope.dispose(); } [Symbol.dispose]() { return this.dispose(); } consumeJSCharPointer(p) { return p; } }',
+      ),
+    ).toEqual([]);
+    // Unrelated classes and fallbacks remain rejected.
+    expect(
+      violations('class C { dispose() {} [Symbol.dispose]() { return this.dispose(); } }').join(
+        '\n',
+      ),
+    ).toContain('Symbol.dispose');
+    expect(
+      violations('const d = Symbol.dispose ?? Symbol.for("nodejs.dispose");').join('\n'),
+    ).toContain('Symbol.dispose');
+    const piMap = (source: string, content: string) =>
+      JSON.stringify({
+        version: 3,
+        sources: [source],
+        sourcesContent: [content],
+        names: [],
+        mappings: 'AAAA',
+      });
+    const piOrigin =
+      'node_modules/.pnpm/@earendil-works+pi-ai@1.6.0/node_modules/@earendil-works/pi-ai/dist/models.js';
+    const piExpr = 'AbortSignal.any([callerSignal, controller.signal])';
+    expect(
+      bundleViolations('chat.js', 'AbortSignal.any([s,l.signal]);', () => piMap(piOrigin, piExpr)),
+    ).toEqual([]);
+    expect(
+      bundleViolations('chat.js', 'AbortSignal.any([s,l.signal]);', () =>
+        piMap('src/app.js', piExpr),
+      ).join('\n'),
+    ).toContain('AbortSignal.any');
+    expect(
+      bundleViolations('chat.js', 'AbortSignal.any([s,l.signal]);', () =>
+        piMap(piOrigin, 'AbortSignal.any([other])'),
+      ).join('\n'),
+    ).toContain('AbortSignal.any');
+  });
+
+  it.each([
+    'packages/io/src/primordials/node-primordials.ts',
+    'packages/runtime-js/src/builtins/fs.ts',
+    'packages/runtime-js/src/builtins/fs-filehandle.ts',
+  ])('accepts real emitted %s with no bare post-ES2022 reads', (file) => {
+    const emitted = transformSync(readFileSync(file, 'utf8'), {
+      loader: 'ts',
+      target: 'es2022',
+    }).code;
+    expect(violations(emitted)).toEqual([]);
   });
 });

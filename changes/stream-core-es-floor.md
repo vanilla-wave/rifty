@@ -1,0 +1,1 @@
+- `check:es-floor`: reject bare `Symbol.dispose`, `Symbol.asyncDispose`, and `AbortSignal.any` in shipped browser bundles (excluding Node-only `engines.node` packages and narrowly pinning pre-existing third-party sites in `quickjs-emscripten-core@0.32.0` and `@earendil-works/pi-ai@1.6.0`).
