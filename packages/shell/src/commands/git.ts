@@ -1000,7 +1000,7 @@ async function doReset(
     if (positionals[0] !== undefined) target = positionals[0];
     pathspecs = afterDash;
   } else if (positionals.length > 0) {
-    if (positionals.includes('')) return renderAmbiguousArgument('', ctx);
+    if (positionals[0] === '') return renderAmbiguousArgument('', ctx);
     const first = positionals[0] as string;
     let firstIsRev: boolean;
     try {

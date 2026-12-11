@@ -24,11 +24,12 @@ only the text differs. Measured live (bash 5.2.21, coreutils 9.4, `LC_ALL=C`, cw
 | `cp d x` | `cp: -r not specified; omitting directory 'd'` | `… omitting directory '/t/d'` |
 | `realpath -e "a b"` | `realpath: 'a b': No such file or directory` | `realpath: a b: …` |
 | `cat "a b"` | `cat: 'a b': No such file or directory` | `cat: a b: No such file or directory` |
+| `cp -n f x` / `cp -rn l ""` / `cp -rnv l ""` | stderr includes `cp: warning: behavior of -n is non-portable and may change in future; use --update=none instead` | no warning (empty stderr) |
 
 The `''` name alone is quoted today (`_shared.ts` `bareName`, coreutils `quotef`); every other
 name needing GNU's shell-escape quoting prints bare. cp's `CpRefusal` messages are built from the
-absolute paths too. Declared cells: `cp f d ""`, `mv f d ""` in
-`packages/shell/tests/empty-operand-declared.test.ts`.
+absolute paths too. Declared cells: `cp f d ""`, `mv f d ""`, `cp -rn l ""`, `cp -rnv l ""`,
+`cp -r . .` in `packages/shell/tests/empty-operand-declared.test.ts`.
 
 Owner: shell. Trigger: any failing cp/mv/cat/realpath. Compat: ⚠️ `docs/public/compat/shell.md`.
 

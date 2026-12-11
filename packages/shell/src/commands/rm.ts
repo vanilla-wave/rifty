@@ -49,9 +49,10 @@ export const rm: ShellCommand = async (args, ctx) => {
     | { readonly kind: 'error'; readonly message: string }
     | { readonly kind: 'remove'; readonly path: string; readonly absolute: string };
 
-  // Build ONE per-operand decision plan before guarding: intents derive strictly from `remove`
-  // entries and execution runs that exact plan, so intents and filesystem effects cannot diverge.
-  const plan: RmPlan[] = paths.map((path): RmPlan => {
+  // Single per-operand decision function: run before guarding to derive intents strictly from
+  // `remove` entries, and re-run per operand during execution so sequential removals (`rm -rf d d/.`)
+  // observe entries removed earlier in the same command without stale refusals.
+  const planOne = (path: string): RmPlan => {
     const absolute = operandPath(ctx.cwd, path);
     if (absolute instanceof VfsError) {
       return force
@@ -97,16 +98,18 @@ export const rm: ShellCommand = async (args, ctx) => {
         : { kind: 'error', message: `rm: cannot remove '${path}': Not a directory\n` };
     }
     return { kind: 'remove', path, absolute };
-  });
+  };
 
+  const planned = paths.map(planOne);
   return await guardOperands(
     ctx.mutationGuard,
-    plan.flatMap((entry) =>
+    planned.flatMap((entry) =>
       entry.kind === 'remove' ? [{ kind: 'rm' as const, path: entry.absolute }] : [],
     ),
     () => {
       let exit = 0;
-      for (const entry of plan) {
+      for (const path of paths) {
+        const entry = planOne(path);
         if (entry.kind === 'skip') continue;
         if (entry.kind === 'error') {
           ctx.stderr.write(entry.message);

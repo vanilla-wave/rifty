@@ -138,6 +138,7 @@ function copyOne(
   src: string | VfsError,
   dst: string | VfsError,
   opts: Opts,
+  stdout: { write(s: string): void },
   stderr: { write(s: string): void },
 ): number {
   if (src instanceof VfsError) {
@@ -176,6 +177,7 @@ function copyOne(
   }
   try {
     copyNode(fs, src, dst, st, opts);
+    if (opts.verbose) stdout.write(`'${src}' -> '${dst}'\n`);
     return 0;
   } catch (e) {
     if (e instanceof CpRefusal) stderr.write(`cp: ${e.message}\n`);
@@ -242,11 +244,7 @@ export const cp: ShellCommand = async (args, ctx) => {
     () => {
       let exit = 0;
       for (const { sourcePath, targetPath } of copies) {
-        const code = copyOne(fs, sourcePath, targetPath, opts, ctx.stderr);
-        if (code === 0 && opts.verbose) {
-          ctx.stdout.write(`'${sourcePath}' -> '${targetPath}'\n`);
-        }
-        if (code !== 0) exit = 1;
+        if (copyOne(fs, sourcePath, targetPath, opts, ctx.stdout, ctx.stderr) !== 0) exit = 1;
       }
       return exit;
     },

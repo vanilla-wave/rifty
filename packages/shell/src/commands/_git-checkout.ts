@@ -38,7 +38,6 @@ const INIT_VALUE_OPTS = new Set([
   '--separate-git-dir',
   '--object-format',
   '--ref-format',
-  '--shared',
 ]);
 
 /** True when `git init` receives an empty positional directory operand (not an option value). */

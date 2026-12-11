@@ -5,6 +5,10 @@
  * passes only because the owner guard was absent.
  */
 
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Shell } from '@riftydev/shell';
 import type { VfsMutationIntent } from '@riftydev/vfs';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
@@ -142,6 +146,8 @@ describe('workbench project-terminal-namespace: rm intent-equals-removed propert
     'rm "" f',
     'rm "" .',
     'rm -rf "" d',
+    'rm -rf "" d d/.',
+    'rm -r d d/.',
     'rm -rf "" .',
     'rm -rf .',
     'rm -rf ..',
@@ -201,58 +207,68 @@ describe('workbench project-terminal-namespace: cp -r <dir> "" refusal and -n/-p
     }
   }
 
-  it('cp -rn l "" skips cleanly with exit 0 and no intent', async () => {
-    const res = await runInWorkbench('cp -rn l ""');
-    expect(res.exit).toBe(0);
-    expect(res.stderr).toBe('');
-    expect(res.tree).toBe(TREE);
-    expect(res.ownerIntents).toEqual([]);
+  it('cp -rn l "" and cp -rnv l "" skip cleanly with exit 0, empty stdout, and no intent', async () => {
+    for (const command of ['cp -rn l ""', 'cp -rnv l ""']) {
+      const res = await runInWorkbench(command);
+      expect(res.exit).toBe(0);
+      expect(res.stdout).toBe('');
+      expect(res.stderr).toBe('');
+      expect(res.tree).toBe(TREE);
+      expect(res.ownerIntents).toEqual([]);
+    }
   });
 });
 
+function gnuGit(command: string, initGit: boolean): { exit: number | null; stderr: string } {
+  const dir = mkdtempSync(join(tmpdir(), 'wb-git-'));
+  try {
+    mkdirSync(join(dir, 'd'), { recursive: true });
+    writeFileSync(join(dir, 'd', 'g'), 'g');
+    writeFileSync(join(dir, 'f'), 'f');
+    symlinkSync('f', join(dir, 'l'));
+    if (initGit) {
+      const env = {
+        PATH: '/usr/bin:/bin',
+        LC_ALL: 'C',
+        GIT_AUTHOR_NAME: 'test',
+        GIT_AUTHOR_EMAIL: 'test@example.com',
+        GIT_COMMITTER_NAME: 'test',
+        GIT_COMMITTER_EMAIL: 'test@example.com',
+      };
+      spawnSync('git', ['init', '-q', '-b', 'main'], { cwd: dir, env });
+      spawnSync('git', ['add', '.'], { cwd: dir, env });
+      spawnSync('git', ['commit', '-q', '-m', 'init'], { cwd: dir, env });
+    }
+    const r = spawnSync('bash', ['-c', command], {
+      cwd: dir,
+      env: { PATH: '/usr/bin:/bin', LC_ALL: 'C' },
+      encoding: 'utf8',
+    });
+    return { exit: r.status, stderr: r.stderr };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 describe('workbench project-terminal-namespace: git empty operands and option values', () => {
   const refusedGitCases = [
-    {
-      command: 'git init ""',
-      initGit: false,
-      stderr: 'fatal: cannot mkdir : No such file or directory\n',
-    },
-    {
-      command: 'git init -- ""',
-      initGit: false,
-      stderr: 'fatal: cannot mkdir : No such file or directory\n',
-    },
-    {
-      command: 'git rm -rf ""',
-      initGit: true,
-      stderr:
-        'fatal: empty string is not a valid pathspec. please use . instead if you meant to match all paths\n',
-    },
-    {
-      command: 'git checkout -b x ""',
-      initGit: true,
-      stderr:
-        'fatal: empty string is not a valid pathspec. please use . instead if you meant to match all paths\n',
-    },
-    {
-      command: 'git checkout -b x -- ""',
-      initGit: true,
-      stderr:
-        'fatal: empty string is not a valid pathspec. please use . instead if you meant to match all paths\n',
-    },
-    {
-      command: 'git reset --hard ""',
-      initGit: true,
-      stderr:
-        "fatal: ambiguous argument '': unknown revision or path not in the working tree.\nUse '--' to separate paths from revisions, like this:\n'git <command> [<revision>...] -- [<file>...]'\n",
-    },
+    { command: 'git init ""', initGit: false },
+    { command: 'git init -- ""', initGit: false },
+    { command: 'git init --shared ""', initGit: false },
+    { command: 'git rm -rf ""', initGit: true },
+    { command: 'git checkout -b x ""', initGit: true },
+    { command: 'git checkout -b x -- ""', initGit: true },
+    { command: 'git reset --hard ""', initGit: true },
+    { command: 'git reset HEAD ""', initGit: true },
+    { command: 'git reset f ""', initGit: true },
   ];
 
-  for (const { command, initGit, stderr } of refusedGitCases) {
+  for (const { command, initGit } of refusedGitCases) {
     it(command, async () => {
+      const gnu = gnuGit(command, initGit);
       const res = await runInWorkbench(command, { initGit });
-      expect(res.exit).toBe(128);
-      expect(res.stderr).toBe(stderr);
+      expect(res.exit).toBe(gnu.exit);
+      expect(res.stderr).toBe(gnu.stderr);
       expect(res.tree).toBe(TREE);
       expect(res.ownerIntents).toEqual([]);
     });
