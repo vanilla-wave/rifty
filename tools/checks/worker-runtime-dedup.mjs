@@ -30,6 +30,7 @@ import {
   loadBundleInputsMap,
   parseJsEdges,
   referencedSourceIndices,
+  splitSpecifier,
 } from './worker-runtime-dedup-graph.mjs';
 
 export {
@@ -44,24 +45,68 @@ export {
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const require = createRequire(import.meta.url);
 
-/** Compute per-module copy counts + uncategorized sweep duplicates for one realm's evaluated chunks. */
-function summarizeRealm(root, artifact, realmName, guestRunning, order, fileInfo) {
+export const EXPECTED_GUEST_REALMS = 15;
+export const EXPECTED_ARTIFACTS = 4;
+
+/** Compute per-module instance counts + uncategorized sweep duplicates + unaccounted loader vectors for one realm. */
+function summarizeRealm(
+  root,
+  artifact,
+  realmName,
+  guestRunning,
+  order,
+  fileInfo,
+  resolveEdge,
+  { allowExternalBareDynamic = false } = {},
+) {
   /** @type {Record<string, string[]>} */
   const moduleChunks = Object.fromEntries(SHARED_RUNTIME_MODULES.map((m) => [m.id, []]));
   /** @type {Map<string, string[]>} */
   const sweptMap = new Map();
+  /** @type {string[]} */
+  const unaccountedImports = [];
 
   for (const step of order) {
-    const info = fileInfo(resolve(root, step.chunk));
+    const abs = resolve(root, step.chunk);
+    const info = fileInfo(abs);
     if (!info) continue;
-    for (const id of info.modules) moduleChunks[id].push(step.chunk);
-    for (const src of info.sweptSources) {
+    for (const [id, count] of info.modules) {
+      for (let k = 0; k < count; k++) moduleChunks[id].push(step.chunk);
+    }
+    for (const [src, count] of info.sweptSources) {
       let list = sweptMap.get(src);
       if (!list) {
         list = [];
         sweptMap.set(src, list);
       }
-      list.push(step.chunk);
+      for (let k = 0; k < count; k++) list.push(step.chunk);
+    }
+    if (guestRunning) {
+      for (const snippet of info.unaccountedDynamicImports ?? []) {
+        unaccountedImports.push(
+          `unaccounted dynamic import in ${basename(step.chunk)}: ${snippet}`,
+        );
+      }
+      for (const spec of info.dynamicImports ?? []) {
+        const { path: fileSpec } = splitSpecifier(spec);
+        const isBareExternal =
+          allowExternalBareDynamic &&
+          !fileSpec.startsWith('.') &&
+          !fileSpec.startsWith('/') &&
+          !/^[a-z][a-z0-9+.-]*:/iu.test(fileSpec) &&
+          !fileSpec.startsWith('@riftydev/');
+        if (!isBareExternal && !resolveEdge(abs, fileSpec)) {
+          unaccountedImports.push(`unresolved dynamic import in ${basename(step.chunk)}: ${spec}`);
+        }
+      }
+      for (const snippet of info.importScriptsCalls ?? []) {
+        unaccountedImports.push(`forbidden importScripts in ${basename(step.chunk)}: ${snippet}`);
+      }
+      for (const snippet of info.evalImportCalls ?? []) {
+        unaccountedImports.push(
+          `forbidden dynamic eval/Function import in ${basename(step.chunk)}: ${snippet}`,
+        );
+      }
     }
   }
 
@@ -87,6 +132,7 @@ function summarizeRealm(root, artifact, realmName, guestRunning, order, fileInfo
     moduleChunks,
     trackedDuplicates,
     sweptDuplicates,
+    unaccountedImports,
   };
 }
 
@@ -217,6 +263,7 @@ export function inspectPlayground(root = ROOT) {
       spec.guestRunning,
       evaluateRealmGraph(root, spec.phases, resolveInDist, fileInfo),
       fileInfo,
+      resolveInDist,
     ),
   );
 }
@@ -292,6 +339,7 @@ export function inspectWorkbenchAssets(root = ROOT) {
       spec.guestRunning,
       evaluateRealmGraph(root, spec.phases, resolveRelativeFile, fileInfo),
       fileInfo,
+      resolveRelativeFile,
     ),
   );
 }
@@ -385,6 +433,8 @@ export function inspectSdkDist(root = ROOT) {
       spec.guestRunning,
       evaluateRealmGraph(root, spec.phases, resolvePkg, fileInfo),
       fileInfo,
+      resolvePkg,
+      { allowExternalBareDynamic: true },
     ),
   );
 }
@@ -411,6 +461,7 @@ export function inspectIsolateGuest(root = ROOT) {
       true,
       order,
       fileInfo,
+      resolveRelativeFile,
     ),
   ];
 }
@@ -425,7 +476,7 @@ export function inspectAllArtifacts(root = ROOT) {
   ];
 }
 
-/** Assert every guest-running realm has at most 1 copy of every shared runtime module. */
+/** Assert every guest-running realm has at most 1 instance of every shared runtime module and no unaccounted dynamic loaders. */
 export function assertOneRuntimePerRealm(results) {
   const violations = [];
   for (const row of results) {
@@ -439,6 +490,9 @@ export function assertOneRuntimePerRealm(results) {
       violations.push(
         `${row.artifact} :: ${row.realm} -> [sweep] ${dup.source} has ${dup.count} copies (${dup.chunks.map((c) => basename(c)).join(', ')})`,
       );
+    }
+    for (const msg of row.unaccountedImports ?? []) {
+      violations.push(`${row.artifact} :: ${row.realm} -> ${msg}`);
     }
   }
   return violations;
@@ -520,6 +574,13 @@ function main() {
   const args = new Set(process.argv.slice(2));
   const results = inspectAllArtifacts(ROOT);
   const violations = assertOneRuntimePerRealm(results);
+  const guestRealms = results.filter((r) => r.guestRunning).length;
+  const artifacts = new Set(results.map((r) => r.artifact)).size;
+  if (guestRealms !== EXPECTED_GUEST_REALMS || artifacts !== EXPECTED_ARTIFACTS) {
+    violations.push(
+      `inventory drift: expected ${EXPECTED_GUEST_REALMS} guest-running realms across ${EXPECTED_ARTIFACTS} artifacts, observed ${guestRealms} across ${artifacts}`,
+    );
+  }
   if (args.has('--json')) {
     console.log(JSON.stringify({ results, violations }, null, 2));
   } else if (args.has('--table')) {
@@ -527,7 +588,9 @@ function main() {
     if (violations.length > 0) {
       console.error(`\nworker-runtime-dedup: ${violations.length} violation(s)`);
     } else {
-      console.log('worker-runtime-dedup: OK (0 duplicates across all guest-running realms)');
+      console.log(
+        `worker-runtime-dedup: OK (0 duplicates across ${guestRealms} guest-running realms / ${artifacts} artifacts)`,
+      );
     }
   } else if (violations.length > 0) {
     console.error(
@@ -535,9 +598,8 @@ function main() {
     );
     for (const v of violations) console.error(`  ✗ ${v}`);
   } else {
-    const guestRealms = results.filter((r) => r.guestRunning).length;
     console.log(
-      `worker-runtime-dedup: OK (${guestRealms} guest-running realms across 4 production artifacts; max 1 copy of every shared runtime module)`,
+      `worker-runtime-dedup: OK (${guestRealms} guest-running realms across ${artifacts} production artifacts; max 1 copy of every shared runtime module)`,
     );
   }
   if (violations.length > 0 && !args.has('--report-only')) process.exit(1);

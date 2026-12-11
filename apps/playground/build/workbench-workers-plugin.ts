@@ -83,14 +83,24 @@ export function workbenchWorkersPlugin(): Plugin {
       });
     },
     async resolveId(source, importer, options) {
-      if (!WORKER_QUERY_RE.test(source) || !URL_QUERY_RE.test(source)) return null;
-      if (INLINE_QUERY_RE.test(source)) return null;
+      if (!WORKER_QUERY_RE.test(source)) return null;
+      const isUrl = URL_QUERY_RE.test(source);
+      const isInline = INLINE_QUERY_RE.test(source);
+      if (!isUrl && !isInline) return null;
       const clean = source.split('?')[0];
       if (!clean) return null;
       const resolved = await this.resolve(clean, importer, { ...options, skipSelf: true });
       if (!resolved) return null;
       const rel = relative(REPO_ROOT, resolved.id).replaceAll('\\', '/');
       const entryName = WORKER_SOURCE_TO_ENTRY[rel];
+      if (isInline) {
+        if (entryName !== undefined || isUrl) {
+          throw new Error(
+            `rifty:workbench-workers: ?worker&inline is forbidden for ${source} (${rel}) — inline worker bundles duplicate runtime modules outside the shared graph`,
+          );
+        }
+        return null;
+      }
       if (entryName === undefined) {
         throw new Error(
           `rifty:workbench-workers: unmapped ?worker&url import ${source} (${rel}) — add it to the shared worker graph so it cannot duplicate runtime modules`,

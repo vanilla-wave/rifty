@@ -1,6 +1,7 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { build } from 'esbuild';
 import { afterAll, describe, expect, it } from 'vitest';
 // @ts-expect-error plain .mjs module without type declarations
 import {
@@ -187,4 +188,164 @@ describe('worker-runtime-dedup', () => {
     expect(md).toContain('**2**');
     expect(md).toContain('packages/io/src/extra.ts');
   });
+
+  it('catches two physical copies of io/Buffer compiled into ONE chunk (same-chunk duplication)', async () => {
+    const repoRoot = resolve(dirname(new URL(import.meta.url).pathname), '../..');
+    const probeRoot = mkdtempSync(join(tmpdir(), 'rifty-dedup-same-chunk-'));
+    try {
+      cpSync(join(repoRoot, 'packages/io/src'), join(probeRoot, 'packages/io/src'), {
+        recursive: true,
+      });
+      cpSync(join(repoRoot, 'packages/io/src'), join(probeRoot, 'second/packages/io/src'), {
+        recursive: true,
+      });
+      const outfile = join(probeRoot, 'packages/isolate-guest/dist/guest.js');
+      const input = `
+        import { Buffer as A } from ${JSON.stringify(join(probeRoot, 'packages/io/src/buffer.ts'))};
+        import { Buffer as B } from ${JSON.stringify(join(probeRoot, 'second/packages/io/src/buffer.ts'))};
+        globalThis.__probe = [A.from('a'), B.from('b')];
+      `;
+      await build({
+        stdin: { contents: input, resolveDir: repoRoot, loader: 'ts' },
+        outfile,
+        bundle: true,
+        write: true,
+        format: 'iife',
+        platform: 'browser',
+        target: 'es2022',
+        sourcemap: true,
+      });
+      const rows = inspectIsolateGuest(probeRoot);
+      expect(rows[0].counts['io/Buffer']).toBe(2);
+      const violations = assertOneRuntimePerRealm(rows);
+      expect(violations.join('\n')).toContain('io/Buffer has 2 copies');
+    } finally {
+      rmSync(probeRoot, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('catches query-string (?v=2), hash (#x), and symlink re-evaluations plus non-literal/unresolved import(), importScripts(), and eval/Function import', async () => {
+    const repoRoot = resolve(dirname(new URL(import.meta.url).pathname), '../..');
+    const bufMarker =
+      'export const m = "of type string or an instance of Buffer or ArrayBuffer";\n';
+
+    const makeGuest = (code: string, extraFiles: Record<string, string> = {}) => {
+      const root = mkdtempSync(join(tmpdir(), 'rifty-dedup-vec-'));
+      const dist = join(root, 'packages/isolate-guest/dist');
+      mkdirSync(dist, { recursive: true });
+      writeFileSync(join(dist, 'guest.js'), code);
+      for (const [name, content] of Object.entries(extraFiles)) {
+        writeFileSync(join(dist, name), content);
+      }
+      return { root, dist };
+    };
+
+    // 1. Query-string duplicate: import('./dup.js') + import('./dup.js?v=2')
+    {
+      const { root } = makeGuest('import "./dup.js";\nvoid import("./dup.js?v=2");\n', {
+        'dup.js': bufMarker,
+      });
+      try {
+        const rows = inspectIsolateGuest(root);
+        expect(rows[0].counts['io/Buffer']).toBe(2);
+        expect(assertOneRuntimePerRealm(rows).join('\n')).toContain('io/Buffer has 2 copies');
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+
+    // 2. Fragment duplicate: import('./dup.js') + import('./dup.js#x')
+    {
+      const { root } = makeGuest('import "./dup.js";\nvoid import("./dup.js#x");\n', {
+        'dup.js': bufMarker,
+      });
+      try {
+        const rows = inspectIsolateGuest(root);
+        expect(rows[0].counts['io/Buffer']).toBe(2);
+        expect(assertOneRuntimePerRealm(rows).join('\n')).toContain('io/Buffer has 2 copies');
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+
+    // 3. Symlink under two specifiers: import('./dup.js') + import('./dup-link.js')
+    {
+      const { root, dist } = makeGuest('import "./dup.js";\nimport "./dup-link.js";\n', {
+        'dup.js': bufMarker,
+      });
+      symlinkSync(join(dist, 'dup.js'), join(dist, 'dup-link.js'));
+      try {
+        const rows = inspectIsolateGuest(root);
+        expect(rows[0].counts['io/Buffer']).toBe(2);
+        expect(assertOneRuntimePerRealm(rows).join('\n')).toContain('io/Buffer has 2 copies');
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+
+    // 4. Non-literal dynamic import: const p = './dup.js'; import(p) -> fails closed
+    {
+      const { root } = makeGuest(`${bufMarker}const p = "./dup.js"; void import(p);\n`, {
+        'dup.js': bufMarker,
+      });
+      try {
+        const violations = assertOneRuntimePerRealm(inspectIsolateGuest(root));
+        expect(violations.join('\n')).toMatch(/unaccounted dynamic import/u);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+
+    // 5. Blob / data / missing URL dynamic import -> fails closed
+    for (const badSpec of [
+      'blob:https://example.test/1',
+      'data:text/javascript,export default 1',
+      './missing.js',
+    ]) {
+      const { root } = makeGuest(`${bufMarker}void import(${JSON.stringify(badSpec)});\n`);
+      try {
+        const violations = assertOneRuntimePerRealm(inspectIsolateGuest(root));
+        expect(violations.join('\n')).toMatch(/unresolved .*import/u);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+
+    // 6. importScripts() in guest realm -> fails closed
+    {
+      const { root } = makeGuest(`${bufMarker}importScripts("./other.js");\n`);
+      try {
+        const violations = assertOneRuntimePerRealm(inspectIsolateGuest(root));
+        expect(violations.join('\n')).toMatch(/importScripts/u);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+
+    // 7. eval/new Function text containing import(...) (other than kernel's modeled runner) -> fails closed
+    for (const snippet of [
+      'eval("import(\'./dup.js\')")',
+      'new Function("return import(\'./dup.js\')")()',
+    ]) {
+      const { root } = makeGuest(`${bufMarker}${snippet};\n`);
+      try {
+        const violations = assertOneRuntimePerRealm(inspectIsolateGuest(root));
+        expect(violations.join('\n')).toMatch(/dynamic eval\/Function import/u);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+
+    // Sanity: modeled kernel indirect eval `(0, eval)('u => import(u)')` stays allowed.
+    {
+      const { root } = makeGuest(`${bufMarker}const f = (0, eval)("u => import(u)"); void f;\n`);
+      try {
+        expect(assertOneRuntimePerRealm(inspectIsolateGuest(root))).toEqual([]);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+
+    void repoRoot;
+  }, 30_000);
 });

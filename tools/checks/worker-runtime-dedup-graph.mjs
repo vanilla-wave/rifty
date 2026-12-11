@@ -2,6 +2,19 @@
  * Shared runtime module registry, VLQ sourcemap / `.bundle-inputs.json` provenance reader,
  * acorn AST import-edge extractor, and per-realm ES module graph evaluator for
  * `tools/checks/worker-runtime-dedup.mjs`.
+ *
+ * Entry-vector closure for a second copy of a runtime module entering one realm:
+ * | Vector | Handling |
+ * | --- | --- |
+ * | Static `import` / `export ... from` | Modelled; ESM URL key preserves lexical path + `?query` + `#hash`; disk lookup strips `?query#hash`. |
+ * | Literal `import()` (string, 0-expr template, `new URL('<lit>', ...)` / `.href` / `.toString()` / `String(...)`) | Modelled; unresolved targets (missing file, `blob:`, `data:`, external URL) fail closed. |
+ * | Non-literal `import(expr)` (e.g. `const p = ...; import(p)`) | Fails closed unconditionally in guest-running realms (0 in shipped artifacts). |
+ * | `(0, eval)('u => import(u)')` in `packages/kernel/src/worker-entry.ts` | Modelled explicitly as Phase 2 (`runEntry import()`) of every kernel-worker realm. |
+ * | Any other `eval(...)` / `new Function(...)` static text containing `import(` | Fails closed unconditionally in guest-running realms (0 in shipped artifacts). |
+ * | `importScripts(...)` | Fails closed unconditionally in guest-running realms (0 in shipped artifacts). |
+ * | Nested `new Worker(...)` | Starts a fresh realm (separate JS heap & module map); first-party worker entries are inspected as their own realms. |
+ * | Same-chunk compilation duplication (2 copies/versions in one file) | Counted per compilation instance (`Map<canonicalSource, Set<rawSource>>` + single-occurrence marker multiplicity). |
+ * | Same file under two specifiers (symlink, `?v=2`, `#x`, path alias) | Distinct lexical URL keys evaluate twice; `realpathSync` canonicalizes provenance to the same module (count 2 → red). |
  */
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -42,7 +55,7 @@ export const SHARED_RUNTIME_MODULES = Object.freeze([
     source: 'packages/io/src/primordials/generated/primordials.js',
     kind: 'singleton',
     why: 'Node v24.16.0 primordials object (frozen intrinsics)',
-    markers: ['SafeWeakMap', 'ArrayPrototypePush', 'FunctionPrototypeCall'],
+    markers: ['StringFromCodePoint', 'TypedArrayOf'],
   },
   {
     id: 'io/builtin-registry',
@@ -56,7 +69,7 @@ export const SHARED_RUNTIME_MODULES = Object.freeze([
     source: 'packages/io/src/streams/readable.ts',
     kind: 'class',
     why: 'Readable stream class identity',
-    markers: ['ERR_STREAM_PUSH_AFTER_EOF'],
+    markers: ['stream.push() after EOF'],
   },
   {
     id: 'io/streams-hwm',
@@ -119,7 +132,7 @@ export const SHARED_RUNTIME_MODULES = Object.freeze([
     source: 'packages/runtime-js/src/builtins/process-lifecycle-events.ts',
     kind: 'class+singleton',
     why: 'NodeProcessExit class, nodeFatalReport switch',
-    markers: ['process exit state target is not a runtime-owned NodeProcess'],
+    markers: ['rifty.runtime-js.process-undispatched-rethrow.v1'],
   },
   {
     id: 'runtime-js/timers',
@@ -127,6 +140,7 @@ export const SHARED_RUNTIME_MODULES = Object.freeze([
     kind: 'class+singleton',
     why: 'Timeout/Immediate classes, handlesById/immediates/ioCompletions maps',
     markers: ['_onImmediate', 'unenroll'],
+    presenceOnly: true,
   },
   {
     id: 'runtime-js/async_hooks',
@@ -147,7 +161,7 @@ export const SHARED_RUNTIME_MODULES = Object.freeze([
     source: 'packages/kernel/src/process-manager.ts',
     kind: 'class+singleton',
     why: 'ProcessManager class & globalProcessManager PID table',
-    markers: ['process.reserve', 'process.commit', 'process.abort'],
+    markers: ['ProcessManager.routeRemoteListening'],
   },
   {
     id: 'kernel/dispatcher',
@@ -258,8 +272,18 @@ export function referencedSourceIndices(mappings) {
   return used;
 }
 
-/** Normalize a sourcemap or bundle-input source path to a canonical runtime-relative posix path. */
-function normalizeSource(root, baseDir, raw) {
+/** Split a module specifier into its path part and optional `?query#hash` suffix. */
+export function splitSpecifier(spec) {
+  const q = spec.indexOf('?');
+  const h = spec.indexOf('#');
+  const cut = q >= 0 && h >= 0 ? Math.min(q, h) : q >= 0 ? q : h;
+  return cut < 0
+    ? { path: spec, suffix: '' }
+    : { path: spec.slice(0, cut), suffix: spec.slice(cut) };
+}
+
+/** Resolve a raw sourcemap/bundle-input source to a distinct raw path key (preserving separate physical copies). */
+function resolveRawSourceKey(root, baseDir, raw) {
   if (typeof raw !== 'string') return '';
   let cleaned = raw
     .replace(/^file:\/\//u, '')
@@ -291,20 +315,24 @@ function normalizeSource(root, baseDir, raw) {
         ? relative(root, cleaned)
         : cleaned;
   }
-  cleaned = cleaned.replaceAll('\\', '/');
-  // Canonicalize symlinked, copied, or nested `node_modules/@riftydev/*` core runtime sources.
-  const pkgSrc = /(?:^|\/)packages\/(io|vfs|kernel|runtime-js|net)\/src\/(.+)$/u.exec(cleaned);
+  return cleaned.replaceAll('\\', '/');
+}
+
+/** Canonicalize a raw source key to its logical runtime module path. */
+function canonicalizeSourceKey(rawKey) {
+  if (!rawKey) return '';
+  const pkgSrc = /(?:^|\/)packages\/(io|vfs|kernel|runtime-js|net)\/src\/(.+)$/u.exec(rawKey);
   if (pkgSrc) return `packages/${pkgSrc[1]}/src/${pkgSrc[2]}`;
   const nmCore =
     /(?:^|\/)node_modules\/(?:.*\/)?@riftydev\/(io|vfs|kernel|runtime-js|net)\/(src|dist)\/(.+)$/u.exec(
-      cleaned,
+      rawKey,
     );
   if (nmCore) {
     return nmCore[2] === 'src'
       ? `packages/${nmCore[1]}/src/${nmCore[3]}`
       : `@riftydev/${nmCore[1]}/${nmCore[3]}`;
   }
-  return cleaned;
+  return rawKey;
 }
 
 /** Extract a statically known string literal from a simple JS expression. */
@@ -377,7 +405,11 @@ function walkAst(node, visit) {
   }
 }
 
-/** Parse one JS file and extract static import specifiers, dynamic import specifiers, and string literals. */
+/** Exact modeled kernel indirect-import runner (`packages/kernel/src/worker-entry.ts`). */
+const KERNEL_INDIRECT_IMPORT_RE = /^\s*u\s*=>\s*import\(\s*u\s*\)\s*$/u;
+const IMPORT_CALL_IN_TEXT_RE = /\bimport\s*\(/u;
+
+/** Parse one JS file and extract static/dynamic import edges, unaccounted dynamic imports, importScripts, and eval/Function imports. */
 export function parseJsEdges(code) {
   let ast;
   let isModule = true;
@@ -389,6 +421,9 @@ export function parseJsEdges(code) {
   }
   const staticImports = [];
   const dynamicImports = [];
+  const unaccountedDynamicImports = [];
+  const importScriptsCalls = [];
+  const evalImportCalls = [];
   const strings = [];
   walkAst(ast, (node) => {
     if (
@@ -402,18 +437,84 @@ export function parseJsEdges(code) {
     } else if (node.type === 'ImportExpression') {
       const spec = extractDynamicImportSpecifier(node.source);
       if (spec !== null) dynamicImports.push(spec);
+      else
+        unaccountedDynamicImports.push(code.slice(node.start, Math.min(node.end, node.start + 80)));
+    } else if (node.type === 'CallExpression') {
+      const callee = node.callee;
+      const calleeName =
+        callee?.type === 'Identifier'
+          ? callee.name
+          : callee?.type === 'MemberExpression' &&
+              !callee.computed &&
+              callee.property?.type === 'Identifier'
+            ? callee.property.name
+            : callee?.type === 'SequenceExpression' &&
+                callee.expressions.at(-1)?.type === 'Identifier'
+              ? callee.expressions.at(-1).name
+              : null;
+      if (calleeName === 'importScripts') {
+        importScriptsCalls.push(code.slice(node.start, Math.min(node.end, node.start + 80)));
+      } else if (calleeName === 'eval' && node.arguments.length >= 1) {
+        const text = staticStringExpr(node.arguments[0]);
+        if (
+          text !== null &&
+          IMPORT_CALL_IN_TEXT_RE.test(text) &&
+          !KERNEL_INDIRECT_IMPORT_RE.test(text)
+        ) {
+          evalImportCalls.push(code.slice(node.start, Math.min(node.end, node.start + 80)));
+        }
+      } else if (calleeName === 'Function' && node.arguments.length >= 1) {
+        const bodyText = staticStringExpr(node.arguments.at(-1));
+        if (bodyText !== null && IMPORT_CALL_IN_TEXT_RE.test(bodyText)) {
+          evalImportCalls.push(code.slice(node.start, Math.min(node.end, node.start + 80)));
+        }
+      }
+    } else if (node.type === 'NewExpression') {
+      const callee = node.callee;
+      const isFunctionCtor =
+        (callee?.type === 'Identifier' && callee.name === 'Function') ||
+        (callee?.type === 'MemberExpression' &&
+          !callee.computed &&
+          callee.property?.type === 'Identifier' &&
+          callee.property.name === 'Function');
+      if (isFunctionCtor && node.arguments.length >= 1) {
+        const bodyText = staticStringExpr(node.arguments.at(-1));
+        if (bodyText !== null && IMPORT_CALL_IN_TEXT_RE.test(bodyText)) {
+          evalImportCalls.push(code.slice(node.start, Math.min(node.end, node.start + 80)));
+        }
+      }
     } else if (node.type === 'Literal' && typeof node.value === 'string') {
       strings.push(node.value);
     }
   });
-  return { isModule, staticImports, dynamicImports, strings };
+  return {
+    isModule,
+    staticImports,
+    dynamicImports,
+    unaccountedDynamicImports,
+    importScriptsCalls,
+    evalImportCalls,
+    strings,
+  };
 }
 
-/** Read the repo-relative original source files compiled into a JS chunk (sourcemap or bundleInputs). */
+/** Add a (canonical, raw) provenance entry into a `Map<string, Set<string>>`. */
+function recordSource(map, canonical, rawKey) {
+  if (!canonical) return;
+  let set = map.get(canonical);
+  if (!set) {
+    set = new Set();
+    map.set(canonical, set);
+  }
+  set.add(rawKey || canonical);
+}
+
+/** Read compiled original sources for a JS chunk as `Map<canonicalSource, Set<rawSourceKey>>`. */
 function chunkSources(root, absFile, bundleInputsMap, seen = new Set()) {
-  if (seen.has(absFile)) return new Set();
+  if (seen.has(absFile)) return new Map();
   seen.add(absFile);
-  const out = new Set();
+  /** @type {Map<string, Set<string>>} */
+  const out = new Map();
   const relFromRoot = relative(root, absFile).replaceAll('\\', '/');
 
   // 1. Direct sourcemap next to the chunk (Vite & tsup outputs).
@@ -425,8 +526,8 @@ function chunkSources(root, absFile, bundleInputsMap, seen = new Set()) {
     const indices = used.size > 0 ? used : new Set(sources.keys());
     const mapDir = dirname(mapPath);
     for (const idx of indices) {
-      const s = normalizeSource(root, mapDir, sources[idx]);
-      if (s) out.add(s);
+      const rawKey = resolveRawSourceKey(root, mapDir, sources[idx]);
+      recordSource(out, canonicalizeSourceKey(rawKey), rawKey);
     }
     return out;
   }
@@ -435,8 +536,8 @@ function chunkSources(root, absFile, bundleInputsMap, seen = new Set()) {
   const directInputs = bundleInputsMap?.get(relFromRoot);
   if (directInputs) {
     for (const input of directInputs) {
-      const norm = normalizeSource(root, root, input);
-      out.add(norm);
+      const rawKey = resolveRawSourceKey(root, root, input);
+      recordSource(out, canonicalizeSourceKey(rawKey), rawKey);
       // If an input is a built package dist JS with its own sourcemap, expand to src/*.ts.
       const rawPosix = input.replaceAll('\\', '/');
       if (
@@ -444,7 +545,9 @@ function chunkSources(root, absFile, bundleInputsMap, seen = new Set()) {
         /(?:^|\/)node_modules\/(?:.*\/)?@riftydev\/[^/]+\/dist\/.*\.js$/u.test(rawPosix)
       ) {
         const depAbs = resolve(root, rawPosix);
-        for (const s of chunkSources(root, depAbs, bundleInputsMap, seen)) out.add(s);
+        for (const [canon, raws] of chunkSources(root, depAbs, bundleInputsMap, seen)) {
+          for (const r of raws) recordSource(out, canon, r);
+        }
       }
     }
     return out;
@@ -453,48 +556,72 @@ function chunkSources(root, absFile, bundleInputsMap, seen = new Set()) {
   return out;
 }
 
+function countOccurrences(haystack, needle) {
+  if (!needle) return 0;
+  let n = 0;
+  let pos = haystack.indexOf(needle, 0);
+  while (pos !== -1) {
+    n += 1;
+    pos = haystack.indexOf(needle, pos + needle.length);
+  }
+  return n;
+}
+
 /**
- * Match a chunk against `SHARED_RUNTIME_MODULES` via BOTH provenance sources AND unique
- * unmangleable code markers (so a duplicate compiled from an alien path, another realpath,
- * or a second `node_modules/@riftydev/*` copy is still caught even when provenance exists).
+ * Count compiled instances of each `SHARED_RUNTIME_MODULES` entry inside one chunk via BOTH
+ * provenance instance multiplicity AND unique unmangleable code markers.
+ * Returns `Map<moduleId, instanceCount>`.
  */
 export function detectChunkModules(code, sources) {
-  const matched = new Set();
+  /** @type {Map<string, number>} */
+  const matched = new Map();
   for (const mod of SHARED_RUNTIME_MODULES) {
-    if (
-      sources.has(mod.source) ||
-      (mod.markers.length > 0 && mod.markers.every((m) => code.includes(m)))
-    ) {
-      matched.add(mod.id);
+    const provCount =
+      sources instanceof Map
+        ? (sources.get(mod.source)?.size ?? 0)
+        : sources.has(mod.source)
+          ? 1
+          : 0;
+    let markerCount = 0;
+    if (mod.markers.length > 0 && mod.markers.every((m) => code.includes(m))) {
+      markerCount = mod.presenceOnly
+        ? 1
+        : Math.min(...mod.markers.map((m) => countOccurrences(code, m)));
     }
+    const count = Math.max(provCount, markerCount);
+    if (count > 0) matched.set(mod.id, count);
   }
   return matched;
 }
 
 /**
  * Evaluate a realm's chunk graph across ordered phases.
- * Each phase is `{ label: string, entries: string[] }` (repo-relative paths).
- * Respects ES module map semantics: a canonical chunk URL evaluates at most once per realm.
+ * Each phase is `{ label: string, entries: string[] }` (repo-relative or absolute paths).
+ * Respects ES module map semantics: canonical URL identity preserves lexical path + `?query` + `#hash`
+ * so `./a.js`, `./a.js?v=2`, `./a.js#x`, and symlinked paths evaluate as distinct module instances.
  */
 export function evaluateRealmGraph(root, phases, resolveEdge, fileInfo) {
   /** @type {Set<string>} */
   const evaluated = new Set();
-  /** @type {{ chunk: string, phase: string, via: string }[]} */
+  /** @type {{ chunk: string, urlKey: string, phase: string, via: string }[]} */
   const order = [];
 
-  const evalStatic = (absPath, phaseLabel, via) => {
+  const evalStatic = (absPath, suffix, phaseLabel, via) => {
     const norm = resolve(absPath);
-    if (evaluated.has(norm)) return;
+    const urlKey = `${norm}${suffix}`;
+    if (evaluated.has(urlKey)) return;
     // Mark in-progress to break ESM cycles cleanly, then record post-order (dependencies first).
-    evaluated.add(norm);
+    evaluated.add(urlKey);
     const info = fileInfo(norm);
     if (!info) return;
     for (const spec of info.staticImports) {
-      const target = resolveEdge(norm, spec);
-      if (target) evalStatic(target, phaseLabel, `static from ${basename(norm)}`);
+      const { path: fileSpec, suffix: childSuffix } = splitSpecifier(spec);
+      const target = resolveEdge(norm, fileSpec);
+      if (target) evalStatic(target, childSuffix, phaseLabel, `static from ${basename(norm)}`);
     }
     order.push({
       chunk: relative(root, norm).replaceAll('\\', '/'),
+      urlKey,
       phase: phaseLabel,
       via,
     });
@@ -503,27 +630,28 @@ export function evaluateRealmGraph(root, phases, resolveEdge, fileInfo) {
   // Phase 1..k: eager / runtime entry phases in order.
   for (const phase of phases) {
     for (const entry of phase.entries) {
-      evalStatic(entry, phase.label, 'entry');
+      const { path: fileEntry, suffix } = splitSpecifier(entry);
+      evalStatic(fileEntry, suffix, phase.label, 'entry');
     }
   }
 
   // Transitive dynamic `import()` chunks reachable from everything evaluated in this realm.
-  const dynQueue = order.map((item) => resolve(root, item.chunk));
-  const dynVisited = new Set(dynQueue);
+  const dynQueue = order.map((item) => ({ abs: resolve(root, item.chunk), key: item.urlKey }));
+  const dynVisited = new Set(dynQueue.map((x) => x.key));
   while (dynQueue.length > 0) {
     const cur = dynQueue.shift();
-    const info = fileInfo(cur);
+    const info = fileInfo(cur.abs);
     if (!info) continue;
     for (const spec of info.dynamicImports) {
-      const target = resolveEdge(cur, spec);
+      const { path: fileSpec, suffix } = splitSpecifier(spec);
+      const target = resolveEdge(cur.abs, fileSpec);
       if (!target) continue;
       const beforeLen = order.length;
-      evalStatic(target, 'lazy import()', `import() from ${basename(cur)}`);
+      evalStatic(target, suffix, 'lazy import()', `import() from ${basename(cur.abs)}`);
       for (let i = beforeLen; i < order.length; i++) {
-        const added = resolve(root, order[i].chunk);
-        if (!dynVisited.has(added)) {
-          dynVisited.add(added);
-          dynQueue.push(added);
+        if (!dynVisited.has(order[i].urlKey)) {
+          dynVisited.add(order[i].urlKey);
+          dynQueue.push({ abs: resolve(root, order[i].chunk), key: order[i].urlKey });
         }
       }
     }
@@ -546,9 +674,13 @@ export function createFileCache(root, bundleInputsMap) {
     const edges = parseJsEdges(code);
     const sources = chunkSources(root, norm, bundleInputsMap);
     const modules = detectChunkModules(code, sources);
-    const sweptSources = new Set(
-      [...sources].filter((s) => SWEEP_PREFIXES.some((p) => s.startsWith(p))),
-    );
+    /** @type {Map<string, number>} */
+    const sweptSources = new Map();
+    for (const [canon, raws] of sources) {
+      if (SWEEP_PREFIXES.some((p) => canon.startsWith(p))) {
+        sweptSources.set(canon, raws.size);
+      }
+    }
     const info = { absPath: norm, code, ...edges, sources, modules, sweptSources };
     cache.set(norm, info);
     return info;

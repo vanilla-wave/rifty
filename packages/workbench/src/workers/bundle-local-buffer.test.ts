@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { type KernelProcessSpec, publishKernelProcessSpec } from '@riftydev/kernel';
 import { Buffer as RuntimeJsBuffer } from '@riftydev/runtime-js/builtins/buffer';
 import { build } from 'esbuild';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -94,12 +95,35 @@ describe('assertSingleRuntimeRealm — refuses dual-copy worker bundles loudly',
         entryNames: '[name].mjs',
         external: ['node:*'],
       });
-      // Also bundle owner bootstrap separately to verify top-level refusal before owner code runs.
+      // Also bundle owner, dev-server, and ts-lsp bootstraps separately so all four child
+      // call sites are proven to refuse split-runtime compositions before any child code runs.
+      const builtinAliases = {
+        os: resolve(repoRoot, 'packages/runtime-js/src/builtins/os.ts'),
+        path: resolve(repoRoot, 'packages/runtime-js/src/builtins/path.ts'),
+        perf_hooks: resolve(repoRoot, 'packages/runtime-js/src/builtins/perf_hooks.ts'),
+        fs: resolve(repoRoot, 'packages/runtime-js/src/builtins/fs.ts'),
+      };
       await build({
         ...common,
         entryPoints: { 'owner-worker': resolve(workersDir, 'workbench-owner-bootstrap.ts') },
         outdir: sepDir,
         entryNames: '[name].mjs',
+        external: ['node:*'],
+      });
+      await build({
+        ...common,
+        entryPoints: { 'dev-server-worker': resolve(workersDir, 'dev-server-child-bootstrap.ts') },
+        outdir: sepDir,
+        entryNames: '[name].mjs',
+        external: ['node:*'],
+      });
+      await build({
+        ...common,
+        entryPoints: { 'typescript-worker': resolve(workersDir, 'ts-lsp-worker-entry.ts') },
+        outdir: sepDir,
+        entryNames: '[name].mjs',
+        alias: builtinAliases,
+        define: { __filename: '"/typescript.js"', __dirname: '"/"' },
         external: ['node:*'],
       });
 
@@ -115,9 +139,14 @@ describe('assertSingleRuntimeRealm — refuses dual-copy worker bundles loudly',
         runNodeEntryBootstrap(): Promise<void>;
       };
 
+      const specKey = Symbol.for('rifty.kernel.processSpec.v1');
+      const hadSpec = Object.prototype.hasOwnProperty.call(globalThis, specKey);
+      const savedSpec = Reflect.get(globalThis, specKey);
       let childError: unknown;
       let nodeMainError: unknown;
       let ownerError: unknown;
+      let devServerError: unknown;
+      let tsLspError: unknown;
       try {
         sepHost.installHost();
         try {
@@ -135,13 +164,43 @@ describe('assertSingleRuntimeRealm — refuses dual-copy worker bundles loudly',
         } catch (err) {
           ownerError = err;
         }
+        publishKernelProcessSpec({
+          pid: 1,
+          ppid: 0,
+          argv: ['node'],
+          env: {},
+          cwd: '/',
+          stdio: {} as KernelProcessSpec['stdio'],
+        });
+        try {
+          await import(pathToFileURL(join(sepDir, 'dev-server-worker.mjs')).href);
+        } catch (err) {
+          devServerError = err;
+        }
+        try {
+          await import(pathToFileURL(join(sepDir, 'typescript-worker.mjs')).href);
+        } catch (err) {
+          tsLspError = err;
+        }
       } finally {
         (globalThis as { Buffer?: unknown }).Buffer = saved;
+        if (hadSpec) {
+          Object.defineProperty(globalThis, specKey, {
+            value: savedSpec,
+            writable: false,
+            configurable: true,
+            enumerable: false,
+          });
+        } else {
+          Reflect.deleteProperty(globalThis, specKey);
+        }
       }
 
       expect((childError as Error)?.message).toBe(DUAL_RUNTIME_REALM_ERROR);
       expect((nodeMainError as Error)?.message).toBe(DUAL_RUNTIME_REALM_ERROR);
       expect((ownerError as Error)?.message).toBe(DUAL_RUNTIME_REALM_ERROR);
+      expect((devServerError as Error)?.message).toBe(DUAL_RUNTIME_REALM_ERROR);
+      expect((tsLspError as Error)?.message).toBe(DUAL_RUNTIME_REALM_ERROR);
 
       // 2. One shared ESM splitting graph: host and child share one @riftydev/io Buffer chunk.
       const sharedDir = join(work, 'shared');

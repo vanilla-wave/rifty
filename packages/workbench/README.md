@@ -51,25 +51,29 @@ with compatible resource headers). If SW scope extends above its directory,
 set `Service-Worker-Allowed` to the intended scope. Existing deployment URL/scope
 options still apply. The packed consumer fixture is a complete copy/serve example.
 
-Custom bundler deployments remain supported when every worker entry
-(`owner-worker`, `kernel-worker`, `node-worker`, `dev-server-worker`,
-`typescript-worker`) is built in **one shared ESM splitting graph** so every
-worker realm evaluates a single copy of `@riftydev/{io,vfs,kernel,runtime-js,net}`.
-Use `buildWorkbenchWorkerGraph()` in `tools/publishing/build-workbench-assets.mjs`
-and the prebuilt `dist/assets/` directory as the reference, and
-`apps/playground/build/workbench-workers-plugin.ts` as the worked Vite production
-example. Per-entry worker bundling (independent bundles per `?worker&url` entry)
-duplicates runtime state and is refused at child boot with
+Custom bundler deployments remain supported only when every worker entry
+(`@riftydev/workbench/owner-worker`, `@riftydev/workbench/kernel-worker`,
+`@riftydev/workbench/node-worker`, `@riftydev/workbench/dev-server-worker`, and
+`@riftydev/workbench/typescript-worker`) is built in **one shared ESM splitting
+graph** so every worker realm evaluates a single copy of
+`@riftydev/{io,vfs,kernel,runtime-js,net}`. Per-entry worker bundling
+(independent bundles per worker entry) duplicates runtime singletons and is
+refused at child bootstrap with:
 `two copies of the rifty runtime in one worker realm: bundle all worker entries in one ESM splitting graph, or use the published dist/assets`.
+Most consumers should copy the prebuilt `dist/assets/` directory above instead
+of maintaining a custom worker build.
 
-For QuickJS-backed Node children, `tools/publishing/workbench-kernel-asset.ts`
-is the production kernel wrapper (resolving sibling `quickjs.wasm` via
-`import.meta.url` and publishing `QUICKJS_WASM_URL_ENV` before statically
-importing `@riftydev/workbench/kernel-worker`). In unbundled Vite dev mode or a
-custom splitting build that emits `@jitl/quickjs-wasmfile-release-sync/wasm?url`,
-`apps/playground/src/workers/quickjs-kernel-worker-host.ts` is the Vite `?url`
-equivalent; using the sealed kernel entry directly leaves browser QuickJS asset
-resolution unconfigured (ADR-0352).
+For QuickJS-backed Node children in a custom splitting build, wrap
+`@riftydev/workbench/kernel-worker` by publishing the QuickJS `.wasm` URL under
+`QUICKJS_WASM_URL_ENV` (from `@riftydev/runtime-js/install-process`) before
+statically importing `@riftydev/workbench/kernel-worker`; using the sealed
+kernel entry directly leaves browser QuickJS asset resolution unconfigured
+(ADR-0352). In the rifty source repository (not inside the npm tarball),
+`tools/publishing/build-workbench-assets.mjs`,
+`tools/publishing/workbench-kernel-asset.ts`, and
+`apps/playground/build/workbench-workers-plugin.ts` are the source examples
+(with `apps/playground/src/workers/quickjs-kernel-worker-host.ts` for unbundled
+Vite dev).
 
 See ADR-0263 and ADR-0282.
 

@@ -34,10 +34,16 @@ const PI_AI_ABORT_ANY = {
   call: 'AbortSignal.any([callerSignal, controller.signal])',
 };
 
-const QUICKJS_SOURCE =
+const QUICKJS_BUNDLE_INPUT =
   /(?:^|\/)quickjs-emscripten-core@0\.32\.0(?:_[^/]*)?\/node_modules\/quickjs-emscripten-core\/dist\/chunk-V2S4ZYJR\.mjs$/u;
-const QUICKJS_PLAYGROUND_BUNDLE =
-  /^apps\/playground\/dist\/assets\/(?:quickjs-kernel-worker-host|dev-server-child-bootstrap|node-entry-main|index)-[^/]+\.js$/u;
+// esbuild chains quickjs-emscripten-core@0.32.0's upstream sourcemap to its exact TypeScript sources.
+const QUICKJS_LIFETIME_SOURCE =
+  /(?:^|\/)quickjs-emscripten-core@0\.32\.0(?:_[^/]*)?\/node_modules\/quickjs-emscripten-core\/src\/lifetime\.ts$/u;
+const QUICKJS_CONTEXT_SOURCE =
+  /(?:^|\/)quickjs-emscripten-core@0\.32\.0(?:_[^/]*)?\/node_modules\/quickjs-emscripten-core\/src\/context\.ts$/u;
+// Playground workers come from the shared esbuild splitting graph (`chunk-*.js`), so
+// QuickJS's Symbol.dispose sites live in a single shared chunk rather than 4 per-worker bundles.
+const QUICKJS_PLAYGROUND_BUNDLE = /^apps\/playground\/dist\/assets\/chunk-[^/]+\.js$/u;
 const WORKBENCH_ASSET_BUNDLE = /^packages\/workbench\/dist\/assets\/[^/]+\.js$/u;
 
 const NODE_PRIMORDIALS_INPUT = 'packages/io/src/primordials/node-primordials.ts';
@@ -75,16 +81,22 @@ export function isQuickJsDispose(
   node,
   { file, origin, inputs, seen, parents, memberName, propertyName, stringValue },
 ) {
-  const hasSourcemapOrigin =
-    origin !== null && QUICKJS_PLAYGROUND_BUNDLE.test(file) && QUICKJS_SOURCE.test(origin.source);
   const hasWorkbenchInput =
     origin === null &&
     WORKBENCH_ASSET_BUNDLE.test(file) &&
-    Boolean(inputs?.some((entry) => QUICKJS_SOURCE.test(entry)));
-  if (!hasSourcemapOrigin && !hasWorkbenchInput) return false;
+    Boolean(inputs?.some((entry) => QUICKJS_BUNDLE_INPUT.test(entry)));
+  const isPlaygroundChunk = origin !== null && QUICKJS_PLAYGROUND_BUNDLE.test(file);
+  const matchesSiteOrigin = (site) => {
+    if (hasWorkbenchInput) return true;
+    if (!isPlaygroundChunk) return false;
+    return site === 'quickjs:context-memory'
+      ? QUICKJS_CONTEXT_SOURCE.test(origin.source)
+      : QUICKJS_LIFETIME_SOURCE.test(origin.source);
+  };
+  if (!hasWorkbenchInput && !isPlaygroundChunk) return false;
 
   const claim = (site) => {
-    if (seen.has(site)) return false;
+    if (!matchesSiteOrigin(site) || seen.has(site)) return false;
     seen.add(site);
     return true;
   };
