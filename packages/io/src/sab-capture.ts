@@ -3,7 +3,8 @@
  * `@riftydev/io` (`buffer.ts`, `streams/node/bindings.ts`, `events/bindings.ts`).
  */
 const getOwnPropertyDescriptor = Reflect.getOwnPropertyDescriptor;
-const call = Function.prototype.call;
+const reflectApply = Reflect.apply;
+const emptyArgs: readonly unknown[] = [];
 const rootGlobal = globalThis as {
   SharedArrayBuffer?: unknown;
   __riftySnapshotMode?: boolean;
@@ -45,7 +46,7 @@ export function hasSharedArrayBufferSlot(value: unknown): boolean {
     return false;
   }
   try {
-    call.call(sabByteLengthGetter, value);
+    reflectApply(sabByteLengthGetter, value, emptyArgs);
     return true;
   } catch {
     return false;

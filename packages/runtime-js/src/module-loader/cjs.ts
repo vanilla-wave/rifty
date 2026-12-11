@@ -86,8 +86,9 @@ export interface CjsLoaderDeps {
   readonly extensions: CjsExtensions;
   /** Loader-owned `.js` identity; replacements own unregistered suffixes. */
   readonly defaultJsExtension: CjsExtensionHook;
-  /** Optional single-selection hook wrapper carrying `resolved` when the selected hook is default. */
-  withCarriedResolved?<T>(hook: unknown, resolved: ResolvedModule, run: () => T): T;
+  /** Optional inline push/pop (zero stack frames) carrying `resolved` for default hooks. */
+  pushCarriedResolved?(hook: unknown, resolved: ResolvedModule): ResolvedModule | undefined;
+  popCarriedResolved?(prev: ResolvedModule | undefined): void;
   /** Create a require bound to `fromFile`, including the shared extensions table. */
   makeRequire(fromFile: string, parent?: CjsModule): CjsRequire;
   /**
@@ -1974,9 +1975,7 @@ export function executeCjs(
     attachCjsChild(parent, cached);
     return cached.exports;
   }
-  // Node removes a failed CJS evaluation from require.cache. Import jobs may
-  // still retain their own rejected outcome, but a later require gets a fresh
-  // execution record.
+  // Node removes a failed CJS evaluation from require.cache.
   if (existing?.state === 'errored') {
     registry.invalidate(resolved.id);
     existing = undefined;
@@ -2006,12 +2005,12 @@ export function executeCjs(
     }
 
     assertCjsExtensionHook(selection.hook, selection.key);
-    const hook = selection.hook;
-    const runHook = (): void => {
-      reflectApplyPrimordial(hook, deps.extensions, [moduleObject, resolved.id]);
-    };
-    if (deps.withCarriedResolved) deps.withCarriedResolved(hook, resolved, runHook);
-    else runHook();
+    const prevCarried = deps.pushCarriedResolved?.(selection.hook, resolved);
+    try {
+      reflectApplyPrimordial(selection.hook, deps.extensions, [moduleObject, resolved.id]);
+    } finally {
+      deps.popCarriedResolved?.(prevCarried);
+    }
   } catch (error) {
     if (cache?.[resolved.id] === record) delete cache[resolved.id];
     failCjsRecord(registry, record, error, resolved.id);

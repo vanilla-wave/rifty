@@ -33,7 +33,7 @@ import {
   requireEsm,
 } from './esm-job.ts';
 import { unsettledTopLevelAwaitWarnings } from './esm-unsettled-report.ts';
-import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
+import type { NamespaceBox } from './namespace-box.ts';
 import { type CjsModule, ModuleRegistry, createModuleRecord } from './registry.ts';
 import type { PathAliases, ResolvedModule } from './resolver.ts';
 import { type Resolver, createResolver } from './resolver.ts';
@@ -570,22 +570,26 @@ function createModuleLoaderCore(
       ) {
         return executeCjs(
           { ...resolved, kind: 'cjs' },
-          { ...deps, registry: customJsRegistry, withCarriedResolved: undefined },
+          {
+            ...deps,
+            registry: customJsRegistry,
+            pushCarriedResolved: undefined,
+            popCarriedResolved: undefined,
+          },
           parent,
         );
       }
       if (resolved.kind === 'esm') return loadDefaultEsm(resolved);
       return executeCjs(resolved, { ...deps }, parent);
     },
-    withCarriedResolved<T>(hook: unknown, resolved: ResolvedModule, run: () => T): T {
+    pushCarriedResolved(hook: unknown, resolved: ResolvedModule): ResolvedModule | undefined {
       const prev = activeResolved;
       activeResolved =
         hook === defaultJsExtension || hook === defaultJsonExtension ? resolved : undefined;
-      try {
-        return run();
-      } finally {
-        activeResolved = prev;
-      }
+      return prev;
+    },
+    popCarriedResolved(prev: ResolvedModule | undefined): void {
+      activeResolved = prev;
     },
     loadSyncForImport(resolved: ResolvedModule): Record<string, unknown> {
       return cjsInterop.loadSyncForImport(resolved, () => executeCjs(resolved, { ...deps }));
@@ -602,7 +606,10 @@ function createModuleLoaderCore(
       // Carry the already-resolved module (perf #14) instead of re-resolving.
       return deps.loadAsyncResolved(readResolvedById(id, true));
     },
-    async loadAsyncResolved(resolved: ResolvedModule): Promise<NamespaceBox> {
+    async loadAsyncResolved(
+      resolved: ResolvedModule,
+      skipCjsStaticExports = false,
+    ): Promise<NamespaceBox> {
       // Builtins have no source to execute.
       if (resolved.kind === 'builtin') {
         return cjsInterop.importBuiltin(resolved.id);
@@ -611,7 +618,11 @@ function createModuleLoaderCore(
       if (resolved.kind === 'esm') {
         return executeEsm(resolved, { ...deps });
       }
-      return cjsInterop.importCjs(resolved, () => executeCjs(resolved, { ...deps }));
+      return cjsInterop.importCjs(
+        resolved,
+        () => executeCjs(resolved, { ...deps }),
+        skipCjsStaticExports,
+      );
     },
   };
 
@@ -698,20 +709,13 @@ function createModuleLoaderCore(
     resolver,
   };
 
-  const loadCjsMainAsync = async (resolved: ResolvedModule): Promise<NamespaceBox> => {
-    const exports = deps.loadSync(resolved);
-    return Promise.resolve(boxNamespace({ default: exports }));
-  };
   nodeMainImports.set(loader, (specifier, from, onMain, needNamespace = false) => {
     importStarted();
     try {
       const resolved = resolver.resolve(specifier, { fromFile: from, esm: true });
       pendingMain = { id: resolved.id, onMain };
       if (resolved.kind === 'esm') mainEsm = resolved.id;
-      const loaded =
-        !needNamespace && resolved.kind === 'cjs'
-          ? loadCjsMainAsync(resolved)
-          : deps.loadAsyncResolved(resolved);
+      const loaded = deps.loadAsyncResolved(resolved, !needNamespace && resolved.kind === 'cjs');
       pendingMain = undefined;
       if (resolved.kind === 'esm') {
         const settled = trackEntryEvaluation(() => {

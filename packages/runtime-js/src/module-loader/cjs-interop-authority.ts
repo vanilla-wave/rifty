@@ -23,7 +23,11 @@ export interface CjsInteropAuthority {
   staticImportNames(resolved: ResolvedModule): ReadonlySet<string> | null;
   importJob(id: string): Promise<NamespaceBox> | undefined;
   importBuiltin(id: string): Promise<NamespaceBox>;
-  importCjs(resolved: ResolvedModule, execute: () => void): Promise<NamespaceBox>;
+  importCjs(
+    resolved: ResolvedModule,
+    execute: () => void,
+    skipStaticExports?: boolean,
+  ): Promise<NamespaceBox>;
   loadSyncForImport(resolved: ResolvedModule, execute: () => void): Record<string, unknown>;
   primeSyncImport(resolved: ResolvedModule): Record<string, unknown>;
   invalidate(id?: string): void;
@@ -141,16 +145,25 @@ export function createCjsInteropAuthority(options: {
     return promise;
   }
 
-  function loadedNamespace(resolved: ResolvedModule, execute: () => void): Record<string, unknown> {
+  function loadedNamespace(
+    resolved: ResolvedModule,
+    execute: () => void,
+    skipStaticExports = false,
+  ): Record<string, unknown> {
     execute();
     const record = registry.get(resolved.id);
     if (!record || record.state !== 'loaded' || record.kind === 'esm') {
       throw new Error(`CJS import did not produce a loaded record: ${resolved.id}`);
     }
+    if (skipStaticExports) return { default: record.exports };
     return cjsNamespaceFor(record, primedNamespaces.get(resolved.id), knownNames(resolved));
   }
 
-  function importCjs(resolved: ResolvedModule, execute: () => void): Promise<NamespaceBox> {
+  function importCjs(
+    resolved: ResolvedModule,
+    execute: () => void,
+    skipStaticExports = false,
+  ): Promise<NamespaceBox> {
     const cachedJob = importJobs.get(resolved.id);
     if (cachedJob) return cachedJob.promise;
 
@@ -162,7 +175,7 @@ export function createCjsInteropAuthority(options: {
       resolveJob = resolve;
       rejectJob = reject;
     });
-    importJobs.set(resolved.id, { kind: 'module', promise });
+    if (!skipStaticExports) importJobs.set(resolved.id, { kind: 'module', promise });
 
     if (captured?.state === 'loading' && captured.kind !== 'esm') {
       // One checkpoint observes that exact synchronous require generation.
@@ -198,7 +211,7 @@ export function createCjsInteropAuthority(options: {
     }
 
     try {
-      resolveJob(boxNamespace(loadedNamespace(resolved, execute)));
+      resolveJob(boxNamespace(loadedNamespace(resolved, execute, skipStaticExports)));
     } catch (error) {
       rejectJob(error);
     }
