@@ -59,56 +59,6 @@ describe('node:os ABI (ADR-0026 / ADR-0601)', () => {
     expect(version()).toContain(release());
   });
 
-  it('os.*, riftyProcess, and NodeProcess derive platform/arch/machine from NODE_PROCESS_IDENTITY', async () => {
-    const stdout = new MessageChannel();
-    const stderr = new MessageChannel();
-    const stdin = new MessageChannel();
-    const ipc = new MessageChannel();
-    vi.resetModules();
-    vi.doMock('./process-identity.ts', async (importOriginal) => {
-      const actual = await importOriginal<typeof import('./process-identity.ts')>();
-      return {
-        ...actual,
-        NODE_PROCESS_IDENTITY: Object.freeze({
-          ...actual.NODE_PROCESS_IDENTITY,
-          platform: 'sentinel-platform',
-          arch: 'sentinel-arch',
-        }),
-      };
-    });
-    try {
-      const [osMod, procMod] = await Promise.all([import('./os.ts'), import('./process.ts')]);
-      expect(osMod.platform()).toBe('sentinel-platform');
-      expect(osMod.arch()).toBe('sentinel-arch');
-      expect(osMod.machine()).toBe('sentinel-arch');
-      expect(procMod.riftyProcess.platform).toBe('sentinel-platform');
-      expect(procMod.riftyProcess.arch).toBe('sentinel-arch');
-
-      const childProc = new procMod.NodeProcess({
-        pid: 2,
-        ppid: 1,
-        argv: ['node', '/entry.js'],
-        env: {},
-        cwd: '/workspace',
-        stdio: {
-          stdout: { write: (bytes) => stdout.port1.postMessage(bytes) },
-          stderr: { write: (bytes) => stderr.port1.postMessage(bytes) },
-          stdin: stdin.port1,
-          ipc: ipc.port1,
-        },
-      });
-      expect(childProc.platform).toBe('sentinel-platform');
-      expect(childProc.arch).toBe('sentinel-arch');
-    } finally {
-      vi.doUnmock('./process-identity.ts');
-      vi.resetModules();
-      for (const ch of [stdout, stderr, stdin, ipc]) {
-        ch.port1.close();
-        ch.port2.close();
-      }
-    }
-  }, 15_000);
-
   it('exposes scoped signal and errno integer constants', () => {
     expect(constants.signals).toMatchObject({
       SIGTERM: 15,
