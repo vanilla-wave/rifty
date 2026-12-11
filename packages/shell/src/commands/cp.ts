@@ -137,6 +137,7 @@ function copyOne(
   fs: LinkResolvingFsSync,
   src: string | VfsError,
   dst: string | VfsError,
+  cwd: string,
   opts: Opts,
   stderr: { write(s: string): void },
 ): number {
@@ -158,9 +159,19 @@ function copyOne(
     stderr.write(`cp: -r not specified; omitting directory '${src}'\n`);
     return 1;
   }
-  if (dst instanceof VfsError) return copyToNothing(st, dst, stderr);
+  const target = dst instanceof VfsError ? (st.isDirectory ? cwd : null) : dst;
+  if (target === null) {
+    // Coreutils 9.4 copy.c: `''` is read as `.` for the existence check (a link meets a directory),
+    // while a regular file's openat/create fails ENOENT.
+    stderr.write(
+      st.isSymbolicLink
+        ? "cp: cannot overwrite directory '' with non-directory\n"
+        : `cp: cannot create regular file '': ${strerror(dst as VfsError)}\n`,
+    );
+    return 1;
+  }
   try {
-    copyNode(fs, src, dst, st, opts);
+    copyNode(fs, src, target, st, opts);
     return 0;
   } catch (e) {
     if (e instanceof CpRefusal) stderr.write(`cp: ${e.message}\n`);
@@ -168,26 +179,6 @@ function copyOne(
     else throw e;
     return 1;
   }
-}
-
-/**
- * The destination `''` (coreutils 9.4 copy.c, probed): a file's create is `ENOENT`; the existence
- * check reads it as `.`, so a link meets a directory and a directory merges into the cwd — rifty's
- * cp has no merge into an existing directory (backlog shell/cp-recursive-dot-source): a loud gap.
- */
-function copyToNothing(st: FsStat, dst: VfsError, stderr: { write(s: string): void }): number {
-  if (st.isDirectory) {
-    throw new NotImplementedError(
-      'shell.cp.empty-dest-directory',
-      'GNU merges the directory into the cwd; backlog shell/cp-recursive-dot-source',
-    );
-  }
-  stderr.write(
-    st.isSymbolicLink
-      ? "cp: cannot overwrite directory '' with non-directory\n"
-      : `cp: cannot create regular file '': ${strerror(dst)}\n`,
-  );
-  return 1;
 }
 
 /**
@@ -239,17 +230,30 @@ export const cp: ShellCommand = async (args, ctx) => {
   });
   return await guardOperands(
     ctx.mutationGuard,
-    copies.flatMap(({ sourcePath, targetPath }) =>
-      typeof sourcePath === 'string' && typeof targetPath === 'string'
-        ? [{ kind: 'copy' as const, sourcePath, targetPath }]
-        : [],
-    ),
+    copies.flatMap(({ sourcePath, targetPath }) => {
+      if (typeof sourcePath !== 'string') return [];
+      if (typeof targetPath === 'string') {
+        return [{ kind: 'copy' as const, sourcePath, targetPath }];
+      }
+      if (opts.recursive) {
+        try {
+          if (fs.lstatSync(sourcePath).isDirectory) {
+            return [{ kind: 'copy' as const, sourcePath, targetPath: ctx.cwd }];
+          }
+        } catch {
+          // missing source: copyOne reports ENOENT without mutating.
+        }
+      }
+      return [];
+    }),
     () => {
       let exit = 0;
       for (const { sourcePath, targetPath } of copies) {
-        const code = copyOne(fs, sourcePath, targetPath, opts, ctx.stderr);
+        const code = copyOne(fs, sourcePath, targetPath, ctx.cwd, opts, ctx.stderr);
         if (code === 0 && opts.verbose) {
-          ctx.stdout.write(`'${sourcePath}' -> '${targetPath}'\n`);
+          ctx.stdout.write(
+            `'${sourcePath}' -> '${typeof targetPath === 'string' ? targetPath : ctx.cwd}'\n`,
+          );
         }
         if (code !== 0) exit = 1;
       }

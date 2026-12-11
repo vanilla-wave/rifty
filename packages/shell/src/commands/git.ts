@@ -31,9 +31,12 @@ import {
 } from '@riftydev/vfs';
 import type { CommandContext, ShellCommand } from '../types.ts';
 import {
-  OutsideRepoPathspecError,
+  EmptyPathspecError,
+  type PathspecMapper,
   type PreparedCheckoutPlan,
   doCheckout,
+  identityPathspec,
+  makeRepoPathspecMapper,
   prepareCheckout,
   renderCheckoutError,
   renderCheckoutOrFatal,
@@ -304,6 +307,7 @@ function parseCommit(args: string[]): CommitPlan {
 }
 
 async function doStatus(g: Git, args: string[], ctx: CommandContext): Promise<number> {
+  if (args.slice(1).includes('')) return renderCheckoutError(new EmptyPathspecError(), ctx);
   const porcelain = args.some((arg) => ['--porcelain', '-s', '--short'].includes(arg));
   try {
     const entries = await strictStatus(g);
@@ -323,28 +327,6 @@ async function doStatus(g: Git, args: string[], ctx: CommandContext): Promise<nu
     }
     throw e;
   }
-}
-
-type PathspecMapper = (pathspec: string) => string;
-
-const identityPathspec: PathspecMapper = (pathspec) => pathspec;
-
-function makeRepoPathspecMapper(root: string, cwd: string): PathspecMapper {
-  const repoRoot = normalizePath(root);
-  const repoCwd = normalizePath(cwd);
-  return (pathspec: string): string => {
-    if (pathspec === '') return pathspec;
-    const absolute =
-      pathspec === '.'
-        ? repoCwd
-        : isAbsolute(pathspec)
-          ? normalizePath(pathspec)
-          : normalizePath(joinPath(repoCwd, pathspec));
-    if (absolute === repoRoot) return '.';
-    if (repoRoot === '/') return absolute.slice(1);
-    if (absolute.startsWith(`${repoRoot}/`)) return absolute.slice(repoRoot.length + 1);
-    throw new OutsideRepoPathspecError(pathspec, repoRoot);
-  };
 }
 
 function renderAmbiguousArgument(arg: string, ctx: CommandContext): number {
@@ -696,7 +678,13 @@ async function doLog(
       return renderCheckoutError(e, ctx);
     }
   }
-  const mappedPathspecs = pathspecArgs.map(mapPathspec);
+  if (implicitPathspecs && pathspecArgs.includes('')) return renderAmbiguousArgument('', ctx);
+  let mappedPathspecs: string[];
+  try {
+    mappedPathspecs = pathspecArgs.map(mapPathspec);
+  } catch (e) {
+    return renderCheckoutError(e, ctx);
+  }
   if (implicitPathspecs && mappedPathspecs.length > 0) {
     const ambiguity = await validateImplicitPathspecs(g, pathspecArgs, mappedPathspecs, ctx);
     if (ambiguity !== null) return ambiguity;
@@ -822,6 +810,7 @@ async function doDiff(
         if (ambiguity !== null) return ambiguity;
       }
     }
+    if (implicitPathspecs && rawPathspecs.includes('')) return renderAmbiguousArgument('', ctx);
     pathspecs = pathspecs.map(mapPathspec);
     if (implicitPathspecs && pathspecs.length > 0) {
       const ambiguity = await validateImplicitPathspecs(g, rawPathspecs, pathspecs, ctx);
@@ -1248,6 +1237,7 @@ async function doGitRm(
   const specs: string[] = [];
   try {
     for (const t of args.slice(1)) {
+      if (t === '--') continue;
       if (t === '--cached') cached = true;
       else if (t === '--force') {
         force = true;
@@ -1319,21 +1309,29 @@ async function doGitMv(
   mapPathspec: PathspecMapper = identityPathspec,
 ): Promise<number> {
   let force = false;
-  const operands: string[] = [];
+  const rawOperands: string[] = [];
+  for (const t of args.slice(1)) {
+    if (t === '--') continue;
+    if (t === '-f' || t === '--force') force = true;
+    else if (t.startsWith('-'))
+      return renderCheckoutError(new NotImplementedError(`git.mv.${t.replace(/^-+/, '')}`), ctx);
+    else rawOperands.push(t);
+  }
+  if (rawOperands.length !== 2)
+    return renderCheckoutError(new NotImplementedError('git.mv.args'), ctx);
+  const [rawSrc, rawDst] = rawOperands as [string, string];
+  if (rawSrc === '') {
+    ctx.stderr.write(`fatal: bad source, source=, destination=${rawDst}\n`);
+    return 128;
+  }
+  let src: string;
+  let dst: string;
   try {
-    for (const t of args.slice(1)) {
-      if (t === '--') continue;
-      if (t === '-f' || t === '--force') force = true;
-      else if (t.startsWith('-'))
-        return renderCheckoutError(new NotImplementedError(`git.mv.${t.replace(/^-+/, '')}`), ctx);
-      else operands.push(mapPathspec(t));
-    }
+    src = mapPathspec(rawSrc);
+    dst = mapPathspec(rawDst === '' ? '.' : rawDst);
   } catch (e) {
     return renderCheckoutError(e, ctx);
   }
-  if (operands.length !== 2)
-    return renderCheckoutError(new NotImplementedError('git.mv.args'), ctx);
-  const [src, dst] = operands as [string, string];
   const srcAbs = normalizePath(joinPath(root, src));
   const dstAbs = normalizePath(joinPath(root, dst));
   try {
@@ -1352,6 +1350,12 @@ async function doGitMv(
     const srcName = src.replace(/\/+$/, '').split('/').pop() ?? src;
     const finalDst = dstIsDir ? normalizePath(joinPath(dst, srcName)) : dst;
     const finalDstAbs = dstIsDir ? normalizePath(joinPath(dstAbs, srcName)) : dstAbs;
+    if (rawDst === '' && finalDstAbs === srcAbs) {
+      ctx.stderr.write(
+        `fatal: can not move directory into itself, source=${src}, destination=${finalDst}\n`,
+      );
+      return 128;
+    }
     const namespace = commandFileSystem(ctx);
     if (!force && present(namespace, finalDstAbs)) {
       ctx.stderr.write(`fatal: destination exists, source=${src}, destination=${dst}\n`);
@@ -1903,6 +1907,9 @@ async function readApplySource(
   source: ApplySource,
 ): Promise<string> {
   if (source.kind === 'file') {
+    if (source.path === '') {
+      throw new ApplyPathFailure("can't open patch '': No such file or directory");
+    }
     const path = isAbsolute(source.path)
       ? normalizePath(source.path)
       : normalizePath(joinPath(ctx.cwd, source.path));
@@ -1962,7 +1969,7 @@ async function doApply(
     }
     if (e instanceof ApplyPathFailure) {
       ctx.stderr.write(`error: ${e.detail}\n`);
-      return 1;
+      return e.detail.startsWith("can't open patch ") ? 128 : 1;
     }
     if (e instanceof NotImplementedError) return renderCheckoutError(e, ctx);
     ctx.stderr.write(`fatal: ${e instanceof Error ? e.message : String(e)}\n`);
@@ -2400,6 +2407,10 @@ async function doClone(vfs: Vfs, args: string[], ctx: CommandContext): Promise<n
     ctx.stderr.write('usage: git clone [<options>] [--] <repo> [<dir>]\n');
     return 129;
   }
+  if (positionals[1] === '') {
+    ctx.stderr.write("fatal: could not create work tree dir '': No such file or directory\n");
+    return 128;
+  }
   const { display, target } = cloneDestination(url, positionals[1], ctx.cwd);
   try {
     // Real git's order: the destination-exists guard fires BEFORE transport
@@ -2546,6 +2557,7 @@ async function cloneWorktreeIntents(
   const url = positionals[0];
   if (
     url === undefined ||
+    positionals[1] === '' ||
     positionals.length > 2 ||
     (depth !== undefined && (!Number.isFinite(depth) || depth < 1))
   ) {
@@ -2623,6 +2635,7 @@ function describeRepoMutation(args: string[]): RepoMutationDescriptor | null {
   if (sub === 'add') {
     try {
       const plan = parseAdd(args);
+      if (plan.pathspecs.includes('')) return null;
       return plan.all || plan.update || plan.pathspecs.length > 0
         ? { kind: 'metadata', path: 'git' }
         : null;
@@ -2662,14 +2675,15 @@ function describeRepoMutation(args: string[]): RepoMutationDescriptor | null {
     return staged && !worktree ? { kind: 'metadata', path: 'git' } : { kind: 'worktree' };
   }
   if (sub === 'reset') {
+    if (args.slice(1).includes('')) return null;
     return args.includes('--hard') ? { kind: 'worktree' } : { kind: 'metadata', path: 'git' };
   }
   if (sub === 'rm') {
     let cached = false;
     const rawSpecs: string[] = [];
     for (const arg of args.slice(1)) {
+      if (arg === '--' || arg === '--force' || arg === '--recursive') continue;
       if (arg === '--cached') cached = true;
-      else if (arg === '--force' || arg === '--recursive') continue;
       else if (arg.startsWith('-')) {
         if ([...arg.slice(1)].some((flag) => flag !== 'f' && flag !== 'r')) return null;
       } else rawSpecs.push(arg);
@@ -2697,6 +2711,7 @@ function describeRepoMutation(args: string[]): RepoMutationDescriptor | null {
       ? { kind: 'metadata', path: 'git' }
       : { kind: 'worktree' };
   }
+  if (sub === 'apply' && args.slice(1).includes('')) return null;
   return ['switch', 'merge', 'cherry-pick', 'revert', 'apply', 'pull'].includes(sub)
     ? { kind: 'worktree' }
     : null;
@@ -2713,6 +2728,7 @@ async function gitMutationPlan(
     return intents.length > 0 ? { intents, verifyRepoRoot: false, expectedRepoRoot: null } : null;
   }
   if (sub === 'init') {
+    if (args.slice(1).includes('')) return null;
     return {
       intents: [{ kind: 'write', path: normalizePath(joinPath(ctx.cwd, '.git')) }],
       verifyRepoRoot: false,
@@ -2833,7 +2849,7 @@ async function gitMutationPlan(
     try {
       specs = descriptor.rawSpecs.map(mapPathspec);
     } catch {
-      specs = [];
+      return { intents: [], verifyRepoRoot: true, expectedRepoRoot: root };
     }
     intents = descriptor.cached
       ? [metadata]
@@ -2849,27 +2865,28 @@ async function gitMutationPlan(
             ),
           ];
   } else {
-    let operands: string[];
+    const [rawSrc, rawDst] = descriptor.rawOperands;
+    if (rawSrc === '') return { intents: [], verifyRepoRoot: true, expectedRepoRoot: root };
+    let operands: [string, string];
     try {
-      operands = descriptor.rawOperands.map(mapPathspec);
+      operands = [mapPathspec(rawSrc), mapPathspec(rawDst === '' ? '.' : rawDst)];
     } catch {
-      operands = [];
+      return { intents: [], verifyRepoRoot: true, expectedRepoRoot: root };
     }
-    if (operands.length !== 2) {
-      intents = repoReplacement;
-    } else {
-      const [source, target] = operands as [string, string];
-      const sourcePath = mappedRepoPath(root, source);
-      const requestedTarget = mappedRepoPath(root, target);
-      const targetIsDirectory = await vfs
-        .readdir(requestedTarget)
-        .then(() => true)
-        .catch(() => false);
-      const targetPath = targetIsDirectory
-        ? normalizePath(joinPath(requestedTarget, source.split('/').pop() ?? source))
-        : requestedTarget;
-      intents = [metadata, { kind: 'rename', sourcePath, targetPath }];
-    }
+    const [source, target] = operands;
+    const sourcePath = mappedRepoPath(root, source);
+    const requestedTarget = mappedRepoPath(root, target);
+    const targetIsDirectory = await vfs
+      .readdir(requestedTarget)
+      .then(() => true)
+      .catch(() => false);
+    const targetPath = targetIsDirectory
+      ? normalizePath(joinPath(requestedTarget, source.split('/').pop() ?? source))
+      : requestedTarget;
+    intents =
+      rawDst === '' && targetPath === sourcePath
+        ? []
+        : [metadata, { kind: 'rename', sourcePath, targetPath }];
   }
   return { intents, verifyRepoRoot: true, expectedRepoRoot: root };
 }
@@ -2890,6 +2907,10 @@ async function runGit(
 
   // `init`/`clone` CREATE a repo → no repository-existence guard.
   if (sub === 'init') {
+    if (args.slice(1).includes('')) {
+      ctx.stderr.write('fatal: cannot mkdir : No such file or directory\n');
+      return 128;
+    }
     const g = makeShellGit(ctx.cwd, ctx).client;
     await g.init();
     ctx.stdout.write('Initialized empty Git repository\n');

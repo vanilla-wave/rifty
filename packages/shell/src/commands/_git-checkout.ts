@@ -16,6 +16,7 @@ import {
   requireSupportedStatusEntries,
 } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
+import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
 import type { CommandContext } from '../types.ts';
 import { throwIfStorageFailure } from './_git-errors.ts';
 import { hasGlobMeta } from './_glob.ts';
@@ -26,9 +27,27 @@ import { hasGlobMeta } from './_glob.ts';
  * (public API only — no deep import of package internals).
  */
 type Git = ReturnType<typeof makeGit>;
-type PathspecMapper = (pathspec: string) => string;
+export type PathspecMapper = (pathspec: string) => string;
 
-const identityPathspec: PathspecMapper = (pathspec) => pathspec;
+export const identityPathspec: PathspecMapper = (pathspec) => pathspec;
+
+export function makeRepoPathspecMapper(root: string, cwd: string): PathspecMapper {
+  const repoRoot = normalizePath(root);
+  const repoCwd = normalizePath(cwd);
+  return (pathspec: string): string => {
+    if (pathspec === '') throw new EmptyPathspecError();
+    const absolute =
+      pathspec === '.'
+        ? repoCwd
+        : isAbsolute(pathspec)
+          ? normalizePath(pathspec)
+          : normalizePath(joinPath(repoCwd, pathspec));
+    if (absolute === repoRoot) return '.';
+    if (repoRoot === '/') return absolute.slice(1);
+    if (absolute.startsWith(`${repoRoot}/`)) return absolute.slice(repoRoot.length + 1);
+    throw new OutsideRepoPathspecError(pathspec, repoRoot);
+  };
+}
 
 /**
  * Static middle of git's detached-HEAD advisory (verbatim from real git 2.50.1,
@@ -67,6 +86,16 @@ export class OutsideRepoPathspecError extends Error {
   ) {
     super(`${pathspec}: '${pathspec}' is outside repository at '${root}'`);
     this.name = 'OutsideRepoPathspecError';
+  }
+}
+
+/** An empty pathspec `''`: git refuses it so it never matches the whole worktree. */
+export class EmptyPathspecError extends Error {
+  constructor() {
+    super(
+      'empty string is not a valid pathspec. please use . instead if you meant to match all paths',
+    );
+    this.name = 'EmptyPathspecError';
   }
 }
 
@@ -139,6 +168,10 @@ export function renderCheckoutError(e: unknown, ctx: CommandContext): number {
     ctx.stderr.write(
       `fatal: ${e.pathspec}: '${e.pathspec}' is outside repository at '${e.root}'\n`,
     );
+    return 128;
+  }
+  if (e instanceof EmptyPathspecError) {
+    ctx.stderr.write(`fatal: ${e.message}\n`);
     return 128;
   }
   if (e instanceof RevisionArgumentError) {

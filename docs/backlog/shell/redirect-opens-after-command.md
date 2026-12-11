@@ -31,9 +31,11 @@ Measured live (bash 5.2.21, coreutils 9.4, `LC_ALL=C`, cwd holds `d/` and `f`):
 | `cat f > f` (f = `hi`) | 0 · `f` emptied | 0 · `f` = `hi` |
 | `cat f < nope` / `rm f < nope` | 1 · `bash: line 1: nope: No such file or directory` · `d f` | 1 · `cat: nope: No such file or directory` / `rm: nope: …` · `d f` |
 
-Declared cells: `echo x > ""`, `echo x >> ""`, `cat < ""` in
-`packages/shell/tests/empty-operand-declared.test.ts` (exit and tree = bash, stderr rifty's).
-`shell/dev-null-device` shares the `[EREDIRECT]` wording, not the ordering.
+Declared cells: `echo x > ""`, `echo x >> ""`, `cat < ""`, `> ""`, `>> ""`, `< ""`, `X=1 > ""` in
+`packages/shell/tests/empty-operand-declared.test.ts` (commandless `>`/`>>` have no command in
+`shell.ts` and exit 127 `: command not found` for any operand, e.g. `> f`; `< ""` exits 1 with
+`: : No such file or directory`). `shell/dev-null-device` shares the `[EREDIRECT]` wording, not
+the ordering.
 
 Owner: shell. Trigger: any script redirecting into a missing directory. Compat: ⚠️
 `docs/public/compat/shell.md`.

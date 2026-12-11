@@ -83,12 +83,20 @@ function moveAcrossMounts(
  * The destination `''` (coreutils 9.4, probed): its checks read it as `.`, an existing directory —
  * a non-directory can't overwrite it, a directory's rename onto it is `EBUSY`. Names as typed.
  */
-function moveToNothing(source: string, srcAbs: string, ctx: Parameters<ShellCommand>[1]): number {
+function moveToNothing(
+  source: string,
+  srcAbs: string,
+  opts: Opts,
+  ctx: Parameters<ShellCommand>[1],
+): number {
   let message: string;
   try {
-    message = commandFileSystem(ctx).lstatSync(srcAbs).isDirectory
-      ? `cannot move '${source}' to '': Device or resource busy`
-      : "cannot overwrite directory '' with non-directory";
+    const st = commandFileSystem(ctx).lstatSync(srcAbs);
+    message = opts.noClobber
+      ? "not replacing ''"
+      : st.isDirectory
+        ? `cannot move '${source}' to '': Device or resource busy`
+        : "cannot overwrite directory '' with non-directory";
   } catch (e) {
     if (!(e instanceof VfsError)) throw e;
     message = `cannot stat '${srcAbs}': ${strerror(e)}`;
@@ -180,7 +188,7 @@ export const mv: ShellCommand = async (args, ctx) => {
           ctx.stderr.write(`mv: cannot stat '': ${strerror(sourcePath)}\n`);
           exit = 1;
         } else if (targetPath instanceof VfsError) {
-          exit = moveToNothing(source, sourcePath, ctx);
+          exit = moveToNothing(source, sourcePath, opts, ctx);
         } else if (move(sourcePath, targetPath, opts, ctx) !== 0) exit = 1;
       }
       return exit;
