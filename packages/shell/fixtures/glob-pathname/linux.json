@@ -1,0 +1,675 @@
+{
+  "recorded": {
+    "bash": "GNU bash, version 5.2.21(1)-release (x86_64-pc-linux-gnu)",
+    "coreutils": "rm (GNU coreutils) 9.4",
+    "kernel": "6.18.33.2-microsoft-standard-WSL2",
+    "isolation": "unshare -Urm pure tmpfs chroot"
+  },
+  "cells": [
+    {
+      "command": "printf '[%s]\\n' /*",
+      "exit": 0,
+      "stdout": "[/1]\n[/a]\n[/ab]\n[/rd]\n[/rld]\n[/rlf]\n[/t]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' /?",
+      "exit": 0,
+      "stdout": "[/1]\n[/a]\n[/t]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' /[a-z]*",
+      "exit": 0,
+      "stdout": "[/a]\n[/ab]\n[/rd]\n[/rld]\n[/rlf]\n[/t]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' //*",
+      "exit": 0,
+      "stdout": "[//1]\n[//a]\n[//ab]\n[//rd]\n[//rld]\n[//rlf]\n[//t]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' ///*",
+      "exit": 0,
+      "stdout": "[///1]\n[///a]\n[///ab]\n[///rd]\n[///rld]\n[///rlf]\n[///t]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' /./*",
+      "exit": 0,
+      "stdout": "[/./1]\n[/./a]\n[/./ab]\n[/./rd]\n[/./rld]\n[/./rlf]\n[/./t]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' /../*",
+      "exit": 0,
+      "stdout": "[/../1]\n[/../a]\n[/../ab]\n[/../rd]\n[/../rld]\n[/../rlf]\n[/../t]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' $UNSET/*",
+      "exit": 0,
+      "stdout": "[/1]\n[/a]\n[/ab]\n[/rd]\n[/rld]\n[/rlf]\n[/t]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' \"$UNSET\"/*",
+      "exit": 0,
+      "stdout": "[/1]\n[/a]\n[/ab]\n[/rd]\n[/rld]\n[/rlf]\n[/t]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' ''/*",
+      "exit": 0,
+      "stdout": "[/1]\n[/a]\n[/ab]\n[/rd]\n[/rld]\n[/rlf]\n[/t]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' \"\"/*",
+      "exit": 0,
+      "stdout": "[/1]\n[/a]\n[/ab]\n[/rd]\n[/rld]\n[/rlf]\n[/t]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' /t/*",
+      "exit": 0,
+      "stdout": "[/t/d]\n[/t/dangling]\n[/t/f]\n[/t/foo]\n[/t/l]\n[/t/ld]\n[/t/loop]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' /t/d/*",
+      "exit": 0,
+      "stdout": "[/t/d/g]\n[/t/d/sub]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' /t//*",
+      "exit": 0,
+      "stdout": "[/t//d]\n[/t//dangling]\n[/t//f]\n[/t//foo]\n[/t//l]\n[/t//ld]\n[/t//loop]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' /t/./*",
+      "exit": 0,
+      "stdout": "[/t/./d]\n[/t/./dangling]\n[/t/./f]\n[/t/./foo]\n[/t/./l]\n[/t/./ld]\n[/t/./loop]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' /t/../*",
+      "exit": 0,
+      "stdout": "[/t/../1]\n[/t/../a]\n[/t/../ab]\n[/t/../rd]\n[/t/../rld]\n[/t/../rlf]\n[/t/../t]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' *",
+      "exit": 0,
+      "stdout": "[d]\n[dangling]\n[f]\n[foo]\n[l]\n[ld]\n[loop]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' ./*",
+      "exit": 0,
+      "stdout": "[./d]\n[./dangling]\n[./f]\n[./foo]\n[./l]\n[./ld]\n[./loop]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' ../*",
+      "exit": 0,
+      "stdout": "[../1]\n[../a]\n[../ab]\n[../rd]\n[../rld]\n[../rlf]\n[../t]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' d/*",
+      "exit": 0,
+      "stdout": "[d/g]\n[d/sub]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' d//*",
+      "exit": 0,
+      "stdout": "[d//g]\n[d//sub]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' d///*",
+      "exit": 0,
+      "stdout": "[d///g]\n[d///sub]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' ./d/*",
+      "exit": 0,
+      "stdout": "[./d/g]\n[./d/sub]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' ld/*",
+      "exit": 0,
+      "stdout": "[ld/g]\n[ld/sub]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "cd / && printf '[%s]\\n' *",
+      "exit": 0,
+      "stdout": "[1]\n[a]\n[ab]\n[rd]\n[rld]\n[rlf]\n[t]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "cd / && printf '[%s]\\n' /*",
+      "exit": 0,
+      "stdout": "[/1]\n[/a]\n[/ab]\n[/rd]\n[/rld]\n[/rlf]\n[/t]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "cd /t/d && printf '[%s]\\n' /*",
+      "exit": 0,
+      "stdout": "[/1]\n[/a]\n[/ab]\n[/rd]\n[/rld]\n[/rlf]\n[/t]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "cd /t/d && printf '[%s]\\n' ../*",
+      "exit": 0,
+      "stdout": "[../d]\n[../dangling]\n[../f]\n[../foo]\n[../l]\n[../ld]\n[../loop]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "cd /t/d && printf '[%s]\\n' ../../*",
+      "exit": 0,
+      "stdout": "[../../1]\n[../../a]\n[../../ab]\n[../../rd]\n[../../rld]\n[../../rlf]\n[../../t]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' */",
+      "exit": 0,
+      "stdout": "[d/]\n[ld/]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' /*/",
+      "exit": 0,
+      "stdout": "[/rd/]\n[/rld/]\n[/t/]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' //*/",
+      "exit": 0,
+      "stdout": "[//rd/]\n[//rld/]\n[//t/]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' l*/",
+      "exit": 0,
+      "stdout": "[ld/]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' /r*/",
+      "exit": 0,
+      "stdout": "[/rd/]\n[/rld/]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' d/*/",
+      "exit": 0,
+      "stdout": "[d/sub/]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' *//",
+      "exit": 0,
+      "stdout": "[d/]\n[ld/]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' /*//",
+      "exit": 0,
+      "stdout": "[/rd/]\n[/rld/]\n[/t/]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' f*/",
+      "exit": 0,
+      "stdout": "[f*/]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' dangling*/",
+      "exit": 0,
+      "stdout": "[dangling*/]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' loop*/",
+      "exit": 0,
+      "stdout": "[loop*/]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' */*",
+      "exit": 0,
+      "stdout": "[d/g]\n[d/sub]\n[ld/g]\n[ld/sub]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' /*/*",
+      "exit": 0,
+      "stdout": "[/rd/r]\n[/rld/r]\n[/t/d]\n[/t/dangling]\n[/t/f]\n[/t/foo]\n[/t/l]\n[/t/ld]\n[/t/loop]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' /t/*/*",
+      "exit": 0,
+      "stdout": "[/t/d/g]\n[/t/d/sub]\n[/t/ld/g]\n[/t/ld/sub]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' */g",
+      "exit": 0,
+      "stdout": "[d/g]\n[ld/g]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' f*o",
+      "exit": 0,
+      "stdout": "[foo]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' /t/f*o",
+      "exit": 0,
+      "stdout": "[/t/foo]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' /a*b",
+      "exit": 0,
+      "stdout": "[/ab]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' f?o",
+      "exit": 0,
+      "stdout": "[foo]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' x=/*",
+      "exit": 0,
+      "stdout": "[x=/*]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' x=*",
+      "exit": 0,
+      "stdout": "[x=*]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' /nope*",
+      "exit": 0,
+      "stdout": "[/nope*]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' nope*",
+      "exit": 0,
+      "stdout": "[nope*]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' /t/nope*",
+      "exit": 0,
+      "stdout": "[/t/nope*]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' /no/such/*",
+      "exit": 0,
+      "stdout": "[/no/such/*]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' //*nope*",
+      "exit": 0,
+      "stdout": "[//*nope*]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' /t/f/*",
+      "exit": 0,
+      "stdout": "[/t/f/*]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' /a/*",
+      "exit": 0,
+      "stdout": "[/a/*]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' nope*/",
+      "exit": 0,
+      "stdout": "[nope*/]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' .*",
+      "exit": 0,
+      "stdout": "[.h]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' /.*",
+      "exit": 0,
+      "stdout": "[/.dot]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' /t/.*",
+      "exit": 0,
+      "stdout": "[/t/.h]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' ./.*",
+      "exit": 0,
+      "stdout": "[./.h]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' d/.*",
+      "exit": 0,
+      "stdout": "[d/.dh]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' /.[d]*",
+      "exit": 0,
+      "stdout": "[/.dot]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' '/*'",
+      "exit": 0,
+      "stdout": "[/*]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' \"/*\"",
+      "exit": 0,
+      "stdout": "[/*]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' '*'",
+      "exit": 0,
+      "stdout": "[*]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' \"/t/\"*",
+      "exit": 0,
+      "stdout": "[/t/d]\n[/t/dangling]\n[/t/f]\n[/t/foo]\n[/t/l]\n[/t/ld]\n[/t/loop]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' '/'*",
+      "exit": 0,
+      "stdout": "[/1]\n[/a]\n[/ab]\n[/rd]\n[/rld]\n[/rlf]\n[/t]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' /*\"\"",
+      "exit": 0,
+      "stdout": "[/1]\n[/a]\n[/ab]\n[/rd]\n[/rld]\n[/rlf]\n[/t]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' \"*\"*",
+      "exit": 0,
+      "stdout": "[**]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' f\"o\"*",
+      "exit": 0,
+      "stdout": "[foo]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' \"f\"*",
+      "exit": 0,
+      "stdout": "[f]\n[foo]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' 'f'*",
+      "exit": 0,
+      "stdout": "[f]\n[foo]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' f\\*",
+      "exit": 0,
+      "stdout": "[f*]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' /\\*",
+      "exit": 0,
+      "stdout": "[/*]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' f\\**",
+      "exit": 0,
+      "stdout": "[f**]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' /\\a*",
+      "exit": 0,
+      "stdout": "[/a]\n[/ab]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' \\*",
+      "exit": 0,
+      "stdout": "[*]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "X=/*; printf '[%s]\\n' \"$X\"",
+      "exit": 0,
+      "stdout": "[/*]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "X=*; printf '[%s]\\n' \"$X\"",
+      "exit": 0,
+      "stdout": "[*]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "X=/*; printf '[%s]\\n' $X",
+      "exit": 0,
+      "stdout": "[/1]\n[/a]\n[/ab]\n[/rd]\n[/rld]\n[/rlf]\n[/t]\n",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "echo hi > /t/f*o",
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"hi\\n\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "echo hi > /t/f*",
+      "exit": 1,
+      "stdout": "",
+      "stderr": "/t/f*: ambiguous redirect\n",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "echo hi > /*",
+      "exit": 1,
+      "stdout": "",
+      "stderr": "/*: ambiguous redirect\n",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "echo hi > /a?",
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"hi\\n\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "echo hi > /nope*",
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" nope*=\"hi\\n\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "cat < /t/f*o",
+      "exit": 0,
+      "stdout": "foo",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "cat < /t/f*",
+      "exit": 1,
+      "stdout": "",
+      "stderr": "/t/f*: ambiguous redirect\n",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "rm -rf /*",
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": ".dot=\"dot\""
+    },
+    {
+      "command": "rm -rf $UNSET/*",
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": ".dot=\"dot\""
+    },
+    {
+      "command": "rm -rf \"$UNSET\"/*",
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": ".dot=\"dot\""
+    },
+    {
+      "command": "rm -rf //*",
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": ".dot=\"dot\""
+    },
+    {
+      "command": "rm -rf /./*",
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": ".dot=\"dot\""
+    },
+    {
+      "command": "rm -rf /../*",
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": ".dot=\"dot\""
+    }
+  ]
+}

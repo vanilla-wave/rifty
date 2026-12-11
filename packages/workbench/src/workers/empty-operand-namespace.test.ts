@@ -164,6 +164,11 @@ describe('workbench project-terminal-namespace: rm intent-equals-removed propert
     'rm /',
     'rm -rf --preserve-root /',
     'rm -rf --no-preserve-root /',
+    'rm -rf /*',
+    'rm -rf $UNSET/*',
+    'rm -rf //*',
+    'rm -rf /./*',
+    'rm -rf /../*',
     'rm -r f/.',
     'rm -rf l/.',
     'rm -rf ld/.',
@@ -188,6 +193,75 @@ describe('workbench project-terminal-namespace: rm intent-equals-removed propert
       expect(res.tree).toBe('d/ d/g="g" l@f');
       expect(res.ownerIntents).toEqual([{ kind: 'rm', path: `${OWNER_ROOT}/f` }]);
     }
+  });
+
+  it('absolute root glob (`echo /*`, `rm -rf /*`, `rm -rf $UNSET/*`) names real root entries and mount guard blocks removal', async () => {
+    const echoSub = await runInWorkbench('echo /*', { mount: '/home/project' });
+    expect(echoSub.exit).toBe(0);
+    expect(echoSub.stdout).toBe('/home /tmp\n');
+
+    const echoFromNested = await runInWorkbench('cd d && echo /*', { mount: '/home/project' });
+    expect(echoFromNested.exit).toBe(0);
+    expect(echoFromNested.stdout).toBe('/home /tmp\n');
+
+    const echoHome = await runInWorkbench('echo /home/*', { mount: '/home/project' });
+    expect(echoHome.exit).toBe(0);
+    expect(echoHome.stdout).toBe('/home/project /home/rifty\n');
+
+    const echoRoot = await runInWorkbench('echo /*', { mount: '/' });
+    expect(echoRoot.exit).toBe(0);
+    expect(echoRoot.stdout).toBe('/d /f /home /l /tmp\n');
+
+    const slashSub = await runInWorkbench('echo /*/', { mount: '/home/project' });
+    expect(slashSub.exit).toBe(0);
+    expect(slashSub.stdout).toBe('/home/ /tmp/\n');
+
+    const slashCwd = await runInWorkbench('echo */', {
+      mount: '/home/project',
+      extraLinks: { ld: 'd' },
+    });
+    expect(slashCwd.exit).toBe(0);
+    expect(slashCwd.stdout).toBe('d/ ld/\n');
+
+    const slashRoot = await runInWorkbench('echo */', {
+      mount: '/',
+      extraLinks: { ld: 'd' },
+    });
+    expect(slashRoot.exit).toBe(0);
+    expect(slashRoot.stdout).toBe('d/ home/ ld/ tmp/\n');
+
+    for (const mount of ['/home/project', '/'] as const) {
+      for (const command of [
+        'rm -rf /*',
+        'rm -rf $UNSET/*',
+        'rm -rf //*',
+        'rm -rf /./*',
+        'rm -rf /../*',
+      ]) {
+        const res = await runInWorkbench(command, { mount, extraLinks: { ld: 'd' } });
+        expect(res.exit).toBe(1);
+        expect(res.stderr).toContain(
+          'EPERM: /home is a mount point and cannot be replaced or removed',
+        );
+        expect(res.ownerIntents).toEqual([]);
+        expect(res.removedEntries).toEqual([]);
+        expect(res.tree).toBe('d/ d/g="g" f="f" l@f ld@d');
+      }
+    }
+
+    const rmProject = await runInWorkbench('rm -rf /home/project/*', {
+      mount: '/home/project',
+      extraLinks: { ld: 'd' },
+    });
+    expect(rmProject.exit).toBe(0);
+    expect(rmProject.stderr).toBe('');
+    expect(rmProject.tree).toBe('');
+    expect(rmProject.ownerIntents).toEqual([
+      { kind: 'rm', path: `${OWNER_ROOT}/d` },
+      { kind: 'rm', path: `${OWNER_ROOT}/f` },
+      { kind: 'rm', path: `${OWNER_ROOT}/l` },
+      { kind: 'rm', path: `${OWNER_ROOT}/ld` },
+    ]);
   });
 });
 

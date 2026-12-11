@@ -14,12 +14,13 @@ import { ABORTED, abortRace } from './abort-race.ts';
 import { builtinCommands } from './builtins.ts';
 import { CommandResolver } from './command-resolver.ts';
 import { suggestCommandName } from './command-suggestion.ts';
-import { hasGlobMeta, matchSegment } from './commands/_glob.ts';
+import { hasGlobMeta } from './commands/_glob.ts';
 import { readPath, resolve, strerror } from './commands/_shared.ts';
 import { envCmd } from './commands/env.ts';
 import type { ShellJobListItem } from './commands/jobs.ts';
 import { npx } from './commands/npx.ts';
 import { runFile } from './executable-file.ts';
+import { expandGlob } from './glob-expand.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
 import { ShellCommandLifecycleError } from './lifecycle-error.ts';
 import { type Token, assertSimpleCommands, isOp, tokenize } from './tokenize.ts';
@@ -1005,44 +1006,10 @@ export class Shell {
       } else if (!hasGlobMeta(t.value)) {
         out.push(t.value);
       } else {
-        out.push(...this.expandGlob(t.value));
+        out.push(...expandGlob(t.value, this._cwd, this.activeFileSystem()));
       }
     }
     return out;
-  }
-
-  /**
-   * Single-segment glob expansion of one unquoted word. Splits at the LAST `/`:
-   * the prefix resolves the search dir (against `_cwd`), the final segment is
-   * the matched pattern. Dotfiles match only when the pattern leads with `.`
-   * (bash). Zero matches or a readdir error → the ORIGINAL word verbatim (bash
-   * nullglob-off). Multi-segment globbing (glob in a non-final segment) is out
-   * of scope. Returns names mapped back through the original prefix, byte-sorted.
-   */
-  private expandGlob(word: string): string[] {
-    const slash = word.lastIndexOf('/');
-    const prefix = slash === -1 ? '' : word.slice(0, slash);
-    const seg = slash === -1 ? word : word.slice(slash + 1);
-    const dir = resolve(this._cwd, prefix === '' ? '.' : prefix);
-    const includeDot = seg.startsWith('.');
-
-    let entries: readonly { name: string }[];
-    try {
-      entries = this.activeFileSystem().readdirSync(dir);
-    } catch {
-      return [word]; // unreadable dir → literal (nullglob-off)
-    }
-
-    const matches: string[] = [];
-    for (const entry of entries) {
-      if (!includeDot && entry.name.startsWith('.')) continue;
-      if (matchSegment(seg, entry.name)) {
-        matches.push(prefix === '' ? entry.name : `${prefix}/${entry.name}`);
-      }
-    }
-    if (matches.length === 0) return [word]; // no match → literal
-    matches.sort(); // byte (lexicographic) order
-    return matches;
   }
 }
 
