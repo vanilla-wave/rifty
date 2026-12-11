@@ -331,24 +331,44 @@ describe('browser/in-process stream-object inventory & 3-column operation matrix
 
     beforeAll(async () => {
       const cells = objectNames.flatMap((name) => ops.map((op) => [op, name] as const));
-      const queue = [...cells];
-      const concurrency = availableParallelism() >= 16 ? 16 : 6;
+      const nodeMap = new Map<string, string>();
+      const todayMap = new Map<string, string>();
+      const coreMap = new Map<string, string>();
+      type Job = readonly [op: string, name: string, side: 'node' | 'today' | 'core'];
+      const queue: Job[] = cells.flatMap(([op, name]) => [
+        [op, name, 'node'] as const,
+        [op, name, 'today'] as const,
+        [op, name, 'core'] as const,
+      ]);
+      // Cap total concurrent child processes (not cells × 3): on a 4-core CI runner, spawning
+      // many processes at once starves sibling Vitest workers past their 5 s timeouts
+      // (compare `stream-lifecycle.test.ts:154` and `node-streams-differential.test.ts:672`).
+      const concurrency = availableParallelism() >= 16 ? 12 : 2;
       const worker = async (): Promise<void> => {
         for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
-          const [op, name] = next;
+          const [op, name, side] = next;
           const cell = `${op} ${name}`;
-          const [nodeOut, todayRes, coreRes] = await Promise.all([
-            runInNode(OPS_TEXT, [op, name], 'op-result.txt'),
-            runInRifty('today', OPS_TEXT, [op, name], 'op-result.txt'),
-            runInRifty('core', OPS_TEXT, [op, name], 'op-result.txt'),
-          ]);
-          const node = parseOpLine(nodeOut, cell);
-          const today = `${parseOpLine(todayRes.stdout, cell)}${todayRes.exitCode === 0 ? '' : ` exit ${todayRes.exitCode}`}`;
-          const core = `${parseOpLine(coreRes.stdout, cell)}${coreRes.exitCode === 0 ? '' : ` exit ${coreRes.exitCode}`}`;
-          observed.set(cell, { node, today, core });
+          if (side === 'node') {
+            nodeMap.set(
+              cell,
+              parseOpLine(await runInNode(OPS_TEXT, [op, name], 'op-result.txt'), cell),
+            );
+          } else {
+            const res = await runInRifty(side, OPS_TEXT, [op, name], 'op-result.txt');
+            const line = `${parseOpLine(res.stdout, cell)}${res.exitCode === 0 ? '' : ` exit ${res.exitCode}`}`;
+            (side === 'today' ? todayMap : coreMap).set(cell, line);
+          }
         }
       };
       await Promise.all(Array.from({ length: concurrency }, worker));
+      for (const [op, name] of cells) {
+        const cell = `${op} ${name}`;
+        observed.set(cell, {
+          node: nodeMap.get(cell) ?? 'no line',
+          today: todayMap.get(cell) ?? 'no line',
+          core: coreMap.get(cell) ?? 'no line',
+        });
+      }
 
       if (UPDATE_PINS) {
         const out: Record<string, OpCellPin> = {};
@@ -375,7 +395,7 @@ describe('browser/in-process stream-object inventory & 3-column operation matrix
         }
         writeFileSync(join(FIXTURES, 'inproc-ops.json'), `${JSON.stringify(out, null, 2)}\n`);
       }
-    }, 300_000);
+    }, 420_000);
 
     const pins = recordedOps as Readonly<Record<string, OpCellPin>>;
 
