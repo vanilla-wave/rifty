@@ -23,6 +23,14 @@ of 300 at 16 in parallel per stdin kind, rifty's one outcome in 50 of 50 runs pe
 Compat: no `node:net` row. Dedup: `net-framed-socket-sync-data-write-dropped` (a connection's reply,
 chunk type, `destroy(err)`), `net/http-objects-stream-lifecycle` (http sockets).
 
+PR-1 browser stream-object matrix (2026-12-11, `tests/integration/browser-stream-objects.test.ts`,
+in-process vs live Node v24.16.0): `HttpFramedSocket.write(chunk)` (`packages/net/src/net.ts:49`)
+ignores its callback argument, so `Duplex.from({ readable, writable: sock }).write('D', cb)` hangs
+(`does not settle`) on `main` today (Node: `cb null`). Under Node's generated stream core (`8a`)
+over unchanged `HttpFramedSocket`/`net.Socket`, `pairWritable` is lost (no `writable: true`),
+`pairRead` gives `false success` (`ended "" [error ABORT_ERR]` where Node does not settle), and
+`finishedOnFinish` (plus `pipelineInto` on unconnected `new net.Socket()`) remain `false success`.
+
 ## Next
 
 Owner net; trigger: a guest that tests or pipes a `net.Socket` as a stream. RED first: the 8b rows.
