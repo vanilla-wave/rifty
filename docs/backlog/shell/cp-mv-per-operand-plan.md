@@ -55,11 +55,10 @@ and per operand during execution (so sequential operands see live tree state).
 
 On `main`, **121 / 188** probed `cp`/`mv` cells left the tree unchanged yet declared mutation
 intents because `cp.ts` and `mv.ts` emitted `{ kind: 'copy' | 'rename' }` for every operand with
-string paths before validating it. PR `t3/shell-cp-mv-same-entry` introduced `planOne` +
-`runPlannedOperands` in `cp.ts` and `mv.ts` and moved same-entry, symlink-onto-target, `-n`,
-missing/dangling-source, and directory-without-`-r` decisions into it (closing those cells plus
-`[/] cp -r . .` and `[/] mv . .`), leaving the remaining refusal classes to extend the same
-`planOne`:
+string paths before validating it. PR `t3/shell-cp-mv-same-entry` introduced per-operand `planOne` + `guardOperands` in `cp.ts` and
+`mv.ts` and moved same-entry, symlink-onto-target, `-n`, missing/dangling-source, and
+directory-without-`-r` decisions into it (closing those cells plus `[/] cp -r . .` and
+`[/] mv . .`), leaving the remaining refusal classes to extend the same `planOne`:
 
 ### Remaining refusal classes still declaring intents (from the 121-cell probe)
 

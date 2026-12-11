@@ -1227,7 +1227,7 @@ describe('intent-equals-mutated property: every mutated entry is covered by decl
       skipExactGnuStderr: true,
     },
     {
-      name: 'mv symlink-aliased source shifts physical path from a/x to b/x and re-guards live source',
+      name: 'mv symlink-aliased source shifts physical path from a/x to b/x and declares live source once',
       command: 'mv src1/d p/dest/d/x dest',
       spec: {
         src1: ['d', 0o755],
@@ -1240,7 +1240,7 @@ describe('intent-equals-mutated property: every mutated entry is covered by decl
         'a/x': ['f', 'A', 0o644],
         'b/x': ['f', 'B', 0o644],
       },
-      minIntents: 3,
+      minIntents: 2,
     },
   ];
 

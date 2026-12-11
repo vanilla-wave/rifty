@@ -6,10 +6,10 @@ import {
   SHELL_UMASK,
   commandFileSystem,
   displayTarget,
+  guardOperands,
   lstatOrNull,
   operandPath,
   resolve,
-  runPlannedOperands,
   sameEntryOutcome,
   strerror,
 } from './_shared.ts';
@@ -299,25 +299,25 @@ export const cp: ShellCommand = async (args, ctx) => {
     return { kind: 'copy' as const, intent: true };
   };
 
-  return await runPlannedOperands(
-    fs,
-    ctx.mutationGuard,
-    copies,
-    planOne,
-    (item, entry) =>
+  let exit = 0;
+  for (const item of copies) {
+    const entry = planOne(item);
+    const intents =
       entry.kind === 'copy' &&
       entry.intent &&
       typeof item.sourcePath === 'string' &&
       typeof item.targetPath === 'string'
-        ? { kind: 'copy', sourcePath: item.sourcePath, targetPath: item.targetPath }
-        : null,
-    (item, entry) => {
+        ? [{ kind: 'copy' as const, sourcePath: item.sourcePath, targetPath: item.targetPath }]
+        : [];
+    const code = await guardOperands(ctx.mutationGuard, intents, () => {
       if (entry.kind === 'skip') return 0;
       if (entry.kind === 'error') {
         ctx.stderr.write(entry.message);
         return 1;
       }
       return copyOne(fs, item.sourcePath, item.targetPath, opts, ctx.stdout, ctx.stderr, destIsDir);
-    },
-  );
+    });
+    if (code !== 0) exit = 1;
+  }
+  return exit;
 };

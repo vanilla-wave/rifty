@@ -4,9 +4,9 @@ import type { ShellCommand } from '../types.ts';
 import {
   commandFileSystem,
   displayTarget,
+  guardOperands,
   lstatOrNull,
   operandPath,
-  runPlannedOperands,
   sameEntryOutcome,
   strerror,
 } from './_shared.ts';
@@ -203,19 +203,17 @@ export const mv: ShellCommand = async (args, ctx) => {
     return { kind: 'move' as const, intent: true };
   };
 
-  return await runPlannedOperands(
-    fs,
-    ctx.mutationGuard,
-    moves,
-    planOne,
-    (item, entry) =>
+  let exit = 0;
+  for (const item of moves) {
+    const entry = planOne(item);
+    const intents =
       entry.kind === 'move' &&
       entry.intent &&
       typeof item.sourcePath === 'string' &&
       typeof item.targetPath === 'string'
-        ? { kind: 'rename', sourcePath: item.sourcePath, targetPath: item.targetPath }
-        : null,
-    (item, entry) => {
+        ? [{ kind: 'rename' as const, sourcePath: item.sourcePath, targetPath: item.targetPath }]
+        : [];
+    const code = await guardOperands(ctx.mutationGuard, intents, () => {
       if (entry.kind === 'error') {
         ctx.stderr.write(entry.message);
         return 1;
@@ -227,6 +225,8 @@ export const mv: ShellCommand = async (args, ctx) => {
       }
       if (targetPath instanceof VfsError) return moveToNothing(source, sourcePath, opts, ctx);
       return move(sourcePath, targetPath, opts, ctx);
-    },
-  );
+    });
+    if (code !== 0) exit = 1;
+  }
+  return exit;
 };
