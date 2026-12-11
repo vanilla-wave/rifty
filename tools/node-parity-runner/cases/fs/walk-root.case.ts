@@ -1,7 +1,8 @@
 import type { ParityCase } from '../../src/types.ts';
 
 /**
- * The root as a path: `/`, `/.`, `/..`, `//`, `/../..`, a relative `..` climbing past it.
+ * The root as a path: `/`, `/.`, `/..`, `//`, `/../..`, a relative `..` climbing past it; and a
+ * link whose body is `/`.
  * Calls whose Linux answer is the same on any root and changes nothing (no write to `/` succeeds
  * there for a user; ops that could are left out). Result, or code|syscall.
  */
@@ -24,5 +25,11 @@ const OPS={
 for(const shape of SHAPES)for(const op of Object.keys(OPS)){
  let r;try{r=show(OPS[op](shape));}catch(e){r=e.code+'|'+e.syscall;}
  console.log(JSON.stringify(shape.startsWith('..')?'<up>'+shape.slice(up.length):shape),op,'=>',r);
-}`,
+}
+// A link whose body is the root (\`R -> /\`), made fresh for each call: the walk ends at the root.
+for(const shape of ['R','R/','R/.'])for(const op of Object.keys(OPS)){
+ fs.rmSync('R',{force:true});fs.symlinkSync('/','R');let r;try{r=show(OPS[op](shape));}catch(e){r=e.code+'|'+e.syscall;}
+ console.log(JSON.stringify(shape),op,'=>',r);
+}
+fs.rmSync('R',{force:true});`,
 } satisfies ParityCase;
