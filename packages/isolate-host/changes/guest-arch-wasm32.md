@@ -1,0 +1,1 @@
+- **Breaking ABI (ADR-0601, amends ADR-0026 `arch` clause only):** the guest's `process.arch`, `os.arch()`, and `os.machine()` now report `'wasm32'` and `navigator.platform` reports `'Rifty wasm32'` (`process.platform` / `os.platform()` remain `'rifty'`); breaking for guest code testing `'wasm'`.

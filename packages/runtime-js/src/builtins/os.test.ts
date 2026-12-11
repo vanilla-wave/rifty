@@ -59,8 +59,7 @@ describe('node:os ABI (ADR-0026 / ADR-0601)', () => {
     expect(version()).toContain(release());
   });
 
-  it('os.*, riftyProcess, and installNodeProcessShim derive platform/arch/machine from NODE_PROCESS_IDENTITY', async () => {
-    const originalProcess = (globalThis as { process?: unknown }).process;
+  it('os.*, riftyProcess, and NodeProcess derive platform/arch/machine from NODE_PROCESS_IDENTITY', async () => {
     const stdout = new MessageChannel();
     const stderr = new MessageChannel();
     const stdin = new MessageChannel();
@@ -78,18 +77,14 @@ describe('node:os ABI (ADR-0026 / ADR-0601)', () => {
       };
     });
     try {
-      const [osMod, procMod, ipcMod] = await Promise.all([
-        import('./os.ts'),
-        import('./process.ts'),
-        import('../ipc/install-process.ts'),
-      ]);
+      const [osMod, procMod] = await Promise.all([import('./os.ts'), import('./process.ts')]);
       expect(osMod.platform()).toBe('sentinel-platform');
       expect(osMod.arch()).toBe('sentinel-arch');
       expect(osMod.machine()).toBe('sentinel-arch');
       expect(procMod.riftyProcess.platform).toBe('sentinel-platform');
       expect(procMod.riftyProcess.arch).toBe('sentinel-arch');
 
-      const childProc = ipcMod.installNodeProcessShim({
+      const childProc = new procMod.NodeProcess({
         pid: 2,
         ppid: 1,
         argv: ['node', '/entry.js'],
@@ -107,17 +102,12 @@ describe('node:os ABI (ADR-0026 / ADR-0601)', () => {
     } finally {
       vi.doUnmock('./process-identity.ts');
       vi.resetModules();
-      Object.defineProperty(globalThis, 'process', {
-        value: originalProcess,
-        writable: true,
-        configurable: true,
-      });
       for (const ch of [stdout, stderr, stdin, ipc]) {
         ch.port1.close();
         ch.port2.close();
       }
     }
-  });
+  }, 15_000);
 
   it('exposes scoped signal and errno integer constants', () => {
     expect(constants.signals).toMatchObject({

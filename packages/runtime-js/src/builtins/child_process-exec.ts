@@ -172,6 +172,8 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     let childProcess!: {
       argv: string[];
       env: Record<string, string>;
+      platform: string;
+      arch: string;
       versions: Record<string, string>;
       pid: number;
       ppid: number;
@@ -300,6 +302,8 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     childProcess = {
       argv: ['rifty', scriptPath, ...a.args.slice(1)],
       env: a.opts.env ?? {},
+      platform: NODE_PROCESS_IDENTITY.platform,
+      arch: NODE_PROCESS_IDENTITY.arch,
       // Own mutable copy (ADR-0150), read with the brand by Node detectors (ADR-0345).
       versions: { ...NODE_PROCESS_IDENTITY.versions },
       pid: a.ownHandle.pid,
