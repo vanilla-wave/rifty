@@ -130,6 +130,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0593 | Deep equality is Node's own internal/util/comparisons |
 | 0594 | An import job holds the event loop only through its host work; a drained loop ends an unsettled ES module entry as Node |
 | 0595 | child_process commands run by the host's executor |
+| 0601 | Report guest architecture as wasm32 |
 
 ### runtime-wasi
 
@@ -521,6 +522,7 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0026 «`process.arch === 'wasm'`» | 0601 / note 2026-12-11 (§Corrections) | `process.arch`, `os.arch()`, and `os.machine()` report `'wasm32'` from `NODE_PROCESS_IDENTITY`; `process.platform === 'rifty'` stands; breaks guest code testing `process.arch === 'wasm'` |
 | 0153 «`O_NOFOLLOW` inert» | 0596 / note 2026-12-09 (§Corrections) | a link as the final name is `ELOOP` |
 | 0167 fs adapter «no exec-bit, no symlink, mode always `100644`» | 0596 / note 2026-12-09 (§Corrections) | `100755`/`120000` staged and checked out; mode-only change unseen by status/diff |
 | 0568 «rifty's FS has no links» | 0596 / note 2026-12-09 (§Corrections) | links and modes exist; snapshot v2 carries them |

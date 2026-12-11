@@ -18,8 +18,8 @@ import {
   userInfo,
   version,
 } from './os.ts';
-import { riftyProcess } from './process.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
+import { riftyProcess } from './process.ts';
 
 const TOOLCHAIN_REALM = Symbol.for('rifty.runtime-js.sandbox-toolchain.v1');
 
@@ -28,7 +28,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('node:os ABI (ADR-0026 + guest-arch-wasm32)', () => {
+describe('node:os ABI (ADR-0026 / ADR-0601)', () => {
   it('platform() returns the public ABI value from NODE_PROCESS_IDENTITY', () => {
     expect(platform()).toBe('rifty');
     expect(platform()).toBe(NODE_PROCESS_IDENTITY.platform);

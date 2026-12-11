@@ -9,6 +9,7 @@ import { NotImplementedError } from '@riftydev/io';
 import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts';
 import { RIFTY_ACCOUNT } from './account.ts';
 import { Buffer } from './buffer.ts';
+import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 
 export const EOL = '\n';
 
@@ -38,16 +39,16 @@ export function hostname(): string {
   return 'rifty';
 }
 
-// ADR-0026 — `os.platform()` / `os.arch()` mirror `process.platform` /
-// `process.arch` exactly. `process.platform === 'rifty'` and
-// `process.arch === 'wasm'` are public ABI; any code doing
-// `os.platform() === process.platform` must keep working.
+// ADR-0026 / ADR-0601 — `os.platform()` / `os.arch()` mirror
+// `process.platform` / `process.arch` via `NODE_PROCESS_IDENTITY`
+// (`'rifty'` / `'wasm32'`); any code doing `os.platform() === process.platform`
+// or `os.arch() === process.arch` stays consistent.
 export function platform(): string {
-  return 'rifty';
+  return NODE_PROCESS_IDENTITY.platform;
 }
 
 export function arch(): string {
-  return 'wasm';
+  return NODE_PROCESS_IDENTITY.arch;
 }
 
 export function type(): string {
@@ -58,12 +59,13 @@ export function release(): string {
   return '0.0.0';
 }
 
-// `os.machine()` mirrors `arch()` ('wasm', ADR-0026) — a fictional but
-// internally-consistent ABI. `os.version()` is a fixed kernel string consistent
-// with `release()`/`type()`. These are host-divergent (real Node returns the
-// host's), so they're pinned by unit tests, not parity.
+// `os.machine()` mirrors `arch()` (`NODE_PROCESS_IDENTITY.arch`, `'wasm32'`,
+// ADR-0601) — a fictional but internally-consistent ABI. `os.version()` is a
+// fixed kernel string consistent with `release()`/`type()`. These are
+// host-divergent (real Node returns the host's), so they're pinned by unit
+// tests, not parity.
 export function machine(): string {
-  return 'wasm';
+  return NODE_PROCESS_IDENTITY.arch;
 }
 
 export function version(): string {

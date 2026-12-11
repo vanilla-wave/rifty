@@ -1,7 +1,7 @@
 import type { ParityCase } from '../../src/types.ts';
 
 /**
- * ADR-0026 (amended for `arch` by guest-arch-wasm32) sets
+ * ADR-0026 (amended for `arch` by ADR-0601) sets
  * `process.platform === 'rifty'` and `process.arch === 'wasm32'` (public ABI).
  * `os.platform()` / `os.arch()` MUST mirror those values so the common
  * `os.platform() === process.platform` check keeps working.
