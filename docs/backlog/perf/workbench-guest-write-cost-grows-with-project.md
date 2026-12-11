@@ -74,6 +74,20 @@ almost all SCM: dropping its 1336 frames is within noise; an earlier unpaired 20
 snapshot/status (`perf/child-fs-write-publication-coalescing`). The table at the top predates
 this split.
 
+**Measured `/tmp` remainder (PR #761 cross-review, 2026-12-11).** `tar.x` express → `/tmp`
+publishes and refreshes nothing, yet at load ≈1 head ran +0.30–0.46 s per sample slower than the
+report's `nopub+noscm` probe control (607dc4e17, 1.37–1.63 s). Owner CPU profiles, per sample:
+
+- +16 ms is the reaction code (`#reach`, `reflectCurrent`, classifiers);
+- +140 ms is owner RPC serving on paths ADR-0599 does not touch (`lstat` via `sync-mirror` in
+  place of `statOrNull`, more replies), drift across the 142 main commits between the probe base
+  and `cb4ed944b`;
+- the rest is owner idle: the guest side, **not profiled**.
+
+Start a next step here with a guest-worker profile. Logs and profiles:
+`/home/user/rifty-npm-pnpm-research/owner-reaction-runs/` (`quiet.*`, `tmpctl.*`,
+`wt-main-bench-control.diff`).
+
 ## Open findings (review round 4)
 
 Carried verbatim from the manager's review of PR #450, round 4 (2026-11-25); owner = this unit. They close when the unit is taken into work, by its own contract and review.
