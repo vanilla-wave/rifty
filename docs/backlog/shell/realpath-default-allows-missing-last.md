@@ -10,7 +10,8 @@ code: [packages/shell/src/commands/realpath.ts]
 
 ## Context
 
-Found by PR t3/shell-empty-operand. Same on main. Measured live (bash 5.2.21, coreutils 9.4,
+Declared in `realpath.ts`'s header («Divergence: GNU's default is `-E`», 2026-12-09) with no
+item; measured again by PR t3/shell-empty-operand. Same on main. Measured live (bash 5.2.21, coreutils 9.4,
 `LC_ALL=C`, cwd `/t` holds `d/`, `f`):
 
 | command | GNU | rifty |
