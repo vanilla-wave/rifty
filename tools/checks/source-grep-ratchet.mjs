@@ -85,9 +85,9 @@ export const ALLOWLIST = [
 
   {
     file: 'packages/workbench/src/workers/bundle-local-buffer.test.ts',
-    count: 5,
-    digest: '48a01d0768ed',
-    why: 'dual-copy Buffer hazard exists only in PROD ?worker&url bundles (dev/browser-unit share one ESM instance); wiring pins on child bootstraps; behavior covered in tests/e2e-prod',
+    count: 3,
+    digest: '7005b00c61fd',
+    why: 'emitted-bundle shape pin on ts-lsp-worker-entry (explicit import + call keeps bootTsLanguageServiceWorker in the worker entry) — unobservable in node',
   },
 ];
 

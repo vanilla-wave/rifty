@@ -244,6 +244,11 @@ describe('shipped ES2022 floor', () => {
       'Atomics.waitAsync',
     );
     expect(violations(`${source} wait(words, 0, 0);`).join('\n')).toContain('Atomics.waitAsync');
+    // esbuild's minified bundle linker rewrites function-local `const` to single-init `let`.
+    const minifiedLet = `function f(words){let n=Atomics,w=n.waitAsync,b=typeof w=="function"?w.bind(n):null;return b?.(words,0,0)}`;
+    expect(violations(minifiedLet)).toEqual([]);
+    const mutatedLet = `function f(words){let n=Atomics,w=n.waitAsync;({w}={w:()=>{}});let b=typeof w=="function"?w.bind(n):null;return b?.(words,0,0)}`;
+    expect(violations(mutatedLet).join('\n')).toContain('Atomics.waitAsync');
   });
 
   it('checks the real ring wrapper before and after removing its local guard', () => {

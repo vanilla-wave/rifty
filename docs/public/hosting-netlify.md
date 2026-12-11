@@ -26,10 +26,13 @@ apps/playground/dist                              # publish dir
 ```
 
 `pnpm build` builds all libraries then the playground (`vite build`). Output
-includes the bundled worker chunks (`worker-entry-*.js`,
-`kernel-worker-entry-*.js`), which exist only because the worker entries are
-imported with `?worker&url` (ADR-0073). A deployed REPL crashing with
-`[worker error] undefined` means that bundling regressed.
+includes the hashed worker chunks (`kernel-worker-*.js`, `owner-worker-*.js`,
+`node-worker-*.js`, `dev-server-worker-*.js`, `typescript-worker-*.js`, plus
+their shared `chunk-*.js` modules and sibling `quickjs.wasm`), emitted through
+the shared Workbench esbuild splitting graph (`buildWorkbenchWorkerGraph`) via
+the playground's build plugin so `?worker&url` entries share one runtime per
+realm (ADR-0073). A deployed REPL crashing with `[worker error] undefined`
+means that bundling regressed.
 
 ## Deploy
 

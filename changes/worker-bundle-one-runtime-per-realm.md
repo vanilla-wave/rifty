@@ -1,0 +1,3 @@
+- Production worker builds now share one esbuild ESM splitting graph (`buildWorkbenchWorkerGraph()` in `tools/publishing/build-workbench-assets.mjs`) across both `packages/workbench/dist/assets` and `apps/playground/dist`, eliminating duplicated `@riftydev/{io,vfs,kernel,runtime-js,net}` copies across worker realms.
+- Added `pnpm check:worker-runtime-dedup` (`tools/checks/worker-runtime-dedup.mjs`), wired into `pnpm pr:check` (`STAGES.build`), to fail when any shipped guest-running realm evaluates more than one copy of a shared runtime module.
+- Updated `tools/checks/es-floor.mjs` to recognize single-init, never-reassigned `let` bindings emitted by esbuild's minified bundle linker (while continuing to reject any reassigned or destructured binding).

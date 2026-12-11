@@ -5,7 +5,7 @@ title: Node Fetch classes install pulls the whole builtins registry into the ker
 created: 2026-10-21
 why: ADR-0541 §Bundle measurement — quickjs-kernel-worker-host 199,125 → 671,590 bytes (+143,150 gzip) on first page load and every spawn; ~107 KB is undici classes, the rest a second builtins registry copy no kernel-host realm uses
 user_story: As a user opening the playground or spawning `node`/`.bin`/dev-server on a cold cache, I want the kernel host to carry only kernel code, but today it downloads+parses ~140 KB gzip of builtins used solely to build Fetch classes the guest later gets from its own bundle
-sources: [docs/adr/runtime-js/0541-run-node-fetch-classes-over-the-browser-i-o-boundary.md, docs/backlog/toolchain-build/worker-bundle-shared-runtime-dedup.md, docs/backlog/perf/lazy-builtin-registration-at-boot.md]
+sources: [docs/adr/runtime-js/0541-run-node-fetch-classes-over-the-browser-i-o-boundary.md, docs/backlog/perf/lazy-builtin-registration-at-boot.md]
 code: [packages/runtime-js/src/builtins/fetch/install.ts, packages/runtime-js/src/builtins/fetch-keepalive.ts, packages/runtime-js/src/builtins/index.ts, packages/workbench/src/workers/kernel-worker-entry.ts, packages/workbench/src/workers/node-entry-bootstrap.ts, packages/workbench/src/workers/dev-server-child-bootstrap.ts, packages/workbench/src/workers/worker-runtime-globals.ts]
 ---
 

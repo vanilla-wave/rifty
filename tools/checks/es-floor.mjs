@@ -199,7 +199,13 @@ export function bundleViolations(file, source, loadSourceMap = () => null) {
       return;
     }
     bindings.get(scope).set(name, value);
-    if (node?.type === 'VariableDeclaration' && node.kind === 'const') immutableBindings.add(value);
+    // esbuild's minified bundle linker rewrites function-local `const` to `let` (2 bytes shorter);
+    // a single-init `let` with no writes anywhere in the AST is still immutable.
+    if (
+      node?.type === 'VariableDeclaration' &&
+      (node.kind === 'const' || (node.kind === 'let' && value.init !== null))
+    )
+      immutableBindings.add(value);
   }
   function declarePattern(pattern, receiver, owner) {
     for (const property of pattern.properties) {
@@ -250,12 +256,29 @@ export function bundleViolations(file, source, loadSourceMap = () => null) {
     }
     return null;
   }
+  function markMutated(target, value) {
+    if (!target) return;
+    if (target.type === 'Identifier') {
+      const declaration = binding(target);
+      if (!declaration) return;
+      immutableBindings.delete(declaration);
+      if (!assignments.has(declaration)) assignments.set(declaration, []);
+      assignments.get(declaration).push(value);
+      return;
+    }
+    if (target.type === 'ObjectPattern') {
+      for (const property of target.properties)
+        markMutated(property.value ?? property.argument, null);
+    } else if (target.type === 'ArrayPattern') {
+      for (const element of target.elements) markMutated(element, null);
+    } else if (target.type === 'RestElement') markMutated(target.argument, null);
+    else if (target.type === 'AssignmentPattern') markMutated(target.left, null);
+  }
   walk(tree, (node) => {
-    if (node.type !== 'AssignmentExpression' || node.left.type !== 'Identifier') return;
-    const declaration = binding(node.left);
-    if (!declaration) return;
-    if (!assignments.has(declaration)) assignments.set(declaration, []);
-    assignments.get(declaration).push(node.right);
+    if (node.type === 'AssignmentExpression') markMutated(node.left, node.right);
+    else if (node.type === 'UpdateExpression') markMutated(node.argument, null);
+    else if (node.type === 'ForInStatement' || node.type === 'ForOfStatement')
+      markMutated(node.left, null);
   });
   function nativeName(node, seen = new Set(), requireImmutable = false) {
     if (!node) return null;
@@ -391,7 +414,8 @@ export function bundleViolations(file, source, loadSourceMap = () => null) {
       declaration?.type !== 'VariableDeclarator' ||
       declaration.init !== node ||
       declaration.id.type !== 'Identifier' ||
-      parents.get(declaration)?.kind !== 'const'
+      !immutableBindings.has(declaration) ||
+      assignments.has(declaration)
     )
       return false;
     let valid = true;
