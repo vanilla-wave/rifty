@@ -275,6 +275,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0430 | Refresh clean editor captures from public owner writes |
 | 0432 | Report excluded storage layouts through existing health and startup diagnostics |
 | 0592 | Vite 8 default moves to 8.4.1; saved playground projects stay on 8.0.16, durable embedder projects mismatch |
+| 0602 | Admit Workbench child processes without install stamp |
 
 ### toolchain-build
 
@@ -521,6 +522,8 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0309 readiness publication gating child admission | 0602 / note 2026-12-11 (§Corrections) | child admission never refuses on stamp state or `/tmp`; FIFO stays; shadow `runtimeBindings` require trusted claim + validated traced lock |
+| 0415 saved-only admission rule & lock-only binding read | 0602 / note 2026-12-11 (§Corrections) | unified across saved and non-saved projects; shadow `runtimeBindings` require a trusted install claim + validated traced lock |
 | 0153 «`O_NOFOLLOW` inert» | 0596 / note 2026-12-09 (§Corrections) | a link as the final name is `ELOOP` |
 | 0167 fs adapter «no exec-bit, no symlink, mode always `100644`» | 0596 / note 2026-12-09 (§Corrections) | `100755`/`120000` staged and checked out; mode-only change unseen by status/diff |
 | 0568 «rifty's FS has no links» | 0596 / note 2026-12-09 (§Corrections) | links and modes exist; snapshot v2 carries them |

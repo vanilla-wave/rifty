@@ -396,7 +396,7 @@ export interface PackageFifoReservation<T> {
 
 export interface PackageTreeAdmission {
   readonly root: string;
-  readonly project: PackageAcquisitionProject;
+  readonly project: PackageAcquisitionProject | null;
   readonly plan: ShadowSubstitutionPlan;
   readonly runtimeBindings: readonly Readonly<{ adapterId: string; packagePath: string }>[];
 }

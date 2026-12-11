@@ -9,22 +9,11 @@ import type {
   PackageAcquisitionProject,
 } from './package-acquisition-types.ts';
 
-export type PublishedPackageTree =
-  | Readonly<{
-      kind: 'installed';
-      project: PackageAcquisitionProject;
-      packageJsonText: string;
-      plan: ShadowSubstitutionPlan;
-      /** A manifest-only edit preserves the live tree, not its durable install claim. */
-      proof: 'claim' | 'owner-runtime';
-    }>
-  | Readonly<{
-      kind: 'empty';
-      project: PackageAcquisitionProject;
-      packageJsonText: string;
-      plan: ShadowSubstitutionPlan;
-    }>
-  | Readonly<{ kind: 'saved'; project: PackageAcquisitionProject; plan: ShadowSubstitutionPlan }>;
+export type PublishedPackageTree = Readonly<{
+  project: PackageAcquisitionProject;
+  packageJsonText?: string;
+  plan: ShadowSubstitutionPlan;
+}>;
 
 export type PublishedPackageTreeEntry = readonly [root: string, tree: PublishedPackageTree];
 
@@ -74,16 +63,17 @@ export async function composePackageTreeAncestry(
   return Object.freeze({ plan, runtimeBindings: Object.freeze(runtimeBindings) });
 }
 
-export async function readSavedPackageTree(
+export async function readTrustedPackageTree(
   project: PackageAcquisitionProject,
   adapter: PackageAcquisitionAdapter,
-): Promise<PublishedPackageTree> {
-  let plan: ShadowSubstitutionPlan;
+): Promise<PublishedPackageTree | null> {
+  const readLock = adapter.readPackageLock;
+  if (readLock === undefined) return null;
   try {
-    plan = planShadowSubstitutionsFromLockfile(await adapter.readPackageLock?.(project));
+    const plan = planShadowSubstitutionsFromLockfile(await readLock(project));
+    return Object.freeze({ project, plan });
   } catch {
-    // Unusable optional adapter metadata grants no bindings. Its consumer remains a loud failure.
-    plan = planAppliedShadowSubstitutions([]);
+    // Unusable lockfile metadata grants no bindings; child launch still proceeds.
+    return null;
   }
-  return Object.freeze({ kind: 'saved', project, plan });
 }

@@ -164,7 +164,7 @@ async function packageMutationHarness(
   return { authority, amendGeneratedBaseline, recordMutation, shell, state };
 }
 
-it('admits a deferred first-materialization child only while its package tree stays empty', async () => {
+it('admits a deferred first-materialization child even after unstamped node_modules appears', async () => {
   const { authority, state } = await packageMutationHarness(
     'owner-package-empty-tree-admission-test',
   );
@@ -177,12 +177,15 @@ it('admits a deferred first-materialization child only while its package tree st
   reservation.commit();
 
   authority.mkdirSync(`${ROOT}/node_modules/partial`, { recursive: true });
-  await expect(state.reserveChildAdmission(`${ROOT}/src/missing.cjs`)).rejects.toThrow(
-    /readiness is not trusted/,
-  );
+  const afterExternalWrite = await state.reserveChildAdmission(`${ROOT}/src/missing.cjs`);
+  expect(afterExternalWrite.snapshot).toEqual({
+    root: ROOT,
+    runtimeBindings: [],
+  });
+  afterExternalWrite.commit();
 });
 
-it('rejects deferred empty-tree admission after exact package.json bytes drift', async () => {
+it('admits a deferred child with no bindings after exact package.json bytes drift', async () => {
   const { authority, state } = await packageMutationHarness(
     'owner-package-empty-manifest-drift-test',
   );
@@ -191,9 +194,12 @@ it('rejects deferred empty-tree admission after exact package.json bytes drift',
     new TextEncoder().encode(`${BASE_PACKAGE_JSON.trimEnd()} `),
   );
 
-  await expect(state.reserveChildAdmission(`${ROOT}/src/missing.cjs`)).rejects.toThrow(
-    /readiness is not trusted/,
-  );
+  const reservation = await state.reserveChildAdmission(`${ROOT}/src/missing.cjs`);
+  expect(reservation.snapshot).toEqual({
+    root: ROOT,
+    runtimeBindings: [],
+  });
+  reservation.commit();
 });
 
 it('re-publishes an exact empty tree after a coordinated package.json edit', async () => {
@@ -254,12 +260,15 @@ it('retains the installed tree for runtime after a coordinated package.json edit
       authority.rmSync(`${ROOT}/node_modules`, { recursive: true });
     },
   );
-  await expect(state.reserveChildAdmission(`${ROOT}/server.mjs`)).rejects.toThrow(
-    /readiness is not published/,
-  );
+  const afterRemoval = await state.reserveChildAdmission(`${ROOT}/server.mjs`);
+  expect(afterRemoval.snapshot).toEqual({
+    root: ROOT,
+    runtimeBindings: [],
+  });
+  afterRemoval.commit();
 });
 
-it('does not fall through a known nested root after production empty proof fails', async () => {
+it('admits a known nested root with no bindings when its node_modules lacks an install stamp', async () => {
   const { authority, shell, state } = await packageMutationHarness(
     'owner-package-known-nested-gap-test',
   );
@@ -295,9 +304,12 @@ it('does not fall through a known nested root after production empty proof fails
   );
   expect(unknownSubdirectory.snapshot.runtimeBindings).toEqual([]);
   unknownSubdirectory.commit();
-  await expect(state.reserveChildAdmission(`${nestedRoot}/src/main.ts`)).rejects.toThrow(
-    `package tree readiness is not published for ${nestedRoot}`,
-  );
+  const nested = await state.reserveChildAdmission(`${nestedRoot}/src/main.ts`);
+  expect(nested.snapshot).toEqual({
+    root: nestedRoot,
+    runtimeBindings: [],
+  });
+  nested.commit();
 });
 
 it('classifies first dependency arrival separately from user package manifest/lock edits', async () => {

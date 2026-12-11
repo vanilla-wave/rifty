@@ -1543,14 +1543,13 @@ describe('package-acquisition authority', () => {
     reservation.commit();
   });
 
-  it('publishes and reattests an explicit empty tree for deferred first materialization', async () => {
+  it('admits a deferred first-materialization child with empty bindings', async () => {
     const vfs = new MemoryVfs();
     await vfs.mkdir(ROOT, { recursive: true });
     await vfs.writeFile(`${ROOT}/package.json`, EMPTY_PACKAGE_JSON);
-    const attestEmptyPackageTree = vi.fn(async () => true);
     const authority = createPackageAcquisitionAuthority({
       stamps: createInstallStampAuthority({ vfs }),
-      adapter: adapterWithEmptyTreeAttestation({}, attestEmptyPackageTree),
+      adapter: adapterWith({}),
     });
 
     await expect(
@@ -1565,7 +1564,6 @@ describe('package-acquisition authority', () => {
     ).resolves.toEqual({ kind: 'install', snapshotFailures: [] });
     const reservation = await authority.reserveChildAdmission(`${ROOT}/src/missing.cjs`);
 
-    expect(attestEmptyPackageTree).toHaveBeenCalledTimes(2);
     expect(reservation.snapshot).toMatchObject({
       root: ROOT,
       project: PROJECT,
@@ -1575,14 +1573,13 @@ describe('package-acquisition authority', () => {
     reservation.commit();
   });
 
-  it('publishes the exact empty tree when snapshot resolution defers to install', async () => {
+  it('admits a child with empty bindings when snapshot resolution defers to install', async () => {
     const vfs = new MemoryVfs();
     await vfs.mkdir(ROOT, { recursive: true });
     await vfs.writeFile(`${ROOT}/package.json`, EMPTY_PACKAGE_JSON);
-    const attestEmptyPackageTree = vi.fn(async () => true);
     const authority = createPackageAcquisitionAuthority({
       stamps: createInstallStampAuthority({ vfs }),
-      adapter: adapterWithEmptyTreeAttestation({}, attestEmptyPackageTree),
+      adapter: adapterWith({}),
     });
 
     await expect(
@@ -1611,7 +1608,6 @@ describe('package-acquisition authority', () => {
     });
     const reservation = await authority.reserveChildAdmission(`${ROOT}/src/missing.cjs`);
 
-    expect(attestEmptyPackageTree).toHaveBeenCalledTimes(2);
     expect(reservation.snapshot).toMatchObject({
       root: ROOT,
       project: PROJECT,
@@ -1621,22 +1617,18 @@ describe('package-acquisition authority', () => {
     reservation.commit();
   });
 
-  it('publishes the exact empty tree when a resolved snapshot plan is rejected', async () => {
+  it('admits a child with empty bindings when a resolved snapshot plan is rejected', async () => {
     const vfs = new MemoryVfs();
     await vfs.mkdir(ROOT, { recursive: true });
     await vfs.writeFile(`${ROOT}/package.json`, EMPTY_PACKAGE_JSON);
-    const attestEmptyPackageTree = vi.fn(async () => true);
     const authority = createPackageAcquisitionAuthority({
       stamps: createInstallStampAuthority({ vfs }),
-      adapter: adapterWithEmptyTreeAttestation(
-        {
-          planSnapshotRestore: async () => ({
-            status: 'rejected',
-            reason: 'snapshot archive is unsafe',
-          }),
-        },
-        attestEmptyPackageTree,
-      ),
+      adapter: adapterWith({
+        planSnapshotRestore: async () => ({
+          status: 'rejected',
+          reason: 'snapshot archive is unsafe',
+        }),
+      }),
     });
 
     await expect(
@@ -1667,19 +1659,20 @@ describe('package-acquisition authority', () => {
     });
     const reservation = await authority.reserveChildAdmission(`${ROOT}/src/missing.cjs`);
 
-    expect(attestEmptyPackageTree).toHaveBeenCalledTimes(2);
-    expect(reservation.snapshot.root).toBe(ROOT);
+    expect(reservation.snapshot).toMatchObject({
+      root: ROOT,
+      runtimeBindings: [],
+    });
     reservation.commit();
   });
 
-  it('keeps snapshot failure details but leaves deferred install unpublished on false proof', async () => {
+  it('keeps snapshot failure details and admits deferred install with empty bindings', async () => {
     const vfs = new MemoryVfs();
     await vfs.mkdir(ROOT, { recursive: true });
     await vfs.writeFile(`${ROOT}/package.json`, EMPTY_PACKAGE_JSON);
-    const attestEmptyPackageTree = vi.fn(async () => false);
     const authority = createPackageAcquisitionAuthority({
       stamps: createInstallStampAuthority({ vfs }),
-      adapter: adapterWithEmptyTreeAttestation({}, attestEmptyPackageTree),
+      adapter: adapterWith({}),
     });
 
     await expect(
@@ -1702,28 +1695,28 @@ describe('package-acquisition authority', () => {
       snapshotFailures: [{ snapshotId: 'torn-snapshot', reason: 'snapshot torn' }],
     });
 
-    expect(attestEmptyPackageTree).toHaveBeenCalledOnce();
-    await expect(authority.reserveChildAdmission(`${ROOT}/src/missing.cjs`)).rejects.toThrow(
-      /readiness is not published/,
-    );
+    const reservation = await authority.reserveChildAdmission(`${ROOT}/src/missing.cjs`);
+    expect(reservation.snapshot).toMatchObject({ root: ROOT, runtimeBindings: [] });
+    reservation.commit();
   });
 
-  it('invalidates stale installed readiness before a deferred manifest proof fails', async () => {
+  it('invalidates stale installed bindings on deferred manifest change while admitting child', async () => {
     const vfs = await seededVfs();
-    const attestEmptyPackageTree = vi.fn(async () => false);
     const authority = createPackageAcquisitionAuthority({
       stamps: createInstallStampAuthority({ vfs }),
-      adapter: adapterWithEmptyTreeAttestation(
-        {
-          install: async () => {
-            await writeInstalledTree(vfs);
-            return packageInstall(installResult('cache'), PACKAGE_JSON);
-          },
+      adapter: adapterWith({
+        install: async () => {
+          await writeInstalledTree(vfs);
+          return {
+            result: installResult('cache'),
+            shadowPlan: esbuildShadowPlan(),
+            packageJsonText: PACKAGE_JSON,
+          };
         },
-        attestEmptyPackageTree,
-      ),
+      }),
     });
     await authority.dispatch({ type: 'terminal-install', project: PROJECT, argv: [] });
+    await vfs.writeFile(`${ROOT}/package.json`, EMPTY_PACKAGE_JSON);
 
     await expect(
       authority.dispatch({
@@ -1736,13 +1729,12 @@ describe('package-acquisition authority', () => {
       }),
     ).resolves.toEqual({ kind: 'install', snapshotFailures: [] });
 
-    expect(attestEmptyPackageTree).toHaveBeenCalledOnce();
-    await expect(authority.reserveChildAdmission(`${ROOT}/src/main.ts`)).rejects.toThrow(
-      /readiness is not published/,
-    );
+    const reservation = await authority.reserveChildAdmission(`${ROOT}/src/main.ts`);
+    expect(reservation.snapshot).toMatchObject({ root: ROOT, runtimeBindings: [] });
+    reservation.commit();
   });
 
-  it('invalidates a published fact owned by the previous same-root project', async () => {
+  it('invalidates published bindings owned by the previous same-root project while admitting next project', async () => {
     const nextProject: PackageAcquisitionProject = {
       ...PROJECT,
       projectId: 'next-app',
@@ -1754,7 +1746,11 @@ describe('package-acquisition authority', () => {
       adapter: adapterWith({
         install: async () => {
           await writeInstalledTree(vfs);
-          return packageInstall(installResult('cache'), PACKAGE_JSON);
+          return {
+            result: installResult('cache'),
+            shadowPlan: esbuildShadowPlan(),
+            packageJsonText: PACKAGE_JSON,
+          };
         },
       }),
     });
@@ -1765,15 +1761,23 @@ describe('package-acquisition authority', () => {
       to: nextProject,
     });
 
-    await expect(authority.reserveChildAdmission(`${ROOT}/src/main.ts`)).rejects.toThrow(
-      `package tree readiness is not trusted for ${ROOT}`,
-    );
-    await expect(authority.reserveChildAdmission(`${ROOT}/src/main.ts`)).rejects.toThrow(
-      `package tree readiness is not published for ${ROOT}`,
-    );
+    const first = await authority.reserveChildAdmission(`${ROOT}/src/main.ts`);
+    expect(first.snapshot).toMatchObject({
+      root: ROOT,
+      project: nextProject,
+      runtimeBindings: [],
+    });
+    first.commit();
+    const second = await authority.reserveChildAdmission(`${ROOT}/src/main.ts`);
+    expect(second.snapshot).toMatchObject({
+      root: ROOT,
+      project: nextProject,
+      runtimeBindings: [],
+    });
+    second.commit();
   });
 
-  it('requires a fact for a known nested project while an unknown subdirectory uses outer Node ancestry', async () => {
+  it('resolves nearest known nested root with no bindings while unknown subdirectory uses outer ancestry', async () => {
     const nestedRoot = `${ROOT}/packages/nested`;
     const nestedProject: PackageAcquisitionProject = {
       ...PROJECT,
@@ -1784,18 +1788,14 @@ describe('package-acquisition authority', () => {
     const vfs = await seededVfs();
     await vfs.mkdir(nestedRoot, { recursive: true });
     await vfs.writeFile(`${nestedRoot}/package.json`, EMPTY_PACKAGE_JSON);
-    const attestEmptyPackageTree = vi.fn(async () => false);
     const authority = createPackageAcquisitionAuthority({
       stamps: createInstallStampAuthority({ vfs }),
-      adapter: adapterWithEmptyTreeAttestation(
-        {
-          install: async () => {
-            await writeInstalledTree(vfs);
-            return packageInstall(installResult('cache'), PACKAGE_JSON);
-          },
+      adapter: adapterWith({
+        install: async () => {
+          await writeInstalledTree(vfs);
+          return packageInstall(installResult('cache'), PACKAGE_JSON);
         },
-        attestEmptyPackageTree,
-      ),
+      }),
     });
     await authority.dispatch({ type: 'terminal-install', project: PROJECT, argv: [] });
     await authority.dispatch({
@@ -1812,17 +1812,21 @@ describe('package-acquisition authority', () => {
     );
     expect(unknownSubdirectory.snapshot.root).toBe(ROOT);
     unknownSubdirectory.commit();
-    await expect(authority.reserveChildAdmission(`${nestedRoot}/src/main.ts`)).rejects.toThrow(
-      `package tree readiness is not published for ${nestedRoot}`,
-    );
+    const nested = await authority.reserveChildAdmission(`${nestedRoot}/src/main.ts`);
+    expect(nested.snapshot).toMatchObject({
+      root: nestedRoot,
+      project: nestedProject,
+      runtimeBindings: [],
+    });
+    nested.commit();
   });
 
-  it('does not publish empty readiness when the FIFO-head proof sees package-tree bytes', async () => {
+  it('admits deferred install with no bindings even when unstamped package-tree bytes already exist', async () => {
     const vfs = await seededVfs();
-    const attestEmptyPackageTree = vi.fn(async () => false);
+    await vfs.mkdir(`${ROOT}/node_modules/external`, { recursive: true });
     const authority = createPackageAcquisitionAuthority({
       stamps: createInstallStampAuthority({ vfs }),
-      adapter: adapterWithEmptyTreeAttestation({}, attestEmptyPackageTree),
+      adapter: adapterWith({}),
     });
 
     await authority.dispatch({
@@ -1834,23 +1838,16 @@ describe('package-acquisition authority', () => {
       materialization: { kind: 'install' },
     });
 
-    expect(attestEmptyPackageTree).toHaveBeenCalledTimes(1);
-    await expect(authority.reserveChildAdmission(`${ROOT}/src/main.ts`)).rejects.toThrow(
-      /readiness is not published/,
-    );
+    const reservation = await authority.reserveChildAdmission(`${ROOT}/src/main.ts`);
+    expect(reservation.snapshot).toMatchObject({ root: ROOT, runtimeBindings: [] });
+    reservation.commit();
   });
 
-  it('rechecks an empty-tree fact at child admission and deletes it on drift', async () => {
+  it('admits child with no bindings after an unstamped tree drifts', async () => {
     const vfs = await seededVfs();
-    const attestEmptyPackageTree = vi
-      .fn<
-        (input: { project: PackageAcquisitionProject; packageJsonText: string }) => Promise<boolean>
-      >()
-      .mockResolvedValueOnce(true)
-      .mockResolvedValueOnce(false);
     const authority = createPackageAcquisitionAuthority({
       stamps: createInstallStampAuthority({ vfs }),
-      adapter: adapterWithEmptyTreeAttestation({}, attestEmptyPackageTree),
+      adapter: adapterWith({}),
     });
     await authority.dispatch({
       type: 'prepare-first-materialization',
@@ -1860,45 +1857,35 @@ describe('package-acquisition authority', () => {
       packageJsonText: PACKAGE_JSON,
       materialization: { kind: 'install' },
     });
+    await vfs.mkdir(`${ROOT}/node_modules/external`, { recursive: true });
 
-    await expect(authority.reserveChildAdmission(`${ROOT}/src/main.ts`)).rejects.toThrow(
-      /readiness is not trusted/,
-    );
-    await expect(authority.reserveChildAdmission(`${ROOT}/src/main.ts`)).rejects.toThrow(
-      /readiness is not published/,
-    );
-    expect(attestEmptyPackageTree).toHaveBeenCalledTimes(2);
+    const first = await authority.reserveChildAdmission(`${ROOT}/src/main.ts`);
+    expect(first.snapshot).toMatchObject({ root: ROOT, runtimeBindings: [] });
+    first.commit();
+    const second = await authority.reserveChildAdmission(`${ROOT}/src/main.ts`);
+    expect(second.snapshot).toMatchObject({ root: ROOT, runtimeBindings: [] });
+    second.commit();
   });
 
-  it('re-publishes an exact empty fact only after a failed install rolls the tree back', async () => {
+  it('admits child with no bindings after a failed install rolls the tree back', async () => {
     const vfs = new MemoryVfs();
     await vfs.mkdir(ROOT, { recursive: true });
     await vfs.writeFile(`${ROOT}/package.json`, EMPTY_PACKAGE_JSON);
     const timeline: string[] = [];
-    const attestEmptyPackageTree = vi.fn(async ({ packageJsonText }) => {
-      const trusted =
-        (await vfs.readFileText(`${ROOT}/package.json`)) === packageJsonText &&
-        !(await vfs.exists(`${ROOT}/node_modules`));
-      timeline.push(`attest:${String(trusted)}`);
-      return trusted;
-    });
     const installFailure = new Error('unsupported esbuild range');
     const authority = createPackageAcquisitionAuthority({
       stamps: createInstallStampAuthority({ vfs }),
-      adapter: adapterWithEmptyTreeAttestation(
-        {
-          install: async () => {
-            await vfs.writeFile(`${ROOT}/package.json`, '{"name":"mutating"}\n');
-            await vfs.mkdir(`${ROOT}/node_modules/partial`, { recursive: true });
-            timeline.push('install:mutated');
-            await vfs.rm(`${ROOT}/node_modules`, { recursive: true, force: true });
-            await vfs.writeFile(`${ROOT}/package.json`, EMPTY_PACKAGE_JSON);
-            timeline.push('install:rolled-back');
-            throw installFailure;
-          },
+      adapter: adapterWith({
+        install: async () => {
+          await vfs.writeFile(`${ROOT}/package.json`, '{"name":"mutating"}\n');
+          await vfs.mkdir(`${ROOT}/node_modules/partial`, { recursive: true });
+          timeline.push('install:mutated');
+          await vfs.rm(`${ROOT}/node_modules`, { recursive: true, force: true });
+          await vfs.writeFile(`${ROOT}/package.json`, EMPTY_PACKAGE_JSON);
+          timeline.push('install:rolled-back');
+          throw installFailure;
         },
-        attestEmptyPackageTree,
-      ),
+      }),
     });
     await authority.dispatch({
       type: 'prepare-first-materialization',
@@ -1916,35 +1903,25 @@ describe('package-acquisition authority', () => {
       failure: 'install',
       cause: installFailure,
     });
-    expect(timeline).toEqual(['install:mutated', 'install:rolled-back', 'attest:true']);
+    expect(timeline).toEqual(['install:mutated', 'install:rolled-back']);
 
     const reservation = await authority.reserveChildAdmission(`${ROOT}/src/missing.cjs`);
-    expect(timeline).toEqual([
-      'install:mutated',
-      'install:rolled-back',
-      'attest:true',
-      'attest:true',
-    ]);
-    expect(reservation.snapshot.root).toBe(ROOT);
+    expect(reservation.snapshot).toMatchObject({ root: ROOT, runtimeBindings: [] });
     reservation.commit();
   });
 
-  it('never turns a failed replacement of an empty fact into child readiness', async () => {
+  it('admits child with no bindings after a failed replacement leaves partial node_modules', async () => {
     const vfs = new MemoryVfs();
     await vfs.mkdir(ROOT, { recursive: true });
     await vfs.writeFile(`${ROOT}/package.json`, EMPTY_PACKAGE_JSON);
-    const attestEmptyPackageTree = vi.fn(async () => !(await vfs.exists(`${ROOT}/node_modules`)));
     const authority = createPackageAcquisitionAuthority({
       stamps: createInstallStampAuthority({ vfs }),
-      adapter: adapterWithEmptyTreeAttestation(
-        {
-          install: async () => {
-            await vfs.mkdir(`${ROOT}/node_modules/partial`, { recursive: true });
-            throw new Error('replacement failed after partial tree write');
-          },
+      adapter: adapterWith({
+        install: async () => {
+          await vfs.mkdir(`${ROOT}/node_modules/partial`, { recursive: true });
+          throw new Error('replacement failed after partial tree write');
         },
-        attestEmptyPackageTree,
-      ),
+      }),
     });
     await authority.dispatch({
       type: 'prepare-first-materialization',
@@ -1958,22 +1935,20 @@ describe('package-acquisition authority', () => {
     await expect(
       authority.dispatch({ type: 'terminal-install', project: PROJECT, argv: [] }),
     ).rejects.toThrow('package install failed');
-    await expect(authority.reserveChildAdmission(`${ROOT}/src/main.ts`)).rejects.toThrow(
-      /readiness is not published/,
-    );
-    expect(attestEmptyPackageTree).toHaveBeenCalledTimes(2);
+    const reservation = await authority.reserveChildAdmission(`${ROOT}/src/main.ts`);
+    expect(reservation.snapshot).toMatchObject({ root: ROOT, runtimeBindings: [] });
+    reservation.commit();
   });
 
-  it('waits for an overlapping physical mutation before reattesting an empty fact', async () => {
+  it('waits for an overlapping physical mutation before admitting child on an unstamped tree', async () => {
     const vfs = new MemoryVfs();
     await vfs.mkdir(ROOT, { recursive: true });
     await vfs.writeFile(`${ROOT}/package.json`, EMPTY_PACKAGE_JSON);
     const mutationStarted = deferred<void>();
     const mutationGate = deferred<void>();
-    const attestEmptyPackageTree = vi.fn(async () => !(await vfs.exists(`${ROOT}/node_modules`)));
     const authority = createPackageAcquisitionAuthority({
       stamps: createInstallStampAuthority({ vfs }),
-      adapter: adapterWithEmptyTreeAttestation({}, attestEmptyPackageTree),
+      adapter: adapterWith({}),
     });
     await authority.dispatch({
       type: 'prepare-first-materialization',
@@ -1995,21 +1970,22 @@ describe('package-acquisition authority', () => {
     });
     await mutationStarted.promise;
     let childSettled = false;
-    const child = authority.reserveChildAdmission(`${ROOT}/src/main.ts`).finally(() => {
+    const child = authority.reserveChildAdmission(`${ROOT}/src/main.ts`).then((res) => {
       childSettled = true;
+      return res;
     });
 
     await Promise.resolve();
     expect(childSettled).toBe(false);
-    expect(attestEmptyPackageTree).toHaveBeenCalledOnce();
 
     mutationGate.resolve();
     await mutation;
-    await expect(child).rejects.toThrow(/readiness is not trusted/);
-    expect(attestEmptyPackageTree).toHaveBeenCalledTimes(2);
+    const reservation = await child;
+    expect(reservation.snapshot).toMatchObject({ root: ROOT, runtimeBindings: [] });
+    reservation.commit();
   });
 
-  it('keeps nested empty facts distinct and validates their ancestry for child admission', async () => {
+  it('admits nested, outer, and unrelated roots with distinct nearest roots and no bindings', async () => {
     const nestedRoot = `${ROOT}/packages/nested`;
     const nestedProject: PackageAcquisitionProject = {
       ...PROJECT,
@@ -2020,10 +1996,9 @@ describe('package-acquisition authority', () => {
     const vfs = await seededVfs();
     await vfs.mkdir(nestedRoot, { recursive: true });
     await vfs.writeFile(`${nestedRoot}/package.json`, EMPTY_PACKAGE_JSON);
-    const attestEmptyPackageTree = vi.fn(async () => true);
     const authority = createPackageAcquisitionAuthority({
       stamps: createInstallStampAuthority({ vfs }),
-      adapter: adapterWithEmptyTreeAttestation({}, attestEmptyPackageTree),
+      adapter: adapterWith({}),
     });
 
     await authority.dispatch({
@@ -2049,18 +2024,21 @@ describe('package-acquisition authority', () => {
     const outer = await authority.reserveChildAdmission(`${ROOT}/src/main.ts`);
     expect(outer.snapshot.root).toBe(ROOT);
     outer.commit();
-    await expect(authority.reserveChildAdmission('/projects/unrelated/main.ts')).rejects.toThrow(
-      /readiness is not published/,
-    );
-    expect(attestEmptyPackageTree).toHaveBeenCalledTimes(5);
+    const unrelated = await authority.reserveChildAdmission('/projects/unrelated/main.ts');
+    expect(unrelated.snapshot).toMatchObject({
+      root: '/projects/unrelated/main.ts',
+      project: null,
+      runtimeBindings: [],
+    });
+    unrelated.commit();
   });
 
   it.each([
-    { name: 'nearest', invalid: (nestedRoot: string) => nestedRoot },
-    { name: 'ancestor', invalid: () => ROOT },
+    { name: 'nearest', drift: (nestedRoot: string) => nestedRoot },
+    { name: 'ancestor', drift: () => ROOT },
   ])(
-    'does not fall through after an invalid $name fact in the published ancestry',
-    async ({ invalid }) => {
+    'drops bindings for a drifted $name root in ancestry without refusing launch',
+    async ({ name, drift }) => {
       const nestedRoot = `${ROOT}/packages/nested`;
       const nestedProject: PackageAcquisitionProject = {
         ...PROJECT,
@@ -2071,39 +2049,52 @@ describe('package-acquisition authority', () => {
       const vfs = await seededVfs();
       await vfs.mkdir(nestedRoot, { recursive: true });
       await vfs.writeFile(`${nestedRoot}/package.json`, EMPTY_PACKAGE_JSON);
-      let invalidRoot: string | null = null;
+      const outerPlan = esbuildShadowPlan();
+      const nestedPlan = relocateFirstSubstitution(
+        outerPlan,
+        'node_modules/nested-tool/node_modules/esbuild',
+      );
       const authority = createPackageAcquisitionAuthority({
         stamps: createInstallStampAuthority({ vfs }),
-        adapter: adapterWithEmptyTreeAttestation(
-          {},
-          async ({ project }) => project.root !== invalidRoot,
-        ),
+        adapter: adapterWith({
+          install: async (request) => {
+            await vfs.mkdir(`${request.project.root}/node_modules`, { recursive: true });
+            const isNested = request.project.root === nestedRoot;
+            return {
+              result: installResult('cache'),
+              shadowPlan: isNested ? nestedPlan : outerPlan,
+              packageJsonText: isNested ? EMPTY_PACKAGE_JSON : PACKAGE_JSON,
+            };
+          },
+        }),
       });
-      for (const [from, to, packageJsonText] of [
-        [null, PROJECT, PACKAGE_JSON],
-        [PROJECT, nestedProject, EMPTY_PACKAGE_JSON],
-      ] as const) {
-        await authority.dispatch({
-          type: 'prepare-first-materialization',
-          register: () => ({ manifestChanged: false }),
-          from,
-          to,
-          packageJsonText,
-          materialization: { kind: 'install' },
-        });
-      }
-      invalidRoot = invalid(nestedRoot);
+      await authority.dispatch({ type: 'terminal-install', project: PROJECT, argv: [] });
+      await authority.dispatch({ type: 'terminal-install', project: nestedProject, argv: [] });
 
-      await expect(authority.reserveChildAdmission(`${nestedRoot}/src/main.ts`)).rejects.toThrow(
-        `package tree readiness is not trusted for ${invalidRoot}`,
+      await vfs.writeFile(`${drift(nestedRoot)}/package.json`, '{"name":"drifted"}\n');
+
+      const reservation = await authority.reserveChildAdmission(`${nestedRoot}/src/main.ts`);
+      expect(reservation.snapshot.root).toBe(nestedRoot);
+      expect(reservation.snapshot.runtimeBindings).toEqual(
+        name === 'nearest'
+          ? [
+              {
+                adapterId: 'rifty.runtime-adapter.esbuild.v1',
+                packagePath: `${ROOT}/node_modules/esbuild-wasm`,
+              },
+            ]
+          : [
+              {
+                adapterId: 'rifty.runtime-adapter.esbuild.v1',
+                packagePath: `${nestedRoot}/node_modules/nested-tool/node_modules/esbuild-wasm`,
+              },
+            ],
       );
-      await expect(authority.reserveChildAdmission(`${nestedRoot}/src/main.ts`)).rejects.toThrow(
-        /readiness is not published/,
-      );
+      reservation.commit();
     },
   );
 
-  it('keeps valid outer and sibling facts after a nearest empty fact drifts', async () => {
+  it('keeps valid outer and sibling trees after a nearest tree drifts while still admitting it', async () => {
     const nestedRoot = `${ROOT}/packages/nested`;
     const siblingRoot = `${ROOT}/packages/sibling`;
     const projects = [
@@ -2116,13 +2107,9 @@ describe('package-acquisition authority', () => {
       await vfs.mkdir(project.root, { recursive: true });
       await vfs.writeFile(`${project.root}/package.json`, EMPTY_PACKAGE_JSON);
     }
-    let invalidRoot: string | null = null;
     const authority = createPackageAcquisitionAuthority({
       stamps: createInstallStampAuthority({ vfs }),
-      adapter: adapterWithEmptyTreeAttestation(
-        {},
-        async ({ project }) => project.root !== invalidRoot,
-      ),
+      adapter: adapterWith({}),
     });
     for (const [index, project] of projects.entries()) {
       await authority.dispatch({
@@ -2134,14 +2121,11 @@ describe('package-acquisition authority', () => {
         materialization: { kind: 'install' },
       });
     }
-    invalidRoot = nestedRoot;
+    await vfs.writeFile(`${nestedRoot}/package.json`, '{"name":"drifted"}\n');
 
-    await expect(authority.reserveChildAdmission(`${nestedRoot}/src/main.ts`)).rejects.toThrow(
-      `package tree readiness is not trusted for ${nestedRoot}`,
-    );
-    await expect(authority.reserveChildAdmission(`${nestedRoot}/src/main.ts`)).rejects.toThrow(
-      `package tree readiness is not published for ${nestedRoot}`,
-    );
+    const nested = await authority.reserveChildAdmission(`${nestedRoot}/src/main.ts`);
+    expect(nested.snapshot).toMatchObject({ root: nestedRoot, runtimeBindings: [] });
+    nested.commit();
     const outer = await authority.reserveChildAdmission(`${ROOT}/src/main.ts`);
     expect(outer.snapshot.root).toBe(ROOT);
     outer.commit();
@@ -2150,58 +2134,71 @@ describe('package-acquisition authority', () => {
     sibling.commit();
   });
 
-  it('blocks sibling admission below a torn ancestor without touching a disjoint root', async () => {
+  it('drops torn ancestor bindings for nested siblings without touching a disjoint trusted root', async () => {
     const nestedRoots = [`${ROOT}/packages/a`, `${ROOT}/packages/b`] as const;
     const unrelatedRoot = '/projects/unrelated';
-    const projects = [
-      PROJECT,
-      ...nestedRoots.map(
-        (root, index): PackageAcquisitionProject => ({
+    const unrelatedProject: PackageAcquisitionProject = {
+      ...PROJECT,
+      projectId: 'unrelated',
+      root: unrelatedRoot,
+      slug: 'unrelated',
+    };
+    const vfs = await seededVfs();
+    for (const root of [...nestedRoots, unrelatedRoot]) {
+      await vfs.mkdir(root, { recursive: true });
+      await vfs.writeFile(`${root}/package.json`, EMPTY_PACKAGE_JSON);
+    }
+    const plan = esbuildShadowPlan();
+    const authority = createPackageAcquisitionAuthority({
+      stamps: createInstallStampAuthority({ vfs }),
+      adapter: adapterWith({
+        install: async (request) => {
+          await vfs.mkdir(`${request.project.root}/node_modules`, { recursive: true });
+          return {
+            result: installResult('cache'),
+            shadowPlan: plan,
+            packageJsonText: request.project.root === ROOT ? PACKAGE_JSON : EMPTY_PACKAGE_JSON,
+          };
+        },
+      }),
+    });
+    await authority.dispatch({ type: 'terminal-install', project: PROJECT, argv: [] });
+    await authority.dispatch({ type: 'terminal-install', project: unrelatedProject, argv: [] });
+    for (const [index, root] of nestedRoots.entries()) {
+      await authority.dispatch({
+        type: 'prepare-first-materialization',
+        register: () => ({ manifestChanged: false }),
+        from: PROJECT,
+        to: {
           ...PROJECT,
           projectId: `nested-${String(index)}`,
           root,
           slug: `nested-${String(index)}`,
-        }),
-      ),
-      { ...PROJECT, projectId: 'unrelated', root: unrelatedRoot, slug: 'unrelated' },
-    ];
-    const vfs = await seededVfs();
-    for (const project of projects.slice(1)) {
-      await vfs.mkdir(project.root, { recursive: true });
-      await vfs.writeFile(`${project.root}/package.json`, EMPTY_PACKAGE_JSON);
-    }
-    let invalidRoot: string | null = null;
-    const authority = createPackageAcquisitionAuthority({
-      stamps: createInstallStampAuthority({ vfs }),
-      adapter: adapterWithEmptyTreeAttestation(
-        {},
-        async ({ project }) => project.root !== invalidRoot,
-      ),
-    });
-    for (const [index, project] of projects.entries()) {
-      await authority.dispatch({
-        type: 'prepare-first-materialization',
-        register: () => ({ manifestChanged: false }),
-        from: index === 0 ? null : (projects[index - 1] ?? null),
-        to: project,
-        packageJsonText: project === PROJECT ? PACKAGE_JSON : EMPTY_PACKAGE_JSON,
+        },
+        packageJsonText: EMPTY_PACKAGE_JSON,
         materialization: { kind: 'install' },
       });
     }
-    invalidRoot = ROOT;
+    await vfs.writeFile(`${ROOT}/package.json`, '{"name":"torn-ancestor"}\n');
 
-    await expect(authority.reserveChildAdmission(`${nestedRoots[0]}/src/main.ts`)).rejects.toThrow(
-      `package tree readiness is not trusted for ${ROOT}`,
-    );
-    await expect(authority.reserveChildAdmission(`${nestedRoots[1]}/src/main.ts`)).rejects.toThrow(
-      /readiness is not published/,
-    );
+    const first = await authority.reserveChildAdmission(`${nestedRoots[0]}/src/main.ts`);
+    expect(first.snapshot).toMatchObject({ root: nestedRoots[0], runtimeBindings: [] });
+    first.commit();
+    const second = await authority.reserveChildAdmission(`${nestedRoots[1]}/src/main.ts`);
+    expect(second.snapshot).toMatchObject({ root: nestedRoots[1], runtimeBindings: [] });
+    second.commit();
     const unrelated = await authority.reserveChildAdmission(`${unrelatedRoot}/src/main.ts`);
     expect(unrelated.snapshot.root).toBe(unrelatedRoot);
+    expect(unrelated.snapshot.runtimeBindings).toEqual([
+      {
+        adapterId: 'rifty.runtime-adapter.esbuild.v1',
+        packagePath: `${unrelatedRoot}/node_modules/esbuild-wasm`,
+      },
+    ]);
     unrelated.commit();
   });
 
-  it('invalidates published readiness before a mutation or failed replacement can expose it', async () => {
+  it('invalidates published shadow bindings on revoke or failed replacement while admitting child', async () => {
     const vfs = await seededVfs();
     let failInstall = false;
     const authority = createPackageAcquisitionAuthority({
@@ -2210,7 +2207,11 @@ describe('package-acquisition authority', () => {
         install: async () => {
           if (failInstall) throw new Error('replacement failed');
           await writeInstalledTree(vfs);
-          return packageInstall(installResult('cache'), PACKAGE_JSON);
+          return {
+            result: installResult('cache'),
+            shadowPlan: esbuildShadowPlan(),
+            packageJsonText: PACKAGE_JSON,
+          };
         },
       }),
     });
@@ -2220,28 +2221,32 @@ describe('package-acquisition authority', () => {
       resolveTransitions: () => [{ mode: 'revoke' as const, root: ROOT }],
       mutate: async () => {},
     });
-    await expect(authority.reserveChildAdmission(ROOT)).rejects.toThrow(
-      /readiness is not published/,
-    );
+    const afterRevoke = await authority.reserveChildAdmission(ROOT);
+    expect(afterRevoke.snapshot).toMatchObject({ root: ROOT, runtimeBindings: [] });
+    afterRevoke.commit();
 
     await authority.dispatch({ type: 'terminal-install', project: PROJECT, argv: [] });
     failInstall = true;
     await expect(
       authority.dispatch({ type: 'terminal-install', project: PROJECT, argv: [] }),
     ).rejects.toThrow('package install failed');
-    await expect(authority.reserveChildAdmission(ROOT)).rejects.toThrow(
-      /readiness is not published/,
-    );
+    const afterFailed = await authority.reserveChildAdmission(ROOT);
+    expect(afterFailed.snapshot).toMatchObject({ root: ROOT, runtimeBindings: [] });
+    afterFailed.commit();
   });
 
-  it('rejects a published fact after the trusted manifest claim drifts', async () => {
+  it('drops published shadow bindings after the trusted manifest claim drifts while admitting child', async () => {
     const vfs = await seededVfs();
     const authority = createPackageAcquisitionAuthority({
       stamps: createInstallStampAuthority({ vfs }),
       adapter: adapterWith({
         install: async () => {
           await writeInstalledTree(vfs);
-          return packageInstall(installResult('cache'), PACKAGE_JSON);
+          return {
+            result: installResult('cache'),
+            shadowPlan: esbuildShadowPlan(),
+            packageJsonText: PACKAGE_JSON,
+          };
         },
       }),
     });
@@ -2249,7 +2254,9 @@ describe('package-acquisition authority', () => {
     await authority.quiesce();
     await vfs.writeFile(`${ROOT}/package.json`, '{"name":"drifted"}\n');
 
-    await expect(authority.reserveChildAdmission(ROOT)).rejects.toThrow(/readiness is not trusted/);
+    const reservation = await authority.reserveChildAdmission(ROOT);
+    expect(reservation.snapshot).toMatchObject({ root: ROOT, runtimeBindings: [] });
+    reservation.commit();
   });
 
   it('releases a failed post-spawn reservation only after confirmed child settlement', async () => {

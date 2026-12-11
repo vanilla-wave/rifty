@@ -251,7 +251,10 @@ test('COI Workbench admits node, .bin, execSync, and npm run over externally-wri
       'root:npm-run-check': runHostCommand(hostProject, 'npm run --silent check'),
       'root:npm-run-parse': runHostCommand(hostProject, 'npm run --silent parse'),
       'tmp:node': runHostCommand(hostAlt, 'node entry.cjs'),
-      'tmp:bin': runHostCommand(hostAlt, './node_modules/.bin/acorn sample.js --ecma2020 --compact'),
+      'tmp:bin': runHostCommand(
+        hostAlt,
+        './node_modules/.bin/acorn sample.js --ecma2020 --compact',
+      ),
       'tmp:execSync': runHostCommand(hostAlt, 'node exec-child.cjs'),
       'tmp:npm-run-check': runHostCommand(hostAlt, 'npm run --silent check'),
     };

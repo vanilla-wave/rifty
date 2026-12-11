@@ -65,3 +65,7 @@ surveillance has no reason to exist.
 - Follow-up: the authority slice carries the fault matrix rows for
   tier `production` × MessagePort/Storage boundary models (no invented
   replay/duplicate faults on live ports).
+
+## Corrections (active)
+
+2026-12-11 — ADR-0602 amends the readiness-publication clause for child admission: `reserveChildAdmission` never refuses a launch for an absent/untrusted install stamp or unknown root (`/tmp`), while retaining package FIFO serialization and requiring a trusted install claim + validated traced lockfile to attach shadow `runtimeBindings`.

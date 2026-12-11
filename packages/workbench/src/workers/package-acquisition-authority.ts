@@ -53,8 +53,9 @@ import {
 export * from './package-acquisition-types.ts';
 import {
   type PublishedPackageTree,
+  type PublishedPackageTreeEntry,
   composePackageTreeAncestry,
-  readSavedPackageTree,
+  readTrustedPackageTree,
 } from './package-runtime-trees.ts';
 
 interface CommandQueueEntry {
@@ -128,10 +129,7 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
   readonly #observe?: (event: AcquisitionObservation) => void;
   readonly #queue: QueueEntry[] = [];
   readonly #terminalActivity = new Map<string, string>();
-  readonly #knownProjects = new Map<
-    string,
-    { readonly project: PackageAcquisitionProject; readonly saved: boolean }
-  >();
+  readonly #knownProjects = new Map<string, PackageAcquisitionProject>();
   readonly #packageTrees = new Map<string, PublishedPackageTree>();
   readonly #admissionWaiters = new Set<AdmissionWaiter>();
   #draining = false;
@@ -148,42 +146,17 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
   }
 
   knownProjects(): readonly PackageAcquisitionProject[] {
-    return [...this.#knownProjects.values()].map(({ project }) => project);
+    return [...this.#knownProjects.values()];
   }
 
   #rememberProject(project: PackageAcquisitionProject): void {
     const root = normalizeSchedulingRoot(project.root);
-    const previous = this.#knownProjects.get(root);
-    const saved =
-      previous?.saved === true &&
-      previous.project.projectId === project.projectId &&
-      previous.project.slug === project.slug;
-    this.#knownProjects.set(root, { project: { ...project, root }, saved });
+    this.#knownProjects.set(root, Object.freeze({ ...project, root }));
   }
 
   #invalidatePackageTrees(root: string): void {
     const canonicalRoot = normalizeSchedulingRoot(root);
     this.#packageTrees.delete(canonicalRoot);
-  }
-
-  async #publishEmptyPackageTree(
-    project: PackageAcquisitionProject,
-    packageJsonText: string,
-  ): Promise<void> {
-    const attest = this.#adapter.attestEmptyPackageTree;
-    if (attest === undefined) return;
-    const root = normalizeSchedulingRoot(project.root);
-    const canonicalProject = Object.freeze({ ...project, root });
-    if (!(await attest({ project: canonicalProject, packageJsonText }))) return;
-    this.#packageTrees.set(
-      root,
-      Object.freeze({
-        kind: 'empty',
-        project: canonicalProject,
-        packageJsonText,
-        plan: EMPTY_SHADOW_PLAN,
-      }),
-    );
   }
 
   async #deferredInstallPlan(
@@ -207,7 +180,6 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
       await write({ project, lockfile });
     }
     this.#invalidatePackageTrees(project.root);
-    await this.#publishEmptyPackageTree(project, packageJsonText);
     return Object.freeze({
       kind: 'install',
       snapshotFailures: Object.freeze(
@@ -225,11 +197,9 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
     this.#packageTrees.set(
       root,
       Object.freeze({
-        kind: 'installed',
         project: Object.freeze({ ...project, root }),
         packageJsonText,
         plan,
-        proof: 'claim',
       }),
     );
   }
@@ -246,38 +216,49 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
     );
   }
 
-  async #assertPackageTreeAdmission(
+  async #resolveTrustedTree(
     canonicalRoot: string,
-    published: PublishedPackageTree,
-  ): Promise<void> {
-    if (published.kind === 'saved') return;
-    if (published.kind === 'empty') {
-      const attest = this.#adapter.attestEmptyPackageTree;
-      const trusted =
-        attest !== undefined &&
-        (await attest({
-          project: published.project,
-          packageJsonText: published.packageJsonText,
-        }));
-      if (trusted) return;
-      this.#packageTrees.delete(canonicalRoot);
-      throw new Error(`package tree readiness is not trusted for ${canonicalRoot}`);
+    knownProject: PackageAcquisitionProject,
+  ): Promise<PublishedPackageTree | null> {
+    const published = this.#packageTrees.get(canonicalRoot);
+    if (published !== undefined) {
+      const sameProject =
+        published.project.projectId === knownProject.projectId &&
+        published.project.root === knownProject.root &&
+        published.project.slug === knownProject.slug &&
+        published.project.identity === knownProject.identity;
+      if (!sameProject) {
+        this.#packageTrees.delete(canonicalRoot);
+      } else {
+        const trusted = await this.#stamps.check({
+          root: canonicalRoot,
+          slug: knownProject.slug,
+          ...(published.packageJsonText === undefined
+            ? {}
+            : { expectedPackageJsonText: published.packageJsonText }),
+        });
+        if (
+          trusted.status === 'trusted' &&
+          trusted.stamp.installArtifactIdentity === knownProject.identity
+        ) {
+          return published;
+        }
+        this.#packageTrees.delete(canonicalRoot);
+        return null;
+      }
     }
-    if (published.proof === 'owner-runtime') return;
 
     const trusted = await this.#stamps.check({
       root: canonicalRoot,
-      slug: published.project.slug,
-      expectedPackageJsonText: published.packageJsonText,
+      slug: knownProject.slug,
     });
     if (
-      trusted.status === 'trusted' &&
-      trusted.stamp.installArtifactIdentity === published.project.identity
+      trusted.status !== 'trusted' ||
+      trusted.stamp.installArtifactIdentity !== knownProject.identity
     ) {
-      return;
+      return null;
     }
-    this.#packageTrees.delete(canonicalRoot);
-    throw new Error(`package tree readiness is not trusted for ${canonicalRoot}`);
+    return readTrustedPackageTree(knownProject, this.#adapter);
   }
 
   async quiesce(): Promise<void> {
@@ -528,41 +509,19 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
     const knownAncestry = [...this.#knownProjects.entries()]
       .filter(([knownRoot]) => pathContains(knownRoot, lookupPath))
       .sort(([left], [right]) => right.length - left.length || left.localeCompare(right));
-    for (const [knownRoot, known] of knownAncestry) {
-      const knownProject = known.project;
-      if (known.saved) {
-        this.#packageTrees.set(knownRoot, await readSavedPackageTree(knownProject, this.#adapter));
-        continue;
-      }
-      const published = this.#packageTrees.get(knownRoot);
-      if (published === undefined) {
-        throw new Error(`package tree readiness is not published for ${knownRoot}`);
-      }
-      if (
-        published.project.projectId !== knownProject.projectId ||
-        published.project.root !== knownProject.root ||
-        published.project.slug !== knownProject.slug ||
-        published.project.identity !== knownProject.identity
-      ) {
-        this.#packageTrees.delete(knownRoot);
-        throw new Error(`package tree readiness is not trusted for ${knownRoot}`);
-      }
+    const ancestry: PublishedPackageTreeEntry[] = [];
+    for (const [knownRoot, knownProject] of knownAncestry) {
+      const tree = await this.#resolveTrustedTree(knownRoot, knownProject);
+      if (tree !== null) ancestry.push([knownRoot, tree]);
     }
-    const ancestry = [...this.#packageTrees.entries()]
-      .filter(([publishedRoot]) => pathContains(publishedRoot, lookupPath))
-      .sort(([left], [right]) => right.length - left.length || left.localeCompare(right));
-    const nearest = ancestry[0];
-    if (nearest === undefined) {
-      throw new Error(`package tree readiness is not published for ${lookupPath}`);
-    }
-    for (const [canonicalRoot, published] of ancestry) {
-      await this.#assertPackageTreeAdmission(canonicalRoot, published);
-    }
-    const [canonicalRoot, published] = nearest;
-    const composed = await composePackageTreeAncestry(ancestry);
+    const nearest = knownAncestry[0];
+    const composed =
+      ancestry.length > 0
+        ? await composePackageTreeAncestry(ancestry)
+        : Object.freeze({ plan: EMPTY_SHADOW_PLAN, runtimeBindings: Object.freeze([]) });
     return Object.freeze({
-      root: canonicalRoot,
-      project: published.project,
+      root: nearest?.[0] ?? lookupPath,
+      project: nearest?.[1] ?? null,
       plan: composed.plan,
       runtimeBindings: composed.runtimeBindings,
     });
@@ -606,13 +565,7 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
         if (command.preflight && !(await command.preflight())) return;
         const project = resolveScheduledProject(command);
         this.#rememberProject(project);
-        await this.#runGuardedMutation(
-          [{ mode: 'demote', project }],
-          command.mutate,
-          command.readCurrentPackageJsonText === undefined
-            ? undefined
-            : () => command.readCurrentPackageJsonText?.() ?? null,
-        );
+        await this.#runGuardedMutation([{ mode: 'demote', project }], command.mutate);
         return;
       }
       case 'reset': {
@@ -633,11 +586,7 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
       }
       case 'guarded-mutation':
         if (command.preflight && !(await command.preflight())) return;
-        await this.#runGuardedMutation(
-          command.resolveTransitions(),
-          command.mutate,
-          command.readCurrentPackageJsonText,
-        );
+        await this.#runGuardedMutation(command.resolveTransitions(), command.mutate);
         return;
       case 'project-switch':
         if (command.from) this.#rememberProject(command.from);
@@ -678,8 +627,6 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
     const admission = command.snapshotAdmission;
     try {
       if (admission?.mode === 'saved') {
-        const root = normalizeSchedulingRoot(command.to.root);
-        this.#knownProjects.set(root, { project: { ...command.to, root }, saved: true });
         return Object.freeze({ kind: 'saved' });
       }
       if (admission?.mode === 'apply')
@@ -899,33 +846,9 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
   async #runGuardedMutation(
     transitions: readonly PackageMutationTransition[],
     mutate: () => Promise<void>,
-    readCurrentPackageJsonText?: (root: string) => string | null,
   ): Promise<void> {
-    const retained = new Map<string, PublishedPackageTree>();
-    for (const transition of transitions) {
-      if (transition.mode !== 'demote') continue;
-      const root = normalizeSchedulingRoot(transition.project.root);
-      const published = this.#packageTrees.get(root);
-      if (published !== undefined) retained.set(root, published);
-    }
-
     await this.#applyMutationTransitions(transitions);
     await mutate();
-
-    for (const transition of transitions) {
-      if (transition.mode !== 'demote') continue;
-      const root = normalizeSchedulingRoot(transition.project.root);
-      const published = retained.get(root);
-      if (published?.kind === 'installed') {
-        this.#packageTrees.set(root, Object.freeze({ ...published, proof: 'owner-runtime' }));
-        continue;
-      }
-      const packageJsonText =
-        published?.kind === 'empty' ? readCurrentPackageJsonText?.(root) : undefined;
-      if (packageJsonText !== undefined && packageJsonText !== null) {
-        await this.#publishEmptyPackageTree(transition.project, packageJsonText);
-      }
-    }
   }
 
   async #trustedProvenance(
@@ -1170,9 +1093,6 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
     presentTerminal?: (result: AcquisitionProvenance | undefined) => void,
   ): Promise<AcquisitionProvenance | undefined> {
     const rootKey = normalizeSchedulingRoot(request.project.root);
-    const publishedBeforeInstall = this.#packageTrees.get(rootKey);
-    const recoverableEmpty =
-      publishedBeforeInstall?.kind === 'empty' ? publishedBeforeInstall : null;
     let priorTrustedTree = false;
     let claim: InstallStampClaim;
     try {
@@ -1222,24 +1142,10 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
         ...(claim.priorSlug ? { priorSlug: claim.priorSlug } : {}),
       });
     } catch (cause) {
-      let failure = cause;
-      if (recoverableEmpty !== null) {
-        try {
-          await this.#publishEmptyPackageTree(
-            recoverableEmpty.project,
-            recoverableEmpty.packageJsonText,
-          );
-        } catch (recoveryError) {
-          failure = new AggregateError(
-            [cause, recoveryError],
-            `package install and empty-tree recovery failed for ${request.project.projectId}`,
-          );
-        }
-      }
       throw new PackageAcquisitionError(
         request.type,
         `package install failed for ${request.project.projectId}`,
-        { failure: 'install', cause: failure, snapshotFailures },
+        { failure: 'install', cause, snapshotFailures },
       );
     }
     if (installed.status === 'noop') {
