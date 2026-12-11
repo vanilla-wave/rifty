@@ -29,10 +29,12 @@ export interface ParityCase {
    */
   readonly cwd?: string;
   /**
-   * The rifty side patches shared intrinsics of the harness realm (`%TypedArray%.prototype`
-   * members, global `Uint8Array`/`ArrayBuffer`/`DataView`) and restores them only after an
-   * async boundary: the native oracle runs first, as for the process-installing kinds, so the
-   * harness never reads its child through the patched intrinsics.
+   * The rifty side patches shared intrinsics (`%TypedArray%.prototype` members,
+   * global `Uint8Array`/`ArrayBuffer`/`DataView`, `RegExp.prototype`, …) or
+   * `globalThis` across an async boundary: `runInRifty` executes it in a
+   * disposable Worker realm (and `cli.ts` runs the Node oracle first) so no
+   * host-realm reader (esbuild `--ping` service, Node oracle, Vitest IPC) sees
+   * the patched intrinsics and any un-restored patch dies with the Worker (#724).
    */
   readonly patchesSharedRealm?: true;
   /**
