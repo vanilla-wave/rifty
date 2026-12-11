@@ -733,8 +733,8 @@ function expectNoTentativePublications(
   expect(h.timeline).toContain('durability:failed');
   expect(h.timeline).not.toContain('scm:publish');
   expect(h.timeline).not.toContain('resolve');
-  // A pre-arm private write advances the shared owner revision. Files receives
-  // an explicit empty state frame, but no tentative project bytes.
+  // A pre-arm private write advances the shared owner revision but changes no
+  // Files byte: no tentative project bytes reach the page (ADR-0599).
   for (const snapshot of h.publicSnapshots) {
     expect([originalPaths, []]).toContainEqual(snapshot);
   }
@@ -1304,12 +1304,24 @@ describe('Playground page operations behind unpublished owner revisions', () => 
     const h = await harness();
     const document = await h.content.documents.open('/src/main.ts');
     await unpublishedBurst(h, 'a');
-    vi.mocked(h.owner.authority.flush).mockImplementationOnce(async () => {
-      await h.fs.flush();
-      return { failures: [], total: 1 };
-    });
+    await h.owner.authority.flush();
+    // The backing store refuses the import's first durable primitive: its private stage.
+    h.fs.armPersistFailure(1, 'quota-report');
 
-    await expect(h.archive.import(IMPORT_ARCHIVE)).rejects.toThrow(/archive persistence failed/i);
+    const failure = await h.archive.import(IMPORT_ARCHIVE).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    h.fs.disarmPersistFailure();
+    expect(nestedErrors(failure).some((error) => /quota exceeded/i.test(String(error)))).toBe(true);
+    expect(h.timeline).not.toContain('resolve');
+    const refused = h.fs.trace.find((entry) => entry.outcome === 'injected-failure');
+    expect(refused?.primitive.path.startsWith(`${ARCHIVE_TRANSACTION_ROOT}/`)).toBe(true);
+    // Only unpublished revisions since the baseline: a barrier settles without a protocol error.
+    await h.projectVfs.publicationBarrier();
+    // Clearing the private stage (as startup recovery does) heals the refused primitive.
+    h.owner.authority.rmSync(ARCHIVE_TRANSACTION_ROOT, { recursive: true, force: true });
+    await h.owner.authority.flush();
     await unpublishedBurst(h, 'b');
     document.replace('export const value = "after failed import";\n');
     await document.save();

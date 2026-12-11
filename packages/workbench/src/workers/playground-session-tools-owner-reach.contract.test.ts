@@ -29,9 +29,9 @@ const BURST = 100;
 
 type Session = Awaited<ReturnType<typeof session>>;
 
-async function session() {
+async function session(backing: MemoryFsSync = new MemoryFsSync()) {
   const vfs = new SyncMirrorVfs();
-  const owner = createOwnerVfsAuthorityComposition(new MemoryFsSync(), {
+  const owner = createOwnerVfsAuthorityComposition(backing, {
     ownerEpoch: 'session-tools-reach-owner',
     initialRoots: ['/', '/.rifty'],
   });
@@ -430,4 +430,51 @@ describe('owner-resident SCM reaction reach: concurrency', () => {
     s.write(`${ROOT}/src/queued-2.ts`, 'x');
     await s.close();
   });
+
+  // Fault class: provenance-lie. A failed prune read proves nothing: the refresh runs and its
+  // failure reaches the page as degraded SCM health, never a silent skip.
+  it('a skip probe that cannot read the index refreshes and reports degraded health', async () => {
+    const backing = new IndexReadFault();
+    const s = await session(backing);
+    backing.failing = true;
+    s.write(`${ROOT}/node_modules/pkg/probe.js`, 'x');
+    await s.quiesce();
+    expect(s.frames).toContainEqual(
+      expect.objectContaining({
+        type: 'workbench:playground-session-tools-operational-health',
+        health: expect.objectContaining({
+          status: 'degraded',
+          error: expect.objectContaining({ message: INDEX_FAULT }),
+        }),
+      }),
+    );
+    backing.failing = false;
+    await s.close();
+  });
 });
+
+describe('owner-resident SCM reaction reach: an ignored .gitignore', () => {
+  // Git reads a directory's `.gitignore` even when that file is itself ignored.
+  it('an edit to an ignored nested .gitignore reaches the automatic answer', async () => {
+    const s = await session();
+    s.write(`${ROOT}/.gitignore`, 'src/.gitignore\n');
+    s.write(`${ROOT}/src/.gitignore`, '*.log\n');
+    s.write(`${ROOT}/src/a.log`, 'hidden');
+    await s.quiesce();
+    await s.explicitRefresh();
+    s.write(`${ROOT}/src/.gitignore`, '!*.log\n');
+    await s.automaticIsTruth();
+    await s.close();
+  });
+});
+
+const INDEX_FAULT = 'backing store: index unreadable';
+
+/** The backing store (an OS boundary) fails reads of the git index while `failing`. */
+class IndexReadFault extends MemoryFsSync {
+  failing = false;
+  override readFileBytesSync(path: string): Uint8Array {
+    if (this.failing && path.endsWith('/.git/index')) throw new Error(INDEX_FAULT);
+    return super.readFileBytesSync(path);
+  }
+}
