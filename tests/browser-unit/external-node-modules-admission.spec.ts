@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
-import { expect, test } from '@playwright/test';
+import { type Page, expect, test } from '@playwright/test';
 import {
   bootOwner,
   closeOwner,
@@ -37,6 +37,14 @@ interface MaterializedEntry {
 interface OracleResult {
   readonly exit: number;
   readonly stdout: string;
+}
+
+interface ReportRow {
+  readonly row: string;
+  readonly nodeExit: number;
+  readonly nodeOut: string;
+  readonly riftyExit: number;
+  readonly riftyOut: string;
 }
 
 const MS_TGZ = fileURLToPath(
@@ -61,6 +69,19 @@ const PROJECT_PACKAGE_JSON = `${JSON.stringify(
     scripts: {
       check: 'node entry.cjs',
       parse: 'acorn sample.js --ecma2020 --compact',
+    },
+  },
+  null,
+  2,
+)}\n`;
+const EDITED_PACKAGE_JSON = `${JSON.stringify(
+  {
+    name: 'external-admission-fixture',
+    private: true,
+    dependencies: { ms: '2.1.3', extra: '1.0.0' },
+    scripts: {
+      check: 'node entry.cjs',
+      edited: 'node entry.cjs',
     },
   },
   null,
@@ -206,24 +227,71 @@ function buildGuestMaterializerScript(
   ].join('\n');
 }
 
-test('COI Workbench admits node, .bin, execSync, and npm run over externally-written node_modules matching live Node', async ({
-  page,
-}) => {
-  test.setTimeout(240_000);
+function makeBootOptions(group: string) {
+  return {
+    workspaceId: 'bu-ext-admission',
+    persistence: 'required' as const,
+    namespace: `ext-admission-${group}-${Date.now()}`,
+    plan: {
+      kind: 'node-cli' as const,
+      id: 'scratch',
+      starterId: 'ext-admission',
+      templateId: 'browser-unit:ext-admission',
+      files: {
+        '/package.json': PROJECT_PACKAGE_JSON,
+        '/entry.cjs': ENTRY_JS,
+        '/exec-child.cjs': EXEC_CHILD_JS,
+        '/sample.js': SAMPLE_JS,
+      },
+      firstMaterialization: { kind: 'install' as const },
+      entryPath: '/entry.cjs',
+    },
+  };
+}
 
-  const hostTmp = mkdtempSync(join(tmpdir(), 'rifty-ext-admission-'));
-  const hostProject = join(hostTmp, 'project');
-  const hostAlt = join(hostTmp, 'tmp-proj');
-  let opened = false;
-  const reportRows: Array<{
-    readonly row: string;
-    readonly nodeExit: number;
-    readonly nodeOut: string;
-    readonly riftyExit: number;
-    readonly riftyOut: string;
-  }> = [];
+let hostTmp = '';
+let nodeEntries: MaterializedEntry[] = [];
+let oracles: Record<string, OracleResult> = {};
 
-  try {
+function createRowChecker(page: Page, reportRows: ReportRow[]) {
+  return async (
+    row: string,
+    command: string,
+    oracleKey: string,
+    stripNpmBanner = false,
+  ): Promise<void> => {
+    const oracle = oracles[oracleKey];
+    if (oracle === undefined) throw new Error(`missing oracle ${oracleKey}`);
+    const run = await execLine(page, command);
+    const actualOut = normalizeRiftyOut(run.out, stripNpmBanner);
+    reportRows.push({
+      row,
+      nodeExit: oracle.exit,
+      nodeOut: oracle.stdout.trim(),
+      riftyExit: run.exit,
+      riftyOut: actualOut.trim(),
+    });
+    expect.soft(run.exit, `${row}: exit (${actualOut})`).toBe(oracle.exit);
+    expect.soft(actualOut, `${row}: stdout`).toBe(oracle.stdout);
+  };
+}
+
+async function seedExternalTreeInGuest(
+  page: Page,
+  targets: readonly string[],
+  extraCopyDir?: string,
+  afterCode = '',
+) {
+  const script = buildGuestMaterializerScript(targets, nodeEntries, extraCopyDir, afterCode);
+  await writeOwnerFile(page, '/scratch/_materialize.cjs', script);
+  return execLine(page, 'node _materialize.cjs');
+}
+
+test.describe('COI Workbench external node_modules child-admission matrix (Node v24.16.0 oracle)', () => {
+  test.beforeAll(() => {
+    hostTmp = mkdtempSync(join(tmpdir(), 'rifty-ext-admission-'));
+    const hostProject = join(hostTmp, 'project');
+    const hostAlt = join(hostTmp, 'tmp-proj');
     mkdirSync(hostProject, { recursive: true });
     mkdirSync(hostAlt, { recursive: true });
     unpackExternalPackages(hostProject);
@@ -235,13 +303,12 @@ test('COI Workbench admits node, .bin, execSync, and npm run over externally-wri
       writeFileSync(join(dir, 'sample.js'), SAMPLE_JS);
     }
 
-    const nodeEntries = collectTree(join(hostProject, 'node_modules')).map((entry) => ({
+    nodeEntries = collectTree(join(hostProject, 'node_modules')).map((entry) => ({
       ...entry,
       rel: `node_modules/${entry.rel}`,
     }));
 
-    // Capture live Node v24.16.0 oracles across all tree states.
-    const oracles: Record<string, OracleResult> = {
+    oracles = {
       'root:node': runHostCommand(hostProject, 'node entry.cjs'),
       'root:bin': runHostCommand(
         hostProject,
@@ -259,12 +326,10 @@ test('COI Workbench admits node, .bin, execSync, and npm run over externally-wri
       'tmp:npm-run-check': runHostCommand(hostAlt, 'npm run --silent check'),
     };
 
-    // Stale lockfile oracle
     writeFileSync(join(hostProject, 'package-lock.json'), STALE_LOCKFILE);
     oracles['stale-lock:node'] = runHostCommand(hostProject, 'node entry.cjs');
     oracles['stale-lock:execSync'] = runHostCommand(hostProject, 'node exec-child.cjs');
 
-    // Malformed lockfile oracle
     writeFileSync(join(hostProject, 'package-lock.json'), MALFORMED_LOCKFILE);
     oracles['malformed-lock:node'] = runHostCommand(hostProject, 'node entry.cjs');
     oracles['malformed-lock:bin'] = runHostCommand(
@@ -272,11 +337,9 @@ test('COI Workbench admits node, .bin, execSync, and npm run over externally-wri
       './node_modules/.bin/acorn sample.js --ecma2020 --compact',
     );
 
-    // Forged shadow lockfile oracle
     writeFileSync(join(hostProject, 'package-lock.json'), FORGED_SHADOW_LOCKFILE);
     oracles['forged-lock:node'] = runHostCommand(hostProject, 'node entry.cjs');
 
-    // No package.json oracle
     rmSync(join(hostProject, 'package.json'));
     oracles['no-pkg:node'] = runHostCommand(hostProject, 'node entry.cjs');
     oracles['no-pkg:bin'] = runHostCommand(
@@ -285,258 +348,298 @@ test('COI Workbench admits node, .bin, execSync, and npm run over externally-wri
     );
     oracles['no-pkg:execSync'] = runHostCommand(hostProject, 'node exec-child.cjs');
 
-    // Edited package.json after install oracle
-    const editedPackageJson = `${JSON.stringify(
-      {
-        name: 'external-admission-fixture',
-        private: true,
-        dependencies: { ms: '2.1.3', extra: '1.0.0' },
-        scripts: {
-          check: 'node entry.cjs',
-          edited: 'node entry.cjs',
-        },
-      },
-      null,
-      2,
-    )}\n`;
-    writeFileSync(join(hostProject, 'package.json'), editedPackageJson);
+    writeFileSync(join(hostProject, 'package.json'), EDITED_PACKAGE_JSON);
     oracles['edited-pkg:node'] = runHostCommand(hostProject, 'node entry.cjs');
     oracles['edited-pkg:npm-run-edited'] = runHostCommand(hostProject, 'npm run --silent edited');
 
     for (const [key, oracle] of Object.entries(oracles)) {
       expect(oracle.exit, `host oracle ${key} failed`).toBe(0);
     }
+  });
 
-    // Serve real ms@2.1.3 tarball for the "edited package.json after npm install" row.
-    const msArchive = readFileSync(MS_TGZ);
-    const msManifest = JSON.parse(
-      execFileSync('tar', ['-xOzf', MS_TGZ, 'package/package.json'], { encoding: 'utf8' }),
-    );
-    await page.route('**/npm-registry/**', async (route) => {
-      if (route.request().url().endsWith('.tgz')) {
-        await route.fulfill({ body: msArchive, contentType: 'application/octet-stream' });
-        return;
+  test.afterAll(() => {
+    if (hostTmp) rmSync(hostTmp, { recursive: true, force: true });
+  });
+
+  test('admits live-writer and unstamped tarball tree at project root', async ({ page }) => {
+    test.setTimeout(180_000);
+    const reportRows: ReportRow[] = [];
+    let opened = false;
+    try {
+      await gotoHarness(page);
+      await bootOwner(page, makeBootOptions('root'));
+      opened = true;
+
+      const checkRow = createRowChecker(page, reportRows);
+      const liveWriteRun = await seedExternalTreeInGuest(
+        page,
+        ['/home/project'],
+        undefined,
+        [
+          "const { execSync } = require('node:child_process');",
+          "const nested = execSync('node entry.cjs', { encoding: 'utf8' });",
+          'process.stdout.write(`during:${nested}`);',
+        ].join('\n'),
+      );
+      const liveWriteOut = normalizeRiftyOut(liveWriteRun.out);
+      reportRows.push({
+        row: 'node_modules-appears-during-child',
+        nodeExit: 0,
+        nodeOut: `during:${oracles['root:node']!.stdout.trim()}`,
+        riftyExit: liveWriteRun.exit,
+        riftyOut: liveWriteOut.trim(),
+      });
+      expect.soft(liveWriteRun.exit, `live-writer: ${liveWriteOut}`).toBe(0);
+      expect
+        .soft(liveWriteOut, 'live-writer stdout')
+        .toBe(`during:${oracles['root:node']!.stdout}`);
+
+      await checkRow('root:node', 'node entry.cjs', 'root:node');
+      await checkRow(
+        'root:bin',
+        './node_modules/.bin/acorn sample.js --ecma2020 --compact',
+        'root:bin',
+      );
+      await checkRow('root:execSync', 'node exec-child.cjs', 'root:execSync');
+      await checkRow('root:npm-run-check', 'npm run check', 'root:npm-run-check', true);
+      await checkRow('root:npm-run-parse', 'npm run parse', 'root:npm-run-parse', true);
+    } finally {
+      console.log(`[EXTERNAL-ADMISSION-TABLE] ${JSON.stringify(reportRows)}`);
+      if (opened) await closeOwner(page);
+    }
+  });
+
+  test('admits node, .bin, execSync, and npm run from /tmp outside project root', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    const reportRows: ReportRow[] = [];
+    let opened = false;
+    try {
+      await gotoHarness(page);
+      await bootOwner(page, makeBootOptions('tmp'));
+      opened = true;
+
+      const seeded = await seedExternalTreeInGuest(page, ['/tmp/ext-proj'], '/tmp/ext-proj');
+      expect(seeded.exit, seeded.out).toBe(0);
+
+      const checkRow = createRowChecker(page, reportRows);
+      expect((await execLine(page, 'cd /tmp/ext-proj')).exit).toBe(0);
+      await checkRow('tmp:node', 'node entry.cjs', 'tmp:node');
+      await checkRow(
+        'tmp:bin',
+        './node_modules/.bin/acorn sample.js --ecma2020 --compact',
+        'tmp:bin',
+      );
+      await checkRow('tmp:execSync', 'node exec-child.cjs', 'tmp:execSync');
+      await checkRow('tmp:npm-run-check', 'npm run check', 'tmp:npm-run-check', true);
+    } finally {
+      console.log(`[EXTERNAL-ADMISSION-TABLE] ${JSON.stringify(reportRows)}`);
+      if (opened) await closeOwner(page);
+    }
+  });
+
+  test('admits stale, malformed, and forged shadow package-lock.json trees', async ({ page }) => {
+    test.setTimeout(180_000);
+    const reportRows: ReportRow[] = [];
+    let opened = false;
+    try {
+      await gotoHarness(page);
+      await bootOwner(page, makeBootOptions('locks'));
+      opened = true;
+
+      const seeded = await seedExternalTreeInGuest(page, ['/home/project']);
+      expect(seeded.exit, seeded.out).toBe(0);
+
+      const checkRow = createRowChecker(page, reportRows);
+
+      await writeOwnerFile(page, '/scratch/package-lock.json', STALE_LOCKFILE);
+      await checkRow('stale-lock:node', 'node entry.cjs', 'stale-lock:node');
+      await checkRow('stale-lock:execSync', 'node exec-child.cjs', 'stale-lock:execSync');
+
+      await writeOwnerFile(page, '/scratch/package-lock.json', MALFORMED_LOCKFILE);
+      await checkRow('malformed-lock:node', 'node entry.cjs', 'malformed-lock:node');
+      await checkRow(
+        'malformed-lock:bin',
+        './node_modules/.bin/acorn sample.js --ecma2020 --compact',
+        'malformed-lock:bin',
+      );
+
+      await writeOwnerFile(page, '/scratch/package-lock.json', FORGED_SHADOW_LOCKFILE);
+      await checkRow('forged-lock:node', 'node entry.cjs', 'forged-lock:node');
+    } finally {
+      console.log(`[EXTERNAL-ADMISSION-TABLE] ${JSON.stringify(reportRows)}`);
+      if (opened) await closeOwner(page);
+    }
+  });
+
+  test('persists unstamped tree across reload and serializes concurrent first admissions', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    const reportRows: ReportRow[] = [];
+    const bootOptions = makeBootOptions('reload');
+    let opened = false;
+    try {
+      await gotoHarness(page);
+      await bootOwner(page, bootOptions);
+      opened = true;
+
+      const seeded = await seedExternalTreeInGuest(page, ['/home/project']);
+      expect(seeded.exit, seeded.out).toBe(0);
+
+      await flushOwnerDurable(page);
+      await closeOwner(page);
+      opened = false;
+      await page.reload();
+      await expect(page.locator('#browser-unit-harness')).toHaveAttribute('data-status', 'ready');
+      await bootOwner(page, bootOptions);
+      opened = true;
+
+      const concurrent = await page.evaluate(async (fixtureUrl) => {
+        const fixture = await import(/* @vite-ignore */ fixtureUrl);
+        const project = fixture.currentProject();
+        const t1 = project.terminals.open();
+        const t2 = project.terminals.open();
+        const runOn = async (term: ReturnType<typeof project.terminals.open>, cmd: string) => {
+          let out = '';
+          const detach = term.attach((chunk: string) => {
+            out += chunk;
+          });
+          try {
+            const r = term.run(cmd);
+            const exit = await r.exited;
+            await r.close();
+            return { exit: exit.code, out };
+          } finally {
+            detach();
+          }
+        };
+        try {
+          return await Promise.all([runOn(t1, 'node entry.cjs'), runOn(t2, 'node entry.cjs')]);
+        } finally {
+          await Promise.all([t1.close(), t2.close()]);
+        }
+      }, sealedWorkbenchFixtureUrl);
+
+      for (const [idx, res] of concurrent.entries()) {
+        const clean = normalizeRiftyOut(res.out);
+        reportRows.push({
+          row: `reload-concurrent-${idx + 1}`,
+          nodeExit: 0,
+          nodeOut: oracles['root:node']!.stdout.trim(),
+          riftyExit: res.exit ?? -1,
+          riftyOut: clean.trim(),
+        });
+        expect.soft(res.exit, `reload-concurrent-${idx + 1}: ${clean}`).toBe(0);
+        expect
+          .soft(clean, `reload-concurrent-${idx + 1} stdout`)
+          .toBe(oracles['root:node']!.stdout);
       }
-      await route.fulfill({
-        json: {
-          name: 'ms',
-          'dist-tags': { latest: '2.1.3' },
-          versions: {
-            '2.1.3': {
-              ...msManifest,
-              dist: {
-                tarball: new URL('./ms-2.1.3.tgz', route.request().url()).href,
-                integrity: `sha512-${createHash('sha512').update(msArchive).digest('base64')}`,
+
+      const checkRow = createRowChecker(page, reportRows);
+      await checkRow('reload:node', 'node entry.cjs', 'root:node');
+      await checkRow(
+        'reload:bin',
+        './node_modules/.bin/acorn sample.js --ecma2020 --compact',
+        'root:bin',
+      );
+      await checkRow('reload:execSync', 'node exec-child.cjs', 'root:execSync');
+    } finally {
+      console.log(`[EXTERNAL-ADMISSION-TABLE] ${JSON.stringify(reportRows)}`);
+      if (opened) await closeOwner(page);
+    }
+  });
+
+  test('admits node, .bin, and execSync when package.json is absent', async ({ page }) => {
+    test.setTimeout(180_000);
+    const reportRows: ReportRow[] = [];
+    let opened = false;
+    try {
+      await gotoHarness(page);
+      await bootOwner(page, makeBootOptions('no-pkg'));
+      opened = true;
+
+      const seeded = await seedExternalTreeInGuest(page, ['/home/project']);
+      expect(seeded.exit, seeded.out).toBe(0);
+
+      const rmPkg = await execLine(page, 'rm package.json');
+      expect(rmPkg.exit, rmPkg.out).toBe(0);
+
+      const checkRow = createRowChecker(page, reportRows);
+      await checkRow('no-pkg:node', 'node entry.cjs', 'no-pkg:node');
+      await checkRow(
+        'no-pkg:bin',
+        './node_modules/.bin/acorn sample.js --ecma2020 --compact',
+        'no-pkg:bin',
+      );
+      await checkRow('no-pkg:execSync', 'node exec-child.cjs', 'no-pkg:execSync');
+    } finally {
+      console.log(`[EXTERNAL-ADMISSION-TABLE] ${JSON.stringify(reportRows)}`);
+      if (opened) await closeOwner(page);
+    }
+  });
+
+  test('admits node and npm run after guest edits package.json post-install', async ({ page }) => {
+    test.setTimeout(180_000);
+    const reportRows: ReportRow[] = [];
+    let opened = false;
+    try {
+      const msArchive = readFileSync(MS_TGZ);
+      const msManifest = JSON.parse(
+        execFileSync('tar', ['-xOzf', MS_TGZ, 'package/package.json'], { encoding: 'utf8' }),
+      );
+      await page.route('**/npm-registry/**', async (route) => {
+        if (route.request().url().endsWith('.tgz')) {
+          await route.fulfill({ body: msArchive, contentType: 'application/octet-stream' });
+          return;
+        }
+        await route.fulfill({
+          json: {
+            name: 'ms',
+            'dist-tags': { latest: '2.1.3' },
+            versions: {
+              '2.1.3': {
+                ...msManifest,
+                dist: {
+                  tarball: new URL('./ms-2.1.3.tgz', route.request().url()).href,
+                  integrity: `sha512-${createHash('sha512').update(msArchive).digest('base64')}`,
+                },
               },
             },
           },
-        },
-      });
-    });
-
-    await gotoHarness(page);
-    const namespace = `ext-admission-${Date.now()}`;
-    const bootOptions = {
-      workspaceId: 'bu-ext-admission',
-      persistence: 'required' as const,
-      namespace,
-      plan: {
-        kind: 'node-cli' as const,
-        id: 'scratch',
-        starterId: 'ext-admission',
-        templateId: 'browser-unit:ext-admission',
-        files: {
-          '/package.json': PROJECT_PACKAGE_JSON,
-          '/entry.cjs': ENTRY_JS,
-          '/exec-child.cjs': EXEC_CHILD_JS,
-          '/sample.js': SAMPLE_JS,
-        },
-        firstMaterialization: { kind: 'install' as const },
-        entryPath: '/entry.cjs',
-      },
-    };
-    await bootOwner(page, bootOptions);
-    opened = true;
-
-    const checkRow = async (
-      row: string,
-      command: string,
-      oracleKey: string,
-      stripNpmBanner = false,
-    ): Promise<void> => {
-      const oracle = oracles[oracleKey];
-      if (oracle === undefined) throw new Error(`missing oracle ${oracleKey}`);
-      const run = await execLine(page, command);
-      const actualOut = normalizeRiftyOut(run.out, stripNpmBanner);
-      reportRows.push({
-        row,
-        nodeExit: oracle.exit,
-        nodeOut: oracle.stdout.trim(),
-        riftyExit: run.exit,
-        riftyOut: actualOut.trim(),
-      });
-      expect.soft(run.exit, `${row}: exit (${actualOut})`).toBe(oracle.exit);
-      expect.soft(actualOut, `${row}: stdout`).toBe(oracle.stdout);
-    };
-
-    // Row: node_modules appears while a previous child still runs.
-    // The running guest script unpacks the real ms@2.1.3 + acorn@8.15.0 tarballs into BOTH
-    // /home/project and /tmp/ext-proj (bypassing rifty's installer), then immediately spawns
-    // execSync('node entry.cjs') while still alive.
-    const liveWriterScript = buildGuestMaterializerScript(
-      ['/home/project', '/tmp/ext-proj'],
-      nodeEntries,
-      '/tmp/ext-proj',
-      [
-        "const { execSync } = require('node:child_process');",
-        "const nested = execSync('node entry.cjs', { encoding: 'utf8' });",
-        'process.stdout.write(`during:${nested}`);',
-      ].join('\n'),
-    );
-    await writeOwnerFile(page, '/scratch/_live-writer.cjs', liveWriterScript);
-    const liveWriteRun = await execLine(page, 'node _live-writer.cjs');
-    const liveWriteOut = normalizeRiftyOut(liveWriteRun.out);
-    reportRows.push({
-      row: 'node_modules-appears-during-child',
-      nodeExit: 0,
-      nodeOut: `during:${oracles['root:node']!.stdout.trim()}`,
-      riftyExit: liveWriteRun.exit,
-      riftyOut: liveWriteOut.trim(),
-    });
-    expect.soft(liveWriteRun.exit, `live-writer: ${liveWriteOut}`).toBe(0);
-    expect.soft(liveWriteOut, 'live-writer stdout').toBe(`during:${oracles['root:node']!.stdout}`);
-
-    // 1. Unstamped tarball tree at project root
-    await checkRow('root:node', 'node entry.cjs', 'root:node');
-    await checkRow(
-      'root:bin',
-      './node_modules/.bin/acorn sample.js --ecma2020 --compact',
-      'root:bin',
-    );
-    await checkRow('root:execSync', 'node exec-child.cjs', 'root:execSync');
-    await checkRow('root:npm-run-check', 'npm run check', 'root:npm-run-check', true);
-    await checkRow('root:npm-run-parse', 'npm run parse', 'root:npm-run-parse', true);
-
-    // 2. From /tmp (entry & cwd outside project root)
-    expect((await execLine(page, 'cd /tmp/ext-proj')).exit).toBe(0);
-    await checkRow('tmp:node', 'node entry.cjs', 'tmp:node');
-    await checkRow(
-      'tmp:bin',
-      './node_modules/.bin/acorn sample.js --ecma2020 --compact',
-      'tmp:bin',
-    );
-    await checkRow('tmp:execSync', 'node exec-child.cjs', 'tmp:execSync');
-    await checkRow('tmp:npm-run-check', 'npm run check', 'tmp:npm-run-check', true);
-    expect((await execLine(page, 'cd /home/project')).exit).toBe(0);
-
-    // 3. Stale package-lock.json
-    await writeOwnerFile(page, '/scratch/package-lock.json', STALE_LOCKFILE);
-    await checkRow('stale-lock:node', 'node entry.cjs', 'stale-lock:node');
-    await checkRow('stale-lock:execSync', 'node exec-child.cjs', 'stale-lock:execSync');
-
-    // 4. Malformed package-lock.json
-    await writeOwnerFile(page, '/scratch/package-lock.json', MALFORMED_LOCKFILE);
-    await checkRow('malformed-lock:node', 'node entry.cjs', 'malformed-lock:node');
-    await checkRow(
-      'malformed-lock:bin',
-      './node_modules/.bin/acorn sample.js --ecma2020 --compact',
-      'malformed-lock:bin',
-    );
-
-    // 5. Forged shadow lockfile on unstamped tree
-    await writeOwnerFile(page, '/scratch/package-lock.json', FORGED_SHADOW_LOCKFILE);
-    await checkRow('forged-lock:node', 'node entry.cjs', 'forged-lock:node');
-
-    // 6. Reload of the page between external write and launch (OPFS persistence)
-    await flushOwnerDurable(page);
-    await closeOwner(page);
-    opened = false;
-    await page.reload();
-    await expect(page.locator('#browser-unit-harness')).toHaveAttribute('data-status', 'ready');
-    await bootOwner(page, bootOptions);
-    opened = true;
-    // Two launches racing the first admission after reload over the unstamped root.
-    const concurrent = await page.evaluate(async (fixtureUrl) => {
-      const fixture = await import(/* @vite-ignore */ fixtureUrl);
-      const project = fixture.currentProject();
-      const t1 = project.terminals.open();
-      const t2 = project.terminals.open();
-      const runOn = async (term: ReturnType<typeof project.terminals.open>, cmd: string) => {
-        let out = '';
-        const detach = term.attach((chunk: string) => {
-          out += chunk;
         });
-        try {
-          const r = term.run(cmd);
-          const exit = await r.exited;
-          await r.close();
-          return { exit: exit.code, out };
-        } finally {
-          detach();
-        }
-      };
-      try {
-        return await Promise.all([runOn(t1, 'node entry.cjs'), runOn(t2, 'node entry.cjs')]);
-      } finally {
-        await Promise.all([t1.close(), t2.close()]);
-      }
-    }, sealedWorkbenchFixtureUrl);
-    for (const [idx, res] of concurrent.entries()) {
-      const clean = normalizeRiftyOut(res.out);
-      reportRows.push({
-        row: `reload-concurrent-${idx + 1}`,
-        nodeExit: 0,
-        nodeOut: oracles['root:node']!.stdout.trim(),
-        riftyExit: res.exit ?? -1,
-        riftyOut: clean.trim(),
       });
-      expect.soft(res.exit, `reload-concurrent-${idx + 1}: ${clean}`).toBe(0);
-      expect.soft(clean, `reload-concurrent-${idx + 1} stdout`).toBe(oracles['root:node']!.stdout);
+
+      await gotoHarness(page);
+      await bootOwner(page, makeBootOptions('edited-pkg'));
+      opened = true;
+
+      await writeOwnerFile(
+        page,
+        '/scratch/package.json',
+        `${JSON.stringify({ name: 'external-admission-fixture', private: true, dependencies: { ms: '2.1.3' } })}\n`,
+      );
+      const npmInstall = await execLine(page, 'npm install');
+      expect(npmInstall.exit, npmInstall.out).toBe(0);
+
+      const editCmd = await execLine(
+        page,
+        `node -e ${JSON.stringify(`require('node:fs').writeFileSync('package.json', ${JSON.stringify(EDITED_PACKAGE_JSON)})`)}`,
+      );
+      expect(editCmd.exit, editCmd.out).toBe(0);
+
+      const checkRow = createRowChecker(page, reportRows);
+      await checkRow('edited-pkg:node', 'node entry.cjs', 'edited-pkg:node');
+      await checkRow(
+        'edited-pkg:npm-run-edited',
+        'npm run edited',
+        'edited-pkg:npm-run-edited',
+        true,
+      );
+    } finally {
+      console.log(`[EXTERNAL-ADMISSION-TABLE] ${JSON.stringify(reportRows)}`);
+      if (opened) await closeOwner(page);
     }
-    await checkRow('reload:node', 'node entry.cjs', 'root:node');
-    await checkRow(
-      'reload:bin',
-      './node_modules/.bin/acorn sample.js --ecma2020 --compact',
-      'root:bin',
-    );
-    await checkRow('reload:execSync', 'node exec-child.cjs', 'root:execSync');
-
-    // 7. No package.json
-    const rmPkg = await execLine(page, 'rm package.json');
-    expect(rmPkg.exit, rmPkg.out).toBe(0);
-    await checkRow('no-pkg:node', 'node entry.cjs', 'no-pkg:node');
-    await checkRow(
-      'no-pkg:bin',
-      './node_modules/.bin/acorn sample.js --ecma2020 --compact',
-      'no-pkg:bin',
-    );
-    await checkRow('no-pkg:execSync', 'node exec-child.cjs', 'no-pkg:execSync');
-
-    // 8. package.json edited after real npm-client install
-    expect((await execLine(page, 'rm -f package-lock.json')).exit).toBe(0);
-    await writeOwnerFile(
-      page,
-      '/scratch/package.json',
-      `${JSON.stringify({ name: 'external-admission-fixture', private: true, dependencies: { ms: '2.1.3' } })}\n`,
-    );
-    const npmInstall = await execLine(page, 'npm install');
-    expect(npmInstall.exit, npmInstall.out).toBe(0);
-    // Guest edits package.json directly via shell (bypassing host file API)
-    const editCmd = await execLine(
-      page,
-      `node -e ${JSON.stringify(`require('node:fs').writeFileSync('package.json', ${JSON.stringify(editedPackageJson)})`)}`,
-    );
-    expect(editCmd.exit, editCmd.out).toBe(0);
-    await checkRow('edited-pkg:node', 'node entry.cjs', 'edited-pkg:node');
-    await checkRow(
-      'edited-pkg:npm-run-edited',
-      'npm run edited',
-      'edited-pkg:npm-run-edited',
-      true,
-    );
-  } finally {
-    console.log(`[EXTERNAL-ADMISSION-TABLE] ${JSON.stringify(reportRows)}`);
-    if (opened) await closeOwner(page);
-    rmSync(hostTmp, { recursive: true, force: true });
-  }
+  });
 });
