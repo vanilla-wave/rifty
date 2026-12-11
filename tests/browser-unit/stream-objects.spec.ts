@@ -78,6 +78,51 @@ const WORKBENCH_OP_OWNERS: Readonly<Record<string, string>> = {
     'PR-6 (8c-b / kernel worker-stdin-writer.ts on Node Writable)',
 };
 
+/**
+ * Every `other`-classified entry in `stream-objects.json` is either measured directly in this
+ * Workbench spec (`stream/web.*`) or uses the exact same JS factory already measured across all 26
+ * operations in `tests/integration/browser-stream-objects.test.ts` (asserted in the classify test
+ * so no Workbench `other` object can slip through undocumented).
+ */
+const WORKBENCH_OTHER_COVERAGE: Readonly<Record<string, string>> = {
+  'stream/web ReadableStream': 'measured here (Chromium WHATWG ReadableStream)',
+  'stream/web WritableStream': 'measured here (Chromium WHATWG WritableStream)',
+  'stream/web TransformStream': 'measured here (Chromium WHATWG TransformStream)',
+  'process stdout': 'shared factory `makeStdioWriter` — measured in-process (`process.stdout`)',
+  'process stderr': 'shared factory `makeStdioWriter` — measured in-process (`process.stderr`)',
+  'process stdin': 'shared factory `NodeStdinEmitter` — measured in-process (`process.stdin`)',
+  'readline.createInterface({ input }).input':
+    'shared factory `NodeStdinEmitter` — measured in-process (`process.stdin`)',
+  "child_process.spawn('node', …) child process.stdin":
+    'Worker route `NodeStdinEmitter` — same factory as `process.stdin` (measured in-process)',
+  "child_process.spawn('node', …) child process.stdout":
+    'Worker route `makeStdioWriter` — same factory as `process.stdout` (measured in-process)',
+  "child_process.spawn('node', …) child process.stderr":
+    'Worker route `makeStdioWriter` — same factory as `process.stderr` (measured in-process)',
+  'crypto Hash': 'shared factory — measured in-process (`crypto.Hash`)',
+  "crypto.createHash('sha256')": 'shared factory — measured in-process (`crypto.Hash`)',
+  'crypto Hmac': 'shared factory — measured in-process (`crypto.Hmac`)',
+  "crypto.createHmac('sha256', 'k')": 'shared factory — measured in-process (`crypto.Hmac`)',
+  'fs ReadStream': 'shared factory — measured in-process (`fs.ReadStream`)',
+  'fs FileReadStream': 'shared factory — measured in-process (`fs.ReadStream`)',
+  'fs.createReadStream()': 'shared factory — measured in-process (`fs.ReadStream`)',
+  'fs WriteStream': 'shared factory — measured in-process (`fs.WriteStream`)',
+  'fs FileWriteStream': 'shared factory — measured in-process (`fs.WriteStream`)',
+  'fs.createWriteStream()': 'shared factory — measured in-process (`fs.WriteStream`)',
+  'http ServerResponse': 'shared factory — measured in-process (`http.ServerResponse`)',
+  'http.createServer() res': 'shared factory — measured in-process (`http.ServerResponse`)',
+  'http.request(…)': 'shared factory — measured in-process (`http.ClientRequest`)',
+  'https.request(…)': 'shared factory — measured in-process (`http.ClientRequest`)',
+  'http.createServer() req.socket': 'shared factory — measured in-process (`req.socket`)',
+  'http.request() req.socket': 'shared factory — measured in-process (`clientRes.socket`)',
+  'http.request() res.socket': 'shared factory — measured in-process (`clientRes.socket`)',
+  'http upgrade server socket': 'shared factory — measured in-process (`WebSocketUpgradeSocket`)',
+  'http upgrade client socket': 'shared factory — measured in-process (`WebSocketClientSocket`)',
+  'net.createServer() socket': 'shared factory — measured in-process (`net.Server socket`)',
+  'net Socket': 'shared factory — measured in-process (`net.Socket`)',
+  'new net.Socket()': 'shared factory — measured in-process (`net.Socket`)',
+};
+
 const [OPS_LIST] = JSON.parse(
   spawnSync(process.execPath, [join(SHARED, 'ops.cjs'), 'list'], { encoding: 'utf8' }).stdout,
 ) as [string[], string[]];
@@ -317,6 +362,11 @@ test('COI Workbench: classifies all live-Node stream entries + runtime objects +
     } else {
       expect(sorted).toEqual(recordedClasses);
     }
+
+    const others = Object.keys(sorted)
+      .filter((k) => sorted[k]?.startsWith('other '))
+      .sort();
+    expect(others).toEqual(Object.keys(WORKBENCH_OTHER_COVERAGE).sort());
   } finally {
     await closeOwner(page);
   }

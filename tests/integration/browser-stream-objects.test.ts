@@ -189,19 +189,14 @@ function runInNode(
   return new Promise((resolve) => {
     const child = spawn(process.execPath, ['main.cjs', ...fullArgs], {
       cwd: dir,
-      env: {
-        PATH: process.env.PATH ?? '/usr/bin:/bin',
-        ...(process.env.BSO_TIMINGS ? { BSO_TIMINGS: process.env.BSO_TIMINGS } : {}),
-      },
+      env: { PATH: process.env.PATH ?? '/usr/bin:/bin' },
       stdio: 'pipe',
     });
     let out = '';
     child.stdout.on('data', (d) => {
       out += d;
     });
-    child.stderr.on('data', (d) => {
-      if (process.env.BSO_TIMINGS === '1') process.stderr.write(d);
-    });
+    child.stderr.resume();
     child.stdin.end();
     const killTimer = setTimeout(() => {
       child.kill('SIGKILL');
@@ -245,10 +240,7 @@ function runInRifty(
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [getBundledRunner(), specPath], {
       cwd: dir,
-      env: {
-        PATH: process.env.PATH ?? '/usr/bin:/bin',
-        ...(process.env.BSO_TIMINGS ? { BSO_TIMINGS: process.env.BSO_TIMINGS } : {}),
-      },
+      env: { PATH: process.env.PATH ?? '/usr/bin:/bin' },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let stdout = '';
@@ -258,7 +250,6 @@ function runInRifty(
     });
     child.stderr.on('data', (d) => {
       stderr += d;
-      if (process.env.BSO_TIMINGS === '1') process.stderr.write(d);
     });
     const killTimer = setTimeout(() => {
       child.kill('SIGKILL');
@@ -396,8 +387,11 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
       }
 
       // Cap concurrent child processes to avoid starving sibling Vitest workers on 4-core CI
-      // runners. Stateless/child-spawned objects run 1 batch process per object (36 processes for
-      // 18 objects × 2 sides; 156 single-op processes for the 3 singleton process.std* objects).
+      // runners: 21 objects total — 18 stateless/child-spawned objects run batched (36 processes
+      // across 2 sides) and 3 singleton `process.std*` objects run per-op (156 processes across
+      // 2 sides; 192 total vs 1,404 unbatched). Measured on 4-core CI (`48721020165` /
+      // `149768067177`): 48.8 s with concurrency 4 and 527/527 sibling test files passing (most
+      // wall time is idle `OP_HANG_MS` timer wait, not CPU).
       const concurrency = availableParallelism() >= 16 ? 8 : 4;
       const worker = async (): Promise<void> => {
         for (let next = queue.shift(); next !== undefined; next = queue.shift()) {

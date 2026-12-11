@@ -13,12 +13,10 @@ const net = require('node:net');
 const rawArgs = process.argv.slice(2);
 let corePath = null;
 let outFile = null;
-let recordTimings = process.env.BSO_TIMINGS === '1';
 const positional = [];
 for (const a of rawArgs) {
   if (a.startsWith('--core=')) corePath = a.slice('--core='.length);
   else if (a.startsWith('--out=')) outFile = a.slice('--out='.length);
-  else if (a === '--timings') recordTimings = true;
   else positional.push(a);
 }
 const [op, name] = positional;
@@ -35,7 +33,6 @@ const { compose, Duplex, Readable, Writable, PassThrough, finished, pipeline, ad
 // next: `pipeInto` 27 ms, all other ops <= 13 ms). 350 ms gives 7.9x margin (>= 2x required).
 const OP_HANG_MS = 350;
 const FACTORY_TIMEOUT_MS = 10_000;
-const RECORD_TIMINGS = recordTimings;
 
 const KEY = 'dGhlIHNhbXBsZSBub25jZQ==';
 const ACCEPT = crypto
@@ -306,8 +303,8 @@ const CHILD_STDIO_PROP = {
 const EXTRA_OBJECTS = {
   'child.stdin': () => {
     hasOpenServer = true;
-    // Stay open past the 600 ms op window (CLEANUPS kills the child after each op) so neither
-    // live Node nor browser Worker boot latency races child exit against the op deadline.
+    // Stay open past the OP_HANG_MS (350 ms) op window (CLEANUPS kills the child after each op) so
+    // neither live Node nor browser Worker boot latency races child exit against the op deadline.
     fs.writeFileSync('op-child.cjs', 'setTimeout(() => {}, 5000);\n');
     const c = require('node:child_process').spawn('node', ['op-child.cjs']);
     c.on('error', () => {});
@@ -500,7 +497,6 @@ if (op === 'list') {
       process.exit(0);
     }
   };
-  const t0 = Date.now();
   const hangTimer = setTimeout(() => emitChild(true), OP_HANG_MS);
   (async () => {
     try {
@@ -509,9 +505,6 @@ if (op === 'list') {
       v = `threw ${e2s(e)}`;
     }
     clearTimeout(hangTimer);
-    if (RECORD_TIMINGS && v !== undefined) {
-      fs.writeSync(2, `@@TIMING ${childOpName} ${objName} ${Date.now() - t0}ms\n`);
-    }
     setTimeout(() => emitChild(true), 50);
   })();
   process.on('exit', () => emitChild(false));
@@ -521,7 +514,6 @@ if (op === 'list') {
   // startup latency is never misclassified as a stream hang.
   (async () => {
     const results = {};
-    const timings = {};
     const childProp = CHILD_STDIO_PROP[name];
     const factory = getObjectFactory(name);
     for (const opName of Object.keys(OPS)) {
@@ -553,7 +545,6 @@ if (op === 'list') {
       if (factoryErr !== undefined) {
         v = `threw ${e2s(factoryErr)}`;
       } else {
-        const t0 = Date.now();
         const runOne = (async () => {
           try {
             v = await ops[opName](target);
@@ -572,7 +563,6 @@ if (op === 'list') {
           }),
         ]);
         if (!timedOut) {
-          timings[opName] = Date.now() - t0;
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
       }
@@ -586,9 +576,6 @@ if (op === 'list') {
         } catch {}
       }
       await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-    if (RECORD_TIMINGS) {
-      fs.writeSync(2, `@@BATCH_TIMINGS ${name} ${JSON.stringify(timings)}\n`);
     }
     const line = `@@BATCH ${JSON.stringify(results)}\n`;
     if (outFile) fs.writeFileSync(outFile, line);
@@ -645,7 +632,6 @@ if (op === 'list') {
 
       // Bound hangs strictly AFTER factory setup has settled. Unref'd so an idle event loop exits
       // immediately via `process.on('exit')`.
-      const t0 = Date.now();
       const hangTimer = setTimeout(() => finish(true), OP_HANG_MS);
       if (hangTimer.unref) hangTimer.unref();
 
@@ -655,9 +641,6 @@ if (op === 'list') {
         v = `threw ${e2s(e)}`;
       }
       clearTimeout(hangTimer);
-      if (RECORD_TIMINGS) {
-        fs.writeSync(2, `@@TIMING ${op} ${name} ${Date.now() - t0}ms\n`);
-      }
       if (hasOpenServer) {
         // Allow deferred nextTick/microtask error or close listeners to fire before closing server.
         const tail = setTimeout(() => finish(true), 60);

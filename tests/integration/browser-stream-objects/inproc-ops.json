@@ -146,7 +146,7 @@
     "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
   },
   "pipelineInto process.stderr": {
-    "node": "cb undefined [uncaught EPIPE]",
+    "node": "cb undefined",
     "today": "throws uncaught, unsettled [uncaught TypeError]",
     "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
   },
@@ -212,7 +212,7 @@
     "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
   },
   "composeIntoEnd process.stderr": {
-    "node": "cb null [uncaught EPIPE]",
+    "node": "cb null",
     "today": "threw ERR_INVALID_ARG_TYPE",
     "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
   },
@@ -2648,7 +2648,7 @@
     "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
   },
   "pipelineInto child.process.stderr (same-realm)": {
-    "node": "cb undefined [uncaught EPIPE]",
+    "node": "cb undefined",
     "today": "does not settle",
     "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)",
     "todayForbidden": "hang"
@@ -2715,7 +2715,7 @@
     "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
   },
   "composeIntoEnd child.process.stderr (same-realm)": {
-    "node": "cb null [uncaught EPIPE]",
+    "node": "cb null",
     "today": "threw ERR_INVALID_ARG_TYPE",
     "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
   },
