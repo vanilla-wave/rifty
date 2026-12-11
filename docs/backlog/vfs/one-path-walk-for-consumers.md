@@ -1,111 +1,70 @@
 ---
 area: vfs
 status: draft
-title: Syscall-level operations on the vfs link view that take an `AskedPath` (create, unlink, rmdir, rename, lookup), then the shell's commands on them
+title: The shell's commands acting on a name on the vfs link view's syscall operations (`create`, `unlink`, `rmdir`, `rename`, `lookup`)
 created: 2026-12-09
-why: "The path string is read once (vfs `askedPath`, PR one-path-walk), but what a syscall does with `slashed`/`name` is still stated per consumer: the shell, moved onto `askedPath` alone, had to restate four `node:fs` rules (a scratch put `rm`, `rm -r`, `>` on it: 49/49 cells to bash's answer). Each restatement is where the next consumer drops one — shell `rm f/` deletes `f`, the sandbox's create misses a link body naming a directory"
-sources: [PR-733, PR-757, ADR-0596]
-code: [packages/vfs/src/links.ts, packages/vfs/src/path.ts, packages/runtime-js/src/builtins/fs-path.ts, packages/runtime-js/src/builtins/fs-entry-ops.ts, packages/runtime-js/src/builtins/fs-cp.ts, packages/isolate-host/src/sandbox.ts, packages/shell/src/shell.ts, packages/shell/src/commands/_shared.ts, packages/shell/src/commands/rm.ts, packages/shell/src/commands/mv.ts, packages/shell/src/commands/cp.ts, packages/shell/src/commands/touch.ts, packages/shell/src/commands/ls.ts, packages/shell/src/commands/realpath.ts, packages/shell/src/command-resolver.ts, packages/shell/src/commands/env.ts, packages/shell/src/executable-file.ts, packages/runtime-js/src/internal/node-entry-path.ts]
+why: "vfs states each syscall's answers on an `AskedPath` once (PR vfs-syscall-operations: `node:fs` and the sandbox on them); the shell still cuts paths with `walkPath` and drops the demand a trailing `/` or final `.` makes — shell `rm f/` deletes `f`, `echo x > dangling/` creates the target (156 of 456 cells declared)"
+sources: [PR-733, PR-757, PR-vfs-syscall-operations, ADR-0596]
+code: [packages/vfs/src/links.ts, packages/vfs/src/path.ts, packages/shell/src/shell.ts, packages/shell/src/commands/_shared.ts, packages/shell/src/commands/rm.ts, packages/shell/src/commands/mv.ts, packages/shell/src/commands/cp.ts, packages/shell/src/commands/touch.ts, packages/shell/src/commands/ls.ts, packages/shell/src/commands/realpath.ts, packages/shell/src/command-resolver.ts, packages/shell/src/commands/env.ts, packages/shell/src/executable-file.ts, packages/runtime-js/src/internal/node-entry-path.ts]
 ---
 
 ## Context
 
 Linux decides what a path asks for in one place, the kernel's walk (path_resolution(7)), and what
-a call does with it in that call (`open(O_CREAT)`, `unlink`, `rmdir`, `rename`, `execve`). In rifty
-the first half is vfs's since PR one-path-walk (#757): `askedPath(raw, cwd)` reads the string once
-(`entry`, `path`, `slashed`, `name`; `''` is `ENOENT`), the link view (`LinkResolvingFsSync`)
-follows its links under one 40-link budget. The second half is still each consumer's.
+a call does with it in that call. In rifty both halves are vfs's: `askedPath(raw, cwd)` reads the
+string once (PR #757), and the link view's operations state each syscall's answers on it once —
+`create(asked, call, exclusive?)` (`open(O_CREAT)`), `unlink`, `rmdir`, `rename(from, to)`,
+`lookup(asked, follow)`, `parentsMade` (`mkdir -p dirname`). `node:fs` and the sandbox run on them
+(PR vfs-syscall-operations). The shell does not: its commands acting on a name read the operand with
+`walkPath` (`commands/_shared.ts` `resolve`/`readPath`), which drops a trailing `/` and a final `.`.
 
 ### The unit
 
-Operations on the link view taking an `AskedPath`, each stating its syscall's answers once:
+Each shell member acting on a name on the operations, cutting nothing; GNU's own policy and
+diagnostics stay the shell's (refusal of a directory without `-r`, of `rm -r .`/`..`, fts's removal
+order — a failed stat leaves the name to the removal — and the strerror text). Then `walkPath` has
+no user left and goes.
 
-- `create(asked, …)` — `open(O_CREAT)`: slashed, final `.`/`..`, the root, a final link whose body
-  names a directory → `EISDIR` once the walk to the directory holds (subsumes runtime-js
-  `slashedCreate`/`refusingLinkBodyCreate`, the view's `refuseDirectoryCreate`, `landing`'s
-  `target: null`, the root mapping in the view's `writeFileSync`);
-- `unlink(asked)` — slashed: the final link unfollowed, a directory `EISDIR`, else `ENOTDIR`;
-- `rmdir(asked)` — root `EBUSY`, `.` `EINVAL`, `..` `ENOTEMPTY`, a slashed link `ENOTDIR`;
-- `rename(from, to)` — the root either side `EBUSY`;
-- `lookup(asked, follow)` — `followedPath`/`slashedDir`; execve's (a final link followed, a slashed
-  non-directory `ENOTDIR`). The `spawn`/`execFile` lookup stands on it only once this machine's
-  program directories are entries of the view: `kernel/machine-system-directories` (its cells).
-
-Consumers keep only their own algorithms on top: Node's rimraf/`remove_all` and cp (libstdc++),
-GNU options and diagnostics, `mkdir -p`.
-
-### Rules stated twice today (scratch, PR #757 review)
-
-A scratch on PR #757's head put the shell's `rm`, `rm -r` and `>` on `askedPath` and the view as
-they are; to reach bash it had to restate:
-
-| Rule | Shell (scratch) | Already in runtime-js |
-|---|---|---|
-| slashed create: walk the parent as a directory, then `EISDIR` | `shell.ts:962` | `fs-path.ts:59` (`slashedCreate`) |
-| `unlink(2)` slashed: final link unfollowed, a non-directory `ENOTDIR` | `rm.ts:54` | `fs-entry-ops.ts:120` (`unlinkSync`) |
-| `unlink(2)` of a directory: `EISDIR` | `rm.ts:64` | `fs-entry-ops.ts:124` |
-| recursive removal through a slashed directory link: children go, then the final removal `ENOTDIR` | `rm.ts:57` | `fs-entry-ops.ts:274`, `:286` (and the sandbox's `rm`, `sandbox.ts:508`) |
-
-GNU's refusal of `rm -r .`/`..` is coreutils policy, not a restatement. The scratch's core (shell
-`>` and `rm`, PR #757 head `33f4c84b6`):
-
-```ts
-// shell.ts, redirect
-const asked = askedPath(redirectTo.path, this._cwd);
-const path = asked.path;
-if (asked.slashed) {                                  // = slashedCreate
-  const parent = asked.entry.slice(0, asked.entry.lastIndexOf('/')) || '/';
-  fs.statSync(`${parent}/.`);
-  throw new VfsError('EISDIR', path);
-}
-// rm.ts
-const targets = paths.map((path) => ({ path, asked: askedPath(path, ctx.cwd) }));
-const own = fs.lstatSync(asked.entry);
-if (recursive && (asked.name === '.' || asked.name === '..') && own.isDirectory) {
-  ctx.stderr.write(`rm: refusing to remove '.' or '..' directory: skipping '${path}'\n`);
-}
-if (asked.slashed && own.isSymbolicLink) {             // = unlinkSync / removeAll
-  if (!recursive && fs.statSyncOrNull(asked.path)?.isDirectory) throw new VfsError('EISDIR', asked.entry);
-  if (recursive && fs.statSyncOrNull(asked.path)?.isDirectory)
-    for (const entry of fs.readdirSync(asked.path))
-      fs.rmSync(`${asked.path}/${entry.name}`, { recursive: true });
-  throw new VfsError('ENOTDIR', asked.entry);
-}
-if (asked.slashed && !own.isDirectory) throw new VfsError('ENOTDIR', asked.entry);
-if (own.isDirectory && !recursive) throw new VfsError('EISDIR', asked.entry);
-fs.rmSync(asked.entry, { recursive, force });
-```
-
-Acceptance for the unit: shell `rm`, `rm -r` and `>` on the operations with no rule restated in the
-shell, their 49 declared cells of `links-trailing-slash.test.ts` at bash's answer (the scratch's
-result: 49/49, 72/72 of their cells; no regression), and runtime-js's and the sandbox's copies of
-those rules gone.
+Acceptance measured for `rm`, `rm -r`, `>` (scratch on PR vfs-syscall-operations, not pushed:
+`rm` = `lookup` → GNU's refusals → a directory's entries then `rmdir`, else `unlink`; `>` =
+`create(asked, writeFileSync)`, the error's strerror text): their 49 declared cells at bash's
+answer, 0 of their other cells moved, no vfs rule restated in the shell. `>>` shares `>`'s create
+path for a missing name: 18 of its 24 declared cells turn with it.
 
 ### Declared rows the unit turns (pinned both ways; a fix reds its row)
 
-| Consumer | Cells | Row | Main |
-|---|---|---|---|
-| shell commands acting on the name: `>`, `>>`, `touch`, `rm`, `rm -r`, `mv` (from/to), `cp` (from/to), `ls`, `realpath` (`commands/_shared.ts` `readPath` = vfs `walkPath`, which drops a final `.` and a trailing `/`) | 156 / 456 | `packages/shell/tests/links-trailing-slash.test.ts` over GNU bash 5.2.21, coreutils 9.4 (`fixtures/links-trailing-slash/linux.json`; rifty's `rifty-declared.json`) | 48 off before PR #733 too; 108 link cells |
-| sandbox `writeFile` (create): link `fs → file/`, `ds → ghost/`, `root → /`; the root `/`, `/.`, `/..` — Node `EISDIR`; sandbox `ENOTDIR`, `ENOENT`, `EINVAL` ×4 | 6 | `packages/isolate-host/tests/sandbox-create-remove-declared.test.ts` | same |
-| sandbox `remove` of a final `..` (`L/..`, `deep/sub/..`): Node's `remove_all` empties `deep`, which stays; the sandbox removes `deep` | 2 | same file | same |
-| `rename` with the root either side (`/`, `/.`, `/..`, `//`): Node `EBUSY`, rifty's stores `EINVAL` | 8 | `tools/node-parity-runner/cases/fs/rename-root-declared.test.ts` | same |
-| `cpSync(dir, '', {recursive})`: Node's native cp takes the empty dest as libstdc++ (`EINVAL`, `cp`); rifty the walk's `ENOENT` (`copyfile`) — cp's own algebra | 1 | `tools/node-parity-runner/cases/fs/cp-empty-dest-declared.test.ts` (the matrix's skipped `"" cpTo`) | main copied into the cwd |
+| Consumer | Cells | Row |
+|---|---|---|
+| shell commands acting on the name: `>` 24, `>>` 24, `touch` 12, `rm` 11, `rm -r` 14, `mv` from 21 / to 15, `cp` from 6 / to 15, `ls` 8, `realpath` 6 | 156 / 456 | `packages/shell/tests/links-trailing-slash.test.ts` over GNU bash 5.2.21, coreutils 9.4 (`fixtures/links-trailing-slash/linux.json`; rifty's `rifty-declared.json`) |
+| `cpSync(dir, '', {recursive})`: Node's native cp takes the empty dest as libstdc++ (`EINVAL`, `cp`); rifty the walk's `ENOENT` (`copyfile`) — cp's own algebra | 1 | `tools/node-parity-runner/cases/fs/cp-empty-dest-declared.test.ts` |
 
 Of the shell's 156: 117 succeed where bash refuses (the demand dropped), 34 refuse with another
 error text, 3 (`rm -r` of a link to a directory) leave another tree, 2 (`realpath dangling/`,
-`realpath nothere/`) fail where bash prints the path. Shell readers and walkers (`cat`, `head`,
-`tail`, `wc`, `grep`, `<`, `find`, `grep -r`) answer as bash. Compat ⚠️: `docs/public/compat/shell.md`.
+`realpath nothere/`) fail where bash prints the path. Compat ⚠️: `docs/public/compat/shell.md`.
+
+### libstdc++ `remove_all` stated per consumer
+
+`node:fs` `rm` (`runtime-js/src/builtins/fs-entry-ops.ts` `removeAll`), the sandbox's `remove`
+(`isolate-host/src/sandbox.ts`) and the scratch's `rm -r` each walk the same algorithm on the
+operations: a directory's entries removed where it is, then `remove(3)` of the name. Consumers'
+algorithm by the unit's split, but three copies of one: a `removeAll(asked)` on the view would
+leave each consumer its policy only. Decide with the shell's `rm -r`.
 
 ### Other consumers that still cut a path (none measured)
 
 - shell program lookups with a `/` in the name: `command-resolver.ts` (a command `dir/../prog`),
   `commands/env.ts` (`env dir/../prog`), `executable-file.ts` (`#!/usr/bin/env dir/../prog`) and
   `pathDirectories` (a `PATH` entry with `..` after a link): `normalizePath` cuts a `..` after a link
-  by name; `pathDirectories` also feeds `spawn`/`execFile`'s bare-name search;
+  by name; `pathDirectories` also feeds `spawn`/`execFile`'s bare-name search. The `spawn`/`execFile`
+  lookup stands on `lookup` only once this machine's program directories are entries of the view:
+  `kernel/machine-system-directories`;
 - child `cwd` option (`runtime-js/src/internal/node-entry-path.ts` `buildChildExecutionPlan`):
   `normalizePath` cuts a `..` after a link by name (`process.chdir` walks the view already);
 - `walkPath` users outside the shell commands: `shell/src/language-service.ts` (completion dir),
-  `workbench/src/glue/package-mutation-executor.ts`.
+  `workbench/src/glue/package-mutation-executor.ts`;
+- the view's `FsSync` members called with a string (`writeFileSync`, `renameSync`, …): `renameSync`
+  reads it with `askedPath`; `writeFileSync` applies `create`'s rule on a refusal only, so a
+  `/x/f/` it is given still writes `f` — no `node:fs` path reaches it slashed.
 
 ### Rows outside the unit, found on the way (wrong on main too)
 
