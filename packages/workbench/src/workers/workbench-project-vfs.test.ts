@@ -929,6 +929,9 @@ describe('Workbench project VFS owner adapter', () => {
     expect(applied).toBe(false);
     expect(h.authority.treeRevision).toBeGreaterThan(baselineRevision);
     expect(h.emitted).toEqual([baseline]);
+    // Consumed, not only acknowledged: a barrier with nothing new settles, no protocol error.
+    await h.vfs.publicationBarrier();
+    expect(h.emitted).toEqual([baseline]);
 
     await h.vfs.mutationGuard([{ kind: 'write', path }], () => {
       h.authority.writeFileSync(path, encoder.encode('after'));
