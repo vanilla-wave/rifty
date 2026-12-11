@@ -24,6 +24,8 @@ const notBound = (): never => {
   throw new Error('isolate-host guest: host bridge not bound');
 };
 
+let evalTsLoader: (() => string | null) | undefined;
+
 export const bridge: GuestHost = (() => {
   if (snapshotMode) {
     return {
@@ -43,6 +45,7 @@ export const bridge: GuestHost = (() => {
   if (typeof host?.write !== 'function') throw new Error('isolate-host guest: host bridge missing');
   // biome-ignore lint/performance/noDelete: the property must be gone, not undefined.
   delete g.__riftyIsolateHost;
+  evalTsLoader = typeof host.loadEvalTs === 'function' ? host.loadEvalTs : undefined;
   return host;
 })();
 
@@ -60,10 +63,17 @@ export function bindHostBridge(host: GuestHost): void {
   target.timeOrigin = host.timeOrigin;
   target.allowSharedArrayBuffer = host.allowSharedArrayBuffer;
   target.functions = host.functions;
-  target.loadEvalTs = host.loadEvalTs;
+  evalTsLoader = typeof host.loadEvalTs === 'function' ? host.loadEvalTs : undefined;
+}
+
+/** Consume and drop the one-shot `eval-ts` loader reference without mutating a frozen classic bridge. */
+export function takeEvalTsLoader(): (() => string | null) | undefined {
+  const loader = evalTsLoader;
+  evalTsLoader = undefined;
+  return loader;
 }
 
 /** Drop the one-shot `eval-ts` loader reference before guest code executes. */
 export function clearEvalTsLoader(): void {
-  (bridge as Mutable<GuestHost>).loadEvalTs = undefined;
+  evalTsLoader = undefined;
 }

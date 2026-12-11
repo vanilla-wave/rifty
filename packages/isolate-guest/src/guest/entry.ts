@@ -66,7 +66,13 @@ import {
   setSyncMirror,
   syncStore,
 } from '@riftydev/vfs/internal';
-import { GUEST_DIRS, type GuestHost, NATURAL_EXIT, UNCOPYABLE_REJECTION } from '../contract.ts';
+import {
+  GUEST_DIRS,
+  type GuestHost,
+  NATURAL_EXIT,
+  NEEDS_EVAL_TS,
+  UNCOPYABLE_REJECTION,
+} from '../contract.ts';
 import { FsSnapshotError, type SnapshotOptions, restoreFs, snapshotFs } from '../snapshot.ts';
 import { decodeLayeredState, templateIndex, writeLayeredState } from '../template-layer.ts';
 import { type PortGlobals, createChildProcess, createWorkerThreads } from './ceiling-threads.ts';
@@ -81,13 +87,23 @@ import {
   snapshotMode,
 } from './host-bridge.ts';
 import { installHostModule, settleHostCall } from './host-module.ts';
-import { type HostTemplateBridge, createHostTemplateIndex } from './host-template.ts';
+import {
+  type HostTemplateBridge,
+  createHostTemplateIndex,
+  wireHostTemplateCjsCache,
+} from './host-template.ts';
 import { bindNotImplemented } from './loud.ts';
 import { captureBlobSharedArrayBuffer, createBlobClasses } from './node-blob/bindings.ts';
 // Evaluated before every runtime module: the build injects it first (scripts/build-runtime.mjs).
 import { asFileBacked } from './node-blob/byte-store.ts';
 import { bindEncodingRuntime } from './node-encoding.ts';
 import { bindErrorsRuntime } from './node-errors.ts';
+import {
+  type EvalTsMarker,
+  isNeedsEvalTsError,
+  setEvalTsVerdict,
+  setOffloadEvalTs,
+} from './node-eval-typescript.ts';
 import { createEventClasses } from './node-event-target/bindings.ts';
 import { Duplex, Readable, createStreamCore, loadZlib } from './node-streams.ts';
 import { captureAdaWebAssembly } from './node-url/ada.ts';
@@ -389,6 +405,11 @@ function runToExit(
     const finish = (caught: unknown): void => {
       if (over) return;
       over = true;
+      if (isNeedsEvalTsError(caught)) {
+        started = false;
+        resolve(NEEDS_EVAL_TS as typeof NATURAL_EXIT);
+        return;
+      }
       if (phase === 'running') phase = 'ended';
       resolve(settle(caught));
     };
@@ -568,14 +589,7 @@ function setUpStatic(): void {
   // Last: the core captures what the host installed above.
   const streamPromises = createStreamCore(
     events.eventTarget,
-    {
-      work: (run) => {
-        setImmediate(run);
-      },
-      completion: (run) => {
-        queueIoCompletion(run);
-      },
-    },
+    { work: (run) => setImmediate(run), completion: (run) => queueIoCompletion(run) },
     { FileHandle, kRef, kUnref },
   );
   registerBuiltin('stream/promises', () => streamPromises);
@@ -585,9 +599,7 @@ function setUpStatic(): void {
     Duplex,
     Socket: net.Socket,
     Buffer,
-    completion: (run) => {
-      queueIoCompletion(run);
-    },
+    completion: (run) => queueIoCompletion(run),
   });
   defineStreamMembers(riftyProcess, { Readable });
   refuseStdinRead(riftyProcess);
@@ -714,54 +726,47 @@ function restore(bytes: Uint8Array, options: SnapshotOptions): void {
   }
 }
 
-/** Sandbox over a template (ADR-0572 §3); only before guest code. */
-function restoreLayered(pack: ArrayBuffer, bytes: Uint8Array, options: SnapshotOptions): void {
+function mountLayered(
+  index: ReturnType<typeof templateIndex>,
+  bytes: Uint8Array,
+  options: SnapshotOptions,
+): LayeredFsSync {
   refuseIfBroken();
   if (started)
     throw new FsSnapshotError('ERR_FS_SNAPSHOT_NOT_FRESH', 'restore runs only before guest code');
-  const fs = decodeLayeredState(
-    { LayeredFsSync, MemoryFsSync },
-    templateIndex(new Uint8Array(pack)),
-    bytes,
-    options,
-  );
-  // The async side is read by `fs.createReadStream` alone, for this one method: as without a template.
+  const fs = decodeLayeredState({ LayeredFsSync, MemoryFsSync }, index, bytes, options);
   const readable = { openReadable: fs.openReadable.bind(fs) } as Pick<Vfs, 'openReadable'>;
   setSyncMirror(fs, { async: readable as Vfs });
   layeredFs = fs;
+  return fs;
 }
 
-/** Host-backed lazy template layer; avoids copying the template pack into this isolate. */
+function restoreLayered(pack: ArrayBuffer, bytes: Uint8Array, options: SnapshotOptions): void {
+  mountLayered(templateIndex(new Uint8Array(pack)), bytes, options);
+}
+
 function restoreHostLayered(
   hostTemplate: HostTemplateBridge,
   bytes: Uint8Array,
   options: SnapshotOptions,
 ): void {
-  refuseIfBroken();
-  if (started)
-    throw new FsSnapshotError('ERR_FS_SNAPSHOT_NOT_FRESH', 'restore runs only before guest code');
-  const fs = decodeLayeredState(
-    { LayeredFsSync, MemoryFsSync },
-    createHostTemplateIndex(hostTemplate),
-    bytes,
-    options,
-  );
-  const readable = { openReadable: fs.openReadable.bind(fs) } as Pick<Vfs, 'openReadable'>;
-  setSyncMirror(fs, { async: readable as Vfs });
-  layeredFs = fs;
-  if (hostTemplate.cjs !== undefined) {
-    const hostCjs = hostTemplate.cjs;
-    setCjsTemplateCache((filename, scopeType) => {
-      const origin = fs.untouchedTemplateOrigin(filename);
-      if (origin === undefined) return undefined;
-      const hit = hostCjs(origin, scopeType);
-      return hit === null ? undefined : hit;
-    });
-  }
+  const fs = mountLayered(createHostTemplateIndex(hostTemplate), bytes, options);
+  wireHostTemplateCjsCache(hostTemplate, (f) => fs.untouchedTemplateOrigin(f), setCjsTemplateCache);
 }
 
-function init(host: GuestHost): void {
+function runWithEvalTs(
+  source: string,
+  isTs: boolean,
+  pos: number,
+  marker: EvalTsMarker | null,
+): Promise<number | typeof NATURAL_EXIT> {
+  setEvalTsVerdict({ isTs, pos, marker });
+  return run(source);
+}
+
+function init(host: GuestHost, offloadEvalTs = false): void {
   if (started) throw new Error('isolate-host guest: init runs only before guest code');
+  setOffloadEvalTs(offloadEvalTs);
   bindHostBridge(host);
 }
 
@@ -775,6 +780,7 @@ Object.defineProperty(globalThis, '__riftyGuest', {
   value: Object.freeze({
     init,
     run,
+    runWithEvalTs,
     runFile,
     status,
     snapshot,

@@ -18,6 +18,7 @@ import {
   MAX_HOST_CALLS,
   MAX_HOST_VALUE_BYTES,
   NATURAL_EXIT,
+  NEEDS_EVAL_TS,
   UNCOPYABLE_REJECTION,
   createHostBridge,
   decodeHostValue,
@@ -37,6 +38,7 @@ import {
   rssCeilingBytes,
 } from '../protocol.ts';
 import { OutputBudget, importGapError } from './bridge.ts';
+import { classifyEvalTsOffThread } from './eval-ts.ts';
 import { type StoredTemplate, resumeTemplateWarm, templateHostCallbacks } from './host-template.ts';
 import { SnapshotPool } from './snapshots.ts';
 
@@ -81,10 +83,9 @@ const DISPATCH_BOOT = `
       random: $5,
       exhausted: $6,
       call: $7,
-      loadEvalTs: $8,
-    });
+    }, true);
   }
-  const { run, runFile, status, fire, rejection, settle, snapshot, restore, restoreHostLayered } = g;
+  const { run, runWithEvalTs, runFile, status, fire, rejection, settle, snapshot, restore, restoreHostLayered } = g;
   return (op, a, b, c, d, e, f, g1, h, i, j) => {
     if (op === 0) return run(a);
     if (op === 1) return runFile(a, b);
@@ -94,6 +95,7 @@ const DISPATCH_BOOT = `
     if (op === 5) return settle(a, b, c);
     if (op === 6) return snapshot(a);
     if (op === 7) return restore(a, b);
+    if (op === 9) return runWithEvalTs(a, b, c, d);
     return restoreHostLayered(
       { longest: a, slack: b, meta: c, dir: d, read: e, readRange: f, weight: g1, cjs: h },
       i,
@@ -109,6 +111,8 @@ interface Live {
   /** The only call of a solo worker (a rerun): its worker's exhaustion is its own. */
   readonly solo: boolean;
   readonly isolate: ivm.Isolate;
+  /** Optional ephemeral off-thread isolate (e.g. eval-ts classifier), disposed on cancel. */
+  auxIsolate?: ivm.Isolate;
   /** This worker disposed the isolate (cancel, end of call); anything else was its heap limit. */
   disposedHere: boolean;
   reported: boolean;
@@ -500,7 +504,6 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
         new ivm.Callback(bridge.functions.random),
         new ivm.Callback(bridge.functions.exhausted),
         new ivm.Callback(bridge.functions.call),
-        new ivm.Callback(bridge.functions.loadEvalTs ?? (() => null)),
       ],
       { result: { reference: true } },
     )) as ivm.Reference<(...args: unknown[]) => unknown>;
@@ -520,7 +523,7 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
           });
         } else {
           // Host-backed lazy template: files load on demand without copying the pack into the isolate.
-          const hostTpl = templateHostCallbacks(layer, () =>
+          const hostTpl = await templateHostCallbacks(layer, sandbox.maxFsBytes, () =>
             retiring ? 'stop' : settling ? 'pause' : 'run',
           );
           await dispatch.apply(undefined, [
@@ -560,6 +563,25 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
         result: { promise: true, copy: true },
       },
     );
+    if (code === NEEDS_EVAL_TS && !sandbox && !state.cancelled) {
+      const verdict = await classifyEvalTsOffThread(
+        request.code,
+        (aux) => {
+          state.auxIsolate = aux;
+          if (aux !== undefined && state.cancelled && !aux.isDisposed) aux.dispose();
+        },
+        dieAfterFlush,
+      );
+      if (state.cancelled) throw new Error('cancelled');
+      code = await dispatch.apply(
+        undefined,
+        [9, request.code, verdict.isTs, verdict.pos, verdict.marker],
+        {
+          arguments: { copy: true },
+          result: { promise: true, copy: true },
+        },
+      );
+    }
     // A natural exit: Node reads the status after its 'exit' listeners' rejections ran.
     while (code === NATURAL_EXIT)
       code = await dispatch.apply(undefined, [2], { result: { copy: true } });
@@ -619,6 +641,7 @@ function cancel(id: number): void {
   state.disposedHere = true;
   // Its heap limit may have disposed it already (inside the 25 ms poll window).
   if (!state.isolate.isDisposed) state.isolate.dispose();
+  if (state.auxIsolate !== undefined && !state.auxIsolate.isDisposed) state.auxIsolate.dispose();
   // The run unwinds into `run`'s catch, which sends its terminal frame; a builtin that
   // ignores termination keeps the thread: retire after the grace.
   setTimeout(() => state.unwound || retire(), STUCK_GRACE_MS).unref();

@@ -37,28 +37,40 @@ interface KeyEdit {
 
 type ValueToken = Token & { readonly value?: unknown };
 
+const objectFreeze = Object.freeze;
 const reflectDefineProperty = Reflect.defineProperty;
 const reflectDeleteProperty = Reflect.deleteProperty;
 const reflectGetOwnPropertyDescriptor = Reflect.getOwnPropertyDescriptor;
 
-let initialized = false;
-let capturedWebAssembly: typeof WebAssembly | undefined =
-  typeof WebAssembly !== 'undefined' ? WebAssembly : undefined;
+interface CapturedWebAssembly {
+  readonly Module: typeof WebAssembly.Module;
+  readonly Instance: typeof WebAssembly.Instance;
+}
 
-/** Capture `WebAssembly` before guest code runs so lazy WASM init resists guest mutation. */
+function snapshotWebAssembly(): CapturedWebAssembly | undefined {
+  if (typeof WebAssembly === 'undefined') return undefined;
+  return objectFreeze({ Module: WebAssembly.Module, Instance: WebAssembly.Instance });
+}
+
+let initialized = false;
+let capturedWasm: CapturedWebAssembly | undefined = snapshotWebAssembly();
+
+/** Capture `WebAssembly.{Module,Instance}` before guest code runs so lazy WASM init resists mutation. */
 export function captureCjsLexerWebAssembly(): void {
-  if (typeof WebAssembly !== 'undefined') capturedWebAssembly = WebAssembly;
+  capturedWasm = snapshotWebAssembly();
 }
 
 /** Node-compatible static CJS surface; pure after one lazy synchronous WASM init. */
 export function lexCjsStaticExports(source: string, id: string): CjsStaticExports {
   if (!initialized) {
     const g = globalThis as { WebAssembly?: unknown };
-    const swapped = capturedWebAssembly !== undefined && g.WebAssembly !== capturedWebAssembly;
-    const prevDesc = swapped ? reflectGetOwnPropertyDescriptor(g, 'WebAssembly') : undefined;
-    if (swapped) {
-      reflectDefineProperty(g, 'WebAssembly', {
-        value: capturedWebAssembly,
+    let prevDesc: PropertyDescriptor | undefined;
+    let swapped = false;
+    if (capturedWasm !== undefined) {
+      // Inspect descriptor without invoking any guest getter on `globalThis.WebAssembly`.
+      prevDesc = reflectGetOwnPropertyDescriptor(g, 'WebAssembly');
+      swapped = reflectDefineProperty(g, 'WebAssembly', {
+        value: capturedWasm,
         writable: true,
         configurable: true,
         enumerable: false,

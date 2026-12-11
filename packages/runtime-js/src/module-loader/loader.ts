@@ -22,7 +22,6 @@ import {
   createRequireParent,
   executeCjs,
   initialiseDetachedCjsRecord,
-  selectCjsExtensionHook,
 } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
 import { type TransformResult, transformEsm } from './esm-ast.ts';
@@ -575,15 +574,15 @@ function createModuleLoaderCore(
           parent,
         );
       }
-      if (resolved.kind === 'esm') {
-        return loadDefaultEsm(resolved);
-      }
-      const selectedHook = selectCjsExtensionHook(resolved.id, cjsExtensions);
-      const canCarry = selectedHook === defaultJsExtension || selectedHook === defaultJsonExtension;
+      if (resolved.kind === 'esm') return loadDefaultEsm(resolved);
+      return executeCjs(resolved, { ...deps }, parent);
+    },
+    withCarriedResolved<T>(hook: unknown, resolved: ResolvedModule, run: () => T): T {
       const prev = activeResolved;
-      activeResolved = canCarry ? resolved : undefined;
+      activeResolved =
+        hook === defaultJsExtension || hook === defaultJsonExtension ? resolved : undefined;
       try {
-        return executeCjs(resolved, { ...deps }, parent);
+        return run();
       } finally {
         activeResolved = prev;
       }
@@ -758,7 +757,6 @@ function createModuleLoaderCore(
 export function createModuleLoader(vfs: FsSync, opts: ModuleLoaderOptions = {}): ModuleLoader {
   return createModuleLoaderCore(vfs, opts).loader;
 }
-
 /** Internal toolchain seam: bind selected builtin facades to one loader generation. */
 export function createModuleLoaderWithBuiltinOverrides(
   vfs: FsSync,
@@ -767,7 +765,6 @@ export function createModuleLoaderWithBuiltinOverrides(
 ): ModuleLoader {
   return createModuleLoaderCore(vfs, opts, builtinOverrides).loader;
 }
-
 /** Package-internal Node CLI eval seam; intentionally absent from `module-loader/index.ts`. */
 export function createNodeEvalScriptRunner(opts: {
   readonly vfs: FsSync;
@@ -781,13 +778,17 @@ export function createNodeEvalScriptRunner(opts: {
     run: (source) => core.runNodeEvalScript(source, opts.explicitCommonJs, opts.compiler),
   };
 }
-
 type NodeEvalCompiler = typeof import('./node-eval-typescript.ts');
-
 /** Undefined keeps valid JavaScript on its original synchronous path. */
 export function prepareNodeEvalCompiler(source: string): Promise<NodeEvalCompiler> | undefined {
   if (parsesAsJavaScriptScript(source)) return undefined;
-  return import('./node-eval-typescript.ts').catch((cause: unknown) => {
-    throw new Error('TypeScript compiler chunk failed to load', { cause });
-  });
+  return import('./node-eval-typescript.ts').then(
+    (mod) => {
+      (mod as { onEvalTsNeeded?: () => void }).onEvalTsNeeded?.();
+      return mod;
+    },
+    (cause: unknown) => {
+      throw new Error('TypeScript compiler chunk failed to load', { cause });
+    },
+  );
 }

@@ -110,6 +110,10 @@ export class SnapshotPool {
     return { isolate: fresh.isolate, context: fresh.context };
   }
 
+  get hasStandby(): boolean {
+    return this.#standby !== undefined;
+  }
+
   /** Pre-warm one fresh standby isolate matching the last call when idle and well under RSS budget. */
   warmStandby(): void {
     if (this.#standby !== undefined || this.#snap === undefined) return;

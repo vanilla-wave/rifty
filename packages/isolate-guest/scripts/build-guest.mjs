@@ -40,13 +40,66 @@ const result = await build({
 // One byte a character in every isolate that holds it.
 const outfile = `${cwd}dist/guest.js`;
 writeFileSync(outfile, asciiComments(withStreamCore(readFileSync(outfile, 'utf8'))));
-// Separate lazy chunk for invalid-JS `node -e` TypeScript detection: keeps the 5.3 MB TS compiler
-// out of `guest.js` while running the exact `node-eval-typescript.ts` inside the guest isolate.
+// Separate minified lazy chunk for invalid-JS `node -e` TypeScript detection: keeps the 5.3 MB TS
+// compiler out of `guest.js` while exposing the exact `node-eval-typescript.ts` classifier and
+// caret marker both for off-thread worker isolates and for classic embedders.
+const evalTsEntry = `
+import { parse as acornParse } from 'acorn';
+import {
+  nodeEvalConstBindingMarker,
+  requiresTypeScriptEvalContext,
+} from './node-eval-typescript.ts';
+
+function parsesAsJs(source) {
+  try {
+    acornParse(source, {
+      ecmaVersion: 'latest',
+      sourceType: 'script',
+      allowAwaitOutsideFunction: false,
+      allowReturnOutsideFunction: false,
+      allowHashBang: true,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function classify(source) {
+  let pos = -1;
+  try {
+    acornParse(source, {
+      ecmaVersion: 'latest',
+      sourceType: 'script',
+      allowAwaitOutsideFunction: false,
+      allowReturnOutsideFunction: false,
+      allowHashBang: true,
+    });
+    return { isTs: false, pos: -1, marker: null };
+  } catch (e) {
+    pos = typeof e?.pos === 'number' ? e.pos : -1;
+  }
+  const isTs = requiresTypeScriptEvalContext(source, parsesAsJs);
+  const marker = !isTs && pos >= 0 ? nodeEvalConstBindingMarker(source, pos) : null;
+  return { isTs, pos, marker };
+}
+
+export { nodeEvalConstBindingMarker, requiresTypeScriptEvalContext };
+`;
+const evalTsResolveDir = fileURLToPath(
+  new URL('../../runtime-js/src/module-loader', import.meta.url),
+);
 const evalTs = await build({
   absWorkingDir: cwd,
-  entryPoints: ['../runtime-js/src/module-loader/node-eval-typescript.ts'],
+  stdin: {
+    contents: evalTsEntry,
+    resolveDir: evalTsResolveDir,
+    sourcefile: 'eval-ts-entry.ts',
+    loader: 'ts',
+  },
   outfile: 'dist/eval-ts.js',
   bundle: true,
+  minify: true,
   target: 'es2022',
   logLevel: 'warning',
   legalComments: 'none',

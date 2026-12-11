@@ -9,16 +9,12 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { HostFunctions } from './contract.ts';
 
-let cachedEvalTsSource: string | null | undefined;
 function readEvalTsSource(): string | null {
-  if (cachedEvalTsSource !== undefined) return cachedEvalTsSource;
   for (const rel of ['./eval-ts.js', '../dist/eval-ts.js']) {
     try {
-      cachedEvalTsSource = readFileSync(new URL(rel, import.meta.url), 'utf8');
-      return cachedEvalTsSource;
+      return readFileSync(new URL(rel, import.meta.url), 'utf8');
     } catch {}
   }
-  cachedEvalTsSource = null;
   return null;
 }
 
@@ -73,6 +69,8 @@ export interface HostHooks {
 export interface HostBridge {
   /** Install these, and only these, for the guest (plus `timeOrigin`). */
   readonly functions: HostFunctions;
+  /** One-shot loader returning `eval-ts.js` for invalid-JS `node -e` TS detection in classic embedders. */
+  readonly loadEvalTs: () => string | null;
   /** The guest's `performance.timeOrigin`: this bridge's creation, epoch ms. */
   readonly timeOrigin: number;
   /** End of the call: clear every host timer; later `timerStart` arms nothing. */
@@ -168,14 +166,15 @@ export function createHostBridge(hooks: HostHooks): HostBridge {
       if (!isInt(n, 0, 65536)) refuse('random: length must be an integer in 0..65536');
       return new Uint8Array(randomBytes(n));
     }),
-    loadEvalTs: guard('loadEvalTs', () => {
-      if (closed || evalTsServed) return null;
-      evalTsServed = true;
-      return readEvalTsSource();
-    }),
   };
+  const loadEvalTs = guard('loadEvalTs', () => {
+    if (closed || evalTsServed) return null;
+    evalTsServed = true;
+    return readEvalTsSource();
+  });
   return {
     functions,
+    loadEvalTs,
     timeOrigin: performance.timeOrigin + origin,
     close() {
       closed = true;

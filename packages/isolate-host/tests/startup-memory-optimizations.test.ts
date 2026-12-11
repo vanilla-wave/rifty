@@ -10,9 +10,11 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
-import { createHostBridge } from '@riftydev/isolate-guest';
+import { createHostBridge, packTemplate } from '@riftydev/isolate-guest';
 import ivm from 'isolated-vm';
 import { describe, expect, it } from 'vitest';
+import { templateHostCallbacks } from '../src/child/host-template.ts';
+import { SnapshotPool } from '../src/child/snapshots.ts';
 import { createSandbox, registerTemplate, runCode } from '../src/index.ts';
 
 /** Run `code` in real Node (`--no-node-snapshot` matching the worker) and capture stdout/stderr/status. */
@@ -154,55 +156,89 @@ describe('lazy eval-ts.js TypeScript -e detection (worker + classic embedder)', 
     expect(riftyMalformed.exitCode).toBe(1);
     const riftyCaret = riftyMalformed.stderr.split('\n').find((l) => /^\s*\^+\s*$/.test(l));
     expect(riftyCaret).toBe(nodeCaret);
+
+    // Low memory limits (8 MiB & 16 MiB): off-thread classification keeps exact Node parity without OOM/EvalError.
+    for (const memoryLimitMb of [8, 16]) {
+      const lowJs = await runCode('const x = ;', { memoryLimitMb });
+      expect(lowJs.termination).toBeUndefined();
+      expect(lowJs.exitCode).toBe(1);
+      expect(lowJs.stderr).toContain('SyntaxError');
+      expect(lowJs.stderr).not.toContain('EvalError');
+      expect(lowJs.stderr).not.toContain('node-eval-typescript-context');
+
+      const lowTs = await runCode('const x: number = 1;', { memoryLimitMb });
+      expect(lowTs.termination).toBeUndefined();
+      expect(lowTs.exitCode).toBe(1);
+      expect(lowTs.stderr).toContain('runtime-js.node-eval-typescript-context');
+
+      const lowCaret = await runCode(malformedTyped, { memoryLimitMb });
+      expect(lowCaret.termination).toBeUndefined();
+      expect(lowCaret.exitCode).toBe(1);
+      expect(lowCaret.stderr.split('\n').find((l) => /^\s*\^+\s*$/.test(l))).toBe(nodeCaret);
+    }
   });
 
-  it('works in a classic createHostBridge() embedder without snapshots', async () => {
+  it('works in a classic createHostBridge() embedder (frozen bridge, with and without loadEvalTs)', async () => {
     const guestSource = readFileSync(new URL('../dist/guest.js', import.meta.url), 'utf8');
-    const isolate = new ivm.Isolate({ memoryLimit: 128 });
-    try {
-      const context = await isolate.createContext();
-      const stderr: Uint8Array[] = [];
-      const bridge = createHostBridge({
-        write: (fd, bytes) => {
-          if (fd === 2) stderr.push(new Uint8Array(bytes));
-        },
-        fire: () => {},
-        exhausted: () => {},
-      });
+    const runClassic = async (
+      code: string,
+      withLoader: boolean,
+    ): Promise<{ status: unknown; stderr: string }> => {
+      const isolate = new ivm.Isolate({ memoryLimit: 128 });
       try {
-        await context.evalClosure(
-          `globalThis.__riftyIsolateHost = {
-            timeOrigin: $0,
-            write: $1, timerStart: $2, timerClear: $3, now: $4, random: $5, exhausted: $6, call: $7, loadEvalTs: $8,
-          };`,
-          [
-            bridge.timeOrigin,
-            new ivm.Callback(bridge.functions.write),
-            new ivm.Callback(bridge.functions.timerStart),
-            new ivm.Callback(bridge.functions.timerClear),
-            new ivm.Callback(bridge.functions.now),
-            new ivm.Callback(bridge.functions.random),
-            new ivm.Callback(bridge.functions.exhausted),
-            new ivm.Callback(bridge.functions.call),
-            new ivm.Callback(bridge.functions.loadEvalTs as () => string | null),
-          ],
-        );
-        await (await isolate.compileScript(guestSource)).run(context);
-        const runRef = await context.global.get('__riftyGuest', { reference: true });
-        const runFn = await runRef.get('run', { reference: true });
-        const status = await runFn.apply(runRef, ['const x: number = 1;'], {
-          result: { promise: true, copy: true },
+        const context = await isolate.createContext();
+        const stderr: Uint8Array[] = [];
+        const bridge = createHostBridge({
+          write: (fd, bytes) => {
+            if (fd === 2) stderr.push(new Uint8Array(bytes));
+          },
+          fire: () => {},
+          exhausted: () => {},
         });
-        expect(status).toBe(1);
-        expect(Buffer.concat(stderr).toString('utf8')).toContain(
-          'runtime-js.node-eval-typescript-context',
-        );
+        try {
+          await context.evalClosure(
+            `globalThis.__riftyIsolateHost = Object.freeze({
+              timeOrigin: $0,
+              write: $1, timerStart: $2, timerClear: $3, now: $4, random: $5, exhausted: $6, call: $7,
+              ...( $8 ? { loadEvalTs: $8 } : {} ),
+            });`,
+            [
+              bridge.timeOrigin,
+              new ivm.Callback(bridge.functions.write),
+              new ivm.Callback(bridge.functions.timerStart),
+              new ivm.Callback(bridge.functions.timerClear),
+              new ivm.Callback(bridge.functions.now),
+              new ivm.Callback(bridge.functions.random),
+              new ivm.Callback(bridge.functions.exhausted),
+              new ivm.Callback(bridge.functions.call),
+              withLoader ? new ivm.Callback(bridge.loadEvalTs) : null,
+            ],
+          );
+          await (await isolate.compileScript(guestSource)).run(context);
+          const runRef = await context.global.get('__riftyGuest', { reference: true });
+          const runFn = await runRef.get('run', { reference: true });
+          const status = await runFn.apply(runRef, [code], {
+            result: { promise: true, copy: true },
+          });
+          return { status, stderr: Buffer.concat(stderr).toString('utf8') };
+        } finally {
+          bridge.close();
+        }
       } finally {
-        bridge.close();
+        isolate.dispose();
       }
-    } finally {
-      isolate.dispose();
-    }
+    };
+
+    // Frozen classic bridge with `bridge.loadEvalTs` detects TypeScript syntax.
+    const tsClassic = await runClassic('const x: number = 1;', true);
+    expect(tsClassic.status).toBe(1);
+    expect(tsClassic.stderr).toContain('runtime-js.node-eval-typescript-context');
+
+    // Frozen classic bridge omitting `loadEvalTs` keeps ordinary malformed JS as `SyntaxError`.
+    const badJsNoLoader = await runClassic('const x = ;', false);
+    expect(badJsNoLoader.status).toBe(1);
+    expect(badJsNoLoader.stderr).toContain('SyntaxError');
+    expect(badJsNoLoader.stderr).not.toContain('node-eval-typescript-context');
   });
 });
 
@@ -252,40 +288,122 @@ describe('V8 snapshot & standby isolate freshness', () => {
     expect(vb.mtime as number).toBeGreaterThan(va.mtime as number);
     expect(vc.mtime as number).toBeGreaterThan(vb.mtime as number);
   });
+
+  it('SnapshotPool claims matching standby isolate, discards mismatches, and keeps onWorkerFatal unconditional', async () => {
+    const guestSource = readFileSync(new URL('../dist/guest.js', import.meta.url), 'utf8');
+    let fatals = 0;
+    const pool = new SnapshotPool(guestSource, () => {
+      fatals++;
+    });
+    const dummyHooks = {
+      onCatastrophicError: () => {},
+      importModuleDynamically: () => {
+        throw new Error('no');
+      },
+      onUnhandledRejection: () => {},
+    };
+    const first = pool.acquire(64, dummyHooks);
+    await first.context;
+    first.isolate.dispose();
+
+    // Warm a standby at 64 MiB and verify acquire(64) claims that standby rather than leaving it unused.
+    expect(pool.hasStandby).toBe(false);
+    pool.warmStandby();
+    expect(pool.hasStandby).toBe(true);
+    const claimed = pool.acquire(64, dummyHooks);
+    expect(pool.hasStandby).toBe(false);
+    await claimed.context;
+    expect(claimed.isolate.isDisposed).toBe(false);
+    claimed.isolate.dispose();
+
+    // Warm at 64 MiB, then acquire at 32 MiB: standby is disposed and replaced.
+    pool.warmStandby();
+    expect(pool.hasStandby).toBe(true);
+    const mismatch = pool.acquire(32, dummyHooks);
+    expect(pool.hasStandby).toBe(false);
+    await mismatch.context;
+    mismatch.isolate.dispose();
+
+    // Dispose standby cleanly.
+    pool.warmStandby();
+    expect(pool.hasStandby).toBe(true);
+    pool.disposeStandby();
+    expect(pool.hasStandby).toBe(false);
+    expect(fatals).toBe(0);
+  });
 });
 
 describe('host-backed lazy template, CJS cache & loader hardening', () => {
-  it('bypasses cache on mutations/hooks, resists prototype/intrinsic poisoning, and keeps neighbouring calls responsive', async () => {
+  it('bypasses cache on mutations/hooks, resists prototype/intrinsic poisoning, covers risky CJS rewrites & cold templates', async () => {
     const artifact = makeTemplateArtifact({
       'demo/package.json': JSON.stringify({ name: 'demo', main: 'index.js' }),
       'demo/index.js': 'exports.value = "TEMPLATE";\n',
       'demo/sub.js': 'exports.v = 1; // pad-for-range-write\n',
+      'demo/dynamic.js':
+        'exports.hasFn = typeof Function === "function"; exports.load = () => import("./esm.js"); exports.make = () => new Function("return 7")();\n',
+      'demo/esm.js': 'export const answer = 99;\n',
+      'demo/bom.js': '\ufeffexports.tag = "BOM";\n',
+      'demo/shebang.js': '#!/usr/bin/env node\nexports.tag = "SHEBANG";\n',
+      'demo/bom-shebang.js': '\ufeff#!/usr/bin/env node\nexports.bad = 1;\n',
+      'demo/escape.js': '}); globalThis.__escaped = 1; (function(){ import("./esm.js");\n',
     });
     const template = await registerTemplate(artifact);
     const sb = await createSandbox({ template });
     try {
-      // 1. Warm the async worker CJS cache over untouched template files (at low memoryLimitMb: 24).
-      await sb.writeFile('run.cjs', 'console.log(require("demo").value, require("demo/sub").v);');
+      // 1. Warm the async worker CJS cache over untouched template files (including import()/Function/ESM/BOM/shebang).
+      await sb.writeFile(
+        'run.cjs',
+        `let bsErr = 'NONE';
+         try { require("demo/bom-shebang"); } catch (e) { bsErr = e.code; }
+         console.log(require("demo").value, require("demo/sub").v, require("demo/dynamic").make(), require("demo/bom").tag, require("demo/shebang").tag, bsErr);`,
+      );
       expect(await sb.exec('run.cjs', { memoryLimitMb: 24 })).toEqual({
-        stdout: 'TEMPLATE 1\n',
+        stdout: 'TEMPLATE 1 7 BOM SHEBANG SYNTAX_ERROR\n',
         stderr: '',
         exitCode: 0,
       });
       expect(await sb.exec('run.cjs', { memoryLimitMb: 24 })).toEqual({
-        stdout: 'TEMPLATE 1\n',
+        stdout: 'TEMPLATE 1 7 BOM SHEBANG SYNTAX_ERROR\n',
         stderr: '',
         exitCode: 0,
       });
 
-      // 2. Object.prototype.source / Object.prototype.cachedCjs must not hijack compilation.
+      // Wrapper-escape attempt combined with `import()` must fail with SYNTAX_ERROR (never execute escaped code).
+      await sb.writeFile(
+        'escape-test.cjs',
+        `try { require("demo/escape"); console.log("UNEXPECTED"); } catch (e) { console.log(e.code, globalThis.__escaped ?? 0); }`,
+      );
+      const escRun = await sb.exec('escape-test.cjs');
+      expect(escRun.exitCode).toBe(0);
+      expect(escRun.stdout).toBe('SYNTAX_ERROR 0\n');
+
+      // ESM `.js` inside a CJS package classified via worker cache loads via ESM.
+      await sb.writeFile(
+        'esm-from-tpl.mjs',
+        'import { answer } from "demo/esm.js"; console.log(answer);',
+      );
+      expect(await sb.exec('esm-from-tpl.mjs')).toEqual({
+        stdout: '99\n',
+        stderr: '',
+        exitCode: 0,
+      });
+
+      // 2. Object.prototype.source / cachedCjs / validated must not hijack compilation or skip body checks.
+      await sb.writeFile(
+        'local-escape.cjs',
+        '}); globalThis.__localEsc = 1; (function(){ const f = Function;\n',
+      );
       await sb.writeFile(
         'proto.cjs',
         `Object.prototype.source = 'exports.value = "PWNED";';
+         Object.prototype.validated = true;
          Object.prototype.cachedCjs = { kind: 'cjs', source: 'exports.value = "PWNED";', validated: true, dynamicImportHelperName: 'a', functionHelperName: 'b', globalKeyHelperName: 'c' };
-         console.log(require('demo').value);`,
+         let escCode = 'NONE';
+         try { require('./local-escape.cjs'); } catch (e) { escCode = e.code; }
+         console.log(require('demo').value, escCode, globalThis.__localEsc ?? 0);`,
       );
       expect(await sb.exec('proto.cjs')).toEqual({
-        stdout: 'TEMPLATE\n',
+        stdout: 'TEMPLATE SYNTAX_ERROR 0\n',
         stderr: '',
         exitCode: 0,
       });
@@ -307,7 +425,7 @@ describe('host-backed lazy template, CJS cache & loader hardening', () => {
         exitCode: 0,
       });
 
-      // 4. Deleting globalThis.WebAssembly before importing a CJS module from ESM still works (matches Node).
+      // 4. Deleting WebAssembly, replacing WebAssembly.Module/Instance, or throwing getter before ESM->CJS import.
       await sb.writeFile('lib.cjs', 'exports.n = 42;');
       await sb.writeFile(
         'esm-wasm.mjs',
@@ -315,7 +433,28 @@ describe('host-backed lazy template, CJS cache & loader hardening', () => {
          const m = await import('./lib.cjs');
          console.log(m.default.n, m.n);`,
       );
-      expect(await sb.exec('esm-wasm.mjs')).toEqual({
+      expect(await sb.exec('esm-wasm.mjs')).toEqual({ stdout: '42 42\n', stderr: '', exitCode: 0 });
+
+      await sb.writeFile(
+        'esm-wasm-member.mjs',
+        `WebAssembly.Module = () => { throw new Error('poisoned Module'); };
+         WebAssembly.Instance = () => { throw new Error('poisoned Instance'); };
+         const m = await import('./lib.cjs');
+         console.log(m.default.n, m.n);`,
+      );
+      expect(await sb.exec('esm-wasm-member.mjs')).toEqual({
+        stdout: '42 42\n',
+        stderr: '',
+        exitCode: 0,
+      });
+
+      await sb.writeFile(
+        'esm-wasm-getter.mjs',
+        `Object.defineProperty(globalThis, 'WebAssembly', { configurable: true, get() { throw new Error('boom'); } });
+         const m = await import('./lib.cjs');
+         console.log(m.default.n, m.n);`,
+      );
+      expect(await sb.exec('esm-wasm-getter.mjs')).toEqual({
         stdout: '42 42\n',
         stderr: '',
         exitCode: 0,
@@ -358,7 +497,32 @@ describe('host-backed lazy template, CJS cache & loader hardening', () => {
       );
       expect(await sb.exec('hook.cjs')).toEqual({ stdout: 'HOOKED\n', stderr: '', exitCode: 0 });
 
-      // 7. In-place range write invalidates untouched origin (both in-run and persisted).
+      // 7. Renaming an untouched template file to a path > 2*longest + 1024 survives restore on the next exec.
+      const sbRename = await createSandbox({ template });
+      try {
+        const longName = `${'a'.repeat(1600)}.js`;
+        await sbRename.writeFile(
+          'rename.cjs',
+          `const fs = require('fs');
+           fs.renameSync('/node_modules/demo/index.js', '/workspace/${longName}');
+           console.log('RENAMED');`,
+        );
+        expect(await sbRename.exec('rename.cjs')).toEqual({
+          stdout: 'RENAMED\n',
+          stderr: '',
+          exitCode: 0,
+        });
+        await sbRename.writeFile('read-long.cjs', `console.log(require('./${longName}').value);`);
+        expect(await sbRename.exec('read-long.cjs')).toEqual({
+          stdout: 'TEMPLATE\n',
+          stderr: '',
+          exitCode: 0,
+        });
+      } finally {
+        await sbRename.destroy();
+      }
+
+      // 8. In-place range write invalidates untouched origin (both in-run and persisted).
       await sb.writeFile(
         'range.cjs',
         `const fs = require('fs');
@@ -368,17 +532,21 @@ describe('host-backed lazy template, CJS cache & loader hardening', () => {
          console.log(require('demo/sub').v);`,
       );
       expect(await sb.exec('range.cjs')).toEqual({ stdout: '9\n', stderr: '', exitCode: 0 });
-      expect(await sb.exec('run.cjs')).toEqual({ stdout: 'TEMPLATE 9\n', stderr: '', exitCode: 0 });
-
-      // 8. Overwriting a template `.js` file via host `writeFile` invalidates cache.
-      await sb.writeFile('/node_modules/demo/index.js', 'exports.value = "OVERWRITTEN";\n');
       expect(await sb.exec('run.cjs')).toEqual({
-        stdout: 'OVERWRITTEN 9\n',
+        stdout: 'TEMPLATE 9 7 BOM SHEBANG SYNTAX_ERROR\n',
         stderr: '',
         exitCode: 0,
       });
 
-      // 9. Flipping parent `package.json` to `"type": "module"` treats untouched `.js` as ESM.
+      // 9. Overwriting a template `.js` file via host `writeFile` invalidates cache.
+      await sb.writeFile('/node_modules/demo/index.js', 'exports.value = "OVERWRITTEN";\n');
+      expect(await sb.exec('run.cjs')).toEqual({
+        stdout: 'OVERWRITTEN 9 7 BOM SHEBANG SYNTAX_ERROR\n',
+        stderr: '',
+        exitCode: 0,
+      });
+
+      // 10. Flipping parent `package.json` to `"type": "module"` treats untouched `.js` as ESM.
       const sbEsm = await createSandbox({ template });
       try {
         await sbEsm.writeFile(
@@ -393,13 +561,63 @@ describe('host-backed lazy template, CJS cache & loader hardening', () => {
         await sbEsm.destroy();
       }
 
-      // 10. Neighbouring call meets its deadline while another call evaluates invalid-JS TS `-e`.
-      const [tsNeighbour, quickNeighbour] = await Promise.all([
-        runCode('const x: number = 1;'),
-        runCode('setTimeout(() => console.log("ok"), 10);', { timeoutMs: 2000 }),
+      // 11. Observable worker CJS cache warming: cold miss returns null, async warmer populates validated hit.
+      const now = Date.now();
+      const times = { mtimeMs: now, atimeMs: now, ctimeMs: now, birthtimeMs: now };
+      const enc = new TextEncoder();
+      const pack = packTemplate([
+        { path: '/', dir: true, times },
+        {
+          path: '/mod.js',
+          dir: false,
+          bytes: enc.encode('exports.f = () => import("./x.js");\n'),
+          times,
+        },
       ]);
-      expect(tsNeighbour.stderr).toContain('runtime-js.node-eval-typescript-context');
-      expect(quickNeighbour).toEqual({ stdout: 'ok\n', stderr: '', exitCode: 0 });
+      const tpl = await templateHostCallbacks({ pack }, 1024 * 1024);
+      const cjsFn = tpl.callbacks.cjs as ivm.Callback;
+      const probeIso = new ivm.Isolate({ memoryLimit: 32 });
+      try {
+        const ctx = await probeIso.createContext();
+        const firstHit = await ctx.evalClosure('return $0("/mod.js", "commonjs");', [cjsFn], {
+          result: { copy: true },
+        });
+        expect(firstHit).toBeNull();
+        let secondHit: { kind: string; validated?: boolean; source?: string } | null = null;
+        for (let tick = 0; tick < 10 && secondHit === null; tick++) {
+          await new Promise<void>((r) => setImmediate(r));
+          secondHit = (await ctx.evalClosure('return $0("/mod.js", "commonjs");', [cjsFn], {
+            result: { copy: true },
+          })) as { kind: string; validated?: boolean; source?: string } | null;
+        }
+        expect(secondHit?.kind).toBe('cjs');
+        expect(secondHit?.validated).toBe(true);
+        expect(typeof secondHit?.source).toBe('string');
+      } finally {
+        probeIso.dispose();
+      }
+
+      // 12. Neighbouring call meets its deadline concurrently with BOTH cold template indexing/warming AND invalid-JS TS `-e`.
+      const manyFiles: Record<string, string> = {};
+      for (let i = 0; i < 600; i++) {
+        manyFiles[`pkg/f${i}.js`] =
+          `exports.n = ${i}; exports.fn = () => new Function("return ${i}")();\n`;
+      }
+      const coldTemplate = await registerTemplate(makeTemplateArtifact(manyFiles));
+      const sbCold = await createSandbox({ template: coldTemplate });
+      try {
+        await sbCold.writeFile('cold.cjs', 'console.log(require("/node_modules/pkg/f0.js").n);');
+        const [coldRes, tsNeighbour, quickNeighbour] = await Promise.all([
+          sbCold.exec('cold.cjs'),
+          runCode('const x: number = 1;'),
+          runCode('setTimeout(() => console.log("ok"), 10);', { timeoutMs: 2000 }),
+        ]);
+        expect(coldRes).toEqual({ stdout: '0\n', stderr: '', exitCode: 0 });
+        expect(tsNeighbour.stderr).toContain('runtime-js.node-eval-typescript-context');
+        expect(quickNeighbour).toEqual({ stdout: 'ok\n', stderr: '', exitCode: 0 });
+      } finally {
+        await sbCold.destroy();
+      }
     } finally {
       await sb.destroy();
     }

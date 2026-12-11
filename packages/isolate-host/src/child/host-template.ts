@@ -11,12 +11,12 @@
  * - `dirCache` caches only verified template directories (`index.get(path)?.dir`).
  * - `cjs` is strictly an O(1) `Map.get` lookup (never parses synchronously on the worker control
  *   thread). Cache misses enqueue immutable template origins into a bounded worker-wide async
- *   warmer (`setImmediate`, 1 file ≤ 64 KiB per tick) so timers, cancellation, and the 25 ms RSS
- *   sampler are never stalled.
+ *   warmer (`setImmediate`, 1 file ≤ 64 KiB per tick) and cold template indexing yields
+ *   cooperatively (`templateIndexAsync`), keeping control-thread work bounded per turn.
  * - Retained keys, strings, and entry overhead are charged against worker-wide bounds across all
  *   templates; cache keys depend only on `(scope, origin)` (renaming a file never adds keys).
  */
-import { templateIndex } from '@riftydev/isolate-guest';
+import { type templateIndex, templateIndexAsync } from '@riftydev/isolate-guest';
 import {
   type CachedCjsTransform,
   detectJavaScriptKind,
@@ -65,6 +65,7 @@ interface ParsedTemplate {
 export interface StoredTemplate {
   readonly pack: Uint8Array;
   parsed?: ParsedTemplate;
+  parsing?: Promise<ParsedTemplate>;
 }
 
 interface WarmItem {
@@ -84,17 +85,27 @@ const queuedKeys = new Set<string>();
 let warmScheduled = false;
 let warmState: () => 'run' | 'pause' | 'stop' = () => 'run';
 
-function getParsed(stored: StoredTemplate): ParsedTemplate {
-  if (stored.parsed === undefined) {
-    const parsed: ParsedTemplate = {
-      index: templateIndex(stored.pack),
-      dirCache: new Map(),
-      cjsCache: new Map(),
-    };
-    templateIds.set(parsed, nextTemplateId++);
-    stored.parsed = parsed;
+async function getParsed(stored: StoredTemplate): Promise<ParsedTemplate> {
+  if (stored.parsed !== undefined) return stored.parsed;
+  if (stored.parsing === undefined) {
+    stored.parsing = templateIndexAsync(stored.pack)
+      .then((index) => {
+        const parsed: ParsedTemplate = {
+          index,
+          dirCache: new Map(),
+          cjsCache: new Map(),
+        };
+        templateIds.set(parsed, nextTemplateId++);
+        stored.parsed = parsed;
+        stored.parsing = undefined;
+        return parsed;
+      })
+      .catch((error) => {
+        stored.parsing = undefined;
+        throw error;
+      });
   }
-  return stored.parsed;
+  return stored.parsing;
 }
 
 const stripShebang = (text: string): string =>
@@ -178,21 +189,24 @@ export function resumeTemplateWarm(): void {
   }
 }
 
-/** Build the per-call synchronous host callbacks for `stored`. */
-export function templateHostCallbacks(
+/** Build the per-call synchronous host callbacks for `stored` (cooperative async index on first use). */
+export async function templateHostCallbacks(
   stored: StoredTemplate,
+  maxFsBytes: number,
   getWarmState: () => 'run' | 'pause' | 'stop' = () => 'run',
-): {
+): Promise<{
   readonly longest: number;
   readonly slack: number;
   readonly callbacks: Record<string, ivm.Callback>;
-} {
+}> {
   warmState = getWarmState;
-  const parsed = getParsed(stored);
+  const parsed = await getParsed(stored);
   const { index, dirCache, cjsCache } = parsed;
   const tplId = templateIds.get(parsed) as number;
   const maxLen = index.longest;
-  const maxWeightPath = maxLen * 2 + 1024;
+  // Every UTF-16 code unit in a layered state path costs ≥ 10 bytes (2 record + 8 PATH_COST), so
+  // any canonical path admitted by `readLayeredState(..., { maxBytes: maxFsBytes })` fits here.
+  const maxWeightPath = Math.max(maxLen, Math.floor(maxFsBytes / 10));
 
   const validPath = (p: unknown): p is string => typeof p === 'string' && p.length <= maxLen;
 

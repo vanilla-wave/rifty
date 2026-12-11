@@ -88,6 +88,21 @@ export function cachedTransformSource(hit: CachedCjsTransform): string | undefin
     : undefined;
 }
 
+/** True iff `cached` is an actual worker cache hit with its own validated flag and source. */
+export function isValidatedWorkerTransform(
+  cached: CachedCjsTransform | null | undefined,
+  cachedSource: string | undefined,
+): boolean {
+  return (
+    cached !== null &&
+    cached !== undefined &&
+    cached.kind === 'cjs' &&
+    cachedSource !== undefined &&
+    objectHasOwnPrimordial(cached, 'validated') &&
+    cached.validated === true
+  );
+}
+
 /** True iff `source` parses as a single CJS wrapper FunctionExpression (no brace escape, no V8 compile). */
 export function isIsolatedCjsBody(source: string): boolean {
   try {

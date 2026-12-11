@@ -155,3 +155,26 @@ export function createHostTemplateIndex(host: HostTemplateBridge): TemplateIndex
     slack: host.slack,
   };
 }
+
+/** Connect a host-backed lazy template's CJS transform cache to `fs`'s untouched origins. */
+export function wireHostTemplateCjsCache(
+  host: HostTemplateBridge,
+  untouchedOrigin: (filename: string) => string | undefined,
+  install: (
+    fn: (
+      filename: string,
+      scopeType: string | undefined,
+    ) => ReturnType<NonNullable<HostTemplateBridge['cjs']>> extends infer R
+      ? Exclude<R, null> | undefined
+      : never,
+  ) => void,
+): void {
+  const hostCjs = host.cjs;
+  if (hostCjs === undefined) return;
+  install((filename, scopeType) => {
+    const origin = untouchedOrigin(filename);
+    if (origin === undefined) return undefined;
+    const hit = hostCjs(origin, scopeType);
+    return hit === null ? undefined : hit;
+  });
+}

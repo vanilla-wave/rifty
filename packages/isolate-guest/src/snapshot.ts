@@ -316,25 +316,7 @@ export function snapshotFs(fs: SnapshotFs, options: SnapshotOptions): Uint8Array
 
 /** The codec's budget of `fs`'s tree: the least `maxBytes` its snapshot fits (no template). */
 export function snapshotBudget(fs: SnapshotFs, maxBytes = Number.POSITIVE_INFINITY): number {
-  let size = BLOB_FRAME;
-  let charges = 0;
-  fs.describe((node, depth) => {
-    if (node.kind === 'dir') {
-      for (const child of node.names)
-        if (!validName(child))
-          throw unrepresentable(
-            `a name that is empty, '.', '..', holds '/' or NUL, or exceeds ${MAX_NAME_UNITS} code units`,
-          );
-    }
-    entryOf(node);
-    size += nodeSize(node);
-    charges += nodeCharge(node, depth);
-    if (size + charges > maxBytes)
-      throw new FsSnapshotError(
-        'ERR_FS_SNAPSHOT_TOO_LARGE',
-        `the tree needs more than maxBytes ${maxBytes} (bytes + ${ENTRY_COST} per entry + ${PATH_COST} per path code unit + ${DEPTH_COST} per level of depth)`,
-      );
-  });
+  const { size, charges } = walkTree(fs, null, maxBytes, false);
   return size + charges;
 }
 
@@ -343,6 +325,16 @@ function walk(
   fs: SnapshotFs,
   template: SnapshotTemplate | null,
   maxBytes: number,
+): { entries: Entry[]; size: number; charges: number } {
+  return walkTree(fs, template, maxBytes, true);
+}
+
+/** Shared traversal/validation/charging pass for both {@link snapshotBudget} and {@link walk}. */
+function walkTree(
+  fs: SnapshotFs,
+  template: SnapshotTemplate | null,
+  maxBytes: number,
+  collectEntries: boolean,
 ): { entries: Entry[]; size: number; charges: number } {
   let size =
     HEADER +
@@ -360,7 +352,8 @@ function walk(
   // Pre-order, siblings in code-unit order; iterative (no recursion on depth). A directory's
   // names are judged before its own charge, as when it was listed by path.
   fs.describe((node, depth) => {
-    entries.push(entryOf(node));
+    const entry = entryOf(node);
+    if (collectEntries) entries.push(entry);
     if (node.kind === 'dir')
       for (const child of node.names)
         if (!validName(child))

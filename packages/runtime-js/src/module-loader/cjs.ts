@@ -14,6 +14,7 @@ import {
   type CachedCjsTransform,
   cachedTransformSource,
   isIsolatedCjsBody,
+  isValidatedWorkerTransform,
   lookupCjsTemplateCache,
 } from './cjs-template-cache.ts';
 import { rewriteDirectEvalImportCallArgument } from './direct-eval-import.ts';
@@ -85,6 +86,8 @@ export interface CjsLoaderDeps {
   readonly extensions: CjsExtensions;
   /** Loader-owned `.js` identity; replacements own unregistered suffixes. */
   readonly defaultJsExtension: CjsExtensionHook;
+  /** Optional single-selection hook wrapper carrying `resolved` when the selected hook is default. */
+  withCarriedResolved?<T>(hook: unknown, resolved: ResolvedModule, run: () => T): T;
   /** Create a require bound to `fromFile`, including the shared extensions table. */
   makeRequire(fromFile: string, parent?: CjsModule): CjsRequire;
   /**
@@ -1806,7 +1809,7 @@ function compileCjsSource(
       [dynamicImportHelperName, functionHelperName, globalKeyHelperName, 'Function'],
       source,
       filename,
-      cachedSource !== undefined && hit.validated === true,
+      isValidatedWorkerTransform(cached, cachedSource),
     )(
       dynamicImport,
       routedConstructors.Function,
@@ -1928,11 +1931,6 @@ interface CjsExtensionSelection {
   readonly usesLoaderDefaultJs: boolean;
 }
 
-/** The extension hook Node's `Module._extensions` lookup selects for `filename`. */
-export function selectCjsExtensionHook(filename: string, extensions: CjsExtensions): unknown {
-  return extensions[findRegisteredExtension(filename, extensions) ?? '.js'];
-}
-
 function selectCjsExtension(filename: string, deps: CjsLoaderDeps): CjsExtensionSelection {
   const registeredExtension = findRegisteredExtension(filename, deps.extensions);
   const key = registeredExtension ?? '.js';
@@ -2008,7 +2006,12 @@ export function executeCjs(
     }
 
     assertCjsExtensionHook(selection.hook, selection.key);
-    reflectApplyPrimordial(selection.hook, deps.extensions, [moduleObject, resolved.id]);
+    const hook = selection.hook;
+    const runHook = (): void => {
+      reflectApplyPrimordial(hook, deps.extensions, [moduleObject, resolved.id]);
+    };
+    if (deps.withCarriedResolved) deps.withCarriedResolved(hook, resolved, runHook);
+    else runHook();
   } catch (error) {
     if (cache?.[resolved.id] === record) delete cache[resolved.id];
     failCjsRecord(registry, record, error, resolved.id);
