@@ -3,6 +3,8 @@
 //   mode: 'core'  -> Node v24.16.0's generated stream core (`createNodeStreamCore`) for `stream`
 //                    and `stream/promises`, leaving EVERY other rifty object (`fs`, `http`, `net`,
 //                    `process`, `crypto`, `zlib`, `stream/web`) untouched as it is on `main` today.
+// Installs a seeded `NodeProcess` whose `stdin` MessagePort receives `{ kind: 'stdin:eof' }` before
+// the entry runs, matching `runInNode`'s `child.stdin.end()` so both sides see identical stdin EOF.
 // Bundled once per test run with esbuild into a temp `.mjs` file so each cell starts in ~50 ms
 // rather than paying tsx compilation per process.
 // usage: node <bundled>/rifty-runner.mjs SPEC.json
@@ -12,11 +14,11 @@ import createNodeStreamCore from '../../../packages/io/src/streams/node/generate
 import { registerNetBuiltins } from '../../../packages/net/src/register-builtins.ts';
 import { refreshRuntimeJsProcessBuiltin } from '../../../packages/runtime-js/src/builtins/index.ts';
 import * as life from '../../../packages/runtime-js/src/builtins/process-lifecycle-events.ts';
-import { setDefaultProcessOutputSink } from '../../../packages/runtime-js/src/builtins/process-stdio-writer.ts';
 import {
-  installProcessGlobals,
+  patchPromiseForNextTick,
   setProcessCwd,
 } from '../../../packages/runtime-js/src/builtins/process.ts';
+import { installNodeProcessShim } from '../../../packages/runtime-js/src/ipc/install-process.ts';
 import {
   createModuleLoader,
   createModuleLoaderWithBuiltinOverrides,
@@ -38,7 +40,31 @@ const spec = JSON.parse(readFileSync(process.argv[2] ?? '', 'utf8')) as RunnerSp
 const nodeProcess = process;
 
 installMemoryFs();
-installProcessGlobals();
+patchPromiseForNextTick();
+
+// Seed `NodeProcess` with a real stdin MessagePort and deliver `{ kind: 'stdin:eof' }` so
+// in-process `process.stdin` sees EOF identically to `runInNode`'s `child.stdin.end()`.
+const stdinCh = new MessageChannel();
+const ipcCh = new MessageChannel();
+installNodeProcessShim({
+  pid: 2,
+  ppid: 1,
+  argv: ['node', spec.entry, ...spec.args],
+  env: {},
+  cwd: spec.cwd,
+  stdio: {
+    stdout: { write: (bytes: Uint8Array) => writeSync(1, bytes) },
+    stderr: { write: (bytes: Uint8Array) => writeSync(2, bytes) },
+    stdin: stdinCh.port1,
+    ipc: ipcCh.port1,
+  },
+});
+// Unref ports so idle event loop drains via `process.on('exit')` just like live Node.
+(stdinCh.port1 as unknown as { unref?: () => void }).unref?.();
+(stdinCh.port2 as unknown as { unref?: () => void }).unref?.();
+(ipcCh.port1 as unknown as { unref?: () => void }).unref?.();
+(ipcCh.port2 as unknown as { unref?: () => void }).unref?.();
+
 registerNetBuiltins();
 
 const vfs = syncMirror();
@@ -73,9 +99,6 @@ if (spec.mode === 'core') {
 globalThis.Buffer = (loader.require('buffer', main) as { Buffer: typeof Buffer }).Buffer;
 
 const riftyProcess = loader.require('process', main) as NodeJS.Process & Record<string, unknown>;
-riftyProcess.argv.splice(1, riftyProcess.argv.length - 1, spec.entry, ...spec.args);
-
-setDefaultProcessOutputSink((fd: 1 | 2, bytes: Uint8Array) => writeSync(fd, bytes));
 
 const dumpOut = (): void => {
   if (!spec.outVfsPath || !spec.outHostPath) return;
@@ -125,4 +148,16 @@ nodeProcess.on('exit', () => {
 });
 
 (globalThis as Record<string, unknown>).console = loader.require('console', main);
-loader.require(spec.entry, main);
+// Wait deterministically for `{ kind: 'stdin:eof' }` to be processed on `stdinCh.port1` before
+// running the guest entry, matching `runInNode`'s `child.stdin.end()`.
+const origStdinOnMessage = stdinCh.port1.onmessage;
+stdinCh.port1.onmessage = (ev: MessageEvent): void => {
+  origStdinOnMessage?.call(stdinCh.port1, ev);
+  stdinCh.port1.close();
+  stdinCh.port2.close();
+  ipcCh.port1.close();
+  ipcCh.port2.close();
+  loader.require(spec.entry, main);
+};
+(stdinCh.port1 as unknown as { ref?: () => void }).ref?.();
+stdinCh.port2.postMessage({ kind: 'stdin:eof' });

@@ -380,9 +380,8 @@
   },
   "pairRead process.stdin": {
     "node": "ended \"\" [error ABORT_ERR]",
-    "today": "does not settle",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)",
-    "todayForbidden": "hang"
+    "today": "ended \"\"",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
   },
   "forAwait process.stdin": {
     "node": "ended \"\"",

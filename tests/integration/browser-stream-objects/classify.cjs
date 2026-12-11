@@ -439,6 +439,20 @@ const EXTRA_RUNTIME = {
   'stream/web ReadableStream': () => new (require('node:stream/web').ReadableStream)(),
   'stream/web WritableStream': () => new (require('node:stream/web').WritableStream)(),
   'stream/web TransformStream': () => new (require('node:stream/web').TransformStream)(),
+  'stream/web TextEncoderStream': () => new (require('node:stream/web').TextEncoderStream)(),
+  'stream/web TextDecoderStream': () => new (require('node:stream/web').TextDecoderStream)(),
+  'net.connect()': () => {
+    const s = net.connect({ host: '127.0.0.1', port: 1 });
+    s.on('error', () => {});
+    track(() => s.destroy?.());
+    return s;
+  },
+  'tls.connect()': () => {
+    const s = require('node:tls').connect({ host: '127.0.0.1', port: 1 });
+    s.on('error', () => {});
+    track(() => s.destroy?.());
+    return s;
+  },
 };
 
 const ARGUMENTS = {

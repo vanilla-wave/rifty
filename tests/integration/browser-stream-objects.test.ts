@@ -160,7 +160,11 @@ const INPROC_OTHERS: Readonly<
     owner: 'runtime-js/stream-web-streams-in-finished-pipeline',
   },
   'stream/web.TransformStream': {
-    entries: ['stream/web TransformStream'],
+    entries: [
+      'stream/web TransformStream',
+      'stream/web TextEncoderStream',
+      'stream/web TextDecoderStream',
+    ],
     owner: 'runtime-js/stream-web-streams-in-finished-pipeline',
   },
   'child.process.stdin (same-realm)': {

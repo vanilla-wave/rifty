@@ -336,9 +336,10 @@ process.on('uncaughtException', (e) => {
   const targetLog = globalThis.__bsoActiveLog ?? activeL;
   targetLog.push(`uncaught ${e2s(e)}`);
 });
-const makeOps = (log) => {
+const makeOps = (log, heardStreams) => {
   const heard = (d) => {
     d?.on?.('error', (e) => log.push(`error ${e2s(e)}`));
+    if (heardStreams && d && typeof d.once === 'function') heardStreams.push(d);
     return d;
   };
   const read = async (d) => {
@@ -522,8 +523,9 @@ if (op === 'list') {
         continue;
       }
       const opLog = [];
+      const heardStreams = [];
       activeL = opLog;
-      const ops = makeOps(opLog);
+      const ops = makeOps(opLog, heardStreams);
       let v;
       let timedOut = false;
       let target;
@@ -563,6 +565,24 @@ if (op === 'list') {
           }),
         ]);
         if (!timedOut) {
+          // Deterministically await close on any destroyed `heard(d)` stream (e.g. `composeRead
+          // fs.WriteStream` whose libuv `fs.open` + `ABORT_ERR` + `close` can arrive after a fixed
+          // 50 ms tail under load) before reading `opLog`.
+          const closing = heardStreams.filter((d) => d.destroyed && !d.closed);
+          if (closing.length > 0) {
+            await Promise.race([
+              Promise.all(
+                closing.map(
+                  (d) =>
+                    new Promise((resolve) => {
+                      if (d.closed) resolve();
+                      else d.once('close', resolve);
+                    }),
+                ),
+              ),
+              new Promise((resolve) => setTimeout(resolve, 2000)),
+            ]);
+          }
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
       }

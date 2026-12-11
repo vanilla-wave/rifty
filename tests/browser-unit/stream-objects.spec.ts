@@ -88,6 +88,10 @@ const WORKBENCH_OTHER_COVERAGE: Readonly<Record<string, string>> = {
   'stream/web ReadableStream': 'measured here (Chromium WHATWG ReadableStream)',
   'stream/web WritableStream': 'measured here (Chromium WHATWG WritableStream)',
   'stream/web TransformStream': 'measured here (Chromium WHATWG TransformStream)',
+  'stream/web TextEncoderStream':
+    'identical 26-op behavior to TransformStream (measured here via `stream/web.TransformStream`)',
+  'stream/web TextDecoderStream':
+    'identical 26-op behavior to TransformStream (measured here via `stream/web.TransformStream`)',
   'process stdout': 'shared factory `makeStdioWriter` — measured in-process (`process.stdout`)',
   'process stderr': 'shared factory `makeStdioWriter` — measured in-process (`process.stderr`)',
   'process stdin': 'shared factory `NodeStdinEmitter` — measured in-process (`process.stdin`)',
