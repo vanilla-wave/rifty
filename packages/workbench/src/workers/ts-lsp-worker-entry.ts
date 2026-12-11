@@ -31,7 +31,9 @@ import {
   installNodeWorkerRuntimeConfig,
   readNodeWorkerRuntimeConfigFromProcess,
 } from './node-worker-runtime-config.ts';
+import { assertSingleRuntimeRealm } from './worker-runtime-globals.ts';
 
+assertSingleRuntimeRealm();
 installNodeWorkerRuntimeConfig(
   readNodeWorkerRuntimeConfigFromProcess(globalThis.process, 'ts-lsp-child'),
 );

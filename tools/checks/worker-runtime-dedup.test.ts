@@ -8,6 +8,9 @@ import {
   detectChunkModules,
   evaluateRealmGraph,
   formatMarkdownReport,
+  inspectIsolateGuest,
+  inspectPlayground,
+  inspectWorkbenchAssets,
   parseJsEdges,
   referencedSourceIndices,
 } from './worker-runtime-dedup.mjs';
@@ -16,20 +19,55 @@ describe('worker-runtime-dedup', () => {
   const dir = mkdtempSync(join(tmpdir(), 'rifty-dedup-test-'));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-  it('extracts static and dynamic ESM import edges via acorn', () => {
+  it('extracts static and dynamic ESM import edges via acorn (including new URL and templates)', () => {
     const edges = parseJsEdges(`
       import { a } from './shared.js';
       export { b } from './reexport.js';
       export * from './all.js';
       async function run() {
         await import('./lazy.js');
+        await import(\`./tmpl.js\`);
+        await import(new URL('./url-bare.js', import.meta.url));
+        await import(new URL('./url-href.js', import.meta.url).href);
+        await import(new URL('./url-str.js', import.meta.url).toString());
+        await import(String(new URL('./url-cast.js', import.meta.url)));
       }
       const url = '/assets/node-entry-bootstrap-abc.js';
     `);
     expect(edges.isModule).toBe(true);
     expect(edges.staticImports).toEqual(['./shared.js', './reexport.js', './all.js']);
-    expect(edges.dynamicImports).toEqual(['./lazy.js']);
+    expect(edges.dynamicImports).toEqual([
+      './lazy.js',
+      './tmpl.js',
+      './url-bare.js',
+      './url-href.js',
+      './url-str.js',
+      './url-cast.js',
+    ]);
     expect(edges.strings).toContain('/assets/node-entry-bootstrap-abc.js');
+  });
+
+  it('detects duplicated runtime modules even when provenance points to another realpath or node_modules copy', () => {
+    const bufferCode =
+      'throw new TypeError("The \\"value\\" argument must be of type string or an instance of Buffer or ArrayBuffer");';
+    const alienSources = new Set([
+      'node_modules/.pnpm/@riftydev+io@0.2.0/node_modules/@riftydev/io/dist/index.js',
+    ]);
+    const copySources = new Set(['tmp/duplicate-copy/buffer.ts']);
+
+    expect(detectChunkModules(bufferCode, alienSources).has('io/Buffer')).toBe(true);
+    expect(detectChunkModules(bufferCode, copySources).has('io/Buffer')).toBe(true);
+  });
+
+  it('throws a clean missing-build error (never ReferenceError) when dist directories are absent', () => {
+    const emptyRoot = mkdtempSync(join(tmpdir(), 'rifty-dedup-empty-'));
+    try {
+      expect(() => inspectPlayground(emptyRoot)).toThrow(/Missing playground build output/u);
+      expect(() => inspectWorkbenchAssets(emptyRoot)).toThrow(/Missing Workbench assets/u);
+      expect(() => inspectIsolateGuest(emptyRoot)).toThrow(/Missing isolate guest bundle/u);
+    } finally {
+      rmSync(emptyRoot, { recursive: true, force: true });
+    }
   });
 
   it('decodes referenced sourcemap source indices from VLQ mappings', () => {
@@ -61,7 +99,9 @@ describe('worker-runtime-dedup', () => {
 
     const fakeInfo = (abs: string) => {
       const code =
-        abs === shared || abs === childDup ? '/* @riftydev/io.Buffer allocUnsafeSlow */' : '';
+        abs === shared || abs === childDup
+          ? '/* of type string or an instance of Buffer or ArrayBuffer */'
+          : '';
       const edges =
         abs === kernel
           ? parseJsEdges('import "./shared.js";')

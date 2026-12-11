@@ -13,6 +13,23 @@
  * the swap-then-re-patch dance it used to perform is gone.
  */
 
+import { Buffer } from '@riftydev/runtime-js/builtins/buffer';
+
+export const DUAL_RUNTIME_REALM_ERROR =
+  'two copies of the rifty runtime in one worker realm: bundle all worker entries in one ESM splitting graph, or use the published dist/assets';
+
+/**
+ * Fail loudly at child-entry boot if the kernel host's `globalThis.Buffer` and
+ * this child entry's `@riftydev/io` `Buffer` are different module instances
+ * (a per-entry custom-bundler composition instead of one shared ESM splitting graph).
+ */
+export function assertSingleRuntimeRealm(): void {
+  const installed = (globalThis as { Buffer?: unknown }).Buffer;
+  if (installed !== undefined && installed !== Buffer) {
+    throw new Error(DUAL_RUNTIME_REALM_ERROR);
+  }
+}
+
 export interface ProcStdio {
   stdout?: { write?: unknown };
   stderr?: { write?: unknown };

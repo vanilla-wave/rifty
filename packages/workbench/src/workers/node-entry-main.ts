@@ -58,9 +58,11 @@ import {
   installNodeWorkerRuntimeConfig,
   readNodeWorkerRuntimeConfig,
 } from './node-worker-runtime-config.ts';
+import { assertSingleRuntimeRealm } from './worker-runtime-globals.ts';
 
 /** Run this realm's program to its end (the entry awaits it). */
 export async function runNodeEntryBootstrap(): Promise<void> {
+  assertSingleRuntimeRealm();
   const proc = globalThis.process;
   // ADR-0446 §6: the process's own `exit()`, captured before any user code can reassign
   // `process.exit` (vitest's pool workers do); a natural exit is `exitNodeProcessNaturally`.

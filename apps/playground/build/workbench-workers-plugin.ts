@@ -112,7 +112,7 @@ export function workbenchWorkersPlugin(): Plugin {
       const url = `${config.base}${assetPath}`;
       return `export default ${JSON.stringify(url)};\n`;
     },
-    async generateBundle() {
+    async generateBundle(_options, bundle) {
       if (built === null) return;
       for (const file of built.workerResult.outputFiles) {
         const rel = relative(workerOutDir, file.path).replaceAll('\\', '/');
@@ -129,6 +129,21 @@ export function workbenchWorkersPlugin(): Plugin {
         fileName: posix.join(config.build.assetsDir, 'quickjs.wasm'),
         source: quickjsWasm,
       });
+      // Drop Vite's orphan `emscripten-module-*.wasm` emitted before Rollup tree-shakes
+      // the unused page-side QuickJS loader import, only when nothing in the bundle references it.
+      const wasmPrefix = posix.join(config.build.assetsDir, 'emscripten-module-');
+      for (const [key, item] of Object.entries(bundle)) {
+        if (item.type !== 'asset' || !key.startsWith(wasmPrefix) || !key.endsWith('.wasm')) {
+          continue;
+        }
+        const base = posix.basename(key);
+        const referenced = Object.entries(bundle).some(([otherKey, other]) => {
+          if (otherKey === key) return false;
+          if (other.type === 'chunk') return other.code.includes(base);
+          return typeof other.source === 'string' && other.source.includes(base);
+        });
+        if (!referenced) delete bundle[key];
+      }
     },
   };
 }

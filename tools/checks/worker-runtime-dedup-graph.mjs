@@ -21,7 +21,7 @@ export const SHARED_RUNTIME_MODULES = Object.freeze([
     source: 'packages/io/src/buffer.ts',
     kind: 'class+singleton',
     why: 'Buffer/FastBuffer class identity, inspectMaxBytes, slab allocPool',
-    markers: ['@riftydev/io.Buffer', 'allocUnsafeSlow'],
+    markers: ['of type string or an instance of Buffer or ArrayBuffer'],
   },
   {
     id: 'io/node-events',
@@ -49,7 +49,7 @@ export const SHARED_RUNTIME_MODULES = Object.freeze([
     source: 'packages/io/src/builtin-registry.ts',
     kind: 'singleton',
     why: 'node:* builtin factory & cache tables (activeProcess(), async_hooks, buffer)',
-    markers: ['isNodeBuiltinSpecifier'],
+    markers: [],
   },
   {
     id: 'io/streams-readable',
@@ -70,7 +70,7 @@ export const SHARED_RUNTIME_MODULES = Object.freeze([
     source: 'packages/io/src/deferral.ts',
     kind: 'singleton',
     why: 'process-ending probe (setProcessEndingProbe)',
-    markers: ['setProcessEndingProbe'],
+    markers: [],
   },
   {
     id: 'io/errors',
@@ -91,7 +91,7 @@ export const SHARED_RUNTIME_MODULES = Object.freeze([
     source: 'packages/vfs/src/errors.ts',
     kind: 'class',
     why: 'VfsError class identity (instanceof in process-chdir / fs-errors)',
-    markers: ['VfsError'],
+    markers: ['is a symbolic link to follow'],
   },
   {
     id: 'runtime-js/process',
@@ -105,7 +105,7 @@ export const SHARED_RUNTIME_MODULES = Object.freeze([
     source: 'packages/runtime-js/src/builtins/process-bootstrap-identity.ts',
     kind: 'singleton',
     why: 'activeProcess & identities SafeWeakMap',
-    markers: ['setActiveNodeProcessBootstrap'],
+    markers: [],
   },
   {
     id: 'runtime-js/process-umask',
@@ -126,7 +126,7 @@ export const SHARED_RUNTIME_MODULES = Object.freeze([
     source: 'packages/runtime-js/src/builtins/timers.ts',
     kind: 'class+singleton',
     why: 'Timeout/Immediate classes, handlesById/immediates/ioCompletions maps',
-    markers: ['handlesById', '_onImmediate'],
+    markers: ['_onImmediate', 'unenroll'],
   },
   {
     id: 'runtime-js/async_hooks',
@@ -147,21 +147,21 @@ export const SHARED_RUNTIME_MODULES = Object.freeze([
     source: 'packages/kernel/src/process-manager.ts',
     kind: 'class+singleton',
     why: 'ProcessManager class & globalProcessManager PID table',
-    markers: ['ProcessManager'],
+    markers: ['process.reserve', 'process.commit', 'process.abort'],
   },
   {
     id: 'kernel/dispatcher',
     source: 'packages/kernel/src/ipc/kernel-dispatcher.ts',
     kind: 'singleton',
     why: 'realm SyncRpcDispatcher singleton',
-    markers: ['getKernelDispatcher'],
+    markers: [],
   },
   {
     id: 'kernel/spawn-worker',
     source: 'packages/kernel/src/spawn-worker.ts',
     kind: 'singleton',
     why: 'kernelWorkerUrl singleton',
-    markers: ['kernelWorkerUrl not configured'],
+    markers: ['spawnKernelWorker transaction completed without all resources'],
   },
   {
     id: 'net/registry',
@@ -209,6 +209,11 @@ const SWEEP_PREFIXES = [
   'packages/kernel/src/',
   'packages/runtime-js/src/',
   'packages/net/src/',
+  '@riftydev/io/',
+  '@riftydev/vfs/',
+  '@riftydev/kernel/',
+  '@riftydev/runtime-js/',
+  '@riftydev/net/',
 ];
 
 const VLQ_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -253,26 +258,108 @@ export function referencedSourceIndices(mappings) {
   return used;
 }
 
-/** Normalize a sourcemap or bundle-input source path to a repo-relative posix path. */
+/** Normalize a sourcemap or bundle-input source path to a canonical runtime-relative posix path. */
 function normalizeSource(root, baseDir, raw) {
   if (typeof raw !== 'string') return '';
   let cleaned = raw
     .replace(/^file:\/\//u, '')
     .replace(/^\0/u, '')
     .split('?')[0];
+  const resolveExisting = (abs) => {
+    try {
+      return realpathSync(abs);
+    } catch {
+      return abs;
+    }
+  };
+  const realRoot = resolveExisting(root);
   if (cleaned.startsWith('..') || cleaned.startsWith('.')) {
     const direct = resolve(baseDir, cleaned);
     if (existsSync(direct)) {
-      cleaned = relative(root, direct);
+      cleaned = relative(realRoot, resolveExisting(direct));
     } else {
       // Vite's worker `bundle.generate` resolves `sources` relative to `dist/` (one dir above `dist/assets/`).
       const parent = resolve(dirname(baseDir), cleaned);
-      cleaned = existsSync(parent) ? relative(root, parent) : relative(root, direct);
+      cleaned = existsSync(parent)
+        ? relative(realRoot, resolveExisting(parent))
+        : relative(root, direct);
     }
-  } else if (cleaned.startsWith(root)) {
-    cleaned = relative(root, cleaned);
+  } else if (cleaned.startsWith('/')) {
+    cleaned = existsSync(cleaned)
+      ? relative(realRoot, resolveExisting(cleaned))
+      : cleaned.startsWith(root)
+        ? relative(root, cleaned)
+        : cleaned;
   }
-  return cleaned.replaceAll('\\', '/');
+  cleaned = cleaned.replaceAll('\\', '/');
+  // Canonicalize symlinked, copied, or nested `node_modules/@riftydev/*` core runtime sources.
+  const pkgSrc = /(?:^|\/)packages\/(io|vfs|kernel|runtime-js|net)\/src\/(.+)$/u.exec(cleaned);
+  if (pkgSrc) return `packages/${pkgSrc[1]}/src/${pkgSrc[2]}`;
+  const nmCore =
+    /(?:^|\/)node_modules\/(?:.*\/)?@riftydev\/(io|vfs|kernel|runtime-js|net)\/(src|dist)\/(.+)$/u.exec(
+      cleaned,
+    );
+  if (nmCore) {
+    return nmCore[2] === 'src'
+      ? `packages/${nmCore[1]}/src/${nmCore[3]}`
+      : `@riftydev/${nmCore[1]}/${nmCore[3]}`;
+  }
+  return cleaned;
+}
+
+/** Extract a statically known string literal from a simple JS expression. */
+function staticStringExpr(node) {
+  if (!node) return null;
+  if (node.type === 'Literal' && typeof node.value === 'string') return node.value;
+  if (node.type === 'TemplateLiteral' && node.expressions.length === 0) {
+    return node.quasis[0]?.value?.cooked ?? null;
+  }
+  return null;
+}
+
+/** Extract a statically resolvable specifier from an `import(...)` argument expression. */
+function extractDynamicImportSpecifier(node) {
+  if (!node) return null;
+  const direct = staticStringExpr(node);
+  if (direct !== null) return direct;
+  // `new URL('./chunk.js', import.meta.url)`
+  if (
+    node.type === 'NewExpression' &&
+    node.callee?.type === 'Identifier' &&
+    node.callee.name === 'URL' &&
+    node.arguments.length >= 1
+  ) {
+    return staticStringExpr(node.arguments[0]);
+  }
+  // `new URL('./chunk.js', import.meta.url).href`
+  if (
+    node.type === 'MemberExpression' &&
+    !node.computed &&
+    node.property?.type === 'Identifier' &&
+    node.property.name === 'href'
+  ) {
+    return extractDynamicImportSpecifier(node.object);
+  }
+  // `new URL(...).toString()` or `String(new URL(...))`
+  if (node.type === 'CallExpression') {
+    if (
+      node.callee?.type === 'MemberExpression' &&
+      !node.callee.computed &&
+      node.callee.property?.type === 'Identifier' &&
+      node.callee.property.name === 'toString' &&
+      node.arguments.length === 0
+    ) {
+      return extractDynamicImportSpecifier(node.callee.object);
+    }
+    if (
+      node.callee?.type === 'Identifier' &&
+      node.callee.name === 'String' &&
+      node.arguments.length === 1
+    ) {
+      return extractDynamicImportSpecifier(node.arguments[0]);
+    }
+  }
+  return null;
 }
 
 /** Walk an acorn AST calling `visit(node)` on every node. */
@@ -312,12 +399,9 @@ export function parseJsEdges(code) {
       typeof node.source.value === 'string'
     ) {
       staticImports.push(node.source.value);
-    } else if (
-      node.type === 'ImportExpression' &&
-      node.source?.type === 'Literal' &&
-      typeof node.source.value === 'string'
-    ) {
-      dynamicImports.push(node.source.value);
+    } else if (node.type === 'ImportExpression') {
+      const spec = extractDynamicImportSpecifier(node.source);
+      if (spec !== null) dynamicImports.push(spec);
     } else if (node.type === 'Literal' && typeof node.value === 'string') {
       strings.push(node.value);
     }
@@ -351,11 +435,15 @@ function chunkSources(root, absFile, bundleInputsMap, seen = new Set()) {
   const directInputs = bundleInputsMap?.get(relFromRoot);
   if (directInputs) {
     for (const input of directInputs) {
-      const norm = input.replaceAll('\\', '/');
+      const norm = normalizeSource(root, root, input);
       out.add(norm);
       // If an input is a built package dist JS with its own sourcemap, expand to src/*.ts.
-      if (/^packages\/[^/]+\/dist\/.*\.js$/u.test(norm)) {
-        const depAbs = resolve(root, norm);
+      const rawPosix = input.replaceAll('\\', '/');
+      if (
+        /^packages\/[^/]+\/dist\/.*\.js$/u.test(rawPosix) ||
+        /(?:^|\/)node_modules\/(?:.*\/)?@riftydev\/[^/]+\/dist\/.*\.js$/u.test(rawPosix)
+      ) {
+        const depAbs = resolve(root, rawPosix);
         for (const s of chunkSources(root, depAbs, bundleInputsMap, seen)) out.add(s);
       }
     }
@@ -365,14 +453,18 @@ function chunkSources(root, absFile, bundleInputsMap, seen = new Set()) {
   return out;
 }
 
-/** Match a chunk against `SHARED_RUNTIME_MODULES` via provenance sources, or code markers when no map exists. */
+/**
+ * Match a chunk against `SHARED_RUNTIME_MODULES` via BOTH provenance sources AND unique
+ * unmangleable code markers (so a duplicate compiled from an alien path, another realpath,
+ * or a second `node_modules/@riftydev/*` copy is still caught even when provenance exists).
+ */
 export function detectChunkModules(code, sources) {
   const matched = new Set();
-  const hasProvenance = sources.size > 0;
   for (const mod of SHARED_RUNTIME_MODULES) {
-    if (hasProvenance) {
-      if (sources.has(mod.source)) matched.add(mod.id);
-    } else if (mod.markers.every((m) => code.includes(m))) {
+    if (
+      sources.has(mod.source) ||
+      (mod.markers.length > 0 && mod.markers.every((m) => code.includes(m)))
+    ) {
       matched.add(mod.id);
     }
   }

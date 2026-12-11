@@ -20,10 +20,11 @@
  * Realm shims replacing the kernel pre-entry (ADR-0157): minimal
  * `globalThis.process` (stdout/stderr.write → console, env) + the production
  * bootstrap mirror (registerNetBuiltins, registerSqliteBuiltin,
- * installBundleLocalBuffer, setProcessCwd('/')).
+ * globalThis.Buffer, setProcessCwd('/')).
  */
 import { registerNetBuiltins } from '@riftydev/net/register-builtins';
 import { registerSqliteBuiltin } from '@riftydev/net/sqlite/register-builtins';
+import { Buffer } from '@riftydev/runtime-js/builtins/buffer';
 import { setProcessCwd } from '@riftydev/runtime-js/builtins/process';
 import { installOpfsFs } from '@riftydev/vfs/internal';
 import {
@@ -32,10 +33,7 @@ import {
   projectDefinitionWire,
 } from '../../../packages/workbench/src/workbench/project-definition.ts';
 import { runWorkbenchOwner } from '../../../packages/workbench/src/workers/workbench-owner-runtime.ts';
-import {
-  type KernelIpc,
-  installBundleLocalBuffer,
-} from '../../../packages/workbench/src/workers/worker-runtime-globals.ts';
+import type { KernelIpc } from '../../../packages/workbench/src/workers/worker-runtime-globals.ts';
 
 const scope = globalThis as unknown as DedicatedWorkerGlobalScope;
 
@@ -213,7 +211,7 @@ async function runFirstOpen(deployment: FirstOpenDeployment): Promise<FirstOpenR
   installOwnerProcessShim();
   registerNetBuiltins();
   registerSqliteBuiltin();
-  installBundleLocalBuffer();
+  (globalThis as unknown as { Buffer: typeof Buffer }).Buffer = Buffer;
   setProcessCwd('/');
 
   const messages: IpcMessageRecord[] = [];

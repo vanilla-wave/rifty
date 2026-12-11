@@ -91,4 +91,50 @@ test('production build: shared runtime identity and state in the kernel-worker r
   const b64 = Buffer.from(program).toString('base64');
   await runLineConfirmed(page, `node -e "eval(Buffer.from('${b64}','base64').toString())"`);
   await expectTerminalContains(page, `COPIES ${JSON.stringify(NODE)}`, 30_000);
+
+  // Production workers come from the shared esbuild graph (no Vite `process.env: {}` clobber),
+  // matching dev and published `packages/workbench/dist/assets`:
+  // 1. Default `node:vm` engine is QuickJS (real realm), matching live Node.
+  const vmDefaultOracle = execFileSync(
+    process.execPath,
+    [
+      '-e',
+      "const vm = require('vm'); console.log('VM_DEFAULT', vm.runInNewContext('[]') instanceof Array);",
+    ],
+    { env: {}, encoding: 'utf8' },
+  ).trim();
+  expect(vmDefaultOracle).toBe('VM_DEFAULT false');
+  await runLineConfirmed(
+    page,
+    `node -e "const vm = require('vm'); console.log('VM_DEFAULT', vm.runInNewContext('[]') instanceof Array)"`,
+  );
+  await expectTerminalContains(page, 'VM_DEFAULT false', 30_000);
+
+  // 2. `__RIFTY_VM_ENGINE=rewrite` is ADR-0142's declared opt-in with its one-time stderr warning.
+  await runLineConfirmed(
+    page,
+    `__RIFTY_VM_ENGINE=rewrite node -e "const vm = require('vm'); console.log('VM_REWRITE', vm.runInNewContext('[]') instanceof Array)"`,
+  );
+  await expectTerminalContains(page, 'VM_REWRITE true', 30_000);
+  await expectTerminalContains(
+    page,
+    '[rifty] node:vm is using the hardened-rewrite engine (opt-in)',
+    10_000,
+  );
+
+  // 3. `NODE_DEBUG=x` reaches `util.debuglog('x').enabled` via the shared active process, matching Node.
+  const nodeDebugOracle = execFileSync(
+    process.execPath,
+    [
+      '-e',
+      "const util = require('util'); console.log('NODE_DEBUG_X', util.debuglog('x').enabled);",
+    ],
+    { env: { NODE_DEBUG: 'x' }, encoding: 'utf8' },
+  ).trim();
+  expect(nodeDebugOracle).toBe('NODE_DEBUG_X true');
+  await runLineConfirmed(
+    page,
+    `NODE_DEBUG=x node -e "const util = require('util'); console.log('NODE_DEBUG_X', util.debuglog('x').enabled)"`,
+  );
+  await expectTerminalContains(page, 'NODE_DEBUG_X true', 30_000);
 });

@@ -30,9 +30,14 @@ import { createGuestLayout } from './guest-layout.ts';
 import { prepareNodeEntryRuntime } from './node-entry-runtime-preparation.ts';
 import { installNodeWorkerRuntimeConfig } from './node-worker-runtime-config.ts';
 import { ProjectTerminalFsSync } from './project-terminal-namespace.ts';
-import { type KernelIpc, installRuntimeGlobals } from './worker-runtime-globals.ts';
+import {
+  type KernelIpc,
+  assertSingleRuntimeRealm,
+  installRuntimeGlobals,
+} from './worker-runtime-globals.ts';
 
 async function bootstrapDevServerChild(): Promise<void> {
+  assertSingleRuntimeRealm();
   registerNetBuiltins();
   registerSqliteBuiltin();
 

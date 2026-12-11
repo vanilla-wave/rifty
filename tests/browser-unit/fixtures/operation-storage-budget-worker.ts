@@ -1,6 +1,7 @@
 import type { WorkerProcessHandle } from '@riftydev/kernel';
 import { registerNetBuiltins } from '@riftydev/net/register-builtins';
 import { registerSqliteBuiltin } from '@riftydev/net/sqlite/register-builtins';
+import { Buffer } from '@riftydev/runtime-js/builtins/buffer';
 import { setProcessCwd } from '@riftydev/runtime-js/builtins/process';
 import { installOpfsFs } from '@riftydev/vfs/internal';
 import { EventEmitter } from '../../../packages/io/src/index.ts';
@@ -12,7 +13,6 @@ import type { BrowserOwnerDependencies } from '../../../packages/workbench/src/w
 import { startBrowserWorkspaceOwner } from '../../../packages/workbench/src/workbench/workbench-browser-owner.ts';
 import { runWorkbenchOwner } from '../../../packages/workbench/src/workers/workbench-owner-runtime.ts';
 import { installWorkbenchOwnerStorageAuthority } from '../../../packages/workbench/src/workers/workbench-owner-storage.ts';
-import { installBundleLocalBuffer } from '../../../packages/workbench/src/workers/worker-runtime-globals.ts';
 import {
   type ProofBoundary,
   manualClock,
@@ -145,7 +145,7 @@ function bootstrapOwnerRealm() {
   });
   registerNetBuiltins();
   registerSqliteBuiltin();
-  installBundleLocalBuffer();
+  (globalThis as unknown as { Buffer: typeof Buffer }).Buffer = Buffer;
   setProcessCwd('/');
 }
 
