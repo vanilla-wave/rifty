@@ -1,14 +1,4 @@
-/**
- * Node-compatible `node:fs` (subset).
- *
- * Sync and async APIs share one in-process tree via `syncMirror()`; async wraps
- * sync. OPFS backend (M4+) swaps the mirror for a `FileSystemSyncAccessHandle`
- * one inside the Worker.
- *
- * Encoding: no encoding → Uint8Array (Buffer-tagged); `'utf8'` → string. Matches
- * Node.
- */
-
+/** Node-compatible `node:fs` (subset) over `syncMirror()` (OPFS swaps in Worker). No encoding → Buffer; `'utf8'` → string. */
 import {
   bytesToString,
   deferPool,
@@ -23,8 +13,15 @@ import { type AnyCallback, cbOf, deliver } from './fs-callback.ts';
 import { copyFileSync } from './fs-copy-file.ts';
 import { type CpOptions, copyPaths, cpSync } from './fs-cp.ts';
 import { Dir } from './fs-dir.ts';
-import { mkdirSync, renameSync, rmLater, rmSync, rmdirSync, unlinkSync } from './fs-entry-ops.ts';
-import { rmdirLater } from './fs-entry-ops.ts';
+import {
+  mkdirSync,
+  renameSync,
+  rmLater,
+  rmSync,
+  rmdirLater,
+  rmdirSync,
+  unlinkSync,
+} from './fs-entry-ops.ts';
 import { fsError, withSyscall } from './fs-errors.ts';
 import {
   fdatasync,

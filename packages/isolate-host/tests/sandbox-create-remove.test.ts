@@ -246,6 +246,7 @@ describe('oracle jail guard rejects escapes', () => {
     const jail = createOracleJail('isolate-host-guard-');
     try {
       fs.symlinkSync('/', join(jail.workspace, 'esc'));
+      fs.symlinkSync('/nonexistent-escape', join(jail.workspace, 'escdang'));
       expect(() => assertInsideJail(jail.jailRoot, '/', true)).toThrow(/oracle guard/u);
       expect(() => assertInsideJail(jail.jailRoot, '/tmp', true)).toThrow(/oracle guard/u);
       expect(() => assertInsideJail(jail.jailRoot, jail.jailRoot, true)).toThrow(/oracle guard/u);
@@ -253,6 +254,9 @@ describe('oracle jail guard rejects escapes', () => {
         /oracle guard/u,
       );
       expect(() => assertInsideJail(jail.jailRoot, join(jail.workspace, 'esc/x'), false)).toThrow(
+        /oracle guard/u,
+      );
+      expect(() => assertInsideJail(jail.jailRoot, join(jail.workspace, 'escdang'), true)).toThrow(
         /oracle guard/u,
       );
     } finally {
@@ -387,9 +391,9 @@ describe('generated sandbox host-op matrix (ops × path shapes × states)', () =
       await seed.destroy();
     }
     const createFromSnap = (): Promise<Sandbox> =>
-      (pkg as unknown as { createSandbox(o: { snapshot: Uint8Array }): Promise<Sandbox> }).createSandbox(
-        { snapshot: snap },
-      );
+      (
+        pkg as unknown as { createSandbox(o: { snapshot: Uint8Array }): Promise<Sandbox> }
+      ).createSandbox({ snapshot: snap });
 
     for (const op of HOST_OPS) {
       for (const shape of IN_JAIL_SHAPES) {

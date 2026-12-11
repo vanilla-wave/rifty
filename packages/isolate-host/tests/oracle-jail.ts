@@ -9,6 +9,14 @@ import * as fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
+function readLinkOrNull(p: string): string | null {
+  try {
+    return fs.readlinkSync(p);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Resolve `rawPath` as the kernel walks it (symlinks in existing ancestors followed via
  * `realpathSync`; final component followed when `followLast` is true or when the path ends in `/`,
@@ -28,17 +36,16 @@ export function assertInsideJail(jailRoot: string, rawPath: string, followLast: 
     const abs = resolve(p);
     const tail: string[] = [];
     let cur = abs;
-    while (cur !== '/') {
-      try {
-        const real = fs.realpathSync(cur);
-        return tail.length === 0 ? real : resolve(real, ...tail.reverse());
-      } catch {
-        const idx = cur.lastIndexOf('/');
-        tail.push(cur.slice(idx + 1));
-        cur = idx <= 0 ? '/' : cur.slice(0, idx);
-      }
+    while (cur !== '/' && !fs.existsSync(cur)) {
+      const idx = cur.lastIndexOf('/');
+      tail.push(cur.slice(idx + 1));
+      cur = idx <= 0 ? '/' : cur.slice(0, idx);
     }
-    return resolve('/', ...tail.reverse());
+    const real = cur === '/' ? '/' : fs.realpathSync(cur);
+    let out = tail.length === 0 ? real : resolve(real, ...tail.reverse());
+    const dangling = readLinkOrNull(out);
+    if (dangling !== null) out = resolve(dirname(out), dangling);
+    return out;
   };
 
   let target: string;

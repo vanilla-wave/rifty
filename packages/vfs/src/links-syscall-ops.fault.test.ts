@@ -11,8 +11,8 @@
 import { describe, expect, it } from 'vitest';
 import { VfsError } from './errors.ts';
 import type { FsSync } from './fs-sync.ts';
-import { LinkResolvingFsSync } from './links.ts';
 import { MemoryFsSync } from './internal/index.ts';
+import { LinkResolvingFsSync } from './links.ts';
 import { askedPath } from './path.ts';
 import type { VfsErrorCode } from './types.ts';
 
@@ -50,20 +50,32 @@ function errorCode(fn: () => unknown): string {
 }
 
 describe('LinkResolvingFsSync syscall operations: store fault preservation', () => {
-  const ops: readonly { readonly name: string; readonly run: (v: LinkResolvingFsSync, s: string) => unknown }[] = [
+  const ops: readonly {
+    readonly name: string;
+    readonly run: (v: LinkResolvingFsSync, s: string) => unknown;
+  }[] = [
     {
       name: 'create',
-      run: (v, s) => v.create(askedPath(s, '/'), (entry) => v.store.writeFileSync(entry, new Uint8Array())),
+      run: (v, s) =>
+        v.create(askedPath(s, '/'), (entry) => v.store.writeFileSync(entry, new Uint8Array())),
     },
     {
       name: 'create(exclusive)',
-      run: (v, s) => v.create(askedPath(s, '/'), (entry) => v.store.writeFileSync(entry, new Uint8Array()), true),
+      run: (v, s) =>
+        v.create(
+          askedPath(s, '/'),
+          (entry) => v.store.writeFileSync(entry, new Uint8Array()),
+          true,
+        ),
     },
     { name: 'lookup(follow)', run: (v, s) => v.lookup(askedPath(s, '/'), true) },
     { name: 'lookup(nofollow)', run: (v, s) => v.lookup(askedPath(s, '/'), false) },
     { name: 'unlink', run: (v, s) => v.unlink(askedPath(s, '/')) },
     { name: 'rmdir', run: (v, s) => v.rmdir(askedPath(s, '/')) },
-    { name: 'rename(from=shape)', run: (v, s) => v.rename(askedPath(s, '/'), askedPath('/ok', '/')) },
+    {
+      name: 'rename(from=shape)',
+      run: (v, s) => v.rename(askedPath(s, '/'), askedPath('/ok', '/')),
+    },
     { name: 'rename(to=shape)', run: (v, s) => v.rename(askedPath('/ok', '/'), askedPath(s, '/')) },
     { name: 'parentsMade', run: (v, s) => v.parentsMade(askedPath(s, '/')) },
     { name: 'writeFileSync', run: (v, s) => v.writeFileSync(s, new Uint8Array()) },
@@ -102,7 +114,9 @@ describe('LinkResolvingFsSync syscall operations: store fault preservation', () 
         const view = new LinkResolvingFsSync(store);
         expect(
           errorCode(() =>
-            view.create(askedPath(target, '/'), (entry) => store.writeFileSync(entry, new Uint8Array())),
+            view.create(askedPath(target, '/'), (entry) =>
+              store.writeFileSync(entry, new Uint8Array()),
+            ),
           ),
         ).toBe(fault);
       });
