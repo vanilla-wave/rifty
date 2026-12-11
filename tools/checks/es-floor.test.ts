@@ -34,6 +34,24 @@ describe('shipped ES2022 floor', () => {
     ['items.map(f).with(0, 3)', 'with'],
     ['unknown.with(0, 3)', 'with'],
     ['new RegExp("x", "v")', 'RegExp v'],
+    ['Symbol.dispose', 'Symbol.dispose'],
+    ['Symbol["dispose"]', 'Symbol.dispose'],
+    ['self.Symbol.dispose', 'Symbol.dispose'],
+    ['window.Symbol.dispose', 'Symbol.dispose'],
+    ['const { dispose } = Symbol; obj[dispose]()', 'Symbol.dispose'],
+    ['class C { [Symbol.dispose]() { return this.dispose(); } }', 'Symbol.dispose'],
+    ['Symbol.asyncDispose', 'Symbol.asyncDispose'],
+    ['Symbol["asyncDispose"]', 'Symbol.asyncDispose'],
+    ['self.Symbol.asyncDispose', 'Symbol.asyncDispose'],
+    ['window.Symbol.asyncDispose', 'Symbol.asyncDispose'],
+    ['const { asyncDispose } = Symbol; obj[asyncDispose]()', 'Symbol.asyncDispose'],
+    ['self.Promise.withResolvers()', 'Promise.withResolvers'],
+    ['window.Promise.withResolvers()', 'Promise.withResolvers'],
+    ['AbortSignal.any([a, b])', 'AbortSignal.any'],
+    ['AbortSignal["any"]([a, b])', 'AbortSignal.any'],
+    ['self.AbortSignal.any([a, b])', 'AbortSignal.any'],
+    ['window.AbortSignal.any([a, b])', 'AbortSignal.any'],
+    ['const { any } = AbortSignal; any([a, b])', 'AbortSignal.any'],
   ])('rejects %s with file and builtin', (source, builtin) => {
     expect(violations(source).join('\n')).toContain('worker.js:1:');
     expect(violations(source).join('\n')).toContain(builtin);
@@ -516,5 +534,222 @@ describe('shipped ES2022 floor', () => {
       'Missing build',
     );
     expect(checkBundleRoots([directory]).errors.join('\n')).toContain('No JavaScript');
+  });
+
+  it('rejects by-name Symbol.dispose, Symbol.asyncDispose, AbortSignal.any and accepts Object.hasOwn presence probes', () => {
+    expect(violations('Reflect.get(Symbol, "dispose")').join('\n')).toContain(
+      'Symbol.dispose (by name)',
+    );
+    expect(violations('Reflect.get(Symbol, "asyncDispose")').join('\n')).toContain(
+      'Symbol.asyncDispose (by name)',
+    );
+    expect(violations('Reflect.get(AbortSignal, "any")').join('\n')).toContain(
+      'AbortSignal.any (by name)',
+    );
+    expect(
+      violations(`
+        Object.hasOwn(Symbol, 'dispose');
+        Object.hasOwn(Symbol, 'asyncDispose');
+        Object.hasOwn(Promise, 'withResolvers');
+      `),
+    ).toEqual([]);
+  });
+
+  it('allows typeof probes on ES2022-owned post-floor members, rejects guarded calls and post-floor constructor members', () => {
+    expect(
+      violations(`
+        typeof Symbol.dispose;
+        typeof Symbol.asyncDispose;
+        typeof Promise.withResolvers;
+        typeof AbortSignal.any;
+        typeof ArrayBuffer.prototype.detached;
+        typeof Symbol?.dispose;
+        typeof Symbol?.asyncDispose;
+        typeof Promise?.withResolvers;
+        typeof AbortSignal?.any;
+        typeof ArrayBuffer.prototype?.detached;
+      `),
+    ).toEqual([]);
+    // No data-flow guessing about guards: the guarded call still fails.
+    expect(
+      violations('typeof AbortSignal.any === "function" ? AbortSignal.any([a]) : null;').join('\n'),
+    ).toContain('AbortSignal.any');
+    expect(violations('typeof AbortSignal?.any([a]);').join('\n')).toContain('AbortSignal.any');
+    // Post-floor constructors themselves throw ReferenceError on 108 if accessed via member.
+    expect(violations('typeof Iterator.from;').join('\n')).toContain('Iterator.from');
+    expect(violations('typeof Iterator?.from;').join('\n')).toContain('Iterator.from');
+  });
+
+  it('pins shipped quickjs-emscripten-core@0.32.0 and pi-ai@1.6.0 to exact package, version, bundle, and site', () => {
+    const mapAt = (source: string, content: string, line = 1) =>
+      JSON.stringify({
+        version: 3,
+        sources: [source],
+        sourcesContent: [`${'\n'.repeat(line - 1)}${content}`],
+        names: [],
+        mappings: `AA${line === 1 ? 'AA' : 'CA'}`,
+      });
+    const qjsUsing =
+      'var U = class { [Symbol.dispose]() { return this.dispose(); } }, S = Symbol.dispose ?? Symbol.for("Symbol.dispose");';
+    const qjsCtxMem =
+      'class Q { dispose() { return this.scope.dispose(); } [Symbol.dispose]() { return this.dispose(); } consumeJSCharPointer(p) { return p; } }';
+    const qjsOrigin =
+      '../../../node_modules/.pnpm/quickjs-emscripten-core@0.32.0/node_modules/quickjs-emscripten-core/dist/chunk-V2S4ZYJR.mjs';
+    const qjsInput =
+      'node_modules/.pnpm/quickjs-emscripten-core@0.32.0/node_modules/quickjs-emscripten-core/dist/chunk-V2S4ZYJR.mjs';
+
+    // Exact playground bundle with exact sourcemap origin passes once per site.
+    expect(
+      bundleViolations(
+        'apps/playground/dist/assets/quickjs-kernel-worker-host-abc.js',
+        `${qjsUsing}\n${qjsCtxMem}`,
+        () =>
+          JSON.stringify({
+            version: 3,
+            sources: [qjsOrigin],
+            sourcesContent: [`${qjsUsing}\n${qjsCtxMem}`],
+            names: [],
+            mappings: 'AAAA;AACA',
+          }),
+      ),
+    ).toEqual([]);
+
+    // Exact workbench asset chunk with recorded .bundle-inputs.json passes once per site.
+    expect(
+      bundleViolations(
+        'packages/workbench/dist/assets/chunk-ABC.js',
+        `${qjsUsing}\n${qjsCtxMem}`,
+        () => null,
+        () => [qjsInput],
+      ),
+    ).toEqual([]);
+
+    // Wrong-colour mutants: product files without quickjs provenance are rejected even with identical AST.
+    expect(bundleViolations('packages/io/dist/product.js', qjsUsing).join('\n')).toContain(
+      'Symbol.dispose',
+    );
+    expect(bundleViolations('packages/io/dist/product.js', qjsCtxMem).join('\n')).toContain(
+      'Symbol.dispose',
+    );
+    expect(
+      bundleViolations(
+        'packages/io/dist/product.js',
+        'const d = Symbol.dispose ?? Symbol.for("Symbol.dispose");',
+      ).join('\n'),
+    ).toContain('Symbol.dispose');
+
+    // Wrong quickjs version is rejected.
+    expect(
+      bundleViolations(
+        'packages/workbench/dist/assets/chunk-ABC.js',
+        qjsUsing,
+        () => null,
+        () => [qjsInput.replace('@0.32.0/', '@0.32.1/')],
+      ).join('\n'),
+    ).toContain('Symbol.dispose');
+    expect(
+      bundleViolations(
+        'packages/workbench/dist/assets/chunk-ABC.js',
+        qjsUsing,
+        () => null,
+        () => [qjsInput.replace('@0.32.0/', '@0.32.0-beta.1/')],
+      ).join('\n'),
+    ).toContain('Symbol.dispose');
+
+    // Duplicate quickjs sites in the same bundle are rejected.
+    expect(
+      bundleViolations(
+        'packages/workbench/dist/assets/chunk-ABC.js',
+        `${qjsUsing}\n${qjsUsing}`,
+        () => null,
+        () => [qjsInput],
+      ).join('\n'),
+    ).toContain('Symbol.dispose');
+
+    // Exact pi-ai@1.6.0 site in AiChatPanel bundle passes at line 190 once.
+    const piBundle = 'apps/playground/dist/assets/AiChatPanel-abc.js';
+    const piOrigin =
+      '../../../../node_modules/.pnpm/@earendil-works+pi-ai@1.6.0_peer/node_modules/@earendil-works/pi-ai/dist/models.js';
+    const piExpr = 'AbortSignal.any([callerSignal, controller.signal])';
+    const piLine190Map = (source: string, content: string) =>
+      JSON.stringify({
+        version: 3,
+        sources: [source],
+        sourcesContent: [`${'\n'.repeat(189)}${content}`],
+        names: [],
+        mappings: 'AA6LA',
+      });
+    expect(
+      bundleViolations(piBundle, 'AbortSignal.any([s,l.signal]);', () =>
+        piLine190Map(piOrigin, piExpr),
+      ),
+    ).toEqual([]);
+    // Version prefix mutants (1.6.0-beta.1, 1.6.00) are rejected.
+    expect(
+      bundleViolations(piBundle, 'AbortSignal.any([s,l.signal]);', () =>
+        piLine190Map(piOrigin.replace('@1.6.0_peer', '@1.6.0-beta.1'), piExpr),
+      ).join('\n'),
+    ).toContain('AbortSignal.any');
+    expect(
+      bundleViolations(piBundle, 'AbortSignal.any([s,l.signal]);', () =>
+        piLine190Map(piOrigin.replace('@1.6.0_peer', '@1.6.00'), piExpr),
+      ).join('\n'),
+    ).toContain('AbortSignal.any');
+    // Wrong bundle, wrong source, wrong line, wrong call text, or duplicate occurrence are rejected.
+    expect(
+      bundleViolations(
+        'apps/playground/dist/assets/other.js',
+        'AbortSignal.any([s,l.signal]);',
+        () => piLine190Map(piOrigin, piExpr),
+      ).join('\n'),
+    ).toContain('AbortSignal.any');
+    expect(
+      bundleViolations(piBundle, 'AbortSignal.any([s,l.signal]);', () =>
+        mapAt(piOrigin, piExpr, 1),
+      ).join('\n'),
+    ).toContain('AbortSignal.any');
+    expect(
+      bundleViolations(piBundle, 'AbortSignal.any([s,l.signal]);', () =>
+        piLine190Map('src/app.js', piExpr),
+      ).join('\n'),
+    ).toContain('AbortSignal.any');
+    expect(
+      bundleViolations(piBundle, 'AbortSignal.any([s,l.signal]);', () =>
+        piLine190Map(piOrigin, 'AbortSignal.any([other])'),
+      ).join('\n'),
+    ).toContain('AbortSignal.any');
+  });
+
+  it('pins the one node-primordials.ts seed site narrowly and rejects extra or foreign reads', () => {
+    const emitted = transformSync(
+      readFileSync('packages/io/src/primordials/node-primordials.ts', 'utf8'),
+      { loader: 'ts', target: 'es2022' },
+    ).code;
+    // Accepted at its own source path.
+    expect(bundleViolations('packages/io/src/primordials/node-primordials.ts', emitted)).toEqual(
+      [],
+    );
+    // Rejected in an unrelated file with no node-primordials provenance.
+    expect(bundleViolations('packages/io/dist/unrelated.js', emitted).join('\n')).toContain(
+      'Symbol.dispose',
+    );
+    // An extra bare read in node-primordials.ts outside the pinned seed calls is rejected.
+    expect(
+      bundleViolations(
+        'packages/io/src/primordials/node-primordials.ts',
+        `${emitted}\nconst leak = Symbol.dispose;`,
+      ).join('\n'),
+    ).toContain('Symbol.dispose');
+  });
+
+  it.each([
+    'packages/runtime-js/src/builtins/fs.ts',
+    'packages/runtime-js/src/builtins/fs-filehandle.ts',
+  ])('accepts real emitted %s with no bare post-ES2022 reads', (file) => {
+    const emitted = transformSync(readFileSync(file, 'utf8'), {
+      loader: 'ts',
+      target: 'es2022',
+    }).code;
+    expect(violations(emitted)).toEqual([]);
   });
 });

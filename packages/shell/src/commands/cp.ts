@@ -1,8 +1,15 @@
 import { NotImplementedError } from '@riftydev/io';
-import { type FsStat, VfsError, basename, guardVfsMutations, joinPath } from '@riftydev/vfs';
+import { type FsStat, VfsError, basename, joinPath } from '@riftydev/vfs';
 import type { LinkResolvingFsSync } from '@riftydev/vfs/internal';
 import type { ShellCommand } from '../types.ts';
-import { SHELL_UMASK, commandFileSystem, resolve, strerror } from './_shared.ts';
+import {
+  SHELL_UMASK,
+  commandFileSystem,
+  guardOperands,
+  operandPath,
+  resolve,
+  strerror,
+} from './_shared.ts';
 
 interface Opts {
   recursive: boolean; // -r / -R (GNU: implies -P, links copied as links)
@@ -122,15 +129,23 @@ function copyNode(fs: LinkResolvingFsSync, src: string, dst: string, st: FsStat,
   times((a, m) => fs.utimes(dst, a, m));
 }
 
-/** Copy one src → dst (resolved). Returns 0 on success, 1 (with stderr) on a VfsError. */
+/**
+ * Copy one src → dst (resolved; an operand naming nothing is its `ENOENT`). Returns 0 on success,
+ * 1 (with stderr) on a VfsError.
+ */
 function copyOne(
   fs: LinkResolvingFsSync,
-  src: string,
-  dst: string,
+  src: string | VfsError,
+  dst: string | VfsError,
   opts: Opts,
+  stdout: { write(s: string): void },
   stderr: { write(s: string): void },
 ): number {
-  if (opts.noClobber && fs.existsSync(dst)) return 0; // skip, not an error
+  if (src instanceof VfsError) {
+    stderr.write(`cp: cannot stat '': ${strerror(src)}\n`);
+    return 1;
+  }
+  if (opts.noClobber && typeof dst === 'string' && fs.existsSync(dst)) return 0; // skip, not an error
   let st: FsStat;
   try {
     // -R copies a command-line link as a link; without it the link is followed.
@@ -144,8 +159,25 @@ function copyOne(
     stderr.write(`cp: -r not specified; omitting directory '${src}'\n`);
     return 1;
   }
+  if (dst instanceof VfsError) {
+    if (st.isDirectory) {
+      throw new NotImplementedError(
+        'shell.cp.empty-dest-directory',
+        'merging a directory into the cwd ("") needs per-child intent planning and -n/-p semantics; backlog shell/cp-empty-dest-directory',
+      );
+    }
+    if (st.isSymbolicLink) {
+      // Coreutils 9.4 copy.c reads `''` as `.` (existing dir): `-n` skips replacing it.
+      if (opts.noClobber) return 0;
+      stderr.write("cp: cannot overwrite directory '' with non-directory\n");
+      return 1;
+    }
+    stderr.write(`cp: cannot create regular file '': ${strerror(dst)}\n`);
+    return 1;
+  }
   try {
     copyNode(fs, src, dst, st, opts);
+    if (opts.verbose) stdout.write(`'${src}' -> '${dst}'\n`);
     return 0;
   } catch (e) {
     if (e instanceof CpRefusal) stderr.write(`cp: ${e.message}\n`);
@@ -178,8 +210,11 @@ export const cp: ShellCommand = async (args, ctx) => {
   // length >= 2 verified above, so pop() yields the dest and leaves >=1 source.
   const dest = operands[operands.length - 1] as string;
   const sources = operands.slice(0, -1);
-  const destResolved = resolve(ctx.cwd, dest);
-  const destIsDir = fs.existsSync(destResolved) && fs.statSync(destResolved).isDirectory;
+  const destResolved = operandPath(ctx.cwd, dest);
+  const destIsDir =
+    typeof destResolved === 'string' &&
+    fs.existsSync(destResolved) &&
+    fs.statSync(destResolved).isDirectory;
 
   // >2 operands ⇒ last MUST be an existing directory (GNU error otherwise).
   if (sources.length > 1 && !destIsDir) {
@@ -188,24 +223,28 @@ export const cp: ShellCommand = async (args, ctx) => {
   }
 
   const copies = sources.map((source) => {
-    const sourcePath = resolve(ctx.cwd, source);
+    const sourcePath = operandPath(ctx.cwd, source);
     // TODO(backlog: shell/cp-recursive-dot-source) `src/.` names the contents.
     // Into-directory form: copy as DIR/basename(src). Single-operand dst that is
     // itself a dir also lands inside it (GNU behavior).
-    const targetPath = destIsDir ? resolve(destResolved, basename(sourcePath)) : destResolved;
+    // The root's basename is empty: `/` lands in DIR itself.
+    const targetPath =
+      destIsDir && typeof destResolved === 'string' && typeof sourcePath === 'string'
+        ? resolve(destResolved, basename(sourcePath) || '.')
+        : destResolved;
     return { sourcePath, targetPath };
   });
-  return await guardVfsMutations(
+  return await guardOperands(
     ctx.mutationGuard,
-    copies.map(({ sourcePath, targetPath }) => ({ kind: 'copy', sourcePath, targetPath })),
+    copies.flatMap(({ sourcePath, targetPath }) =>
+      typeof sourcePath === 'string' && typeof targetPath === 'string'
+        ? [{ kind: 'copy' as const, sourcePath, targetPath }]
+        : [],
+    ),
     () => {
       let exit = 0;
       for (const { sourcePath, targetPath } of copies) {
-        const code = copyOne(fs, sourcePath, targetPath, opts, ctx.stderr);
-        if (code === 0 && opts.verbose) {
-          ctx.stdout.write(`'${sourcePath}' -> '${targetPath}'\n`);
-        }
-        if (code !== 0) exit = 1;
+        if (copyOne(fs, sourcePath, targetPath, opts, ctx.stdout, ctx.stderr) !== 0) exit = 1;
       }
       return exit;
     },

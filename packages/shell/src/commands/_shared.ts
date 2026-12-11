@@ -3,7 +3,15 @@
  * Text{En,De}coder instances. Kept allocation-free across commands.
  */
 
-import { type FsSync, VfsError, isAbsolute, syncMirror } from '@riftydev/vfs';
+import {
+  type FsSync,
+  VfsError,
+  type VfsMutationGuard,
+  type VfsMutationIntent,
+  guardVfsMutations,
+  isAbsolute,
+  syncMirror,
+} from '@riftydev/vfs';
 import { type LinkResolvingFsSync, linkView, walkPath } from '@riftydev/vfs/internal';
 import type { CommandContext, StdinReader } from '../types.ts';
 
@@ -20,11 +28,38 @@ export const SHELL_UMASK = 0o022;
 
 /**
  * Absolutize `p` against `cwd` (no-op if already absolute) for the namespace to walk: a `..` after a
- * name stays for the link view to take physically, as Linux does (`cat link/../f`, ADR-0596).
+ * name stays for the link view to take physically, as Linux does (`cat link/../f`, ADR-0596). The
+ * empty operand names nothing (path_resolution(7), as vfs `askedPath`): `ENOENT`, never the cwd.
  */
 export function resolve(cwd: string, p: string): string {
+  if (p === '') throw new VfsError('ENOENT', p);
   return walkPath(isAbsolute(p) ? p : `${cwd}/${p}`);
 }
+
+/**
+ * {@link resolve}, or the error it refuses the operand with: for a command that declares its
+ * mutations up front and reports the operand in its turn.
+ */
+export function operandPath(cwd: string, p: string): string | VfsError {
+  try {
+    return resolve(cwd, p);
+  } catch (e) {
+    if (e instanceof VfsError) return e;
+    throw e;
+  }
+}
+
+/** `guardVfsMutations`; operands that all named nothing mutate nothing: no batch to guard. */
+export function guardOperands<T>(
+  guard: VfsMutationGuard | undefined,
+  intents: readonly VfsMutationIntent[],
+  apply: () => T | Promise<T>,
+): T | Promise<T> {
+  return intents.length === 0 ? apply() : guardVfsMutations(guard, intents, apply);
+}
+
+/** A name where GNU prints it bare (`cat: f:`), quoted when empty (`quotef`: `cat: '':`). */
+export const bareName = (name: string): string => (name === '' ? "''" : name);
 
 /**
  * {@link resolve} for a reader: an operand ending in `/` or a final `.` asks for a directory there,

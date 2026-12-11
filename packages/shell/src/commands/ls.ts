@@ -247,15 +247,16 @@ export const ls: ShellCommand = async (args, ctx) => {
   const fs = commandFileSystem(ctx);
   const operands = paths.length === 0 ? ['.'] : paths;
 
-  // Classify operands; a missing one is reported now (GNU exits 1, lists rest).
+  // Classify operands; a missing one is reported now (GNU exits 2, lists rest).
   const fileEntries: Entry[] = [];
   const dirOperands: string[] = [];
   let exit = 0;
 
   for (const p of operands) {
-    const abs = resolve(ctx.cwd, p);
+    let abs: string;
     let stat: FsStat;
     try {
+      abs = resolve(ctx.cwd, p);
       // GNU: a command-line link is followed unless -l (a dangling one lists itself);
       // a trailing `/` always follows.
       const own = fs.lstatSync(abs);
@@ -265,7 +266,7 @@ export const ls: ShellCommand = async (args, ctx) => {
     } catch (e) {
       if (isWalkErrno(e)) {
         ctx.stderr.write(`ls: cannot access '${p}': ${strerror(e)}\n`);
-        exit = 1;
+        exit = 2;
         continue;
       }
       throw e;

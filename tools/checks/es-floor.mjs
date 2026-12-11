@@ -14,6 +14,12 @@ import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  isMonacoOwnWith,
+  isNodePrimordialsSeed,
+  isPiAiAbortAny,
+  isQuickJsDispose,
+} from './es-floor-third-party.mjs';
 
 // Reuse the parser already owned by the architecture gate; no second parser dependency.
 const require = createRequire(import.meta.url);
@@ -28,12 +34,15 @@ const { parse } = createRequire(
 const FEATURE_DETECTED = new Set(['Atomics.waitAsync', 'Float16Array']);
 
 const STATIC_BUILTINS = new Set([
+  'AbortSignal.any',
   'Array.fromAsync',
   'Object.groupBy',
   'Map.groupBy',
   'Promise.withResolvers',
   'Promise.try',
   'RegExp.escape',
+  'Symbol.dispose',
+  'Symbol.asyncDispose',
   'Uint8Array.fromBase64',
   'Uint8Array.fromHex',
   'Atomics.pause',
@@ -106,8 +115,10 @@ function namedIntrinsic(receiver, key) {
   return METHODS.has(key) && METHOD_RECEIVER.test(receiver) ? name : null;
 }
 
+const GLOBAL_PREFIX = /^(?:globalThis|self|window)\./;
+
 function intrinsicName(member) {
-  const name = memberName(member)?.replace(/^globalThis\./, '');
+  const name = memberName(member)?.replace(GLOBAL_PREFIX, '');
   if (
     STATIC_BUILTINS.has(name) ||
     PROTOTYPE_BUILTINS.has(name) ||
@@ -115,28 +126,11 @@ function intrinsicName(member) {
   )
     return name;
   if (member.object?.type !== 'NewExpression') return null;
-  const constructor = memberName(member.object.callee)?.replace(/^globalThis\./, '');
+  const constructor = memberName(member.object.callee)?.replace(GLOBAL_PREFIX, '');
   const prototype = `${constructor}.prototype.${propertyName(member)}`;
   return PROTOTYPE_BUILTINS.has(prototype) ? prototype : null;
 }
 
-// Exact own-method calls in the currently shipped Monaco version; maps bind minified receivers.
-const MONACO_WITH_CALLS = {
-  'editor/common/core/position.js': [
-    'this.with(this.lineNumber + deltaLineNumber, this.column + deltaColumn)',
-  ],
-  'editor/common/cursor/cursorDeleteOperations.js': ['position.with(undefined, idx + 1)'],
-  'editor/contrib/inlayHints/browser/inlayHintsController.js': ['obj.item.with({ anchor })'],
-  'editor/contrib/inlineCompletions/browser/model/provideInlineCompletions.js': [
-    'position.with(undefined, maxColumn)',
-  ],
-  'editor/contrib/suggest/browser/suggestWidgetDetails.js': [
-    'maxSizeTop.with(undefined, anchorBox.top + anchorBox.height - info.borderHeight - info.verticalPadding)',
-    'defaultMinSize.with(Math.min(width, defaultMinSize.width))',
-    'defaultMinSize.with(maxSizeBottom.width)',
-  ],
-  'editor/contrib/suggest/browser/suggestWidget.js': ['dim.with(undefined, minPersistedHeight)'],
-};
 const OWN_WITH_FIELDS = new Set(['scheme', 'authority', 'path', 'query', 'fragment', 'prerelease']);
 
 function propertyName(node) {
@@ -162,7 +156,12 @@ function walk(node, visit, parent = null, grandparent = null) {
   }
 }
 
-export function bundleViolations(file, source, loadSourceMap = () => null) {
+export function bundleViolations(
+  file,
+  source,
+  loadSourceMap = () => null,
+  loadInputs = () => null,
+) {
   let tree;
   try {
     tree = parse(source, { ecmaVersion: 2022, sourceType: 'module' });
@@ -308,7 +307,7 @@ export function bundleViolations(file, source, loadSourceMap = () => null) {
     }
     if (node.type !== 'MemberExpression') return null;
     const object = nativeName(node.object, seen, requireImmutable);
-    return object ? `${object}.${propertyName(node)}`.replace(/^globalThis\./, '') : null;
+    return object ? `${object}.${propertyName(node)}`.replace(GLOBAL_PREFIX, '') : null;
   }
   function guarantees(test, truth, feature, allowDefined) {
     if (test.type === 'UnaryExpression' && test.operator === '!')
@@ -544,23 +543,42 @@ export function bundleViolations(file, source, loadSourceMap = () => null) {
     errors.push(`${file}:${line}:${column}: post-ES2022 builtin ${name}`);
   }
   let sourceMap;
-  function monacoOwnWith(node) {
+  function originOf(node) {
     if (sourceMap === undefined) {
       const raw = loadSourceMap();
       sourceMap = raw ? new TraceMap(raw) : null;
     }
-    if (!sourceMap) return false;
+    if (!sourceMap) return null;
     const before = source.slice(0, node.start);
     const origin = originalPositionFor(sourceMap, {
       line: before.split('\n').length,
       column: node.start - before.lastIndexOf('\n') - 1,
     });
-    const path = origin.source?.split('monaco-editor@0.52.2/node_modules/monaco-editor/esm/vs/')[1];
-    const calls = MONACO_WITH_CALLS[path];
-    if (!calls || origin.line === null || origin.column === null) return false;
+    if (!origin.source || origin.line === null || origin.column === null) return null;
     const line = sourceContentFor(sourceMap, origin.source)?.split('\n')[origin.line - 1];
-    return calls.some((call) => line?.slice(origin.column).startsWith(call));
+    return { source: origin.source, lineNumber: origin.line, column: origin.column, line };
   }
+  let bundleInputs;
+  const inputsOf = () => {
+    if (bundleInputs === undefined) bundleInputs = loadInputs();
+    return bundleInputs;
+  };
+  const pinnedSeen = new Set();
+  const monacoOwnWith = (node) => isMonacoOwnWith(originOf(node));
+  const piAiAbortAny = (node) => isPiAiAbortAny(file, originOf(node), pinnedSeen);
+  const pinCtx = (node) => ({
+    file,
+    origin: originOf(node),
+    inputs: inputsOf(),
+    seen: pinnedSeen,
+    parents,
+    memberName,
+    propertyName,
+    stringValue,
+  });
+  const quickJsDispose = (node) => isQuickJsDispose(node, pinCtx(node));
+  const nodePrimordialsSeed = (node, name, kind) =>
+    isNodePrimordialsSeed(node, name, kind, pinCtx(node));
   function ownMethod(node, name) {
     for (let current = parents.get(node); current; current = parents.get(current)) {
       if (current.type === 'ArrowFunctionExpression') continue;
@@ -653,7 +671,22 @@ export function bundleViolations(file, source, loadSourceMap = () => null) {
       const feature = nativeName(node);
       if (FEATURE_DETECTED.has(feature) && !featureAllowed(node, feature)) report(node, feature);
       const intrinsic = intrinsicName(node);
-      if (intrinsic && !FEATURE_DETECTED.has(intrinsic)) report(node, intrinsic);
+      const chained = parent?.type === 'ChainExpression' && parent.expression === node;
+      const typeofHost = chained ? grandparent : parent;
+      const isSafeTypeofProbe =
+        typeofHost?.type === 'UnaryExpression' &&
+        typeofHost.operator === 'typeof' &&
+        typeofHost.argument === (chained ? parent : node) &&
+        (STATIC_BUILTINS.has(intrinsic) || PROTOTYPE_BUILTINS.has(intrinsic));
+      if (
+        intrinsic &&
+        !FEATURE_DETECTED.has(intrinsic) &&
+        !isSafeTypeofProbe &&
+        !(intrinsic === 'Symbol.dispose' && quickJsDispose(node)) &&
+        !(intrinsic === 'AbortSignal.any' && piAiAbortAny(node)) &&
+        !nodePrimordialsSeed(node, intrinsic, 'member')
+      )
+        report(node, intrinsic);
       // esbuild's import attributes are data; Monaco URI predicates only inspect availability.
       const fields =
         grandparent?.type === 'ObjectExpression'
@@ -694,11 +727,12 @@ export function bundleViolations(file, source, loadSourceMap = () => null) {
       if (
         named &&
         !presenceGuarded(node) &&
-        !(FEATURE_DETECTED.has(named) && featureAllowed(node, named))
+        !(FEATURE_DETECTED.has(named) && featureAllowed(node, named)) &&
+        !nodePrimordialsSeed(node, named, 'call')
       )
         report(node, `${named} (by name)`);
     }
-    const name = memberName(node.callee)?.replace(/^globalThis\./, '');
+    const name = memberName(node.callee)?.replace(GLOBAL_PREFIX, '');
     if (CONSTRUCTORS.has(name)) {
       if (!FEATURE_DETECTED.has(name) || !featureAllowed(node, name)) report(node, name);
       return;
@@ -717,15 +751,33 @@ export function bundleViolations(file, source, loadSourceMap = () => null) {
 export function checkBundleRoots(roots) {
   const errors = [];
   let files = 0;
+  const packageInputs = new Map();
+  function inputsFor(relFile) {
+    const match = /^((?:packages|tools|apps)\/[^/]+)\/(.+)$/u.exec(relFile);
+    if (!match) return null;
+    const [, pkgDir, inner] = match;
+    if (!packageInputs.has(pkgDir)) {
+      const manifest = join(process.cwd(), pkgDir, '.bundle-inputs.json');
+      packageInputs.set(
+        pkgDir,
+        existsSync(manifest) ? JSON.parse(readFileSync(manifest, 'utf8')) : null,
+      );
+    }
+    return packageInputs.get(pkgDir)?.[inner] ?? null;
+  }
   function visit(directory) {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
       const path = join(directory, entry.name);
       if (entry.isDirectory()) visit(path);
       else if (entry.isFile() && /\.(?:m?js|cjs)$/.test(entry.name)) {
         files++;
+        const relFile = relative(process.cwd(), path);
         errors.push(
-          ...bundleViolations(relative(process.cwd(), path), readFileSync(path, 'utf8'), () =>
-            existsSync(`${path}.map`) ? readFileSync(`${path}.map`, 'utf8') : null,
+          ...bundleViolations(
+            relFile,
+            readFileSync(path, 'utf8'),
+            () => (existsSync(`${path}.map`) ? readFileSync(`${path}.map`, 'utf8') : null),
+            () => inputsFor(relFile),
           ),
         );
       }
@@ -748,7 +800,10 @@ export function shippedBundleRoots(root = process.cwd()) {
     .filter((entry) => entry.isDirectory())
     .filter((entry) => {
       const path = join(root, 'packages', entry.name, 'package.json');
-      return existsSync(path) && JSON.parse(readFileSync(path, 'utf8')).scripts?.build;
+      if (!existsSync(path)) return false;
+      const pkg = JSON.parse(readFileSync(path, 'utf8'));
+      // Node-only packages (`engines.node`, e.g. isolate-host/isolate-guest) do not run in browsers.
+      return Boolean(pkg.scripts?.build) && !pkg.engines?.node;
     })
     .map((entry) => join(root, 'packages', entry.name, 'dist'));
   return [
