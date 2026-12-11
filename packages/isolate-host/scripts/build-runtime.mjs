@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import {
   BUNDLE_INPUTS,
+  LINK,
   metafileInputs,
   recordBundleInputs,
 } from '../../../tools/publishing/third-party-notices.mjs';
@@ -41,6 +42,7 @@ const child = await build({
   target: 'es2022',
   logLevel: 'warning',
   legalComments: 'none',
+  footer: { js: LINK },
   metafile: true,
   platform: 'node',
   format: 'esm',
