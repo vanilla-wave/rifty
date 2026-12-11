@@ -35,7 +35,9 @@ function runFloorChild(setupSymbol: string): Record<string, unknown> {
       '-e',
       `
       const OrigSymbol = Symbol;
+      const FloorProto = Object.create(Function.prototype);
       const FloorSymbol = function Symbol(d) { return OrigSymbol(d); };
+      Object.setPrototypeOf(FloorSymbol, FloorProto);
       for (const k of Reflect.ownKeys(OrigSymbol)) {
         if (k === 'dispose' || k === 'asyncDispose' || k === 'length' || k === 'name' || k === 'prototype') continue;
         Object.defineProperty(FloorSymbol, k, Object.getOwnPropertyDescriptor(OrigSymbol, k));
@@ -50,7 +52,7 @@ function runFloorChild(setupSymbol: string): Record<string, unknown> {
       const { FileHandle: FH } = await import(${fhPath});
 
       const vfs = new MemoryFsSync();
-      vfs.mkdirSync('/tmp', true);
+      vfs.mkdirSync('/tmp', { recursive: true });
       vfs.writeFileSync('/tmp/f.txt', new TextEncoder().encode('hi'));
       setSyncMirror(vfs);
       ensureRuntimeJsBuiltinsRegistered();
@@ -103,7 +105,7 @@ function runFloorChild(setupSymbol: string): Record<string, unknown> {
 describe('fs disposable members at the ES2022 floor', () => {
   it('answers to the engine native Symbol.dispose and Symbol.asyncDispose when present', async () => {
     const vfs = new MemoryFsSync();
-    vfs.mkdirSync('/tmp', true);
+    vfs.mkdirSync('/tmp', { recursive: true });
     vfs.writeFileSync('/tmp/f.txt', new TextEncoder().encode('hi'));
     setSyncMirror(vfs);
     ensureRuntimeJsBuiltinsRegistered();
@@ -168,5 +170,82 @@ describe('fs disposable members at the ES2022 floor', () => {
       fhFnType: 'function',
       fhClosed: true,
     });
+  });
+
+  it('honors an inherited Symbol.asyncDispose installed on Symbol prototype before load', () => {
+    expect(
+      runFloorChild(`
+        Object.defineProperty(FloorSymbol, 'dispose', { value: OrigSymbol('polyfill.dispose'), configurable: false });
+        Object.defineProperty(FloorProto, 'asyncDispose', { value: OrigSymbol('inherited.asyncDispose'), configurable: true });
+      `),
+    ).toEqual({
+      syncHasUndef: false,
+      syncStringKeys: ['path', 'remove'],
+      syncFnType: 'function',
+      syncRemoved: true,
+      asyncHasUndef: false,
+      asyncStringKeys: ['path', 'remove'],
+      asyncFnType: 'function',
+      asyncRemoved: true,
+      fhHasUndef: false,
+      fhFnType: 'function',
+      fhClosed: true,
+    });
+  });
+
+  it('honors an own getter Symbol.asyncDispose installed before load with no "undefined" key', () => {
+    expect(
+      runFloorChild(`
+        const getterSym = OrigSymbol('getter.asyncDispose');
+        Object.defineProperty(FloorSymbol, 'dispose', { value: OrigSymbol('polyfill.dispose'), configurable: false });
+        Object.defineProperty(FloorSymbol, 'asyncDispose', { get: () => getterSym, configurable: true });
+      `),
+    ).toEqual({
+      syncHasUndef: false,
+      syncStringKeys: ['path', 'remove'],
+      syncFnType: 'function',
+      syncRemoved: true,
+      asyncHasUndef: false,
+      asyncStringKeys: ['path', 'remove'],
+      asyncFnType: 'function',
+      asyncRemoved: true,
+      fhHasUndef: false,
+      fhFnType: 'function',
+      fhClosed: true,
+    });
+  });
+
+  const expectedOk = {
+    syncHasUndef: false,
+    syncStringKeys: ['path', 'remove'],
+    syncFnType: 'function',
+    syncRemoved: true,
+    asyncHasUndef: false,
+    asyncStringKeys: ['path', 'remove'],
+    asyncFnType: 'function',
+    asyncRemoved: true,
+    fhHasUndef: false,
+    fhFnType: 'function',
+    fhClosed: true,
+  };
+
+  it('handles partial engine: Symbol.dispose present, Symbol.asyncDispose absent', () => {
+    expect(
+      runFloorChild(`
+        Object.defineProperty(FloorSymbol, 'dispose', { value: OrigSymbol('partial.dispose'), configurable: false });
+      `),
+    ).toEqual(expectedOk);
+  });
+
+  it('handles partial engine: Symbol.dispose absent, Symbol.asyncDispose present', () => {
+    expect(
+      runFloorChild(`
+        Object.defineProperty(FloorSymbol, 'asyncDispose', { value: OrigSymbol('partial.asyncDispose'), configurable: false });
+      `),
+    ).toEqual(expectedOk);
+  });
+
+  it('handles a frozen Symbol when both symbols are absent', () => {
+    expect(runFloorChild('Object.freeze(FloorSymbol);')).toEqual(expectedOk);
   });
 });

@@ -185,4 +185,114 @@ describe('stream core bindings = Node v24.16.0 bindings', () => {
       fromWeb: 'AB',
     });
   });
+
+  const runPrimordialsChild = (setup: string) =>
+    JSON.parse(
+      execFileSync(
+        process.execPath,
+        [
+          '--import',
+          tsx,
+          '--input-type=module',
+          '-e',
+          `
+          const OrigSymbol = Symbol;
+          const OrigPromise = Promise;
+          ${setup}
+          try {
+            const { primordials } = await import(${JSON.stringify(join(here, '../src/primordials/node-primordials.ts'))});
+            const desc = (k) => {
+              const d = Object.getOwnPropertyDescriptor(primordials, k);
+              return d ? { enumerable: d.enumerable, writable: d.writable, configurable: d.configurable } : null;
+            };
+            const wr = primordials.PromiseWithResolvers();
+            wr.resolve('ok');
+            const val = await wr.promise;
+            process.stdout.write(JSON.stringify({
+              ok: true,
+              dispose: String(primordials.SymbolDispose),
+              asyncDispose: String(primordials.SymbolAsyncDispose),
+              wrType: typeof primordials.PromiseWithResolvers,
+              wrVal: val,
+              descs: {
+                dispose: desc('SymbolDispose'),
+                asyncDispose: desc('SymbolAsyncDispose'),
+                withResolvers: desc('PromiseWithResolvers'),
+              },
+            }));
+          } catch (e) {
+            process.stdout.write(JSON.stringify({ ok: false, name: e.name, message: e.message }));
+          }
+          `,
+        ],
+        { encoding: 'utf8' },
+      ),
+    ) as Record<string, unknown>;
+
+  it('partial engine: keeps native Promise.withResolvers while seeding absent dispose symbols', () => {
+    const partial = runPrimordialsChild(`
+      const FloorSymbol = function Symbol(d) { return OrigSymbol(d); };
+      for (const k of Reflect.ownKeys(OrigSymbol)) {
+        if (k === 'dispose' || k === 'asyncDispose' || k === 'length' || k === 'name' || k === 'prototype') continue;
+        Object.defineProperty(FloorSymbol, k, Object.getOwnPropertyDescriptor(OrigSymbol, k));
+      }
+      Object.defineProperty(FloorSymbol, 'prototype', { value: OrigSymbol.prototype, writable: false, enumerable: false, configurable: false });
+      Object.defineProperty(globalThis, 'Symbol', { value: FloorSymbol, writable: true, enumerable: false, configurable: true });
+    `);
+    expect(partial).toEqual({
+      ok: true,
+      dispose: 'Symbol(nodejs.dispose)',
+      asyncDispose: 'Symbol(nodejs.asyncDispose)',
+      wrType: 'function',
+      wrVal: 'ok',
+      descs: {
+        dispose: { enumerable: false, writable: false, configurable: false },
+        asyncDispose: { enumerable: false, writable: false, configurable: false },
+        withResolvers: { enumerable: false, writable: false, configurable: false },
+      },
+    });
+  });
+
+  it('binds and uses an own-getter Promise.withResolvers at load', () => {
+    const getterWr = runPrimordialsChild(`
+      const orig = OrigPromise.withResolvers;
+      Object.defineProperty(OrigPromise, 'withResolvers', {
+        get() {
+          return function customWR() {
+            if (this !== OrigPromise) throw new Error('wrong this');
+            return orig.call(this);
+          };
+        },
+        configurable: true,
+      });
+    `);
+    expect(getterWr.ok).toBe(true);
+    expect(getterWr.wrType).toBe('function');
+    expect(getterWr.wrVal).toBe('ok');
+  });
+
+  it('fails loudly at load when Symbol.dispose has the wrong type', () => {
+    const badSymbol = runPrimordialsChild(`
+      const FloorSymbol = function Symbol(d) { return OrigSymbol(d); };
+      for (const k of Reflect.ownKeys(OrigSymbol)) {
+        if (k === 'dispose' || k === 'length' || k === 'name' || k === 'prototype') continue;
+        Object.defineProperty(FloorSymbol, k, Object.getOwnPropertyDescriptor(OrigSymbol, k));
+      }
+      Object.defineProperty(FloorSymbol, 'prototype', { value: OrigSymbol.prototype, writable: false, enumerable: false, configurable: false });
+      Object.defineProperty(FloorSymbol, 'dispose', { get: () => 42, configurable: true });
+      Object.defineProperty(globalThis, 'Symbol', { value: FloorSymbol, writable: true, enumerable: false, configurable: true });
+    `);
+    expect(badSymbol.ok).toBe(false);
+    expect(badSymbol.name).toBe('TypeError');
+    expect(String(badSymbol.message)).toContain('SymbolDispose');
+  });
+
+  it('fails loudly at load when Promise.withResolvers has the wrong type', () => {
+    const badPromise = runPrimordialsChild(`
+      Object.defineProperty(OrigPromise, 'withResolvers', { value: 42, writable: true, configurable: true });
+    `);
+    expect(badPromise.ok).toBe(false);
+    expect(badPromise.name).toBe('TypeError');
+    expect(String(badPromise.message)).toContain('PromiseWithResolvers');
+  });
 });

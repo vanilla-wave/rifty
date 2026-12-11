@@ -1,7 +1,7 @@
 /**
- * Narrow third-party exemptions for `tools/checks/es-floor.mjs` (ADR-0469):
- * each entry binds an existing third-party expression to its exact version/origin or AST shape,
- * without admitting rifty product code or new third-party call sites.
+ * Narrow site-pinned exemptions for `tools/checks/es-floor.mjs` (ADR-0469):
+ * each entry binds an existing expression to its exact package/version/bundle/site,
+ * without admitting unrelated rifty product code, version bumps, or duplicate call sites.
  */
 
 // Exact own-method calls in the currently shipped Monaco version; maps bind minified receivers.
@@ -25,10 +25,27 @@ const MONACO_WITH_CALLS = {
 // Exact post-floor call in shipped @earendil-works/pi-ai@1.6.0
 // (backlog: playground/pi-ai-abortsignal-any-chromium108).
 const PI_AI_ABORT_ANY = {
-  pkg: '@earendil-works+pi-ai@1.6.0',
-  file: 'node_modules/@earendil-works/pi-ai/dist/models.js',
+  bundle: /^apps\/playground\/dist\/assets\/AiChatPanel-[^/]+\.js$/u,
+  source:
+    /(?:^|\/)@earendil-works\+pi-ai@1\.6\.0(?:_|\/)[^/]*\/node_modules\/@earendil-works\/pi-ai\/dist\/models\.js$/u,
+  sourceNoPeers:
+    /(?:^|\/)@earendil-works\+pi-ai@1\.6\.0\/node_modules\/@earendil-works\/pi-ai\/dist\/models\.js$/u,
+  lineNumber: 190,
   call: 'AbortSignal.any([callerSignal, controller.signal])',
 };
+
+const QUICKJS_SOURCE =
+  /(?:^|\/)quickjs-emscripten-core@0\.32\.0(?:_[^/]*)?\/node_modules\/quickjs-emscripten-core\/dist\/chunk-V2S4ZYJR\.mjs$/u;
+const QUICKJS_PLAYGROUND_BUNDLE =
+  /^apps\/playground\/dist\/assets\/(?:quickjs-kernel-worker-host|dev-server-child-bootstrap|node-entry-main|index)-[^/]+\.js$/u;
+const WORKBENCH_ASSET_BUNDLE = /^packages\/workbench\/dist\/assets\/[^/]+\.js$/u;
+
+const NODE_PRIMORDIALS_INPUT = 'packages/io/src/primordials/node-primordials.ts';
+const NODE_PRIMORDIALS_SEEDS = new Map([
+  ['Symbol.dispose', ['dispose', 'SymbolDispose']],
+  ['Symbol.asyncDispose', ['asyncDispose', 'SymbolAsyncDispose']],
+  ['Promise.withResolvers', ['withResolvers', 'PromiseWithResolvers']],
+]);
 
 export function isMonacoOwnWith(origin) {
   const path = origin?.source.split('monaco-editor@0.52.2/node_modules/monaco-editor/esm/vs/')[1];
@@ -36,17 +53,41 @@ export function isMonacoOwnWith(origin) {
   return Boolean(calls?.some((call) => origin.line?.slice(origin.column).startsWith(call)));
 }
 
-export function isPiAiAbortAny(origin) {
-  return Boolean(
-    origin?.source.includes(PI_AI_ABORT_ANY.pkg) &&
-      origin.source.endsWith(`/${PI_AI_ABORT_ANY.file}`) &&
-      origin.line?.slice(origin.column).startsWith(PI_AI_ABORT_ANY.call),
-  );
+export function isPiAiAbortAny(file, origin, seen) {
+  if (!origin || !PI_AI_ABORT_ANY.bundle.test(file)) return false;
+  const sourceMatches =
+    PI_AI_ABORT_ANY.source.test(origin.source) || PI_AI_ABORT_ANY.sourceNoPeers.test(origin.source);
+  if (
+    !sourceMatches ||
+    origin.lineNumber !== PI_AI_ABORT_ANY.lineNumber ||
+    !origin.line?.slice(origin.column).startsWith(PI_AI_ABORT_ANY.call)
+  )
+    return false;
+  if (seen.has('pi-ai:abort-any')) return false;
+  seen.add('pi-ai:abort-any');
+  return true;
 }
 
-// Exact Symbol.dispose sites in shipped quickjs-emscripten-core@0.32.0 (workbench assets ship no
-// source map; backlog: runtime-js/quickjs-emscripten-symbol-dispose-chromium108).
-export function isQuickJsDispose(node, { parents, memberName, propertyName, stringValue }) {
+// Exact Symbol.dispose sites in shipped quickjs-emscripten-core@0.32.0:
+// UsingDisposable, SymbolDispose fallback, and ContextMemory
+// (backlog: runtime-js/quickjs-emscripten-symbol-dispose-chromium108).
+export function isQuickJsDispose(
+  node,
+  { file, origin, inputs, seen, parents, memberName, propertyName, stringValue },
+) {
+  const hasSourcemapOrigin =
+    origin !== null && QUICKJS_PLAYGROUND_BUNDLE.test(file) && QUICKJS_SOURCE.test(origin.source);
+  const hasWorkbenchInput =
+    origin === null &&
+    WORKBENCH_ASSET_BUNDLE.test(file) &&
+    Boolean(inputs?.some((entry) => QUICKJS_SOURCE.test(entry)));
+  if (!hasSourcemapOrigin && !hasWorkbenchInput) return false;
+
+  const claim = (site) => {
+    if (seen.has(site)) return false;
+    seen.add(site);
+    return true;
+  };
   const isFallback = (expr) =>
     expr?.type === 'LogicalExpression' &&
     expr.operator === '??' &&
@@ -56,7 +97,7 @@ export function isQuickJsDispose(node, { parents, memberName, propertyName, stri
     expr.right.arguments.length === 1 &&
     stringValue(expr.right.arguments[0]) === 'Symbol.dispose';
   const parent = parents.get(node);
-  if (isFallback(parent) && parent.left === node) return true;
+  if (isFallback(parent) && parent.left === node) return claim('quickjs:fallback');
   if (parent?.type !== 'MethodDefinition' || !parent.computed || parent.key !== node) return false;
   const body = parent.value?.body?.body;
   if (
@@ -81,18 +122,60 @@ export function isQuickJsDispose(node, { parents, memberName, propertyName, stri
         propertyName({ property: m.key }) === 'consumeJSCharPointer',
     )
   )
-    return true;
+    return claim('quickjs:context-memory');
   if (classBody.body.length !== 1) return false;
   const decl = parents.get(parents.get(classBody));
   const varDecl = decl?.type === 'VariableDeclarator' ? parents.get(decl) : null;
   if (varDecl?.type !== 'VariableDeclaration') return false;
   const nextDeclarator = varDecl.declarations[varDecl.declarations.indexOf(decl) + 1];
-  if (isFallback(nextDeclarator?.init)) return true;
+  if (isFallback(nextDeclarator?.init)) return claim('quickjs:using-disposable');
   const container = parents.get(varDecl);
   const list = container?.body;
   const nextStmt = Array.isArray(list) ? list[list.indexOf(varDecl) + 1] : null;
-  return (
+  if (
     nextStmt?.type === 'VariableDeclaration' &&
     nextStmt.declarations.some((d) => isFallback(d.init))
-  );
+  )
+    return claim('quickjs:using-disposable');
+  return false;
+}
+
+function isNodePrimordialsOrigin(file, origin, inputs) {
+  if (origin) {
+    if (
+      origin.source.endsWith(`/${NODE_PRIMORDIALS_INPUT}`) ||
+      origin.source === NODE_PRIMORDIALS_INPUT
+    )
+      return true;
+    return (
+      file.startsWith('packages/io/dist/') &&
+      origin.source.endsWith('/src/primordials/node-primordials.ts')
+    );
+  }
+  if (file === NODE_PRIMORDIALS_INPUT) return true;
+  return WORKBENCH_ASSET_BUNDLE.test(file) && Boolean(inputs?.includes(NODE_PRIMORDIALS_INPUT));
+}
+
+// Exact load-time floor seed site in `packages/io/src/primordials/node-primordials.ts`.
+export function isNodePrimordialsSeed(
+  node,
+  intrinsic,
+  kind,
+  { file, origin, inputs, seen, parents, stringValue },
+) {
+  const spec = NODE_PRIMORDIALS_SEEDS.get(intrinsic);
+  if (!spec || !isNodePrimordialsOrigin(file, origin, inputs)) return false;
+  const [expectedKey, expectedPrimordial] = spec;
+  const call = kind === 'call' ? node : parents.get(node);
+  if (call?.type !== 'CallExpression' || call.arguments.length !== 6) return false;
+  if (kind === 'member' && call.arguments[4] !== node) return false;
+  if (
+    stringValue(call.arguments[1]) !== expectedKey ||
+    stringValue(call.arguments[2]) !== expectedPrimordial
+  )
+    return false;
+  const slot = `node-primordials:${kind}:${intrinsic}`;
+  if (seen.has(slot)) return false;
+  seen.add(slot);
+  return true;
 }

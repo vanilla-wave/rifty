@@ -11,28 +11,93 @@ type Bag = Record<string, unknown>;
 
 function build(): Readonly<Bag> {
   const p: Bag = {};
-  // Declared floor seeds (ADR-0580 portability, ADR-0469 Chromium 108 floor): engines lacking
-  // `Symbol.dispose` / `Symbol.asyncDispose` (Chromium < 125) or `Promise.withResolvers` (< 119)
-  // get Node v20's symbol rule (`lib/internal/util.js` at v20.19.0: `Symbol.for('nodejs.dispose')`
-  // / `Symbol.for('nodejs.asyncDispose')`) and an ES2022 `Promise` wrapper over the load-time
-  // intrinsic. Seeded only when absent as an own property, so engines that have them keep Node's
-  // exact values, descriptors, and key order.
-  if (!Object.hasOwn(Symbol, 'dispose')) p.SymbolDispose = Symbol.for('nodejs.dispose');
-  if (!Object.hasOwn(Symbol, 'asyncDispose'))
-    p.SymbolAsyncDispose = Symbol.for('nodejs.asyncDispose');
-  if (!Object.hasOwn(Promise, 'withResolvers')) {
-    const NativePromise = Promise;
-    p.PromiseWithResolvers = function withResolvers<T>() {
-      let resolve!: (value: T | PromiseLike<T>) => void;
-      let reject!: (reason?: unknown) => void;
-      const promise = new NativePromise<T>((res, rej) => {
-        resolve = res;
-        reject = rej;
+  // Declared floor reads (ADR-0580 portability, ADR-0469 Chromium 108 floor): read what a program
+  // in this realm reads (`Symbol.dispose`, `Symbol.asyncDispose`, `Promise.withResolvers`),
+  // regardless of descriptor shape or prototype owner; seed Node v20's symbol rule / ES2022
+  // `Promise` wrapper only when the read gives `undefined`. Native own data properties of the
+  // right type are left to `nodePrimordials` so native engines keep exact keys, order, and
+  // descriptors.
+  const seedFloorPrimordial = (
+    host: object,
+    key: string,
+    primordialKey: string,
+    expectedType: 'symbol' | 'function',
+    raw: unknown,
+    fallback: () => unknown,
+  ): void => {
+    const matches = (v: unknown) =>
+      expectedType === 'symbol' ? typeof v === 'symbol' : typeof v === 'function';
+    const desc = Object.getOwnPropertyDescriptor(host, key);
+    if (desc && !('get' in desc) && matches(desc.value)) return;
+    if (raw === undefined) {
+      Object.defineProperty(p, primordialKey, {
+        value: fallback(),
+        writable: false,
+        enumerable: false,
+        configurable: false,
       });
-      return { promise, resolve, reject };
-    };
-  }
+    } else if (matches(raw)) {
+      const value =
+        expectedType === 'function'
+          ? Function.prototype.bind.call(raw as (...args: unknown[]) => unknown, host)
+          : raw;
+      Object.defineProperty(p, primordialKey, {
+        value,
+        writable: false,
+        enumerable: false,
+        configurable: false,
+      });
+    }
+  };
+  const NativePromise = Promise;
+  seedFloorPrimordial(
+    Symbol,
+    'dispose',
+    'SymbolDispose',
+    'symbol',
+    (Symbol as { dispose?: unknown }).dispose,
+    () => Symbol.for('nodejs.dispose'),
+  );
+  seedFloorPrimordial(
+    Symbol,
+    'asyncDispose',
+    'SymbolAsyncDispose',
+    'symbol',
+    (Symbol as { asyncDispose?: unknown }).asyncDispose,
+    () => Symbol.for('nodejs.asyncDispose'),
+  );
+  seedFloorPrimordial(
+    NativePromise,
+    'withResolvers',
+    'PromiseWithResolvers',
+    'function',
+    (Promise as { withResolvers?: unknown }).withResolvers,
+    () => {
+      const withResolvers = <T>() => {
+        let resolve!: (value: T | PromiseLike<T>) => void;
+        let reject!: (reason?: unknown) => void;
+        const promise = new NativePromise<T>((res, rej) => {
+          resolve = res;
+          reject = rej;
+        });
+        return { promise, resolve, reject };
+      };
+      return withResolvers;
+    },
+  );
   nodePrimordials(undefined, p);
+  if (typeof p.SymbolDispose !== 'symbol')
+    throw new TypeError(
+      `node-primordials: expected symbol for SymbolDispose, got ${typeof p.SymbolDispose}`,
+    );
+  if (typeof p.SymbolAsyncDispose !== 'symbol')
+    throw new TypeError(
+      `node-primordials: expected symbol for SymbolAsyncDispose, got ${typeof p.SymbolAsyncDispose}`,
+    );
+  if (typeof p.PromiseWithResolvers !== 'function')
+    throw new TypeError(
+      `node-primordials: expected function for PromiseWithResolvers, got ${typeof p.PromiseWithResolvers}`,
+    );
   return p;
 }
 
