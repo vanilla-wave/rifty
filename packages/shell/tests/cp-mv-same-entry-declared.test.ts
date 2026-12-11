@@ -1,0 +1,892 @@
+/**
+ * Same-entry and into-subtree semantics for `cp` and `mv`, against live GNU bash 5.2 / coreutils
+ * 9.4 (`LC_ALL=C`, each cell in a fresh temp dir): exit status, stdout, stderr, and the tree
+ * afterwards (link targets, file contents, permission modes). Cells rifty answers otherwise are
+ * declared with rifty's row and the owning backlog item: pinned both ways, a fix reds its row.
+ *
+ *   /t/d[750]/  d/a[644]="da"  d/lf@../f  d/sub[755]/  d/sub/x[644]="x"
+ *   /t/dangling@nope  /t/f[640]="f"  /t/g[644]="g"  /t/l@f  /t/l2@f  /t/l3@l
+ *   /t/ld@d  /t/loop@loop  /t/lsub@d/sub  /t/p@.
+ */
+
+import { spawnSync } from 'node:child_process';
+import {
+  chmodSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  readlinkSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { VfsMutationIntent } from '@riftydev/vfs';
+import { MemoryFsSync } from '@riftydev/vfs/internal';
+import { describe, expect, it } from 'vitest';
+import { Shell } from '../src/index.ts';
+
+const CELLS = [
+  // File onto itself
+  'cp f f',
+  'cp f ./f',
+  'cp f ../t/f',
+  'cp f d/../f',
+  'cp f p/f',
+  'cp f .',
+  'cp -r f f',
+  'cp -R f f',
+  'cp -n f f',
+  'cp -p f f',
+  'cp -v f f',
+  'cp -- f f',
+  'cp -f f f',
+  'cp -a f f',
+  'cp -T f f',
+  'cp f f/',
+  'cp f/ f',
+  'cp d/a ld/a',
+  'cp -r d/a ld/a',
+  'cp -p d/a ld/a',
+
+  // File onto symlink to it and reverse (including multi-hop chain l3 -> l -> f)
+  'cp l f',
+  'cp f l',
+  'cp -n l f',
+  'cp -n f l',
+  'cp -p l f',
+  'cp -p f l',
+  'cp -v l f',
+  'cp -v f l',
+  'cp -r l f',
+  'cp -r f l',
+  'cp -rn l f',
+  'cp -rn f l',
+  'cp -rp l f',
+  'cp -rp f l',
+  'cp -r l3 f',
+  'cp -r f l3',
+  'cp -f l f',
+  'cp -f f l',
+  'cp -a l f',
+  'cp -a f l',
+  'cp -T l f',
+  'cp -T f l',
+
+  // Two symlinks to one file
+  'cp l l2',
+  'cp -n l l2',
+  'cp -p l l2',
+  'cp -r l l2',
+  'cp -rn l l2',
+  'cp -rp l l2',
+  'cp -v l l2',
+  'cp -rv l l2',
+  'mv l l2',
+  'mv -n l l2',
+  'mv -v l l2',
+
+  // Symlink onto itself (direct, relative, .., symlinked parent, into .)
+  'cp l l',
+  'cp l ./l',
+  'cp l ../t/l',
+  'cp l p/l',
+  'cp l .',
+  'cp -r l l',
+  'cp -R l l',
+  'cp -r l ./l',
+  'cp -r l ../t/l',
+  'cp -r l p/l',
+  'cp -rv l p/l',
+  'cp -r p/l p/l',
+  'cp -r l .',
+  'cp -rn l l',
+  'cp -rn l .',
+  'cp -rp l l',
+  'cp -rp l .',
+  'cp -rv l l',
+  'cp -rv l .',
+  'cp -r -- l l',
+  'cp -f l l',
+  'cp -a l l',
+  'cp -T l l',
+  'cp -r d/lf ld/lf',
+
+  // Dangling symlink and symlink loop
+  'cp dangling dangling',
+  'cp dangling .',
+  'cp -r dangling dangling',
+  'cp -R dangling dangling',
+  'cp -r dangling ./dangling',
+  'cp -r dangling p/dangling',
+  'cp -r dangling .',
+  'cp -rn dangling dangling',
+  'cp -rn l dangling',
+  'cp -n f dangling',
+  'cp -rn f dangling',
+  'cp -rp dangling dangling',
+  'cp -rv dangling dangling',
+  'mv dangling dangling',
+  'mv dangling ./dangling',
+  'mv dangling .',
+  'mv -n dangling dangling',
+  'mv -n f dangling',
+  'mv -v dangling dangling',
+  'cp -r loop loop',
+  'mv loop loop',
+  'cp -r loop f',
+  'mv loop f',
+
+  // Directory onto itself
+  'cp d d',
+  'cp -r d d',
+  'cp -R d d',
+  'cp -r d d/',
+  'cp -r d .',
+  'cp -r d ./d',
+  'cp -r d ../t/d',
+  'cp -r d p/d',
+  'cp -r . .',
+  'cp -r d/. d',
+  'cp -r d/. d/.',
+  'cp -rn d d',
+  'cp -rn d .',
+  'cp -rp d d',
+  'cp -rp d .',
+  'cp -rv d d',
+  'cp -r -- d d',
+  'cp -r d ld',
+  'cp -r ld d',
+  'cp -r ld .',
+  'cp -r ld ld',
+  'cp -a d d',
+  'cp -r -T d d',
+  'cp -r d/ d',
+
+  // Directory into its own subtree (direct and through symlink to subtree)
+  'cp -r d d/sub',
+  'cp -R d d/sub',
+  'cp -r d d/sub/new',
+  'cp -rn d d/sub',
+  'cp -rp d d/sub',
+  'cp -rv d d/sub',
+  'cp -r d lsub',
+  'cp -r d lsub/new',
+  'cp -r ld d/sub',
+  'cp -r ld lsub',
+  'cp -r d/ d/sub',
+  'cp -r . d',
+  'cp -r . d/new',
+  'cp -r d/sub/.. d/sub',
+  'mv d d/sub',
+  'mv d d/sub/new',
+  'mv -n d d/sub',
+  'mv -v d d/sub',
+  'mv d lsub',
+  'mv d lsub/new',
+  'mv ld d/sub',
+  'mv ld lsub',
+  'mv -T d d/sub',
+
+  // mv same entry & symlink-onto-target
+  'mv f f',
+  'mv f ./f',
+  'mv f ../t/f',
+  'mv f d/../f',
+  'mv f p/f',
+  'mv f .',
+  'mv -n f f',
+  'mv -v f f',
+  'mv -- f f',
+  'mv -f f f',
+  'mv -T f f',
+  'mv f f/',
+  'mv f/ f',
+  'mv d/a ld/a',
+  'mv d d',
+  'mv d d/',
+  'mv d .',
+  'mv d ./d',
+  'mv d ../t/d',
+  'mv d p/d',
+  'mv -n d d',
+  'mv -v d d',
+  'mv l l',
+  'mv l ./l',
+  'mv l ../t/l',
+  'mv l p/l',
+  'mv l .',
+  'mv -n l l',
+  'mv -v l l',
+  'mv f l',
+  'mv l f',
+  'mv l3 f',
+  'mv -n f l',
+  'mv -n l f',
+  'mv -v f l',
+  'mv -v l f',
+  'mv ld ld',
+  'mv ld .',
+  'mv ld d',
+  'mv d ld',
+  'mv . .',
+
+  // Multiple sources where one is the destination or inside it
+  'cp d/a f d/',
+  'cp f d/a d/',
+  'cp -n d/a f d/',
+  'cp -r d/lf f d/',
+  'cp -r l f .',
+  'cp -r g d/a d/',
+  'cp -r d f d/sub',
+  'mv d/a f d/',
+  'mv f d/a d/',
+  'mv g d/a d/',
+  'mv -n d/a f d/',
+  'mv d f d/sub',
+
+  // Hard links: shell has no `ln` builtin today (exit 127)
+  'ln f h',
+] as const;
+
+interface Row {
+  readonly exit: number | null;
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly tree: string;
+}
+
+const INIT_TREE =
+  'd[750]/ d/a[644]="da" d/lf@../f d/sub[755]/ d/sub/x[644]="x" dangling@nope f[640]="f" g[644]="g" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@.';
+
+const ok = (tree = INIT_TREE, stdout = '', stderr = ''): Row => ({
+  exit: 0,
+  stdout,
+  stderr,
+  tree,
+});
+const failed = (stderr: string, exit = 1, tree = INIT_TREE): Row => ({
+  exit,
+  stdout: '',
+  stderr,
+  tree,
+});
+
+const CP_DIAG =
+  'cp/mv diagnostic names absolute paths, -n deprecation warning, or wording differs (backlog shell/cp-mv-diagnostics-name-operand)';
+const CP_INTO_SUBTREE =
+  'GNU partially copies in nondeterministic readdir order before its cycle error; rifty refuses up front leaving the tree unchanged (backlog shell/cp-mv-per-operand-plan)';
+const CP_DOT_SOURCE =
+  'trailing `/.` / `.` basename normalization differs (backlog shell/cp-recursive-dot-source, shell/cp-mv-diagnostics-name-operand)';
+const VFS_PATH_WALK =
+  'trailing slash on a file (`f/`) and `mv .` are path-walk / kernel EBUSY rules (backlog vfs/one-path-walk-for-consumers)';
+const UNIMPLEMENTED_FLAG = 'unimplemented flag throws loud NotImplementedError (compat ceiling)';
+const NO_LN = 'shell has no `ln` builtin and VFS has no hard links (exit 127)';
+
+const TREE_D_F =
+  'd[750]/ d/a[644]="da" d/f[640]="f" d/lf@../f d/sub[755]/ d/sub/x[644]="x" dangling@nope f[640]="f" g[644]="g" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@.';
+const TREE_DSUB_F_CP =
+  'd[750]/ d/a[644]="da" d/lf@../f d/sub[755]/ d/sub/f[640]="f" d/sub/x[644]="x" dangling@nope f[640]="f" g[644]="g" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@.';
+const TREE_DSUB_F_MV =
+  'd[750]/ d/a[644]="da" d/lf@../f d/sub[755]/ d/sub/f[640]="f" d/sub/x[644]="x" dangling@nope g[644]="g" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@.';
+const TREE_MV_L_L2 =
+  'd[750]/ d/a[644]="da" d/lf@../f d/sub[755]/ d/sub/x[644]="x" dangling@nope f[640]="f" g[644]="g" l2@f l3@l ld@d loop@loop lsub@d/sub p@.';
+const TREE_MV_F_L =
+  'd[750]/ d/a[644]="da" d/lf@../f d/sub[755]/ d/sub/x[644]="x" dangling@nope g[644]="g" l[640]="f" l2@f l3@l ld@d loop@loop lsub@d/sub p@.';
+
+/** Rifty's row where it is not GNU's, with why. */
+const DECLARED: Record<string, { readonly why: string; readonly row: Row }> = {
+  // -n deprecation warning absent in rifty (tree and exit match GNU)
+  'cp -n f f': { why: CP_DIAG, row: ok() },
+  'cp -n l f': { why: CP_DIAG, row: ok() },
+  'cp -n f l': { why: CP_DIAG, row: ok() },
+  'cp -rn l f': { why: CP_DIAG, row: ok() },
+  'cp -rn f l': { why: CP_DIAG, row: ok() },
+  'cp -n l l2': { why: CP_DIAG, row: ok() },
+  'cp -rn l l2': { why: CP_DIAG, row: ok() },
+  'cp -rn l l': { why: CP_DIAG, row: ok() },
+  'cp -rn l .': { why: CP_DIAG, row: ok() },
+  'cp -rn dangling dangling': { why: CP_DIAG, row: ok() },
+  'cp -rn l dangling': { why: CP_DIAG, row: ok() },
+  'cp -rn d .': { why: CP_DIAG, row: ok() },
+  'cp -n d/a f d/': { why: CP_DIAG, row: ok(TREE_D_F) },
+
+  // Diagnostic path / wording differences only (tree and exit match GNU)
+  'cp dangling dangling': {
+    why: CP_DIAG,
+    row: failed("cp: cannot stat '/t/dangling': No such file or directory\n"),
+  },
+  'cp dangling .': {
+    why: CP_DIAG,
+    row: failed("cp: cannot stat '/t/dangling': No such file or directory\n"),
+  },
+  'cp -n f dangling': {
+    why: CP_DIAG,
+    row: failed("cp: not writing through dangling symlink '/t/dangling'\n"),
+  },
+  'cp -rn f dangling': {
+    why: CP_DIAG,
+    row: failed("cp: not writing through dangling symlink '/t/dangling'\n"),
+  },
+  'cp -rv l l2': { why: CP_DIAG, row: ok(INIT_TREE, "'/t/l' -> '/t/l2'\n") },
+  'mv -v l l2': { why: CP_DIAG, row: ok(TREE_MV_L_L2, "renamed '/t/l' -> '/t/l2'\n") },
+  'mv -v f l': { why: CP_DIAG, row: ok(TREE_MV_F_L, "renamed '/t/f' -> '/t/l'\n") },
+  'cp d d': { why: CP_DIAG, row: failed("cp: -r not specified; omitting directory '/t/d'\n") },
+  'mv d d': { why: CP_DIAG, row: failed("mv: cannot move '/t/d' to '/t/d/d': Invalid argument\n") },
+  'mv d d/': {
+    why: CP_DIAG,
+    row: failed("mv: cannot move '/t/d' to '/t/d/d': Invalid argument\n"),
+  },
+  'mv d ./d': {
+    why: CP_DIAG,
+    row: failed("mv: cannot move '/t/d' to '/t/d/d': Invalid argument\n"),
+  },
+  'mv d ../t/d': {
+    why: CP_DIAG,
+    row: failed("mv: cannot move '/t/d' to '/t/d/d': Invalid argument\n"),
+  },
+  'mv d p/d': {
+    why: CP_DIAG,
+    row: failed("mv: cannot move '/t/d' to '/t/p/d/d': Invalid argument\n"),
+  },
+  'mv -n d d': {
+    why: CP_DIAG,
+    row: failed("mv: cannot move '/t/d' to '/t/d/d': Invalid argument\n"),
+  },
+  'mv -v d d': {
+    why: CP_DIAG,
+    row: failed("mv: cannot move '/t/d' to '/t/d/d': Invalid argument\n"),
+  },
+  'mv d ld': {
+    why: CP_DIAG,
+    row: failed("mv: cannot move '/t/d' to '/t/ld/d': Invalid argument\n"),
+  },
+  'mv d d/sub': {
+    why: CP_DIAG,
+    row: failed("mv: cannot move '/t/d' to '/t/d/sub/d': Invalid argument\n"),
+  },
+  'mv d d/sub/new': {
+    why: CP_DIAG,
+    row: failed("mv: cannot move '/t/d' to '/t/d/sub/new': Invalid argument\n"),
+  },
+  'mv -n d d/sub': {
+    why: CP_DIAG,
+    row: failed("mv: cannot move '/t/d' to '/t/d/sub/d': Invalid argument\n"),
+  },
+  'mv -v d d/sub': {
+    why: CP_DIAG,
+    row: failed("mv: cannot move '/t/d' to '/t/d/sub/d': Invalid argument\n"),
+  },
+  'mv d lsub': {
+    why: CP_DIAG,
+    row: failed("mv: cannot move '/t/d' to '/t/lsub/d': Invalid argument\n"),
+  },
+  'mv d lsub/new': {
+    why: CP_DIAG,
+    row: failed("mv: cannot move '/t/d' to '/t/lsub/new': Invalid argument\n"),
+  },
+  'mv d f d/sub': {
+    why: CP_DIAG,
+    row: failed("mv: cannot move '/t/d' to '/t/d/sub/d': Invalid argument\n", 1, TREE_DSUB_F_MV),
+  },
+
+  // Directory-into-itself / subtree: GNU partially copies in readdir order; rifty refuses cleanly up front
+  'cp -r d d': {
+    why: CP_INTO_SUBTREE,
+    row: failed("cp: cannot copy a directory, '/t/d', into itself, '/t/d/d'\n"),
+  },
+  'cp -R d d': {
+    why: CP_INTO_SUBTREE,
+    row: failed("cp: cannot copy a directory, '/t/d', into itself, '/t/d/d'\n"),
+  },
+  'cp -r d d/': {
+    why: CP_INTO_SUBTREE,
+    row: failed("cp: cannot copy a directory, '/t/d', into itself, '/t/d/d'\n"),
+  },
+  'cp -r d ./d': {
+    why: CP_INTO_SUBTREE,
+    row: failed("cp: cannot copy a directory, '/t/d', into itself, '/t/d/d'\n"),
+  },
+  'cp -r d ../t/d': {
+    why: CP_INTO_SUBTREE,
+    row: failed("cp: cannot copy a directory, '/t/d', into itself, '/t/../t/d/d'\n"),
+  },
+  'cp -r d p/d': {
+    why: CP_INTO_SUBTREE,
+    row: failed("cp: cannot copy a directory, '/t/d', into itself, '/t/p/d/d'\n"),
+  },
+  'cp -rn d d': {
+    why: CP_INTO_SUBTREE,
+    row: failed("cp: cannot copy a directory, '/t/d', into itself, '/t/d/d'\n"),
+  },
+  'cp -rp d d': {
+    why: CP_INTO_SUBTREE,
+    row: failed("cp: cannot copy a directory, '/t/d', into itself, '/t/d/d'\n"),
+  },
+  'cp -rv d d': {
+    why: CP_INTO_SUBTREE,
+    row: failed("cp: cannot copy a directory, '/t/d', into itself, '/t/d/d'\n"),
+  },
+  'cp -r -- d d': {
+    why: CP_INTO_SUBTREE,
+    row: failed("cp: cannot copy a directory, '/t/d', into itself, '/t/d/d'\n"),
+  },
+  'cp -r d ld': {
+    why: CP_INTO_SUBTREE,
+    row: failed("cp: cannot copy a directory, '/t/d', into itself, '/t/ld/d'\n"),
+  },
+  'cp -r d/ d': {
+    why: CP_INTO_SUBTREE,
+    row: failed("cp: cannot copy a directory, '/t/d', into itself, '/t/d/d'\n"),
+  },
+  'cp -r d d/sub': {
+    why: CP_INTO_SUBTREE,
+    row: failed("cp: cannot copy a directory, '/t/d', into itself, '/t/d/sub/d'\n"),
+  },
+  'cp -R d d/sub': {
+    why: CP_INTO_SUBTREE,
+    row: failed("cp: cannot copy a directory, '/t/d', into itself, '/t/d/sub/d'\n"),
+  },
+  'cp -r d d/sub/new': {
+    why: CP_INTO_SUBTREE,
+    row: failed("cp: cannot copy a directory, '/t/d', into itself, '/t/d/sub/new'\n"),
+  },
+  'cp -rn d d/sub': {
+    why: CP_INTO_SUBTREE,
+    row: failed("cp: cannot copy a directory, '/t/d', into itself, '/t/d/sub/d'\n"),
+  },
+  'cp -rp d d/sub': {
+    why: CP_INTO_SUBTREE,
+    row: failed("cp: cannot copy a directory, '/t/d', into itself, '/t/d/sub/d'\n"),
+  },
+  'cp -rv d d/sub': {
+    why: CP_INTO_SUBTREE,
+    row: failed("cp: cannot copy a directory, '/t/d', into itself, '/t/d/sub/d'\n"),
+  },
+  'cp -r d lsub': {
+    why: CP_INTO_SUBTREE,
+    row: failed("cp: cannot copy a directory, '/t/d', into itself, '/t/lsub/d'\n"),
+  },
+  'cp -r d lsub/new': {
+    why: CP_INTO_SUBTREE,
+    row: failed("cp: cannot copy a directory, '/t/d', into itself, '/t/lsub/new'\n"),
+  },
+  'cp -r d/ d/sub': {
+    why: CP_INTO_SUBTREE,
+    row: failed("cp: cannot copy a directory, '/t/d', into itself, '/t/d/sub/d'\n"),
+  },
+  'cp -r . d': {
+    why: CP_INTO_SUBTREE,
+    row: failed("cp: cannot copy a directory, '/t', into itself, '/t/d/t'\n"),
+  },
+  'cp -r . d/new': {
+    why: CP_INTO_SUBTREE,
+    row: failed("cp: cannot copy a directory, '/t', into itself, '/t/d/new'\n"),
+  },
+  'cp -r d/sub/.. d/sub': {
+    why: CP_INTO_SUBTREE,
+    row: failed("cp: cannot copy a directory, '/t/d/sub/..', into itself, '/t/d/sub/d'\n"),
+  },
+  'cp -r d f d/sub': {
+    why: CP_INTO_SUBTREE,
+    row: failed(
+      "cp: cannot copy a directory, '/t/d', into itself, '/t/d/sub/d'\n",
+      1,
+      TREE_DSUB_F_CP,
+    ),
+  },
+
+  // Trailing `/.` / `.` basename normalization
+  'cp -r . .': {
+    why: CP_DOT_SOURCE,
+    row: failed("cp: cannot copy a directory, '/t', into itself, '/t/t'\n"),
+  },
+  'cp -r d/. d': {
+    why: CP_DOT_SOURCE,
+    row: failed("cp: cannot copy a directory, '/t/d', into itself, '/t/d/d'\n"),
+  },
+  'cp -r d/. d/.': {
+    why: CP_DOT_SOURCE,
+    row: failed("cp: cannot copy a directory, '/t/d', into itself, '/t/d/d'\n"),
+  },
+
+  // Path-walk trailing slash on a file and `mv .` (owned by vfs/one-path-walk-for-consumers)
+  'cp f f/': { why: VFS_PATH_WALK, row: failed("cp: 'f' and 'f/' are the same file\n") },
+  'cp f/ f': { why: VFS_PATH_WALK, row: failed("cp: 'f/' and 'f' are the same file\n") },
+  'mv f f/': { why: VFS_PATH_WALK, row: failed("mv: 'f' and 'f/' are the same file\n") },
+  'mv f/ f': { why: VFS_PATH_WALK, row: failed("mv: 'f/' and 'f' are the same file\n") },
+  'mv . .': {
+    why: VFS_PATH_WALK,
+    row: failed("mv: cannot move '/t' to '/t/t': Invalid argument\n"),
+  },
+
+  // Loud unimplemented flags
+  'cp -f f f': {
+    why: UNIMPLEMENTED_FLAG,
+    row: failed('cp: Not implemented: shell.cp.-f (flag -f not implemented)\n'),
+  },
+  'cp -a f f': {
+    why: UNIMPLEMENTED_FLAG,
+    row: failed('cp: Not implemented: shell.cp.-a (flag -a not implemented)\n'),
+  },
+  'cp -T f f': {
+    why: UNIMPLEMENTED_FLAG,
+    row: failed('cp: Not implemented: shell.cp.-T (flag -T not implemented)\n'),
+  },
+  'cp -f l f': {
+    why: UNIMPLEMENTED_FLAG,
+    row: failed('cp: Not implemented: shell.cp.-f (flag -f not implemented)\n'),
+  },
+  'cp -f f l': {
+    why: UNIMPLEMENTED_FLAG,
+    row: failed('cp: Not implemented: shell.cp.-f (flag -f not implemented)\n'),
+  },
+  'cp -a l f': {
+    why: UNIMPLEMENTED_FLAG,
+    row: failed('cp: Not implemented: shell.cp.-a (flag -a not implemented)\n'),
+  },
+  'cp -a f l': {
+    why: UNIMPLEMENTED_FLAG,
+    row: failed('cp: Not implemented: shell.cp.-a (flag -a not implemented)\n'),
+  },
+  'cp -T l f': {
+    why: UNIMPLEMENTED_FLAG,
+    row: failed('cp: Not implemented: shell.cp.-T (flag -T not implemented)\n'),
+  },
+  'cp -T f l': {
+    why: UNIMPLEMENTED_FLAG,
+    row: failed('cp: Not implemented: shell.cp.-T (flag -T not implemented)\n'),
+  },
+  'cp -f l l': {
+    why: UNIMPLEMENTED_FLAG,
+    row: failed('cp: Not implemented: shell.cp.-f (flag -f not implemented)\n'),
+  },
+  'cp -a l l': {
+    why: UNIMPLEMENTED_FLAG,
+    row: failed('cp: Not implemented: shell.cp.-a (flag -a not implemented)\n'),
+  },
+  'cp -T l l': {
+    why: UNIMPLEMENTED_FLAG,
+    row: failed('cp: Not implemented: shell.cp.-T (flag -T not implemented)\n'),
+  },
+  'cp -a d d': {
+    why: UNIMPLEMENTED_FLAG,
+    row: failed('cp: Not implemented: shell.cp.-a (flag -a not implemented)\n'),
+  },
+  'cp -r -T d d': {
+    why: UNIMPLEMENTED_FLAG,
+    row: failed('cp: Not implemented: shell.cp.-T (flag -T not implemented)\n'),
+  },
+  'mv -f f f': {
+    why: UNIMPLEMENTED_FLAG,
+    row: failed('mv: Not implemented: shell.mv.-f (flag -f not implemented)\n'),
+  },
+  'mv -T f f': {
+    why: UNIMPLEMENTED_FLAG,
+    row: failed('mv: Not implemented: shell.mv.-T (flag -T not implemented)\n'),
+  },
+  'mv -T d d/sub': {
+    why: UNIMPLEMENTED_FLAG,
+    row: failed('mv: Not implemented: shell.mv.-T (flag -T not implemented)\n'),
+  },
+
+  // Hard links: no `ln` command in rifty shell
+  'ln f h': { why: NO_LN, row: failed('ln: command not found\n', 127) },
+};
+
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+
+function dump(
+  read: (p: string) => {
+    dir: boolean;
+    link: string | null;
+    mode: number;
+    children: () => string[];
+    text: () => string;
+  },
+  root: string,
+): string {
+  const out: string[] = [];
+  const walk = (p: string, n: string): void => {
+    const e = read(p);
+    const m = (e.mode & 0o7777).toString(8);
+    if (e.link !== null) {
+      out.push(`${n}@${e.link}`);
+      return;
+    }
+    if (!e.dir) {
+      out.push(`${n}[${m}]=${JSON.stringify(e.text())}`);
+      return;
+    }
+    out.push(`${n}[${m}]/`);
+    for (const c of e.children().sort()) walk(`${p}/${c}`, `${n}/${c}`);
+  };
+  for (const c of read(root).children().sort()) walk(`${root}/${c}`, c);
+  return out.join(' ');
+}
+
+function linux(command: string): Row {
+  const outer = mkdtempSync(join(tmpdir(), 'same-entry-'));
+  const dir = join(outer, 't');
+  try {
+    mkdirSync(join(dir, 'd', 'sub'), { recursive: true });
+    chmodSync(dir, 0o755);
+    chmodSync(join(dir, 'd'), 0o750);
+    chmodSync(join(dir, 'd', 'sub'), 0o755);
+    writeFileSync(join(dir, 'f'), 'f');
+    chmodSync(join(dir, 'f'), 0o640);
+    writeFileSync(join(dir, 'g'), 'g');
+    chmodSync(join(dir, 'g'), 0o644);
+    writeFileSync(join(dir, 'd', 'a'), 'da');
+    chmodSync(join(dir, 'd', 'a'), 0o644);
+    writeFileSync(join(dir, 'd', 'sub', 'x'), 'x');
+    chmodSync(join(dir, 'd', 'sub', 'x'), 0o644);
+    symlinkSync('f', join(dir, 'l'));
+    symlinkSync('f', join(dir, 'l2'));
+    symlinkSync('l', join(dir, 'l3'));
+    symlinkSync('nope', join(dir, 'dangling'));
+    symlinkSync('../f', join(dir, 'd', 'lf'));
+    symlinkSync('d', join(dir, 'ld'));
+    symlinkSync('loop', join(dir, 'loop'));
+    symlinkSync('d/sub', join(dir, 'lsub'));
+    symlinkSync('.', join(dir, 'p'));
+
+    const got = spawnSync('bash', ['-c', command], {
+      cwd: dir,
+      env: { PATH: '/usr/bin:/bin', LC_ALL: 'C' },
+      encoding: 'utf8',
+    });
+    const tree = dump((p) => {
+      const st = lstatSync(p);
+      return {
+        dir: st.isDirectory(),
+        link: st.isSymbolicLink() ? readlinkSync(p) : null,
+        mode: st.mode,
+        children: () => readdirSync(p),
+        text: () => readFileSync(p, 'utf8'),
+      };
+    }, dir);
+    return {
+      exit: got.status,
+      stdout: got.stdout.replaceAll(dir, '/t'),
+      stderr: got.stderr.replaceAll('bash: line 1: ', '').replaceAll(dir, '/t'),
+      tree,
+    };
+  } finally {
+    rmSync(outer, { recursive: true, force: true });
+  }
+}
+
+function seedTree(): MemoryFsSync {
+  const fs = new MemoryFsSync();
+  fs.mkdirSync('/t/d/sub', { recursive: true });
+  fs.chmodSync('/t', 0o755);
+  fs.chmodSync('/t/d', 0o750);
+  fs.chmodSync('/t/d/sub', 0o755);
+  fs.writeFileSync('/t/f', enc.encode('f'), 0o640);
+  fs.writeFileSync('/t/g', enc.encode('g'), 0o644);
+  fs.writeFileSync('/t/d/a', enc.encode('da'), 0o644);
+  fs.writeFileSync('/t/d/sub/x', enc.encode('x'), 0o644);
+  fs.symlinkSync('f', '/t/l');
+  fs.symlinkSync('f', '/t/l2');
+  fs.symlinkSync('l', '/t/l3');
+  fs.symlinkSync('nope', '/t/dangling');
+  fs.symlinkSync('../f', '/t/d/lf');
+  fs.symlinkSync('d', '/t/ld');
+  fs.symlinkSync('loop', '/t/loop');
+  fs.symlinkSync('d/sub', '/t/lsub');
+  fs.symlinkSync('.', '/t/p');
+  return fs;
+}
+
+async function rifty(
+  command: string,
+  options: {
+    onIntents?: (intents: readonly VfsMutationIntent[]) => void;
+    onBefore?: (fs: MemoryFsSync) => void;
+    onAfter?: (fs: MemoryFsSync) => void;
+  } = {},
+): Promise<Row> {
+  const fs = seedTree();
+  options.onBefore?.(fs);
+  const got = await new Shell({
+    cwd: '/t',
+    fileSystem: fs,
+    ...(options.onIntents
+      ? {
+          mutationGuard: async (intents, apply) => {
+            options.onIntents!(intents);
+            return await apply();
+          },
+        }
+      : {}),
+  }).run(command);
+  options.onAfter?.(fs);
+  const tree = dump((p) => {
+    const st = fs.lstatSync(p);
+    return {
+      dir: st.isDirectory,
+      link: st.isSymbolicLink ? fs.readlinkSync(p) : null,
+      mode: st.mode ?? 0,
+      children: () => fs.readdirSync(p).map((e) => e.name),
+      text: () => dec.decode(fs.readFileBytesSync(p)),
+    };
+  }, '/t');
+  return { exit: got.exitCode, stdout: got.stdout, stderr: got.stderr, tree };
+}
+
+describe('cp/mv same-entry and into-subtree: rifty sh as live GNU bash/coreutils, or declared', () => {
+  for (const command of CELLS) {
+    it(command, async () => {
+      const gnu = linux(command);
+      const row = await rifty(command);
+      const pin = DECLARED[command];
+      if (pin === undefined) {
+        expect(row).toEqual(gnu);
+        return;
+      }
+      expect(row).toEqual(pin.row);
+      // Still not GNU's answer: else the declaration is stale.
+      expect(row).not.toEqual(gnu);
+    });
+  }
+});
+
+describe('same-entry cp does not rewrite or bump mtime on the existing file', () => {
+  for (const command of ['cp f f', 'cp f ./f', 'cp f l', 'cp l f', 'cp -r f l', 'cp l l2']) {
+    it(command, async () => {
+      let mtimeAfter = 0;
+      const row = await rifty(command, {
+        onBefore: (fs) => fs.utimes('/t/f', 1000, 1000),
+        onAfter: (fs) => {
+          mtimeAfter = fs.statSync('/t/f').mtime ?? 0;
+        },
+      });
+      expect(row.exit).toBe(1);
+      expect(mtimeAfter).toBe(1000);
+    });
+  }
+});
+
+describe('mutation guard declarations: refused/skipped same-entry and -n operands declare no intent', () => {
+  const cases: ReadonlyArray<{
+    readonly command: string;
+    readonly expected: readonly VfsMutationIntent[];
+  }> = [
+    // Refused same-entry & symlink-onto-target: zero intents
+    { command: 'cp f f', expected: [] },
+    { command: 'cp f ./f', expected: [] },
+    { command: 'cp f ../t/f', expected: [] },
+    { command: 'cp f p/f', expected: [] },
+    { command: 'cp f .', expected: [] },
+    { command: 'cp d/a ld/a', expected: [] },
+    { command: 'cp l f', expected: [] },
+    { command: 'cp f l', expected: [] },
+    { command: 'cp -r l f', expected: [] },
+    { command: 'cp -r f l', expected: [] },
+    { command: 'cp -r l3 f', expected: [] },
+    { command: 'cp l l2', expected: [] },
+    { command: 'cp -r l l', expected: [] },
+    { command: 'cp -r l .', expected: [] },
+    { command: 'cp -r l p/l', expected: [] },
+    { command: 'cp -r d/lf ld/lf', expected: [] },
+    { command: 'cp -r dangling dangling', expected: [] },
+    { command: 'cp -r dangling p/dangling', expected: [] },
+    { command: 'cp -r dangling .', expected: [] },
+    { command: 'cp -r loop loop', expected: [] },
+    { command: 'cp -r ld .', expected: [] },
+    { command: 'cp -r d .', expected: [] },
+    { command: 'cp -r l f .', expected: [] },
+    { command: 'mv f f', expected: [] },
+    { command: 'mv f .', expected: [] },
+    { command: 'mv d .', expected: [] },
+    { command: 'mv l l', expected: [] },
+    { command: 'mv l p/l', expected: [] },
+    { command: 'mv l f', expected: [] },
+    { command: 'mv l3 f', expected: [] },
+    { command: 'mv dangling dangling', expected: [] },
+    { command: 'mv loop loop', expected: [] },
+    { command: 'mv ld .', expected: [] },
+
+    // -n no-clobber skips (including dangling symlinks): zero intents
+    { command: 'cp -n f f', expected: [] },
+    { command: 'cp -rn l l', expected: [] },
+    { command: 'cp -rn dangling dangling', expected: [] },
+    { command: 'cp -rn l dangling', expected: [] },
+    { command: 'cp -rn d .', expected: [] },
+    { command: 'mv -n f f', expected: [] },
+    { command: 'mv -n l l2', expected: [] },
+    { command: 'mv -n f l', expected: [] },
+    { command: 'mv -n l f', expected: [] },
+    { command: 'mv -n dangling dangling', expected: [] },
+    { command: 'mv -n f dangling', expected: [] },
+
+    // Multi-source: only the accepted operand declares an intent
+    {
+      command: 'cp d/a f d/',
+      expected: [{ kind: 'copy', sourcePath: '/t/f', targetPath: '/t/d/f' }],
+    },
+    {
+      command: 'cp f d/a d/',
+      expected: [{ kind: 'copy', sourcePath: '/t/f', targetPath: '/t/d/f' }],
+    },
+    {
+      command: 'cp -n d/a f d/',
+      expected: [{ kind: 'copy', sourcePath: '/t/f', targetPath: '/t/d/f' }],
+    },
+    {
+      command: 'cp -r d/lf f d/',
+      expected: [{ kind: 'copy', sourcePath: '/t/f', targetPath: '/t/d/f' }],
+    },
+    {
+      command: 'cp -r g d/a d/',
+      expected: [{ kind: 'copy', sourcePath: '/t/g', targetPath: '/t/d/g' }],
+    },
+    {
+      command: 'mv d/a f d/',
+      expected: [{ kind: 'rename', sourcePath: '/t/f', targetPath: '/t/d/f' }],
+    },
+    {
+      command: 'mv f d/a d/',
+      expected: [{ kind: 'rename', sourcePath: '/t/f', targetPath: '/t/d/f' }],
+    },
+    {
+      command: 'mv g d/a d/',
+      expected: [{ kind: 'rename', sourcePath: '/t/g', targetPath: '/t/d/g' }],
+    },
+    {
+      command: 'mv -n d/a f d/',
+      expected: [{ kind: 'rename', sourcePath: '/t/f', targetPath: '/t/d/f' }],
+    },
+
+    // Accepted single-operand moves/copies: exact intent
+    {
+      command: 'mv f l',
+      expected: [{ kind: 'rename', sourcePath: '/t/f', targetPath: '/t/l' }],
+    },
+    {
+      command: 'cp -r l l2',
+      expected: [{ kind: 'copy', sourcePath: '/t/l', targetPath: '/t/l2' }],
+    },
+    {
+      command: 'mv l l2',
+      expected: [{ kind: 'rename', sourcePath: '/t/l', targetPath: '/t/l2' }],
+    },
+    {
+      command: 'mv ld d/sub',
+      expected: [{ kind: 'rename', sourcePath: '/t/ld', targetPath: '/t/d/sub/ld' }],
+    },
+  ];
+
+  for (const { command, expected } of cases) {
+    it(command, async () => {
+      const seen: VfsMutationIntent[] = [];
+      await rifty(command, { onIntents: (intents) => seen.push(...intents) });
+      expect(seen).toEqual(expected);
+    });
+  }
+});

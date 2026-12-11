@@ -5,9 +5,12 @@ import type { ShellCommand } from '../types.ts';
 import {
   SHELL_UMASK,
   commandFileSystem,
+  displayTarget,
   guardOperands,
+  lstatOrNull,
   operandPath,
   resolve,
+  sameEntryOutcome,
   strerror,
 } from './_shared.ts';
 
@@ -60,15 +63,6 @@ function parse(args: string[]): { opts: Opts; operands: string[] } {
   return { opts, operands };
 }
 
-function lstatOrNull(fs: LinkResolvingFsSync, path: string): FsStat | null {
-  try {
-    return fs.lstatSync(path);
-  } catch (e) {
-    if (e instanceof VfsError && e.code === 'ENOENT') return null;
-    throw e;
-  }
-}
-
 /**
  * Copy the node `src` (its own stat `st`) to `dst`, GNU cp 9.4 (probed): a link is made anew
  * with its target verbatim; a directory is created `mode & ~umask` (kept when it exists) and
@@ -77,6 +71,16 @@ function lstatOrNull(fs: LinkResolvingFsSync, path: string): FsStat | null {
  */
 function copyNode(fs: LinkResolvingFsSync, src: string, dst: string, st: FsStat, opts: Opts): void {
   const existing = lstatOrNull(fs, dst);
+  const same = sameEntryOutcome(
+    fs,
+    src,
+    dst,
+    st,
+    existing,
+    st.isSymbolicLink ? 'cp-link' : 'cp-follow',
+  );
+  if (same === 'skip') return;
+  if (same === 'refuse') throw new CpRefusal(`'${src}' and '${dst}' are the same file`);
   const times = (set: (atime: number, mtime: number) => void): void => {
     if (opts.preserve && st.mtime !== undefined) set(st.atime ?? st.mtime, st.mtime);
   };
@@ -145,7 +149,6 @@ function copyOne(
     stderr.write(`cp: cannot stat '': ${strerror(src)}\n`);
     return 1;
   }
-  if (opts.noClobber && typeof dst === 'string' && fs.existsSync(dst)) return 0; // skip, not an error
   let st: FsStat;
   try {
     // -R copies a command-line link as a link; without it the link is followed.
@@ -232,19 +235,70 @@ export const cp: ShellCommand = async (args, ctx) => {
       destIsDir && typeof destResolved === 'string' && typeof sourcePath === 'string'
         ? resolve(destResolved, basename(sourcePath) || '.')
         : destResolved;
-    return { sourcePath, targetPath };
+    return {
+      source,
+      sourcePath,
+      targetPath,
+      targetDisplay: displayTarget(source, dest, destIsDir),
+    };
   });
+
+  // Single per-operand decision (intent + execution); extended by backlog shell/cp-mv-per-operand-plan.
+  const planOne = (item: (typeof copies)[number]) => {
+    const { source, sourcePath, targetPath, targetDisplay } = item;
+    if (sourcePath instanceof VfsError || targetPath instanceof VfsError) {
+      return { kind: 'copy' as const, intent: false };
+    }
+    let st: FsStat;
+    try {
+      st = opts.recursive ? fs.lstatSync(sourcePath) : fs.statSync(sourcePath);
+    } catch (e) {
+      if (e instanceof VfsError) return { kind: 'copy' as const, intent: true };
+      throw e;
+    }
+    if (st.isDirectory && !opts.recursive) return { kind: 'copy' as const, intent: true };
+    const dstStat = lstatOrNull(fs, targetPath);
+    if (opts.noClobber && dstStat !== null) {
+      const danglingTarget =
+        !st.isSymbolicLink && dstStat.isSymbolicLink && fs.statSyncOrNull(targetPath) === null;
+      if (!danglingTarget) return { kind: 'skip' as const };
+    }
+    const mode = st.isSymbolicLink ? 'cp-link' : 'cp-follow';
+    const same = sameEntryOutcome(fs, sourcePath, targetPath, st, dstStat, mode);
+    if (same === 'skip') return { kind: 'skip' as const };
+    if (same === 'refuse') {
+      return {
+        kind: 'error' as const,
+        message: `cp: '${source}' and '${targetDisplay}' are the same file\n`,
+      };
+    }
+    return { kind: 'copy' as const, intent: true };
+  };
+
   return await guardOperands(
     ctx.mutationGuard,
-    copies.flatMap(({ sourcePath, targetPath }) =>
-      typeof sourcePath === 'string' && typeof targetPath === 'string'
-        ? [{ kind: 'copy' as const, sourcePath, targetPath }]
-        : [],
-    ),
+    copies.flatMap((item) => {
+      const entry = planOne(item);
+      return entry.kind === 'copy' &&
+        entry.intent &&
+        typeof item.sourcePath === 'string' &&
+        typeof item.targetPath === 'string'
+        ? [{ kind: 'copy' as const, sourcePath: item.sourcePath, targetPath: item.targetPath }]
+        : [];
+    }),
     () => {
       let exit = 0;
-      for (const { sourcePath, targetPath } of copies) {
-        if (copyOne(fs, sourcePath, targetPath, opts, ctx.stdout, ctx.stderr) !== 0) exit = 1;
+      for (const item of copies) {
+        const entry = planOne(item);
+        if (entry.kind === 'skip') continue;
+        if (entry.kind === 'error') {
+          ctx.stderr.write(entry.message);
+          exit = 1;
+          continue;
+        }
+        if (copyOne(fs, item.sourcePath, item.targetPath, opts, ctx.stdout, ctx.stderr) !== 0) {
+          exit = 1;
+        }
       }
       return exit;
     },

@@ -1,7 +1,15 @@
 import { NotImplementedError } from '@riftydev/io';
 import { type FsSync, VfsError, basename, joinPath } from '@riftydev/vfs';
 import type { ShellCommand } from '../types.ts';
-import { commandFileSystem, guardOperands, operandPath, strerror } from './_shared.ts';
+import {
+  commandFileSystem,
+  displayTarget,
+  guardOperands,
+  lstatOrNull,
+  operandPath,
+  sameEntryOutcome,
+  strerror,
+} from './_shared.ts';
 
 interface Opts {
   noClobber: boolean; // -n
@@ -105,7 +113,7 @@ function moveToNothing(
   return 1;
 }
 
-/** One src→dst move honoring -n/-v. Returns 0 on success/skip, 1 on VfsError. */
+/** One src→dst move honoring -v. Returns 0 on success, 1 on VfsError. */
 function move(
   srcAbs: string,
   dstAbs: string,
@@ -113,7 +121,6 @@ function move(
   ctx: Parameters<ShellCommand>[1],
 ): number {
   const fs = commandFileSystem(ctx);
-  if (opts.noClobber && fs.existsSync(dstAbs)) return 0; // skip silently (GNU -n)
   try {
     try {
       fs.renameSync(srcAbs, dstAbs);
@@ -172,18 +179,51 @@ export const mv: ShellCommand = async (args, ctx) => {
       dstIsDir && typeof dstAbs === 'string' && typeof sourcePath === 'string'
         ? joinPath(dstAbs, basename(sourcePath))
         : dstAbs;
-    return { source, sourcePath, targetPath };
+    return { source, sourcePath, targetPath, targetDisplay: displayTarget(source, dst, dstIsDir) };
   });
+
+  // Single per-operand decision (intent + execution); extended by backlog shell/cp-mv-per-operand-plan.
+  const planOne = (item: (typeof moves)[number]) => {
+    const { source, sourcePath, targetPath, targetDisplay } = item;
+    if (sourcePath instanceof VfsError || targetPath instanceof VfsError) {
+      return { kind: 'move' as const, intent: false };
+    }
+    const srcStat = lstatOrNull(fs, sourcePath);
+    if (srcStat === null) return { kind: 'move' as const, intent: true };
+    const dstStat = lstatOrNull(fs, targetPath);
+    if (opts.noClobber && dstStat !== null) {
+      return { kind: 'error' as const, message: `mv: not replacing '${targetDisplay}'\n` };
+    }
+    if (sameEntryOutcome(fs, sourcePath, targetPath, srcStat, dstStat, 'mv') === 'refuse') {
+      return {
+        kind: 'error' as const,
+        message: `mv: '${source}' and '${targetDisplay}' are the same file\n`,
+      };
+    }
+    return { kind: 'move' as const, intent: true };
+  };
+
   return await guardOperands(
     ctx.mutationGuard,
-    moves.flatMap(({ sourcePath, targetPath }) =>
-      typeof sourcePath === 'string' && typeof targetPath === 'string'
-        ? [{ kind: 'rename' as const, sourcePath, targetPath }]
-        : [],
-    ),
+    moves.flatMap((item) => {
+      const entry = planOne(item);
+      return entry.kind === 'move' &&
+        entry.intent &&
+        typeof item.sourcePath === 'string' &&
+        typeof item.targetPath === 'string'
+        ? [{ kind: 'rename' as const, sourcePath: item.sourcePath, targetPath: item.targetPath }]
+        : [];
+    }),
     () => {
       let exit = 0;
-      for (const { source, sourcePath, targetPath } of moves) {
+      for (const item of moves) {
+        const entry = planOne(item);
+        if (entry.kind === 'error') {
+          ctx.stderr.write(entry.message);
+          exit = 1;
+          continue;
+        }
+        const { source, sourcePath, targetPath } = item;
         if (sourcePath instanceof VfsError) {
           ctx.stderr.write(`mv: cannot stat '': ${strerror(sourcePath)}\n`);
           exit = 1;

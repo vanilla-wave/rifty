@@ -132,14 +132,14 @@ it('regression: 2-operand mv /a /b where /b is NOT a dir does a plain rename to 
   expect(err()).toBe('');
 });
 
-it('mv a a: src===dst no-op, file preserved, exit 0', async () => {
+it('mv a a: refuses same file as GNU coreutils, file preserved, exit 1', async () => {
   seed({ '/a': 'keep' });
   const { ctx, out, err } = makeCtx();
   const code = await mv(['/a', '/a'], ctx);
-  expect(code).toBe(0);
+  expect(code).toBe(1);
   expect(dec.decode(fs.readFileBytesSync('/a'))).toBe('keep');
   expect(out()).toBe('');
-  expect(err()).toBe('');
+  expect(err()).toBe("mv: '/a' and '/a' are the same file\n");
 });
 
 it('-v prints "renamed SRC -> DST" to stdout per move', async () => {
@@ -151,16 +151,16 @@ it('-v prints "renamed SRC -> DST" to stdout per move', async () => {
   expect(err()).toBe('');
 });
 
-it('-n (no-clobber) skips an existing DST without error, exit 0, source kept', async () => {
+it('-n (no-clobber) refuses to replace an existing DST as GNU 9.4, exit 1, source kept', async () => {
   seed({ '/a': 'new', '/b': 'old' });
   const { ctx, out, err } = makeCtx();
   const code = await mv(['-n', '/a', '/b'], ctx);
-  expect(code).toBe(0);
+  expect(code).toBe(1);
   // DST left as-is; SRC not consumed.
   expect(dec.decode(fs.readFileBytesSync('/b'))).toBe('old');
   expect(fs.existsSync('/a')).toBe(true);
   expect(out()).toBe('');
-  expect(err()).toBe('');
+  expect(err()).toBe("mv: not replacing '/b'\n");
 });
 
 it('missing SRC surfaces a GNU stat error, exit 1', async () => {
