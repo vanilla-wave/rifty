@@ -1,6 +1,7 @@
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { expect, it } from 'vitest';
-import type childProcess from '../builtins/child_process.ts';
+import childProcess from '../builtins/child_process.ts';
+import { resetSyncMirror, syncMirror } from '../builtins/fs-sync-mirror.ts';
 import { readRuntimeGlobal } from '../internal/worker-globals.ts';
 import { cjsLineOnePrefix } from './cjs-factory.ts';
 import { createModuleLoader, createModuleLoaderWithBuiltinOverrides } from './loader.ts';
@@ -41,4 +42,34 @@ it('retained spawn keeps its VFS, aliases and overrides when another loader star
   expect([code, out]).toEqual([0, '\\ true \\']);
   expect(cjsLineOnePrefix('/data.cjs')).toBe(prefix);
   expect(readRuntimeGlobal('createRequireImpl')).toBe(last);
+});
+
+it('host spawn uses the mirror even after two unrelated guest loaders', async () => {
+  try {
+    const mirror = syncMirror();
+    const encode = (code: string) => new TextEncoder().encode(code);
+    mirror.writeFileSync(
+      '/entry.cjs',
+      encode(`
+      const req = require('module').createRequire(process.argv[1]);
+      process.stdout.write(req('./data.cjs') === process ? 'child' : 'other');
+    `),
+    );
+    mirror.writeFileSync('/data.cjs', encode('module.exports = process;'));
+    createModuleLoader(new MemoryFsSync());
+    createModuleLoader(new MemoryFsSync());
+    const last = readRuntimeGlobal('createRequireImpl');
+    const child = childProcess.spawn('node', ['/entry.cjs']);
+    let out = '';
+    child.stdout.on('data', (chunk) => {
+      out += String(chunk);
+    });
+    const code = await new Promise<number>((resolve) =>
+      child.once('close', (value) => resolve(Number(value))),
+    );
+    expect([code, out]).toEqual([0, 'child']);
+    expect(readRuntimeGlobal('createRequireImpl')).toBe(last);
+  } finally {
+    resetSyncMirror();
+  }
 });
