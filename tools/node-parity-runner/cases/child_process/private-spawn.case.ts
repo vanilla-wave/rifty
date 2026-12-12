@@ -1,7 +1,9 @@
 import type { ParityCase } from '../../src/types.ts';
 
 export default {
-  patchesSharedRealm: true,
+  // Seed a disposable guest process so the shell and nested spawn inherit the same cwd.
+  stdin: [],
+  expected: 'true leaf 0 leaf 0',
   cwd: '/project',
   setup: {
     files: {
