@@ -315,8 +315,8 @@ export function snapshotFs(fs: SnapshotFs, options: SnapshotOptions): Uint8Array
 }
 
 /** The codec's budget of `fs`'s tree: the least `maxBytes` its snapshot fits (no template). */
-export function snapshotBudget(fs: SnapshotFs): number {
-  const { size, charges } = walk(fs, null, Number.POSITIVE_INFINITY);
+export function snapshotBudget(fs: SnapshotFs, maxBytes = Number.POSITIVE_INFINITY): number {
+  const { size, charges } = walkTree(fs, null, maxBytes, false);
   return size + charges;
 }
 
@@ -325,6 +325,16 @@ function walk(
   fs: SnapshotFs,
   template: SnapshotTemplate | null,
   maxBytes: number,
+): { entries: Entry[]; size: number; charges: number } {
+  return walkTree(fs, template, maxBytes, true);
+}
+
+/** Shared traversal/validation/charging pass for both {@link snapshotBudget} and {@link walk}. */
+function walkTree(
+  fs: SnapshotFs,
+  template: SnapshotTemplate | null,
+  maxBytes: number,
+  collectEntries: boolean,
 ): { entries: Entry[]; size: number; charges: number } {
   let size =
     HEADER +
@@ -342,7 +352,8 @@ function walk(
   // Pre-order, siblings in code-unit order; iterative (no recursion on depth). A directory's
   // names are judged before its own charge, as when it was listed by path.
   fs.describe((node, depth) => {
-    entries.push(entryOf(node));
+    const entry = entryOf(node);
+    if (collectEntries) entries.push(entry);
     if (node.kind === 'dir')
       for (const child of node.names)
         if (!validName(child))

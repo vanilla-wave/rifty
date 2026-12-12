@@ -413,9 +413,6 @@
       "the reader decodes nothing it has not counted (a guest authors these bytes) › rows in their hundreds of thousands stop at the second of one template entry ⟫ expect(performance.now() - started).toBeLessThan(300) #0601ade6",
       "the reader decodes nothing it has not counted (a guest authors these bytes) › rows stop at the cap, counted as what they stand for ⟫ expect(performance.now() - started).toBeLessThan(1500) #4d630efc"
     ],
-    "packages/isolate-host/tests/guest-seam.test.ts": [
-      "post-guest paths: what the host owes whatever the guest replaced › `${label} — resolves, bounded, no host text, no host failure` ⟫ expect(Date.now() - started).toBeLessThan(SETTLE_BY_MS) [SETTLE_BY_MS=4000] #36a7895c"
-    ],
     "packages/isolate-host/tests/limits.test.ts": [
       "runCode limits (I4) › isolate heap growth past memoryLimitMb ends with termination memory ⟫ expect(Date.now() - started).toBeLessThan(61000) #cb3e18c6"
     ],

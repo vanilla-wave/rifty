@@ -103,11 +103,20 @@ describe('runCode limits (I4)', () => {
     });
   }, 120_000);
 
-  // README §API's floor (about 10 for runCode, about 13 for exec) is a measured edge that moves with
-  // the guest bundle's size: watched by `scripts/measure-edges.mjs`, not pinned here (the user,
-  // 2026-12-06). Here only the option's validated minimum, well under it (exec: sandbox-faults).
-  it('at memoryLimitMb 8, the least it takes, the rifty runtime does not fit: termination memory', async () => {
+  // README §API's floor (about 8 for runCode and exec) is watched by `scripts/measure-edges.mjs`.
+  // At 8 MiB, the option's validated minimum, a trivial run fits from the V8 startup snapshot while
+  // allocation past it still ends with `termination: 'memory'`.
+  it('at memoryLimitMb 8, the least it takes, a trivial run fits and allocation past it ends with termination memory', async () => {
     expect(await runCode('console.log(1)', { memoryLimitMb: 8 })).toEqual({
+      stdout: '1\n',
+      stderr: '',
+      exitCode: 0,
+    });
+    expect(
+      await runCode('const a = []; for (let i = 0; i < 1e6; i++) a.push("x".repeat(64));', {
+        memoryLimitMb: 8,
+      }),
+    ).toEqual({
       stdout: '',
       stderr: '',
       exitCode: null,

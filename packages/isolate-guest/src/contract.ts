@@ -38,6 +38,8 @@ export interface GuestHost extends HostFunctions {
   readonly timeOrigin: number;
   /** The names of the run's host functions (ADR-0591), by index; none: no `rifty:host`. */
   readonly functions?: readonly string[];
+  /** Optional one-shot lazy loader returning `eval-ts.js` for invalid-JS `node -e` TS detection. */
+  readonly loadEvalTs?: () => string | null;
 }
 
 /** `globalThis.__riftyGuest`, defined by the bundle; the embedder takes it before `run`. */
@@ -95,6 +97,13 @@ export interface GuestEntry {
  * what they queued — rejections included — before it reads the status (`status`).
  */
 export const NATURAL_EXIT = 'isolate-host:natural-exit';
+
+/**
+ * `run` rejected `node -e` source as invalid JS while off-thread TypeScript classification is
+ * enabled: no guest code ran; the embedder classifies the source off-thread and re-enters via
+ * `runWithEvalTs`.
+ */
+export const NEEDS_EVAL_TS = 'isolate-host:needs-eval-ts';
 
 /** Sent to `rejection` when the reason cannot be copied out of the isolate. */
 export const UNCOPYABLE_REJECTION = 'isolate-host:uncopyable-rejection-reason';

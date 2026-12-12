@@ -288,7 +288,7 @@ const DECLARED: Readonly<Record<string, { readonly node: string; readonly guest:
   'class source text': {
     node: 'V:["class TextDecoder {\\n  constructor(encoding = \'ut","encode(input = \'\') {\\n   "]',
     guest:
-      'V:["class TextDecoder {\\n        constructor(encoding","encode(input2 = \\"\\") {\\n  "]',
+      'V:["class TextDecoder {\\n        constructor(encoding","encode(input = \\"\\") {\\n   "]',
   },
 };
 const INSPECT_GAP = {

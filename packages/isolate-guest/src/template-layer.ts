@@ -40,10 +40,14 @@ export interface TemplateEntry extends EntryTimes {
   readonly mode: number;
   /** A link's target. */
   readonly link?: string;
+  readonly size?: number;
+  readonly readBytes?: () => Uint8Array;
+  readonly readRange?: (position: number, length: number) => Uint8Array;
 }
 export interface TemplateIndex {
   get(path: string): TemplateEntry | undefined;
   children(path: string): readonly string[];
+  entries?(path: string): readonly (readonly [string, TemplateEntry])[];
   /** What the entry at `origin`, its subtree included, adds to a snapshot's budget (ADR-0567 §7) at `path`. */
   weight(origin: string, path: string): number;
   /** The longest path, code units: no origin is longer. */
@@ -205,18 +209,27 @@ export function packTemplate(entries: readonly PackEntry[]): Uint8Array {
   return out;
 }
 
-/** UTF-16 code units at `o` as a string, in chunks (no spread of a long path). */
+const NativeBuffer =
+  typeof globalThis.Buffer === 'function' && 'allocUnsafeSlow' in globalThis.Buffer
+    ? globalThis.Buffer
+    : undefined;
+
+/** UTF-16 code units at `o` as a string, in chunks (preserves lone surrogates, no spread of long paths). */
+const CHUNK_U16 = new Uint16Array(4096);
 function text(view: DataView, o: number, units: number): string {
-  let s = '';
-  const chunk: number[] = [];
-  for (let i = 0; i < units; i++) {
-    chunk.push(view.getUint16(o + 2 * i, true));
-    if (chunk.length === 4096) {
-      s += String.fromCharCode(...chunk);
-      chunk.length = 0;
-    }
+  if (units === 0) return '';
+  if (NativeBuffer !== undefined) {
+    return NativeBuffer.from(view.buffer, view.byteOffset + o, units * 2).toString('utf16le');
   }
-  return s + String.fromCharCode(...chunk);
+  let s = '';
+  let i = 0;
+  while (i < units) {
+    const n = Math.min(4096, units - i);
+    for (let j = 0; j < n; j++) CHUNK_U16[j] = view.getUint16(o + 2 * (i + j), true);
+    s += String.fromCharCode(...(n === 4096 ? CHUNK_U16 : CHUNK_U16.subarray(0, n)));
+    i += n;
+  }
+  return s;
 }
 
 /**
@@ -288,6 +301,15 @@ export function templateIndex(pack: Uint8Array): TemplateIndex {
     list.push(nameOf(path));
   }
   for (const list of kids.values()) list.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return finishTemplateIndex(view, entries, kids, trees);
+}
+
+function finishTemplateIndex(
+  view: DataView,
+  entries: Map<string, TemplateEntry>,
+  kids: Map<string, string[]>,
+  trees: Map<string, { n: number; cost: number }>,
+): TemplateIndex {
   const none: readonly string[] = [];
   return {
     get: (p) => entries.get(p),
@@ -303,6 +325,153 @@ export function templateIndex(pack: Uint8Array): TemplateIndex {
     longest: view.getFloat64(16, true),
     slack: view.getFloat64(24, true),
   };
+}
+
+const yieldTurn = (): Promise<void> =>
+  new Promise((resolve) => {
+    if (typeof setImmediate === 'function') setImmediate(resolve);
+    else setTimeout(resolve, 0);
+  });
+
+/**
+ * Cooperative async version of {@link templateIndex}: yields to the event loop every `yieldEvery`
+ * records/entries/directories so indexing a large cold pack on a shared worker never starves
+ * neighbouring timers, cancellation, or the RSS watchdog.
+ */
+export async function templateIndexAsync(
+  pack: Uint8Array,
+  yieldEvery = 256,
+): Promise<TemplateIndex> {
+  const view = new DataView(pack.buffer, pack.byteOffset, pack.byteLength);
+  for (let i = 0; i < 8; i++)
+    if (pack[i] !== PACK_MAGIC[i]) throw new TypeError('templateIndex: not a template pack');
+  if (view.getUint32(8, true) !== VERSION) throw new TypeError('templateIndex: pack version');
+  const count = view.getUint32(12, true);
+  const entries = new Map<string, TemplateEntry>();
+  const kids = new Map<string, string[]>();
+  const trees = new Map<string, { n: number; cost: number }>();
+  const files: {
+    path: string;
+    kind: number;
+    mode: number;
+    a: number;
+    b: number;
+    t: number[];
+  }[] = [];
+  let o = PACK_HEAD;
+  for (let n = 0; n < count; n++) {
+    if (n > 0 && n % yieldEvery === 0) await yieldTurn();
+    const kind = pack[o++] as number;
+    const mode = view.getUint16(o, true);
+    o += 2;
+    const units = view.getUint32(o, true);
+    o += 4;
+    const path = text(view, o, units);
+    o += 2 * units;
+    const t = [0, 1, 2, 3].map((i) => view.getFloat64(o + 8 * i, true));
+    o += 32;
+    files.push({
+      path,
+      kind,
+      mode,
+      a: view.getFloat64(o, true),
+      b: view.getFloat64(o + 8, true),
+      t,
+    });
+    o += 16;
+  }
+  const data = o;
+  const empty = new Uint8Array(0);
+  for (let n = 0; n < files.length; n++) {
+    if (n > 0 && n % yieldEvery === 0) await yieldTurn();
+    const { path, kind, mode, a, b, t } = files[n] as (typeof files)[number];
+    const [mtimeMs, atimeMs, ctimeMs, birthtimeMs] = t as [number, number, number, number];
+    const dir = kind === DIR;
+    const times = { mtimeMs, atimeMs, ctimeMs, birthtimeMs };
+    entries.set(
+      path,
+      kind === LINK
+        ? { dir, bytes: empty, mode: 0o777, link: text(view, data + a, b), ...times }
+        : { dir, bytes: dir ? empty : pack.subarray(data + a, data + a + b), mode, ...times },
+    );
+    if (dir) {
+      trees.set(path, { n: a, cost: b });
+      if (!kids.has(path)) kids.set(path, []);
+    }
+    if (path === '/') continue;
+    const parent = parentOf(path);
+    let list = kids.get(parent);
+    if (list === undefined) {
+      list = [];
+      kids.set(parent, list);
+    }
+    list.push(nameOf(path));
+  }
+  let ops = 0;
+  for (const list of kids.values()) {
+    let sorted = true;
+    for (let i = 1; i < list.length; i++) {
+      if ((list[i - 1] as string) > (list[i] as string)) {
+        sorted = false;
+        break;
+      }
+      if (++ops % yieldEvery === 0) await yieldTurn();
+    }
+    if (!sorted) {
+      // Cooperative bottom-up merge sort so a single wide unsorted directory never stalls a turn.
+      const n = list.length;
+      const scratch = new Array<string>(n);
+      for (let width = 1; width < n; width *= 2) {
+        for (let left = 0; left < n; left += 2 * width) {
+          const mid = Math.min(left + width, n);
+          const right = Math.min(left + 2 * width, n);
+          let i = left;
+          let j = mid;
+          let k = left;
+          while (i < mid && j < right) {
+            const a = list[i] as string;
+            const b = list[j] as string;
+            if (a <= b) {
+              scratch[k++] = a;
+              i++;
+            } else {
+              scratch[k++] = b;
+              j++;
+            }
+            if (++ops >= yieldEvery) {
+              ops = 0;
+              await yieldTurn();
+            }
+          }
+          while (i < mid) {
+            scratch[k++] = list[i++] as string;
+            if (++ops >= yieldEvery) {
+              ops = 0;
+              await yieldTurn();
+            }
+          }
+          while (j < right) {
+            scratch[k++] = list[j++] as string;
+            if (++ops >= yieldEvery) {
+              ops = 0;
+              await yieldTurn();
+            }
+          }
+          for (let m = left; m < right; m++) {
+            list[m] = scratch[m] as string;
+            if (++ops >= yieldEvery) {
+              ops = 0;
+              await yieldTurn();
+            }
+          }
+        }
+      }
+    } else if (++ops >= yieldEvery) {
+      ops = 0;
+      await yieldTurn();
+    }
+  }
+  return finishTemplateIndex(view, entries, kids, trees);
 }
 
 const tooLarge = (maxBytes: number): FsSnapshotError =>

@@ -26,6 +26,7 @@ import {
 } from './buffer-codec.ts';
 import { allocationFailed, kMaxLength, memoryAllocationFailed } from './buffer-limits.ts';
 import { installCoreMethods, installExtraMethods, installIntMethods } from './buffer-prototype.ts';
+import { hasSharedArrayBufferSlot } from './sab-capture.ts';
 import { markAsUntransferable } from './untransferable.ts';
 
 export type { Encoding };
@@ -513,11 +514,6 @@ const arrayBufferByteLength = /* @__PURE__ */ Object.getOwnPropertyDescriptor(
   ArrayBuffer.prototype,
   'byteLength',
 )?.get;
-const sharedArrayBufferByteLength =
-  typeof SharedArrayBuffer === 'undefined'
-    ? undefined
-    : /* @__PURE__ */ Object.getOwnPropertyDescriptor(SharedArrayBuffer.prototype, 'byteLength')
-        ?.get;
 
 /** Raw backing-store predicate; intrinsic getters also recognize foreign realms. */
 function isAnyArrayBuffer(value: unknown): value is ArrayBuffer | SharedArrayBuffer {
@@ -526,17 +522,9 @@ function isAnyArrayBuffer(value: unknown): value is ArrayBuffer | SharedArrayBuf
     try {
       arrayBufferByteLength.call(value);
       return true;
-    } catch {
-      // Try the shared backing-store intrinsic.
-    }
+    } catch {}
   }
-  if (sharedArrayBufferByteLength === undefined) return false;
-  try {
-    sharedArrayBufferByteLength.call(value);
-    return true;
-  } catch {
-    return false;
-  }
+  return hasSharedArrayBufferSlot(value);
 }
 
 /** Node's raw-store overload: coerce bounds once, then return an aliasing view. */

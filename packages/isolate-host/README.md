@@ -43,7 +43,7 @@ workers.
 |---|---|---|
 | `allowSharedArrayBuffer` | true | false removes the global (`typeof SharedArrayBuffer === 'undefined'`), matching Node with `--enable-sharedarraybuffer-per-context`. Access to a shared wasm backing buffer throws `NotImplementedError('isolate-host.SharedArrayBuffer')` for this call. Ordinary buffers, wasm and Atomics keep their semantics. |
 | `timeoutMs` | 30 000 | wall-clock deadline from the call |
-| `memoryLimitMb` | 256 | isolate heap limit (min 8); adds 3 × this to its worker's RSS ceiling (B + 3 × the sum over the worker's calls, B ≥ 256 MiB: below). Below about 10 MiB (a sandbox `exec`: about 13) the rifty runtime itself does not fit and the run ends as `termination: 'memory'` (an `exec` whose files do not fit: `stateRefused: 'ERR_ISOLATE_HOST_SANDBOX_RESTORE'`, no guest code ran). Approximate, not a promise: the isolate pays for the guest bundle's text (8.1 MB), so the floor moves with `guest.js`'s size — leave headroom over it. Measured 2026-12-07, linux-x64, with the guest `URL` engine (ADR-0590): `runCode('console.log(1)')` at 10 all of 3 × 20; a sandbox `exec` of a file that writes one file at 12 295 of 300 (the other 5 refused as above), at 13 all of 100 (before it, 2026-12-06, 100 runs each, all CPUs / two: `runCode` at 9 none, at 10 100 / 97; `exec` at 11 99 / 88, at 12 100 / 100). Watched daily by `scripts/measure-edges.mjs` (workflow `nightly`: its run summary, red when the floor moved more than 1 MiB from these). The guest's files count in it: one write of N bytes needs up to 2N during the call, after it N plus what the program still holds |
+| `memoryLimitMb` | 256 | isolate heap limit (min 8); adds 3 × this to its worker's RSS ceiling (B + 3 × the sum over the worker's calls, B ≥ 256 MiB: below). At 8 MiB, the validated minimum, a trivial `runCode` or sandbox `exec` fits from the worker's V8 startup snapshot (measured 2026-12-10, linux-x64, `guest.js` 2.4 MB: 100 of 100 each at 8 MiB; watched daily by `scripts/measure-edges.mjs`, red when the floor moves more than 1 MiB from 8). An `exec` whose files do not fit ends as `stateRefused: 'ERR_ISOLATE_HOST_SANDBOX_RESTORE'` (no guest code ran); allocation past the limit ends as `termination: 'memory'`. The guest's files count in it: one write of N bytes needs up to 2N during the call, after it N plus what the program still holds |
 | `maxOutputBytes` | 1 MiB | stdout + stderr bytes kept |
 | `hostFunctions` | none | your own functions, by name, for guest code's `require('rifty:host')`: [Host functions](#host-functions-adr-0591) |
 
@@ -124,7 +124,12 @@ spawn); a call whose `timeoutMs` is below ~115 ms placed then can time out witho
 
   256 MiB + H + 3 × (A + R) + Q + S
 
-- H: the templates it holds (above), 0 without one: the four-library one is 84 MiB.
+- H: the templates it holds (above), 0 without one: the four-library one is 84 MiB. Each worker
+  also holds one parsed template index, cached directory rows for accessed template dirs, and a
+  worker-wide CJS transform cache (capped at 4 MiB / 8,192 entries) inside its own 256 MiB idle
+  budget (they are not subtracted in H, so an idle worker that grows past 256 MiB + H still
+  retires as above). Invalid-JS `runCode` inputs are classified off-thread in at most one
+  serialized ephemeral 64 MiB isolate per worker, immediately disposed after classifying.
 - A: as above, for the busy period in which it retired, if it did.
 - R: 0, or for a retired worker the sum of `memoryLimitMb` of those up to 4 calls.
 - Q: the request it is receiving or parsing, not yet any call's: the bytes of a
@@ -475,16 +480,19 @@ await sandbox.destroy();
   their room, as before: at `maxFsBytes` 16 MiB over a 20 MiB template 15 files of 1 MiB fit, 35 after the
   template is removed, 20 template files replaced 1:1 fit, and a run that removes it and writes 30 MiB is kept (measured the same on both builds by the
   review of PR #517). What is carried is less: a run's state holds your files and a row per untouched entry of the directories
-  you changed. Each run's isolate holds the template once (its bytes and index)
-  beside your files; over a template a run's default `memoryLimitMb` is max(256, 3 × (your
-  `maxFsBytes` + the template's budget) + 32 MiB), ≈ 503 MiB for the four libraries at the default —
-  so your guest has more of it: 0 of 500 runs lost (five files, 100 each, linux-x64), the smallest limit
-  one run passes with 96–108 MiB (a bisection, not a reliable limit). The workers' RSS ceiling follows
-  the limits (B + 3 × the sum of the live runs' `memoryLimitMb`, §API): 1 765 MiB + H for one run at 503,
-  6 292 MiB + H + Q + S for a full worker of four, a retired one 256 + 3 × (4 + 4) × 503 =
-  12 328 MiB + H + Q + S (H: 84 MiB for these libraries; Q: what is being received, the template once per
-  worker, your state, and a multiple of its line: §API); measured worker RSS (medians of the runs' peaks) 337–396 MiB for one
-  run, 741 MiB for one worker with four.
+  you changed. The template stays in the worker (`H` bytes) and is read lazily across synchronous
+  host callbacks — isolates copy only the template files and directory listings they actually touch,
+  never the whole pack. Over a template a run's default `memoryLimitMb` remains max(256, 3 × (your
+  `maxFsBytes` + the template's budget) + 32 MiB), ≈ 503 MiB for the four libraries at the default,
+  so replacing the entire template inside the cap still fits on defaults — while explicit tighter
+  limits can be far smaller: the smallest limit one run passes with is 8–28 MiB across empty / docx /
+  pdf / pptx / xlsx (measured 2026-12-11, linux-x64, Node v24.16.0: 8 / 20 / 16 / 16 / 28 MiB; warm
+  `exec` medians 22 / 277 / 152 / 225 / 441 ms; 4 concurrent `pdf.cjs` 345 ms, 375 MiB peak workers'
+  RSS on 1 worker; 8 concurrent `pdf.cjs` 653 ms, 689 MiB peak workers' RSS). The workers' RSS ceiling
+  follows the limits (B + 3 × the sum of the live runs' `memoryLimitMb`, §API): 1 765 MiB + H for one
+  run at 503, 6 292 MiB + H + Q + S for a full worker of four, a retired one 256 + 3 × (4 + 4) × 503 =
+  12 328 MiB + H + Q + S (H: 84 MiB for these libraries; Q: what is being received, the template once
+  per worker, your state, and a multiple of its line: §API).
 - **Not kept.** `snapshot()` of a sandbox over a template and `createSandbox({ template, snapshot })`
   throw `NotImplementedError('isolate-host.sandbox-template-snapshot')`: a turn's sandbox is
   destroyed, the host keeps the files it took.

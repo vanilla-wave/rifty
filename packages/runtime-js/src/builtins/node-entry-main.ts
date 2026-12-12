@@ -6,6 +6,7 @@ type NodeMainImport = (
   specifier: string,
   from: string,
   onMain: (module: CjsModule) => void,
+  needNamespace?: boolean,
 ) => Promise<NamespaceBox>;
 export const nodeMainImports = new WeakMap<ModuleLoader, NodeMainImport>();
 
@@ -19,8 +20,9 @@ export function importNodeMain(
   specifier: string,
   from: string,
   onMain: (module: CjsModule) => void,
+  needNamespace = false,
 ): Promise<NamespaceBox> {
   const run = nodeMainImports.get(loader);
   if (run === undefined) throw new TypeError('importNodeMain needs a createModuleLoader loader');
-  return run(specifier, from, onMain);
+  return run(specifier, from, onMain, needNamespace);
 }

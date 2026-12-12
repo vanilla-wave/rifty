@@ -6,7 +6,17 @@
  * `functions` in its own callback type.
  */
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import type { HostFunctions } from './contract.ts';
+
+function readEvalTsSource(): string | null {
+  for (const rel of ['./eval-ts.js', '../dist/eval-ts.js']) {
+    try {
+      return readFileSync(new URL(rel, import.meta.url), 'utf8');
+    } catch {}
+  }
+  return null;
+}
 
 const MAX_TIMER = 2 ** 31 - 1;
 
@@ -59,6 +69,8 @@ export interface HostHooks {
 export interface HostBridge {
   /** Install these, and only these, for the guest (plus `timeOrigin`). */
   readonly functions: HostFunctions;
+  /** One-shot loader returning `eval-ts.js` for invalid-JS `node -e` TS detection in classic embedders. */
+  readonly loadEvalTs: () => string | null;
   /** The guest's `performance.timeOrigin`: this bridge's creation, epoch ms. */
   readonly timeOrigin: number;
   /** End of the call: clear every host timer; later `timerStart` arms nothing. */
@@ -78,6 +90,7 @@ export function createHostBridge(hooks: HostHooks): HostBridge {
   // stale delivery of the old timer can only touch its own.
   const timers = new Map<number, Slot>();
   let closed = false;
+  let evalTsServed = false;
   const clear = (id: number): void => {
     timers.get(id)?.cancel?.();
     timers.delete(id);
@@ -154,8 +167,14 @@ export function createHostBridge(hooks: HostHooks): HostBridge {
       return new Uint8Array(randomBytes(n));
     }),
   };
+  const loadEvalTs = guard('loadEvalTs', () => {
+    if (closed || evalTsServed) return null;
+    evalTsServed = true;
+    return readEvalTsSource();
+  });
   return {
     functions,
+    loadEvalTs,
     timeOrigin: performance.timeOrigin + origin,
     close() {
       closed = true;

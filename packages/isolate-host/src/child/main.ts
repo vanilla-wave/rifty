@@ -18,6 +18,7 @@ import {
   MAX_HOST_CALLS,
   MAX_HOST_VALUE_BYTES,
   NATURAL_EXIT,
+  NEEDS_EVAL_TS,
   UNCOPYABLE_REJECTION,
   createHostBridge,
   decodeHostValue,
@@ -37,6 +38,9 @@ import {
   rssCeilingBytes,
 } from '../protocol.ts';
 import { OutputBudget, importGapError } from './bridge.ts';
+import { EvalTsMemoryError, classifyEvalTsOffThread } from './eval-ts.ts';
+import { type StoredTemplate, resumeTemplateWarm, templateHostCallbacks } from './host-template.ts';
+import { SnapshotPool } from './snapshots.ts';
 
 // A young GC V8 posts as a task runs before isolated-vm reads its weak rejection records, taking a
 // promise nobody holds (`backlog/distribution/isolate-host-unhandled-rejection-lost-to-gc`). One an
@@ -61,16 +65,56 @@ const dieAfterFlush = (): void => {
 };
 
 const guestSource = readFileSync(new URL('./guest.js', import.meta.url), 'utf8');
-/** V8 code cache of the guest bundle, produced by this worker's first compile. */
-let cachedData: ivm.ExternalCopy<ArrayBuffer> | undefined;
-/** The compile producing the cache: concurrent first calls wait for it instead of compiling cold too. */
-let producing: Promise<unknown> | undefined;
+/** Worker-side V8 startup snapshot cache + at most one fresh standby isolate. */
+const snapshots = new SnapshotPool(guestSource, dieAfterFlush);
+/** Single-roundtrip guest boot: bind host bridge, remove `__riftyGuest`, return one dispatcher. */
+const DISPATCH_BOOT = `
+  const g = globalThis.__riftyGuest;
+  delete globalThis.__riftyGuest;
+  if (typeof g.init === 'function') {
+    g.init({
+      timeOrigin: $0.timeOrigin,
+      allowSharedArrayBuffer: $0.allowSharedArrayBuffer,
+      functions: Object.freeze($0.functions),
+      write: $1,
+      timerStart: $2,
+      timerClear: $3,
+      now: $4,
+      random: $5,
+      exhausted: $6,
+      call: $7,
+    }, true);
+  }
+  const { run, runWithEvalTs, runFile, status, fire, rejection, settle, snapshot, restore, restoreHostLayered } = g;
+  return (op, a, b, c, d, e, f, g1, h, i, j) => {
+    if (op === 0) return run(a);
+    if (op === 1) return runFile(a, b);
+    if (op === 2) return status();
+    if (op === 3) return fire(a);
+    if (op === 4) return rejection(a);
+    if (op === 5) return settle(a, b, c);
+    if (op === 6) return snapshot(a);
+    if (op === 7) return restore(a, b);
+    if (op === 9) return runWithEvalTs(a, b, c, d);
+    return restoreHostLayered(
+      { longest: a, slack: b, meta: c, dir: d, read: e, readRange: f, weight: g1, cjs: h },
+      i,
+      j,
+    );
+  };
+`;
+/** Keep standby warm only when idle RSS sits comfortably below the recycle line. */
+const STANDBY_HEADROOM_BYTES = 96 * 1024 * 1024;
 
 interface Live {
   readonly limitMb: number;
   /** The only call of a solo worker (a rerun): its worker's exhaustion is its own. */
   readonly solo: boolean;
   readonly isolate: ivm.Isolate;
+  /** Optional ephemeral off-thread isolate (e.g. eval-ts classifier), disposed on cancel. */
+  auxIsolate?: ivm.Isolate;
+  /** Optional queued cancellation hook (e.g. waiting for the single eval-ts classifier slot). */
+  cancelWait?: () => void;
   /** This worker disposed the isolate (cancel, end of call); anything else was its heap limit. */
   disposedHere: boolean;
   reported: boolean;
@@ -103,8 +147,8 @@ const live = new Map<number, Live>();
 let busyAllowanceMb = 0;
 /** What finished calls left when the worker last went busy, at least 256 MiB: its ceiling's base. */
 let busyBaseBytes = RECYCLE_RSS_BYTES;
-/** Templates by key (ADR-0572 §1): their packs, outside every isolate, for this worker's life. */
-const templates = new Map<string, ivm.ExternalCopy<ArrayBuffer>>();
+/** Templates by key (ADR-0572 §1): their packs, outside every isolate, parsed lazily on first run. */
+const templates = new Map<string, StoredTemplate>();
 /** Their bytes: held by design, no call's and no leftover. */
 let heldBytes = 0;
 /** The worker's RSS beyond the templates it holds: what the watermark and the ceiling judge. */
@@ -140,16 +184,18 @@ const settle = (): void => {
     settling = false;
     stdin.resume();
     if (rss > RECYCLE_RSS_BYTES) retire();
+    else resumeTemplateWarm();
     if (live.size === 0) sampleLeft();
   };
   setTimeout(check, 1);
 };
 /** One RSS read (templates left out): what finished calls left, and the retirement above 256 MiB (B > 256 MiB ⇒ retired). */
-const sampleLeft = (): void => {
-  if (settling) return;
+const sampleLeft = (): number | undefined => {
+  if (settling) return undefined;
   const rss = ownRss();
   leftBytes = Math.min(rss - pendingBytes(), idleCeilingBytes);
   if (rss > RECYCLE_RSS_BYTES) retire();
+  return rss;
 };
 /** `id` leaves `live`; the last one out samples what the finished calls left. */
 const leave = (id: number): void => {
@@ -158,12 +204,25 @@ const leave = (id: number): void => {
   idleCeilingBytes = rssCeilingBytes([busyAllowanceMb], busyBaseBytes);
   sampleLeft();
   // Again once its isolate is disposed (that immediate was queued first): what stays.
-  setImmediate(() => live.size === 0 && sampleLeft());
+  setImmediate(() => {
+    if (live.size !== 0) return;
+    const rss = sampleLeft();
+    if (
+      rss !== undefined &&
+      !retiring &&
+      !settling &&
+      pendingBytes() === 0 &&
+      rss < RECYCLE_RSS_BYTES - STANDBY_HEADROOM_BYTES
+    ) {
+      snapshots.warmStandby();
+    }
+  });
 };
 let retiring = false;
 const retire = (): void => {
   if (retiring) return;
   retiring = true;
+  snapshots.disposeStandby();
   send(KIND.retire, 0, new Uint8Array(0));
 };
 
@@ -226,43 +285,58 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
     sentTruncated = output.truncated;
   };
 
-  let rejection: ivm.Reference<(reason: unknown) => void> | undefined;
+  let dispatch: ivm.Reference<(...args: unknown[]) => unknown> | undefined;
   // Host calls (ADR-0591): the run's function names, its calls in flight (id → bytes).
   const functions = request.functions ?? [];
   const hostCalls = new Map<number, number>();
   let hostBytes = 0;
   let nextHostCall = 1;
-  const guestSettle: { ref?: ivm.Reference<(id: number, ok: boolean, value: unknown) => void> } =
-    {};
-  const isolate = new ivm.Isolate({
-    memoryLimit: request.memoryLimitMb,
-    // V8 cannot recover this process: report the culprit, then the consumer reruns the rest.
-    onCatastrophicError: () => {
-      // A sandbox run's restore or capture that kills V8 is its refused state (ADR-0568 §3).
-      if (state.stateWork === undefined) state.report(KIND.memory, new Uint8Array(0));
-      else state.refuse(state.stateWork);
-      dieAfterFlush();
-    },
-    // `import()` is a gap this host cannot serve, and a rejection the guest may
-    // never observe (it can drain first, or swallow it): the run ends here,
-    // loudly; the guest's promise rejects too, with no worker frame in its stack.
-    importModuleDynamically: () => {
-      output.write(2, new TextEncoder().encode(`Error: ${IMPORT_GAP}\n`));
-      state.report(KIND.exit, Uint8Array.of(1));
-      throw importGapError();
-    },
-    onUnhandledRejection: (reason: unknown) => {
-      try {
-        rejection?.applyIgnored(undefined, [reason], { arguments: { copy: true } });
-      } catch {
+  const stateHolder: { current?: Live } = {};
+  const allowSab = request.allowSharedArrayBuffer !== false;
+  let isolate: ivm.Isolate;
+  let contextPromise: Promise<ivm.Context>;
+  try {
+    ({ isolate, context: contextPromise } = snapshots.acquire(request.memoryLimitMb, {
+      // V8 cannot recover this process: report the culprit, then the consumer reruns the rest.
+      onCatastrophicError: () => {
+        // A sandbox run's restore or capture that kills V8 is its refused state (ADR-0568 §3).
+        const liveState = stateHolder.current;
+        if (liveState === undefined) send(KIND.memory, id, new Uint8Array(0));
+        else if (liveState.stateWork === undefined)
+          liveState.report(KIND.memory, new Uint8Array(0));
+        else liveState.refuse(liveState.stateWork);
+        dieAfterFlush();
+      },
+      // `import()` is a gap this host cannot serve, and a rejection the guest may
+      // never observe (it can drain first, or swallow it): the run ends here,
+      // loudly; the guest's promise rejects too, with no worker frame in its stack.
+      importModuleDynamically: () => {
+        output.write(2, new TextEncoder().encode(`Error: ${IMPORT_GAP}\n`));
+        stateHolder.current?.report(KIND.exit, Uint8Array.of(1));
+        throw importGapError();
+      },
+      onUnhandledRejection: (reason: unknown) => {
         try {
-          rejection?.applyIgnored(undefined, [UNCOPYABLE_REJECTION]);
+          dispatch?.applyIgnored(undefined, [4, reason], { arguments: { copy: true } });
         } catch {
-          // The isolate is gone: its call already has its terminal frame.
+          try {
+            dispatch?.applyIgnored(undefined, [4, UNCOPYABLE_REJECTION]);
+          } catch {
+            // The isolate is gone: its call already has its terminal frame.
+          }
         }
-      }
-    },
-  });
+      },
+    }));
+  } catch (error) {
+    const text = error instanceof Error ? error.message : String(error);
+    channel.write(
+      Buffer.concat([
+        frame(KIND.error, id, new TextEncoder().encode(text).subarray(0, MAX_ERROR_TEXT)),
+        frame(KIND.gone, id, new Uint8Array(0)),
+      ]),
+    );
+    return;
+  }
   /** The isolate is gone for good: disposed and its run unwound. */
   /**
    * The one "left the worker" event, for every end (exit, timeout, memory, cancel,
@@ -300,8 +374,8 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
       hostBytes -= size;
       const value = request.ok ? decodeHostValue(bytes as Uint8Array) : request.error;
       // Its own host task into the isolate (ADR-0591 §8); the isolate may be gone meanwhile.
-      guestSettle.ref
-        ?.apply(undefined, [request.id, request.ok, value], { arguments: { copy: true } })
+      dispatch
+        ?.apply(undefined, [5, request.id, request.ok, value], { arguments: { copy: true } })
         .catch(() => {});
     },
     refuse(reason) {
@@ -361,6 +435,7 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
       }
     },
   };
+  stateHolder.current = state;
   // Idle → busy: the allowance starts from this call, the ceiling from what finished calls left
   // (sampled idle, before this request was whole) — not this one's to pay, while its own request
   // is (it may have been on the way while they ran: the consumer placed it on a busy worker).
@@ -374,10 +449,7 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
   for (const call of live.values()) liveMb += call.limitMb;
   busyAllowanceMb = Math.max(busyAllowanceMb, liveMb);
   try {
-    const context = await isolate.createContext();
-    const jail = context.global;
-    // Bound once the bundle has loaded; the bundle arms no timer while loading.
-    const guestFire: { ref?: ivm.Reference<(id: number) => void> } = {};
+    const context = await contextPromise;
     const bridge = createHostBridge({
       write: (fd, bytes) => {
         // The run's output is fixed when its status is out: what the guest's realm prints
@@ -389,7 +461,7 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
         setTimeout(flush, 5);
       },
       // Settles once the guest ran the callback: an interval re-arms only then (ADR-0558).
-      fire: (timer) => guestFire.ref?.apply(undefined, [timer]),
+      fire: (timer) => dispatch?.apply(undefined, [3, timer]),
       // Its own memory outside the heap (ADR-0590): a certain culprit, as its heap limit is.
       exhausted: () => {
         if (state.stateWork === undefined) state.report(KIND.memory, new Uint8Array(0));
@@ -418,61 +490,58 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
     });
     closeBridge = bridge.close;
     if (state.reported) closeBridge();
-    const names = Object.keys(bridge.functions);
-    for (const [name, fn] of Object.entries(bridge.functions)) {
-      await jail.set(`__riftyHost_${name}`, new ivm.Callback(fn));
-    }
-    await context.eval(`{
-      const bridge = { timeOrigin: ${bridge.timeOrigin}, allowSharedArrayBuffer: ${request.allowSharedArrayBuffer !== false}, functions: Object.freeze(${JSON.stringify(functions)}) };
-      for (const name of ${JSON.stringify(names)}) {
-        bridge[name] = globalThis['__riftyHost_' + name];
-        delete globalThis['__riftyHost_' + name];
-      }
-      Object.defineProperty(globalThis, '__riftyIsolateHost', { value: Object.freeze(bridge), configurable: true });
-    }`);
-    if (cachedData === undefined && producing !== undefined) await producing.catch(() => {});
-    const compiling = isolate.compileScript(guestSource, {
-      filename: 'rifty-isolate-guest.js',
-      ...(cachedData === undefined ? { produceCachedData: true } : { cachedData }),
-    });
-    if (cachedData === undefined) producing = compiling;
-    const script = await compiling;
-    // isolated-vm sets these on the script; its typings omit them.
-    const cache = script as ivm.Script & ivm.CachedDataResult & { cachedDataRejected?: boolean };
-    if (cachedData === undefined) cachedData = cache.cachedData;
-    else if (cache.cachedDataRejected === true) cachedData = undefined;
-    await script.run(context);
-    const guest = await jail.get('__riftyGuest', { reference: true });
-    guestFire.ref = await guest.get('fire', { reference: true });
-    if (functions.length > 0) guestSettle.ref = await guest.get('settle', { reference: true });
-    rejection = await guest.get('rejection', { reference: true });
+    const bootConfig = new ivm.ExternalCopy({
+      timeOrigin: bridge.timeOrigin,
+      allowSharedArrayBuffer: allowSab,
+      functions,
+    }).copyInto({ release: true });
+    dispatch = (await context.evalClosure(
+      DISPATCH_BOOT,
+      [
+        bootConfig,
+        new ivm.Callback(bridge.functions.write),
+        new ivm.Callback(bridge.functions.timerStart),
+        new ivm.Callback(bridge.functions.timerClear),
+        new ivm.Callback(bridge.functions.now),
+        new ivm.Callback(bridge.functions.random),
+        new ivm.Callback(bridge.functions.exhausted),
+        new ivm.Callback(bridge.functions.call),
+      ],
+      { result: { reference: true } },
+    )) as ivm.Reference<(...args: unknown[]) => unknown>;
     const sandbox = request.sandbox;
-    const start = await guest.get(sandbox ? 'runFile' : 'run', { reference: true });
-    const status = await guest.get('status', { reference: true });
     const snapshotOptions = { template: null, maxBytes: sandbox?.maxFsBytes ?? 0 };
-    const snapshot = sandbox ? await guest.get('snapshot', { reference: true }) : undefined;
     if (sandbox) {
       const layer = sandbox.template === undefined ? undefined : templates.get(sandbox.template);
       if (sandbox.template !== undefined && layer === undefined)
         throw new Error(`no template ${sandbox.template} on this worker`);
-      const restore = await guest.get(layer === undefined ? 'restore' : 'restoreLayered', {
-        reference: true,
-      });
       // Decoding and copying the state into the isolate is the restore.
       state.stateWork = 0;
       try {
         // An exact buffer of the state (`RequestReader`).
-        if (layer === undefined)
-          await restore.apply(undefined, [stateBytes, snapshotOptions], {
+        if (layer === undefined) {
+          await dispatch.apply(undefined, [7, stateBytes, snapshotOptions], {
             arguments: { copy: true },
           });
-        // The template: one copy of its pack into this fresh isolate (ADR-0572 §3).
-        else
-          await restore.apply(undefined, [
-            layer.copyInto(),
+        } else {
+          // Host-backed lazy template: files load on demand without copying the pack into the isolate.
+          const hostTpl = await templateHostCallbacks(layer, sandbox.maxFsBytes, () =>
+            retiring ? 'stop' : settling ? 'pause' : 'run',
+          );
+          await dispatch.apply(undefined, [
+            8,
+            hostTpl.longest,
+            hostTpl.slack,
+            hostTpl.callbacks.meta,
+            hostTpl.callbacks.dir,
+            hostTpl.callbacks.read,
+            hostTpl.callbacks.readRange,
+            hostTpl.callbacks.weight,
+            hostTpl.callbacks.cjs,
             new ivm.ExternalCopy(stateBytes).copyInto({ release: true }),
             new ivm.ExternalCopy(snapshotOptions).copyInto({ release: true }),
           ]);
+        }
       } catch {
         // Before any guest code: the bundle's own refusal, or the isolate's memory.
         if (state.cancelled) throw new Error('cancelled');
@@ -482,26 +551,59 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
       }
       state.stateWork = undefined;
     }
-    await jail.delete('__riftyGuest');
     // From here a failure is the guest's run, not this worker's wiring.
     started = true;
     state.holdsState = false;
     // The status crosses as ONE PRIMITIVE and is judged HERE, in the worker's
     // realm (ADR-0557 §6): a number resolves a promise with no lookup in the
     // guest realm, so a poisoned prototype there cannot rewrite it.
-    let code: unknown = await start.apply(
+    let code: unknown = await dispatch.apply(
       undefined,
-      sandbox ? [sandbox.path, [...sandbox.args]] : [request.code],
+      sandbox ? [1, sandbox.path, [...sandbox.args]] : [0, request.code],
       {
         arguments: { copy: true },
         result: { promise: true, copy: true },
       },
     );
+    if (code === NEEDS_EVAL_TS && !sandbox && !state.cancelled) {
+      let verdict: Awaited<ReturnType<typeof classifyEvalTsOffThread>>;
+      try {
+        verdict = await classifyEvalTsOffThread(request.code, {
+          isCancelled: () => state.cancelled,
+          onCancel: (fn) => {
+            state.cancelWait = fn;
+          },
+          onIsolate: (aux) => {
+            state.auxIsolate = aux;
+            if (aux !== undefined && state.cancelled && !aux.isDisposed) aux.dispose();
+          },
+          onWorkerFatal: dieAfterFlush,
+        });
+      } catch (error) {
+        if (error instanceof EvalTsMemoryError) {
+          state.unwound = true;
+          state.report(KIND.memory, new Uint8Array(0));
+          return;
+        }
+        // Infrastructure failure before any guest code ran: report `KIND.error`, not exit 1.
+        started = false;
+        throw error;
+      }
+      if (state.cancelled) throw new Error('cancelled');
+      code = await dispatch.apply(
+        undefined,
+        [9, request.code, verdict.isTs, verdict.pos, verdict.marker],
+        {
+          arguments: { copy: true },
+          result: { promise: true, copy: true },
+        },
+      );
+    }
     // A natural exit: Node reads the status after its 'exit' listeners' rejections ran.
     while (code === NATURAL_EXIT)
-      code = await status.apply(undefined, [], { result: { copy: true } });
+      code = await dispatch.apply(undefined, [2], { result: { copy: true } });
     state.status = exitStatus(code);
-    if (sandbox && snapshot && !state.reported) {
+    if (sandbox && !state.reported) {
       // The end state, taken in the guest's realm: its bytes and its errors are the
       // guest's. The reason is what this worker measured, never the guest's text: bytes
       // over the cap are TOO_LARGE, anything else (a throw, not bytes) is CAPTURE
@@ -513,7 +615,7 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
         // the cap then comes out as bytes the trusted side measures (this worker against
         // `maxFsBytes`, the consumer's codec against the budget), not as a guest refusal.
         const captureOptions = { template: null, maxBytes: request.memoryLimitMb * 2 ** 20 };
-        bytes = await snapshot.apply(undefined, [captureOptions], {
+        bytes = await dispatch.apply(undefined, [6, captureOptions], {
           arguments: { copy: true },
           result: { copy: true },
         });
@@ -555,7 +657,9 @@ function cancel(id: number): void {
   state.cancelled = true;
   state.disposedHere = true;
   // Its heap limit may have disposed it already (inside the 25 ms poll window).
+  state.cancelWait?.();
   if (!state.isolate.isDisposed) state.isolate.dispose();
+  if (state.auxIsolate !== undefined && !state.auxIsolate.isDisposed) state.auxIsolate.dispose();
   // The run unwinds into `run`'s catch, which sends its terminal frame; a builtin that
   // ignores termination keeps the thread: retire after the grace.
   setTimeout(() => state.unwound || retire(), STUCK_GRACE_MS).unref();
@@ -569,13 +673,8 @@ const requests = new RequestReader((request, bytes) => {
   // A run that left the worker drops its results.
   else if (request.type === 'result') live.get(request.call)?.result(request, bytes);
   else if (bytes !== undefined && !templates.has(request.key)) {
-    // Counted first: the move below detaches the buffer.
     heldBytes += bytes.byteLength;
-    // Its bytes move into the copy (no second copy); they stay this worker's.
-    templates.set(
-      request.key,
-      new ivm.ExternalCopy(bytes.buffer as ArrayBuffer, { transferOut: true }),
-    );
+    templates.set(request.key, { pack: bytes });
   }
 });
 /** Bytes of a request still arriving (held as read): no call's yet, so no ceiling counts them. */

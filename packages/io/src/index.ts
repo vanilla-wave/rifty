@@ -42,6 +42,7 @@ export {
   unpooledCopy,
   unpooledFromString,
 } from './buffer.ts';
+export { captureIoSharedArrayBuffer, endSnapshotBuild } from './sab-capture.ts';
 export { bufferConstants, kMaxLength, kStringMaxLength } from './buffer-limits.ts';
 export { transcode } from './buffer-transcode.ts';
 export {

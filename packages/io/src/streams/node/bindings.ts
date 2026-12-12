@@ -39,6 +39,7 @@
 import { loadBuiltin } from '../../builtin-registry.ts';
 import { NotImplementedError, kIsNodeError } from '../../errors.ts';
 import { primordials } from '../../primordials/node-primordials.ts';
+import { hasSharedArrayBufferSlot, isBuildingSnapshot } from '../../sab-capture.ts';
 import { ZLIB_CONSTANTS } from './zlib-constants.ts';
 
 type Mod = Record<string, unknown>;
@@ -83,11 +84,6 @@ const getterOf = (C: unknown, key: string): Uncurried | undefined => {
 };
 /** JS globals the bindings read that are no primordial, captured when this module evaluates. */
 export const LOAD_GLOBALS = ['SharedArrayBuffer'] as const;
-// Node's file skips `SharedArrayBuffer` (absent without cross-origin isolation).
-const sharedArrayBufferByteLength = /* @__PURE__ */ getterOf(
-  (globalThis as { SharedArrayBuffer?: unknown }).SharedArrayBuffer,
-  'byteLength',
-);
 /** The host's web classes the bindings read, captured at the first `coreBindings()`. */
 export const HOST_GLOBALS = [
   'AbortController',
@@ -213,16 +209,15 @@ const MODULES = {
     // C++: no name, length 0.
     isAnyArrayBuffer: anonymous(
       (...args: unknown[]) =>
-        branded(ArrayBufferPrototypeGetByteLength, args[0]) ||
-        branded(sharedArrayBufferByteLength, args[0]),
+        branded(ArrayBufferPrototypeGetByteLength, args[0]) || hasSharedArrayBufferSlot(args[0]),
     ),
     isArrayBufferView: ArrayBufferIsView,
     // `stream._isUint8Array`. Named by its key: a bundler renames a top-level function on a collision.
     isUint8Array: (value: unknown) =>
       TypedArrayPrototypeGetSymbolToStringTag(value) === 'Uint8Array',
   }),
-  // rifty never builds a startup snapshot; Node's reads its flag buffer (`0`, not `false`).
-  'internal/v8/startup_snapshot': () => ({ namespace: { isBuildingSnapshot: () => 0 } }),
+  // Active during V8 snapshot creation, so Node's `hideStackFrames` never writes `Error.stackTraceLimit` into the snapshot.
+  'internal/v8/startup_snapshot': () => ({ namespace: { isBuildingSnapshot } }),
   'internal/webstreams/queuingstrategies': () => ({
     ByteLengthQueuingStrategy: host().ByteLengthQueuingStrategy,
     CountQueuingStrategy: host().CountQueuingStrategy,

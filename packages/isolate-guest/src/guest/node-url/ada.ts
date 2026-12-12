@@ -11,7 +11,7 @@
  * the next call starts a new one. Inflate, compile, instantiate or allocation failure: the run ends
  * as `termination: 'memory'` (`exhausted`); a stack overflow is the caller's, thrown as it is.
  */
-import { decodeBase64, zlibModule } from '@riftydev/runtime-js/zlib-engine';
+import { captureZlibWebAssembly, decodeBase64, zlibModule } from '@riftydev/runtime-js/zlib-engine';
 import { bridge } from '../host-bridge.ts';
 import { decodeUtf8, encodeIntoUtf8 } from '../text-codec.ts';
 import { ADA_WASM_BYTES, adaWasmDeflated } from './generated/ada-wasm.js';
@@ -41,12 +41,35 @@ interface ZlibExports {
 }
 
 const apply = Reflect.apply;
-const InstanceCtor = WebAssembly.Instance;
-const ModuleCtor = WebAssembly.Module;
-const instanceExports = Object.getOwnPropertyDescriptor(WebAssembly.Instance.prototype, 'exports')
-  ?.get as (this: WebAssembly.Instance) => WebAssembly.Exports;
-const memoryBuffer = Object.getOwnPropertyDescriptor(WebAssembly.Memory.prototype, 'buffer')
-  ?.get as (this: WebAssembly.Memory) => ArrayBuffer;
+let InstanceCtor: typeof WebAssembly.Instance | undefined =
+  typeof WebAssembly !== 'undefined' ? WebAssembly.Instance : undefined;
+let ModuleCtor: typeof WebAssembly.Module | undefined =
+  typeof WebAssembly !== 'undefined' ? WebAssembly.Module : undefined;
+let instanceExports: ((this: WebAssembly.Instance) => WebAssembly.Exports) | undefined =
+  typeof WebAssembly !== 'undefined'
+    ? (Object.getOwnPropertyDescriptor(WebAssembly.Instance.prototype, 'exports')?.get as (
+        this: WebAssembly.Instance,
+      ) => WebAssembly.Exports)
+    : undefined;
+let memoryBuffer: ((this: WebAssembly.Memory) => ArrayBuffer) | undefined =
+  typeof WebAssembly !== 'undefined'
+    ? (Object.getOwnPropertyDescriptor(WebAssembly.Memory.prototype, 'buffer')?.get as (
+        this: WebAssembly.Memory,
+      ) => ArrayBuffer)
+    : undefined;
+
+/** Capture `WebAssembly` intrinsics before guest code (after V8 snapshot restore). */
+export function captureAdaWebAssembly(): void {
+  captureZlibWebAssembly();
+  if (InstanceCtor !== undefined || typeof WebAssembly === 'undefined') return;
+  InstanceCtor = WebAssembly.Instance;
+  ModuleCtor = WebAssembly.Module;
+  instanceExports = Object.getOwnPropertyDescriptor(WebAssembly.Instance.prototype, 'exports')
+    ?.get as (this: WebAssembly.Instance) => WebAssembly.Exports;
+  memoryBuffer = Object.getOwnPropertyDescriptor(WebAssembly.Memory.prototype, 'buffer')?.get as (
+    this: WebAssembly.Memory,
+  ) => ArrayBuffer;
+}
 const TypedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype) as Uint8Array;
 const typedArraySet = TypedArrayPrototype.set;
 const typedArrayLength = Object.getOwnPropertyDescriptor(TypedArrayPrototype, 'length')?.get as (
@@ -79,8 +102,8 @@ function moduleBytes(): Uint8Array<ArrayBuffer> {
   const input = decodeBase64(adaWasmDeflated());
   const n = apply(typedArrayLength, input, []) as number;
   const z = apply(
-    instanceExports,
-    new InstanceCtor(zlibModule(), {}),
+    instanceExports as (this: WebAssembly.Instance) => WebAssembly.Exports,
+    new (InstanceCtor as typeof WebAssembly.Instance)(zlibModule(), {}),
     [],
   ) as unknown as ZlibExports;
   z._initialize();
@@ -88,7 +111,8 @@ function moduleBytes(): Uint8Array<ArrayBuffer> {
   const from = z.malloc(n) >>> 0;
   const to = z.malloc(ADA_WASM_BYTES) >>> 0;
   if (strm === 0 || from === 0 || to === 0) throw new RangeErrorCtor('zlib.wasm: malloc failed');
-  const memory = () => apply(memoryBuffer, z.memory, []) as ArrayBuffer;
+  const memory = () =>
+    apply(memoryBuffer as (this: WebAssembly.Memory) => ArrayBuffer, z.memory, []) as ArrayBuffer;
   apply(typedArraySet, new Uint8ArrayCtor(memory(), from, n), [input]);
   // zalloc/zfree/opaque Z_NULL: zlib's own allocator.
   const fields = () => new Uint32ArrayCtor(memory(), strm, Z_STREAM_WORDS);
@@ -126,14 +150,18 @@ function load(): AdaExports {
   if (engine !== undefined) return engine;
   let x: AdaExports;
   try {
-    const module = new ModuleCtor(moduleBytes());
-    const instance = new InstanceCtor(module, {
+    const module = new (ModuleCtor as typeof WebAssembly.Module)(moduleBytes());
+    const instance = new (InstanceCtor as typeof WebAssembly.Instance)(module, {
       wasi_snapshot_preview1: {
         fd_close: wasiImport('fd_close'),
         fd_write: wasiImport('fd_write'),
       },
     });
-    x = apply(instanceExports, instance, []) as unknown as AdaExports;
+    x = apply(
+      instanceExports as (this: WebAssembly.Instance) => WebAssembly.Exports,
+      instance,
+      [],
+    ) as unknown as AdaExports;
     x._initialize();
   } catch (cause) {
     // A stack overflow is the caller's depth, not memory: thrown as from any other call (Node's
@@ -180,13 +208,17 @@ function call<T>(body: (x: AdaExports) => T): T {
 
 /** A fresh byte view of the engine's memory (a call may have grown it). */
 function bytesAt(x: AdaExports, at: number, size: number): Uint8Array {
-  return new Uint8ArrayCtor(apply(memoryBuffer, x.memory, []), at, size);
+  return new Uint8ArrayCtor(
+    apply(memoryBuffer as (this: WebAssembly.Memory) => ArrayBuffer, x.memory, []),
+    at,
+    size,
+  );
 }
 
 /** The href and components the last successful parse/update left. */
 function readResult(x: AdaExports): string {
   const components = new Uint32ArrayCtor(
-    apply(memoryBuffer, x.memory, []),
+    apply(memoryBuffer as (this: WebAssembly.Memory) => ArrayBuffer, x.memory, []),
     x.rifty_components() >>> 0,
     9,
   );

@@ -139,7 +139,7 @@ const SPEC = {
     // The guest bundle's build (esbuild, from src): Node's URL installed at load (ADR-0590), an
     // import for its effect only, dropped under `false`. The published `guest.js` is built already.
     sideEffects: ['./src/guest/node-url/install.ts'],
-    assetExports: { './guest.js': './dist/guest.js' },
+    assetExports: { './guest.js': './dist/guest.js', './eval-ts.js': './dist/eval-ts.js' },
     keywords: ['isolate', 'isolated-vm', 'sandbox', 'node-compatible'],
   },
   // ADR-0557: Node-only host. `build` adds the child entry + guest IIFE runCode loads from dist/.

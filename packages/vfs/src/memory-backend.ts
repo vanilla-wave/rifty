@@ -40,13 +40,25 @@ const setBytes = uncurry(
 );
 const subarray = uncurry(Uint8Array.prototype.subarray);
 
+const EMPTY_BYTES = new Uint8Array(0);
+
+/** On-demand byte loader for an immutable backing (e.g. a host-backed template file). */
+export interface LazyFileSource {
+  readonly size: number;
+  read(): Uint8Array;
+  readRange?(position: number, length: number): Uint8Array;
+}
+
 /**
  * A file. A range write (ADR-0576 §2) extends its bytes in place, in a backing with room, while nothing
  * outside the store holds them: reading {@link data} hands them out, and the next range write copies once.
+ * May start lazy (holding only `size` and a loader) until its bytes are actually read or written.
  */
 export class FileNode {
   readonly kind = 'file';
-  #data: Uint8Array;
+  #data: Uint8Array | undefined;
+  #lazy: LazyFileSource | undefined;
+  #size: number;
   /** `#data`'s backing (`#data` its prefix, zeros past it) while `#data` was never handed out. */
   #room: Uint8Array | undefined;
   constructor(
@@ -57,40 +69,76 @@ export class FileNode {
     public mode: number,
   ) {
     this.#data = data;
+    this.#size = byteLength(data);
+  }
+  /** Create a lazy file backed by `source` without `instanceof` checks (safe across realms & poisoned `Symbol.hasInstance`). */
+  static lazy(
+    source: LazyFileSource,
+    mtime: number,
+    atime: number,
+    metadata: StatMetadata,
+    mode: number,
+  ): FileNode {
+    const node = new FileNode(EMPTY_BYTES, mtime, atime, metadata, mode);
+    node.#data = undefined;
+    node.#lazy = source;
+    node.#size = source.size;
+    return node;
+  }
+  #materialize(): Uint8Array {
+    if (this.#data === undefined) {
+      const bytes = (this.#lazy as LazyFileSource).read();
+      this.#data = bytes;
+      this.#size = byteLength(bytes);
+      this.#lazy = undefined;
+    }
+    return this.#data;
   }
   /** The file's bytes, exactly; the caller may keep them. */
   get data(): Uint8Array {
     this.#room = undefined;
-    return this.#data;
+    return this.#materialize();
   }
   get size(): number {
-    return byteLength(this.#data);
+    return this.#data !== undefined ? byteLength(this.#data) : this.#size;
   }
   /** Bytes `[position, position + length)` clamped to EOF, a copy (nothing handed out). */
   range(position: number, length: number): Uint8Array {
     assertReadRange(position, length);
-    const size = byteLength(this.#data);
+    if (this.#data === undefined && this.#lazy?.readRange !== undefined) {
+      const start = Math.min(position, this.#size);
+      const count = Math.min(this.#size, start + length) - start;
+      if (count === 0) return new Uint8Array(0);
+      const slice = this.#lazy.readRange(start, count);
+      const out = new Uint8Array(byteLength(slice));
+      setBytes(out, slice);
+      return out;
+    }
+    const bytes = this.#materialize();
+    const size = byteLength(bytes);
     const start = Math.min(position, size);
     const out = new Uint8Array(Math.min(size, start + length) - start);
-    setBytes(out, subarray(this.#data, start, start + byteLength(out)));
+    setBytes(out, subarray(bytes, start, start + byteLength(out)));
     return out;
   }
   /** `pwrite`: `bytes` copied at `position` (`null`: the end), a gap zero-filled; the offset after them. */
   write(bytes: Uint8Array, position: number | null): number {
-    const size = byteLength(this.#data);
+    // Linux: a write of no bytes changes nothing, not the size, not a time — avoid materializing lazy files.
+    if (byteLength(bytes) === 0) return position ?? this.size;
+    const current = this.#materialize();
+    const size = byteLength(current);
     const start = position ?? size;
-    // Linux: a write of no bytes changes nothing, not the size, not a time.
-    if (byteLength(bytes) === 0) return start;
     const end = start + byteLength(bytes);
     const next = Math.max(size, end);
     let room = this.#room;
     if (room === undefined || byteLength(room) < next) {
       // Doubling: n appends copy O(n) bytes in all.
       room = new Uint8Array(Math.max(next, size * 2));
-      setBytes(room, this.#data);
+      setBytes(room, current);
     }
     setBytes(room, bytes, start);
     this.#data = subarray(room, 0, next);
+    this.#size = next;
     this.#room = room;
     const now = Date.now();
     this.mtime = now <= this.mtime ? this.mtime + 1 : now;

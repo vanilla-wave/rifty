@@ -1,4 +1,5 @@
 // Loaded only after Acorn rejects CLI eval source (ADR-0380).
+import { parse as acornParse } from 'acorn';
 import type * as TsTypes from 'typescript';
 import ts from './generated/typescript-browser.js';
 
@@ -122,4 +123,44 @@ export function requiresTypeScriptEvalContext(
     ts.ScriptKind.TS,
   );
   return hasTypeScriptOnlySyntax(syntax) && parsesAsJavaScriptScript(transpiled.outputText);
+}
+
+const EVAL_ACORN_OPTIONS = {
+  ecmaVersion: 'latest',
+  sourceType: 'script',
+  allowAwaitOutsideFunction: false,
+  allowReturnOutsideFunction: false,
+  allowHashBang: true,
+} as const;
+
+function parsesAsJs(source: string): boolean {
+  try {
+    acornParse(source, EVAL_ACORN_OPTIONS);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Combined single-call classifier for off-thread isolate-host worker evaluation. */
+export function classify(source: string): {
+  readonly isTs: boolean;
+  readonly pos: number;
+  readonly marker: {
+    readonly line: number;
+    readonly column: number;
+    readonly width: number;
+  } | null;
+} {
+  let pos = -1;
+  try {
+    acornParse(source, EVAL_ACORN_OPTIONS);
+    return { isTs: false, pos: -1, marker: null };
+  } catch (error) {
+    const failed = error as { readonly pos?: unknown };
+    pos = typeof failed?.pos === 'number' ? failed.pos : -1;
+  }
+  const isTs = requiresTypeScriptEvalContext(source, parsesAsJs);
+  const marker = !isTs && pos >= 0 ? nodeEvalConstBindingMarker(source, pos) : null;
+  return { isTs, pos, marker };
 }

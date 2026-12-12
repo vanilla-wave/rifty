@@ -4,14 +4,14 @@
  * codecs at load. Host work goes through the embedder's
  * `__riftyIsolateHost` functions (`GuestHost`, `../contract.ts`).
  */
-import { bridge } from './host-bridge.ts';
+import { bindHostBridge, bridge, snapshotMode } from './host-bridge.ts';
 import { notImplemented } from './loud.ts';
 import { installNavigator } from './navigator.ts';
 import { TextDecoder, TextEncoder, bindSharedArrayBuffer } from './node-encoding.ts';
 import { encodeUtf8 } from './text-codec.ts';
 
 const g = globalThis as unknown as Record<string, unknown>;
-export { bridge };
+export { bindHostBridge, bridge, snapshotMode };
 
 // Captured before guest code, for the work the host schedules in this realm.
 const reflectApplyPrimordial = Reflect.apply;
@@ -257,8 +257,7 @@ class HostTimer {
     readonly repeat: boolean,
   ) {}
   _onTimeout(): void {
-    const fn = this.fn;
-    fn(...this.args);
+    reflectApplyPrimordial(this.fn, undefined, this.args);
   }
 }
 const timers = new Map<number, HostTimer>();
@@ -460,6 +459,17 @@ export function installCeilingGlobals(): void {
     configurable: true,
   });
   // Node's own methods (enumerable, no `prototype`), rejecting as Node's do on a bad source.
+  // In V8 snapshot mode `WebAssembly` is absent during snapshot creation; installed on restore.
+  if (typeof WebAssembly !== 'undefined') installWebAssemblyCeilings();
+  define('fetch', function fetch(): Promise<never> {
+    return rejectLoud('fetch');
+  });
+}
+
+let wasmCeilingsInstalled = false;
+export function installWebAssemblyCeilings(): void {
+  if (wasmCeilingsInstalled || typeof WebAssembly === 'undefined') return;
+  wasmCeilingsInstalled = true;
   const streaming = {
     compileStreaming(_source: unknown): Promise<never> {
       return rejectLoud('WebAssembly.compileStreaming');
@@ -475,7 +485,20 @@ export function installCeilingGlobals(): void {
       enumerable: true,
       configurable: true,
     });
-  define('fetch', function fetch(): Promise<never> {
-    return rejectLoud('fetch');
-  });
+}
+
+/** Per-call web-shim init after restoring from a V8 snapshot, before any guest code runs. */
+export function finishWebShimInit(): void {
+  const { allowSharedArrayBuffer = true } = bridge;
+  if (typeof allowSharedArrayBuffer !== 'boolean')
+    throw new TypeError('isolate-host guest: allowSharedArrayBuffer must be a boolean');
+  if (!allowSharedArrayBuffer) {
+    // biome-ignore lint/performance/noDelete: runtime feature detection must see the constructor absent.
+    delete g.SharedArrayBuffer;
+    if (typeof WebAssembly !== 'undefined') restrictWasmBuffers(WebAssembly.Memory.prototype);
+  } else if (typeof SharedArrayBuffer === 'function') {
+    bindSharedArrayBuffer(SharedArrayBuffer);
+  }
+  performance.timeOrigin = bridge.timeOrigin;
+  installWebAssemblyCeilings();
 }

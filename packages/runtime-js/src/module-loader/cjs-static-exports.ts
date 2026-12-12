@@ -37,10 +37,61 @@ interface KeyEdit {
 
 type ValueToken = Token & { readonly value?: unknown };
 
-initSync();
+const objectFreeze = Object.freeze;
+const reflectDefineProperty = Reflect.defineProperty;
+const reflectDeleteProperty = Reflect.deleteProperty;
+const reflectGetOwnPropertyDescriptor = Reflect.getOwnPropertyDescriptor;
 
-/** Node-compatible static CJS surface; pure after one synchronous WASM init. */
+interface CapturedWebAssembly {
+  readonly Module: typeof WebAssembly.Module;
+  readonly Instance: typeof WebAssembly.Instance;
+}
+
+function snapshotWebAssembly(): CapturedWebAssembly | undefined {
+  if (typeof WebAssembly === 'undefined') return undefined;
+  return objectFreeze({ Module: WebAssembly.Module, Instance: WebAssembly.Instance });
+}
+
+let initialized = false;
+let capturedWasm: CapturedWebAssembly | undefined = snapshotWebAssembly();
+
+/** Capture `WebAssembly.{Module,Instance}` before guest code runs so lazy WASM init resists mutation. */
+export function captureCjsLexerWebAssembly(): void {
+  capturedWasm = snapshotWebAssembly();
+}
+
+/** Captured `{ Module, Instance }` for the bundled `cjs-module-lexer` (immune even to non-configurable `globalThis.WebAssembly`). */
+export function getCapturedCjsLexerWebAssembly(): CapturedWebAssembly {
+  if (capturedWasm !== undefined) return capturedWasm;
+  return WebAssembly;
+}
+
+/** Node-compatible static CJS surface; pure after one lazy synchronous WASM init. */
 export function lexCjsStaticExports(source: string, id: string): CjsStaticExports {
+  if (!initialized) {
+    const g = globalThis as { WebAssembly?: unknown };
+    let prevDesc: PropertyDescriptor | undefined;
+    let swapped = false;
+    if (capturedWasm !== undefined) {
+      // Inspect descriptor without invoking any guest getter on `globalThis.WebAssembly`.
+      prevDesc = reflectGetOwnPropertyDescriptor(g, 'WebAssembly');
+      swapped = reflectDefineProperty(g, 'WebAssembly', {
+        value: capturedWasm,
+        writable: true,
+        configurable: true,
+        enumerable: false,
+      });
+    }
+    try {
+      initSync();
+      initialized = true;
+    } finally {
+      if (swapped) {
+        if (prevDesc !== undefined) reflectDefineProperty(g, 'WebAssembly', prevDesc);
+        else reflectDeleteProperty(g, 'WebAssembly');
+      }
+    }
+  }
   const result = parse(source, id);
   const aliased = aliasDefinePropertyKeys(source);
   if (aliased.source === source) {

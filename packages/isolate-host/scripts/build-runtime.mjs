@@ -13,18 +13,25 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import {
   BUNDLE_INPUTS,
+  LINK,
   metafileInputs,
   recordBundleInputs,
 } from '../../../tools/publishing/third-party-notices.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const guest = createRequire(import.meta.url).resolve('@riftydev/isolate-guest/guest.js');
+const req = createRequire(import.meta.url);
+const guest = req.resolve('@riftydev/isolate-guest/guest.js');
+const evalTs = req.resolve('@riftydev/isolate-guest/eval-ts.js');
 copyFileSync(guest, `${root}/dist/guest.js`);
+copyFileSync(evalTs, `${root}/dist/eval-ts.js`);
 // The copy keeps the guest build's input list (its notices travel with it).
 const guestInputs = JSON.parse(readFileSync(join(dirname(guest), '..', BUNDLE_INPUTS), 'utf8'));
 recordBundleInputs(
   root,
-  { [`${root}/dist/guest.js`]: guestInputs['dist/guest.js'] },
+  {
+    [`${root}/dist/guest.js`]: guestInputs['dist/guest.js'],
+    [`${root}/dist/eval-ts.js`]: guestInputs['dist/eval-ts.js'],
+  },
   { reset: true },
 );
 const child = await build({
@@ -35,6 +42,7 @@ const child = await build({
   target: 'es2022',
   logLevel: 'warning',
   legalComments: 'none',
+  footer: { js: LINK },
   metafile: true,
   platform: 'node',
   format: 'esm',

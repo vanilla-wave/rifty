@@ -594,20 +594,32 @@ describe('names the snapshot cannot hold (ADR-0567 16 383 code units)', () => {
 });
 
 describe('boot memory and buffer ownership (PR #419 review)', () => {
-  carrier('an isolate too small for the runtime itself ends as memory, as runCode', async () => {
-    const sb = await createSandbox();
-    try {
-      await sb.writeFile('a.js', '1');
-      expect(await sb.exec('a.js', { memoryLimitMb: 8 })).toEqual({
-        stdout: '',
-        stderr: '',
-        exitCode: null,
-        termination: 'memory',
-      });
-    } finally {
-      await sb.destroy();
-    }
-  });
+  carrier(
+    'at memoryLimitMb 8, a trivial exec fits and allocation past it ends as memory, as runCode',
+    async () => {
+      const sb = await createSandbox();
+      try {
+        await sb.writeFile('a.js', '1');
+        expect(await sb.exec('a.js', { memoryLimitMb: 8 })).toEqual({
+          stdout: '',
+          stderr: '',
+          exitCode: 0,
+        });
+        await sb.writeFile(
+          'oom.js',
+          'const a = []; for (let i = 0; i < 1e6; i++) a.push("x".repeat(64));',
+        );
+        expect(await sb.exec('oom.js', { memoryLimitMb: 8 })).toEqual({
+          stdout: '',
+          stderr: '',
+          exitCode: null,
+          termination: 'memory',
+        });
+      } finally {
+        await sb.destroy();
+      }
+    },
+  );
 
   carrier('host buffers are copies both ways: changing them later changes no file', async () => {
     const sb = await createSandbox();

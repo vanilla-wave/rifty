@@ -9,7 +9,15 @@ import { ZLIB_WASM_BASE64 } from './generated/zlib-wasm.js';
 const apply = Reflect.apply;
 const charCodeAt = String.prototype.charCodeAt;
 const Uint8ArrayCtor = Uint8Array;
-const ModuleCtor = WebAssembly.Module;
+let ModuleCtor: typeof WebAssembly.Module | undefined =
+  typeof WebAssembly !== 'undefined' ? WebAssembly.Module : undefined;
+
+/** Capture `WebAssembly.Module` before guest code (needed after V8 snapshot restore where WebAssembly is absent during snapshot creation). */
+export function captureZlibWebAssembly(): void {
+  if (ModuleCtor === undefined && typeof WebAssembly !== 'undefined') {
+    ModuleCtor = WebAssembly.Module;
+  }
+}
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 /** Each base64 character's six bits, by char code. */
 const SIXTETS = new Uint8ArrayCtor(128);
@@ -45,6 +53,9 @@ export function zlibWasmBytes(): Uint8Array<ArrayBuffer> {
 let compiled: WebAssembly.Module | undefined;
 /** zlib.wasm compiled once in this realm, at the first call. A failure throws and caches nothing. */
 export function zlibModule(): WebAssembly.Module {
-  if (compiled === undefined) compiled = new ModuleCtor(zlibWasmBytes());
+  if (compiled === undefined) {
+    if (ModuleCtor === undefined) captureZlibWebAssembly();
+    compiled = new (ModuleCtor as typeof WebAssembly.Module)(zlibWasmBytes());
+  }
   return compiled;
 }

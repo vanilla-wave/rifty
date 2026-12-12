@@ -13,6 +13,7 @@ import {
   recordBundleInputs,
 } from '../../../tools/publishing/third-party-notices.mjs';
 import { asciiComments } from './ascii-comments.mjs';
+import { isolateGuestTrim } from './isolate-guest-trim.mjs';
 import { nodeStreamCore, withStreamCore } from './node-stream-core.mjs';
 
 const cwd = fileURLToPath(new URL('..', import.meta.url));
@@ -22,7 +23,7 @@ const result = await build({
   // Runtime modules capture timers/codecs at load: the shim evaluates first,
   // whatever the entry's (formatter-sorted) import order.
   inject: ['src/guest/web-shim.ts'],
-  plugins: [nodeStreamCore],
+  plugins: [isolateGuestTrim, nodeStreamCore],
   outfile: 'dist/guest.js',
   bundle: true,
   target: 'es2022',
@@ -39,4 +40,26 @@ const result = await build({
 // One byte a character in every isolate that holds it.
 const outfile = `${cwd}dist/guest.js`;
 writeFileSync(outfile, asciiComments(withStreamCore(readFileSync(outfile, 'utf8'))));
-recordBundleInputs(cwd, metafileInputs(result.metafile, cwd), { reset: true });
+// Separate minified lazy chunk for invalid-JS `node -e` TypeScript detection: keeps the 5.3 MB TS
+// compiler out of `guest.js` while exposing the exact `node-eval-typescript.ts` classifier and
+// caret marker both for off-thread worker isolates and for classic embedders.
+const evalTs = await build({
+  absWorkingDir: cwd,
+  entryPoints: ['../runtime-js/src/module-loader/node-eval-typescript.ts'],
+  outfile: 'dist/eval-ts.js',
+  bundle: true,
+  minify: true,
+  target: 'es2022',
+  logLevel: 'warning',
+  legalComments: 'none',
+  footer: { js: LINK },
+  metafile: true,
+  platform: 'browser',
+  format: 'iife',
+  globalName: '__riftyEvalTs',
+});
+recordBundleInputs(
+  cwd,
+  { ...metafileInputs(result.metafile, cwd), ...metafileInputs(evalTs.metafile, cwd) },
+  { reset: true },
+);

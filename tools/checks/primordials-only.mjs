@@ -44,7 +44,13 @@ export const FILES = {
     'typedArrayLengthPrimordial',
     'unitsBuffer',
   ],
-  'packages/isolate-guest/src/guest/host-bridge.ts': ['bridge'],
+  'packages/isolate-guest/src/guest/host-bridge.ts': [
+    'rootGlobal',
+    'snapshotMode',
+    'notBound',
+    'bridge',
+    'bindHostBridge',
+  ],
   // The isolate guest's URL engine from `new URL` to its instance, and zlib.wasm's bytes and module
   // it inflates with (ADR-0590; manager condition: nothing on that path is a guest's).
   'packages/isolate-guest/src/guest/node-url/ada.ts': [
@@ -64,12 +70,14 @@ export const FILES = {
     'defineProperty',
     'getPrototypeOf',
     'RangeErrorPrototype',
+    'captureAdaWebAssembly',
   ],
   'packages/runtime-js/src/zlib-engine/wasm-bytes.ts': [
     'apply',
     'charCodeAt',
     'Uint8ArrayCtor',
     'ModuleCtor',
+    'captureZlibWebAssembly',
   ],
 };
 

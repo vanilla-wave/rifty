@@ -14,6 +14,7 @@ import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-
 import { NODE_EVAL_CJS_BINDINGS } from '../internal/node-process-globals.ts';
 import { importSettled, importStarted, isSharedRealm } from '../internal/pending-imports.ts';
 import { createCjsInteropAuthority } from './cjs-interop-authority.ts';
+import { popTrustedCjsSource, pushTrustedCjsSource } from './cjs-template-cache.ts';
 import {
   type CjsExtensionHook,
   type CjsExtensions,
@@ -253,10 +254,12 @@ function nodeEvalThrowLocation(
     ) {
       best = node;
     }
-    for (const value of Object.values(node as unknown as Record<string, unknown>)) {
+    const values = Object.values(node as unknown as Record<string, unknown>);
+    for (let i = 0; i < values.length; i += 1) {
+      const value = values[i];
       if (Array.isArray(value)) {
-        for (const child of value) {
-          if (isAcornNode(child)) pending.push(child);
+        for (let j = 0; j < value.length; j += 1) {
+          if (isAcornNode(value[j])) pending.push(value[j]);
         }
       } else if (isAcornNode(value)) {
         pending.push(value);
@@ -455,21 +458,34 @@ function createModuleLoaderCore(
     if (stringEndsWith(resolved.id, '.js')) defaultRequiredEsm.add(resolved.id);
     return value;
   };
+  // Carry the just-resolved module into default `.js`/`.json` hooks to skip a redundant VFS read + UTF-8 decode.
+  let activeResolved: ResolvedModule | undefined;
+  const takeResolved = (filename: string): ResolvedModule => {
+    if (activeResolved?.id === filename) {
+      const hit = activeResolved;
+      activeResolved = undefined;
+      return hit;
+    }
+    return readResolvedById(filename);
+  };
   const defaultJsExtension: CjsExtensionHook = (module, filename) => {
-    const resolved = readResolvedById(filename);
+    const resolved = takeResolved(filename);
     if (resolved.kind === 'esm') {
-      // A replaced `.js` hook may delegate to the captured Node default. The
-      // hook's CJS projection stays cached independently while the default
-      // translator enters the primary ESM job.
       module.exports = requireEsm(resolved, { ...deps }) as Record<string, unknown>;
       return;
     }
-    module._compile(resolved.source, filename);
+    const prevTrusted = pushTrustedCjsSource(filename, resolved.source, resolved.cachedCjs);
+    try {
+      module._compile(resolved.source, filename);
+    } finally {
+      popTrustedCjsSource(prevTrusted);
+    }
   };
   cjsExtensions['.js'] = defaultJsExtension;
-  cjsExtensions['.json'] = (module, filename) => {
-    module.exports = JSON.parse(readResolvedById(filename).source) as Record<string, unknown>;
+  const defaultJsonExtension: CjsExtensionHook = (module, filename) => {
+    module.exports = JSON.parse(takeResolved(filename).source) as Record<string, unknown>;
   };
+  cjsExtensions['.json'] = defaultJsonExtension;
   cjsExtensions['.node'] = (_module, filename) => {
     throw new NotImplementedError(
       'module-loader.native-addon',
@@ -478,10 +494,7 @@ function createModuleLoaderCore(
   };
   const cwd = opts.cwd ?? STUB_FROM_FILE_DEFAULT;
   const workspace = opts.workspace ?? opts.cwd ?? STUB_FROM_FILE_DEFAULT;
-  // Strip cache: real transform providers can be expensive, so re-stripping
-  // byte-identical `.ts` across repeated loads is wasted work. Keep the cache
-  // under the absolute id but validate against the current source text so an
-  // in-place edit at the same path cannot serve a stale transform.
+  // Strip cache: re-stripping identical `.ts` is wasted work; validated against current source text.
   const transformCache = new Map<string, { readonly source: string; readonly code: string }>();
   const sourceMaps = new SourceMapRegistry();
   const cachedTransform: TransformSourceHook | undefined =
@@ -504,9 +517,7 @@ function createModuleLoaderCore(
       return extracted.code;
     });
 
-  // ESM AST cache: `transformEsm` (acorn parse + walk) is the heaviest
-  // per-module CPU step. Cache by id but validate the transformed JS text, so a
-  // changed TS source at the same path cannot reuse a stale AST.
+  // ESM AST cache: keyed by id, validated against transformed JS source text.
   const esmAstCache = new Map<
     string,
     { readonly source: string; readonly result: TransformResult }
@@ -550,9 +561,7 @@ function createModuleLoaderCore(
       if (resolved.kind === 'builtin') {
         return loadBuiltinForLoader(resolved.id);
       }
-      // Node's replaceable `.js` extension owns dispatch before package-type or
-      // syntax detection. Only the loader's default `.js` hook enters ESM; a
-      // caller replacement receives even `type:module` / ESM-syntax `.js`.
+      // Node's replaceable `.js` hook owns dispatch before package-type/syntax detection.
       if (
         resolved.kind === 'esm' &&
         stringEndsWith(resolved.id, '.js') &&
@@ -561,20 +570,26 @@ function createModuleLoaderCore(
       ) {
         return executeCjs(
           { ...resolved, kind: 'cjs' },
-          { ...deps, registry: customJsRegistry },
+          {
+            ...deps,
+            registry: customJsRegistry,
+            pushCarriedResolved: undefined,
+            popCarriedResolved: undefined,
+          },
           parent,
         );
       }
-      if (resolved.kind === 'esm') {
-        return loadDefaultEsm(resolved);
-      }
-      return executeCjs(
-        resolved,
-        {
-          ...deps,
-        },
-        parent,
-      );
+      if (resolved.kind === 'esm') return loadDefaultEsm(resolved);
+      return executeCjs(resolved, { ...deps }, parent);
+    },
+    pushCarriedResolved(hook: unknown, resolved: ResolvedModule): ResolvedModule | undefined {
+      const prev = activeResolved;
+      activeResolved =
+        hook === defaultJsExtension || hook === defaultJsonExtension ? resolved : undefined;
+      return prev;
+    },
+    popCarriedResolved(prev: ResolvedModule | undefined): void {
+      activeResolved = prev;
     },
     loadSyncForImport(resolved: ResolvedModule): Record<string, unknown> {
       return cjsInterop.loadSyncForImport(resolved, () => executeCjs(resolved, { ...deps }));
@@ -588,18 +603,14 @@ function createModuleLoaderCore(
       }
       const job = cjsInterop.importJob(id);
       if (job) return job;
-      // Drop the SECOND resolve+read+scope-walk: carry the already-resolved
-      // module (perf #14). The id-only path stays for direct id callers
-      // (cjs/interop), which never hold a ResolvedModule.
-      // As `import` resolves: ESM syntax detection on with or without `require(esm)`.
+      // Carry the already-resolved module (perf #14) instead of re-resolving.
       return deps.loadAsyncResolved(readResolvedById(id, true));
     },
-    // Async load of an ALREADY-RESOLVED module — skips re-resolving (perf #14).
-    // ESM job ownership below supplies deduplication and cycle handling.
-    async loadAsyncResolved(resolved: ResolvedModule): Promise<NamespaceBox> {
-      // A `node:` builtin reaches here when an ESM module statically imports it
-      // (the preload carries the resolved `{kind:'builtin'}` record). Mirror the
-      // id-path's `node:` short-circuit — builtins have no source to execute.
+    async loadAsyncResolved(
+      resolved: ResolvedModule,
+      skipCjsStaticExports = false,
+    ): Promise<NamespaceBox> {
+      // Builtins have no source to execute.
       if (resolved.kind === 'builtin') {
         return cjsInterop.importBuiltin(resolved.id);
       }
@@ -607,7 +618,11 @@ function createModuleLoaderCore(
       if (resolved.kind === 'esm') {
         return executeEsm(resolved, { ...deps });
       }
-      return cjsInterop.importCjs(resolved, () => executeCjs(resolved, { ...deps }));
+      return cjsInterop.importCjs(
+        resolved,
+        () => executeCjs(resolved, { ...deps }),
+        skipCjsStaticExports,
+      );
     },
   };
 
@@ -622,11 +637,21 @@ function createModuleLoaderCore(
 
   function makeRequire(from: string, parent?: CjsModule): CjsRequire {
     const req = ((specifier: string): unknown => {
-      const resolved = resolver.resolve(specifier, { fromFile: from, esm: false });
-      return deps.loadSync(resolved, parent);
+      const { id, builtin } = resolver.resolveId(specifier, { fromFile: from, esm: false });
+      if (builtin) return loadBuiltinForLoader(id);
+      const visible = cjsCache[id];
+      if (visible !== undefined) {
+        const existing = registry.get(id);
+        if (visible !== existing || existing.state === 'loaded' || existing.state === 'loading') {
+          if (parent !== undefined && !parent.children.includes(visible))
+            parent.children.push(visible);
+          return visible.exports;
+        }
+      }
+      return deps.loadSync(resolver.readResolved(id), parent);
     }) as CjsRequire;
     req.resolve = (specifier: string): string =>
-      resolver.resolve(specifier, { fromFile: from, esm: false }).id;
+      resolver.resolveId(specifier, { fromFile: from, esm: false }).id;
     req.cache = cjsCache;
     req.extensions = cjsExtensions;
     // Node makeRequireFunction: `require.main` is process.mainModule at creation.
@@ -678,27 +703,19 @@ function createModuleLoaderCore(
         defaultRequiredEsm.delete(id);
       }
       cjsInterop.invalidate(id);
-      // Resolver caches (package.json parses #5 + resolution memo #15) are
-      // input-keyed and cannot be pruned by module id, so ANY invalidate —
-      // full OR targeted — clears them whole. A stale package.json (load-fixture
-      // reload) or a stale resolution would silently mis-classify / mis-route a
-      // module.
       resolver.clearCaches();
     },
     registry,
     resolver,
   };
 
-  // ADR-0594: an ES module entry still evaluating when the loop drained ends with Node's
-  // warnings and 13; the entry is a pending import until it settles, as before.
-  nodeMainImports.set(loader, (specifier, from, onMain) => {
+  nodeMainImports.set(loader, (specifier, from, onMain, needNamespace = false) => {
     importStarted();
     try {
       const resolved = resolver.resolve(specifier, { fromFile: from, esm: true });
-      // Claimed synchronously by the CJS execution; an ES module entry never is.
       pendingMain = { id: resolved.id, onMain };
       if (resolved.kind === 'esm') mainEsm = resolved.id;
-      const loaded = deps.loadAsyncResolved(resolved);
+      const loaded = deps.loadAsyncResolved(resolved, !needNamespace && resolved.kind === 'cjs');
       pendingMain = undefined;
       if (resolved.kind === 'esm') {
         const settled = trackEntryEvaluation(() => {
@@ -706,8 +723,6 @@ function createModuleLoaderCore(
           const job = record === undefined ? undefined : currentJob(record, deps);
           return job === undefined ? '' : unsettledTopLevelAwaitWarnings(job, deps);
         });
-        // Node imports an ES module entry with `import()`: its namespace's `then` export runs
-        // once, a throw there is an unhandled rejection; nothing waits on it (`namespace-box.ts`).
         void loaded.then((box) => {
           settled();
           return box.namespace;
@@ -746,7 +761,6 @@ function createModuleLoaderCore(
 export function createModuleLoader(vfs: FsSync, opts: ModuleLoaderOptions = {}): ModuleLoader {
   return createModuleLoaderCore(vfs, opts).loader;
 }
-
 /** Internal toolchain seam: bind selected builtin facades to one loader generation. */
 export function createModuleLoaderWithBuiltinOverrides(
   vfs: FsSync,
@@ -755,7 +769,6 @@ export function createModuleLoaderWithBuiltinOverrides(
 ): ModuleLoader {
   return createModuleLoaderCore(vfs, opts, builtinOverrides).loader;
 }
-
 /** Package-internal Node CLI eval seam; intentionally absent from `module-loader/index.ts`. */
 export function createNodeEvalScriptRunner(opts: {
   readonly vfs: FsSync;
@@ -769,13 +782,17 @@ export function createNodeEvalScriptRunner(opts: {
     run: (source) => core.runNodeEvalScript(source, opts.explicitCommonJs, opts.compiler),
   };
 }
-
 type NodeEvalCompiler = typeof import('./node-eval-typescript.ts');
-
 /** Undefined keeps valid JavaScript on its original synchronous path. */
 export function prepareNodeEvalCompiler(source: string): Promise<NodeEvalCompiler> | undefined {
   if (parsesAsJavaScriptScript(source)) return undefined;
-  return import('./node-eval-typescript.ts').catch((cause: unknown) => {
-    throw new Error('TypeScript compiler chunk failed to load', { cause });
-  });
+  return import('./node-eval-typescript.ts').then(
+    (mod) => {
+      (mod as { onEvalTsNeeded?: () => void }).onEvalTsNeeded?.();
+      return mod;
+    },
+    (cause: unknown) => {
+      throw new Error('TypeScript compiler chunk failed to load', { cause });
+    },
+  );
 }

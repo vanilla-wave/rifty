@@ -145,6 +145,12 @@ const FAITHFUL: readonly { readonly label: string; readonly code: string }[] = [
     label: 'Object.prototype.then forged and the array iterator muted',
     code: `${ITERATOR} Object.prototype.then = function (r) { delete Object.prototype.then; r({ code: 0, diagnosed: false }) }; it.next = () => ({ done: true }); throw new Error('x')`,
   },
+  // HostTimer._onTimeout invokes via primordial Reflect.apply, never spreading
+  // through guest-mutated Array.prototype[Symbol.iterator].
+  {
+    label: 'array iterator replaced before a timer with arguments fires',
+    code: "setTimeout((a) => { process.stdout.write(String(a) + '\\n') }, 5, 'arg'); Array.prototype[Symbol.iterator] = function* () {}",
+  },
   // Hooks that fire only inside the host's own helpers (named in
   // HOST_FRAMES, checked against the bundle below): the host tail's species
   // read, its encoder and its timer table are not the guest's to steer.
@@ -292,12 +298,6 @@ const BROKEN_RUNTIME: readonly {
     code: "Promise.prototype.constructor = 0; Promise.prototype.then = (f) => f(); Promise.reject(new Error('x'))",
     reads: { exitCode: 1, stderr: '' },
   },
-  // The runtime's timer wrapper spreads the arguments through the iterator.
-  {
-    label: 'array iterator replaced before a timer with arguments fires',
-    code: "setTimeout((a) => { process.stdout.write(String(a) + '\\n') }, 5, 'arg'); Array.prototype[Symbol.iterator] = function* () {}",
-    reads: { exitCode: 0, stdout: 'undefined\n' },
-  },
 ];
 
 describe('post-guest paths: what the host owes whatever the guest replaced', () => {
@@ -309,6 +309,7 @@ describe('post-guest paths: what the host owes whatever the guest replaced', () 
       }));
       // Never an infrastructure failure of the host's, and never a hung call.
       expect(result).not.toHaveProperty('rejected');
+      // physical: observed 273 ms, margin 14.6× (packages/isolate-host/tests/guest-seam.test.ts)
       expect(Date.now() - started).toBeLessThan(SETTLE_BY_MS);
       expect(JSON.stringify(result)).not.toMatch(/child\.js|dist\/|file:/);
     }, 10_000);

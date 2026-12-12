@@ -13,7 +13,9 @@ same package. The package has no dependencies and loads no native addon.
 It gives you:
 
 - `@riftydev/isolate-guest/guest.js`: the guest bundle, one classic script
-  (~7 MB) with rifty's runtime and a Web shim for bare V8;
+  (~2.4 MB) with rifty's runtime and a Web shim for bare V8;
+- `@riftydev/isolate-guest/eval-ts.js`: the minified TypeScript eval classifier
+  loaded on demand only for invalid-JS `node -e` inputs;
 - `createHostBridge(hooks)`: the host functions the guest calls, with every
   argument validated;
 - `exitStatus(value)`, `IMPORT_GAP`, `NATURAL_EXIT`, `UNCOPYABLE_REJECTION`, and the types
@@ -170,6 +172,7 @@ your own, you must perform them yourself.
 | `exhausted()` | none | then your `exhausted` hook: the run ran out of memory outside its isolate heap (the URL engine's wasm memory, or its module could not be built, ADR-0590). End the call as out of memory; the guest throws next and may run on until you dispose the isolate |
 | `allowSharedArrayBuffer?` | you | boolean, default true. False removes the global (`typeof SharedArrayBuffer === 'undefined'`), as in Node with `--enable-sharedarraybuffer-per-context`. Requesting a shared wasm backing buffer throws `NotImplementedError('isolate-host.SharedArrayBuffer')`. Use a fresh pristine context and supply only the specified bridge values with ordinary backing stores. |
 | `timeOrigin` | you | a number: the call's start in epoch ms (`createHostBridge` returns it). Never your process's `performance.timeOrigin`: the guest would read your uptime and could link calls |
+| `loadEvalTs?()` | you | optional one-shot loader returning `@riftydev/isolate-guest/eval-ts.js` (`HostBridge.loadEvalTs`) for TypeScript detection on invalid-JS `node -e` in classic embedders; omitted leaves invalid JS as `SyntaxError` |
 
 The `write` hook must be synchronous: a promise it returns is not awaited, and
 its rejection is yours. The `fire` hook returns a promise that settles once the
@@ -203,11 +206,14 @@ The bundle defines this global. You take its functions before you call
 
 | function | called by | arguments, controlled by | what the embedder must check |
 |---|---|---|---|
-| `run(code)` | you, once | `code`: you | the promise's value is guest-controlled: `NATURAL_EXIT` → ask `status`; anything else through `exitStatus(value)` (an integer 0..255, else 1). A rejection while the isolate is alive is exit 1 |
+| `init(host, offloadEvalTs?)` | you, before `run` (snapshot mode) | `host`: you | binds per-call `__riftyIsolateHost` after restoring a V8 startup snapshot; `offloadEvalTs: true` makes `run()` return `NEEDS_EVAL_TS` on invalid-JS `-e` so the embedder classifies it off-thread |
+| `run(code)` | you, once | `code`: you | the promise's value is guest-controlled: `NATURAL_EXIT` → ask `status`; `NEEDS_EVAL_TS` (only with `offloadEvalTs`) → classify off-thread and call `runWithEvalTs`; anything else through `exitStatus(value)` (an integer 0..255, else 1). A rejection while the isolate is alive is exit 1 |
+| `runWithEvalTs(code, isTs, pos, marker)` | you, after `NEEDS_EVAL_TS` | all: you | resumes `run(code)` with the off-thread TypeScript verdict and const-binding marker |
 | `status()` | you, after `NATURAL_EXIT`, until it returns another value | — | call it as its own task whose result follows the task's rejection reports (isolated-vm: `Reference.apply`; a promise result does not). Its value is guest-controlled as `run`'s: loop on `NATURAL_EXIT` (an endless loop is your deadline's), else `exitStatus(value)` |
 | `fire(id)` | your `fire` hook | `id`: armed by the guest | none (`createHostBridge` fires only ids it armed) |
 | `rejection(reason)` | your unhandled-rejection hook | `reason`: guest | send a copy. If it cannot be copied (a function-bearing object, a symbol), send `UNCOPYABLE_REJECTION` |
 | `restore(bytes, options)` | you, before `run` | `bytes`: a snapshot, once written by a guest | copy exactly the bytes' range in (isolated-vm copies a view's whole backing store). Throws `ERR_FS_SNAPSHOT_*` (§Snapshot); `ERR_FS_SNAPSHOT_NOT_FRESH` once `run` was called |
+| `restoreHostLayered(hostTemplate, bytes, options)` | you, before `run` | `hostTemplate`: you, `bytes`: state | mounts a host-backed lazy template layer (callbacks for `meta`, `dir`, `read`, `readRange`, `weight`, optional `cjs`) without copying the template pack into the isolate |
 | `snapshot(options)` | you, whenever no guest code runs (after `run` settled included) | — | after `run` the result is guest-authored: bound it by `memoryLimit`, accept it only through `restoreFs` |
 
 ### Lifecycle of one call
