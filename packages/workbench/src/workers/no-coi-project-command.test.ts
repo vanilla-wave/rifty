@@ -51,6 +51,33 @@ function fixture(files: Record<string, string> = {}) {
 }
 
 describe('no-COI invocation command', () => {
+  it('restores process and os identity for the next command after a nonzero exit', async () => {
+    const read = `const os = require('node:os');
+      process.stdout.write(JSON.stringify([process.arch, os.arch(), process.platform, os.platform(), os.machine()]));`;
+    const { run } = fixture({
+      '/project/change.cjs': `Object.defineProperty(process, 'arch', { value: 'old' });
+        delete process.platform; ${read} process.exitCode = 7;`,
+      '/project/read.cjs': read,
+    });
+    const descriptors = () => ({
+      arch: Object.getOwnPropertyDescriptor(riftyProcess, 'arch')!,
+      platform: Object.getOwnPropertyDescriptor(riftyProcess, 'platform')!,
+    });
+    const before = descriptors();
+    try {
+      const first = await run('node change.cjs');
+      expect(first).toMatchObject({ exitCode: 7, stdout: '["old","old",null,null,"wasm32"]' });
+      expect(first.retire).toBeUndefined();
+      expect(await run('node read.cjs')).toMatchObject({
+        exitCode: 0,
+        stdout: '["wasm32","wasm32","rifty","rifty","wasm32"]',
+      });
+      expect(descriptors()).toEqual(before);
+    } finally {
+      Object.defineProperties(riftyProcess, before);
+    }
+  });
+
   it.each(['on', 'once', 'prependListener', 'prependOnceListener'])(
     'retires process %s callbacks before a later command Stop',
     async (method) => {

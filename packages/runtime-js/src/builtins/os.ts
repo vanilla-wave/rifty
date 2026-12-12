@@ -9,6 +9,8 @@ import { NotImplementedError } from '@riftydev/io';
 import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts';
 import { RIFTY_ACCOUNT } from './account.ts';
 import { Buffer } from './buffer.ts';
+import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
+import { publicNodeProcess } from './process-public.ts';
 
 export const EOL = '\n';
 
@@ -38,16 +40,13 @@ export function hostname(): string {
   return 'rifty';
 }
 
-// ADR-0026 — `os.platform()` / `os.arch()` mirror `process.platform` /
-// `process.arch` exactly. `process.platform === 'rifty'` and
-// `process.arch === 'wasm'` are public ABI; any code doing
-// `os.platform() === process.platform` must keep working.
+// Node follows redefinition and deletion on its own process, even if the global is replaced.
 export function platform(): string {
-  return 'rifty';
+  return (publicNodeProcess() as { platform: string }).platform;
 }
 
 export function arch(): string {
-  return 'wasm';
+  return (publicNodeProcess() as { arch: string }).arch;
 }
 
 export function type(): string {
@@ -58,12 +57,9 @@ export function release(): string {
   return '0.0.0';
 }
 
-// `os.machine()` mirrors `arch()` ('wasm', ADR-0026) — a fictional but
-// internally-consistent ABI. `os.version()` is a fixed kernel string consistent
-// with `release()`/`type()`. These are host-divergent (real Node returns the
-// host's), so they're pinned by unit tests, not parity.
+// ADR-0601: the guest's machine stays fixed when process.arch is redefined.
 export function machine(): string {
-  return 'wasm';
+  return NODE_PROCESS_IDENTITY.arch;
 }
 
 export function version(): string {
@@ -318,4 +314,16 @@ const osModule = {
   setPriority,
 };
 
-export default osModule;
+export function childOsModule(process: { platform: string; arch: string }) {
+  return {
+    ...osModule,
+    platform: function platform() {
+      return process.platform;
+    },
+    arch: function arch() {
+      return process.arch;
+    },
+  };
+}
+
+export default { ...osModule };

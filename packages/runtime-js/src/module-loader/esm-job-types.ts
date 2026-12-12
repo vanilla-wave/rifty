@@ -16,6 +16,7 @@ export type TransformSourceHook = (req: {
 }) => Promise<string>;
 
 export interface EsmLoaderDeps {
+  readonly childGlobal?: object | undefined;
   /** Node `import.meta.main`: whether `id` is the process's entry module. */
   isNodeMain?(id: string): boolean;
   readonly registry: ModuleRegistry;
@@ -52,6 +53,7 @@ export type EsmFactory = (
   Function: FunctionConstructor,
   globalKeyCheck: (key: unknown) => unknown,
   topLevelAwait: (site: number, value?: unknown) => unknown,
+  childGlobal?: object,
 ) => EsmEvaluationIterator;
 
 export type EsmDirectFactory = (...args: Parameters<EsmFactory>) => Promise<void>;

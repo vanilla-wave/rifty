@@ -1,0 +1,1 @@
+- Update copied no-COI toolchain Worker assets with the SDK for protocol v8. `runBin` preserves its `{ exitCode }` result across replacement after a guest locks a changed process identity.

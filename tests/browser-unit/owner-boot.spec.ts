@@ -1,5 +1,11 @@
 import { expect, test } from '@playwright/test';
-import { gotoHarness, sealedWorkbenchFixtureUrl } from './fixtures.ts';
+import {
+  bootOwner,
+  closeOwner,
+  execLine,
+  gotoHarness,
+  sealedWorkbenchFixtureUrl,
+} from './fixtures.ts';
 
 async function bootWorkbenchAndExec(page: import('@playwright/test').Page) {
   return page.evaluate(async (fixtureUrl) => {
@@ -81,4 +87,27 @@ test('overhead probe: second fresh page+Workbench boot (marginal per-test cost)'
   console.log(
     `[browser-unit] repeat-boot: pageLoad=${pageLoadMs}ms timings=${JSON.stringify(result.timings)}`,
   );
+});
+
+test('guest identity reports platform rifty and arch/machine wasm32 in Workbench (ADR-0601)', async ({
+  page,
+}) => {
+  await gotoHarness(page);
+  await bootOwner(page, {
+    workspaceId: 'browser-unit-guest-identity',
+    template: 'hidden-empty',
+    persistence: 'ephemeral',
+  });
+  try {
+    const install = await execLine(page, 'npm install');
+    expect(install.exit, install.out).toBe(0);
+    const run = await execLine(
+      page,
+      `node -e "const os=require('node:os');console.log(JSON.stringify([process.platform,process.arch,os.platform(),os.arch(),os.machine()]))"`,
+    );
+    expect(run.exit, run.out).toBe(0);
+    expect(run.out).toContain('["rifty","wasm32","rifty","wasm32","wasm32"]');
+  } finally {
+    await closeOwner(page);
+  }
 });

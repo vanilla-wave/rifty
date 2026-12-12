@@ -426,7 +426,7 @@ describe('createSandbox', () => {
         worker.emit({ type: 'ready' });
         worker.emit({
           type: 'toolchain-ready',
-          protocol: 'rifty.sandbox-toolchain/v7',
+          protocol: 'rifty.sandbox-toolchain/v8',
           vfsBackend: 'opfs',
         });
       }
@@ -500,7 +500,7 @@ describe('createSandbox', () => {
       worker.emit({ type: 'ready' });
       worker.emit({
         type: 'toolchain-ready',
-        protocol: 'rifty.sandbox-toolchain/v7',
+        protocol: 'rifty.sandbox-toolchain/v8',
         vfsBackend: workerBackend,
       });
       const sandbox = await creating;
@@ -561,7 +561,7 @@ describe('createSandbox', () => {
     first.emit({ type: 'ready' });
     first.emit({
       type: 'toolchain-ready',
-      protocol: 'rifty.sandbox-toolchain/v7',
+      protocol: 'rifty.sandbox-toolchain/v8',
       vfsBackend: 'memory',
     });
     const sandbox = (await creating) as ToolchainSandbox;
@@ -619,7 +619,7 @@ describe('createSandbox', () => {
     second.emit({ type: 'ready' });
     second.emit({
       type: 'toolchain-ready',
-      protocol: 'rifty.sandbox-toolchain/v7',
+      protocol: 'rifty.sandbox-toolchain/v8',
       vfsBackend: 'memory',
     });
     await Promise.resolve();
@@ -675,7 +675,7 @@ describe('createSandbox', () => {
     first.emit({ type: 'ready' });
     first.emit({
       type: 'toolchain-ready',
-      protocol: 'rifty.sandbox-toolchain/v7',
+      protocol: 'rifty.sandbox-toolchain/v8',
       vfsBackend: 'memory',
       vfsReason: 'first boot fallback',
     });
@@ -692,7 +692,7 @@ describe('createSandbox', () => {
     second.emit({ type: 'ready' });
     second.emit({
       type: 'toolchain-ready',
-      protocol: 'rifty.sandbox-toolchain/v7',
+      protocol: 'rifty.sandbox-toolchain/v8',
       vfsBackend: 'opfs',
     });
     await expect(restarting).resolves.toEqual({ unflushedWrites: false, resident: null });
@@ -701,7 +701,7 @@ describe('createSandbox', () => {
     expect(sandbox.vfs).toEqual({ backend: 'opfs' });
   });
 
-  it.each(['boot', 'restore', 'beforeStart'] as const)(
+  it.each(['boot', 'restore', 'beforeStart', 'bin restore'] as const)(
     'retains recovery across replacement %s failure and a later retry',
     async (fault) => {
       type HostMessage = import('@riftydev/runtime-js/internal').ToolchainHostMessage;
@@ -717,7 +717,7 @@ describe('createSandbox', () => {
             this.emit({
               type: 'toolchain-ready',
               protocol:
-                this.generation === 2 && fault === 'boot' ? 'broken' : 'rifty.sandbox-toolchain/v7',
+                this.generation === 2 && fault === 'boot' ? 'broken' : 'rifty.sandbox-toolchain/v8',
               vfsBackend: 'memory',
             } as WorkerMessage);
           });
@@ -751,12 +751,30 @@ describe('createSandbox', () => {
                 },
               },
             });
+          } else if (request.op === 'run-bin') {
+            this.emit({
+              type: 'toolchain-result',
+              result: {
+                id: request.id,
+                ok: true,
+                value: {
+                  exitCode: 9,
+                  retire: true,
+                  activationState: {
+                    cwd: '/dev',
+                    bindings: [],
+                    vfsBackend: 'memory',
+                    files: [{ path: '/dev/package.json', data: new Uint8Array([4]) }],
+                  },
+                },
+              },
+            });
           } else if (request.op === 'restore') {
             restores.push(structuredClone(request.input.files));
             this.emit({
               type: 'toolchain-result',
               result:
-                this.generation === 2 && fault === 'restore'
+                this.generation === 2 && (fault === 'restore' || fault === 'bin restore')
                   ? {
                       id: request.id,
                       ok: false,
@@ -778,18 +796,31 @@ describe('createSandbox', () => {
       );
       await sandbox.toolchain.install({ cwd: '/dev', registryUrl: '/registry' });
       await sandbox.fs.writeFile('/dev/package.json', new Uint8Array([2]));
-      await expect(
-        sandbox.restart({
-          preview: { src: '' },
-          beforeStart: async (fs) => {
-            await fs.writeFile('/dev/package.json', new Uint8Array([3]));
-            throw new Error('repair failed');
-          },
-        }),
-      ).rejects.toBeInstanceOf(Error);
+      if (fault === 'bin restore') {
+        await expect(
+          sandbox.toolchain.runBin({
+            cwd: '/dev',
+            binPath: '/dev/node_modules/.bin/tool',
+            args: [],
+          }),
+        ).rejects.toThrow('restore failed');
+        expect(sandbox.runtime.isReady()).toBe(false);
+      } else
+        await expect(
+          sandbox.restart({
+            preview: { src: '' },
+            beforeStart: async (fs) => {
+              await fs.writeFile('/dev/package.json', new Uint8Array([3]));
+              throw new Error('repair failed');
+            },
+          }),
+        ).rejects.toBeInstanceOf(Error);
       await sandbox.restart({ preview: { src: '' } });
       const expected = [
-        { path: '/dev/package.json', data: new Uint8Array([fault === 'beforeStart' ? 3 : 2]) },
+        {
+          path: '/dev/package.json',
+          data: new Uint8Array([fault === 'bin restore' ? 4 : fault === 'beforeStart' ? 3 : 2]),
+        },
       ];
       expect(restores.at(-1)).toEqual(expected);
       await sandbox.restart({ preview: { src: '' } });
@@ -945,7 +976,7 @@ describe('sandbox.project invocations', () => {
         this.emit({ type: 'ready' });
         this.emit({
           type: 'toolchain-ready',
-          protocol: 'rifty.sandbox-toolchain/v7',
+          protocol: 'rifty.sandbox-toolchain/v8',
           vfsBackend: 'memory',
         });
       });

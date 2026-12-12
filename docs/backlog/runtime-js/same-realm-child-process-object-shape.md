@@ -3,7 +3,7 @@ area: runtime-js
 status: draft
 title: A same-realm child's `process` is a plain object without most `NodeProcess` members and identity fields
 created: 2026-09-24
-why: on the same-realm fallback route the child's `process` / `require('process')` is a hand-built object — members the Worker route has (`memoryUsage`, `version`, `platform`, `release`, …) are absent
+why: on the same-realm fallback route the child's `process` / `require('process')` is a hand-built object — members the Worker route has (`memoryUsage`, `version`, `release`, …) are absent
 sources: [docs/backlog/runtime-js/reference/readable-pipe-never-ends-process-stdio-evidence.md, docs/backlog/runtime-js/reference/readable-pipe-never-ends-process-stdio-final-green.json, docs/backlog/runtime-js/reference/absent-builtin-members-loud-throws-evidence.md, docs/backlog/kernel/process-equals-web-worker.md]
 code: [packages/runtime-js/src/builtins/child_process-exec.ts]
 ---
@@ -36,9 +36,22 @@ same-realm parity case (seeded mode), Node v24.16.0 vs rifty:
 `Symbol.toStringTag` brand and an own `versions` copy, so pdfjs-dist's
 `isNodeJS` expression is `true` as in Node (brand without `versions` threw
 `TypeError … (reading 'nw')`; before the fix `false`). Other `NodeProcess`
-identity fields stay absent (`version`, `platform`, `arch`, `release`, …).
-Only builtins load in this child: `require('./dep.js')` →
+identity fields were absent (`version`, `platform`, `arch`, `release`, …).
+
+ADR-0601 adds `platform` and `arch` with Node’s descriptors (parity
+`process/platform-arch-descriptors`). `version` and `release` remain absent.
+Only builtins load via the entry’s direct require: `require('./dep.js')` →
 `NotImplementedError: child_process.same-realm.require` (Node: the module).
+
+2026-12-12, `module.createRequire` dependencies in-process, `92efd5ea6` and
+`121a39b6d`. A CJS or ES module's free `console.log` prints on the host.
+After a Promise turn, Worker-shaped `self.process` still points at the host
+on both builds. On the latter, free `process` and `globalThis.process` now
+point at the child, so they differ from `self.process`. With child
+`TMPDIR=/child-tmp HOME=/child-home`, delayed `os.tmpdir()/homedir()` return
+`/tmp` and `/home/rifty` on both. See `child-lifecycle-gaps` for timers.
+Replacing `globalThis.process` leaves the lexical binding in already loaded
+modules intact. A later module captures the replacement.
 
 PR-1 stream-object matrix (2026-12-11, `tests/integration/browser-stream-objects.test.ts` +
 `tests/integration/browser-stream-objects/inproc-core-plan.json`, in-process vs live Node v24.16.0):
@@ -66,5 +79,5 @@ Owner runtime-js. Trigger: reading a `NodeProcess` member in a same-realm
 child (including an identity field such as `process.version`); or a decision
 in `kernel/process-equals-web-worker` retiring the route.
 Parity first on the same-realm route: `typeof process.memoryUsage`,
-`typeof process.version`/`platform`/`release`, `Object.keys(process)` subset
+`typeof process.version`/`release`, `Object.keys(process)` subset
 vs the Worker route.

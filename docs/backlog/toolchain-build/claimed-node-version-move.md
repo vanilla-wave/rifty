@@ -5,7 +5,7 @@ title: Claimed Node v24.16.0 → current 24.x — a CI run on 24.23.0 reds versi
 created: 2026-12-08
 why: rifty's claimed Node (parity oracle + vendored lib sources) is v24.16.0; a CI run on 24.23.0 reds ≈270 rows and cases in three kinds, and 24.16.0 carries the terminate-mid-CommonJS-parse abort fixed in 24.19.0 (#665)
 sources: [ADR-0164, ADR-0345, ADR-0573, ADR-0574, ADR-0575, ADR-0577, ADR-0578, ADR-0579, ADR-0580, https://github.com/rifty-labs/rifty/pull/666, https://github.com/rifty-labs/rifty/issues/665, docs/backlog/toolchain-build/parity-native-cjs-lexer-crash.md, docs/backlog/runtime-js/process-versions-node-honesty.md, docs/backlog/toolchain-build/node-file-pinned-rows-unchecked-node-side.md, docs/backlog/runtime-js/reference/vitest-run-in-browser-evidence.md]
-code: [.github/workflows/ci.yml:38, packages/runtime-js/src/builtins/process-identity.ts:25]
+code: [.github/workflows/ci.yml:38, packages/runtime-js/src/builtins/machine-identity.ts:40]
 ---
 
 ## Context
@@ -55,7 +55,7 @@ claimed version is 7 minor releases behind the 24.23.0 the probe ran.
 
 What should the guest's identity say while the claimed version is 24.16.0, and when it moves? Today
 `process.version` is `'v24.0.0'`, `versions.node` `'24.0.0'`, `versions.v8` `'13.6.0'`
-(`process-identity.ts:25-26`, ADR-0345; compat `isolate-host.md` Identity row ⚠️), while the
+(`machine-identity.ts:40-41`, ADR-0345; compat `isolate-host.md` Identity row ⚠️), while the
 oracle and the vendored sources are v24.16.0; a CLI banner shows it (`vitest/4.1.11 rifty-wasm
 node-v24.0.0`, `runtime-js/reference/vitest-run-in-browser-evidence.md`), a fatal report's
 trailer `Node.js v24.0.0`. The identity itself belongs to `runtime-js/process-versions-node-honesty`;

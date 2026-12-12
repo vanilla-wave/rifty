@@ -62,7 +62,7 @@ import {
   isRiftyProcessExit,
   rethrowUndispatched,
 } from './process-lifecycle-events.ts';
-import { defineNodeProcessBrand, defineNodeProcessRelease } from './process-own-identity.ts';
+import { defineNodeProcessIdentity, defineNodeProcessRelease } from './process-own-identity.ts';
 import { defineReallyExit } from './process-really-exit.ts';
 import { type NodeStdin, makeStdinReader } from './process-stdin-reader.ts';
 import {
@@ -396,7 +396,7 @@ export class NodeProcess extends EventEmitter {
     attachNodeProcessExit(this, this.#exit);
     defineReallyExit(this, (status) => this.#exit.reallyExit(status));
     defineNodeProcessRelease(this);
-    defineNodeProcessBrand(this);
+    defineNodeProcessIdentity(this);
     Object.defineProperty(this, NODE_PROCESS_TERMINAL_BOOTSTRAP, {
       value: (terminal: unknown): void => this.#applyTerminalBootstrap(terminal),
       enumerable: false,

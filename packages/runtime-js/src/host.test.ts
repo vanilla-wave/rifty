@@ -297,6 +297,88 @@ describe('spawnToolchainRuntime trust boundary', () => {
     expect(worker.terminated).toBe(true);
   });
 
+  it('rejects a v7 peer without run-bin retirement support', async () => {
+    installFakeWorker();
+    const runtime = spawnToolchainRuntime({ workerUrl: '/toolchain-worker.js' });
+    const worker = fakeWorker(0);
+    worker.emit({ type: 'ready' });
+    worker.emitUnknown({
+      type: 'toolchain-ready',
+      protocol: 'rifty.sandbox-toolchain/v7',
+      vfsBackend: 'memory',
+    });
+    await expect(runtime.toolchainReady).rejects.toMatchObject({
+      feature: 'sandbox.toolchain.worker',
+    });
+    expect(worker.terminated).toBe(true);
+  });
+
+  it.each(['snapshot', 'extra field', 'missing flag', 'callback', 'guest', 'no callback'])(
+    'ends a lost run-bin peer and settles other requests on %s',
+    async (fault) => {
+      installFakeWorker();
+      const runtime = spawnToolchainRuntime({ workerUrl: '/toolchain-worker.js' });
+      const worker = admitToolchain(runtime);
+      await runtime.toolchainReady;
+      const state = { cwd: '/run', bindings: [], vfsBackend: 'memory' as const, files: [] };
+      const opened = runtime.toolchain.open({ cwd: '/run' });
+      await Promise.resolve();
+      worker.emit({
+        type: 'toolchain-result',
+        result: { id: 1, ok: true, value: { activationState: state } },
+      });
+      await opened;
+      const run = { cwd: '/run', binPath: '/run/node_modules/.bin/tool', args: [] };
+      const callbacks: boolean[] = [];
+      const replace = async () => {
+        callbacks.push(worker.terminated);
+        throw new Error('recovery failed');
+      };
+      const result = runtime.toolchain.runBin(run, fault === 'no callback' ? undefined : replace);
+      await Promise.resolve();
+      const pending = runtime.eval('1').catch((e: Error) => e.name);
+      const activationState = fault === 'snapshot' ? {} : { ...state, cwd: '/new' };
+      worker.emitUnknown({
+        type: 'toolchain-result',
+        result:
+          fault === 'guest'
+            ? {
+                id: 2,
+                ok: false,
+                requiresTermination: true,
+                error: { name: 'Error', message: 'guest failed' },
+              }
+            : {
+                id: 2,
+                ok: true,
+                value: {
+                  exitCode: 9,
+                  activationState,
+                  ...(fault === 'missing flag' ? {} : { retire: true }),
+                  ...(fault === 'extra field' ? { extra: true } : {}),
+                },
+              },
+      });
+      try {
+        if (fault === 'no callback') await expect(result).resolves.toEqual({ exitCode: 9 });
+        else if (fault === 'guest') await expect(result).rejects.toThrow('guest failed');
+        else if (fault === 'callback') await expect(result).rejects.toThrow('recovery failed');
+        else await expect(result).rejects.toThrow();
+        expect(worker.terminated).toBe(true);
+        expect(callbacks).toEqual(fault === 'callback' ? [true] : []);
+        expect(runtime.snapshotToolchainState()?.cwd ?? null).toBe(
+          fault === 'callback' || fault === 'no callback' ? '/new' : null,
+        );
+        await expect(pending).resolves.toBe('WorkerTerminated');
+        await expect(runtime.toolchain.runBin(run)).rejects.toMatchObject({
+          code: 'RUNTIME_NOT_RUNNING',
+        });
+      } finally {
+        runtime.dispose();
+      }
+    },
+  );
+
   it('rejects clone-preserved arbitrary protocol shapes and settles pending work', async () => {
     const invalidFrames: ReadonlyArray<readonly [string, () => unknown]> = [
       [

@@ -100,7 +100,10 @@ export interface RuntimeToolchain {
   install(input: ToolchainInstallRequest): Promise<void>;
   open(input: ToolchainOpenRequest): Promise<void>;
   applySnapshot(input: ToolchainApplySnapshotRequest): Promise<void>;
-  runBin(input: ToolchainRunBinRequest): Promise<{ readonly exitCode: number }>;
+  runBin(
+    input: ToolchainRunBinRequest,
+    onRetire?: () => Promise<void>,
+  ): Promise<{ readonly exitCode: number }>;
   startBin(input: ToolchainStartBinRequest): Promise<{ readonly port: number }>;
 }
 
@@ -421,6 +424,7 @@ function createRuntimeController(
           const p = pendingRequests.get(msg.result.id);
           if (p?.kind === 'toolchain') {
             const needsTermination =
+              p.operation === 'command' &&
               msg.result.ok &&
               msg.result.value !== undefined &&
               'command' in msg.result.value &&
@@ -567,16 +571,41 @@ function createRuntimeController(
     install: (input) => activateToolchain('install', input),
     open: (input) => activateToolchain('open', input),
     applySnapshot: (input) => activateToolchain('apply-snapshot', input),
-    async runBin(input) {
+    async runBin(input, onRetire) {
       const validated = validateRunBinRequest(input);
       await toolchainReady;
       const result = await requestToolchain({ id: nextId++, op: 'run-bin', input: validated });
-      if (!result.ok) throw deserializeError(result.error);
-      const value = exactInput(result.value, ['exitCode'], 'toolchain run-bin response');
-      if (typeof value.exitCode !== 'number') {
-        throw new Error('Invalid toolchain run-bin response');
+      // The current reply has left pendingRequests. Settle every other call before recovery.
+      const discard = () => {
+        activationState = null;
+        terminateToolchainPeer(
+          workerTerminatedError('Toolchain Worker cannot restore process identity'),
+        );
+      };
+      if (!result.ok) {
+        if (result.requiresTermination === true) discard();
+        throw deserializeError(result.error);
       }
-      return { exitCode: value.exitCode };
+      const label = 'toolchain run-bin response';
+      let exitCode: number;
+      try {
+        const retired = result.value !== undefined && Object.hasOwn(result.value, 'retire');
+        const fields = retired ? ['exitCode', 'retire', 'activationState'] : ['exitCode'];
+        const value = exactInput(result.value, fields, label);
+        if (typeof value.exitCode !== 'number' || !Number.isInteger(value.exitCode))
+          throw new Error('Invalid toolchain run-bin response');
+        exitCode = value.exitCode;
+        if (!retired) return { exitCode };
+        if (value.retire !== true) throw new Error('Invalid toolchain run-bin retirement');
+        const state = validateActivationState(value.activationState, 'run-bin recovery state');
+        discard();
+        activationState = state;
+      } catch (error) {
+        discard();
+        throw error;
+      }
+      await onRetire?.();
+      return { exitCode };
     },
     async startBin(input) {
       const validated = validateStartBinRequest(input);

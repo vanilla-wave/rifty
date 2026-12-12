@@ -18,6 +18,7 @@ import {
   userInfo,
   version,
 } from './os.ts';
+import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 import { riftyProcess } from './process.ts';
 
 const TOOLCHAIN_REALM = Symbol.for('rifty.runtime-js.sandbox-toolchain.v1');
@@ -27,13 +28,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('node:os ABI (ADR-0026)', () => {
-  it('platform() returns the public ABI value', () => {
+describe('node:os ABI (ADR-0026 / ADR-0601)', () => {
+  it('platform() returns the public ABI value from NODE_PROCESS_IDENTITY', () => {
     expect(platform()).toBe('rifty');
+    expect(platform()).toBe(NODE_PROCESS_IDENTITY.platform);
   });
 
-  it('arch() returns the public ABI value', () => {
-    expect(arch()).toBe('wasm');
+  it('arch() returns the public ABI value from NODE_PROCESS_IDENTITY', () => {
+    expect(arch()).toBe('wasm32');
+    expect(arch()).toBe(NODE_PROCESS_IDENTITY.arch);
   });
 
   it('platform() matches process.platform exactly', () => {
@@ -44,11 +47,12 @@ describe('node:os ABI (ADR-0026)', () => {
     expect(arch()).toBe(riftyProcess.arch);
   });
 
-  it('machine() mirrors arch() (fictional wasm ABI); version()/devNull are consistent', () => {
+  it('machine() mirrors arch() (wasm32 ABI); version()/devNull are consistent', () => {
     // Host-divergent in real Node (returns the host's machine/version), so these
     // are pinned here rather than via the parity runner.
-    expect(machine()).toBe('wasm');
+    expect(machine()).toBe('wasm32');
     expect(machine()).toBe(arch());
+    expect(machine()).toBe(NODE_PROCESS_IDENTITY.arch);
     expect(devNull).toBe('/dev/null'); // type()==='Linux' → posix path
     expect(type()).toBe('Linux');
     expect(typeof version()).toBe('string');

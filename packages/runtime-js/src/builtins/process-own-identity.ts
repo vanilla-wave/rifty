@@ -6,7 +6,12 @@ import { createNodeProcessRelease } from './process-identity.ts';
  * brand-based Node detectors (pdfjs-dist `isNodeJS`). Compatibility identity
  * like `release.name`, not an OS claim (ADR-0345).
  */
-export function defineNodeProcessBrand(process: object): void {
+export function defineNodeProcessIdentity(process: { platform: string; arch: string }): void {
+  // Narrow the existing fields in place, preserving their key order and configurability.
+  Object.defineProperties(process, {
+    platform: { writable: false },
+    arch: { writable: false },
+  });
   Object.defineProperty(process, Symbol.toStringTag, {
     value: 'process',
     writable: true,

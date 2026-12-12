@@ -59,4 +59,57 @@ process.stdout.write(JSON.stringify({
       }
     }
   });
+
+  it('exposes process.platform/arch matching os.* (ADR-0601)', async () => {
+    const savedIsolation = Object.getOwnPropertyDescriptor(globalThis, 'crossOriginIsolated');
+    Object.defineProperty(globalThis, 'crossOriginIsolated', {
+      configurable: true,
+      writable: true,
+      value: false,
+    });
+    writeFileSync(
+      '/arch-identity.js',
+      `
+const os = require('node:os');
+const proc = require('node:process');
+process.stdout.write(JSON.stringify({
+  platform: process.platform,
+  arch: process.arch,
+  reqPlatform: proc.platform,
+  reqArch: proc.arch,
+  osPlatform: os.platform(),
+  osArch: os.arch(),
+  osMachine: os.machine(),
+}));
+`,
+    );
+
+    try {
+      const child = spawn('node', ['/arch-identity.js']);
+      let stdout = '';
+      child.stdout.on('data', (chunk) => {
+        stdout += String(chunk);
+      });
+      const code = await new Promise<number | null>((resolve) => {
+        child.once('close', (exitCode) => resolve(exitCode as number | null));
+      });
+
+      expect(code).toBe(0);
+      expect(JSON.parse(stdout)).toEqual({
+        platform: 'rifty',
+        arch: 'wasm32',
+        reqPlatform: 'rifty',
+        reqArch: 'wasm32',
+        osPlatform: 'rifty',
+        osArch: 'wasm32',
+        osMachine: 'wasm32',
+      });
+    } finally {
+      if (savedIsolation) {
+        Object.defineProperty(globalThis, 'crossOriginIsolated', savedIsolation);
+      } else {
+        Reflect.deleteProperty(globalThis, 'crossOriginIsolated');
+      }
+    }
+  });
 });

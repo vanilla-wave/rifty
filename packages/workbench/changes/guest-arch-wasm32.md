@@ -1,0 +1,1 @@
+- No-COI commands and installed bins restore their own `process.arch` and `process.platform` descriptors on exit. An irreversible change retires the Worker. Use the matching v8 toolchain SDK.

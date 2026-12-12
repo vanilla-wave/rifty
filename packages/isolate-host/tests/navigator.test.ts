@@ -111,7 +111,7 @@ describe("navigator values are the guest's identity (parity cases 5–7)", () =>
       1,
       'Node.js/24',
       'v24.0.0',
-      'Rifty wasm',
+      'Rifty wasm32',
       'rifty',
     ]);
   });

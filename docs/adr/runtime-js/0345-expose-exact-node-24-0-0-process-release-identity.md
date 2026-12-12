@@ -63,3 +63,4 @@ Sass facade would leave every other Node consumer with the same runtime gap.
   a fresh `versions` copy, which brand-based detectors read next. Consumer:
   pdfjs-dist@6.5.438 / pdf-parse@2.4.5 `isNodeJS`. Proof: parity
   `process/to-string-tag{,-same-realm,-eval}`.
+- 2026-12-11 (ADR-0601) — guest `arch` amended from `'wasm'` to `'wasm32'` across `process.arch`, `os.arch()`, and `os.machine()` (`NODE_PROCESS_IDENTITY`); `process.platform === 'rifty'` and `process.release` remain unchanged.

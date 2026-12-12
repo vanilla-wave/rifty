@@ -38,3 +38,7 @@ If native-binding packages needing shims grow past ~10, revisit Option C with `'
 - [ ] No `TODO(ADR): Q-2026-05-23-003` markers remain in the repo.
 - [ ] `process.platform` / `process.arch` still return `'rifty'` / `'wasm'` after promotion (no behaviour change — this ADR ratifies the existing implementation).
 - [ ] OPEN_QUESTIONS.md moves Q-2026-05-23-003 to the "Promoted" section with this ADR as resolution.
+
+## Corrections
+
+- **2026-12-11 (ADR-0601):** `arch` clause amended from `'wasm'` to `'wasm32'` across `process.arch`, `os.arch()`, and `os.machine()` (single source of truth `NODE_PROCESS_IDENTITY`) so real npm/pnpm match `cpu: ["wasm32"]` packages. OS honesty (`process.platform === 'rifty'`) and rejection of Option B (`'linux'`/`'x64'`) remain active. Breaking change for guest code testing `process.arch === 'wasm'`.

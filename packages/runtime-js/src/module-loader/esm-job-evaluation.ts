@@ -362,6 +362,7 @@ function factoryArguments(
       job.awaitSite = site;
       return value;
     },
+    deps.childGlobal,
   ];
 }
 
