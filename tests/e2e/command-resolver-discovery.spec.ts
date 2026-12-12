@@ -334,9 +334,12 @@ test('foreground stdin receives Tab without issuing shell completion', async ({
     await page.keyboard.press('Tab');
 
     await expect(activeTab).toHaveAttribute('data-running', 'false', { timeout: 15_000 });
-    const buffer = await terminalBuffer(page);
-    expect.soft(buffer).toContain('BUSY_TAB_BYTE:9');
-    expect.soft(buffer).not.toContain('BUSY_TAB_TIMEOUT');
+    // The terminal mirror can refresh after the tab stops running.
+    await expect
+      .configure({ soft: true })
+      .poll(() => terminalBuffer(page))
+      .toMatch(/^BUSY_TAB_BYTE:9$/mu);
+    expect.soft(await terminalBuffer(page)).not.toContain('BUSY_TAB_TIMEOUT');
     expect.soft(await terminalHistoryExitCode(page, command)).toBe(0);
     expect.soft(await completionPhysicalRequestCount(page)).toBe(0);
   } finally {
