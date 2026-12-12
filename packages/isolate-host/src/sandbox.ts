@@ -398,24 +398,24 @@ class LiveSandbox implements Sandbox {
       const { asked, name } = opPath(this.#codec, path, 'open');
       const parent = name.slice(0, name.lastIndexOf('/')) || '/';
       const view = this.#codec.linkView(fs);
-      // Node's `mkdir -p dirname(path)`, then its open: vfs `create`.
-      const created = vfs('open', name, () => view.parentsMade(asked));
-      // A refused write leaves the state as it was, times included: those of every existing
-      // directory above a created one or above the target, and the target's, taken before it is
-      // written.
+      // Only a state-cap refusal undoes the walk. Save existing entries before their first change.
+      const created: string[] = [];
       const kept = new Map<string, EntryTimes>();
       const keep = (p: string) => {
         for (const q of existingChain(fs, p))
           if (!kept.has(q) && !created.includes(q)) kept.set(q, timesOf(fs, q));
       };
-      for (const dir of created) keep(dir.slice(0, dir.lastIndexOf('/')) || '/');
-      vfs('mkdir', parent, () => {
-        for (const dir of created) fs.mkdirSync(dir, {});
-      });
       let target: string | null = null;
       let previous: Uint8Array | undefined;
       let refused: unknown = null;
       try {
+        vfs('mkdir', parent, () =>
+          view.makeParents(asked, (dir) => {
+            keep(dir.slice(0, dir.lastIndexOf('/')) || '/');
+            fs.mkdirSync(dir, {});
+            created.push(dir);
+          }),
+        );
         vfs('open', name, () =>
           view.create(asked, (entry) => {
             // Where the open lands: no link on it, so the store takes it as is.

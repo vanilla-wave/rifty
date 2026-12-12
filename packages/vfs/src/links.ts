@@ -495,16 +495,15 @@ export class LinkResolvingFsSync implements FsSync {
   }
 
   /**
-   * The directories `mkdir -p dirname(entry)` makes, in order (Node's `MKDirpSync`), one walk: 40
-   * links counted across every component. A dangling link or a loop where a directory goes is the
+   * `mkdir -p dirname(entry)`: make each missing directory before a later link can name it.
+   * One walk, 40 links across all components. A dangling link or a loop where a directory goes is the
    * walk's error, a file there `ENOTDIR` (`EEXIST` when it is the directory `mkdir -p` makes).
    */
-  parentsMade(asked: AskedPath): string[] {
+  makeParents(asked: AskedPath, make: (dir: string) => void): void {
     const { entry } = asked;
     const cut = entry.lastIndexOf('/');
     const names = (cut <= 0 ? '/' : entry.slice(0, cut)).split('/');
     const walk = newWalk();
-    const created: string[] = [];
     let dir = '/';
     let probed = false;
     for (let i = 0; i < names.length; i++) {
@@ -515,13 +514,9 @@ export class LinkResolvingFsSync implements FsSync {
         continue;
       }
       const next = join(dir, name);
-      if (created.includes(next)) {
-        dir = next;
-        continue;
-      }
       probed = true;
       if (this.#statLinkFree(next) === null) {
-        created.push(next);
+        make(next);
         dir = next;
         continue;
       }
@@ -533,7 +528,6 @@ export class LinkResolvingFsSync implements FsSync {
         );
     }
     if (!probed) this.canonical('/', true, false, walk);
-    return created;
   }
 
   /** `dir` is a directory the store reaches itself (no link on the way); any failure: not known. */

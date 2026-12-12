@@ -1,3 +1,4 @@
 - Sandbox `writeFile` opens through vfs `create`: a link whose body names a directory (`file/`, `ghost/`, `/`) and the root (`/`, `/.`, `/..`) are `EISDIR`, as Node (were `ENOTDIR`, `ENOENT`, `EINVAL`). Sandbox `remove` of a slashed name, a final `.` or `..` is libstdc++ `remove_all` on vfs `lookup`/`unlink`/`rmdir`: `remove('deep/sub/..')` empties `deep`, which stays, as Node (was: removed `deep`).
 - `ReadStream` and `WriteStream` with `O_RDONLY | O_CREAT` on a directory emit `EISDIR` at open, then close without becoming ready, as in Node.
 - Sandbox `remove` keeps its virtual root contract. Root-only spellings such as `/`, `/.` and `/..` succeed and leave the root empty.
+- Sandbox `writeFile` creates parents as it walks. Parent errors name `mkdir` and keep directories already created. Exceeding `maxFsBytes` rolls back the write and its parent directories.

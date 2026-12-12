@@ -11,8 +11,10 @@ import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { GUEST_DIRS, MemoryFsSync, snapshotBudget, snapshotFs } from '../src/codec.ts';
 import * as pkg from '../src/index.ts';
 import { type OracleJail, createOracleJail } from './oracle-jail.ts';
+import { smallArtifact } from './small-template.ts';
 
 interface Entry {
   readonly name: string;
@@ -146,6 +148,77 @@ async function dumpSandbox(sb: Sandbox, dir = W, out: string[] = []): Promise<st
   }
   return out;
 }
+
+// Linux Node v24.16.0, fresh directory per write. Node keeps `new/../` in the mkdir error's
+// path. The sandbox reports the lexical sandbox name while walking the original components.
+describe('sandbox writeFile creates parents as it walks', () => {
+  const links = { alias: 'new', dangling: 'absent' };
+  const template = smallArtifact({ file: 'F' }, 'write-parents', { links });
+  const seed = new MemoryFsSync();
+  for (const d of GUEST_DIRS) seed.mkdirSync(d, { recursive: true });
+  const empty = snapshotBudget(seed);
+  seed.writeFileSync('/workspace/file', Buffer.from('F'));
+  for (const [link, target] of Object.entries(links))
+    seed.symlinkSync(target, `/workspace/${link}`);
+  for (const path of ['/', W, '/workspace/file'])
+    seed.restoreStatSync(path, { atimeMs: 1, mtimeMs: 2, ctimeMs: 3, birthtimeMs: 4 });
+  const full = snapshotBudget(seed);
+  const snapshot = snapshotFs(seed, { template: null, maxBytes: full });
+
+  for (const [dir, options, maxFsBytes] of [
+    [W, { snapshot }, full],
+    ['/node_modules', { template }, empty],
+  ] as const) {
+    const initial = [`${dir}/alias -> new`, `${dir}/dangling -> absent`, `${dir}/file = F`];
+    for (const prefix of ['', 'new/../']) {
+      for (const [parent, code] of [
+        ['file', 'EEXIST'],
+        ['file/a', 'ENOTDIR'],
+        ['dangling', 'ENOENT'],
+        ['dangling/a', 'ENOENT'],
+        ['alias', null],
+        ['new', null],
+      ] as const) {
+        if (!prefix && !code) continue;
+        const path = `${dir}/${prefix}${parent}/x`;
+        it(path, async () => {
+          const sb = await pkg.createSandbox(options);
+          try {
+            const write = sb.writeFile(path, 'W');
+            if (code)
+              await expect(write).rejects.toMatchObject({
+                code,
+                syscall: 'mkdir',
+                path: `${dir}/${parent}`,
+              });
+            else await write;
+            const tree = [...initial];
+            if (prefix) tree.push(`${dir}/new/`);
+            if (!code) tree.push(`${dir}/new/x = W`);
+            expect(await dumpSandbox(sb, dir)).toEqual(tree);
+          } finally {
+            await sb.destroy();
+          }
+        });
+      }
+    }
+    for (const tail of ['alias/x', 'file/x', 'file']) {
+      it(`maxFsBytes restores ${dir} after creating parents before ${tail}`, async () => {
+        const sb = await pkg.createSandbox({ ...options, maxFsBytes });
+        try {
+          await expect(sb.writeFile(`${dir}/new/sub/../../${tail}`, 'W')).rejects.toMatchObject({
+            code: 'ERR_ISOLATE_HOST_SANDBOX_FULL',
+          });
+          if (dir === W) expect(await sb.snapshot()).toEqual(snapshot);
+          expect(await dumpSandbox(sb, dir)).toEqual(initial);
+        } finally {
+          await sb.destroy();
+        }
+      });
+    }
+  }
+});
+
 function dumpNode(root: string, dir = root, out: string[] = []): string[] {
   for (const name of fs.readdirSync(dir).sort((a, b) => (a < b ? -1 : 1))) {
     const real = `${dir}/${name}`;

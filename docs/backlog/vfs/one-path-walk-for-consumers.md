@@ -14,7 +14,7 @@ Linux decides what a path asks for in one place, the kernel's walk (path_resolut
 a call does with it in that call. In rifty both halves are vfs's: `askedPath(raw, cwd)` reads the
 string once (PR #757), and the link view's operations state each syscall's answers on it once —
 `create(asked, call, exclusive?)` (`open(O_CREAT)`), `unlink`, `rmdir`, `rename(from, to)`,
-`lookup(asked, follow)`, `parentsMade` (`mkdir -p dirname`). `node:fs` and the sandbox run on them
+`lookup(asked, follow)`, `makeParents` (`mkdir -p dirname`). `node:fs` and the sandbox run on them
 (PR vfs-syscall-operations). The shell does not: its commands acting on a name read the operand with
 `walkPath` (`commands/_shared.ts` `resolve`/`readPath`), which drops a trailing `/` and a final `.`.
 
@@ -83,6 +83,15 @@ Move `mv` to the view's `rename(from, to)` with GNU diagnostic order.
   `d` intact. LayeredFsSync moves it to `/t/moved`, preserving `g` and `up`.
 - `loop → loop`, `mv missing loop/x` — MemoryFsSync reports `ENOENT` (cannot stat),
   LayeredFsSync `ELOOP` (cannot move). Both leave the tree intact.
+
+### Recursive mkdir through the string-based view
+
+On main `92efd5ea6` and `1314e8b3a`, both stores, fresh `/t` with `alias → new` and `file=F`
+per call (2026-12-12). Shell `mkdir -p` and the view's `mkdirSync` with `recursive: true`
+return `ENOENT` on `new/../alias`, `new/../file` and `new/../new`, leaving `new` absent.
+Linux Node v24.16.0 and guest recursive `mkdirSync` create `new` in all three cases and
+report `EEXIST` only for `file`. GNU behavior unmeasured. These callers bypass the sandbox
+parent walk. Cover them when moving shell directory creation onto the view's operations.
 
 ### Other consumers that still cut a path (none measured)
 

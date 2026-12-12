@@ -488,7 +488,14 @@ describe('generated sandbox host-op matrix (ops × path shapes × states)', () =
       nodeCodes.set(key, expected);
       const sb = await createFromSnap();
       try {
+        const before = shape === 'root' ? await sb.list() : undefined;
         sbCodes.set(key, await runHostOpOnSandbox(sb, op, shape));
+        if (before) {
+          expect(before.some((entry) => entry.name === 'root')).toBe(true);
+          expect(await sb.list()).toEqual(before.filter((entry) => entry.name !== 'root'));
+          expect(Buffer.from(await sb.readFile('deep/sub/s')).toString()).toBe('sub');
+          expect(Buffer.from(await sb.readFile('/sib')).toString()).toBe('SIB');
+        }
       } finally {
         await sb.destroy();
       }

@@ -1,3 +1,3 @@
-- The internal link view now handles `create`, `unlink`, `rmdir`, `rename` and `lookup` on `AskedPath`. `parentsMade` identifies the directories a recursive parent creation would add. These replace `refuseDirectoryCreate` and `landing`.
+- The internal link view now handles `create`, `unlink`, `rmdir`, `rename` and `lookup` on `AskedPath`. `makeParents` creates missing parents in walk order so later links can reach them. These replace `refuseDirectoryCreate` and `landing`.
 - `create` reports `EISDIR` for directory targets, including links resolving to the root through `..`. Store failures such as `EPERM` and `EIO` propagate. The string-based `writeFileSync` keeps its root-only error mapping.
 - `rename` walks both parents before checking the final names, then moves the entries in the resolved directories. The shell's string-based `renameSync` keeps its existing diagnostic order.

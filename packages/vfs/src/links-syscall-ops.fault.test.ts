@@ -77,7 +77,10 @@ describe('LinkResolvingFsSync syscall operations: store fault preservation', () 
       run: (v, s) => v.rename(askedPath(s, '/'), askedPath('/ok', '/')),
     },
     { name: 'rename(to=shape)', run: (v, s) => v.rename(askedPath('/ok', '/'), askedPath(s, '/')) },
-    { name: 'parentsMade', run: (v, s) => v.parentsMade(askedPath(s, '/')) },
+    {
+      name: 'makeParents',
+      run: (v, s) => v.makeParents(askedPath(s, '/'), (dir) => v.store.mkdirSync(dir, {})),
+    },
     { name: 'writeFileSync', run: (v, s) => v.writeFileSync(s, new Uint8Array()) },
   ];
 
@@ -144,7 +147,9 @@ describe('LinkResolvingFsSync syscall operations: store fault preservation', () 
     expect(view.canonical('/d/sub/f', true)).toBe('/d/sub/f');
     expect(view.canonical('/d/sub/f', false)).toBe('/d/sub/f');
     expect(view.canonical('/d/sub/.', true)).toBe('/d/sub');
-    expect(view.parentsMade(askedPath('/d/sub/newfile', '/'))).toEqual([]);
+    view.makeParents(askedPath('/d/sub/newfile', '/'), (dir) => {
+      throw new Error(`unexpected mkdir ${dir}`);
+    });
     expect(rootLstats).toEqual([]);
     // Root-only walk asks the store once.
     expect(view.canonical('/', true)).toBe('/');
