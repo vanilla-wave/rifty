@@ -162,8 +162,11 @@ export const CONNECT_OPTIONS: readonly ConnectOption[] = /* @__PURE__ */ (() => 
   row('key', 'ctx', truthy, (v, o) => {
     if (!v) return;
     for (const k of Array.isArray(v) ? v : [v]) {
-      const item = k as { pem?: unknown; passphrase?: unknown } | null | undefined;
-      pem('options.key', item?.pem !== undefined ? item.pem : item);
+      const item = (Array.isArray(v) ? k : undefined) as
+        | { pem?: unknown; passphrase?: unknown }
+        | null
+        | undefined;
+      pem('options.key', item?.pem !== undefined ? item.pem : k);
       const pass = item?.passphrase !== undefined ? item.passphrase : o.passphrase;
       if (pass != null) str(pass, 'options.passphrase');
     }
@@ -198,7 +201,11 @@ export const CONNECT_OPTIONS: readonly ConnectOption[] = /* @__PURE__ */ (() => 
   // internal/tls/secure-context.js:273
   row('sessionIdContext', 'ctx', given, (v) => v != null && str(v, 'options.sessionIdContext')),
   // internal/tls/secure-context.js:278 (PKCS#12: OpenSSL's)
-  row('pfx', 'ctx', given),
+  row('pfx', 'ctx', given, (v) => {
+    // secure-context.js:280 reads the first entry before OpenSSL parses its payload.
+    if (Array.isArray(v) && 0 in v && v[0] == null)
+      throw new TypeError(`Cannot read properties of ${String(v[0])} (reading 'buf')`);
+  }),
   // internal/tls/secure-context.js:296 (engine: OpenSSL's)
   row(
     'clientCertEngine',
@@ -230,12 +237,12 @@ export const CONNECT_OPTIONS: readonly ConnectOption[] = /* @__PURE__ */ (() => 
     if (!v || ArrayBuffer.isView(v)) return;
     if (!Array.isArray(v)) throw new TypeError('Must give a Buffer as first argument');
     for (const [index, protocol] of v.entries()) {
-      if (typeof protocol !== 'string') {
-        if (ArrayBuffer.isView(protocol) || protocol instanceof ArrayBuffer)
-          fail('ERR_INVALID_ARG_TYPE', 'argument must be a string');
-        type('string', 'of type string or an instance of Buffer or ArrayBuffer', protocol);
-      }
-      const length = Buffer.byteLength(protocol);
+      const length =
+        typeof protocol === 'string'
+          ? Buffer.byteLength(protocol)
+          : ArrayBuffer.isView(protocol) || protocol instanceof ArrayBuffer
+            ? protocol.byteLength
+            : type('string', 'of type string or an instance of Buffer or ArrayBuffer', protocol);
       if (length > 255)
         fail(
           'ERR_OUT_OF_RANGE',
@@ -243,6 +250,8 @@ export const CONNECT_OPTIONS: readonly ConnectOption[] = /* @__PURE__ */ (() => 
           RangeError,
         );
     }
+    if (v.some((protocol) => typeof protocol !== 'string'))
+      fail('ERR_INVALID_ARG_TYPE', 'argument must be a string');
   }),
   // net.js:366, :372 (the http socket's; a TLSSocket's gets a fixed subset, internal/tls/wrap.js:589)
   row(
@@ -352,6 +361,12 @@ export const CONNECT_OPTIONS: readonly ConnectOption[] = /* @__PURE__ */ (() => 
   row('manualStart', 'net'),
   // net.js:515: rifty has no net.BlockList, so no value is one
   row('blockList', 'net', truthy, (v) => v && type('options.blockList', 'an net.BlockList', v)),
+  // internal/tls/wrap.js:937, :892, :1121 (TLSSocket `_init`; session: OpenSSL's)
+  row('pskCallback', 'tls', truthy, (v) => v && fn(v, 'pskCallback')),
+  row('session', 'tls', truthy, (v) => {
+    if (v && !ArrayBuffer.isView(v)) fail('ERR_INVALID_ARG_TYPE', 'Session must be a buffer');
+  }),
+  row('requestOCSP', 'tls', truthy),
   // net.js:245 (internal/tls/wrap.js:1778) setTimeout → getTimerDuration; the exchange applies it
   row('timeout', 'both', undefined, (v) => {
     if (!v) return;
@@ -359,12 +374,6 @@ export const CONNECT_OPTIONS: readonly ConnectOption[] = /* @__PURE__ */ (() => 
     else if (v < 0 || !Number.isFinite(v))
       throw outOfRange('msecs', 'a non-negative finite number', v);
   }),
-  // internal/tls/wrap.js:937, :892, :1121 (TLSSocket `_init`; session: OpenSSL's)
-  row('pskCallback', 'tls', truthy, (v) => v && fn(v, 'pskCallback')),
-  row('session', 'tls', truthy, (v) => {
-    if (v && !ArrayBuffer.isView(v)) fail('ERR_INVALID_ARG_TYPE', 'Session must be a buffer');
-  }),
-  row('requestOCSP', 'tls', truthy),
   // net.js:1311 ERR_MISSING_ARGS, :1324 `pipe = !!path`
   row('path', 'both', truthy, (v, o) => {
     if (o.port === undefined && v == null) {
@@ -479,10 +488,13 @@ export function connectRefusal(
         : tls && (r.on === 'tls' || !options.secureContext),
   );
   // net.js:1324: pipe connections skip lookupAndConnect, including port validation.
+  let skipConnect = false;
   let pipe = false;
   for (const r of rows) {
-    if (!pipe || r.key === 'servername') r.check?.(options[r.key], options);
-    if (r.key === 'path' && options.path) pipe = true;
+    // internal/tls/wrap.js:1776 skips timeout and connect for an existing socket.
+    if (r.key === 'timeout' && tls && options.socket) skipConnect = true;
+    if (r.key === 'servername' || (!skipConnect && !pipe)) r.check?.(options[r.key], options);
+    if (r.key === 'path' && !skipConnect && options.path) pipe = true;
   }
   const r = rows.find((r) => (pipe ? r.key === 'path' : r.set?.(options[r.key], options, target)));
   if (r === undefined) return undefined;

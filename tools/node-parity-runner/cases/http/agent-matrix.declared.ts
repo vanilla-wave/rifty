@@ -58,6 +58,24 @@ function noPool(node: string): string {
 
 const RULES: readonly Rule[] = [
   {
+    match: /^request\/loopback\/proxy-owner\/(wrapped|inherited|getter|noHeaders)$/,
+    verdict: 'declared',
+    why: 'The request exposes the same proxy state. Only the proxy connection is refused.',
+    // With setDefaultHeaders:false Node reaches the proxy without Host (HTTP 400).
+    rifty: (node, id) =>
+      node.replace(
+        id.endsWith('/noHeaders') ? / \|\| proxy 400 ""$/ : / \|\| proxy 200 "other"$/,
+        ' || http.Agent.proxyEnv',
+      ),
+  },
+  {
+    match: /^request\/loopback\/(wrapped-tls\/(omitted|invalid)|tls-http-protocol)$/,
+    verdict: 'refused',
+    why: 'Neither wrapping a supplied stream with TLS nor connecting TLS to a loopback port is available.',
+    feature: (id) =>
+      id.endsWith('tls-http-protocol') ? 'node:https.loopback' : 'node:https.socket',
+  },
+  {
     match:
       /^request\/loopback\/(url-agent\/own|bracket-host\/lookup|connect-overload\/(ipc|tls-options))$/,
     verdict: 'refused',

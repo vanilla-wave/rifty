@@ -165,6 +165,11 @@ fs.__sharedProp = 'set';
 const readFile = fs.readFile;
 fs.readFile = function patchedReadFile(...args) { return readFile.apply(this, args); };
 require('node:module').__sharedProp = 'set';
+for (const name of ['node:http','node:https']) {
+  const mod = require(name);
+  mod.__sharedProp = 'set';
+  mod.globalAgent.__sharedProp = 'set';
+}
 Array.prototype.__sharedProto = 1;
 process.__sharedProp = 1;
 process.env.SHARED_ENV = '1';
@@ -185,6 +190,10 @@ const rows = {
   builtinProp: typeof fs.__sharedProp,
   builtinMethod: fs.readFile.name,
   moduleBuiltinProp: typeof require('node:module').__sharedProp,
+  httpBuiltinProp: typeof require('node:http').__sharedProp,
+  httpsBuiltinProp: typeof require('node:https').__sharedProp,
+  httpAgentProp: typeof require('node:http').globalAgent.__sharedProp,
+  httpsAgentProp: typeof require('node:https').globalAgent.__sharedProp,
   intrinsic: typeof [].__sharedProto,
   processProp: typeof process.__sharedProp,
   builtinState: require('node:events').defaultMaxListeners,
@@ -412,7 +421,6 @@ const SHARED: Readonly<Record<string, string>> = {
   builtinProp: 'string',
   builtinMethod: 'patchedReadFile',
   esmBuiltinMethod: 'patchedReadFile',
-  moduleBuiltinProp: 'string',
   intrinsic: 'number',
   processProp: 'number',
   builtinState: '77',

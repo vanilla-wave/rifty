@@ -14,7 +14,12 @@ import { invalidArgType, outOfRange } from './client-headers.ts';
 import { loopTask } from './client-socket.ts';
 import { connectRefusal } from './connect-options.ts';
 import { isLoopbackHost } from './loopback.ts';
-import { type ProxyConfig, checkShouldUseProxy, parseProxyConfigFromEnv } from './proxy-config.ts';
+import {
+  type ProxyConfig,
+  checkShouldUseProxy,
+  kProxyConfig,
+  parseProxyConfigFromEnv,
+} from './proxy-config.ts';
 
 type Options = Record<string, unknown>;
 const kRequestOptions = Symbol('requestOptions');
@@ -47,6 +52,7 @@ export interface AgentRequest {
 type Callback = (err: Error | null, s?: AgentSocket) => void;
 
 export interface AgentInstance extends EventEmitter {
+  [kProxyConfig]?: ProxyConfig | null;
   options: Options;
   defaultPort: number;
   protocol: string;
@@ -174,8 +180,6 @@ function validateScheduling(value: unknown): void {
 
 /** The request whose `createSocket` is running (`connectExchange`). */
 let connecting: { exchange: TransportExchange; oncreate: Callback; created(): boolean } | undefined;
-/** `kProxyConfig` (`_http_agent.js:126`). */
-const proxyConfigs: WeakMap<object, ProxyConfig | null> = /* @__PURE__ */ new WeakMap();
 
 /**
  * The base `createConnection` (`net.createConnection`; an https agent's `tls.connect`).
@@ -193,41 +197,54 @@ export function connectExchange(agent: AgentInstance, args: unknown[], tls: bool
   const { exchange, oncreate } = current;
   let options = connectionOptions(args, tls);
   // internal/tls/wrap.js:1725: defaults precede even an own undefined.
-  if (tls && exchange.env?.NODE_TLS_REJECT_UNAUTHORIZED === '0')
+  if (tls && exchange.readEnv?.().NODE_TLS_REJECT_UNAUTHORIZED === '0')
     options = { rejectUnauthorized: false, ...options };
   // `_http_agent.js:237`: a request the agent's `proxyEnv` proxies connects to the proxy.
-  const refusal = checkShouldUseProxy(proxyConfigs.get(agent), options)
-    ? new NotImplementedError(
-        'http.Agent.proxyEnv',
-        'the agent connects to its proxy; rifty has no socket to it',
-      )
-    : connectRefusal(
-        options,
-        exchange,
-        tls,
-        typeof args[0] === 'string' && options.path ? options : agent.options,
-      );
-  const socket = exchange.mint(options.timeout as number | undefined, refusal, tls);
+  const unsupported =
+    (!tls || (options.protocol || agent.protocol) === 'https:') &&
+    checkShouldUseProxy(agent[kProxyConfig], options)
+      ? new NotImplementedError(
+          'http.Agent.proxyEnv',
+          'the agent connects to its proxy; rifty has no socket to it',
+        )
+      : connectRefusal(
+          options,
+          exchange,
+          tls,
+          typeof args[0] === 'string' && options.path ? options : agent.options,
+        );
+  const { socket, refusal } = exchange.mint(
+    options.timeout as number | undefined,
+    unsupported,
+    tls,
+  );
   const listener = args.at(-1);
-  // net.connect's listener is distinct from createSocket's once-only oncreate.
-  // https.js:367 calls tls.connect(options) without a connect listener.
-  if (!tls && typeof listener === 'function' && listener !== oncreate) {
-    socket.once('error', oncreate as never);
-    if (!refusal)
-      loopTask(() => {
-        if (socket.destroyed) return;
+  // net.connect's listener and socket observers hear the same event. Non-proxied
+  // https.js:367 calls tls.connect(options) without the agent's callback.
+  const callback = !tls && typeof listener === 'function' && listener !== oncreate;
+  if (callback) socket.once('connect', listener as never);
+  if (refusal || callback || (!tls && isLoopbackHost(exchange.host))) {
+    loopTask(() => {
+      if (socket.destroyed) return;
+      let error = refusal;
+      if (!error) {
         if (isLoopbackHost(exchange.host) && getHandler(exchange.port)) {
-          listener.call(socket);
-        } else if (!current.created()) {
-          // Fetch and the sibling broker both need an assigned socket before dispatch.
-          socket.destroy(
-            new NotImplementedError(
-              'http.Agent.createConnection',
-              'the transport cannot report a connection before the request is sent',
-            ),
-          );
+          socket.emit('connect');
+          return;
         }
-      });
+        // A mere event observer can accompany an independent delayed oncreate.
+        // Neither fetch nor the broker reports readiness before dispatch.
+        if (!callback || current.created()) return;
+        error = new NotImplementedError(
+          'http.Agent.createConnection',
+          'the transport cannot report a connection before the request is sent',
+        );
+      }
+      // Let a subclass translate the error. Only bridge an otherwise unhandled refusal.
+      if (!current.created() && socket.listenerCount('error') === 0)
+        socket.once('error', oncreate as never);
+      socket.destroy(error);
+    });
   }
   return socket;
 }
@@ -276,7 +293,7 @@ function defineAgent(): AgentConstructor {
       typeof buffer === 'number' && buffer >= 0 && Number.isFinite(buffer) ? buffer : 1000;
     const proxyEnv = this.options.proxyEnv;
     if (typeof proxyEnv === 'object' && proxyEnv !== null) {
-      proxyConfigs.set(this, parseProxyConfigFromEnv(proxyEnv as never, this.protocol));
+      this[kProxyConfig] = parseProxyConfigFromEnv(proxyEnv as Options, this.protocol);
     }
     validateScheduling(this.scheduling);
     if (this.maxTotalSockets === undefined) this.maxTotalSockets = Number.POSITIVE_INFINITY;

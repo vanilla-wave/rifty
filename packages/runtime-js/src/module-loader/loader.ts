@@ -8,10 +8,10 @@ import { loadBuiltin } from '../builtins/index.ts';
 import { __setCreateRequireImpl } from '../builtins/module.ts';
 import { nodeMainImports } from '../builtins/node-entry-main.ts';
 import { nodeFatalReportInstalled } from '../builtins/process-lifecycle-events.ts';
-import { publicNodeProcess } from '../builtins/process-public.ts';
 import { setSameRealmWorkerModuleImporter } from '../builtins/worker_threads.ts';
 import { createRequirePath } from '../internal/create-require-path.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
+import { loaderEnvironment } from '../internal/loader-environment.ts';
 import { NODE_EVAL_CJS_BINDINGS } from '../internal/node-process-globals.ts';
 import { importSettled, importStarted, isSharedRealm } from '../internal/pending-imports.ts';
 import { createCjsInteropAuthority } from './cjs-interop-authority.ts';
@@ -437,10 +437,7 @@ function createModuleLoaderCore(
   const customJsRegistry = new ModuleRegistry();
   const defaultRequiredEsm = new Set<string>();
   const resolver = createResolver(vfs, opts);
-  const http = createHttpBuiltins?.(
-    (publicNodeProcess() as { env: Record<string, string | undefined> }).env,
-    builtinOverrides,
-  );
+  const http = createHttpBuiltins?.(loaderEnvironment(), builtinOverrides);
   let loaderModuleBuiltin: Record<string, unknown> | null = null;
   const loadBuiltinForLoader = (id: string): Record<string, unknown> => {
     if (id === 'node:module') {

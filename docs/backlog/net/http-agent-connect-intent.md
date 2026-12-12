@@ -83,10 +83,13 @@ including `FETCH_ERROR` and `ERR_INVALID_PROTOCOL` when retries are enabled, wit
 to a direct request.
 
 Also owned here: HTTP connect listeners for fetch and sibling-realm connections. No connection
-notification is available before sending. A wrapper returning the socket completes without the
-notification, a callback-only wrapper fails by name. A deferred call to the base outside
-`createSocket` is refused. Kill when both forms have Node's callback order and error delivery
-without sending a request before assignment (matrix `connect-callback/*`).
+notification is available before sending. The broker posts URL, headers and body before
+`accept`. An assigned socket works without that event. With no assignment, a callback passed
+to the base fails by name, but a wrapper waiting on `socket.once('connect', …)` can hang.
+Refusing on listener presence also breaks an observer with an independent delayed assignment.
+A deferred call to the base outside `createSocket` is refused. Kill when both listener forms
+have Node's ordering and error delivery without sending before assignment or breaking delayed
+completion (matrix `connect-callback/*`, `connect-event/*`).
 
 ## Question
 

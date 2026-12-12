@@ -6,8 +6,8 @@
  * Shapes: GET with a body, conditional GET (304), POST with a body, a
  * keep-alive sequence, 15 at once under `maxSockets: 4` (the agent's queue: the
  * server sees at most 4 in flight), and an https request through the
- * `https.Agent` to a closed port (no https server reachable from both runtimes
- * without a TLS option rifty refuses). Equal to Node but the declared: the pool
+ * `https.Agent` to a closed port. `agent-tls.test.ts` covers successful TLS
+ * handshakes separately. Equal to Node but the declared: the pool
  * (rifty keeps none, ADR-0600 §3) and node-fetch's bodies (its response body
  * is not `instanceof Stream` in rifty, so node-fetch stringifies it; agent or
  * not — backlog `runtime-js/stream-classes-skip-legacy-stream`).

@@ -11,8 +11,8 @@ import {
   type ClientRequest,
   type ClientResponse,
   type RequestOptions,
-  get as httpGet,
-  request as httpRequest,
+  httpGlobalAgent,
+  requestWithAgent,
 } from './http/client.ts';
 import { HttpsAgent as Agent } from './https-agent.ts';
 
@@ -32,37 +32,19 @@ function tlsCeiling(feature: string, hint: string): never {
   throw new NotImplementedError(`node:https.${feature}`, hint);
 }
 
-type HttpClientImpl = (
-  urlOrOpts: HttpsUrlInput | RequestOptions,
-  optsOrCb?: RequestOptions | HttpsCallback,
-  maybeCb?: HttpsCallback,
-) => ClientRequest;
-
-/**
- * `https.js:609` `request`: the http client with this module's current
- * `globalAgent` as the default agent (`_defaultAgent`, `:626`). Protocol, TLS and
- * the loopback refusal are decided where Node connects (ADR-0600).
- */
-function dispatchHttps(
-  impl: HttpClientImpl,
-  urlOrOpts: HttpsUrlInput | HttpsRequestOptions,
-  optsOrCb?: HttpsRequestOptions | HttpsCallback,
-  maybeCb?: HttpsCallback,
-): ClientRequest {
-  const overrides = optsOrCb && typeof optsOrCb !== 'function' ? optsOrCb : undefined;
-  const cb = typeof optsOrCb === 'function' ? optsOrCb : maybeCb;
-  if (typeof urlOrOpts === 'string' || urlOrOpts instanceof URL) {
-    return impl(urlOrOpts, { ...overrides, _defaultAgent: https.globalAgent }, cb);
-  }
-  return impl({ ...urlOrOpts, _defaultAgent: https.globalAgent }, cb);
-}
-
 export function request(
   urlOrOpts: HttpsUrlInput | HttpsRequestOptions,
   optsOrCb?: HttpsRequestOptions | HttpsCallback,
   maybeCb?: HttpsCallback,
 ): ClientRequest {
-  return dispatchHttps(httpRequest, urlOrOpts, optsOrCb, maybeCb);
+  return requestWithAgent(
+    httpGlobalAgent.get,
+    undefined,
+    () => https.globalAgent,
+    urlOrOpts,
+    optsOrCb,
+    maybeCb,
+  );
 }
 
 export function get(
@@ -70,7 +52,9 @@ export function get(
   optsOrCb?: HttpsRequestOptions | HttpsCallback,
   maybeCb?: HttpsCallback,
 ): ClientRequest {
-  return dispatchHttps(httpGet, urlOrOpts, optsOrCb, maybeCb);
+  const req = request(urlOrOpts, optsOrCb, maybeCb);
+  req.end();
+  return req;
 }
 
 export function createServer(..._args: unknown[]): never {

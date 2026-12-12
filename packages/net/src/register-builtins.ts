@@ -45,19 +45,23 @@ type Namespace = Record<string, unknown>;
 /** Node pre_execution: the flag is startup-only. Any initial proxy loads http;
  * otherwise the agent parses proxyEnv on first require. https loads separately. */
 function guestHttpBuiltins(
-  env: Record<string, string | undefined>,
+  readEnv: () => Record<string, string | undefined>,
   overrides?: ReadonlyMap<string, Namespace>,
 ) {
-  const proxyEnv = env.NODE_USE_ENV_PROXY === '1' ? env : undefined;
+  const env = readEnv();
+  const useProxy = env.NODE_USE_ENV_PROXY === '1';
+  let httpAgent: unknown;
+  const defaultHttp = () => httpAgent;
   function create(secure: boolean): Namespace {
     const source = secure ? https : (overrides?.get('node:http') ?? http);
     const Agent = secure ? https.Agent : http.Agent;
-    let agent: unknown = new Agent({
+    const agent = new Agent({
       keepAlive: true,
       scheduling: 'lifo',
       timeout: 5000,
-      proxyEnv,
+      proxyEnv: useProxy ? readEnv() : undefined,
     });
+    if (!secure) httpAgent = agent;
     const ns: Namespace = Object.defineProperties({}, Object.getOwnPropertyDescriptors(source));
     Object.defineProperty(
       ns,
@@ -67,15 +71,16 @@ function guestHttpBuiltins(
         : {
             configurable: true,
             enumerable: true,
-            get: () => agent,
+            get: defaultHttp,
             set: (value: unknown) => {
-              agent = value;
+              httpAgent = value;
             },
           },
     );
+    const httpsAgent = secure ? () => ns.globalAgent : undefined;
     type Args = Parameters<typeof http.request>;
     function request(input: Args[0], options?: Args[1], cb?: Args[2]) {
-      return requestWithAgent(ns.globalAgent, env, secure, input, options, cb);
+      return requestWithAgent(defaultHttp, readEnv, httpsAgent, input, options, cb);
     }
     function get(input: Args[0], options?: Args[1], cb?: Args[2]) {
       const req = request(input, options, cb);
@@ -89,7 +94,7 @@ function guestHttpBuiltins(
     return Object.assign(ns, methods);
   }
   let plain =
-    proxyEnv && (env.http_proxy || env.HTTP_PROXY || env.https_proxy || env.HTTPS_PROXY)
+    useProxy && (env.http_proxy || env.HTTP_PROXY || env.https_proxy || env.HTTPS_PROXY)
       ? create(false)
       : undefined;
   let secure: Namespace | undefined;

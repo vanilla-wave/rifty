@@ -10,6 +10,7 @@
 import { createConnectionCells } from './agent-matrix-create-connection.ts';
 import { round2Cells } from './agent-matrix-r2.ts';
 import { round3Cells } from './agent-matrix-r3.ts';
+import { round4Cells } from './agent-matrix-r4.ts';
 
 /** Node-only: the names the matrix is generated from, as JSON. */
 export const ENUMERATE = `
@@ -602,6 +603,7 @@ export function matrixCells(names: Enumerated): Cell[] {
     ...round2Cells(),
     ...createConnectionCells(),
     ...round3Cells(),
+    ...round4Cells(),
   ].filter((c, i, all) => all.findIndex((d) => d.id === c.id) === i);
 }
 

@@ -138,3 +138,32 @@ it('TLS reads the guest default at connection time, after module load', async ()
     expect(error.feature).toBe('node:https.loopback');
   }
 });
+
+it('module load and TLS connect see a replacement guest environment', async () => {
+  const env = { NODE_USE_ENV_PROXY: '1' };
+  const node = execFileSync(
+    process.execPath,
+    [
+      '-e',
+      `
+    process.env = { HTTP_PROXY:'${proxy}', HTTPS_PROXY:'${proxy}' };
+    const http = require('http'), https = require('https');
+    process.env = { NODE_TLS_REJECT_UNAUTHORIZED:'0' };
+    const check = (mod,url) => new Promise(resolve => mod.get(url).on('error',e=>resolve(e.port)));
+    Promise.all([check(http,'http://127.0.0.1:1'),check(https,'https://127.0.0.1:1')])
+      .then(ports=>console.log(JSON.stringify(ports)));
+  `,
+    ],
+    { env, encoding: 'utf8' },
+  );
+  expect(JSON.parse(node)).toEqual([2, 2]);
+  const loader = start(env);
+  riftyProcess.env = { HTTP_PROXY: proxy, HTTPS_PROXY: proxy };
+  const http = loader.require('http') as Http;
+  const https = loader.require('https') as Http;
+  riftyProcess.env = { NODE_TLS_REJECT_UNAUTHORIZED: '0' };
+  expect(await outcome(http, 'http')).toBe('http.Agent.proxyEnv');
+  expect(await outcome(https, 'https')).toBe('http.Agent.proxyEnv');
+  https.globalAgent = new https.Agent();
+  expect(await outcome(https, 'https')).toBe('node:https.rejectUnauthorized');
+});

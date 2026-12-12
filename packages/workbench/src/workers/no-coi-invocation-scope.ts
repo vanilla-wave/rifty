@@ -1,7 +1,11 @@
 import { captureEventEmitterListenerScope } from '@riftydev/io';
 import { globalProcessManager } from '@riftydev/kernel';
 import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
-import { captureTimerBoundary, clearTimersSince } from '@riftydev/runtime-js/internal';
+import {
+  captureInvocationEnvironment,
+  captureTimerBoundary,
+  clearTimersSince,
+} from '@riftydev/runtime-js/internal';
 
 /**
  * One Node process run in place in the reused no-COI realm (project command,
@@ -15,6 +19,7 @@ export interface NoCoiInvocationScope {
 }
 
 export function openNoCoiInvocationScope(): NoCoiInvocationScope {
+  const endEnvironment = captureInvocationEnvironment();
   const timerBoundary = captureTimerBoundary();
   const priorChildren = new Set(globalProcessManager.snapshot().map((process) => process.pid));
   const listenerScopes = [
@@ -26,6 +31,7 @@ export function openNoCoiInvocationScope(): NoCoiInvocationScope {
   return {
     clearTimers: () => clearTimersSince(timerBoundary),
     end() {
+      endEnvironment();
       for (const retire of listenerScopes) retire();
       for (const child of globalProcessManager.snapshot()) {
         if (child.ppid === riftyProcess.pid && !priorChildren.has(child.pid))

@@ -358,3 +358,34 @@ fs.writeSync(1, 'out\\n'); fs.writeSync(1, 'part'); fs.writeSync(2, 'err\\n');`,
     });
   });
 });
+
+it('a retained HTTP client reads its own invocation’s replacement env after command exit', async () => {
+  await import('@riftydev/net/register-builtins');
+  const { run } = fixture({
+    '/project/one.cjs': `
+      process.env = { HTTP_PROXY:'http://127.0.0.1:2' };
+      console.log(require('http').globalAgent.options.proxyEnv.HTTP_PROXY);
+      globalThis.__retainedRequire = require('module').createRequire('/project/one.cjs');
+      process.env = { HTTPS_PROXY:'http://127.0.0.1:3' };
+    `,
+    '/project/two.cjs': `
+      const first = globalThis.__retainedRequire('https');
+      console.log(first.globalAgent.options.proxyEnv.HTTPS_PROXY);
+      console.log(require('https').globalAgent.options.proxyEnv.HTTPS_PROXY);
+    `,
+  });
+  try {
+    const one = await run('node one.cjs', { env: { NODE_USE_ENV_PROXY: '1' } });
+    const two = await run('node two.cjs', {
+      env: { NODE_USE_ENV_PROXY: '1', HTTPS_PROXY: 'http://127.0.0.1:4' },
+    });
+    expect([one.exitCode, one.stdout, two.exitCode, two.stdout]).toEqual([
+      0,
+      'http://127.0.0.1:2\n',
+      0,
+      'http://127.0.0.1:3\nhttp://127.0.0.1:4\n',
+    ]);
+  } finally {
+    Reflect.deleteProperty(globalThis, '__retainedRequire');
+  }
+});

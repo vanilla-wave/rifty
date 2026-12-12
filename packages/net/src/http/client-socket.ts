@@ -91,7 +91,7 @@ export class ClientSocket extends EventEmitter {
   readonly remotePort: number | undefined = undefined;
   readonly localAddress: string | undefined = undefined;
   readonly localPort: number | undefined = undefined;
-  /** The transport does not report its connect: no `'connect'` comes. */
+  /** Only a registered local HTTP handler can report a connect event. */
   readonly connecting = false;
   readable = true;
   writable = true;

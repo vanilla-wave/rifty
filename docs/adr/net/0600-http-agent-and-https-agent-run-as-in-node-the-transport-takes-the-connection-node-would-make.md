@@ -72,15 +72,24 @@ the fix. Whole matrix vs Node: generated parity `http/agent-matrix` (declared ce
 The loader binds HTTP and HTTPS namespaces through the io registry's host-only factory.
 Process-wide modules would share agent mutations across entries. Reading the current process at
 request time would give a retained client the next guest's proxy. Constructors stay shared.
+The loader binds the owning process at startup. A no-COI invocation follows replacements of
+`process.env` until its existing scope ends, then retains the final object before host restore.
+Standalone loaders sharing the REPL process keep their last observed env when replaced.
+Like Node, the parsed proxy configuration is a symbol property inherited through agent wrappers.
+An HTTP request exposes its absolute target and proxy headers before the connection refuses.
 `NODE_USE_ENV_PROXY=1` is captured at loader creation. Any initial proxy loads HTTP then, otherwise
 first import does. HTTPS reads its own proxy on module load. TLS reads the guest's
 `NODE_TLS_REJECT_UNAUTHORIZED` default at connect, before spreading options. No guest trust-store
 configuration or fetch proxy support. Native handles and OpenSSL payload checks stay named refusals.
 
-A registered local port proves the HTTP connection for a subclass's connect listener. Fetch and
-the sibling broker need the assigned socket to send anything. There, a callback-only wrapper gets
-`http.Agent.createConnection`, a returned socket carries the request without a connect notification
-(`net/http-agent-connect-intent`). A deferred call to the base outside `createSocket` stays refused.
+A registered local port proves the HTTP connection. The base callback and socket listeners
+share one `connect` event. Subclasses may translate socket errors before completing the request.
+Fetch and the sibling broker require assignment before dispatch. There, a callback passed to
+the base without assigning the socket gets `http.Agent.createConnection`. A socket assigned
+immediately or later carries the request without notification. A wrapper assigning only from
+`socket.once('connect', …)` can hang. An observer alongside an independent delayed assignment
+looks identical before assignment (`net/http-agent-connect-intent`). A deferred call to the
+base outside `createSocket` stays refused.
 
 ## Consequences
 

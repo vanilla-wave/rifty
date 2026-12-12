@@ -50,6 +50,7 @@ import {
   timerDuration,
 } from './client-socket.ts';
 import { isLoopbackHost } from './loopback.ts';
+import { rewriteForProxiedHttp } from './proxy-config.ts';
 import { IncomingMessageFromFetch } from './request.ts';
 
 /** OutgoingMessage's `kHighWaterMark`: `getDefaultHighWaterMark()`; `options.highWaterMark` unread. */
@@ -103,7 +104,7 @@ export type ClientTransport = (
 export interface ClientRequestInit {
   readonly url: string;
   readonly method: unknown;
-  readonly env: Record<string, string | undefined> | undefined;
+  readonly readEnv: (() => Record<string, string | undefined>) | undefined;
   readonly host: string;
   /** `options.path || '/'`, as Node keeps it (`req.path`). */
   readonly path: string;
@@ -243,6 +244,7 @@ export class ClientRequest extends EventEmitter {
     if (cb) this.once('response', cb as (...args: unknown[]) => void);
     if (Array.isArray(init.headers)) {
       // Node renders array (raw-pair) headers at once: sent, none to introspect, no Host added.
+      rewriteForProxiedHttp(this, init.agent.options);
       this.#wire = this.#withConnection(rawHeaderPairs(init.headers));
       this.#headers.sent = true;
     } else {
@@ -257,12 +259,13 @@ export class ClientRequest extends EventEmitter {
           `Basic ${Buffer.from(init.auth as string).toString('base64')}`,
         );
       }
+      rewriteForProxiedHttp(this, init.agent.options);
     }
     // Node: `if (options.signal)`: a falsy signal is none.
     if (init.signal) this.#listenSignal(init.signal);
     const { host, port } = init.agent.options as { host: string; port: number };
     transportExchange.set(this, {
-      env: init.env,
+      readEnv: init.readEnv,
       host,
       port: Number(port),
       mint: (t, refusal, tls) => this.#mint(t, refusal, tls),
@@ -282,7 +285,7 @@ export class ClientRequest extends EventEmitter {
    * rifty: the agent's base `createConnection` takes the request's own exchange
    * (`agent.ts`); one per request. A `refusal` is its connect error, as Node's socket reports one.
    */
-  #mint(timeout: number | undefined, given: Error | undefined, tls: boolean): ClientSocket {
+  #mint(timeout: number | undefined, given: Error | undefined, tls: boolean) {
     let refusal = given;
     if (this.#minted !== null) {
       throw new NotImplementedError(
@@ -299,9 +302,8 @@ export class ClientRequest extends EventEmitter {
         'a TLS connection to a loopback host has no in-browser TLS server; only external https: rides the page fetch (ADR-0180 D4)',
       );
     }
-    if (timeout) socket.setTimeout(timeout);
-    if (refusal) loopTask(() => socket.destroy(refusal));
-    return socket;
+    if (timeout && !refusal) socket.setTimeout(timeout);
+    return { socket, refusal };
   }
 
   /** `_http_client.js:968`: the agent hands the request its socket — only its own exchange here. */

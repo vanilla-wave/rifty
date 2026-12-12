@@ -42,6 +42,7 @@ export interface RequestOptions {
   defaultPort?: number;
   createConnection?: unknown;
   setHost?: boolean;
+  setDefaultHeaders?: boolean;
   timeout?: number;
   auth?: string;
   signal?: AbortSignal;
@@ -209,24 +210,23 @@ export function request(
   optsOrCb?: RequestOptions | ((res: ClientResponse) => void),
   maybeCb?: (res: ClientResponse) => void,
 ): ClientRequest {
-  return requestWithAgent(httpGlobalAgent.get(), undefined, false, urlOrOpts, optsOrCb, maybeCb);
+  return requestWithAgent(httpGlobalAgent.get, undefined, undefined, urlOrOpts, optsOrCb, maybeCb);
 }
 
 export function requestWithAgent(
-  globalAgent: unknown,
-  env: Record<string, string | undefined> | undefined,
-  https: boolean,
+  globalAgent: () => unknown,
+  readEnv: (() => Record<string, string | undefined>) | undefined,
+  httpsAgent: (() => unknown) | undefined,
   urlOrOpts: RequestUrlInput | RequestOptions,
   optsOrCb?: RequestOptions | ((res: ClientResponse) => void),
   maybeCb?: (res: ClientResponse) => void,
 ): ClientRequest {
-  const overrides = typeof optsOrCb === 'object' ? optsOrCb : undefined;
-  const cb = typeof optsOrCb === 'function' ? optsOrCb : maybeCb;
   const fromUrl = typeof urlOrOpts === 'string' || urlOrOpts instanceof URL;
+  const cb = fromUrl && typeof optsOrCb !== 'function' ? maybeCb : optsOrCb;
   const opts: RequestOptions = fromUrl
-    ? { ...optionsFromUrl(urlOrOpts), ...overrides }
-    : { ...urlOrOpts, ...overrides };
-  if (https) opts._defaultAgent = globalAgent;
+    ? { ...optionsFromUrl(urlOrOpts), ...(typeof optsOrCb === 'object' ? optsOrCb : undefined) }
+    : { ...urlOrOpts };
+  if (httpsAgent) opts._defaultAgent = httpsAgent();
   const { agent, protocol } = resolveAgent(opts, globalAgent);
   // `_http_client.js:249-256`
   const defaultPort = opts.defaultPort || agent.defaultPort;
@@ -239,14 +239,13 @@ export function requestWithAgent(
   const path = opts.path || '/';
   const urlPath = String(path).startsWith('/') ? String(path) : '/';
   const url = buildRequestUrl({ hostname: host, port: Number(port), path: urlPath, protocol });
-  const hostHeader =
-    opts.setHost === undefined || opts.setHost
-      ? `${bracketIpv6Host(host)}${port && Number(port) !== defaultPort ? `:${port}` : ''}`
-      : undefined;
+  const hostHeader = (opts.setHost === undefined ? opts.setDefaultHeaders !== false : opts.setHost)
+    ? `${bracketIpv6Host(host)}${port && Number(port) !== defaultPort ? `:${port}` : ''}`
+    : undefined;
   return new ClientRequest(
     {
       url,
-      env,
+      readEnv,
       method: opts.method,
       host,
       path,
@@ -260,7 +259,8 @@ export function requestWithAgent(
       agent: { agent, options: agentOptions(opts, host, port) },
     },
     transport,
-    cb,
+    // An invalid second argument in the object form is the response listener.
+    cb as ((res: ClientResponse) => void) | undefined,
   );
 }
 
@@ -290,10 +290,10 @@ function validateHost(host: unknown, name: string): string | null | undefined {
 /** `_http_client.js:215-247`: the agent, the path and the protocol checked against it. */
 function resolveAgent(
   opts: RequestOptions,
-  globalAgent: unknown,
+  globalAgent: () => unknown,
 ): { agent: Agent; protocol: string } {
-  const defaultAgent = (opts._defaultAgent || globalAgent) as Agent;
   let agent = opts.agent as Agent | false | null | undefined;
+  const defaultAgent = (opts._defaultAgent || globalAgent()) as Agent;
   if (agent === false) {
     agent = new (defaultAgent.constructor as new () => Agent)();
   } else if (agent === null || agent === undefined) {
