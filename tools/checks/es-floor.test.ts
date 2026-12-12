@@ -269,6 +269,43 @@ describe('shipped ES2022 floor', () => {
     expect(violations(mutatedLet).join('\n')).toContain('Atomics.waitAsync');
   });
 
+  it.each([
+    'switch (1) { case 1: let C = globalThis.Float16Array; if (typeof C === "function") return new C(1); }',
+    'for (let C = globalThis.Float16Array; typeof C === "function";) break;',
+    '{ for (let C = globalThis.Float16Array; typeof C === "function";) break; if (typeof C === "function") return new globalThis.Float16Array(1); }',
+  ])('rejects a guard on the outer parameter after a shadowing declaration: %s', (inner) => {
+    const source = `function run(C) { ${inner}
+      if (typeof C === "function") return new globalThis.Float16Array(1);
+    } run(Uint8Array);`;
+    expect(violations(source).join('\n')).toContain('Float16Array');
+  });
+
+  it.each([
+    'for (let C = null; false;) break; C = Uint8Array;',
+    'switch (1) { case 1: let C = null; } C = Uint8Array;',
+    'switch (C = Uint8Array) { case 1: let C = null; }',
+  ])('nested declaration cannot hide a write to the outer guard: %s', (shadow) => {
+    expect(
+      violations(`function run(){let C = globalThis.Float16Array;
+      { ${shadow} }
+      if (typeof C === "function") return new globalThis.Float16Array(1);
+    } run();`).join('\n'),
+    ).toContain('Float16Array');
+  });
+
+  it('preserves a real minified guard but rejects a nested guard on another binding', () => {
+    const emitted = transformSync(
+      'function poll(a) { const n = Atomics, w = n.waitAsync; return typeof w === "function" ? w.call(n,a,0,0) : null; }',
+      { minify: true, target: 'es2022' },
+    ).code;
+    expect(violations(emitted)).toEqual([]);
+    expect(
+      violations(`function f(){let C=globalThis.Float16Array;
+      {let C=Uint8Array; if(typeof C==='function') return new globalThis.Float16Array(1)}
+    }`).join('\n'),
+    ).toContain('Float16Array');
+  });
+
   it('checks the real ring wrapper before and after removing its local guard', () => {
     const source = readFileSync('packages/kernel/src/ipc/sab-ring.ts', 'utf8');
     const emitted = transformSync(source, { loader: 'ts', target: 'es2022', minify: true }).code;

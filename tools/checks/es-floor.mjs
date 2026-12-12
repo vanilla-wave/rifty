@@ -76,11 +76,19 @@ export function bundleViolations(
   const immutableBindings = new WeakSet();
   const isFunction = (node) =>
     ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'].includes(node?.type);
+  const lexicalScopes = new Set([
+    'BlockStatement',
+    'SwitchStatement',
+    'ForStatement',
+    'ForInStatement',
+    'ForOfStatement',
+  ]);
   function scopeAt(node, functionScope = false) {
     for (let current = node; current; current = parents.get(current)) {
       if (
         current.type === 'Program' ||
-        (!functionScope && current.type === 'BlockStatement') ||
+        current.type === 'StaticBlock' ||
+        (!functionScope && lexicalScopes.has(current.type)) ||
         isFunction(current)
       )
         return current;
@@ -98,11 +106,16 @@ export function bundleViolations(
       return;
     }
     bindings.get(scope).set(name, value);
-    // esbuild's minified bundle linker rewrites function-local `const` to `let` (2 bytes shorter);
-    // a single-init `let` with no writes anywhere in the AST is still immutable.
+    // esbuild lowers local const to let. Only a direct block declaration has
+    // the exact lexical scope recorded here (no loop header or switch case).
+    if (node?.type !== 'VariableDeclaration') return;
     if (
-      node?.type === 'VariableDeclaration' &&
-      (node.kind === 'const' || (node.kind === 'let' && value.init !== null))
+      node.kind === 'const' ||
+      (node.kind === 'let' &&
+        value.id?.type === 'Identifier' &&
+        value.init &&
+        scope.type === 'BlockStatement' &&
+        parents.get(node) === scope)
     )
       immutableBindings.add(value);
   }
@@ -149,7 +162,10 @@ export function bundleViolations(
     if (node.type === 'CatchClause') declareUnknown(node.param, node.body);
   });
   function binding(identifier) {
-    for (let current = identifier; current; current = parents.get(current)) {
+    let child;
+    for (let current = identifier; current; child = current, current = parents.get(current)) {
+      // The discriminant runs before the switch's shared case environment exists.
+      if (current.type === 'SwitchStatement' && current.discriminant === child) continue;
       const found = bindings.get(current)?.get(identifier.name);
       if (found) return found;
     }

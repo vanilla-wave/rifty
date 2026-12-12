@@ -1,4 +1,13 @@
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { build } from 'esbuild';
@@ -343,17 +352,34 @@ describe('worker-runtime-dedup', () => {
     for (const [pkg, entries] of [
       ['sdk', ['.']],
       ['runtime-js', ['./worker']],
-      ['workbench', ['./no-coi-toolchain-worker', './kernel-worker', './node-worker']],
+      [
+        'workbench',
+        [
+          './no-coi-toolchain-worker',
+          './kernel-worker',
+          './node-worker',
+          './owner-worker',
+          './dev-server-worker',
+          './typescript-worker',
+        ],
+      ],
     ] as const) {
       const base = join(root, 'packages', pkg);
       mkdirSync(join(base, 'dist'), { recursive: true });
-      const exports = Object.fromEntries(entries.map((entry) => [entry, './dist/entry.js']));
+      const exports = Object.fromEntries(
+        entries.map((entry) => [
+          entry,
+          pkg === 'workbench' ? `./dist/${entry.slice(2)}.js` : './dist/entry.js',
+        ]),
+      );
       writeFileSync(
         join(base, 'package.json'),
         JSON.stringify({ name: `@riftydev/${pkg}`, publishConfig: { exports } }),
       );
-      writeFileSync(join(base, 'dist/entry.js'), 'export {};');
-      writeFileSync(join(base, 'dist/entry.js.map'), '{"version":3,"sources":[],"mappings":""}');
+      for (const file of Object.values(exports)) {
+        writeFileSync(join(base, file), 'export {};');
+        writeFileSync(join(base, `${file}.map`), '{"version":3,"sources":[],"mappings":""}');
+      }
     }
     const dist = join(root, 'packages/runtime-js/dist');
     const emit = async (file: string, contents: string, src: string) => {
@@ -368,7 +394,7 @@ describe('worker-runtime-dedup', () => {
     };
     await emit('entry.js', code, source);
     const violations = () => assertOneRuntimePerRealm(inspectSdkDist(root)).join('\n');
-    return { dist, emit, violations };
+    return { root, dist, emit, violations };
   }
 
   it('requires provenance for markerless code even under a lazy re-export', async () => {
@@ -460,5 +486,153 @@ describe('worker-runtime-dedup', () => {
   it('counts two kernel importers even inside one mapped chunk', async () => {
     const { violations } = await sdkFixture(`${importer}; ${importer};`, kernelSource);
     expect(violations()).toContain('multiple kernel importers');
+  });
+
+  it.each([
+    ['query', true],
+    ['query', false],
+    ['symlink', true],
+    ['symlink', false],
+    ['upstream', false],
+  ] as const)(
+    'counts independent %s inputs in a single bundle (sourcemap %s)',
+    async (kind, sourcemap) => {
+      const root = mkdtempSync(join(dir, 'inputs-'));
+      const pkg = join(root, 'packages/isolate-guest');
+      const io = join(root, 'packages/io');
+      cpSync('packages/io/src', join(io, 'src'), { recursive: true });
+      let first = './packages/io/src/deferral.ts';
+      if (kind === 'upstream') {
+        first = './packages/io/dist/deferral.js';
+        await build({
+          absWorkingDir: root,
+          entryPoints: ['packages/io/src/deferral.ts'],
+          bundle: true,
+          format: 'esm',
+          sourcemap: 'external',
+          outfile: first,
+        });
+      }
+      const second = kind === 'symlink' ? './alias/src/deferral.ts' : `${first}?v=2`;
+      if (kind === 'symlink') symlinkSync(io, join(root, 'alias'));
+      const outfile = join(pkg, 'dist/guest.js');
+      const { metafile } = await build({
+        absWorkingDir: root,
+        preserveSymlinks: true,
+        metafile: true,
+        sourcemap,
+        stdin: {
+          resolveDir: root,
+          contents: `
+        import {setProcessEndingProbe, loopStopped} from '${first}';
+        import {loopStopped as other} from '${second}';
+        setProcessEndingProbe(() => true);
+        console.log(loopStopped(), other());
+      `,
+        },
+        bundle: true,
+        format: 'iife',
+        target: 'es2022',
+        outfile,
+      });
+      const inputs = Object.keys(metafile.outputs['packages/isolate-guest/dist/guest.js'].inputs);
+      writeFileSync(join(pkg, '.bundle-inputs.json'), JSON.stringify({ 'dist/guest.js': inputs }));
+      expect(execFileSync(process.execPath, [outfile], { encoding: 'utf8' }).trim()).toBe(
+        'true false',
+      );
+      const rows = inspectIsolateGuest(root);
+      expect(rows[0].counts['io/deferral']).toBe(2);
+      expect(assertOneRuntimePerRealm(rows).join('\n')).toContain('io/deferral has 2 copies');
+    },
+  );
+
+  it.each([
+    'eval("import/**/(\'./dup.js\')")',
+    'new Function("return import /* gap */ (\'./dup.js\')")()',
+    'Function("a=import(\'./dup.js\')", "return a")()',
+    'eval("importScripts(\'other.js\')")',
+  ])('inspects literal loader programs: %s', async (code) => {
+    const { violations } = await sdkFixture(code);
+    expect(violations()).toContain('dynamic eval/Function import');
+  });
+
+  it('ignores import text in comments and strings in literal programs', () => {
+    expect(parseJsEdges(`eval("/* import(x) */ 'import(y)'")`).evalImportCalls).toEqual([]);
+  });
+
+  async function bundleDeferral(root: string, dest: string, entries: string[]) {
+    cpSync('packages/io/src', join(root, 'packages/io/src'), { recursive: true });
+    for (const file of entries) {
+      await build({
+        absWorkingDir: root,
+        entryPoints: ['packages/io/src/deferral.ts'],
+        format: 'esm',
+        bundle: true,
+        sourcemap: true,
+        outfile: join(dest, file),
+      });
+    }
+  }
+
+  it('fails when a published Workbench worker has no realm in the inventory', async () => {
+    const { root } = await sdkFixture('export const x=1;');
+    const pkg = join(root, 'packages/workbench/package.json');
+    const manifest = JSON.parse(readFileSync(pkg, 'utf8'));
+    manifest.publishConfig.exports['./other-worker'] = './dist/other-worker.js';
+    writeFileSync(pkg, JSON.stringify(manifest));
+    expect(() => inspectSdkDist(root)).toThrow(/other-worker/u);
+  });
+
+  it.each(['owner', 'dev-server', 'typescript', 'node'])(
+    'checks SDK kernel + %s with real compiled duplicate modules',
+    async (child) => {
+      const { root, violations } = await sdkFixture('export const x=1;');
+      const dest = join(root, 'packages/workbench/dist');
+      await bundleDeferral(root, dest, ['kernel-worker.js', `${child}-worker.js`]);
+      expect(violations()).toContain('io/deferral has 2 copies');
+    },
+  );
+
+  function playgroundFixture(nodeNames: string[]) {
+    const root = mkdtempSync(join(dir, 'page-'));
+    const dist = join(root, 'apps/playground/dist');
+    const assets = join(dist, 'assets');
+    mkdirSync(assets, { recursive: true });
+    const entries = [
+      'kernel-worker',
+      'owner-worker',
+      'dev-server-worker',
+      'typescript-worker',
+      'execsync-harness-guest',
+    ];
+    writeFileSync(
+      join(dist, 'index.html'),
+      '<script type="module" src="/assets/page.js"></script>',
+    );
+    writeFileSync(join(dist, 'sw.js'), '');
+    writeFileSync(join(assets, 'page.js'), 'import("./urls.js")');
+    const refs = [...entries, ...nodeNames].map((name) => `/assets/${name}-abc.js`);
+    writeFileSync(join(assets, 'urls.js'), `export const urls=${JSON.stringify(refs)}`);
+    for (const name of [...entries, 'node-worker', 'node-entry-bootstrap']) {
+      const file = join(assets, `${name}-abc.js`);
+      writeFileSync(file, 'export {};');
+      writeFileSync(`${file}.map`, '{"version":3,"sources":[],"mappings":""}');
+    }
+    return { root, assets };
+  }
+
+  it('follows the referenced child even with a different unused emitted worker', async () => {
+    const { root, assets } = playgroundFixture(['node-entry-bootstrap']);
+    await bundleDeferral(root, assets, ['kernel-worker-abc.js', 'node-entry-bootstrap-abc.js']);
+    expect(assertOneRuntimePerRealm(inspectPlayground(root)).join('\n')).toContain(
+      'io/deferral has 2 copies',
+    );
+  });
+
+  it('refuses missing, unresolved and ambiguous worker references', () => {
+    for (const names of [[], ['node-worker', 'node-entry-bootstrap'], ['node-worker-missing']]) {
+      const { root } = playgroundFixture(names);
+      expect(() => inspectPlayground(root)).toThrow(/node-worker/u);
+    }
   });
 });

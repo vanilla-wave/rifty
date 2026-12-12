@@ -29,6 +29,7 @@ import {
   loadBundleInputsMap,
   parseJsEdges,
   referencedSourceIndices,
+  splitSpecifier,
 } from './worker-runtime-dedup-graph.mjs';
 
 export {
@@ -42,7 +43,7 @@ export {
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
-export const EXPECTED_GUEST_REALMS = 15;
+export const EXPECTED_GUEST_REALMS = 18;
 export const EXPECTED_ARTIFACTS = 4;
 
 /** Compute per-module instance counts + uncategorized sweep duplicates + unaccounted loader vectors for one realm. */
@@ -117,6 +118,25 @@ function resolveRelativeFile(fromAbs, spec) {
   return existsSync(candidate) ? candidate : null;
 }
 
+// All three distributions load these entries into the already-running kernel.
+const CHILDREN = [
+  ['owner-worker', 'owner', 'workbench-owner-bootstrap'],
+  ['node-worker', 'node', 'node-entry-bootstrap'],
+  ['dev-server-worker', 'dev-server', 'dev-server-child-bootstrap'],
+  ['typescript-worker', 'ts-lsp', 'ts-lsp-worker-entry'],
+];
+
+function kernelRealms(kernel, resolveChild) {
+  return CHILDREN.map(([entry, label, legacy]) => ({
+    name: label === 'owner' ? entry : `kernel-worker (${label})`,
+    guestRunning: true,
+    phases: [
+      { label: 'worker start (kernel)', entries: [kernel] },
+      { label: `runEntry import() (${label})`, entries: [resolveChild(entry, legacy)] },
+    ],
+  }));
+}
+
 /** Inspect `apps/playground/dist` (Vite production build). */
 export function inspectPlayground(root = ROOT) {
   const distDir = resolve(root, 'apps/playground/dist');
@@ -153,68 +173,34 @@ export function inspectPlayground(root = ROOT) {
     if (info) for (const s of info.strings) allStrings.add(s);
   }
   const assetsDir = join(distDir, 'assets');
-  const assetFiles = readdirSync(assetsDir).filter((f) => f.endsWith('.js'));
+  // Only URLs reachable from the page count. An unused output of the shared
+  // build may coexist with a separately bundled worker of the same role.
   const findWorker = (...stems) => {
-    for (const stem of stems) {
-      const byRef = [...allStrings].find(
-        (s) => s.includes(`/assets/${stem}-`) && s.endsWith('.js'),
+    const refs = [...allStrings].filter((s) => {
+      const { path } = splitSpecifier(s);
+      return path.endsWith('.js') && stems.some((stem) => path.includes(`/assets/${stem}-`));
+    });
+    const { path, suffix } = splitSpecifier(refs[0] ?? '');
+    const entry = join(assetsDir, basename(path));
+    if (
+      refs.length !== 1 ||
+      !/^\/(?!\/)(?:[^/?#]+\/)*assets\/[^/]+\.js$/u.test(path) ||
+      !existsSync(entry)
+    ) {
+      throw new Error(
+        `Playground dist: expected one referenced ${stems.join(' or ')} URL, found ${JSON.stringify(refs)}`,
       );
-      if (byRef) {
-        const clean = byRef.replace(/^.*\/assets\//u, '');
-        const full = join(assetsDir, clean);
-        if (existsSync(full)) return full;
-      }
-      const byDisk = assetFiles.filter((f) => f.startsWith(`${stem}-`));
-      if (byDisk.length === 1) return join(assetsDir, byDisk[0]);
     }
-    throw new Error(
-      `Playground dist: expected 1 worker entry matching ${stems.map((s) => `${s}-*.js`).join(' or ')}`,
-    );
+    return entry + suffix;
   };
-
   const kernel = findWorker('kernel-worker', 'quickjs-kernel-worker-host');
-  const owner = findWorker('owner-worker', 'workbench-owner-bootstrap');
-  const nodeEntry = findWorker('node-worker', 'node-entry-bootstrap');
-  const devServer = findWorker('dev-server-worker', 'dev-server-child-bootstrap');
-  const tsLsp = findWorker('typescript-worker', 'ts-lsp-worker-entry');
   const execSyncGuest = findWorker('execsync-harness-guest');
   const sw = join(distDir, 'sw.js');
 
   const specs = [
     { name: 'page', guestRunning: false, phases: [{ label: 'static', entries: [pageEntry] }] },
     { name: 'service-worker', guestRunning: false, phases: [{ label: 'classic', entries: [sw] }] },
-    {
-      name: 'owner-worker',
-      guestRunning: true,
-      phases: [
-        { label: 'worker start (kernel)', entries: [kernel] },
-        { label: 'runEntry import() (owner)', entries: [owner] },
-      ],
-    },
-    {
-      name: 'kernel-worker (node)',
-      guestRunning: true,
-      phases: [
-        { label: 'worker start (kernel)', entries: [kernel] },
-        { label: 'runEntry import() (node)', entries: [nodeEntry] },
-      ],
-    },
-    {
-      name: 'kernel-worker (dev-server)',
-      guestRunning: true,
-      phases: [
-        { label: 'worker start (kernel)', entries: [kernel] },
-        { label: 'runEntry import() (dev-server)', entries: [devServer] },
-      ],
-    },
-    {
-      name: 'kernel-worker (ts-lsp)',
-      guestRunning: true,
-      phases: [
-        { label: 'worker start (kernel)', entries: [kernel] },
-        { label: 'runEntry import() (ts-lsp)', entries: [tsLsp] },
-      ],
-    },
+    ...kernelRealms(kernel, findWorker),
     {
       name: 'kernel-worker (execsync-harness)',
       guestRunning: true,
@@ -250,47 +236,12 @@ export function inspectWorkbenchAssets(root = ROOT) {
   };
 
   const kernel = at('kernel-worker.js');
-  const owner = at('owner-worker.js');
-  const nodeWorker = at('node-worker.js');
-  const devServer = at('dev-server-worker.js');
-  const tsWorker = at('typescript-worker.js');
   const toolchain = at('no-coi-toolchain-worker.js');
   const sw = at('sw.js');
 
   const specs = [
     { name: 'service-worker', guestRunning: false, phases: [{ label: 'classic', entries: [sw] }] },
-    {
-      name: 'owner-worker',
-      guestRunning: true,
-      phases: [
-        { label: 'worker start (kernel)', entries: [kernel] },
-        { label: 'runEntry import() (owner)', entries: [owner] },
-      ],
-    },
-    {
-      name: 'kernel-worker (node)',
-      guestRunning: true,
-      phases: [
-        { label: 'worker start (kernel)', entries: [kernel] },
-        { label: 'runEntry import() (node)', entries: [nodeWorker] },
-      ],
-    },
-    {
-      name: 'kernel-worker (dev-server)',
-      guestRunning: true,
-      phases: [
-        { label: 'worker start (kernel)', entries: [kernel] },
-        { label: 'runEntry import() (dev-server)', entries: [devServer] },
-      ],
-    },
-    {
-      name: 'kernel-worker (ts-lsp)',
-      guestRunning: true,
-      phases: [
-        { label: 'worker start (kernel)', entries: [kernel] },
-        { label: 'runEntry import() (ts-lsp)', entries: [tsWorker] },
-      ],
-    },
+    ...kernelRealms(kernel, (entry) => at(`${entry}.js`)),
     {
       name: 'no-coi-toolchain-worker (owner+child)',
       guestRunning: true,
@@ -326,6 +277,15 @@ function createWorkspaceDistResolver(root) {
       if (typeof pkg.name !== 'string' || !pubExports) continue;
       const map = {};
       for (const [subpath, target] of Object.entries(pubExports)) {
+        if (
+          pkg.name === '@riftydev/workbench' &&
+          subpath.endsWith('-worker') &&
+          subpath !== './kernel-worker' &&
+          subpath !== './no-coi-toolchain-worker' &&
+          !CHILDREN.some(([entry]) => subpath === `./${entry}`)
+        ) {
+          throw new Error(`Unaccounted Workbench worker export: ${subpath}`);
+        }
         const imp = typeof target === 'string' ? target : target?.import;
         if (typeof imp === 'string') map[subpath] = resolve(dir, imp);
       }
@@ -356,6 +316,7 @@ const SDK_EXTERNALS = new Set([
   'semver/ranges/valid.js',
   'semver/ranges/intersects.js',
   'sql.js',
+  'typescript',
 ]);
 
 /** Inspect published SDK / package ESM `dist/` graph (`build:libs`). */
@@ -389,20 +350,9 @@ export function inspectSdkDist(root = ROOT) {
         },
       ],
     },
-    {
-      name: 'sdk workbench kernel+node ESM (@riftydev/workbench/{kernel,node}-worker)',
-      guestRunning: true,
-      phases: [
-        {
-          label: 'worker start (kernel)',
-          entries: [resolveEntry('@riftydev/workbench/kernel-worker')],
-        },
-        {
-          label: 'runEntry import() (node)',
-          entries: [resolveEntry('@riftydev/workbench/node-worker')],
-        },
-      ],
-    },
+    ...kernelRealms(resolveEntry('@riftydev/workbench/kernel-worker'), (entry) =>
+      resolveEntry(`@riftydev/workbench/${entry}`),
+    ),
   ];
 
   return specs.map((spec) =>

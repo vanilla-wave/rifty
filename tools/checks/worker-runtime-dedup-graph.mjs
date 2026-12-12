@@ -14,7 +14,7 @@
  * | Any other `eval(...)` / `new Function(...)` static text containing `import(` | Fails closed unconditionally in guest-running realms (0 in shipped artifacts). |
  * | `importScripts(...)` | Fails closed unconditionally in guest-running realms (0 in shipped artifacts). |
  * | Nested `new Worker(...)` | Starts a fresh realm (separate JS heap & module map); first-party worker entries are inspected as their own realms. |
- * | Same-chunk compilation duplication (2 copies/versions in one file) | Counted per compilation instance (`Map<canonicalSource, Set<rawSource>>` + single-occurrence marker multiplicity). |
+ * | Same-chunk compilation duplication (2 copies/versions in one file) | Counted per compilation instance (`Map<canonicalSource, Set<inputIdentity>>` + single-occurrence marker multiplicity). |
  * | Same file under two specifiers (symlink, `?v=2`, `#x`, path alias) | Distinct lexical URL keys evaluate twice; `realpathSync` canonicalizes provenance to the same module (count 2 → red). |
  */
 import { createHash } from 'node:crypto';
@@ -284,40 +284,19 @@ export function splitSpecifier(spec) {
     : { path: spec.slice(0, cut), suffix: spec.slice(cut) };
 }
 
-/** Resolve a raw sourcemap/bundle-input source to a distinct raw path key (preserving separate physical copies). */
-function resolveRawSourceKey(root, baseDir, raw) {
-  if (typeof raw !== 'string') return '';
-  let cleaned = raw
-    .replace(/^file:\/\//u, '')
-    .replace(/^\0/u, '')
-    .split('?')[0];
-  const resolveExisting = (abs) => {
-    try {
-      return realpathSync(abs);
-    } catch {
-      return abs;
-    }
-  };
-  const realRoot = resolveExisting(root);
-  if (cleaned.startsWith('..') || cleaned.startsWith('.')) {
-    const direct = resolve(baseDir, cleaned);
-    if (existsSync(direct)) {
-      cleaned = relative(realRoot, resolveExisting(direct));
-    } else {
-      // Vite's worker `bundle.generate` resolves `sources` relative to `dist/` (one dir above `dist/assets/`).
-      const parent = resolve(dirname(baseDir), cleaned);
-      cleaned = existsSync(parent)
-        ? relative(realRoot, resolveExisting(parent))
-        : relative(root, direct);
-    }
-  } else if (cleaned.startsWith('/')) {
-    cleaned = existsSync(cleaned)
-      ? relative(realRoot, resolveExisting(cleaned))
-      : cleaned.startsWith(root)
-        ? relative(root, cleaned)
-        : cleaned;
+/** Canonicalize only for grouping. Each mapped index or input key remains distinct. */
+function sourceName(root, baseDir, raw) {
+  if (typeof raw !== 'string' || !raw) return '';
+  const { path } = splitSpecifier(raw.replace(/^file:\/\//u, '').replace(/^\0/u, ''));
+  const base = path.startsWith('.') ? baseDir : root;
+  let file = resolve(base, path);
+  // Vite worker bundle.generate can emit paths relative to dist/ instead of dist/assets/.
+  if (path.startsWith('.') && !existsSync(file)) {
+    const parent = resolve(dirname(base), path);
+    if (existsSync(parent)) file = parent;
   }
-  return cleaned.replaceAll('\\', '/');
+  if (existsSync(file)) file = realpathSync(file);
+  return canonicalizeSourceKey(relative(root, file).replaceAll('\\', '/'));
 }
 
 /** Canonicalize a raw source key to its logical runtime module path. */
@@ -409,9 +388,30 @@ function walkAst(node, visit) {
   }
 }
 
-/** Exact modeled kernel indirect-import runner (`packages/kernel/src/worker-entry.ts`). */
-const KERNEL_INDIRECT_IMPORT_RE = /^\s*u\s*=>\s*import\(\s*u\s*\)\s*$/u;
-const IMPORT_CALL_IN_TEXT_RE = /\bimport\s*\(/u;
+// Analyze literal programs as JS, including Function parameter defaults. Guest
+// compiler inputs supplied at run time are outside the emitted module graph.
+function loadsCode(name, args) {
+  const body = staticStringExpr(name === 'eval' ? args[0] : args.at(-1));
+  const params = name === 'Function' ? args.slice(0, -1).map(staticStringExpr) : [];
+  if (body === null && !params.some(Boolean)) return false;
+  const source =
+    name === 'eval'
+      ? body
+      : `(function(${params.map((p) => p ?? '_').join(',')}\n){${body ?? ''}\n})`;
+  try {
+    const edges = parseJsEdges(source);
+    return (
+      edges.staticImports.length ||
+      edges.dynamicImports.length ||
+      edges.unaccountedDynamicImports.length ||
+      edges.importScriptsCalls.length ||
+      edges.evalImportCalls.length ||
+      edges.kernelImporters
+    );
+  } catch {
+    return true;
+  }
+}
 
 /** Parse one JS file and extract static/dynamic import edges, unaccounted dynamic imports, importScripts, and eval/Function imports. */
 export function parseJsEdges(code) {
@@ -464,8 +464,6 @@ export function parseJsEdges(code) {
       const snippet = () => code.slice(node.start, Math.min(node.end, node.start + 80));
       if (name === 'importScripts') importScriptsCalls.push(snippet());
       if (name !== 'eval' && name !== 'Function') return;
-      const text = staticStringExpr(name === 'eval' ? node.arguments[0] : node.arguments.at(-1));
-      if (text === null || !IMPORT_CALL_IN_TEXT_RE.test(text)) return;
       if (
         name === 'eval' &&
         node.type === 'CallExpression' &&
@@ -475,10 +473,10 @@ export function parseJsEdges(code) {
         callee.expressions[0].value === 0 &&
         fn.type === 'Identifier' &&
         node.arguments.length === 1 &&
-        KERNEL_INDIRECT_IMPORT_RE.test(text)
+        staticStringExpr(node.arguments[0]) === 'u => import(u)'
       ) {
         kernelImporters++;
-      } else {
+      } else if (loadsCode(name, node.arguments)) {
         evalImportCalls.push(snippet());
       }
     } else if (node.type === 'Literal' && typeof node.value === 'string') {
@@ -498,60 +496,41 @@ export function parseJsEdges(code) {
   };
 }
 
-/** Add a (canonical, raw) provenance entry into a `Map<string, Set<string>>`. */
-function recordSource(map, canonical, rawKey) {
-  if (!canonical) return;
-  let set = map.get(canonical);
-  if (!set) {
-    set = new Set();
-    map.set(canonical, set);
-  }
-  set.add(rawKey || canonical);
-}
-
-/** Read compiled original sources for a JS chunk as `Map<canonicalSource, Set<rawSourceKey>>`. */
-function chunkSources(root, absFile, bundleInputsMap, seen = new Set()) {
-  if (seen.has(absFile)) return new Map();
-  seen.add(absFile);
-  /** @type {Map<string, Set<string>>} */
+/** Mappings may repeat a source name at different indices. A bundled dist
+ * input can itself contain multiple instances, scoped to that input key. */
+function chunkSources(root, absFile, bundleInputsMap, ancestors = new Set()) {
   const out = new Map();
-  const relFromRoot = relative(root, absFile).replaceAll('\\', '/');
-
-  // 1. Direct sourcemap next to the chunk (Vite & tsup outputs).
+  function record(source, identity) {
+    if (!source) return;
+    if (!out.has(source)) out.set(source, new Set());
+    out.get(source).add(identity);
+  }
   const mapPath = `${absFile}.map`;
   if (existsSync(mapPath)) {
-    const map = JSON.parse(readFileSync(mapPath, 'utf8'));
-    const sources = Array.isArray(map.sources) ? map.sources : [];
-    const used = referencedSourceIndices(map.mappings);
-    const mapDir = dirname(mapPath);
-    for (const idx of used) {
-      const rawKey = resolveRawSourceKey(root, mapDir, sources[idx]);
-      recordSource(out, canonicalizeSourceKey(rawKey), rawKey);
+    const { sources, mappings } = JSON.parse(readFileSync(mapPath, 'utf8'));
+    for (const index of referencedSourceIndices(mappings)) {
+      record(sourceName(root, dirname(mapPath), sources[index]), index);
     }
     return out;
   }
 
-  // 2. Recorded esbuild metafile inputs (`.bundle-inputs.json`).
-  const directInputs = bundleInputsMap?.get(relFromRoot);
-  if (directInputs) {
-    for (const input of directInputs) {
-      const rawKey = resolveRawSourceKey(root, root, input);
-      recordSource(out, canonicalizeSourceKey(rawKey), rawKey);
-      // If an input is a built package dist JS with its own sourcemap, expand to src/*.ts.
-      const rawPosix = input.replaceAll('\\', '/');
-      if (
-        /^packages\/[^/]+\/dist\/.*\.js$/u.test(rawPosix) ||
-        /(?:^|\/)node_modules\/(?:.*\/)?@riftydev\/[^/]+\/dist\/.*\.js$/u.test(rawPosix)
-      ) {
-        const depAbs = resolve(root, rawPosix);
-        for (const [canon, raws] of chunkSources(root, depAbs, bundleInputsMap, seen)) {
-          for (const r of raws) recordSource(out, canon, r);
-        }
-      }
+  const rel = relative(root, absFile).replaceAll('\\', '/');
+  if (ancestors.has(rel)) throw new Error(`Cyclic bundle inputs: ${rel}`);
+  for (const input of bundleInputsMap?.get(rel) ?? []) {
+    const source = sourceName(root, root, input);
+    record(source, input);
+    const file = splitSpecifier(input).path.replaceAll('\\', '/');
+    if (!/(?:^|\/)(?:packages|@riftydev)\/[^/]+\/dist\/.*\.js$/u.test(file)) continue;
+    const upstream = chunkSources(
+      root,
+      resolve(root, file),
+      bundleInputsMap,
+      new Set([...ancestors, rel]),
+    );
+    for (const [name, ids] of upstream) {
+      for (const id of ids) record(name, JSON.stringify([input, id]));
     }
-    return out;
   }
-
   return out;
 }
 
