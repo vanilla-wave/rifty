@@ -36,4 +36,4 @@ Meanwhile `packages/runtime-js/src/builtins/os.ts` hardcoded `'rifty'` and `'was
 - **Breaking ABI change:** guest code testing `process.arch === 'wasm'`, `os.arch() === 'wasm'`, `os.machine() === 'wasm'`, or `navigator.platform === 'Rifty wasm'` must update to `'wasm32'` / `'Rifty wasm32'`. With no other platform constraints, packages declaring `cpu: ["wasm"]` or `cpu: ["!wasm32"]` now fail platform checks under npm and strict pnpm (while `cpu: ["wasm32"]` and `cpu: ["!wasm"]` now succeed).
 - The guest CPU now satisfies `cpu: ["wasm32"]` in npm and pnpm. Both enforce OS constraints. For `libc: ["glibc"]` on `rifty`, npm rejects the package and pnpm skips the libc check because libc is unknown.
 - `@riftydev/npm-client`'s `native-gate.ts` already accepts both `'wasm'` and `'wasm32'`, so rifty's own installer keeps the exact same package selection on all starters.
-- Isolate guest bundle (`packages/isolate-guest/dist/guest.js`) grows by 2,443 bytes from merge base `92efd5ea6` (8,411,749 → 8,414,192 B).
+- Isolate guest bundle (`packages/isolate-guest/dist/guest.js`) grows by 843 bytes from merge base `b188b58fb` (8,459,806 → 8,460,649 B).
