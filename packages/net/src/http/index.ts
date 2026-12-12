@@ -3,7 +3,7 @@
  * owner of the `node:http` module object.
  */
 import { Agent } from './agent.ts';
-import { get, request } from './client.ts';
+import { get, httpGlobalAgent, request } from './client.ts';
 import { METHODS, maxHeaderSize } from './methods.ts';
 import { IncomingMessage } from './request.ts';
 import { ServerResponse } from './response.ts';
@@ -30,5 +30,11 @@ const http = {
   METHODS,
   maxHeaderSize,
   Agent,
+  get globalAgent(): unknown {
+    return httpGlobalAgent.get();
+  },
+  set globalAgent(value: unknown) {
+    httpGlobalAgent.set(value);
+  },
 };
 export default http;

@@ -5,7 +5,7 @@ title: fs.WriteStream / fs.ReadStream cannot be applied to an existing object as
 created: 2026-11-24
 epic: node-streams-as-in-node
 why: graceful-fs wraps `fs.WriteStream`/`fs.ReadStream` with `fs$WriteStream.apply(this, arguments)`; rifty's ES classes throw `Class constructor FileWriteStream cannot be invoked without 'new'`, so every graceful-fs `createWriteStream`/`createReadStream` fails (fstream's next stop after `process.umask`).
-sources: [docs/public/compat/process.md, docs/backlog/runtime-js/zlib-class-call-shape.md, docs/backlog/net/http-agent-call-shape.md, docs/adr/runtime-js/0353-callable-node-stream-constructors-preserve-legacy-initialization.md]
+sources: [docs/public/compat/process.md, docs/backlog/runtime-js/zlib-class-call-shape.md, docs/adr/net/0600-http-agent-and-https-agent-run-as-in-node-the-transport-takes-the-connection-node-would-make.md, docs/adr/runtime-js/0353-callable-node-stream-constructors-preserve-legacy-initialization.md]
 code: [packages/runtime-js/src/builtins/fs-streams.ts, tools/compat-matrix-generator/fs-matrix.js]
 ---
 
@@ -21,7 +21,7 @@ Real path (isolate-library-probe deps, sandbox `exec`): `fstream.Writer({ path }
 via `createWriteStream` (`:345`) ← `fstream/lib/file-writer.js:36` → uncaught TypeError, exit 1;
 Node writes the file. fstream comes through unzipper → exceljs 4.4.0 main entry (behind
 `node:zlib` ❌ today). graceful-fs is a dependency of many packages, so the reach is wider than
-fstream. Same defect class as `runtime-js/zlib-class-call-shape` and `net/http-agent-call-shape`;
+fstream. Same defect class as `runtime-js/zlib-class-call-shape` (`http.Agent`'s: Node's function constructor transcribed, ADR-0600);
 ADR-0353's `packages/io/src/streams/callable-constructor.ts` covers the io stream classes
 only; the fs streams extend `EventEmitter`, not io `Readable`/`Writable` — the same root as
 `runtime-js/fs-readstream-set-encoding`, `fs-readstream-pipe-node-options`,

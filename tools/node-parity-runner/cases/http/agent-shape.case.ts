@@ -1,8 +1,8 @@
 /**
  * `http.Agent` is a Node-own class that playwright-core extends at load
  * (`utilsBundle.js` `class … extends http.Agent`; vitest browser mode). Shape
- * only: constructing one is a rifty ceiling (no socket pool —
- * `packages/net/src/http/agent.test.ts`), not parity.
+ * only; construction, members and requests through it: generated parity
+ * `http/agent-matrix`.
  */
 import type { ParityCase } from '../../src/types.ts';
 

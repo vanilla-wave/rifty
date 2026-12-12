@@ -1,8 +1,9 @@
 /**
  * `options.agent` other than `false`/nullish must be Agent-like (`addRequest`):
  * `_http_client.js` throws `ERR_INVALID_ARG_TYPE` from the constructor. An
- * Agent-like object's request is the agent's (rifty: NotImplementedError,
- * `client.test.ts`); it never goes out directly.
+ * Agent-like object's request is the agent's; it never goes out directly
+ * (rifty: an agent creating its own connections is refused, `agent.test.ts`;
+ * a base `http.Agent` carries it, parity `http/agent-matrix`).
  */
 import type { ParityCase } from '../../src/types.ts';
 

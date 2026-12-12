@@ -17,6 +17,7 @@
  */
 
 import { request as netRequest } from '@riftydev/net';
+import { request as httpsRequest } from '@riftydev/net/https';
 
 export interface GitHttpRequest {
   readonly url: string;
@@ -112,12 +113,13 @@ export type GitHttp = ReturnType<typeof riftyGitHttp>;
 export function riftyGitHttp(opts: { request?: typeof netRequest } = {}): {
   request: (req: GitHttpRequest) => Promise<GitHttpResponse>;
 } {
-  const doRequest = opts.request ?? netRequest;
-
   return {
     request(req: GitHttpRequest): Promise<GitHttpResponse> {
       return new Promise<GitHttpResponse>((resolve, reject) => {
         const method = req.method ?? 'GET';
+        // As a Node client does: `node:https` for an https: URL (`node:http` refuses it).
+        const doRequest =
+          opts.request ?? (req.url.startsWith('https:') ? httpsRequest : netRequest);
         const clientReq = doRequest(req.url, { method, headers: req.headers ?? {} });
 
         let settled = false;

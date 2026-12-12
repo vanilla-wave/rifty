@@ -11,7 +11,7 @@ export type OutgoingHeaderValue = string | number | readonly (string | number)[]
 const TOKEN = /^[\^_`a-zA-Z\-0-9!#$%&'*+.|~]+$/;
 const INVALID_HEADER_CHAR = /[^\t\x20-\x7e\x80-\xff]/;
 
-function received(value: unknown): string {
+export function received(value: unknown): string {
   if (value === null || value === undefined) return `Received ${String(value)}`;
   if (typeof value === 'function') return `Received function ${value.name}`;
   if (typeof value === 'object') {
@@ -30,7 +30,7 @@ function received(value: unknown): string {
   return `Received type ${typeof value} (${shown})`;
 }
 
-function nodeError<E extends Error>(error: E, code: string): E & { code: string } {
+export function nodeError<E extends Error>(error: E, code: string): E & { code: string } {
   return Object.assign(error, { code });
 }
 

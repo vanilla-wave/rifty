@@ -11,9 +11,24 @@ import type { IncomingMessageFromFetch } from './request.ts';
 
 /** Node's `kError`: the error the request was destroyed with. */
 export const kError = Symbol('kError');
-/** The default agent's socket timeout (Node 24 `globalAgent`: 5000 ms); `null`: `agent: false`. */
+/** The request's agent's `options.timeout` (`_http_client.js:972`). */
 export const kAgentTimeout = Symbol('kAgentTimeout');
-export const GLOBAL_AGENT_TIMEOUT_MS = 5000;
+/**
+ * rifty: a request an agent carries — its own target and its transport exchange,
+ * which the base `createConnection` hands out (`agent.ts`). A `refusal` is the
+ * exchange's connect error: the options Node would connect with that the transport cannot apply.
+ */
+export interface TransportExchange {
+  readonly readEnv: (() => Record<string, string | undefined>) | undefined;
+  readonly host: string;
+  readonly port: number;
+  mint(
+    timeout: number | undefined,
+    refusal: Error | undefined,
+    tls: boolean,
+  ): { socket: ClientSocket; refusal: Error | undefined };
+}
+export const transportExchange: WeakMap<object, TransportExchange> = /* @__PURE__ */ new WeakMap();
 
 /** Node `ConnResetException`. */
 export function connResetException(message: string): Error {
@@ -203,8 +218,8 @@ function onSocketNT(req: ClientRequest, socket: ClientSocket): void {
     req._closed = true;
     req.emit('close');
   };
-  if (req[kAgentTimeout] !== null && !socket.destroyed) {
-    // The agent takes the unused socket back.
+  if (!socket.destroyed) {
+    // `req.agent` is always set in rifty: the agent takes the unused socket back.
     socket.emit('free');
     socket.removeListener('error', socketErrorListener);
     socket._httpMessage = null;

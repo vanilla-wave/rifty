@@ -301,6 +301,8 @@ test.describe('vitest 4.1.11 on vite 8.4.1 in the browser shell', () => {
       "export default defineConfig({ test: { include: ['src/**/*.test.ts'], browser: { enabled: true, provider: playwright(), instances: [{ browser: 'chromium' }] } } })",
     ]);
     expect(await exitOf(page, browserConfig, 30_000)).toBe(0);
-    await expectCeiling('vitest run', /Not implemented: node:https?\.Agent/u);
+    // Agents construct as in Node since ADR-0600, so playwright-core loads further: its
+    // registry refuses `process.platform` 'rifty' at load (no native browser to launch).
+    await expectCeiling('vitest run', 'Error: Unsupported platform: rifty');
   });
 });

@@ -35,3 +35,5 @@ name in `fixtures/stream-core/absorbed-drafts.cjs`). The other hosts: 8c-b.
 Consumer (2026-12-09, `t3/http-client-response-shape`, parity runner: rifty module loader in a Node worker): node-fetch@2
 `res.json()` rejects `invalid json … "[object Object]"` on every response — its `Body` checks
 `res.pipe(new PassThrough()) instanceof Stream`, gets `false`, stringifies the stream. Node: ok.
+Same in acceptance `net` `http/agent-clients` (2026-12-11, node-fetch 2.7.0, with an `http.Agent` or none): every
+body `"[object Object]"`, declared there; it reds when this is fixed.

@@ -1648,6 +1648,9 @@ export async function runInRiftyInCurrentRealm(
     setProcessCwd(cwd);
     refreshRuntimeJsProcessBuiltin();
 
+    // The HTTP factory binds each guest's agents at loader construction.
+    if (testCase.kind === 'http') cleanups.defer(await installHttpMode());
+
     // `ts-esm` threads a real esbuild type-strip hook (ADR-0052) so `.ts`
     // resolves and its types are stripped before the AST ESM rewrite.
     const loader =
@@ -1658,13 +1661,6 @@ export async function runInRiftyInCurrentRealm(
             transformSource: buildTsTransform(),
           })
         : createModuleLoader(vfs, { cwd: '/work' });
-
-    // Opt-in net mode: register `node:http` and inject the request driver so the
-    // case can drive its own server through the port registry (no OS socket).
-    if (testCase.kind === 'http') {
-      const teardownHttp = await installHttpMode();
-      cleanups.defer(teardownHttp);
-    }
 
     // Opt-in sqlite mode: register `node:sqlite` and bring up the sql.js engine so
     // the synchronous `DatabaseSync` constructor in the case `code` resolves and

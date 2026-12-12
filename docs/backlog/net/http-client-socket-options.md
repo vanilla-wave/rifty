@@ -1,26 +1,32 @@
 ---
 area: net
 status: draft
-title: http.request ignores the connection options it does not read (lookup, family, socketPath, localAddress…) without an error
+title: http.request with a `createConnection` option and no agent ignores it without an error
 created: 2026-12-09
-why: "A guest that passes `socketPath`, `lookup`, `family`, `localAddress`, `localPort`, `createConnection` or `hints` gets a request as if the option were absent: no error, no named gap; with `socketPath` the request goes to `localhost:80` where Node talks to the Unix socket"
+why: "A guest that passes `createConnection` (and no agent) gets a request as if the option were absent; Node creates the connection with it (`_http_client.js:399`)"
 sources: ["t3/http-client-response-shape (code read, 2026-12-09)"]
 code: [packages/net/src/http/client.ts]
 ---
 
 ## Context
 
-`request()` in `packages/net/src/http/client.ts` reads `method`, `host`, `hostname`, `port`, `path`,
-`headers`, `protocol`, `agent` (`false`/nullish; any other value without `addRequest` throws `ERR_INVALID_ARG_TYPE`, an Agent-like one `NotImplementedError('http.request.agent')`; `https` maps its `globalAgent` to none), `setHost`, `timeout`, `auth`, `signal`
-(`https` adds a guard over TLS material, `rejectUnauthorized: false` and a custom agent). Every other
-Node `http.request` option is dropped without a trace. The connection options have no carrier on the
-fetch or port-registry routes (no socket the guest can choose), so the honest form is likely a
-`NotImplementedError` per option — but `family: 4`/`6` and a `lookup` returning the same host may be
-harmless and are set by libraries (got sets `lookup` via `cacheable-lookup` when asked).
-Compat `http.md` row `ClientRequest` members names the gap.
+Since ADR-0600 every request goes through an agent object and the options Node's `net.connect`/`tls.connect`
+read are decided where Node connects (`packages/net/src/http/connect-options.ts`, guarded by parity
+`http/connect-options-keys` and the generated connect-option boundary matrix).
+
+Left: `options.createConnection` without an agent (`_http_client.js:220,420`). Node calls it for the socket;
+rifty takes the default agent and does not call it (`resolveAgent` in `packages/net/src/http/client.ts`,
+the one branch of `_http_client.js` that is not an agent). Real `ws` takes this path (its `netConnect`/
+`tlsConnect` connect to the request's own target), so the request is the one Node makes; what differs is
+declared in parity `http/agent-matrix`:
+- `create-connection/own-target`: equal but the function is not called (Node `calls=1`, rifty `calls=0`);
+- `create-connection/throws`, `returns-nothing`: Node's request error / no answer; rifty completes;
+- `create-connection/with-agent`: equal (Node ignores the option for an agent).
+The function connecting elsewhere (`create-connection/other-target`) is a wrong destination owned by
+`net/http-agent-connect-intent`. Compat `http.md` ⚠️ row `http.request({ createConnection })`.
 
 ## Question
 
-Which options refuse loudly, and which are honoured because the transport already behaves that way
-(e.g. `family` matching the address it reaches)? Needs a Node-vs-rifty probe per option with a real
-library call site before deciding.
+Once `net/http-agent-connect-intent` lands (a `net.connect`/`tls.connect` to the request's own target rides
+the transport), call the guest's `createConnection` as Node does — its socket then meets `onSocket`'s rule —
+and drop the default-agent branch?

@@ -6,7 +6,8 @@
  * rather than in runtime-js, preserves the top-down layering rule
  * (runtime-* must not depend on net).
  */
-import { registerBuiltin } from '@riftydev/io';
+import { registerBuiltin, registerHttpBuiltinFactory } from '@riftydev/io';
+import { requestWithAgent } from './http/client.ts';
 import http from './http/index.ts';
 import {
   HttpServer as BaseHttpServer,
@@ -29,6 +30,7 @@ export function registerNetBuiltins(): void {
   Object.defineProperty(BaseHttpServer, 'name', { value: 'Server', configurable: true });
 
   registerBuiltin('net', () => net);
+  registerHttpBuiltinFactory(guestHttpBuiltins);
   registerBuiltin('http', () => http);
   // `https` client `request`/`get` route over the page fetch (ADR-0181); the
   // TLS server/socket surface (`createServer`/`Agent`/TLS opts) still throws —
@@ -37,6 +39,73 @@ export function registerNetBuiltins(): void {
 }
 
 registerNetBuiltins();
+
+type Namespace = Record<string, unknown>;
+
+/** Node pre_execution: the flag is startup-only. Any initial proxy loads http;
+ * otherwise the agent parses proxyEnv on first require. https loads separately. */
+function guestHttpBuiltins(
+  readEnv: () => Record<string, string | undefined>,
+  overrides?: ReadonlyMap<string, Namespace>,
+) {
+  const env = readEnv();
+  const useProxy = env.NODE_USE_ENV_PROXY === '1';
+  let httpAgent: unknown;
+  const defaultHttp = () => httpAgent;
+  function create(secure: boolean): Namespace {
+    const source = secure ? https : (overrides?.get('node:http') ?? http);
+    const Agent = secure ? https.Agent : http.Agent;
+    const agent = new Agent({
+      keepAlive: true,
+      scheduling: 'lifo',
+      timeout: 5000,
+      proxyEnv: useProxy ? readEnv() : undefined,
+    });
+    if (!secure) httpAgent = agent;
+    const ns: Namespace = Object.defineProperties({}, Object.getOwnPropertyDescriptors(source));
+    Object.defineProperty(
+      ns,
+      'globalAgent',
+      secure
+        ? { configurable: true, enumerable: true, writable: true, value: agent }
+        : {
+            configurable: true,
+            enumerable: true,
+            get: defaultHttp,
+            set: (value: unknown) => {
+              httpAgent = value;
+            },
+          },
+    );
+    const httpsAgent = secure ? () => ns.globalAgent : undefined;
+    type Args = Parameters<typeof http.request>;
+    function request(input: Args[0], options?: Args[1], cb?: Args[2]) {
+      return requestWithAgent(defaultHttp, readEnv, httpsAgent, input, options, cb);
+    }
+    function get(input: Args[0], options?: Args[1], cb?: Args[2]) {
+      const req = request(input, options, cb);
+      req.end();
+      return req;
+    }
+    // https.js accepts a variadic request, HTTP and both get functions take three arguments.
+    const methods = secure
+      ? { request: (...args: Args) => request(...args), get }
+      : { request, get };
+    return Object.assign(ns, methods);
+  }
+  let plain =
+    useProxy && (env.http_proxy || env.HTTP_PROXY || env.https_proxy || env.HTTPS_PROXY)
+      ? create(false)
+      : undefined;
+  let secure: Namespace | undefined;
+  return (id: string): Namespace | undefined => {
+    if (id !== 'node:http' && id !== 'node:https') return undefined;
+    plain ??= create(false);
+    if (id === 'node:http') return plain;
+    secure ??= create(true);
+    return secure;
+  };
+}
 
 function createOwnedHttpBuiltin(owner: PortRegistrationOwner): Record<string, unknown> {
   class HttpServer extends BaseHttpServer {
@@ -57,7 +126,9 @@ function createOwnedHttpBuiltin(owner: PortRegistrationOwner): Record<string, un
     if (typeof optionsOrHandler !== 'function') assertSupportedServerOptions(optionsOrHandler);
     return new HttpServer(handler);
   }
-  return { ...http, createServer, Server: HttpServer } as Record<string, unknown>;
+  // Descriptors, not values: `globalAgent` stays the module's accessor.
+  const local = Object.defineProperties({}, Object.getOwnPropertyDescriptors(http));
+  return Object.assign(local, { createServer, Server: HttpServer });
 }
 
 function createOwnedNetBuiltin(owner: PortRegistrationOwner): Record<string, unknown> {

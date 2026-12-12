@@ -1,6 +1,6 @@
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
-import { createModuleLoaderWithBuiltinOverrides } from './loader.ts';
+import { createModuleLoader, createModuleLoaderWithBuiltinOverrides } from './loader.ts';
 
 describe('loader-local builtin overrides', () => {
   it('keeps separate lazy require/import authorities for consecutive runs', async () => {
@@ -32,4 +32,12 @@ describe('loader-local builtin overrides', () => {
       ),
     ).toBe(first);
   });
+});
+
+it('keeps a retained createRequire on its original loader without net or overrides', () => {
+  const first = createModuleLoader(new MemoryFsSync(), { cwd: '/work' });
+  const { createRequire } = first.require('node:module') as typeof import('node:module');
+  const cache = createRequire('/work/early.cjs').cache;
+  createModuleLoader(new MemoryFsSync(), { cwd: '/work' });
+  expect(createRequire('/work/late.cjs').cache).toBe(cache);
 });

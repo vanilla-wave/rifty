@@ -50,23 +50,25 @@ describe('node:https — client request/get over fetch, TLS ceiling throws (ADR-
     }
   });
 
-  it('Agent constructor throws NotImplementedError', () => {
-    expect(() => new https.Agent()).toThrow(/NotImplementedError|Not implemented/);
+  it('Agent constructs (its connection rides the transport: ADR-0600)', () => {
+    expect(new https.Agent({ keepAlive: true })).toBeInstanceOf(https.Agent);
   });
 
-  it('a TLS control option (rejectUnauthorized:false) throws, never silently ignored', () => {
-    try {
-      https.request({ hostname: 'example.com', rejectUnauthorized: false });
-      throw new Error('expected request to throw');
-    } catch (err) {
-      expect((err as Error).name).toBe('NotImplementedError');
-      expect((err as Error).message).toContain('rejectUnauthorized');
-    }
+  it('a TLS control option (rejectUnauthorized:false) is a loud request error, never silently ignored', async () => {
+    // Refused where Node connects (ADR-0600): the request's error, not a synchronous throw.
+    const err = await new Promise<Error>((resolve) =>
+      https
+        .request({ hostname: 'example.com', rejectUnauthorized: false })
+        .on('error', (e) => resolve(e as Error)),
+    );
+    expect(err.name).toBe('NotImplementedError');
+    expect(err.message).toContain('rejectUnauthorized');
   });
 
-  it('globalAgent is a benign, readable config object', () => {
+  it('globalAgent is an https.Agent (Node `https.js:634`)', () => {
     expect(typeof https.globalAgent).toBe('object');
     expect(https.globalAgent).toBeTruthy();
     expect(() => https.globalAgent.maxSockets).not.toThrow();
+    expect(https.globalAgent).toBeInstanceOf(https.Agent);
   });
 });

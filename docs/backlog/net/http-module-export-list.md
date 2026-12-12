@@ -22,7 +22,7 @@ Observed 2026-11-25. Keys of `require('http')`:
   STATUS_CODES, Server, ServerResponse, createServer, get, maxHeaderSize, request`;
   `typeof validateHeaderName` → `undefined`.
 
-Missing: `ClientRequest`, `OutgoingMessage`, `globalAgent`, `validateHeaderName`,
+Missing: `ClientRequest`, `OutgoingMessage`, `validateHeaderName`,
 `validateHeaderValue`, `setMaxIdleHTTPParsers`, `setGlobalProxyFromEnv`,
 `_connectionListener`, `WebSocket`, `CloseEvent`, `MessageEvent` — each a silent `undefined`
 (AGENTS §Fidelity: a gap is a named loud member), not a `NotImplementedError`. The isolate
@@ -30,11 +30,12 @@ guest has Node's export list (`egress-http.ts`, real validators; compat isolate-
 "Loading `node:http`…"). Live Workbench page (PR #449 review round 2, reviewer's
 measurement): `Object.keys(require('http'))` = the same 10 names (Node 21),
 `'validateHeaderName' in h` → `false`. Dedup: no backlog, trap or declined-concept match
-(`net/http-agent-call-shape` is `Agent` call shape; compat http.md lists no export-list row).
+(`Agent` call shape: delivered, ADR-0600; compat http.md lists no export-list row).
 
 `https.globalAgent.keepAlive` is `false` (the readable config object in `packages/net/src/https.ts`);
 Node v24.16.0 prints `true` for both `http.globalAgent.keepAlive` and `https.globalAgent.keepAlive`
-(probe 2026-12-09, `t3/http-client-response-shape`; `http.globalAgent` is `undefined` here, see above).
+(probe 2026-12-09, `t3/http-client-response-shape`). `http.globalAgent` is exported since ADR-0600 (an
+assignable accessor, an `http.Agent` with Node's options; its books stay empty, compat `http.md`).
 
 ## Challenge
 

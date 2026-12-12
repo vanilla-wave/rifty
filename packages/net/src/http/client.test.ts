@@ -217,20 +217,27 @@ describe('http.request — local registered port loopback', () => {
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
-  it('keeps non-http protocols on fetch even when the port is registered', async () => {
-    const port = 4305;
-    await listenOn(
-      createServer((_req, res) => {
-        res.end('local');
-      }),
-      port,
+  it('an https: protocol on node:http is ERR_INVALID_PROTOCOL, as in Node (`_http_client.js:246`)', () => {
+    // Was: routed to fetch (no-agent path). Node: http.globalAgent speaks http: only.
+    expect(() => request({ protocol: 'https:', hostname: 'localhost', port: 4305 })).toThrow(
+      expect.objectContaining({ code: 'ERR_INVALID_PROTOCOL' }),
     );
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('https egress'));
+  });
 
-    const response = await readClientResponse({ protocol: 'https:', hostname: 'localhost', port });
-
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
-    expect(response).toEqual({ statusCode: 200, body: 'https egress' });
+  it('a path with unescaped characters is ERR_UNESCAPED_CHARACTERS before the protocol check (`_http_client.js:232`)', () => {
+    // node v24.16.0: `http.request({ host, port, path: '/a b', protocol: 'https:' })` →
+    // TypeError ERR_UNESCAPED_CHARACTERS 'Request path contains unescaped characters'.
+    for (const path of ['/a b', '/a\u0100']) {
+      expect(() =>
+        request({ protocol: 'https:', hostname: 'localhost', port: 4305, path }),
+      ).toThrow(
+        expect.objectContaining({
+          name: 'TypeError',
+          code: 'ERR_UNESCAPED_CHARACTERS',
+          message: 'Request path contains unescaped characters',
+        }),
+      );
+    }
   });
 });
 
@@ -746,6 +753,8 @@ describe('http.request over fetch egress — what the guest is shown and what is
       ['X-Arr', 'b'],
       ['X-Num', '5'],
       ['Host', 'example.com'],
+      // Node: the default agent (keepAlive) adds it (`_http_outgoing.js:484`).
+      ['Connection', 'keep-alive'],
     ]);
   });
 });
@@ -788,17 +797,19 @@ describe('ClientRequest — socket controls the transport cannot apply are refus
 });
 
 describe('options.agent', () => {
-  it('an Agent-like object is refused loud, never bypassed (parity: client-request-agent-option)', () => {
-    let taken = false;
+  it('an Agent-like object takes the request, never bypassed (Node: its addRequest runs)', () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    let taken: unknown;
     const agent = {
-      addRequest: () => {
-        taken = true;
+      addRequest: (req: unknown) => {
+        taken = req;
       },
     };
-    expect(() => request({ hostname: 'example.com', agent })).toThrow(
-      expect.objectContaining({ name: 'NotImplementedError', feature: 'http.request.agent' }),
-    );
-    expect(taken).toBe(false);
+    const req = request({ hostname: 'example.com', agent });
+    req.end();
+    expect(taken).toBe(req);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    req.destroy();
   });
 
   it('https.globalAgent is the default pool on http.request too (Node: a valid agent)', () => {
