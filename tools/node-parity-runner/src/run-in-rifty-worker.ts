@@ -20,6 +20,7 @@ interface WorkerRequest {
   readonly nodeCliEvalBootstrapFault?: NodeCliEvalBootstrapFault;
   readonly nodeCliEvalPreEntryFault?: NodeCliEvalPreEntryFault;
   readonly physicalStdioDeliveryFault?: PhysicalStdioDeliveryFault;
+  readonly opfsStore?: true;
   readonly stdoutPort?: MessagePort;
 }
 
@@ -53,6 +54,7 @@ try {
       nodeCliEvalBootstrapFault: request.nodeCliEvalBootstrapFault,
       nodeCliEvalPreEntryFault: request.nodeCliEvalPreEntryFault,
       physicalStdioDeliveryFault: request.physicalStdioDeliveryFault,
+      opfsStore: request.opfsStore,
     },
     // Heartbeat: re-arms the parent's case deadline (case-bounds.ts).
     (progress) => port.postMessage(progress),

@@ -4,9 +4,7 @@
  */
 import { readdir, stat } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { diff, normalise } from './diff.ts';
-import { runInNode } from './run-in-node.ts';
-import { runInRifty } from './run-in-rifty.ts';
+import { runCase } from './run-case.ts';
 import type { CaseRun, ParityCase } from './types.ts';
 
 const here = new URL('..', import.meta.url);
@@ -40,46 +38,7 @@ async function runOne(file: string): Promise<CaseRun> {
       error: 'case file has no default export',
     };
   }
-  const testCase = mod.default;
-  try {
-    // These modes temporarily install an isolated rifty NodeProcess on the
-    // shared harness global (or patch its intrinsics: `patchesSharedRealm`).
-    // Run the native oracle first so it can never observe the replacement
-    // while selecting/spawning or reading the real Node process.
-    const installsProcess =
-      testCase.patchesSharedRealm === true ||
-      testCase.kind === 'exec-sync' ||
-      testCase.kind === 'worker-env' ||
-      testCase.kind === 'child-worker' ||
-      testCase.kind === 'tty-resize' ||
-      testCase.kind === 'node-cli-eval' ||
-      testCase.stdin !== undefined;
-    const [nodeOut, riftyOut] = installsProcess
-      ? [await runInNode(testCase), await runInRifty(testCase)]
-      : await Promise.all([runInNode(testCase), runInRifty(testCase)]);
-    const a = normalise(testCase.nodeDeclared?.(nodeOut) ?? nodeOut);
-    const b = normalise(riftyOut);
-    let match = a === b;
-    if (match && testCase.expected !== undefined) {
-      if (testCase.expected instanceof RegExp) match = testCase.expected.test(a);
-      else match = a === normalise(testCase.expected);
-    }
-    return {
-      file,
-      nodeStdout: a,
-      riftyStdout: b,
-      match,
-      diff: match ? undefined : diff(a, b),
-    };
-  } catch (e) {
-    return {
-      file,
-      nodeStdout: '',
-      riftyStdout: '',
-      match: false,
-      error: e instanceof Error ? `${e.name}: ${e.message}` : String(e),
-    };
-  }
+  return runCase(file, mod.default);
 }
 
 const allFiles = await walk(casesDir);

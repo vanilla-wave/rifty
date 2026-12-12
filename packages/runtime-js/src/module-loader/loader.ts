@@ -39,6 +39,7 @@ import { type CjsModule, ModuleRegistry, createModuleRecord } from './registry.t
 import type { PathAliases, ResolvedModule } from './resolver.ts';
 import { type Resolver, createResolver } from './resolver.ts';
 import { SourceMapRegistry, extractInlineSourceMap } from './source-maps.ts';
+import type { TwinSubstitutionOptions } from './twin-substitution.ts';
 import { refuseWasmImport } from './wasm-import-gap.ts';
 
 export type { TransformSourceHook } from './esm-job.ts';
@@ -68,6 +69,8 @@ export interface ModuleLoaderOptions {
   readonly paths?: PathAliases;
   /** Nearest tsconfig discovery; requires await preloadTsconfigPaths() first (ADR-0382). */
   readonly autoDiscoverTsconfigPaths?: boolean;
+  /** Optional load-time native-package → twin redirect hook. */
+  readonly twinSubstitution?: TwinSubstitutionOptions;
 }
 
 export interface ModuleLoader {
@@ -431,7 +434,7 @@ function createModuleLoaderCore(
       );
       return childProcessBuiltin;
     }
-    if (builtinOverrides !== undefined && id === 'node:module') {
+    if (id === 'node:module') {
       loaderModuleBuiltin ??= createLoaderModuleBuiltin(loadBuiltinOrThrow(id), detachedRequire);
       return loaderModuleBuiltin;
     }
@@ -756,8 +759,12 @@ export function createNodeEvalScriptRunner(opts: {
   readonly cwd: string;
   readonly explicitCommonJs: boolean;
   readonly compiler?: NodeEvalCompiler;
+  readonly twinSubstitution?: TwinSubstitutionOptions;
 }): NodeEvalScriptRunner {
-  const core = createModuleLoaderCore(opts.vfs, { cwd: opts.cwd });
+  const core = createModuleLoaderCore(opts.vfs, {
+    cwd: opts.cwd,
+    ...(opts.twinSubstitution === undefined ? {} : { twinSubstitution: opts.twinSubstitution }),
+  });
   return {
     registry: core.loader.registry,
     run: (source) => core.runNodeEvalScript(source, opts.explicitCommonJs, opts.compiler),
