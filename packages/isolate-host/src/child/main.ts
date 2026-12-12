@@ -48,6 +48,38 @@ setFlagsFromString('--no-minor-gc-task');
 // (`backlog/distribution/isolate-host-worker-deadlock-isolate-teardown`). Every guest compiles wasm.
 setFlagsFromString('--no-wasm-code-gc');
 
+/** isolated-vm's heap size (MiB) for a `memoryLimitMb`, with V8's own young generation: read once per limit. */
+const heapSizes = new Map<number, number>();
+const young = (semiMb: number, heapMb: number): void => {
+  setFlagsFromString(`--min-semi-space-size=${semiMb}`);
+  setFlagsFromString(`--max-semi-space-size=${semiMb}`);
+  setFlagsFromString(`--max-heap-size=${heapMb}`);
+};
+/**
+ * Before each isolate of a limit ≥ 128 MiB: Node's own young generation (16 MiB semi-spaces), carved
+ * from the old generation so the heap size stays isolated-vm's. Fewer scavenges between a rejection
+ * and isolated-vm's epilogue, which may take its weak record
+ * (`backlog/distribution/isolate-host-unhandled-rejection-lost-to-gc`): fewer lost, not none. V8 then
+ * reaches its old-generation limit before isolated-vm's check, so whether a program over its limit
+ * completes moves by shape (README §API); below 128 the carve, up to half the heap, also ended programs under their
+ * limit — there isolated-vm's own sizing. Flags are read as an isolate is made; only this thread makes them.
+ */
+const youngRoom = (limitMb: number): void => {
+  if (limitMb < 128) {
+    young(0, 0);
+    return;
+  }
+  let heapMb = heapSizes.get(limitMb);
+  if (heapMb === undefined) {
+    young(0, 0);
+    const probe = new ivm.Isolate({ memoryLimit: limitMb });
+    heapMb = Math.floor(probe.getHeapStatisticsSync().heap_size_limit / 2 ** 20);
+    probe.dispose();
+    heapSizes.set(limitMb, heapMb);
+  }
+  young(16, heapMb);
+};
+
 const channel = new Socket({ fd: FRAME_CHANNEL_FD, readable: false, writable: true });
 const die = (): never => process.kill(process.pid, 'SIGKILL') as never;
 channel.on('error', die);
@@ -234,6 +266,7 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
   let nextHostCall = 1;
   const guestSettle: { ref?: ivm.Reference<(id: number, ok: boolean, value: unknown) => void> } =
     {};
+  youngRoom(request.memoryLimitMb);
   const isolate = new ivm.Isolate({
     memoryLimit: request.memoryLimitMb,
     // V8 cannot recover this process: report the culprit, then the consumer reruns the rest.

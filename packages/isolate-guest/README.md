@@ -360,7 +360,15 @@ with an empty stderr where Node exits 1
 (https://github.com/laverdet/isolated-vm/issues/589). Your embedder cannot see
 it happen; rifty's own host sets `v8.setFlagsFromString('--no-minor-gc-task')` before
 its first isolate, which removes the GC V8 posts itself (a rejection made in V8's async
-WebAssembly task was lost in up to 29 % of runs without it; an allocation's GC still may); guest code avoids it by handling every promise
+WebAssembly task was lost in up to 29 % of runs without it), and before each isolate of a `memoryLimit` of 128 or more gives it
+Node's own young generation inside the same heap size: `--min-semi-space-size` and
+`--max-semi-space-size` 16 with `--max-heap-size` set to
+the heap size isolated-vm makes for that `memoryLimit` without them (read once from a probe
+isolate; isolate-host's `src/child/main.ts`; whether a program over its limit completes then moves by shape, both ways: its README §API `memoryLimitMb`). An embedder without them loses a report whenever
+a young GC (about every 2 MiB at a 256 MiB limit) falls between the rejection and the end of its
+task: measured 2026-12-09 through rifty's host without its young generation, a crash followed by
+512 KB of allocation in the same turn lost it in about 45 % of runs, every time past about 1 MiB;
+with it, every time past about 8 MiB. Guest code avoids it by handling every promise
 (`docs/public/compat/isolate-host.md`).
 
 Every guest compiles WebAssembly. With V8's wasm code GC on, a background compile thread

@@ -28,8 +28,8 @@ export interface Row {
 }
 
 /**
- * Garbage enough to force several scavenges in any young generation isolated-vm sizes
- * (≤16 MiB). Stored to a global so it escapes: an optimized loop drops non-escaping
+ * Garbage enough (2e6 objects, tens of MiB) to force several scavenges in any young generation the worker
+ * sizes (semi-spaces ≤16 MiB, `child/main.ts` `youngRoom`). Stored to a global so it escapes: an optimized loop drops non-escaping
  * allocations, and when it tiers up depends on load (no GC → the report survives).
  */
 export const GC_CHURN = 'for (let i = 0; i < 2e6; i++) globalThis.gcChurn = { i };';

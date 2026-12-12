@@ -1,0 +1,1 @@
+- README «isolated-vm versions and other embedders»: how rifty's host sizes each isolate's young generation to lose fewer rejection reports, and what an embedder without it loses.
