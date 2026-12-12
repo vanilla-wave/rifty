@@ -45,6 +45,19 @@ const c: ParityCase = {
     probe('D rdonly dir', () => fs.openSync('dir', C.O_RDONLY | D));
     probe('D rdonly missing', () => fs.openSync('m-d.txt', C.O_RDONLY | D));
     probe('D wronly dir', () => fs.openSync('dir', C.O_WRONLY | D));
+    // O_RDONLY | O_CREAT: Linux refuses any existing directory (plain, link, or dot shape) with EISDIR.
+    fs.symlinkSync('dir', 'ldir');
+    for (const [tl, t] of [
+      ['file', 'plain.txt'],
+      ['dir', 'dir'],
+      ['dir/.', 'dir/.'],
+      ['dir/..', 'dir/..'],
+      ['ldir', 'ldir'],
+      ['ldir/.', 'ldir/.'],
+      ['missing', 'm-rc.txt'],
+    ]) {
+      probe('C rdonly ' + tl, () => fs.openSync(t, C.O_RDONLY | C.O_CREAT));
+    }
   `,
 };
 

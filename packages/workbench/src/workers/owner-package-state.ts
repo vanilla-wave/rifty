@@ -91,11 +91,6 @@ function optionalFile(authority: OwnerVfsAuthority, path: string): Uint8Array | 
   return authority.statSyncOrNull(path)?.isFile === true ? authority.readFileBytesSync(path) : null;
 }
 
-function equalOptionalBytes(left: Uint8Array | null, right: Uint8Array | null): boolean {
-  if (left === null || right === null) return left === right;
-  return left.byteLength === right.byteLength && left.every((byte, index) => byte === right[index]);
-}
-
 function packageLockValue(authority: OwnerVfsAuthority, root: string): unknown {
   const path = normalizePath(`${root}/package-lock.json`);
   const bytes = optionalFile(authority, path);
@@ -272,15 +267,6 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           const detail = report.failures.map((failure) => failure.message).join('; ');
           throw new Error(`Supplied first-install lockfile is not durable: ${detail}`);
         }
-      },
-      attestEmptyPackageTree: async ({ project, packageJsonText }) => {
-        const root = normalizePath(project.root);
-        return (
-          equalOptionalBytes(
-            optionalFile(options.fsSync, `${root}/package.json`),
-            enc.encode(packageJsonText),
-          ) && !options.fsSync.existsSync(`${root}/node_modules`)
-        );
       },
       prepareEnsure: async (command, execution) => {
         if (!command.replaceTreeOnMiss) return;

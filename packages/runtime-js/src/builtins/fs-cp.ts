@@ -9,7 +9,7 @@ import { VfsError, normalizePath } from '@riftydev/vfs';
 import { mkdirSync, rmdirSync } from './fs-entry-ops.ts';
 import { fsError, toNodeFsError, withSyscall } from './fs-errors.ts';
 import { replacingFiles } from './fs-fd.ts';
-import { asked, pathToString, resolvePath, slashed, slashedCreate, slashedDir } from './fs-path.ts';
+import { asked, linked, pathToString, resolvePath, slashed } from './fs-path.ts';
 import { joinPath, syncMirror } from './fs-sync-mirror.ts';
 import { dirname, join } from './path.ts';
 import { currentUmask } from './process-umask.ts';
@@ -133,18 +133,13 @@ function entryOf(abs: string, follow: boolean): string | null {
  */
 function checkSync(src: string, dst: string, srcAbs: string, dstAbs: string, o: CpOptions): void {
   const top = withSyscall(o.dereference ? 'stat' : 'lstat', src, () =>
-    slashed(src)
-      ? slashedDir(srcAbs)
-      : o.dereference
-        ? syncMirror().lstatSync(srcAbs)
-        : syncMirror().statSync(srcAbs),
+    linked().lookup(asked(src), o.dereference !== true),
   );
   const srcDir = top.isDirectory || (o.dereference === true && top.isSymbolicLink === true);
   // Its `symlink_status`: a missing name is no dest, any other error the call's (a slash follows).
   const dest = withSyscall('lstat', dst, () => {
     try {
-      if (slashed(dst)) return slashedDir(dstAbs);
-      return o.dereference ? syncMirror().statSync(dstAbs) : syncMirror().lstatSync(dstAbs);
+      return linked().lookup(asked(dst), o.dereference === true);
     } catch (error) {
       if (error instanceof VfsError && error.code === 'ENOENT') return null;
       throw error;
@@ -302,8 +297,9 @@ function parentMade(dst: string): void {
 
 function statOf(abs: string, display: string, opts: CpOptions): Kind {
   return withSyscall(opts.dereference ? 'stat' : 'lstat', display, () =>
+    // A child's display is joined lexically: only a top name (`display` as given) is slashed.
     slashed(display)
-      ? slashedDir(abs)
+      ? linked().lookup(asked(display), opts.dereference === true)
       : opts.dereference
         ? syncMirror().statSync(abs)
         : syncMirror().lstatSync(abs),
@@ -399,7 +395,12 @@ function cpEntry(
   const named = top ? namedOrNull(dstAbs, dstDisplay, opts) : undefined;
   // A dest named as a directory with no entry there: Node's `copyFile` open(O_CREAT) refuses it.
   if (named === null && slashed(dstDisplay))
-    withSyscall('copyfile', srcDisplay, () => slashedCreate(dstAbs), dstDisplay);
+    withSyscall(
+      'copyfile',
+      srcDisplay,
+      () => linked().create(asked(dstDisplay), () => undefined),
+      dstDisplay,
+    );
   // `cpSyncOverrideFile`: `remove` (a directory: `rmdir`) the dest, then `copy_file` it.
   if (named?.isDirectory && !walk.async && opts.force !== false) {
     try {

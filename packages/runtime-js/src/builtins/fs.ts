@@ -1,14 +1,4 @@
-/**
- * Node-compatible `node:fs` (subset).
- *
- * Sync and async APIs share one in-process tree via `syncMirror()`; async wraps
- * sync. OPFS backend (M4+) swaps the mirror for a `FileSystemSyncAccessHandle`
- * one inside the Worker.
- *
- * Encoding: no encoding → Uint8Array (Buffer-tagged); `'utf8'` → string. Matches
- * Node.
- */
-
+/** Node-compatible `node:fs` (subset) over `syncMirror()` (OPFS swaps in Worker). No encoding → Buffer; `'utf8'` → string. */
 import {
   bytesToString,
   deferPool,
@@ -23,8 +13,15 @@ import { type AnyCallback, cbOf, deliver } from './fs-callback.ts';
 import { copyFileSync } from './fs-copy-file.ts';
 import { type CpOptions, copyPaths, cpSync } from './fs-cp.ts';
 import { Dir } from './fs-dir.ts';
-import { mkdirSync, renameSync, rmLater, rmSync, rmdirSync, unlinkSync } from './fs-entry-ops.ts';
-import { rmdirLater } from './fs-entry-ops.ts';
+import {
+  mkdirSync,
+  renameSync,
+  rmLater,
+  rmSync,
+  rmdirLater,
+  rmdirSync,
+  unlinkSync,
+} from './fs-entry-ops.ts';
 import { fsError, withSyscall } from './fs-errors.ts';
 import {
   fdatasync,
@@ -78,9 +75,10 @@ import * as members from './fs-members.ts';
 import { dirBufferSize, opendirFailure } from './fs-opendir.ts';
 import {
   type PathLike,
+  asked,
   followedPath,
+  linked,
   pathToString,
-  refusingLinkBodyCreate,
   resolvePath,
   slashed,
 } from './fs-path.ts';
@@ -285,26 +283,25 @@ function writeFileImpl(
   const given = opts !== null && typeof opts === 'object' ? opts.mode : undefined;
   const mode = masked(parseFileMode(given, 'mode', 0o666));
   const next = encodeData(data, enc, native);
-  const np = withSyscall('open', p, () => resolvePath(p));
+  const a = withSyscall('open', p, () => asked(p));
+  const np = a.entry;
   // A store may keep what it is given (`MemoryFsSync`), never a guest's memory nor the Buffer
   // pool: one copy of a view or of a `Buffer.from` string; merged writes build their own bytes. A
   // truncating write copies before open's side effects, so a refused copy leaves no file.
   const copy = () => (isView(data) || !native ? copyBytes(next) : next);
   const own = parsed.truncate && !parsed.append ? copy() : undefined;
   // 'w'/'w+' fast path: plain overwrite, one mirror call (errors open-shaped).
-  // Keep behavioral gates here in sync with openPreflight: numeric flags can
-  // smuggle O_DIRECTORY alongside the w-family bits, and that must be checked
-  // before any write happens.
+  // Numeric O_DIRECTORY and O_NOFOLLOW need openPreflight before truncation.
   if (
     parsed.truncate &&
     parsed.create &&
     !parsed.exclusive &&
     !parsed.append &&
     !parsed.directory &&
-    !slashed(p)
+    !parsed.noFollow
   ) {
     withSyscall('open', p, () =>
-      refusingLinkBodyCreate(np, () => syncMirror().writeFileSync(np, own ?? copy(), mode)),
+      linked().create(a, (path) => syncMirror().writeFileSync(path, own ?? copy(), mode)),
     );
     return;
   }
@@ -367,7 +364,7 @@ function statImpl(
   options: { throwIfNoEntry?: boolean; bigint?: boolean } | undefined,
 ): Stats | BigIntStats | undefined {
   try {
-    const vs = withSyscall('stat', p, () => syncMirror().statSync(followedPath(p)));
+    const vs = withSyscall('stat', p, () => linked().lookup(asked(p), true));
     return shapeStats(new Stats(vs), options);
   } catch (err) {
     const code = (err as { code?: string } | null)?.code;

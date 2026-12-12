@@ -2,7 +2,7 @@
  * The sandbox's paths on the host side: a call's path as a sandbox path, Node's error shape, and
  * where a host op lands in a store that never follows a link (ADR-0596).
  */
-import type { AskedPath, Codec, EntryTimes, Fs, LinkView } from './codec-loader.ts';
+import type { AskedPath, Codec, EntryTimes, Fs } from './codec-loader.ts';
 
 export const WORKSPACE = '/workspace';
 const DESCRIPTION: Record<string, string> = {
@@ -88,14 +88,14 @@ export function opPath(
   return { asked: codec.askedPath(anchored, WORKSPACE), name };
 }
 
-/** An entry at `path`, a link not followed; a walk to it that fails is that walk's error. */
-export function present(view: LinkView, path: string): boolean {
+/** The code of a VFS call's error, or `null`. */
+export function codeOf(call: () => void): string | null {
   try {
-    view.lstatSync(path);
-    return true;
+    call();
+    return null;
   } catch (error) {
-    if ((error as { code?: unknown }).code === 'ENOENT') return false;
-    throw error;
+    const code = (error as { code?: unknown }).code;
+    return typeof code === 'string' ? code : 'EIO';
   }
 }
 
