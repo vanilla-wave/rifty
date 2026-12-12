@@ -35,7 +35,11 @@ const symbolsOf = Object.getOwnPropertySymbols;
 const filterSymbols = primordials.ArrayPrototypeFilter as (
   symbols: symbol[],
   keep: (key: symbol) => boolean,
-) => symbol[];
+) => ArrayLike<symbol>;
+const appendSymbols = primordials.ArrayPrototypePushApply as (
+  keys: (string | symbol)[],
+  symbols: ArrayLike<symbol>,
+) => number;
 const regExpPrimordialToString = RegExp.prototype.toString;
 
 /**
@@ -409,7 +413,7 @@ function dateKeys(value: object): (string | symbol)[] {
       symbols,
       (key) => getOwnPropertyDescriptorPrimordial(value, key)?.enumerable === true,
     );
-    for (let i = 0; i < visible.length; i++) primordials.ArrayPrototypePush(keys, visible[i]);
+    appendSymbols(keys, visible);
   }
   return keys;
 }

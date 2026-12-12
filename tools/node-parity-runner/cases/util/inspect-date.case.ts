@@ -136,6 +136,27 @@ const c: ParityCase = {
         console.log(mode, output, speciesReads);
       }
     }
+    const pair = Object.assign(new Date(0), { [Symbol('first')]: 1, [Symbol('second')]: 2 });
+    for (const mode of ['changing', 'throw', 'fixed']) {
+      let lengths = 0, output;
+      function Species() {
+        return { get length() {
+          lengths++;
+          if (lengths === 1) return 2;
+          if (mode === 'throw') throw Error('length');
+          return mode === 'changing' ? 1 : 2;
+        } };
+      }
+      try {
+        Object.defineProperty(Array, Symbol.species, { configurable: true, value: Species });
+        output = inspect(pair);
+      } catch (error) {
+        output = 'threw ' + error.message;
+      } finally {
+        Object.defineProperty(Array, Symbol.species, species);
+      }
+      console.log(mode, output, lengths);
+    }
     let objectChecks = 0, protoText;
     Object.defineProperty(Object, Symbol.hasInstance, {
       configurable: true, value() { objectChecks++; return false }
