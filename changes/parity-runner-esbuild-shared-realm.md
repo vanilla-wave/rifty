@@ -1,0 +1,1 @@
+- Isolate parity cases that patch shared intrinsics so esbuild can decode service packets during a run (#724).

@@ -1,6 +1,7 @@
 import type { ParityCase } from '../../src/types.ts';
 
 const c: ParityCase = {
+  patchesSharedRealm: true,
   kind: 'esm',
   cwd: '/project',
   setup: {

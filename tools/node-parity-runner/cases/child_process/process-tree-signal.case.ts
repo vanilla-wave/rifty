@@ -15,6 +15,7 @@ const parentChild = `
 `;
 
 const c: ParityCase = {
+  patchesSharedRealm: true,
   cwd: '/project',
   setup: {
     files: {
