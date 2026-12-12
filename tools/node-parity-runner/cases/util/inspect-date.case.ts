@@ -107,6 +107,59 @@ const c: ParityCase = {
     console.log(inspect(new Named(0)), names);
     console.log(inspect(Object.defineProperty(Object.setPrototypeOf(new Date(0), Object.prototype),
       tag, { value: 'Clock' })));
+    const symbolDate = Object.assign(new Date(NaN), { [Symbol('s')]: 1 });
+    const hidden = Object.defineProperty(new Date(0), Symbol('hidden'), { value: 1 });
+    const species = Object.getOwnPropertyDescriptor(Array, Symbol.species);
+    const fail = () => { throw Error('array method') };
+    for (const v of [new Date(0), keyed(new Date(NaN)), symbolDate, hidden]) {
+      for (const mode of ['count', 'throw', 'methods']) {
+        let speciesReads = 0, output;
+        const { filter, map, join } = Array.prototype;
+        try {
+          Object.defineProperty(Array, Symbol.species, {
+            configurable: true, get() {
+              speciesReads++;
+              if (mode === 'throw') throw Error('species');
+              return Array;
+            }
+          });
+          if (mode === 'methods') {
+            Array.prototype.filter = Array.prototype.map = Array.prototype.join = fail;
+          }
+          output = inspect(v);
+        } catch (error) {
+          output = 'threw ' + error.message;
+        } finally {
+          Object.assign(Array.prototype, { filter, map, join });
+          Object.defineProperty(Array, Symbol.species, species);
+        }
+        console.log(mode, output, speciesReads);
+      }
+    }
+    let objectChecks = 0, protoText;
+    Object.defineProperty(Object, Symbol.hasInstance, {
+      configurable: true, value() { objectChecks++; return false }
+    });
+    try {
+      protoText = inspect(Date.prototype);
+    } finally {
+      delete Object[Symbol.hasInstance];
+    }
+    console.log(protoText, objectChecks);
+    const bare = Object.defineProperty(Object.setPrototypeOf(keyed(new Date(0)), null), tag, {
+      get() { tags++; return 'Date' }
+    });
+    console.log(inspect(bare, { depth: -1 }), tags);
+    console.log(inspect(bare), tags);
+    console.log(inspect(Object.assign(new Date(0), { [Symbol('\\ud800A\\udc00👋')]: 1 })));
+    const parent = Object.getPrototypeOf(Date.prototype);
+    try {
+      Object.setPrototypeOf(Date.prototype, null);
+      protoText = inspect(Date.prototype);
+    } finally {
+      Object.setPrototypeOf(Date.prototype, parent);
+    }
+    console.log(protoText);
     const nested = Object.assign(new Date(0), { child: keyed(new MyDate(NaN)) });
     console.log(formatWithOptions({ depth: 0 }, '%O', nested));
     console.log(format('%s', { nested }));

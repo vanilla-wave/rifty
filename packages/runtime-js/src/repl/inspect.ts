@@ -25,12 +25,17 @@ const getOwnPropertyDescriptorPrimordial = Object.getOwnPropertyDescriptor;
 const getPrototypeOfPrimordial = Object.getPrototypeOf;
 
 const datePrototype = Date.prototype;
+const objectPrototype = Object.prototype;
 const datePrimordialGetTime = Date.prototype.getTime;
 const datePrimordialToISOString = Date.prototype.toISOString;
 const numberIsNaNPrimordial = Number.isNaN;
 const toStringTagPrimordial = Symbol.toStringTag;
 const symbolToStringPrimordial = Symbol.prototype.toString;
-const ownKeysPrimordial = Reflect.ownKeys;
+const symbolsOf = Object.getOwnPropertySymbols;
+const filterSymbols = primordials.ArrayPrototypeFilter as (
+  symbols: symbol[],
+  keep: (key: symbol) => boolean,
+) => symbol[];
 const regExpPrimordialToString = RegExp.prototype.toString;
 
 /**
@@ -350,10 +355,11 @@ function propertyKeyText(key: string): string {
   return /^[a-zA-Z_][a-zA-Z_0-9]*$/u.test(key) ? key : quoteString(key);
 }
 
-/** Node trusts the inherited Date prototype, but tests other constructor candidates. */
+/** Node trusts inherited built-in prototypes, but tests other constructor candidates. */
 function dateConstructorName(value: object): string | null {
   for (let p: object | null = value; p !== null; p = getPrototypeOfPrimordial(p)) {
     if (p === datePrototype && p !== value) return 'Date';
+    if (p === objectPrototype) return 'Object';
     const ctor: unknown = getOwnPropertyDescriptorPrimordial(p, 'constructor')?.value;
     if (typeof ctor !== 'function' || ctor.name === '') continue;
     try {
@@ -366,27 +372,55 @@ function dateConstructorName(value: object): string | null {
   return null;
 }
 
-function datePrefix(value: object, constructor: string | null): string {
-  const name = constructor ?? '[Date: null prototype]';
-  // Node reads the tag before collecting keys, even with getters off or past depth.
+/** Node reads the tag before collecting keys, even with getters off or past depth. */
+function dateTag(value: object): string {
   let text: unknown;
   try {
     text = primordials.ReflectGet(value, toStringTagPrimordial);
   } catch {
-    return name;
+    return '';
   }
-  if (
-    typeof text !== 'string' ||
-    !text ||
-    getOwnPropertyDescriptorPrimordial(value, toStringTagPrimordial)?.enumerable
-  )
-    return name;
-  if (constructor === null) return text === 'Date' ? name : `${name} [${text}]`;
+  return typeof text === 'string' &&
+    text &&
+    !getOwnPropertyDescriptorPrimordial(value, toStringTagPrimordial)?.enumerable
+    ? text
+    : '';
+}
+
+function datePrefix(name: string | null, text: string, fallback: string): string {
+  if (name === null) {
+    const extra = text && text !== fallback ? ` [${text}]` : '';
+    return `[${fallback}: null prototype]${extra}`;
+  }
+  if (!text) return name;
   // Node getPrefix omits a tag already ending a word of the constructor name.
   const at = name.indexOf(text);
   const next = name[at + text.length];
   if (at >= 0 && (next === undefined || next !== next.toLowerCase())) return name;
   return `${name} [${text}]`;
+}
+
+/** Node's getKeys runs ArraySpeciesCreate only for a nonempty list of symbols. */
+function dateKeys(value: object): (string | symbol)[] {
+  const symbols = symbolsOf(value);
+  const keys: (string | symbol)[] = primordials.ObjectKeys(value);
+  if (symbols.length !== 0) {
+    const visible = filterSymbols(
+      symbols,
+      (key) => getOwnPropertyDescriptorPrimordial(value, key)?.enumerable === true,
+    );
+    for (let i = 0; i < visible.length; i++) primordials.ArrayPrototypePush(keys, visible[i]);
+  }
+  return keys;
+}
+
+function dateKeyText(key: string | symbol): string {
+  if (typeof key === 'string') return key === '__proto__' ? "['__proto__']" : propertyKeyText(key);
+  const text = reflectApplyPrimordial(symbolToStringPrimordial, key, []);
+  return escapeText(text, "'").replace(
+    /[\ud800-\udfff]/gu,
+    (ch) => `\\u${ch.charCodeAt(0).toString(16)}`,
+  );
 }
 
 /** Date.prototype in the chain gives a name, but only a Date slot gives a timestamp. */
@@ -400,11 +434,12 @@ function formatDate(
   const circular = circularReference(value, context);
   if (circular !== null) return circular;
   const constructor = dateConstructorName(value);
-  const name = datePrefix(value, constructor);
-  const keys = ownKeysPrimordial(value).filter(
-    (key) => getOwnPropertyDescriptorPrimordial(value, key)?.enumerable,
-  );
-  if (keys.length > 0 && depth > maxDepth) return constructor === null ? name : `[${name}]`;
+  const tag = dateTag(value);
+  const keys = dateKeys(value);
+  const collapsed = keys.length > 0 && depth > maxDepth;
+  const fallback = hasSlot && !(collapsed && tag === 'Date') ? 'Date' : 'Object';
+  const name = datePrefix(constructor, tag, fallback);
+  if (collapsed) return constructor === null ? name : `[${name}]`;
   let base = name === 'Object' ? '' : name;
   if (hasSlot && constructor !== 'Object') {
     const time = reflectApplyPrimordial(datePrimordialGetTime, value, []);
@@ -417,17 +452,14 @@ function formatDate(
   const prefix = base ? `${base} ` : '';
   if (keys.length === 0) return `${prefix}{}`;
   context.ancestors.add(value);
-  const items = keys.map((key) => {
-    const label =
-      typeof key === 'symbol'
-        ? escapeText(reflectApplyPrimordial(symbolToStringPrimordial, key, []), "'")
-        : key === '__proto__'
-          ? "['__proto__']"
-          : propertyKeyText(key);
-    return `${label}: ${propertyValue(value, key, depth, context, maxDepth)}`;
-  });
+  let items = '';
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i] as string | symbol;
+    if (i) items += ', ';
+    items += `${dateKeyText(key)}: ${propertyValue(value, key, depth, context, maxDepth)}`;
+  }
   context.ancestors.delete(value);
-  return `${referencePrefix(value, context)}${prefix}{ ${items.join(', ')} }`;
+  return `${referencePrefix(value, context)}${prefix}{ ${items} }`;
 }
 
 function propertyValue(
