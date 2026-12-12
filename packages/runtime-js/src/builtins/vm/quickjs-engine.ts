@@ -38,7 +38,8 @@
  * abort (the disposal-stress guard is T18).
  */
 
-import type { QuickJSContext } from 'quickjs-emscripten-core';
+import { primordials } from '@riftydev/io';
+import { type QuickJSContext, Scope } from 'quickjs-emscripten-core';
 import type { ContextLifetime } from './context-lifetime.ts';
 import { Membrane } from './membrane.ts';
 import { getQuickJsModuleSync } from './quickjs-loader.ts';
@@ -233,6 +234,17 @@ function getOrCreateGuestRuntime(context: ContextObject): GuestRuntime {
   if (!rt) {
     const qctx = getQuickJsModuleSync().newContext();
     const membrane = new Membrane(qctx);
+    // QuickJS lacks both keys. Marshal before reseeding so registry and unique
+    // worker symbols round-trip through the same cache as passed disposables.
+    Scope.withScope((scope) => {
+      const ctor = scope.manage(qctx.getProp(qctx.global, 'Symbol'));
+      qctx.defineProp(ctor, 'dispose', {
+        value: scope.manage(membrane.marshalHostToGuest(primordials.SymbolDispose)),
+      });
+      qctx.defineProp(ctor, 'asyncDispose', {
+        value: scope.manage(membrane.marshalHostToGuest(primordials.SymbolAsyncDispose)),
+      });
+    });
     applyCodeGenerationPolicy(qctx, context);
     rt = { qctx, membrane };
     guestRuntimes.set(context, rt);

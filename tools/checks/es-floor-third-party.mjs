@@ -52,7 +52,6 @@ const SYMBOL_DISPOSE_POLYFILL_KEYS = new Map([
   ['Symbol.dispose', 'dispose'],
   ['Symbol.asyncDispose', 'asyncDispose'],
 ]);
-const SYMBOL_DISPOSE_DESCRIPTOR_KEYS = ['value', 'writable', 'enumerable', 'configurable'];
 
 export function isMonacoOwnWith(origin) {
   const path = origin?.source.split('monaco-editor@0.52.2/node_modules/monaco-editor/esm/vs/')[1];
@@ -219,12 +218,26 @@ export function isSymbolDisposePolyfillInstall(
   if (stringValue(node.arguments[1]) !== expectedKey) return false;
   const descriptor = node.arguments[2];
   if (descriptor?.type !== 'ObjectExpression') return false;
-  const propNames = new Set(
-    descriptor.properties
-      .filter((p) => p.type === 'Property' && !p.computed)
-      .map((p) => propertyName({ property: p.key })),
-  );
-  if (!SYMBOL_DISPOSE_DESCRIPTOR_KEYS.every((k) => propNames.has(k))) return false;
+  // esbuild renames the primordials binding and spells false as !1.
+  const owner = node.callee.object;
+  if (owner?.type !== 'Identifier' || propertyName(node.callee) !== 'ObjectDefineProperty')
+    return false;
+  const props = descriptor.properties;
+  if (
+    props.length !== 5 ||
+    props.some((p) => p.type !== 'Property' || p.computed || p.kind !== 'init')
+  )
+    return false;
+  const fields = new Map(props.map((p) => [propertyName({ property: p.key }), p.value]));
+  const proto = fields.get('__proto__');
+  if (proto?.type !== 'Literal' || proto.value !== null) return false;
+  const key = expectedKey === 'dispose' ? 'SymbolDispose' : 'SymbolAsyncDispose';
+  if (memberName(fields.get('value')) !== `${owner.name}.${key}`) return false;
+  for (const flag of ['writable', 'enumerable', 'configurable']) {
+    const v = fields.get(flag);
+    if (v?.type === 'Literal' && v.value === false) continue;
+    if (v?.type !== 'UnaryExpression' || v.operator !== '!' || v.argument.value !== 1) return false;
+  }
   const slot = `symbol-dispose-polyfill:${intrinsic}`;
   if (seen.has(slot)) return false;
   seen.add(slot);

@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { type Server, createServer } from 'node:http';
+import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -6,6 +8,13 @@ import { build, transformSync } from 'esbuild';
 import ts from 'typescript';
 
 const root = process.cwd();
+const fixture = (name: string) =>
+  readFileSync(resolve(root, 'tests/browser-floor/fixtures', name), 'utf8');
+const wasm = readFileSync(
+  createRequire(resolve(root, 'packages/runtime-js/package.json')).resolve(
+    '@jitl/quickjs-wasmfile-release-sync/wasm',
+  ),
+);
 
 const SYNC_USING_SOURCE = `
 function runSyncUsing(acquire: () => any) {
@@ -154,7 +163,7 @@ async function buildKernelWorkerBundle(coreJsCode: string): Promise<string> {
       }
     }
 
-    self.onmessage = async (event: MessageEvent<{ kind: 'node' | 'wasi' }>) => {
+    self.onmessage = async (event: MessageEvent<{ kind: 'node' | 'wasi' | 'vm' | 'family' }>) => {
       try {
         const ch = new MessageChannel();
         const isWasi = event.data?.kind === 'wasi';
@@ -164,7 +173,7 @@ async function buildKernelWorkerBundle(coreJsCode: string): Promise<string> {
           argv: ['node', '/first.cjs'],
           env: isWasi
             ? { __RIFTY_WASI_WASM_URL: 'https://example.invalid/app.wasm' }
-            : { __RIFTY_VM_ENGINE: 'rewrite' },
+            : { __RIFTY_VM_ENGINE: event.data.kind === 'vm' ? 'quickjs' : 'rewrite' },
           cwd: '/',
           stdio: {
             stdout: { write() {} },
@@ -198,6 +207,13 @@ async function buildKernelWorkerBundle(coreJsCode: string): Promise<string> {
         ensureRuntimeJsBuiltinsRegistered();
 
         const loader = createModuleLoader(vfs, { cwd: '/' });
+        if (event.data.kind === 'vm' || event.data.kind === 'family') {
+          const code = event.data.kind === 'vm' ? ${JSON.stringify(fixture('vm-disposal.cjs'))} : ${JSON.stringify(fixture('disposal-family.cjs'))};
+          vfs.writeFileSync('/probe.cjs', new TextEncoder().encode(code));
+          const probe = loader.require('/probe.cjs', '/');
+          self.postMessage({ ok: true, ...await probe('/tmp') });
+          return;
+        }
         const firstGuest = loader.require('/first.cjs', '/') as {
           typeofDispose: string;
           typeofAsyncDispose: string;
@@ -250,8 +266,8 @@ async function buildKernelWorkerBundle(coreJsCode: string): Promise<string> {
           fhProtoHasFn:
             typeof symAsyncDispose === 'symbol' &&
             typeof (FileHandle.prototype as unknown as Record<PropertyKey, unknown>)[symAsyncDispose] === 'function',
-          readableHasFn: typeof symAsyncDispose === 'symbol' && typeof readable[symAsyncDispose] === 'function',
-          writableHasFn: typeof symAsyncDispose === 'symbol' && typeof writable[symAsyncDispose] === 'function',
+          ioCoreReadableHasFn: typeof symAsyncDispose === 'symbol' && typeof readable[symAsyncDispose] === 'function',
+          ioCoreWritableHasFn: typeof symAsyncDispose === 'symbol' && typeof writable[symAsyncDispose] === 'function',
           eventsAddAbortHasFn: typeof symDispose === 'symbol' && typeof abortDisp[symDispose] === 'function',
           eventsOnIterHasFn: typeof symAsyncDispose === 'symbol' && typeof onIter[symAsyncDispose] === 'function',
         };
@@ -264,7 +280,14 @@ async function buildKernelWorkerBundle(coreJsCode: string): Promise<string> {
         await onIter.return();
         (abortDisp[primordials.SymbolDispose] as () => void)();
 
+        const guestStream = loader.require('node:stream', '/');
         const lowered = {
+          ts_guestReadable: await tryRow(async () => {
+            await tsAsync(async () => new guestStream.Readable({ read() {} }));
+          }),
+          esb_guestWritable: await tryRow(async () => {
+            await esbAsync(async () => new guestStream.Writable({ write(_c, _e, cb) { cb(); } }));
+          }),
           ts_mkdtempSync: await tryRow(() => {
             const d = tsSync(() => fs.mkdtempDisposableSync('/tmp/ts-s-')) as { path: string };
             return { removed: !fs.existsSync(d.path) };
@@ -289,11 +312,11 @@ async function buildKernelWorkerBundle(coreJsCode: string): Promise<string> {
             const h = (await esbAsync(() => fs.promises.open('/tmp/f.txt', 'r'))) as { fd: number };
             return { fd: h.fd };
           }),
-          ts_readable: await tryRow(async () => {
+          ts_ioCoreReadable: await tryRow(async () => {
             const s = (await tsAsync(async () => new stream.Readable({ read() {} }))) as { destroyed: boolean };
             return { destroyed: s.destroyed };
           }),
-          esb_readable: await tryRow(async () => {
+          esb_ioCoreReadable: await tryRow(async () => {
             const s = (await esbAsync(async () => new stream.Readable({ read() {} }))) as { destroyed: boolean };
             return { destroyed: s.destroyed };
           }),
@@ -405,6 +428,15 @@ async function buildPageSdkBundle(): Promise<string> {
       import * as sdk from ${JSON.stringify(resolve(root, 'packages/rifty/src/index.ts'))};
       import * as runtime from ${JSON.stringify(resolve(root, 'packages/runtime-js/src/index.ts'))};
       import { primordials } from ${JSON.stringify(resolve(root, 'packages/io/src/primordials/node-primordials.ts'))};
+      import { publishKernelProcessSpec } from ${JSON.stringify(resolve(root, 'packages/kernel/src/index.ts'))};
+      import { installNodeRuntime } from ${JSON.stringify(resolve(root, 'packages/runtime-js/src/ipc/install-process.ts'))};
+      export function installInPage() {
+        const ch = new MessageChannel();
+        const spec = { pid: 2, ppid: 1, argv: ['node'], env: { __RIFTY_VM_ENGINE: 'rewrite' }, cwd: '/',
+          stdio: { stdin: ch.port1, ipc: ch.port2, stdout: {write() {}}, stderr: {write() {}} } };
+        publishKernelProcessSpec(spec);
+        installNodeRuntime(spec);
+      }
       export const loaded = {
         sdkKeys: Object.keys(sdk).length,
         runtimeKeys: Object.keys(runtime).length,
@@ -528,6 +560,11 @@ test.describe('Chromium 108 guest global Symbol.dispose / Symbol.asyncDispose', 
         });
         return;
       }
+      if (url.pathname === '/quickjs.wasm') {
+        res.writeHead(200, { 'content-type': 'application/wasm' });
+        res.end(wasm);
+        return;
+      }
       if (url.pathname === '/kernel-worker.js') {
         const preload = PRELOADS[url.searchParams.get('preload') ?? 'none'] ?? '';
         res.writeHead(200, { 'content-type': 'application/javascript; charset=utf-8' });
@@ -569,7 +606,7 @@ test.describe('Chromium 108 guest global Symbol.dispose / Symbol.asyncDispose', 
   async function runKernelWorker(
     page: import('@playwright/test').Page,
     preload: keyof typeof PRELOADS,
-    kind: 'node' | 'wasi' = 'node',
+    kind: 'node' | 'wasi' | 'vm' | 'family' = 'node',
   ): Promise<Record<string, unknown>> {
     await page.goto(baseUrl);
     return page.evaluate(
@@ -590,6 +627,57 @@ test.describe('Chromium 108 guest global Symbol.dispose / Symbol.asyncDispose', 
       { mode: preload, workerKind: kind },
     );
   }
+
+  test('QuickJS shares disposal keys with passed resources on every run', async ({
+    browser,
+    page,
+  }) => {
+    const floor = browser.version().startsWith('108.');
+    for (const preload of floor ? Object.keys(PRELOADS) : ['none']) {
+      const result = await runKernelWorker(page, preload, 'vm');
+      expect.soft(result, preload).toEqual({
+        ok: true,
+        sync: true,
+        async: true,
+        repeated: true,
+        fresh: true,
+        shape: true,
+        keyFor: JSON.stringify([
+          floor && preload === 'none' ? 'nodejs.dispose' : null,
+          floor && ['none', 'partial-dispose-only'].includes(preload)
+            ? 'nodejs.asyncDispose'
+            : null,
+        ]),
+        syncMethod: 'function',
+        asyncMethod: 'function',
+        removed: true,
+        calls: 0,
+      });
+    }
+  });
+
+  test('guest loader disposal family before third-party polyfills', async ({ browser, page }) => {
+    const native = browser.version().startsWith('108.') ? 'undefined' : 'function';
+    expect(await runKernelWorker(page, 'none', 'family')).toEqual({
+      ok: true,
+      stack: native,
+      asyncStack: native,
+      suppressed: native,
+      iterator: native,
+      asyncIterator: native,
+      events: native,
+      dirIterator: native,
+      interval: native,
+      webIterator: native,
+      dir: 'undefined',
+      dirAsync: 'undefined',
+      readable: 'undefined',
+      writable: 'undefined',
+      streamIterator: 'undefined',
+      readlineIterator: 'undefined',
+      watch: 'NotImplementedError',
+    });
+  });
 
   test('installs Node 20.19 Symbol.dispose/asyncDispose before guest modules in a kernel Node worker and passes TS 5.9, esbuild 0.28, and post-load core-js on real Chromium 108', async ({
     browser,
@@ -629,8 +717,8 @@ test.describe('Chromium 108 guest global Symbol.dispose / Symbol.asyncDispose', 
         dSyncHasFn: true,
         dAsyncHasFn: true,
         fhProtoHasFn: true,
-        readableHasFn: true,
-        writableHasFn: true,
+        ioCoreReadableHasFn: true,
+        ioCoreWritableHasFn: true,
         eventsAddAbortHasFn: true,
         // Chromium < 127 %AsyncIteratorPrototype% lacks [Symbol.asyncDispose] (same as Node 20.19.0).
         eventsOnIterHasFn: false,
@@ -642,8 +730,10 @@ test.describe('Chromium 108 guest global Symbol.dispose / Symbol.asyncDispose', 
         esb_mkdtempAsync: { ok: true, removed: true },
         ts_fileHandle: { ok: true, fd: -1 },
         esb_fileHandle: { ok: true, fd: -1 },
-        ts_readable: { ok: true, destroyed: true },
-        esb_readable: { ok: true, destroyed: true },
+        ts_guestReadable: { ok: false, error: 'TypeError: Object not disposable.' },
+        esb_guestWritable: { ok: false, error: 'TypeError: Object not disposable' },
+        ts_ioCoreReadable: { ok: true, destroyed: true },
+        esb_ioCoreReadable: { ok: true, destroyed: true },
         ts_addAbort: { ok: true, fired: 0 },
         esb_addAbort: { ok: true, fired: 0 },
         ts_eventsOn: { ok: false, error: 'TypeError: Object not disposable.' },
@@ -931,9 +1021,12 @@ test.describe('Chromium 108 guest global Symbol.dispose / Symbol.asyncDispose', 
         dispose: Object.getOwnPropertyDescriptor(Symbol, 'dispose') ?? null,
         asyncDispose: Object.getOwnPropertyDescriptor(Symbol, 'asyncDispose') ?? null,
       };
-      return { before, loaded: mod.loaded, after };
+      mod.installInPage();
+      const installed = ['dispose', 'asyncDispose'].filter((k) => k in Symbol);
+      return { before, loaded: mod.loaded, after, installed };
     });
     expect(result).toEqual({
+      installed: [],
       before: { dispose: null, asyncDispose: null },
       loaded: {
         sdkKeys: expect.any(Number),

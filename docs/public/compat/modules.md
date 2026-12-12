@@ -256,6 +256,13 @@ Gap (❌, both engines by code reading, `backlog/runtime-js/vm-context-arg-valid
 non-contextified context arg throws a `TypeError` without Node's `ERR_INVALID_ARG_TYPE` code, and
 `runInNewContext`/`createContext` with a primitive throw `Object.defineProperty called on non-object`.
 
+QuickJS contexts share both disposal symbols with the outer runtime, including
+registry keys on Chromium 108 and unique preloads. Passed plain objects carry own
+disposer methods (data properties), so `events.addAbortListener()` and
+`fs.mkdtempDisposableSync()` handles can be disposed inside the context.
+This does not carry prototype methods such as `FileHandle`'s, accessors or general
+symbol-keyed writes back to the host. The Promise crossing limit above still applies.
+
 The default engine shares the live `contextObject` via a reconcile-based membrane (reseed
 host→guest before each run, sweep guest→host after) — observationally equivalent to Node's live
 context for synchronous code. Two caveats: a guest callback mutating the sandbox AFTER the run is

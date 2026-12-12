@@ -33,7 +33,6 @@ import {
   handleWorkerFsRequest,
   installNoCoiChildFsOwner,
   installRealmStackHook,
-  installSymbolDisposePolyfill,
   invalidateRuntimeWorkerModules,
   markSharedRealm,
   releaseSandboxToolchainResidentTransition,
@@ -68,7 +67,6 @@ Object.defineProperty(globalThis, TOOLCHAIN_REALM, {
   writable: false,
 });
 installRealmStackHook();
-installSymbolDisposePolyfill();
 installEventLoopKeepalive();
 // ADR-0594 §7: this realm outlives its runs; a pending import holds the loop, as on main.
 markSharedRealm();

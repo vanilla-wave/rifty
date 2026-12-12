@@ -70,22 +70,34 @@ exemptions distinguish Monaco/TypeScript own methods, the load-time primordial s
 
 ### Declared Chromium 108 floor ceilings
 
-- **Guest `Symbol.dispose` (< 125) / `Symbol.asyncDispose` (< 127) (✅ owned workers; ⚠️ unowned realms & `events.on()` iterator):**
-  rifty seeds internal primordials (`Symbol.for('nodejs.dispose')` / `Symbol.for('nodejs.asyncDispose')`)
-  and, in every worker realm rifty owns (COI kernel Node workers, no-COI toolchain owner and child
-  workers, generic SDK/REPL worker), installs global `Symbol.dispose` / `Symbol.asyncDispose` when
-  absent before guest modules run with Node v20.19's descriptor (`writable: false, enumerable: false,
-  configurable: false`), preserving any pre-load polyfill — so TypeScript 5.9 / esbuild 0.28
-  downleveled `using` / `await using` and post-load polyfills (`core-js`, `disposablestack`) dispose
-  `fs.mkdtempDisposableSync()`, `fs.promises.mkdtempDisposable()`, `FileHandle`, `Readable`/`Writable`,
-  and `events.addAbortListener()` cleanly on Chromium 108. Declared ceilings (loud throws, never silent):
-  (1) **embedder page realm / unowned realms** — loading `@riftydev/sdk` never touches page-realm
-  `Symbol`, so direct page-realm `createModuleLoader` / `runNodeEntry` / `fs` calls below Chromium
-  125/127 still fail loudly without a pre-load polyfill; (2) **`events.on()` iterator (< 127)** —
-  inherits from V8's `%AsyncIteratorPrototype%`, which lacks `[Symbol.asyncDispose]` below Chromium
-  127 (same as live Node v20.19.0), so downleveled `await using` over `events.on()` throws
-  `TypeError: Object not disposable.` (TypeScript 5.9) / `TypeError: Object not disposable`
-  (esbuild 0.28) ([events-on-async-dispose-below-chromium-127](../../backlog/runtime-js/events-on-async-dispose-below-chromium-127.md)).
+- **Guest `Symbol.dispose` / `Symbol.asyncDispose` (✅ owned Node workers and QuickJS contexts).**
+  Before guest modules, kernel Node workers, the no-COI owner and children, and SDK/REPL workers
+  fill missing keys with the primordials' `Symbol.for('nodejs.dispose')` / `Symbol.for('nodejs.asyncDispose')`
+  (Node 20.19, all descriptor flags false). They preserve native keys and preloaded symbols.
+  On Chromium 108, lowered TypeScript 5.9 / esbuild 0.28 `using` disposes
+  `fs.mkdtempDisposableSync()` and `events.addAbortListener()`, and `await using` disposes
+  `fs.promises.mkdtempDisposable()` and `FileHandle`. QuickJS shares the keys
+  [within the membrane's limits](modules.md#nodevm--engines--es2023-vs-v8-divergences).
+  Rifty leaves page globals untouched. Direct page calls need the missing symbols supplied
+  before loading rifty (native from Chromium 125 / 127 respectively).
+- **Other Node 24 disposal APIs (❌).** The guest loader probe
+  [disposal-family.cjs](../../../tests/browser-floor/fixtures/disposal-family.cjs) measured
+  Chromium 108.0.5359.29 and 148.0.7778.96 before third-party polyfills. Intermediate
+  versions were not measured.
+
+  | API | 108 | 148 | Node 24.16 | Owner |
+  |---|---|---|---|---|
+  | `DisposableStack`, `AsyncDisposableStack`, `SuppressedError`, sync and async iterator disposers | absent | native | native | [engine intrinsics](../../backlog/runtime-js/explicit-resource-management-browser-intrinsics.md) |
+  | Async disposer on `events.on()`, `Dir` iterator, `timers/promises.setInterval()`, Web `ReadableStream` iterator | absent | present | present | [engine intrinsics](../../backlog/runtime-js/explicit-resource-management-browser-intrinsics.md) |
+  | Both disposers on `fs.Dir` itself | absent | absent | present | [Dir](../../backlog/runtime-js/fs-dir-disposal.md) |
+  | Async disposer on guest `node:stream` Readable, Writable and Readable iterator | absent | absent | present | [stream wiring](../../backlog/runtime-js/stream-core-node-sources.md) |
+  | `readline.Interface` async iterator | absent | absent | disposable | [readline](../../backlog/runtime-js/readline-interface-async-iterator.md) |
+  | `fs.promises.watch()` | throws | throws | disposable iterator | [watch](../../backlog/runtime-js/fs-filehandle-named-gaps.md) |
+
+  Missing methods read as `undefined`. Lowered `await using` on guest streams or on
+  `events.on()` without iterator disposal throws `TypeError: Object not disposable`.
+  The separate `@riftydev/io` Node stream core has async disposers. `fs.promises.watch`
+  throws `NotImplementedError`.
 - **Playground AI panel `@earendil-works/pi-ai@1.6.0` (⚠️, Chromium < 116):** `Models.refresh()`
   rejects with `TypeError: AbortSignal.any is not a function` (`AbortSignal.any` landed in
   Chromium 116); pinned to exact package/version/bundle/line in `tools/checks/es-floor-third-party.mjs`

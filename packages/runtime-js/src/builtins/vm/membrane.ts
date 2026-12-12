@@ -197,6 +197,7 @@
  * vm-context teardown — the realm lives until GC).
  */
 
+import { primordials } from '@riftydev/io';
 import type { QuickJSContext, QuickJSHandle } from 'quickjs-emscripten-core';
 import { Scope } from 'quickjs-emscripten-core';
 import { proxyIdentity, runtimeProxy } from '../../internal/proxy-identity.ts';
@@ -442,8 +443,8 @@ export class Membrane {
    * wrappers (no backing handle retained), so a plain Map is fine.
    */
   readonly #outSymbols = new Map<number, symbol>();
-  /** host UNIQUE symbol → its single guest mirror handle (inbound symbol identity). */
-  readonly #inboundSymbols = new WeakMap<symbol, QuickJSHandle>();
+  // Chromium 108 rejects symbol WeakMap keys. #symbolOrigins already retains these until teardown.
+  readonly #inboundSymbols = new Map<symbol, QuickJSHandle>();
   /**
    * guest UNIQUE-symbol id → the ORIGINAL host symbol it was seeded from, so the
    * round-trip OUT (`#wrapSymbol`) recovers THAT host symbol (`=== hostSym`). The
@@ -686,25 +687,12 @@ export class Membrane {
     }
     const ctx = this.#ctx;
     const isArray = Array.isArray(value);
-    // Build the seed. The seed handle is RETAINED (it backs the live seeded
-    // global); the returned dup is the caller's to dispose.
     const seed = isArray ? ctx.newArray() : ctx.newObject();
+    this.#lifetime.trackInfra(seed);
     this.#populateSeed(seed, value);
-    // Record host-origin keyed by the seed's UNFORGEABLE registry id (NOT a
-    // guest-written marker) so the round-trip OUT returns the exact same host
-    // reference. `#idOf` assigns a fresh id to this never-before-seen seed.
     this.#hostOrigins.set(this.#idOf(seed), value);
-    // Rebrand to a cross-realm FLAT proto carrying the kind's full method chain
-    // (T19): a host array seen in the guest is `Array.isArray` TRUE (real guest
-    // array brand) and has working methods (`arr.map`/`join`, `obj.hasOwnProperty`)
-    // yet `instanceof Array`/`Object` FALSE (the flat proto is NOT the guest
-    // intrinsic prototype) — the Node oracle. A null proto satisfied the
-    // `instanceof`-FALSE half but STRIPPED the methods (the bug this replaces).
     this.#rebrandGuestGeneric(seed, isArray ? 'Array' : 'Object');
     this.#inboundGuest.set(value, seed);
-    // Seeds live for the context's life (the seeded global keeps a dup; the host
-    // object may be re-marshalled any run) — track as infra, disposed at teardown.
-    this.#lifetime.trackInfra(seed);
     return seed.dup();
   }
 
@@ -765,6 +753,15 @@ export class Membrane {
   /** Set each own enumerable host key onto the guest seed (recursive marshal). */
   #populateSeed(seed: QuickJSHandle, value: object): void {
     const ctx = this.#ctx;
+    // Only own disposer methods. Never evaluate accessors or traverse symbol-valued graphs.
+    for (const key of [primordials.SymbolDispose, primordials.SymbolAsyncDispose]) {
+      const desc = primordials.ObjectGetOwnPropertyDescriptor(value, key);
+      if (typeof desc?.value !== 'function') continue;
+      Scope.withScope((scope) => {
+        const symbol = scope.manage(this.#marshalInboundSymbol(key));
+        ctx.setProp(seed, symbol, scope.manage(this.marshalHostToGuest(desc.value)));
+      });
+    }
     if (Array.isArray(value)) {
       for (let i = 0; i < value.length; i++) {
         const elem = this.marshalHostToGuest(value[i]);

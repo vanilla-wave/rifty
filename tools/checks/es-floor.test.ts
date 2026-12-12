@@ -737,6 +737,23 @@ describe('shipped ES2022 floor', () => {
     ).toContain('Symbol.dispose');
   });
 
+  it.each([
+    "Object.defineProperty(Symbol, 'dispose', { value: 'wrong', writable: true, enumerable: true, configurable: true })",
+    "p.ObjectDefineProperty(Symbol, 'dispose', { __proto__: null, value: p.SymbolDispose, writable: true, enumerable: false, configurable: false })",
+    "p.ObjectDefineProperty(Symbol, 'dispose', { __proto__: null, value: p.SymbolAsyncDispose, writable: false, enumerable: false, configurable: false })",
+    "foreign(Symbol, 'dispose', { __proto__: null, value: p.SymbolDispose, writable: false, enumerable: false, configurable: false })",
+    "p.ObjectDefineProperty(Symbol, 'dispose', { __proto__: null, value: p.SymbolDispose, writable: false, enumerable: false, configurable: false, ...extra })",
+  ])('rejects an impostor in a chunk containing the installer: %s', (code) => {
+    expect(
+      bundleViolations(
+        'packages/workbench/dist/assets/chunk-XYZ.js',
+        code,
+        () => null,
+        () => ['packages/runtime-js/src/internal/symbol-dispose-polyfill.ts'],
+      ).join('\n'),
+    ).toContain('Symbol.dispose');
+  });
+
   it('pins the one symbol-dispose-polyfill.ts install site narrowly and rejects extra or foreign writes', () => {
     const emitted = transformSync(
       readFileSync('packages/runtime-js/src/internal/symbol-dispose-polyfill.ts', 'utf8'),
