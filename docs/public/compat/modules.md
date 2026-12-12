@@ -263,18 +263,23 @@ disposer methods (data properties), so `events.addAbortListener()` and
 A synchronous disposer called on a seeded receiver sees that receiver's own
 enumerable data changes. Its direct writes and deletions survive return or throw.
 Top-level disposable seeds refresh those fields between runs, including the run
-that removes the last disposer. This does not extend
-to generic method receivers, nested mutations, prototype methods such as
+that removes the last disposer. A retained guest callback refreshes the two methods
+and direct fields of the last run's top-level disposables before it executes,
+then writes direct changes back on return or throw. A callback invoked by a
+disposer synchronizes just that receiver. These rules exclude generic method
+receivers, nested mutations, prototype methods such as
 `FileHandle`'s, accessors or general symbol-keyed writes. The Promise crossing
 limit above still applies.
 
 QuickJS copies top-level bindings before each run and writes guest changes back afterwards.
-A callback that mutates the sandbox after a run becomes visible at the next reconciliation.
+Other callback writes depend on a later sweep.
 Each distinct inbound object or function retains one seed for the context's lifetime.
 
 - ❌ [Cached ordinary objects](../../backlog/runtime-js/vm-quickjs-stale-host-fields.md)
   can hide between-run host changes, even to existing fields. The sweep can write stale
-  values back to the host.
+  values back to the host. A retained callback can still update a guest alias after
+  its last top-level binding has been replaced. The former host object can stay stale
+  (measured count `1` vs Node's `3`). The replacement receives the update immediately.
 - ❌ [First exposure of guest data](../../backlog/runtime-js/vm-membrane-guest-accessor-reads.md)
   can read a guest array index getter or `Symbol.toStringTag`. Calling a host disposer
   moves that read into the first call, even when the method ignores the field.

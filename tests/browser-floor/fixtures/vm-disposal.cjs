@@ -9,11 +9,13 @@ module.exports = async function vmDisposal() {
   const subscription = require('node:events').addAbortListener(ac.signal, () => ++calls);
   const receiver = {
     count: 0,
-    [Symbol.dispose]() {
+    [Symbol.dispose](callback) {
       this.count++;
+      if (callback) callback();
     },
   };
   const context = vm.createContext({
+    holder: null,
     receiver,
     subscription,
     resource,
@@ -45,10 +47,26 @@ module.exports = async function vmDisposal() {
   run('receiver.count = 3; receiver[Symbol.dispose]()');
   const first = receiver.count;
   run('receiver[Symbol.dispose]()');
+  const second = receiver.count;
+  const increment = run('() => { receiver.count += 2 }');
+  receiver.count = 10;
+  increment();
+  const retained = receiver.count;
+  run('receiver[Symbol.dispose](() => { receiver.count += 3 })');
+  const nested = receiver.count;
+  context.holder = { receiver };
+  delete receiver[Symbol.dispose];
+  receiver.count = 20;
+  const removedMethod = run(
+    'holder.receiver === receiver && !Object.hasOwn(receiver, Symbol.dispose) && receiver.count',
+  );
   return {
     ...result,
     first,
-    second: receiver.count,
+    second,
+    retained,
+    nested,
+    removedMethod,
     calls,
     removed: !fs.existsSync(resource.path),
   };

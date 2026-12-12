@@ -390,3 +390,260 @@ it.each([
     }
   }
 });
+
+for (const key of [Symbol.dispose, Symbol.asyncDispose]) {
+  it.each(['delete', 'null'])(
+    `keeps the final ${String(key)} refresh through nested aliases on %s`,
+    (change) => {
+      for (const first of [true, false]) {
+        const resource: { count: number; [key: symbol]: unknown } = { count: 1, [key]: () => 1 };
+        const holder = null;
+        const context: { holder: { resource: typeof resource } | null; resource: typeof resource } =
+          first ? { holder, resource } : { resource, holder };
+        const run = (src: string) => quickjsEngine.runInContext(src, context);
+        try {
+          expect(run('const retained = resource; resource.count')).toBe(1);
+          context.holder = { resource };
+          resource.count = 10;
+          if (change === 'delete') Reflect.deleteProperty(resource, key);
+          else resource[key] = null;
+          const count = run(
+            'holder.resource === retained && resource === retained && resource.count',
+          );
+          expect([count, resource.count]).toEqual([10, 10]);
+        } finally {
+          quickjsEngine.disposeContext(context);
+        }
+      }
+    },
+  );
+
+  it.each([false, true])(
+    `reconciles retained callbacks on ${String(key)} with throw=%s`,
+    (fail) => {
+      for (const native of [true, false]) {
+        let reads = 0;
+        const resource = { count: 1, open: true, [key]: () => 1 };
+        const unrelated = Object.defineProperty({}, 'other', {
+          enumerable: true,
+          get() {
+            return ++reads;
+          },
+          set(_value: number) {},
+        });
+        const context = { resource, alias: resource, unrelated };
+        if (native) vm.createContext(context);
+        const run = (src: string) =>
+          native ? vm.runInContext(src, context) : quickjsEngine.runInContext(src, context);
+        try {
+          const callback = run(`(fail) => {
+          resource.count += 2;
+          delete alias.open;
+          if (fail) throw new Error('callback');
+          return resource.count;
+        }`) as (fail: boolean) => number;
+          const before = reads;
+          resource.count = 10;
+          if (fail) expect(() => callback(true)).toThrow('callback');
+          else expect(callback(false)).toBe(12);
+          expect([resource.count, Object.hasOwn(resource, 'open'), reads]).toEqual([
+            12,
+            false,
+            before,
+          ]);
+          expect(run('JSON.stringify([resource.count,Object.hasOwn(resource,"open")])')).toBe(
+            '[12,false]',
+          );
+          resource.count = 40;
+          expect(run('resource.count')).toBe(40);
+        } finally {
+          if (!native) quickjsEngine.disposeContext(context);
+        }
+      }
+    },
+  );
+
+  it(`preserves guest writes across reentry through ordinary functions and ${String(key)}`, () => {
+    for (const native of [true, false]) {
+      const resource = {
+        count: 1,
+        [key](callback: () => void) {
+          ++this.count;
+          callback();
+          ++this.count;
+        },
+      };
+      const context = { resource, key, call: (fn: () => void) => fn() };
+      if (native) vm.createContext(context);
+      const run = (src: string) =>
+        native ? vm.runInContext(src, context) : quickjsEngine.runInContext(src, context);
+      try {
+        const ordinary = run('resource.count=5;call(()=>{resource.count+=2});resource.count');
+        expect([ordinary, resource.count]).toEqual([7, 7]);
+        const nested = run(
+          'resource.count=5;resource[key](()=>{resource.count+=2});resource.count',
+        );
+        expect([nested, resource.count]).toEqual([9, 9]);
+        const thrown = run(`resource.count=5;
+          try { resource[key](()=>{resource.count+=2;throw new Error("boom")}) } catch {}
+          resource.count`);
+        expect([thrown, resource.count]).toEqual([8, 8]);
+      } finally {
+        if (!native) quickjsEngine.disposeContext(context);
+      }
+    }
+  });
+}
+
+for (const key of [Symbol.dispose, Symbol.asyncDispose]) {
+  it.each(['two', 'alias', 'nested'])(
+    `crosses only the active ${String(key)} receiver on reentry (%s)`,
+    (mode) => {
+      for (const native of [true, false]) {
+        const a = {
+          count: 1,
+          [key](callback: () => void) {
+            ++this.count;
+            callback();
+            ++this.count;
+          },
+        };
+        const b = mode === 'alias' ? a : { count: 5, [key]() {} };
+        const context = { a, b, key, bridge: (callback: () => void) => callback() };
+        if (native) vm.createContext(context);
+        const run = (src: string) =>
+          native ? vm.runInContext(src, context) : quickjsEngine.runInContext(src, context);
+        try {
+          const callback = run('() => {a.count += 2; b.count += 4}');
+          Object.assign(context, { callback });
+          const result = run(`a.count=10; b.count+=10;
+          a[key](() => ${mode === 'nested' ? 'bridge(callback)' : 'callback()'});
+          [a.count,b.count].join()`);
+          expect([result, a.count, b.count]).toEqual(
+            mode === 'alias' ? ['28,28', 28, 28] : ['14,19', 14, 19],
+          );
+        } finally {
+          if (!native) quickjsEngine.disposeContext(context);
+        }
+      }
+    },
+  );
+
+  it(`keeps the current ${String(key)} root after replacing a binding`, () => {
+    const a = { count: 1, [key]() {} };
+    const b = { count: 5, [key]() {} };
+    const context = { a, b };
+    const run = (src: string) => quickjsEngine.runInContext(src, context);
+    try {
+      const callback = run(
+        '(()=>{const old = a; return ()=>[old.count+=2, a.count+=4].join()})()',
+      ) as () => string;
+      context.a = b;
+      expect(run('a === b')).toBe(true);
+      expect([callback(), b.count, run('a.count')]).toEqual(['3,9', 9, 9]);
+      // Retired seeds stay outside callback synchronization (vm-quickjs-stale-host-fields).
+      expect(a.count).toBe(1);
+    } finally {
+      quickjsEngine.disposeContext(context);
+    }
+  });
+}
+
+it('crosses an aliased root once per callback, without reading accessors or sweeping ordinary seeds', () => {
+  function observe(alias: boolean) {
+    const descriptors: PropertyKey[] = [];
+    let reads = 0;
+    const resource = new Proxy(
+      {
+        count: 1,
+        [Symbol.dispose]() {},
+        get untouched() {
+          return ++reads;
+        },
+        set untouched(_x: number) {},
+      },
+      {
+        getOwnPropertyDescriptor(target, key) {
+          descriptors.push(key);
+          return Reflect.getOwnPropertyDescriptor(target, key);
+        },
+      },
+    );
+    const ordinary = { count: 1 };
+    const context = alias ? { resource, ordinary, alias: resource } : { resource, ordinary };
+    try {
+      const callback = quickjsEngine.runInContext(
+        '() => {resource.count++; ordinary.count++}',
+        context,
+      ) as () => void;
+      descriptors.length = 0;
+      const before = reads;
+      callback();
+      const result = {
+        count: resource.count,
+        reads: reads - before,
+        ordinary: ordinary.count,
+        descriptors: [...descriptors],
+      };
+      expect(quickjsEngine.runInContext('ordinary.count', context)).toBe(2);
+      return result;
+    } finally {
+      quickjsEngine.disposeContext(context);
+    }
+  }
+  const single = observe(false);
+  expect(single).toMatchObject({ count: 2, reads: 0, ordinary: 1 });
+  expect(observe(true)).toEqual(single);
+});
+
+for (const key of [Symbol.dispose, Symbol.asyncDispose]) {
+  it.each(['delete', 'null', 'replace', 'accessor'])(
+    `refreshes ${String(key)} on retained calls through %s and restoration`,
+    (change) => {
+      for (const native of [true, false]) {
+        let old = 0;
+        let fresh = 0;
+        const resource: { count: number; [key: symbol]: unknown } = {
+          count: 0,
+          [key]() {
+            old++;
+            this.count++;
+          },
+        };
+        const context = { resource, key };
+        if (native) vm.createContext(context);
+        try {
+          const source =
+            '() => {resource[key]?.();return [typeof resource[key], resource.count].join()}';
+          const call = (
+            native ? vm.runInContext(source, context) : quickjsEngine.runInContext(source, context)
+          ) as () => string;
+          const replacement = function (this: typeof resource) {
+            fresh++;
+            this.count += 10;
+          };
+          if (change === 'delete') Reflect.deleteProperty(resource, key);
+          if (change === 'null') resource[key] = null;
+          if (change === 'replace') resource[key] = replacement;
+          if (change === 'accessor')
+            Object.defineProperty(resource, key, { configurable: true, get: () => undefined });
+          const first = call();
+          const second = call();
+          const type = change === 'null' ? 'object' : 'undefined';
+          expect([first, second, old, fresh, resource.count]).toEqual(
+            change === 'replace'
+              ? ['function,10', 'function,20', 0, 2, 20]
+              : [`${type},0`, `${type},0`, 0, 0, 0],
+          );
+          Object.defineProperty(resource, key, { value: replacement, configurable: true });
+          const next = resource.count + 10;
+          expect(call()).toBe(`function,${next}`);
+          expect(resource.count).toBe(next);
+          expect(old).toBe(0);
+        } finally {
+          if (!native) quickjsEngine.disposeContext(context);
+        }
+      }
+    },
+  );
+}

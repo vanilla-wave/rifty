@@ -654,6 +654,9 @@ test.describe('Chromium 108 guest global Symbol.dispose / Symbol.asyncDispose', 
         calls: 0,
         first: 4,
         second: 5,
+        retained: 12,
+        nested: 16,
+        removedMethod: 20,
       });
     }
   });
