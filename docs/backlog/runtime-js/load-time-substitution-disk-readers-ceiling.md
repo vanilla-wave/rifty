@@ -16,5 +16,6 @@ Load-time twin substitution (`packages/runtime-js/src/module-loader/twin-substit
 
 - Build-time outputs of programs that inspect `node_modules` directly via `fs` or their own resolvers (`vite 7/8` `optimizeDeps`, `esbuild` `build`/`onLoad`, `rollup` bundling `rollup/dist/native.js`) are **byte-identical to live Node** (they read original on-disk files) and diverge only if the resulting bundle is executed inside rifty.
 - Executing a bundle that inlined a native wrapper (`vite 8` SSR `noExternal: ['lightningcss']` + exec) or evaluating `fs.readFileSync` of a literal/`package.json`-derived path throws loudly at runtime (missing native binary/addon).
-- `this.resolve(pkg)` inside Vite plugins returns the on-disk path (`!== require.resolve(pkg)`, which returns the redirected twin path).
+- `this.resolve(pkg)` inside Vite plugins returns the on-disk path (`!== require.resolve(pkg)`, which returns the twin path only for redirected files).
+- Project lockfiles still identify the original packages. A separately supplied twin is outside project lock integrity. The delivery host owns its integrity check.
 - **Fault-classes inventory record:** Class `substitution-environment`; Authority `docs/public/compat/incompatible-packages.md` + `docs/backlog/npm-client/reference/registry-package-adaptations-evidence.md`; Kill condition: `none` (permanent consequence of keeping `node_modules` unmodified on disk without VFS-level file lying).

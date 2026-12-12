@@ -1,7 +1,7 @@
 import { isNodeBuiltinSpecifier } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { basename, dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
-import { LinkResolvingFsSync } from '@riftydev/vfs/internal';
+import { type LinkResolvingFsSync, linkView } from '@riftydev/vfs/internal';
 import { ensureRuntimeJsBuiltinsRegistered, isBuiltinSpecifier } from '../builtins/index.ts';
 import {
   URLConstructor,
@@ -114,7 +114,8 @@ export interface Resolver {
 /** Parsed-`package.json` cache, keyed by ABSOLUTE package.json path (perf #5). */
 type PkgCache = Map<string, PackageJson>;
 
-export function createResolver(vfs: FsSync, resolverOpts: ResolverOptions = {}): Resolver {
+export function createResolver(store: FsSync, resolverOpts: ResolverOptions = {}): Resolver {
+  const vfs = linkView(store);
   const explicitPaths = resolverOpts.paths;
   const autoDiscoverTsconfigPaths = resolverOpts.autoDiscoverTsconfigPaths === true;
   const tsconfig =
@@ -890,27 +891,25 @@ export function findPackageScope(
 }
 
 function readResolved(
-  vfs: FsSync,
+  vfs: LinkResolvingFsSync,
   pkgCache: PkgCache,
   resolvedPath: string,
   twinHook?: TwinSubstitutionHook,
 ): ResolvedModule {
   // The module is its real path: its id, file name and URL, its deps' base.
-  const read = vfs instanceof LinkResolvingFsSync ? vfs.readFileReal(resolvedPath) : null;
-  const filePath = read ? read.path : vfs.realpathSync(resolvedPath);
-  const redirected = twinHook?.redirect(filePath, (p) => cachedParse(vfs, pkgCache, p));
+  const { bytes, path: filePath } = vfs.readFileReal(resolvedPath);
+  const scope = findPackageScope(vfs, pkgCache, filePath);
+  const redirected = twinHook?.redirect(filePath, scope);
   if (redirected !== undefined) return readResolved(vfs, pkgCache, redirected);
   // Node's CJS loader reads the file as is: a BOM stays (whitespace to V8, so
   // `\uFEFF#!` is a SyntaxError); JSON and the ESM loader strip it.
-  const kept = utf8KeepingBom.decode(read ? read.bytes : vfs.readFileBytesSync(filePath));
+  const kept = utf8KeepingBom.decode(bytes);
   const raw = kept.charCodeAt(0) === 0xfeff ? kept.slice(1) : kept;
   const withoutShebang = (text: string) =>
     text.charCodeAt(0) === 0x23 && text.charCodeAt(1) === 0x21
       ? text.replace(/^#![^\n]*/, '')
       : text;
   const compiledSource = withoutShebang(raw);
-  // One scope walk: its `type` feeds detectKind, no re-parse of package.json (perf #4).
-  const scope = findPackageScope(vfs, pkgCache, filePath);
   const kind = detectKind(filePath, scope?.pkg.type, compiledSource);
   // Node strips a leading `#!` shebang before compiling a JS module (CJS
   // `Module._compile` + the ESM loader). Match it for the compiled kinds so a

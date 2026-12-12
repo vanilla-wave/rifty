@@ -266,7 +266,7 @@ describe('generic load-time twin substitution hook', () => {
         // ensureTwin memoized per (twinPackageName, version) across CJS + ESM calls
         expect(ensureCalls).toEqual(['pkg-native-wasm@1.5.0', '@scope/pkg-hybrid-wasm@3.4.0']);
         // Every redirected event carries exact real-path source and twin target
-        expect(events.length).toBeGreaterThanOrEqual(4);
+        expect(events).toHaveLength(9);
         for (const ev of events) {
           if (layout === 'pnpm') expect(ev.from).toContain('/.pnpm/');
           expect(ev.to.startsWith('/.rifty/twins/')).toBe(true);

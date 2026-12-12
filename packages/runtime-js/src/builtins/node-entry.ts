@@ -203,7 +203,10 @@ export interface RunNodeProgramEntryOptions {
   /** `entryPath` is a `node_modules/.bin/<name>` launcher — run its target. */
   readonly bin?: boolean;
   /** Loader factory seam (tests inject; production uses the real loader). */
-  readonly createLoader?: (vfs: FsSync, opts: { cwd: string }) => ModuleLoader;
+  readonly createLoader?: (
+    vfs: FsSync,
+    opts: { cwd: string; twinSubstitution?: TwinSubstitutionOptions },
+  ) => ModuleLoader;
   /** Optional load-time native-package → twin redirect hook. */
   readonly twinSubstitution?: TwinSubstitutionOptions;
 }
@@ -308,12 +311,10 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     });
     return;
   }
-  const loader = opts.createLoader
-    ? opts.createLoader(opts.vfs, { cwd: opts.cwd })
-    : createModuleLoader(opts.vfs, {
-        cwd: opts.cwd,
-        ...(opts.twinSubstitution === undefined ? {} : { twinSubstitution: opts.twinSubstitution }),
-      });
+  const loader = (opts.createLoader ?? createModuleLoader)(opts.vfs, {
+    cwd: opts.cwd,
+    ...(opts.twinSubstitution === undefined ? {} : { twinSubstitution: opts.twinSubstitution }),
+  });
   let entrySpecifier = opts.entryPath;
   let preloading = true;
   try {

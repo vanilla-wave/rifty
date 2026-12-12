@@ -4,17 +4,8 @@ import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync 
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { NotImplementedError } from '../../packages/io/src/index.ts';
-import {
-  clearKernelWorkerUrl,
-  getKernelWorkerUrl,
-  setKernelWorkerUrl,
-} from '../../packages/kernel/src/spawn-worker.ts';
-import {
-  configureNodeEntryWorker,
-  resetNodeEntryWorkerUrl,
-} from '../../packages/runtime-js/src/builtins/node-entry-url.ts';
 import {
   type TwinRedirectEvent,
   createModuleLoader,
@@ -25,11 +16,21 @@ import {
   setSyncMirror,
 } from '../../packages/vfs/src/internal/index.ts';
 import { TWIN_CATALOGUE } from '../../tools/shadow-registry/src/twins/index.ts';
+import { twinHost } from './fixtures/twin-host.ts';
 import oracleFixture from './fixtures/twin-substitution-node-oracle.json';
 
 const encoder = new TextEncoder();
 
 const TARBALLS = {
+  'esbuild@0.28.0': fileURLToPath(
+    new URL('./fixtures/registry/rollup-companions/packages/esbuild-0.28.0.tgz', import.meta.url),
+  ),
+  'esbuild-wasm@0.28.0': fileURLToPath(
+    new URL(
+      './fixtures/registry/rollup-companions/packages/esbuild-wasm-0.28.0.tgz',
+      import.meta.url,
+    ),
+  ),
   'esbuild@0.28.2': fileURLToPath(
     new URL('./fixtures/registry/twin-wrappers/esbuild-0.28.2.tgz', import.meta.url),
   ),
@@ -251,7 +252,7 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
         );
         expect(cjs.crMatches).toBe(true);
         // Every redirected file was dist/native.js; pure-JS rollup modules stayed in /project/node_modules
-        expect(events.length).toBeGreaterThanOrEqual(1);
+        expect(events).toHaveLength(6);
         expect(
           events.every((e) => e.packageName === 'rollup' && e.from.endsWith('/dist/native.js')),
         ).toBe(true);
@@ -302,6 +303,7 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
         expect(esm.result.metaNative).toBe(
           'file:///.rifty/twins/@rollup+wasm-node@4.64.5/node_modules/@rollup/wasm-node/dist/native.js',
         );
+        expect(esmEvents).toHaveLength(5);
         expect(esmEvents.every((e) => e.from.endsWith('/dist/native.js'))).toBe(true);
       });
     });
@@ -375,6 +377,7 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
           '/.rifty/twins/lightningcss-wasm@1.33.0/node_modules/lightningcss-wasm/wasm-node.cjs',
         );
         expect(cjs.crMatches).toBe(true);
+        expect(events).toHaveLength(3);
         expect(events.every((e) => e.packageName === 'lightningcss')).toBe(true);
 
         writeText(
@@ -405,6 +408,7 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
         expect(sha256(esm.result.bundleBytes as Uint8Array)).toBe(oracle.esm.bundleSha);
         expect(sha256(esm.result.targetsJson as string)).toBe(oracle.esm.targetsSha);
         expect(esm.result.badErr).toEqual(oracle.esm.badErr);
+        expect(events).toHaveLength(5);
         expect(esm.result.metaResolved).toBe(
           'file:///.rifty/twins/lightningcss-wasm@1.33.0/node_modules/lightningcss-wasm/wasm-node.mjs',
         );
@@ -412,17 +416,18 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
     });
 
     describe(`esbuild@0.28.2 (${layout})`, () => {
-      it('redirects CJS/ESM/resolve/createRequire/bin/readFile+eval to esbuild-wasm and declares sync API gap', async () => {
+      it('redirects CJS/ESM/resolve/createRequire/bin/readFile+eval to esbuild-wasm', async () => {
         const vfs = new MemoryFsSync();
         writeText(vfs, '/project/package.json', JSON.stringify({ name: 'app', private: true }));
         installPackageLayout(vfs, layout, 'esbuild', '0.28.2', 'esbuild@0.28.2');
-        vfs.mkdirSync('/project/node_modules/.bin', { recursive: true });
-        vfs.symlinkSync(
+        const binPath =
           layout === 'npm'
-            ? '../esbuild/bin/esbuild'
-            : '../.pnpm/esbuild@0.28.2/node_modules/esbuild/bin/esbuild',
-          '/project/node_modules/.bin/esbuild',
-        );
+            ? '/project/node_modules/.bin/esbuild'
+            : '/project/node_modules/.pnpm/esbuild@0.28.2/node_modules/esbuild/bin/esbuild';
+        if (layout === 'npm') {
+          vfs.mkdirSync('/project/node_modules/.bin', { recursive: true });
+          vfs.symlinkSync('../esbuild/bin/esbuild', binPath);
+        }
         const ensureTwin = createTwinEnsurer(vfs, [
           ['esbuild-wasm', '0.28.2', 'esbuild-wasm@0.28.2'],
         ]);
@@ -454,10 +459,6 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
           new Function('exports', 'require', 'module', '__filename', '__dirname', src)(
             m.exports, req2, m, resolved, path.dirname(resolved),
           );
-          let syncErr = null;
-          try { esbuild.transformSync('const y: number = 7;', { loader: 'ts' }); } catch (e) {
-            syncErr = { name: e.name, feature: e.feature ?? null, message: String(e.message) };
-          }
           module.exports = {
             version: esbuild.version,
             evalVersion: m.exports.version,
@@ -468,32 +469,12 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
               typeof esbuild.context === 'function',
             resolved,
             crMatches: cr.resolve('esbuild') === resolved,
-            binResolved: require.resolve('/project/node_modules/.bin/esbuild'),
-            syncErr,
+            binResolved: require.resolve(${JSON.stringify(binPath)}),
           };
           `,
         );
 
-        const prevCoi = Object.getOwnPropertyDescriptor(globalThis, 'crossOriginIsolated');
-        const prevKernelUrl = getKernelWorkerUrl();
-        Object.defineProperty(globalThis, 'crossOriginIsolated', {
-          value: true,
-          configurable: true,
-        });
-        setKernelWorkerUrl('https://rifty.test/kernel-worker.js');
-        configureNodeEntryWorker('https://rifty.test/node-entry.js', {
-          RIFTY_KERNEL_WORKER_URL: 'https://rifty.test/kernel-worker.js',
-        });
-        let cjs: Record<string, unknown>;
-        try {
-          cjs = loader.require('/project/cjs.cjs', '/project') as Record<string, unknown>;
-        } finally {
-          resetNodeEntryWorkerUrl();
-          if (prevKernelUrl === null) clearKernelWorkerUrl();
-          else setKernelWorkerUrl(prevKernelUrl);
-          if (prevCoi === undefined) Reflect.deleteProperty(globalThis, 'crossOriginIsolated');
-          else Object.defineProperty(globalThis, 'crossOriginIsolated', prevCoi);
-        }
+        const cjs = loader.require('/project/cjs.cjs', '/project') as Record<string, unknown>;
         expect(cjs.version).toBe('0.28.2');
         expect(cjs.evalVersion).toBe('0.28.2');
         expect(cjs.hasAsyncApi).toBe(true);
@@ -504,10 +485,6 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
         expect(cjs.binResolved).toBe(
           '/.rifty/twins/esbuild-wasm@0.28.2/node_modules/esbuild-wasm/bin/esbuild',
         );
-        expect(cjs.syncErr).toMatchObject({
-          name: 'NotImplementedError',
-          feature: 'worker_threads.Worker.transferList.MessagePort',
-        });
         expect(events.every((e) => e.packageName === 'esbuild')).toBe(true);
 
         writeText(
@@ -525,6 +502,7 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
           result: Record<string, unknown>;
         };
         expect(esm.result.version).toBe('0.28.2');
+        expect(events).toHaveLength(6);
         expect(esm.result.metaResolved).toBe(
           'file:///.rifty/twins/esbuild-wasm@0.28.2/node_modules/esbuild-wasm/lib/main.js',
         );
@@ -572,9 +550,190 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
         }).code,
       ),
     ).toBe(oracleFixture.entries['lightningcss@1.32.0'].cjs.transformSha);
+    expect(
+      sha256(
+        lc.transform({
+          filename: 'a.css',
+          code: Buffer.from('.a { color: #ff0000; }'),
+          minify: true,
+        }).code,
+      ),
+    ).toBe(oracleFixture.rangeBounds.lightningcss['1.32.0'].transformSha);
     expect(sha256(lc.bundle({ filename: '/project/a.css', minify: true }).code)).toBe(
       oracleFixture.entries['lightningcss@1.32.0'].cjs.bundleSha,
     );
+  });
+
+  it('resolves both versions independently and rejects native bytes read directly from disk', () => {
+    const vfs = new MemoryFsSync();
+    const nested = '/project/node_modules/tool';
+    mountTarball(vfs, 'esbuild@0.28.0', '/project/node_modules/esbuild');
+    mountTarball(vfs, 'esbuild@0.28.2', `${nested}/node_modules/esbuild`);
+    mountTarball(vfs, 'rollup@4.64.5', '/project/node_modules/rollup');
+    const ensureTwin = createTwinEnsurer(vfs, [
+      ['esbuild-wasm', '0.28.0', 'esbuild-wasm@0.28.0'],
+      ['esbuild-wasm', '0.28.2', 'esbuild-wasm@0.28.2'],
+    ]);
+    setSyncMirror(vfs);
+    const events: TwinRedirectEvent[] = [];
+    const loader = createModuleLoader(vfs, {
+      cwd: '/project',
+      twinSubstitution: {
+        catalogue: TWIN_CATALOGUE,
+        ensureTwin,
+        onRedirect: (event) => events.push(event),
+      },
+    });
+    for (const [from, version] of [
+      ['/project', '0.28.0'],
+      [nested, '0.28.2'],
+      ['/project', '0.28.0'],
+    ] as const) {
+      expect(loader.require('esbuild', from)).toMatchObject({ version });
+    }
+    writeText(
+      vfs,
+      '/project/raw.cjs',
+      `
+      const source = require('node:fs').readFileSync('/project/node_modules/rollup/dist/native.js','utf8');
+      new Function('require','module','__dirname',source)(require,{},'/project/node_modules/rollup/dist');
+    `,
+    );
+    expect(() => loader.require('./raw.cjs')).toThrow(/platform "rifty".*not yet supported/);
+    expect(events.map((event) => event.version)).toEqual(['0.28.0', '0.28.2', '0.28.0']);
+  });
+
+  it('uses declared identity for both npm aliases, package links and nested installs', async () => {
+    const vfs = new MemoryFsSync();
+    const wasm = '/project/node_modules/esbuild';
+    mountTarball(vfs, 'esbuild-wasm@0.28.2', wasm);
+    mountTarball(vfs, 'esbuild@0.28.2', '/project/node_modules/fast');
+    mountTarball(vfs, 'esbuild@0.28.2', '/linked/compiler');
+    vfs.symlinkSync('/linked/compiler', '/project/node_modules/linked');
+    mountTarball(vfs, 'esbuild@0.28.2', '/project/node_modules/esbuild/node_modules/other');
+    setSyncMirror(vfs);
+    const events: TwinRedirectEvent[] = [];
+    const loader = createModuleLoader(vfs, {
+      cwd: '/project',
+      twinSubstitution: {
+        catalogue: TWIN_CATALOGUE,
+        ensureTwin: (name, version) =>
+          name === 'esbuild-wasm' && version === '0.28.2' ? wasm : null,
+        onRedirect: (event) => events.push(event),
+      },
+    });
+    const original = loader.require('esbuild');
+    expect(events).toHaveLength(0);
+    expect(loader.require('fast')).toBe(original);
+    expect(loader.require('other', wasm)).toBe(original);
+    const linked = await loader.import('linked');
+    expect(linked.default).toBe(original);
+    expect(events.map((e) => e.from)).toEqual([
+      '/project/node_modules/fast/lib/main.js',
+      '/project/node_modules/esbuild/node_modules/other/lib/main.js',
+      '/linked/compiler/lib/main.js',
+    ]);
+    expect(sha256(vfs.readFileBytesSync('/project/node_modules/fast/lib/main.js'))).toEqual(
+      sha256(readTarballEntries('esbuild@0.28.2').get('lib/main.js')!),
+    );
+  });
+
+  it('does not redirect an already installed wasm alias when no twin is supplied', () => {
+    const vfs = new MemoryFsSync();
+    mountTarball(vfs, 'esbuild-wasm@0.28.2', '/project/node_modules/esbuild');
+    const loader = createModuleLoader(vfs, {
+      cwd: '/project',
+      twinSubstitution: { catalogue: TWIN_CATALOGUE, ensureTwin: () => null },
+    });
+    expect(loader.resolver.resolve('esbuild', { fromFile: '/project', esm: false }).id).toBe(
+      '/project/node_modules/esbuild/lib/main.js',
+    );
+  });
+
+  it.each(['0.028.0', '0.28.0+...', '0.28.9007199254740992'])(
+    'rejects invalid npm version %s before twin lookup',
+    (version) => {
+      const vfs = new MemoryFsSync();
+      mountTarball(vfs, 'esbuild@0.28.2', '/project/node_modules/esbuild');
+      writeText(
+        vfs,
+        '/project/node_modules/esbuild/package.json',
+        JSON.stringify({ name: 'esbuild', main: 'lib/main.js', version }),
+      );
+      const loader = createModuleLoader(vfs, {
+        cwd: '/project',
+        twinSubstitution: { catalogue: TWIN_CATALOGUE, ensureTwin: () => null },
+      });
+      expect(() => loader.require('esbuild')).toThrowError(
+        expect.objectContaining({ feature: `twin-catalogue.esbuild@${version}.range` }),
+      );
+    },
+  );
+
+  it('checks twin identity, retries failed roots and detects replacement on a cache hit', () => {
+    const vfs = new MemoryFsSync();
+    const native = '/project/node_modules/esbuild';
+    mountTarball(vfs, 'esbuild@0.28.2', native);
+    mountTarball(vfs, 'esbuild-wasm@0.28.0', '/older');
+    mountTarball(vfs, 'esbuild-wasm@0.28.2', '/good');
+    let root = native;
+    const loader = createModuleLoader(vfs, {
+      cwd: '/project',
+      twinSubstitution: { catalogue: TWIN_CATALOGUE, ensureTwin: () => root },
+    });
+    const resolve = () =>
+      loader.resolver.resolve('esbuild', { fromFile: '/project', esm: false }).id;
+    const missing = expect.objectContaining({
+      feature: 'twin-catalogue.esbuild@0.28.2.missing-twin',
+    });
+    expect(resolve).toThrowError(missing);
+    root = '/older';
+    expect(resolve).toThrowError(missing);
+    vfs.symlinkSync('/good', '/via-link');
+    root = '/via-link';
+    expect(resolve()).toBe('/good/lib/main.js');
+    vfs.writeFileSync('/good/package.json', vfs.readFileBytesSync('/older/package.json'));
+    expect(resolve).toThrowError(missing);
+    root = '/fixed';
+    vfs.mkdirSync(root, { recursive: true });
+    vfs.writeFileSync(
+      '/fixed/package.json',
+      readTarballEntries('esbuild-wasm@0.28.2').get('package.json')!,
+    );
+    expect(resolve).toThrowError(
+      expect.objectContaining({ feature: 'twin-catalogue.esbuild@0.28.2.entry-drift' }),
+    );
+    root = '/replacement';
+    mountTarball(vfs, 'esbuild-wasm@0.28.2', root);
+    expect(resolve()).toBe('/replacement/lib/main.js');
+    loader.invalidate('/replacement/lib/main.js');
+    root = '/older';
+    expect(resolve).toThrowError(missing);
+  });
+
+  it('keeps createRequire bound to the calling loader across later loader creation', async () => {
+    const vfs = new MemoryFsSync();
+    mountTarball(vfs, 'esbuild@0.28.2', '/project/node_modules/esbuild');
+    mountTarball(vfs, 'esbuild-wasm@0.28.2', '/twin');
+    const plain = createModuleLoader(vfs, { cwd: '/project' });
+    const hooked = createModuleLoader(vfs, {
+      cwd: '/project',
+      twinSubstitution: { catalogue: TWIN_CATALOGUE, ensureTwin: () => '/twin' },
+    });
+    writeText(
+      vfs,
+      '/project/late.cjs',
+      "module.exports = require('module').createRequire(__filename).resolve('esbuild')",
+    );
+    writeText(
+      vfs,
+      '/project/late.mjs',
+      "import {createRequire} from 'node:module'; export default createRequire(import.meta.url).resolve('esbuild')",
+    );
+    expect(plain.require('./late.cjs')).toBe('/project/node_modules/esbuild/lib/main.js');
+    createModuleLoader(vfs);
+    expect(hooked.require('./late.cjs')).toBe('/twin/lib/main.js');
+    expect((await hooked.import('./late.mjs')).default).toBe('/twin/lib/main.js');
   });
 
   it('refuses out-of-range, missing-twin, and entry-drift loudly on real catalogue entries', () => {
@@ -665,4 +824,67 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
       );
     }
   });
+});
+describe('real kernel worker twin entry points', () => {
+  let host: Awaited<ReturnType<typeof twinHost>>;
+  beforeAll(async () => {
+    host = await twinHost();
+  }, 30000);
+  afterAll(() => host?.close());
+  for (const layout of ['npm', 'pnpm'] as const) {
+    it(`runs the async esbuild API in CJS and ESM on ${layout}`, async () => {
+      const vfs = new MemoryFsSync();
+      installPackageLayout(vfs, layout, 'esbuild', '0.28.2', 'esbuild@0.28.2');
+      createTwinEnsurer(vfs, [['esbuild-wasm', '0.28.2', 'esbuild-wasm@0.28.2']]);
+      writeText(vfs, '/project/entry.ts', 'export const answer: number = 40 + 2;\n');
+      const script = readFileSync(new URL('./fixtures/twin-api.cjs', import.meta.url), 'utf8');
+      for (const mode of ['cjs', 'esm'] as const) {
+        writeText(vfs, '/project/check.cjs', script);
+        const source =
+          mode === 'cjs'
+            ? 'await check();'
+            : "import * as esbuild from 'esbuild'; await check(esbuild);";
+        writeText(vfs, '/project/check.mjs', `import check from './check.cjs'; ${source}`);
+        const result = await host.run(vfs, '/project/check.mjs');
+        expect(result.code, result.stderr).toBe(0);
+        expect(result.stdout, result.stderr).not.toBe('');
+        const oracle = oracleFixture.entries['esbuild@0.28.2'][mode];
+        expect(JSON.parse(result.stdout)).toEqual({
+          version: oracle.version,
+          transformSha: oracle.transformSha,
+          buildSha: oracle.buildSha,
+          formatMessagesSha: oracle.formatMessagesSha,
+          contextRebuildSha: oracle.contextRebuildSha,
+          badErr: oracle.badErr,
+          readFileEvalSha: oracleFixture.entries['esbuild@0.28.2'].cjs.readFileEvalSha,
+          createRequireMatch: true,
+          resolved: '/.rifty/twins/esbuild-wasm@0.28.2/node_modules/esbuild-wasm/lib/main.js',
+          syncErr: {
+            name: 'NotImplementedError',
+            feature: 'worker_threads.Worker.transferList.MessagePort',
+          },
+        });
+        expect(result.stderr.split('\n')).toEqual(Array(3).fill('[redirect] esbuild@0.28.2'));
+      }
+    }, 100000);
+
+    it(`executes an additional in-range bin on ${layout}`, async () => {
+      const vfs = new MemoryFsSync();
+      installPackageLayout(vfs, layout, 'esbuild', '0.28.0', 'esbuild@0.28.0');
+      createTwinEnsurer(vfs, [['esbuild-wasm', '0.28.0', 'esbuild-wasm@0.28.0']]);
+      const bin = '/project/node_modules/.bin/esbuild';
+      vfs.mkdirSync('/project/node_modules/.bin', { recursive: true });
+      if (layout === 'npm') vfs.symlinkSync('../esbuild/bin/esbuild', bin);
+      // pnpm's sh launcher invokes Node on this store path.
+      const target =
+        layout === 'npm'
+          ? bin
+          : '/project/node_modules/.pnpm/esbuild@0.28.0/node_modules/esbuild/bin/esbuild';
+      expect(await host.run(vfs, target, layout === 'npm', ['--version'])).toEqual({
+        code: 0,
+        stdout: '0.28.0',
+        stderr: '[redirect] esbuild@0.28.0',
+      });
+    }, 50000);
+  }
 });

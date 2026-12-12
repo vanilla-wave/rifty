@@ -441,7 +441,7 @@ function createModuleLoaderCore(
   const resolver = createResolver(vfs, opts);
   let loaderModuleBuiltin: Record<string, unknown> | null = null;
   const loadBuiltinForLoader = (id: string): Record<string, unknown> => {
-    if (builtinOverrides !== undefined && id === 'node:module') {
+    if (id === 'node:module') {
       loaderModuleBuiltin ??= createLoaderModuleBuiltin(loadBuiltinOrThrow(id), detachedRequire);
       return loaderModuleBuiltin;
     }

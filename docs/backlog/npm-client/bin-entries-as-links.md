@@ -20,7 +20,8 @@ decision 2026-12-09: accepted, declared).
 Observable today: `fs.lstatSync('node_modules/.bin/x').isSymbolicLink()` false (npm: true);
 `readlink` `EINVAL`; `cat .bin/x` prints the shim; `process.argv[1]` is the `.bin` path and the
 target loads by `import()` (npm: the target is the main module at its real path, `require.main`
-set for a CJS bin). A tree installed by real npm or pnpm already has links and runs.
+set for a CJS bin). A real npm tree already has links and runs. pnpm shell launchers:
+`shell/shell-script-support-surface`.
 
 ## Challenge
 
