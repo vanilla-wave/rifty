@@ -101,7 +101,7 @@ export interface Git {
   hashBlob(object: Uint8Array | string): Promise<string>;
   /** Paths tracked in the index (or in `ref`'s tree, unused here). */
   listFiles(): Promise<string[]>;
-  /** `status()` never descends into repo-relative `path`: {@link statusSkips}. */
+  /** True only when `status()` provably skips repo-relative `path`. */
   statusSkips(path: string): Promise<boolean>;
   /** Switch branch / detach HEAD, or restore worktree paths. See {@link CheckoutInput}. */
   checkout(input: CheckoutInput): Promise<CheckoutResult>;
@@ -747,7 +747,7 @@ export function makeGit(opts: MakeGitOptions): Git {
       return oid;
     },
     listFiles: () => git.listFiles({ fs, dir }),
-    statusSkips: (path) => statusSkips(fs, dir, path),
+    statusSkips: (path) => statusSkips(carrier.fs, dir, path),
     async checkout(input): Promise<CheckoutResult> {
       if (input.op === 'switch') return switchRef(input);
       return restore(input);

@@ -1,1 +1,1 @@
-- `Git.statusSkips(path)`: whether `status()` never descends into a repo-relative path (ignored, nothing tracked under it in the index, absent from `HEAD`), so nothing written below it changes `status()`.
+- `Git.statusSkips(path)` returns true only for a canonical repo-relative path that `status()` provably prunes. A linked `.git` or `gitdir:` file returns false.

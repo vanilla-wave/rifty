@@ -1283,19 +1283,63 @@ describe('Playground page operations behind unpublished owner revisions', () => 
     await h.close();
   });
 
-  it('a document opened behind a burst (read ahead of the mirror) still learns a later delete', async () => {
+  it.each([
+    ['/src/old.ts', 'delete'],
+    ['/node_modules/kleur/index.js', 'delete'],
+    ['/node_modules/kleur/index.js', 'rename'],
+    ['/node_modules/kleur/index.js', 'reset'],
+  ] as const)('a document opened behind a burst at %s learns a later %s', async (path, reason) => {
     const h = await harness();
     await unpublishedBurst(h, 'a');
-    const document = await h.content.documents.open('/src/old.ts');
+    const document = await h.content.documents.open(path);
     await unpublishedBurst(h, 'b');
+    expect(h.timeline).not.toContain('files:publish');
+    const source = PROJECT_ROOT + path;
+    if (reason === 'rename') {
+      const target = `${source}.moved`;
+      await h.projectVfs.mutationGuard(
+        [{ kind: 'rename', sourcePath: source, targetPath: target }],
+        () => h.owner.authority.renameSync(source, target),
+      );
+    } else if (reason === 'reset') {
+      await h.projectVfs.mutationGuard([{ kind: 'replace', path: source }], () =>
+        h.owner.authority.writeFileSync(source, encoder.encode('replacement')),
+      );
+    } else {
+      await h.projectVfs.mutationGuard([{ kind: 'rm', path: source }], () =>
+        h.owner.authority.rmSync(source, {}),
+      );
+    }
+    expect(document.snapshot().staleReason).toBe(reason);
+    expect(h.timeline.filter((event) => event === 'files:publish')).toHaveLength(1);
+    if (reason === 'reset') {
+      expect(decoder.decode((await h.content.files.readFile(path)).bytes)).toBe('replacement');
+    } else {
+      await expect(h.content.files.readFile(path)).rejects.toMatchObject({
+        operation: 'readFile',
+        path,
+        mutationOutcome: null,
+      });
+      if (reason === 'rename') {
+        expect(decoder.decode((await h.content.files.readFile(`${path}.moved`)).bytes)).toBe(
+          'module.exports = {};\n',
+        );
+      }
+    }
+    expectMirrorIsOwnerTruth(h);
+    await document.close();
+    await h.close();
+  });
 
-    await h.projectVfs.mutationGuard([{ kind: 'rm', path: `${PROJECT_ROOT}/src/old.ts` }], () =>
-      h.owner.authority.rmSync(`${PROJECT_ROOT}/src/old.ts`, {}),
+  it('a journal reset above the project invalidates its open documents', async () => {
+    const h = await harness();
+    const document = await h.content.documents.open('/src/main.ts');
+    await h.owner.appliedMutations.withStructuralReset('/', () =>
+      h.owner.authority.writeFileSync(`${PROJECT_ROOT}/src/main.ts`, encoder.encode('replaced')),
     );
     await h.projectVfs.publicationBarrier();
-
-    expect(document.snapshot()).toMatchObject({ staleReason: 'delete' });
-    expectMirrorIsOwnerTruth(h);
+    expect(document.snapshot().staleReason).toBe('reset');
+    expect(decoder.decode((await h.content.files.readFile('/src/main.ts')).bytes)).toBe('replaced');
     await document.close();
     await h.close();
   });

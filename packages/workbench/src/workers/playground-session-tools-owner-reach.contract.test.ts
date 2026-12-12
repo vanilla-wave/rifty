@@ -183,13 +183,12 @@ async function session(backing: MemoryFsSync = new MemoryFsSync()) {
   /** The automatic path's last answer equals an explicit refresh (the oracle). */
   const automaticIsTruth = async (): Promise<void> => {
     await quiesce();
-    if (lastAutomatic() === undefined) await explicitRefresh(); // the page's first answer
     const automatic = lastAutomatic();
     const truth = await explicitRefresh();
     expect(
       automatic?.type === 'workbench:playground-session-tools-scm-snapshot'
         ? automatic.snapshot
-        : null,
+        : service.initialScmSnapshot,
     ).toEqual(truth.type === 'scm:snapshot' ? truth.snapshot : truth);
   };
   return {
@@ -238,12 +237,12 @@ describe('owner-resident SCM reaction reach', () => {
     await s.burst(dir, 'seen');
     await s.sentinel('export const value = 3;\n');
 
+    const automatic = s.lastAutomatic();
     const truth = await s.explicitRefresh();
     expect(truth).toMatchObject({ type: 'scm:snapshot' });
-    expect(
-      s.lastAutomatic()?.type === 'workbench:playground-session-tools-scm-snapshot' &&
-        s.lastAutomatic(),
-    ).toMatchObject({ snapshot: truth.type === 'scm:snapshot' ? truth.snapshot : null });
+    expect(automatic).toMatchObject({
+      snapshot: truth.type === 'scm:snapshot' ? truth.snapshot : null,
+    });
     const paths = truth.type === 'scm:snapshot' ? truth.snapshot.changes.map((c) => c.path) : [];
     if (dir.endsWith('/vendor')) expect(paths).toContain('/vendor/lib.js');
     else expect(paths.filter((path) => path.includes('/seen-'))).toHaveLength(BURST);
@@ -373,11 +372,18 @@ describe('owner-resident SCM reaction reach: sequences across the memo', () => {
     ['a gitdir: file', (s: Session) => s.write(`${ROOT}/.git`, `gitdir: ${PRIVATE}/gitdir\n`)],
   ])('.git is %s to a git dir outside the repo', async (_row, point) => {
     const s = await session();
+    const head = await s.git.resolveRef('HEAD');
     s.links.renameSync(`${ROOT}/.git`, `${PRIVATE}/gitdir`);
     point(s);
     s.write(`${ROOT}/scratch.txt`, 'untracked');
     await s.automaticIsTruth();
     s.write(`${PRIVATE}/gitdir/info/exclude`, 'scratch.txt\n');
+    await s.automaticIsTruth();
+    // statusMatrix may ignore external info/exclude. Both layouts read the external HEAD.
+    s.write(`${PRIVATE}/gitdir/refs/heads/switched`, `${head}\n`);
+    s.write(`${PRIVATE}/gitdir/HEAD`, 'ref: refs/heads/switched\n');
+    await s.quiesce();
+    expect(s.lastAutomatic()).toMatchObject({ snapshot: { branch: 'switched' } });
     await s.automaticIsTruth();
     await s.close();
   });
@@ -385,17 +391,21 @@ describe('owner-resident SCM reaction reach: sequences across the memo', () => {
 
 describe('owner-resident SCM reaction reach: a link inside the git dir', () => {
   // Fault class: lost-update. `.git/info` a link out of the repo: its exclude is read through it.
-  it('.git/info is a link to a directory outside the repo', async () => {
+  it.each(['info', 'info/exclude'])('.git/%s is a link outside the repo', async (linked) => {
     const s = await session();
     s.write(`${PRIVATE}/info/exclude`, '\n');
-    s.links.rmSync(`${ROOT}/.git/info`, { recursive: true, force: true });
-    s.links.symlinkSync(`${PRIVATE}/info`, `${ROOT}/.git/info`);
+    const link = `${ROOT}/.git/${linked}`;
+    s.links.mkdirSync(`${ROOT}/.git/info`, { recursive: true });
+    s.links.rmSync(link, { recursive: true, force: true });
+    s.links.symlinkSync(`${PRIVATE}/${linked}`, link);
     s.write(`${ROOT}/scratch.txt`, 'untracked');
     await s.automaticIsTruth();
+    expect(s.lastAutomatic()).toMatchObject({ snapshot: { changes: [{ path: '/scratch.txt' }] } });
     s.write(`${PRIVATE}/info/exclude`, 'scratch.txt\n');
     await s.automaticIsTruth();
-    s.links.rmSync(`${ROOT}/.git/info`, {});
-    s.links.mkdirSync(`${ROOT}/.git/info`, {});
+    expect(s.lastAutomatic()).toMatchObject({ snapshot: { changes: [] } });
+    s.links.rmSync(link, {});
+    s.links.mkdirSync(`${ROOT}/.git/info`, { recursive: true });
     await s.burst(PRIVATE, 'after-unlink');
     await s.automaticIsTruth();
     await s.close();
@@ -403,6 +413,38 @@ describe('owner-resident SCM reaction reach: a link inside the git dir', () => {
 });
 
 describe('owner-resident SCM reaction reach: concurrency', () => {
+  // Fault class: stale-derived-state. Only a successful read restores permission to skip.
+  it.each([PRIVATE, `${ROOT}/node_modules`])(
+    'retries a failed refresh on the next write in %s, then skips again',
+    async (dir) => {
+      const backing = new IndexReadFault();
+      const s = await session(backing);
+      const health = () =>
+        s.frames.findLast(
+          (frame) => frame.type === 'workbench:playground-session-tools-operational-health',
+        );
+      backing.failing = true;
+      s.write(`${ROOT}/src/main.ts`, 'edited during index failure');
+      await s.quiesce();
+      expect(health()).toMatchObject({ health: { status: 'degraded' } });
+      s.projectVfs.publishSnapshot(); // same revision, no retry
+      await s.quiesce();
+      expect(s.refreshes()).toBe(1);
+
+      backing.failing = false;
+      s.write(`${dir}/next.js`, 'x');
+      await s.quiesce();
+      expect(health()).toMatchObject({ health: { status: 'healthy' } });
+      expect(s.lastAutomatic()).toMatchObject({
+        snapshot: { changes: [{ path: '/src/main.ts', code: ' M' }] },
+      });
+      s.write(`${dir}/later.js`, 'y');
+      await s.quiesce();
+      expect(s.refreshes()).toBe(2);
+      await s.close();
+    },
+  );
+
   // Fault class: lost-update × reorder. Revisions consumed while a refresh holds the consistent
   // read (dirty taken) still reach SCM: skip-class and tracked writes interleaved with refreshes.
   it('revisions landing while refreshes run end at the truth', async () => {

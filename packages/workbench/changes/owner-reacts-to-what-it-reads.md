@@ -1,2 +1,3 @@
 - A guest write the Files view and SCM cannot see no longer costs a project publication or an SCM refresh: writes to `/tmp`, `$HOME`, the owner's private area and gitignored untracked dirs (`node_modules`) publish nothing and refresh nothing; `dist`, `.git` and other snapshot-excluded dirs publish nothing (ADR-0599).
 - SCM auto-refresh skips nothing while the repo's `.git` is a link, a `gitdir:` file or holds a link: Git reads its metadata there, outside the repo (ADR-0599).
+- After a failed SCM refresh, the next owner revision retries the read even for ignored or private writes. A successful read restores normal skipping.

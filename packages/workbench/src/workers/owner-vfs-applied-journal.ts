@@ -125,7 +125,7 @@ function canonicalResetRoot(rootPath: string): string {
   return canonical;
 }
 
-function containsPath(root: string, path: string): boolean {
+export function containsPath(root: string, path: string): boolean {
   return root === '/' || path === root || path.startsWith(`${root}/`);
 }
 

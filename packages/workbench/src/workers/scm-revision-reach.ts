@@ -1,5 +1,5 @@
 import { type FsSync, joinPath } from '@riftydev/vfs';
-import { containsPath } from './project-revision-reach.ts';
+import { containsPath } from './owner-vfs-applied-journal.ts';
 
 /**
  * Which revisions can change SCM's answer (`status`, branch, log) for the repo at `root`.

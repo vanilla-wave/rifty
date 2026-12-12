@@ -1,13 +1,10 @@
 import { SNAPSHOT_EXCLUDE_DIRS } from '../glue/vfs-snapshot-port.ts';
 import type { ProjectVfsAppliedMutation } from '../workbench/project-vfs-protocol.ts';
-import type {
-  OwnerVfsAppliedMutation,
-  OwnerVfsAppliedRevision,
+import {
+  type OwnerVfsAppliedMutation,
+  type OwnerVfsAppliedRevision,
+  containsPath,
 } from './owner-vfs-applied-journal.ts';
-
-export function containsPath(root: string, path: string): boolean {
-  return path === root || path.startsWith(`${root}/`);
-}
 
 function intersectsPath(left: string, right: string): boolean {
   return containsPath(left, right) || containsPath(right, left);

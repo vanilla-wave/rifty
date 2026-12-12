@@ -144,10 +144,10 @@ export async function createOwnerPlaygroundSessionTools(
   });
 
   let latestScmSnapshot = inspectPlaygroundScmSnapshot(scm.snapshot());
-  let replay = true;
+  let scmRefreshFailed = false;
   const unsubscribeScm = scm.subscribe((snapshot) => {
     latestScmSnapshot = inspectPlaygroundScmSnapshot(snapshot);
-    if (replay) replay = false;
+    scmRefreshFailed = false;
   });
   const initialScmSnapshot = latestScmSnapshot;
   const seenRequestIds = new Set<string>();
@@ -232,6 +232,9 @@ export async function createOwnerPlaygroundSessionTools(
       await scm.refresh();
       return null;
     } catch (error) {
+      // The consistent read already attempted every pending revision. Retry only on new work.
+      scmDirty = null;
+      scmRefreshFailed = true;
       return errorFrom(error);
     }
   };
@@ -305,8 +308,8 @@ export async function createOwnerPlaygroundSessionTools(
   };
 
   const noteProjectRevision = (_treeRevision: number, reach: readonly string[] | null): void => {
-    if (!accepting) return;
-    const candidates = scmReach.candidates(reach);
+    if (!accepting || reach?.length === 0) return;
+    const candidates = scmRefreshFailed ? 'all' : scmReach.candidates(reach);
     if (candidates !== 'all' && candidates.length === 0) return;
     scmDirty =
       candidates === 'all' || scmDirty === 'all' ? 'all' : [...(scmDirty ?? []), ...candidates];

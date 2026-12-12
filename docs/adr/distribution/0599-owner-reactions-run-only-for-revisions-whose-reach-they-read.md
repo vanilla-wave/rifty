@@ -26,8 +26,9 @@ revision.
    Otherwise they are consumed without a frame: cursor acknowledged, listeners notified. The
    next frame still chains `fromTreeRevision` = the page's last accepted revision and carries
    every structural fact since it. Commit ACKs and snapshot requests always emit.
-3. **SCM.** Consumed revisions feed a dirty set; refresh runs iff a dirty path may change
-   `status()`. Outside the repo: never. `.git/**`, any `.gitignore`, the root, or `null`
+3. **SCM.** After a failed read, retry on the next revision or explicit recovery (ADR-0285).
+   With a valid answer, refresh only if a dirty path may change `status()`.
+   Outside the repo: never. `.git/**`, any `.gitignore`, the root, or `null`
    reach: always. Else Git's own prune decides: `git.statusSkips(path)` = ignored, nothing
    tracked under it in the index, absent from `HEAD` — the exact condition under which
    `statusMatrix` returns `null` and never descends. Skip verdicts are memoized until the
