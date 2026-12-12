@@ -34,7 +34,7 @@ Where the product reaches the fallback (from the code): `resolveWorkerLaunch` pi
 - Isolate host: `worker_threads` is a ceiling module (`isolate-guest` `ceiling-threads.ts`).
 - Generic SDK sandbox (`createSandbox({ workerUrl })`, the `@riftydev/runtime-js/worker` realm,
   `worker-entry.ts`): sets neither URL and is not a toolchain realm → **the fallback**, with or without
-  cross-origin isolation. Not run in a browser for this item (the generic sandbox's `new Worker` path).
+  cross-origin isolation. Chromium COI measured below. The non-COI generic path is inferred.
 - In-process (Node realm: the parity runner, unit tests): the fallback.
 
 Compat: no row says a same-realm Worker shares `process`; the `worker_threads` rows describe the
@@ -54,6 +54,15 @@ After #778 (`b188b58fb` merged into #774), the same probe retains the cached
 object as in Node. The fallback still replaces the realm's `createRequire`
 implementation, but the owner's retained function now keeps its loader.
 The shared process and OS discrepancy remains.
+
+Chromium COI, generic SDK (W5, 2026-12-12, `92efd5ea6`, `121a39b6d`, `1cf4252b6`).
+An ES module Worker reads the owner's process and global markers. Its writes
+reach the owner in turn. On `121a39b6d` both sides' OS readings follow the
+changes too. A require created before startup retained the owner's object,
+but a newly created one saw the Worker's. On `1cf4252b6` both kept the owner's.
+The pnpm init-store probe stops earlier on `node:sqlite` here. Workbench kernel
+Worker reports success and leaves the marker. Evidence in
+`/home/user/rifty-npm-pnpm-research/worker-lifecycle/`.
 
 ## Question
 
