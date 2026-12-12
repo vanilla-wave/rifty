@@ -1,0 +1,4 @@
+minimumReleaseAge: 0
+supportedArchitectures:
+  os: [ rifty ]
+  cpu: [ wasm32 ]

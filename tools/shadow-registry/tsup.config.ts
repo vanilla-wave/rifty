@@ -9,6 +9,7 @@ export default defineConfig({
     internal: 'src/internal/index.ts',
     runtime: 'src/runtime/index.ts',
     'runtime/common': 'src/runtime/common.ts',
+    twins: 'src/twins/index.ts',
   },
   format: ['esm'],
   dts: true,
