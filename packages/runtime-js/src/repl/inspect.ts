@@ -5,6 +5,7 @@
  */
 
 import { Buffer, getInspectMaxBytes } from '@riftydev/io';
+import { isDate } from '../builtins/util-types.ts';
 
 // rifty's historical default nesting cap. Node's own default is 2; matching that
 // (plus colors/getters/sorted/breakLength) is the broader inspect-options work
@@ -23,7 +24,13 @@ const reflectApplyPrimordial = Reflect.apply;
 const getOwnPropertyDescriptorPrimordial = Object.getOwnPropertyDescriptor;
 const getPrototypeOfPrimordial = Object.getPrototypeOf;
 
+const DatePrimordial = Date;
+const datePrimordialGetTime = Date.prototype.getTime;
 const datePrimordialToISOString = Date.prototype.toISOString;
+const numberIsNaNPrimordial = Number.isNaN;
+const toStringTagPrimordial = Symbol.toStringTag;
+const symbolToStringPrimordial = Symbol.prototype.toString;
+const ownKeysPrimordial = Reflect.ownKeys;
 const regExpPrimordialToString = RegExp.prototype.toString;
 
 /**
@@ -151,7 +158,10 @@ function inspectValue(
   if (type === 'symbol') return (value as symbol).toString();
   if (type === 'function') return formatFunction(value as (...args: unknown[]) => unknown);
   if (value instanceof Error) return formatError(value);
-  if (value instanceof Date) return reflectApplyPrimordial(datePrimordialToISOString, value, []);
+  const date = isDate(value);
+  if (date || value instanceof DatePrimordial || value === DatePrimordial.prototype) {
+    return formatDate(value, date, depth, context, maxDepth);
+  }
   if (value instanceof RegExp) return reflectApplyPrimordial(regExpPrimordialToString, value, []);
   if (value instanceof Promise) return 'Promise { <pending> }';
   // Buffer renders as Node's `<Buffer 01 02 …>` hex, truncated at the live
@@ -202,7 +212,11 @@ function quoteString(raw: string): string {
     if (!s.includes('"')) quote = '"';
     else if (!s.includes('`')) quote = '`';
   }
-  let out = quote;
+  return quote + escapeText(s, quote) + quote;
+}
+
+function escapeText(s: string, quote: string): string {
+  let out = '';
   for (const ch of s) {
     const code = ch.codePointAt(0) ?? 0;
     if (ch === '\\') out += '\\\\';
@@ -212,7 +226,7 @@ function quoteString(raw: string): string {
       out += `\\x${code.toString(16).toUpperCase().padStart(2, '0')}`;
     else out += ch;
   }
-  return out + quote;
+  return out;
 }
 
 /** `<Buffer 01 02 …>` hex dump, truncated at the live `buffer.INSPECT_MAX_BYTES`. */
@@ -332,6 +346,86 @@ function propertyKeyText(key: string): string {
   return /^[a-zA-Z_][a-zA-Z_0-9]*$/u.test(key) ? key : quoteString(key);
 }
 
+/** Skip anonymous classes and own constructor overrides. Read data tags without running accessors. */
+function dateName(value: object, proto: object | null): string {
+  let name: string | undefined;
+  const ownTag = getOwnPropertyDescriptorPrimordial(value, toStringTagPrimordial);
+  let tag = ownTag;
+  for (let p = proto; p !== null; p = getPrototypeOfPrimordial(p)) {
+    tag ??= getOwnPropertyDescriptorPrimordial(p, toStringTagPrimordial);
+    if (p === DatePrimordial.prototype) break;
+    if (name !== undefined) continue;
+    const ctor = getOwnPropertyDescriptorPrimordial(p, 'constructor')?.value;
+    if (typeof ctor !== 'function') continue;
+    const label = getOwnPropertyDescriptorPrimordial(ctor, 'name')?.value;
+    if (typeof label === 'string' && label) name = label;
+  }
+  name ??= proto === null ? '[Date: null prototype]' : 'Date';
+  const text = tag?.value;
+  if (ownTag?.enumerable || typeof text !== 'string' || !text) return name;
+  // Node getPrefix omits a tag already ending a word of the constructor name.
+  const at = name.indexOf(text);
+  const next = name[at + text.length];
+  if (at >= 0 && (next === undefined || next !== next.toLowerCase())) return name;
+  return `${name} [${text}]`;
+}
+
+/** Date.prototype in the chain gives a name, but only a Date slot gives a timestamp. */
+function formatDate(
+  value: object,
+  hasSlot: boolean,
+  depth: number,
+  context: InspectContext,
+  maxDepth: number,
+): string {
+  const circular = circularReference(value, context);
+  if (circular !== null) return circular;
+  const proto = getPrototypeOfPrimordial(value);
+  const name = dateName(value, proto);
+  const keys = ownKeysPrimordial(value).filter(
+    (key) => getOwnPropertyDescriptorPrimordial(value, key)?.enumerable,
+  );
+  if (keys.length > 0 && depth > maxDepth) return proto === null ? name : `[${name}]`;
+  let base = name === 'Object' ? '' : name;
+  if (hasSlot && name !== 'Object') {
+    const time = reflectApplyPrimordial(datePrimordialGetTime, value, []);
+    const stamp = numberIsNaNPrimordial(time)
+      ? 'Invalid Date'
+      : reflectApplyPrimordial(datePrimordialToISOString, value, []);
+    base = name === 'Date' ? stamp : `${name} ${stamp}`;
+    if (keys.length === 0) return base;
+  }
+  const prefix = base ? `${base} ` : '';
+  if (keys.length === 0) return `${prefix}{}`;
+  context.ancestors.add(value);
+  const items = keys.map((key) => {
+    const label =
+      typeof key === 'symbol'
+        ? escapeText(reflectApplyPrimordial(symbolToStringPrimordial, key, []), "'")
+        : key === '__proto__'
+          ? "['__proto__']"
+          : propertyKeyText(key);
+    return `${label}: ${propertyValue(value, key, depth, context, maxDepth)}`;
+  });
+  context.ancestors.delete(value);
+  return `${referencePrefix(value, context)}${prefix}{ ${items.join(', ')} }`;
+}
+
+function propertyValue(
+  obj: object,
+  key: PropertyKey,
+  depth: number,
+  context: InspectContext,
+  maxDepth: number,
+): string {
+  const descriptor = getOwnPropertyDescriptorPrimordial(obj, key);
+  if (descriptor === undefined) return 'undefined';
+  return (
+    accessorText(descriptor, obj, depth + 1, context, maxDepth) ??
+    inspectValue(descriptor.value, depth + 1, context, maxDepth)
+  );
+}
+
 function formatObject(
   obj: object,
   depth: number,
@@ -347,15 +441,9 @@ function formatObject(
   const count = long === null ? keys.length : long.length;
   const name = constructorNameOf(obj);
   const ctor = name !== 'Object' ? name : '';
-  const items = keys.slice(0, MAX_OBJECT_KEYS).map((k) => {
-    const descriptor = getOwnPropertyDescriptorPrimordial(obj, k);
-    const text =
-      descriptor === undefined
-        ? 'undefined'
-        : (accessorText(descriptor, obj, depth + 1, context, maxDepth) ??
-          inspectValue(descriptor.value, depth + 1, context, maxDepth));
-    return `${k}: ${text}`;
-  });
+  const items = keys
+    .slice(0, MAX_OBJECT_KEYS)
+    .map((k) => `${k}: ${propertyValue(obj, k, depth, context, maxDepth)}`);
   if (count > MAX_OBJECT_KEYS) items.push(`... ${count - MAX_OBJECT_KEYS} more keys`);
   context.ancestors.delete(obj);
   const prefix = ctor ? `${ctor} ` : '';

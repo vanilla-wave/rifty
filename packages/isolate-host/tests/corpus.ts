@@ -1,5 +1,6 @@
 import finishedWebStream from '../../../tools/node-parity-runner/cases/stream/finished-web-stream.ts';
 import utilAborted from '../../../tools/node-parity-runner/cases/util/aborted.case.ts';
+import inspectDate from '../../../tools/node-parity-runner/cases/util/inspect-date.case.ts';
 import isNativeError from '../../../tools/node-parity-runner/cases/util/types-is-native-error.case.ts';
 import isProxy from '../../../tools/node-parity-runner/cases/util/types-is-proxy.case.ts';
 /**
@@ -700,6 +701,7 @@ console.log(JSON.stringify(errnos));`,
   },
   // The parity programs of the pnpm walls W1, W7, W11, W12 (W10's case runs in stream-core.test.ts).
   { label: 'util-aborted', code: utilAborted.code },
+  { label: 'util-inspect-date', code: inspectDate.code },
   {
     label: 'util-aborted-resists-stop-propagation',
     code: "const ac = new AbortController(); ac.signal.addEventListener('abort', (e) => e.stopImmediatePropagation()); require('node:util').aborted(ac.signal, {}).then((e) => console.log('resolved', e.type)); ac.abort()",

@@ -73,6 +73,7 @@ import {
   WASM_IMPORT_FILES,
 } from '../../../tools/node-parity-runner/cases/modules/loader-gap-programs.ts';
 import utilAbortedCase from '../../../tools/node-parity-runner/cases/util/aborted.case.ts';
+import inspectDateCase from '../../../tools/node-parity-runner/cases/util/inspect-date.case.ts';
 import isNativeErrorCase from '../../../tools/node-parity-runner/cases/util/types-is-native-error.case.ts';
 import isProxyCase from '../../../tools/node-parity-runner/cases/util/types-is-proxy.case.ts';
 import { fsIoTurnPrograms } from './fs-io-turn-programs.ts';
@@ -652,6 +653,7 @@ console.log('after abort');
     argv: ['main.js'],
   },
   { name: 'util-aborted', files: { 'main.js': utilAbortedCase.code }, argv: ['main.js'] },
+  { name: 'util-inspect-date', files: { 'main.js': inspectDateCase.code }, argv: ['main.js'] },
   {
     // A host `EventTarget` ignores Node's `kResistStopPropagation`: pinned, owner
     // runtime-js/stream-core-abort-listeners-host-event-target.

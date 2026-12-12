@@ -1,0 +1,1 @@
+- Guest `util.inspect` and console output print invalid dates without throwing and retain Date subclass names and enumerable properties.
