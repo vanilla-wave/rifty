@@ -15,6 +15,22 @@ import { createRequire } from 'node:module';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  CONSTRUCTORS,
+  FEATURE_DETECTED,
+  GLOBAL_PREFIX,
+  METHODS,
+  NOT_READS,
+  OWN_WITH_FIELDS,
+  PRESENCE_READS,
+  PROTOTYPE_BUILTINS,
+  STATIC_BUILTINS,
+  TYPED_ARRAY,
+  intrinsicName,
+  memberName,
+  namedIntrinsic,
+  propertyName,
+} from './es-floor-builtins.mjs';
+import {
   isMonacoOwnWith,
   isNodePrimordialsSeed,
   isPiAiAbortAny,
@@ -30,122 +46,6 @@ const { parse } = createRequire(
   realpathSync(new URL('../../node_modules/dependency-cruiser/package.json', import.meta.url)),
 )('acorn');
 
-// ADR-0481: each allowed post-floor feature still needs its own positive guard.
-const FEATURE_DETECTED = new Set(['Atomics.waitAsync', 'Float16Array']);
-
-const STATIC_BUILTINS = new Set([
-  'AbortSignal.any',
-  'Array.fromAsync',
-  'Object.groupBy',
-  'Map.groupBy',
-  'Promise.withResolvers',
-  'Promise.try',
-  'RegExp.escape',
-  'Symbol.dispose',
-  'Symbol.asyncDispose',
-  'Uint8Array.fromBase64',
-  'Uint8Array.fromHex',
-  'Atomics.pause',
-]);
-const METHODS = new Set([
-  'toSorted',
-  'toReversed',
-  'toSpliced',
-  'findLast',
-  'findLastIndex',
-  'isWellFormed',
-  'toWellFormed',
-  'transferToFixedLength',
-  'union',
-  'intersection',
-  'difference',
-  'symmetricDifference',
-  'isSubsetOf',
-  'isSupersetOf',
-  'isDisjointFrom',
-  'toBase64',
-  'toHex',
-  'setFromBase64',
-  'setFromHex',
-]);
-const CONSTRUCTORS = new Set([
-  'Iterator',
-  'AsyncIterator',
-  'DisposableStack',
-  'AsyncDisposableStack',
-  'Float16Array',
-]);
-
-// Ambiguous names (grow/resize/transfer/map) need an explicit intrinsic receiver.
-const PROTOTYPE_BUILTINS = new Set([
-  'ArrayBuffer.prototype.resize',
-  'ArrayBuffer.prototype.transfer',
-  'ArrayBuffer.prototype.transferToFixedLength',
-  'ArrayBuffer.prototype.resizable',
-  'ArrayBuffer.prototype.maxByteLength',
-  'ArrayBuffer.prototype.detached',
-  'SharedArrayBuffer.prototype.grow',
-  'SharedArrayBuffer.prototype.growable',
-  'SharedArrayBuffer.prototype.maxByteLength',
-  'DataView.prototype.getFloat16',
-  'DataView.prototype.setFloat16',
-]);
-
-// Receivers whose own post-floor METHODS a by-name reach names unambiguously.
-const METHOD_RECEIVER =
-  /^(?:Array|String|Set|ArrayBuffer|TypedArray|(?:Big)?(?:Int|Uint|Float)(?:8|16|32|64)(?:Clamped)?Array)\.prototype$/;
-const GLOBAL_RECEIVER = new Set(['globalThis', 'self', 'window']);
-// Calls that test presence or only pass values along: never a read of the member.
-const NOT_READS =
-  /^(?:Object\.hasOwn|Reflect\.has|console\.\w+)$|(?:^|\.)(?:hasOwnProperty|propertyIsEnumerable)(?:\.call|\.apply)?$/;
-const TYPED_ARRAY = /^(?:Big)?(?:Int|Uint|Float)(?:8|16|32|64)(?:Clamped)?Array$/;
-const PRESENCE_READS = new Set([
-  'Object.getOwnPropertyDescriptor',
-  'Reflect.getOwnPropertyDescriptor',
-  'Reflect.get',
-]);
-
-/** Listed builtin `receiver.key` names, or null: the by-name form of {@link intrinsicName}. */
-function namedIntrinsic(receiver, key) {
-  if (GLOBAL_RECEIVER.has(receiver)) return CONSTRUCTORS.has(key) ? key : null;
-  const name = `${receiver}.${key}`;
-  if (STATIC_BUILTINS.has(name) || PROTOTYPE_BUILTINS.has(name) || FEATURE_DETECTED.has(name))
-    return name;
-  if (CONSTRUCTORS.has(receiver.split('.')[0])) return name;
-  return METHODS.has(key) && METHOD_RECEIVER.test(receiver) ? name : null;
-}
-
-const GLOBAL_PREFIX = /^(?:globalThis|self|window)\./;
-
-function intrinsicName(member) {
-  const name = memberName(member)?.replace(GLOBAL_PREFIX, '');
-  if (
-    STATIC_BUILTINS.has(name) ||
-    PROTOTYPE_BUILTINS.has(name) ||
-    CONSTRUCTORS.has(name?.split('.')[0])
-  )
-    return name;
-  if (member.object?.type !== 'NewExpression') return null;
-  const constructor = memberName(member.object.callee)?.replace(GLOBAL_PREFIX, '');
-  const prototype = `${constructor}.prototype.${propertyName(member)}`;
-  return PROTOTYPE_BUILTINS.has(prototype) ? prototype : null;
-}
-
-const OWN_WITH_FIELDS = new Set(['scheme', 'authority', 'path', 'query', 'fragment', 'prerelease']);
-
-function propertyName(node) {
-  if (!node.computed && node.property?.type === 'Identifier') return node.property.name;
-  return node.property?.type === 'Literal' && typeof node.property.value === 'string'
-    ? node.property.value
-    : null;
-}
-function memberName(node) {
-  if (node?.type === 'Identifier') return node.name;
-  if (node?.type !== 'MemberExpression') return null;
-  const object = memberName(node.object);
-  const property = propertyName(node);
-  return object && property ? `${object}.${property}` : null;
-}
 function walk(node, visit, parent = null, grandparent = null) {
   if (!node || typeof node !== 'object') return;
   if (typeof node.type === 'string') visit(node, parent, grandparent);
@@ -176,11 +76,19 @@ export function bundleViolations(
   const immutableBindings = new WeakSet();
   const isFunction = (node) =>
     ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'].includes(node?.type);
+  const lexicalScopes = new Set([
+    'BlockStatement',
+    'SwitchStatement',
+    'ForStatement',
+    'ForInStatement',
+    'ForOfStatement',
+  ]);
   function scopeAt(node, functionScope = false) {
     for (let current = node; current; current = parents.get(current)) {
       if (
         current.type === 'Program' ||
-        (!functionScope && current.type === 'BlockStatement') ||
+        current.type === 'StaticBlock' ||
+        (!functionScope && lexicalScopes.has(current.type)) ||
         isFunction(current)
       )
         return current;
@@ -198,7 +106,18 @@ export function bundleViolations(
       return;
     }
     bindings.get(scope).set(name, value);
-    if (node?.type === 'VariableDeclaration' && node.kind === 'const') immutableBindings.add(value);
+    // esbuild lowers local const to let. Only a direct block declaration has
+    // the exact lexical scope recorded here (no loop header or switch case).
+    if (node?.type !== 'VariableDeclaration') return;
+    if (
+      node.kind === 'const' ||
+      (node.kind === 'let' &&
+        value.id?.type === 'Identifier' &&
+        value.init &&
+        scope.type === 'BlockStatement' &&
+        parents.get(node) === scope)
+    )
+      immutableBindings.add(value);
   }
   function declarePattern(pattern, receiver, owner) {
     for (const property of pattern.properties) {
@@ -243,18 +162,38 @@ export function bundleViolations(
     if (node.type === 'CatchClause') declareUnknown(node.param, node.body);
   });
   function binding(identifier) {
-    for (let current = identifier; current; current = parents.get(current)) {
+    let child;
+    for (let current = identifier; current; child = current, current = parents.get(current)) {
+      // The discriminant runs before the switch's shared case environment exists.
+      if (current.type === 'SwitchStatement' && current.discriminant === child) continue;
       const found = bindings.get(current)?.get(identifier.name);
       if (found) return found;
     }
     return null;
   }
+  function markMutated(target, value) {
+    if (!target) return;
+    if (target.type === 'Identifier') {
+      const declaration = binding(target);
+      if (!declaration) return;
+      immutableBindings.delete(declaration);
+      if (!assignments.has(declaration)) assignments.set(declaration, []);
+      assignments.get(declaration).push(value);
+      return;
+    }
+    if (target.type === 'ObjectPattern') {
+      for (const property of target.properties)
+        markMutated(property.value ?? property.argument, null);
+    } else if (target.type === 'ArrayPattern') {
+      for (const element of target.elements) markMutated(element, null);
+    } else if (target.type === 'RestElement') markMutated(target.argument, null);
+    else if (target.type === 'AssignmentPattern') markMutated(target.left, null);
+  }
   walk(tree, (node) => {
-    if (node.type !== 'AssignmentExpression' || node.left.type !== 'Identifier') return;
-    const declaration = binding(node.left);
-    if (!declaration) return;
-    if (!assignments.has(declaration)) assignments.set(declaration, []);
-    assignments.get(declaration).push(node.right);
+    if (node.type === 'AssignmentExpression') markMutated(node.left, node.right);
+    else if (node.type === 'UpdateExpression') markMutated(node.argument, null);
+    else if (node.type === 'ForInStatement' || node.type === 'ForOfStatement')
+      markMutated(node.left, null);
   });
   function nativeName(node, seen = new Set(), requireImmutable = false) {
     if (!node) return null;
@@ -390,7 +329,8 @@ export function bundleViolations(
       declaration?.type !== 'VariableDeclarator' ||
       declaration.init !== node ||
       declaration.id.type !== 'Identifier' ||
-      parents.get(declaration)?.kind !== 'const'
+      !immutableBindings.has(declaration) ||
+      assignments.has(declaration)
     )
       return false;
     let valid = true;

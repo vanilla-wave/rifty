@@ -1,10 +1,13 @@
+import { execFileSync } from 'node:child_process';
 import { type Page, expect, test } from '@playwright/test';
 import {
   bootProjectFiles,
   expectTerminalContains,
   expectViteDevServerReady,
+  openPresetForLane,
   openShellTerminal,
   runTerminalLine,
+  runTerminalLineSettled,
   terminalBuffer,
 } from '../e2e/helpers/playground.ts';
 
@@ -53,6 +56,37 @@ async function runLineConfirmed(page: Page, line: string): Promise<void> {
 }
 
 test.describe('production build — child-realm global Buffer matches its module loader', () => {
+  test('a dev-server entry keeps Node globals when guest env contains the WASI key', async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    const probe = [
+      'import { Buffer as B } from "node:buffer";',
+      'console.log("SERVER_GLOBALS", process.env.__RIFTY_WASI_WASM_URL,',
+      'typeof globalThis.Buffer, globalThis.Buffer === B, globalThis.global === globalThis);',
+    ].join(' ');
+    const oracle = execFileSync(process.execPath, ['--input-type=module', '-e', probe], {
+      env: { __RIFTY_WASI_WASM_URL: 'guest' },
+      encoding: 'utf8',
+    }).trim();
+    expect(oracle).toBe('SERVER_GLOBALS guest function true true');
+
+    // This preset's direct `node src/main.js` dev script uses the dev-server envelope.
+    await openPresetForLane(page, 'markdown-ssg');
+    await expectTerminalContains(page, 'markdown ssg listening on port 3333', 150_000);
+    await page.locator('.rf-terminal-slot[data-active="true"] [data-testid="terminal"]').click();
+    await page.keyboard.press('Control+c');
+    await expect(page.locator('.rf-terminal-tab[data-active="true"]')).toHaveAttribute(
+      'data-running',
+      'false',
+      { timeout: 45_000 },
+    );
+    await runTerminalLineSettled(page, `echo '${probe}' >> src/main.js`);
+    await runLineConfirmed(page, '__RIFTY_WASI_WASM_URL=guest npm run dev');
+    await expectTerminalContains(page, 'SERVER_GLOBALS guest', 45_000);
+    expect(await terminalBuffer(page)).toContain(oracle);
+  });
+
   test('a node script: globalThis.Buffer recognises a node:buffer-built buffer (etag check)', async ({
     page,
     browserName,

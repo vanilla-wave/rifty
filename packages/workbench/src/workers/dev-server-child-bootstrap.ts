@@ -32,19 +32,14 @@ import { installNodeWorkerRuntimeConfig } from './node-worker-runtime-config.ts'
 import { ProjectTerminalFsSync } from './project-terminal-namespace.ts';
 import {
   type KernelIpc,
-  installBundleLocalBuffer,
+  assertSingleRuntimeRealm,
   installRuntimeGlobals,
 } from './worker-runtime-globals.ts';
 
 async function bootstrapDevServerChild(): Promise<void> {
+  assertSingleRuntimeRealm();
   registerNetBuiltins();
   registerSqliteBuiltin();
-
-  // Realign globalThis.Buffer with THIS bundle's `require('buffer')` (the one
-  // express builds chunks with) — else etag reads the kernel-worker-entry bundle's
-  // copy installed by the pre-entry hook and `Buffer.isBuffer` is false in a
-  // production build (res.json → etag throw). See installBundleLocalBuffer.
-  installBundleLocalBuffer();
 
   const c = readDevServerChildConfig();
   const env = { ...(readKernelProcessSpec()?.env ?? globalThis.process.env) };

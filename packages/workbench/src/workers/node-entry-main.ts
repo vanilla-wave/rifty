@@ -58,10 +58,11 @@ import {
   installNodeWorkerRuntimeConfig,
   readNodeWorkerRuntimeConfig,
 } from './node-worker-runtime-config.ts';
-import { installBundleLocalBuffer, installBundleLocalCwd } from './worker-runtime-globals.ts';
+import { assertSingleRuntimeRealm } from './worker-runtime-globals.ts';
 
 /** Run this realm's program to its end (the entry awaits it). */
 export async function runNodeEntryBootstrap(): Promise<void> {
+  assertSingleRuntimeRealm();
   const proc = globalThis.process;
   // ADR-0446 §6: the process's own `exit()`, captured before any user code can reassign
   // `process.exit` (vitest's pool workers do); a natural exit is `exitNodeProcessNaturally`.
@@ -85,15 +86,6 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     return value;
   }
   if (launch.kind !== 'eval') requiredEntryPath(entryPath);
-
-  // Realign globalThis.Buffer with THIS bundle's `require('buffer')` so a `node x.js`
-  // server using express/etag (which reads the GLOBAL Buffer) doesn't trip the
-  // dual-copy `Buffer.isBuffer` mismatch in a production build — the kernel pre-entry
-  // hook installed the kernel-worker-entry bundle's copy. See installBundleLocalBuffer.
-  installBundleLocalBuffer();
-  // The same split affects the fs/path cwd cell: seed this bundle from the
-  // already-installed process before nodemon probes relative entry paths.
-  installBundleLocalCwd(proc.cwd());
 
   // A spawned Node CLI's console.log belongs on its stdout (kernel stdio port →
   // owner pty → terminal). Without this, console output vanishes into the worker

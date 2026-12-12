@@ -36,6 +36,7 @@ export const SOURCE_LANES = new Set([
   'build:libs',
   'build:playground',
   'check:es-floor',
+  'check:worker-runtime-dedup',
   'check:third-party-notices',
   'check:arch',
   'zlib-wasm:rebuild',
@@ -325,6 +326,7 @@ export const STAGES = {
     'build:libs', // publish build stays green (ADR-0070)
     'build:playground',
     'check:es-floor', // package and playground bundles (ADR-0469)
+    'check:worker-runtime-dedup', // one runtime module copy per guest realm across shipped artifacts
     'check:third-party-notices', // packed files of build:libs
     'check:esbuild-legacy-retirement', // packages/*/dist workers
     'check:arch', // D-002; these three also read sw.js

@@ -6,6 +6,7 @@ import solid from 'vite-plugin-solid';
 import { riftyRegistry } from '../../tools/registry/src/vite-plugin.ts';
 import { recordDepOptimize } from './build/dep-optimize-log.ts';
 import { rifySwPlugin } from './build/sw-plugin.ts';
+import { workbenchWorkersPlugin } from './build/workbench-workers-plugin.ts';
 
 /**
  * Static route for e2e fixtures (`tests/e2e/fixtures/` → `/__e2e-fixtures/*`),
@@ -114,6 +115,7 @@ export default defineConfig({
   customLogger: quietLogger,
   plugins: [
     solid(),
+    workbenchWorkersPlugin(),
     rifySwPlugin(),
     e2eFixturesPlugin(),
     snapshotFaultPlugin(),

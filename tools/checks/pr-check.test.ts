@@ -25,6 +25,13 @@ describe('pr:check lanes follow the diff class', () => {
     expect(names.indexOf('check:es-floor')).toBeGreaterThan(names.indexOf('build:libs'));
     expect(names.indexOf('check:es-floor')).toBeGreaterThan(names.indexOf('build:playground'));
     expect(SOURCE_LANES.has('check:es-floor')).toBe(true);
+    expect(names.indexOf('check:worker-runtime-dedup')).toBeGreaterThan(
+      names.indexOf('build:libs'),
+    );
+    expect(names.indexOf('check:worker-runtime-dedup')).toBeGreaterThan(
+      names.indexOf('build:playground'),
+    );
+    expect(SOURCE_LANES.has('check:worker-runtime-dedup')).toBe(true);
     expect(SOURCE_LANES.has('build:playground')).toBe(true);
     expect(names.indexOf('check:third-party-notices')).toBeGreaterThan(names.indexOf('build:libs'));
     expect(SOURCE_LANES.has('check:third-party-notices')).toBe(true);
@@ -39,6 +46,7 @@ describe('pr:check lanes follow the diff class', () => {
     const stageOf = (name: string) => tasks.find((t) => t.name === name)?.stage;
     for (const lane of [
       'check:es-floor',
+      'check:worker-runtime-dedup',
       'check:third-party-notices',
       'check:esbuild-legacy-retirement',
       'check:arch',
