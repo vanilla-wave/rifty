@@ -6,6 +6,7 @@ import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { InstallStampAuthorityError } from '../glue/install-stamp-authority.ts';
 import { createInstallStamp } from '../glue/install-stamp.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
+import { collectSnapshot } from '../glue/vfs-snapshot-port.ts';
 import type { ProjectDocumentInvalidation } from '../workbench/errors.ts';
 import { createPlaygroundScmAdapter } from '../workbench/internal/playground-scm.ts';
 import { createPlaygroundScmArchiveTools } from '../workbench/internal/playground-session-tool-coordinator.ts';
@@ -732,8 +733,8 @@ function expectNoTentativePublications(
   expect(h.timeline).toContain('durability:failed');
   expect(h.timeline).not.toContain('scm:publish');
   expect(h.timeline).not.toContain('resolve');
-  // A pre-arm private write advances the shared owner revision. Files receives
-  // an explicit empty state frame, but no tentative project bytes.
+  // A pre-arm private write advances the shared owner revision but changes no
+  // Files byte: no tentative project bytes reach the page (ADR-0599).
   for (const snapshot of h.publicSnapshots) {
     expect([originalPaths, []]).toContainEqual(snapshot);
   }
@@ -1036,7 +1037,8 @@ describe('Playground archive owner/session integration', () => {
     );
 
     expect(h.timeline).not.toContain('documents:invalidate-all');
-    expect(h.timeline).toContain('files:publish');
+    // The failed import wrote only the private stage: no Files byte changed, so no frame (ADR-0599).
+    expect(h.timeline).not.toContain('files:publish');
     expect(h.timeline).not.toContain('scm:publish');
     for (const snapshot of h.publicSnapshots) expect(snapshot).toEqual(originalPaths);
     expect(publicPaths(h.content)).toEqual(originalPaths);
@@ -1200,4 +1202,194 @@ describe('Playground archive owner/session integration', () => {
     },
     DURABILITY_SWEEP_TIMEOUT_MS,
   );
+});
+
+// ADR-0599: the owner holds revisions the page was never sent a frame for. Every page
+// holder of an owner revision (commit ACK → reflection, durability receipt, read reply,
+// Documents' proven revision, archive/SCM tool revisions) must neither wait for a frame
+// that never comes nor misreport. Real owner + real page transport, no frame filtering.
+describe('Playground page operations behind unpublished owner revisions', () => {
+  const BURST = 100;
+  const TMP = '/tmp/guest-burst';
+  const IGNORED = `${PROJECT_ROOT}/node_modules/burst`;
+
+  /** 100 guest writes into `/tmp` and 100 into the gitignored `node_modules`: no frame. */
+  async function unpublishedBurst(h: ArchiveHarness, tag: string): Promise<void> {
+    for (const dir of [TMP, IGNORED]) {
+      await h.projectVfs.mutationGuard([{ kind: 'write', path: dir }], () => {
+        h.owner.authority.mkdirSync(dir, { recursive: true });
+      });
+      for (let index = 0; index < BURST; index += 1) {
+        const path = `${dir}/${tag}-${String(index)}.js`;
+        await h.projectVfs.mutationGuard([{ kind: 'write', path }], () => {
+          h.owner.authority.writeFileSync(path, encoder.encode(tag));
+        });
+      }
+    }
+  }
+
+  /** The page mirror is the owner's project tree, entry by entry (kind, size, version). */
+  function expectMirrorIsOwnerTruth(h: ArchiveHarness): void {
+    const truth = collectSnapshot(h.owner.authority, PROJECT_ROOT).entries.map((entry) => [
+      entry.path.slice(PROJECT_ROOT.length),
+      entry.kind,
+      entry.size,
+    ]);
+    const mirror = h.content.files
+      .snapshot()
+      .entries.map((entry) => [entry.path, entry.kind, entry.size]);
+    const byPath = (left: readonly unknown[], right: readonly unknown[]): number =>
+      String(left[0]).localeCompare(String(right[0]));
+    expect([...mirror].sort(byPath)).toEqual([...truth].sort(byPath));
+  }
+
+  async function versionOf(h: ArchiveHarness, path: string): Promise<string> {
+    return (await h.content.files.readFile(path)).version;
+  }
+
+  it('editor save, create, rename, delete and a barrier settle after a burst the page never saw', async () => {
+    const h = await harness();
+    const document = await h.content.documents.open('/src/main.ts');
+    const filesBefore = h.timeline.filter((event) => event === 'files:publish').length;
+
+    await unpublishedBurst(h, 'a');
+    await h.projectVfs.publicationBarrier();
+    expect(h.timeline.filter((event) => event === 'files:publish').length).toBe(filesBefore);
+    expect(h.owner.authority.treeRevision).toBeGreaterThan(2 * BURST);
+
+    document.replace('export const value = "saved";\n');
+    await document.save();
+    expect(document.snapshot()).toMatchObject({ dirty: false, staleReason: null, conflict: null });
+    await h.content.files.writeFile('/src/created.ts', encoder.encode('created'), {
+      expectedVersion: null,
+    });
+    await unpublishedBurst(h, 'b');
+    await h.content.files.rename('/src/created.ts', '/src/renamed.ts', {
+      expectedSourceVersion: await versionOf(h, '/src/created.ts'),
+      expectedTargetVersion: null,
+    });
+    await unpublishedBurst(h, 'c');
+    await h.content.files.remove('/src/renamed.ts', {
+      expectedVersion: await versionOf(h, '/src/renamed.ts'),
+    });
+    await unpublishedBurst(h, 'd');
+    await h.projectVfs.publicationBarrier();
+
+    expect(decoder.decode(h.owner.authority.readFileBytesSync(`${PROJECT_ROOT}/src/main.ts`))).toBe(
+      'export const value = "saved";\n',
+    );
+    expectMirrorIsOwnerTruth(h);
+    await document.close();
+    await h.close();
+  });
+
+  it.each([
+    ['/src/old.ts', 'delete'],
+    ['/node_modules/kleur/index.js', 'delete'],
+    ['/node_modules/kleur/index.js', 'rename'],
+    ['/node_modules/kleur/index.js', 'reset'],
+  ] as const)('a document opened behind a burst at %s learns a later %s', async (path, reason) => {
+    const h = await harness();
+    await unpublishedBurst(h, 'a');
+    const document = await h.content.documents.open(path);
+    await unpublishedBurst(h, 'b');
+    expect(h.timeline).not.toContain('files:publish');
+    const source = PROJECT_ROOT + path;
+    if (reason === 'rename') {
+      const target = `${source}.moved`;
+      await h.projectVfs.mutationGuard(
+        [{ kind: 'rename', sourcePath: source, targetPath: target }],
+        () => h.owner.authority.renameSync(source, target),
+      );
+    } else if (reason === 'reset') {
+      await h.projectVfs.mutationGuard([{ kind: 'replace', path: source }], () =>
+        h.owner.authority.writeFileSync(source, encoder.encode('replacement')),
+      );
+    } else {
+      await h.projectVfs.mutationGuard([{ kind: 'rm', path: source }], () =>
+        h.owner.authority.rmSync(source, {}),
+      );
+    }
+    expect(document.snapshot().staleReason).toBe(reason);
+    expect(h.timeline.filter((event) => event === 'files:publish')).toHaveLength(1);
+    if (reason === 'reset') {
+      expect(decoder.decode((await h.content.files.readFile(path)).bytes)).toBe('replacement');
+    } else {
+      await expect(h.content.files.readFile(path)).rejects.toMatchObject({
+        operation: 'readFile',
+        path,
+        mutationOutcome: null,
+      });
+      if (reason === 'rename') {
+        expect(decoder.decode((await h.content.files.readFile(`${path}.moved`)).bytes)).toBe(
+          'module.exports = {};\n',
+        );
+      }
+    }
+    expectMirrorIsOwnerTruth(h);
+    await document.close();
+    await h.close();
+  });
+
+  it('a journal reset above the project invalidates its open documents', async () => {
+    const h = await harness();
+    const document = await h.content.documents.open('/src/main.ts');
+    await h.owner.appliedMutations.withStructuralReset('/', () =>
+      h.owner.authority.writeFileSync(`${PROJECT_ROOT}/src/main.ts`, encoder.encode('replaced')),
+    );
+    await h.projectVfs.publicationBarrier();
+    expect(document.snapshot().staleReason).toBe('reset');
+    expect(decoder.decode((await h.content.files.readFile('/src/main.ts')).bytes)).toBe('replaced');
+    await document.close();
+    await h.close();
+  });
+
+  it('a burst, then an import that fails before arming, then a page save: no hang, mirror whole', async () => {
+    const h = await harness();
+    const document = await h.content.documents.open('/src/main.ts');
+    await unpublishedBurst(h, 'a');
+    await h.owner.authority.flush();
+    // The backing store refuses the import's first durable primitive: its private stage.
+    h.fs.armPersistFailure(1, 'quota-report');
+
+    const failure = await h.archive.import(IMPORT_ARCHIVE).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    h.fs.disarmPersistFailure();
+    expect(nestedErrors(failure).some((error) => /quota exceeded/i.test(String(error)))).toBe(true);
+    expect(h.timeline).not.toContain('resolve');
+    const refused = h.fs.trace.find((entry) => entry.outcome === 'injected-failure');
+    expect(refused?.primitive.path.startsWith(`${ARCHIVE_TRANSACTION_ROOT}/`)).toBe(true);
+    // Only unpublished revisions since the baseline: a barrier settles without a protocol error.
+    await h.projectVfs.publicationBarrier();
+    // Clearing the private stage (as startup recovery does) heals the refused primitive.
+    h.owner.authority.rmSync(ARCHIVE_TRANSACTION_ROOT, { recursive: true, force: true });
+    await h.owner.authority.flush();
+    await unpublishedBurst(h, 'b');
+    document.replace('export const value = "after failed import";\n');
+    await document.save();
+    await h.content.files.writeFile('/src/after.ts', encoder.encode('after'), {
+      expectedVersion: null,
+    });
+
+    expect(document.snapshot()).toMatchObject({ dirty: false, staleReason: null, conflict: null });
+    expectMirrorIsOwnerTruth(h);
+    await document.close();
+    await h.close();
+  });
+
+  it('an import that commits after a burst resets documents at its revision and mirrors the import', async () => {
+    const h = await harness();
+    const document = await h.content.documents.open('/src/main.ts');
+    await unpublishedBurst(h, 'a');
+
+    await h.archive.import(IMPORT_ARCHIVE);
+
+    expect(document.snapshot()).toMatchObject({ staleReason: 'reset' });
+    expectMirrorIsOwnerTruth(h);
+    expect(publicPaths(h.content)).toEqual(IMPORTED_PUBLIC_PATHS);
+    await document.close();
+    await h.close();
+  });
 });

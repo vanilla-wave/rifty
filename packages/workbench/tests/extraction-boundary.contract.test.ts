@@ -384,7 +384,9 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 178 → 184: link realm, owner VFS view, tree-image links, no-COI recovery tree, glue VFS
     // entries (ADR-0596); workers/node-entry-main.ts — the program off the entry's top-level await
     // (ADR-0595).
-    expect(packageProductionFiles).toHaveLength(184);
+    // 184 → 186 (ADR-0599): workers/project-revision-reach.ts (Files frame reach, helpers moved out
+    // of the ratcheted workbench-project-vfs.ts), workers/scm-revision-reach.ts.
+    expect(packageProductionFiles).toHaveLength(186);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

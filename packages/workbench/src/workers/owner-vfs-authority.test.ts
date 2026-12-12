@@ -528,6 +528,7 @@ describe('owner VFS applied mutation journal', () => {
           ownerEpoch: 'write-owner',
           treeRevision: 1,
           mutations: [],
+          paths: ['/terminal.txt'],
         },
       ]);
       cursor.acknowledge(1);
@@ -560,6 +561,8 @@ describe('owner VFS applied mutation journal', () => {
           ownerEpoch: 'applied-owner',
           treeRevision: 1,
           mutations: [{ kind: 'rename', sourcePath: '/source', targetPath: '/moved' }],
+          // Subtree roots: `/source/nested.txt` is implied by `/source`.
+          paths: ['/source', '/moved'],
         },
       ]);
       cursor.acknowledge(1);
@@ -572,6 +575,7 @@ describe('owner VFS applied mutation journal', () => {
           ownerEpoch: 'applied-owner',
           treeRevision: 2,
           mutations: [{ kind: 'remove', path: '/remove', recursive: true }],
+          paths: ['/remove'],
         },
       ]);
       cursor.acknowledge(2);
@@ -602,6 +606,7 @@ describe('owner VFS applied mutation journal', () => {
               targetPath: '/replayed.txt',
             },
           ],
+          paths: ['/replay.txt', '/replayed.txt'],
         },
       ]);
       cursor.acknowledge(3);
@@ -630,6 +635,7 @@ describe('owner VFS applied mutation journal', () => {
           ownerEpoch: 'remove-shape-owner',
           treeRevision: 1,
           mutations: [{ kind: 'remove', path: '/file.txt', recursive: false }],
+          paths: ['/file.txt'],
         },
       ]);
       cursor.acknowledge(1);
@@ -640,6 +646,7 @@ describe('owner VFS applied mutation journal', () => {
           ownerEpoch: 'remove-shape-owner',
           treeRevision: 2,
           mutations: [{ kind: 'remove', path: '/empty', recursive: true }],
+          paths: ['/empty'],
         },
       ]);
     } finally {
@@ -666,8 +673,9 @@ describe('owner VFS applied mutation journal', () => {
       ).rejects.toThrow(/canonical/);
 
       installStampClaims.write('/project', claim, { mkdirTree: false });
+      const stamp = installStampPath('/project');
       expect(cursor.peek()).toEqual([
-        { ownerEpoch: 'reset-owner', treeRevision: 1, mutations: [] },
+        { ownerEpoch: 'reset-owner', treeRevision: 1, mutations: [], paths: [stamp] },
       ]);
       cursor.acknowledge(1);
 
@@ -686,6 +694,7 @@ describe('owner VFS applied mutation journal', () => {
           ownerEpoch: 'reset-owner',
           treeRevision: 3,
           mutations: [{ kind: 'reset', rootPath: '/project' }],
+          paths: ['/project/a.txt', '/project/b.txt'],
         },
       ]);
       cursor.acknowledge(3);
@@ -694,7 +703,7 @@ describe('owner VFS applied mutation journal', () => {
         installStampClaims.write('/project', claim, { mkdirTree: false });
       });
       expect(cursor.peek()).toEqual([
-        { ownerEpoch: 'reset-owner', treeRevision: 4, mutations: [] },
+        { ownerEpoch: 'reset-owner', treeRevision: 4, mutations: [], paths: [stamp] },
       ]);
       cursor.acknowledge(4);
 
@@ -713,6 +722,7 @@ describe('owner VFS applied mutation journal', () => {
           ownerEpoch: 'reset-owner',
           treeRevision: 5,
           mutations: [{ kind: 'reset', rootPath: '/project' }],
+          paths: ['/project/partial.txt'],
         },
       ]);
       cursor.acknowledge(5);
@@ -752,16 +762,18 @@ describe('owner VFS applied mutation journal', () => {
         expect(cursor.peek()).toEqual([]);
       });
 
+      const owner = 'semantic-reset-owner';
       expect(cursor.peek()).toEqual([
-        { ownerEpoch: 'semantic-reset-owner', treeRevision: 1, mutations: [] },
-        { ownerEpoch: 'semantic-reset-owner', treeRevision: 2, mutations: [] },
-        { ownerEpoch: 'semantic-reset-owner', treeRevision: 3, mutations: [] },
+        { ownerEpoch: owner, treeRevision: 1, mutations: [], paths: ['/project/.git/index'] },
+        { ownerEpoch: owner, treeRevision: 2, mutations: [], paths: ['/project/src'] },
+        { ownerEpoch: owner, treeRevision: 3, mutations: [], paths: ['/project/src/replaced.ts'] },
         {
-          ownerEpoch: 'semantic-reset-owner',
+          ownerEpoch: owner,
           treeRevision: 4,
           mutations: [{ kind: 'reset', rootPath: '/project/src/replaced.ts' }],
+          paths: ['/project/src/replaced.ts'],
         },
-        { ownerEpoch: 'semantic-reset-owner', treeRevision: 5, mutations: [] },
+        { ownerEpoch: owner, treeRevision: 5, mutations: [], paths: ['/project/src/ordinary.ts'] },
       ]);
       cursor.acknowledge(authority.treeRevision);
 
@@ -771,8 +783,13 @@ describe('owner VFS applied mutation journal', () => {
       });
       expect(authority.treeRevision).toBeGreaterThan(beforeClaim);
       expect(cursor.peek()).toEqual([
-        { ownerEpoch: 'semantic-reset-owner', treeRevision: 6, mutations: [] },
-        { ownerEpoch: 'semantic-reset-owner', treeRevision: 7, mutations: [] },
+        { ownerEpoch: owner, treeRevision: 6, mutations: [], paths: ['/project/node_modules'] },
+        {
+          ownerEpoch: owner,
+          treeRevision: 7,
+          mutations: [],
+          paths: [installStampPath('/project')],
+        },
       ]);
       cursor.acknowledge(authority.treeRevision);
 
@@ -788,6 +805,7 @@ describe('owner VFS applied mutation journal', () => {
           ownerEpoch: 'semantic-reset-owner',
           treeRevision: authority.treeRevision,
           mutations: [{ kind: 'reset', rootPath: '/project/src/partial.ts' }],
+          paths: ['/project/src/partial.ts'],
         },
       ]);
       cursor.acknowledge(authority.treeRevision);
@@ -838,11 +856,13 @@ describe('owner VFS applied mutation journal', () => {
               targetPath: '/project/target.ts',
             },
           ],
+          paths: ['/project/source.ts', '/project/target.ts'],
         },
         {
           ownerEpoch: 'semantic-revision-owner',
           treeRevision: 2,
           mutations: [{ kind: 'reset', rootPath: '/project/target.ts' }],
+          paths: ['/project/target.ts'],
         },
       ]);
     } finally {

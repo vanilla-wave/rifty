@@ -24,14 +24,14 @@ import { ClosedHandleError } from '../workbench/errors.ts';
 import type {
   OwnerProjectVfsFrame,
   PageProjectVfsFrame,
-  ProjectVfsAppliedMutation,
 } from '../workbench/project-vfs-protocol.ts';
-import type {
-  OwnerVfsAppliedMutation,
-  OwnerVfsAppliedMutations,
-  OwnerVfsAppliedRevision,
+import {
+  type OwnerVfsAppliedMutations,
+  type OwnerVfsAppliedRevision,
+  unionReach,
 } from './owner-vfs-applied-journal.ts';
 import type { OwnerVfsAuthority } from './owner-vfs-authority.ts';
+import { changesProjectFrame, projectMutations } from './project-revision-reach.ts';
 import { atomicDirectory, atomicFile, projectReads } from './workbench-project-vfs-reads.ts';
 
 export interface WorkbenchProjectVfsOptions {
@@ -56,8 +56,9 @@ export interface WorkbenchProjectVfsOptions {
 export interface WorkbenchProjectVfs {
   handleFrame(frame: PageProjectVfsFrame): void | Promise<void>;
   publishSnapshot(): void;
-  /** Observe the one state-publication chokepoint; no private journal cursor escapes. */
-  subscribePublications(listener: (treeRevision: number) => void): () => void;
+  /** Every consumed owner revision, published or not, with its reach (`unionReach`); no
+   * private journal cursor escapes. A state frame, when one is due, precedes the call. */
+  subscribeRevisions(listener: RevisionListener): () => void;
   /** Package FIFO + applied semantic evidence + publication before settlement. */
   readonly mutationGuard: VfsMutationGuard;
   /** Owner-private transaction: an explicitly recoverable failure advances no page state. */
@@ -80,6 +81,8 @@ export interface WorkbenchProjectVfs {
   readConsistent<T>(read: () => T | Promise<T>): Promise<T>;
   close(): Promise<void>;
 }
+
+export type RevisionListener = (treeRevision: number, reach: readonly string[] | null) => void;
 
 export type WorkbenchRecoverableMutationResult<T> =
   | { readonly status: 'committed'; readonly value: T }
@@ -148,62 +151,6 @@ function readError(error: unknown): { readonly name: string; readonly message: s
   };
 }
 
-function containsPath(root: string, path: string): boolean {
-  return path === root || path.startsWith(`${root}/`);
-}
-
-function intersectsPath(left: string, right: string): boolean {
-  return containsPath(left, right) || containsPath(right, left);
-}
-
-function projectMutation(
-  projectRoot: string,
-  treeRevision: number,
-  mutation: OwnerVfsAppliedMutation,
-): ProjectVfsAppliedMutation | null {
-  switch (mutation.kind) {
-    case 'rename':
-      if (
-        containsPath(projectRoot, mutation.sourcePath) &&
-        containsPath(projectRoot, mutation.targetPath)
-      ) {
-        return Object.freeze({ treeRevision, ...mutation });
-      }
-      return intersectsPath(projectRoot, mutation.sourcePath) ||
-        intersectsPath(projectRoot, mutation.targetPath)
-        ? Object.freeze({ kind: 'reset', treeRevision, rootPath: projectRoot })
-        : null;
-    case 'remove':
-      if (containsPath(projectRoot, mutation.path)) {
-        return Object.freeze({ treeRevision, ...mutation });
-      }
-      return containsPath(mutation.path, projectRoot)
-        ? Object.freeze({ kind: 'reset', treeRevision, rootPath: projectRoot })
-        : null;
-    case 'reset':
-      if (containsPath(projectRoot, mutation.rootPath)) {
-        return Object.freeze({ treeRevision, ...mutation });
-      }
-      return containsPath(mutation.rootPath, projectRoot)
-        ? Object.freeze({ kind: 'reset', treeRevision, rootPath: projectRoot })
-        : null;
-  }
-}
-
-function projectMutations(
-  projectRoot: string,
-  records: readonly OwnerVfsAppliedRevision[],
-): readonly ProjectVfsAppliedMutation[] {
-  const mutations: ProjectVfsAppliedMutation[] = [];
-  for (const record of records) {
-    for (const mutation of record.mutations) {
-      const mapped = projectMutation(projectRoot, record.treeRevision, mutation);
-      if (mapped !== null) mutations.push(mapped);
-    }
-  }
-  return Object.freeze(mutations);
-}
-
 /** Active-project namespace gate over the lifetime owner VFS authorities. */
 export function createWorkbenchProjectVfs(
   options: WorkbenchProjectVfsOptions,
@@ -214,7 +161,9 @@ export function createWorkbenchProjectVfs(
   const pending = new Set<Promise<void>>();
   let accepting = true;
   let closePromise: Promise<void> | null = null;
+  // Page baseline vs journal cursor: a revision the frame cannot show is consumed unpublished.
   let publishedRevision: number | null = null;
+  let consumedRevision: number | null = null;
   let publicationAdmissions = 0;
   let resolvePublicationIdle: (() => void) | null = null;
   let admissionGate: Promise<void> | null = null;
@@ -223,17 +172,20 @@ export function createWorkbenchProjectVfs(
   let barrierTail: Promise<void> = Promise.resolve();
   let fatalError: Error | null = null;
   let pump: Promise<void> | null = null;
-  const publicationListeners = new Set<(treeRevision: number) => void>();
+  const revisionListeners = new Set<RevisionListener>();
 
   const assertAccepting = (): void => {
     if (!accepting) throw new ClosedHandleError('Workbench Project VFS');
   };
 
-  const notifyPublication = (treeRevision: number): void => {
+  const consume = (records: readonly OwnerVfsAppliedRevision[], treeRevision: number): void => {
+    cursor.acknowledge(treeRevision);
+    consumedRevision = treeRevision;
+    const reach = unionReach(records);
     const failures: unknown[] = [];
-    for (const listener of [...publicationListeners]) {
+    for (const listener of [...revisionListeners]) {
       try {
-        listener(treeRevision);
+        listener(treeRevision, reach);
       } catch (error) {
         failures.push(error);
       }
@@ -249,31 +201,47 @@ export function createWorkbenchProjectVfs(
     options.emit({ type: 'workbench:project-vfs-snapshot', frame });
     cursor.acknowledge(frame.treeRevision);
     publishedRevision = frame.treeRevision;
+    consumedRevision = frame.treeRevision;
   };
 
-  const rawPublishCurrent = (): void => {
-    if (publishedRevision === null) throw new Error('Project VFS page baseline is not ready');
-    const fromTreeRevision = publishedRevision;
+  /** Unconsumed journal records, proven to end at the owner's current revision. */
+  const pendingRecords = (): readonly OwnerVfsAppliedRevision[] => {
+    if (publishedRevision === null || consumedRevision === null) {
+      throw new Error('Project VFS page baseline is not ready');
+    }
+    const fromTreeRevision = consumedRevision;
     const records = cursor.peek();
     if (records.some((record) => record.treeRevision <= fromTreeRevision)) {
       throw new VfsCommitProtocolError('Project VFS journal replayed an acknowledged revision');
     }
-    const frame = collectSnapshot(options.authority, projectRoot);
     const finalJournalRevision = records.at(-1)?.treeRevision ?? fromTreeRevision;
-    if (frame.treeRevision !== finalJournalRevision) {
+    if (options.authority.treeRevision !== finalJournalRevision) {
       throw new VfsCommitProtocolError(
-        `Project VFS journal ended at ${String(finalJournalRevision)} for owner revision ${String(frame.treeRevision)}`,
+        `Project VFS journal ended at ${String(finalJournalRevision)} for owner revision ${String(options.authority.treeRevision)}`,
       );
     }
+    return records;
+  };
+
+  const rawPublishCurrent = (): void => {
+    const records = pendingRecords();
+    const fromTreeRevision = publishedRevision as number;
+    const frame = collectSnapshot(options.authority, projectRoot);
     options.emit({
       type: 'workbench:project-vfs-state',
       fromTreeRevision,
       mutations: projectMutations(projectRoot, records),
       frame,
     });
-    cursor.acknowledge(frame.treeRevision);
     publishedRevision = frame.treeRevision;
-    notifyPublication(frame.treeRevision);
+    consume(records, frame.treeRevision);
+  };
+
+  /** Publish pending revisions, or consume them unpublished when the frame cannot change. */
+  const reflectCurrent = (): void => {
+    const records = pendingRecords();
+    if (changesProjectFrame(projectRoot, records)) rawPublishCurrent();
+    else consume(records, options.authority.treeRevision);
   };
 
   const failOwner = (error: Error): void => {
@@ -314,13 +282,13 @@ export function createWorkbenchProjectVfs(
       assertAccepting();
     }
     const targetRevision = options.authority.treeRevision;
-    if (publishedRevision !== null && publishedRevision >= targetRevision) return;
+    if (consumedRevision !== null && consumedRevision >= targetRevision) return;
     try {
-      rawPublishCurrent();
+      reflectCurrent();
     } catch (error) {
       throw failOwnerPreserving(error);
     }
-    if (publishedRevision === null || publishedRevision < targetRevision) {
+    if (consumedRevision === null || consumedRevision < targetRevision) {
       const error = new VfsCommitProtocolError(
         `Project VFS publication stopped before revision ${String(targetRevision)}`,
       );
@@ -473,6 +441,7 @@ export function createWorkbenchProjectVfs(
       // The caller has retained enough private durable state for startup
       // recovery. No tentative/recovered revision crosses to the page.
       cursor.acknowledge(options.authority.treeRevision);
+      consumedRevision = options.authority.treeRevision;
     } else {
       if (mutationKind !== null) {
         await recordAppliedMutation(mutationKind, priorTreeRevision, intents);
@@ -795,13 +764,13 @@ export function createWorkbenchProjectVfs(
       publishSnapshot();
       startPump();
     },
-    subscribePublications(listener: (treeRevision: number) => void) {
+    subscribeRevisions(listener: RevisionListener) {
       assertAccepting();
       if (typeof listener !== 'function') {
-        throw new TypeError('Project VFS publication listener must be a function');
+        throw new TypeError('Project VFS revision listener must be a function');
       }
-      publicationListeners.add(listener);
-      return () => publicationListeners.delete(listener);
+      revisionListeners.add(listener);
+      return () => revisionListeners.delete(listener);
     },
     mutationGuard,
     recoverableMutation,
@@ -811,7 +780,7 @@ export function createWorkbenchProjectVfs(
     close() {
       if (closePromise !== null) return closePromise;
       accepting = false;
-      publicationListeners.clear();
+      revisionListeners.clear();
       const admitted = [...pending, awaitPublicationIdle()];
       closePromise = Promise.allSettled(admitted).then(async (results) => {
         cursor.close();
