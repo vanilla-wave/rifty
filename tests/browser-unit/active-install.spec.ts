@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { gotoHarness } from './fixtures.ts';
 import type * as Fixture from './fixtures/active-install.ts';
@@ -11,7 +11,7 @@ for (const launcher of ['node', '.bin', 'execSync'] as const) {
     page,
   }) => {
     const file = 'tests/integration/fixtures/registry/local-npx/acorn-8.15.0.tgz';
-    const archive = readFileSync(file);
+    const archive = await readFile(file);
     const manifest = JSON.parse(
       execFileSync('tar', ['-xOzf', file, 'package/package.json'], { encoding: 'utf8' }),
     );
