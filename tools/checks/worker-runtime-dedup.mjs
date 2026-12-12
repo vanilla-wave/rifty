@@ -8,7 +8,7 @@
  *   4. Isolate guest bundle (`packages/isolate-guest/dist/guest.js`)
  *
  * Uses acorn AST import-graph walking + bundler provenance (sourcemaps / `.bundle-inputs.json`,
- * with code-marker fallback) so every realm's exact evaluated chunks (static imports, runtime
+ * plus code markers) so every realm's exact evaluated chunks (static imports, runtime
  * `import()`, and lazy `import()`) and per-module copy counts are measured mechanically.
  *
  * Usage:
@@ -18,7 +18,6 @@
  *   node tools/checks/worker-runtime-dedup.mjs --json     # JSON output
  */
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -30,7 +29,6 @@ import {
   loadBundleInputsMap,
   parseJsEdges,
   referencedSourceIndices,
-  splitSpecifier,
 } from './worker-runtime-dedup-graph.mjs';
 
 export {
@@ -43,7 +41,6 @@ export {
 };
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
-const require = createRequire(import.meta.url);
 
 export const EXPECTED_GUEST_REALMS = 15;
 export const EXPECTED_ARTIFACTS = 4;
@@ -52,19 +49,24 @@ export const EXPECTED_ARTIFACTS = 4;
 function summarizeRealm(
   root,
   artifact,
-  realmName,
-  guestRunning,
-  order,
+  { name: realmName, guestRunning, phases },
   fileInfo,
   resolveEdge,
-  { allowExternalBareDynamic = false } = {},
+  externals,
 ) {
+  const unaccountedImports = [];
+  const order = evaluateRealmGraph(
+    root,
+    phases,
+    resolveEdge,
+    fileInfo,
+    unaccountedImports,
+    externals,
+  );
   /** @type {Record<string, string[]>} */
   const moduleChunks = Object.fromEntries(SHARED_RUNTIME_MODULES.map((m) => [m.id, []]));
   /** @type {Map<string, string[]>} */
   const sweptMap = new Map();
-  /** @type {string[]} */
-  const unaccountedImports = [];
 
   for (const step of order) {
     const abs = resolve(root, step.chunk);
@@ -80,33 +82,6 @@ function summarizeRealm(
         sweptMap.set(src, list);
       }
       for (let k = 0; k < count; k++) list.push(step.chunk);
-    }
-    if (guestRunning) {
-      for (const snippet of info.unaccountedDynamicImports ?? []) {
-        unaccountedImports.push(
-          `unaccounted dynamic import in ${basename(step.chunk)}: ${snippet}`,
-        );
-      }
-      for (const spec of info.dynamicImports ?? []) {
-        const { path: fileSpec } = splitSpecifier(spec);
-        const isBareExternal =
-          allowExternalBareDynamic &&
-          !fileSpec.startsWith('.') &&
-          !fileSpec.startsWith('/') &&
-          !/^[a-z][a-z0-9+.-]*:/iu.test(fileSpec) &&
-          !fileSpec.startsWith('@riftydev/');
-        if (!isBareExternal && !resolveEdge(abs, fileSpec)) {
-          unaccountedImports.push(`unresolved dynamic import in ${basename(step.chunk)}: ${spec}`);
-        }
-      }
-      for (const snippet of info.importScriptsCalls ?? []) {
-        unaccountedImports.push(`forbidden importScripts in ${basename(step.chunk)}: ${snippet}`);
-      }
-      for (const snippet of info.evalImportCalls ?? []) {
-        unaccountedImports.push(
-          `forbidden dynamic eval/Function import in ${basename(step.chunk)}: ${snippet}`,
-        );
-      }
     }
   }
 
@@ -137,8 +112,7 @@ function summarizeRealm(
 }
 
 function resolveRelativeFile(fromAbs, spec) {
-  if (!spec.startsWith('./') && !spec.startsWith('../') && !spec.startsWith('/')) return null;
-  if (spec.startsWith('/')) return null;
+  if (!spec.startsWith('./') && !spec.startsWith('../')) return null;
   const candidate = resolve(dirname(fromAbs), spec);
   return existsSync(candidate) ? candidate : null;
 }
@@ -158,6 +132,7 @@ export function inspectPlayground(root = ROOT) {
   const pageEntry = resolve(distDir, scriptMatch[1].replace(/^\//u, ''));
 
   const resolveInDist = (fromAbs, spec) => {
+    if (spec.startsWith('//') || spec.includes('\\')) return null;
     if (spec.startsWith('/')) {
       const p = resolve(distDir, spec.slice(1));
       return existsSync(p) ? p : null;
@@ -256,15 +231,7 @@ export function inspectPlayground(root = ROOT) {
   ];
 
   return specs.map((spec) =>
-    summarizeRealm(
-      root,
-      'playground (apps/playground/dist)',
-      spec.name,
-      spec.guestRunning,
-      evaluateRealmGraph(root, spec.phases, resolveInDist, fileInfo),
-      fileInfo,
-      resolveInDist,
-    ),
+    summarizeRealm(root, 'playground (apps/playground/dist)', spec, fileInfo, resolveInDist),
   );
 }
 
@@ -335,9 +302,7 @@ export function inspectWorkbenchAssets(root = ROOT) {
     summarizeRealm(
       root,
       'workbench-assets (packages/workbench/dist/assets)',
-      spec.name,
-      spec.guestRunning,
-      evaluateRealmGraph(root, spec.phases, resolveRelativeFile, fileInfo),
+      spec,
       fileInfo,
       resolveRelativeFile,
     ),
@@ -377,6 +342,21 @@ function createWorkspaceDistResolver(root) {
     return entry && existsSync(entry) ? entry : null;
   };
 }
+
+// Only these exact package exports are supplied by the SDK consumer's bundler.
+// Workspace exports always resolve to the published graph.
+const SDK_EXTERNALS = new Set([
+  'acorn',
+  'quickjs-emscripten-core',
+  '@jitl/quickjs-wasmfile-release-sync',
+  'cjs-module-lexer',
+  'isomorphic-git',
+  'semver/functions/valid.js',
+  'semver/ranges/subset.js',
+  'semver/ranges/valid.js',
+  'semver/ranges/intersects.js',
+  'sql.js',
+]);
 
 /** Inspect published SDK / package ESM `dist/` graph (`build:libs`). */
 export function inspectSdkDist(root = ROOT) {
@@ -426,16 +406,7 @@ export function inspectSdkDist(root = ROOT) {
   ];
 
   return specs.map((spec) =>
-    summarizeRealm(
-      root,
-      'sdk-esm (packages/*/dist)',
-      spec.name,
-      spec.guestRunning,
-      evaluateRealmGraph(root, spec.phases, resolvePkg, fileInfo),
-      fileInfo,
-      resolvePkg,
-      { allowExternalBareDynamic: true },
-    ),
+    summarizeRealm(root, 'sdk-esm (packages/*/dist)', spec, fileInfo, resolvePkg, SDK_EXTERNALS),
   );
 }
 
@@ -447,19 +418,15 @@ export function inspectIsolateGuest(root = ROOT) {
   }
   const bundleInputs = loadBundleInputsMap(root, 'packages/isolate-guest');
   const fileInfo = createFileCache(root, bundleInputs);
-  const order = evaluateRealmGraph(
-    root,
-    [{ label: 'isolate classic IIFE', entries: [guest] }],
-    resolveRelativeFile,
-    fileInfo,
-  );
   return [
     summarizeRealm(
       root,
       'isolate-guest (packages/isolate-guest/dist/guest.js)',
-      'v8-isolate-guest',
-      true,
-      order,
+      {
+        name: 'v8-isolate-guest',
+        guestRunning: true,
+        phases: [{ label: 'isolate classic IIFE', entries: [guest] }],
+      },
       fileInfo,
       resolveRelativeFile,
     ),
@@ -593,9 +560,7 @@ function main() {
       );
     }
   } else if (violations.length > 0) {
-    console.error(
-      `worker-runtime-dedup: ${violations.length} duplicate runtime module violation(s):`,
-    );
+    console.error(`worker-runtime-dedup: ${violations.length} worker graph violation(s):`);
     for (const v of violations) console.error(`  ✗ ${v}`);
   } else {
     console.log(

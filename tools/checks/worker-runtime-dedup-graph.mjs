@@ -6,16 +6,18 @@
  * Entry-vector closure for a second copy of a runtime module entering one realm:
  * | Vector | Handling |
  * | --- | --- |
- * | Static `import` / `export ... from` | Modelled; ESM URL key preserves lexical path + `?query` + `#hash`; disk lookup strips `?query#hash`. |
- * | Literal `import()` (string, 0-expr template, `new URL('<lit>', ...)` / `.href` / `.toString()` / `String(...)`) | Modelled; unresolved targets (missing file, `blob:`, `data:`, external URL) fail closed. |
+ * | Missing provenance | Reject. Empty build records only for forwarding modules and byte-pinned linker helpers. |
+ * | Static `import` / `export ... from` | Same resolver and explicit SDK externals as dynamic imports; unresolved → red. ESM URL key preserves lexical path + `?query` + `#hash`; disk lookup strips `?query#hash`. |
+ * | Literal `import()` (string, 0-expr template, `new URL('<lit>', import.meta.url)` / `.href` / `.toString()` / `String(...)`) | Modelled; unresolved targets (missing file, `blob:`, `data:`, external URL) fail closed. |
  * | Non-literal `import(expr)` (e.g. `const p = ...; import(p)`) | Fails closed unconditionally in guest-running realms (0 in shipped artifacts). |
- * | `(0, eval)('u => import(u)')` in `packages/kernel/src/worker-entry.ts` | Modelled explicitly as Phase 2 (`runEntry import()`) of every kernel-worker realm. |
+ * | `(0, eval)('u => import(u)')` in `packages/kernel/src/worker-entry.ts` | At most once per realm with mapped kernel provenance. Modelled as Phase 2 (`runEntry import()`) of every kernel-worker realm. |
  * | Any other `eval(...)` / `new Function(...)` static text containing `import(` | Fails closed unconditionally in guest-running realms (0 in shipped artifacts). |
  * | `importScripts(...)` | Fails closed unconditionally in guest-running realms (0 in shipped artifacts). |
  * | Nested `new Worker(...)` | Starts a fresh realm (separate JS heap & module map); first-party worker entries are inspected as their own realms. |
  * | Same-chunk compilation duplication (2 copies/versions in one file) | Counted per compilation instance (`Map<canonicalSource, Set<rawSource>>` + single-occurrence marker multiplicity). |
  * | Same file under two specifiers (symlink, `?v=2`, `#x`, path alias) | Distinct lexical URL keys evaluate twice; `realpathSync` canonicalizes provenance to the same module (count 2 → red). |
  */
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, join, relative, resolve } from 'node:path';
@@ -346,48 +348,50 @@ function staticStringExpr(node) {
 }
 
 /** Extract a statically resolvable specifier from an `import(...)` argument expression. */
-function extractDynamicImportSpecifier(node) {
-  if (!node) return null;
+function extractDynamicImportSpecifier(expr) {
+  let node = expr;
   const direct = staticStringExpr(node);
   if (direct !== null) return direct;
-  // `new URL('./chunk.js', import.meta.url)`
-  if (
-    node.type === 'NewExpression' &&
-    node.callee?.type === 'Identifier' &&
-    node.callee.name === 'URL' &&
-    node.arguments.length >= 1
-  ) {
-    return staticStringExpr(node.arguments[0]);
-  }
-  // `new URL('./chunk.js', import.meta.url).href`
-  if (
-    node.type === 'MemberExpression' &&
-    !node.computed &&
-    node.property?.type === 'Identifier' &&
-    node.property.name === 'href'
-  ) {
-    return extractDynamicImportSpecifier(node.object);
-  }
-  // `new URL(...).toString()` or `String(new URL(...))`
+  // A URL constructor resolves even a bare name relative to its base. Never
+  // reinterpret it as a package import through the SDK resolver.
   if (node.type === 'CallExpression') {
     if (
-      node.callee?.type === 'MemberExpression' &&
-      !node.callee.computed &&
-      node.callee.property?.type === 'Identifier' &&
-      node.callee.property.name === 'toString' &&
-      node.arguments.length === 0
-    ) {
-      return extractDynamicImportSpecifier(node.callee.object);
-    }
-    if (
-      node.callee?.type === 'Identifier' &&
+      node.callee.type === 'Identifier' &&
       node.callee.name === 'String' &&
       node.arguments.length === 1
     ) {
       return extractDynamicImportSpecifier(node.arguments[0]);
     }
+    if (node.arguments.length !== 0 || !isMember(node.callee, 'toString')) return null;
+    node = node.callee.object;
   }
-  return null;
+  if (isMember(node, 'href')) node = node.object;
+  if (
+    node.type !== 'NewExpression' ||
+    node.callee.type !== 'Identifier' ||
+    node.callee.name !== 'URL' ||
+    node.arguments.length !== 2
+  )
+    return null;
+  const [arg, base] = node.arguments;
+  if (
+    !isMember(base, 'url') ||
+    base.object.type !== 'MetaProperty' ||
+    base.object.meta.name !== 'import' ||
+    base.object.property.name !== 'meta'
+  )
+    return null;
+  const spec = staticStringExpr(arg);
+  return spec && /^(?:\.\.?\/|\/(?!\/))/u.test(spec) ? spec : null;
+}
+
+function isMember(node, name) {
+  return (
+    node.type === 'MemberExpression' &&
+    !node.computed &&
+    !node.optional &&
+    node.property.name === name
+  );
 }
 
 /** Walk an acorn AST calling `visit(node)` on every node. */
@@ -424,6 +428,13 @@ export function parseJsEdges(code) {
   const unaccountedDynamicImports = [];
   const importScriptsCalls = [];
   const evalImportCalls = [];
+  let kernelImporters = 0;
+  const forwardingOnly = ast.body.every(
+    (node) =>
+      node.type === 'ImportDeclaration' ||
+      node.type === 'ExportAllDeclaration' ||
+      (node.type === 'ExportNamedDeclaration' && !node.declaration),
+  );
   const strings = [];
   walkAst(ast, (node) => {
     if (
@@ -439,49 +450,36 @@ export function parseJsEdges(code) {
       if (spec !== null) dynamicImports.push(spec);
       else
         unaccountedDynamicImports.push(code.slice(node.start, Math.min(node.end, node.start + 80)));
-    } else if (node.type === 'CallExpression') {
-      const callee = node.callee;
-      const calleeName =
-        callee?.type === 'Identifier'
-          ? callee.name
-          : callee?.type === 'MemberExpression' &&
-              !callee.computed &&
-              callee.property?.type === 'Identifier'
-            ? callee.property.name
-            : callee?.type === 'SequenceExpression' &&
-                callee.expressions.at(-1)?.type === 'Identifier'
-              ? callee.expressions.at(-1).name
-              : null;
-      if (calleeName === 'importScripts') {
-        importScriptsCalls.push(code.slice(node.start, Math.min(node.end, node.start + 80)));
-      } else if (calleeName === 'eval' && node.arguments.length >= 1) {
-        const text = staticStringExpr(node.arguments[0]);
-        if (
-          text !== null &&
-          IMPORT_CALL_IN_TEXT_RE.test(text) &&
-          !KERNEL_INDIRECT_IMPORT_RE.test(text)
-        ) {
-          evalImportCalls.push(code.slice(node.start, Math.min(node.end, node.start + 80)));
-        }
-      } else if (calleeName === 'Function' && node.arguments.length >= 1) {
-        const bodyText = staticStringExpr(node.arguments.at(-1));
-        if (bodyText !== null && IMPORT_CALL_IN_TEXT_RE.test(bodyText)) {
-          evalImportCalls.push(code.slice(node.start, Math.min(node.end, node.start + 80)));
-        }
-      }
-    } else if (node.type === 'NewExpression') {
-      const callee = node.callee;
-      const isFunctionCtor =
-        (callee?.type === 'Identifier' && callee.name === 'Function') ||
-        (callee?.type === 'MemberExpression' &&
-          !callee.computed &&
-          callee.property?.type === 'Identifier' &&
-          callee.property.name === 'Function');
-      if (isFunctionCtor && node.arguments.length >= 1) {
-        const bodyText = staticStringExpr(node.arguments.at(-1));
-        if (bodyText !== null && IMPORT_CALL_IN_TEXT_RE.test(bodyText)) {
-          evalImportCalls.push(code.slice(node.start, Math.min(node.end, node.start + 80)));
-        }
+    } else if (node.type === 'CallExpression' || node.type === 'NewExpression') {
+      const { callee } = node;
+      const fn = callee.type === 'SequenceExpression' ? callee.expressions.at(-1) : callee;
+      const name =
+        fn.type === 'Identifier'
+          ? fn.name
+          : fn.type === 'MemberExpression'
+            ? fn.computed
+              ? staticStringExpr(fn.property)
+              : fn.property.name
+            : null;
+      const snippet = () => code.slice(node.start, Math.min(node.end, node.start + 80));
+      if (name === 'importScripts') importScriptsCalls.push(snippet());
+      if (name !== 'eval' && name !== 'Function') return;
+      const text = staticStringExpr(name === 'eval' ? node.arguments[0] : node.arguments.at(-1));
+      if (text === null || !IMPORT_CALL_IN_TEXT_RE.test(text)) return;
+      if (
+        name === 'eval' &&
+        node.type === 'CallExpression' &&
+        !node.optional &&
+        callee.type === 'SequenceExpression' &&
+        callee.expressions.length === 2 &&
+        callee.expressions[0].value === 0 &&
+        fn.type === 'Identifier' &&
+        node.arguments.length === 1 &&
+        KERNEL_INDIRECT_IMPORT_RE.test(text)
+      ) {
+        kernelImporters++;
+      } else {
+        evalImportCalls.push(snippet());
       }
     } else if (node.type === 'Literal' && typeof node.value === 'string') {
       strings.push(node.value);
@@ -489,6 +487,8 @@ export function parseJsEdges(code) {
   });
   return {
     isModule,
+    forwardingOnly,
+    kernelImporters,
     staticImports,
     dynamicImports,
     unaccountedDynamicImports,
@@ -523,9 +523,8 @@ function chunkSources(root, absFile, bundleInputsMap, seen = new Set()) {
     const map = JSON.parse(readFileSync(mapPath, 'utf8'));
     const sources = Array.isArray(map.sources) ? map.sources : [];
     const used = referencedSourceIndices(map.mappings);
-    const indices = used.size > 0 ? used : new Set(sources.keys());
     const mapDir = dirname(mapPath);
-    for (const idx of indices) {
+    for (const idx of used) {
       const rawKey = resolveRawSourceKey(root, mapDir, sources[idx]);
       recordSource(out, canonicalizeSourceKey(rawKey), rawKey);
     }
@@ -594,71 +593,85 @@ export function detectChunkModules(code, sources) {
   return matched;
 }
 
-/**
- * Evaluate a realm's chunk graph across ordered phases.
- * Each phase is `{ label: string, entries: string[] }` (repo-relative or absolute paths).
- * Respects ES module map semantics: canonical URL identity preserves lexical path + `?query` + `#hash`
- * so `./a.js`, `./a.js?v=2`, `./a.js#x`, and symlinked paths evaluate as distinct module instances.
- */
-export function evaluateRealmGraph(root, phases, resolveEdge, fileInfo) {
-  /** @type {Set<string>} */
+/** Resolve both edge kinds once, retaining query, fragment and symlink URL identity.
+ * Static postorder within each phase, then the growing queue of reachable lazy imports. */
+export function evaluateRealmGraph(
+  root,
+  phases,
+  resolveEdge,
+  fileInfo,
+  issues = [],
+  externals = new Set(),
+) {
   const evaluated = new Set();
-  /** @type {{ chunk: string, urlKey: string, phase: string, via: string }[]} */
   const order = [];
+  const lazy = [];
+  let kernelImporters = 0;
 
-  const evalStatic = (absPath, suffix, phaseLabel, via) => {
+  function visit(absPath, suffix, phase, via) {
     const norm = resolve(absPath);
     const urlKey = `${norm}${suffix}`;
     if (evaluated.has(urlKey)) return;
-    // Mark in-progress to break ESM cycles cleanly, then record post-order (dependencies first).
     evaluated.add(urlKey);
     const info = fileInfo(norm);
-    if (!info) return;
-    for (const spec of info.staticImports) {
-      const { path: fileSpec, suffix: childSuffix } = splitSpecifier(spec);
-      const target = resolveEdge(norm, fileSpec);
-      if (target) evalStatic(target, childSuffix, phaseLabel, `static from ${basename(norm)}`);
+    const name = basename(norm);
+    if (!info) {
+      issues.push(`missing chunk ${name}`);
+      return;
     }
-    order.push({
-      chunk: relative(root, norm).replaceAll('\\', '/'),
-      urlKey,
-      phase: phaseLabel,
-      via,
-    });
-  };
-
-  // Phase 1..k: eager / runtime entry phases in order.
-  for (const phase of phases) {
-    for (const entry of phase.entries) {
-      const { path: fileEntry, suffix } = splitSpecifier(entry);
-      evalStatic(fileEntry, suffix, phase.label, 'entry');
+    if (!info.hasProvenance) issues.push(`missing provenance in ${name}`);
+    for (const snippet of info.unaccountedDynamicImports)
+      issues.push(`unaccounted dynamic import in ${name}: ${snippet}`);
+    for (const snippet of info.importScriptsCalls)
+      issues.push(`forbidden importScripts in ${name}: ${snippet}`);
+    for (const snippet of info.evalImportCalls)
+      issues.push(`forbidden dynamic eval/Function import in ${name}: ${snippet}`);
+    if (info.kernelImporters) {
+      if (!info.sources.has('packages/kernel/src/worker-entry.ts')) {
+        issues.push(
+          `forbidden dynamic eval/Function import in ${name}: missing kernel worker-entry provenance`,
+        );
+      }
+      kernelImporters += info.kernelImporters;
+      if (kernelImporters > 1) issues.push(`multiple kernel importers in realm at ${name}`);
     }
-  }
 
-  // Transitive dynamic `import()` chunks reachable from everything evaluated in this realm.
-  const dynQueue = order.map((item) => ({ abs: resolve(root, item.chunk), key: item.urlKey }));
-  const dynVisited = new Set(dynQueue.map((x) => x.key));
-  while (dynQueue.length > 0) {
-    const cur = dynQueue.shift();
-    const info = fileInfo(cur.abs);
-    if (!info) continue;
-    for (const spec of info.dynamicImports) {
-      const { path: fileSpec, suffix } = splitSpecifier(spec);
-      const target = resolveEdge(cur.abs, fileSpec);
-      if (!target) continue;
-      const beforeLen = order.length;
-      evalStatic(target, suffix, 'lazy import()', `import() from ${basename(cur.abs)}`);
-      for (let i = beforeLen; i < order.length; i++) {
-        if (!dynVisited.has(order[i].urlKey)) {
-          dynVisited.add(order[i].urlKey);
-          dynQueue.push({ abs: resolve(root, order[i].chunk), key: order[i].urlKey });
+    for (const [kind, imports] of [
+      ['static', info.staticImports],
+      ['dynamic', info.dynamicImports],
+    ]) {
+      for (const spec of imports) {
+        if (externals.has(spec)) continue;
+        const { path, suffix: childSuffix } = splitSpecifier(spec);
+        const target = resolveEdge(norm, path);
+        if (!target) {
+          issues.push(`unresolved ${kind} import in ${name}: ${spec}`);
+        } else if (kind === 'static') {
+          visit(target, childSuffix, phase, `static from ${name}`);
+        } else {
+          lazy.push({ target, suffix: childSuffix, via: `import() from ${name}` });
         }
       }
     }
+    order.push({ chunk: relative(root, norm).replaceAll('\\', '/'), urlKey, phase, via });
   }
 
+  for (const phase of phases) {
+    for (const entry of phase.entries) {
+      const { path, suffix } = splitSpecifier(entry);
+      visit(path, suffix, phase.label, 'entry');
+    }
+  }
+  for (const { target, suffix, via } of lazy) visit(target, suffix, 'lazy import()', via);
   return order;
 }
+
+// esbuild's two helper-only chunks have no input module. Pin exact bytes so an
+// empty map/metafile cannot vouch for any other executable code.
+const LINKER_HELPERS = new Set([
+  '030aafe64354fc23d5c5b8e30393ff041a1c821ded7b5c0922f4be6af301bb44', // playground (minified)
+  '913456627f0eaa4a3375c383bcebec8c6d8a45473b99575df5cdbb6ed87a9505', // Workbench
+]);
 
 /** Build a file-info cache for a set of built files + optional `.bundle-inputs.json` map. */
 export function createFileCache(root, bundleInputsMap) {
@@ -681,7 +694,13 @@ export function createFileCache(root, bundleInputsMap) {
         sweptSources.set(canon, raws.size);
       }
     }
-    const info = { absPath: norm, code, ...edges, sources, modules, sweptSources };
+    const hasProvenance =
+      sources.size > 0 ||
+      ((existsSync(`${norm}.map`) ||
+        bundleInputsMap?.has(relative(root, norm).replaceAll('\\', '/'))) &&
+        (edges.forwardingOnly ||
+          LINKER_HELPERS.has(createHash('sha256').update(code).digest('hex'))));
+    const info = { ...edges, sources, modules, sweptSources, hasProvenance };
     cache.set(norm, info);
     return info;
   };

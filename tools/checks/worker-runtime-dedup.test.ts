@@ -11,6 +11,7 @@ import {
   formatMarkdownReport,
   inspectIsolateGuest,
   inspectPlayground,
+  inspectSdkDist,
   inspectWorkbenchAssets,
   parseJsEdges,
   referencedSourceIndices,
@@ -225,7 +226,6 @@ describe('worker-runtime-dedup', () => {
   }, 30_000);
 
   it('catches query-string (?v=2), hash (#x), and symlink re-evaluations plus non-literal/unresolved import(), importScripts(), and eval/Function import', async () => {
-    const repoRoot = resolve(dirname(new URL(import.meta.url).pathname), '../..');
     const bufMarker =
       'export const m = "of type string or an instance of Buffer or ArrayBuffer";\n';
 
@@ -335,17 +335,130 @@ describe('worker-runtime-dedup', () => {
         rmSync(root, { recursive: true, force: true });
       }
     }
-
-    // Sanity: modeled kernel indirect eval `(0, eval)('u => import(u)')` stays allowed.
-    {
-      const { root } = makeGuest(`${bufMarker}const f = (0, eval)("u => import(u)"); void f;\n`);
-      try {
-        expect(assertOneRuntimePerRealm(inspectIsolateGuest(root))).toEqual([]);
-      } finally {
-        rmSync(root, { recursive: true, force: true });
-      }
-    }
-
-    void repoRoot;
   }, 30_000);
+
+  // Exercise the full inspection path, including SDK export resolution and real source maps.
+  async function sdkFixture(code: string, source = 'runtime-js/src/worker-entry.ts') {
+    const root = mkdtempSync(join(dir, 'sdk-'));
+    for (const [pkg, entries] of [
+      ['sdk', ['.']],
+      ['runtime-js', ['./worker']],
+      ['workbench', ['./no-coi-toolchain-worker', './kernel-worker', './node-worker']],
+    ] as const) {
+      const base = join(root, 'packages', pkg);
+      mkdirSync(join(base, 'dist'), { recursive: true });
+      const exports = Object.fromEntries(entries.map((entry) => [entry, './dist/entry.js']));
+      writeFileSync(
+        join(base, 'package.json'),
+        JSON.stringify({ name: `@riftydev/${pkg}`, publishConfig: { exports } }),
+      );
+      writeFileSync(join(base, 'dist/entry.js'), 'export {};');
+      writeFileSync(join(base, 'dist/entry.js.map'), '{"version":3,"sources":[],"mappings":""}');
+    }
+    const dist = join(root, 'packages/runtime-js/dist');
+    const emit = async (file: string, contents: string, src: string) => {
+      await build({
+        absWorkingDir: root,
+        stdin: { contents, sourcefile: `packages/${src}`, loader: 'ts' },
+        outfile: join(dist, file),
+        sourcemap: 'external',
+        format: 'esm',
+        target: 'es2022',
+      });
+    };
+    await emit('entry.js', code, source);
+    const violations = () => assertOneRuntimePerRealm(inspectSdkDist(root)).join('\n');
+    return { dist, emit, violations };
+  }
+
+  it('requires provenance for markerless code even under a lazy re-export', async () => {
+    const { dist, violations } = await sdkFixture('import("./bridge.js");');
+    writeFileSync(join(dist, 'bridge.js'), 'export * from "./other.js";');
+    writeFileSync(join(dist, 'bridge.js.map'), '{"version":3,"sources":[],"mappings":""}');
+    writeFileSync(
+      join(dist, 'other.js'),
+      'let ending = false; export function stop(){ending = true}',
+    );
+    expect(violations()).toContain('missing provenance in other.js');
+    writeFileSync(
+      join(dist, 'other.js.map'),
+      '{"version":3,"sources":["unused.ts"],"mappings":""}',
+    );
+    expect(violations()).toContain('missing provenance in other.js');
+  });
+
+  it.each([
+    './missing.js',
+    'data:text/javascript,0',
+    'custom:pkg',
+    '@riftydev/missing',
+    'unknown-pkg',
+    'acorn?other',
+  ])('rejects unresolved static and dynamic edges in lazy chunks (%s)', async (spec) => {
+    const { emit, violations } = await sdkFixture('import("./lazy.js");');
+    await emit('lazy.js', `export * from "${spec}"; import("${spec}");`, 'runtime-js/src/lazy.ts');
+    const errors = violations();
+    expect(errors).toContain(`unresolved static import in lazy.js: ${spec}`);
+    expect(errors).toContain(`unresolved dynamic import in lazy.js: ${spec}`);
+  });
+
+  it('allows an explicit SDK external for both edge kinds, only in the SDK', async () => {
+    const code = 'import "acorn"; import("acorn");';
+    const { violations } = await sdkFixture(code);
+    expect(violations()).toBe('');
+    const root = mkdtempSync(join(dir, 'isolated-'));
+    const dist = join(root, 'packages/isolate-guest/dist');
+    mkdirSync(dist, { recursive: true });
+    writeFileSync(join(dist, 'guest.js'), code);
+    const errors = assertOneRuntimePerRealm(inspectIsolateGuest(root)).join('\n');
+    expect(errors).toContain('unresolved static import in guest.js: acorn');
+    expect(errors).toContain('unresolved dynamic import in guest.js: acorn');
+  });
+
+  it.each(['otherBase', 'import.meta.other', 'other.url', 'import.meta["url"]', 'undefined'])(
+    'refuses to guess the base of a URL import (%s)',
+    async (base) => {
+      const { violations } = await sdkFixture(`import(new URL("./entry.js", ${base}).href);`);
+      expect(violations()).toContain('unaccounted dynamic import');
+    },
+  );
+
+  const importer = '(0, eval)("u => import(u)")';
+  const kernelSource = 'kernel/src/worker-entry.ts';
+
+  it('never treats a URL argument as a bare SDK external or infers an absent base', () => {
+    const edges = parseJsEdges(`
+      import(new URL("acorn", import.meta.url));
+      import(new URL("./entry.js"));
+      import(new URL("./entry.js", import.meta.url, another));
+      import(new URL("//remote/entry.js", import.meta.url));
+    `);
+    expect(edges.unaccountedDynamicImports).toHaveLength(4);
+  });
+
+  it('does not exempt direct eval even in a kernel chunk', async () => {
+    const { violations } = await sdkFixture('eval("u => import(u)")', kernelSource);
+    expect(violations()).toContain('dynamic eval/Function import');
+  });
+
+  it('requires kernel worker-entry provenance for the modeled indirect import', async () => {
+    const { violations } = await sdkFixture(importer);
+    expect(violations()).toContain('dynamic eval/Function import');
+  });
+
+  it('allows only one indirect importer per realm, including across lazy edges', async () => {
+    const { emit, violations } = await sdkFixture(
+      `${importer}; import("./other.js");`,
+      kernelSource,
+    );
+    await emit('other.js', 'export const n = 1;', 'runtime-js/src/other.ts');
+    expect(violations()).toBe('');
+    await emit('other.js', importer, kernelSource);
+    expect(violations()).toContain('multiple kernel importers');
+  });
+
+  it('counts two kernel importers even inside one mapped chunk', async () => {
+    const { violations } = await sdkFixture(`${importer}; ${importer};`, kernelSource);
+    expect(violations()).toContain('multiple kernel importers');
+  });
 });
