@@ -386,7 +386,9 @@ export class LinkResolvingFsSync implements FsSync {
     const { entry } = asked;
     if (asked.slashed) this.#refuseCreate(asked);
     if (exclusive) {
-      if (this.#entryOrNull(entry) !== null) throw new VfsError('EEXIST', entry);
+      // A missing final entry may be created. A missing or non-directory parent fails first.
+      const target = this.canonical(entry, false);
+      if (this.#statLinkFree(target) !== null) throw new VfsError('EEXIST', entry);
       return call(entry);
     }
     try {
@@ -532,17 +534,6 @@ export class LinkResolvingFsSync implements FsSync {
     }
     if (!probed) this.canonical('/', true, false, walk);
     return created;
-  }
-
-  /** The entry itself (a link not followed), or `null` when the walk finds nothing there. */
-  #entryOrNull(path: string): FsStat | null {
-    try {
-      return this.lstatSync(path);
-    } catch (error) {
-      if (error instanceof VfsError && (error.code === 'ENOENT' || error.code === 'ENOTDIR'))
-        return null;
-      throw error;
-    }
   }
 
   /** `dir` is a directory the store reaches itself (no link on the way); any failure: not known. */

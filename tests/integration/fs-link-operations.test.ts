@@ -46,6 +46,23 @@ for (const [name, make] of [
       expect(fs.readlinkSync('/t/up')).toBe('..');
     });
 
+    for (const mode of [0, 1, 2, 3, 4, 5, 6, 7]) {
+      for (const [dest, code, errno] of [
+        ['/t/f/x', 'ENOTDIR', -20],
+        ['/t/missing/x', 'ENOENT', -2],
+      ] as const) {
+        it(`copyFileSync mode ${mode} walks ${dest} before refusing a directory source`, () => {
+          fs.mkdirSync('/t/d');
+          fs.writeFileSync('/t/f', 'keep');
+          expect(() => fs.copyFileSync('/t/d', dest, mode)).toThrow(
+            expect.objectContaining({ code, errno, syscall: 'copyfile', path: '/t/d', dest }),
+          );
+          expect(fs.readFileSync('/t/f', 'utf8')).toBe('keep');
+          expect(fs.readdirSync('/t')).toEqual(['d', 'f']);
+        });
+      }
+    }
+
     const { O_WRONLY, O_RDWR, O_CREAT, O_TRUNC, O_NOFOLLOW } = fs.constants;
     for (const access of [O_WRONLY, O_RDWR]) {
       const flag = access | O_CREAT | O_TRUNC | O_NOFOLLOW;

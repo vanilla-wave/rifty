@@ -475,15 +475,12 @@ describe('generated sandbox host-op matrix (ops × path shapes × states)', () =
       }
     }
 
-    // Sandbox-own contracts (main-pinned): empty string and removing mount root / root-link.
+    // Sandbox-own contracts (main-pinned): empty string and removing a link to the root.
     const pinned: readonly [HostOp, string, string][] = [
       ['writeFile', '', 'ERR_INVALID_ARG_VALUE'],
       ['readFile', '', 'ERR_INVALID_ARG_VALUE'],
       ['list', '', 'ERR_INVALID_ARG_VALUE'],
       ['remove', '', 'ERR_INVALID_ARG_VALUE'],
-      ['remove', '/', 'ok'],
-      ['remove', '/.', ''],
-      ['remove', '/..', 'ENOTEMPTY'],
       ['remove', 'root', 'ok'],
     ];
     for (const [op, shape, expected] of pinned) {
@@ -522,14 +519,41 @@ describe('generated sandbox host-op matrix (ops × path shapes × states)', () =
     ['readFile', ''],
     ['list', ''],
     ['remove', ''],
-    ['remove', '/'],
-    ['remove', '/.'],
-    ['remove', '/..'],
     ['remove', 'root'],
   ] as const) {
     const key = `${op} ${JSON.stringify(shape)}`;
     it(`host contract ${key}`, () => {
       expect(sbCodes.get(key)).toBe(nodeCodes.get(key));
+    });
+  }
+
+  // Sandbox contract on main 92efd5ea6. Each spelling starts with its own populated virtual root.
+  for (const shape of ['/', '//', '/.', '/..', '//./', '///..//', '/./.././..']) {
+    it(`host contract remove ${JSON.stringify(shape)}`, async () => {
+      const sb = await createSandbox();
+      try {
+        await sb.writeFile('file', 'F');
+        const result = await outcome(() => sb.remove(shape));
+        expect({ code: result.code, left: await sb.list('/') }).toEqual({ code: 'ok', left: [] });
+      } finally {
+        await sb.destroy();
+      }
+    });
+  }
+
+  for (const [shape, code] of [
+    ['/lost/..', 'ENOENT'],
+    ['/workspace/file/..', 'ENOTDIR'],
+  ] as const) {
+    it(`host contract remove walks ${shape} before taking '..'`, async () => {
+      const sb = await createSandbox();
+      try {
+        await sb.writeFile('file', 'F');
+        expect((await outcome(() => sb.remove(shape))).code).toBe(code);
+        expect(Buffer.from(await sb.readFile('file')).toString()).toBe('F');
+      } finally {
+        await sb.destroy();
+      }
     });
   }
 });

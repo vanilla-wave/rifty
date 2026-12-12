@@ -28,8 +28,11 @@ Minimal calls (Node v24.16.0 verified 2026-11-25; rifty from `gen.out.txt` and t
 - `cpSync('d', 'd/sub', { recursive: true, filter })` (into its own subtree, an edge option; unit «fd writes
   and cp as Node», 2026-12-01, Node v24.16.0 vs in-process): rifty `RangeError: Maximum call stack size
   exceeded` after copying, Node `ERR_FS_CP_EINVAL` at once.
-- `copyFileSync` of a directory: rifty `EISDIR`, Node `ENOTSUP` (`ENOENT` when the destination's
+- `copyFileSync` of a directory on macOS: rifty `EISDIR`, Node `ENOTSUP` (`ENOENT` when the destination's
   parent is missing).
+  On Linux (Node v24.16.0, 2026-12-12), fresh `d/` and `f=keep` per mode, `copyFileSync('d','f',mode)`
+  with modes 0, 2, 4, 6 throws `EISDIR` and removes `f`. Both rifty stores on main `92efd5ea6`
+  and PR #771 return `EISDIR` and keep `f`. Odd modes give `EEXIST` with `f` intact on all three.
 - `cpSync(..., { recursive: true })`: a file inside the source tree landing on a
   directory of the destination (the top-level type mismatches match Node since PR #733): rifty `EISDIR`, Node `ENOTSUP` (both after copying the entries
   before it).

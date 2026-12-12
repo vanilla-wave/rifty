@@ -520,12 +520,10 @@ class LiveSandbox implements Sandbox {
       // Node's `fs.rm(p, {recursive})`: `lstat` (a slashed name followed) — a missing one `ENOENT`,
       // a link removed itself, a dangling one too.
       const st = vfs('rm', name, () => view.lookup(asked, false));
-      // A plain name: the store's own walk removes the same entries.
+      // The sandbox clears its virtual root for root-only spellings. A name before `..` stays in entry.
       if (
-        !slashed &&
-        asked.name !== '.' &&
-        asked.name !== '..' &&
-        !entry.split('/').includes('..')
+        entry === '/' ||
+        (!slashed && asked.name !== '.' && asked.name !== '..' && !entry.split('/').includes('..'))
       ) {
         vfs('rm', name, () => view.rmSync(entry, { recursive: true }));
         return;

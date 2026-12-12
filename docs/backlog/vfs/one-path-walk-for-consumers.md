@@ -67,16 +67,27 @@ operations: a directory's entries removed where it is, then `remove(3)` of the n
 algorithm by the unit's split, but three copies of one: a `removeAll(asked)` on the view would
 leave each consumer its policy only. Decide with the shell's `rm -r`.
 
-Open question for runtime-js when comparing these walks (2026-12-12, main `92efd5ea6` and
-`d475e0053`). On fresh in-memory trees holding `/t`, guest `fs.rmSync` with `recursive: true`
+On fresh in-memory trees holding `/t` (2026-12-12), guest `fs.rmSync` with `recursive: true`
 on `/.` or `/..` empties the virtual root and returns success on both MemoryFsSync and
-LayeredFsSync. `removed` reads `entry` (`/`), losing `name`. Sandbox `remove` retains it and
-reports codes `''` and `ENOTEMPTY` respectively (sandbox contract). No direct Node oracle
-for these two calls. Never exercise them against a host root.
+LayeredFsSync. `removed` reads `entry` (`/`), losing `name`. No direct Node oracle for these
+two calls. Never exercise them against a host root. Sandbox `remove` has its own contract
+on main `92efd5ea6`. Root-only spellings succeed and empty the virtual root
+(`sandbox-create-remove.test.ts`).
+
+### Shell moves through the string-based `renameSync`
+
+Two store differences on main `92efd5ea6` and this branch (2026-12-12, cwd `/t`).
+Move `mv` to the view's `rename(from, to)` with GNU diagnostic order.
+
+- `d/g=G`, `d/up → ..`, `mv d d/up/moved` — MemoryFsSync returns `EINVAL` and leaves
+  `d` intact. LayeredFsSync moves it to `/t/moved`, preserving `g` and `up`.
+- `loop → loop`, `mv missing loop/x` — MemoryFsSync reports `ENOENT` (cannot stat),
+  LayeredFsSync `ELOOP` (cannot move). Both leave the tree intact.
 
 ### Other consumers that still cut a path (none measured)
 
-- shell program lookups with a `/` in the name: `command-resolver.ts` (a command `dir/../prog`),
+- shell program lookups with a `/` in the name: `command-resolver.ts` (registered-program
+  fallback after a miss, direct file lookup already walks `dir/../prog` physically),
   `commands/env.ts` (`env dir/../prog`), `executable-file.ts` (`#!/usr/bin/env dir/../prog`) and
   `pathDirectories` (a `PATH` entry with `..` after a link): `normalizePath` cuts a `..` after a link
   by name; `pathDirectories` also feeds `spawn`/`execFile`'s bare-name search. The `spawn`/`execFile`
@@ -115,8 +126,8 @@ for these two calls. Never exercise them against a host root.
 - A realm view's error through a link whose target ends in `/` names the store path with its `/.`
   (`realpath`/`readdir`/`writeFile` of `/p/lf`, `lf → /home/project/f/`: `ENOTDIR: /p/f/.`), owner
   side only (`node:fs` names the guest's path).
-- `rename(2)` of a path whose final component is `.` or `..` must fail `EBUSY` (kernel rule,
-  owned by the vfs syscall-operations unit `t3/vfs-syscall-operations`). Measured live (coreutils
+- The view's `rename` refuses a final `.` or `..` with `EBUSY`. Shell `mv` still calls the
+  string-based `renameSync` after `walkPath`. Measured live (coreutils
   9.4, `LC_ALL=C`, cwd `/t` holding `d/ d/g="g" f="f" l@f`):
   - `mv . ../x`: GNU exit 1 `mv: cannot move '.' to '../x': Device or resource busy` (unchanged);
     rifty exit 0, moves `/t` to `/x` (cwd `GONE`).
