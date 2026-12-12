@@ -17,7 +17,7 @@ const SetCtor = Set;
 const DateCtor = Date;
 const RegExpCtor = RegExp;
 const DataViewCtor = DataView;
-// ES2025, not in this lib: Node 24's V8 has it (the floor check's guarded form).
+// ES2025, not in the ES2022 lib; guarded if absent in a custom embedder.
 declare const Float16Array: unknown;
 const mapGet = Map.prototype.get as Fn;
 const mapSet = Map.prototype.set as Fn;

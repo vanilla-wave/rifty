@@ -7,7 +7,6 @@
  * `Intl` object is told by its prototype chain, an `arguments` object by its `[[Class]]`.
  */
 import { proxyIdentity } from '@riftydev/runtime-js/internal';
-import { notImplemented } from '../loud.ts';
 import { wasmMemoryKind } from '../web-shim.ts';
 
 export { wasmMemoryKind };
@@ -23,50 +22,19 @@ const objToString = Object.prototype.toString as Fn;
 const errToString = Error.prototype.toString;
 const fnToString = Function.prototype.toString as Fn;
 export const isArray = Array.isArray;
-const ErrorCtor = Error;
-const rawIsError = (Error as unknown as { isError?: (v: unknown) => boolean }).isError;
-const isError = (v: unknown): boolean =>
-  rawIsError !== undefined ? rawIsError(v) : v instanceof ErrorCtor;
+const isError = (Error as unknown as { isError: (v: unknown) => boolean }).isError;
 const getter = (o: object, k: PropertyKey): Fn => gopd(o, k)?.get as Fn;
 const maybeGetter = (o: object | undefined, k: PropertyKey): Fn | undefined =>
   o === undefined ? undefined : (gopd(o, k)?.get as Fn | undefined);
 
-export const abByteLength = getter(ArrayBuffer.prototype, 'byteLength');
-// ES2024 members: the isolate's V8 (Node 24's) has each; each use checks it (the ES floor's rule,
-// ADR-0481), an engine without one is a named gap.
 const AB = ArrayBuffer.prototype;
-const maxByteLengthGet = gopd(AB, 'maxByteLength')?.get as Fn | undefined;
-const resizableGet = gopd(AB, 'resizable')?.get as Fn | undefined;
-const detachedGet = gopd(AB, 'detached')?.get as Fn | undefined;
-const resizeValue = gopd(AB, 'resize')?.value as Fn | undefined;
-const transferValue = gopd(AB, 'transfer')?.value as Fn | undefined;
-const lacks = (member: string): never => {
-  throw notImplemented(
-    `isolate-host.structuredClone(ArrayBuffer.prototype.${member})`,
-    'this engine lacks it',
-  );
-};
-export function abMaxByteLength(this: unknown): unknown {
-  if (maxByteLengthGet === undefined) return lacks('maxByteLength');
-  return apply(maxByteLengthGet, this, []);
-}
-export function abResizable(this: unknown): unknown {
-  if (resizableGet === undefined) return lacks('resizable');
-  return apply(resizableGet, this, []);
-}
-export function abDetached(this: unknown): unknown {
-  if (detachedGet === undefined) return lacks('detached');
-  return apply(detachedGet, this, []);
-}
-export function abResize(this: unknown, length: number): unknown {
-  if (resizeValue === undefined) return lacks('resize');
-  return apply(resizeValue, this, [length]);
-}
+export const abByteLength = getter(AB, 'byteLength');
+export const abMaxByteLength = getter(AB, 'maxByteLength');
+export const abResizable = getter(AB, 'resizable');
+export const abDetached = getter(AB, 'detached');
+export const abResize = (AB as unknown as { resize: Fn }).resize;
 /** Native, captured before `installTransferGuard` wraps it (marked buffers are refused before here). */
-export function abTransfer(this: unknown): unknown {
-  if (transferValue === undefined) return lacks('transfer');
-  return apply(transferValue, this, []);
-}
+export const abTransfer = (AB as unknown as { transfer: Fn }).transfer;
 // Absent with `allowSharedArrayBuffer: false` (web-shim deletes it first): no value is one then.
 const SharedArrayBufferCtor = globalThis.SharedArrayBuffer as
   | SharedArrayBufferConstructor
@@ -89,24 +57,24 @@ export const dvByteLength = getter(DataView.prototype, 'byteLength');
 export const dateValue = Date.prototype.getTime as Fn;
 const RegExpProto = RegExp.prototype;
 export const reSource = getter(RegExpProto, 'source');
-const reHasIndices = maybeGetter(RegExpProto, 'hasIndices');
+const reHasIndices = getter(RegExpProto, 'hasIndices');
 const reGlobal = getter(RegExpProto, 'global');
 const reIgnoreCase = getter(RegExpProto, 'ignoreCase');
 const reMultiline = getter(RegExpProto, 'multiline');
 const reDotAll = getter(RegExpProto, 'dotAll');
 const reUnicode = getter(RegExpProto, 'unicode');
-const reUnicodeSets = maybeGetter(RegExpProto, 'unicodeSets');
+const reUnicodeSets = getter(RegExpProto, 'unicodeSets');
 const reSticky = getter(RegExpProto, 'sticky');
 /** Reads V8's RegExp flag slots directly, never invoking guest getters on the receiver. */
 export function reFlagsOf(o: object): string {
   let out = '';
-  if (reHasIndices !== undefined && apply(reHasIndices, o, [])) out += 'd';
+  if (apply(reHasIndices, o, [])) out += 'd';
   if (apply(reGlobal, o, [])) out += 'g';
   if (apply(reIgnoreCase, o, [])) out += 'i';
   if (apply(reMultiline, o, [])) out += 'm';
   if (apply(reDotAll, o, [])) out += 's';
   if (apply(reUnicode, o, [])) out += 'u';
-  if (reUnicodeSets !== undefined && apply(reUnicodeSets, o, [])) out += 'v';
+  if (apply(reUnicodeSets, o, [])) out += 'v';
   if (apply(reSticky, o, [])) out += 'y';
   return out;
 }
