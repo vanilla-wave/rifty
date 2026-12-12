@@ -202,7 +202,7 @@ it('admits a deferred child with no bindings after exact package.json bytes drif
   reservation.commit();
 });
 
-it('re-publishes an exact empty tree after a coordinated package.json edit', async () => {
+it('admits a child without bindings after a coordinated package.json edit on an empty tree', async () => {
   const { authority, state } = await packageMutationHarness(
     'owner-package-empty-manifest-edit-test',
   );
@@ -228,7 +228,7 @@ it('re-publishes an exact empty tree after a coordinated package.json edit', asy
   reservation.commit();
 });
 
-it('retains the installed tree for runtime after a coordinated package.json edit', async () => {
+it('admits without bindings after a coordinated manifest edit and after tree removal', async () => {
   const { authority, shell, state } = await packageMutationHarness(
     'owner-package-installed-manifest-edit-test',
   );

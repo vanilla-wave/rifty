@@ -100,36 +100,11 @@ const STALE_LOCKFILE = `${JSON.stringify(
   2,
 )}\n`;
 const MALFORMED_LOCKFILE = '{ not valid json\n';
-const FORGED_SHADOW_LOCKFILE = `${JSON.stringify(
-  {
-    name: 'external-admission-fixture',
-    lockfileVersion: 3,
-    packages: {
-      '': { name: 'external-admission-fixture' },
-      'node_modules/esbuild-wasm': { version: '0.28.2' },
-    },
-    rifty: {
-      shadowSubstitutions: {
-        schemaVersion: 1,
-        protocol: 'rifty.shadow-substitution.v1',
-        applied: [
-          {
-            substitutionId: 'rifty.shadow-substitution.esbuild.v1',
-            requestedName: 'esbuild',
-            requestedRange: '^0.28.0',
-            materialization: { installPath: 'node_modules/esbuild' },
-            binding: {
-              adapterId: 'rifty.runtime-adapter.esbuild.v1',
-              packagePath: 'node_modules/esbuild-wasm',
-            },
-          },
-        ],
-      },
-    },
-  },
-  null,
-  2,
-)}\n`;
+// Copied from a different runtime tier. Valid trace, no matching install claim.
+const FORGED_SHADOW_LOCKFILE = readFileSync(
+  new URL('../registry-locks/nocoi-esbuild/package-lock.json', import.meta.url),
+  'utf8',
+);
 
 function collectTree(rootDir: string): MaterializedEntry[] {
   const entries: MaterializedEntry[] = [];

@@ -147,16 +147,6 @@ function adapterWith(overrides: Partial<PackageAcquisitionAdapter>): PackageAcqu
   };
 }
 
-function adapterWithEmptyTreeAttestation(
-  overrides: Partial<PackageAcquisitionAdapter>,
-  attestEmptyPackageTree: (input: {
-    readonly project: PackageAcquisitionProject;
-    readonly packageJsonText: string;
-  }) => Promise<boolean>,
-) {
-  return Object.assign(adapterWith(overrides), { attestEmptyPackageTree });
-}
-
 function snapshotOnly(command: Omit<EnsurePackagesCommand, 'type'>): EnsurePackagesCommand {
   return {
     type: 'ensure',
@@ -1421,7 +1411,7 @@ describe('package-acquisition authority', () => {
     nested.commit();
   });
 
-  it('retains an installed ancestor runtime binding through a nearest exact-empty fact', async () => {
+  it('retains an installed ancestor runtime binding through an unstamped nested project', async () => {
     const nestedRoot = `${ROOT}/packages/nested`;
     const nestedProject: PackageAcquisitionProject = {
       ...PROJECT,
@@ -1435,21 +1425,16 @@ describe('package-acquisition authority', () => {
     await vfs.writeFile(`${nestedRoot}/package.json`, EMPTY_PACKAGE_JSON);
     const authority = createPackageAcquisitionAuthority({
       stamps: createInstallStampAuthority({ vfs }),
-      adapter: adapterWithEmptyTreeAttestation(
-        {
-          install: async () => {
-            await vfs.mkdir(`${ROOT}/node_modules`, { recursive: true });
-            return {
-              result: installResult('cache'),
-              shadowPlan: outerPlan,
-              packageJsonText: PACKAGE_JSON,
-            };
-          },
+      adapter: adapterWith({
+        install: async () => {
+          await vfs.mkdir(`${ROOT}/node_modules`, { recursive: true });
+          return {
+            result: installResult('cache'),
+            shadowPlan: outerPlan,
+            packageJsonText: PACKAGE_JSON,
+          };
         },
-        async ({ project, packageJsonText }) =>
-          (await vfs.readFileText(`${project.root}/package.json`)) === packageJsonText &&
-          !(await vfs.exists(`${project.root}/node_modules`)),
-      ),
+      }),
     });
 
     await authority.dispatch({ type: 'terminal-install', project: PROJECT, argv: [] });

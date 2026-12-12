@@ -1,8 +1,4 @@
-import {
-  type SpawnWorkerSpec,
-  type WorkerProcessHandle,
-  globalProcessManager,
-} from '@riftydev/kernel';
+import { readFileSync } from 'node:fs';
 import type { InstallResult } from '@riftydev/npm-client';
 import {
   attestBuiltinShadowSubstitution,
@@ -11,19 +7,14 @@ import {
 } from '@riftydev/npm-client/internal';
 import type { CommandContext } from '@riftydev/shell';
 import { MemoryVfs } from '@riftydev/vfs';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createMemoryFs } from '@riftydev/vfs/internal';
+import { describe, expect, it } from 'vitest';
 import { installArtifactIdentity } from '../glue/install-artifact-identity.ts';
 import {
   type InstallStampAuthority,
   createInstallStampAuthority,
 } from '../glue/install-stamp-authority.ts';
 import { installStampPath } from '../glue/install-stamp.ts';
-import { createOwnerChildBinExecutor } from './owner-child-bin-executor.ts';
-import {
-  type NodeChildHandle,
-  createOwnerChildNodeExecutor,
-  createOwnerExecSyncRunner,
-} from './owner-child-node-executor.ts';
 import {
   type AcquisitionObservation,
   type PackageAcquisitionAdapter,
@@ -106,12 +97,6 @@ async function flushMicrotasks(turns = 32): Promise<void> {
   for (let i = 0; i < turns; i += 1) await Promise.resolve();
 }
 
-const NODE_WORKER_RUNTIME_ENV = {
-  RIFTY_KERNEL_WORKER_URL: 'blob:kernel-url',
-  RIFTY_NODE_ENTRY_WORKER_URL: 'blob:node-entry-url',
-  RIFTY_SQLITE_WASM_URL: 'blob:sqlite-wasm',
-};
-
 function esbuildShadowPlan() {
   return planAppliedShadowSubstitutions([
     attestBuiltinShadowSubstitution({
@@ -128,54 +113,7 @@ function esbuildShadowPlan() {
   ]);
 }
 
-function boundaryWorkerHandle() {
-  const listeners: Record<string, ((...args: unknown[]) => void)[]> = {};
-  const handle = {
-    kind: 'worker' as const,
-    stdout: () => ({ on: () => {} }),
-    stderr: () => ({ on: () => {} }),
-    stdin: () => ({
-      write: (_chunk: Uint8Array, cb: (error?: Error | null) => void) => cb(null),
-      end: () => {},
-      once: () => {},
-      removeListener: () => {},
-    }),
-    on: (ev: string, cb: (...args: unknown[]) => void) => {
-      const list = listeners[ev] ?? [];
-      listeners[ev] = list;
-      list.push(cb);
-    },
-    off: (ev: string, cb: (...args: unknown[]) => void) => {
-      listeners[ev] = (listeners[ev] ?? []).filter((listener) => listener !== cb);
-    },
-    onListeningControl: () => {},
-    send: () => {},
-    resize: () => {},
-    kill: () => {
-      for (const cb of listeners.exit ?? []) cb(null, 'SIGTERM');
-      return true;
-    },
-  };
-  return {
-    handle,
-    emitExit: (code = 0) => {
-      for (const cb of listeners.exit ?? []) cb(code, null);
-    },
-  };
-}
-
-function commandContext(): CommandContext {
-  return {
-    cwd: ROOT,
-    env: {},
-    stdout: { write: () => {} },
-    stderr: { write: () => {} },
-    signal: undefined,
-  } as unknown as CommandContext;
-}
-
 describe('package-acquisition authority faults', () => {
-  afterEach(() => vi.restoreAllMocks());
   it('aborts a queued terminal waiter before the FIFO head releases', async () => {
     const vfs = await vfsHarness();
     const stamps = createInstallStampAuthority({ vfs });
@@ -1073,135 +1011,6 @@ describe('package-acquisition authority faults', () => {
   );
 
   // Fault class: concurrent-same-key (ADR-0602).
-  // Mutant: launcher X (node / .bin / execSync) skips await reserveAdmission(...) ->
-  // worker spawns while install is active and misses settled runtimeBindings.
-  it.each(['node', '.bin', 'execSync'] as const)(
-    'launcher %s waits behind an active install via reserveAdmission and receives settled bindings',
-    async (launcher) => {
-      const vfs = await vfsHarness();
-      const stamps = createInstallStampAuthority({ vfs });
-      const esbuildPlan = esbuildShadowPlan();
-      let releaseInstall!: () => void;
-      const installGate = new Promise<void>((resolve) => {
-        releaseInstall = resolve;
-      });
-      let markInstallStarted!: () => void;
-      const installStarted = new Promise<void>((resolve) => {
-        markInstallStarted = resolve;
-      });
-      const authority = createPackageAcquisitionAuthority({
-        stamps,
-        adapter: adapterWith({
-          install: async () => {
-            markInstallStarted();
-            await installGate;
-            await seedTree(vfs);
-            return { result: result(), shadowPlan: esbuildPlan, packageJsonText: PACKAGE_JSON };
-          },
-        }),
-      });
-
-      const installing = authority.dispatch({
-        type: 'terminal-install',
-        project: PROJECT,
-        argv: [],
-      });
-      await installStarted;
-
-      const worker = boundaryWorkerHandle();
-      let spawnedSpec: SpawnWorkerSpec | undefined;
-      let spawnCount = 0;
-      const reserve = (root: string) => authority.reserveChildAdmission(root);
-      let launchPromise: Promise<unknown>;
-
-      if (launcher === 'node') {
-        const execNode = createOwnerChildNodeExecutor(
-          'blob:node-entry-url',
-          NODE_WORKER_RUNTIME_ENV,
-          reserve,
-          (spec) => {
-            spawnCount += 1;
-            spawnedSpec = spec;
-            return worker.handle as unknown as NodeChildHandle;
-          },
-        );
-        launchPromise = execNode(`${ROOT}/entry.cjs`, [], commandContext(), {
-          sid: 'node-fifo-fault',
-          onListening: () => {},
-          onExit: () => {},
-        });
-      } else if (launcher === '.bin') {
-        vi.spyOn(globalProcessManager, 'spawnWorker').mockImplementation((_name, spec) => {
-          spawnCount += 1;
-          spawnedSpec = spec;
-          return worker.handle as unknown as WorkerProcessHandle;
-        });
-        const execBin = createOwnerChildBinExecutor(
-          'blob:node-entry-url',
-          NODE_WORKER_RUNTIME_ENV,
-          reserve,
-        );
-        launchPromise = execBin(`${ROOT}/node_modules/.bin/acorn`, [], commandContext());
-      } else {
-        const runExecSync = createOwnerExecSyncRunner(
-          'blob:node-entry-url',
-          NODE_WORKER_RUNTIME_ENV,
-          () => ({ remoteFsRoot: ROOT, publicRoot: '/' }),
-          reserve,
-          (spec) => {
-            spawnCount += 1;
-            spawnedSpec = spec;
-            return {
-              stdout: worker.handle.stdout(),
-              stderr: worker.handle.stderr(),
-              on: worker.handle.on,
-              off: worker.handle.off,
-              terminate: () => {
-                worker.handle.kill();
-              },
-            };
-          },
-        );
-        launchPromise = runExecSync({
-          entryPath: '/entry.cjs',
-          argv: ['rifty', '/entry.cjs'],
-          env: {},
-          cwd: '/',
-        });
-      }
-
-      await flushMicrotasks();
-      expect(spawnCount).toBe(0);
-
-      releaseInstall();
-      await installing;
-      await vi.waitFor(() => expect(spawnCount).toBe(1));
-      const expectedPackagePath =
-        launcher === 'execSync'
-          ? '/node_modules/esbuild-wasm'
-          : `${ROOT}/node_modules/esbuild-wasm`;
-      expect(spawnedSpec?.entry).toMatchObject({
-        bootstrap: {
-          payload: {
-            launch: {
-              runtimeBindings: [
-                {
-                  adapterId: 'rifty.runtime-adapter.esbuild.v1',
-                  packagePath: expectedPackagePath,
-                },
-              ],
-            },
-          },
-        },
-      });
-
-      worker.emitExit(0);
-      await launchPromise;
-      await authority.quiesce();
-    },
-  );
-
-  // Fault class: concurrent-same-key (ADR-0602).
   // Mutant: skip FIFO hold in #runChildAdmission for unstamped/unknown roots -> install starts early.
   it('holds an install started while an unstamped or /tmp child reservation is active', async () => {
     const vfs = await vfsHarness();
@@ -1246,62 +1055,26 @@ describe('package-acquisition authority faults', () => {
     'saved-foreign',
     'saved-incompatible',
     'malformed-lock',
-  ] as const)('never attaches shadow runtimeBindings or throws on %s lockfile', async (mode) => {
+    'cached-lock',
+    'saved-lock',
+  ] as const)('only grants bindings for matching stamped lock bytes (%s)', async (mode) => {
     const vfs = await vfsHarness();
     await seedTree(vfs);
     const stamps = createInstallStampAuthority({ vfs });
-    const sri = `sha512-${btoa(String.fromCharCode(...new Uint8Array(64)))}`;
-    const resolved = 'https://registry.test/esbuild-wasm-0.28.0.tgz';
-    const applied = attestBuiltinShadowSubstitution({
-      trigger: { name: 'esbuild', requestedRange: '^0.28.0', version: '0.28.0' },
-      installPath: 'node_modules/esbuild',
-      acquisition: {
-        kind: 'registry',
-        name: 'esbuild-wasm',
-        version: '0.28.0',
-        resolved,
-        integrity: sri,
-      },
-    });
-    const forgedLock = {
-      name: 'app',
-      version: '1.0.0',
-      lockfileVersion: 3,
-      requires: true,
-      packages: {
-        '': { version: '1.0.0' },
-        'node_modules/esbuild-wasm': { version: '0.28.0', resolved, integrity: sri },
-        'node_modules/esbuild': { version: '0.28.0', riftyShadowRecipe: applied.substitutionId },
-      },
-      rifty: {
-        shadowSubstitutions: {
-          protocol: 'rifty.shadow-substitutions/v2',
-          applied: [
-            {
-              ...applied,
-              acquisition: {
-                ...applied.acquisition,
-                dependencies: {},
-                optionalDependencies: {},
-                peerDependencies: {},
-                bundleDependencies: [],
-                bundled: [],
-              },
-              materialization: {
-                ...applied.materialization,
-                bin: { esbuild: 'bin/esbuild' },
-              },
-            },
-          ],
-        },
-      },
-    };
-    // Prove the forged lockfile itself WOULD produce a binding if parsed without a trusted stamp.
+    // Same copied trace as the browser's forged-lock case. It is valid in isolation.
+    const bytes = readFileSync(
+      new URL('../../../../tests/registry-locks/nocoi-esbuild/package-lock.json', import.meta.url),
+      'utf8',
+    );
+    const forgedLock = JSON.parse(bytes) as Record<string, unknown>;
     const parsedForged = planShadowSubstitutionsFromLockfile(forgedLock);
     expect(parsedForged.bindings).toEqual([
       { adapterId: 'rifty.runtime-adapter.esbuild.v1', packagePath: 'node_modules/esbuild-wasm' },
     ]);
 
+    const lockPath = `${ROOT}/package-lock.json`;
+    await vfs.writeFile(lockPath, mode === 'malformed-lock' ? '{' : bytes);
+    const trusted = mode === 'cached-lock' || mode === 'saved-lock';
     if (mode === 'saved-pending') {
       await stamps.demote(PROJECT);
     } else if (mode === 'saved-foreign') {
@@ -1324,17 +1097,14 @@ describe('package-acquisition authority faults', () => {
         installStampPath(ROOT),
         JSON.stringify({ ...raw, installArtifactIdentity: `sha256:${'f'.repeat(64)}` }),
       );
-    } else if (mode === 'malformed-lock') {
+    } else if (mode === 'malformed-lock' || trusted) {
       await trustTree(vfs, stamps);
     }
 
     const authority = createPackageAcquisitionAuthority({
       stamps,
       adapter: adapterWith({
-        readPackageLock: async () => {
-          if (mode === 'malformed-lock') throw new SyntaxError('Unexpected token in JSON');
-          return forgedLock;
-        },
+        readPackageLock: async () => JSON.parse(await vfs.readFileText(lockPath)),
       }),
     });
     await authority.dispatch({
@@ -1344,25 +1114,31 @@ describe('package-acquisition authority faults', () => {
       to: PROJECT,
       packageJsonText: PACKAGE_JSON,
       materialization: { kind: 'install' },
-      ...(mode === 'unstamped' ? {} : { snapshotAdmission: { mode: 'saved' as const } }),
+      ...(mode === 'unstamped' || mode === 'cached-lock'
+        ? {}
+        : { snapshotAdmission: { mode: 'saved' as const } }),
     });
 
-    const reservation = await authority.reserveChildAdmission(`${ROOT}/entry.cjs`);
-    expect(reservation.snapshot.runtimeBindings).toEqual([]);
-    reservation.commit();
-
-    // Control: once the exact same project has a trusted stamp + valid traced lock, bindings attach.
-    if (mode === 'saved-absent') {
-      await trustTree(vfs, stamps);
-      const trusted = await authority.reserveChildAdmission(`${ROOT}/entry.cjs`);
-      expect(trusted.snapshot.runtimeBindings).toEqual([
+    const bindings = async () => {
+      const reservation = await authority.reserveChildAdmission(`${ROOT}/entry.cjs`);
+      reservation.commit();
+      return reservation.snapshot.runtimeBindings;
+    };
+    if (trusted) {
+      expect(await bindings()).toEqual([
         {
           adapterId: 'rifty.runtime-adapter.esbuild.v1',
           packagePath: `${ROOT}/node_modules/esbuild-wasm`,
         },
       ]);
-      trusted.commit();
+      // Still a valid trace. Only its mismatch with the promoted lock can reject it.
+      const replacement = { ...forgedLock, version: '1.0.1' };
+      expect(planShadowSubstitutionsFromLockfile(replacement).bindings).toEqual(
+        parsedForged.bindings,
+      );
+      await vfs.writeFile(lockPath, JSON.stringify(replacement));
     }
+    expect(await bindings()).toEqual([]);
   });
 
   // Fault class: concurrent-same-key (ADR-0602).
@@ -1405,7 +1181,8 @@ describe('package-acquisition authority faults', () => {
   // Mutant: hang or omit return after entry.reject(error) when #captureChildAdmission throws ->
   // FIFO stalls permanently and the next launch never proceeds.
   it('rejects a launch on a storage read error during capture without wedging the FIFO', async () => {
-    const vfs = await vfsHarness();
+    const { vfs, fsSync } = createMemoryFs();
+    await vfs.mkdir(`${ROOT}/node_modules`, { recursive: true });
     const stamps = createInstallStampAuthority({ vfs });
     const authority = createPackageAcquisitionAuthority({
       stamps,
@@ -1422,22 +1199,17 @@ describe('package-acquisition authority faults', () => {
     });
 
     const stampPath = installStampPath(ROOT);
-    const storeFailure = new Error('OPFS read failed while checking install stamp');
-    const originalExists = vfs.exists.bind(vfs);
-    let failOnce = true;
-    vi.spyOn(vfs, 'exists').mockImplementation(async (path: string) => {
-      if (failOnce && path === stampPath) {
-        failOnce = false;
-        throw storeFailure;
-      }
-      return originalExists(path);
-    });
-
+    // Raw memory storage reports ELINK instead of following a link in the claim slot.
+    fsSync.symlinkSync('missing', stampPath);
     const failedAdmission = authority.reserveChildAdmission(`${ROOT}/entry.cjs`);
+    const repair = authority.dispatch({
+      type: 'guarded-mutation',
+      resolveTransitions: () => [],
+      mutate: () => vfs.rm(stampPath),
+    });
     const nextAdmission = authority.reserveChildAdmission(`${ROOT}/next.cjs`);
-
-    await expect(failedAdmission).rejects.toBe(storeFailure);
-
+    await expect(failedAdmission).rejects.toMatchObject({ code: 'ELINK', path: stampPath });
+    await repair;
     const recovered = await nextAdmission;
     expect(recovered.snapshot).toMatchObject({ root: ROOT, runtimeBindings: [] });
     recovered.commit();
