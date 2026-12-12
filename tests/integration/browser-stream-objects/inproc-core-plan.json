@@ -1,0 +1,4305 @@
+{
+  "generatedAtHead": "99bac9d4ec6b2bb04926888a53bfe7cd6476c889",
+  "host": "in-process",
+  "command": "GENERATE_CORE_PLAN=1 pnpm exec vitest run --project integration tests/integration/browser-stream-objects.test.ts",
+  "excludedCoreObjects": {
+    "rule": "Objects classified as `core` (`instanceof` @riftydev/io Stream/Readable/Writable) switch onto Node stream core during wiring and are excluded from column 3 (guest-core over unchanged @riftydev/io Writable produces transient cross-core errors such as ERR_UNKNOWN_ENCODING that do not occur after wiring).",
+    "entries": [
+      "http.IncomingMessage (`http.createServer() req`, `http.request() res`)",
+      "IncomingMessageFromFetch",
+      "zlib.Gzip (`zlib.createGzip()`)",
+      "child_process.{spawn,exec,execFile,fork,spawn({shell:true})} parent stdio (`stdin`/`stdout`/`stderr`)",
+      "worker_threads.Worker stdio (`stdin`/`stdout`/`stderr`)"
+    ]
+  },
+  "totals": {
+    "total": 598,
+    "todayEqual": 101,
+    "todayPinned": 497,
+    "todayHang": 16,
+    "todayFalseSuccess": 18,
+    "coreEqual": 238,
+    "corePinned": 360,
+    "coreHang": 22,
+    "coreFalseSuccess": 22,
+    "lost": 26,
+    "gained": 163
+  },
+  "summaryByObject": {
+    "WebSocketClientSocket": {
+      "total": 26,
+      "todayEqual": 6,
+      "todayPinned": 20,
+      "todayHang": 1,
+      "todayFalseSuccess": 1,
+      "coreEqual": 8,
+      "corePinned": 18,
+      "coreHang": 1,
+      "coreFalseSuccess": 5,
+      "lost": 1,
+      "gained": 3
+    },
+    "WebSocketUpgradeSocket": {
+      "total": 26,
+      "todayEqual": 6,
+      "todayPinned": 20,
+      "todayHang": 1,
+      "todayFalseSuccess": 1,
+      "coreEqual": 8,
+      "corePinned": 18,
+      "coreHang": 0,
+      "coreFalseSuccess": 6,
+      "lost": 1,
+      "gained": 3
+    },
+    "child.process.stderr (same-realm)": {
+      "total": 26,
+      "todayEqual": 6,
+      "todayPinned": 20,
+      "todayHang": 2,
+      "todayFalseSuccess": 0,
+      "coreEqual": 6,
+      "corePinned": 20,
+      "coreHang": 4,
+      "coreFalseSuccess": 0,
+      "lost": 2,
+      "gained": 2
+    },
+    "child.process.stdin (same-realm)": {
+      "total": 26,
+      "todayEqual": 1,
+      "todayPinned": 25,
+      "todayHang": 2,
+      "todayFalseSuccess": 3,
+      "coreEqual": 0,
+      "corePinned": 26,
+      "coreHang": 0,
+      "coreFalseSuccess": 0,
+      "lost": 1,
+      "gained": 0
+    },
+    "child.process.stdout (same-realm)": {
+      "total": 26,
+      "todayEqual": 6,
+      "todayPinned": 20,
+      "todayHang": 2,
+      "todayFalseSuccess": 0,
+      "coreEqual": 6,
+      "corePinned": 20,
+      "coreHang": 4,
+      "coreFalseSuccess": 0,
+      "lost": 2,
+      "gained": 2
+    },
+    "clientRes.socket": {
+      "total": 26,
+      "todayEqual": 4,
+      "todayPinned": 22,
+      "todayHang": 0,
+      "todayFalseSuccess": 1,
+      "coreEqual": 1,
+      "corePinned": 25,
+      "coreHang": 0,
+      "coreFalseSuccess": 0,
+      "lost": 4,
+      "gained": 1
+    },
+    "crypto.Hash": {
+      "total": 26,
+      "todayEqual": 0,
+      "todayPinned": 26,
+      "todayHang": 0,
+      "todayFalseSuccess": 0,
+      "coreEqual": 0,
+      "corePinned": 26,
+      "coreHang": 0,
+      "coreFalseSuccess": 0,
+      "lost": 0,
+      "gained": 0
+    },
+    "crypto.Hmac": {
+      "total": 26,
+      "todayEqual": 0,
+      "todayPinned": 26,
+      "todayHang": 0,
+      "todayFalseSuccess": 0,
+      "coreEqual": 0,
+      "corePinned": 26,
+      "coreHang": 0,
+      "coreFalseSuccess": 0,
+      "lost": 0,
+      "gained": 0
+    },
+    "fs.ReadStream": {
+      "total": 26,
+      "todayEqual": 2,
+      "todayPinned": 24,
+      "todayHang": 0,
+      "todayFalseSuccess": 4,
+      "coreEqual": 11,
+      "corePinned": 15,
+      "coreHang": 0,
+      "coreFalseSuccess": 2,
+      "lost": 0,
+      "gained": 9
+    },
+    "fs.WriteStream": {
+      "total": 26,
+      "todayEqual": 7,
+      "todayPinned": 19,
+      "todayHang": 1,
+      "todayFalseSuccess": 1,
+      "coreEqual": 9,
+      "corePinned": 17,
+      "coreHang": 3,
+      "coreFalseSuccess": 1,
+      "lost": 2,
+      "gained": 4
+    },
+    "http.ClientRequest": {
+      "total": 26,
+      "todayEqual": 8,
+      "todayPinned": 18,
+      "todayHang": 1,
+      "todayFalseSuccess": 1,
+      "coreEqual": 12,
+      "corePinned": 14,
+      "coreHang": 1,
+      "coreFalseSuccess": 2,
+      "lost": 2,
+      "gained": 6
+    },
+    "http.ServerResponse": {
+      "total": 26,
+      "todayEqual": 7,
+      "todayPinned": 19,
+      "todayHang": 2,
+      "todayFalseSuccess": 0,
+      "coreEqual": 12,
+      "corePinned": 14,
+      "coreHang": 1,
+      "coreFalseSuccess": 1,
+      "lost": 1,
+      "gained": 6
+    },
+    "net.Server socket": {
+      "total": 26,
+      "todayEqual": 6,
+      "todayPinned": 20,
+      "todayHang": 1,
+      "todayFalseSuccess": 1,
+      "coreEqual": 8,
+      "corePinned": 18,
+      "coreHang": 0,
+      "coreFalseSuccess": 2,
+      "lost": 1,
+      "gained": 3
+    },
+    "net.Socket": {
+      "total": 26,
+      "todayEqual": 4,
+      "todayPinned": 22,
+      "todayHang": 0,
+      "todayFalseSuccess": 2,
+      "coreEqual": 6,
+      "corePinned": 20,
+      "coreHang": 0,
+      "coreFalseSuccess": 3,
+      "lost": 1,
+      "gained": 3
+    },
+    "process.stderr": {
+      "total": 26,
+      "todayEqual": 6,
+      "todayPinned": 20,
+      "todayHang": 1,
+      "todayFalseSuccess": 0,
+      "coreEqual": 7,
+      "corePinned": 19,
+      "coreHang": 3,
+      "coreFalseSuccess": 0,
+      "lost": 2,
+      "gained": 3
+    },
+    "process.stdin": {
+      "total": 26,
+      "todayEqual": 2,
+      "todayPinned": 24,
+      "todayHang": 1,
+      "todayFalseSuccess": 1,
+      "coreEqual": 7,
+      "corePinned": 19,
+      "coreHang": 2,
+      "coreFalseSuccess": 0,
+      "lost": 1,
+      "gained": 6
+    },
+    "process.stdout": {
+      "total": 26,
+      "todayEqual": 6,
+      "todayPinned": 20,
+      "todayHang": 1,
+      "todayFalseSuccess": 0,
+      "coreEqual": 7,
+      "corePinned": 19,
+      "coreHang": 3,
+      "coreFalseSuccess": 0,
+      "lost": 2,
+      "gained": 3
+    },
+    "req.socket": {
+      "total": 26,
+      "todayEqual": 3,
+      "todayPinned": 23,
+      "todayHang": 0,
+      "todayFalseSuccess": 1,
+      "coreEqual": 0,
+      "corePinned": 26,
+      "coreHang": 0,
+      "coreFalseSuccess": 0,
+      "lost": 3,
+      "gained": 0
+    },
+    "stream/web.CompressionStream": {
+      "total": 26,
+      "todayEqual": 5,
+      "todayPinned": 21,
+      "todayHang": 0,
+      "todayFalseSuccess": 0,
+      "coreEqual": 26,
+      "corePinned": 0,
+      "coreHang": 0,
+      "coreFalseSuccess": 0,
+      "lost": 0,
+      "gained": 21
+    },
+    "stream/web.DecompressionStream": {
+      "total": 26,
+      "todayEqual": 5,
+      "todayPinned": 21,
+      "todayHang": 0,
+      "todayFalseSuccess": 0,
+      "coreEqual": 26,
+      "corePinned": 0,
+      "coreHang": 0,
+      "coreFalseSuccess": 0,
+      "lost": 0,
+      "gained": 21
+    },
+    "stream/web.ReadableStream": {
+      "total": 26,
+      "todayEqual": 4,
+      "todayPinned": 22,
+      "todayHang": 0,
+      "todayFalseSuccess": 1,
+      "coreEqual": 26,
+      "corePinned": 0,
+      "coreHang": 0,
+      "coreFalseSuccess": 0,
+      "lost": 0,
+      "gained": 22
+    },
+    "stream/web.TransformStream": {
+      "total": 26,
+      "todayEqual": 5,
+      "todayPinned": 21,
+      "todayHang": 0,
+      "todayFalseSuccess": 0,
+      "coreEqual": 26,
+      "corePinned": 0,
+      "coreHang": 0,
+      "coreFalseSuccess": 0,
+      "lost": 0,
+      "gained": 21
+    },
+    "stream/web.WritableStream": {
+      "total": 26,
+      "todayEqual": 2,
+      "todayPinned": 24,
+      "todayHang": 0,
+      "todayFalseSuccess": 0,
+      "coreEqual": 26,
+      "corePinned": 0,
+      "coreHang": 0,
+      "coreFalseSuccess": 0,
+      "lost": 0,
+      "gained": 24
+    }
+  },
+  "summaryByOwner": {
+    "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)": {
+      "total": 156,
+      "todayEqual": 34,
+      "todayPinned": 122,
+      "todayHang": 5,
+      "todayFalseSuccess": 5,
+      "coreEqual": 41,
+      "corePinned": 115,
+      "coreHang": 3,
+      "coreFalseSuccess": 14,
+      "lost": 12,
+      "gained": 19
+    },
+    "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)": {
+      "total": 52,
+      "todayEqual": 10,
+      "todayPinned": 42,
+      "todayHang": 1,
+      "todayFalseSuccess": 3,
+      "coreEqual": 14,
+      "corePinned": 38,
+      "coreHang": 0,
+      "coreFalseSuccess": 5,
+      "lost": 2,
+      "gained": 6
+    },
+    "PR-2 / runtime-js/same-realm-child-process-object-shape": {
+      "total": 26,
+      "todayEqual": 1,
+      "todayPinned": 25,
+      "todayHang": 2,
+      "todayFalseSuccess": 3,
+      "coreEqual": 0,
+      "corePinned": 26,
+      "coreHang": 0,
+      "coreFalseSuccess": 0,
+      "lost": 1,
+      "gained": 0
+    },
+    "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)": {
+      "total": 78,
+      "todayEqual": 14,
+      "todayPinned": 64,
+      "todayHang": 3,
+      "todayFalseSuccess": 1,
+      "coreEqual": 21,
+      "corePinned": 57,
+      "coreHang": 8,
+      "coreFalseSuccess": 0,
+      "lost": 5,
+      "gained": 12
+    },
+    "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)": {
+      "total": 52,
+      "todayEqual": 12,
+      "todayPinned": 40,
+      "todayHang": 4,
+      "todayFalseSuccess": 0,
+      "coreEqual": 12,
+      "corePinned": 40,
+      "coreHang": 8,
+      "coreFalseSuccess": 0,
+      "lost": 4,
+      "gained": 4
+    },
+    "PR-7 (9r fs-read-stream-node-source)": {
+      "total": 26,
+      "todayEqual": 2,
+      "todayPinned": 24,
+      "todayHang": 0,
+      "todayFalseSuccess": 4,
+      "coreEqual": 11,
+      "corePinned": 15,
+      "coreHang": 0,
+      "coreFalseSuccess": 2,
+      "lost": 0,
+      "gained": 9
+    },
+    "PR-7 (9w fs-write-stream-node-source)": {
+      "total": 26,
+      "todayEqual": 7,
+      "todayPinned": 19,
+      "todayHang": 1,
+      "todayFalseSuccess": 1,
+      "coreEqual": 9,
+      "corePinned": 17,
+      "coreHang": 3,
+      "coreFalseSuccess": 1,
+      "lost": 2,
+      "gained": 4
+    },
+    "runtime-js/crypto-hash-not-transform": {
+      "total": 52,
+      "todayEqual": 0,
+      "todayPinned": 52,
+      "todayHang": 0,
+      "todayFalseSuccess": 0,
+      "coreEqual": 0,
+      "corePinned": 52,
+      "coreHang": 0,
+      "coreFalseSuccess": 0,
+      "lost": 0,
+      "gained": 0
+    },
+    "runtime-js/stream-web-streams-in-finished-pipeline": {
+      "total": 130,
+      "todayEqual": 21,
+      "todayPinned": 109,
+      "todayHang": 0,
+      "todayFalseSuccess": 1,
+      "coreEqual": 130,
+      "corePinned": 0,
+      "coreHang": 0,
+      "coreFalseSuccess": 0,
+      "lost": 0,
+      "gained": 109
+    }
+  },
+  "cells": {
+    "addAbortSignal WebSocketClientSocket": {
+      "node": "same=true [error ABORT_ERR; close]",
+      "today": "same=true [error ABORT_ERR; close]",
+      "core": "same=true [error ABORT_ERR; close]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "addAbortSignal WebSocketUpgradeSocket": {
+      "node": "same=true [error ABORT_ERR; close]",
+      "today": "same=true [error ABORT_ERR; close]",
+      "core": "same=true [error ABORT_ERR; close]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "addAbortSignal child.process.stderr (same-realm)": {
+      "node": "same=true [error ABORT_ERR; close]",
+      "today": "same=true",
+      "core": "same=true",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "addAbortSignal child.process.stdin (same-realm)": {
+      "node": "same=true [error ABORT_ERR; close]",
+      "today": "same=true",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 / runtime-js/same-realm-child-process-object-shape"
+    },
+    "addAbortSignal child.process.stdout (same-realm)": {
+      "node": "same=true [error ABORT_ERR; close]",
+      "today": "same=true",
+      "core": "same=true",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "addAbortSignal clientRes.socket": {
+      "node": "same=true [error ABORT_ERR; close]",
+      "today": "same=true [error ABORT_ERR; close]",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "lost": true
+    },
+    "addAbortSignal crypto.Hash": {
+      "node": "same=true [error ABORT_ERR; close]",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "addAbortSignal crypto.Hmac": {
+      "node": "same=true [error ABORT_ERR; close]",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "addAbortSignal fs.ReadStream": {
+      "node": "same=true [error ABORT_ERR; close]",
+      "today": "same=true [close]",
+      "core": "same=true [close]",
+      "owner": "PR-7 (9r fs-read-stream-node-source)"
+    },
+    "addAbortSignal fs.WriteStream": {
+      "node": "same=true [error ABORT_ERR; close]",
+      "today": "same=true [close]",
+      "core": "same=true [close]",
+      "owner": "PR-7 (9w fs-write-stream-node-source)"
+    },
+    "addAbortSignal http.ClientRequest": {
+      "node": "same=true [error ABORT_ERR; close]",
+      "today": "same=true [error ABORT_ERR; close]",
+      "core": "same=true [error ABORT_ERR; close]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "addAbortSignal http.ServerResponse": {
+      "node": "same=true [close]",
+      "today": "same=true [uncaught TypeError]",
+      "core": "same=true [uncaught TypeError]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "addAbortSignal net.Server socket": {
+      "node": "same=true [error ABORT_ERR; close]",
+      "today": "same=true [close]",
+      "core": "same=true [close]",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "addAbortSignal net.Socket": {
+      "node": "same=true [error ABORT_ERR; close]",
+      "today": "same=true [close]",
+      "core": "same=true [close]",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "addAbortSignal process.stderr": {
+      "node": "same=true [error ABORT_ERR; close]",
+      "today": "same=true [uncaught TypeError]",
+      "core": "same=true [uncaught TypeError]",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "addAbortSignal process.stdin": {
+      "node": "same=true [error ABORT_ERR; close]",
+      "today": "same=true [uncaught TypeError]",
+      "core": "same=true [uncaught TypeError]",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "addAbortSignal process.stdout": {
+      "node": "same=true [error ABORT_ERR; close]",
+      "today": "same=true [uncaught TypeError]",
+      "core": "same=true [uncaught TypeError]",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "addAbortSignal req.socket": {
+      "node": "same=true [error ABORT_ERR; close]",
+      "today": "same=true [uncaught NotImplementedError http.IncomingMessage.socket.destroy]",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "addAbortSignal stream/web.CompressionStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "addAbortSignal stream/web.DecompressionStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "addAbortSignal stream/web.ReadableStream": {
+      "node": "same=true",
+      "today": "threw TypeError",
+      "core": "same=true",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "addAbortSignal stream/web.TransformStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "addAbortSignal stream/web.WritableStream": {
+      "node": "same=true",
+      "today": "threw TypeError",
+      "core": "same=true",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "compose WebSocketClientSocket": {
+      "node": "same=true readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=false writable=true true/false",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "compose WebSocketUpgradeSocket": {
+      "node": "same=true readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=false writable=true true/false",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "compose child.process.stderr (same-realm)": {
+      "node": "same=true readable=false writable=true true/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=false writable=false true/true",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "compose child.process.stdin (same-realm)": {
+      "node": "same=true readable=true writable=false false/true",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 / runtime-js/same-realm-child-process-object-shape"
+    },
+    "compose child.process.stdout (same-realm)": {
+      "node": "same=true readable=false writable=true true/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=false writable=false true/true",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "compose clientRes.socket": {
+      "node": "same=true readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "compose crypto.Hash": {
+      "node": "same=true readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "compose crypto.Hmac": {
+      "node": "same=true readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "compose fs.ReadStream": {
+      "node": "same=false readable=true writable=false false/true",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=true writable=false false/true [error ERR_STREAM_PREMATURE_CLOSE]",
+      "owner": "PR-7 (9r fs-read-stream-node-source)"
+    },
+    "compose fs.WriteStream": {
+      "node": "same=false readable=false writable=true true/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=false writable=false true/true",
+      "owner": "PR-7 (9w fs-write-stream-node-source)"
+    },
+    "compose http.ClientRequest": {
+      "node": "same=false readable=true writable=false false/true",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=false writable=false true/true",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "compose http.ServerResponse": {
+      "node": "same=false readable=true writable=false false/true",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=false writable=false true/true",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "compose net.Server socket": {
+      "node": "same=true readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=false writable=false true/true",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "compose net.Socket": {
+      "node": "same=true readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=false writable=false true/true",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "compose process.stderr": {
+      "node": "same=true readable=false writable=true true/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=false writable=false true/true",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "compose process.stdin": {
+      "node": "same=true readable=true writable=false false/true",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=false writable=false true/true",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "compose process.stdout": {
+      "node": "same=true readable=false writable=true true/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=false writable=false true/true",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "compose req.socket": {
+      "node": "same=true readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "compose stream/web.CompressionStream": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=true writable=true false/false",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "compose stream/web.DecompressionStream": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=true writable=true false/false",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "compose stream/web.ReadableStream": {
+      "node": "same=false readable=true writable=false false/true",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=true writable=false false/true",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "compose stream/web.TransformStream": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=true writable=true false/false",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "compose stream/web.WritableStream": {
+      "node": "same=false readable=false writable=true true/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=false writable=true true/false",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeEnd WebSocketClientSocket": {
+      "node": "same",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "throws uncaught, unsettled [uncaught TypeError]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "composeEnd WebSocketUpgradeSocket": {
+      "node": "same",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "throws uncaught, unsettled [uncaught TypeError]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "composeEnd child.process.stderr (same-realm)": {
+      "node": "same",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "composeEnd child.process.stdin (same-realm)": {
+      "node": "same",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 / runtime-js/same-realm-child-process-object-shape"
+    },
+    "composeEnd child.process.stdout (same-realm)": {
+      "node": "same",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "composeEnd clientRes.socket": {
+      "node": "same",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "composeEnd crypto.Hash": {
+      "node": "same",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "composeEnd crypto.Hmac": {
+      "node": "same",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "composeEnd fs.ReadStream": {
+      "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+      "owner": "PR-7 (9r fs-read-stream-node-source)",
+      "gained": true
+    },
+    "composeEnd fs.WriteStream": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END",
+      "owner": "PR-7 (9w fs-write-stream-node-source)"
+    },
+    "composeEnd http.ClientRequest": {
+      "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ECONNRESET]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "composeEnd http.ServerResponse": {
+      "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "composeEnd net.Server socket": {
+      "node": "same",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "composeEnd net.Socket": {
+      "node": "same",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "composeEnd process.stderr": {
+      "node": "same",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END]",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "composeEnd process.stdin": {
+      "node": "same",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END]",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "composeEnd process.stdout": {
+      "node": "same",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END]",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "composeEnd req.socket": {
+      "node": "same",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "composeEnd stream/web.CompressionStream": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb null",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeEnd stream/web.DecompressionStream": {
+      "node": "cb Z_BUF_ERROR [error Z_BUF_ERROR]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb Z_BUF_ERROR [error Z_BUF_ERROR]",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeEnd stream/web.ReadableStream": {
+      "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeEnd stream/web.TransformStream": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeEnd stream/web.WritableStream": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb null",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeFinished WebSocketClientSocket": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "gained": true
+    },
+    "composeFinished WebSocketUpgradeSocket": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "gained": true
+    },
+    "composeFinished child.process.stderr (same-realm)": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)",
+      "gained": true
+    },
+    "composeFinished child.process.stdin (same-realm)": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 / runtime-js/same-realm-child-process-object-shape"
+    },
+    "composeFinished child.process.stdout (same-realm)": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)",
+      "gained": true
+    },
+    "composeFinished clientRes.socket": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "composeFinished crypto.Hash": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "composeFinished crypto.Hmac": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "composeFinished fs.ReadStream": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_PREMATURE_CLOSE [error ERR_STREAM_PREMATURE_CLOSE]",
+      "owner": "PR-7 (9r fs-read-stream-node-source)"
+    },
+    "composeFinished fs.WriteStream": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "PR-7 (9w fs-write-stream-node-source)",
+      "gained": true
+    },
+    "composeFinished http.ClientRequest": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "gained": true
+    },
+    "composeFinished http.ServerResponse": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "gained": true
+    },
+    "composeFinished net.Server socket": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)",
+      "gained": true
+    },
+    "composeFinished net.Socket": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)",
+      "gained": true
+    },
+    "composeFinished process.stderr": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)",
+      "gained": true
+    },
+    "composeFinished process.stdin": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)",
+      "gained": true
+    },
+    "composeFinished process.stdout": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)",
+      "gained": true
+    },
+    "composeFinished req.socket": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "composeFinished stream/web.CompressionStream": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeFinished stream/web.DecompressionStream": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeFinished stream/web.ReadableStream": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeFinished stream/web.TransformStream": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeFinished stream/web.WritableStream": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeInto WebSocketClientSocket": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=false writable=true true/false",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "composeInto WebSocketUpgradeSocket": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=false writable=true true/false",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "composeInto child.process.stderr (same-realm)": {
+      "node": "same=false readable=false writable=true true/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "composeInto child.process.stdin (same-realm)": {
+      "node": "threw ERR_INVALID_ARG_VALUE",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 / runtime-js/same-realm-child-process-object-shape"
+    },
+    "composeInto child.process.stdout (same-realm)": {
+      "node": "same=false readable=false writable=true true/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "composeInto clientRes.socket": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "composeInto crypto.Hash": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "composeInto crypto.Hmac": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "composeInto fs.ReadStream": {
+      "node": "threw ERR_INVALID_ARG_VALUE",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "PR-7 (9r fs-read-stream-node-source)",
+      "gained": true
+    },
+    "composeInto fs.WriteStream": {
+      "node": "same=false readable=false writable=true true/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "PR-7 (9w fs-write-stream-node-source)"
+    },
+    "composeInto http.ClientRequest": {
+      "node": "same=false readable=false writable=true true/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "composeInto http.ServerResponse": {
+      "node": "same=false readable=false writable=true true/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "composeInto net.Server socket": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "composeInto net.Socket": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "composeInto process.stderr": {
+      "node": "same=false readable=false writable=true true/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "composeInto process.stdin": {
+      "node": "threw ERR_INVALID_ARG_VALUE",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)",
+      "gained": true
+    },
+    "composeInto process.stdout": {
+      "node": "same=false readable=false writable=true true/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "composeInto req.socket": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "composeInto stream/web.CompressionStream": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=true writable=true false/false",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeInto stream/web.DecompressionStream": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=true writable=true false/false",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeInto stream/web.ReadableStream": {
+      "node": "threw ERR_INVALID_ARG_VALUE",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeInto stream/web.TransformStream": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=true writable=true false/false",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeInto stream/web.WritableStream": {
+      "node": "same=false readable=false writable=true true/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=false writable=true true/false",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeIntoEnd WebSocketClientSocket": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "gained": true
+    },
+    "composeIntoEnd WebSocketUpgradeSocket": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb null",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "coreForbidden": "false success"
+    },
+    "composeIntoEnd child.process.stderr (same-realm)": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "composeIntoEnd child.process.stdin (same-realm)": {
+      "node": "threw ERR_INVALID_ARG_VALUE",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 / runtime-js/same-realm-child-process-object-shape"
+    },
+    "composeIntoEnd child.process.stdout (same-realm)": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "composeIntoEnd clientRes.socket": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "composeIntoEnd crypto.Hash": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "composeIntoEnd crypto.Hmac": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "composeIntoEnd fs.ReadStream": {
+      "node": "threw ERR_INVALID_ARG_VALUE",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "PR-7 (9r fs-read-stream-node-source)",
+      "gained": true
+    },
+    "composeIntoEnd fs.WriteStream": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "PR-7 (9w fs-write-stream-node-source)"
+    },
+    "composeIntoEnd http.ClientRequest": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "composeIntoEnd http.ServerResponse": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "composeIntoEnd net.Server socket": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "composeIntoEnd net.Socket": {
+      "node": "cb null [error ERR_SOCKET_CLOSED]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "composeIntoEnd process.stderr": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "composeIntoEnd process.stdin": {
+      "node": "threw ERR_INVALID_ARG_VALUE",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)",
+      "gained": true
+    },
+    "composeIntoEnd process.stdout": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "composeIntoEnd req.socket": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "composeIntoEnd stream/web.CompressionStream": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeIntoEnd stream/web.DecompressionStream": {
+      "node": "cb null [error Z_BUF_ERROR]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb null [error Z_BUF_ERROR]",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeIntoEnd stream/web.ReadableStream": {
+      "node": "threw ERR_INVALID_ARG_VALUE",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeIntoEnd stream/web.TransformStream": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeIntoEnd stream/web.WritableStream": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb null",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeOutOf WebSocketClientSocket": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "composeOutOf WebSocketUpgradeSocket": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "composeOutOf child.process.stderr (same-realm)": {
+      "node": "threw ERR_INVALID_ARG_VALUE",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)",
+      "gained": true
+    },
+    "composeOutOf child.process.stdin (same-realm)": {
+      "node": "ended \"\"",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 / runtime-js/same-realm-child-process-object-shape"
+    },
+    "composeOutOf child.process.stdout (same-realm)": {
+      "node": "threw ERR_INVALID_ARG_VALUE",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)",
+      "gained": true
+    },
+    "composeOutOf clientRes.socket": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "composeOutOf crypto.Hash": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "composeOutOf crypto.Hmac": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "composeOutOf fs.ReadStream": {
+      "node": "ended \"hello\"",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "PR-7 (9r fs-read-stream-node-source)"
+    },
+    "composeOutOf fs.WriteStream": {
+      "node": "threw ERR_INVALID_ARG_VALUE",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "PR-7 (9w fs-write-stream-node-source)",
+      "gained": true
+    },
+    "composeOutOf http.ClientRequest": {
+      "node": "threw ERR_INVALID_ARG_VALUE",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "gained": true
+    },
+    "composeOutOf http.ServerResponse": {
+      "node": "threw ERR_INVALID_ARG_VALUE",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "gained": true
+    },
+    "composeOutOf net.Server socket": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "composeOutOf net.Socket": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "composeOutOf process.stderr": {
+      "node": "threw ERR_INVALID_ARG_VALUE",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)",
+      "gained": true
+    },
+    "composeOutOf process.stdin": {
+      "node": "ended \"\"",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "composeOutOf process.stdout": {
+      "node": "threw ERR_INVALID_ARG_VALUE",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)",
+      "gained": true
+    },
+    "composeOutOf req.socket": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "composeOutOf stream/web.CompressionStream": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeOutOf stream/web.DecompressionStream": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeOutOf stream/web.ReadableStream": {
+      "node": "ended \"ab\"",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "ended \"ab\"",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeOutOf stream/web.TransformStream": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeOutOf stream/web.WritableStream": {
+      "node": "threw ERR_INVALID_ARG_VALUE",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_VALUE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeRead WebSocketClientSocket": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "ended \"\" [error ABORT_ERR]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "coreForbidden": "false success"
+    },
+    "composeRead WebSocketUpgradeSocket": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "ended \"\" [error ABORT_ERR]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "coreForbidden": "false success"
+    },
+    "composeRead child.process.stderr (same-realm)": {
+      "node": "ended \"\" [error ABORT_ERR]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)",
+      "coreForbidden": "hang"
+    },
+    "composeRead child.process.stdin (same-realm)": {
+      "node": "ended \"\"",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 / runtime-js/same-realm-child-process-object-shape"
+    },
+    "composeRead child.process.stdout (same-realm)": {
+      "node": "ended \"\" [error ABORT_ERR]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)",
+      "coreForbidden": "hang"
+    },
+    "composeRead clientRes.socket": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "composeRead crypto.Hash": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "composeRead crypto.Hmac": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "composeRead fs.ReadStream": {
+      "node": "ended \"hello\"",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "ended \"hello\"",
+      "owner": "PR-7 (9r fs-read-stream-node-source)",
+      "gained": true
+    },
+    "composeRead fs.WriteStream": {
+      "node": "ended \"\" [error ABORT_ERR]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "PR-7 (9w fs-write-stream-node-source)",
+      "coreForbidden": "hang"
+    },
+    "composeRead http.ClientRequest": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "gained": true
+    },
+    "composeRead http.ServerResponse": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "gained": true
+    },
+    "composeRead net.Server socket": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)",
+      "gained": true
+    },
+    "composeRead net.Socket": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)",
+      "gained": true
+    },
+    "composeRead process.stderr": {
+      "node": "ended \"\" [error ABORT_ERR]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)",
+      "coreForbidden": "hang"
+    },
+    "composeRead process.stdin": {
+      "node": "ended \"\"",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)",
+      "coreForbidden": "hang"
+    },
+    "composeRead process.stdout": {
+      "node": "ended \"\" [error ABORT_ERR]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)",
+      "coreForbidden": "hang"
+    },
+    "composeRead req.socket": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "composeRead stream/web.CompressionStream": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeRead stream/web.DecompressionStream": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeRead stream/web.ReadableStream": {
+      "node": "ended \"ab\"",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "ended \"ab\"",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeRead stream/web.TransformStream": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeRead stream/web.WritableStream": {
+      "node": "ended \"\" [error ABORT_ERR]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "ended \"\" [error ABORT_ERR]",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeWrite WebSocketClientSocket": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb null [uncaught TypeError]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "composeWrite WebSocketUpgradeSocket": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb null [uncaught TypeError]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "composeWrite child.process.stderr (same-realm)": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "composeWrite child.process.stdin (same-realm)": {
+      "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 / runtime-js/same-realm-child-process-object-shape"
+    },
+    "composeWrite child.process.stdout (same-realm)": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "composeWrite clientRes.socket": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "composeWrite crypto.Hash": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "composeWrite crypto.Hmac": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "composeWrite fs.ReadStream": {
+      "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+      "owner": "PR-7 (9r fs-read-stream-node-source)",
+      "gained": true
+    },
+    "composeWrite fs.WriteStream": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END",
+      "owner": "PR-7 (9w fs-write-stream-node-source)"
+    },
+    "composeWrite http.ClientRequest": {
+      "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ECONNRESET]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "composeWrite http.ServerResponse": {
+      "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "composeWrite net.Server socket": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "composeWrite net.Socket": {
+      "node": "cb ERR_SOCKET_CLOSED [error ERR_SOCKET_CLOSED]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "composeWrite process.stderr": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END]",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "composeWrite process.stdin": {
+      "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END]",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "composeWrite process.stdout": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END]",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "composeWrite req.socket": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "composeWrite stream/web.CompressionStream": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb null",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeWrite stream/web.DecompressionStream": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb null",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeWrite stream/web.ReadableStream": {
+      "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeWrite stream/web.TransformStream": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "composeWrite stream/web.WritableStream": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb null",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "finished WebSocketClientSocket": {
+      "node": "does not settle",
+      "today": "does not settle",
+      "core": "does not settle",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "finished WebSocketUpgradeSocket": {
+      "node": "does not settle",
+      "today": "does not settle",
+      "core": "does not settle",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "finished child.process.stderr (same-realm)": {
+      "node": "does not settle",
+      "today": "does not settle",
+      "core": "does not settle",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "finished child.process.stdin (same-realm)": {
+      "node": "does not settle",
+      "today": "cb undefined",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 / runtime-js/same-realm-child-process-object-shape",
+      "todayForbidden": "false success"
+    },
+    "finished child.process.stdout (same-realm)": {
+      "node": "does not settle",
+      "today": "does not settle",
+      "core": "does not settle",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "finished clientRes.socket": {
+      "node": "does not settle",
+      "today": "does not settle",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "lost": true
+    },
+    "finished crypto.Hash": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "finished crypto.Hmac": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "finished fs.ReadStream": {
+      "node": "does not settle",
+      "today": "cb undefined",
+      "core": "cb undefined",
+      "owner": "PR-7 (9r fs-read-stream-node-source)",
+      "todayForbidden": "false success",
+      "coreForbidden": "false success"
+    },
+    "finished fs.WriteStream": {
+      "node": "does not settle",
+      "today": "does not settle",
+      "core": "does not settle",
+      "owner": "PR-7 (9w fs-write-stream-node-source)"
+    },
+    "finished http.ClientRequest": {
+      "node": "does not settle",
+      "today": "does not settle",
+      "core": "does not settle",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "finished http.ServerResponse": {
+      "node": "does not settle",
+      "today": "does not settle",
+      "core": "does not settle",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "finished net.Server socket": {
+      "node": "does not settle",
+      "today": "does not settle",
+      "core": "does not settle",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "finished net.Socket": {
+      "node": "does not settle",
+      "today": "does not settle",
+      "core": "does not settle",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "finished process.stderr": {
+      "node": "does not settle",
+      "today": "does not settle",
+      "core": "does not settle",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "finished process.stdin": {
+      "node": "does not settle",
+      "today": "does not settle",
+      "core": "does not settle",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "finished process.stdout": {
+      "node": "does not settle",
+      "today": "does not settle",
+      "core": "does not settle",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "finished req.socket": {
+      "node": "does not settle",
+      "today": "does not settle",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "lost": true
+    },
+    "finished stream/web.CompressionStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
+    "finished stream/web.DecompressionStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
+    "finished stream/web.ReadableStream": {
+      "node": "does not settle",
+      "today": "threw NotImplementedError stream.finished.webStream",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "finished stream/web.TransformStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
+    "finished stream/web.WritableStream": {
+      "node": "does not settle",
+      "today": "threw NotImplementedError stream.finished.webStream",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "finishedOnFinish WebSocketClientSocket": {
+      "node": "does not settle",
+      "today": "cb undefined",
+      "core": "cb undefined",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "todayForbidden": "false success",
+      "coreForbidden": "false success"
+    },
+    "finishedOnFinish WebSocketUpgradeSocket": {
+      "node": "does not settle",
+      "today": "cb undefined",
+      "core": "cb undefined",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "todayForbidden": "false success",
+      "coreForbidden": "false success"
+    },
+    "finishedOnFinish child.process.stderr (same-realm)": {
+      "node": "cb undefined",
+      "today": "cb undefined",
+      "core": "cb undefined",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "finishedOnFinish child.process.stdin (same-realm)": {
+      "node": "does not settle",
+      "today": "cb undefined",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 / runtime-js/same-realm-child-process-object-shape",
+      "todayForbidden": "false success"
+    },
+    "finishedOnFinish child.process.stdout (same-realm)": {
+      "node": "cb undefined",
+      "today": "cb undefined",
+      "core": "cb undefined",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "finishedOnFinish clientRes.socket": {
+      "node": "does not settle",
+      "today": "cb undefined",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "todayForbidden": "false success"
+    },
+    "finishedOnFinish crypto.Hash": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "finishedOnFinish crypto.Hmac": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "finishedOnFinish fs.ReadStream": {
+      "node": "does not settle",
+      "today": "cb undefined",
+      "core": "cb undefined",
+      "owner": "PR-7 (9r fs-read-stream-node-source)",
+      "todayForbidden": "false success",
+      "coreForbidden": "false success"
+    },
+    "finishedOnFinish fs.WriteStream": {
+      "node": "does not settle",
+      "today": "cb undefined",
+      "core": "cb undefined",
+      "owner": "PR-7 (9w fs-write-stream-node-source)",
+      "todayForbidden": "false success",
+      "coreForbidden": "false success"
+    },
+    "finishedOnFinish http.ClientRequest": {
+      "node": "does not settle",
+      "today": "cb undefined",
+      "core": "cb undefined",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "todayForbidden": "false success",
+      "coreForbidden": "false success"
+    },
+    "finishedOnFinish http.ServerResponse": {
+      "node": "cb undefined",
+      "today": "cb undefined",
+      "core": "cb undefined",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "finishedOnFinish net.Server socket": {
+      "node": "does not settle",
+      "today": "cb undefined",
+      "core": "cb undefined",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)",
+      "todayForbidden": "false success",
+      "coreForbidden": "false success"
+    },
+    "finishedOnFinish net.Socket": {
+      "node": "does not settle",
+      "today": "cb undefined",
+      "core": "cb undefined",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)",
+      "todayForbidden": "false success",
+      "coreForbidden": "false success"
+    },
+    "finishedOnFinish process.stderr": {
+      "node": "cb undefined",
+      "today": "cb undefined",
+      "core": "cb undefined",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "finishedOnFinish process.stdin": {
+      "node": "does not settle",
+      "today": "cb undefined",
+      "core": "does not settle",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)",
+      "todayForbidden": "false success",
+      "gained": true
+    },
+    "finishedOnFinish process.stdout": {
+      "node": "cb undefined",
+      "today": "cb undefined",
+      "core": "cb undefined",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "finishedOnFinish req.socket": {
+      "node": "does not settle",
+      "today": "cb undefined",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "todayForbidden": "false success"
+    },
+    "finishedOnFinish stream/web.CompressionStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
+    "finishedOnFinish stream/web.DecompressionStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
+    "finishedOnFinish stream/web.ReadableStream": {
+      "node": "threw TypeError",
+      "today": "threw NotImplementedError stream.finished.webStream",
+      "core": "threw TypeError",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "finishedOnFinish stream/web.TransformStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
+    "finishedOnFinish stream/web.WritableStream": {
+      "node": "threw TypeError",
+      "today": "threw NotImplementedError stream.finished.webStream",
+      "core": "threw TypeError",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "forAwait WebSocketClientSocket": {
+      "node": "does not settle",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "forAwait WebSocketUpgradeSocket": {
+      "node": "does not settle",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "forAwait child.process.stderr (same-realm)": {
+      "node": "ended \"\" [error ABORT_ERR]",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "forAwait child.process.stdin (same-realm)": {
+      "node": "ended \"\"",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "PR-2 / runtime-js/same-realm-child-process-object-shape"
+    },
+    "forAwait child.process.stdout (same-realm)": {
+      "node": "ended \"\" [error ABORT_ERR]",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "forAwait clientRes.socket": {
+      "node": "does not settle",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "forAwait crypto.Hash": {
+      "node": "does not settle",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "forAwait crypto.Hmac": {
+      "node": "does not settle",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "forAwait fs.ReadStream": {
+      "node": "ended \"hello\"",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "PR-7 (9r fs-read-stream-node-source)"
+    },
+    "forAwait fs.WriteStream": {
+      "node": "threw TypeError",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "PR-7 (9w fs-write-stream-node-source)"
+    },
+    "forAwait http.ClientRequest": {
+      "node": "threw TypeError",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "forAwait http.ServerResponse": {
+      "node": "threw TypeError",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "forAwait net.Server socket": {
+      "node": "does not settle",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "forAwait net.Socket": {
+      "node": "does not settle",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "forAwait process.stderr": {
+      "node": "ended \"\" [error ABORT_ERR]",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "forAwait process.stdin": {
+      "node": "ended \"\"",
+      "today": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+      "core": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "forAwait process.stdout": {
+      "node": "ended \"\" [error ABORT_ERR]",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "forAwait req.socket": {
+      "node": "does not settle",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "forAwait stream/web.CompressionStream": {
+      "node": "threw TypeError",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
+    "forAwait stream/web.DecompressionStream": {
+      "node": "threw TypeError",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
+    "forAwait stream/web.ReadableStream": {
+      "node": "ended \"ab\"",
+      "today": "ended \"ab\"",
+      "core": "ended \"ab\"",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
+    "forAwait stream/web.TransformStream": {
+      "node": "threw TypeError",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
+    "forAwait stream/web.WritableStream": {
+      "node": "threw TypeError",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
+    "from WebSocketClientSocket": {
+      "node": "same=true readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=false writable=true true/false",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "from WebSocketUpgradeSocket": {
+      "node": "same=true readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=false writable=true true/false",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "from child.process.stderr (same-realm)": {
+      "node": "same=true readable=false writable=true true/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=false writable=false true/true",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "from child.process.stdin (same-realm)": {
+      "node": "same=true readable=true writable=false false/true",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 / runtime-js/same-realm-child-process-object-shape"
+    },
+    "from child.process.stdout (same-realm)": {
+      "node": "same=true readable=false writable=true true/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=false writable=false true/true",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "from clientRes.socket": {
+      "node": "same=true readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "from crypto.Hash": {
+      "node": "same=true readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "from crypto.Hmac": {
+      "node": "same=true readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "from fs.ReadStream": {
+      "node": "same=false readable=true writable=false false/true",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=true writable=false false/true [error ERR_STREAM_PREMATURE_CLOSE]",
+      "owner": "PR-7 (9r fs-read-stream-node-source)"
+    },
+    "from fs.WriteStream": {
+      "node": "same=false readable=false writable=true true/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=false writable=false true/true",
+      "owner": "PR-7 (9w fs-write-stream-node-source)"
+    },
+    "from http.ClientRequest": {
+      "node": "same=false readable=true writable=false false/true",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=false writable=false true/true",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "from http.ServerResponse": {
+      "node": "same=false readable=true writable=false false/true",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=false writable=false true/true",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "from net.Server socket": {
+      "node": "same=true readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=false writable=false true/true",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "from net.Socket": {
+      "node": "same=true readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=false writable=false true/true",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "from process.stderr": {
+      "node": "same=true readable=false writable=true true/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=false writable=false true/true",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "from process.stdin": {
+      "node": "same=true readable=true writable=false false/true",
+      "today": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+      "core": "same=false readable=false writable=false true/true",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "from process.stdout": {
+      "node": "same=true readable=false writable=true true/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=false writable=false true/true",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "from req.socket": {
+      "node": "same=true readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "from stream/web.CompressionStream": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=true writable=true false/false",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "from stream/web.DecompressionStream": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=true writable=true false/false",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "from stream/web.ReadableStream": {
+      "node": "same=false readable=true writable=false false/true",
+      "today": "same=false readable=true writable=true false/false",
+      "core": "same=false readable=true writable=false false/true",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "from stream/web.TransformStream": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=true writable=true false/false",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "from stream/web.WritableStream": {
+      "node": "same=false readable=false writable=true true/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=false writable=true true/false",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "fromEnd WebSocketClientSocket": {
+      "node": "same",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "throws uncaught, unsettled [uncaught TypeError]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "fromEnd WebSocketUpgradeSocket": {
+      "node": "same",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "throws uncaught, unsettled [uncaught TypeError]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "fromEnd child.process.stderr (same-realm)": {
+      "node": "same",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "fromEnd child.process.stdin (same-realm)": {
+      "node": "same",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 / runtime-js/same-realm-child-process-object-shape"
+    },
+    "fromEnd child.process.stdout (same-realm)": {
+      "node": "same",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "fromEnd clientRes.socket": {
+      "node": "same",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "fromEnd crypto.Hash": {
+      "node": "same",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "fromEnd crypto.Hmac": {
+      "node": "same",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "fromEnd fs.ReadStream": {
+      "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+      "owner": "PR-7 (9r fs-read-stream-node-source)",
+      "gained": true
+    },
+    "fromEnd fs.WriteStream": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END",
+      "owner": "PR-7 (9w fs-write-stream-node-source)"
+    },
+    "fromEnd http.ClientRequest": {
+      "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ECONNRESET]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "fromEnd http.ServerResponse": {
+      "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "fromEnd net.Server socket": {
+      "node": "same",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "fromEnd net.Socket": {
+      "node": "same",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "fromEnd process.stderr": {
+      "node": "same",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END]",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "fromEnd process.stdin": {
+      "node": "same",
+      "today": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END]",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "fromEnd process.stdout": {
+      "node": "same",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END]",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "fromEnd req.socket": {
+      "node": "same",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "fromEnd stream/web.CompressionStream": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb null",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "fromEnd stream/web.DecompressionStream": {
+      "node": "cb Z_BUF_ERROR [error Z_BUF_ERROR]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb Z_BUF_ERROR [error Z_BUF_ERROR]",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "fromEnd stream/web.ReadableStream": {
+      "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+      "today": "cb null",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "todayForbidden": "false success",
+      "gained": true
+    },
+    "fromEnd stream/web.TransformStream": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "fromEnd stream/web.WritableStream": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb null",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "fromRead WebSocketClientSocket": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "ended \"\" [error ABORT_ERR]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "coreForbidden": "false success"
+    },
+    "fromRead WebSocketUpgradeSocket": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "ended \"\" [error ABORT_ERR]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "coreForbidden": "false success"
+    },
+    "fromRead child.process.stderr (same-realm)": {
+      "node": "ended \"\" [error ABORT_ERR]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)",
+      "coreForbidden": "hang"
+    },
+    "fromRead child.process.stdin (same-realm)": {
+      "node": "ended \"\"",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 / runtime-js/same-realm-child-process-object-shape"
+    },
+    "fromRead child.process.stdout (same-realm)": {
+      "node": "ended \"\" [error ABORT_ERR]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)",
+      "coreForbidden": "hang"
+    },
+    "fromRead clientRes.socket": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "fromRead crypto.Hash": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "fromRead crypto.Hmac": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "fromRead fs.ReadStream": {
+      "node": "ended \"hello\"",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "ended \"hello\"",
+      "owner": "PR-7 (9r fs-read-stream-node-source)",
+      "gained": true
+    },
+    "fromRead fs.WriteStream": {
+      "node": "ended \"\" [error ABORT_ERR]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "PR-7 (9w fs-write-stream-node-source)",
+      "coreForbidden": "hang"
+    },
+    "fromRead http.ClientRequest": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "gained": true
+    },
+    "fromRead http.ServerResponse": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "gained": true
+    },
+    "fromRead net.Server socket": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)",
+      "gained": true
+    },
+    "fromRead net.Socket": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)",
+      "gained": true
+    },
+    "fromRead process.stderr": {
+      "node": "ended \"\" [error ABORT_ERR]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)",
+      "coreForbidden": "hang"
+    },
+    "fromRead process.stdin": {
+      "node": "ended \"\"",
+      "today": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+      "core": "does not settle",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)",
+      "coreForbidden": "hang"
+    },
+    "fromRead process.stdout": {
+      "node": "ended \"\" [error ABORT_ERR]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)",
+      "coreForbidden": "hang"
+    },
+    "fromRead req.socket": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "fromRead stream/web.CompressionStream": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "fromRead stream/web.DecompressionStream": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "fromRead stream/web.ReadableStream": {
+      "node": "ended \"ab\"",
+      "today": "ended \"ab\"",
+      "core": "ended \"ab\"",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
+    "fromRead stream/web.TransformStream": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "fromRead stream/web.WritableStream": {
+      "node": "ended \"\" [error ABORT_ERR]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "ended \"\" [error ABORT_ERR]",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pairRead WebSocketClientSocket": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "ended \"\" [uncaught ABORT_ERR; error ABORT_ERR]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "coreForbidden": "false success"
+    },
+    "pairRead WebSocketUpgradeSocket": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "ended \"\" [uncaught ABORT_ERR; error ABORT_ERR]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "coreForbidden": "false success"
+    },
+    "pairRead child.process.stderr (same-realm)": {
+      "node": "ended \"\" [uncaught ABORT_ERR; error ABORT_ERR]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "ended \"\" [error ABORT_ERR]",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "pairRead child.process.stdin (same-realm)": {
+      "node": "ended \"\" [error ABORT_ERR]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INTERNAL_ASSERTION",
+      "owner": "PR-2 / runtime-js/same-realm-child-process-object-shape"
+    },
+    "pairRead child.process.stdout (same-realm)": {
+      "node": "ended \"\" [uncaught ABORT_ERR; error ABORT_ERR]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "ended \"\" [error ABORT_ERR]",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "pairRead clientRes.socket": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INTERNAL_ASSERTION",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "pairRead crypto.Hash": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INTERNAL_ASSERTION",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "pairRead crypto.Hmac": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INTERNAL_ASSERTION",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "pairRead fs.ReadStream": {
+      "node": "ended \"hello\" [error ABORT_ERR]",
+      "today": "ended \"hello\"",
+      "core": "ended \"hello\" [error ABORT_ERR]",
+      "owner": "PR-7 (9r fs-read-stream-node-source)",
+      "gained": true
+    },
+    "pairRead fs.WriteStream": {
+      "node": "ended \"\" [error ABORT_ERR; uncaught ABORT_ERR]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "ended \"\" [error ABORT_ERR]",
+      "owner": "PR-7 (9w fs-write-stream-node-source)"
+    },
+    "pairRead http.ClientRequest": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "ended \"\" [error ABORT_ERR; uncaught ECONNRESET]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "coreForbidden": "false success"
+    },
+    "pairRead http.ServerResponse": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "ended \"\" [uncaught ABORT_ERR; error ABORT_ERR]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "coreForbidden": "false success"
+    },
+    "pairRead net.Server socket": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "ended \"\" [error ABORT_ERR]",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)",
+      "coreForbidden": "false success"
+    },
+    "pairRead net.Socket": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "ended \"\" [error ABORT_ERR]",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)",
+      "coreForbidden": "false success"
+    },
+    "pairRead process.stderr": {
+      "node": "ended \"\" [uncaught ABORT_ERR; error ABORT_ERR]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "ended \"\" [uncaught ABORT_ERR; error ABORT_ERR]",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)",
+      "gained": true
+    },
+    "pairRead process.stdin": {
+      "node": "ended \"\" [error ABORT_ERR]",
+      "today": "ended \"\"",
+      "core": "ended \"\" [uncaught ABORT_ERR; error ABORT_ERR]",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "pairRead process.stdout": {
+      "node": "ended \"\" [uncaught ABORT_ERR; error ABORT_ERR]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "ended \"\" [uncaught ABORT_ERR; error ABORT_ERR]",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)",
+      "gained": true
+    },
+    "pairRead req.socket": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INTERNAL_ASSERTION",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "pairRead stream/web.CompressionStream": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pairRead stream/web.DecompressionStream": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pairRead stream/web.ReadableStream": {
+      "node": "ended \"ab\" [error ABORT_ERR]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "ended \"ab\" [error ABORT_ERR]",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pairRead stream/web.TransformStream": {
+      "node": "does not settle",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pairRead stream/web.WritableStream": {
+      "node": "ended \"\" [error ABORT_ERR; uncaught ABORT_ERR]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "ended \"\" [error ABORT_ERR; uncaught ABORT_ERR]",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pairWritable WebSocketClientSocket": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "same=false readable=true writable=true false/false",
+      "core": "same=false readable=true writable=true false/false",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "pairWritable WebSocketUpgradeSocket": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "same=false readable=true writable=true false/false",
+      "core": "same=false readable=true writable=true false/false",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "pairWritable child.process.stderr (same-realm)": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "same=false readable=true writable=true false/false",
+      "core": "same=false readable=true writable=false false/true",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)",
+      "lost": true
+    },
+    "pairWritable child.process.stdin (same-realm)": {
+      "node": "same=false readable=true writable=false false/true",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INTERNAL_ASSERTION",
+      "owner": "PR-2 / runtime-js/same-realm-child-process-object-shape"
+    },
+    "pairWritable child.process.stdout (same-realm)": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "same=false readable=true writable=true false/false",
+      "core": "same=false readable=true writable=false false/true",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)",
+      "lost": true
+    },
+    "pairWritable clientRes.socket": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INTERNAL_ASSERTION",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "pairWritable crypto.Hash": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INTERNAL_ASSERTION",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "pairWritable crypto.Hmac": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INTERNAL_ASSERTION",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "pairWritable fs.ReadStream": {
+      "node": "same=false readable=true writable=false false/true",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=true writable=false false/true [uncaught ERR_STREAM_PREMATURE_CLOSE]",
+      "owner": "PR-7 (9r fs-read-stream-node-source)"
+    },
+    "pairWritable fs.WriteStream": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "same=false readable=true writable=true false/false",
+      "core": "same=false readable=true writable=false false/true",
+      "owner": "PR-7 (9w fs-write-stream-node-source)",
+      "lost": true
+    },
+    "pairWritable http.ClientRequest": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "same=false readable=true writable=true false/false",
+      "core": "same=false readable=true writable=false false/true",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "lost": true
+    },
+    "pairWritable http.ServerResponse": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "same=false readable=true writable=true false/false",
+      "core": "same=false readable=true writable=false false/true",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "lost": true
+    },
+    "pairWritable net.Server socket": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "same=false readable=true writable=true false/false",
+      "core": "same=false readable=true writable=false false/true",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)",
+      "lost": true
+    },
+    "pairWritable net.Socket": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "same=false readable=true writable=true false/false",
+      "core": "same=false readable=true writable=false false/true",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)",
+      "lost": true
+    },
+    "pairWritable process.stderr": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "same=false readable=true writable=true false/false",
+      "core": "same=false readable=true writable=false false/true",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)",
+      "lost": true
+    },
+    "pairWritable process.stdin": {
+      "node": "same=false readable=true writable=false false/true",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=true writable=false false/true",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)",
+      "gained": true
+    },
+    "pairWritable process.stdout": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "same=false readable=true writable=true false/false",
+      "core": "same=false readable=true writable=false false/true",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)",
+      "lost": true
+    },
+    "pairWritable req.socket": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INTERNAL_ASSERTION",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "pairWritable stream/web.CompressionStream": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=true writable=true false/false",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pairWritable stream/web.DecompressionStream": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=true writable=true false/false",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pairWritable stream/web.ReadableStream": {
+      "node": "same=false readable=true writable=false false/true",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=true writable=false false/true",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pairWritable stream/web.TransformStream": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=true writable=true false/false",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pairWritable stream/web.WritableStream": {
+      "node": "same=false readable=true writable=true false/false",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "same=false readable=true writable=true false/false",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pairWrite WebSocketClientSocket": {
+      "node": "cb null",
+      "today": "throws uncaught, unsettled [uncaught TypeError]",
+      "core": "cb null [uncaught TypeError]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "pairWrite WebSocketUpgradeSocket": {
+      "node": "cb null",
+      "today": "throws uncaught, unsettled [uncaught TypeError]",
+      "core": "cb null [uncaught TypeError]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "pairWrite child.process.stderr (same-realm)": {
+      "node": "cb null",
+      "today": "cb null",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)",
+      "lost": true
+    },
+    "pairWrite child.process.stdin (same-realm)": {
+      "node": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END; error ERR_STREAM_WRITE_AFTER_END]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INTERNAL_ASSERTION",
+      "owner": "PR-2 / runtime-js/same-realm-child-process-object-shape"
+    },
+    "pairWrite child.process.stdout (same-realm)": {
+      "node": "cb null",
+      "today": "cb null",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)",
+      "lost": true
+    },
+    "pairWrite clientRes.socket": {
+      "node": "cb null [error ERR_STREAM_PREMATURE_CLOSE]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INTERNAL_ASSERTION",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "pairWrite crypto.Hash": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INTERNAL_ASSERTION",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "pairWrite crypto.Hmac": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INTERNAL_ASSERTION",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "pairWrite fs.ReadStream": {
+      "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END; uncaught ERR_STREAM_WRITE_AFTER_END]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END; error ERR_STREAM_WRITE_AFTER_END]",
+      "owner": "PR-7 (9r fs-read-stream-node-source)"
+    },
+    "pairWrite fs.WriteStream": {
+      "node": "cb null",
+      "today": "cb null",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+      "owner": "PR-7 (9w fs-write-stream-node-source)",
+      "lost": true
+    },
+    "pairWrite http.ClientRequest": {
+      "node": "cb null",
+      "today": "cb null",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END; uncaught ECONNRESET]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "lost": true
+    },
+    "pairWrite http.ServerResponse": {
+      "node": "cb null",
+      "today": "does not settle",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END; error ERR_STREAM_WRITE_AFTER_END]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "todayForbidden": "hang"
+    },
+    "pairWrite net.Server socket": {
+      "node": "cb null",
+      "today": "does not settle",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)",
+      "todayForbidden": "hang"
+    },
+    "pairWrite net.Socket": {
+      "node": "does not settle [error ERR_SOCKET_CLOSED]",
+      "today": "does not settle",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "pairWrite process.stderr": {
+      "node": "cb null",
+      "today": "cb null",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END; error ERR_STREAM_WRITE_AFTER_END]",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)",
+      "lost": true
+    },
+    "pairWrite process.stdin": {
+      "node": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END; error ERR_STREAM_WRITE_AFTER_END]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END; error ERR_STREAM_WRITE_AFTER_END]",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)",
+      "gained": true
+    },
+    "pairWrite process.stdout": {
+      "node": "cb null",
+      "today": "cb null",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END; error ERR_STREAM_WRITE_AFTER_END]",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)",
+      "lost": true
+    },
+    "pairWrite req.socket": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "threw ERR_INTERNAL_ASSERTION",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "pairWrite stream/web.CompressionStream": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb null",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pairWrite stream/web.DecompressionStream": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb null",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pairWrite stream/web.ReadableStream": {
+      "node": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END; error ERR_STREAM_WRITE_AFTER_END]",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END; error ERR_STREAM_WRITE_AFTER_END]",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pairWrite stream/web.TransformStream": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb null",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pairWrite stream/web.WritableStream": {
+      "node": "cb null",
+      "today": "threw ERR_INVALID_ARG_TYPE",
+      "core": "cb null",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pipeFrom WebSocketClientSocket": {
+      "node": "does not settle",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "pipeFrom WebSocketUpgradeSocket": {
+      "node": "does not settle",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "pipeFrom child.process.stderr (same-realm)": {
+      "node": "sink finished",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "pipeFrom child.process.stdin (same-realm)": {
+      "node": "sink finished",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "PR-2 / runtime-js/same-realm-child-process-object-shape"
+    },
+    "pipeFrom child.process.stdout (same-realm)": {
+      "node": "sink finished",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "pipeFrom clientRes.socket": {
+      "node": "does not settle",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "pipeFrom crypto.Hash": {
+      "node": "does not settle",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "pipeFrom crypto.Hmac": {
+      "node": "does not settle",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "pipeFrom fs.ReadStream": {
+      "node": "sink finished",
+      "today": "sink finished",
+      "core": "sink finished",
+      "owner": "PR-7 (9r fs-read-stream-node-source)"
+    },
+    "pipeFrom fs.WriteStream": {
+      "node": "throws uncaught, unsettled [uncaught ERR_STREAM_CANNOT_PIPE]",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "PR-7 (9w fs-write-stream-node-source)"
+    },
+    "pipeFrom http.ClientRequest": {
+      "node": "threw ERR_STREAM_CANNOT_PIPE",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "pipeFrom http.ServerResponse": {
+      "node": "threw ERR_STREAM_CANNOT_PIPE",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "pipeFrom net.Server socket": {
+      "node": "does not settle",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "pipeFrom net.Socket": {
+      "node": "does not settle",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "pipeFrom process.stderr": {
+      "node": "sink finished",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "pipeFrom process.stdin": {
+      "node": "sink finished",
+      "today": "threw NotImplementedError process.stdin.pipe",
+      "core": "threw NotImplementedError process.stdin.pipe",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "pipeFrom process.stdout": {
+      "node": "sink finished",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "pipeFrom req.socket": {
+      "node": "does not settle",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "pipeFrom stream/web.CompressionStream": {
+      "node": "threw TypeError",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
+    "pipeFrom stream/web.DecompressionStream": {
+      "node": "threw TypeError",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
+    "pipeFrom stream/web.ReadableStream": {
+      "node": "threw TypeError",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
+    "pipeFrom stream/web.TransformStream": {
+      "node": "threw TypeError",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
+    "pipeFrom stream/web.WritableStream": {
+      "node": "threw TypeError",
+      "today": "threw TypeError",
+      "core": "threw TypeError",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
+    "pipeInto WebSocketClientSocket": {
+      "node": "source ended",
+      "today": "source ended",
+      "core": "source ended",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "pipeInto WebSocketUpgradeSocket": {
+      "node": "source ended",
+      "today": "source ended",
+      "core": "source ended",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "pipeInto child.process.stderr (same-realm)": {
+      "node": "source ended",
+      "today": "source ended",
+      "core": "source ended",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "pipeInto child.process.stdin (same-realm)": {
+      "node": "source ended [uncaught ERR_STREAM_WRITE_AFTER_END]",
+      "today": "does not settle",
+      "core": "source ended",
+      "owner": "PR-2 / runtime-js/same-realm-child-process-object-shape",
+      "todayForbidden": "hang"
+    },
+    "pipeInto child.process.stdout (same-realm)": {
+      "node": "source ended",
+      "today": "source ended",
+      "core": "source ended",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "pipeInto clientRes.socket": {
+      "node": "source ended",
+      "today": "throws uncaught, unsettled [uncaught TypeError]",
+      "core": "source ended",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "gained": true
+    },
+    "pipeInto crypto.Hash": {
+      "node": "source ended",
+      "today": "threw TypeError [uncaught TypeError]",
+      "core": "threw TypeError",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "pipeInto crypto.Hmac": {
+      "node": "source ended",
+      "today": "threw TypeError [uncaught TypeError]",
+      "core": "threw TypeError",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "pipeInto fs.ReadStream": {
+      "node": "source ended [uncaught TypeError]",
+      "today": "throws uncaught, unsettled [uncaught TypeError]",
+      "core": "source ended",
+      "owner": "PR-7 (9r fs-read-stream-node-source)"
+    },
+    "pipeInto fs.WriteStream": {
+      "node": "source ended",
+      "today": "source ended",
+      "core": "source ended",
+      "owner": "PR-7 (9w fs-write-stream-node-source)"
+    },
+    "pipeInto http.ClientRequest": {
+      "node": "source ended",
+      "today": "source ended",
+      "core": "source ended",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "pipeInto http.ServerResponse": {
+      "node": "source ended",
+      "today": "source ended",
+      "core": "source ended",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "pipeInto net.Server socket": {
+      "node": "source ended",
+      "today": "source ended",
+      "core": "source ended",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "pipeInto net.Socket": {
+      "node": "source ended [uncaught ERR_SOCKET_CLOSED]",
+      "today": "source ended",
+      "core": "source ended",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "pipeInto process.stderr": {
+      "node": "source ended",
+      "today": "source ended",
+      "core": "source ended",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "pipeInto process.stdin": {
+      "node": "source ended [uncaught ERR_STREAM_WRITE_AFTER_END]",
+      "today": "throws uncaught, unsettled [uncaught TypeError]",
+      "core": "source ended [uncaught TypeError]",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "pipeInto process.stdout": {
+      "node": "source ended",
+      "today": "source ended",
+      "core": "source ended",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "pipeInto req.socket": {
+      "node": "source ended",
+      "today": "throws uncaught, unsettled [uncaught TypeError]",
+      "core": "source ended [uncaught NotImplementedError http.IncomingMessage.socket.destroy]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "pipeInto stream/web.CompressionStream": {
+      "node": "threw TypeError",
+      "today": "threw TypeError [uncaught TypeError]",
+      "core": "threw TypeError",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pipeInto stream/web.DecompressionStream": {
+      "node": "threw TypeError",
+      "today": "threw TypeError [uncaught TypeError]",
+      "core": "threw TypeError",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pipeInto stream/web.ReadableStream": {
+      "node": "threw TypeError",
+      "today": "threw TypeError [uncaught TypeError]",
+      "core": "threw TypeError",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pipeInto stream/web.TransformStream": {
+      "node": "threw TypeError",
+      "today": "threw TypeError [uncaught TypeError]",
+      "core": "threw TypeError",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pipeInto stream/web.WritableStream": {
+      "node": "threw TypeError",
+      "today": "threw TypeError [uncaught TypeError]",
+      "core": "threw TypeError",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pipelineFrom WebSocketClientSocket": {
+      "node": "does not settle",
+      "today": "does not settle",
+      "core": "cb undefined",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "coreForbidden": "false success",
+      "lost": true
+    },
+    "pipelineFrom WebSocketUpgradeSocket": {
+      "node": "does not settle",
+      "today": "does not settle",
+      "core": "cb undefined",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "coreForbidden": "false success",
+      "lost": true
+    },
+    "pipelineFrom child.process.stderr (same-realm)": {
+      "node": "cb undefined",
+      "today": "does not settle",
+      "core": "does not settle",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)",
+      "todayForbidden": "hang",
+      "coreForbidden": "hang"
+    },
+    "pipelineFrom child.process.stdin (same-realm)": {
+      "node": "cb undefined",
+      "today": "does not settle",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 / runtime-js/same-realm-child-process-object-shape",
+      "todayForbidden": "hang"
+    },
+    "pipelineFrom child.process.stdout (same-realm)": {
+      "node": "cb undefined",
+      "today": "does not settle",
+      "core": "does not settle",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)",
+      "todayForbidden": "hang",
+      "coreForbidden": "hang"
+    },
+    "pipelineFrom clientRes.socket": {
+      "node": "does not settle",
+      "today": "does not settle",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "lost": true
+    },
+    "pipelineFrom crypto.Hash": {
+      "node": "does not settle",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "pipelineFrom crypto.Hmac": {
+      "node": "does not settle",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "pipelineFrom fs.ReadStream": {
+      "node": "cb undefined",
+      "today": "cb undefined",
+      "core": "cb undefined",
+      "owner": "PR-7 (9r fs-read-stream-node-source)"
+    },
+    "pipelineFrom fs.WriteStream": {
+      "node": "cb undefined",
+      "today": "does not settle",
+      "core": "does not settle",
+      "owner": "PR-7 (9w fs-write-stream-node-source)",
+      "todayForbidden": "hang",
+      "coreForbidden": "hang"
+    },
+    "pipelineFrom http.ClientRequest": {
+      "node": "cb ERR_STREAM_CANNOT_PIPE",
+      "today": "does not settle",
+      "core": "does not settle",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "todayForbidden": "hang",
+      "coreForbidden": "hang"
+    },
+    "pipelineFrom http.ServerResponse": {
+      "node": "cb ERR_STREAM_CANNOT_PIPE",
+      "today": "does not settle",
+      "core": "does not settle",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "todayForbidden": "hang",
+      "coreForbidden": "hang"
+    },
+    "pipelineFrom net.Server socket": {
+      "node": "does not settle",
+      "today": "does not settle",
+      "core": "does not settle",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "pipelineFrom net.Socket": {
+      "node": "does not settle",
+      "today": "does not settle",
+      "core": "does not settle",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "pipelineFrom process.stderr": {
+      "node": "cb undefined",
+      "today": "does not settle",
+      "core": "does not settle",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)",
+      "todayForbidden": "hang",
+      "coreForbidden": "hang"
+    },
+    "pipelineFrom process.stdin": {
+      "node": "cb undefined",
+      "today": "does not settle",
+      "core": "threw NotImplementedError process.stdin.pipe",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)",
+      "todayForbidden": "hang"
+    },
+    "pipelineFrom process.stdout": {
+      "node": "cb undefined",
+      "today": "does not settle",
+      "core": "does not settle",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)",
+      "todayForbidden": "hang",
+      "coreForbidden": "hang"
+    },
+    "pipelineFrom req.socket": {
+      "node": "does not settle",
+      "today": "does not settle",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "lost": true
+    },
+    "pipelineFrom stream/web.CompressionStream": {
+      "node": "does not settle",
+      "today": "threw NotImplementedError stream.pipeline.webStream",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pipelineFrom stream/web.DecompressionStream": {
+      "node": "does not settle",
+      "today": "threw NotImplementedError stream.pipeline.webStream",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pipelineFrom stream/web.ReadableStream": {
+      "node": "cb undefined",
+      "today": "threw NotImplementedError stream.pipeline.webStream",
+      "core": "cb undefined",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pipelineFrom stream/web.TransformStream": {
+      "node": "does not settle",
+      "today": "threw NotImplementedError stream.pipeline.webStream",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pipelineFrom stream/web.WritableStream": {
+      "node": "cb undefined",
+      "today": "threw NotImplementedError stream.pipeline.webStream",
+      "core": "cb undefined",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pipelineInto WebSocketClientSocket": {
+      "node": "cb undefined",
+      "today": "does not settle",
+      "core": "does not settle",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "todayForbidden": "hang",
+      "coreForbidden": "hang"
+    },
+    "pipelineInto WebSocketUpgradeSocket": {
+      "node": "cb undefined",
+      "today": "does not settle",
+      "core": "cb undefined",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "todayForbidden": "hang",
+      "gained": true
+    },
+    "pipelineInto child.process.stderr (same-realm)": {
+      "node": "cb undefined",
+      "today": "does not settle",
+      "core": "does not settle",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)",
+      "todayForbidden": "hang",
+      "coreForbidden": "hang"
+    },
+    "pipelineInto child.process.stdin (same-realm)": {
+      "node": "cb ERR_STREAM_WRITE_AFTER_END",
+      "today": "cb undefined",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 / runtime-js/same-realm-child-process-object-shape",
+      "todayForbidden": "false success"
+    },
+    "pipelineInto child.process.stdout (same-realm)": {
+      "node": "cb undefined",
+      "today": "does not settle",
+      "core": "does not settle",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)",
+      "todayForbidden": "hang",
+      "coreForbidden": "hang"
+    },
+    "pipelineInto clientRes.socket": {
+      "node": "cb undefined",
+      "today": "throws uncaught, unsettled [uncaught TypeError]",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "pipelineInto crypto.Hash": {
+      "node": "cb undefined",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "pipelineInto crypto.Hmac": {
+      "node": "cb undefined",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "pipelineInto fs.ReadStream": {
+      "node": "cb TypeError [uncaught TypeError]",
+      "today": "cb undefined [uncaught TypeError]",
+      "core": "throws uncaught, unsettled [uncaught TypeError]",
+      "owner": "PR-7 (9r fs-read-stream-node-source)",
+      "todayForbidden": "false success"
+    },
+    "pipelineInto fs.WriteStream": {
+      "node": "cb undefined",
+      "today": "cb undefined",
+      "core": "cb undefined",
+      "owner": "PR-7 (9w fs-write-stream-node-source)"
+    },
+    "pipelineInto http.ClientRequest": {
+      "node": "cb undefined",
+      "today": "cb undefined",
+      "core": "cb undefined",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "pipelineInto http.ServerResponse": {
+      "node": "cb undefined",
+      "today": "cb undefined",
+      "core": "cb undefined",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "pipelineInto net.Server socket": {
+      "node": "cb undefined",
+      "today": "cb undefined",
+      "core": "cb undefined",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "pipelineInto net.Socket": {
+      "node": "cb ERR_SOCKET_CLOSED",
+      "today": "cb undefined",
+      "core": "cb undefined",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)",
+      "todayForbidden": "false success",
+      "coreForbidden": "false success"
+    },
+    "pipelineInto process.stderr": {
+      "node": "cb undefined",
+      "today": "throws uncaught, unsettled [uncaught TypeError]",
+      "core": "throws uncaught, unsettled [uncaught TypeError]",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "pipelineInto process.stdin": {
+      "node": "cb ERR_STREAM_WRITE_AFTER_END",
+      "today": "throws uncaught, unsettled [uncaught TypeError]",
+      "core": "throws uncaught, unsettled [uncaught TypeError; uncaught TypeError]",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "pipelineInto process.stdout": {
+      "node": "cb undefined",
+      "today": "throws uncaught, unsettled [uncaught TypeError]",
+      "core": "throws uncaught, unsettled [uncaught TypeError]",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "pipelineInto req.socket": {
+      "node": "cb undefined",
+      "today": "throws uncaught, unsettled [uncaught TypeError]",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "pipelineInto stream/web.CompressionStream": {
+      "node": "cb undefined",
+      "today": "threw NotImplementedError stream.pipeline.webStream",
+      "core": "cb undefined",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pipelineInto stream/web.DecompressionStream": {
+      "node": "cb Z_BUF_ERROR",
+      "today": "threw NotImplementedError stream.pipeline.webStream",
+      "core": "cb Z_BUF_ERROR",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pipelineInto stream/web.ReadableStream": {
+      "node": "throws uncaught, unsettled [uncaught TypeError]",
+      "today": "threw NotImplementedError stream.pipeline.webStream",
+      "core": "throws uncaught, unsettled [uncaught TypeError]",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pipelineInto stream/web.TransformStream": {
+      "node": "does not settle",
+      "today": "threw NotImplementedError stream.pipeline.webStream",
+      "core": "does not settle",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "pipelineInto stream/web.WritableStream": {
+      "node": "cb undefined",
+      "today": "threw NotImplementedError stream.pipeline.webStream",
+      "core": "cb undefined",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "predicates WebSocketClientSocket": {
+      "node": "true,true,true,false",
+      "today": "false,false,,false",
+      "core": "false,true,false,false",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "predicates WebSocketUpgradeSocket": {
+      "node": "true,true,false,false",
+      "today": "false,false,,false",
+      "core": "false,true,false,false",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "predicates child.process.stderr (same-realm)": {
+      "node": "false,true,false,false",
+      "today": ",,false,false",
+      "core": ",,false,false",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "predicates child.process.stdin (same-realm)": {
+      "node": "true,false,false,false",
+      "today": ",,false,false",
+      "core": ",,false,false",
+      "owner": "PR-2 / runtime-js/same-realm-child-process-object-shape"
+    },
+    "predicates child.process.stdout (same-realm)": {
+      "node": "false,true,false,false",
+      "today": ",,false,false",
+      "core": ",,false,false",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "predicates clientRes.socket": {
+      "node": "true,true,true,false",
+      "today": ",,false,false",
+      "core": "false,false,false,false",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "predicates crypto.Hash": {
+      "node": "true,true,false,false",
+      "today": ",,false,false",
+      "core": ",,false,false",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "predicates crypto.Hmac": {
+      "node": "true,true,false,false",
+      "today": ",,false,false",
+      "core": ",,false,false",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "predicates fs.ReadStream": {
+      "node": "true,,false,false",
+      "today": ",,false,false",
+      "core": ",,false,false",
+      "owner": "PR-7 (9r fs-read-stream-node-source)"
+    },
+    "predicates fs.WriteStream": {
+      "node": ",true,false,false",
+      "today": ",,false,false",
+      "core": ",,false,false",
+      "owner": "PR-7 (9w fs-write-stream-node-source)"
+    },
+    "predicates http.ClientRequest": {
+      "node": ",true,false,false",
+      "today": ",,false,false",
+      "core": ",,false,false",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "predicates http.ServerResponse": {
+      "node": ",true,false,false",
+      "today": ",,false,false",
+      "core": ",,false,false",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "predicates net.Server socket": {
+      "node": "true,true,false,false",
+      "today": ",,false,false",
+      "core": ",,false,false",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "predicates net.Socket": {
+      "node": "true,true,false,false",
+      "today": ",,false,false",
+      "core": ",,false,false",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "predicates process.stderr": {
+      "node": "false,true,false,false",
+      "today": ",,false,false",
+      "core": ",,false,false",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "predicates process.stdin": {
+      "node": "true,false,false,false",
+      "today": ",,false,false",
+      "core": ",,false,false",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "predicates process.stdout": {
+      "node": "false,true,false,false",
+      "today": ",,false,false",
+      "core": ",,false,false",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "predicates req.socket": {
+      "node": "true,true,false,false",
+      "today": ",,false,false",
+      "core": "false,false,false,false",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "predicates stream/web.CompressionStream": {
+      "node": ",,false,false",
+      "today": ",,false,false",
+      "core": ",,false,false",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
+    "predicates stream/web.DecompressionStream": {
+      "node": ",,false,false",
+      "today": ",,false,false",
+      "core": ",,false,false",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
+    "predicates stream/web.ReadableStream": {
+      "node": "true,,false,false",
+      "today": ",,false,false",
+      "core": "true,,false,false",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "predicates stream/web.TransformStream": {
+      "node": ",,false,false",
+      "today": ",,false,false",
+      "core": ",,false,false",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
+    "predicates stream/web.WritableStream": {
+      "node": ",true,false,false",
+      "today": ",,false,false",
+      "core": ",true,false,false",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "readableFrom WebSocketClientSocket": {
+      "node": "does not settle",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "readableFrom WebSocketUpgradeSocket": {
+      "node": "does not settle",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "readableFrom child.process.stderr (same-realm)": {
+      "node": "ended \"\"",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "readableFrom child.process.stdin (same-realm)": {
+      "node": "ended \"\"",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 / runtime-js/same-realm-child-process-object-shape"
+    },
+    "readableFrom child.process.stdout (same-realm)": {
+      "node": "ended \"\"",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "readableFrom clientRes.socket": {
+      "node": "does not settle",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "readableFrom crypto.Hash": {
+      "node": "does not settle",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "readableFrom crypto.Hmac": {
+      "node": "does not settle",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "readableFrom fs.ReadStream": {
+      "node": "ended \"hello\"",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-7 (9r fs-read-stream-node-source)"
+    },
+    "readableFrom fs.WriteStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-7 (9w fs-write-stream-node-source)",
+      "gained": true
+    },
+    "readableFrom http.ClientRequest": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "gained": true
+    },
+    "readableFrom http.ServerResponse": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "gained": true
+    },
+    "readableFrom net.Server socket": {
+      "node": "does not settle",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "readableFrom net.Socket": {
+      "node": "does not settle",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "readableFrom process.stderr": {
+      "node": "ended \"\"",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "readableFrom process.stdin": {
+      "node": "ended \"\"",
+      "today": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+      "core": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "readableFrom process.stdout": {
+      "node": "ended \"\"",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "readableFrom req.socket": {
+      "node": "does not settle",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "readableFrom stream/web.CompressionStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "readableFrom stream/web.DecompressionStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "readableFrom stream/web.ReadableStream": {
+      "node": "ended \"ab\"",
+      "today": "ended \"ab\"",
+      "core": "ended \"ab\"",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    },
+    "readableFrom stream/web.TransformStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "readableFrom stream/web.WritableStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "readableToWeb WebSocketClientSocket": {
+      "node": "[object ReadableStream]",
+      "today": "threw TypeError",
+      "core": "[object ReadableStream]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "gained": true
+    },
+    "readableToWeb WebSocketUpgradeSocket": {
+      "node": "[object ReadableStream]",
+      "today": "threw TypeError",
+      "core": "[object ReadableStream]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "gained": true
+    },
+    "readableToWeb child.process.stderr (same-realm)": {
+      "node": "[object ReadableStream]",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "readableToWeb child.process.stdin (same-realm)": {
+      "node": "[object ReadableStream]",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 / runtime-js/same-realm-child-process-object-shape"
+    },
+    "readableToWeb child.process.stdout (same-realm)": {
+      "node": "[object ReadableStream]",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "readableToWeb clientRes.socket": {
+      "node": "[object ReadableStream]",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "readableToWeb crypto.Hash": {
+      "node": "[object ReadableStream]",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "readableToWeb crypto.Hmac": {
+      "node": "[object ReadableStream]",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "readableToWeb fs.ReadStream": {
+      "node": "[object ReadableStream]",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-7 (9r fs-read-stream-node-source)"
+    },
+    "readableToWeb fs.WriteStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-7 (9w fs-write-stream-node-source)",
+      "gained": true
+    },
+    "readableToWeb http.ClientRequest": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "gained": true
+    },
+    "readableToWeb http.ServerResponse": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "gained": true
+    },
+    "readableToWeb net.Server socket": {
+      "node": "[object ReadableStream]",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "readableToWeb net.Socket": {
+      "node": "[object ReadableStream]",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "readableToWeb process.stderr": {
+      "node": "[object ReadableStream]",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "readableToWeb process.stdin": {
+      "node": "[object ReadableStream]",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "readableToWeb process.stdout": {
+      "node": "[object ReadableStream]",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "readableToWeb req.socket": {
+      "node": "[object ReadableStream]",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "readableToWeb stream/web.CompressionStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "readableToWeb stream/web.DecompressionStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "readableToWeb stream/web.ReadableStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "readableToWeb stream/web.TransformStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "readableToWeb stream/web.WritableStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "writableToWeb WebSocketClientSocket": {
+      "node": "[object WritableStream]",
+      "today": "[object WritableStream]",
+      "core": "[object WritableStream]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "writableToWeb WebSocketUpgradeSocket": {
+      "node": "[object WritableStream]",
+      "today": "[object WritableStream]",
+      "core": "[object WritableStream]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "writableToWeb child.process.stderr (same-realm)": {
+      "node": "[object WritableStream]",
+      "today": "[object WritableStream]",
+      "core": "[object WritableStream]",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "writableToWeb child.process.stdin (same-realm)": {
+      "node": "[object WritableStream]",
+      "today": "[object WritableStream]",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 / runtime-js/same-realm-child-process-object-shape",
+      "lost": true
+    },
+    "writableToWeb child.process.stdout (same-realm)": {
+      "node": "[object WritableStream]",
+      "today": "[object WritableStream]",
+      "core": "[object WritableStream]",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)"
+    },
+    "writableToWeb clientRes.socket": {
+      "node": "[object WritableStream]",
+      "today": "[object WritableStream]",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "lost": true
+    },
+    "writableToWeb crypto.Hash": {
+      "node": "[object WritableStream]",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "writableToWeb crypto.Hmac": {
+      "node": "[object WritableStream]",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/crypto-hash-not-transform"
+    },
+    "writableToWeb fs.ReadStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "[object WritableStream]",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-7 (9r fs-read-stream-node-source)",
+      "todayForbidden": "false success",
+      "gained": true
+    },
+    "writableToWeb fs.WriteStream": {
+      "node": "[object WritableStream]",
+      "today": "[object WritableStream]",
+      "core": "[object WritableStream]",
+      "owner": "PR-7 (9w fs-write-stream-node-source)"
+    },
+    "writableToWeb http.ClientRequest": {
+      "node": "[object WritableStream]",
+      "today": "[object WritableStream]",
+      "core": "[object WritableStream]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "writableToWeb http.ServerResponse": {
+      "node": "[object WritableStream]",
+      "today": "[object WritableStream]",
+      "core": "[object WritableStream]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    },
+    "writableToWeb net.Server socket": {
+      "node": "[object WritableStream]",
+      "today": "[object WritableStream]",
+      "core": "[object WritableStream]",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "writableToWeb net.Socket": {
+      "node": "[object WritableStream]",
+      "today": "[object WritableStream]",
+      "core": "[object WritableStream]",
+      "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
+    },
+    "writableToWeb process.stderr": {
+      "node": "[object WritableStream]",
+      "today": "[object WritableStream]",
+      "core": "[object WritableStream]",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "writableToWeb process.stdin": {
+      "node": "[object WritableStream]",
+      "today": "[object WritableStream]",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)",
+      "lost": true
+    },
+    "writableToWeb process.stdout": {
+      "node": "[object WritableStream]",
+      "today": "[object WritableStream]",
+      "core": "[object WritableStream]",
+      "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)"
+    },
+    "writableToWeb req.socket": {
+      "node": "[object WritableStream]",
+      "today": "[object WritableStream]",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "lost": true
+    },
+    "writableToWeb stream/web.CompressionStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "writableToWeb stream/web.DecompressionStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "writableToWeb stream/web.ReadableStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "writableToWeb stream/web.TransformStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    },
+    "writableToWeb stream/web.WritableStream": {
+      "node": "threw ERR_INVALID_ARG_TYPE",
+      "today": "threw TypeError",
+      "core": "threw ERR_INVALID_ARG_TYPE",
+      "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+      "gained": true
+    }
+  }
+}

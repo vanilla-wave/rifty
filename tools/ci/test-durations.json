@@ -84,6 +84,7 @@
     "[] › scratch-reset-page-state.spec.ts": 1.5,
     "[] › sealed-workbench-fixture-diagnostics.spec.ts": 0.9,
     "[] › service-worker-trace.spec.ts": 57.8,
+    "[] › stream-objects.spec.ts": 82,
     "[] › streams-scenario-carrier.spec.ts": 190.1,
     "[] › streams-scenario-consumers.spec.ts": 157.5,
     "[] › streams-scenario-matrices.spec.ts": 177.7,
@@ -338,6 +339,7 @@
     "[chromium] › replica-storage.spec.ts": 0.3,
     "[chromium] › sdk-lifecycle.spec.ts": 57.4,
     "[chromium] › sdk-snapshot-progress.spec.ts": 18,
+    "[chromium] › stream-objects.spec.ts": 32,
     "[chromium] › streams-scenario.spec.ts": 302,
     "[chromium] › zlib-scenario.spec.ts": 23
   },
@@ -417,6 +419,7 @@
     "[integration] › tests/integration/agent-project-tools-workbench.test.ts": 1.5,
     "[integration] › tests/integration/arch-boundaries.test.ts": 106.3,
     "[integration] › tests/integration/browser-registry-fixture.test.ts": 0.4,
+    "[integration] › tests/integration/browser-stream-objects.test.ts": 48.8,
     "[integration] › tests/integration/browser-unit-ci-artifacts.test.ts": 0.1,
     "[integration] › tests/integration/builtins-via-require.test.ts": 0.5,
     "[integration] › tests/integration/chalk.test.ts": 0.5,

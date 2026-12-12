@@ -56,6 +56,14 @@ What the A-versus-B choice needs, from reading (no build):
   `undici/lib/web/eventsource/eventsource.js:305` (`pipeline`), `node-gyp/lib/download.js:31`
   (`Readable.fromWeb`).
 
+## PR-1 stream-object matrix observations (2026-12-11)
+
+Measured against live Node v24.16.0 (`tests/integration/browser-stream-objects.test.ts` in-process, `tests/browser-unit/stream-objects.spec.ts` COI Workbench, `tests/no-coi/stream-objects.spec.ts` no-COI SDK; `main` `5b0b9550e`):
+
+- **In-process `today` (hand-written `@riftydev/io` core):** 67 of 78 cells differ from Node (`ReadableStream` 22/26, `WritableStream` 24/26, `TransformStream` 21/26) — beyond `finished`/`pipeline`, gaps cover `predicates` (`isReadable`/`isWritable`/`isDisturbed`/`isErrored`), `pipeInto`, `addAbortSignal`, `writableToWeb`/`readableToWeb`, `compose*`, `Duplex.from*`/`pair*`, and `Readable.from`.
+- **Silent data-loss defect on `main` today (`fromEnd stream/web.ReadableStream`):** `Duplex.from(readableStream).end('F', cb)` returns `cb null` (`writable=true`, `todayForbidden: false success`) where Node v24.16.0 returns `cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]` (`writable=false`), silently dropping written bytes.
+- **Browser hosts (Chromium native WHATWG `ReadableStream`/`WritableStream`/`TransformStream`, lacking Node's `Symbol.for('nodejs.webstream.*')` internal slots):** under Node's generated stream core (`8a`), in-process passes 26/26 per class (Node's own `stream/web`), whereas Chromium native web streams fail on `finished`, `addAbortSignal`, `predicates`, and `composeInto`.
+
 ## Challenge
 
 challenge: 2026-12-09 — not run (factual capture; the choice is the user's)
