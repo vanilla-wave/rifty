@@ -172,6 +172,7 @@ test('Cs AbortSignal.prototype patch: worker-realm GC retention rows in Chromium
     expect(
       (result.weakOwnersDropped as { owners: number; listeners: number }).listeners,
     ).toBeLessThanOrEqual(1);
+    expect(result.heldOwnerCalls).toBe(1);
     expect(result.ownersOnePerOwner).toBeLessThanOrEqual(1);
     expect(result.registryTargets).toBeLessThanOrEqual(1);
     expect((result.pathARemove as { callbacksAfter: number }).callbacksAfter).toBeLessThanOrEqual(

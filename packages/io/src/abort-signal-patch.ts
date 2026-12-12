@@ -258,16 +258,23 @@ export function installBrowserAbortSignalPatch(): AbortSignalPatch {
       if (signalOf !== undefined) apply(patched.removeEventListener, signalOf, ['abort', cleanup]);
     }
   }
+  const report = (error: unknown): void => {
+    if (h.report === undefined) throw error;
+    apply(h.report, h.g, [error]);
+  };
+  // Node wraps ordinary listener objects in an async callback before addCatch.
+  const invokeObject = async (cb: { handleEvent?: unknown }, event: Event): Promise<void> => {
+    if (cb.handleEvent) await apply(cb.handleEvent as Fn, cb, [event]);
+  };
   const invoke = (e: Entry, self: unknown, event: Event): void => {
     const cb = deref(e);
     if (cb === undefined) return;
-    if (typeof cb === 'function') apply(cb as Fn, self, [event]);
-    else {
-      const fn = (cb as { handleEvent?: unknown }).handleEvent;
-      if (typeof fn !== 'function')
-        throw new p.TypeError("The 'handleEvent' property is not callable");
-      apply(fn as Fn, cb, [event]);
-    }
+    const result =
+      typeof cb === 'function' || e.weak ? apply(cb as Fn, self, [event]) : invokeObject(cb, event);
+    if (result == null) return;
+    // internal/event_target.addCatch reads then once. The browser reports on its error channel.
+    const then = (result as { then?: unknown }).then;
+    if (typeof then === 'function') apply(then as Fn, result, [undefined, report]);
   };
   const runRescue = (event: Event, self: unknown, state: DispatchState): void => {
     const target = apply(h.currentTarget, event, []) as EventTarget | null;
@@ -289,7 +296,7 @@ export function installBrowserAbortSignalPatch(): AbortSignalPatch {
       try {
         invoke(r, self, event);
       } catch (error) {
-        if (h.report !== undefined) apply(h.report, h.g, [error]);
+        report(error);
       }
     }
   };

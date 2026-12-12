@@ -443,6 +443,17 @@ describe('installAbortSignalPatch (Cs)', () => {
       out.pathAKiB = Math.round((process.memoryUsage().heapUsed - h0) / 1024);
       keep.push(t);
     }
+    // A live owner alone keeps the callback callable after collection.
+    {
+      const owner = {};
+      const ac = new AbortController();
+      let calls = 0;
+      ac.signal.addEventListener('abort', () => { calls++; }, { [R]: true, [W]: owner });
+      await gc();
+      ac.abort();
+      out.heldOwnerCalls = calls;
+      keep.push(owner, ac);
+    }
     // 5. owners: 100 weak resisting listeners added on kept AbortSignal, one owner kept
     {
       const t = new AbortController().signal;
@@ -505,6 +516,7 @@ describe('installAbortSignalPatch (Cs)', () => {
     expect(out.pathACallbacks).toBeLessThanOrEqual(1);
     // Measured ~86 KiB clean vs >1500 KiB under Path (a) mutant (>=2x headroom from real reading).
     expect(out.pathAKiB).toBeLessThan(600);
+    expect(out.heldOwnerCalls).toBe(1);
     expect(out.ownersOnePerOwner).toBeLessThanOrEqual(1);
     expect(out.registryTargets).toBeLessThanOrEqual(1);
     // Measured ~<=100 KiB clean vs >1500 KiB under Path (b) mutant (>=2x headroom from real reading).

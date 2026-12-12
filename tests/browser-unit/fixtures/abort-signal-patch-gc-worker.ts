@@ -115,6 +115,23 @@ addEventListener('message', async (event: MessageEvent) => {
       keep.push(t);
     }
 
+    // A live owner alone keeps the callback callable after collection.
+    {
+      const owner = {};
+      const ac = new AbortController();
+      let calls = 0;
+      ac.signal.addEventListener(
+        'abort',
+        () => {
+          calls++;
+        },
+        { [R]: true, [W]: owner } as AddEventListenerOptions,
+      );
+      await gc();
+      ac.abort();
+      out.heldOwnerCalls = calls;
+      keep.push(owner, ac);
+    }
     // 5. owners: 1000 weak resisting listeners on kept AbortSignal, one owner kept
     {
       const t = new AbortController().signal;

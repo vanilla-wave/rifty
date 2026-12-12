@@ -283,10 +283,46 @@ const out = {};
   };
 }
 
-console.log(JSON.stringify(out));
+// 5. Cs reports through the browser error channel. Node defers reports to nextTick.
+const log = [];
+process.on('uncaughtException', error => log.push('error:' + error.message));
+process.on('unhandledRejection', error => log.push('rejection:' + error.message));
+for (const mode of ['regular', 'stopped']) {
+  const ac = new AbortController();
+  if (mode === 'stopped') ac.signal.addEventListener('abort', e => e.stopImmediatePropagation());
+  const err = kind => new Error(mode + ':' + kind);
+  addAbortListener(ac.signal, () => Promise.reject(err('promise')));
+  addAbortListener(ac.signal, () => ({ get then() { log.push('get'); throw err('getter'); } }));
+  const result = { then(yes, no) {
+    log.push(this === result && yes === undefined ? 'then' : 'wrong');
+    no(err('thenable'));
+  } };
+  addAbortListener(ac.signal, () => result);
+  addAbortListener(ac.signal, () => { log.push(mode + ':last'); });
+  ac.abort();
+  log.push(mode + ':after');
+}
+out.listenerResults = log;
+process.on('exit', () => console.log(JSON.stringify(out)));
 `;
 
 export const ABORT_SIGNAL_DECLARED_NODE = {
+  listenerResults: [
+    'get',
+    'then',
+    'regular:last',
+    'regular:after',
+    'get',
+    'then',
+    'stopped:last',
+    'stopped:after',
+    'error:regular:getter',
+    'error:regular:thenable',
+    'error:stopped:getter',
+    'error:stopped:thenable',
+    'error:regular:promise',
+    'error:stopped:promise',
+  ],
   doubleRegistration: { abortCalls: 1, afterRemove: 0 },
   syncRescueOrder: ['before-stop', 'after-stop', 'rescued'],
   rescuedEventState: { phase: 0, currentIsSignal: false },
@@ -294,6 +330,22 @@ export const ABORT_SIGNAL_DECLARED_NODE = {
 };
 
 export const ABORT_SIGNAL_DECLARED_CS = {
+  listenerResults: [
+    'get',
+    'error:regular:getter',
+    'then',
+    'error:regular:thenable',
+    'regular:last',
+    'regular:after',
+    'get',
+    'error:stopped:getter',
+    'then',
+    'error:stopped:thenable',
+    'stopped:last',
+    'stopped:after',
+    'error:regular:promise',
+    'error:stopped:promise',
+  ],
   doubleRegistration: { abortCalls: 2, afterRemove: 1 },
   syncRescueOrder: ['before-stop', 'rescued', 'after-stop'],
   rescuedEventState: { phase: 2, currentIsSignal: true },
