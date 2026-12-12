@@ -46,3 +46,5 @@ or absent dependencies fail at use; explicit npm install remains available.
 2026-09-10 — ADR-0417 supersedes the retained ADR-0392 exception only for its
 SDK proof-required open gate. Existing Workbench access, transactions and
 storage recovery remain unchanged.
+
+2026-12-11 — ADR-0602 unifies saved and non-saved child admission into one rule: neither refuses launches for install-stamp state or `/tmp` roots, and shadow `runtimeBindings` attach only when a trusted install claim and a validated traced lockfile both exist (an untrusted lockfile grants no bindings).

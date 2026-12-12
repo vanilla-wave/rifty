@@ -1,7 +1,13 @@
+import { readFileSync } from 'node:fs';
 import type { InstallResult } from '@riftydev/npm-client';
-import { planShadowSubstitutionsFromLockfile } from '@riftydev/npm-client/internal';
+import {
+  attestBuiltinShadowSubstitution,
+  planAppliedShadowSubstitutions,
+  planShadowSubstitutionsFromLockfile,
+} from '@riftydev/npm-client/internal';
 import type { CommandContext } from '@riftydev/shell';
 import { MemoryVfs } from '@riftydev/vfs';
+import { createMemoryFs } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { installArtifactIdentity } from '../glue/install-artifact-identity.ts';
 import {
@@ -85,6 +91,26 @@ function adapterWith(overrides: Partial<PackageAcquisitionAdapter>): PackageAcqu
     switchProject: async () => {},
     ...overrides,
   };
+}
+
+async function flushMicrotasks(turns = 32): Promise<void> {
+  for (let i = 0; i < turns; i += 1) await Promise.resolve();
+}
+
+function esbuildShadowPlan() {
+  return planAppliedShadowSubstitutions([
+    attestBuiltinShadowSubstitution({
+      trigger: { name: 'esbuild', requestedRange: '^0.28.0', version: '0.28.0' },
+      acquisition: {
+        kind: 'registry',
+        name: 'esbuild-wasm',
+        version: '0.28.0',
+        resolved: 'https://registry.test/esbuild-wasm-0.28.0.tgz',
+        integrity: `sha512-${btoa(String.fromCharCode(...new Uint8Array(64)))}`,
+      },
+      installPath: 'node_modules/esbuild',
+    }),
+  ]);
 }
 
 describe('package-acquisition authority faults', () => {
@@ -382,16 +408,12 @@ describe('package-acquisition authority faults', () => {
         return value;
       });
     let childSettled = false;
-    const child = authority.reserveChildAdmission(ROOT).then(
-      (reservation) => {
-        childSettled = true;
-        reservation.commit();
-      },
-      (error: unknown) => {
-        childSettled = true;
-        throw error;
-      },
-    );
+    const child = authority.reserveChildAdmission(ROOT).then((reservation) => {
+      childSettled = true;
+      const snapshot = reservation.snapshot;
+      reservation.commit();
+      return snapshot;
+    });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(secondSettled).toBe(false);
     expect(childSettled).toBe(false);
@@ -403,7 +425,7 @@ describe('package-acquisition authority faults', () => {
       packages: [{ name: 'vite', version: '5.4.21', transport: 'registry' }],
     });
     await expect(second).resolves.toMatchObject({ outcome: 'installed' });
-    await expect(child).rejects.toThrow(/readiness is not published/);
+    await expect(child).resolves.toMatchObject({ root: ROOT, runtimeBindings: [] });
     await authority.quiesce();
     expect(installCalls).toBe(2);
     await expect(stamps.check({ root: ROOT, slug: PROJECT.slug })).resolves.not.toMatchObject({
@@ -895,5 +917,404 @@ describe('package-acquisition authority faults', () => {
     expect(caught).toBeInstanceOf(PackageAcquisitionError);
     expect((caught as PackageAcquisitionError).cause).toBe(finalFailure);
     expect([...(finalFailure.errors as unknown[])]).toEqual([eddyCause, registryCause]);
+  });
+
+  // Fault class: concurrent-same-key / observable-order (ADR-0602).
+  // Mutant: bypass #queue in reserveChildAdmission (overall or for .bin paths only) ->
+  // child resolves before install/reset settles.
+  it.each([
+    { label: 'script', targetPath: `${ROOT}/entry.cjs` },
+    { label: '.bin', targetPath: `${ROOT}/node_modules/.bin/acorn` },
+  ])(
+    'waits behind an active install or reset on an unstamped tree ($label) and observes the settled state',
+    async ({ targetPath }) => {
+      const vfs = await vfsHarness();
+      const stamps = createInstallStampAuthority({ vfs });
+      const esbuildPlan = esbuildShadowPlan();
+      let releaseInstall!: () => void;
+      const installGate = new Promise<void>((resolve) => {
+        releaseInstall = resolve;
+      });
+      let markInstallStarted!: () => void;
+      const installStarted = new Promise<void>((resolve) => {
+        markInstallStarted = resolve;
+      });
+      let releaseReset!: () => void;
+      const resetGate = new Promise<void>((resolve) => {
+        releaseReset = resolve;
+      });
+      let markResetStarted!: () => void;
+      const resetStarted = new Promise<void>((resolve) => {
+        markResetStarted = resolve;
+      });
+      const authority = createPackageAcquisitionAuthority({
+        stamps,
+        adapter: adapterWith({
+          install: async () => {
+            markInstallStarted();
+            await installGate;
+            await seedTree(vfs);
+            return { result: result(), shadowPlan: esbuildPlan, packageJsonText: PACKAGE_JSON };
+          },
+          reset: async () => {
+            markResetStarted();
+            await resetGate;
+            await vfs.rm(`${ROOT}/node_modules`, { recursive: true, force: true });
+          },
+        }),
+      });
+
+      const installing = authority.dispatch({
+        type: 'terminal-install',
+        project: PROJECT,
+        argv: [],
+      });
+      await installStarted;
+      let duringInstallSettled = false;
+      const childDuringInstall = authority.reserveChildAdmission(targetPath).then((reservation) => {
+        duringInstallSettled = true;
+        const snapshot = reservation.snapshot;
+        reservation.commit();
+        return snapshot;
+      });
+      await flushMicrotasks();
+      expect(duringInstallSettled).toBe(false);
+
+      releaseInstall();
+      await installing;
+      await expect(childDuringInstall).resolves.toMatchObject({
+        root: ROOT,
+        runtimeBindings: [
+          {
+            adapterId: 'rifty.runtime-adapter.esbuild.v1',
+            packagePath: `${ROOT}/node_modules/esbuild-wasm`,
+          },
+        ],
+      });
+
+      const resetting = authority.dispatch({ type: 'reset', target: { root: ROOT } });
+      await resetStarted;
+      let duringResetSettled = false;
+      const childDuringReset = authority.reserveChildAdmission(targetPath).then((reservation) => {
+        duringResetSettled = true;
+        const snapshot = reservation.snapshot;
+        reservation.commit();
+        return snapshot;
+      });
+      await flushMicrotasks();
+      expect(duringResetSettled).toBe(false);
+
+      releaseReset();
+      await resetting;
+      await expect(childDuringReset).resolves.toMatchObject({ root: ROOT, runtimeBindings: [] });
+    },
+  );
+
+  // Fault class: concurrent-same-key (ADR-0602).
+  // Mutant: skip FIFO hold in #runChildAdmission for unstamped/unknown roots -> install starts early.
+  it('holds an install started while an unstamped or /tmp child reservation is active', async () => {
+    const vfs = await vfsHarness();
+    let installStarted = false;
+    const authority = createPackageAcquisitionAuthority({
+      stamps: createInstallStampAuthority({ vfs }),
+      adapter: adapterWith({
+        install: async () => {
+          installStarted = true;
+          await seedTree(vfs);
+          return packageInstall(result(), PACKAGE_JSON);
+        },
+      }),
+    });
+
+    const child = await authority.reserveChildAdmission('/tmp/ext-proj/entry.cjs');
+    expect(child.snapshot).toMatchObject({
+      root: '/tmp/ext-proj/entry.cjs',
+      project: null,
+      runtimeBindings: [],
+    });
+    const queuedInstall = authority.dispatch({
+      type: 'terminal-install',
+      project: PROJECT,
+      argv: [],
+    });
+    await flushMicrotasks();
+    expect(installStarted).toBe(false);
+
+    child.commit();
+    await queuedInstall;
+    expect(installStarted).toBe(true);
+  });
+
+  // Fault class: provenance-lie / corrupt-input (ADR-0602).
+  // Mutant: remove stamp-trust check in #resolveTrustedTree (or catch in readTrustedPackageTree) ->
+  // forged shadow-traced lock attaches runtimeBindings on untrusted tree or malformed lock throws.
+  it.each([
+    'unstamped',
+    'saved-absent',
+    'saved-pending',
+    'saved-foreign',
+    'saved-incompatible',
+    'malformed-lock',
+    'cached-lock',
+    'saved-lock',
+  ] as const)('only grants bindings for matching stamped lock bytes (%s)', async (mode) => {
+    const vfs = await vfsHarness();
+    await seedTree(vfs);
+    const stamps = createInstallStampAuthority({ vfs });
+    // Same copied trace as the browser's forged-lock case. It is valid in isolation.
+    const bytes = readFileSync(
+      new URL('../../../../tests/registry-locks/nocoi-esbuild/package-lock.json', import.meta.url),
+      'utf8',
+    );
+    const forgedLock = JSON.parse(bytes) as Record<string, unknown>;
+    const parsedForged = planShadowSubstitutionsFromLockfile(forgedLock);
+    expect(parsedForged.bindings).toEqual([
+      { adapterId: 'rifty.runtime-adapter.esbuild.v1', packagePath: 'node_modules/esbuild-wasm' },
+    ]);
+
+    const lockPath = `${ROOT}/package-lock.json`;
+    await vfs.writeFile(lockPath, mode === 'malformed-lock' ? '{' : bytes);
+    const trusted = mode === 'cached-lock' || mode === 'saved-lock';
+    if (mode === 'saved-pending') {
+      await stamps.demote(PROJECT);
+    } else if (mode === 'saved-foreign') {
+      const foreignClaim = await stamps.demote({ root: ROOT, slug: 'foreign-slug' });
+      await stamps.promote(
+        { root: ROOT, slug: 'foreign-slug', packageJsonText: PACKAGE_JSON },
+        { epoch: foreignClaim.epoch, packages: 1 },
+      );
+    } else if (mode === 'saved-incompatible') {
+      const claim = await stamps.demote(PROJECT);
+      await stamps.promote(
+        { ...PROJECT, packageJsonText: PACKAGE_JSON },
+        { epoch: claim.epoch, packages: 1 },
+      );
+      const raw = JSON.parse(await vfs.readFileText(installStampPath(ROOT))) as Record<
+        string,
+        unknown
+      >;
+      await vfs.writeFile(
+        installStampPath(ROOT),
+        JSON.stringify({ ...raw, installArtifactIdentity: `sha256:${'f'.repeat(64)}` }),
+      );
+    } else if (mode === 'malformed-lock' || trusted) {
+      await trustTree(vfs, stamps);
+    }
+
+    const authority = createPackageAcquisitionAuthority({
+      stamps,
+      adapter: adapterWith({
+        readPackageLock: async () => JSON.parse(await vfs.readFileText(lockPath)),
+      }),
+    });
+    await authority.dispatch({
+      type: 'prepare-first-materialization',
+      register: () => ({ manifestChanged: false }),
+      from: null,
+      to: PROJECT,
+      packageJsonText: PACKAGE_JSON,
+      materialization: { kind: 'install' },
+      ...(mode === 'unstamped' || mode === 'cached-lock'
+        ? {}
+        : { snapshotAdmission: { mode: 'saved' as const } }),
+    });
+
+    const bindings = async () => {
+      const reservation = await authority.reserveChildAdmission(`${ROOT}/entry.cjs`);
+      reservation.commit();
+      return reservation.snapshot.runtimeBindings;
+    };
+    if (trusted) {
+      expect(await bindings()).toEqual([
+        {
+          adapterId: 'rifty.runtime-adapter.esbuild.v1',
+          packagePath: `${ROOT}/node_modules/esbuild-wasm`,
+        },
+      ]);
+      // Still a valid trace. Only its mismatch with the promoted lock can reject it.
+      const replacement = { ...forgedLock, version: '1.0.1' };
+      expect(planShadowSubstitutionsFromLockfile(replacement).bindings).toEqual(
+        parsedForged.bindings,
+      );
+      await vfs.writeFile(lockPath, JSON.stringify(replacement));
+    }
+    expect(await bindings()).toEqual([]);
+  });
+
+  // Fault class: concurrent-same-key (ADR-0602).
+  // Mutant: bypass FIFO for unknown/new roots -> second concurrent launch resolves while first holds reservation.
+  it('serializes two launches racing the first admission of a new root', async () => {
+    const vfs = await vfsHarness();
+    const authority = createPackageAcquisitionAuthority({
+      stamps: createInstallStampAuthority({ vfs }),
+      adapter: adapterWith({}),
+    });
+
+    const firstPromise = authority.reserveChildAdmission('/tmp/new-root/a.cjs');
+    let secondSettled = false;
+    const secondPromise = authority.reserveChildAdmission('/tmp/new-root/b.cjs').then((res) => {
+      secondSettled = true;
+      return res;
+    });
+
+    const first = await firstPromise;
+    expect(first.snapshot).toMatchObject({
+      root: '/tmp/new-root/a.cjs',
+      project: null,
+      runtimeBindings: [],
+    });
+    await flushMicrotasks();
+    expect(secondSettled).toBe(false);
+
+    first.commit();
+    const second = await secondPromise;
+    expect(secondSettled).toBe(true);
+    expect(second.snapshot).toMatchObject({
+      root: '/tmp/new-root/b.cjs',
+      project: null,
+      runtimeBindings: [],
+    });
+    second.commit();
+  });
+
+  // Fault class: storage-error / queue-liveness (ADR-0602).
+  // Mutant: hang or omit return after entry.reject(error) when #captureChildAdmission throws ->
+  // FIFO stalls permanently and the next launch never proceeds.
+  it('rejects a launch on a storage read error during capture without wedging the FIFO', async () => {
+    const { vfs, fsSync } = createMemoryFs();
+    await vfs.mkdir(`${ROOT}/node_modules`, { recursive: true });
+    const stamps = createInstallStampAuthority({ vfs });
+    const authority = createPackageAcquisitionAuthority({
+      stamps,
+      adapter: adapterWith({}),
+    });
+    await authority.dispatch({
+      type: 'prepare-first-materialization',
+      register: () => ({ manifestChanged: false }),
+      from: null,
+      to: PROJECT,
+      packageJsonText: PACKAGE_JSON,
+      materialization: { kind: 'install' },
+      snapshotAdmission: { mode: 'saved' },
+    });
+
+    const stampPath = installStampPath(ROOT);
+    // Raw memory storage reports ELINK instead of following a link in the claim slot.
+    fsSync.symlinkSync('missing', stampPath);
+    const failedAdmission = authority.reserveChildAdmission(`${ROOT}/entry.cjs`);
+    const repair = authority.dispatch({
+      type: 'guarded-mutation',
+      resolveTransitions: () => [],
+      mutate: () => vfs.rm(stampPath),
+    });
+    const nextAdmission = authority.reserveChildAdmission(`${ROOT}/next.cjs`);
+    await expect(failedAdmission).rejects.toMatchObject({ code: 'ELINK', path: stampPath });
+    await repair;
+    const recovered = await nextAdmission;
+    expect(recovered.snapshot).toMatchObject({ root: ROOT, runtimeBindings: [] });
+    recovered.commit();
+    await authority.quiesce();
+  });
+
+  // Fault class: observable-order (ADR-0602).
+  // Mutant: enqueue with #queue.unshift instead of #queue.push in reserveChildAdmission ->
+  // child cuts ahead of a queued-but-not-yet-active install and observes stale state.
+  it('preserves strict FIFO order across three queued operations behind an active head', async () => {
+    const vfs = await vfsHarness();
+    const stamps = createInstallStampAuthority({ vfs });
+    const esbuildPlan = esbuildShadowPlan();
+    const order: string[] = [];
+    let releaseOp1!: () => void;
+    const op1Gate = new Promise<void>((resolve) => {
+      releaseOp1 = resolve;
+    });
+    let markOp1Started!: () => void;
+    const op1Started = new Promise<void>((resolve) => {
+      markOp1Started = resolve;
+    });
+    let releaseOp2!: () => void;
+    const op2Gate = new Promise<void>((resolve) => {
+      releaseOp2 = resolve;
+    });
+    let markOp2Started!: () => void;
+    const op2Started = new Promise<void>((resolve) => {
+      markOp2Started = resolve;
+    });
+    const authority = createPackageAcquisitionAuthority({
+      stamps,
+      adapter: adapterWith({
+        install: async () => {
+          order.push('op2:start');
+          markOp2Started();
+          await op2Gate;
+          await seedTree(vfs);
+          order.push('op2:end');
+          return { result: result(), shadowPlan: esbuildPlan, packageJsonText: PACKAGE_JSON };
+        },
+      }),
+    });
+
+    // Op 1 holds the FIFO head.
+    const op1 = authority.dispatch({
+      type: 'guarded-mutation',
+      resolveTransitions: () => [],
+      mutate: async () => {
+        order.push('op1:start');
+        markOp1Started();
+        await op1Gate;
+        order.push('op1:end');
+      },
+    });
+    await op1Started;
+
+    // Queue op 2 (install), op 3 (child admission), op 4 (mutation) while op 1 is active.
+    const op2 = authority.dispatch({ type: 'terminal-install', project: PROJECT, argv: [] });
+    let childAdmitted = false;
+    const childPromise = authority.reserveChildAdmission(`${ROOT}/entry.cjs`).then((res) => {
+      childAdmitted = true;
+      order.push('child:admitted');
+      return res;
+    });
+    let op4Started = false;
+    const op4 = authority.dispatch({
+      type: 'guarded-mutation',
+      resolveTransitions: () => [],
+      mutate: async () => {
+        op4Started = true;
+        order.push('op4:start');
+        order.push('op4:end');
+      },
+    });
+
+    releaseOp1();
+    await op1;
+    await op2Started;
+    await flushMicrotasks();
+    expect(childAdmitted).toBe(false);
+    expect(op4Started).toBe(false);
+
+    releaseOp2();
+    await op2;
+    const child = await childPromise;
+    expect(child.snapshot.runtimeBindings).toEqual([
+      {
+        adapterId: 'rifty.runtime-adapter.esbuild.v1',
+        packagePath: `${ROOT}/node_modules/esbuild-wasm`,
+      },
+    ]);
+    await flushMicrotasks();
+    expect(op4Started).toBe(false);
+
+    child.commit();
+    await op4;
+    expect(order).toEqual([
+      'op1:start',
+      'op1:end',
+      'op2:start',
+      'op2:end',
+      'child:admitted',
+      'op4:start',
+      'op4:end',
+    ]);
   });
 });

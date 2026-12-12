@@ -105,8 +105,6 @@ export interface PackageJsonEditCommand {
   readonly preflight?: () => Promise<boolean>;
   /** Runs only after durable demotion, inside the owner acquisition FIFO. */
   readonly mutate: () => Promise<void>;
-  /** Samples exact post-mutation bytes for a strict empty-tree publication. */
-  readonly readCurrentPackageJsonText?: () => string | null;
 }
 
 export interface ResetPackagesCommand {
@@ -167,8 +165,6 @@ export interface GuardedPackageMutationCommand {
   readonly resolveTransitions: () => readonly PackageMutationTransition[];
   /** Runs only after every distinct transition is durably established. */
   readonly mutate: () => Promise<void>;
-  /** Samples exact post-mutation manifest bytes by canonical project root. */
-  readonly readCurrentPackageJsonText?: (root: string) => string | null;
 }
 
 export type PackageAcquisitionCommand =
@@ -254,12 +250,6 @@ export interface PackageAcquisitionAdapter {
     readonly project: PackageAcquisitionProject;
     readonly lockfile: string;
   }): Promise<void>;
-  /** Prove the exact manifest still names a physically absent package tree.
-   * Sampled at the FIFO head both before publication and before child spawn. */
-  attestEmptyPackageTree?(input: {
-    readonly project: PackageAcquisitionProject;
-    readonly packageJsonText: string;
-  }): Promise<boolean>;
   prepareEnsure?(
     command: EnsurePackagesCommand,
     execution: {
@@ -396,7 +386,7 @@ export interface PackageFifoReservation<T> {
 
 export interface PackageTreeAdmission {
   readonly root: string;
-  readonly project: PackageAcquisitionProject;
+  readonly project: PackageAcquisitionProject | null;
   readonly plan: ShadowSubstitutionPlan;
   readonly runtimeBindings: readonly Readonly<{ adapterId: string; packagePath: string }>[];
 }
