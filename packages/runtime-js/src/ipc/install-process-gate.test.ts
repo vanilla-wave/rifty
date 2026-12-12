@@ -33,6 +33,7 @@ import { runRuntimeSmokeChild } from '../internal/runtime-smoke-child.test-helpe
 import { installNodeProcessShim, installNodeRuntime } from './install-process.ts';
 
 const NATIVE_THEN = Promise.prototype.then;
+const NATIVE_STOP = Event.prototype.stopImmediatePropagation;
 const ORIGINAL_PROCESS = (globalThis as { process?: unknown }).process;
 const ORIGINAL_BUFFER = (globalThis as { Buffer?: unknown }).Buffer;
 const ORIGINAL_GLOBAL_DESCRIPTOR = Object.getOwnPropertyDescriptor(globalThis, 'global');
@@ -108,6 +109,9 @@ describe('pre-entry gate (ADR-0157)', () => {
     expect((globalThis as { process?: unknown }).process).toBeInstanceOf(NodeProcess);
     // NEGATIVE: no Node over-implementation for a non-Node worker.
     expect(Promise.prototype.then).toBe(NATIVE_THEN);
+    expect(Event.prototype.stopImmediatePropagation).toBe(NATIVE_STOP);
+    expect(Object.hasOwn(AbortSignal.prototype, 'addEventListener')).toBe(false);
+    expect(Object.hasOwn(AbortSignal.prototype, 'removeEventListener')).toBe(false);
     expect((globalThis as { Buffer?: unknown }).Buffer).not.toBe(RiftyBuffer);
     expect(Object.prototype.hasOwnProperty.call(globalThis, 'global')).toBe(false);
     expect(readiness).toBeUndefined();
@@ -128,6 +132,9 @@ describe('pre-entry gate (ADR-0157)', () => {
   it('rewrite Node worker installs globals synchronously without QuickJS readiness', () => {
     const readiness = installNodeRuntime(spec({ __RIFTY_VM_ENGINE: 'rewrite' }));
 
+    expect(Event.prototype.stopImmediatePropagation).not.toBe(NATIVE_STOP);
+    expect(Object.hasOwn(AbortSignal.prototype, 'addEventListener')).toBe(true);
+    expect(Object.hasOwn(AbortSignal.prototype, 'removeEventListener')).toBe(true);
     expect(readiness).toBeUndefined();
     expect(isVmEngineReady()).toBe(false);
     expect((globalThis as { process?: unknown }).process).toBeInstanceOf(NodeProcess);

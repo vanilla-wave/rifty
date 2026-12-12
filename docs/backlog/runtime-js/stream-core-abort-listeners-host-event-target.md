@@ -58,8 +58,8 @@ closed and verified under forced GC on Chromium 148, Chromium 108, and live Node
      plain-`EventTarget` / `AbortSignal` host differences (`event-target-listener-added-during-dispatch`,
      `event-target-dispatch-recursion`, `abort-signal-structured-clone`, Cs declared divergences).
   2. `m9` `promises.pipeline` with `{signal}` and `finished` after a stopping listener wait for
-     8c-b (wiring Node's stream core on browser hosts, after #770 deduplicates the production
-     playground worker bundle).
+     8c-b (wiring Node's stream core on browser hosts). Since #770, the production Workbench
+     pre-entry hook and guest builtins share the symbols (`tests/e2e-prod/node-events-copies.spec.ts`).
   3. `AbortSignal.any` internal shim for Chromium 108 (own small follow-up PR for the core's
      binding).
 
