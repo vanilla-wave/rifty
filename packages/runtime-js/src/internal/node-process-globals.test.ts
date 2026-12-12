@@ -1,7 +1,20 @@
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { NodeProcess } from '../builtins/process.ts';
 import { captureNodeProcessGlobals } from './node-process-globals.ts';
+
+it('identifies the non-extensible process when an identity slot was deleted', () => {
+  const proc = new NodeProcess();
+  const restore = captureNodeProcessGlobals(false, proc);
+  Reflect.deleteProperty(proc, 'arch');
+  Object.preventExtensions(proc);
+  expect(restore()).toEqual({
+    unrestored: null,
+    retire: true,
+    lostValue: 'process.arch deleted while process is not extensible',
+  });
+});
 
 // ADR-0581: a realm reused for in-place `node` processes gives each one Node's
 // starting `Error.prepareStackTrace` / `Error.stackTraceLimit`; a slot that
