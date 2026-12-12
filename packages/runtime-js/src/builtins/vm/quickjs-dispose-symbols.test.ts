@@ -1,7 +1,8 @@
 import * as vm from 'node:vm';
 import { beforeAll, expect, it } from 'vitest';
+import { Membrane } from './membrane.ts';
 import { quickjsEngine } from './quickjs-engine.ts';
-import { ensureVmEngineReady } from './quickjs-loader.ts';
+import { ensureVmEngineReady, getQuickJsModuleSync } from './quickjs-loader.ts';
 
 beforeAll(async () => {
   await ensureVmEngineReady();
@@ -246,5 +247,146 @@ it('keeps guest additions and writes through same-run re-exposure without reread
     });
   } finally {
     quickjsEngine.disposeContext(context);
+  }
+});
+
+it('does not serialize guest-created receiver data during disposal', () => {
+  const source = `
+    resource.extra = { get unrelated() { return hit() } };
+    resource.nested = [{ get unrelated() { return hit() } }];
+    resource.json = { toJSON() { hit(); return null } };
+    resource.nil = null;
+    resource[Symbol.dispose]();
+    JSON.stringify([readCount(), resource.count, resource.json !== null, resource.nil === null])
+  `;
+  for (const engine of ['node', 'quickjs']) {
+    const resource = {
+      count: 0,
+      [Symbol.dispose]() {
+        ++this.count;
+      },
+    };
+    let reads = 0;
+    const context = { resource, hit: () => ++reads, readCount: () => reads };
+    try {
+      const result =
+        engine === 'node'
+          ? vm.runInNewContext(source, context)
+          : quickjsEngine.runInContext(source, context);
+      expect(result).toBe('[0,1,true,true]');
+      expect(reads).toBe(0);
+      expect(typeof Reflect.get(resource, 'json')).toBe('object');
+      expect(Reflect.get(resource, 'json')).not.toBeNull();
+      expect(Reflect.get(resource, 'nil')).toBeNull();
+    } finally {
+      if (engine === 'quickjs') quickjsEngine.disposeContext(context);
+    }
+  }
+});
+
+it('propagates a throwing method name and recovers on both slot refresh and defineProperty', () => {
+  const ctx = getQuickJsModuleSync().newContext();
+  const membrane = new Membrane(ctx);
+  const failure = new Error('method name');
+  const method = Object.defineProperty(() => 17, 'name', {
+    get() {
+      throw failure;
+    },
+  });
+  const resource: { [Symbol.dispose]?: () => number } = {};
+  const guest = ctx.unwrapResult(ctx.evalCode('({})'));
+  const wrapper = membrane.wrapGuestToHost(guest) as object;
+  try {
+    membrane.marshalHostToGuest(resource).dispose();
+    resource[Symbol.dispose] = method;
+    for (const install of [
+      () => membrane.marshalHostToGuest(resource).dispose(),
+      () => Object.defineProperty(wrapper, Symbol.dispose, { value: method }),
+    ]) {
+      let thrown: unknown;
+      try {
+        install();
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBe(failure);
+    }
+    const working = () => 23;
+    resource[Symbol.dispose] = working;
+    membrane.reseedContext({ resource, wrapper });
+    Object.defineProperty(wrapper, Symbol.dispose, { value: working });
+    const result = ctx.unwrapResult(
+      ctx.evalCode('resource[Symbol.dispose]() + wrapper[Symbol.dispose]()'),
+    );
+    try {
+      expect(ctx.getNumber(result)).toBe(46);
+    } finally {
+      result.dispose();
+    }
+  } finally {
+    guest.dispose();
+    membrane.lifetime.releaseWrapper(wrapper);
+    membrane.lifetime.markPending();
+  }
+  expect(membrane.lifetime.disposed).toBe(true);
+});
+
+for (const key of [Symbol.dispose, Symbol.asyncDispose]) {
+  it.each(['delete', 'null', 'keep', 'add'])(
+    `preserves aliases and host writes alongside ${String(key)} %s`,
+    (change) => {
+      const resource: { count: number; [key: symbol]: unknown } = { count: 1 };
+      const method = () => 7;
+      if (change !== 'add') resource[key] = method;
+      const context = { resource, alias: resource, key };
+      const run = (src: string) => quickjsEngine.runInContext(src, context);
+      try {
+        expect(run('const original = alias; resource.count')).toBe(1);
+        resource.count = 10;
+        if (change === 'delete') Reflect.deleteProperty(resource, key);
+        if (change === 'null') resource[key] = null;
+        if (change === 'add') resource[key] = method;
+        const count = run('original === resource && alias === resource && original.count');
+        expect([count, resource.count]).toEqual([10, 10]);
+        expect(run('alias[key]')).toBe(resource[key]);
+      } finally {
+        quickjsEngine.disposeContext(context);
+      }
+    },
+  );
+}
+
+it.each([
+  '{ get [Symbol.toStringTag]() { hit(); return "Object" } }',
+  'Object.defineProperty([], 0, { get() { hit(); return 1 } })',
+])('reuses the same wrapper without repeating first exposure reads for %s', (expression) => {
+  for (const engine of ['node', 'quickjs']) {
+    let reads = 0;
+    const values: unknown[] = [];
+    const resource = {
+      extra: undefined as unknown,
+      [Symbol.dispose]() {
+        values.push(this.extra);
+      },
+    };
+    const context = { resource, hit: () => ++reads, readCount: () => reads };
+    const source = `
+      resource.extra = ${expression};
+      resource[Symbol.dispose]();
+      resource[Symbol.dispose]();
+      readCount()
+    `;
+    try {
+      const atReturn =
+        engine === 'node'
+          ? vm.runInNewContext(source, context)
+          : quickjsEngine.runInContext(source, context);
+      expect(values).toHaveLength(2);
+      expect(values[0] === values[1] && values[1] === resource.extra).toBe(true);
+      // QuickJS materializes the wrapper at first exposure (vm-membrane-guest-accessor-reads).
+      expect([atReturn, reads]).toEqual(engine === 'node' ? [0, 0] : [1, 1]);
+    } finally {
+      if (engine === 'quickjs') quickjsEngine.disposeContext(context);
+    }
   }
 });

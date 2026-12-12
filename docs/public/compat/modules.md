@@ -262,16 +262,24 @@ disposer methods (data properties), so `events.addAbortListener()` and
 `fs.mkdtempDisposableSync()` handles can be disposed inside the context.
 A synchronous disposer called on a seeded receiver sees that receiver's own
 enumerable data changes. Its direct writes and deletions survive return or throw.
-Top-level disposable seeds refresh those fields between runs. This does not extend
+Top-level disposable seeds refresh those fields between runs, including the run
+that removes the last disposer. This does not extend
 to generic method receivers, nested mutations, prototype methods such as
 `FileHandle`'s, accessors or general symbol-keyed writes. The Promise crossing
 limit above still applies.
 
-The default engine shares the live `contextObject` via a reconcile-based membrane (reseed
-host→guest before each run, sweep guest→host after) — observationally equivalent to Node's live
-context for synchronous code. Two caveats: a guest callback mutating the sandbox AFTER the run is
-seen only at the next run; the host→guest side retains one seed per DISTINCT inbound object/fn for
-the context's life (not GC-evicted), so keep `vm` off a hot loop that streams fresh objects in.
+QuickJS copies top-level bindings before each run and writes guest changes back afterwards.
+A callback that mutates the sandbox after a run becomes visible at the next reconciliation.
+Each distinct inbound object or function retains one seed for the context's lifetime.
+
+- ❌ [Cached ordinary objects](../../backlog/runtime-js/vm-quickjs-stale-host-fields.md)
+  can hide between-run host changes, even to existing fields. The sweep can write stale
+  values back to the host.
+- ❌ [First exposure of guest data](../../backlog/runtime-js/vm-membrane-guest-accessor-reads.md)
+  can read a guest array index getter or `Symbol.toStringTag`. Calling a host disposer
+  moves that read into the first call, even when the method ignores the field.
+  Node reads neither getter.
+
 Two gaps (❌, `backlog/runtime-js/vm-quickjs-seed-readonly-and-brand`): a seeded object with a
 non-writable enumerable data property at any depth (e.g. `{ p: process }` via `process.release.name`)
 runs the code, then the post-run sweep throws `TypeError: Cannot assign to read only property …`
