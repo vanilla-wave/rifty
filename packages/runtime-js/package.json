@@ -154,6 +154,10 @@
     "acorn": "^8.14.0",
     "cjs-module-lexer": "2.2.0",
     "quickjs-emscripten-core": "^0.32.0",
+    "semver": "7.8.4",
     "typescript": "5.9.3"
+  },
+  "devDependencies": {
+    "@types/semver": "7.7.1"
   }
 }

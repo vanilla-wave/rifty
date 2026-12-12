@@ -1,0 +1,1 @@
+- Add generic load-time twin `redirect` substitution hook (`twinSubstitution` on `createModuleLoader`/`createResolver`/`runNodeEntry`) matching owning packages on canonical real paths (flat npm and pnpm `.pnpm` symlink trees) with loud `NotImplementedError` refusals on out-of-range versions, absent twins, and entry drift.

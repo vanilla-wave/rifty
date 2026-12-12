@@ -7,6 +7,7 @@ import type { ParityCase } from '../../src/types.ts';
 import { JSON_REFUSAL_CODE, JSON_REFUSAL_FILES } from './json-ipc-refusal-program.ts';
 
 const c: ParityCase = {
+  patchesSharedRealm: true,
   cwd: '/project',
   setup: { files: JSON_REFUSAL_FILES },
   code: JSON_REFUSAL_CODE,

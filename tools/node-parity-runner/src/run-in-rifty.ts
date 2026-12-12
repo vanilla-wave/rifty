@@ -1942,21 +1942,24 @@ async function runInDisposableWorker(
   nodeCliEvalBootstrapFault?: NodeCliEvalBootstrapFault,
   nodeCliEvalPreEntryFault?: NodeCliEvalPreEntryFault,
   physicalStdioDeliveryFault?: PhysicalStdioDeliveryFault,
+  opfsStore?: true,
 ): Promise<string> {
   const kernelWorkerUrl = isPhysicalWorkerCase(testCase)
     ? (await kernelWorkerBundle()).href
     : undefined;
+  const { nodeDeclared: _nodeDeclared, ...workerCase } = testCase;
   return new Promise<string>((resolve, reject) => {
     const worker = runInRiftyWorker(new URL('./run-in-rifty-worker.ts', import.meta.url), {
       workerData: {
         kernelWorkerUrl,
-        testCase,
+        testCase: workerCase,
         stdinTimeoutMs,
         nodeCliEvalVfsProbe,
         nodeCliEvalPreviewProbe,
         nodeCliEvalBootstrapFault,
         nodeCliEvalPreEntryFault,
         physicalStdioDeliveryFault,
+        opfsStore,
       },
     });
     let settling = false;
@@ -2036,7 +2039,10 @@ export async function runInRifty(
     options.caseTimeoutMs ?? DEFAULT_CASE_TIMEOUT_MS,
     'RunInRiftyOptions.caseTimeoutMs',
   );
-  if (isSeededProcessCase(testCase) && options.createMessageChannel === undefined) {
+  if (
+    (isSeededProcessCase(testCase) || testCase.patchesSharedRealm === true) &&
+    options.createMessageChannel === undefined
+  ) {
     return runInDisposableWorker(
       testCase,
       stdinTimeoutMs,
@@ -2046,6 +2052,7 @@ export async function runInRifty(
       options.nodeCliEvalBootstrapFault,
       options.nodeCliEvalPreEntryFault,
       options.physicalStdioDeliveryFault,
+      options.opfsStore,
     );
   }
   return runInRiftyInCurrentRealm(testCase, options);

@@ -1,0 +1,128 @@
+{
+  "@oxc-project/types@0.161.0": {
+    "archive": "types-0.161.0.tgz",
+    "integrity": "sha512-9vJdwWhmlmA/bqykS4fdREI7aDvCjoYucXAB8ARsIZWFLx/1NeNXhTPgQab6ZuDp99exJXBlY1mY/oJf7rXYqg==",
+    "bytes": 7662,
+    "url": "https://registry.npmjs.org/@oxc-project/types/-/types-0.161.0.tgz"
+  },
+  "@rolldown/binding-wasm32-wasi@1.4.0": {
+    "archive": "binding-wasm32-wasi-1.4.0.tgz",
+    "integrity": "sha512-Bi7qc/VJz4duyeXTJ1nI0HO/D+maonNcInrCFx3llXWWVJvZWRWpWUPNnGcdmf9X+cZtX0vJaFWC7dVUKFGpvw==",
+    "bytes": 5092168,
+    "url": "https://registry.npmjs.org/@rolldown/binding-wasm32-wasi/-/binding-wasm32-wasi-1.4.0.tgz"
+  },
+  "@rolldown/pluginutils@1.1.1": {
+    "archive": "pluginutils-1.1.1.tgz",
+    "integrity": "sha512-glFIJDvLNDtJhT9qrMFWLPbvS+skxgt4L0K8Ei2YtnhPysAJnsI7nyxSJxKj4ADeKX0OLjC4ntRkwpLOoS3rwA==",
+    "bytes": 6884,
+    "url": "https://registry.npmjs.org/@rolldown/pluginutils/-/pluginutils-1.1.1.tgz"
+  },
+  "@rollup/wasm-node@4.70.1": {
+    "archive": "wasm-node-4.70.1.tgz",
+    "integrity": "sha512-ww9TL12X3ZRdFs8OZRKabAIp4DqD5LbLItEB4eUDBETI5qKLH9cjbP2IkxuImVLR4V8QzOu9OGQrN+ElRtS9Ew==",
+    "bytes": 882978,
+    "url": "https://registry.npmjs.org/@rollup/wasm-node/-/wasm-node-4.70.1.tgz"
+  },
+  "@types/estree@1.0.11": {
+    "archive": "estree-1.0.11.tgz",
+    "integrity": "sha512-YBdNe5JcjYR0sPhJW1QIeRCmI11YhYvaRuGCs9+WCeTTb+Yhb2BE2XMe5/wAqF10FK5g3+q1PDhQABfT7aX0gg==",
+    "bytes": 5988,
+    "url": "https://registry.npmjs.org/@types/estree/-/estree-1.0.11.tgz"
+  },
+  "detect-libc@2.1.2": {
+    "archive": "detect-libc-2.1.2.tgz",
+    "integrity": "sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==",
+    "bytes": 7776,
+    "url": "https://registry.npmjs.org/detect-libc/-/detect-libc-2.1.2.tgz"
+  },
+  "esbuild-wasm@0.28.2": {
+    "archive": "../esbuild-upstream/esbuild-wasm-0.28.2.tgz",
+    "integrity": "sha512-GccVwhv3mmOUVQHCQm2Ox/rby8n/EqUwvZxE6Pjfikrq/lWw9g9WX/u9EykWnpot3Ko6j426DgQdea2xWKIAQA==",
+    "bytes": 3863419,
+    "url": "https://registry.npmjs.org/esbuild-wasm/-/esbuild-wasm-0.28.2.tgz"
+  },
+  "esbuild@0.28.2": {
+    "archive": "../twin-wrappers/esbuild-0.28.2.tgz",
+    "integrity": "sha512-HKVLS8dvII+xoKW9kmqxbRKrnWEXfJJr/FZhhJmiqIB0e053QNYFqOBouTMO/k5sID4MvCiUCvv8b9M4h32wIA==",
+    "bytes": 34207,
+    "url": "https://registry.npmjs.org/esbuild/-/esbuild-0.28.2.tgz"
+  },
+  "fdir@6.5.0": {
+    "archive": "../rollup-companions/packages/fdir-6.5.0.tgz",
+    "integrity": "sha512-tIbYtZbucOs0BRGqPJkshJUYdL+SDH7dVM8gjy+ERp3WAUjLEFJE+02kanyHtwjWOnwrKYBiwAmM0p4kLJAnXg==",
+    "bytes": 9742,
+    "url": "https://registry.npmjs.org/fdir/-/fdir-6.5.0.tgz"
+  },
+  "lightningcss-wasm@1.33.0": {
+    "archive": "../../../../../tools/shadow-registry/src/fixtures/lightningcss-wasm-1.33.0.tgz",
+    "integrity": "sha512-OLAtqEyInBSVWjPrTjpLzcZUMUHO0q+2PFBXKr86nxZOu0P38givj/ZMtRaZ0d38pMTb9wQx+LtaLtHclv+sEA==",
+    "bytes": 3826518,
+    "url": "https://registry.npmjs.org/lightningcss-wasm/-/lightningcss-wasm-1.33.0.tgz"
+  },
+  "lightningcss@1.33.0": {
+    "archive": "../twin-wrappers/lightningcss-1.33.0.tgz",
+    "integrity": "sha512-WkUDrojuJs0xkgGf2udWxa3yGBRxPtxUkB79i6aCZLRgc7PM8fZe9TosfPDcvEpQZbuFASnHYmRLBLUbmLOIIA==",
+    "bytes": 87655,
+    "url": "https://registry.npmjs.org/lightningcss/-/lightningcss-1.33.0.tgz"
+  },
+  "nanoid@3.3.20": {
+    "archive": "../rollup-companions/packages/nanoid-3.3.20.tgz",
+    "integrity": "sha512-uKdg2G3GNCKQn9byYOpxbGqrT2fGO5KRt5J/8b3pok8rT6qxGWF6hxMyJiEYtAf+FVyYuD9hRaDqX5uPFYJ4ZQ==",
+    "bytes": 5721,
+    "url": "https://registry.npmjs.org/nanoid/-/nanoid-3.3.20.tgz"
+  },
+  "picocolors@1.1.1": {
+    "archive": "../rollup-companions/packages/picocolors-1.1.1.tgz",
+    "integrity": "sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA==",
+    "bytes": 2625,
+    "url": "https://registry.npmjs.org/picocolors/-/picocolors-1.1.1.tgz"
+  },
+  "picomatch@4.0.7": {
+    "archive": "../rollup-companions/packages/picomatch-4.0.7.tgz",
+    "integrity": "sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==",
+    "bytes": 24326,
+    "url": "https://registry.npmjs.org/picomatch/-/picomatch-4.0.7.tgz"
+  },
+  "postcss@8.5.34": {
+    "archive": "postcss-8.5.34.tgz",
+    "integrity": "sha512-P1Qzj0XXZjMda74C7qiVnBG90UKNbyNUAOeQRBW8X63RsIMV57gevRqjnkELdwtZ/S2/uQFksJhmwuN8xShLPw==",
+    "bytes": 53240,
+    "url": "https://registry.npmjs.org/postcss/-/postcss-8.5.34.tgz"
+  },
+  "rolldown@1.4.0": {
+    "archive": "rolldown-1.4.0.tgz",
+    "integrity": "sha512-Ta8smLdthVphb6Zmlyv4YisqDiIYDEbBq1YredOKKeZ2BiA20iQNdXH2Ox6k8y0g+sqH3JOu46rvnaU2MmO8nQ==",
+    "bytes": 245155,
+    "url": "https://registry.npmjs.org/rolldown/-/rolldown-1.4.0.tgz"
+  },
+  "rollup@4.70.1": {
+    "archive": "rollup-4.70.1.tgz",
+    "integrity": "sha512-G0rFC2ofSvsvxsC8VCuRR3Dk3pgzgXQTpTuUay7RbkyBhQcfxDnDXq1HjGZL3kCKk2g+yYmpnbpLgVcxg2ODgg==",
+    "bytes": 627692,
+    "url": "https://registry.npmjs.org/rollup/-/rollup-4.70.1.tgz"
+  },
+  "source-map-js@1.3.0": {
+    "archive": "source-map-js-1.3.0.tgz",
+    "integrity": "sha512-pdUVfIWcK0kCgK831ibqkZDcL7I9zljjOu0TQFnA+fiQ6y1CYqYB7RkTOHHO45FGMg5P/Mvk/+4ToQ7gAYAL5Q==",
+    "bytes": 42223,
+    "url": "https://registry.npmjs.org/source-map-js/-/source-map-js-1.3.0.tgz"
+  },
+  "tinyglobby@0.2.17": {
+    "archive": "../rollup-companions/packages/tinyglobby-0.2.17.tgz",
+    "integrity": "sha512-wXR/dYpcqKmfWpEdZjiKJOwCNFndD0DMnrW/cYjVGttEkBfVgcLFHoNrlj47mjOVic9yyNu65alsgF4NQyTa2g==",
+    "bytes": 7873,
+    "url": "https://registry.npmjs.org/tinyglobby/-/tinyglobby-0.2.17.tgz"
+  },
+  "vite@7.3.8": {
+    "archive": "vite-7.3.8.tgz",
+    "integrity": "sha512-3tTi78MAKhVk9h+YZVXMQ8POmneJuE97QUPAWtJghHzhH7BAyiqQOC2KZh1DWOsu/USB2cRXhznPByaabvYXfw==",
+    "bytes": 544759,
+    "url": "https://registry.npmjs.org/vite/-/vite-7.3.8.tgz"
+  },
+  "vite@8.4.2": {
+    "archive": "vite-8.4.2.tgz",
+    "integrity": "sha512-d4dCHvfwICKgIMhjM/z7jeDck0b8i/Wx+gXXKNPeJ/kWiwssd8b0euHVSV1AXPJfnT/WcTIaxsueWBemexUpzw==",
+    "bytes": 641092,
+    "url": "https://registry.npmjs.org/vite/-/vite-8.4.2.tgz"
+  }
+}

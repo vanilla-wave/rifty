@@ -409,9 +409,16 @@ importers:
       quickjs-emscripten-core:
         specifier: ^0.32.0
         version: 0.32.0
+      semver:
+        specifier: 7.8.4
+        version: 7.8.4
       typescript:
         specifier: 5.9.3
         version: 5.9.3
+    devDependencies:
+      '@types/semver':
+        specifier: 7.7.1
+        version: 7.7.1
 
   packages/runtime-wasi:
     dependencies:

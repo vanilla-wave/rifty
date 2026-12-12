@@ -1,0 +1,1 @@
+- Export data-only load-time WebAssembly twin catalogue (`TWIN_CATALOGUE`) from `@riftydev/shadow-registry/twins` for `esbuild` (`>=0.21.5 <0.29.0` → `esbuild-wasm`), `rollup` (`^4.2.0` → `@rollup/wasm-node`), and `lightningcss` (`^1.23.0` → `lightningcss-wasm`).

@@ -1,0 +1,7 @@
+{
+  "name": "vite7",
+  "version": "1.0.0",
+  "private": true,
+  "type": "commonjs",
+  "dependencies": { "vite": "7.3.8" }
+}
