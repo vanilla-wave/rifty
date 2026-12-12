@@ -35,6 +35,7 @@ export interface ParityCase {
    * disposable Worker realm (and `cli.ts` runs the Node oracle first) so no
    * host-realm reader (esbuild `--ping` service, Node oracle, Vitest IPC) sees
    * the patched intrinsics and any un-restored patch dies with the Worker (#724).
+   * Includes same-realm Node children: starting one patches Promise.prototype.then.
    */
   readonly patchesSharedRealm?: true;
   /**

@@ -8,6 +8,7 @@ import type { ParityCase } from '../../src/types.ts';
 import { DESCRIBE_SOURCE } from './advanced-ipc-program.ts';
 
 const c: ParityCase = {
+  patchesSharedRealm: true,
   cwd: '/project',
   setup: {
     files: {

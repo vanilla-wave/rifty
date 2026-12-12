@@ -110,6 +110,28 @@ describe('patchesSharedRealm isolation from host esbuild service (#724)', () => 
     await esbuild.stop();
   });
 
+  it(
+    'forwards the selected store into the disposable Worker',
+    async () => {
+      // Only OPFS reserves Chromium's swap-file suffix.
+      const probe = {
+        patchesSharedRealm: true,
+        code: `
+          const fs = require('node:fs');
+          try {
+            fs.writeFileSync('probe.crswap', 'ok');
+            console.log(fs.readFileSync('probe.crswap', 'utf8'));
+          } catch (error) {
+            console.log(error.code);
+          }
+        `,
+      } as const;
+      await expect(runInRifty(probe)).resolves.toBe('ok\n');
+      await expect(runInRifty(probe, { opfsStore: true })).resolves.toBe('EINVAL\n');
+    },
+    TEST_TIMEOUT_MS,
+  );
+
   it('buildTsTransform does not start an in-realm esbuild --ping service', async () => {
     const realSpawn = childProcess.spawn;
     let spawnedService = false;

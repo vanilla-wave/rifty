@@ -4,6 +4,7 @@
  */
 import { readdir, stat } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { diff, normalise } from './diff.ts';
 import { runInNode } from './run-in-node.ts';
 import { runInRifty } from './run-in-rifty.ts';
@@ -90,10 +91,44 @@ const filter = process.argv[2];
 const files = filter ? allFiles.filter((f) => f.includes(filter)) : allFiles;
 console.log(`node-parity-runner: ${files.length} case(s)${filter ? ` matching '${filter}'` : ''}`);
 
+// Check the runner between cases, after harness cleanup. A first leaking case can
+// mask every subsequent one (same-realm children install the nextTick patch once).
+function sharedIntrinsics() {
+  const descriptor = Object.getOwnPropertyDescriptor;
+  // A descriptor bag's own Symbol.toStringTag breaks deep equality even on a clean realm.
+  const members = (obj: object) =>
+    new Map(Reflect.ownKeys(obj).map((k) => [k, descriptor(obj, k)]));
+  const globals = [
+    'Uint8Array',
+    'DataView',
+    'ArrayBuffer',
+    'Promise',
+    'JSON',
+    'console',
+    'process',
+    'Buffer',
+  ];
+  return {
+    globals: globals.map((key) => descriptor(globalThis, key)),
+    typedArray: members(Object.getPrototypeOf(Uint8Array.prototype)),
+    uint8: members(Uint8Array.prototype),
+    promise: members(Promise.prototype),
+    regexp: members(RegExp.prototype),
+    string: members(String.prototype),
+    json: members(JSON),
+    defineProperty: descriptor(Object, 'defineProperty'),
+    warn: descriptor(console, 'warn'),
+  };
+}
+
 let failures = 0;
 for (const file of files) {
   const rel = file.replace(`${fileURLToPath(casesDir)}`, '');
+  const before = sharedIntrinsics();
   const result = await runOne(file);
+  if (!isDeepStrictEqual(before, sharedIntrinsics())) {
+    throw new Error(`${rel} leaked a shared intrinsic. Check patchesSharedRealm.`);
+  }
   if (result.match) {
     console.log(`  ✓ ${rel}`);
   } else {
