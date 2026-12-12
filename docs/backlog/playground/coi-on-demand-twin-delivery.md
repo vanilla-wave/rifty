@@ -22,10 +22,10 @@ In fresh Chromium COI Workbench, write an unmodified npm-installed `vite@7.3.8` 
 
 ## Acceptance
 
-1. `guest-layout.ts` mounts a read-only `/.rifty/twins` area backed by owner storage; guest writes into `/.rifty/twins` fail loudly (`EACCES`/`EROFS`) → scenario
+1. `guest-layout.ts` mounts a read-only `/.rifty/twins` area backed by owner storage. Give each package and version an immutable, distinct real root. Fully invalidate the loader before reusing a root. Guest writes into `/.rifty/twins` fail loudly (`EACCES`/`EROFS`) → scenario
 2. Generic `twin-delivery-owner.ts` registers `twin.ensure` on `SyncRpcDispatcher`, fetches `.tgz` (+ runtime deps) through the configured registry proxy (`fetchHost`), verifies `sha512` SRI before any VFS write, unpacks via `extractPackageTarGz` into a staging dir, verifies redirected entrypoints, and commits atomically via `.rifty-twin-ready.json` → scenario
 3. Nested child Workers relay `twin.ensure` upstream through `owner-sync-runtime-handlers.ts` to the root owner → scenario
-4. Chromium COI `tests/browser-unit/twin-delivery-coi.spec.ts` passes on real `vite@7.3.8` & `vite@8.4.2` trees (cold → warm → reload OPFS 0 HTTP, `dist/` sha256 = live Node) and records quiet-host (`load < 12` under `/tmp/rifty-heavy.lock`) `.tgz` + `awaitFlush` timings → scenario
+4. Chromium COI `tests/browser-unit/twin-delivery-coi.spec.ts` passes on real `vite@7.3.8` & `vite@8.4.2` trees (cold → warm → reload OPFS 0 HTTP, `dist/` sha256 = live Node) and records quiet-host (`load ≤ 3` under `/tmp/rifty-heavy.lock`) `.tgz` + `awaitFlush` timings → scenario
 
 ## Fault matrix
 

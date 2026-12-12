@@ -61,6 +61,11 @@ and pnpm links. Only redirected files resolve to twin paths. For example,
   pin for twins supplied separately. The hook checks name, version and target
   file. The caller owns byte integrity. A wrong package or version gives
   `missing-twin`, a missing entry in the matching twin gives `entry-drift`.
+- ⚠️ Supply a distinct immutable real root per twin package and version.
+  Node and rifty cache loaded modules by filename. Fully invalidate the
+  loader before repurposing a root.
+- ⚠️ Rollup's WASM binding parses synchronously inside `parseAsync` and
+  ignores its cancellation signal (checked at 4.64.5 and 4.70.1).
 - ⚠️ Direct disk readers and bundler resolvers see the native wrapper.
   Vite starter builds matched Node hashes. The optimizeDeps probes compared lengths and markers.
   Inlined wrappers can fail at execution. Keep native dependencies external
