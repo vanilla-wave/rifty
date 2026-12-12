@@ -21,7 +21,7 @@ None: the `owner: user` question on behavior divergences was answered 2026-11-23
 ## Out of scope
 
 - The library template: the template goal (closed, PR #460).
-- Web API shims (`URL`, `structuredClone`, web streams, `AbortController`, `EventTarget`): loud ceilings as in `runCode`; their own ROADMAP direction.
+- Web API shims (web streams and the other ceilings of `runCode`): loud ceilings as in `runCode`; their own ROADMAP direction (`URL`, `AbortController`/`EventTarget`, `structuredClone` delivered since: ADR-0590, ADR-0579, ADR-0598).
 - ESM: since 2026-12-07 (ADR-0557) an ESM entry or module runs as Node; `-e` ES modules stay loud (goal `isolate-guest-modern-code`).
 - `exec` options `env`, `cwd`, `stdin` → `NotImplementedError('isolate-host.sandbox-exec-<option>')`; shell syntax (the path is one file path, never parsed).
 - Keeping a killed run's partial writes (whole-run rollback, compat ⚠️); a host-disk directory model (not built, ADR critic only).

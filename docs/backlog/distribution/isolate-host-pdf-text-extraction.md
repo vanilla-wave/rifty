@@ -75,7 +75,7 @@ passes `URL`/`URLSearchParams` and stops at load with `ReferenceError: DOMMatrix
 |---|---|---|
 | ES modules; `URL`/`URLSearchParams` | pdfjs-dist 6.5.438, unpdf, pdf.js-extract, mupdf (pdfjs-dist 3, pdf-parse 2: `URL` since ADR-0590) | `epics/isolate-guest-modern-code` (draft goal, start is the user's) |
 | `AbortController`/`EventTarget` | pdfjs-dist 6.5.438, unpdf fake worker | unit 7 of `epics/node-streams-as-in-node`, delivered (PRs #472, #494; ADR-0579) |
-| `structuredClone` | pdfjs-dist 6.5.438, unpdf `LoopbackPort` | no unit (out of scope in `epics/isolate-guest-web-api/map.md`) |
+| `structuredClone` | pdfjs-dist 6.5.438, unpdf `LoopbackPort` | done, ADR-0598 (2026-12-10; `MessageChannel` stays a gap) |
 | web streams (`ReadableStream`) | pdfjs-dist 3.11.174, 6.5.438, unpdf `getTextContent` | `distribution/isolate-guest-web-streams` (draft, outside both goals) |
 | async WebAssembly held until settled | @hyzyla/pdfium (mupdf behind ESM, not reached) | done, PR #485; error reports, PR #486 |
 | `process.getBuiltinModule` | pdfjs-dist 6.5.438 (warning only); pdf-parse 2.4.5 (its way to `@napi-rs/canvas`) | `runtime-js/process-get-builtin-module` (draft) |

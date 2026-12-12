@@ -14,6 +14,7 @@ import {
   bindNodeEventTargetSymbols,
   installTransferGuard,
   loadBuiltin,
+  markTransferMode,
   primordials,
 } from '@riftydev/io';
 import { awaitDrain, registerBuiltin } from '@riftydev/runtime-js';
@@ -35,6 +36,7 @@ import {
   beginNodeProcessNaturalExit,
   bindNodeAborted,
   describeReceived,
+  executeFileHandleDefaultTransfer,
   fatalReportText,
   fatalStatusAfterReport,
   handleRealmUncaughtError,
@@ -44,7 +46,9 @@ import {
   installRealmStackHook,
   installWebAssemblyHold,
   invalidArgTypeMessage,
+  isFileHandleBrand,
   isNodeProcessExiting,
+  isUnmodifiedIdleOpenFileHandle,
   maskSource,
   proxyIdentity,
   readNodeProcessTerminal,
@@ -74,24 +78,29 @@ import { bindNotImplemented } from './loud.ts';
 import { createBlobClasses } from './node-blob/bindings.ts';
 // Evaluated before every runtime module: the build injects it first (scripts/build-runtime.mjs).
 import { asFileBacked } from './node-blob/byte-store.ts';
-import { bindEncodingRuntime } from './node-encoding.ts';
+import { TextDecoder, TextEncoder, bindEncodingRuntime } from './node-encoding.ts';
 import { bindErrorsRuntime } from './node-errors.ts';
 import { createEventClasses } from './node-event-target/bindings.ts';
+import { bindTransferMode } from './node-internal.ts';
 import { Duplex, Readable, createStreamCore, loadZlib } from './node-streams.ts';
-import { bindUrlRuntime } from './node-url/bindings.ts';
+import { bindUrlRuntime, nodeUrl } from './node-url/bindings.ts';
+import * as nodeValidators from './node-validators.ts';
 import { gatePlatformTasks } from './platform-tasks.ts';
 import { refuseStdinRead } from './stdin-fd.ts';
 import { installStdioStreams, writeToHost } from './stdio-streams.ts';
 import { defineStreamMembers } from './stream-members.ts';
+import { installStructuredClone } from './structured-clone/install.ts';
 import {
   bindEventClasses,
   fireTimer,
   installCeilingGlobals,
+  isWasmMemoryBuffer,
   onSettled,
   setUncaughtHandler,
   writeHost,
 } from './web-shim.ts';
 
+bindTransferMode(markTransferMode);
 bindNotImplemented(NotImplementedError);
 bindEncodingRuntime({ inspect, invalidArgTypeMessage });
 // Node's URL and its error texts load before the runtime (ADR-0590); these they read at use.
@@ -239,7 +248,8 @@ const HOST_GAP_MODULES = {
   child_process: createChildProcess,
   worker_threads: () => createWorkerThreads(portGlobals),
 } as const;
-const hostGap: Partial<Record<keyof typeof HOST_GAP_MODULES, Record<string, unknown>>> = {};
+const hostGap: Partial<Record<keyof typeof HOST_GAP_MODULES, Record<string, unknown>>> =
+  Object.create(null);
 /** The guest's own `MessagePort`/`MessageChannel`/`BroadcastChannel`, taken before guest code. */
 let portGlobals: PortGlobals;
 
@@ -521,10 +531,11 @@ function setUp(): void {
     });
   installCeilingGlobals();
   // Browser hosts' hold (ADR-0529) on the one host-async Node surface here: async WebAssembly.
-  installWebAssemblyHold({ Function, WebAssembly }, () => isNodeProcessExiting(riftyProcess));
+  if (typeof WebAssembly !== 'undefined')
+    installWebAssemblyHold({ Function, WebAssembly }, () => isNodeProcessExiting(riftyProcess));
   gatePlatformTasks(riftyProcess);
   setFileBackedBlobScope(asFileBacked);
-  const { webidl, blob } = installBlobGlobals();
+  const { webidl, blob, file } = installBlobGlobals();
   bindUrlRuntime({
     inspect,
     querystring: () => loadBuiltin('querystring') as never,
@@ -534,6 +545,29 @@ function setUp(): void {
   // `internal/webidl` as `Blob`, as in Node.
   const events = createEventClasses(webidl);
   bindEventClasses(events);
+  // Node's `structuredClone` (ADR-0598), over the same `internal/webidl` and Node's own classes.
+  installStructuredClone(
+    {
+      webidl,
+      blob,
+      file,
+      url: nodeUrl,
+      abortController: events.abortController,
+      eventTarget: events.eventTarget,
+      fsPromises: { FileHandle },
+      fileHandleProto: FileHandle.prototype,
+      encoding: { TextDecoder, TextEncoder },
+      validators: nodeValidators,
+      streamsReadable: () => Readable,
+    },
+    riftyProcess.env,
+    {
+      isBrand: isFileHandleBrand,
+      isUnmodifiedIdleOpen: isUnmodifiedIdleOpenFileHandle,
+      executeDefaultTransfer: executeFileHandleDefaultTransfer,
+    },
+    isWasmMemoryBuffer,
+  );
   // Node's `util.aborted` (`internal/abort_controller`), over these classes.
   bindNodeAborted(
     events.abortController.aborted as (signal: unknown, resource: unknown) => Promise<unknown>,
@@ -599,8 +633,11 @@ function installProxyIdentity(): void {
  * timers and codec), globals before guest code; `buffer.Blob`/`buffer.File`, which `buffer.ts`
  * read at load (`undefined` here), bound to the same classes.
  */
-function installBlobGlobals(): Pick<ReturnType<typeof createBlobClasses>, 'webidl' | 'blob'> {
-  const { Blob, File, webidl, blob } = createBlobClasses();
+function installBlobGlobals(): Pick<
+  ReturnType<typeof createBlobClasses>,
+  'webidl' | 'blob' | 'file'
+> {
+  const { Blob, File, webidl, blob, file } = createBlobClasses();
   for (const [name, value] of [
     ['Blob', Blob],
     ['File', File],
@@ -613,7 +650,7 @@ function installBlobGlobals(): Pick<ReturnType<typeof createBlobClasses>, 'webid
     });
     nodeBuffer[name] = value;
   }
-  return { webidl, blob };
+  return { webidl, blob, file };
 }
 
 /** A rejection isolated-vm found unhandled after the microtask checkpoint (a copy of the reason). */

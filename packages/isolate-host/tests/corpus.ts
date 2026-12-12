@@ -716,6 +716,8 @@ console.log(JSON.stringify(errnos));`,
     code: finishedWebStream.code,
     ceiling: 'web streams (ADR-0557; compat isolate-host.md)',
   },
+  // Was a declared ceiling (ADR-0557 §5, lifted 2026-12-10; ADR-0598).
+  { label: 'structured-clone', code: 'console.log(structuredClone({ a: [1] }))' },
   {
     label: 'uncaught-handler',
     code: "process.on('uncaughtException', (e) => { console.log('caught', e.message); process.exitCode = 4 }); setTimeout(() => { throw new Error('handled') }, 1)",

@@ -92,6 +92,15 @@
       "changes": "deps/ada (ada 3.4.4, MIT) and a port of src/node_url.cc's parse/canParse/update (tools/publishing/ada-wasm/node-url-binding.cpp) compiled to wasm32 (wasi-sdk-34, binaryen wasm-opt -Oz) and inlined as base64, tools/publishing/generate-ada-wasm.mjs; statically links libc++ (Apache-2.0 WITH LLVM-exception) and wasi-libc (dlmalloc CC0, musl MIT), their notices in LICENSE; lib/internal/{url,constants,querystring}.js unedited in Node's builtin wrapper over rifty bindings, minified by esbuild, tools/publishing/generate-node-url.mjs; in the isolate guest bundle (ADR-0590)",
       "sourcesKey": "node.version"
     },
+    "packages/isolate-guest/src/guest/structured-clone/generated": {
+      "files": ["node-transferable.js", "node.LICENSE"],
+      "name": "node",
+      "version": "v24.16.0",
+      "license": "MIT",
+      "licenseFiles": ["packages/isolate-guest/src/guest/structured-clone/generated/node.LICENSE"],
+      "changes": "lib/internal/worker/js_transferable.js unedited in Node's builtin wrapper over rifty bindings, minified by esbuild (whitespace and syntax, identifiers kept), tools/publishing/generate-node-transferable.mjs",
+      "sourcesKey": "node"
+    },
     "packages/isolate-guest/src/guest/node-event-target/generated": {
       "files": ["node-event-target.js", "node.LICENSE"],
       "name": "node",
@@ -154,6 +163,8 @@
     "packages/isolate-guest/src/guest/node-blob/generated/sources.json",
     "packages/isolate-guest/src/guest/node-event-target/generated/node-event-target.d.ts",
     "packages/isolate-guest/src/guest/node-event-target/generated/sources.json",
+    "packages/isolate-guest/src/guest/structured-clone/generated/node-transferable.d.ts",
+    "packages/isolate-guest/src/guest/structured-clone/generated/sources.json",
     "packages/isolate-guest/src/guest/node-url/generated/ada-wasm.d.ts",
     "packages/isolate-guest/src/guest/node-url/generated/node-url.d.ts",
     "packages/isolate-guest/src/guest/node-url/generated/node-url.sources.json",

@@ -603,6 +603,9 @@ the 33 encodings where Node equals WHATWG; big5, euc-jp, iso-2022-jp, shift_jis,
 `URL`/`URLSearchParams` (Node v24.16.0's own `internal/url` over a wasm build of Node's `deps/ada`,
 ADR-0590: Node's parsing, setters and errors; the engine starts at the first parse; `URL.createObjectURL`
 throws `NotImplementedError`: no blob URL store).
+`structuredClone` and `worker_threads.markAsUncloneable`/`markAsUntransferable`/`isMarkedAsUntransferable`
+(a JS port of V8 13.6's `ValueSerializer` over Node v24.16.0's `js_transferable.js`, ADR-0598; its declared
+differences: compat isolate-host.md; transferring a `MessagePort`, stream or `FileHandle` throws `NotImplementedError`).
 Parity with `node -e` on Node 24 is tested on a corpus of model-style
 snippets (`tests/parity.test.ts`).
 
@@ -611,13 +614,11 @@ Not available. Each of these throws `NotImplementedError` naming the API:
 - network: `fetch`, `WebSocket`, any network use of `node:http`/`https`/`net`
   (they load with Node's shape; a request, server, socket or an Agent's pool
   throws when used), `node:tls`/`dgram`/`http2`;
-- `structuredClone`, web streams,
-  `AbortController`/`AbortSignal`, `Event`/`EventTarget`/`CustomEvent`,
-  `Blob`/`File`, `Request`/`Response`/`Headers`/`FormData`,
+- web streams, `Request`/`Response`/`Headers`/`FormData`,
   `MessageChannel`/`MessagePort`/`BroadcastChannel`, the other web-stream,
   `Performance*`, `Crypto*` and event classes, `URLPattern`, `navigator.locks`,
-  `crypto.subtle`, `performance.mark`/`measure`/`nodeTiming`/…. Static members of these (`AbortSignal.timeout`,
-  …) are missing and give a plain `TypeError`;
+  `crypto.subtle`, `performance.mark`/`measure`/`nodeTiming`/…. Static members of these (`Response.json`,
+  `ReadableStream.from`, …) are missing and give a plain `TypeError`;
 - ESM syntax in the code (`import … from`, top-level `await`). Node runs such
   input as a module; this host evaluates CommonJS only, so use `require()`.
   `import()` ends the run: its named error goes to stderr and the run exits 1,
@@ -775,6 +776,15 @@ Node's `Blob`/`File` (ADR-0578, same machine): the bundle grew 41 655 B (`gzip -
 7 223 180 B (2026-11-26, on main `c2250727d`); 2026-11-25, load ~13, warm `runCode('1')`, median of 40 with base and change
 alternating, four runs: 15.0–17.3 → 15.3–17.6 ms (+0.27 to +0.72 ms). 200 000 parts `'ab'` →
 `new Blob` + `text()`: 3.2 s (Node 0.3 s).
+`structuredClone` (ADR-0598 §Cost, 2026-12-10, under the lock, base `b62f9555e`): `guest.js` 8 333 477 → 8 368 934 B
+(gzip -9 +8 494); warm `runCode('1')` p50 40.4–40.8 → 41.2 ms (2 × 200 alternating). Bytes (`ArrayBuffer`, typed arrays) clone
+at Node's speed (16 MiB: 7.1 ms, Node 7.8). An object graph costs about 3.6 s per MiB of graph (Node ≈ 14 ms); 16 MiB ≈ 54 s
+and needs `memoryLimitMb` ≈ 320 (Node's heap 110 MB): every object passes 25 brand checks JS can make only by a throwing call.
+With the defaults (`timeoutMs` 30 000, `memoryLimitMb` 256), measured 2026-12-11 (linux-x64, load 6.7–15.6, under the lock):
+an 8 MiB graph finished in 21.8 s (timed out at load ~16), 10–12 MiB ended as `termination: 'timeout'`; with `timeoutMs` raised
+(180 000) and `memoryLimitMb` 256, 12 MiB finished (47.2 s) and 14 MiB ended as `termination: 'memory'` — where Node finishes;
+raise both for such data.
+Approximate, dated; not pinned by a test (backlog `distribution/isolate-guest-structured-clone-speed`).
 These are measurements, not promises.
 Node's fs streams (ADR-0575 §3, unit 9-i, 2026-12-01, linux-x64, 20 cores, under the machine's lock, before → this, medians of 7, 3 and 150): a
 sync call by descriptor checks that its file is still at its path, +0.6 µs: 200 000 × 16-byte `readSync` over one descriptor 0.75 → 1.38 µs

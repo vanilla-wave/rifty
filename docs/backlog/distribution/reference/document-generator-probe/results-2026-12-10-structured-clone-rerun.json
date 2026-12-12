@@ -1,0 +1,1093 @@
+{
+  "versions": {
+    "jsdom": "31.0.1",
+    "jose": "6.3.1",
+    "html-to-docx": "2.0.0"
+  },
+  "measures": {
+    "emptySandboxNoopExecMedianMs": 46,
+    "rootNodeModules": "42"
+  },
+  "states": [
+    {
+      "state": 0,
+      "packages": 29,
+      "files": 1549,
+      "bytes": 20716363,
+      "skippedLinks": 0,
+      "budget": 23411712,
+      "snapshotBytes": 21003983,
+      "snapshotGzipBytes": 4097526,
+      "snapshotMs": 38,
+      "maxFsBytes": 57671680,
+      "memoryLimitMb": 174,
+      "createMs": 64,
+      "noopExecMs": 716,
+      "minMemoryLimitMbNoop": 51
+    },
+    {
+      "state": 1,
+      "packages": 1,
+      "files": 92,
+      "bytes": 241173,
+      "skippedLinks": 0,
+      "budget": 425984,
+      "snapshotBytes": 259709,
+      "snapshotGzipBytes": 62948,
+      "snapshotMs": 0,
+      "maxFsBytes": 34603008,
+      "memoryLimitMb": 130,
+      "createMs": 2,
+      "noopExecMs": 55,
+      "minMemoryLimitMbNoop": 15
+    },
+    {
+      "state": 2,
+      "packages": 70,
+      "files": 1464,
+      "bytes": 7837233,
+      "skippedLinks": 0,
+      "budget": 10222592,
+      "snapshotBytes": 8098361,
+      "snapshotGzipBytes": 1864210,
+      "snapshotMs": 12,
+      "maxFsBytes": 44040192,
+      "memoryLimitMb": 148,
+      "createMs": 23,
+      "noopExecMs": 175,
+      "minMemoryLimitMbNoop": 29
+    }
+  ],
+  "results": [
+    {
+      "lib": "jsdom",
+      "file": "jsdom.cjs",
+      "pkg": "jsdom",
+      "version": "31.0.1",
+      "ext": "html",
+      "state": 0,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.html",
+          "bytes": [1357, 1357],
+          "ok": true,
+          "equal": true
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 620,
+        "maxRssMb": 128,
+        "stdout": "wrote out/jsdom/probe.html Quarterly report 923.50 2px 9\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 1357
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"],
+            "path": ["jsdom/lib/api.js:3:14"],
+            "url": ["jsdom/lib/api.js:4:27"],
+            "vm": ["jsdom/lib/api.js:5:12"],
+            "buffer (import())": [
+              "html-encoding-sniffer/lib/html-encoding-sniffer.js:2:41",
+              "jsdom/lib/api.js:7:27"
+            ],
+            "punycode/": [
+              "tr46/index.js:3:18",
+              "whatwg-url/lib/url-miscellaneous.js:3:14",
+              "whatwg-url/lib/url-state-machine.js:21:5",
+              "whatwg-url/lib/URL-impl.js:2:13",
+              "whatwg-url/lib/URL.js:401:14",
+              "whatwg-url/webidl2js-wrapper.js:3:13",
+              "whatwg-url/index.js:3:34",
+              "jsdom/lib/api.js:8:19"
+            ],
+            "assert": [
+              "undici/lib/dispatcher/client.js:3:16",
+              "undici/index.js:3:16",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "net": [
+              "undici/lib/dispatcher/client.js:4:13",
+              "undici/index.js:3:16",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "http": [
+              "undici/lib/dispatcher/client.js:5:14",
+              "undici/index.js:3:16",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "stream": [
+              "undici/lib/core/util.js:6:16",
+              "undici/lib/dispatcher/client.js:6:14",
+              "undici/index.js:3:16",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "querystring": [
+              "undici/lib/core/util.js:8:23",
+              "undici/lib/dispatcher/client.js:6:14",
+              "undici/index.js:3:16",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "events": [
+              "undici/lib/core/util.js:9:72",
+              "undici/lib/dispatcher/client.js:6:14",
+              "undici/index.js:3:16",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "diagnostics_channel": [
+              "undici/lib/core/diagnostics.js:3:28",
+              "undici/lib/dispatcher/client.js:8:22",
+              "undici/index.js:3:16",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "util": [
+              "undici/lib/core/diagnostics.js:4:14",
+              "undici/lib/dispatcher/client.js:8:22",
+              "undici/index.js:3:16",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "buffer": [
+              "undici/lib/dispatcher/dispatcher-base.js:3:16",
+              "undici/lib/dispatcher/client.js:10:24",
+              "undici/index.js:3:16",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "http2": [
+              "undici/lib/dispatcher/client-h2.js:79:11",
+              "undici/lib/dispatcher/client.js:62:19",
+              "undici/index.js:3:16",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "async_hooks": [
+              "undici/lib/dispatcher/pool-base.js:3:27",
+              "undici/lib/dispatcher/pool.js:15:5",
+              "undici/index.js:5:14",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "console": [
+              "undici/lib/mock/pending-interceptors-formatter.js:4:21",
+              "undici/lib/mock/mock-agent.js:28:38",
+              "undici/index.js:22:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "fs/promises": [
+              "undici/lib/mock/snapshot-recorder.js:3:40",
+              "undici/lib/mock/snapshot-agent.js:5:30",
+              "undici/index.js:24:23",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "timers": [
+              "undici/lib/mock/snapshot-recorder.js:5:38",
+              "undici/lib/mock/snapshot-agent.js:5:30",
+              "undici/index.js:24:23",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "crypto": [
+              "undici/lib/util/runtime-features.js:8:24",
+              "undici/lib/util/runtime-features.js:18:28",
+              "undici/lib/util/runtime-features.js:38:12",
+              "undici/lib/util/runtime-features.js:84:20",
+              "undici/lib/util/runtime-features.js:64:59",
+              "undici/lib/mock/snapshot-utils.js:30:32",
+              "undici/lib/mock/snapshot-recorder.js:8:81",
+              "undici/lib/mock/snapshot-agent.js:5:30",
+              "undici/index.js:24:23",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "dns": [
+              "undici/lib/interceptor/dns.js:3:20",
+              "undici/index.js:54:8",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "zlib": [
+              "undici/lib/interceptor/decompress.js:3:98",
+              "undici/index.js:56:15",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "perf_hooks": [
+              "undici/lib/web/fetch/util.js:8:25",
+              "undici/lib/web/fetch/headers.js:11:5",
+              "undici/lib/web/fetch/response.js:3:90",
+              "undici/lib/web/fetch/index.js:12:5",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "util/types": [
+              "undici/lib/web/fetch/util.js:11:26",
+              "undici/lib/web/fetch/headers.js:11:5",
+              "undici/lib/web/fetch/response.js:3:90",
+              "undici/lib/web/fetch/index.js:12:5",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "worker_threads": [
+              "undici/lib/web/webidl/index.js:5:31",
+              "undici/lib/web/fetch/util.js:12:20",
+              "undici/lib/web/fetch/headers.js:11:5",
+              "undici/lib/web/fetch/response.js:3:90",
+              "undici/lib/web/fetch/index.js:12:5",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "stream/web": [
+              "undici/lib/web/fetch/body.js:18:31",
+              "undici/lib/web/fetch/response.js:4:77",
+              "undici/lib/web/fetch/index.js:12:5",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "stream (import())": [
+              "jsdom/lib/jsdom/browser/parser/html.js:4:26",
+              "jsdom/lib/jsdom/browser/parser/index.js:4:20",
+              "jsdom/lib/jsdom/living/nodes/Element-impl.js:10:27",
+              "jsdom/lib/generated/idl/Element.js:2931:14",
+              "jsdom/lib/jsdom/living/interfaces.js:21:12",
+              "jsdom/lib/jsdom/browser/Window.js:6:31",
+              "jsdom/lib/api.js:15:26"
+            ],
+            "os": [
+              "jsdom/lib/jsdom/living/navigator/NavigatorConcurrentHardware-impl.js:2:12",
+              "jsdom/lib/jsdom/living/navigator/Navigator-impl.js:11:3",
+              "jsdom/lib/generated/idl/Navigator.js:221:14",
+              "jsdom/lib/jsdom/living/interfaces.js:207:14",
+              "jsdom/lib/jsdom/browser/Window.js:6:31",
+              "jsdom/lib/api.js:15:26"
+            ]
+          },
+          "globals": {
+            "TextEncoder": [
+              "@exodus/bytes/fallback/platform.native.js:14:23",
+              "@exodus/bytes/fallback/platform.native.js:14:63",
+              "html-encoding-sniffer/lib/html-encoding-sniffer.js:2:41",
+              "jsdom/lib/api.js:7:27"
+            ],
+            "TextDecoder": [
+              "@exodus/bytes/fallback/platform.native.js:16:23",
+              "@exodus/bytes/fallback/platform.native.js:16:91",
+              "html-encoding-sniffer/lib/html-encoding-sniffer.js:2:41",
+              "jsdom/lib/api.js:7:27"
+            ],
+            "atob": [
+              "@exodus/bytes/fallback/latin1.js:12:48",
+              "@exodus/bytes/fallback/latin1.js:12:53",
+              "html-encoding-sniffer/lib/html-encoding-sniffer.js:2:41",
+              "jsdom/lib/api.js:7:27"
+            ],
+            "btoa": [
+              "@exodus/bytes/base64.js:12:23",
+              "whatwg-url/lib/url-state-machine.js:2:1",
+              "whatwg-url/lib/URL-impl.js:2:13",
+              "whatwg-url/lib/URL.js:401:14",
+              "whatwg-url/webidl2js-wrapper.js:3:13",
+              "whatwg-url/index.js:3:34",
+              "jsdom/lib/api.js:8:19"
+            ],
+            "ReadableStream": [
+              "undici/lib/web/webidl/index.js:520:58",
+              "undici/lib/web/fetch/util.js:12:20",
+              "undici/lib/web/fetch/headers.js:11:5",
+              "undici/lib/web/fetch/response.js:3:90",
+              "undici/lib/web/fetch/index.js:12:5",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "Blob": [
+              "undici/lib/web/webidl/index.js:521:48",
+              "undici/lib/web/fetch/util.js:12:20",
+              "undici/lib/web/fetch/headers.js:11:5",
+              "undici/lib/web/fetch/response.js:3:90",
+              "undici/lib/web/fetch/index.js:12:5",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "URLSearchParams": [
+              "undici/lib/web/webidl/index.js:522:59",
+              "undici/lib/web/fetch/util.js:12:20",
+              "undici/lib/web/fetch/headers.js:11:5",
+              "undici/lib/web/fetch/response.js:3:90",
+              "undici/lib/web/fetch/index.js:12:5",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "File": [
+              "undici/lib/web/webidl/index.js:523:48",
+              "undici/lib/web/fetch/util.js:12:20",
+              "undici/lib/web/fetch/headers.js:11:5",
+              "undici/lib/web/fetch/response.js:3:90",
+              "undici/lib/web/fetch/index.js:12:5",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "URL": [
+              "undici/lib/web/webidl/index.js:524:47",
+              "undici/lib/web/fetch/util.js:12:20",
+              "undici/lib/web/fetch/headers.js:11:5",
+              "undici/lib/web/fetch/response.js:3:90",
+              "undici/lib/web/fetch/index.js:12:5",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "AbortSignal": [
+              "undici/lib/web/webidl/index.js:525:55",
+              "undici/lib/web/fetch/util.js:12:20",
+              "undici/lib/web/fetch/headers.js:11:5",
+              "undici/lib/web/fetch/response.js:3:90",
+              "undici/lib/web/fetch/index.js:12:5",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "MessagePort": [
+              "undici/lib/web/webidl/index.js:526:55",
+              "undici/lib/web/fetch/util.js:12:20",
+              "undici/lib/web/fetch/headers.js:11:5",
+              "undici/lib/web/fetch/response.js:3:90",
+              "undici/lib/web/fetch/index.js:12:5",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "FinalizationRegistry": [
+              "undici/lib/web/fetch/body.js:23:24",
+              "undici/lib/web/fetch/response.js:4:77",
+              "undici/lib/web/fetch/index.js:12:5",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "performance": [
+              "undici/lib/web/fetch/index.js:366:28",
+              "undici/index.js:126:19",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "Event": [
+              "undici/lib/web/websocket/events.js:12:28",
+              "undici/index.js:194:50",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "EventTarget": [
+              "undici/lib/web/websocket/websocket.js:65:25",
+              "undici/index.js:195:29",
+              "jsdom/lib/api.js:12:33"
+            ],
+            "WeakRef": ["jsdom/lib/jsdom/browser/Window.js:77:58", "jsdom/lib/api.js:44:20"],
+            "AbortController": [
+              "jsdom/lib/jsdom/living/nodes/Document-impl.js:170:22",
+              "jsdom/lib/jsdom/living/nodes/Document-impl.js:203:5",
+              "jsdom/lib/generated/idl/Document.js:128:16",
+              "jsdom/lib/generated/idl/Document.js:74:18",
+              "jsdom/lib/generated/idl/Document.js:78:27",
+              "jsdom/lib/jsdom/living/documents.js:9:19",
+              "jsdom/lib/jsdom/browser/Window.js:180:32",
+              "jsdom/lib/jsdom/browser/Window.js:124:3",
+              "jsdom/lib/api.js:44:20"
+            ],
+            "setImmediate": [
+              "jsdom/lib/jsdom/living/nodes/Document-impl.js:830:7",
+              "jsdom/lib/jsdom/living/nodes/Document-impl.js:829:12",
+              "jsdom/lib/jsdom/living/nodes/HTMLStyleElement-impl.js:160:42",
+              "jsdom/lib/jsdom/living/nodes/HTMLStyleElement-impl.js:125:29",
+              "jsdom/lib/jsdom/living/nodes/HTMLStyleElement-impl.js:106:23",
+              "jsdom/lib/jsdom/living/nodes/HTMLStyleElement-impl.js:68:28",
+              "jsdom/lib/jsdom/browser/parser/html.js:241:43",
+              "parse5/dist/parser/index.js:198:90",
+              "parse5/dist/parser/open-element-stack.js:379:22",
+              "parse5/dist/parser/index.js:2412:20",
+              "parse5/dist/parser/index.js:1051:17",
+              "parse5/dist/parser/index.js:1016:18",
+              "parse5/dist/tokenizer/index.js:612:26",
+              "parse5/dist/tokenizer/index.js:1307:22",
+              "parse5/dist/tokenizer/index.js:1355:18",
+              "parse5/dist/tokenizer/index.js:1344:18",
+              "parse5/dist/tokenizer/index.js:791:22",
+              "parse5/dist/tokenizer/index.js:234:22",
+              "parse5/dist/tokenizer/index.js:352:14",
+              "parse5-parser-stream/dist/index.js:98:31"
+            ]
+          },
+          "textDecoderLabels": ["utf-8", "latin1", "utf-16le", "utf-16be", "undefined"]
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/jsdom/probe.html Quarterly report 923.50 2px 9\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 174,
+        "execMs": 4455,
+        "outBytes": 1357,
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 1357
+        },
+        "minMemoryLimitMb": 101
+      }
+    },
+    {
+      "lib": "jose",
+      "file": "jose.cjs",
+      "pkg": "jose",
+      "version": "6.3.1",
+      "ext": "txt",
+      "state": 1,
+      "outcome": "guest-stops",
+      "same": {
+        "exitCode": false,
+        "stdout": false,
+        "stderr": false,
+        "files": false,
+        "valid": false
+      },
+      "files": [
+        {
+          "file": "probe.txt",
+          "only": "node"
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 60,
+        "maxRssMb": 59,
+        "stdout": "wrote out/jose/probe.txt report-2026-Q2.pdf k1 282 43\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 1133
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"]
+          },
+          "globals": {
+            "TextEncoder": ["jose/dist/webapi/lib/buffer_utils.js:1:17"],
+            "TextDecoder": ["jose/dist/webapi/lib/buffer_utils.js:1:46"],
+            "navigator": ["jose/dist/webapi/jwks/remote.js:8:1"],
+            "structuredClone": [
+              "jose/dist/webapi/lib/jwt_claims_set.js:125:60",
+              "jose/dist/webapi/jwt/sign.js:6:1"
+            ],
+            "btoa": [
+              "jose/dist/webapi/lib/buffer_utils.js:44:19",
+              "jose/dist/webapi/util/base64url.js:11:10",
+              "jose/dist/webapi/lib/jws_sign.js:11:63",
+              "jose/dist/webapi/lib/jws_sign.js:40:23",
+              "jose/dist/webapi/jwt/sign.js:12:12"
+            ],
+            "crypto": [
+              "jose/dist/webapi/lib/key.js:140:52",
+              "jose/dist/webapi/lib/jws_sign.js:31:28",
+              "jose/dist/webapi/lib/jws_sign.js:40:17"
+            ],
+            "atob": [
+              "jose/dist/webapi/lib/buffer_utils.js:55:18",
+              "jose/dist/webapi/lib/asn1.js:103:39",
+              "jose/dist/webapi/lib/asn1.js:104:19",
+              "jose/dist/webapi/key/import.js:41:10"
+            ]
+          },
+          "textDecoderLabels": ["undefined", "utf-8"]
+        }
+      },
+      "guest": {
+        "stdout": "",
+        "stderr": "NotImplementedError: Not implemented: isolate-host.crypto.subtle (not available in the rifty isolate host, ADR-0557)\n    at rawKey (/workspace/node_modules/jose/dist/webapi/lib/key.js:145:59)\n    at createSignature (/workspace/node_modules/jose/dist/webapi/lib/jws_sign.js:36:46)\n    at async createCompactSignature (/workspace/node_modules/jose/dist/webapi/lib/jws_sign.js:45:17)\n\nNode.js v24.0.0\n",
+        "exitCode": 1,
+        "memoryLimitMb": 130,
+        "execMs": 488,
+        "verdict": {
+          "ok": false
+        }
+      }
+    },
+    {
+      "lib": "jose-esm",
+      "file": "jose-esm.mjs",
+      "pkg": "jose",
+      "version": "6.3.1",
+      "ext": "txt",
+      "state": 1,
+      "outcome": "guest-stops",
+      "same": {
+        "exitCode": false,
+        "stdout": false,
+        "stderr": false,
+        "files": false,
+        "valid": false
+      },
+      "files": [
+        {
+          "file": "probe.txt",
+          "only": "node"
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 50,
+        "maxRssMb": 59,
+        "stdout": "wrote out/jose-esm/probe.txt report.pdf\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "bytes",
+          "length": 116
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs (import())": ["(generator)"]
+          },
+          "globals": {
+            "TextEncoder": ["jose/dist/webapi/lib/buffer_utils.js:1:17"],
+            "TextDecoder": ["jose/dist/webapi/lib/buffer_utils.js:1:46"],
+            "navigator": ["jose/dist/webapi/jwks/remote.js:8:1"],
+            "structuredClone": [
+              "jose/dist/webapi/lib/jwt_claims_set.js:125:60",
+              "jose/dist/webapi/jwt/sign.js:6:1"
+            ],
+            "btoa": [
+              "jose/dist/webapi/lib/buffer_utils.js:44:19",
+              "jose/dist/webapi/util/base64url.js:11:10",
+              "jose/dist/webapi/lib/jws_sign.js:11:63",
+              "jose/dist/webapi/lib/jws_sign.js:40:23",
+              "jose/dist/webapi/jwt/sign.js:12:12"
+            ],
+            "crypto": [
+              "jose/dist/webapi/lib/key.js:140:52",
+              "jose/dist/webapi/lib/jws_sign.js:31:28",
+              "jose/dist/webapi/lib/jws_sign.js:40:17"
+            ],
+            "atob": [
+              "jose/dist/webapi/lib/buffer_utils.js:55:18",
+              "jose/dist/webapi/util/base64url.js:5:12",
+              "jose/dist/webapi/lib/validate.js:49:46",
+              "jose/dist/webapi/lib/jws_verify.js:27:51",
+              "jose/dist/webapi/lib/jws_verify.js:45:122",
+              "jose/dist/webapi/lib/jws_verify.js:80:10",
+              "jose/dist/webapi/jwt/verify.js:5:33"
+            ]
+          },
+          "textDecoderLabels": ["undefined", "utf-8"]
+        }
+      },
+      "guest": {
+        "stdout": "",
+        "stderr": "NotImplementedError: Not implemented: isolate-host.crypto.subtle (not available in the rifty isolate host, ADR-0557)\n    at rawKey (/workspace/node_modules/jose/dist/webapi/lib/key.js:145:59)\n    at createSignature (/workspace/node_modules/jose/dist/webapi/lib/jws_sign.js:36:46)\n    at async createCompactSignature (/workspace/node_modules/jose/dist/webapi/lib/jws_sign.js:45:17) {\n  feature: 'isolate-host.crypto.subtle'\n}\n\nNode.js v24.0.0\n",
+        "exitCode": 1,
+        "memoryLimitMb": 130,
+        "execMs": 225,
+        "verdict": {
+          "ok": false
+        }
+      }
+    },
+    {
+      "lib": "html-to-docx",
+      "file": "html-to-docx.cjs",
+      "pkg": "html-to-docx",
+      "version": "2.0.0",
+      "ext": "docx",
+      "state": 2,
+      "outcome": "silent",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": false,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.docx",
+          "bytes": [49146, 49146],
+          "ok": true,
+          "equal": false,
+          "parts": [
+            {
+              "part": "word/_rels/document.xml.rels",
+              "node": "ps/image\" Target=\"media/image-c34eac7d1d092d4ed89c6dc0a765042d.png\" Ta",
+              "guest": "ps/image\" Target=\"media/image-630a8c246bb7d62d6d651fd790dc5147.png\" Ta"
+            },
+            {
+              "part": "word/document.xml",
+              "node": " <wp:docPr id=\"1\" name=\"image-c34eac7d1d092d4ed89c6dc0a765042d.png\"/>\n",
+              "guest": " <wp:docPr id=\"1\" name=\"image-630a8c246bb7d62d6d651fd790dc5147.png\"/>\n"
+            },
+            {
+              "part": "word/media/image-630a8c246bb7d62d6d651fd790dc5147.png",
+              "only": "guest"
+            },
+            {
+              "part": "word/media/image-c34eac7d1d092d4ed89c6dc0a765042d.png",
+              "only": "node"
+            }
+          ],
+          "selfEqualIds": false,
+          "equalIds": false
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 190,
+        "maxRssMb": 79,
+        "stdout": "wrote out/html-to-docx/probe.docx Buffer true\n",
+        "stderr": "",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "docx",
+          "parts": 13,
+          "media": 1,
+          "textLength": 335,
+          "text": "Quarterly report Revenue grew 12% in North; see the data. Highlights North: 251."
+        },
+        "selfDiffers": [
+          {
+            "file": "probe.docx",
+            "against": "out-run2/html-to-docx",
+            "ok": true,
+            "equal": false,
+            "parts": [
+              {
+                "part": "word/_rels/document.xml.rels",
+                "node": "ps/image\" Target=\"media/image-c34eac7d1d092d4ed89c6dc0a765042d.png\" Ta",
+                "guest": "ps/image\" Target=\"media/image-749f321debf3178e6f197f926917fd97.png\" Ta"
+              },
+              {
+                "part": "word/document.xml",
+                "node": " <wp:docPr id=\"1\" name=\"image-c34eac7d1d092d4ed89c6dc0a765042d.png\"/>\n",
+                "guest": " <wp:docPr id=\"1\" name=\"image-749f321debf3178e6f197f926917fd97.png\"/>\n"
+              },
+              {
+                "part": "word/media/image-749f321debf3178e6f197f926917fd97.png",
+                "only": "guest"
+              },
+              {
+                "part": "word/media/image-c34eac7d1d092d4ed89c6dc0a765042d.png",
+                "only": "node"
+              }
+            ]
+          },
+          {
+            "file": "probe.docx",
+            "against": "out-run3/html-to-docx",
+            "ok": true,
+            "equal": false,
+            "parts": [
+              {
+                "part": "word/_rels/document.xml.rels",
+                "node": "ps/image\" Target=\"media/image-c34eac7d1d092d4ed89c6dc0a765042d.png\" Ta",
+                "guest": "ps/image\" Target=\"media/image-3acad9c9af1bd742a9c300623e5b242c.png\" Ta"
+              },
+              {
+                "part": "word/document.xml",
+                "node": " <wp:docPr id=\"1\" name=\"image-c34eac7d1d092d4ed89c6dc0a765042d.png\"/>\n",
+                "guest": " <wp:docPr id=\"1\" name=\"image-3acad9c9af1bd742a9c300623e5b242c.png\"/>\n"
+              },
+              {
+                "part": "word/media/image-3acad9c9af1bd742a9c300623e5b242c.png",
+                "only": "guest"
+              },
+              {
+                "part": "word/media/image-c34eac7d1d092d4ed89c6dc0a765042d.png",
+                "only": "node"
+              }
+            ]
+          },
+          {
+            "file": "probe.docx",
+            "against": "out-run4/html-to-docx",
+            "ok": true,
+            "equal": false,
+            "parts": [
+              {
+                "part": "word/_rels/document.xml.rels",
+                "node": "ps/image\" Target=\"media/image-c34eac7d1d092d4ed89c6dc0a765042d.png\" Ta",
+                "guest": "ps/image\" Target=\"media/image-e433554dd1010b084010089a6760f33b.png\" Ta"
+              },
+              {
+                "part": "word/document.xml",
+                "node": " <wp:docPr id=\"1\" name=\"image-c34eac7d1d092d4ed89c6dc0a765042d.png\"/>\n",
+                "guest": " <wp:docPr id=\"1\" name=\"image-e433554dd1010b084010089a6760f33b.png\"/>\n"
+              },
+              {
+                "part": "word/media/image-c34eac7d1d092d4ed89c6dc0a765042d.png",
+                "only": "node"
+              },
+              {
+                "part": "word/media/image-e433554dd1010b084010089a6760f33b.png",
+                "only": "guest"
+              }
+            ]
+          },
+          {
+            "file": "probe.docx",
+            "against": "out-run5/html-to-docx",
+            "ok": true,
+            "equal": false,
+            "parts": [
+              {
+                "part": "word/_rels/document.xml.rels",
+                "node": "ps/image\" Target=\"media/image-c34eac7d1d092d4ed89c6dc0a765042d.png\" Ta",
+                "guest": "ps/image\" Target=\"media/image-3a6ca12f244dd5f6aae4ab00369e7834.png\" Ta"
+              },
+              {
+                "part": "word/document.xml",
+                "node": " <wp:docPr id=\"1\" name=\"image-c34eac7d1d092d4ed89c6dc0a765042d.png\"/>\n",
+                "guest": " <wp:docPr id=\"1\" name=\"image-3a6ca12f244dd5f6aae4ab00369e7834.png\"/>\n"
+              },
+              {
+                "part": "word/media/image-3a6ca12f244dd5f6aae4ab00369e7834.png",
+                "only": "guest"
+              },
+              {
+                "part": "word/media/image-c34eac7d1d092d4ed89c6dc0a765042d.png",
+                "only": "node"
+              }
+            ]
+          }
+        ],
+        "trace": {
+          "modules": {
+            "fs": ["(generator)"],
+            "stream": [
+              "readable-stream/readable.js:1:14",
+              "jszip/lib/support.js:35:28",
+              "jszip/lib/utils.js:3:15",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19",
+              "html-to-docx/dist/index.cjs:22:13"
+            ],
+            "events": [
+              "readable-stream/lib/_stream_readable.js:42:10",
+              "readable-stream/readable.js:12:30",
+              "jszip/lib/support.js:35:28",
+              "jszip/lib/utils.js:3:15",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19",
+              "html-to-docx/dist/index.cjs:22:13"
+            ],
+            "buffer": [
+              "safe-buffer/index.js:2:14",
+              "readable-stream/lib/_stream_readable.js:55:14",
+              "readable-stream/readable.js:12:30",
+              "jszip/lib/support.js:35:28",
+              "jszip/lib/utils.js:3:15",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19",
+              "html-to-docx/dist/index.cjs:22:13"
+            ],
+            "util": [
+              "inherits/inherits.js:2:14",
+              "readable-stream/lib/_stream_readable.js:68:17",
+              "readable-stream/readable.js:12:30",
+              "jszip/lib/support.js:35:28",
+              "jszip/lib/utils.js:3:15",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19",
+              "html-to-docx/dist/index.cjs:22:13"
+            ],
+            "punycode/": [
+              "ent/encode.js:3:16",
+              "ent/index.js:1:18",
+              "html-to-vdom/lib/htmlparser-to-vdom.js:1:14",
+              "html-to-vdom/lib/html-to-vdom.js:1:23",
+              "html-to-vdom/index.js:1:19",
+              "html-to-docx/dist/index.cjs:26:20"
+            ]
+          },
+          "globals": {
+            "Blob": [
+              "jszip/lib/support.js:17:28",
+              "jszip/lib/utils.js:3:15",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19",
+              "html-to-docx/dist/index.cjs:22:13"
+            ],
+            "self (absent in Node too)": [
+              "setimmediate/setImmediate.js:1:1",
+              "jszip/lib/utils.js:7:1",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19",
+              "html-to-docx/dist/index.cjs:22:13"
+            ],
+            "setImmediate": [
+              "setimmediate/setImmediate.js:4:16",
+              "setimmediate/setImmediate.js:186:2",
+              "jszip/lib/utils.js:7:1",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19",
+              "html-to-docx/dist/index.cjs:22:13"
+            ],
+            "FinalizationRegistry": [
+              "get-intrinsic/index.js:96:28",
+              "call-bound/index.js:3:20",
+              "safe-regex-test/index.js:3:17",
+              "ent/encode.js:8:17",
+              "ent/index.js:1:18",
+              "html-to-vdom/lib/htmlparser-to-vdom.js:1:14",
+              "html-to-vdom/lib/html-to-vdom.js:1:23",
+              "html-to-vdom/index.js:1:19",
+              "html-to-docx/dist/index.cjs:26:20"
+            ],
+            "WeakRef": [
+              "get-intrinsic/index.js:136:15",
+              "call-bound/index.js:3:20",
+              "safe-regex-test/index.js:3:17",
+              "ent/encode.js:8:17",
+              "ent/index.js:1:18",
+              "html-to-vdom/lib/htmlparser-to-vdom.js:1:14",
+              "html-to-vdom/lib/html-to-vdom.js:1:23",
+              "html-to-vdom/index.js:1:19",
+              "html-to-docx/dist/index.cjs:26:20"
+            ],
+            "TextDecoder": [
+              "image-size/dist/cjs/types/view.js:4:17",
+              "image-size/dist/cjs/types/jpg.js:5:16",
+              "image-size/dist/cjs/types/index.js:13:15",
+              "image-size/dist/cjs/detector.js:4:17",
+              "image-size/dist/cjs/lookup.js:5:20",
+              "image-size/dist/cjs/index.js:4:16",
+              "html-to-docx/dist/index.cjs:30:18"
+            ],
+            "structuredClone": ["html-to-docx/dist/index.cjs:124:11"],
+            "URL": [
+              "html-to-docx/dist/index.cjs:1245:24",
+              "html-to-docx/dist/index.cjs:2125:6",
+              "html-to-docx/dist/index.cjs:2278:32",
+              "html-to-docx/dist/index.cjs:2292:68",
+              "html-to-docx/dist/index.cjs:2287:97",
+              "html-to-docx/dist/index.cjs:2292:62",
+              "html-to-docx/dist/index.cjs:2287:91",
+              "html-to-docx/dist/index.cjs:2292:62",
+              "html-to-docx/dist/index.cjs:2291:95",
+              "html-to-docx/dist/index.cjs:2317:31",
+              "html-to-docx/dist/index.cjs:2816:29",
+              "html-to-docx/dist/index.cjs:2924:2"
+            ],
+            "crypto": [
+              "html-to-docx/dist/index.cjs:2374:46",
+              "html-to-docx/dist/index.cjs:2684:42",
+              "html-to-docx/dist/index.cjs:1387:50",
+              "html-to-docx/dist/index.cjs:1432:125",
+              "html-to-docx/dist/index.cjs:1443:69",
+              "html-to-docx/dist/index.cjs:1578:30"
+            ]
+          },
+          "textDecoderLabels": ["undefined"]
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/html-to-docx/probe.docx Buffer true\n",
+        "stderr": "",
+        "exitCode": 0,
+        "memoryLimitMb": 148,
+        "execMs": 1233,
+        "outBytes": 49146,
+        "verdict": {
+          "ok": true,
+          "type": "docx",
+          "parts": 13,
+          "media": 1,
+          "textLength": 335,
+          "text": "Quarterly report Revenue grew 12% in North; see the data. Highlights North: 251."
+        }
+      }
+    },
+    {
+      "lib": "html-to-docx-esm",
+      "file": "html-to-docx-esm.mjs",
+      "pkg": "html-to-docx",
+      "version": "2.0.0",
+      "ext": "docx",
+      "state": 2,
+      "outcome": "equal",
+      "same": {
+        "exitCode": true,
+        "stdout": true,
+        "stderr": true,
+        "files": true,
+        "valid": true
+      },
+      "files": [
+        {
+          "file": "probe.docx",
+          "bytes": [39965, 39965],
+          "ok": true,
+          "equal": true,
+          "parts": []
+        }
+      ],
+      "node": {
+        "exitCode": 0,
+        "ms": 190,
+        "maxRssMb": 80,
+        "stdout": "wrote out/html-to-docx-esm/probe.docx true\n",
+        "stderr": "html-to-docx: skipping image that could not be loaded: unsupported image source (logo.png)\n",
+        "runs": 5,
+        "unstable": [],
+        "verdict": {
+          "ok": true,
+          "type": "docx",
+          "parts": 11,
+          "media": 0,
+          "textLength": 333,
+          "text": "Quarterly report Revenue grew 12% in North; see the data. Highlights North: 251."
+        },
+        "selfDiffers": [],
+        "trace": {
+          "modules": {
+            "fs (import())": ["(generator)"],
+            "stream": [
+              "readable-stream/readable.js:1:14",
+              "jszip/lib/support.js:35:28",
+              "jszip/lib/utils.js:3:15",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19"
+            ],
+            "events": [
+              "readable-stream/lib/_stream_readable.js:42:10",
+              "readable-stream/readable.js:12:30",
+              "jszip/lib/support.js:35:28",
+              "jszip/lib/utils.js:3:15",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19"
+            ],
+            "buffer": [
+              "safe-buffer/index.js:2:14",
+              "readable-stream/lib/_stream_readable.js:55:14",
+              "readable-stream/readable.js:12:30",
+              "jszip/lib/support.js:35:28",
+              "jszip/lib/utils.js:3:15",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19"
+            ],
+            "util": [
+              "inherits/inherits.js:2:14",
+              "readable-stream/lib/_stream_readable.js:68:17",
+              "readable-stream/readable.js:12:30",
+              "jszip/lib/support.js:35:28",
+              "jszip/lib/utils.js:3:15",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19"
+            ],
+            "punycode/": [
+              "ent/encode.js:3:16",
+              "ent/index.js:1:18",
+              "html-to-vdom/lib/htmlparser-to-vdom.js:1:14",
+              "html-to-vdom/lib/html-to-vdom.js:1:23",
+              "html-to-vdom/index.js:1:19"
+            ]
+          },
+          "globals": {
+            "Blob": [
+              "jszip/lib/support.js:17:28",
+              "jszip/lib/utils.js:3:15",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19"
+            ],
+            "self (absent in Node too)": [
+              "setimmediate/setImmediate.js:1:1",
+              "jszip/lib/utils.js:7:1",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19"
+            ],
+            "setImmediate": [
+              "setimmediate/setImmediate.js:4:16",
+              "setimmediate/setImmediate.js:186:2",
+              "jszip/lib/utils.js:7:1",
+              "jszip/lib/utf8.js:3:13",
+              "jszip/lib/object.js:2:12",
+              "jszip/lib/index.js:41:19"
+            ],
+            "FinalizationRegistry": [
+              "get-intrinsic/index.js:96:28",
+              "call-bound/index.js:3:20",
+              "safe-regex-test/index.js:3:17",
+              "ent/encode.js:8:17",
+              "ent/index.js:1:18",
+              "html-to-vdom/lib/htmlparser-to-vdom.js:1:14",
+              "html-to-vdom/lib/html-to-vdom.js:1:23",
+              "html-to-vdom/index.js:1:19"
+            ],
+            "WeakRef": [
+              "get-intrinsic/index.js:136:15",
+              "call-bound/index.js:3:20",
+              "safe-regex-test/index.js:3:17",
+              "ent/encode.js:8:17",
+              "ent/index.js:1:18",
+              "html-to-vdom/lib/htmlparser-to-vdom.js:1:14",
+              "html-to-vdom/lib/html-to-vdom.js:1:23",
+              "html-to-vdom/index.js:1:19"
+            ],
+            "TextDecoder": ["image-size/dist/esm/types/view.js:1:17"],
+            "structuredClone": ["html-to-docx/dist/index.mjs:96:11"],
+            "URL": [
+              "html-to-docx/dist/index.mjs:1217:24",
+              "html-to-docx/dist/index.mjs:2097:6",
+              "html-to-docx/dist/index.mjs:2250:32",
+              "html-to-docx/dist/index.mjs:2264:37",
+              "html-to-docx/dist/index.mjs:2259:97",
+              "html-to-docx/dist/index.mjs:2264:31",
+              "html-to-docx/dist/index.mjs:2259:91",
+              "html-to-docx/dist/index.mjs:2264:31",
+              "html-to-docx/dist/index.mjs:2263:95",
+              "html-to-docx/dist/index.mjs:2289:31",
+              "html-to-docx/dist/index.mjs:2788:29",
+              "html-to-docx/dist/index.mjs:2896:2"
+            ]
+          },
+          "textDecoderLabels": ["undefined"]
+        }
+      },
+      "guest": {
+        "stdout": "wrote out/html-to-docx-esm/probe.docx true\n",
+        "stderr": "html-to-docx: skipping image that could not be loaded: unsupported image source (logo.png)\n",
+        "exitCode": 0,
+        "memoryLimitMb": 148,
+        "execMs": 1206,
+        "outBytes": 39965,
+        "verdict": {
+          "ok": true,
+          "type": "docx",
+          "parts": 11,
+          "media": 0,
+          "textLength": 333,
+          "text": "Quarterly report Revenue grew 12% in North; see the data. Highlights North: 251."
+        },
+        "minMemoryLimitMb": 43
+      }
+    }
+  ]
+}

@@ -111,3 +111,32 @@ it('rejects invalid policy values before starting guest code', async () => {
     ).rejects.toMatchObject({ code: 'ERR_INVALID_ARG_TYPE' });
   }
 });
+
+// ADR-0598: the guest's structuredClone loads and clones with the constructor removed,
+// an ordinary WebAssembly.Memory never detaches its buffer when refused, and a shared
+// WebAssembly.Memory stays the named gap (never silently cloned as `{}` or leaking a SAB).
+it('structuredClone with SharedArrayBuffer disabled: as V8 without it', async () => {
+  const code = `const ab = new ArrayBuffer(4);
+    const c = structuredClone({ a: [1, new Map([[1, new Date(0)]])], ab }, { transfer: [ab] });
+    console.log(JSON.stringify(c.a[0]), c.a[1].get(1).getTime(), c.ab.byteLength, ab.byteLength);
+    const m = new WebAssembly.Memory({ initial: 1, maximum: 2 });
+    const b = m.buffer;
+    new Uint8Array(b)[0] = 42;
+    try { structuredClone(m) } catch (e) {
+      console.log(e.name, e.message, b.byteLength, b === m.buffer, new Uint8Array(m.buffer)[0]);
+    }`;
+  const oracle = await nodeEval(code, ['--enable-sharedarraybuffer-per-context']);
+  expect(oracle.code).toBe(0);
+  expect(await runCode(code, off)).toEqual(ok(oracle.stdout));
+  expect(await runCode(code, { ...off, allowSharedArrayBuffer: true })).toEqual(ok(oracle.stdout));
+
+  const sharedWasm = `const m = new WebAssembly.Memory({ initial: 1, maximum: 2, shared: true });
+    try { structuredClone(m); console.log('cloned'); }
+    catch (e) { console.log(e.name, e.feature); }`;
+  expect(await runCode(sharedWasm, off)).toEqual(
+    ok('NotImplementedError isolate-host.structuredClone(shared WebAssembly.Memory)\n'),
+  );
+  expect(await runCode(sharedWasm, { ...off, allowSharedArrayBuffer: true })).toEqual(
+    ok('NotImplementedError isolate-host.structuredClone(shared WebAssembly.Memory)\n'),
+  );
+});

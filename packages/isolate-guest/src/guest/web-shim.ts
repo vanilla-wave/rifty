@@ -8,6 +8,7 @@ import { bridge } from './host-bridge.ts';
 import { notImplemented } from './loud.ts';
 import { installNavigator } from './navigator.ts';
 import { TextDecoder, TextEncoder, bindSharedArrayBuffer } from './node-encoding.ts';
+import { jsTransferable } from './node-internal.ts';
 import { encodeUtf8 } from './text-codec.ts';
 
 const g = globalThis as unknown as Record<string, unknown>;
@@ -16,42 +17,87 @@ export { bridge };
 // Captured before guest code, for the work the host schedules in this realm.
 const reflectApplyPrimordial = Reflect.apply;
 const definePropertyPrimordial = Object.defineProperty;
+const definePropertiesPrimordial = Object.defineProperties;
+const setPrototypeOfPrimordial = Object.setPrototypeOf;
+const ErrorCtorPrimordial = Error;
+const ErrorProtoPrimordial = Error.prototype;
+const TypeErrorCtorPrimordial = TypeError;
 const PromisePrimordial = Promise;
 const promiseResolvePrimordial = Promise.resolve;
 const promiseThenPrimordial = Promise.prototype.then;
 const mapGetPrimordial = Map.prototype.get;
 const mapSetPrimordial = Map.prototype.set;
 const mapDeletePrimordial = Map.prototype.delete;
+const weakMapGetPrimordial = WeakMap.prototype.get;
+const weakMapSetPrimordial = WeakMap.prototype.set;
+const setHasPrimordial = Set.prototype.has;
 
 // Apply the policy before runtime imports can capture native buffer producers.
 const { allowSharedArrayBuffer = true } = bridge;
 if (typeof allowSharedArrayBuffer !== 'boolean')
   throw new TypeError('isolate-host guest: allowSharedArrayBuffer must be a boolean');
+const wasmBuffers = new WeakSet<object>();
+const weakSetAdd = WeakSet.prototype.add;
+const weakSetHas = WeakSet.prototype.has;
+const abByteLengthPrimordial = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')!
+  .get!;
+let nativeWasmMemoryBuffer: ((this: WebAssembly.Memory) => ArrayBufferLike) | undefined;
+/** Whether `v` is an ArrayBuffer backed by a WebAssembly.Memory (non-detachable). */
+export const isWasmMemoryBuffer = (v: unknown): boolean =>
+  typeof v === 'object' &&
+  v !== null &&
+  (reflectApplyPrimordial(weakSetHas, wasmBuffers, [v]) as boolean);
+/**
+ * Brand-checks `WebAssembly.Memory` using the captured native `.buffer` getter before policy
+ * wrapping: zero mutation (never detaches the caller's buffer) and never exposes a shared buffer
+ * to guest code.
+ */
+export function wasmMemoryKind(v: unknown): 'none' | 'ordinary' | 'shared' {
+  if (nativeWasmMemoryBuffer === undefined) return 'none';
+  let buffer: unknown;
+  try {
+    buffer = reflectApplyPrimordial(nativeWasmMemoryBuffer, v, []);
+  } catch {
+    return 'none';
+  }
+  try {
+    reflectApplyPrimordial(abByteLengthPrimordial, buffer, []);
+    return 'ordinary';
+  } catch {
+    return 'shared';
+  }
+}
 if (!allowSharedArrayBuffer) {
   // biome-ignore lint/performance/noDelete: runtime feature detection must see the constructor absent.
   delete g.SharedArrayBuffer;
-  if (typeof WebAssembly !== 'undefined') restrictWasmBuffers(WebAssembly.Memory.prototype);
 } else if (typeof SharedArrayBuffer === 'function') bindSharedArrayBuffer(SharedArrayBuffer);
+const WasmMemory = typeof WebAssembly !== 'undefined' ? WebAssembly.Memory : undefined;
+if (typeof WasmMemory === 'function')
+  wrapWasmBuffers(WasmMemory.prototype, !allowSharedArrayBuffer);
 
-/** Only release native ArrayBuffers. The captured getter tests V8 internal slots
- * without asking the guest for a brand, prototype or property. Applies equally
- * to JS-constructed memories and memories exported from a compiled module. */
-function restrictWasmBuffers(prototype: object): void {
-  const byteLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')!.get!;
+/** Track every non-detachable Wasm backing ArrayBuffer (for structuredClone transfer validation),
+ * and when `denyShared` is set only release native ArrayBuffers. The captured getter tests V8
+ * internal slots without asking the guest for a brand, prototype or property. */
+function wrapWasmBuffers(prototype: object, denyShared: boolean): void {
   for (const key of ['buffer', 'toFixedLengthBuffer', 'toResizableBuffer']) {
     const descriptor = Object.getOwnPropertyDescriptor(prototype, key);
     if (!descriptor) continue;
     const field = key === 'buffer' ? 'get' : 'value';
     const native: (this: WebAssembly.Memory) => ArrayBufferLike = descriptor[field];
+    if (key === 'buffer') nativeWasmMemoryBuffer = native;
     // Like the native accessor and methods, this method has a name and no [[Construct]].
     const checked = {
       [native.name](this: WebAssembly.Memory) {
         const buffer: unknown = reflectApplyPrimordial(native, this, []);
+        let isAb = false;
         try {
-          reflectApplyPrimordial(byteLength, buffer, []);
+          reflectApplyPrimordial(abByteLengthPrimordial, buffer, []);
+          isAb = true;
         } catch {
-          throw notImplemented('isolate-host.SharedArrayBuffer', 'disabled for this guest');
+          if (denyShared)
+            throw notImplemented('isolate-host.SharedArrayBuffer', 'disabled for this guest');
         }
+        if (isAb) reflectApplyPrimordial(weakSetAdd, wasmBuffers, [buffer as object]);
         return buffer;
       },
     };
@@ -105,42 +151,162 @@ function argType(name: string, expected: string, value: unknown): TypeError {
   );
 }
 
-// --- DOMException (WebIDL legacy codes) ---
-const LEGACY_CODES: Readonly<Record<string, number>> = {
-  IndexSizeError: 1,
-  HierarchyRequestError: 3,
-  WrongDocumentError: 4,
-  InvalidCharacterError: 5,
-  NoModificationAllowedError: 7,
-  NotFoundError: 8,
-  NotSupportedError: 9,
-  InvalidStateError: 11,
-  SyntaxError: 12,
-  InvalidModificationError: 13,
-  NamespaceError: 14,
-  InvalidAccessError: 15,
-  TypeMismatchError: 17,
-  SecurityError: 18,
-  NetworkError: 19,
-  AbortError: 20,
-  URLMismatchError: 21,
-  QuotaExceededError: 22,
-  TimeoutError: 23,
-  InvalidNodeTypeError: 24,
-  DataCloneError: 25,
+// --- DOMException (Node v24.16.0 `internal/per_context/domexception`) ---
+interface DomExceptionInternals {
+  readonly message: string;
+  readonly name: string;
+}
+const domInternals = new WeakMap<object, DomExceptionInternals>();
+const domNameToCode = new Map<string, number>();
+const domDisusedNames = new Set(['DOMStringSizeError', 'NoDataAllowedError', 'ValidationError']);
+
+function throwDomInvalidThisError(): never {
+  const err = new TypeErrorCtorPrimordial();
+  const key = 'ERR_INVALID_THIS';
+  definePropertiesPrimordial(err, {
+    message: {
+      __proto__: null,
+      value: 'Value of "this" must be of DOMException',
+      enumerable: false,
+      writable: true,
+      configurable: true,
+    } as PropertyDescriptor,
+    toString: {
+      __proto__: null,
+      value(this: { name?: unknown; message?: unknown }) {
+        return `${this.name as string} [${key}]: ${this.message as string}`;
+      },
+      enumerable: false,
+      writable: true,
+      configurable: true,
+    } as PropertyDescriptor,
+  });
+  (err as unknown as { code: string }).code = key;
+  throw err;
+}
+
+const getDomInternals = (self: unknown): DomExceptionInternals => {
+  const internals =
+    (typeof self === 'object' && self !== null) || typeof self === 'function'
+      ? (reflectApplyPrimordial(weakMapGetPrimordial, domInternals, [self]) as
+          | DomExceptionInternals
+          | undefined)
+      : undefined;
+  if (internals === undefined) throwDomInvalidThisError();
+  return internals;
 };
-export class DOMException extends Error {
-  readonly #name: string;
-  constructor(message = '', name = 'Error') {
-    super(String(message));
-    this.#name = String(name);
+
+export class DOMException {
+  declare stack?: string;
+  constructor(message = '', options: unknown = 'Error') {
+    const self = new ErrorCtorPrimordial();
+    setPrototypeOfPrimordial(self, new.target.prototype);
+    // Node's constructor marks it cloneable (`transfer_mode_private_symbol = kCloneable`).
+    jsTransferable.markTransferMode(self, true, false);
+    if (options && typeof options === 'object') {
+      const { name } = options as { name?: unknown };
+      reflectApplyPrimordial(weakMapSetPrimordial, domInternals, [
+        self,
+        { message: `${message}`, name: `${name as string}` },
+      ]);
+      if ('cause' in options) {
+        definePropertyPrimordial(self, 'cause', {
+          __proto__: null,
+          value: (options as { cause?: unknown }).cause,
+          configurable: true,
+          writable: true,
+          enumerable: false,
+        } as PropertyDescriptor);
+      }
+    } else {
+      reflectApplyPrimordial(weakMapSetPrimordial, domInternals, [
+        self,
+        { message: `${message}`, name: `${options as string}` },
+      ]);
+    }
+    // biome-ignore lint/correctness/noConstructorReturn: Node's return-override keeps `[[ErrorData]]` and `Object.getPrototypeOf(DOMException) === Function.prototype`.
+    return self as unknown as DOMException;
   }
-  override get name(): string {
-    return this.#name;
+  // Node's serialization steps (`per_context/domexception.js`), `deserializeInfo` as Node's.
+  // Reads internal state, never a shadowed own property.
+  [jsTransferable.kClone](): { data: object; deserializeInfo: string } {
+    const internals = reflectApplyPrimordial(weakMapGetPrimordial, domInternals, [
+      this,
+    ]) as DomExceptionInternals;
+    return {
+      data: { message: internals.message, name: internals.name, stack: this.stack },
+      deserializeInfo: 'internal/worker/clone_dom_exception:DOMException',
+    };
+  }
+  [jsTransferable.kDeserialize](data: { message: string; name: string; stack: string }): void {
+    reflectApplyPrimordial(weakMapSetPrimordial, domInternals, [
+      this,
+      { message: data.message, name: data.name },
+    ]);
+    this.stack = data.stack;
+  }
+  get name(): string {
+    return getDomInternals(this).name;
+  }
+  get message(): string {
+    return getDomInternals(this).message;
   }
   get code(): number {
-    return LEGACY_CODES[this.#name] ?? 0;
+    const { name } = getDomInternals(this);
+    if (reflectApplyPrimordial(setHasPrimordial, domDisusedNames, [name]) as boolean) return 0;
+    const code = reflectApplyPrimordial(mapGetPrimordial, domNameToCode, [name]) as
+      | number
+      | undefined;
+    return code === undefined ? 0 : code;
   }
+}
+const DOMExceptionPrototype = DOMException.prototype;
+setPrototypeOfPrimordial(DOMExceptionPrototype, ErrorProtoPrimordial);
+definePropertiesPrimordial(DOMExceptionPrototype, {
+  [Symbol.toStringTag]: {
+    __proto__: null,
+    configurable: true,
+    value: 'DOMException',
+  } as PropertyDescriptor,
+  name: { __proto__: null, enumerable: true, configurable: true } as PropertyDescriptor,
+  message: { __proto__: null, enumerable: true, configurable: true } as PropertyDescriptor,
+  code: { __proto__: null, enumerable: true, configurable: true } as PropertyDescriptor,
+});
+for (const [name, codeName, value] of [
+  ['IndexSizeError', 'INDEX_SIZE_ERR', 1],
+  ['DOMStringSizeError', 'DOMSTRING_SIZE_ERR', 2],
+  ['HierarchyRequestError', 'HIERARCHY_REQUEST_ERR', 3],
+  ['WrongDocumentError', 'WRONG_DOCUMENT_ERR', 4],
+  ['InvalidCharacterError', 'INVALID_CHARACTER_ERR', 5],
+  ['NoDataAllowedError', 'NO_DATA_ALLOWED_ERR', 6],
+  ['NoModificationAllowedError', 'NO_MODIFICATION_ALLOWED_ERR', 7],
+  ['NotFoundError', 'NOT_FOUND_ERR', 8],
+  ['NotSupportedError', 'NOT_SUPPORTED_ERR', 9],
+  ['InUseAttributeError', 'INUSE_ATTRIBUTE_ERR', 10],
+  ['InvalidStateError', 'INVALID_STATE_ERR', 11],
+  ['SyntaxError', 'SYNTAX_ERR', 12],
+  ['InvalidModificationError', 'INVALID_MODIFICATION_ERR', 13],
+  ['NamespaceError', 'NAMESPACE_ERR', 14],
+  ['InvalidAccessError', 'INVALID_ACCESS_ERR', 15],
+  ['ValidationError', 'VALIDATION_ERR', 16],
+  ['TypeMismatchError', 'TYPE_MISMATCH_ERR', 17],
+  ['SecurityError', 'SECURITY_ERR', 18],
+  ['NetworkError', 'NETWORK_ERR', 19],
+  ['AbortError', 'ABORT_ERR', 20],
+  ['URLMismatchError', 'URL_MISMATCH_ERR', 21],
+  ['QuotaExceededError', 'QUOTA_EXCEEDED_ERR', 22],
+  ['TimeoutError', 'TIMEOUT_ERR', 23],
+  ['InvalidNodeTypeError', 'INVALID_NODE_TYPE_ERR', 24],
+  ['DataCloneError', 'DATA_CLONE_ERR', 25],
+] as const) {
+  const desc: PropertyDescriptor = {
+    __proto__: null,
+    enumerable: true,
+    value,
+  } as PropertyDescriptor;
+  definePropertyPrimordial(DOMException, codeName, desc);
+  definePropertyPrimordial(DOMExceptionPrototype, codeName, desc);
+  reflectApplyPrimordial(mapSetPrimordial, domNameToCode, [name, value]);
 }
 define('DOMException', DOMException);
 
@@ -394,7 +560,6 @@ export const guestRandomUUID = (): string => crypto.randomUUID();
  * them absent — and before guest code, which then gets a loud, named throw.
  */
 export const CEILING_GLOBALS = [
-  'structuredClone',
   'ReadableStream',
   'WritableStream',
   'TransformStream',
@@ -468,13 +633,15 @@ export function installCeilingGlobals(): void {
       return rejectLoud('WebAssembly.instantiateStreaming');
     },
   };
-  for (const [name, value] of Object.entries(streaming))
-    Object.defineProperty(WebAssembly, name, {
-      value,
-      writable: true,
-      enumerable: true,
-      configurable: true,
-    });
+  if (typeof WebAssembly !== 'undefined') {
+    for (const [name, value] of Object.entries(streaming))
+      Object.defineProperty(WebAssembly, name, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+  }
   define('fetch', function fetch(): Promise<never> {
     return rejectLoud('fetch');
   });

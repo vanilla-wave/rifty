@@ -131,7 +131,7 @@ const loaded = Object.create(null);
 const load = (id) => (id in loaded ? loaded[id] : bind(id));
 const cjs = () => { const module = { exports: {} }; return [module.exports, load, module]; };
 ${body}
-return { Blob: loaded['internal/blob'].Blob, File: loaded['internal/file'].File, webidl: loaded['internal/webidl'], blob: loaded['internal/blob'] };
+return { Blob: loaded['internal/blob'].Blob, File: loaded['internal/file'].File, webidl: loaded['internal/webidl'], blob: loaded['internal/blob'], file: loaded['internal/file'] };
 }`,
   // Identifiers kept: V8 names a class by its source name (`Class constructor Blob cannot be invoked without 'new'`).
   {

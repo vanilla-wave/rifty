@@ -23,15 +23,14 @@ low for that route (Node users take exceljs's main entry, `= Node`); not measure
 use WebCrypto for real (JWT/JOSE, hashing via `subtle.digest`).
 
 Measured consumer 2026-12-09 (document-generator probe): jose 6.3.1 (261.5 M weekly, WebCrypto
-only) — an HS256 JWT first stops in the constructor `new SignJWT(claims)` at `structuredClone`
-(`distribution/isolate-guest-structured-clone`); with it supplied by the program (diagnostic route
-`past-jose`) `.sign(secret)` stops at `crypto.subtle` in `lib/key.js:145` (`rawKey`, importing the
-HMAC key). Measured: sign; verify not reached (by source it imports keys the same way). No other package of that probe that runs to its end
+only) — an HS256 JWT passes `new SignJWT(claims)` (its `structuredClone`: ADR-0598, 2026-12-10) and
+`.sign(secret)` stops at `crypto.subtle` in `lib/key.js:145` (`rawKey`, importing the
+HMAC key; `packages/isolate-host/tests/structured-clone-consumers.test.ts` pins that stop). Measured: sign; verify not reached (by source it imports keys the same way). No other package of that probe that runs to its end
 (itself or past its first stop) reaches it — nanoid 6, uuid 14, @noble/hashes 2 included
 (`crypto.getRandomValues`/plain JS, `= Node`); @react-pdf/renderer's path past its stop is not
 measured.
 
-Compat: `isolate-host.md` row "`structuredClone`, web streams, … `crypto.subtle`" ❌, its successor
+Compat: `isolate-host.md` row "Web streams, … `crypto.subtle`" ❌, its successor
 named as ROADMAP M14 direction E — a direction, not fitted, whose list does not name it. Not owned: goal `isolate-guest-web-api`
 puts it out of scope (`map.md` §Out of scope) with no owner;
 `distribution/isolate-guest-ceiling-module-exports-silent` owns only `require('crypto').subtle`
@@ -43,4 +42,4 @@ concepts — no match for WebCrypto in the isolate.
 
 - 2026-12-10 — the user, in the manager thread 846de647 (recorded by the manager): «ок» to the
   manager's recommendation «…Рекомендую делать [`structuredClone`], а `crypto.subtle` следом
-  отдельно.» — this item is the unit after `distribution/isolate-guest-structured-clone`.
+  отдельно.» — this item is the unit after structured clone (done: ADR-0598).

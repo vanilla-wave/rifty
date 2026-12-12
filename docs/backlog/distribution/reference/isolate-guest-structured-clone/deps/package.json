@@ -1,0 +1,9 @@
+{
+  "private": true,
+  "description": "Candidates scored by the isolate-guest-structured-clone probe",
+  "dependencies": {
+    "@ungap/structured-clone": "1.4.0",
+    "core-js-pure": "3.51.0",
+    "realistic-structured-clone": "3.0.0"
+  }
+}

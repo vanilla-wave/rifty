@@ -59,27 +59,7 @@ describe('declared gaps and their workarounds (compat ⚠️)', () => {
   });
 });
 
-/**
- * Declared ceilings (ADR-0557 §5; goal scenario step 4): real Node runs these;
- * the isolate host fails loudly with an error the model can act on.
- */
-const CEILINGS: readonly { readonly api: string; readonly code: string }[] = [
-  { api: 'structuredClone', code: 'console.log(structuredClone({ a: [1] }))' },
-];
-
 describe('declared ceilings fail loudly (I1 ceilings, scenario step 4)', () => {
-  for (const row of CEILINGS) {
-    it(row.api, async () => {
-      expect((await nodeEval(row.code)).code, 'real Node supports it').toBe(0);
-      const result = await runCode(row.code);
-      expect(result.exitCode).toBe(1);
-      expect(result.stdout).toBe('');
-      expect(result.stderr).toContain(
-        `NotImplementedError: Not implemented: isolate-host.${row.api} (not available in the rifty isolate host, ADR-0557)`,
-      );
-    });
-  }
-
   // In Node the call is a pool or child request whose completion never comes; a gap is loud at
   // the call, and its rejection is an `'exit'` listener's own (PR #486; compat isolate-host.md).
   for (const [api, call] of [
@@ -96,7 +76,6 @@ describe('declared ceilings fail loudly (I1 ceilings, scenario step 4)', () => {
 
   it('every global and member of the closed ceiling list (ADR-0557 §5) throws its named gap', async () => {
     const globals = [
-      'structuredClone',
       'ReadableStream',
       'WritableStream',
       'TransformStream',

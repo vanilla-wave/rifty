@@ -75,15 +75,6 @@ const LOUD: readonly (readonly [string, string])[] = [
   ],
   ["new worker_threads.Worker('1', { eval: true })", 'worker_threads.Worker'],
   ["new (class extends worker_threads.Worker {})('1', { eval: true })", 'worker_threads.Worker'],
-  ['worker_threads.markAsUncloneable({})', 'worker_threads.markAsUncloneable'],
-  [
-    'worker_threads.markAsUntransferable(new ArrayBuffer(1))',
-    'worker_threads.markAsUntransferable',
-  ],
-  [
-    'worker_threads.isMarkedAsUntransferable(new ArrayBuffer(1))',
-    'worker_threads.isMarkedAsUntransferable',
-  ],
   // The guest's web globals, the same objects: their own gap.
   ['new worker_threads.MessageChannel()', 'MessageChannel'],
   ['new worker_threads.MessagePort()', 'MessagePort'],
