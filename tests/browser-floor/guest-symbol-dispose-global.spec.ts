@@ -17,8 +17,8 @@ const wasm = readFileSync(
 );
 
 const SYNC_USING_SOURCE = `
-function runSyncUsing(acquire: () => any) {
-  let resource: any;
+function runSyncUsing<T extends Disposable>(acquire: () => T) {
+  let resource: T;
   {
     using r = acquire();
     resource = r;
@@ -29,8 +29,8 @@ module.exports = runSyncUsing;
 `;
 
 const ASYNC_USING_SOURCE = `
-async function runAsyncUsing(acquire: () => Promise<any>) {
-  let resource: any;
+async function runAsyncUsing<T extends AsyncDisposable>(acquire: () => Promise<T>) {
+  let resource: T;
   {
     await using r = await acquire();
     resource = r;
@@ -652,6 +652,8 @@ test.describe('Chromium 108 guest global Symbol.dispose / Symbol.asyncDispose', 
         asyncMethod: 'function',
         removed: true,
         calls: 0,
+        first: 4,
+        second: 5,
       });
     }
   });

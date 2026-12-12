@@ -7,7 +7,14 @@ module.exports = async function vmDisposal() {
   const ac = new AbortController();
   let calls = 0;
   const subscription = require('node:events').addAbortListener(ac.signal, () => ++calls);
+  const receiver = {
+    count: 0,
+    [Symbol.dispose]() {
+      this.count++;
+    },
+  };
   const context = vm.createContext({
+    receiver,
     subscription,
     resource,
     asyncResource,
@@ -35,5 +42,14 @@ module.exports = async function vmDisposal() {
   if (run('typeof subscription[Symbol.dispose]') === 'function')
     run('subscription[Symbol.dispose]()');
   ac.abort();
-  return { ...result, calls, removed: !fs.existsSync(resource.path) };
+  run('receiver.count = 3; receiver[Symbol.dispose]()');
+  const first = receiver.count;
+  run('receiver[Symbol.dispose]()');
+  return {
+    ...result,
+    first,
+    second: receiver.count,
+    calls,
+    removed: !fs.existsSync(resource.path),
+  };
 };

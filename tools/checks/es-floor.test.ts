@@ -780,13 +780,13 @@ describe('shipped ES2022 floor', () => {
     expect(bundleViolations('packages/runtime-js/dist/unrelated.js', emitted).join('\n')).toContain(
       'Symbol.dispose',
     );
-    // Duplicate install in the same bundle is rejected.
-    expect(
-      bundleViolations(
-        polyfillPath,
-        `${emitted}\nObjectDefineProperty(Symbol, 'dispose', { value: SymbolDispose, writable: false, enumerable: false, configurable: false });`,
-      ).join('\n'),
-    ).toContain('Symbol.dispose');
+    // Each write must pass alone so this fails if the per-slot guard disappears.
+    const install =
+      "p.ObjectDefineProperty(Symbol, 'dispose', { __proto__: null, value: p.SymbolDispose, writable: false, enumerable: false, configurable: false });";
+    expect(bundleViolations(polyfillPath, install)).toEqual([]);
+    expect(bundleViolations(polyfillPath, install + install).join('\n')).toContain(
+      'Symbol.dispose',
+    );
     // An extra bare read in symbol-dispose-polyfill.ts outside the pinned calls is rejected.
     expect(
       bundleViolations(polyfillPath, `${emitted}\nconst leak = Symbol.dispose;`).join('\n'),
