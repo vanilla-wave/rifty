@@ -1,4 +1,4 @@
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, createHttpBuiltins } from '@riftydev/io';
 import { type FsSync, joinPath } from '@riftydev/vfs';
 import { linkView } from '@riftydev/vfs/internal';
 import { type Node as AcornNode, parse as acornParse } from 'acorn';
@@ -8,6 +8,7 @@ import { loadBuiltin } from '../builtins/index.ts';
 import { __setCreateRequireImpl } from '../builtins/module.ts';
 import { nodeMainImports } from '../builtins/node-entry-main.ts';
 import { nodeFatalReportInstalled } from '../builtins/process-lifecycle-events.ts';
+import { publicNodeProcess } from '../builtins/process-public.ts';
 import { setSameRealmWorkerModuleImporter } from '../builtins/worker_threads.ts';
 import { createRequirePath } from '../internal/create-require-path.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
@@ -436,13 +437,17 @@ function createModuleLoaderCore(
   const customJsRegistry = new ModuleRegistry();
   const defaultRequiredEsm = new Set<string>();
   const resolver = createResolver(vfs, opts);
+  const http = createHttpBuiltins?.(
+    (publicNodeProcess() as { env: Record<string, string | undefined> }).env,
+    builtinOverrides,
+  );
   let loaderModuleBuiltin: Record<string, unknown> | null = null;
   const loadBuiltinForLoader = (id: string): Record<string, unknown> => {
-    if (builtinOverrides !== undefined && id === 'node:module') {
+    if ((http || builtinOverrides) && id === 'node:module') {
       loaderModuleBuiltin ??= createLoaderModuleBuiltin(loadBuiltinOrThrow(id), detachedRequire);
       return loaderModuleBuiltin;
     }
-    return loadBuiltinOrThrow(id, builtinOverrides);
+    return http?.(id) ?? loadBuiltinOrThrow(id, builtinOverrides);
   };
   const cjsInterop = createCjsInteropAuthority({
     registry,

@@ -209,31 +209,36 @@ export function request(
   optsOrCb?: RequestOptions | ((res: ClientResponse) => void),
   maybeCb?: (res: ClientResponse) => void,
 ): ClientRequest {
+  return requestWithAgent(httpGlobalAgent.get(), undefined, false, urlOrOpts, optsOrCb, maybeCb);
+}
+
+export function requestWithAgent(
+  globalAgent: unknown,
+  env: Record<string, string | undefined> | undefined,
+  https: boolean,
+  urlOrOpts: RequestUrlInput | RequestOptions,
+  optsOrCb?: RequestOptions | ((res: ClientResponse) => void),
+  maybeCb?: (res: ClientResponse) => void,
+): ClientRequest {
   const overrides = typeof optsOrCb === 'object' ? optsOrCb : undefined;
   const cb = typeof optsOrCb === 'function' ? optsOrCb : maybeCb;
   const fromUrl = typeof urlOrOpts === 'string' || urlOrOpts instanceof URL;
   const opts: RequestOptions = fromUrl
     ? { ...optionsFromUrl(urlOrOpts), ...overrides }
     : { ...urlOrOpts, ...overrides };
-  const { agent, protocol } = resolveAgent(opts);
+  if (https) opts._defaultAgent = globalAgent;
+  const { agent, protocol } = resolveAgent(opts, globalAgent);
   // `_http_client.js:249-256`
-  const defaultPort = Number(opts.defaultPort || agent.defaultPort);
+  const defaultPort = opts.defaultPort || agent.defaultPort;
   const port = opts.port || defaultPort || 80;
   opts.port = port as number;
   // `:255`
-  const host = unbracket(
-    validateHost(opts.hostname, 'hostname') || validateHost(opts.host, 'host') || 'localhost',
-  );
+  const host =
+    validateHost(opts.hostname, 'hostname') || validateHost(opts.host, 'host') || 'localhost';
   // `:315`; a target not in origin-form is refused where it is sent (`ClientRequest#dispatch`).
   const path = opts.path || '/';
   const urlPath = String(path).startsWith('/') ? String(path) : '/';
-  // `node:https` adds its default agent to a bare URL.
-  const urlOnly = Object.keys(overrides ?? {}).every((key) => key === '_defaultAgent');
-  const url =
-    fromUrl && urlOnly && opts.port === (optionsFromUrl(urlOrOpts).port || defaultPort)
-      ? withoutCredentials(urlOrOpts)
-      : buildRequestUrl({ ...opts, hostname: host, path: urlPath, protocol });
-  const target = { host, port: Number(port) };
+  const url = buildRequestUrl({ hostname: host, port: Number(port), path: urlPath, protocol });
   const hostHeader =
     opts.setHost === undefined || opts.setHost
       ? `${bracketIpv6Host(host)}${port && Number(port) !== defaultPort ? `:${port}` : ''}`
@@ -241,6 +246,7 @@ export function request(
   return new ClientRequest(
     {
       url,
+      env,
       method: opts.method,
       host,
       path,
@@ -251,7 +257,7 @@ export function request(
       timeout: opts.timeout,
       auth: opts.auth,
       signal: opts.signal,
-      agent: { agent, options: agentOptions(opts, target.host, port) },
+      agent: { agent, options: agentOptions(opts, host, port) },
     },
     transport,
     cb,
@@ -282,8 +288,11 @@ function validateHost(host: unknown, name: string): string | null | undefined {
 }
 
 /** `_http_client.js:215-247`: the agent, the path and the protocol checked against it. */
-function resolveAgent(opts: RequestOptions): { agent: Agent; protocol: string } {
-  const defaultAgent = (opts._defaultAgent || httpGlobalAgent.get()) as Agent;
+function resolveAgent(
+  opts: RequestOptions,
+  globalAgent: unknown,
+): { agent: Agent; protocol: string } {
+  const defaultAgent = (opts._defaultAgent || globalAgent) as Agent;
   let agent = opts.agent as Agent | false | null | undefined;
   if (agent === false) {
     agent = new (defaultAgent.constructor as new () => Agent)();
@@ -339,36 +348,25 @@ async function drainRequestBodyChunks(
   return chunks;
 }
 
-/** Credentials become `Authorization` (Node `urlToHttpOptions`); fetch refuses them in a URL. */
-function withoutCredentials(url: RequestUrlInput): string {
-  let parsed: URL;
-  try {
-    parsed = new URL(url instanceof URL ? url.href : url);
-  } catch {
-    return String(url);
-  }
-  parsed.username = '';
-  parsed.password = '';
-  return parsed.href;
-}
-
+/** Node urlToHttpOptions: own properties, then URL fields, then request overrides. */
 export function optionsFromUrl(url: RequestUrlInput): RequestOptions {
-  try {
-    const parsed = url instanceof URL ? url : new URL(url);
-    return {
-      protocol: parsed.protocol,
-      hostname: parsed.hostname,
-      ...(parsed.port === '' ? {} : { port: Number(parsed.port) }),
-      path: `${parsed.pathname}${parsed.search}`,
-      ...(parsed.username || parsed.password
-        ? {
-            auth: `${decodeURIComponent(parsed.username)}:${decodeURIComponent(parsed.password)}`,
-          }
-        : {}),
-    };
-  } catch {
-    return {};
-  }
+  const parsed = typeof url === 'string' ? new URL(url) : url;
+  const { hostname, pathname, port, username, password, search } = parsed;
+  const options = {
+    ...parsed,
+    protocol: parsed.protocol,
+    hostname: unbracket(hostname),
+    hash: parsed.hash,
+    search,
+    pathname,
+    path: pathname + search,
+    href: parsed.href,
+    ...(port === '' ? {} : { port: Number(port) }),
+    ...(username || password
+      ? { auth: `${decodeURIComponent(username)}:${decodeURIComponent(password)}` }
+      : {}),
+  };
+  return options as RequestOptions;
 }
 
 export function get(

@@ -43,7 +43,7 @@ the fix. Whole matrix vs Node: generated parity `http/agent-matrix` (declared ce
    - a `proxyEnv` that proxies this request (`checkShouldUseProxy`) → `http.Agent.proxyEnv`; otherwise
      direct, as Node;
    - the options are read in Node's order with Node's own «is set» predicate and validation per key
-     (`http/connect-options.ts`, each entry citing its Node line): an invalid value throws Node's error
+     (`http/connect-options.ts`, each entry citing its Node line): JS validation throws Node's error
      from there, synchronously; a set value the transport cannot apply → the exchange's connect error,
      `NotImplementedError('http.Agent.<key>')` (agent's option), `http.request.<key>` (request's),
      `node:https[.Agent].<key>` (TLS); a final host/port other than the request's target → `http.Agent.host`/
@@ -66,6 +66,21 @@ the fix. Whole matrix vs Node: generated parity `http/agent-matrix` (declared ce
    `runtime-js/async-local-storage-await-context`).
 5. **TLS session cache** (`_getSession`/`_cacheSession`/`_evictSession`) is not carried: only Node's TLS
    `createConnection` uses it (`https.js:352/421/427`).
+
+## Guest ownership and connection callbacks
+
+The loader binds HTTP and HTTPS namespaces through the io registry's host-only factory.
+Process-wide modules would share agent mutations across entries. Reading the current process at
+request time would give a retained client the next guest's proxy. Constructors stay shared.
+`NODE_USE_ENV_PROXY=1` is captured at loader creation. Any initial proxy loads HTTP then, otherwise
+first import does. HTTPS reads its own proxy on module load. TLS reads the guest's
+`NODE_TLS_REJECT_UNAUTHORIZED` default at connect, before spreading options. No guest trust-store
+configuration or fetch proxy support. Native handles and OpenSSL payload checks stay named refusals.
+
+A registered local port proves the HTTP connection for a subclass's connect listener. Fetch and
+the sibling broker need the assigned socket to send anything. There, a callback-only wrapper gets
+`http.Agent.createConnection`, a returned socket carries the request without a connect notification
+(`net/http-agent-connect-intent`). A deferred call to the base outside `createSocket` stays refused.
 
 ## Consequences
 

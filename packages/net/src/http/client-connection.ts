@@ -19,9 +19,10 @@ export const kAgentTimeout = Symbol('kAgentTimeout');
  * exchange's connect error: the options Node would connect with that the transport cannot apply.
  */
 export interface TransportExchange {
+  readonly env: Record<string, string | undefined> | undefined;
   readonly host: string;
   readonly port: number;
-  mint(timeout: number | undefined, refusal: Error | undefined, tls: boolean): object;
+  mint(timeout: number | undefined, refusal: Error | undefined, tls: boolean): ClientSocket;
 }
 export const transportExchange: WeakMap<object, TransportExchange> = /* @__PURE__ */ new WeakMap();
 

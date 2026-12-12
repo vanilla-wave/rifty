@@ -16,6 +16,7 @@ import {
   NotImplementedError,
   deferTask,
   deferTick,
+  finished,
   normalizeEncoding,
   unknownEncodingError,
   unpooledFromString,
@@ -102,6 +103,7 @@ export type ClientTransport = (
 export interface ClientRequestInit {
   readonly url: string;
   readonly method: unknown;
+  readonly env: Record<string, string | undefined> | undefined;
   readonly host: string;
   /** `options.path || '/'`, as Node keeps it (`req.path`). */
   readonly path: string;
@@ -260,6 +262,7 @@ export class ClientRequest extends EventEmitter {
     if (init.signal) this.#listenSignal(init.signal);
     const { host, port } = init.agent.options as { host: string; port: number };
     transportExchange.set(this, {
+      env: init.env,
       host,
       port: Number(port),
       mint: (t, refusal, tls) => this.#mint(t, refusal, tls),
@@ -305,12 +308,17 @@ export class ClientRequest extends EventEmitter {
   onSocket(socket: unknown, err?: unknown): void {
     if (err) {
       // `onSocketNT`'s error branch (`:981`): the agent could not create one.
-      (socket as { destroy?: (e: unknown) => void } | null | undefined)?.destroy?.(err);
       deferTick(() => {
         this.destroyed = true;
-        this.emit('error', err);
-        this._closed = true;
-        this.emit('close');
+        const close = (reason?: Error): void => {
+          this.emit('error', reason ?? err);
+          this._closed = true;
+          this.emit('close');
+        };
+        if (socket) {
+          const stream = socket as EventEmitter & { destroy(error: unknown): EventEmitter };
+          finished(stream.destroy(err), close);
+        } else close();
       });
       return;
     }

@@ -4,7 +4,7 @@ status: draft
 title: "An agent's own `net.connect`/`tls.connect` to its request's target rides the transport (npm's `@npmcli/agent`); any other connect stays loud"
 created: 2026-12-11
 why: real npm 11.21.3 cannot make its first request — `@npmcli/agent` (agent-base 7) opens connections in `connect()` with rifty's `net.connect`/`tls.connect`, which have no socket; the same calls are every proxy agent's, so only where it connects tells npm's direct agent from a proxy
-user_story: As a developer running real npm in rifty, I want `npm install` to reach the registry through npm's own agent, but today its connect ends in `NotImplementedError('net.connect')` (`tls.connect` for https)
+user_story: As a developer running real npm in rifty, I want `npm install` to reach the registry through npm's own agent, but today its connect ends in `NotImplementedError('net.connect')` (`ERR_INVALID_PROTOCOL` before connect on HTTPS)
 sources: [docs/adr/net/0600-http-agent-and-https-agent-run-as-in-node-the-transport-takes-the-connection-node-would-make.md, docs/public/compat/http.md, tools/node-parity-runner/cases/http/agent-matrix.declared.ts]
 code: [packages/net/src/http/client.ts, packages/net/src/http/agent.ts, packages/net/src/net.ts, packages/runtime-js/src/builtins/null-net-stubs.ts]
 ---
@@ -77,6 +77,16 @@ option, sniffs `new Error().stack` for `(https.js:` / `node:https:` frames
 (`agent-base/dist/index.js` `isSecureEndpoint`). Rifty's `node:https` shows no such
 frame, so an agent-base agent on an `https:` request reports `http:` and
 `https.request` throws `ERR_INVALID_PROTOCOL` before its connect runs.
+
+This affects npm 11's own HTTPS agent too. Its bundled `make-fetch-happen` retries GET failures
+including `FETCH_ERROR` and `ERR_INVALID_PROTOCOL` when retries are enabled, without falling back
+to a direct request.
+
+Also owned here: HTTP connect listeners for fetch and sibling-realm connections. No connection
+notification is available before sending. A wrapper returning the socket completes without the
+notification, a callback-only wrapper fails by name. A deferred call to the base outside
+`createSocket` is refused. Kill when both forms have Node's callback order and error delivery
+without sending a request before assignment (matrix `connect-callback/*`).
 
 ## Question
 

@@ -8,9 +8,12 @@
  */
 import { EventEmitter, NotImplementedError, loadBuiltin } from '@riftydev/io';
 import { isIP } from '../ip-address.ts';
+import { getHandler } from '../registry.ts';
 import { type TransportExchange, transportExchange } from './client-connection.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
+import { loopTask } from './client-socket.ts';
 import { connectRefusal } from './connect-options.ts';
+import { isLoopbackHost } from './loopback.ts';
 import { type ProxyConfig, checkShouldUseProxy, parseProxyConfigFromEnv } from './proxy-config.ts';
 
 type Options = Record<string, unknown>;
@@ -170,7 +173,7 @@ function validateScheduling(value: unknown): void {
 }
 
 /** The request whose `createSocket` is running (`connectExchange`). */
-let connecting: TransportExchange | undefined;
+let connecting: { exchange: TransportExchange; oncreate: Callback; created(): boolean } | undefined;
 /** `kProxyConfig` (`_http_agent.js:126`). */
 const proxyConfigs: WeakMap<object, ProxyConfig | null> = /* @__PURE__ */ new WeakMap();
 
@@ -180,25 +183,71 @@ const proxyConfigs: WeakMap<object, ProxyConfig | null> = /* @__PURE__ */ new We
  * with; one the transport cannot carry is that exchange's connect error.
  */
 export function connectExchange(agent: AgentInstance, args: unknown[], tls: boolean): object {
-  const exchange = connecting;
-  if (exchange === undefined) {
+  const current = connecting;
+  if (current === undefined) {
     throw new NotImplementedError(
       `${tls ? 'https' : 'http'}.Agent.createConnection`,
       'rifty has no socket layer: the base createConnection connects only the http.request whose createSocket runs it',
     );
   }
-  const first = args[0];
-  const options = (
-    first !== null && typeof first === 'object' ? first : { port: first, host: args[1] }
-  ) as Options;
+  const { exchange, oncreate } = current;
+  let options = connectionOptions(args, tls);
+  // internal/tls/wrap.js:1725: defaults precede even an own undefined.
+  if (tls && exchange.env?.NODE_TLS_REJECT_UNAUTHORIZED === '0')
+    options = { rejectUnauthorized: false, ...options };
   // `_http_agent.js:237`: a request the agent's `proxyEnv` proxies connects to the proxy.
   const refusal = checkShouldUseProxy(proxyConfigs.get(agent), options)
     ? new NotImplementedError(
         'http.Agent.proxyEnv',
         'the agent connects to its proxy; rifty has no socket to it',
       )
-    : connectRefusal(options, exchange, tls, agent.options);
-  return exchange.mint(options.timeout as number | undefined, refusal, tls);
+    : connectRefusal(
+        options,
+        exchange,
+        tls,
+        typeof args[0] === 'string' && options.path ? options : agent.options,
+      );
+  const socket = exchange.mint(options.timeout as number | undefined, refusal, tls);
+  const listener = args.at(-1);
+  // net.connect's listener is distinct from createSocket's once-only oncreate.
+  // https.js:367 calls tls.connect(options) without a connect listener.
+  if (!tls && typeof listener === 'function' && listener !== oncreate) {
+    socket.once('error', oncreate as never);
+    if (!refusal)
+      loopTask(() => {
+        if (socket.destroyed) return;
+        if (isLoopbackHost(exchange.host) && getHandler(exchange.port)) {
+          listener.call(socket);
+        } else if (!current.created()) {
+          // Fetch and the sibling broker both need an assigned socket before dispatch.
+          socket.destroy(
+            new NotImplementedError(
+              'http.Agent.createConnection',
+              'the transport cannot report a connection before the request is sent',
+            ),
+          );
+        }
+      });
+  }
+  return socket;
+}
+
+/** net.js normalizeArgs; https.js:326 additionally accepts (port, [host,] options). */
+function connectionOptions(args: unknown[], tls: boolean): Options {
+  const [first, second, third] = args;
+  const object = (v: unknown): v is Options => v !== null && typeof v === 'object';
+  if (object(first) && !tls) return first;
+  if (!tls && typeof first === 'string' && !(Number(first) >= 0)) return { path: first };
+  const options: Options = object(first)
+    ? first
+    : tls && object(second)
+      ? { ...second }
+      : tls && object(third)
+        ? { ...third }
+        : {};
+  if (typeof first === 'number' || !tls) options.port = first;
+  if (typeof second === 'string') options.host = second;
+  return options;
 }
 
 function defineAgent(): AgentConstructor {
@@ -345,7 +394,8 @@ function defineAgent(): AgentConstructor {
     }
     // rifty: the base `createConnection` connects the request this call is for.
     const outer = connecting;
-    connecting = transportExchange.get(req);
+    const exchange = transportExchange.get(req);
+    connecting = exchange && { exchange, oncreate, created: () => created };
     let newSocket: unknown;
     try {
       newSocket = this.createConnection(options, oncreate);

@@ -1,11 +1,12 @@
 /**
  * The options Node v24.16.0 connects with (`net.createConnection`; an https
  * agent's `tls.connect`), transcribed read site by read site for the transport
- * (ADR-0600): a value Node rejects throws Node's error, in Node's order; one
+ * (ADR-0600): JS validation throws Node's error, in Node's order; one
  * Node applies (its own "set" predicate) refuses by name; the rest has no effect
  * over the transport. The request's own target rides it.
  */
 import {
+  Buffer,
   NotImplementedError,
   loadBuiltin,
   normalizeEncoding,
@@ -81,9 +82,7 @@ const version = (v: unknown, which: string): void => {
   }
 };
 const hostOf = (o: { readonly host?: unknown }): string =>
-  String(o.host || 'localhost')
-    .replace(/^\[(.*)\]$/, '$1')
-    .toLowerCase();
+  String(o.host || 'localhost').toLowerCase();
 /** `net.js:1415`: an IP-literal host skips the lookup and every key it reads. */
 const named = (o: Options): boolean => !isIP(hostOf(o));
 const dnsFamily = (v: unknown): unknown => (v === 'IPv4' ? 4 : v === 'IPv6' ? 6 : v);
@@ -227,7 +226,24 @@ export const CONNECT_OPTIONS: readonly ConnectOption[] = /* @__PURE__ */ (() => 
     (v) => v != null && typeof v !== 'boolean' && type('options.enableTrace', 'of type boolean', v),
   ),
   // internal/tls/wrap.js:542 (protocol list: OpenSSL's)
-  row('ALPNProtocols', 'tls', truthy),
+  row('ALPNProtocols', 'tls', truthy, (v) => {
+    if (!v || ArrayBuffer.isView(v)) return;
+    if (!Array.isArray(v)) throw new TypeError('Must give a Buffer as first argument');
+    for (const [index, protocol] of v.entries()) {
+      if (typeof protocol !== 'string') {
+        if (ArrayBuffer.isView(protocol) || protocol instanceof ArrayBuffer)
+          fail('ERR_INVALID_ARG_TYPE', 'argument must be a string');
+        type('string', 'of type string or an instance of Buffer or ArrayBuffer', protocol);
+      }
+      const length = Buffer.byteLength(protocol);
+      if (length > 255)
+        fail(
+          'ERR_OUT_OF_RANGE',
+          `The byte length of the protocol at index ${index} exceeds the maximum length. It must be <= 255. Received ${length}`,
+          RangeError,
+        );
+    }
+  }),
   // net.js:366, :372 (the http socket's; a TLSSocket's gets a fixed subset, internal/tls/wrap.js:589)
   row(
     'objectMode',
@@ -345,7 +361,9 @@ export const CONNECT_OPTIONS: readonly ConnectOption[] = /* @__PURE__ */ (() => 
   }),
   // internal/tls/wrap.js:937, :892, :1121 (TLSSocket `_init`; session: OpenSSL's)
   row('pskCallback', 'tls', truthy, (v) => v && fn(v, 'pskCallback')),
-  row('session', 'tls', truthy),
+  row('session', 'tls', truthy, (v) => {
+    if (v && !ArrayBuffer.isView(v)) fail('ERR_INVALID_ARG_TYPE', 'Session must be a buffer');
+  }),
   row('requestOCSP', 'tls', truthy),
   // net.js:1311 ERR_MISSING_ARGS, :1324 `pipe = !!path`
   row('path', 'both', truthy, (v, o) => {
@@ -408,7 +426,13 @@ export const CONNECT_OPTIONS: readonly ConnectOption[] = /* @__PURE__ */ (() => 
     'hints',
     'both',
     (v, o) => !!v && named(o),
-    (v, o) => v && named(o) && !o.lookup && num(v, 'options.hints'),
+    (v, o) => {
+      if (!v || !named(o) || o.lookup) return;
+      num(v, 'options.hints');
+      // dns.js:168 → internal/dns/utils.js validateHints, Linux ADDRCONFIG | ALL | V4MAPPED.
+      const hints = (v as number) >>> 0;
+      if (hints & ~(32 | 16 | 8)) argValue('hints', hints);
+    },
   ),
   // net.js:1429 socketToDnsFamily → dns.js lookup validateOneOf(0, 4, 6)
   row(
@@ -454,8 +478,13 @@ export function connectRefusal(
         ? !tls
         : tls && (r.on === 'tls' || !options.secureContext),
   );
-  for (const r of rows) r.check?.(options[r.key], options);
-  const r = rows.find((r) => r.set?.(options[r.key], options, target));
+  // net.js:1324: pipe connections skip lookupAndConnect, including port validation.
+  let pipe = false;
+  for (const r of rows) {
+    if (!pipe || r.key === 'servername') r.check?.(options[r.key], options);
+    if (r.key === 'path' && options.path) pipe = true;
+  }
+  const r = rows.find((r) => (pipe ? r.key === 'path' : r.set?.(options[r.key], options, target)));
   if (r === undefined) return undefined;
   const key = r.key === 'path' && options.socketPath != null ? 'socketPath' : r.key;
   // A route the agent changed is its own; any other key is whoever set it.

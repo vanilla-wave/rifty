@@ -6,6 +6,10 @@ export function round3Cells(): Cell[] {
   const add = (name: string, code: string): void => {
     cells.push({ id: `request/loopback/${name}`, route: 'loopback', code });
   };
+  add(
+    'module-client-arity',
+    'return [ctx.http.request,ctx.http.get,ctx.https.request,ctx.https.get].map(f=>f.length).join(" ");',
+  );
   // Both schemes over loopback. An http.Agent speaking https: still uses net.connect.
   for (const scheme of ['http', 'https']) {
     for (const form of ['omitted', 'explicit', 'string', 'other']) {

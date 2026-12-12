@@ -35,6 +35,12 @@ export function parseProxyConfigFromEnv(env: Env, protocol: unknown): ProxyConfi
   if (url.includes('\r') || url.includes('\n')) throw invalidConfig(url);
   if (!url.startsWith('http://') && !url.startsWith('https://')) return null;
   if (!URL.canParse(url)) throw invalidConfig(url);
+  // ProxyConfig decodes credentials before reading the bypass list.
+  const { username, password } = new URL(url);
+  if (username || password) {
+    decodeURIComponent(username);
+    decodeURIComponent(password);
+  }
   const noProxyList = (env.no_proxy || env.NO_PROXY) as string | undefined;
   return {
     bypassList: noProxyList

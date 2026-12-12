@@ -47,7 +47,7 @@ function outcome(http: Http, scheme: string) {
 for (const env of envs) {
   it(`startup ${JSON.stringify(env)}`, async () => {
     const before = { NODE_USE_ENV_PROXY: '1', http_proxy: late, https_proxy: late };
-    const changed = { http_proxy: after, https_proxy: after };
+    const changed = { http_proxy: after, https_proxy: after, no_proxy: '*' };
     const node = execFileSync(
       process.execPath,
       [
@@ -79,7 +79,11 @@ it('a later entry cannot replace a retained module, get or createRequire', async
   const first = start({ NODE_USE_ENV_PROXY: '1', HTTP_PROXY: proxy, HTTPS_PROXY: proxy });
   const http = first.require('node:http') as Http;
   const https = first.require('node:https') as Http;
-  const { createRequire } = (await first.import('node:module')) as typeof import('node:module');
+  const { createRequire } = (await first.import('node:module')) as Pick<
+    typeof import('node:module'),
+    'createRequire'
+  >;
+  const cjs = first.require('module') as typeof import('node:module');
   const second = start({});
   const other = second.require('http') as Http;
   expect(other).not.toBe(http);
@@ -87,6 +91,8 @@ it('a later entry cannot replace a retained module, get or createRequire', async
   expect(second.require('https')).not.toBe(https);
   expect((await first.import('http')).default).toBe(http);
   expect(createRequire('/work/late.cjs')('http')).toBe(http);
+  expect(cjs.createRequire('/work/late.cjs')('node:http')).toBe(http);
+  expect((await first.import('https')).default).toBe(https);
   expect(createRequire('/work/late.cjs')('https')).toBe(https);
   expect(await outcome(http, 'http')).toBe('http.Agent.proxyEnv');
   expect(await outcome(https, 'https')).toBe('http.Agent.proxyEnv');
