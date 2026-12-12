@@ -51,6 +51,7 @@
     "test:e2e:prod": "playwright test --config playwright.prod.config.ts --project=chromium",
     "test:e2e:hosted": "playwright test --config playwright.hosted.config.ts --project=chromium-hosted --workers=1",
     "test:browser-unit": "playwright test --config playwright.browser-unit.config.ts",
+    "test:browser-floor": "playwright test --config playwright.browser-floor.config.ts",
     "test:no-coi": "playwright test --config playwright.no-coi.config.ts --project=chromium",
     "test:no-coi:firefox": "playwright test --config playwright.no-coi.config.ts --project=firefox",
     "test:no-coi:webkit": "playwright test --config playwright.no-coi.config.ts --project=webkit",

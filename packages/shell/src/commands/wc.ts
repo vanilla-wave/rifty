@@ -121,6 +121,12 @@ export const wc: ShellCommand = async (args, ctx) => {
   let exit = 0;
 
   for (const file of files) {
+    if (file === '') {
+      // GNU wc's own check before any open: no count row.
+      ctx.stderr.write('wc: invalid zero-length file name\n');
+      exit = 1;
+      continue;
+    }
     try {
       const data = fs.readFileBytesSync(readPath(ctx.cwd, file));
       const counts = countBytes(data);

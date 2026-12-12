@@ -9,6 +9,7 @@ import {
   NotImplementedError,
   loadBuiltin,
   normalizeEncoding,
+  primordials,
   unknownEncodingError,
   unpooledConcat,
   unpooledCopy,
@@ -55,7 +56,7 @@ const CHUNK = 512 * 1024;
 const UNKNOWN_CHUNK = 64 * 1024;
 const kRefs = Symbol('kRefs');
 /** A plain `symbol`: the published d.ts stays ES2022 (`published-dts.test.ts`). */
-const asyncDispose: symbol = Symbol.asyncDispose;
+const asyncDispose: symbol = primordials.SymbolAsyncDispose;
 
 interface Process {
   emitWarning(message: string, type?: string, code?: string): void;
