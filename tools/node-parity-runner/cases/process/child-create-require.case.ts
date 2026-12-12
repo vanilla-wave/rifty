@@ -6,7 +6,15 @@ export default {
   stdin: [],
   setup: {
     files: {
-      'data.cjs': 'module.exports = { value: 42 };',
+      'shadow.cjs': "const process = 'local'; module.exports = [process, arguments.length];",
+      'data.cjs': `
+        const nested = require('node:module').Module.createRequire(__filename);
+        module.exports = {
+          value: 42,
+          shadow: require('./shadow.cjs'),
+          observe: () => [require('node:os'), require('process'), process, nested],
+        };
+      `,
       'project/child.cjs': `
         const mod = require('node:module');
         const os = require('os');
@@ -15,8 +23,6 @@ export default {
         const other = via('node:os');
         const first = [other === os, via('module') === mod, via('process') === process];
         const tag = process.argv[2];
-        Object.defineProperty(process, 'arch', { value: tag });
-        delete process.platform;
         Promise.resolve().then(() => {
           const nested = via('module').Module.createRequire(base);
           const late = require('module').createRequire(base);
@@ -27,11 +33,26 @@ export default {
           const files = nested('module').createRequire(process.argv[3]);
           const data = files('./data.cjs');
           const path = files.resolve('./data.cjs');
+          function observe() {
+            const [fileOs, fileProcess, freeProcess, load] = data.observe();
+            return [
+              fileOs === os, fileProcess === process, freeProcess === process,
+              fileOs.arch() === process.arch, fileOs.platform() === process.platform,
+              load('os') === os, load('node:process') === process,
+              load.cache === via.cache, load('./data.cjs') === data,
+            ];
+          }
+          const before = observe();
+          const fresh = !Object.hasOwn(data, 'tag');
+          data.tag = tag;
+          Object.defineProperty(process, 'arch', { value: tag });
+          delete process.platform;
+          const after = observe();
           const aliases = [mod, via('module'), nested('node:module')].every(m =>
             m.createRequire === m.Module.createRequire && m.createRequire === mod.createRequire);
           process.stdout.write(JSON.stringify([
             first, same, aliases, os.arch(), other.arch(), late('os').arch(), typeof nested('os').platform(),
-            data.value, data === via.cache[path].exports, nested.cache === via.cache,
+            before, after, fresh, data.shadow, data.value, data === via.cache[path].exports, nested.cache === via.cache,
             nested.extensions === via.extensions, nested.main === via.main,
           ]));
         });
@@ -43,6 +64,7 @@ export default {
     const os = require('node:os');
     const parent = require('node:process');
     const original = [os.arch(), os.platform()];
+    const parentData = require('./data.cjs');
     function run(tag) {
       return new Promise(resolve => {
         const child = spawn('node', ['child.cjs', tag, __filename]);
@@ -52,7 +74,7 @@ export default {
       });
     }
     Promise.all([run('one'), run('two')]).then(results => {
-      console.log(JSON.stringify(results));
+      console.log(JSON.stringify(results), Object.hasOwn(parentData, 'tag'));
       console.log(parent === require('process'), original[0] === os.arch(), original[1] === os.platform());
     });
   `,

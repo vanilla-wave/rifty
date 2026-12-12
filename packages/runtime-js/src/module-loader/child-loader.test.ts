@@ -1,0 +1,44 @@
+import { MemoryFsSync } from '@riftydev/vfs/internal';
+import { expect, it } from 'vitest';
+import type childProcess from '../builtins/child_process.ts';
+import { readRuntimeGlobal } from '../internal/worker-globals.ts';
+import { cjsLineOnePrefix } from './cjs-factory.ts';
+import { createModuleLoader, createModuleLoaderWithBuiltinOverrides } from './loader.ts';
+
+it('retained spawn keeps its VFS, aliases and overrides when another loader starts', async () => {
+  const fs = new MemoryFsSync();
+  const encode = (code: string) => new TextEncoder().encode(code);
+  fs.writeFileSync(
+    '/entry.cjs',
+    encode(`
+    const req = require('module').createRequire(process.argv[1]);
+    const path = require('path');
+    Promise.resolve().then(() => {
+      process.stdout.write([req('target'), path === req('node:path'), path.sep].join(' '));
+    });
+  `),
+  );
+  fs.writeFileSync('/data.cjs', encode("module.exports = require('node:path').sep;"));
+  const win32 = createModuleLoader(fs).require('path/win32') as Record<string, unknown>;
+  const loader = createModuleLoaderWithBuiltinOverrides(
+    fs,
+    { cwd: '/', paths: { target: '/data.cjs' } },
+    new Map([['node:path', win32]]),
+  );
+  loader.require('/data.cjs');
+  const prefix = cjsLineOnePrefix('/data.cjs');
+  const { spawn } = loader.require('child_process') as typeof childProcess;
+  createModuleLoader(new MemoryFsSync());
+  const last = readRuntimeGlobal('createRequireImpl');
+  const child = spawn('node', ['/entry.cjs']);
+  let out = '';
+  child.stdout.on('data', (chunk) => {
+    out += String(chunk);
+  });
+  const code = await new Promise<number>((resolve) =>
+    child.once('close', (value) => resolve(Number(value))),
+  );
+  expect([code, out]).toEqual([0, '\\ true \\']);
+  expect(cjsLineOnePrefix('/data.cjs')).toBe(prefix);
+  expect(readRuntimeGlobal('createRequireImpl')).toBe(last);
+});
