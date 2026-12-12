@@ -14,8 +14,8 @@ parentPort.postMessage('up');
 setInterval(() => {}, 1000);
 `;
 
-// An async child is a nested Worker too (ADR-0548); the `-e` rows use one (rifty refuses a `worker_threads`
-// Worker in a `node -e` process: its `-e` execArgv is not carried, a loud NotImplementedError). `send` has no
+// An async child is a nested Worker too (ADR-0548); the `-e` rows use one or pass execArgv: [] (rifty refuses a
+// Worker inheriting `-e` execArgv, a loud NotImplementedError). `send` has no
 // callback (rifty: NotImplementedError, backlog `runtime-js/process-send-callback-argument`); `'error'` takes
 // Node's EPIPE once the parent is gone.
 const CHILD = `process.on('error', () => {});
@@ -29,7 +29,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const [route, mode] = process.argv.slice(-2);
 const worker =
-  mode === 'worker' ? new Worker(path.join(__dirname, 'w.js'))
+  mode === 'worker' ? new Worker(path.join(__dirname, 'w.js'), { execArgv: [] })
   : mode === 'child' ? require('node:child_process').fork(path.join(__dirname, 'c.js'), [], { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] })
   : null;
 function queue() {
@@ -54,14 +54,21 @@ function end() {
   } else process.exit(3);
   console.log('after exit');
 }
-if (route === 'timer') setTimeout(end, 0);
-else if (route === 'promise') Promise.resolve().then(end);
-else if (route === 'message') worker.once('message', end);
-else end();
+function run() {
+  if (route === 'timer') setTimeout(end, 0);
+  else if (route === 'promise') Promise.resolve().then(end);
+  else end();
+}
+// Synchronous main deliberately exits during Worker construction. All other thread rows
+// cross the startup microtask. fork() already owns a physical Worker when it returns.
+if ((mode === 'worker' && route !== 'main') || route === 'message') worker.once('message', run);
+else run();
 `;
 
 const LARGE_CHILD = `const [mode] = process.argv.slice(2);
-if (mode === 'worker') new (require('node:worker_threads').Worker)(require('node:path').join(__dirname, 'w.js'));
+if (mode === 'worker') new (require('node:worker_threads').Worker)(require('node:path').join(__dirname, 'w.js')).once('message', run);
+else run();
+function run() {
 const bytes = (fill, size) => Buffer.alloc(size, fill);
 for (let i = 0; i < 4; i++) process.stdout.write(bytes(65 + i, 300000));
 process.stdout.write(bytes(69, 300000), () => {});
@@ -75,6 +82,7 @@ process.on('exit', () => {
 });
 process.on('exit', () => process.stderr.write('L3\\n'));
 process.exit(5);
+}
 `;
 
 // Each stream of the child against the bytes it wrote, in order: `prefix` (no byte changed or
@@ -133,7 +141,10 @@ child.stdout.setEncoding('utf8').on('data', (chunk) => { out += chunk; });
 child.stderr.setEncoding('utf8').on('data', (chunk) => { err += chunk; });
 child.on('close', (code) => {
   process.stdout.write(out);
-  console.log('stderr listener line: ' + err.split('\\n').includes('exit listener err ' + code));
+  const listener = 'exit listener err ' + code + '\\n';
+  const report = err.slice(listener.length);
+  console.log('stderr listener line: ' + (err.startsWith(listener) && !report.includes(listener)));
+  console.log('fatal report: ' + report.includes('Error: ' + process.argv[2]));
   console.log('code=' + code);
 });
 `;
@@ -142,6 +153,7 @@ const fatal = (route: string): NodeFileProgram => ({
   name: `exit-output-seal-fatal-${route}`,
   files: { 'main.js': FATAL_PARENT, 'child.js': FATAL_CHILD, 'w.js': WORKER },
   argv: ['main.js', route],
+  nodeStdout: `before ${route}\nexit listener 1\nstderr listener line: true\nfatal report: true\ncode=1\n`,
 });
 
 // Effects other than output that work queued at the exit would make, each appended to `eff.txt`: the
@@ -203,11 +215,73 @@ child.on('close', (code) => {
 });
 `;
 
-const evalRoute = (name: string, mode: 'child' | 'plain'): NodeFileProgram => ({
+const evalRoute = (name: string, mode: 'child' | 'worker' | 'plain'): NodeFileProgram => ({
   name: `exit-output-seal-eval-${name}-${mode}`,
-  files: { 'main.js': EVAL_PARENT, 'routes.js': ROUTES, 'c.js': CHILD },
+  files: { 'main.js': EVAL_PARENT, 'routes.js': ROUTES, 'c.js': CHILD, 'w.js': WORKER },
   argv: ['main.js', name, mode],
 });
+
+// A realm report bypasses both child streams. With a live thread and a backlog of writes,
+// a queued error could reach the parent before even the self-exit request.
+const queuedFatal = (
+  kind: 'throw' | 'rejection',
+  when: 'before' | 'listener',
+): NodeFileProgram => ({
+  name: `exit-output-seal-queued-${when}-${kind}`,
+  files: {
+    'main.js': `const { Worker } = require('node:worker_threads');
+const worker = new Worker(require('node:path').join(__dirname, 'w.js'));
+worker.once('message', () => {
+  const queue = () => queueMicrotask(() => {
+    if (process.argv[2] === 'throw') throw new Error('queued throw');
+    Promise.reject(new Error('queued rejection'));
+  });
+  process.on('exit', code => {
+    require('node:fs').writeSync(1, 'listener ' + code + '\\n');
+    if (process.argv[3] === 'listener') queue();
+  });
+  if (process.argv[3] === 'before') queue();
+  // Two hundred one-byte writes can fill Node's nonblocking pipe (EAGAIN even on writeSync).
+  const { writeSync } = require('node:fs');
+  for (let i = 0; i < 10; i++) writeSync(1, 'A'.repeat(20));
+  process.exit(3);
+});
+`,
+    'w.js': WORKER,
+  },
+  argv: ['main.js', kind, when],
+  nodeStdout: `${'A'.repeat(200)}listener 3\n`,
+});
+
+// IPC establishes that all three writes returned. A consumer subscribed before the kill
+// receives both pipes by close. Node makes no ordering promise between the two pipes.
+const killed: NodeFileProgram = {
+  name: 'exit-output-seal-sigkill',
+  files: {
+    'main.js': `const child = require('node:child_process').fork('./child.js', [], {
+  stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+});
+let out = '';
+let err = '';
+child.stdout.on('data', b => { out += b; });
+child.stderr.on('data', b => { err += b; });
+child.once('message', () => {
+  child.kill('SIGKILL');
+  console.log('after kill');
+});
+child.on('exit', (code, signal) => console.log('exit', code, signal));
+child.on('close', (code, signal) => console.log('close', code, signal, out, err));
+`,
+    'child.js': `process.stderr.write('A');
+process.stdout.write('B');
+process.stderr.write('C');
+process.send('written');
+setInterval(() => {}, 1000);
+`,
+  },
+  argv: ['main.js'],
+  nodeStdout: 'after kill\nexit null SIGKILL\nclose null SIGKILL B AC\n',
+};
 
 // Node truncates each stream to a prefix that varies with the parent's reads (its stdio to a
 // `'pipe'` parent is a socket, written asynchronously on Linux; 60/60 runs truncated, load ~29):
@@ -244,9 +318,15 @@ export const exitOutputSealPrograms: readonly NodeFileProgram[] = [
   ),
   ...['main', 'timer', 'promise', 'message'].map((name) => evalRoute(name, 'child')),
   ...['main', 'timer', 'promise'].map((name) => evalRoute(name, 'plain')),
+  evalRoute('message', 'worker'),
   ...['main', 'timer', 'promise', 'rejection', 'message'].map(fatal),
   effects('microtask'),
   effects('timer'),
   large('worker'),
   large('plain'),
+  ...(['before', 'listener'] as const).flatMap((when) => [
+    queuedFatal('throw', when),
+    queuedFatal('rejection', when),
+  ]),
+  killed,
 ];

@@ -9,6 +9,10 @@ const EXIT_ROW = "process.on('exit',c=>process.stdout.write('EXIT '+c+'\\n'));";
 
 const invocations: readonly NodeCliEvalInvocation[] = [
   { label: 'timer-exit', nodeArgv: ['-p', `${EXIT_ROW}setTimeout(()=>process.exit(3),5);42`] },
+  {
+    label: 'timer-exit-invalid-date',
+    nodeArgv: ['-p', `${EXIT_ROW}setTimeout(()=>process.exit(3),5);new Date(NaN)`],
+  },
   { label: 'sync-exit', nodeArgv: ['-p', `${EXIT_ROW}process.exit(4);42`] },
 ];
 

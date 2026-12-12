@@ -13,7 +13,12 @@ import {
 } from '../internal/event-loop-keepalive.ts';
 import { installNodeProcessShim } from '../ipc/install-process.ts';
 import { setActiveNodeProcessBootstrap } from './process-bootstrap-identity.ts';
-import { dispatchUncaughtException, forgetNodeProcessFatal } from './process-lifecycle-events.ts';
+import {
+  dispatchUncaughtException,
+  dispatchUnhandledRejection,
+  exitNodeProcessNaturally,
+  forgetNodeProcessFatal,
+} from './process-lifecycle-events.ts';
 import { NodeProcess, resetNodeProcessExit } from './process.ts';
 import { setTimeout as riftySetTimeout } from './timers.ts';
 
@@ -33,7 +38,10 @@ afterEach(() => {
   });
 });
 
-function processWithControl(awaitTermination?: () => never): {
+function processWithControl(
+  awaitTermination?: () => never,
+  sealOutput?: () => void,
+): {
   readonly process: ReturnType<typeof installNodeProcessShim>;
   readonly frames: unknown[];
   readonly stderr: string[];
@@ -60,6 +68,7 @@ function processWithControl(awaitTermination?: () => never): {
       ipc: ipc.port1,
     },
     ...(awaitTermination === undefined ? {} : { awaitTermination }),
+    ...(sealOutput === undefined ? {} : { sealOutput }),
   };
   return { process: installNodeProcessShim(spec), frames, stderr };
 }
@@ -69,6 +78,69 @@ const exitSignal = (exitCode: number) =>
   expect.objectContaining({ code: 'RIFTY_PROCESS_EXIT', exitCode });
 
 describe('process.exit re-entry (ADR-0445)', () => {
+  it.each(['throw', 'rejection'])(
+    'a queued %s cannot report through a sealed explicit exit',
+    (route) => {
+      let seals = 0;
+      const { process } = processWithControl(undefined, () => {
+        seals++;
+      });
+      const seen: unknown[] = [];
+      process.on('uncaughtExceptionMonitor', (error: unknown) => seen.push(error));
+      expect(() => process.exit(3)).toThrow(exitSignal(3));
+      expect(() => process.exit(4)).toThrow(exitSignal(4));
+      const late = new Error('late');
+      const canceled =
+        route === 'throw'
+          ? handleRealmUncaughtError(late)
+          : handleRealmUnhandledRejection(late, Promise.resolve());
+      expect(canceled).toBe(true);
+      expect(seen).toEqual([]);
+      expect(seals).toBe(1);
+      expect(process.exitCode).toBe(4);
+    },
+  );
+
+  for (const end of [
+    'natural',
+    'listener threw',
+    'reallyExit overridden',
+    'before exit',
+  ] as const) {
+    it.each(['throw', 'rejection'])(
+      `delivers a %s with no committed explicit end: ${end}`,
+      (route) => {
+        let seals = 0;
+        const { process } = processWithControl(undefined, () => {
+          seals++;
+        });
+        if (end === 'natural')
+          expect(() => exitNodeProcessNaturally(process)).toThrow(exitSignal(0));
+        if (end === 'listener threw') {
+          process.once('exit', () => {
+            throw new Error('called off');
+          });
+          expect(() => process.exit(3)).toThrow('called off');
+        }
+        if (end === 'reallyExit overridden') {
+          Object.defineProperty(process, 'reallyExit', { value: () => {} });
+          process.exit(3);
+        }
+        const late = new Error('late');
+        const report =
+          route === 'throw'
+            ? dispatchUncaughtException(late, 'uncaughtException')
+            : dispatchUnhandledRejection(late, Promise.resolve());
+        expect(report).toEqual({ kind: 'unhandled', error: late });
+        expect(seals).toBe(0);
+        if (end === 'before exit') {
+          expect(() => process.exit(3)).toThrow(exitSignal(3));
+          expect(seals).toBe(1);
+        }
+      },
+    );
+  }
+
   it('a later exit() after the first terminal neither re-emits exit nor re-requests exit', async () => {
     const { process, frames } = processWithControl();
     const seen: unknown[] = [];

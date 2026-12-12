@@ -132,6 +132,8 @@ for the drain's next turn and the queued microtask and tick printed (rows `exit-
 20/20, Node none; from a file 10/10 = Node). Now every kernel child sends both inside `exit()` when the eval
 flush is synchronous; `-p` with a promise value keeps the drain path (its print first).
 
+2026-12-12 (#763). A queued throw in a started Worker's message handler can escape the stdout and stderr seal through a browser error event. A committed explicit end now stops fatal dispatch too. COI rows `exit-output-seal-queued-*` queue throws and rejections before exit and in the listener. Natural and called-off exits retain their own dispatch.
+
 ## Challenge
 
 challenge: 2026-11-22 — finding capture; no premise critic (README §Challenge)

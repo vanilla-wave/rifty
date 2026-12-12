@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodeIpcFrame } from '../src/process-control-frame.ts';
 import { ProcessManager, type WorkerProcessHandle } from '../src/process-manager.ts';
+import { markRealmExiting } from '../src/shared-globals.ts';
 import {
   type WorkerLike,
   clearKernelDispatcher,
@@ -8,6 +9,7 @@ import {
   clearWorkerFactoryForTests,
   setKernelWorkerUrl,
   setWorkerFactoryForTests,
+  spawnKernelWorker,
 } from '../src/spawn-worker.ts';
 import {
   type WorkerSpawnSpec,
@@ -209,20 +211,28 @@ interface Subject {
   readonly init: CapturedInit;
 }
 
-function spawnSubject(worker: BoundaryWorker, serve = true): Subject {
+function spawnSubject(
+  worker: BoundaryWorker,
+  serve = true,
+  manager = new ProcessManager(),
+  ppid = 1,
+): Subject {
   setWorkerFactoryForTests(() => worker);
-  const manager = new ProcessManager();
-  const handle = manager.spawnWorker('terminal-drain-fault', {
-    entry: {
-      kind: 'source',
-      code: 'void 0;',
-      sourceUrl: '/terminal-drain-fault.js',
+  const handle = manager.spawnWorker(
+    'terminal-drain-fault',
+    {
+      entry: {
+        kind: 'source',
+        code: 'void 0;',
+        sourceUrl: '/terminal-drain-fault.js',
+      },
+      argv: ['terminal-drain-fault'],
+      env: {},
+      cwd: '/workspace',
+      serve,
     },
-    argv: ['terminal-drain-fault'],
-    env: {},
-    cwd: '/workspace',
-    serve,
-  });
+    ppid,
+  );
   if (handle.kind !== 'worker') throw new Error('expected Worker process handle');
   const init = worker.posted[0] as CapturedInit;
   return { manager, handle, worker, init };
@@ -690,11 +700,7 @@ describe('Worker terminal drain fault matrix', () => {
     await handled;
   }
 
-  // The realm died mid-write after its end: the stranded write never clears. Events end the wait,
-  // never a timer: a SIGKILL, the realm's close attestation, the owner's teardown (peer death). A
-  // SIGKILL abandons what is still in flight (`kernel/sigkill-abandons-committed-stdio`), so each row
-  // waits for its output's delivery before stranding the writer. Finding (#750 review): a SIGKILL
-  // after the accepted exit was refused; (#763 review) through the process table it still was.
+  // A report does not release an admitted writer. An actual stop does, via either kill route.
   const strandingEnds = {
     'an unsealed global error': {
       end: async (subject: Subject) => subject.worker.fireError('Uncaught Error: died mid-write'),
@@ -729,20 +735,45 @@ describe('Worker terminal drain fault matrix', () => {
     }
   }
 
-  it('ends the cut of an unsealed global error stranded by a dead writer on its realm close', async () => {
+  it('the installed close wrapper seals before reporting, retaining a delayed chunk', async () => {
     const subject = spawnSubject(new BoundaryWorker());
     const observed = outputEvents(subject);
-    const committed = delivered(subject, 'stdout', 'committed\n');
-    writeChild(subject, 'stdout', 'committed\n');
-    await committed;
+    const release = await writeChildInFlight(subject, 'stdout', 'A');
+    const target = { postMessage: vi.fn(), close: vi.fn() };
+    installWorkerPeerCloseAttestation(target, subject.init.spec);
+    target.close();
+    expect(workerStdioDrain.isWorkerOutputChildSealed(subject.init.spec.outputState)).toBe(true);
+    release();
+    await observed.closed;
+    expect(observed.events).toEqual(['stdout:A', 'peererror', 'close:null/null']);
+  });
+
+  // Injected wire only: a dead writer cannot run the close hook, and the hook sends no frame
+  // after PARENT_CUT. The real wrapper is exercised separately below.
+  it('realm close retains committed in-flight output', async () => {
+    const subject = spawnSubject(new BoundaryWorker());
+    const observed = outputEvents(subject);
+    const release = await writeChildInFlight(subject, 'stdout', 'committed\n');
     Atomics.store(new Int32Array(subject.init.spec.outputState), 1, 1);
-    subject.worker.fireError('Uncaught Error: died mid-write');
+    subject.worker.fireError('Uncaught Error: dead writer');
+
+    const handled = new Promise<void>((resolve) => {
+      const port = subject.handle.ports.ipc;
+      const listener = (event: MessageEvent) => {
+        if (event.data.kind !== 'control:peer-closing') return;
+        port.removeEventListener('message', listener);
+        resolve();
+      };
+      port.addEventListener('message', listener);
+    });
     subject.init.spec.stdio.ipc.postMessage({ kind: 'control:peer-closing' });
+    await handled;
+    release();
 
     await observed.closed;
     expect(observed.events).toEqual([
       'stdout:committed\n',
-      'stderr:Uncaught Error: died mid-write\n',
+      'stderr:Uncaught Error: dead writer\n',
       'exit:1/null',
       'close:1/null',
     ]);
@@ -817,6 +848,299 @@ describe('Worker terminal drain fault matrix', () => {
       expect(observed.events).toEqual(['stdout:committed\n', `exit:${status}`, `close:${status}`]);
     });
   }
+
+  for (const [endName, { end, status }] of Object.entries(acceptedEnds)) {
+    for (const stream of ['stdout', 'stderr'] as const) {
+      it(`emits a late diagnostic once after draining ${stream} for ${endName}`, async () => {
+        const subject = spawnSubject(new BoundaryWorker());
+        const observed = outputEvents(subject);
+        const seen = delivered(subject, stream, 'last\n');
+        writeChild(subject, stream, 'last\n');
+        await end(subject);
+        await seen;
+        subject.handle.stderr().on('data', () => subject.worker.fireError('reentered'));
+        subject.worker.fireError('Uncaught Error: late');
+        subject.worker.fireError('duplicate');
+        await observed.closed;
+        expect(observed.events).toEqual([
+          `${stream}:last\n`,
+          'stderr:Uncaught Error: late\n',
+          `exit:${status}`,
+          `close:${status}`,
+        ]);
+      });
+    }
+  }
+
+  // A remains in flight on the other port. A writer interrupted in B may have posted either or
+  // both frames. Hold A until the owner has handled B, without relying on cross-port scheduling.
+  for (const first of ['SIGKILL', 'SIGTERM', 'exit'] as const) {
+    for (const stream of ['stdout', 'stderr'] as const) {
+      for (const post of ['none', 'raw', 'witness', 'both', 'committed'] as const) {
+        it(`forced cut keeps A when ${first} interrupts ${stream} B after ${post}`, async () => {
+          const subject = spawnSubject(new BoundaryWorker());
+          const { handle, init, worker } = subject;
+          const observed = outputEvents(subject);
+          const other = stream === 'stdout' ? 'stderr' : 'stdout';
+          const releaseA = await writeChildInFlight(subject, other, 'A');
+          const state = init.spec.outputState;
+          const words = new Int32Array(state);
+          const b = new TextEncoder().encode('B');
+          Atomics.store(words, 1, stream === 'stdout' ? 1 : 3);
+          const raw = () => init.spec.stdio[stream].postMessage(b);
+          const witness = () =>
+            init.spec.stdio.ipc.postMessage(trustedOrderFrame(state, stream, 1));
+          if (post === 'committed') {
+            raw();
+            witness();
+            Atomics.store(words, stream === 'stdout' ? 2 : 3, 1);
+          }
+          const seen = (port: MessagePort) =>
+            new Promise<void>((resolve) =>
+              port.addEventListener('message', () => resolve(), { once: true }),
+            );
+          if (post === 'raw' || post === 'both') {
+            const gotRaw = seen(handle.ports[stream]);
+            raw();
+            await gotRaw;
+          }
+          if (post === 'witness' || post === 'both') {
+            const gotOrder = new Promise<void>((resolve) => {
+              handle.ports.ipc.addEventListener('message', ({ data }) => {
+                if (data.kind === 'control:stdio-order' && data.order === 1) resolve();
+              });
+            });
+            witness();
+            await gotOrder;
+          }
+          if (first === 'exit') await selfExit(subject, 3);
+          if (first === 'SIGTERM') expect(handle.kill(first)).toBe(true);
+          expect(handle.kill('SIGKILL')).toBe(true);
+          expect.soft(worker.terminate).toHaveBeenCalledTimes(1);
+          releaseA();
+          await observed.closed;
+          const status = first === 'exit' ? '3/null' : `null/${first}`;
+          expect(observed.events).toEqual([
+            `${other}:A`,
+            ...(post === 'committed' ? [`${stream}:B`] : []),
+            `exit:${status}`,
+            `close:${status}`,
+          ]);
+        });
+      }
+    }
+  }
+  // A real admission on an odd count. Interrupt in the transport and let the writer keep
+  // running through its count store, as Chromium can after terminate() returns.
+  for (const stream of ['stdout', 'stderr'] as const) {
+    for (const stop of ['raw', 'witness'] as const) {
+      it(`a ${stream} writer finishing after the ${stop} post cannot take down its neighbour`, async () => {
+        const subject = spawnSubject(new BoundaryWorker());
+        const other = spawnSubject(new BoundaryWorker(), true, subject.manager);
+        const observed = outputEvents(subject);
+        const neighbour = outputEvents(other);
+        writeChild(subject, stream, 'first');
+        const release = await writeChildInFlight(
+          subject,
+          stream === 'stdout' ? 'stderr' : 'stdout',
+          'A',
+        );
+        const port = subject.init.spec.stdio[stop === 'raw' ? stream : 'ipc'];
+        const post = port.postMessage.bind(port);
+        Object.defineProperty(port, 'postMessage', {
+          value(frame: unknown) {
+            post(frame);
+            expect(subject.handle.kill('SIGTERM')).toBe(true);
+            expect(subject.manager.kill(subject.handle.pid, 'SIGKILL')).toBe(true);
+          },
+        });
+        const witnessed = new Promise<void>((resolve) => {
+          subject.handle.ports.ipc.addEventListener('message', ({ data }) => {
+            if (data.kind === 'control:stdio-order' && data.order === 2) resolve();
+          });
+        });
+        writeChild(subject, stream, 'B');
+        await witnessed;
+        release();
+        await observed.closed;
+        expect(observed.events).toEqual([
+          `${stream}:first`,
+          stream === 'stdout' ? 'stderr:A' : 'stdout:A',
+          'exit:null/SIGTERM',
+          'close:null/SIGTERM',
+        ]);
+        writeChild(other, 'stdout', 'alive');
+        expect(other.handle.kill()).toBe(true);
+        await neighbour.closed;
+        expect(neighbour.events).toEqual([
+          'stdout:alive',
+          'exit:null/SIGTERM',
+          'close:null/SIGTERM',
+        ]);
+      });
+    }
+  }
+
+  it('retiring an owner releases a stranded child cut without losing the accepted end', async () => {
+    const owner = spawnSubject(new BoundaryWorker());
+    const child = spawnSubject(new BoundaryWorker(), true, owner.manager, owner.handle.pid);
+    const observed = outputEvents(child);
+    const release = await writeChildInFlight(child, 'stdout', 'A');
+    Atomics.store(new Int32Array(child.init.spec.outputState), 1, 3);
+    await selfExit(child, 3);
+    await selfExit(owner, 0);
+    release();
+    await observed.closed;
+    expect(observed.events).toEqual(['stdout:A', 'exit:3/null', 'close:3/null']);
+  });
+
+  it.each(['remote', 'forwarded'])(
+    'relays SIGKILL once after SIGTERM for a %s PID',
+    async (route) => {
+      const subject = spawnSubject(new BoundaryWorker());
+      const { manager, handle, init } = subject;
+      const pid =
+        route === 'remote'
+          ? manager.reserveRemoteProcess('node', handle.pid, '/workspace', handle.pid)
+          : 41;
+      if (route === 'forwarded')
+        manager.reserveForwardedProcess(pid, 'node', handle.pid, '/workspace', handle.pid);
+      manager.commitRemoteProcess(pid, handle.pid);
+      const signals: string[] = [];
+      const seen = new Promise<void>((resolve) => {
+        init.spec.stdio.ipc.onmessage = ({ data }) => {
+          if (data.kind === 'ipc:message') resolve();
+          else signals.push(data.signal);
+        };
+      });
+      for (const sig of ['SIGTERM', 'SIGTERM', 'SIGKILL', 'SIGKILL'])
+        expect(manager.kill(pid, sig)).toBe(true);
+      handle.send('through');
+      await seen;
+      manager.settleRemoteProcess(pid, handle.pid, null, 'SIGTERM');
+      handle.kill();
+      expect(signals).toEqual(['SIGTERM', 'SIGKILL']);
+    },
+  );
+
+  it('reports the child seal on the public uncaught-error subscription', () => {
+    const worker = new BoundaryWorker();
+    setWorkerFactoryForTests(() => worker);
+    const spawned = spawnKernelWorker(
+      {
+        entry: { kind: 'source', code: '', sourceUrl: '/test.js' },
+        argv: [],
+        env: {},
+        cwd: '/',
+      },
+      { pid: 20, ppid: 1 },
+    );
+    const seen = vi.fn();
+    spawned.onUncaughtError(seen);
+    sealWorkerOutput(spawned.spec.outputState);
+    worker.fireError('uncaught');
+    spawned.terminate();
+    expect(seen).toHaveBeenCalledWith('uncaught\n', true);
+  });
+
+  for (const stream of ['stdout', 'stderr'] as const) {
+    it(`does not project a delayed ${stream} suffix while the cut waiter resumes`, async () => {
+      const subject = orderedReceiverSubject();
+      const { state, receiver } = subject;
+      const words = new Int32Array(state);
+      Atomics.store(words, 1, stream === 'stdout' ? 1 : 3);
+      await deliverRawOutput(subject, stream, new TextEncoder().encode('B'));
+      const cut = cutWorkerOutput(state);
+      workerStdioDrain.releaseWorkerOutputWriter(state);
+      receiver.acceptOrderFrame(trustedOrderFrame(state, stream, 0));
+      receiver.cut(await cut);
+      expect(subject.chunks).toEqual([]);
+      expect(subject.errors).toEqual([]);
+      expect(subject.drained.count).toBe(1);
+    });
+
+    it(`keeps a ${stream} pair projected before the count, once`, async () => {
+      const subject = spawnSubject(new BoundaryWorker());
+      const observed = outputEvents(subject);
+      const state = subject.init.spec.outputState;
+      const ready = delivered(subject, stream, 'B');
+      Atomics.store(new Int32Array(state), 1, stream === 'stdout' ? 1 : 3);
+      subject.init.spec.stdio[stream].postMessage(new TextEncoder().encode('B'));
+      subject.init.spec.stdio.ipc.postMessage(trustedOrderFrame(state, stream, 0));
+      await ready;
+      expect(subject.handle.kill('SIGTERM')).toBe(true);
+      expect(subject.handle.kill('SIGKILL')).toBe(true);
+      await observed.closed;
+      expect(observed.events).toEqual([`${stream}:B`, 'exit:null/SIGTERM', 'close:null/SIGTERM']);
+    });
+    for (const fault of [
+      'valid',
+      'duplicate raw',
+      'duplicate witness',
+      'wrong stream',
+      'committed',
+      'stale',
+      'malformed',
+    ] as const) {
+      it(`interruption of ${stream} allows only the unfinished suffix: ${fault}`, async () => {
+        const subject = orderedReceiverSubject();
+        const { state, receiver } = subject;
+        const words = new Int32Array(state);
+        const other = stream === 'stdout' ? 'stderr' : 'stdout';
+        const bytes = new TextEncoder().encode('B');
+        // A was committed. B's raw post and witness are behind the forced cut.
+        Atomics.store(words, other === 'stdout' ? 2 : 3, 1);
+        Atomics.store(words, 1, stream === 'stdout' ? 1 : 3);
+        receiver.acceptOrderFrame(trustedOrderFrame(state, other, 0));
+        const cut = cutWorkerOutput(state);
+        if (fault === 'committed') Atomics.store(words, stream === 'stdout' ? 2 : 3, 1);
+        workerStdioDrain.releaseWorkerOutputWriter(state);
+        // A thread still executing after terminate cannot change the parent's decision.
+        Atomics.store(words, stream === 'stdout' ? 2 : 3, 1);
+        receiver.cut(await cut);
+        if (fault === 'wrong stream') {
+          await deliverRawOutput(subject, other, new TextEncoder().encode('A'));
+          await deliverRawOutput(subject, other, bytes);
+        } else {
+          await deliverRawOutput(subject, stream, fault === 'malformed' ? 'bad' : bytes);
+          receiver.acceptOrderFrame(trustedOrderFrame(state, stream, fault === 'stale' ? 0 : 1));
+          if (fault === 'duplicate raw' || fault === 'committed')
+            await deliverRawOutput(subject, stream, bytes);
+          if (fault === 'duplicate witness')
+            receiver.acceptOrderFrame(trustedOrderFrame(state, stream, 2));
+        }
+        if (fault !== 'valid') {
+          expect(subject.errors).toHaveLength(1);
+          return;
+        }
+        expect(subject.drained.count).toBe(0);
+        await deliverRawOutput(subject, other, new TextEncoder().encode('A'));
+        expect(subject.chunks).toEqual([`${other}:A`]);
+        expect(subject.errors).toEqual([]);
+        expect(subject.drained.count).toBe(1);
+      });
+    }
+  }
+
+  it('a called-off exit physically stops the released writer and ends its pending cut', async () => {
+    const subject = spawnSubject(new BoundaryWorker());
+    const observed = outputEvents(subject);
+    const release = await writeChildInFlight(subject, 'stderr', 'A');
+    const words = new Int32Array(subject.init.spec.outputState);
+    Atomics.store(words, 1, 1);
+    markRealmExiting(true);
+    try {
+      expect(subject.handle.kill('SIGKILL')).toBe(true);
+      expect(subject.worker.terminate).not.toHaveBeenCalled();
+      expect(Atomics.load(words, 1)).toBe(1);
+    } finally {
+      markRealmExiting(false);
+    }
+    expect(subject.worker.terminate).toHaveBeenCalledTimes(1);
+    release();
+    await observed.closed;
+    expect(observed.events).toEqual(['stderr:A', 'exit:null/SIGKILL', 'close:null/SIGKILL']);
+  });
 
   // #649 seal: the wait ends once the child recorded it — the seal is already queued then.
   it('drains to the seal when SIGTERM lands after the child recorded it', async () => {

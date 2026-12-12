@@ -134,7 +134,7 @@ export interface SpawnWorkerResult {
    * it onto the child's stderr stream so the diagnostic is not lost behind the
    * opaque exit 1 (backlog/kernel/worker-global-error-to-stderr).
    */
-  onUncaughtError(cb: (message: string) => void): () => void;
+  onUncaughtError(cb: (message: string, outputSealedByChild: boolean) => void): () => void;
   /** Forcibly terminate the worker, also one released before. Idempotent. */
   terminate(): void;
   /**
@@ -176,7 +176,7 @@ export function spawnKernelWorker(
   const acquiredFixedPorts: MessagePort[] = [];
   const exitListeners: ((code: number) => void)[] = [];
   const messageErrorListeners: ((ev: MessageEvent) => void)[] = [];
-  const uncaughtErrorListeners: ((message: string) => void)[] = [];
+  const uncaughtErrorListeners: ((message: string, outputSealedByChild: boolean) => void)[] = [];
   let sealedExitCode: number | null = null;
   let uncaughtErrorObserved = false;
 
@@ -189,8 +189,10 @@ export function spawnKernelWorker(
     for (const cb of [...messageErrorListeners]) cb(ev);
   };
 
-  const dispatchUncaughtError = (message: string): void => {
-    for (const cb of [...uncaughtErrorListeners]) cb(message);
+  const dispatchUncaughtError = (message: string, outputSealedByChild: boolean): void => {
+    for (const cb of [...uncaughtErrorListeners]) {
+      cb(message, outputSealedByChild);
+    }
   };
 
   /**
@@ -279,7 +281,7 @@ export function spawnKernelWorker(
   const onMessage = (ev: MessageEvent): void => {
     const outputSeal = inspectOutputSeal();
     if (outputSeal.diagnostic.length > 0) {
-      dispatchUncaughtError(outputSeal.diagnostic);
+      dispatchUncaughtError(outputSeal.diagnostic, false);
       return;
     }
     if (!outputSeal.sealed) return;
@@ -302,7 +304,7 @@ export function spawnKernelWorker(
       !Number.isSafeInteger(candidate.code) ||
       (candidate.code as number) < 0
     ) {
-      dispatchUncaughtError('Worker emitted a malformed sealed exit frame\n');
+      dispatchUncaughtError('Worker emitted a malformed sealed exit frame\n', true);
       return;
     }
     const code = candidate.code as number;
@@ -314,6 +316,7 @@ export function spawnKernelWorker(
     if (sealedExitCode !== code) {
       dispatchUncaughtError(
         `Worker sealed exit code changed from ${String(sealedExitCode)} to ${String(code)}\n`,
+        true,
       );
     }
   };
@@ -342,7 +345,8 @@ export function spawnKernelWorker(
       typeof e.filename === 'string' && e.filename.length > 0
         ? ` (${e.filename}:${typeof e.lineno === 'number' ? e.lineno : 0})`
         : '';
-    dispatchUncaughtError(`${message}${loc}\n${inspectOutputSeal().diagnostic}`);
+    const outputSeal = inspectOutputSeal();
+    dispatchUncaughtError(`${message}${loc}\n${outputSeal.diagnostic}`, outputSeal.sealed);
   };
 
   // `messageerror` fires when the browser fails to structured-clone an

@@ -402,3 +402,126 @@ test('real Chromium Worker delivers control frames posted before its exit, the e
     'close:0/null',
   ]);
 });
+
+for (const release of [true, false]) {
+  test(`SIGKILL during a write with a ${release ? 'released' : 'terminated'} Worker`, async ({
+    page,
+  }) => {
+    await page.goto('/unit-harness.html');
+    const result = await page.evaluate(
+      async ({ root, release }) => {
+        const pm = await import(
+          /* @vite-ignore */ `${root}/packages/kernel/src/process-manager.ts`
+        );
+        const spawn = await import(
+          /* @vite-ignore */ `${root}/packages/kernel/src/spawn-worker.ts`
+        );
+        const shared = await import(
+          /* @vite-ignore */ `${root}/packages/kernel/src/shared-globals.ts`
+        );
+        const drainUrl = new URL(`${root}/packages/kernel/src/worker-stdio-drain.ts`, location.href)
+          .href;
+        // Suspend the real writer in the transport after posting raw bytes, before its witness.
+        const gate = new Int32Array(new SharedArrayBuffer(4));
+        const source = `self.onmessage = async ({data}) => {
+      const {bindWorkerStdioOutput} = await import(${JSON.stringify(drainUrl)});
+      const gate = new Int32Array(data.gate);
+      const {spec} = data;
+      const port = spec.stdio.stdout;
+      const nativePost = port.postMessage.bind(port);
+      port.postMessage = bytes => {
+        nativePost(bytes);
+        Atomics.wait(gate, 0, 0);
+      };
+      const writer = bindWorkerStdioOutput(
+        port, spec.outputState, 'stdout', spec.stdio.ipc);
+      bindWorkerStdioOutput(spec.stdio.stderr, spec.outputState, 'stderr', spec.stdio.ipc)
+        .write(new TextEncoder().encode('committed'));
+      writer.write(new TextEncoder().encode('admitted-before-cut'));
+    };`;
+        const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+        const worker = new Worker(url, { type: 'module' });
+        let state: SharedArrayBuffer | undefined;
+        let terminates = 0;
+        spawn.setKernelWorkerUrl(url);
+        spawn.setWorkerFactoryForTests(() => ({
+          postMessage(
+            message: { spec: { outputState: SharedArrayBuffer } },
+            transfer: Transferable[],
+          ) {
+            state = message.spec.outputState;
+            worker.postMessage({ ...message, gate: gate.buffer }, transfer);
+          },
+          terminate() {
+            terminates++;
+            worker.terminate();
+          },
+          addEventListener(type: string, listener: EventListener) {
+            worker.addEventListener(type, listener);
+          },
+          removeEventListener(type: string, listener: EventListener) {
+            worker.removeEventListener(type, listener);
+          },
+        }));
+        try {
+          const manager = new pm.ProcessManager();
+          const child = manager.spawnWorker('probe', {
+            entry: { kind: 'source', code: '', sourceUrl: 'probe.js' },
+            argv: [],
+            env: {},
+            cwd: '/',
+            serve: true,
+          });
+          let stdout = '';
+          let stderr = '';
+          child.stdout().on('data', (bytes: Uint8Array) => {
+            stdout += new TextDecoder().decode(bytes);
+          });
+          child.stderr().on('data', (bytes: Uint8Array) => {
+            stderr += new TextDecoder().decode(bytes);
+          });
+          const closed = new Promise<void>((resolve) => child.on('close', resolve));
+          await new Promise<void>((resolve) =>
+            child.ports.stdout.addEventListener('message', () => resolve(), { once: true }),
+          );
+          if (release) {
+            shared.markRealmExiting(true);
+            child.kill('SIGTERM');
+          }
+          child.kill('SIGKILL');
+          if (!state) throw new Error('missing Worker init');
+          const activeAtKill = Atomics.load(new Int32Array(state), 1);
+          if (release) {
+            Atomics.store(gate, 0, 1);
+            Atomics.notify(gate, 0);
+          }
+          await closed;
+          return {
+            stdout,
+            stderr,
+            signal: child.signalCode,
+            activeAtKill,
+            committedAfterClose: Atomics.load(new Int32Array(state), 2),
+            terminates,
+          };
+        } finally {
+          shared.markRealmExiting(false);
+          worker.terminate();
+          URL.revokeObjectURL(url);
+          spawn.clearWorkerFactoryForTests();
+          spawn.clearKernelWorkerUrl();
+          spawn.clearKernelDispatcher();
+        }
+      },
+      { root: `/@fs${workspacePath}`, release },
+    );
+    expect(result).toEqual({
+      stdout: release ? 'admitted-before-cut' : '',
+      stderr: 'committed',
+      signal: release ? 'SIGTERM' : 'SIGKILL',
+      activeAtKill: release ? 1 : 0,
+      committedAfterClose: release ? 1 : 0,
+      terminates: release ? 0 : 1,
+    });
+  });
+}

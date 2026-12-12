@@ -309,9 +309,7 @@ export class NodeProcess extends EventEmitter {
       // termination notice and keep its thread (ADR-0548). Queued work then runs (compat ⚠️).
       const park = explicit && !hasSpawnedWorker() ? this.#awaitTermination : null;
       const request = (): void => {
-        this.#requestSelfExit(signal.exitCode);
-        // Node's `exit()` ends the output with it: what an unwinding realm still runs prints nothing.
-        if (explicit) this.#sealOutput?.();
+        this.#requestSelfExit(signal.exitCode, explicit);
       };
       // A kernel child is ended on the frame, parked or unwinding: `-e` sends it (and seals) inside
       // `exit()` when its flush is synchronous, as a file entry does, not after the drain's next tick.
@@ -328,6 +326,7 @@ export class NodeProcess extends EventEmitter {
       if (this.#selfExitRequested && park !== null) park();
     },
     hasExitControl: () => this.#ipcPort !== null,
+    explicitExitSent: () => this.#selfExitRequested === 'explicit',
     // A Worker its parent ends after this exit: Workers ended meanwhile go with it (ADR-0548).
     exitingChanged: (exiting) => {
       if (this.#awaitTermination !== null) markRealmExiting(exiting);
@@ -370,7 +369,7 @@ export class NodeProcess extends EventEmitter {
   #ipcPort: MessagePort | null = null;
   #ipcDisconnected = false;
   #controlClosed = false;
-  #selfExitRequested = false;
+  #selfExitRequested: 'explicit' | 'other' | null = null;
   #awaitTermination: (() => never) | null = null;
   #sealOutput: (() => void) | null = null;
   #publicIpc = false;
@@ -677,7 +676,7 @@ export class NodeProcess extends EventEmitter {
     }
   }
 
-  #requestSelfExit(code: number): void {
+  #requestSelfExit(code: number, explicit = false): void {
     if (this.#controlClosed || this.#ipcPort === null) {
       throw new Error('process exit requires an active control port');
     }
@@ -685,11 +684,12 @@ export class NodeProcess extends EventEmitter {
     if (this.#selfExitRequested) return;
     try {
       this.#ipcPort.postMessage({ kind: 'control:self-exit', code } satisfies IpcFrame);
-      this.#selfExitRequested = true;
+      this.#selfExitRequested = explicit && this.#sealOutput ? 'explicit' : 'other';
     } catch (error) {
       this.#closeControl();
       throw error;
     }
+    if (explicit) this.#sealOutput?.();
   }
 
   #receiveControlFrame(value: unknown): IpcFrame | null {

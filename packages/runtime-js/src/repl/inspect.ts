@@ -23,6 +23,7 @@ const reflectApplyPrimordial = Reflect.apply;
 const getOwnPropertyDescriptorPrimordial = Object.getOwnPropertyDescriptor;
 const getPrototypeOfPrimordial = Object.getPrototypeOf;
 
+const datePrimordialGetTime = Date.prototype.getTime;
 const datePrimordialToISOString = Date.prototype.toISOString;
 const regExpPrimordialToString = RegExp.prototype.toString;
 
@@ -151,7 +152,12 @@ function inspectValue(
   if (type === 'symbol') return (value as symbol).toString();
   if (type === 'function') return formatFunction(value as (...args: unknown[]) => unknown);
   if (value instanceof Error) return formatError(value);
-  if (value instanceof Date) return reflectApplyPrimordial(datePrimordialToISOString, value, []);
+  if (value instanceof Date) {
+    const time = reflectApplyPrimordial(datePrimordialGetTime, value, []);
+    return Number.isNaN(time)
+      ? 'Invalid Date'
+      : reflectApplyPrimordial(datePrimordialToISOString, value, []);
+  }
   if (value instanceof RegExp) return reflectApplyPrimordial(regExpPrimordialToString, value, []);
   if (value instanceof Promise) return 'Promise { <pending> }';
   // Buffer renders as Node's `<Buffer 01 02 …>` hex, truncated at the live

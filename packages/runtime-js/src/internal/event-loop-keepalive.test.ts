@@ -208,6 +208,35 @@ describe('event-loop keepalive', () => {
     expect(outcome).toBe(marker);
   });
 
+  it.each(['throw', 'reject'])(
+    'keeps a direct print failure for the active drain: %s',
+    async (mode) => {
+      const failure = new Error('print failed');
+      const exit = Object.assign(new Error('process.exit(3)'), {
+        code: 'RIFTY_PROCESS_EXIT',
+        exitCode: 3,
+      });
+      registerNodeEvalDrainLifecycle({
+        beforeExit() {
+          if (mode === 'throw') throw failure;
+          return Promise.reject(failure);
+        },
+        projectUnhandled() {
+          throw new Error('must not project a print failure');
+        },
+        terminateUnhandled() {
+          throw new Error('active drain owns this exit');
+        },
+      });
+      const queue: Array<() => void> = [];
+      const drain = awaitDrain({ scheduleMacrotask: (cb) => queue.push(cb) });
+      expect(beginNodeEvalExplicitExit(exit, () => exit, true)).toBe(true);
+      await Promise.resolve();
+      queue.shift()!();
+      await expect(drain).rejects.toBe(failure);
+    },
+  );
+
   it('prints once before an explicit eval exit rejects the active drain', async () => {
     const events: string[] = [];
     const exit = Object.assign(new Error('process.exit(7)'), {

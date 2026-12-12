@@ -250,7 +250,6 @@
     ],
     "tests/browser-unit/kernel-process-terminal-drain.spec.ts": [
       "Chromium MessagePort close cannot attest output drain ⟫ await new Promise((resolve) => setTimeout(resolve, 25)) ⟨25 ms⟩",
-      "abrupt unsealed Worker error settles without claiming an exact drain ⟫ await Promise.race([closed.then(() => 'closed' as const), new Promise<'hung'>((resolve) => { setTimeout(() => resolve('hung'), 50); })]) ⟨50 ms⟩",
       "natural Worker exit settles only after the final stdout byte reaches the consumer ⟫ await Promise.race([closed.then(({ code }) => ({ state: 'closed', code, stdout, controlFrames, userMessages, expectedOrderFrame})), new Promise<{ readonly state: 'hung'; readonly stdout: string; }>((resolve) => { setTimeout(() => resolve({ state: 'hung', stdout }), 50); })]) ⟨50 ms⟩"
     ],
     "tests/browser-unit/nodemon-session-close-race.spec.ts": [

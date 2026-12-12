@@ -122,7 +122,7 @@ describe('runInRifty', () => {
   it(
     // Production publishes it in every kernel Worker (kernel worker-entry.ts, no-coi-child-worker.ts):
     // a program's own child_process lookup and `/bin/sh` read through it (parity nested-command).
-    'publishes the kernel sync API in a program physical Worker, as production',
+    'publishes the kernel sync API and output seal in a program physical Worker, as production',
     async () => {
       const stdout = await runInRifty({
         kind: 'child-worker',
@@ -130,8 +130,11 @@ describe('runInRifty', () => {
         cwd: '/project',
         setup: {
           files: {
-            'project/sync-api-probe.cjs':
-              "process.stdout.write('sync-api:' + Object.hasOwn(globalThis, '__riftyKernelSyncCall') + ':' + Object.hasOwn(globalThis, '__riftyKernelSyncBinaryCall') + '\\n');\n",
+            'project/sync-api-probe.cjs': `const spec = globalThis.__riftyProcessSpec__;
+              process.stdout.write('sync-api:' + Object.hasOwn(globalThis, '__riftyKernelSyncCall') + ':' + Object.hasOwn(globalThis, '__riftyKernelSyncBinaryCall') + '\\n');
+              spec.sealOutput();
+              try { spec.stdio.stdout.write(new Uint8Array([65])); }
+              catch (error) { if (error.code !== 'ERR_STREAM_WRITE_AFTER_END') throw error; }`,
           },
         },
         code: `
@@ -141,11 +144,11 @@ describe('runInRifty', () => {
           });
           let stdout = '';
           child.stdout.on('data', (chunk) => { stdout += chunk.toString(); });
-          child.once('close', () => console.log(stdout.trim()));
+          child.once('close', code => console.log(stdout.trim(), code));
         `,
       });
 
-      expect(stdout).toBe('sync-api:true:true\n');
+      expect(stdout).toBe('sync-api:true:true 0\n');
     },
     REAL_WORKER_TEST_TIMEOUT_MS,
   );

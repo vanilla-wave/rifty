@@ -195,7 +195,7 @@ interface ProcessRouteOwner {
 interface ForwardedProcessRoute extends ProcessRouteOwner {
   readonly ppid: number;
   readonly settled: AbortController;
-  killRequested: boolean;
+  killRequested: string | null;
 }
 
 export interface SpawnOptions {
@@ -650,9 +650,12 @@ export class ProcessManager {
     // ADR-0548: an ending realm's own termination retires its nested Workers.
     // Correction 2026-12-09: so does the end of the process it is exiting with; an exit called off
     // calls this again, which terminates unless an ancestor kill ended the realm meanwhile.
-    const endWorker = (): void => {
+    const endWorker = (interrupted?: () => void): void => {
       if (this.realmEnding) spawnResult.release();
-      else if (!releaseIfRealmExiting(spawnResult.release, endWorker)) spawnResult.terminate();
+      else if (!releaseIfRealmExiting(spawnResult.release, () => endWorker(interrupted))) {
+        spawnResult.terminate();
+        interrupted?.();
+      }
     };
 
     const record: ProcessRecord = {
@@ -896,11 +899,8 @@ export class ProcessManager {
         const outcome = { kind: 'signal', signal } satisfies WorkerTerminalOutcome;
         if (!this._acceptOutcome(outcome)) return false;
         if (signal === 'SIGKILL') {
-          // Abrupt death cannot attest complete drain, so committed-but-
-          // undelivered chunks drop; real Node delivers pre-death pipe data.
-          // TODO(backlog: kernel/sigkill-abandons-committed-stdio)
-          endWorker();
-          this._abandonTerminal();
+          this._startOutputCut();
+          this._stopWriter();
         } else if (afterDescendants === undefined) {
           this._startOutputCut();
         } else {
@@ -955,7 +955,10 @@ export class ProcessManager {
           return true;
         }
         if (!outputSealedByChild) {
-          return this._peerFail(error);
+          if (this.#terminalOutcome === null) return this._peerFail(error);
+          this._startOutputCut();
+          this._interruptWriter();
+          return true;
         }
         if (this.#terminalOutcome !== null) {
           this._startOutputCut();
@@ -996,10 +999,15 @@ export class ProcessManager {
       _workerError(message: string): void {
         if (!manager.isLive(record) || this.#terminalFinishing) return;
         this._queueTerminalDiagnostic(message);
+        // The last chunk can already have scheduled the finish. No further drain will flush it.
+        if (this.#outputDrained || this.#terminalAbandoned) {
+          this._emitTerminalDiagnostic();
+          return;
+        }
         // The parent sees the error only when no guest canceled it, so the process ends here (Node
         // runs nothing after its report). It is a report from a running realm, not its death: cut,
         // sealed or not, after an accepted end too, so output committed before it arrives. A writer
-        // that died mid-write ends the cut on SIGKILL, realm close or the owner's teardown.
+        // that died mid-write needs a physical stop or owner teardown.
         if (this.#terminalOutcome === null) {
           record.terminationRequested = true;
           this.#terminalOutcome = {
@@ -1011,21 +1019,24 @@ export class ProcessManager {
         }
         this._startOutputCut();
       }
-      /**
-       * A SIGKILL after an accepted end: the writer ends, the cut stops waiting on a write it left
-       * unfinished, and committed output keeps arriving (Chromium delivers what a terminated Worker
-       * posted, in order).
-       */
       _killPendingCut(): boolean {
         if (!this.#cutStarted || this.#outputDrained || this.#terminalAbandoned) return false;
         if (!manager.isLive(record) || this.#terminalFinishing) return false;
-        endWorker();
+        this._stopWriter();
+        return true;
+      }
+      _stopWriter(): void {
+        // ADR-0548 release leaves the writer alive. Only a physical stop (including call-off)
+        // interrupts the admission; a released writer can still finish its write.
+        endWorker(() => this._interruptWriter());
+      }
+      _interruptWriter(): void {
+        if (this.#outputDrained || this.#terminalAbandoned || this.#terminalFinishing) return;
         try {
           releaseWorkerOutputWriter(spawnResult.spec.outputState);
         } catch (error) {
           this._failStdioProtocol(error instanceof Error ? error : new Error(String(error)));
         }
-        return true;
       }
       _startOutputCut(): void {
         if (this.#cutStarted || this.#terminalAbandoned) return;
@@ -1090,7 +1101,9 @@ export class ProcessManager {
           return;
         }
         const diagnosticEmitted = this._emitTerminalDiagnostic();
-        if (!this.#outputProjected && !diagnosticEmitted) {
+        // Worker.terminate() subscribes to 'exit' after kill() returns (#759).
+        const killed = outcome.kind === 'signal' && outcome.signal === 'SIGKILL';
+        if (!killed && !this.#outputProjected && !diagnosticEmitted) {
           this._finishTerminal(outcome);
           return;
         }
@@ -1325,12 +1338,14 @@ export class ProcessManager {
     // accepted one, and a cut not yet started (remote descendants pending) cannot be escalated.
     if (record) return this.killRecordTree(record, signal) || record.terminationRequested;
     const route = this.forwardedRoutes.get(pid);
-    if (route === undefined || route.killRequested) return route !== undefined;
+    if (route === undefined) return false;
+    if (route.killRequested && (signal !== 'SIGKILL' || route.killRequested === signal))
+      return true;
     const owner = this.physicalOwnerHandle(route.ownerPid, route.ownerRoute);
     if (!owner?.controlKill?.(pid, signal, this.hostEnds(route.ownerPid, route.ownerRoute))) {
       return false;
     }
-    route.killRequested = true;
+    route.killRequested = signal;
     return true;
   }
 
@@ -1408,7 +1423,7 @@ export class ProcessManager {
         ownerPid,
         ...(ownerRoute === undefined ? {} : { ownerRoute }),
         settled: new AbortController(),
-        killRequested: false,
+        killRequested: null,
       });
       return;
     }
@@ -1433,15 +1448,20 @@ export class ProcessManager {
       fail: () => false,
       peerFail: () => false,
     };
-    let killRequested = false;
+    let killRequested: string | null = null;
     record.terminate = (signal) => {
-      if (!this.isLive(record) || killRequested) return false;
+      if (
+        !this.isLive(record) ||
+        (killRequested && (signal !== 'SIGKILL' || killRequested === signal))
+      )
+        return false;
       const route = this.physicalOwnerHandle(ownerPid, ownerRoute);
       if (!route?.controlKill?.(pid, signal, this.hostEnds(ownerPid, ownerRoute))) return false;
       record.terminationRequested = true;
-      killRequested = true;
+      killRequested = signal;
       return true;
     };
+    record.killPendingCut = () => record.terminate('SIGKILL');
     record.fail = () => false;
     record.peerFail = (error) => {
       if (!this.isLive(record)) return false;
@@ -1680,9 +1700,10 @@ export class ProcessManager {
       } catch (error) {
         errors.push(error);
       }
-      if (!this.isLive(child) || child.terminationRequested) continue;
+      if (!this.isLive(child)) continue;
       try {
-        child.terminate(signal);
+        if (!child.terminationRequested) child.terminate(signal);
+        else if (signal === 'SIGKILL') child.killPendingCut?.();
       } catch (error) {
         errors.push(error);
       }
@@ -1713,9 +1734,10 @@ export class ProcessManager {
     records.sort((left, right) => depth(right) - depth(left));
     const errors: unknown[] = [];
     for (const record of records) {
-      if (!this.isLive(record) || record.terminationRequested) continue;
+      if (!this.isLive(record)) continue;
       try {
-        record.terminate(signal);
+        if (!record.terminationRequested) record.terminate(signal);
+        else if (signal === 'SIGKILL') record.killPendingCut?.();
       } catch (error) {
         errors.push(error);
       }
@@ -1767,7 +1789,7 @@ export class ProcessManager {
     );
     const errors: unknown[] = [];
     for (const [pid, route] of routes) {
-      if (route.killRequested) continue;
+      if (route.killRequested && signal !== 'SIGKILL') continue;
       try {
         this.kill(pid, signal);
       } catch (error) {
@@ -1861,6 +1883,7 @@ export class ProcessManager {
       if (!this.isLive(child)) continue;
       try {
         if (child.remoteOwnerPid !== undefined) child.peerFail(error);
+        else if (child.terminationRequested) child.killPendingCut?.();
         else child.terminate('SIGTERM');
       } catch (failure) {
         errors.push(failure);
@@ -1881,7 +1904,7 @@ export class ProcessManager {
     while (!seen.has(cursor)) {
       const record = this.table.get(cursor);
       const forwarded = this.forwardedRoutes.get(cursor);
-      if (record?.terminationRequested === true || forwarded?.killRequested === true) return false;
+      if (record?.terminationRequested === true || forwarded?.killRequested) return false;
       if (cursor === ownerPid) return true;
       seen.add(cursor);
       const parentPid = record?.ppid ?? forwarded?.ppid;
