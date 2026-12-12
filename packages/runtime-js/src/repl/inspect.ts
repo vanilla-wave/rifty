@@ -4,7 +4,7 @@
  * functions, Errors, Buffers, and circular references.
  */
 
-import { Buffer, getInspectMaxBytes } from '@riftydev/io';
+import { Buffer, getInspectMaxBytes, primordials } from '@riftydev/io';
 import { isDate } from '../builtins/util-types.ts';
 
 // rifty's historical default nesting cap. Node's own default is 2; matching that
@@ -24,7 +24,7 @@ const reflectApplyPrimordial = Reflect.apply;
 const getOwnPropertyDescriptorPrimordial = Object.getOwnPropertyDescriptor;
 const getPrototypeOfPrimordial = Object.getPrototypeOf;
 
-const DatePrimordial = Date;
+const datePrototype = Date.prototype;
 const datePrimordialGetTime = Date.prototype.getTime;
 const datePrimordialToISOString = Date.prototype.toISOString;
 const numberIsNaNPrimordial = Number.isNaN;
@@ -107,7 +107,7 @@ export interface InspectOptions {
   depth?: number | null;
   /** Node `getters`: run accessors and print `[Getter: <value>]`. */
   getters?: boolean | 'get' | 'set';
-  /** Node `customInspect`; false (the fatal report's): no Buffer custom inspect, so no getter runs. */
+  /** Node `customInspect`; false (the fatal report's) skips Buffer's custom property reads. */
   customInspect?: boolean;
 }
 
@@ -159,8 +159,12 @@ function inspectValue(
   if (type === 'function') return formatFunction(value as (...args: unknown[]) => unknown);
   if (value instanceof Error) return formatError(value);
   const date = isDate(value);
-  if (date || value instanceof DatePrimordial || value === DatePrimordial.prototype) {
-    return formatDate(value, date, depth, context, maxDepth);
+  if (
+    date ||
+    value === datePrototype ||
+    primordials.ObjectPrototypeIsPrototypeOf(datePrototype, value)
+  ) {
+    return formatDate(value as object, date, depth, context, maxDepth);
   }
   if (value instanceof RegExp) return reflectApplyPrimordial(regExpPrimordialToString, value, []);
   if (value instanceof Promise) return 'Promise { <pending> }';
@@ -346,23 +350,38 @@ function propertyKeyText(key: string): string {
   return /^[a-zA-Z_][a-zA-Z_0-9]*$/u.test(key) ? key : quoteString(key);
 }
 
-/** Skip anonymous classes and own constructor overrides. Read data tags without running accessors. */
-function dateName(value: object, proto: object | null): string {
-  let name: string | undefined;
-  const ownTag = getOwnPropertyDescriptorPrimordial(value, toStringTagPrimordial);
-  let tag = ownTag;
-  for (let p = proto; p !== null; p = getPrototypeOfPrimordial(p)) {
-    tag ??= getOwnPropertyDescriptorPrimordial(p, toStringTagPrimordial);
-    if (p === DatePrimordial.prototype) break;
-    if (name !== undefined) continue;
-    const ctor = getOwnPropertyDescriptorPrimordial(p, 'constructor')?.value;
-    if (typeof ctor !== 'function') continue;
-    const label = getOwnPropertyDescriptorPrimordial(ctor, 'name')?.value;
-    if (typeof label === 'string' && label) name = label;
+/** Node trusts the inherited Date prototype, but tests other constructor candidates. */
+function dateConstructorName(value: object): string | null {
+  for (let p: object | null = value; p !== null; p = getPrototypeOfPrimordial(p)) {
+    if (p === datePrototype && p !== value) return 'Date';
+    const ctor: unknown = getOwnPropertyDescriptorPrimordial(p, 'constructor')?.value;
+    if (typeof ctor !== 'function' || ctor.name === '') continue;
+    try {
+      if (!(value instanceof ctor)) continue;
+    } catch {
+      continue;
+    }
+    return primordials.String(ctor.name);
   }
-  name ??= proto === null ? '[Date: null prototype]' : 'Date';
-  const text = tag?.value;
-  if (ownTag?.enumerable || typeof text !== 'string' || !text) return name;
+  return null;
+}
+
+function datePrefix(value: object, constructor: string | null): string {
+  const name = constructor ?? '[Date: null prototype]';
+  // Node reads the tag before collecting keys, even with getters off or past depth.
+  let text: unknown;
+  try {
+    text = primordials.ReflectGet(value, toStringTagPrimordial);
+  } catch {
+    return name;
+  }
+  if (
+    typeof text !== 'string' ||
+    !text ||
+    getOwnPropertyDescriptorPrimordial(value, toStringTagPrimordial)?.enumerable
+  )
+    return name;
+  if (constructor === null) return text === 'Date' ? name : `${name} [${text}]`;
   // Node getPrefix omits a tag already ending a word of the constructor name.
   const at = name.indexOf(text);
   const next = name[at + text.length];
@@ -380,14 +399,14 @@ function formatDate(
 ): string {
   const circular = circularReference(value, context);
   if (circular !== null) return circular;
-  const proto = getPrototypeOfPrimordial(value);
-  const name = dateName(value, proto);
+  const constructor = dateConstructorName(value);
+  const name = datePrefix(value, constructor);
   const keys = ownKeysPrimordial(value).filter(
     (key) => getOwnPropertyDescriptorPrimordial(value, key)?.enumerable,
   );
-  if (keys.length > 0 && depth > maxDepth) return proto === null ? name : `[${name}]`;
+  if (keys.length > 0 && depth > maxDepth) return constructor === null ? name : `[${name}]`;
   let base = name === 'Object' ? '' : name;
-  if (hasSlot && name !== 'Object') {
+  if (hasSlot && constructor !== 'Object') {
     const time = reflectApplyPrimordial(datePrimordialGetTime, value, []);
     const stamp = numberIsNaNPrimordial(time)
       ? 'Invalid Date'

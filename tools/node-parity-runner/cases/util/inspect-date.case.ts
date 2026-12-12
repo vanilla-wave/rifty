@@ -45,6 +45,68 @@ const c: ParityCase = {
     }
     console.log('default reads', reads);
     console.log(inspect(accessors, { getters: true }), reads);
+    let tags = 0;
+    const tag = Symbol.toStringTag;
+    class Tagged extends Date {
+      get [tag]() { tags++; return this === Tagged.prototype ? 'wrong' : 'Fancy' }
+    }
+    const enumerable = Object.defineProperty(new Date(NaN), tag, {
+      enumerable: true, get() { tags++; return 'Own' }
+    });
+    const cycle = new Tagged(NaN);
+    cycle.self = cycle;
+    for (const v of [
+      keyed(new Tagged(NaN)), cycle, enumerable,
+      Object.defineProperty(new Date(0), tag, { get() { tags++; throw Error('tag') } }),
+      Object.defineProperty(new Date(0), tag, { get() { tags++; return 12 } })
+    ]) {
+      console.log(inspect(v, { depth: -1 }), tags);
+      console.log(inspect({ v }, { depth: 0 }), tags);
+      console.log(inspect(v, { depth: 3 }), tags);
+    }
+    console.log(inspect(enumerable, { getters: true }), tags);
+    const mutating = Object.defineProperty(keyed(new Date(0)), tag, {
+      get() { tags++; delete this.k; this.added = 2; return 'New' }
+    });
+    console.log(inspect(mutating), tags);
+    let checks = 0;
+    Object.defineProperty(Date, Symbol.hasInstance, {
+      configurable: true, get() { checks++; return () => true }
+    });
+    try {
+      console.log(inspect([1]), inspect(Object.create(Date.prototype)), checks);
+    } finally {
+      delete Date[Symbol.hasInstance];
+    }
+    class D extends Date {}
+    for (const answer of [false, 'throw', true]) {
+      const calls = [];
+      let current;
+      Object.defineProperty(Date, Symbol.hasInstance, {
+        configurable: true, value(v) {
+          calls.push(this.name, v === current);
+          if (answer === 'throw') throw Error('instance');
+          return answer;
+        }
+      });
+      try {
+        for (current of [[1], new Date(0), Object.create(Date.prototype),
+          new D(0), Object.create(D.prototype), Date.prototype]) {
+          console.log(inspect(current), calls.join(','));
+          calls.length = 0;
+        }
+      } finally {
+        delete Date[Symbol.hasInstance];
+      }
+    }
+    D.prototype.constructor = Array;
+    console.log(inspect(new D(0)));
+    console.log(inspect(Object.assign(new MyDate(0), { constructor: Date })));
+    let names = 0;
+    class Named extends Date { static get name() { names++; return 'NamedDate' } }
+    console.log(inspect(new Named(0)), names);
+    console.log(inspect(Object.defineProperty(Object.setPrototypeOf(new Date(0), Object.prototype),
+      tag, { value: 'Clock' })));
     const nested = Object.assign(new Date(0), { child: keyed(new MyDate(NaN)) });
     console.log(formatWithOptions({ depth: 0 }, '%O', nested));
     console.log(format('%s', { nested }));
