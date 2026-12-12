@@ -331,3 +331,5 @@ whether a collection ran in the boot (median 4.29 MB here, 5.99–6.29 MB `main`
   elements, so the message is built and the run goes on (pinned: `node-events-rows.test.ts`, parity
   `events/unhandled-typed-array`). Declared past that length: own extra string keys are not in the message;
   owner `runtime-js/inspect-long-typed-array-extra-keys`. The item both name is deleted.
+- 2026-12-12 — Public inspect now follows Node for the 18 Date rows (15 changed,
+  parity `util/inspect-date`). The other 256 rows and `emitterName` are unchanged.

@@ -43,6 +43,9 @@ rifty `{ 0: 1 }`; `class D extends Date`, `class M extends Map` → Node `D 1970
 `DataView`); `Math`, an array iterator → Node `Object [Math] {}`, `Object [Array Iterator] {}`,
 rifty `{}`.
 
+2026-12-12 — `Object.create(Date.prototype)` and Date subclass names fixed in public inspect
+(`util/inspect-date`). MaxListeners uses its own namer (ADR-0580).
+
 2026-11-25 (PR #449 external review, verified in-process vs `node -e` v24.16.0), reached
 through `%s`'s inspect branch: a vm context's `Map`/`Set` → Node `Map(1) { 1 => 2 }`, rifty
 `Map {}`; `new TextEncoder()` → Node `{ encoding: 'utf-8' }`, rifty `TextEncoder {}`;

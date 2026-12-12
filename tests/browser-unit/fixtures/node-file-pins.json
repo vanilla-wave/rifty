@@ -17,6 +17,7 @@
     },
     "events-once-signal": "node",
     "util-aborted": "node",
+    "util-inspect-date": "node",
     "util-aborted-stop-propagation": {
       "stdout": "done\n",
       "stderr": "",
@@ -779,6 +780,7 @@
     },
     "events-once-signal": "node",
     "util-aborted": "node",
+    "util-inspect-date": "node",
     "util-aborted-stop-propagation": {
       "stdout": "done\n",
       "stderr": "",
