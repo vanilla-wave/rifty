@@ -74,8 +74,8 @@ export const ALLOWED = [
   ],
   [
     'packages/runtime-js/src/builtins/child_process-exec.ts',
-    1,
-    'a message to another process in this realm: the receiver’s loop, not the sender’s',
+    3,
+    'one message on the receiver’s loop and two references to the host’s `queueMicrotask` (capture and child timers export, neither calls it)',
   ],
   [
     'packages/runtime-js/src/builtins/child_process-child.ts',
