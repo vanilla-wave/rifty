@@ -343,9 +343,11 @@ const ATOMS = [
   ['map-iterator-null-proto', 'Object.setPrototypeOf(new Map().keys(), null)'],
   [
     'arguments-tagged',
-    "(() => { const a = (function () { return arguments; })(1); Object.defineProperty(a, Symbol.toStringTag, { value: 'X' }); delete a.callee; return a; })()",
+    "(() => { const a = Function('return (function () { return arguments; })(1)')(); Object.defineProperty(a, Symbol.toStringTag, { value: 'X' }); delete a.callee; return a; })()",
   ],
   ['arguments-strict', "(function () { 'use strict'; return arguments; })(1)"],
+  ['generator-null-proto', 'Object.setPrototypeOf((function* () {})(), null)'],
+  ['object-own-tag-arguments', "({ a: 1, [Symbol.toStringTag]: 'Arguments' })"],
   [
     'object-proxy-proto',
     "Object.setPrototypeOf({ a: 1 }, new Proxy({}, { get(t, k) { log.push('trap get ' + String(k)); }, getOwnPropertyDescriptor(t, k) { log.push('trap gopd ' + String(k)); } }))",
@@ -888,6 +890,55 @@ const SCENARIOS = [
   ['error-message-undefined', 'const e = new Error(); e.message = undefined; return SC(e);'],
   ['error-wasm-compile', "return SC(new WebAssembly.CompileError('wc'));"],
   ['process-env-shared-twice', 'const c = SC([process.env, process.env]); return c[0] === c[1];'],
+  [
+    'wasm-memory-no-detach',
+    'const m = new WebAssembly.Memory({ initial: 1, maximum: 2 }); const b = m.buffer; const u = new Uint8Array(b); u[0] = 42; try { SC(m); return "ok"; } catch (e) { return [e.name, e.code, b.byteLength, b === m.buffer, u.byteLength, new Uint8Array(m.buffer)[0]]; }',
+  ],
+  [
+    'wasm-memory-twice-no-detach',
+    'const m = new WebAssembly.Memory({ initial: 1, maximum: 2 }); const b = m.buffer; const u = new Uint8Array(b); u[0] = 42; try { SC({ a: u, m1: m, m2: m }); return "ok"; } catch (e) { return [e.name, e.code, b.byteLength, b === m.buffer, u.byteLength, u[0]]; }',
+  ],
+  [
+    'wasm-memory-shared-no-detach',
+    'const m = new WebAssembly.Memory({ initial: 1, maximum: 2, shared: true }); const b = m.buffer; const u = new Uint8Array(b); u[0] = 42; try { const c = SC(m); return ["ok", c instanceof WebAssembly.Memory, b.byteLength, b === m.buffer, u[0]]; } catch (e) { return [e.name, e.feature || null, b.byteLength, b === m.buffer, u[0]]; }',
+  ],
+  [
+    'rab-view-tracking-no-mutation',
+    'const b1 = new ArrayBuffer(8, { maxByteLength: 16 }); const u1 = new Uint8Array(b1); u1.set([1, 2, 3, 4, 5, 6, 7, 8]); const v1 = new Int32Array(b1); const b2 = new ArrayBuffer(8, { maxByteLength: 8 }); const u2 = new Uint8Array(b2); u2.set([9, 10, 11, 12, 13, 14, 15, 16]); const v2 = new Int32Array(b2); const v2f = new Int32Array(b2, 0, 2); const c = SC([v1, v2, v2f]); try { SC({ v2, bad() {} }); } catch {} return [Array.from(u1), b1.byteLength, Array.from(u2), b2.byteLength, c.map((x) => x.byteLength)];',
+  ],
+  [
+    'domexception-own-keys-and-set',
+    "const e = new DOMException('dm', 'AbortError'); const set = Reflect.set(e, 'message', 'x'); return [Reflect.ownKeys(e).map(String), set, e.message, e.stack.split('\\n')[0]];",
+  ],
+  [
+    'domexception-proto-descriptors',
+    "const desc = (o, k) => { const d = Object.getOwnPropertyDescriptor(o, k); return d && [d.enumerable, d.configurable, typeof d.get, typeof d.set, d.get && d.get.name, d.value]; }; const invalid = ['name', 'message', 'code'].map((k) => { try { Object.getOwnPropertyDescriptor(DOMException.prototype, k).get.call({}); return 'ok'; } catch (e) { return [e.name, e.code, e.message]; } }); return [desc(DOMException.prototype, 'name'), desc(DOMException.prototype, 'message'), desc(DOMException.prototype, 'code'), desc(DOMException.prototype, Symbol.toStringTag), desc(DOMException.prototype, 'INDEX_SIZE_ERR'), desc(DOMException.prototype, 'DATA_CLONE_ERR'), desc(DOMException, 'INDEX_SIZE_ERR'), desc(DOMException, 'DATA_CLONE_ERR'), invalid];",
+  ],
+  [
+    'domexception-shadowed-message-clone',
+    "const d = new DOMException('orig', 'DataCloneError'); Object.defineProperty(d, 'message', { value: 'shadowed', writable: true, configurable: true, enumerable: true }); Object.defineProperty(d, 'name', { value: 'ShadowName', writable: true, configurable: true, enumerable: true }); const c = SC(d); return [c.message, c.name, c.code, Reflect.ownKeys(c).map(String), c.stack.split('\\n')[0]];",
+  ],
+  [
+    'domexception-deleted-stack-clone',
+    "const d = new DOMException('m', 'AbortError'); delete d.stack; const c = SC(d); return [Reflect.ownKeys(c).map(String), c.stack, typeof Object.getOwnPropertyDescriptor(c, 'stack')?.get];",
+  ],
+  [
+    'domexception-stack-getter-clone',
+    "const d = new DOMException('m', 'NotFoundError'); Object.defineProperty(d, 'stack', { get() { log.push('stack'); return 'custom-stack'; }, configurable: true }); const c = SC(d); return [c.stack, typeof Object.getOwnPropertyDescriptor(c, 'stack')?.get];",
+  ],
+  ['domexception-proxy-describe', "return SC(new Proxy(new DOMException('m', 'AbortError'), {}));"],
+  [
+    'sab-own-prop-and-proto',
+    "const s = new SharedArrayBuffer(4); s.extra = 1; const p = Object.create(SharedArrayBuffer.prototype); Object.setPrototypeOf(s, p); const c = SC(s); return [c === s, 'extra' in c, Object.getPrototypeOf(c) === SharedArrayBuffer.prototype];",
+  ],
+  [
+    'gsab-view-post-grow-tracking',
+    'const g = new SharedArrayBuffer(4, { maxByteLength: 16 }); const vt = new Uint8Array(g); const vf = new Uint8Array(g, 0, 4); const dt = new DataView(g); const df = new DataView(g, 0, 4); const c = SC([vt, vf, dt, df]); g.grow(12); return c.map((x) => x.byteLength);',
+  ],
+  [
+    'holey-filled-then-prop-added',
+    "const a = [1, , 3]; a[1] = 2; a[0] = { get x() { log.push('x'); a.extra = 7; return 1; } }; const c = SC(a); return [Object.keys(c), c.extra];",
+  ],
   // Last among process.env cases: mutates process.env's mark for the remainder of the process.
   ['process-env-uncloneable', 'WT.markAsUncloneable(process.env); return SC(process.env);'],
 ];

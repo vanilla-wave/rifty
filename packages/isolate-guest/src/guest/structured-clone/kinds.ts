@@ -8,6 +8,9 @@
  */
 import { proxyIdentity } from '@riftydev/runtime-js/internal';
 import { notImplemented } from '../loud.ts';
+import { wasmMemoryKind } from '../web-shim.ts';
+
+export { wasmMemoryKind };
 
 type Fn = (...args: never[]) => unknown;
 export const apply = Reflect.apply as (fn: Fn, self: unknown, args: readonly unknown[]) => unknown;
@@ -121,8 +124,6 @@ const wrDeref = WeakRef.prototype.deref as Fn;
 const frUnregister = FinalizationRegistry.prototype.unregister as Fn;
 const Wasm = typeof WebAssembly === 'object' && WebAssembly !== null ? WebAssembly : undefined;
 const wasmModuleExports = Wasm?.Module?.exports as Fn | undefined;
-export const wasmMemoryBuffer = maybeGetter(Wasm?.Memory?.prototype, 'buffer');
-const wasmMemoryGrow = Wasm?.Memory?.prototype?.grow as Fn | undefined;
 const wasmTableLength = maybeGetter(Wasm?.Table?.prototype, 'length');
 const wasmGlobalValue = maybeGetter(Wasm?.Global?.prototype, 'value');
 const wasmInstanceExports = maybeGetter(Wasm?.Instance?.prototype, 'exports');
@@ -272,8 +273,7 @@ export function kindOf(o: object): Kind {
   )
     return 'Exotic';
   if (tries(wasmModuleExports, undefined, [o])) return 'WasmModule';
-  // `grow(0)` checks the Wasm Memory slot without reading `.buffer` (which `allowSharedArrayBuffer: false` wraps).
-  if (tries(wasmMemoryGrow, o, [0])) return 'WasmMemory';
+  if (wasmMemoryKind(o) !== 'none') return 'WasmMemory';
   if (
     tries(wasmTableLength, o, []) ||
     tries(wasmGlobalValue, o, []) ||

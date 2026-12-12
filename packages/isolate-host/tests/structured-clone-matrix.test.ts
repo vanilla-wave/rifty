@@ -34,17 +34,16 @@ const source = matrix.program(matrix.cases());
  * class whose rows all equal Node is stale. Owner after the colon.
  */
 const DECLARED: Readonly<Record<string, RegExp>> = {
-  // V8 makes a second object over the same memory; JS cannot: ADR-0598, compat.
+  // V8 makes a second object over the same memory; JS cannot (and cannot probe growable-SAB
+  // tracking without mutating the SAB): ADR-0598, compat.
   'SharedArrayBuffer clone is the same object':
-    /^(value\/(sharedarraybuffer|sharedarraybuffer-growable|ta-on-sab)\/|scenario\/sab-shared$)/,
+    /^(value\/(sharedarraybuffer|sharedarraybuffer-growable|ta-on-sab)\/|scenario\/(sab-shared|sab-own-prop-and-proto|gsab-view-post-grow-tracking)$)/,
   // No side-effect-free brand in JS: runtime-js `util-types.ts` (the same declared class).
-  'Promise/iterator told by prototype':
-    /^value\/(promise-like-object|promise-null-proto|iterator-like-object|map-iterator-null-proto)\//,
+  'Promise/iterator/arguments told by prototype or [[Class]]':
+    /^value\/(promise-like-object|promise-null-proto|iterator-like-object|map-iterator-null-proto|generator-null-proto|arguments-tagged)\//,
   // Node clones; a loud gap: ADR-0598, compat.
-  'WebAssembly.Module / shared Memory': /^value\/(wasm-module|wasm-memory-shared)\//,
-  // The guest's DOMException shape: `distribution/isolate-guest-domexception-node-shape`.
-  'DOMException own message':
-    /^(value\/domexception(-default|-custom|-props)?\/|scenario\/domexception-clone-stack-equals$)/,
+  'WebAssembly.Module / shared Memory':
+    /^(value\/(wasm-module|wasm-memory-shared)\/|scenario\/wasm-memory-shared-no-detach$)/,
   // The API is a guest gap; the pin is the gap, so a row whose API appears turns red: their gaps.
   'API absent in the guest':
     /^value\/(keyobject|blocklist|socketaddress|histogram|eventloop-histogram)\//,
@@ -54,6 +53,8 @@ const DECLARED: Readonly<Record<string, RegExp>> = {
   'ES module namespace clones': /^scenario\/esm-namespace$/,
   // No fd hand-over inside one isolate: ADR-0598, compat.
   'FileHandle transfer gap': /^scenario\/filehandle-transfer$/,
+  // V8 keeps an array's internal HOLEY_ELEMENTS kind after holes are filled; not observable from JS.
+  'Holey-filled array elements kind': /^scenario\/holey-filled-then-prop-added$/,
 };
 const classOf = (id: string): string[] =>
   Object.keys(DECLARED).filter((name) => (DECLARED[name] as RegExp).test(id));
@@ -84,31 +85,11 @@ beforeAll(async () => {
   }
 });
 
-interface Row {
-  error?: { kind?: string; ownKeys?: string };
-}
-/**
- * A thrown `DOMException`'s own keys: the guest's also hold `message` (declared class 'DOMException
- * own message'); masked where that is the only difference, the masked rows counted.
- */
-function unmask(want: string, got: string | undefined): string | undefined {
-  if (got === undefined) return got;
-  const n = JSON.parse(want) as Row;
-  const g = JSON.parse(got) as Row;
-  if (n.error?.kind !== 'DOMException' || g.error?.kind !== 'DOMException') return got;
-  if (g.error.ownKeys !== `${n.error.ownKeys},message`) return got;
-  masked++;
-  g.error.ownKeys = n.error.ownKeys;
-  return JSON.stringify(g);
-}
-let masked = 0;
-
 /** Rows not equal to Node's, but for the pinned ones (each must still differ, and equal its pin). */
 function differences(guest: Map<string, string>): string[] {
   const out: string[] = [];
-  masked = 0;
   for (const [id, want] of node) {
-    const got = unmask(want, guest.get(id));
+    const got = guest.get(id);
     const pin = PINS[id];
     if (pin === undefined) {
       if (got !== want) out.push(`${id}\n  node : ${want}\n  guest: ${got}`);
@@ -116,7 +97,6 @@ function differences(guest: Map<string, string>): string[] {
     else if (got !== pin) out.push(`${id}\n  pin  : ${pin}\n  guest: ${got}`);
   }
   for (const id of guest.keys()) if (!node.has(id)) out.push(`${id}: not a Node row`);
-  if (masked === 0) out.push('DOMException own message: no thrown row masked (stale mask)');
   return out;
 }
 

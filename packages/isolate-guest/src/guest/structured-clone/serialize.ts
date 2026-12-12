@@ -26,7 +26,6 @@ import {
   numberValue,
   reFlagsOf,
   reSource,
-  sabByteLength,
   stringValue,
   symbolValue,
   taAt,
@@ -35,7 +34,7 @@ import {
   taByteOffset,
   taTag,
   tries,
-  wasmMemoryBuffer,
+  wasmMemoryKind,
 } from './kinds.ts';
 
 type Fn = (...args: never[]) => unknown;
@@ -216,16 +215,7 @@ export function serialize(
           'a compiled module cannot be shared from JS',
         );
       case 'WasmMemory': {
-        // When `allowSharedArrayBuffer: false`, reading `.buffer` throws `isolate-host.SharedArrayBuffer`
-        // for a shared memory: still a shared memory, never falls through to an ordinary object.
-        let shared = false;
-        try {
-          const buf = apply(wasmMemoryBuffer as Fn, o, []);
-          shared = tries(sabByteLength, buf, []);
-        } catch {
-          shared = true;
-        }
-        if (!shared) throw cannotClone(o);
+        if (wasmMemoryKind(o) !== 'shared') throw cannotClone(o);
         throw host.gap(
           'isolate-host.structuredClone(shared WebAssembly.Memory)',
           'a second Memory over the same memory cannot be made from JS',
@@ -424,10 +414,13 @@ function isOutOfBounds(v: object): boolean {
 
 /**
  * A view built without a length over a resizable buffer follows the buffer:
- * - If `byteLen > 0`, temporarily shrink `b` to `off + byteLen - 1` (saving the removed tail):
- *   a fixed-length view goes out of bounds, while a length-tracking view stays in bounds (`off <= newLen`).
- * - If `byteLen === 0`, if `len >= off + bpe` it is fixed-length; otherwise grow to `off + bpe`
- *   (if `max >= off + bpe`) and see if its byteLength becomes non-zero.
+ * - A tracking view always spans every whole element from `off` to `len`, so any shorter view is
+ *   immediately fixed-length with zero resize.
+ * - When `len + bpe <= max`, grow `b` to `len + bpe` and shrink back in `finally` (never touches
+ *   bytes in `[0..len)`).
+ * - Only when `len + bpe > max` and `byteLen > 0`, temporarily shrink to `off + byteLen - 1`
+ *   (saving at most `bpe` ≤ 8 tail bytes) and restore length + tail in `finally`.
+ * Never runs on `SharedArrayBuffer` (gated on `abResizable`).
  */
 function isLengthTracking(
   v: object,
@@ -439,24 +432,37 @@ function isLengthTracking(
 ): boolean {
   if (!tries(abResizable, b, []) || !apply(abResizable, b, [])) return false;
   const len = apply(abByteLength, b, []) as number;
+  if (byteLen !== floor((len - off) / bpe) * bpe) return false;
   const max = apply(abMaxByteLength, b, []) as number;
-  if (byteLen > 0) {
-    const target = off + byteLen - 1;
-    const tailLen = len - target;
-    const saved = new Uint8ArrayCtor(tailLen);
-    apply(taSet, saved, [new Uint8ArrayCtor(b as ArrayBuffer, target, tailLen)]);
+  if (len + bpe <= max) {
+    try {
+      apply(abResize, b, [len + bpe]);
+    } catch {
+      return false;
+    }
+    try {
+      const next = (
+        kind === 'TypedArray' ? apply(taByteLength, v, []) : apply(dvByteLength, v, [])
+      ) as number;
+      return next > byteLen;
+    } finally {
+      apply(abResize, b, [len]);
+    }
+  }
+  if (byteLen === 0) return false;
+  const target = off + byteLen - 1;
+  const tailLen = len - target;
+  const saved = new Uint8ArrayCtor(tailLen);
+  apply(taSet, saved, [new Uint8ArrayCtor(b as ArrayBuffer, target, tailLen)]);
+  try {
     apply(abResize, b, [target]);
-    const inBounds = kind === 'TypedArray' ? !isOutOfBounds(v) : tries(dvByteLength, v, []);
+  } catch {
+    return false;
+  }
+  try {
+    return kind === 'TypedArray' ? !isOutOfBounds(v) : tries(dvByteLength, v, []);
+  } finally {
     apply(abResize, b, [len]);
     apply(taSet, new Uint8ArrayCtor(b as ArrayBuffer, target, tailLen), [saved]);
-    return inBounds;
   }
-  if (len >= off + bpe) return false;
-  if (max < off + bpe) return false;
-  apply(abResize, b, [off + bpe]);
-  const grown =
-    ((kind === 'TypedArray' ? apply(taByteLength, v, []) : apply(dvByteLength, v, [])) as number) >
-    0;
-  apply(abResize, b, [len]);
-  return grown;
 }

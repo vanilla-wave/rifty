@@ -1973,11 +1973,7 @@
       "stderr": "",
       "exitCode": 0
     },
-    "stack-domexception-message": {
-      "stdout": "set-then-read\t[true,\"AbortError: x\",\"x\"]\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "stack-domexception-message": "node",
     "stack-hide-frames-limit-deleted": "node",
     "stack-url-capture-order": {
       "stdout": "limit-set-while-formatting\t[\"ERR_INVALID_ARG_TYPE\",false]\n",

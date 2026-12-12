@@ -42,9 +42,6 @@ const NOT_ABORT = 'throw DOMException|AbortError [20]: This operation was aborte
 type Declared = Readonly<Record<string, string>>;
 /** `abort-cases.cjs` lines where the guest is not Node: the guest's literal; owner in the comment. */
 const CASES_DECLARED: Declared = {
-  // The guest's `DOMException` (web-shim, also Blob's): `message` is an own property (Node: a
-  // prototype getter). backlog distribution/isolate-guest-domexception-node-shape.
-  'default reason own keys': 'stack,message',
   // rifty's `inspect` reads no `inspect.custom` hook (compat `util.inspect.custom`;
   // backlog runtime-js/util-surface-completions): the warning text and the inspect rows.
   'MaxListeners warning':

@@ -31,11 +31,34 @@ if (typeof allowSharedArrayBuffer !== 'boolean')
 const wasmBuffers = new WeakSet<object>();
 const weakSetAdd = WeakSet.prototype.add;
 const weakSetHas = WeakSet.prototype.has;
+const abByteLengthPrimordial = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')!
+  .get!;
+let nativeWasmMemoryBuffer: ((this: WebAssembly.Memory) => ArrayBufferLike) | undefined;
 /** Whether `v` is an ArrayBuffer backed by a WebAssembly.Memory (non-detachable). */
 export const isWasmMemoryBuffer = (v: unknown): boolean =>
   typeof v === 'object' &&
   v !== null &&
   (reflectApplyPrimordial(weakSetHas, wasmBuffers, [v]) as boolean);
+/**
+ * Brand-checks `WebAssembly.Memory` using the captured native `.buffer` getter before policy
+ * wrapping: zero mutation (never detaches the caller's buffer) and never exposes a shared buffer
+ * to guest code.
+ */
+export function wasmMemoryKind(v: unknown): 'none' | 'ordinary' | 'shared' {
+  if (nativeWasmMemoryBuffer === undefined) return 'none';
+  let buffer: unknown;
+  try {
+    buffer = reflectApplyPrimordial(nativeWasmMemoryBuffer, v, []);
+  } catch {
+    return 'none';
+  }
+  try {
+    reflectApplyPrimordial(abByteLengthPrimordial, buffer, []);
+    return 'ordinary';
+  } catch {
+    return 'shared';
+  }
+}
 if (!allowSharedArrayBuffer) {
   // biome-ignore lint/performance/noDelete: runtime feature detection must see the constructor absent.
   delete g.SharedArrayBuffer;
@@ -47,19 +70,19 @@ if (typeof WebAssembly !== 'undefined')
  * and when `denyShared` is set only release native ArrayBuffers. The captured getter tests V8
  * internal slots without asking the guest for a brand, prototype or property. */
 function wrapWasmBuffers(prototype: object, denyShared: boolean): void {
-  const byteLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')!.get!;
   for (const key of ['buffer', 'toFixedLengthBuffer', 'toResizableBuffer']) {
     const descriptor = Object.getOwnPropertyDescriptor(prototype, key);
     if (!descriptor) continue;
     const field = key === 'buffer' ? 'get' : 'value';
     const native: (this: WebAssembly.Memory) => ArrayBufferLike = descriptor[field];
+    if (key === 'buffer') nativeWasmMemoryBuffer = native;
     // Like the native accessor and methods, this method has a name and no [[Construct]].
     const checked = {
       [native.name](this: WebAssembly.Memory) {
         const buffer: unknown = reflectApplyPrimordial(native, this, []);
         let isAb = false;
         try {
-          reflectApplyPrimordial(byteLength, buffer, []);
+          reflectApplyPrimordial(abByteLengthPrimordial, buffer, []);
           isAb = true;
         } catch {
           if (denyShared)
@@ -146,37 +169,98 @@ const LEGACY_CODES: Readonly<Record<string, number>> = Object.assign(
     DataCloneError: 25,
   },
 );
+const DOM_EXCEPTION_CONSTANTS: Readonly<Record<string, number>> = Object.assign(
+  Object.create(null) as Record<string, number>,
+  {
+    INDEX_SIZE_ERR: 1,
+    DOMSTRING_SIZE_ERR: 2,
+    HIERARCHY_REQUEST_ERR: 3,
+    WRONG_DOCUMENT_ERR: 4,
+    INVALID_CHARACTER_ERR: 5,
+    NO_DATA_ALLOWED_ERR: 6,
+    NO_MODIFICATION_ALLOWED_ERR: 7,
+    NOT_FOUND_ERR: 8,
+    NOT_SUPPORTED_ERR: 9,
+    INUSE_ATTRIBUTE_ERR: 10,
+    INVALID_STATE_ERR: 11,
+    SYNTAX_ERR: 12,
+    INVALID_MODIFICATION_ERR: 13,
+    NAMESPACE_ERR: 14,
+    INVALID_ACCESS_ERR: 15,
+    VALIDATION_ERR: 16,
+    TYPE_MISMATCH_ERR: 17,
+    SECURITY_ERR: 18,
+    NETWORK_ERR: 19,
+    ABORT_ERR: 20,
+    URL_MISMATCH_ERR: 21,
+    QUOTA_EXCEEDED_ERR: 22,
+    TIMEOUT_ERR: 23,
+    INVALID_NODE_TYPE_ERR: 24,
+    DATA_CLONE_ERR: 25,
+  },
+);
+const invalidDomExceptionThis = (): TypeError =>
+  Object.assign(new TypeError('Value of "this" must be of DOMException'), {
+    code: 'ERR_INVALID_THIS',
+  });
 export class DOMException extends Error {
   #name: string;
+  #message: string;
   constructor(message = '', name = 'Error') {
-    super(String(message));
+    super();
+    this.#message = String(message);
     this.#name = String(name);
     // Node's constructor marks it cloneable (`transfer_mode_private_symbol = kCloneable`).
     jsTransferable.markTransferMode(this, true, false);
   }
   // Node's serialization steps (`per_context/domexception.js`), `deserializeInfo` as Node's.
+  // Reads private `#message`/`#name` slots, never a shadowed own property.
   [jsTransferable.kClone](): { data: object; deserializeInfo: string } {
     return {
-      data: { message: this.message, name: this.#name, stack: this.stack },
+      data: { message: this.#message, name: this.#name, stack: this.stack },
       deserializeInfo: 'internal/worker/clone_dom_exception:DOMException',
     };
   }
   [jsTransferable.kDeserialize](data: { message: string; name: string; stack: string }): void {
     this.#name = data.name;
-    Object.defineProperty(this, 'message', {
-      value: data.message,
-      writable: true,
-      enumerable: false,
-      configurable: true,
-    });
+    this.#message = data.message;
     this.stack = data.stack;
   }
   override get name(): string {
+    if (typeof this !== 'object' || this === null || !(#name in this))
+      throw invalidDomExceptionThis();
     return this.#name;
   }
+  override get message(): string {
+    if (typeof this !== 'object' || this === null || !(#message in this))
+      throw invalidDomExceptionThis();
+    return this.#message;
+  }
   get code(): number {
+    if (typeof this !== 'object' || this === null || !(#name in this))
+      throw invalidDomExceptionThis();
     return LEGACY_CODES[this.#name] ?? 0;
   }
+}
+for (const key of ['name', 'message', 'code'] as const) {
+  const desc = Object.getOwnPropertyDescriptor(DOMException.prototype, key)!;
+  Object.defineProperty(DOMException.prototype, key, { ...desc, enumerable: true });
+}
+Object.defineProperty(DOMException.prototype, Symbol.toStringTag, {
+  value: 'DOMException',
+  writable: false,
+  enumerable: false,
+  configurable: true,
+});
+for (const [k, v] of Object.entries(DOM_EXCEPTION_CONSTANTS)) {
+  const desc: PropertyDescriptor = {
+    value: v,
+    writable: false,
+    enumerable: true,
+    configurable: false,
+  };
+  Object.defineProperty(DOMException, k, desc);
+  Object.defineProperty(DOMException.prototype, k, desc);
 }
 define('DOMException', DOMException);
 

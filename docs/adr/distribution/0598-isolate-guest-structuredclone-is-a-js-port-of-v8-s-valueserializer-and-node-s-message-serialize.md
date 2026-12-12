@@ -13,11 +13,11 @@ Date: 2026-12
 
 Unit `distribution/isolate-guest-structured-clone` (deleted on done; its decisions are here, in
 compat and CHANGELOG). Both APIs were ceiling throwers; the document-generator probe's stop C
-(jsdom 31 at `require`, html-to-docx 2 at load, jose 6 in `new SignJWT`). Probe
-`docs/backlog/distribution/reference/isolate-guest-structured-clone/`: a generated matrix (2140 rows
-during candidate scoring; extended to 2536 rows in `structured-clone-matrix.test.ts` with value
+(jsdom 31 at `require`, html-to-docx 2 at load, jose 6 in `new SignJWT`). Probe `docs/backlog/distribution/reference/isolate-guest-structured-clone/`: a generated matrix (2140 rows
+during candidate scoring; extended to 2569 rows in `structured-clone-matrix.test.ts` with value
 kinds × containers, transfer buffers × lists, argument errors, scenarios: getter order, mutation
-during the walk, marks, prototype pollution, view tracking), Node stable over 20 plain runs and 20
+during the walk, marks, prototype pollution, view tracking, `DOMException` shape, non-detaching Wasm
+checks), Node stable over 20 plain runs and 20
 beside a busy loop. Rows different from live Node on the 2140-row probe matrix: the guest before
 2137, core-js-pure 3.51.0 1604, @ungap/structured-clone 1.4.0 2136, realistic-structured-clone 3.0.0
 1627, this port (probe) 247.
@@ -67,20 +67,30 @@ transfer-list checks, what a clone's prototype and descriptors are.
    transferable port; calling a transferable object's `kTransferList` surfaces its gap).
 4. Proxy: runtime-js's `proxyIdentity` also keeps each guest Proxy's target (`targetOf`, `null`
    once revoked: `Array.isArray` throws only then) — V8's text of a Proxy is its target's.
-5. Declared differences, each a pinned row class of `structured-clone-matrix.test.ts` (194 pinned
-   rows after masking thrown `DOMException` own `message` on `DataCloneError` rows, the same in
-   `exec` and `runCode`; a declared row that equals Node is red):
+5. `DOMException` (manager decision 4C, 2026-12-12): `web-shim.ts`'s `DOMException` stores `#name`
+   and `#message` in private fields (calling `super()` with no args so `Reflect.ownKeys` is
+   `['stack']`), exposes enumerable prototype getters (`name`, `message`, `code`) with
+   `ERR_INVALID_THIS` brand checks, `Symbol.toStringTag: 'DOMException'`, and the 25 legacy
+   constants on class and prototype; `[kClone]`/`[kDeserialize]` read/write the private slots
+   without reading shadowed own `message`/`name`. Resolves and deletes
+   `distribution/isolate-guest-domexception-node-shape`, removes all 41 `DOMException` pins and
+   the 514-row thrown-error mask from `structured-clone-matrix.test.ts`, and closes
+   `abort-event-target.test.ts`'s `'default reason own keys'` and `node-file-pins.json`'s
+   isolate `stack-domexception-message` pin.
+6. Declared differences, each a pinned row class of `structured-clone-matrix.test.ts` (177 pinned
+   rows across 2569 total, 0 masked, the same in `exec` and `runCode`; a declared row that equals
+   Node is red; Classes 1A and 2A confirmed by manager decisions 2026-12-12):
 
 | class | rows | why | owner |
 |---|---|---|---|
-| a `SharedArrayBuffer`'s clone is the same object | 31 | V8 makes a second object over the same memory; JS cannot | this ADR; compat |
-| Promise / generator / iterator / `Intl` / `arguments` told by prototype or `[[Class]]` | 40 | no side-effect-free brand check in JS | runtime-js `util-types.ts` (same declared class) |
-| `WebAssembly.Module`, shared `WebAssembly.Memory`: loud `NotImplementedError` | 20 | Node clones; JS cannot share compiled code or memory into a second object | this ADR; compat |
-| a cloned `DOMException` has an own `message` | 41 | the guest's `DOMException` shape | `distribution/isolate-guest-domexception-node-shape` |
+| a `SharedArrayBuffer`'s clone is the same object | 33 | V8 makes a second object over the same memory; pure JS cannot (nor probe growable-SAB view tracking without mutating the SAB). Visible ceilings pinned explicitly: identity (`clone === sab`), own props/prototype preserved on clone, growable-SAB views fixed at clone-time length after `.grow()` | this ADR (manager 1A); compat |
+| Promise / generator / iterator / `Intl` / `arguments` told by prototype or `[[Class]]` | 60 | no side-effect-free brand check in JS; spoofed/null-proto objects (`promise-like-object`, `promise-null-proto`, `iterator-like-object`, `map-iterator-null-proto`, `generator-null-proto`, `arguments-tagged`) differ | runtime-js `util-types.ts` (manager 2A; same declared class) |
+| `WebAssembly.Module`, shared `WebAssembly.Memory`: loud `NotImplementedError` | 21 | Node clones; JS cannot share compiled code or memory into a second object (`wasmMemoryKind` uses captured native `.buffer` getter before policy wrap so non-shared `WebAssembly.Memory` never detaches its buffer) | this ADR; compat |
 | `KeyObject`, `BlockList`, `SocketAddress`, `createHistogram`, `monitorEventLoopDelay` | 50 | the API is a guest gap; a row whose API appears turns red | their gaps |
 | `process`: the DataCloneError names another first function | 10 | rifty's `process` own-property order | `runtime-js/process-own-keys-node-order` |
 | an ES module namespace clones | 1 | no namespace brand | `runtime-js/esm-namespace-brand` |
 | a `FileHandle` in `transfer`: `isolate-host.structuredClone.transfer(FileHandle)` | 1 | no consumer of an fd moved inside one isolate | this ADR; compat |
+| holey-filled array elements kind | 1 | V8 keeps an array's internal `HOLEY_ELEMENTS` kind after filling a hole (takes sparse path, ignoring props added by an element getter); not observable from JS | this ADR; compat |
 
    Not a row: V8's recursion limit (both throw `RangeError: Maximum call stack size exceeded` deep
    enough; the depth differs).
