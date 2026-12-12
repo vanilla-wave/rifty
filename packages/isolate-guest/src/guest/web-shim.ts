@@ -17,12 +17,20 @@ export { bridge };
 // Captured before guest code, for the work the host schedules in this realm.
 const reflectApplyPrimordial = Reflect.apply;
 const definePropertyPrimordial = Object.defineProperty;
+const definePropertiesPrimordial = Object.defineProperties;
+const setPrototypeOfPrimordial = Object.setPrototypeOf;
+const ErrorCtorPrimordial = Error;
+const ErrorProtoPrimordial = Error.prototype;
+const TypeErrorCtorPrimordial = TypeError;
 const PromisePrimordial = Promise;
 const promiseResolvePrimordial = Promise.resolve;
 const promiseThenPrimordial = Promise.prototype.then;
 const mapGetPrimordial = Map.prototype.get;
 const mapSetPrimordial = Map.prototype.set;
 const mapDeletePrimordial = Map.prototype.delete;
+const weakMapGetPrimordial = WeakMap.prototype.get;
+const weakMapSetPrimordial = WeakMap.prototype.set;
+const setHasPrimordial = Set.prototype.has;
 
 // Apply the policy before runtime imports can capture native buffer producers.
 const { allowSharedArrayBuffer = true } = bridge;
@@ -142,125 +150,162 @@ function argType(name: string, expected: string, value: unknown): TypeError {
   );
 }
 
-// --- DOMException (WebIDL legacy codes) ---
-const LEGACY_CODES: Readonly<Record<string, number>> = Object.assign(
-  Object.create(null) as Record<string, number>,
-  {
-    IndexSizeError: 1,
-    HierarchyRequestError: 3,
-    WrongDocumentError: 4,
-    InvalidCharacterError: 5,
-    NoModificationAllowedError: 7,
-    NotFoundError: 8,
-    NotSupportedError: 9,
-    InvalidStateError: 11,
-    SyntaxError: 12,
-    InvalidModificationError: 13,
-    NamespaceError: 14,
-    InvalidAccessError: 15,
-    TypeMismatchError: 17,
-    SecurityError: 18,
-    NetworkError: 19,
-    AbortError: 20,
-    URLMismatchError: 21,
-    QuotaExceededError: 22,
-    TimeoutError: 23,
-    InvalidNodeTypeError: 24,
-    DataCloneError: 25,
-  },
-);
-const DOM_EXCEPTION_CONSTANTS: Readonly<Record<string, number>> = Object.assign(
-  Object.create(null) as Record<string, number>,
-  {
-    INDEX_SIZE_ERR: 1,
-    DOMSTRING_SIZE_ERR: 2,
-    HIERARCHY_REQUEST_ERR: 3,
-    WRONG_DOCUMENT_ERR: 4,
-    INVALID_CHARACTER_ERR: 5,
-    NO_DATA_ALLOWED_ERR: 6,
-    NO_MODIFICATION_ALLOWED_ERR: 7,
-    NOT_FOUND_ERR: 8,
-    NOT_SUPPORTED_ERR: 9,
-    INUSE_ATTRIBUTE_ERR: 10,
-    INVALID_STATE_ERR: 11,
-    SYNTAX_ERR: 12,
-    INVALID_MODIFICATION_ERR: 13,
-    NAMESPACE_ERR: 14,
-    INVALID_ACCESS_ERR: 15,
-    VALIDATION_ERR: 16,
-    TYPE_MISMATCH_ERR: 17,
-    SECURITY_ERR: 18,
-    NETWORK_ERR: 19,
-    ABORT_ERR: 20,
-    URL_MISMATCH_ERR: 21,
-    QUOTA_EXCEEDED_ERR: 22,
-    TIMEOUT_ERR: 23,
-    INVALID_NODE_TYPE_ERR: 24,
-    DATA_CLONE_ERR: 25,
-  },
-);
-const invalidDomExceptionThis = (): TypeError =>
-  Object.assign(new TypeError('Value of "this" must be of DOMException'), {
-    code: 'ERR_INVALID_THIS',
+// --- DOMException (Node v24.16.0 `internal/per_context/domexception`) ---
+interface DomExceptionInternals {
+  readonly message: string;
+  readonly name: string;
+}
+const domInternals = new WeakMap<object, DomExceptionInternals>();
+const domNameToCode = new Map<string, number>();
+const domDisusedNames = new Set(['DOMStringSizeError', 'NoDataAllowedError', 'ValidationError']);
+
+function throwDomInvalidThisError(): never {
+  const err = new TypeErrorCtorPrimordial();
+  const key = 'ERR_INVALID_THIS';
+  definePropertiesPrimordial(err, {
+    message: {
+      __proto__: null,
+      value: 'Value of "this" must be of DOMException',
+      enumerable: false,
+      writable: true,
+      configurable: true,
+    } as PropertyDescriptor,
+    toString: {
+      __proto__: null,
+      value(this: { name?: unknown; message?: unknown }) {
+        return `${this.name as string} [${key}]: ${this.message as string}`;
+      },
+      enumerable: false,
+      writable: true,
+      configurable: true,
+    } as PropertyDescriptor,
   });
-export class DOMException extends Error {
-  #name: string;
-  #message: string;
-  constructor(message = '', name = 'Error') {
-    super();
-    this.#message = String(message);
-    this.#name = String(name);
+  (err as unknown as { code: string }).code = key;
+  throw err;
+}
+
+const getDomInternals = (self: unknown): DomExceptionInternals => {
+  const internals =
+    typeof self === 'object' && self !== null
+      ? (reflectApplyPrimordial(weakMapGetPrimordial, domInternals, [self]) as
+          | DomExceptionInternals
+          | undefined)
+      : undefined;
+  if (internals === undefined) throwDomInvalidThisError();
+  return internals;
+};
+
+export class DOMException {
+  declare stack?: string;
+  constructor(message = '', options: unknown = 'Error') {
+    const self = new ErrorCtorPrimordial();
+    setPrototypeOfPrimordial(self, new.target.prototype);
     // Node's constructor marks it cloneable (`transfer_mode_private_symbol = kCloneable`).
-    jsTransferable.markTransferMode(this, true, false);
+    jsTransferable.markTransferMode(self, true, false);
+    if (options && typeof options === 'object') {
+      const { name } = options as { name?: unknown };
+      reflectApplyPrimordial(weakMapSetPrimordial, domInternals, [
+        self,
+        { message: `${message}`, name: `${name as string}` },
+      ]);
+      if ('cause' in options) {
+        definePropertyPrimordial(self, 'cause', {
+          __proto__: null,
+          value: (options as { cause?: unknown }).cause,
+          configurable: true,
+          writable: true,
+          enumerable: false,
+        } as PropertyDescriptor);
+      }
+    } else {
+      reflectApplyPrimordial(weakMapSetPrimordial, domInternals, [
+        self,
+        { message: `${message}`, name: `${options as string}` },
+      ]);
+    }
+    // biome-ignore lint/correctness/noConstructorReturn: Node's return-override keeps `[[ErrorData]]` and `Object.getPrototypeOf(DOMException) === Function.prototype`.
+    return self as unknown as DOMException;
   }
   // Node's serialization steps (`per_context/domexception.js`), `deserializeInfo` as Node's.
-  // Reads private `#message`/`#name` slots, never a shadowed own property.
+  // Reads internal state, never a shadowed own property.
   [jsTransferable.kClone](): { data: object; deserializeInfo: string } {
+    const internals = reflectApplyPrimordial(weakMapGetPrimordial, domInternals, [
+      this,
+    ]) as DomExceptionInternals;
     return {
-      data: { message: this.#message, name: this.#name, stack: this.stack },
+      data: { message: internals.message, name: internals.name, stack: this.stack },
       deserializeInfo: 'internal/worker/clone_dom_exception:DOMException',
     };
   }
   [jsTransferable.kDeserialize](data: { message: string; name: string; stack: string }): void {
-    this.#name = data.name;
-    this.#message = data.message;
+    reflectApplyPrimordial(weakMapSetPrimordial, domInternals, [
+      this,
+      { message: data.message, name: data.name },
+    ]);
     this.stack = data.stack;
   }
-  override get name(): string {
-    if (typeof this !== 'object' || this === null || !(#name in this))
-      throw invalidDomExceptionThis();
-    return this.#name;
+  get name(): string {
+    return getDomInternals(this).name;
   }
-  override get message(): string {
-    if (typeof this !== 'object' || this === null || !(#message in this))
-      throw invalidDomExceptionThis();
-    return this.#message;
+  get message(): string {
+    return getDomInternals(this).message;
   }
   get code(): number {
-    if (typeof this !== 'object' || this === null || !(#name in this))
-      throw invalidDomExceptionThis();
-    return LEGACY_CODES[this.#name] ?? 0;
+    const { name } = getDomInternals(this);
+    if (reflectApplyPrimordial(setHasPrimordial, domDisusedNames, [name]) as boolean) return 0;
+    const code = reflectApplyPrimordial(mapGetPrimordial, domNameToCode, [name]) as
+      | number
+      | undefined;
+    return code === undefined ? 0 : code;
   }
 }
-for (const key of ['name', 'message', 'code'] as const) {
-  const desc = Object.getOwnPropertyDescriptor(DOMException.prototype, key)!;
-  Object.defineProperty(DOMException.prototype, key, { ...desc, enumerable: true });
-}
-Object.defineProperty(DOMException.prototype, Symbol.toStringTag, {
-  value: 'DOMException',
-  writable: false,
-  enumerable: false,
-  configurable: true,
+const DOMExceptionPrototype = DOMException.prototype;
+setPrototypeOfPrimordial(DOMExceptionPrototype, ErrorProtoPrimordial);
+definePropertiesPrimordial(DOMExceptionPrototype, {
+  [Symbol.toStringTag]: {
+    __proto__: null,
+    configurable: true,
+    value: 'DOMException',
+  } as PropertyDescriptor,
+  name: { __proto__: null, enumerable: true, configurable: true } as PropertyDescriptor,
+  message: { __proto__: null, enumerable: true, configurable: true } as PropertyDescriptor,
+  code: { __proto__: null, enumerable: true, configurable: true } as PropertyDescriptor,
 });
-for (const [k, v] of Object.entries(DOM_EXCEPTION_CONSTANTS)) {
+for (const [name, codeName, value] of [
+  ['IndexSizeError', 'INDEX_SIZE_ERR', 1],
+  ['DOMStringSizeError', 'DOMSTRING_SIZE_ERR', 2],
+  ['HierarchyRequestError', 'HIERARCHY_REQUEST_ERR', 3],
+  ['WrongDocumentError', 'WRONG_DOCUMENT_ERR', 4],
+  ['InvalidCharacterError', 'INVALID_CHARACTER_ERR', 5],
+  ['NoDataAllowedError', 'NO_DATA_ALLOWED_ERR', 6],
+  ['NoModificationAllowedError', 'NO_MODIFICATION_ALLOWED_ERR', 7],
+  ['NotFoundError', 'NOT_FOUND_ERR', 8],
+  ['NotSupportedError', 'NOT_SUPPORTED_ERR', 9],
+  ['InUseAttributeError', 'INUSE_ATTRIBUTE_ERR', 10],
+  ['InvalidStateError', 'INVALID_STATE_ERR', 11],
+  ['SyntaxError', 'SYNTAX_ERR', 12],
+  ['InvalidModificationError', 'INVALID_MODIFICATION_ERR', 13],
+  ['NamespaceError', 'NAMESPACE_ERR', 14],
+  ['InvalidAccessError', 'INVALID_ACCESS_ERR', 15],
+  ['ValidationError', 'VALIDATION_ERR', 16],
+  ['TypeMismatchError', 'TYPE_MISMATCH_ERR', 17],
+  ['SecurityError', 'SECURITY_ERR', 18],
+  ['NetworkError', 'NETWORK_ERR', 19],
+  ['AbortError', 'ABORT_ERR', 20],
+  ['URLMismatchError', 'URL_MISMATCH_ERR', 21],
+  ['QuotaExceededError', 'QUOTA_EXCEEDED_ERR', 22],
+  ['TimeoutError', 'TIMEOUT_ERR', 23],
+  ['InvalidNodeTypeError', 'INVALID_NODE_TYPE_ERR', 24],
+  ['DataCloneError', 'DATA_CLONE_ERR', 25],
+] as const) {
   const desc: PropertyDescriptor = {
-    value: v,
-    writable: false,
+    __proto__: null,
     enumerable: true,
-    configurable: false,
-  };
-  Object.defineProperty(DOMException, k, desc);
-  Object.defineProperty(DOMException.prototype, k, desc);
+    value,
+  } as PropertyDescriptor;
+  definePropertyPrimordial(DOMException, codeName, desc);
+  definePropertyPrimordial(DOMExceptionPrototype, codeName, desc);
+  reflectApplyPrimordial(mapSetPrimordial, domNameToCode, [name, value]);
 }
 define('DOMException', DOMException);
 

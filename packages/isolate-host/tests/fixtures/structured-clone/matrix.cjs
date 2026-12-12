@@ -928,6 +928,26 @@ const SCENARIOS = [
   ],
   ['domexception-proxy-describe', "return SC(new Proxy(new DOMException('m', 'AbortError'), {}));"],
   [
+    'domexception-options-form-and-clone',
+    "const d = new DOMException('msg', { name: 'AbortError', cause: 7 }); const c = SC(d); const cd = Object.getOwnPropertyDescriptor(d, 'cause'); const dEmpty = new DOMException('m', {}); const dBox = new DOMException('m', new String('AbortError')); const dNull = new DOMException('m', null); const dUndef = new DOMException('m', undefined); const inh = Object.create({ name: 'SyntaxError', cause: 9 }); const dInh = new DOMException('m', inh); return [d.name, d.code, d.message, d.cause, cd && [cd.value, cd.writable, cd.enumerable, cd.configurable], Reflect.ownKeys(d).map(String), c.name, c.code, c.message, 'cause' in c, Reflect.ownKeys(c).map(String), [dEmpty.name, dEmpty.code], [dBox.name, dBox.code], [dNull.name, dNull.code], [dUndef.name, dUndef.code], [dInh.name, dInh.code, dInh.cause]];",
+  ],
+  [
+    'domexception-options-getter-order',
+    "const msg = { toString() { log.push('msg'); return 'M'; } }; const nameObj = { toString() { log.push('name-str'); return 'AbortError'; } }; const proto = { get cause() { log.push('inh-cause'); return 42; } }; const opts = Object.create(proto); Object.defineProperty(opts, 'name', { get() { log.push('opt-name'); return nameObj; }, enumerable: true }); const d = new DOMException(msg, opts); return [d.message, d.name, d.code, d.cause];",
+  ],
+  [
+    'domexception-symbol-args',
+    "const run = (f) => { try { f(); return 'ok'; } catch (e) { return [e.name, e.message]; } }; return [run(() => new DOMException(Symbol('m'))), run(() => new DOMException('m', Symbol('n'))), run(() => new DOMException('m', { name: Symbol('n') }))];",
+  ],
+  [
+    'domexception-all-25-names-and-constants',
+    "const table = [['IndexSizeError','INDEX_SIZE_ERR',1],['DOMStringSizeError','DOMSTRING_SIZE_ERR',2],['HierarchyRequestError','HIERARCHY_REQUEST_ERR',3],['WrongDocumentError','WRONG_DOCUMENT_ERR',4],['InvalidCharacterError','INVALID_CHARACTER_ERR',5],['NoDataAllowedError','NO_DATA_ALLOWED_ERR',6],['NoModificationAllowedError','NO_MODIFICATION_ALLOWED_ERR',7],['NotFoundError','NOT_FOUND_ERR',8],['NotSupportedError','NOT_SUPPORTED_ERR',9],['InUseAttributeError','INUSE_ATTRIBUTE_ERR',10],['InvalidStateError','INVALID_STATE_ERR',11],['SyntaxError','SYNTAX_ERR',12],['InvalidModificationError','INVALID_MODIFICATION_ERR',13],['NamespaceError','NAMESPACE_ERR',14],['InvalidAccessError','INVALID_ACCESS_ERR',15],['ValidationError','VALIDATION_ERR',16],['TypeMismatchError','TYPE_MISMATCH_ERR',17],['SecurityError','SECURITY_ERR',18],['NetworkError','NETWORK_ERR',19],['AbortError','ABORT_ERR',20],['URLMismatchError','URL_MISMATCH_ERR',21],['QuotaExceededError','QUOTA_EXCEEDED_ERR',22],['TimeoutError','TIMEOUT_ERR',23],['InvalidNodeTypeError','INVALID_NODE_TYPE_ERR',24],['DataCloneError','DATA_CLONE_ERR',25]]; const codes = table.map(([n, c]) => [n, new DOMException('x', n).code, DOMException[c], DOMException.prototype[c], Object.getOwnPropertyDescriptor(DOMException, c).writable, Object.getOwnPropertyDescriptor(DOMException, c).enumerable, Object.getOwnPropertyDescriptor(DOMException, c).configurable]); const unknown = ['UnknownError', 'constructor', '__proto__', ''].map((n) => [n, new DOMException('x', n).code]); return [codes, unknown];",
+  ],
+  [
+    'domexception-ctor-proto-subclass-and-invalid-this',
+    "class SubDE extends DOMException {} const s = new SubDE('sm', { name: 'AbortError', cause: 3 }); const cs = SC(s); const invalid = [{}, new Error('x'), DOMException.prototype, null, 1].map((recv) => ['name', 'message', 'code'].map((k) => { try { Object.getOwnPropertyDescriptor(DOMException.prototype, k).get.call(recv); return 'ok'; } catch (e) { const md = Object.getOwnPropertyDescriptor(e, 'message'); const td = Object.getOwnPropertyDescriptor(e, 'toString'); const cd = Object.getOwnPropertyDescriptor(e, 'code'); return [e.name, e.code, e.message, String(e), Reflect.ownKeys(e).map(String), [md.enumerable, md.writable, md.configurable], [td.enumerable, td.writable, td.configurable], [cd.enumerable, cd.writable, cd.configurable]]; } })); return [Object.getPrototypeOf(DOMException) === Function.prototype, 'captureStackTrace' in DOMException, Object.getPrototypeOf(DOMException.prototype) === Error.prototype, Error.isError(new DOMException()), s instanceof SubDE, s instanceof DOMException, s instanceof Error, Object.getPrototypeOf(s) === SubDE.prototype, Error.isError(s), s.name, s.code, s.cause, Object.getPrototypeOf(cs) === DOMException.prototype, invalid];",
+  ],
+  [
     'sab-own-prop-and-proto',
     "const s = new SharedArrayBuffer(4); s.extra = 1; const p = Object.create(SharedArrayBuffer.prototype); Object.setPrototypeOf(s, p); const c = SC(s); return [c === s, 'extra' in c, Object.getPrototypeOf(c) === SharedArrayBuffer.prototype];",
   ],
@@ -975,6 +995,41 @@ function cases() {
       id: `scenario/${name}`,
       body: `const run = async () => { ${body} }; return { input: null, out: await run() };`,
     });
+  }
+  // Generated axis: resizable-buffer view length-tracking vs fixed across element sizes, offsets,
+  // partial-tail byte counts, post-grow/shrink resize, and non-destructive caller bytes.
+  const rabCtors = [
+    ['Uint8Array', 1],
+    ['Uint16Array', 2],
+    ['Float16Array', 2],
+    ['Uint32Array', 4],
+    ['Float64Array', 8],
+    ['BigInt64Array', 8],
+    ['DataView', 1],
+  ];
+  for (const [ctor, bpe] of rabCtors) {
+    for (const off of [0, bpe]) {
+      const shapes = [
+        ['zero-at-off', off, off + bpe, 0, off + bpe],
+        ['grow-room', off + bpe, off + 2 * bpe, 1, off + 2 * bpe],
+        ['len-eq-max', off + bpe, off + bpe, 1, off + bpe - 1],
+      ];
+      if (bpe > 1) {
+        shapes.push(['zero-partial-tail', off + bpe - 1, off + bpe, 0, off + bpe]);
+        shapes.push(['nonzero-partial-tail', off + 2 * bpe - 1, off + 2 * bpe, 1, off + 2 * bpe]);
+      }
+      for (const [shape, len, max, fixedElems, probeResize] of shapes) {
+        for (const mode of ['tracking', 'fixed']) {
+          const fixedArg = ctor === 'DataView' ? fixedElems * bpe : fixedElems;
+          const makeView =
+            mode === 'tracking' ? `new ${ctor}(b, ${off})` : `new ${ctor}(b, ${off}, ${fixedArg})`;
+          out.push({
+            id: `rab-tracking/${ctor}/off-${off}/${shape}/${mode}`,
+            body: `const b = new ArrayBuffer(${len}, { maxByteLength: ${max} }); const u = new Uint8Array(b); for (let i = 0; i < u.length; i++) u[i] = (i * 37 + 11) & 255; const before = Array.from(u); const v = ${makeView}; const c = SC(v); const afterBytes = Array.from(u); const afterLen = b.byteLength; c.buffer.resize(${probeResize}); let resizedLen; try { resizedLen = c.byteLength; } catch (e) { resizedLen = e.name; } return { input: null, out: [before.join() === afterBytes.join(), afterLen === ${len}, resizedLen] };`,
+          });
+        }
+      }
+    }
   }
   return out;
 }

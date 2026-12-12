@@ -37,7 +37,7 @@ Rows differing from live Node (2140 rows then; Node stable over 20 plain + 20 bu
 | realistic-structured-clone 3.0.0 | 1627 (guest killed before the end) | 16.1 KB |
 | **v8-port (A)** | **268 → 247** after the probe fixes | 5.9 KB |
 
-The product (A as `packages/isolate-guest/src/guest/structured-clone/`, 2569 rows): 177 differ (0 masked), all in the
+The product (A as `packages/isolate-guest/src/guest/structured-clone/`, 2698 rows): 177 differ (0 masked), all in the
 8 declared classes of ADR-0598 §6 (`structured-clone-matrix.test.ts`).
 
 ## WPT

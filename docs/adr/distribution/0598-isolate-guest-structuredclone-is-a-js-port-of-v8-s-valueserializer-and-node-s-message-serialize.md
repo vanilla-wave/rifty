@@ -14,10 +14,10 @@ Date: 2026-12
 Unit `distribution/isolate-guest-structured-clone` (deleted on done; its decisions are here, in
 compat and CHANGELOG). Both APIs were ceiling throwers; the document-generator probe's stop C
 (jsdom 31 at `require`, html-to-docx 2 at load, jose 6 in `new SignJWT`). Probe `docs/backlog/distribution/reference/isolate-guest-structured-clone/`: a generated matrix (2140 rows
-during candidate scoring; extended to 2569 rows in `structured-clone-matrix.test.ts` with value
+during candidate scoring; extended to 2698 rows in `structured-clone-matrix.test.ts` with value
 kinds × containers, transfer buffers × lists, argument errors, scenarios: getter order, mutation
-during the walk, marks, prototype pollution, view tracking, `DOMException` shape, non-detaching Wasm
-checks), Node stable over 20 plain runs and 20
+during the walk, marks, prototype pollution, resizable-buffer view tracking axis, `DOMException`
+shape, non-detaching Wasm checks), Node stable over 20 plain runs and 20
 beside a busy loop. Rows different from live Node on the 2140-row probe matrix: the guest before
 2137, core-js-pure 3.51.0 1604, @ungap/structured-clone 1.4.0 2136, realistic-structured-clone 3.0.0
 1627, this port (probe) 247.
@@ -67,18 +67,20 @@ transfer-list checks, what a clone's prototype and descriptors are.
    transferable port; calling a transferable object's `kTransferList` surfaces its gap).
 4. Proxy: runtime-js's `proxyIdentity` also keeps each guest Proxy's target (`targetOf`, `null`
    once revoked: `Array.isArray` throws only then) — V8's text of a Proxy is its target's.
-5. `DOMException` (manager decision 4C, 2026-12-12): `web-shim.ts`'s `DOMException` stores `#name`
-   and `#message` in private fields (calling `super()` with no args so `Reflect.ownKeys` is
-   `['stack']`), exposes enumerable prototype getters (`name`, `message`, `code`) with
-   `ERR_INVALID_THIS` brand checks, `Symbol.toStringTag: 'DOMException'`, and the 25 legacy
-   constants on class and prototype; `[kClone]`/`[kDeserialize]` read/write the private slots
-   without reading shadowed own `message`/`name`. Resolves and deletes
+5. `DOMException` (manager decision 4C, 2026-12-12): `web-shim.ts`'s `DOMException` ports Node
+   v24.16.0's `internal/per_context/domexception` (`Object.getPrototypeOf(DOMException) === Function.prototype`,
+   `Object.getPrototypeOf(DOMException.prototype) === Error.prototype`, return-override over
+   `new Error()` keeping `[[ErrorData]]` and subclass prototypes, options-form `{ name, cause }`
+   with Node's getter/coercion order and Symbol throws, internal WeakMap state behind enumerable
+   `name`/`message`/`code` getters throwing Node's `[ERR_INVALID_THIS]` `TypeError`,
+   `Symbol.toStringTag: 'DOMException'`, single 25-entry table with the 3 disused names returning
+   code `0`, and private-slot `[kClone]`/`[kDeserialize]`). Resolves and deletes
    `distribution/isolate-guest-domexception-node-shape`, removes all 41 `DOMException` pins and
    the 514-row thrown-error mask from `structured-clone-matrix.test.ts`, and closes
    `abort-event-target.test.ts`'s `'default reason own keys'` and `node-file-pins.json`'s
    isolate `stack-domexception-message` pin.
 6. Declared differences, each a pinned row class of `structured-clone-matrix.test.ts` (177 pinned
-   rows across 2569 total, 0 masked, the same in `exec` and `runCode`; a declared row that equals
+   rows across 2698 total, 0 masked, the same in `exec` and `runCode`; a declared row that equals
    Node is red; Classes 1A and 2A confirmed by manager decisions 2026-12-12):
 
 | class | rows | why | owner |

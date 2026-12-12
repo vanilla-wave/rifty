@@ -416,9 +416,10 @@ function isOutOfBounds(v: object): boolean {
  * A view built without a length over a resizable buffer follows the buffer:
  * - A tracking view always spans every whole element from `off` to `len`, so any shorter view is
  *   immediately fixed-length with zero resize.
- * - When `len + bpe <= max`, grow `b` to `len + bpe` and shrink back in `finally` (never touches
- *   bytes in `[0..len)`).
- * - Only when `len + bpe > max` and `byteLen > 0`, temporarily shrink to `off + byteLen - 1`
+ * - The next whole-element boundary is `nextBound = off + byteLen + bpe` (> `len`). When
+ *   `nextBound <= max`, grow `b` to `nextBound` and shrink back in `finally` (never touches bytes
+ *   in `[0..len)`).
+ * - Only when `nextBound > max` and `byteLen > 0`, temporarily shrink to `off + byteLen - 1`
  *   (saving at most `bpe` ≤ 8 tail bytes) and restore length + tail in `finally`.
  * Never runs on `SharedArrayBuffer` (gated on `abResizable`).
  */
@@ -434,9 +435,10 @@ function isLengthTracking(
   const len = apply(abByteLength, b, []) as number;
   if (byteLen !== floor((len - off) / bpe) * bpe) return false;
   const max = apply(abMaxByteLength, b, []) as number;
-  if (len + bpe <= max) {
+  const nextBound = off + byteLen + bpe;
+  if (nextBound <= max) {
     try {
-      apply(abResize, b, [len + bpe]);
+      apply(abResize, b, [nextBound]);
     } catch {
       return false;
     }
