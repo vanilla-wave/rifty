@@ -98,6 +98,8 @@ interface Target {
   show: string;
   /** `-R`: a directory link back into its own branch — a warning, not read. */
   loop?: true;
+  /** An operand naming nothing (`''`): reported in its turn. */
+  missing?: VfsError;
 }
 
 /**
@@ -199,9 +201,9 @@ export const grep: ShellCommand = async (args, ctx) => {
   if (opts.recursive) {
     const roots = files.length > 0 ? files : ['.'];
     for (const root of roots) {
-      const resolved = resolve(ctx.cwd, root);
-      const asked = readPath(ctx.cwd, root);
       try {
+        const resolved = resolve(ctx.cwd, root);
+        const asked = readPath(ctx.cwd, root);
         const fs = commandFileSystem(ctx);
         // A file arg (not a dir) is grepped directly; only dirs are walked.
         if (fs.statSync(asked).isDirectory) {
@@ -232,7 +234,14 @@ export const grep: ShellCommand = async (args, ctx) => {
       ctx.stderr.write('grep: no input files (stdin mode not supported)\n');
       return 2;
     }
-    for (const f of files) targets.push({ read: readPath(ctx.cwd, f), show: f });
+    for (const f of files) {
+      try {
+        targets.push({ read: readPath(ctx.cwd, f), show: f });
+      } catch (e) {
+        if (!(e instanceof VfsError)) throw e;
+        targets.push({ read: '', show: f, missing: e });
+      }
+    }
   }
 
   // Filename prefix when: >1 target, or -r, or explicit -H.
@@ -245,6 +254,7 @@ export const grep: ShellCommand = async (args, ctx) => {
       continue;
     }
     try {
+      if (t.missing) throw t.missing;
       const { count, lines } = grepFile(t, re, opts, showName, ctx);
       if (count > 0) anyMatch = true;
       if (opts.filesWithMatch) {

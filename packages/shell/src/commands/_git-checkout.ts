@@ -16,6 +16,7 @@ import {
   requireSupportedStatusEntries,
 } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
+import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
 import type { CommandContext } from '../types.ts';
 import { throwIfStorageFailure } from './_git-errors.ts';
 import { hasGlobMeta } from './_glob.ts';
@@ -26,9 +27,59 @@ import { hasGlobMeta } from './_glob.ts';
  * (public API only — no deep import of package internals).
  */
 type Git = ReturnType<typeof makeGit>;
-type PathspecMapper = (pathspec: string) => string;
+export type PathspecMapper = (pathspec: string) => string;
 
-const identityPathspec: PathspecMapper = (pathspec) => pathspec;
+export const identityPathspec: PathspecMapper = (pathspec) => pathspec;
+
+const INIT_VALUE_OPTS = new Set([
+  '-b',
+  '--initial-branch',
+  '--template',
+  '--separate-git-dir',
+  '--object-format',
+  '--ref-format',
+]);
+
+/** True when `git init` receives an empty positional directory operand (not an option value). */
+export function hasEmptyInitDir(args: readonly string[]): boolean {
+  let flagsDone = false;
+  for (let i = 1; i < args.length; i++) {
+    const arg = args[i] as string;
+    if (flagsDone) {
+      if (arg === '') return true;
+      continue;
+    }
+    if (arg === '--') {
+      flagsDone = true;
+      continue;
+    }
+    if (INIT_VALUE_OPTS.has(arg)) {
+      i++;
+      continue;
+    }
+    if (arg.startsWith('-')) continue;
+    if (arg === '') return true;
+  }
+  return false;
+}
+
+export function makeRepoPathspecMapper(root: string, cwd: string): PathspecMapper {
+  const repoRoot = normalizePath(root);
+  const repoCwd = normalizePath(cwd);
+  return (pathspec: string): string => {
+    if (pathspec === '') throw new EmptyPathspecError();
+    const absolute =
+      pathspec === '.'
+        ? repoCwd
+        : isAbsolute(pathspec)
+          ? normalizePath(pathspec)
+          : normalizePath(joinPath(repoCwd, pathspec));
+    if (absolute === repoRoot) return '.';
+    if (repoRoot === '/') return absolute.slice(1);
+    if (absolute.startsWith(`${repoRoot}/`)) return absolute.slice(repoRoot.length + 1);
+    throw new OutsideRepoPathspecError(pathspec, repoRoot);
+  };
+}
 
 /**
  * Static middle of git's detached-HEAD advisory (verbatim from real git 2.50.1,
@@ -67,6 +118,16 @@ export class OutsideRepoPathspecError extends Error {
   ) {
     super(`${pathspec}: '${pathspec}' is outside repository at '${root}'`);
     this.name = 'OutsideRepoPathspecError';
+  }
+}
+
+/** An empty pathspec `''`: git refuses it so it never matches the whole worktree. */
+export class EmptyPathspecError extends Error {
+  constructor() {
+    super(
+      'empty string is not a valid pathspec. please use . instead if you meant to match all paths',
+    );
+    this.name = 'EmptyPathspecError';
   }
 }
 
@@ -139,6 +200,10 @@ export function renderCheckoutError(e: unknown, ctx: CommandContext): number {
     ctx.stderr.write(
       `fatal: ${e.pathspec}: '${e.pathspec}' is outside repository at '${e.root}'\n`,
     );
+    return 128;
+  }
+  if (e instanceof EmptyPathspecError) {
+    ctx.stderr.write(`fatal: ${e.message}\n`);
     return 128;
   }
   if (e instanceof RevisionArgumentError) {
@@ -299,6 +364,7 @@ export function parseCheckout(args: string[]): CheckoutPlan {
   }
 
   if (createName !== undefined) {
+    if (afterDashDash.includes('') || positionals[0] === '') throw new EmptyPathspecError();
     if (positionals.length > 1) throw new NotImplementedError('git.checkout.args');
     startPoint = positionals[0];
     return { kind: 'create', name: createName, startPoint, force };

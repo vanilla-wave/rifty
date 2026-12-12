@@ -9,8 +9,8 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { LANE_START_BUDGET_MS, REPO_ROOT } from './registry-mode.ts';
 
-/** Serves no `/npm-registry` route: the landing site is its own static app. */
-const NOT_A_REGISTRY_LANE = ['playwright.landing.config.ts'];
+/** Serve no `/npm-registry` route: landing static app and standalone Chromium 108 worker floor lane. */
+const NOT_A_REGISTRY_LANE = ['playwright.landing.config.ts', 'playwright.browser-floor.config.ts'];
 
 /** Every root Playwright config is a lane unless excluded above by name, however it wires its registry. */
 const configs = readdirSync(REPO_ROOT).filter(

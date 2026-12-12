@@ -18,7 +18,7 @@ import { NotImplementedError } from '@riftydev/io';
 import { VfsError, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
 import type { LinkResolvingFsSync } from '@riftydev/vfs/internal';
 import type { ShellCommand } from '../types.ts';
-import { commandFileSystem, isWalkErrno, strerror } from './_shared.ts';
+import { bareName, commandFileSystem, isWalkErrno, strerror } from './_shared.ts';
 
 const USAGE = 'usage: realpath [-e] [-m] [-P] [-q] NAME...\n';
 
@@ -89,13 +89,14 @@ export const realpath: ShellCommand = async (args, ctx) => {
   const fs = commandFileSystem(ctx);
   let exit = 0;
   for (const name of names) {
-    // Not normalized: `link/..` is the link target's parent, not the link's directory.
-    const abs = isAbsolute(name) ? name : `${ctx.cwd}/${name}`;
     try {
+      // Not normalized: `link/..` is the link target's parent, not the link's directory.
+      if (name === '') throw new VfsError('ENOENT', name);
+      const abs = isAbsolute(name) ? name : `${ctx.cwd}/${name}`;
       ctx.stdout.write(`${opts.mustExist ? fs.realpathSync(abs) : canonicalMissing(fs, abs)}\n`);
     } catch (e) {
       if (!isWalkErrno(e)) throw e;
-      if (!opts.quiet) ctx.stderr.write(`realpath: ${name}: ${strerror(e)}\n`);
+      if (!opts.quiet) ctx.stderr.write(`realpath: ${bareName(name)}: ${strerror(e)}\n`);
       exit = 1;
     }
   }

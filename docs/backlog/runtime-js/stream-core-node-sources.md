@@ -44,10 +44,9 @@ Acceptance:
 - plain-stream rows of `m1`–`m3`, `m6`–`m8` and the hook matrix = Node in the isolate and Chromium;
 - parity `cases/stream` 66/66 and each absorbed draft's repro (map §Absorption, 21 drafts);
 - `check:es-floor` lists extended with `AbortSignal.any`, `Symbol.dispose`/`asyncDispose` and
-  `Promise.withResolvers`, and/or the Chromium 108 lane on those rows (8a's primordials are Node's
-  file: on 108 `PromiseWithResolvers`, `SymbolAsyncDispose`, `SymbolDispose` are absent and creating
-  the core throws by name; the two symbols follow PR #482's rule, Node v20's
-  `Symbol.for('nodejs.dispose')`);
+  `Promise.withResolvers`, and the blocking Chromium 108 worker-realm floor lane (`tests/browser-floor/`)
+  (done in PR #767: `node-primordials.ts` seeds `SymbolDispose`, `SymbolAsyncDispose`, and
+  `PromiseWithResolvers` on Chromium 108 when absent, and `check:es-floor` rejects new bare reads);
 - identifier renaming changes 1 of 105 parity cases run (5 more skipped on both builds:
   stdin/eval/esm kinds; `results/route-b-minify.txt`): `stream/from-web-options`, whose V8 `TypeError`
   text names Node's `signal` inside `abort_listener` (variant A). The Workbench consumer bundle renames,
@@ -75,7 +74,8 @@ Acceptance:
   realm does not capture again. A host that replaces one between two cores is this unit's to rule on;
 - the primordials' key set in the browser realms: compared with a fresh run of Node's file there (the
   built object has one key Node's own lacks, `ErrorPrepareStackTrace`, ADR-0580/ADR-0581); on
-  Chromium 108 `PromiseWithResolvers` and `SymbolAsyncDispose` are absent;
+  Chromium 108 `SymbolDispose`, `SymbolAsyncDispose`, and `PromiseWithResolvers` are seeded in
+  `node-primordials.ts` when absent (PR #767; guarded by `tests/browser-floor/es-floor-worker.spec.ts`);
 - an uncaught core `ERR_*` error's header on the browser hosts (8a binds the core's `kIsNodeError` to
   `@riftydev/io/errors`, ADR-0581): `Name [CODE]: message` with a function in the
   `Error.prepareStackTrace` slot, the declared `Name: message` without;
