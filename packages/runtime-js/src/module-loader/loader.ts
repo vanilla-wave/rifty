@@ -2,18 +2,19 @@ import { NotImplementedError } from '@riftydev/io';
 import { type FsSync, joinPath } from '@riftydev/vfs';
 import { linkView } from '@riftydev/vfs/internal';
 import { type Node as AcornNode, parse as acornParse } from 'acorn';
+import childProcess, { createChildProcessBuiltin } from '../builtins/child_process.ts';
 import { trackEntryEvaluation } from '../builtins/entry-unsettled-await.ts';
 import { firstGuestFrame, markFatalDecorated } from '../builtins/fatal-report.ts';
 import { loadBuiltin } from '../builtins/index.ts';
 import { __setCreateRequireImpl } from '../builtins/module.ts';
 import { nodeMainImports } from '../builtins/node-entry-main.ts';
 import { nodeFatalReportInstalled } from '../builtins/process-lifecycle-events.ts';
-import { setSameRealmWorkerModuleImporter } from '../builtins/worker_threads.ts';
 import { createRequirePath } from '../internal/create-require-path.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { bindModuleCreateRequire } from '../internal/loader-module-builtin.ts';
 import { NODE_EVAL_CJS_BINDINGS } from '../internal/node-process-globals.ts';
 import { importSettled, importStarted, isSharedRealm } from '../internal/pending-imports.ts';
+import { setSameRealmLoader } from '../internal/same-realm-loader.ts';
 import { createCjsInteropAuthority } from './cjs-interop-authority.ts';
 import {
   type CjsExtensionHook,
@@ -131,10 +132,10 @@ interface AcornSyntaxFailure extends Error {
   readonly raisedAt?: number;
 }
 
-setSameRealmWorkerModuleImporter(async (vfs, script, cwd) => {
-  const loader = createModuleLoader(vfs, { cwd });
-  return loader.import(script, script);
-});
+setSameRealmLoader(
+  (store, cwd, overrides, childGlobal) =>
+    createModuleLoaderCore(store, { cwd }, overrides, childGlobal).loader,
+);
 
 /**
  * Load a `node:`-prefixed builtin or throw `MODULE_NOT_FOUND`. Shared by sync
@@ -395,6 +396,7 @@ function createModuleLoaderCore(
   store: FsSync,
   opts: ModuleLoaderOptions = {},
   builtinOverrides?: ReadonlyMap<string, Record<string, unknown>>,
+  childGlobal?: object,
 ): ModuleLoaderCore {
   // Resolution follows links; a module is its real path (Node without `--preserve-symlinks`).
   const vfs = linkView(store);
@@ -410,9 +412,25 @@ function createModuleLoaderCore(
   // bypassing a later custom hook while preserving normal CJS cache identity.
   const customJsRegistry = new ModuleRegistry();
   const defaultRequiredEsm = new Set<string>();
+  let childProcessBuiltin: Record<string, unknown> | undefined;
   const resolver = createResolver(vfs, opts);
   let loaderModuleBuiltin: Record<string, unknown> | null = null;
   const loadBuiltinForLoader = (id: string): Record<string, unknown> => {
+    if (id === 'node:child_process') {
+      // Embedders such as the isolate replace the entire child_process surface.
+      const source = loadBuiltinOrThrow(id, builtinOverrides);
+      if (source !== childProcess) return source;
+      childProcessBuiltin ??= createChildProcessBuiltin(
+        (cwd, overrides, globals) =>
+          createModuleLoaderCore(
+            store,
+            { ...opts, cwd },
+            new Map([...(builtinOverrides ?? []), ...overrides]),
+            globals,
+          ).loader,
+      );
+      return childProcessBuiltin;
+    }
     if (builtinOverrides !== undefined && id === 'node:module') {
       loaderModuleBuiltin ??= createLoaderModuleBuiltin(loadBuiltinOrThrow(id), detachedRequire);
       return loaderModuleBuiltin;
@@ -497,6 +515,7 @@ function createModuleLoaderCore(
   const deps = {
     registry,
     resolver,
+    childGlobal,
     extensions: cjsExtensions,
     defaultJsExtension,
     makeRequire,

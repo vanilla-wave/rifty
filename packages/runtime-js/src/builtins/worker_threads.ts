@@ -22,7 +22,7 @@ import {
   globalProcessManager,
   observeProcessTerminalOutcome,
 } from '@riftydev/kernel';
-import { type FsSync, dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
+import { dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
 import {
   assertCloneable,
   isMarkedAsUncloneable,
@@ -33,6 +33,7 @@ import {
 import { cloneTransferring, nodeMessageChannel } from '../internal/message-port-ref.ts';
 import { markUncountedSource } from '../internal/pending-imports.ts';
 import { fileURLToPathPosix, isNodeUrl } from '../internal/posix-file-url.ts';
+import { sameRealmLoader } from '../internal/same-realm-loader.ts';
 import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts';
 import {
   type WorkerReferences,
@@ -114,14 +115,6 @@ interface WorkerThreadContext {
   readonly parentPort: WorkerPort;
   readonly workerData: unknown;
   readonly threadId: number;
-}
-
-type SameRealmWorkerModuleImporter = (vfs: FsSync, script: string, cwd: string) => Promise<unknown>;
-
-let sameRealmWorkerModuleImporter: SameRealmWorkerModuleImporter | null = null;
-
-export function setSameRealmWorkerModuleImporter(importer: SameRealmWorkerModuleImporter): void {
-  sameRealmWorkerModuleImporter = importer;
 }
 
 // Node's model (`kHandle`): a Proxy forwards them, a guest's string property or method can't collide.
@@ -332,15 +325,15 @@ export class Worker extends EventEmitter {
 
       const previousGlobalOnMessage = readGlobalOnMessage();
       if (shouldLoadWithModuleLoader(script, source)) {
-        const importer = sameRealmWorkerModuleImporter;
-        if (importer === null) {
+        const create = sameRealmLoader;
+        if (create === undefined) {
           throw new NotImplementedError(
             'worker_threads.Worker.esm-loader',
             'same-realm ESM Worker loading requires module-loader registration',
           );
         }
         await withSameRealmWorkerContext(context, () =>
-          importer(syncMirror(), script, dirname(script)),
+          create(syncMirror(), dirname(script)).import(script, script),
         );
       } else {
         const fn = new Function(

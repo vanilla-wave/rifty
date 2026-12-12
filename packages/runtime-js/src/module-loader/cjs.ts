@@ -4,12 +4,7 @@ import type { ImportExpression, Program } from 'acorn';
 import { parse as acornParse } from 'acorn';
 import { importSettled, importStarted } from '../internal/pending-imports.ts';
 import { compileCjsFactory } from './cjs-factory.ts';
-import {
-  type Edit,
-  applyEdits,
-  sameLengthHelperName,
-  uniqueHelperName,
-} from './cjs-source-rewrite.ts';
+import { type Edit, applyEdits, cjsHelperNames } from './cjs-source-rewrite.ts';
 import { rewriteDirectEvalImportCallArgument } from './direct-eval-import.ts';
 import { ModuleLoadError } from './errors.ts';
 import {
@@ -83,6 +78,7 @@ function assertNotTsCjs(id: string): void {
 }
 
 export interface CjsLoaderDeps {
+  readonly childGlobal?: object | undefined;
   readonly registry: ModuleRegistry;
   readonly resolver: Resolver;
   /** Loader-owned mutable table shared by local require and createRequire. */
@@ -1758,18 +1754,8 @@ function compileCjsSource(
   ) => void;
 
   const routedConstructors = createFunctionImportRouting(dynamicImport, filename);
-  const dynamicImportHelperName = uniqueHelperName(sourceText, '__riftyDynamicImport');
-  // As long as `Function`: the caller's columns on that line stay Node's.
-  const functionHelperName = sameLengthHelperName(
-    sourceText,
-    'Function'.length,
-    new Set([dynamicImportHelperName]),
-  );
-  const globalKeyHelperName = uniqueHelperName(
-    sourceText,
-    '__riftyGlobalKey',
-    new Set([dynamicImportHelperName, functionHelperName]),
-  );
+  const helpers = cjsHelperNames(sourceText, deps.childGlobal !== undefined);
+  const [dynamicImportHelperName, functionHelperName, globalKeyHelperName] = helpers;
   const source = rewriteCjsFunctionConstructorReferences(
     rewriteDynamicImports(sourceText, filename, dynamicImportHelperName),
     filename,
@@ -1779,11 +1765,7 @@ function compileCjsSource(
   );
   let fn: CjsFactory;
   try {
-    fn = compileCjsFactory(
-      [dynamicImportHelperName, functionHelperName, globalKeyHelperName, 'Function'],
-      source,
-      filename,
-    )(
+    fn = compileCjsFactory(helpers, source, filename)(
       dynamicImport,
       routedConstructors.Function,
       createGlobalWriteKeyCheck(
@@ -1791,6 +1773,7 @@ function compileCjsSource(
         `CJS module ${filename} writes, calls or constructs the global Function property through a runtime key; rifty cannot emulate that without mutating or handing out the host constructor`,
       ),
       sharedFunction,
+      deps.childGlobal,
     ) as CjsFactory;
   } catch (error) {
     // `new Function` SyntaxError has no file context — surface a directed
