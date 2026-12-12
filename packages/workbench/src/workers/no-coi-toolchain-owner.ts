@@ -27,6 +27,7 @@ import {
   type ToolchainRequest,
   type ToolchainResult,
   type ToolchainResultValue,
+  captureNodeProcessIdentity,
   checkedRuntimeFsFlush,
   claimSandboxToolchainResidentTransition,
   exitNodeProcessNaturally,
@@ -193,13 +194,14 @@ function processExitCode(error: unknown): number | null {
 
 async function runInstalledBin(
   input: Extract<ToolchainRequest, { op: 'run-bin' }>['input'],
-): Promise<{ readonly exitCode: number }> {
+): Promise<ToolchainResultValue> {
   const { prepareSavedToolchain } = await import('./no-coi-toolchain-install.ts');
   await prepareSavedToolchain(input.cwd);
   riftyProcess.argv = ['node', input.binPath, ...input.args];
   // ADR-0445: a reused in-process process starts unset and not exiting.
   resetNodeProcessExit(riftyProcess);
   setProcessCwd(input.cwd);
+  const restoreIdentity = captureNodeProcessIdentity(riftyProcess);
   const invocation = openNoCoiInvocationScope();
   let exitCode = 0;
   try {
@@ -224,10 +226,19 @@ async function runInstalledBin(
     if (signalled === null) throw failure;
     exitCode = signalled;
   } finally {
-    invocation.end();
+    try {
+      invocation.end();
+    } finally {
+      if (restoreIdentity().retire) mustTerminate = true;
+    }
   }
   await flushMirror();
-  return { exitCode };
+  if (!mustTerminate) return { exitCode };
+  return {
+    exitCode,
+    retire: true,
+    activationState: activationSnapshot(activationCwd ?? input.cwd, activationBindings),
+  };
 }
 
 let residentPort: number | null = null;
@@ -433,7 +444,15 @@ self.addEventListener('message', (event: MessageEvent<{ type?: unknown; request?
       (error: unknown) => {
         if (request.op === 'start-bin' && residentPort === null) {
           closeToolchainWorker(serializeRuntimeError(error));
-        } else post({ id: request.id, ok: false, error: serializeRuntimeError(error) });
+        } else
+          post({
+            id: request.id,
+            ok: false,
+            error: serializeRuntimeError(error),
+            ...(request.op === 'run-bin' && mustTerminate
+              ? { requiresTermination: true as const }
+              : {}),
+          });
       },
     )
     .finally(() => {

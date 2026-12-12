@@ -21,6 +21,15 @@ Meanwhile `packages/runtime-js/src/builtins/os.ts` hardcoded `'rifty'` and `'was
 1. **Amend ADR-0026's `arch` clause only:** `process.arch`, `os.arch()`, and `os.machine()` return `'wasm32'`. `process.platform` and `os.platform()` remain `'rifty'` (ADR-0026 OS honesty and rejection of `'linux'`/`'x64'` remain active).
 2. `NODE_PROCESS_IDENTITY` supplies `platform` and `arch` to owners and children. As in Node 24, both properties are enumerable, configurable and non-writable. `os.platform()` and `os.arch()` follow redefinition and deletion on their process. Each same-realm child has its own module cache. Direct builtins and CommonJS and ES modules reached through `createRequire` share the child's process across callbacks. `os.machine()` and isolate `navigator.platform` retain the initial identity (`'wasm32'` and `'Rifty wasm32'`).
 3. Unchanged values include `process.platform` (`'rifty'`), `process.report` (`undefined`), and `process.version` / `process.versions.node` (`v24.0.0` / `24.0.0`, tracked in `runtime-js/process-versions-node-honesty`).
+4. No-COI project commands and `runBin` restore both descriptors at process exit
+   (ADR-0581). A lost descriptor retires the Worker. Within one shell line a
+   lost value refuses the next Node invocation by name.
+5. Advance the strict toolchain handshake to v8 (ADR-0377, ADR-0487). A v7 host
+   accepts only the ordinary `{ exitCode }` reply. A retiring `runBin` adds
+   `retire: true` and the activation snapshot after checked flush. The SDK replaces
+   the Worker from that image before returning `{ exitCode }`. If execution, flush
+   or snapshot fails in a lost realm, the error carries `requiresTermination`.
+   The host ends the peer and rejects with the original error without replay.
 
 ## Consequences
 

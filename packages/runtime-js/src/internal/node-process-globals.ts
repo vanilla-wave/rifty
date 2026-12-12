@@ -53,19 +53,52 @@ export function captureNodeProcessGlobals(
         (key) => [key, reflectGetOwnPropertyDescriptorPrimordial(globalThis, key)] as const,
       )
     : [];
-  const slot = (target: object, name: string, key: string) =>
-    [target, name, key, reflectGetOwnPropertyDescriptorPrimordial(target, key)] as const;
-  const slots = [
-    slot(ErrorPrimordial, 'Error', 'prepareStackTrace'),
-    slot(ErrorPrimordial, 'Error', 'stackTraceLimit'),
-  ];
-  if (process) slots.push(slot(process, 'process', 'arch'), slot(process, 'process', 'platform'));
+  const restoreErrors = captureSlots(ErrorPrimordial, 'Error', [
+    'prepareStackTrace',
+    'stackTraceLimit',
+  ]);
+  const restoreIdentity = process && captureNodeProcessIdentity(process);
   const errorExtensible = reflectIsExtensiblePrimordial(ErrorPrimordial);
   return () => {
     let unrestored: string | null = null;
+    const errors = restoreErrors();
+    const identity = restoreIdentity?.();
+    const retire =
+      errors.retire ||
+      identity?.retire === true ||
+      (errorExtensible && !reflectIsExtensiblePrimordial(ErrorPrimordial));
+    const lostValue = errors.lostValue ?? identity?.lostValue ?? null;
+    for (const [key, descriptor] of prior) {
+      const restored =
+        descriptor === undefined
+          ? reflectDeletePropertyPrimordial(globalThis, key)
+          : reflectDefinePropertyPrimordial(globalThis, key, descriptor);
+      if (!restored) unrestored ??= key;
+    }
+    if (
+      hidden &&
+      mirror !== undefined &&
+      reflectGetOwnPropertyDescriptorPrimordial(globalThis, 'require') === undefined &&
+      !reflectDefinePropertyPrimordial(globalThis, 'require', mirror)
+    )
+      unrestored ??= 'require';
+    return { unrestored, retire, lostValue };
+  };
+}
+
+/** runBin shares only the identity slots. Its global require and Error lifetime are unchanged. */
+export function captureNodeProcessIdentity(process: object) {
+  return captureSlots(process, 'process', ['arch', 'platform']);
+}
+
+function captureSlots(target: object, name: string, keys: readonly string[]) {
+  const slots = keys.map(
+    (key) => [key, reflectGetOwnPropertyDescriptorPrimordial(target, key)] as const,
+  );
+  return () => {
     let retire = false;
     let lostValue: string | null = null;
-    for (const [target, name, key, descriptor] of slots) {
+    for (const [key, descriptor] of slots) {
       const now = reflectGetOwnPropertyDescriptorPrimordial(target, key);
       if (sameDescriptor(now, descriptor)) continue;
       const restored =
@@ -85,22 +118,7 @@ export function captureNodeProcessGlobals(
       const after = reflectGetOwnPropertyDescriptorPrimordial(target, key);
       if (!sameValue(after, descriptor)) lostValue ??= lostValueCase(name, key, descriptor, after);
     }
-    if (errorExtensible && !reflectIsExtensiblePrimordial(ErrorPrimordial)) retire = true;
-    for (const [key, descriptor] of prior) {
-      const restored =
-        descriptor === undefined
-          ? reflectDeletePropertyPrimordial(globalThis, key)
-          : reflectDefinePropertyPrimordial(globalThis, key, descriptor);
-      if (!restored) unrestored ??= key;
-    }
-    if (
-      hidden &&
-      mirror !== undefined &&
-      reflectGetOwnPropertyDescriptorPrimordial(globalThis, 'require') === undefined &&
-      !reflectDefinePropertyPrimordial(globalThis, 'require', mirror)
-    )
-      unrestored ??= 'require';
-    return { unrestored, retire, lostValue };
+    return { retire, lostValue };
   };
 }
 
