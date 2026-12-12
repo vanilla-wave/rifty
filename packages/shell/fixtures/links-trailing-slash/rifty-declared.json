@@ -692,21 +692,21 @@
       "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub loop@loop tofile=\"top\\n\""
     },
     "mv to | mv f f/": {
-      "ok": true,
+      "ok": false,
       "stdout": "",
-      "errno": "",
+      "errno": "other",
       "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
     },
     "mv to | mv f f/.": {
-      "ok": true,
+      "ok": false,
       "stdout": "",
-      "errno": "",
+      "errno": "other",
       "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
     },
     "mv to | mv f /t/f/./": {
-      "ok": true,
+      "ok": false,
       "stdout": "",
-      "errno": "",
+      "errno": "other",
       "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
     },
     "mv to | mv f nothere/": {
@@ -800,39 +800,39 @@
       "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
     },
     "cp to | cp f tofile/": {
-      "ok": true,
+      "ok": false,
       "stdout": "",
-      "errno": "",
+      "errno": "other",
       "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
     },
     "cp to | cp f tofile/.": {
-      "ok": true,
+      "ok": false,
       "stdout": "",
-      "errno": "",
+      "errno": "other",
       "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
     },
     "cp to | cp f /t/tofile/./": {
-      "ok": true,
+      "ok": false,
       "stdout": "",
-      "errno": "",
+      "errno": "other",
       "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
     },
     "cp to | cp f f/": {
-      "ok": true,
+      "ok": false,
       "stdout": "",
-      "errno": "",
+      "errno": "other",
       "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
     },
     "cp to | cp f f/.": {
-      "ok": true,
+      "ok": false,
       "stdout": "",
-      "errno": "",
+      "errno": "other",
       "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
     },
     "cp to | cp f /t/f/./": {
-      "ok": true,
+      "ok": false,
       "stdout": "",
-      "errno": "",
+      "errno": "other",
       "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
     },
     "cp to | cp f nothere/": {

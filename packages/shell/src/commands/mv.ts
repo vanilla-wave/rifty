@@ -1,7 +1,17 @@
 import { NotImplementedError } from '@riftydev/io';
 import { type FsSync, VfsError, basename, joinPath } from '@riftydev/vfs';
 import type { ShellCommand } from '../types.ts';
-import { commandFileSystem, guardOperands, operandPath, strerror } from './_shared.ts';
+import {
+  commandFileSystem,
+  displayTarget,
+  guardOperands,
+  lstatOrNull,
+  operandPath,
+  operandVfsError,
+  runEachItem,
+  sameEntryOutcome,
+  strerror,
+} from './_shared.ts';
 
 interface Opts {
   noClobber: boolean; // -n
@@ -105,7 +115,7 @@ function moveToNothing(
   return 1;
 }
 
-/** One src→dst move honoring -n/-v. Returns 0 on success/skip, 1 on VfsError. */
+/** One src→dst move honoring -v. Returns 0 on success, 1 on VfsError. */
 function move(
   srcAbs: string,
   dstAbs: string,
@@ -113,7 +123,6 @@ function move(
   ctx: Parameters<ShellCommand>[1],
 ): number {
   const fs = commandFileSystem(ctx);
-  if (opts.noClobber && fs.existsSync(dstAbs)) return 0; // skip silently (GNU -n)
   try {
     try {
       fs.renameSync(srcAbs, dstAbs);
@@ -166,32 +175,58 @@ export const mv: ShellCommand = async (args, ctx) => {
     ctx.stderr.write(`mv: target '${dst}' is not a directory\n`);
     return 1;
   }
+  // Pin the destination directory once per command (GNU `open(dst, O_DIRECTORY)` target_dirfd).
+  const dstDir = dstIsDir && typeof dstAbs === 'string' ? fs.realpathSync(dstAbs) : dstAbs;
   const moves = sources.map((source) => {
     const sourcePath = operandPath(ctx.cwd, source);
     const targetPath =
-      dstIsDir && typeof dstAbs === 'string' && typeof sourcePath === 'string'
-        ? joinPath(dstAbs, basename(sourcePath))
-        : dstAbs;
-    return { source, sourcePath, targetPath };
+      dstIsDir && typeof dstDir === 'string' && typeof sourcePath === 'string'
+        ? joinPath(dstDir, basename(sourcePath))
+        : dstDir;
+    return { source, sourcePath, targetPath, targetDisplay: displayTarget(source, dst, dstIsDir) };
   });
-  return await guardOperands(
-    ctx.mutationGuard,
-    moves.flatMap(({ sourcePath, targetPath }) =>
-      typeof sourcePath === 'string' && typeof targetPath === 'string'
-        ? [{ kind: 'rename' as const, sourcePath, targetPath }]
-        : [],
-    ),
-    () => {
-      let exit = 0;
-      for (const { source, sourcePath, targetPath } of moves) {
+
+  // Single per-operand decision (intent + execution); extended by backlog shell/cp-mv-per-operand-plan.
+  const planOne = (item: (typeof moves)[number]) => {
+    const { source, sourcePath, targetPath, targetDisplay } = item;
+    if (sourcePath instanceof VfsError || targetPath instanceof VfsError) {
+      return { kind: 'move' as const, intent: null };
+    }
+    const srcStat = lstatOrNull(fs, sourcePath);
+    if (srcStat === null) return { kind: 'move' as const, intent: null };
+    const dstStat = lstatOrNull(fs, targetPath);
+    if (opts.noClobber && dstStat !== null) {
+      return { kind: 'error' as const, message: `mv: not replacing '${targetDisplay}'\n` };
+    }
+    if (sameEntryOutcome(fs, sourcePath, targetPath, srcStat, dstStat, 'mv') === 'refuse') {
+      return {
+        kind: 'error' as const,
+        message: `mv: '${source}' and '${targetDisplay}' are the same file\n`,
+      };
+    }
+    return { kind: 'move' as const, intent: { kind: 'rename' as const, sourcePath, targetPath } };
+  };
+
+  return await runEachItem(
+    moves,
+    async (item) => {
+      const pre = planOne(item);
+      const intents = pre.kind === 'move' && pre.intent ? [pre.intent] : [];
+      return await guardOperands(ctx.mutationGuard, intents, () => {
+        const entry = planOne(item);
+        if (entry.kind === 'error') {
+          ctx.stderr.write(entry.message);
+          return 1;
+        }
+        const { source, sourcePath, targetPath } = item;
         if (sourcePath instanceof VfsError) {
           ctx.stderr.write(`mv: cannot stat '': ${strerror(sourcePath)}\n`);
-          exit = 1;
-        } else if (targetPath instanceof VfsError) {
-          exit = moveToNothing(source, sourcePath, opts, ctx);
-        } else if (move(sourcePath, targetPath, opts, ctx) !== 0) exit = 1;
-      }
-      return exit;
+          return 1;
+        }
+        if (targetPath instanceof VfsError) return moveToNothing(source, sourcePath, opts, ctx);
+        return move(sourcePath, targetPath, opts, ctx);
+      });
     },
+    operandVfsError('mv', ctx.stderr),
   );
 };

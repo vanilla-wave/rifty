@@ -4,6 +4,7 @@
  */
 
 import {
+  type FsStat,
   type FsSync,
   VfsError,
   type VfsMutationGuard,
@@ -110,15 +111,98 @@ export async function readAllStdin(ctx: { stdin?: StdinReader }): Promise<Uint8A
 export const isWalkErrno = (e: unknown): e is VfsError =>
   e instanceof VfsError && ['ENOENT', 'ENOTDIR', 'ELOOP', 'EACCES'].includes(e.code);
 
-/** An entry at `path`, a final link not followed (lstat(2)); a failed walk is no entry. */
-export function present(fs: Pick<FsSync, 'lstatSync'>, path: string): boolean {
+/** `lstat(2)` without following a final link; a failed walk is `null`. */
+export function lstatOrNull(fs: Pick<FsSync, 'lstatSync'>, path: string): FsStat | null {
   try {
-    fs.lstatSync(path);
-    return true;
+    return fs.lstatSync(path);
   } catch (error) {
-    if (isWalkErrno(error)) return false;
+    if (isWalkErrno(error)) return null;
     throw error;
   }
+}
+
+/** An entry at `path`, a final link not followed (lstat(2)); a failed walk is no entry. */
+export const present = (fs: Pick<FsSync, 'lstatSync'>, path: string): boolean =>
+  lstatOrNull(fs, path) !== null;
+
+/** Operand-shaped target name GNU cp/mv print in diagnostics (`'l' and './l'`). */
+export function displayTarget(source: string, dest: string, destIsDir: boolean): string {
+  if (!destIsDir) return dest;
+  let end = source.length;
+  while (end > 1 && source[end - 1] === '/') end--;
+  const cut = source.lastIndexOf('/', end - 1);
+  const base = cut === -1 ? source.slice(0, end) : source.slice(cut + 1, end);
+  return dest.endsWith('/') ? `${dest}${base}` : `${dest}/${base}`;
+}
+
+function canonicalOrNull(fs: LinkResolvingFsSync, path: string, follow: boolean): string | null {
+  try {
+    return fs.canonical(path, follow);
+  } catch (error) {
+    if (isWalkErrno(error)) return null;
+    throw error;
+  }
+}
+
+const parentSlice = (path: string): string => {
+  const cut = path.lastIndexOf('/');
+  return cut <= 0 ? '/' : path.slice(0, cut);
+};
+
+/** Run each item in order; `onError` reports item-scoped errors (rethrows all else) and continues. */
+export async function runEachItem<T>(
+  items: readonly T[],
+  run: (item: T) => number | Promise<number>,
+  onError: (error: unknown) => void,
+): Promise<number> {
+  let exit = 0;
+  for (const item of items) {
+    try {
+      if ((await run(item)) !== 0) exit = 1;
+    } catch (error) {
+      onError(error);
+      exit = 1;
+    }
+  }
+  return exit;
+}
+
+/** Report a per-operand `VfsError` (including namespace mount-guard refusals); rethrow all else. */
+export const operandVfsError =
+  (cmd: string, stderr: { write(s: string): void }) =>
+  (error: unknown): void => {
+    if (!(error instanceof VfsError)) throw error;
+    stderr.write(`${cmd}: ${error.message}\n`);
+  };
+
+/** GNU 9.4 `same_file_ok`: `'refuse'` on same entry or link→target; `'skip'` for `cp -r` link onto self with distinct parent entries; else `'distinct'`. */
+export function sameEntryOutcome(
+  fs: LinkResolvingFsSync,
+  src: string,
+  dst: string,
+  srcStat: FsStat,
+  dstStat: FsStat | null,
+  mode: 'cp-follow' | 'cp-link' | 'mv',
+): 'distinct' | 'refuse' | 'skip' {
+  if (dstStat === null) return 'distinct';
+  if (mode === 'cp-follow') {
+    const srcReal = canonicalOrNull(fs, src, true);
+    return srcReal !== null && srcReal === canonicalOrNull(fs, dst, true) ? 'refuse' : 'distinct';
+  }
+  const srcEntry = canonicalOrNull(fs, src, false);
+  const dstEntry = canonicalOrNull(fs, dst, false);
+  if (srcEntry !== null && srcEntry === dstEntry) {
+    if (mode !== 'cp-link') return 'refuse';
+    return canonicalOrNull(fs, parentSlice(src), false) ===
+      canonicalOrNull(fs, parentSlice(dst), false)
+      ? 'refuse'
+      : 'skip';
+  }
+  if (srcStat.isSymbolicLink) {
+    const srcReal = canonicalOrNull(fs, src, true);
+    if (srcReal !== null && srcReal === dstEntry) return 'refuse';
+  }
+  return 'distinct';
 }
 
 /**

@@ -5,9 +5,14 @@ import type { ShellCommand } from '../types.ts';
 import {
   SHELL_UMASK,
   commandFileSystem,
+  displayTarget,
   guardOperands,
+  lstatOrNull,
   operandPath,
+  operandVfsError,
   resolve,
+  runEachItem,
+  sameEntryOutcome,
   strerror,
 } from './_shared.ts';
 
@@ -60,23 +65,38 @@ function parse(args: string[]): { opts: Opts; operands: string[] } {
   return { opts, operands };
 }
 
-function lstatOrNull(fs: LinkResolvingFsSync, path: string): FsStat | null {
-  try {
-    return fs.lstatSync(path);
-  } catch (e) {
-    if (e instanceof VfsError && e.code === 'ENOENT') return null;
-    throw e;
-  }
+function reportCopyError(e: unknown, stderr: { write(s: string): void }): void {
+  if (e instanceof CpRefusal) stderr.write(`cp: ${e.message}\n`);
+  else if (e instanceof VfsError) stderr.write(`cp: ${strerror(e)}\n`);
+  else throw e;
 }
 
 /**
  * Copy the node `src` (its own stat `st`) to `dst`, GNU cp 9.4 (probed): a link is made anew
  * with its target verbatim; a directory is created `mode & ~umask` (kept when it exists) and
  * filled; a file is written through an existing `dst` (link too) keeping that file's mode, or
- * created `mode & 0o777 & ~umask`. `-p` keeps the mode exactly and the times.
+ * created `mode & 0o777 & ~umask`. `-p` keeps the mode exactly and the times. Returns `1`
+ * when any child failed (remaining siblings are still copied, matching GNU).
  */
-function copyNode(fs: LinkResolvingFsSync, src: string, dst: string, st: FsStat, opts: Opts): void {
+async function copyNode(
+  fs: LinkResolvingFsSync,
+  src: string,
+  dst: string,
+  st: FsStat,
+  opts: Opts,
+  stderr: { write(s: string): void },
+): Promise<number> {
   const existing = lstatOrNull(fs, dst);
+  const same = sameEntryOutcome(
+    fs,
+    src,
+    dst,
+    st,
+    existing,
+    st.isSymbolicLink ? 'cp-link' : 'cp-follow',
+  );
+  if (same === 'skip') return 0;
+  if (same === 'refuse') throw new CpRefusal(`'${src}' and '${dst}' are the same file`);
   const times = (set: (atime: number, mtime: number) => void): void => {
     if (opts.preserve && st.mtime !== undefined) set(st.atime ?? st.mtime, st.mtime);
   };
@@ -87,7 +107,7 @@ function copyNode(fs: LinkResolvingFsSync, src: string, dst: string, st: FsStat,
     if (existing) fs.rmSync(dst, {});
     fs.symlinkSync(fs.readlinkSync(src), dst);
     times((a, m) => fs.lutimesSync(dst, a, m));
-    return;
+    return 0;
   }
   if (st.isDirectory) {
     const real = fs.realpathSync(src);
@@ -101,16 +121,21 @@ function copyNode(fs: LinkResolvingFsSync, src: string, dst: string, st: FsStat,
     } else if (!existing.isDirectory) {
       throw new CpRefusal(`cannot overwrite non-directory '${dst}' with directory '${src}'`);
     }
-    for (const name of fs
+    const names = fs
       .readdirSync(src)
       .map((d) => d.name)
-      .sort()) {
-      const child = joinPath(src, name);
-      copyNode(fs, child, joinPath(dst, name), fs.lstatSync(child), opts);
-    }
+      .sort();
+    const exit = await runEachItem(
+      names,
+      (name) => {
+        const child = joinPath(src, name);
+        return copyNode(fs, child, joinPath(dst, name), fs.lstatSync(child), opts, stderr);
+      },
+      (e) => reportCopyError(e, stderr),
+    );
     if (opts.preserve && st.mode !== undefined) fs.chmodSync(dst, st.mode);
     times((a, m) => fs.utimes(dst, a, m));
-    return;
+    return exit;
   }
   if (existing?.isDirectory) {
     throw new CpRefusal(`cannot overwrite directory '${dst}' with non-directory`);
@@ -127,25 +152,25 @@ function copyNode(fs: LinkResolvingFsSync, src: string, dst: string, st: FsStat,
         : st.mode & 0o777 & ~SHELL_UMASK;
   if (mode !== undefined) fs.chmodSync(dst, mode);
   times((a, m) => fs.utimes(dst, a, m));
+  return 0;
 }
 
 /**
  * Copy one src → dst (resolved; an operand naming nothing is its `ENOENT`). Returns 0 on success,
  * 1 (with stderr) on a VfsError.
  */
-function copyOne(
+async function copyOne(
   fs: LinkResolvingFsSync,
   src: string | VfsError,
   dst: string | VfsError,
   opts: Opts,
   stdout: { write(s: string): void },
   stderr: { write(s: string): void },
-): number {
+): Promise<number> {
   if (src instanceof VfsError) {
     stderr.write(`cp: cannot stat '': ${strerror(src)}\n`);
     return 1;
   }
-  if (opts.noClobber && typeof dst === 'string' && fs.existsSync(dst)) return 0; // skip, not an error
   let st: FsStat;
   try {
     // -R copies a command-line link as a link; without it the link is followed.
@@ -176,13 +201,11 @@ function copyOne(
     return 1;
   }
   try {
-    copyNode(fs, src, dst, st, opts);
-    if (opts.verbose) stdout.write(`'${src}' -> '${dst}'\n`);
-    return 0;
+    const exit = await copyNode(fs, src, dst, st, opts, stderr);
+    if (exit === 0 && opts.verbose) stdout.write(`'${src}' -> '${dst}'\n`);
+    return exit;
   } catch (e) {
-    if (e instanceof CpRefusal) stderr.write(`cp: ${e.message}\n`);
-    else if (e instanceof VfsError) stderr.write(`cp: ${strerror(e)}\n`);
-    else throw e;
+    reportCopyError(e, stderr);
     return 1;
   }
 }
@@ -222,6 +245,9 @@ export const cp: ShellCommand = async (args, ctx) => {
     return 1;
   }
 
+  // Pin the destination directory once per command (GNU `open(dest, O_DIRECTORY)` target_dirfd).
+  const destDir =
+    destIsDir && typeof destResolved === 'string' ? fs.realpathSync(destResolved) : destResolved;
   const copies = sources.map((source) => {
     const sourcePath = operandPath(ctx.cwd, source);
     // TODO(backlog: shell/cp-recursive-dot-source) `src/.` names the contents.
@@ -229,24 +255,64 @@ export const cp: ShellCommand = async (args, ctx) => {
     // itself a dir also lands inside it (GNU behavior).
     // The root's basename is empty: `/` lands in DIR itself.
     const targetPath =
-      destIsDir && typeof destResolved === 'string' && typeof sourcePath === 'string'
-        ? resolve(destResolved, basename(sourcePath) || '.')
-        : destResolved;
-    return { sourcePath, targetPath };
+      destIsDir && typeof destDir === 'string' && typeof sourcePath === 'string'
+        ? resolve(destDir, basename(sourcePath) || '.')
+        : destDir;
+    return {
+      source,
+      sourcePath,
+      targetPath,
+      targetDisplay: displayTarget(source, dest, destIsDir),
+    };
   });
-  return await guardOperands(
-    ctx.mutationGuard,
-    copies.flatMap(({ sourcePath, targetPath }) =>
-      typeof sourcePath === 'string' && typeof targetPath === 'string'
-        ? [{ kind: 'copy' as const, sourcePath, targetPath }]
-        : [],
-    ),
-    () => {
-      let exit = 0;
-      for (const { sourcePath, targetPath } of copies) {
-        if (copyOne(fs, sourcePath, targetPath, opts, ctx.stdout, ctx.stderr) !== 0) exit = 1;
-      }
-      return exit;
+
+  // Single per-operand decision (intent + execution); extended by backlog shell/cp-mv-per-operand-plan.
+  const planOne = (item: (typeof copies)[number]) => {
+    const { source, sourcePath, targetPath, targetDisplay } = item;
+    if (sourcePath instanceof VfsError || targetPath instanceof VfsError) {
+      return { kind: 'copy' as const, intent: null };
+    }
+    let st: FsStat;
+    try {
+      st = opts.recursive ? fs.lstatSync(sourcePath) : fs.statSync(sourcePath);
+    } catch (e) {
+      if (e instanceof VfsError) return { kind: 'copy' as const, intent: null };
+      throw e;
+    }
+    if (st.isDirectory && !opts.recursive) return { kind: 'copy' as const, intent: null };
+    const dstStat = lstatOrNull(fs, targetPath);
+    if (opts.noClobber && dstStat !== null) {
+      const danglingTarget =
+        !st.isSymbolicLink && dstStat.isSymbolicLink && fs.statSyncOrNull(targetPath) === null;
+      if (!danglingTarget) return { kind: 'skip' as const };
+    }
+    const mode = st.isSymbolicLink ? 'cp-link' : 'cp-follow';
+    const same = sameEntryOutcome(fs, sourcePath, targetPath, st, dstStat, mode);
+    if (same === 'skip') return { kind: 'skip' as const };
+    if (same === 'refuse') {
+      return {
+        kind: 'error' as const,
+        message: `cp: '${source}' and '${targetDisplay}' are the same file\n`,
+      };
+    }
+    return { kind: 'copy' as const, intent: { kind: 'copy' as const, sourcePath, targetPath } };
+  };
+
+  return await runEachItem(
+    copies,
+    async (item) => {
+      const pre = planOne(item);
+      const intents = pre.kind === 'copy' && pre.intent ? [pre.intent] : [];
+      return await guardOperands(ctx.mutationGuard, intents, async () => {
+        const entry = planOne(item);
+        if (entry.kind === 'skip') return 0;
+        if (entry.kind === 'error') {
+          ctx.stderr.write(entry.message);
+          return 1;
+        }
+        return await copyOne(fs, item.sourcePath, item.targetPath, opts, ctx.stdout, ctx.stderr);
+      });
     },
+    operandVfsError('cp', ctx.stderr),
   );
 };
