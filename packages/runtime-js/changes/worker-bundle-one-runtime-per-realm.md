@@ -1,0 +1,1 @@
+- Hosts can select Node at pre-entry for their own Node worker protocols, preserving guest environment keys that overlap the legacy WASI channel.

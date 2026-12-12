@@ -2,7 +2,11 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { type KernelProcessSpec, publishKernelProcessSpec } from '@riftydev/kernel';
+import {
+  KERNEL_PROCESS_SPEC_KEY,
+  type KernelProcessSpec,
+  publishKernelProcessSpec,
+} from '@riftydev/kernel';
 import { Buffer as RuntimeJsBuffer } from '@riftydev/runtime-js/builtins/buffer';
 import { build } from 'esbuild';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -139,7 +143,7 @@ describe('assertSingleRuntimeRealm — refuses dual-copy worker bundles loudly',
         runNodeEntryBootstrap(): Promise<void>;
       };
 
-      const specKey = Symbol.for('rifty.kernel.processSpec.v1');
+      const specKey = KERNEL_PROCESS_SPEC_KEY;
       const hadSpec = Object.prototype.hasOwnProperty.call(globalThis, specKey);
       const savedSpec = Reflect.get(globalThis, specKey);
       let childError: unknown;
@@ -182,6 +186,10 @@ describe('assertSingleRuntimeRealm — refuses dual-copy worker bundles loudly',
         } catch (err) {
           tsLspError = err;
         }
+        Reflect.deleteProperty(globalThis, 'Buffer');
+        await expect(sepNodeMain.runNodeEntryBootstrap()).rejects.toThrow(
+          'kernel did not install globalThis.Buffer',
+        );
       } finally {
         (globalThis as { Buffer?: unknown }).Buffer = saved;
         if (hadSpec) {

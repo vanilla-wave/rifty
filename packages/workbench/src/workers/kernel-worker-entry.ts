@@ -8,8 +8,8 @@ import { installWorkerEntry, setKernelPreEntryHook } from '@riftydev/kernel/work
 //      Before ADR-0039 the kernel installed a Node-shape `process` shim itself;
 //      the Node-API now lives in runtime-js and must be wired BEFORE the kernel
 //      runs the user entry. Per ADR-0157 `installNodeRuntime` installs ONE
-//      spec-seeded mutable `process` AND, gated to Node workers (`isNode = no
-//      __RIFTY_WASI_WASM_URL`), the rich extras (`Buffer` + nextTick-ordering
+//      spec-seeded mutable `process` AND, gated to Node workers,
+//      the rich extras (`Buffer` + nextTick-ordering
 //      Promise patch) — so every Node child gets a faithful process by
 //      construction, no later swap. It returns only the runtime-selected async
 //      readiness the kernel must await before guest entry (ADR-0351).
@@ -37,8 +37,14 @@ import {
 } from '@riftydev/runtime-js';
 import { installTimerGlobals } from '@riftydev/runtime-js/builtins/timers';
 import { installNodeRuntime } from '@riftydev/runtime-js/install-process';
+import { DEV_SERVER_CHILD_BOOTSTRAP_PROTOCOL } from './dev-server-child-config.ts';
 
-setKernelPreEntryHook(installNodeRuntime);
+setKernelPreEntryHook((spec) => {
+  const devServer =
+    spec.entry.kind === 'url' &&
+    spec.entry.bootstrap?.protocol === DEV_SERVER_CHILD_BOOTSTRAP_PROTOCOL;
+  return installNodeRuntime(spec, devServer ? 'node' : undefined);
+});
 
 installTimerGlobals();
 installEventLoopKeepalive();

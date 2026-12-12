@@ -13,6 +13,7 @@
  * the swap-then-re-patch dance it used to perform is gone.
  */
 
+import { readKernelProcessSpec } from '@riftydev/kernel';
 import { Buffer } from '@riftydev/runtime-js/builtins/buffer';
 
 export const DUAL_RUNTIME_REALM_ERROR =
@@ -25,6 +26,9 @@ export const DUAL_RUNTIME_REALM_ERROR =
  */
 export function assertSingleRuntimeRealm(): void {
   const installed = (globalThis as { Buffer?: unknown }).Buffer;
+  if (installed === undefined && readKernelProcessSpec() !== null) {
+    throw new Error('Node child bootstrap: kernel did not install globalThis.Buffer');
+  }
   if (installed !== undefined && installed !== Buffer) {
     throw new Error(DUAL_RUNTIME_REALM_ERROR);
   }
