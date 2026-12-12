@@ -1,18 +1,27 @@
 import type { ParityCase } from '../../src/types.ts';
 
+const observeEsm = `
+  import imported from 'node:process';
+  import os from 'node:os';
+  export const observe = () => [os, imported, process, globalThis.process, global.process];
+`;
+
 // Both children outlive their synchronous entry. A created require retains its loader's file APIs.
 export default {
   cwd: '/project',
   stdin: [],
   setup: {
     files: {
+      'info.mjs': observeEsm,
+      'async.mjs': `${observeEsm} await Promise.resolve();`,
       'shadow.cjs': "const process = 'local'; module.exports = [process, arguments.length];",
       'data.cjs': `
         const nested = require('node:module').Module.createRequire(__filename);
         module.exports = {
-          value: 42,
+          value: 42, nested,
           shadow: require('./shadow.cjs'),
-          observe: () => [require('node:os'), require('process'), process, nested],
+          asyncModule: () => import('./async.mjs'),
+          observe: () => [require('node:os'), require('process'), process, globalThis.process, global.process],
         };
       `,
       'project/child.cjs': `
@@ -23,7 +32,7 @@ export default {
         const other = via('node:os');
         const first = [other === os, via('module') === mod, via('process') === process];
         const tag = process.argv[2];
-        Promise.resolve().then(() => {
+        Promise.resolve().then(async () => {
           const nested = via('module').Module.createRequire(base);
           const late = require('module').createRequire(base);
           const routes = [require, via, nested, late];
@@ -33,11 +42,16 @@ export default {
           const files = nested('module').createRequire(process.argv[3]);
           const data = files('./data.cjs');
           const path = files.resolve('./data.cjs');
+          const info = files('./info.mjs');
+          const asyncInfo = await data.asyncModule();
+          const load = data.nested;
           function observe() {
-            const [fileOs, fileProcess, freeProcess, load] = data.observe();
             return [
-              fileOs === os, fileProcess === process, freeProcess === process,
-              fileOs.arch() === process.arch, fileOs.platform() === process.platform,
+              ...[data, info, asyncInfo].map(m => {
+                const [fileOs, ...processes] = m.observe();
+                return [fileOs === os, ...processes.map(p => p === process),
+                  fileOs.arch() === process.arch, fileOs.platform() === process.platform];
+              }),
               load('os') === os, load('node:process') === process,
               load.cache === via.cache, load('./data.cjs') === data,
             ];
@@ -47,6 +61,7 @@ export default {
           data.tag = tag;
           Object.defineProperty(process, 'arch', { value: tag });
           delete process.platform;
+          await Promise.resolve();
           const after = observe();
           const aliases = [mod, via('module'), nested('node:module')].every(m =>
             m.createRequire === m.Module.createRequire && m.createRequire === mod.createRequire);
