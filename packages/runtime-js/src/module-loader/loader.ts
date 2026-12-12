@@ -11,6 +11,7 @@ import { nodeFatalReportInstalled } from '../builtins/process-lifecycle-events.t
 import { setSameRealmWorkerModuleImporter } from '../builtins/worker_threads.ts';
 import { createRequirePath } from '../internal/create-require-path.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
+import { bindModuleCreateRequire } from '../internal/loader-module-builtin.ts';
 import { NODE_EVAL_CJS_BINDINGS } from '../internal/node-process-globals.ts';
 import { importSettled, importStarted, isSharedRealm } from '../internal/pending-imports.ts';
 import { createCjsInteropAuthority } from './cjs-interop-authority.ts';
@@ -149,23 +150,6 @@ function loadBuiltinOrThrow(
   return builtin;
 }
 
-function cloneBuiltinRecord(
-  source: Record<string, unknown>,
-  replacements: Readonly<Record<string, unknown>>,
-): Record<string, unknown> {
-  const descriptors = Object.getOwnPropertyDescriptors(source);
-  for (const [key, value] of Object.entries(replacements)) {
-    const current = descriptors[key];
-    descriptors[key] = {
-      configurable: current?.configurable ?? true,
-      enumerable: current?.enumerable ?? true,
-      writable: true,
-      value,
-    };
-  }
-  return Object.create(Object.getPrototypeOf(source), descriptors) as Record<string, unknown>;
-}
-
 function createLoaderModuleBuiltin(
   source: Record<string, unknown>,
   makeRequire: (from: string) => CjsRequire,
@@ -173,16 +157,7 @@ function createLoaderModuleBuiltin(
   function createRequire(from: string | URL): CjsRequire {
     return makeRequire(createRequirePath(from));
   }
-  const sourceClass = source.Module;
-  if (sourceClass === null || typeof sourceClass !== 'object') {
-    throw new Error('node:module builtin has no Module object');
-  }
-  const moduleClass = cloneBuiltinRecord(sourceClass as Record<string, unknown>, { createRequire });
-  return cloneBuiltinRecord(source, {
-    createRequire,
-    Module: moduleClass,
-    ...(source.default === sourceClass ? { default: moduleClass } : {}),
-  });
+  return bindModuleCreateRequire(source, createRequire);
 }
 
 function parsesAsJavaScriptScript(source: string): boolean {

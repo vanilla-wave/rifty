@@ -19,12 +19,12 @@ Meanwhile `packages/runtime-js/src/builtins/os.ts` hardcoded `'rifty'` and `'was
 ## Decision
 
 1. **Amend ADR-0026's `arch` clause only:** `process.arch`, `os.arch()`, and `os.machine()` return `'wasm32'`. `process.platform` and `os.platform()` remain `'rifty'` (ADR-0026 OS honesty and rejection of `'linux'`/`'x64'` remain active).
-2. `NODE_PROCESS_IDENTITY` supplies `platform` and `arch` to owners and children. As in Node 24, both properties are enumerable, configurable and non-writable. `os.platform()` and `os.arch()` follow redefinition and deletion on their process. `os.machine()` and isolate `navigator.platform` retain the initial identity (`'wasm32'` and `'Rifty wasm32'`).
-3. Unchanged values include `process.platform` (`'rifty'`), `process.report` (`undefined`), and `process.version` / `process.versions.node` (`v24.0.0`, tracked in `runtime-js/process-versions-node-honesty`).
+2. `NODE_PROCESS_IDENTITY` supplies `platform` and `arch` to owners and children. As in Node 24, both properties are enumerable, configurable and non-writable. `os.platform()` and `os.arch()` follow redefinition and deletion on their process. In same-realm children, direct and created `require` functions share that binding across callbacks. `os.machine()` and isolate `navigator.platform` retain the initial identity (`'wasm32'` and `'Rifty wasm32'`).
+3. Unchanged values include `process.platform` (`'rifty'`), `process.report` (`undefined`), and `process.version` / `process.versions.node` (`v24.0.0` / `24.0.0`, tracked in `runtime-js/process-versions-node-honesty`).
 
 ## Consequences
 
 - **Breaking ABI change:** guest code testing `process.arch === 'wasm'`, `os.arch() === 'wasm'`, `os.machine() === 'wasm'`, or `navigator.platform === 'Rifty wasm'` must update to `'wasm32'` / `'Rifty wasm32'`. With no other platform constraints, packages declaring `cpu: ["wasm"]` or `cpu: ["!wasm32"]` now fail platform checks under npm and strict pnpm (while `cpu: ["wasm32"]` and `cpu: ["!wasm"]` now succeed).
-- The guest CPU now satisfies `cpu: ["wasm32"]` in npm and pnpm. OS and libc checks still apply.
+- The guest CPU now satisfies `cpu: ["wasm32"]` in npm and pnpm. Both enforce OS constraints. For `libc: ["glibc"]` on `rifty`, npm rejects the package and pnpm skips the libc check because libc is unknown.
 - `@riftydev/npm-client`'s `native-gate.ts` already accepts both `'wasm'` and `'wasm32'`, so rifty's own installer keeps the exact same package selection on all starters.
-- Isolate guest bundle (`packages/isolate-guest/dist/guest.js`) grows by 592 bytes from merge base `92efd5ea6` (8,411,749 → 8,412,341 B).
+- Isolate guest bundle (`packages/isolate-guest/dist/guest.js`) grows by 1,242 bytes from merge base `92efd5ea6` (8,411,749 → 8,412,991 B).
