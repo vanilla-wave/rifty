@@ -34,6 +34,19 @@ Rows on the browser hosts only where a command other than `node` takes this rout
 Dedup: `same-realm-child-async-throw-ownership` (throws), `same-realm-child-process-object-shape`
 (members), `child-stdin-destroy-no-eof` (stdin destroy); `'spawn'` is emitted since PR #729.
 
+2026-12-12, in-process probes on `92efd5ea6` and `121a39b6d` against Node v24.16.0.
+After a Promise turn a child starts a grandchild that prints whether its `ppid`
+matches the child's pid after 15 ms. Nested `spawn` prints true on all three.
+With `execFile` or `util.promisify(execFile)` Node prints true. Both rifty builds
+exit 0 with empty stdout, or print false if a 40 ms child timer holds them open.
+The child neither owns the grandchild's lifetime nor supplies its parent pid.
+
+A CJS dependency loaded through `module.createRequire` schedules
+`setTimeout(() => process.stdout.write(process.arch), 15)`. Node prints its CPU.
+Both builds close the child with exit 0 and empty stdout. The free timer bypasses
+the child's tracked timers. On `121a39b6d` both `globalThis.setTimeout` and
+`require('timers').setTimeout` keep the child alive and print `wasm32`.
+
 ## Next
 
 Owner runtime-js (same-realm child lifecycle). RED first: the 8b rows.

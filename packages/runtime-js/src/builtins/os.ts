@@ -314,4 +314,16 @@ const osModule = {
   setPriority,
 };
 
-export default osModule;
+export function childOsModule(process: { platform: string; arch: string }) {
+  return {
+    ...osModule,
+    platform: function platform() {
+      return process.platform;
+    },
+    arch: function arch() {
+      return process.arch;
+    },
+  };
+}
+
+export default { ...osModule };

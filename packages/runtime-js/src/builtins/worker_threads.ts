@@ -746,44 +746,48 @@ function cloneAtCall(
   }
 }
 
-const worker_threads: Record<string, unknown> = {
-  Worker,
-  markAsUntransferable,
-  isMarkedAsUntransferable,
-  markAsUncloneable,
-};
+export function createWorkerThreadsModule(ctor = Worker): Record<string, unknown> {
+  const worker_threads: Record<string, unknown> = {
+    Worker: ctor,
+    markAsUntransferable,
+    isMarkedAsUntransferable,
+    markAsUncloneable,
+  };
 
-Object.defineProperties(worker_threads, {
-  // Read late: the realm's recorded constructor is installed pre-entry (ADR-0447).
-  // Assignment still works as on Node's writable data property.
-  MessageChannel: {
-    enumerable: true,
-    configurable: true,
-    get: nodeMessageChannel,
-    set(value: unknown) {
-      Object.defineProperty(worker_threads, 'MessageChannel', {
-        value,
-        writable: true,
-        enumerable: true,
-        configurable: true,
-      });
+  Object.defineProperties(worker_threads, {
+    // Read late: the realm's recorded constructor is installed pre-entry (ADR-0447).
+    // Assignment still works as on Node's writable data property.
+    MessageChannel: {
+      enumerable: true,
+      configurable: true,
+      get: nodeMessageChannel,
+      set(value: unknown) {
+        Object.defineProperty(worker_threads, 'MessageChannel', {
+          value,
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        });
+      },
     },
-  },
-  isMainThread: {
-    enumerable: true,
-    get: () => activeWorkerContext() === null,
-  },
-  parentPort: {
-    enumerable: true,
-    get: () => activeWorkerContext()?.parentPort ?? null,
-  },
-  threadId: {
-    enumerable: true,
-    get: () => activeWorkerContext()?.threadId ?? 0,
-  },
-  workerData: {
-    enumerable: true,
-    get: () => activeWorkerContext()?.workerData,
-  },
-});
-export default worker_threads;
+    isMainThread: {
+      enumerable: true,
+      get: () => activeWorkerContext() === null,
+    },
+    parentPort: {
+      enumerable: true,
+      get: () => activeWorkerContext()?.parentPort ?? null,
+    },
+    threadId: {
+      enumerable: true,
+      get: () => activeWorkerContext()?.threadId ?? 0,
+    },
+    workerData: {
+      enumerable: true,
+      get: () => activeWorkerContext()?.workerData,
+    },
+  });
+  return worker_threads;
+}
+
+export default createWorkerThreadsModule();

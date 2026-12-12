@@ -40,6 +40,17 @@ Where the product reaches the fallback (from the code): `resolveWorkerLaunch` pi
 Compat: no row says a same-realm Worker shares `process`; the `worker_threads` rows describe the
 kernel-backed and no-COI paths.
 
+2026-12-12, in-process probes on `92efd5ea6` and `121a39b6d` against Node v24.16.0.
+Redefine the owner's `process.arch` and `platform`, then launch an ES module Worker
+from a same-realm child. Both builds report the owner's replacement values via
+`node:process`. On `121a39b6d` the Worker's `os.arch()` and `os.platform()` follow
+them too. After the Worker starts, calling the owner's retained `createRequire`
+again for the same file returns a different CJS export object. Node reports its
+original CPU and platform and retains the cached object. Chromium Workbench
+kernel Worker after the same owner changes reports `wasm32` / `rifty` through
+both modules. The fallback Worker
+creates a loader that replaces the realm's `createRequire` implementation.
+
 ## Question
 
 The generic SDK sandbox: a kernel-backed Worker there, a loud `NotImplementedError` (as the no-COI

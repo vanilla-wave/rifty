@@ -84,7 +84,7 @@ export async function runNoCoiProjectCommand(
 ): Promise<ToolchainCommandResult> {
   let requiresTermination = false;
   let retireRealm = false;
-  let lostErrorSlot: string | null = null;
+  let lostSlot: string | null = null;
   let failed = false;
   let failure: unknown;
   let registryFailure: unknown;
@@ -220,24 +220,24 @@ export async function runNoCoiProjectCommand(
     execArgv: readonly string[],
     ctx: CommandContext,
   ): Promise<number> => {
-    // An earlier process of this command left an Error slot's value the realm cannot put
+    // An earlier process of this command left a slot's value the realm cannot put
     // back: this process would observe it (Node: fresh). Loud rather than wrong. Lost
     // attributes or extensibility only (a frozen `Error`) run on, as main did (declared).
-    if (lostErrorSlot !== null)
+    if (lostSlot !== null)
       throw new NotImplementedError(
         'no-coi.nodeAfterRetiredRealm',
-        `an earlier node process in this command left ${lostErrorSlot}, so its value cannot be put back; run this node as its own command`,
+        `an earlier node process in this command left ${lostSlot}, so its value cannot be put back; run this node as its own command`,
       );
-    const restoreGlobals = captureNodeProcessGlobals(entry.kind === 'eval');
+    const restoreGlobals = captureNodeProcessGlobals(entry.kind === 'eval', riftyProcess);
     const settled = await runInPlace(entry, argv, execArgv, ctx).then(
       (exitCode) => ({ ok: true as const, exitCode }),
       (error: unknown) => ({ ok: false as const, error }),
     );
     const restored = requiresTermination ? null : restoreGlobals();
-    // A changed Error slot that cannot go back (a frozen `Error`): the program's status
+    // A process or Error slot that cannot go back: the program's status
     // stands; the realm is retired after this command (ADR-0581).
     if (restored?.retire === true) retireRealm = true;
-    lostErrorSlot ??= restored?.lostValue ?? null;
+    lostSlot ??= restored?.lostValue ?? null;
     const unrestored = restored?.unrestored ?? null;
     if (unrestored !== null) {
       // A non-configurable binding or non-extensible globalThis: only a new realm returns it.

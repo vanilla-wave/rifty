@@ -775,8 +775,9 @@ export function createChildProcessBuiltin(owner?: ChildLoaderOwner) {
     execSync,
     ChildProcess: ChildProcess_,
   };
+  // Shell redispatch and child startup use the private methods even after a guest patches exports.
   const launch = { owner, builtin };
-  return builtin;
+  return { ...builtin };
 }
 
 const child_process = createChildProcessBuiltin();

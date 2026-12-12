@@ -13,17 +13,15 @@ export const NODE_EVAL_CJS_BINDINGS = [
   '__filename',
   '__dirname',
 ] as const;
-const ERROR_STACK_SLOTS = ['prepareStackTrace', 'stackTraceLimit'] as const;
 const ErrorPrimordial = Error;
 
 /**
  * A host running Node processes in place in a reused realm opens this before
  * guest code: rifty's console `require` mirror is hidden (a Node process has no
- * global `require`); an eval's bindings and the process's `Error.prepareStackTrace` /
- * `Error.stackTraceLimit` (ADR-0581: each Node process starts with the default) end
- * with the process. The restore puts the realm back (a guest value survives):
+ * global `require`). Eval bindings, Error stack slots (ADR-0581) and the supplied
+ * process's platform and architecture (ADR-0601) are restored on exit.
  * `unrestored` names a binding it could not return (a guest made it
- * non-configurable); `retire` says an Error slot (any attribute) or
+ * non-configurable). `retire` says a process or Error slot (any attribute) or
  * `Error`'s extensibility changed and could not be put back (a frozen,
  * sealed or non-extensible `Error`): the program's own result stands, the
  * realm must not serve the next process.
@@ -32,7 +30,7 @@ export interface NodeProcessGlobalsRestore {
   readonly unrestored: string | null;
   readonly retire: boolean;
   /**
-   * An Error slot whose value (or accessors) could not be put back, in words, e.g.
+   * A slot whose value (or accessors) could not be put back, in words, e.g.
    * `Error.prepareStackTrace = f; Object.freeze(Error)`: a later in-place process would
    * observe this process's value. Only attributes or extensibility lost (a sealed but
    * writable slot gets its value back): null.
@@ -40,7 +38,10 @@ export interface NodeProcessGlobalsRestore {
   readonly lostValue: string | null;
 }
 
-export function captureNodeProcessGlobals(evaluates: boolean): () => NodeProcessGlobalsRestore {
+export function captureNodeProcessGlobals(
+  evaluates: boolean,
+  process?: object,
+): () => NodeProcessGlobalsRestore {
   const consoleRequire = readRuntimeGlobal('require');
   const mirror = reflectGetOwnPropertyDescriptorPrimordial(globalThis, 'require');
   const hidden =
@@ -52,21 +53,25 @@ export function captureNodeProcessGlobals(evaluates: boolean): () => NodeProcess
         (key) => [key, reflectGetOwnPropertyDescriptorPrimordial(globalThis, key)] as const,
       )
     : [];
-  const errorSlots = ERROR_STACK_SLOTS.map(
-    (key) => [key, reflectGetOwnPropertyDescriptorPrimordial(ErrorPrimordial, key)] as const,
-  );
+  const slot = (target: object, name: string, key: string) =>
+    [target, name, key, reflectGetOwnPropertyDescriptorPrimordial(target, key)] as const;
+  const slots = [
+    slot(ErrorPrimordial, 'Error', 'prepareStackTrace'),
+    slot(ErrorPrimordial, 'Error', 'stackTraceLimit'),
+  ];
+  if (process) slots.push(slot(process, 'process', 'arch'), slot(process, 'process', 'platform'));
   const errorExtensible = reflectIsExtensiblePrimordial(ErrorPrimordial);
   return () => {
     let unrestored: string | null = null;
     let retire = false;
     let lostValue: string | null = null;
-    for (const [key, descriptor] of errorSlots) {
-      const now = reflectGetOwnPropertyDescriptorPrimordial(ErrorPrimordial, key);
+    for (const [target, name, key, descriptor] of slots) {
+      const now = reflectGetOwnPropertyDescriptorPrimordial(target, key);
       if (sameDescriptor(now, descriptor)) continue;
       const restored =
         descriptor === undefined
-          ? reflectDeletePropertyPrimordial(ErrorPrimordial, key)
-          : reflectDefinePropertyPrimordial(ErrorPrimordial, key, descriptor);
+          ? reflectDeletePropertyPrimordial(target, key)
+          : reflectDefinePropertyPrimordial(target, key, descriptor);
       if (restored) continue;
       retire = true;
       // The attributes stay lost; the value may still go back alone (a sealed but writable slot).
@@ -75,11 +80,10 @@ export function captureNodeProcessGlobals(evaluates: boolean): () => NodeProcess
           'value' in descriptor
             ? { value: descriptor.value }
             : { get: descriptor.get, set: descriptor.set };
-        reflectDefinePropertyPrimordial(ErrorPrimordial, key, valueOnly);
+        reflectDefinePropertyPrimordial(target, key, valueOnly);
       }
-      const after = reflectGetOwnPropertyDescriptorPrimordial(ErrorPrimordial, key);
-      if (!sameValue(after, descriptor))
-        lostValue ??= lostValueCase(`Error.${key}`, descriptor, after);
+      const after = reflectGetOwnPropertyDescriptorPrimordial(target, key);
+      if (!sameValue(after, descriptor)) lostValue ??= lostValueCase(name, key, descriptor, after);
     }
     if (errorExtensible && !reflectIsExtensiblePrimordial(ErrorPrimordial)) retire = true;
     for (const [key, descriptor] of prior) {
@@ -102,12 +106,14 @@ export function captureNodeProcessGlobals(evaluates: boolean): () => NodeProcess
 
 /** What this process left, in words: why the slot's value cannot go back. */
 function lostValueCase(
-  slot: string,
+  name: string,
+  key: string,
   before: PropertyDescriptor | undefined,
   after: PropertyDescriptor | undefined,
 ): string {
+  const slot = `${name}.${key}`;
   if (before === undefined) return `${slot} added as a non-configurable property`;
-  if (after === undefined) return `${slot} deleted while Error is not extensible`;
+  if (after === undefined) return `${slot} deleted while ${name} is not extensible`;
   if ('value' in after) return `${slot} changed and made read-only and non-configurable`;
   // V8 reads `stackTraceLimit` as data only: a getter, even one reading the old value, is a change.
   return `${slot} replaced by a non-configurable accessor`;

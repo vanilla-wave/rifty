@@ -27,6 +27,7 @@ import {
 import { type ChildLoaderOwner, sameRealmLoader } from '../internal/same-realm-loader.ts';
 import { Console } from './console.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
+import osModule, { childOsModule } from './os.ts';
 import {
   attachNodeProcessBootstrapIdentity,
   readActiveNodeProcessBootstrap,
@@ -37,10 +38,11 @@ import { defineNodeProcessIdentity } from './process-own-identity.ts';
 import { makeStdioWriter } from './process-stdio-writer.ts';
 import { patchPromiseForNextTick, riftyProcess } from './process.ts';
 import { captureProcessStdio } from './stdio-fd-source.ts';
-import {
+import timersModule, {
   clearImmediate as runtimeClearImmediate,
   setImmediate as runtimeSetImmediate,
 } from './timers.ts';
+import workerThreadsModule, { Worker, createWorkerThreadsModule } from './worker_threads.ts';
 
 export interface ExecScriptArgs {
   loaderOwner: ChildLoaderOwner | undefined;
@@ -117,6 +119,7 @@ export class SameRealmStdinPipe {
   }
 }
 
+const hostQueueMicrotask = globalThis.queueMicrotask;
 const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
 const hostClearTimeout = globalThis.clearTimeout.bind(globalThis);
 const hostSetInterval = globalThis.setInterval.bind(globalThis);
@@ -430,16 +433,26 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       }
       return bound;
     };
-    const bindWorkerThreadsBuiltin = (
-      builtin: Record<string, unknown>,
-    ): Record<string, unknown> => {
-      const bound = Object.create(
-        Object.getPrototypeOf(builtin),
-        Object.getOwnPropertyDescriptors(builtin),
-      ) as Record<string, unknown>;
-      const WorkerConstructor = builtin.Worker;
-      if (typeof WorkerConstructor === 'function') {
-        const processWorker = runtimeProxy(WorkerConstructor, {
+    function entryRequire() {
+      const overrides = new Map<string, Record<string, unknown>>([
+        ['node:process', childProcess],
+        ['node:console', childConsole as unknown as Record<string, unknown>],
+        ['node:child_process', bindChildProcessBuiltin(a.childProcessBuiltin)],
+      ]);
+      // Only specialize the shipped builtins. Never read properties of the parent's live exports.
+      if (loadBuiltin('os') === osModule) overrides.set('node:os', childOsModule(childProcess));
+      if (loadBuiltin('timers') === timersModule)
+        overrides.set('node:timers', {
+          setTimeout: localSetTimeout,
+          clearTimeout: localClearTimeout,
+          setInterval: localSetInterval,
+          clearInterval: localClearInterval,
+          setImmediate: localSetImmediate,
+          clearImmediate: localClearImmediate,
+          queueMicrotask: hostQueueMicrotask,
+        });
+      if (loadBuiltin('worker_threads') === workerThreadsModule) {
+        const ctor = runtimeProxy(Worker, {
           construct(target, args, newTarget) {
             return trackOwnedChild(
               withChildProcess(() => Reflect.construct(target, args, newTarget)),
@@ -447,45 +460,8 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
             );
           },
         });
-        Object.defineProperty(bound, 'Worker', {
-          ...Object.getOwnPropertyDescriptor(builtin, 'Worker'),
-          value: processWorker,
-        });
+        overrides.set('node:worker_threads', createWorkerThreadsModule(ctor));
       }
-      return bound;
-    };
-    const bindTimersBuiltin = (builtin: Record<string, unknown>): Record<string, unknown> => {
-      return {
-        ...builtin,
-        setTimeout: localSetTimeout,
-        clearTimeout: localClearTimeout,
-        setInterval: localSetInterval,
-        clearInterval: localClearInterval,
-        setImmediate: localSetImmediate,
-        clearImmediate: localClearImmediate,
-      };
-    };
-    function entryRequire() {
-      const overrides = new Map<string, Record<string, unknown>>([
-        ['node:process', childProcess],
-        ['node:console', childConsole as unknown as Record<string, unknown>],
-        ['node:child_process', bindChildProcessBuiltin(a.childProcessBuiltin)],
-      ]);
-      const os = loadBuiltin('os');
-      if (os)
-        overrides.set('node:os', {
-          ...os,
-          platform: function platform() {
-            return childProcess.platform;
-          },
-          arch: function arch() {
-            return childProcess.arch;
-          },
-        });
-      const timers = loadBuiltin('timers');
-      if (timers) overrides.set('node:timers', bindTimersBuiltin(timers));
-      const workers = loadBuiltin('worker_threads');
-      if (workers) overrides.set('node:worker_threads', bindWorkerThreadsBuiltin(workers));
       // Construct before entry, while the child's process and environment are active.
       const loader = a.loaderOwner
         ? a.loaderOwner(childCwd, overrides, childGlobal)
@@ -493,11 +469,11 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       return (specifier: unknown): unknown => {
         if (typeof specifier !== 'string')
           throw new TypeError('require specifier must be a string');
-        if (isBuiltinSpecifier(specifier)) {
-          if (loader) return loader.require(specifier);
-          const id = specifier.startsWith('node:') ? specifier : `node:${specifier}`;
-          return overrides.get(id) ?? loadBuiltin(specifier);
-        }
+        const id = specifier.startsWith('node:') ? specifier : `node:${specifier}`;
+        const local = overrides.get(id);
+        if (local) return local;
+        if (isBuiltinSpecifier(specifier))
+          return loader ? loader.require(specifier) : loadBuiltin(specifier);
         throw new NotImplementedError(
           'child_process.same-realm.require',
           `same-realm child cannot require non-builtin ${specifier}`,

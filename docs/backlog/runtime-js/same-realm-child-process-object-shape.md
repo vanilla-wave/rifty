@@ -40,8 +40,18 @@ identity fields were absent (`version`, `platform`, `arch`, `release`, …).
 
 ADR-0601 adds `platform` and `arch` with Node’s descriptors (parity
 `process/platform-arch-descriptors`). `version` and `release` remain absent.
-Only builtins load in this child: `require('./dep.js')` →
+Only builtins load via the entry’s direct require: `require('./dep.js')` →
 `NotImplementedError: child_process.same-realm.require` (Node: the module).
+
+2026-12-12, `module.createRequire` dependencies in-process, `92efd5ea6` and
+`121a39b6d`. A CJS or ES module's free `console.log` prints on the host.
+After a Promise turn, Worker-shaped `self.process` still points at the host
+on both builds. On the latter, free `process` and `globalThis.process` now
+point at the child, so they differ from `self.process`. With child
+`TMPDIR=/child-tmp HOME=/child-home`, delayed `os.tmpdir()/homedir()` return
+`/tmp` and `/home/rifty` on both. See `child-lifecycle-gaps` for timers.
+Replacing `globalThis.process` leaves the lexical binding in already loaded
+modules intact. A later module captures the replacement.
 
 ## Next
 
