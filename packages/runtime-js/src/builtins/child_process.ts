@@ -781,5 +781,17 @@ export function createChildProcessBuiltin(owner?: ChildLoaderOwner) {
 }
 
 const child_process = createChildProcessBuiltin();
-export const { spawn, exec, execFile, fork } = child_process;
+// Keep the factory's function names free for Vite to preserve in guest stacks.
+const {
+  spawn: defaultSpawn,
+  exec: defaultExec,
+  execFile: defaultExecFile,
+  fork: defaultFork,
+} = child_process;
+export {
+  defaultSpawn as spawn,
+  defaultExec as exec,
+  defaultExecFile as execFile,
+  defaultFork as fork,
+};
 export default child_process;

@@ -367,6 +367,18 @@ function expectSameStatus(rifty: RiftyRun, native: NativeRun, step: Step, label:
 
 const tagOf = (line: string): string => line.split(' ')[0] ?? line;
 
+test('Vite preserves the public child_process function names', async ({ page }) => {
+  const step = evalStep(
+    '-e',
+    "const cp = require('node:child_process'); console.log(cp.spawn.name, cp.exec.name, cp.execFile.name, cp.fork.name)",
+  );
+  const [native] = await nativeOracle([step]);
+  const [guest] = await runRifty(page, [step]);
+  expect(native!.code).toBe(0);
+  expectSameStatus(guest!, native!, step, step.line);
+  expect(guest!.stdout.trim()).toBe(native!.stdout.trim());
+});
+
 for (const mode of evalModes) {
   test(`${mode.name}: a later node sees none of the [eval] bindings`, async ({ page }) => {
     test.setTimeout(120_000);

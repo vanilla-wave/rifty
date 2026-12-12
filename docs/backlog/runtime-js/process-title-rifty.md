@@ -5,7 +5,7 @@ title: process.title is 'rifty' where Node reports 'node'
 created: 2026-11-23
 why: Found by the external review of the isolate sandbox (PR #419).
 sources: [PR-419-external-review]
-code: [packages/runtime-js/src/builtins/process-identity.ts]
+code: [packages/runtime-js/src/builtins/machine-identity.ts:43]
 ---
 
 ## Context
