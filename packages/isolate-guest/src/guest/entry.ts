@@ -36,9 +36,9 @@ import {
   beginNodeProcessNaturalExit,
   bindNodeAborted,
   describeReceived,
+  executeFileHandleDefaultTransfer,
   fatalReportText,
   fatalStatusAfterReport,
-  fileHandleTransferState,
   handleRealmUncaughtError,
   handleRealmUnhandledRejection,
   inspect,
@@ -78,12 +78,13 @@ import { bindNotImplemented } from './loud.ts';
 import { createBlobClasses } from './node-blob/bindings.ts';
 // Evaluated before every runtime module: the build injects it first (scripts/build-runtime.mjs).
 import { asFileBacked } from './node-blob/byte-store.ts';
-import { bindEncodingRuntime } from './node-encoding.ts';
+import { TextDecoder, TextEncoder, bindEncodingRuntime } from './node-encoding.ts';
 import { bindErrorsRuntime } from './node-errors.ts';
 import { createEventClasses } from './node-event-target/bindings.ts';
 import { bindTransferMode } from './node-internal.ts';
 import { Duplex, Readable, createStreamCore, loadZlib } from './node-streams.ts';
 import { bindUrlRuntime, nodeUrl } from './node-url/bindings.ts';
+import * as nodeValidators from './node-validators.ts';
 import { gatePlatformTasks } from './platform-tasks.ts';
 import { refuseStdinRead } from './stdin-fd.ts';
 import { installStdioStreams, writeToHost } from './stdio-streams.ts';
@@ -554,12 +555,16 @@ function setUp(): void {
       abortController: events.abortController,
       eventTarget: events.eventTarget,
       fsPromises: { FileHandle },
+      fileHandleProto: FileHandle.prototype,
+      encoding: { TextDecoder, TextEncoder },
+      validators: nodeValidators,
+      streamsReadable: () => Readable,
     },
     riftyProcess.env,
     {
       isBrand: isFileHandleBrand,
       isUnmodifiedIdleOpen: isUnmodifiedIdleOpenFileHandle,
-      state: fileHandleTransferState,
+      executeDefaultTransfer: executeFileHandleDefaultTransfer,
     },
     isWasmMemoryBuffer,
   );

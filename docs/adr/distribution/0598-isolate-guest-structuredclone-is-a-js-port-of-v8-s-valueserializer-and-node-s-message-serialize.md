@@ -14,7 +14,7 @@ Date: 2026-12
 Unit `distribution/isolate-guest-structured-clone` (deleted on done; its decisions are here, in
 compat and CHANGELOG). Both APIs were ceiling throwers; the document-generator probe's stop C
 (jsdom 31 at `require`, html-to-docx 2 at load, jose 6 in `new SignJWT`). Probe `docs/backlog/distribution/reference/isolate-guest-structured-clone/`: a generated matrix (2140 rows
-during candidate scoring; extended to 3171 rows in `structured-clone-matrix.test.ts` with value
+during candidate scoring; extended to 3176 rows in `structured-clone-matrix.test.ts` with value
 kinds × containers, transfer buffers × lists, argument errors, scenarios: getter order, mutation
 during the walk, marks, prototype pollution, resizable-buffer view tracking across all 13 view
 constructors, late detached views, `DOMException` shape, non-detaching Wasm checks), Node stable
@@ -82,7 +82,7 @@ transfer-list checks, what a clone's prototype and descriptors are.
    `abort-event-target.test.ts`'s `'default reason own keys'` and `node-file-pins.json`'s
    isolate `stack-domexception-message` pin.
 6. Declared differences, each a pinned row class of `structured-clone-matrix.test.ts` (218 pinned
-   rows across 3171 total, 0 masked, the same in `exec` and `runCode`; a declared row that equals
+   rows across 3176 total, 0 masked, the same in `exec` and `runCode`; a declared row that equals
    Node is red; Classes 1A, 2A, late detached views, elements-kind history, inferred names,
    `process.env` object coercion, and existing-owner cross-references confirmed by manager decisions
    2026-12-12):
@@ -96,7 +96,7 @@ transfer-list checks, what a clone's prototype and descriptors are.
 | `process`: the DataCloneError names another first function | 10 | rifty's `process` own-property order | `runtime-js/process-own-keys-node-order` — removed when own keys match Node |
 | `process.env` object value coercion | 1 | rifty's plain `process.env` does not coerce object values to strings on assignment (`writeEnv` coerces primitive non-Symbol values without invoking object `toString()` at clone time) | `runtime-js/process-env-node-prototype` — removed when `process.env` coerces on set |
 | an ES module namespace clones | 1 | no namespace brand | `runtime-js/esm-namespace-brand` — removed when namespace brand lands |
-| a `FileHandle` in `transfer`: `isolate-host.structuredClone.transfer(FileHandle)` | 2 | no consumer of an fd moved inside one isolate; full transfer-list validation (`kTransferList` included) and value serialization run first, in-use/pending-close/closed handles and user `[kTransfer]` hooks match Node, and unmodified open handles throw before detaching any `ArrayBuffer` | this ADR; compat — removable if fd transfer inside one isolate is implemented |
+| a `FileHandle` in `transfer`: `isolate-host.structuredClone.transfer(FileHandle)` | 2 | no consumer of an fd moved inside one isolate; full transfer-list validation (`AddNestedHostObjects` `kTransferList` included) and value serialization run first, real `FileHandle.prototype[kTransfer]`/`[kTransferList]` handle in-use/pending-close/closed/`kRefs`/prototype-removal and custom `[kTransfer]` overrides as Node, and unmodified idle-open handles throw before detaching any `ArrayBuffer` when no earlier transfer hook or state runs first (no `FileHandle.prototype[kDeserialize]` without an fd) | this ADR; compat — removable if fd transfer inside one isolate is implemented |
 | array elements-kind history (`HOLEY_ELEMENTS` / `DICTIONARY_ELEMENTS`) | 2 | V8 keeps internal `HOLEY_ELEMENTS` (filled hole) or `DICTIONARY_ELEMENTS` (redefined accessor → data) after descriptors become plain data properties; takes sparse path ignoring props added by an element getter, unobservable from JS (clean dense/sparse controls match Node) | this ADR; compat — removable only via native V8 `ValueSerializer` |
 | previously unseen view detached after its buffer was serialized or listed in `transfer` | 34 | once a buffer detaches, V8 erases `TypedArray`/`DataView` `byteOffset`/`byteLength` slots (`0`/`0` or `TypeError`); guest throws narrow `NotImplementedError('isolate-host.structuredClone(detached view over prior buffer)')` before committing additional transfers (28 rows). For detached resizable-buffer `DataView`, slot loss is indistinguishable from Node's OOB `DataCloneError` on `3-2`, so the guest throws `DataCloneError` for detached RAB `DataView` (matching Node on the 3 `3-2` rows while the 6 `0-0`/`0-track` rows diverge and are pinned: Node returns a view or fails at deserialize). Seen-view identity, seen-RAB post-detach deserialize failure, ordinary detached-input `DataCloneError`, and non-detached OOB all match Node | this ADR; compat — removable only if V8 preserves detached view slots or host binds native `ValueSerializer` |
 | inferred/anonymous/bound constructor name with replaced own `.name` | 1 | V8 reads `SharedFunctionInfo::Name`; syntactic names (incl. `\uXXXX`, `get`/`set`, methods) are parsed from `Function#toString` without mutating `RegExp.$1`, but an anonymous, inferred, or bound function/class whose own `.name` was replaced cannot be separated from an inferred `.name` without invoking getters | this ADR; compat — removable only if `SharedFunctionInfo::Name` is observable from JS |

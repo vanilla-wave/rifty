@@ -106,6 +106,12 @@ export type FileHandleTransferState = 'none' | 'closed' | 'in-use' | 'open';
 let checkFileHandleBrand: (value: unknown) => boolean = () => false;
 let checkUnmodifiedIdleOpenFileHandle: (value: unknown) => boolean = () => false;
 let readFileHandleTransferState: (value: unknown) => FileHandleTransferState = () => 'none';
+let runFileHandleDefaultTransfer: (
+  value: unknown,
+  onInUse: () => never,
+  onClosed: () => never,
+  onOpen: () => never,
+) => never = (_v, _inUse, onClosed) => onClosed();
 /** Strictly side-effect-free `FileHandle` brand check (`#fd in value`) for `structuredClone` (ADR-0598). */
 export function isFileHandleBrand(value: unknown): boolean {
   return checkFileHandleBrand(value);
@@ -117,6 +123,20 @@ export function isUnmodifiedIdleOpenFileHandle(value: unknown): boolean {
 /** Transfer-state read at execution time (reads `[kRefs]`, matching Node's `kTransfer` order). */
 export function fileHandleTransferState(value: unknown): FileHandleTransferState {
   return readFileHandleTransferState(value);
+}
+/**
+ * Default `FileHandle.prototype[kTransfer]` body (Node's `lib/internal/fs/promises.js`): checks
+ * `#closePromise` / `this[kRefs] > 1`, writes `this[kRefs] = 0` (matching Node's read-only /
+ * accessor `kRefs` behavior without clobbering an open handle's writable ref before throwing the
+ * declared ceiling), and delegates to the caller's in-use / closed / open handlers.
+ */
+export function executeFileHandleDefaultTransfer(
+  value: unknown,
+  onInUse: () => never,
+  onClosed: () => never,
+  onOpen: () => never,
+): never {
+  return runFileHandleDefaultTransfer(value, onInUse, onClosed, onOpen);
 }
 
 export class FileHandle extends EventEmitter {
@@ -133,7 +153,9 @@ export class FileHandle extends EventEmitter {
       const handle = value as FileHandle;
       if (handle.#fd === -1 || handle.#closePromise != null) return false;
       const desc = gopd(handle, kRefs);
-      return desc !== undefined && hasOwn(desc, 'value') && desc.value === 1;
+      return (
+        desc !== undefined && hasOwn(desc, 'value') && desc.writable === true && desc.value === 1
+      );
     };
     readFileHandleTransferState = (value: unknown): FileHandleTransferState => {
       if (typeof value !== 'object' || value === null || !(#fd in value)) return 'none';
@@ -141,6 +163,18 @@ export class FileHandle extends EventEmitter {
       if (handle.#closePromise != null || handle[kRefs] > 1) return 'in-use';
       if (handle.#fd === -1) return 'closed';
       return 'open';
+    };
+    runFileHandleDefaultTransfer = (value, onInUse, onClosed, onOpen): never => {
+      if (typeof value !== 'object' || value === null || !(#fd in value)) return onClosed();
+      const handle = value as FileHandle;
+      if (handle.#closePromise != null || handle[kRefs] > 1) return onInUse();
+      if (handle.#fd === -1) {
+        handle[kRefs] = 0;
+        return onClosed();
+      }
+      const desc = gopd(handle, kRefs);
+      if (desc === undefined || !hasOwn(desc, 'value') || !desc.writable) handle[kRefs] = 0;
+      return onOpen();
     };
   }
 

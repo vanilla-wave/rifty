@@ -68,7 +68,14 @@ function skipWsComments(s: string, from: number): number {
       }
       if (next === 47) {
         i += 2;
-        while (i < n && codeAt(s, i) !== 10 && codeAt(s, i) !== 13) i++;
+        while (
+          i < n &&
+          codeAt(s, i) !== 10 &&
+          codeAt(s, i) !== 13 &&
+          codeAt(s, i) !== 0x2028 &&
+          codeAt(s, i) !== 0x2029
+        )
+          i++;
         continue;
       }
     }
@@ -260,6 +267,21 @@ function readNumericLiteral(s: string, from: number): string | undefined {
   identEnd = i;
   try {
     if (codeAt(raw, raw.length - 1) === 110) return `${BigIntCtor(cut(raw, 0, raw.length - 1))}`;
+    // Legacy octal integer literal in sloppy mode (`010` → `'8'`, `077` → `'63'`); `08`/`09` keep `'08'`/`'09'`.
+    if (raw.length > 1 && codeAt(raw, 0) === 48) {
+      if (raw === '08' || raw === '09') return raw;
+      let allOctal = true;
+      let octVal = 0;
+      for (let j = 1; j < raw.length; j++) {
+        const d = codeAt(raw, j);
+        if (d < 48 || d > 55) {
+          allOctal = false;
+          break;
+        }
+        octVal = octVal * 8 + (d - 48);
+      }
+      if (allOctal) return `${octVal}`;
+    }
     const num = NumberCtor(raw);
     return isNaNNumber(num) ? undefined : `${num}`;
   } catch {
@@ -279,6 +301,98 @@ function readMethodPropName(s: string, from: number): string | null | undefined 
 }
 const isNativeCodeBody = (s: string): boolean =>
   s.length >= 17 && cut(s, s.length - 17) === '{ [native code] }';
+
+function skipQuoted(s: string, from: number, quote: number): number {
+  const n = s.length;
+  let i = from + 1;
+  while (i < n) {
+    const c = codeAt(s, i);
+    if (c === 92) {
+      i += 2;
+      continue;
+    }
+    if (c === quote) return i + 1;
+    i++;
+  }
+  return n;
+}
+function skipTemplate(s: string, from: number): number {
+  const n = s.length;
+  let i = from + 1;
+  while (i < n) {
+    const c = codeAt(s, i);
+    if (c === 92) {
+      i += 2;
+      continue;
+    }
+    if (c === 96) return i + 1;
+    if (c === 36 && i + 1 < n && codeAt(s, i + 1) === 123) {
+      i += 2;
+      let braces = 1;
+      while (i < n && braces > 0) {
+        const ch = codeAt(s, i);
+        if (ch === 39 || ch === 34) i = skipQuoted(s, i, ch);
+        else if (ch === 96) i = skipTemplate(s, i);
+        else if (ch === 123) {
+          braces++;
+          i++;
+        } else if (ch === 125) {
+          braces--;
+          i++;
+        } else i++;
+      }
+      continue;
+    }
+    i++;
+  }
+  return n;
+}
+/** Skips balanced `(...)` starting at `from` (`(`), honoring strings, templates, and comments. */
+function skipBalancedParens(s: string, from: number): number {
+  const n = s.length;
+  if (from >= n || codeAt(s, from) !== 40) return -1;
+  let depth = 0;
+  let i = from;
+  while (i < n) {
+    const c = codeAt(s, i);
+    if (c === 39 || c === 34) {
+      i = skipQuoted(s, i, c);
+      continue;
+    }
+    if (c === 96) {
+      i = skipTemplate(s, i);
+      continue;
+    }
+    if (c === 47 && i + 1 < n) {
+      const next = codeAt(s, i + 1);
+      if (next === 42) {
+        i += 2;
+        while (i + 1 < n && !(codeAt(s, i) === 42 && codeAt(s, i + 1) === 47)) i++;
+        i = i + 1 < n ? i + 2 : n;
+        continue;
+      }
+      if (next === 47) {
+        i += 2;
+        while (
+          i < n &&
+          codeAt(s, i) !== 10 &&
+          codeAt(s, i) !== 13 &&
+          codeAt(s, i) !== 0x2028 &&
+          codeAt(s, i) !== 0x2029
+        )
+          i++;
+        continue;
+      }
+    }
+    if (c === 40) depth++;
+    else if (c === 41) {
+      depth--;
+      if (depth === 0) return i + 1;
+    }
+    i++;
+  }
+  return -1;
+}
 
 /**
  * Extracts a function or class's static syntactic name. Returns `null` when a computed property
@@ -313,7 +427,13 @@ export function parseFuncHeaderName(src: string, hasProto: boolean): string | nu
   let next = identEnd;
   if (tok === 'async') {
     const afterAsync = skipWsComments(src, next);
-    if (afterAsync < n && codeAt(src, afterAsync) === 40) return 'async';
+    if (afterAsync < n && codeAt(src, afterAsync) === 40) {
+      // Distinguish concise method `{ async() {} }` (body starts with `{`) from
+      // anonymous async arrow `async (...) => ...` (followed by `=>`).
+      const afterParams = skipBalancedParens(src, afterAsync);
+      const afterBodyWs = afterParams >= 0 ? skipWsComments(src, afterParams) : n;
+      return afterBodyWs < n && codeAt(src, afterBodyWs) === 123 ? 'async' : '';
+    }
     if (afterAsync < n) {
       hadAsync = true;
       i = afterAsync;

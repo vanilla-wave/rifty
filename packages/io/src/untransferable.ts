@@ -7,7 +7,12 @@
  */
 
 const KEY = Symbol.for('rifty.io.untransferable.v1');
-// Load-time intrinsics: a new slab is marked from guest calls, after guest code may replace them.
+const GUARDED = Symbol.for('rifty.io.untransferable-guard.v1');
+// Load-time intrinsics and realm: guest replacement of `globalThis` or intrinsics cannot bypass marks.
+const realm = globalThis as typeof globalThis & {
+  [KEY]?: WeakSet<object>;
+  [GUARDED]?: true;
+} & Record<string, unknown>;
 const apply = Reflect.apply;
 const defineProperty = Object.defineProperty;
 const WeakSetCtor = WeakSet;
@@ -15,7 +20,6 @@ const weakAdd = WeakSet.prototype.add;
 const weakHas = WeakSet.prototype.has;
 
 function realmSet(): WeakSet<object> {
-  const realm = globalThis as typeof globalThis & { [KEY]?: WeakSet<object> };
   const existing = realm[KEY];
   if (existing !== undefined) return existing;
   const set = new WeakSetCtor<object>();
@@ -36,7 +40,6 @@ export function isMarkedAsUntransferable(object: unknown): boolean {
   return isObjectLike(object) && apply(weakHas, realmSet(), [object]) === true;
 }
 
-const GUARDED = Symbol.for('rifty.io.untransferable-guard.v1');
 type Method = (this: unknown, ...args: unknown[]) => unknown;
 
 /** Replace `owner[key]` keeping its descriptor, `name` and `length`; a method (not constructible). */
@@ -62,7 +65,6 @@ function wrap(owner: object | undefined, key: string, guard: (native: Method) =>
  * JS-side mark. Once per realm, before guest code; native otherwise.
  */
 export function installTransferGuard(): void {
-  const realm = globalThis as typeof globalThis & { [GUARDED]?: true } & Record<string, unknown>;
   if (realm[GUARDED] === true) return;
   defineProperty(realm, GUARDED, { __proto__: null, value: true } as PropertyDescriptor);
   realmSet();
