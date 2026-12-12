@@ -1,6 +1,7 @@
 {
   "browser-floor": {
-    "[] › es-floor-worker.spec.ts": 1.2
+    "[] › es-floor-worker.spec.ts": 1.2,
+    "[] › guest-symbol-dispose-global.spec.ts": 4.8
   },
   "browser-unit": {
     "[] › advanced-ipc.spec.ts": 20.3,

@@ -65,16 +65,39 @@ ES2022 shipped-bundle guard. Shipped `toSorted`/`findLast` uses were rewritten;
 `pnpm check:es-floor` rejects newer builtin callsites/syntax (including `Symbol.dispose`,
 `Symbol.asyncDispose`, `Promise.withResolvers`, and `AbortSignal.any`). The guard's named
 exemptions distinguish Monaco/TypeScript own methods, the load-time primordial seed site in
-`packages/io/src/primordials/node-primordials.ts`, and two declared third-party ceilings below.
+`packages/io/src/primordials/node-primordials.ts`, the owned-worker global installer site in
+`packages/runtime-js/src/internal/symbol-dispose-polyfill.ts`, and two declared third-party ceilings below.
 
 ### Declared Chromium 108 floor ceilings
 
-- **Guest `Symbol.dispose` (< 125) / `Symbol.asyncDispose` (< 127) (⚠️):** rifty seeds internal
-  primordials (`Symbol.for('nodejs.dispose')` / `Symbol.for('nodejs.asyncDispose')`) so `events`,
-  `stream`, and `fs` (`mkdtempDisposable*`, `FileHandle`) carry no `"undefined"` key, and honors
-  any polyfill installed before rifty loads; global `Symbol.dispose` / `Symbol.asyncDispose` remain
-  undefined in the guest realm until [guest-symbol-dispose-below-chromium-125](../../backlog/runtime-js/guest-symbol-dispose-below-chromium-125.md),
-  so downleveled `using` / `await using` fails loudly without a pre-load polyfill.
+- **Guest `Symbol.dispose` / `Symbol.asyncDispose` (✅ owned Node workers and QuickJS contexts).**
+  Before guest modules, kernel Node workers, the no-COI owner and children, and SDK/REPL workers
+  fill missing keys with the primordials' `Symbol.for('nodejs.dispose')` / `Symbol.for('nodejs.asyncDispose')`
+  (Node 20.19, all descriptor flags false). They preserve native keys and preloaded symbols.
+  On Chromium 108, lowered TypeScript 5.9 / esbuild 0.28 `using` disposes
+  `fs.mkdtempDisposableSync()` and `events.addAbortListener()`, and `await using` disposes
+  `fs.promises.mkdtempDisposable()` and `FileHandle`. QuickJS shares the keys
+  [within the membrane's limits](modules.md#nodevm--engines--es2023-vs-v8-divergences).
+  Rifty leaves page globals untouched. Direct page calls need the missing symbols supplied
+  before loading rifty (native from Chromium 125 / 127 respectively).
+- **Other Node 24 disposal APIs (❌).** The guest loader probe
+  [disposal-family.cjs](../../../tests/browser-floor/fixtures/disposal-family.cjs) measured
+  Chromium 108.0.5359.29 and 148.0.7778.96 before third-party polyfills. Intermediate
+  versions were not measured.
+
+  | API | 108 | 148 | Node 24.16 | Owner |
+  |---|---|---|---|---|
+  | `DisposableStack`, `AsyncDisposableStack`, `SuppressedError`, sync and async iterator disposers | absent | native | native | [engine intrinsics](../../backlog/runtime-js/explicit-resource-management-browser-intrinsics.md) |
+  | Async disposer on `events.on()`, `Dir` iterator, `timers/promises.setInterval()`, Web `ReadableStream` iterator | absent | present | present | [engine intrinsics](../../backlog/runtime-js/explicit-resource-management-browser-intrinsics.md) |
+  | Both disposers on `fs.Dir` itself | absent | absent | present | [Dir](../../backlog/runtime-js/fs-dir-disposal.md) |
+  | Async disposer on guest `node:stream` Readable, Writable and Readable iterator | absent | absent | present | [stream wiring](../../backlog/runtime-js/stream-core-node-sources.md) |
+  | `readline.Interface` async iterator | absent | absent | disposable | [readline](../../backlog/runtime-js/readline-interface-async-iterator.md) |
+  | `fs.promises.watch()` | throws | throws | disposable iterator | [watch](../../backlog/runtime-js/fs-filehandle-named-gaps.md) |
+
+  Missing methods read as `undefined`. Lowered `await using` on guest streams or on
+  `events.on()` without iterator disposal throws `TypeError: Object not disposable`.
+  The separate `@riftydev/io` Node stream core has async disposers. `fs.promises.watch`
+  throws `NotImplementedError`.
 - **Playground AI panel `@earendil-works/pi-ai@1.6.0` (⚠️, Chromium < 116):** `Models.refresh()`
   rejects with `TypeError: AbortSignal.any is not a function` (`AbortSignal.any` landed in
   Chromium 116); pinned to exact package/version/bundle/line in `tools/checks/es-floor-third-party.mjs`
@@ -87,8 +110,9 @@ exemptions distinguish Monaco/TypeScript own methods, the load-time primordial s
 - **Blocking Chromium 108 worker-realm lane:** `browser-floor-chromium` (`tests/browser-floor/`,
   run locally with `pnpm test:browser-floor`) runs on real Playwright 1.28.1 `chromium-1033`
   (Chromium 108.0.5359.29) in `merge_group` and gates `CI gate`. It covers worker-realm runtime
-  bundles (`fs` + primordials + stream core) directly and does not exercise the page-realm SDK
-  import path blocked by `chromium108-sdk-sync-wasm-import`.
+  bundles (`fs`, `events`, primordials, stream core, `installNodeRuntime`, `worker-entry`,
+  `no-coi-toolchain-owner`, `no-coi-child-worker`) and verifies that loading `@riftydev/sdk` in the
+  page realm leaves `Symbol.dispose` / `Symbol.asyncDispose` undefined.
 
 ## Executed observations
 

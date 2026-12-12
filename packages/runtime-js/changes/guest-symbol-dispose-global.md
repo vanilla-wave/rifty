@@ -1,0 +1,1 @@
+- Install missing disposal symbols before Node guest modules in owned workers, preserving native and preloaded keys. QuickJS contexts share those keys and can dispose passed temporary directory and abort listener handles.

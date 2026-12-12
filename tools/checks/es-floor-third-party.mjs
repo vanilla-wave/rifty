@@ -53,6 +53,12 @@ const NODE_PRIMORDIALS_SEEDS = new Map([
   ['Promise.withResolvers', ['withResolvers', 'PromiseWithResolvers']],
 ]);
 
+const SYMBOL_DISPOSE_POLYFILL_INPUT = 'packages/runtime-js/src/internal/symbol-dispose-polyfill.ts';
+const SYMBOL_DISPOSE_POLYFILL_KEYS = new Map([
+  ['Symbol.dispose', 'dispose'],
+  ['Symbol.asyncDispose', 'asyncDispose'],
+]);
+
 export function isMonacoOwnWith(origin) {
   const path = origin?.source.split('monaco-editor@0.52.2/node_modules/monaco-editor/esm/vs/')[1];
   const calls = MONACO_WITH_CALLS[path];
@@ -190,4 +196,70 @@ export function isNodePrimordialsSeed(
   if (seen.has(slot)) return false;
   seen.add(slot);
   return true;
+}
+
+function isSymbolDisposePolyfillOrigin(file, origin, inputs) {
+  if (origin) {
+    if (
+      origin.source.endsWith(`/${SYMBOL_DISPOSE_POLYFILL_INPUT}`) ||
+      origin.source === SYMBOL_DISPOSE_POLYFILL_INPUT
+    )
+      return true;
+    return (
+      file.startsWith('packages/runtime-js/dist/') &&
+      origin.source.endsWith('/src/internal/symbol-dispose-polyfill.ts')
+    );
+  }
+  if (file === SYMBOL_DISPOSE_POLYFILL_INPUT) return true;
+  return (
+    WORKBENCH_ASSET_BUNDLE.test(file) && Boolean(inputs?.includes(SYMBOL_DISPOSE_POLYFILL_INPUT))
+  );
+}
+
+// Exact guest-realm Symbol.dispose / Symbol.asyncDispose define site in
+// `packages/runtime-js/src/internal/symbol-dispose-polyfill.ts` (Node v20.19 rule).
+export function isSymbolDisposePolyfillInstall(
+  node,
+  intrinsic,
+  { file, origin, inputs, seen, memberName, propertyName, stringValue },
+) {
+  const expectedKey = SYMBOL_DISPOSE_POLYFILL_KEYS.get(intrinsic);
+  if (!expectedKey || !isSymbolDisposePolyfillOrigin(file, origin, inputs)) return false;
+  if (node?.type !== 'CallExpression' || node.arguments.length !== 3) return false;
+  if (memberName(node.arguments[0]) !== 'Symbol') return false;
+  if (stringValue(node.arguments[1]) !== expectedKey) return false;
+  const descriptor = node.arguments[2];
+  if (descriptor?.type !== 'ObjectExpression') return false;
+  // esbuild renames the primordials binding and spells false as !1.
+  const owner = node.callee.object;
+  if (owner?.type !== 'Identifier' || propertyName(node.callee) !== 'ObjectDefineProperty')
+    return false;
+  const props = descriptor.properties;
+  if (
+    props.length !== 5 ||
+    props.some((p) => p.type !== 'Property' || p.computed || p.kind !== 'init')
+  )
+    return false;
+  const fields = new Map(props.map((p) => [propertyName({ property: p.key }), p.value]));
+  const proto = fields.get('__proto__');
+  if (proto?.type !== 'Literal' || proto.value !== null) return false;
+  const key = expectedKey === 'dispose' ? 'SymbolDispose' : 'SymbolAsyncDispose';
+  if (memberName(fields.get('value')) !== `${owner.name}.${key}`) return false;
+  for (const flag of ['writable', 'enumerable', 'configurable']) {
+    const v = fields.get(flag);
+    if (v?.type === 'Literal' && v.value === false) continue;
+    if (v?.type !== 'UnaryExpression' || v.operator !== '!' || v.argument.value !== 1) return false;
+  }
+  const slot = `symbol-dispose-polyfill:${intrinsic}`;
+  if (seen.has(slot)) return false;
+  seen.add(slot);
+  return true;
+}
+
+/** Narrowly pinned rifty-owned floor sites: `node-primordials.ts` seed and `symbol-dispose-polyfill.ts` install. */
+export function isRiftyFloorSite(node, intrinsic, kind, ctx) {
+  return (
+    isNodePrimordialsSeed(node, intrinsic, kind, ctx) ||
+    (kind === 'call' && isSymbolDisposePolyfillInstall(node, intrinsic, ctx))
+  );
 }

@@ -809,6 +809,62 @@ describe('shipped ES2022 floor', () => {
   });
 
   it.each([
+    "Object.defineProperty(Symbol, 'dispose', { value: 'wrong', writable: true, enumerable: true, configurable: true })",
+    "p.ObjectDefineProperty(Symbol, 'dispose', { __proto__: null, value: p.SymbolDispose, writable: true, enumerable: false, configurable: false })",
+    "p.ObjectDefineProperty(Symbol, 'dispose', { __proto__: null, value: p.SymbolAsyncDispose, writable: false, enumerable: false, configurable: false })",
+    "foreign(Symbol, 'dispose', { __proto__: null, value: p.SymbolDispose, writable: false, enumerable: false, configurable: false })",
+    "p.ObjectDefineProperty(Symbol, 'dispose', { __proto__: null, value: p.SymbolDispose, writable: false, enumerable: false, configurable: false, ...extra })",
+  ])('rejects an impostor in a chunk containing the installer: %s', (code) => {
+    expect(
+      bundleViolations(
+        'packages/workbench/dist/assets/chunk-XYZ.js',
+        code,
+        () => null,
+        () => ['packages/runtime-js/src/internal/symbol-dispose-polyfill.ts'],
+      ).join('\n'),
+    ).toContain('Symbol.dispose');
+  });
+
+  it('pins the one symbol-dispose-polyfill.ts install site narrowly and rejects extra or foreign writes', () => {
+    const emitted = transformSync(
+      readFileSync('packages/runtime-js/src/internal/symbol-dispose-polyfill.ts', 'utf8'),
+      { loader: 'ts', target: 'es2022' },
+    ).code;
+    const minified = transformSync(
+      readFileSync('packages/runtime-js/src/internal/symbol-dispose-polyfill.ts', 'utf8'),
+      { loader: 'ts', target: 'es2022', minify: true },
+    ).code;
+    const polyfillPath = 'packages/runtime-js/src/internal/symbol-dispose-polyfill.ts';
+    // Accepted at its own source path (both unminified and minified).
+    expect(bundleViolations(polyfillPath, emitted)).toEqual([]);
+    expect(bundleViolations(polyfillPath, minified)).toEqual([]);
+    // Accepted inside a workbench asset bundle that lists the polyfill input.
+    expect(
+      bundleViolations(
+        'packages/workbench/dist/assets/chunk-XYZ.js',
+        minified,
+        () => null,
+        () => [polyfillPath],
+      ),
+    ).toEqual([]);
+    // Rejected in an unrelated file with no symbol-dispose-polyfill provenance.
+    expect(bundleViolations('packages/runtime-js/dist/unrelated.js', emitted).join('\n')).toContain(
+      'Symbol.dispose',
+    );
+    // Each write must pass alone so this fails if the per-slot guard disappears.
+    const install =
+      "p.ObjectDefineProperty(Symbol, 'dispose', { __proto__: null, value: p.SymbolDispose, writable: false, enumerable: false, configurable: false });";
+    expect(bundleViolations(polyfillPath, install)).toEqual([]);
+    expect(bundleViolations(polyfillPath, install + install).join('\n')).toContain(
+      'Symbol.dispose',
+    );
+    // An extra bare read in symbol-dispose-polyfill.ts outside the pinned calls is rejected.
+    expect(
+      bundleViolations(polyfillPath, `${emitted}\nconst leak = Symbol.dispose;`).join('\n'),
+    ).toContain('Symbol.dispose');
+  });
+
+  it.each([
     'packages/runtime-js/src/builtins/fs.ts',
     'packages/runtime-js/src/builtins/fs-filehandle.ts',
   ])('accepts real emitted %s with no bare post-ES2022 reads', (file) => {

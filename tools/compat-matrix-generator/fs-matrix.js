@@ -98,7 +98,7 @@ export const fsMatrix = {
     [
       '`fs.promises` file ops',
       '✅',
-      "`readFile`, `writeFile`, `appendFile` (a `FileHandle` in the path's place: from its offset), `readdir`, `copyFile`, `rename`, `rm`, `rmdir`, `cp`, `access`, `utimes`, `lutimes`, `mkdtempDisposable` (below Chromium 127 without a pre-load polyfill, keyed on `Symbol.for('nodejs.asyncDispose')` so downleveled `await using` fails loudly — `backlog/runtime-js/guest-symbol-dispose-below-chromium-125`), `open` (row `FileHandle`); `lchmod` rejects `ERR_METHOD_NOT_IMPLEMENTED` as Node on Linux. Parity `fs/module-members-real`",
+      "`readFile`, `writeFile`, `appendFile` (a `FileHandle` in the path's place: from its offset), `readdir`, `copyFile`, `rename`, `rm`, `rmdir`, `cp`, `access`, `utimes`, `lutimes`, `mkdtempDisposable` (below Chromium 127, rifty defines `Symbol.asyncDispose` = `Symbol.for('nodejs.asyncDispose')` in owned worker realms matching Node v20.19 so downleveled `await using` disposes cleanly; unowned/page-realm direct calls keep `Symbol` untouched and fail loudly without a pre-load polyfill), `open` (row `FileHandle`); `lchmod` rejects `ERR_METHOD_NOT_IMPLEMENTED` as Node on Linux. Parity `fs/module-members-real`",
     ],
     [
       'fd table',
@@ -127,6 +127,11 @@ export const fsMatrix = {
     ],
     ['`truncate` / zero fill', '✅', 'Sync and promises paths'],
     ['`mkdtemp` / `opendir`', '✅', 'Sync and promises; async directory iteration'],
+    [
+      '`Dir[Symbol.dispose]()` / `Dir[Symbol.asyncDispose]()`',
+      '❌',
+      'Absent on both browser hosts. Use `closeSync()` / `close()` — backlog `runtime-js/fs-dir-disposal`',
+    ],
     [
       '`Dir#entries()`',
       '❌',
@@ -210,7 +215,7 @@ export const fsMatrix = {
     [
       '`fs.promises.open` / `FileHandle`',
       '⚠️',
-      "Node's members over the fd table: `read`/`write`/`readv`/`writev` with a handle's offset or a position, `O_APPEND`, sparse writes; `readFile`/`writeFile`/`appendFile` from its offset; `stat` (`bigint`), `chmod`, `truncate`, `utimes`, `sync`/`datasync`, `close` (`'close'`, waits for running operations, `fd` -1, a second close), use after close `EBADF` named by the operation, `await using` (below Chromium 127 without a pre-load `Symbol.asyncDispose` polyfill, keyed on `Symbol.for('nodejs.asyncDispose')` and downleveled `await using` fails loudly — `backlog/runtime-js/guest-symbol-dispose-below-chromium-125`; `mkdtempDisposableSync` likewise below Chromium 125), `fs.promises.readFile`/`writeFile`/`appendFile` given a handle; a handle left unclosed is closed when collected with Node's two warnings (`unclosed-filehandle.test.ts`). Parity `fs/filehandle-methods`, `fs/filehandle-links-modes` (through a link and a dangling one), `fs/async-write-buffer-moment`, `fs/fd-arguments-mutated-after-call`. Named refusals (❌): `readableWebStream` and `getAsyncId` (`backlog/runtime-js/fs-filehandle-named-gaps`), `chown` (the VFS has no owners). `createReadStream`/`createWriteStream`/`readLines` equal Node in the isolate; on Workbench, the SDK and in-process they throw `NotImplementedError('fs.createReadStream.fd')` (`backlog/runtime-js/fs-read-stream-node-source`, `fs-write-stream-node-source`); `for await` over `readLines` in the isolate: `backlog/runtime-js/readline-interface-async-iterator`",
+      "Node's members over the fd table: `read`/`write`/`readv`/`writev` with a handle's offset or a position, `O_APPEND`, sparse writes; `readFile`/`writeFile`/`appendFile` from its offset; `stat` (`bigint`), `chmod`, `truncate`, `utimes`, `sync`/`datasync`, `close` (`'close'`, waits for running operations, `fd` -1, a second close), use after close `EBADF` named by the operation, `await using` (in owned Node workers rifty fills missing `Symbol.dispose` / `Symbol.asyncDispose` with Node v20.19's registry keys, so downleveled `await using` closes `FileHandle` on Chromium 108; direct unowned/page-realm calls leave `Symbol` untouched and fail loudly without a pre-load polyfill), `fs.promises.readFile`/`writeFile`/`appendFile` given a handle; a handle left unclosed is closed when collected with Node's two warnings (`unclosed-filehandle.test.ts`). Parity `fs/filehandle-methods`, `fs/filehandle-links-modes` (through a link and a dangling one), `fs/async-write-buffer-moment`, `fs/fd-arguments-mutated-after-call`. Named refusals (❌): `readableWebStream` and `getAsyncId` (`backlog/runtime-js/fs-filehandle-named-gaps`), `chown` (the VFS has no owners). `createReadStream`/`createWriteStream`/`readLines` equal Node in the isolate; on Workbench, the SDK and in-process they throw `NotImplementedError('fs.createReadStream.fd')` (`backlog/runtime-js/fs-read-stream-node-source`, `fs-write-stream-node-source`); `for await` over `readLines` in the isolate: `backlog/runtime-js/readline-interface-async-iterator`",
     ],
     [
       'A buffer detached or shrunk during an async fd read or write',

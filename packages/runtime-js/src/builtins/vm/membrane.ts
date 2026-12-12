@@ -13,63 +13,13 @@
  * prototype (so the chain is guest-wrappers, never host Object.prototype — T12
  * prototype/has coherence) and routes its other traps to the live guest handle.
  *
- * Verified Node oracle (parity case `vm/quickjs-returns-objects`):
- *   - array:    `instanceof Array` FALSE, `Array.isArray` TRUE, JSON/.map work.
- *   - object:   `constructor === Object` FALSE, `instanceof Object` FALSE,
- *               property reads + `Object.keys`/JSON work.
- *   - function: `typeof 'function'`, callable, `instanceof Function` FALSE.
+ * Verified by vm/quickjs-returns-objects. Arrays snapshot elements on a real
+ * host array. Object traps forward through the guest reflect closure and mirror
+ * non-configurable properties on the target to satisfy Proxy invariants.
+ * Functions wrap host thunks. See #wrapArray, #wrapObject and #wrapFunction.
  *
- * Wrapper designs (all empirically validated, see QUICKJS_API.md + the parity case):
- *   - ARRAY    → `Proxy(realHostArray, {getPrototypeOf:()=>null, get})`. The target is
- *                a REAL host array holding the recursively-marshalled elements, so
- *                `Array.isArray` is TRUE (it sees the array target) but the null
- *                proto makes `instanceof Array` FALSE; `.map`/JSON/indexing run off
- *                the target. (Snapshot semantics — element liveness/round-trip
- *                identity is revisited if a later parity case demands it; T7/T8.)
- *   - OBJECT   → `Proxy({}, traps)` over a FRESH EXTENSIBLE empty target. All
- *                property reads (incl. `constructor`) route through `ctx.getProp`
- *                to the guest handle and back through the membrane, so
- *                `obj.constructor` resolves to the *guest* Object constructor
- *                (wrapped → never `=== host Object`). `getPrototypeOf` returns the
- *                WRAPPED GUEST prototype (cross-realm chain of guest-wrappers, never
- *                host Object.prototype → `instanceof Object` FALSE,
- *                `Object.getPrototypeOf(obj) !== host Object.prototype`, terminating
- *                at the guest Object.prototype whose proto is null) while `has` does
- *                a guest-side `key in guest` over that SAME chain (so `'toString' in
- *                obj` is TRUE — T12 prototype/has coherence). `ownKeys`+
- *                `getOwnPropertyDescriptor` drive `Object.keys`/JSON, the descriptor
- *                reconstructed FAITHFULLY (real writable/enumerable/configurable, or
- *                marshalled get/set) via the unreachable reflect closure (T12). Proxy
- *                invariants for a non-configurable / frozen / non-extensible guest
- *                object are satisfied by MIRRORING the relevant state onto the target
- *                (a non-config own prop, a matching proto + `preventExtensions`) on
- *                demand, keeping the empty target otherwise extensible.
- *                `set`/`deleteProperty`/`defineProperty`/`preventExtensions` WRITE
- *                THROUGH to the guest (Node: host mutating a returned guest object
- *                writes to the guest; frozen → loose no-op / strict throw).
- *   - FUNCTION → `Proxy(hostThunk, {getPrototypeOf:()=>null})`. The target is a host
- *                function (keeps the Proxy callable); the null proto makes
- *                `instanceof Function` FALSE. The `apply` path marshals host args →
- *                guest via `marshalHostToGuest` (primitives + objects/arrays/host fns/
- *                exotics — T7/T9/T10), calls the guest fn, and marshals the result back.
- *
- * Host→guest read path (T7, `reseedContext`/`marshalHostToGuest`) — the MIRROR of
- * the outbound technique. A host array/object seen in the guest must be
- * `Array.isArray` TRUE (real guest brand) yet `instanceof Array`/`Object` FALSE
- * (cross-realm proto break). We build a REAL guest array/object holding the
- * recursively-marshalled elements, then sever its prototype in the guest
- * (`Object.setPrototypeOf(v, null)`) — same null-proto trick, in reverse.
- *
- * Bidirectional callables (T9, `#marshalInboundFunction` + `#wrapFunction`). A
- * HOST fn seeded into the guest becomes a `ctx.newFunction` whose impl marshals
- * the guest arg handles OUT (`wrapGuestToHost` — so a guest array arg is seen in
- * the host with the guest prototype, `instanceof hostArray` FALSE, #16), calls the
- * host fn, and marshals the host result back IN. A GUEST fn passed to such a host
- * fn marshals OUT through `#wrapFunction`, which DUPS+RETAINS the guest handle so
- * the host can store the callback and call it AFTER the synchronous run (the
- * QuickJSContext stays alive — Node has no vm-context teardown). Identity is
- * symmetric: same host fn → same guest fn (and round-trips back to the host fn);
- * same guest fn → same host wrapper.
+ * Inbound seeds share host identity and receive cross-realm prototypes.
+ * Bidirectional callables (T9) retain guest functions for later host calls.
  *
  * Exotic mirroring (T10, Date / RegExp / TypedArray, both directions) + carried
  * fidelity. Node cross-realm truth (parity `vm/quickjs-exotic`): an exotic across
@@ -120,15 +70,10 @@
  *     through `marshalHostToGuest` as the raw guest value.
  *
  * Write-back / reconciliation (T8, Option A — post-run sweep + per-run reseed).
- * vm runs are SYNCHRONOUS: the host cannot observe the sandbox DURING a run, so a
- * post-run reconciliation is observationally EQUIVALENT to a live contextObject
- * for synchronous code. We exploit that instead of live inbound Proxies (Option B,
- * which would retain a host trap fn per seeded object). Per run the engine calls:
- *   - `reseedContext` BEFORE: (re)sync each host key INTO the guest from CURRENT
- *     host state, so between-run host mutations are visible (`sb.v = 2` before the
- *     2nd run → guest reads 2). Host objects reuse the cached inbound seed (same
- *     guest identity) but their props are REFRESHED from the host. Seeds are
- *     normal WRITABLE globals so the guest can deep-mutate them.
+ *   - `reseedContext` BEFORE: copy top-level bindings. Objects keep the same
+ *     writable guest seed. Only top-level disposables refresh direct data fields.
+ *     Other cached seeds can overwrite later host edits on sweep (backlog
+ *     runtime-js/vm-quickjs-stale-host-fields).
  *   - `sweepContext` AFTER: walk the guest global's OWN ENUMERABLE keys
  *     (`Object.keys(global)` — the 61 intrinsics are non-enumerable, so this is
  *     exactly seeded keys + guest `var`/bare-assignment globals). For each key:
@@ -140,18 +85,8 @@
  *         `wrapGuestToHost(value)` to `context[key]`. The identity cache makes the
  *         swept-back slot the SAME wrapper as a value the run also RETURNED, so
  *         `this.shared = {…}; this.shared` gives `ret === sb.shared` (#21).
- * Sweep-after + reseed-before keeps host & guest consistent: by the next reseed the
- * host already reflects the prior run's guest writes, so reseed-from-host never
- * clobbers them.
- *
- * Residual divergence (documented, NOT silent; not covered by the 27 probes): if
- * the host STRUCTURALLY removes a key from a *host object* (not the top-level
- * context) between runs, reseed overwrites/adds but does not delete the stale guest
- * prop. Top-level key add/remove + all primitive/value refresh ARE faithful. A
- * guest callback held by the host CAN be called after the sync run (T9 — the
- * handle survives); side effects it makes on a seeded sandbox object are seen by
- * the host only at the NEXT sync reconciliation (no live inbound write-through —
- * Option A, see above), matching the sync-equivalence model.
+ * Retained callbacks reconcile direct fields of disposable roots at the call
+ * boundary. Other seeds still depend on the next sweep.
  *
  * Round-trip identity (#14): a host object marshalled IN then returned OUT must
  * be the SAME host reference. We track host origin by the guest object's STABLE
@@ -159,11 +94,8 @@
  * `#hostOrigins.set(idOf(seed), originalHostObject)`; `wrapGuestToHost` computes
  * `idOf(handle)` and, if it is a known host-origin id, returns the original. NO
  * guest-visible / guest-writable marker is carried on the seed, so guest code
- * CANNOT forge a host reference (it has no reference to the id registry — see
- * `#idOf`) and the seed carries no membrane-visible own symbol
- * (`Object.getOwnPropertySymbols(seed)` is empty, matching real Node). Inbound
- * identity is also cached host-side (`WeakMap<hostObject, guestSeedHandle>`) so
- * the same host object always seeds the SAME guest value.
+ * CANNOT forge a host reference. The seed carries no identity marker. Inbound
+ * identity is cached host-side so aliases share the same guest value.
  *
  * Identity / host-origin registry (`#idOf`): handles are NOT stable Map keys
  * (`ctx.eq` only, QUICKJS_API.md), so the SAME guest object would otherwise yield
@@ -197,6 +129,7 @@
  * vm-context teardown — the realm lives until GC).
  */
 
+import { primordials } from '@riftydev/io';
 import type { QuickJSContext, QuickJSHandle } from 'quickjs-emscripten-core';
 import { Scope } from 'quickjs-emscripten-core';
 import { proxyIdentity, runtimeProxy } from '../../internal/proxy-identity.ts';
@@ -394,6 +327,20 @@ const WELL_KNOWN_SYMBOL_NAMES = [
   'unscopables',
 ] as const;
 
+const DISPOSAL_KEYS = [
+  ['dispose', primordials.SymbolDispose],
+  ['asyncDispose', primordials.SymbolAsyncDispose],
+] as const;
+
+// One entry per host identity. Aliases can reach a function before its disposer slot does.
+type InboundSeed = {
+  handle: QuickJSHandle;
+  disposer?: boolean;
+  pendingRefresh?: boolean;
+  dispose?: unknown;
+  asyncDispose?: unknown;
+};
+
 export class Membrane {
   readonly #ctx: QuickJSContext;
   /**
@@ -418,7 +365,7 @@ export class Membrane {
 
   // --- Inbound (host→guest) bidirectional identity cache (T7 read path) ---
   /** host object/array/fn → its single seeded guest handle (inbound identity). */
-  readonly #inboundGuest = new WeakMap<object, QuickJSHandle>();
+  readonly #inboundGuest = new WeakMap<object, InboundSeed>();
   /** guest id (of the seed) → ORIGINAL host object, for the round-trip OUT (#14). */
   readonly #hostOrigins = new Map<number, object>();
   /**
@@ -442,8 +389,8 @@ export class Membrane {
    * wrappers (no backing handle retained), so a plain Map is fine.
    */
   readonly #outSymbols = new Map<number, symbol>();
-  /** host UNIQUE symbol → its single guest mirror handle (inbound symbol identity). */
-  readonly #inboundSymbols = new WeakMap<symbol, QuickJSHandle>();
+  // Chromium 108 rejects symbol WeakMap keys. #symbolOrigins already retains these until teardown.
+  readonly #inboundSymbols = new Map<symbol, QuickJSHandle>();
   /**
    * guest UNIQUE-symbol id → the ORIGINAL host symbol it was seeded from, so the
    * round-trip OUT (`#wrapSymbol`) recovers THAT host symbol (`=== hostSym`). The
@@ -494,14 +441,9 @@ export class Membrane {
   /** Lazily-installed guest reflection closure (`REFLECT_BOOTSTRAP`, T12), infra-tracked. */
   #reflectHandle: QuickJSHandle | undefined;
   readonly #isProxy: (value: QuickJSHandle) => boolean;
-  /**
-   * Sandbox own keys captured at `reseedContext` time, consumed by the next
-   * `sweepContext` for DELETE-reflection: a seeded key the guest deleted (a
-   * configurable global removed via `delete`) is no longer an own-enumerable key
-   * of the guest global after the run, so it is removed from the sandbox too —
-   * matching Node's live contextified object (`delete gone` ⇒ `'gone' in sb` false).
-   */
-  #preRunSandboxKeys: readonly string[] = [];
+  // A running script needs the seeded keys for delete reflection. Between calls
+  // retain only its distinct disposable roots, never the context object.
+  #boundary: { keys?: readonly string[]; receivers?: readonly object[] } = {};
 
   constructor(ctx: QuickJSContext) {
     this.#ctx = ctx;
@@ -510,6 +452,13 @@ export class Membrane {
       if (current === undefined || current === wrapper) this.#wrappers.delete(id);
     });
     this.#isProxy = guestProxyIdentity(ctx, this.#lifetime);
+    // QuickJS lacks both keys. Seed before the first run via the same symbol origins as objects.
+    Scope.withScope((scope) => {
+      const ctor = scope.manage(ctx.getProp(ctx.global, 'Symbol'));
+      for (const [name, key] of DISPOSAL_KEYS) {
+        ctx.defineProp(ctor, name, { value: scope.manage(this.#marshalInboundSymbol(key)) });
+      }
+    });
   }
 
   /** Handle-lifetime controller (engine wires the ContextObject finalizer to it). */
@@ -570,38 +519,26 @@ export class Membrane {
         return this.#wrapCached(id, handle, () => this.#wrapFunction(handle, id));
       }
       case 'object': {
-        // null is typeof 'object' in QuickJS too — distinguish via dump (reliable
-        // for null per QUICKJS_API.md).
-        if (ctx.dump(handle) === null) return null;
+        // Dumping an object to test for null invokes its getters and toJSON.
+        if (ctx.eq(handle, ctx.null)) return null;
         const id = this.#idOf(handle);
         // Round-trip identity (#14): a guest value whose id is a known host-origin
         // is one we marshalled IN — return the ORIGINAL host object. The id comes
         // from the unreachable registry, never a guest-readable/writable marker.
         const origin = this.#hostOrigins.get(id);
         if (origin !== undefined) return origin;
-        // Exotic OUT (T10): a guest Date/RegExp/TypedArray must mirror Node's
-        // cross-realm behavior — `instanceof hostCtor` FALSE, but correct brand
-        // (`Object.prototype.toString`), working methods, and faithful data. We
-        // detect via the object's brand and build a REAL host exotic backing with a
-        // severed-but-method-bearing prototype (`#exoticProtoFor`).
-        const brand = this.#brandOf(handle);
-        if (brand === 'Date') return this.#wrapCached(id, handle, () => this.#wrapDate(handle, id));
-        if (brand === 'RegExp')
-          return this.#wrapCached(id, handle, () => this.#wrapRegExp(handle, id));
-        // Error OUT (T11): a guest Error must mirror Node's cross-realm shape —
-        // `instanceof Error` FALSE, but `.constructor.name`/`.name`/`.message`/
-        // `.stack`/`toString()` faithful and the value REALLY catchable/rethrowable.
-        // The brand of every Error subclass is `Error` (`Object.prototype.toString`).
-        if (brand === 'Error')
-          return this.#wrapCached(id, handle, () => this.#wrapError(handle, id));
-        const taKind = TYPED_ARRAY_BRANDS.get(brand);
-        if (taKind !== undefined) {
-          return this.#wrapCached(id, handle, () => this.#wrapTypedArray(handle, id, taKind));
-        }
-        if (this.#isArray(handle)) {
-          return this.#wrapCached(id, handle, () => this.#wrapArray(handle, id));
-        }
-        return this.#wrapCached(id, handle, () => this.#wrapObject(handle, id));
+        // Only the first crossing chooses a wrapper. Brand inspection can invoke a
+        // Symbol.toStringTag getter, and an array snapshot reads the guest indices.
+        return this.#wrapCached(id, handle, () => {
+          const brand = this.#brandOf(handle);
+          if (brand === 'Date') return this.#wrapDate(handle, id);
+          if (brand === 'RegExp') return this.#wrapRegExp(handle, id);
+          if (brand === 'Error') return this.#wrapError(handle, id);
+          const taKind = TYPED_ARRAY_BRANDS.get(brand);
+          if (taKind !== undefined) return this.#wrapTypedArray(handle, id, taKind);
+          if (this.#isArray(handle)) return this.#wrapArray(handle, id);
+          return this.#wrapObject(handle, id);
+        });
       }
       default:
         // Unreachable: `kind` is `ctx.typeof`, every JS typeof is handled above.
@@ -665,99 +602,91 @@ export class Membrane {
     }
   }
 
-  /**
-   * Marshal a host object/array INTO the guest as a host-origin seed. Returns a
-   * `dup` of the cached seed (caller owns it). The inbound identity cache keeps
-   * ONE seed per host object (so re-marshalling yields the same guest value and
-   * the round-trip OUT recovers this host object, #14) — but on a cache HIT the
-   * seed's props are REFRESHED from the host so between-run host mutations (T8)
-   * are visible to the next run. Host origin is recorded by the seed's
-   * UNFORGEABLE registry id — NO guest-visible marker is written.
-   */
   #marshalInboundObject(value: object): QuickJSHandle {
     const cached = this.#inboundGuest.get(value);
-    if (cached) {
-      // Between-run refresh: overwrite seed props from current host state so a
-      // host mutation since the last seed is reflected. Same guest object →
-      // identity + host-origin id preserved. (Structural key REMOVAL on a host
-      // object is the documented residual — overwrite/add only; see file doc.)
-      this.#populateSeed(cached, value);
-      return cached.dup();
-    }
-    const ctx = this.#ctx;
     const isArray = Array.isArray(value);
-    // Build the seed. The seed handle is RETAINED (it backs the live seeded
-    // global); the returned dup is the caller's to dispose.
-    const seed = isArray ? ctx.newArray() : ctx.newObject();
+    const entry: InboundSeed = cached ?? {
+      handle: isArray ? this.#ctx.newArray() : this.#ctx.newObject(),
+    };
+    const seed = entry.handle;
+    // Own the handle before a descriptor trap or an inbound method can throw.
+    if (!cached) this.#lifetime.trackInfra(seed);
+    this.#refreshDisposers(entry, value);
+    if (cached) return seed.dup();
     this.#populateSeed(seed, value);
-    // Record host-origin keyed by the seed's UNFORGEABLE registry id (NOT a
-    // guest-written marker) so the round-trip OUT returns the exact same host
-    // reference. `#idOf` assigns a fresh id to this never-before-seen seed.
     this.#hostOrigins.set(this.#idOf(seed), value);
-    // Rebrand to a cross-realm FLAT proto carrying the kind's full method chain
-    // (T19): a host array seen in the guest is `Array.isArray` TRUE (real guest
-    // array brand) and has working methods (`arr.map`/`join`, `obj.hasOwnProperty`)
-    // yet `instanceof Array`/`Object` FALSE (the flat proto is NOT the guest
-    // intrinsic prototype) — the Node oracle. A null proto satisfied the
-    // `instanceof`-FALSE half but STRIPPED the methods (the bug this replaces).
     this.#rebrandGuestGeneric(seed, isArray ? 'Array' : 'Object');
-    this.#inboundGuest.set(value, seed);
-    // Seeds live for the context's life (the seeded global keeps a dup; the host
-    // object may be re-marshalled any run) — track as infra, disposed at teardown.
-    this.#lifetime.trackInfra(seed);
+    this.#inboundGuest.set(value, entry);
     return seed.dup();
   }
 
-  /**
-   * Marshal a genuine HOST function INTO the guest as a guest-callable function
-   * (T9). Builds `ctx.newFunction(name, cb)`: when the guest calls it, `cb` gets
-   * the guest arg handles (owned by the call frame, auto-disposed on return); we
-   * marshal each OUT via `wrapGuestToHost` (so a guest array arg is seen in the
-   * host with the guest prototype → `instanceof hostArray` FALSE, #16), call the
-   * host fn, and marshal the host result back IN via `marshalHostToGuest`.
-   *
-   * Identity: the same host fn → the SAME guest fn handle (`#inboundGuest` cache,
-   * shared with objects/arrays). Host-origin is recorded by the guest fn's
-   * registry id, so the round-trip OUT (`wrapGuestToHost` of this guest fn)
-   * recovers the ORIGINAL host fn (reuses the `case 'function'` origin check).
-   *
-   * The guest fn handle is RETAINED as infra (it backs the seeded global / may be
-   * re-marshalled any run); the returned dup is the caller's. Guest CALLBACK args
-   * (a guest fn passed to this host fn, e.g. `keep(cb)`) marshal OUT through
-   * `#wrapFunction`, which DUPS+RETAINS the guest handle so the host can call the
-   * wrapper AFTER the synchronous run.
-   */
+  #refreshDisposers(entry: InboundSeed, value: object): void {
+    const seed = entry.handle;
+    // Only refresh the two host slots. Leave guest additions alone and never invoke accessors.
+    for (const [slot, key] of DISPOSAL_KEYS) {
+      const method = primordials.ObjectGetOwnPropertyDescriptor(value, key)?.value;
+      const next = typeof method === 'function' || method === null ? method : undefined;
+      if (entry[slot] === next) continue;
+      // A nested alias can arrive before the root that owes one last refresh.
+      if (typeof entry[slot] === 'function') entry.pendingRefresh = true;
+      if (next === undefined) this.#reflectDelete(seed, key);
+      else {
+        this.#reflectSet(seed, key, next);
+        const fn = this.#inboundGuest.get(next);
+        if (fn) fn.disposer = true;
+      }
+      entry[slot] = next;
+    }
+  }
+
+  // Synchronize only direct receiver data across the synchronous call, including throws.
+  #syncReceiver(guest: QuickJSHandle, host: object, toGuest: boolean): void {
+    const keys = new Set([...Object.keys(host), ...this.#ownEnumerableKeys(guest)]);
+    for (const key of keys) {
+      const h = primordials.ObjectGetOwnPropertyDescriptor(host, key);
+      if (h && (!h.enumerable || !('value' in h))) continue;
+      const g = this.#reflectDescriptor(guest, key);
+      if (g && (!g.enumerable || !('value' in g))) continue;
+      if (h && g && primordials.ObjectIs(h.value, g.value)) continue;
+      if (toGuest) {
+        if (h) this.#reflectSet(guest, key, h.value);
+        else this.#reflectDelete(guest, key);
+      } else if (!g) Reflect.deleteProperty(host, key);
+      else if (!h || h.writable) Reflect.set(host, key, g.value);
+    }
+  }
+
   #marshalInboundFunction(fn: (...args: unknown[]) => unknown): QuickJSHandle {
     const cached = this.#inboundGuest.get(fn);
-    if (cached) return cached.dup();
+    if (cached) return cached.handle.dup();
     const ctx = this.#ctx;
     const name = typeof fn.name === 'string' ? fn.name : '';
-    const guestFn = ctx.newFunction(name, (...argHandles: QuickJSHandle[]): QuickJSHandle => {
-      // argHandles are owned by the call frame (auto-disposed on return).
-      // `wrapGuestToHost` never disposes its arg and dups internally for
-      // objects/functions (so a guest callback survives the run), so we read them
-      // directly without managing disposal here.
-      const args = argHandles.map((h) => this.wrapGuestToHost(h));
+    const membrane = this;
+    const guestFn = ctx.newFunction(name, function (this: QuickJSHandle, ...handles) {
+      const args = handles.map((h) => membrane.wrapGuestToHost(h));
       let result: unknown;
       try {
-        result = fn(...args);
+        // A disposer may already have crossed under a different name, or be borrowed.
+        const receiver = entry.disposer ? membrane.#originOf(this) : undefined;
+        if (receiver) membrane.#syncReceiver(this, receiver, false);
+        // A reentrant guest callback must leave every other unswept seed alone.
+        const previous = membrane.#boundary;
+        membrane.#boundary = receiver ? { receivers: [receiver] } : {};
+        try {
+          result = Reflect.apply(fn, receiver, args);
+        } finally {
+          membrane.#boundary = previous;
+          if (receiver) membrane.#syncReceiver(this, receiver, true);
+        }
       } catch (err) {
-        // Host fn threw (T11): raise it INTO the guest as a real guest exception
-        // so guest `try/catch` sees the right `e.constructor.name`/`e.message`
-        // (verified oracle, `vm/quickjs-errors`). `newFunction` TRANSFERS a thrown
-        // handle (quickjs becomes its owner — do NOT dispose it here), so guest
-        // code catches it and (if rethrown) it round-trips back OUT via the engine.
-        throw this.#guestErrorFromHost(err);
+        throw membrane.#guestErrorFromHost(err);
       }
-      const resultH = this.marshalHostToGuest(result);
-      // newFunction consumes the returned handle; context constants are
-      // context-owned and must NOT be handed over — return a fresh owned dup.
-      return this.#isContextConstant(resultH) ? resultH.dup() : resultH;
+      const resultH = membrane.marshalHostToGuest(result);
+      return membrane.#isContextConstant(resultH) ? resultH.dup() : resultH;
     });
-    // Host-origin by the guest fn's unforgeable id → round-trip OUT recovers `fn`.
+    const entry: InboundSeed = { handle: guestFn };
     this.#hostOrigins.set(this.#idOf(guestFn), fn);
-    this.#inboundGuest.set(fn, guestFn);
-    // The guest fn handle lives for the context's life (seeded global / re-marshal).
+    this.#inboundGuest.set(fn, entry);
     this.#lifetime.trackInfra(guestFn);
     return guestFn.dup();
   }
@@ -815,24 +744,27 @@ export class Membrane {
     });
   }
 
-  /**
-   * (Re)sync the LIVE contextObject INTO the guest realm BEFORE each run (T7 read
-   * path + T8 between-run re-sync). Each own enumerable host key becomes readable
-   * in the guest: primitives by value; host objects/arrays via the cached
-   * host-origin seed (`#marshalInboundObject` refreshes its props from the
-   * current host on a cache hit, so a host mutation since the last run is
-   * visible). Seeded as normal WRITABLE globals (`setProp`, not `defineProp`) so
-   * the guest can deep-mutate / reassign them — matching Node's contextified
-   * global. Guest writes are reconciled back AFTER the run by `sweepContext`.
-   */
+  // Refresh once per root on entry. A same-run alias must see guest writes.
   reseedContext(context: Record<string, unknown>): void {
     const ctx = this.#ctx;
-    // Snapshot the sandbox keys present BEFORE the run so the post-run sweep can
-    // reflect a guest `delete` of a seeded key back onto the sandbox.
-    this.#preRunSandboxKeys = Object.keys(context);
-    for (const key of this.#preRunSandboxKeys) {
-      const valueH = this.marshalHostToGuest(context[key]);
+    const keys = Object.keys(context);
+    this.#boundary = { keys };
+    const seen = new Set<object>();
+    for (const key of keys) {
+      const value = context[key];
+      const host = value && typeof value === 'object' ? value : undefined;
+      const cached = host && this.#inboundGuest.get(host);
+      if (host && cached && seen.has(host)) {
+        ctx.setProp(ctx.global, key, cached.handle);
+        continue;
+      }
+      const valueH = this.marshalHostToGuest(value);
       try {
+        if (host) seen.add(host);
+        if (host && cached && (cached.pendingRefresh || cached.dispose || cached.asyncDispose)) {
+          this.#syncReceiver(valueH, host, true);
+          cached.pendingRefresh = false;
+        }
         ctx.setProp(ctx.global, key, valueH);
       } finally {
         if (!this.#isContextConstant(valueH)) valueH.dispose();
@@ -869,6 +801,7 @@ export class Membrane {
   sweepContext(context: Record<string, unknown>): void {
     const ctx = this.#ctx;
     const guestKeys = this.#ownEnumerableKeys(ctx.global);
+    const receivers = new Set<object>();
     for (const key of guestKeys) {
       const guestVal = ctx.getProp(ctx.global, key);
       try {
@@ -876,6 +809,8 @@ export class Membrane {
         if (origin !== undefined) {
           this.#sweepInto(guestVal, origin);
           context[key] = origin;
+          const entry = this.#inboundGuest.get(origin);
+          if (entry?.dispose || entry?.asyncDispose) receivers.add(origin);
         } else if (!this.#isDeclOnlyVar(ctx.global, key, guestVal)) {
           context[key] = this.wrapGuestToHost(guestVal);
         }
@@ -888,10 +823,10 @@ export class Membrane {
     // contextified object reflects the delete). Only pre-run seeded keys are
     // considered, so a NEW global is never spuriously deleted.
     const present = new Set(guestKeys);
-    for (const key of this.#preRunSandboxKeys) {
+    for (const key of this.#boundary.keys ?? []) {
       if (!present.has(key) && key in context) delete context[key];
     }
-    this.#preRunSandboxKeys = [];
+    this.#boundary = { receivers: [...receivers] };
   }
 
   /**
@@ -951,7 +886,7 @@ export class Membrane {
   #originOf(handle: QuickJSHandle): object | undefined {
     const kind = this.#ctx.typeof(handle);
     if (kind !== 'object' && kind !== 'function') return undefined;
-    if (kind === 'object' && this.#ctx.dump(handle) === null) return undefined;
+    if (kind === 'object' && this.#ctx.eq(handle, this.#ctx.null)) return undefined;
     return this.#hostOrigins.get(this.#idOf(handle));
   }
 
@@ -1287,20 +1222,13 @@ export class Membrane {
 
   /** Host→guest write-through `set` (`Reflect.set` semantics → success boolean). */
   #reflectSet(guest: QuickJSHandle, key: string | symbol, value: unknown): boolean {
-    const ctx = this.#ctx;
-    const keyH = this.#guestKeyHandle(key);
-    const argH = this.marshalHostToGuest(value);
-    try {
-      const r = this.#callReflect('set', guest, keyH, argH);
-      try {
-        return ctx.dump(r) === true;
-      } finally {
-        r.dispose();
-      }
-    } finally {
-      keyH.dispose();
-      if (!this.#isContextConstant(argH)) argH.dispose();
-    }
+    return Scope.withScope((scope) => {
+      const keyH = scope.manage(this.#guestKeyHandle(key));
+      const argH = this.marshalHostToGuest(value);
+      if (!this.#isContextConstant(argH)) scope.manage(argH);
+      const result = scope.manage(this.#callReflect('set', guest, keyH, argH));
+      return this.#ctx.dump(result) === true;
+    });
   }
 
   /** Host→guest write-through `deleteProperty` (`Reflect.deleteProperty` → boolean). */
@@ -1329,20 +1257,12 @@ export class Membrane {
    * (value or get/set marshalled IN), then `Object.defineProperty(guest, key, desc)`.
    */
   #reflectDefine(guest: QuickJSHandle, key: string | symbol, desc: PropertyDescriptor): boolean {
-    const ctx = this.#ctx;
-    const keyH = this.#guestKeyHandle(key);
-    const descH = this.#guestDescriptor(desc);
-    try {
-      const r = this.#callReflect('define', guest, keyH, descH);
-      try {
-        return ctx.dump(r) === true;
-      } finally {
-        r.dispose();
-      }
-    } finally {
-      keyH.dispose();
-      descH.dispose();
-    }
+    return Scope.withScope((scope) => {
+      const keyH = scope.manage(this.#guestKeyHandle(key));
+      const descH = scope.manage(this.#guestDescriptor(desc));
+      const result = scope.manage(this.#callReflect('define', guest, keyH, descH));
+      return this.#ctx.dump(result) === true;
+    });
   }
 
   /** Build a guest descriptor object from a host one (value/get/set marshalled IN). Caller disposes. */
@@ -1478,8 +1398,22 @@ export class Membrane {
             ? ctx.undefined
             : manageArg(self.marshalHostToGuest(this));
         const argHandles = args.map((a) => manageArg(self.marshalHostToGuest(a)));
-        const ret = scope.manage(ctx.unwrapResult(ctx.callFunction(guest, thisH, ...argHandles)));
-        return self.wrapGuestToHost(ret);
+        const { receivers } = self.#boundary;
+        const sync = (toGuest: boolean) => {
+          for (const host of receivers ?? []) {
+            const entry = self.#inboundGuest.get(host);
+            if (!entry) continue;
+            if (toGuest) self.#refreshDisposers(entry, host);
+            self.#syncReceiver(entry.handle, host, toGuest);
+          }
+        };
+        sync(true);
+        try {
+          const ret = scope.manage(ctx.unwrapResult(ctx.callFunction(guest, thisH, ...argHandles)));
+          return self.wrapGuestToHost(ret);
+        } finally {
+          sync(false);
+        }
       });
     }
 
@@ -1794,16 +1728,9 @@ export class Membrane {
    */
   #marshalInboundExotic(value: object): QuickJSHandle | undefined {
     const tag = Object.prototype.toString.call(value).slice(8, -1);
-    // Cache lookup BEFORE constructing a fresh guest exotic (avoid the throwaway).
+    if (tag !== 'Date' && tag !== 'RegExp' && !TYPED_ARRAY_BRANDS.has(tag)) return undefined;
     const cached = this.#inboundGuest.get(value);
-    if (cached) {
-      // Re-marshal of a previously-seeded host exotic: hand back the cached guest
-      // identity. Exotic VALUE refresh between runs is the documented residual
-      // (matches the object seed's structural-removal residual) — data is
-      // snapshotted at first seed; deep value-mutation refresh is revisited if a
-      // parity case demands it (see file doc).
-      return cached.dup();
-    }
+    if (cached) return cached.handle.dup();
     let seed: QuickJSHandle | undefined;
     if (tag === 'Date') seed = this.#guestDateFromHost(value as Date);
     else if (tag === 'RegExp') seed = this.#guestRegExpFromHost(value as RegExp);
@@ -1820,7 +1747,7 @@ export class Membrane {
     // with the OUT host-side mirror + Node's cross-realm IN behavior. (NOT a null
     // proto — that would strip the methods, unlike a generic seed.)
     this.#rebrandGuestExotic(seed, tag);
-    this.#inboundGuest.set(value, seed);
+    this.#inboundGuest.set(value, { handle: seed });
     this.#lifetime.trackInfra(seed);
     return seed.dup();
   }

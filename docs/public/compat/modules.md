@@ -256,11 +256,35 @@ Gap (❌, both engines by code reading, `backlog/runtime-js/vm-context-arg-valid
 non-contextified context arg throws a `TypeError` without Node's `ERR_INVALID_ARG_TYPE` code, and
 `runInNewContext`/`createContext` with a primitive throw `Object.defineProperty called on non-object`.
 
-The default engine shares the live `contextObject` via a reconcile-based membrane (reseed
-host→guest before each run, sweep guest→host after) — observationally equivalent to Node's live
-context for synchronous code. Two caveats: a guest callback mutating the sandbox AFTER the run is
-seen only at the next run; the host→guest side retains one seed per DISTINCT inbound object/fn for
-the context's life (not GC-evicted), so keep `vm` off a hot loop that streams fresh objects in.
+QuickJS contexts share both disposal symbols with the outer runtime, including
+registry keys on Chromium 108 and unique preloads. Passed plain objects carry own
+disposer methods (data properties), so `events.addAbortListener()` and
+`fs.mkdtempDisposableSync()` handles can be disposed inside the context.
+A synchronous disposer called on a seeded receiver sees that receiver's own
+enumerable data changes. Its direct writes and deletions survive return or throw.
+Top-level disposable seeds refresh those fields between runs, including the run
+that removes the last disposer. A retained guest callback refreshes the two methods
+and direct fields of the last run's top-level disposables before it executes,
+then writes direct changes back on return or throw. A callback invoked by a
+disposer synchronizes just that receiver. These rules exclude generic method
+receivers, nested mutations, prototype methods such as
+`FileHandle`'s, accessors or general symbol-keyed writes. The Promise crossing
+limit above still applies.
+
+QuickJS copies top-level bindings before each run and writes guest changes back afterwards.
+Other callback writes depend on a later sweep.
+Each distinct inbound object or function retains one seed for the context's lifetime.
+
+- ❌ [Cached ordinary objects](../../backlog/runtime-js/vm-quickjs-stale-host-fields.md)
+  can hide between-run host changes, even to existing fields. The sweep can write stale
+  values back to the host. A retained callback can still update a guest alias after
+  its last top-level binding has been replaced. The former host object can stay stale
+  (measured count `1` vs Node's `3`). The replacement receives the update immediately.
+- ❌ [First exposure of guest data](../../backlog/runtime-js/vm-membrane-guest-accessor-reads.md)
+  can read a guest array index getter or `Symbol.toStringTag`. Calling a host disposer
+  moves that read into the first call, even when the method ignores the field.
+  Node reads neither getter.
+
 Two gaps (❌, `backlog/runtime-js/vm-quickjs-seed-readonly-and-brand`): a seeded object with a
 non-writable enumerable data property at any depth (e.g. `{ p: process }` via `process.release.name`)
 runs the code, then the post-run sweep throws `TypeError: Cannot assign to read only property …`

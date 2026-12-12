@@ -11,10 +11,9 @@
  * Scope through T8: marshal guest completion values back to the host — primitives
  * directly, OBJECT/ARRAY/FUNCTION through the {@link Membrane} (cross-realm
  * wrappers, identity-cached) — AND reconcile the contextObject around every run.
- * Each run is bracketed by `membrane.reseedContext` (host→guest, BEFORE — picks up
- * between-run host mutations) and `membrane.sweepContext` (guest→host, AFTER —
- * deep write-back + new globals). Sync run semantics make this observationally
- * equivalent to a live contextObject (ADR-0142, T8). A guest throw is marshalled
+ * Reseed top-level bindings before the run and sweep guest writes afterwards.
+ * Cached objects have refresh limits (backlog runtime-js/vm-quickjs-stale-host-fields).
+ * A guest throw is marshalled
  * to a host THROWABLE — a cross-realm error mirror (`instanceof` FALSE,
  * `.constructor.name`/`.name`/`.message`/`.stack` faithful) or the raw primitive
  * for a non-Error throw (T11, via {@link Membrane#wrapGuestError}).

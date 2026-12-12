@@ -32,9 +32,9 @@ import {
 } from './es-floor-builtins.mjs';
 import {
   isMonacoOwnWith,
-  isNodePrimordialsSeed,
   isPiAiAbortAny,
   isQuickJsDispose,
+  isRiftyFloorSite,
 } from './es-floor-third-party.mjs';
 
 // Reuse the parser already owned by the architecture gate; no second parser dependency.
@@ -493,8 +493,7 @@ export function bundleViolations(
     stringValue,
   });
   const quickJsDispose = (node) => isQuickJsDispose(node, pinCtx(node));
-  const nodePrimordialsSeed = (node, name, kind) =>
-    isNodePrimordialsSeed(node, name, kind, pinCtx(node));
+  const riftyFloorSite = (node, name, kind) => isRiftyFloorSite(node, name, kind, pinCtx(node));
   function ownMethod(node, name) {
     for (let current = parents.get(node); current; current = parents.get(current)) {
       if (current.type === 'ArrowFunctionExpression') continue;
@@ -600,7 +599,7 @@ export function bundleViolations(
         !isSafeTypeofProbe &&
         !(intrinsic === 'Symbol.dispose' && quickJsDispose(node)) &&
         !(intrinsic === 'AbortSignal.any' && piAiAbortAny(node)) &&
-        !nodePrimordialsSeed(node, intrinsic, 'member')
+        !riftyFloorSite(node, intrinsic, 'member')
       )
         report(node, intrinsic);
       // esbuild's import attributes are data; Monaco URI predicates only inspect availability.
@@ -644,7 +643,7 @@ export function bundleViolations(
         named &&
         !presenceGuarded(node) &&
         !(FEATURE_DETECTED.has(named) && featureAllowed(node, named)) &&
-        !nodePrimordialsSeed(node, named, 'call')
+        !riftyFloorSite(node, named, 'call')
       )
         report(node, `${named} (by name)`);
     }
