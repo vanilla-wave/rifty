@@ -59,6 +59,33 @@ function noPool(node: string): string {
 const RULES: readonly Rule[] = [
   {
     match:
+      /^request\/loopback\/(url-agent\/own|bracket-host\/lookup|connect-overload\/(ipc|tls-options))$/,
+    verdict: 'refused',
+    why: WHERE_NODE_CONNECTS,
+    feature: (id) =>
+      id.endsWith('/own')
+        ? 'http.Agent.proxyEnv'
+        : id.endsWith('/lookup')
+          ? 'http.Agent.lookup'
+          : id.endsWith('/ipc')
+            ? 'http.Agent.path'
+            : 'node:https.rejectUnauthorized',
+  },
+  {
+    match:
+      /^request\/loopback\/connect-callback\/(only\/(dead|refused|unhandled)|return\/refused)$/,
+    verdict: 'declared',
+    why: 'No connect callback on a rejected option or where the transport cannot prove a connection. The request must error and close once.',
+    rifty: (_, id) => {
+      const assigned = id.includes('/return/') ? 'socket || ' : '';
+      const reason = id.endsWith('/dead')
+        ? 'http.Agent.createConnection (the transport cannot report a connection before the request is sent)'
+        : 'http.Agent.localAddress (the transport owns the connection and cannot apply it)';
+      return `created || ${assigned}error NotImplementedError:Not implemented: ${reason} || close || total=0`;
+    },
+  },
+  {
+    match:
       /^member\/https?\/(createConnection\/call\/direct|createSocket\/call\/direct|addRequest\/call\/fake-req)$/,
     verdict: 'refused',
     why: 'the base createConnection connects only the http.request whose createSocket runs it; any other connection needs a socket layer rifty does not have',
