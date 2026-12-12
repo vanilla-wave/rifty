@@ -39,6 +39,12 @@ Scope: map `node-streams-as-in-node` §Out of scope names these objects as the n
 The client request's missing Writable/Stream members (`closed`, `cork`, `errored`, `pipe`, `uncork`,
 `writable*`) are declared under this item in parity `http/client-member-names` (PR #726).
 
+PR-1 browser stream-object matrix (2026-12-11, `tests/integration/browser-stream-objects.test.ts`,
+in-process vs live Node v24.16.0):
+- `http.createServer() res.socket` is `undefined` (`ServerResponse` has no `.socket` property; Node: `net.Socket` === `req.socket`).
+- `ServerResponse.write(chunk)` (`response.ts:259`) ignores its callback argument: `Duplex.from({ readable, writable: res }).write('D', cb)` hangs (`does not settle`) on `main` today (Node: `cb null`).
+- Under Node's generated stream core (`8a`) over unchanged `main` objects: `WebSocketUpgradeSocket` hits 6 `false success` cells and `WebSocketClientSocket` hits 1 `hang` + 5 `false success` cells (due to their partial `_readableState`/`_writableState` objects); `req.socket` (`PortRegistrySocket`) loses 3 cells (`finished`, `pipelineFrom`, `writableToWeb`) and `clientRes.socket` (`ClientSocket`) loses 4 cells (`finished`, `pipelineFrom`, `addAbortSignal`, `writableToWeb`) to `ERR_INVALID_ARG_TYPE`; `ServerResponse` and `ClientRequest` lose `pairWritable` (and `ClientRequest` loses `pairWrite`) for lacking `writable: true`.
+
 ## Next
 
 Owner net; trigger: the next goal (Node's http objects as streams) or a consumer hitting a missing

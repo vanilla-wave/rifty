@@ -67,9 +67,8 @@ function fail(reason: string): never {
 // worker has it null, so the page forwards the real kernel-worker URL via env
 // and the guest re-publishes it here. The URL value is used ONLY for the gate:
 // the recursive child is spawned by the PAGE realm's dispatcher, never here.
-// Indirection is load-bearing in a production `?worker&url` bundle: Vite folds
-// direct `process.env.*` reads to build-time values, but this is kernel-owned
-// per-spawn runtime state.
+// Indirection keeps `process.env` reads out of bundler static `define` folding:
+// this is kernel-owned per-spawn runtime state.
 const kernelProcess = Reflect.get(globalThis, 'process') as typeof globalThis.process;
 const kernelWorkerUrl = kernelProcess.env.RIFTY_EXECSYNC_KERNEL_WORKER_URL;
 if (!kernelWorkerUrl) {

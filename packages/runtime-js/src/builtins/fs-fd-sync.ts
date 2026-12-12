@@ -10,14 +10,7 @@ import type { Encoding } from './buffer.ts';
 import { validatedInteger } from './fs-arguments.ts';
 import { fsError, withSyscall } from './fs-errors.ts';
 import { type FdRecord, fdTable, getFd, onFdFile, validatedFd } from './fs-fd.ts';
-import {
-  type PathLike,
-  pathToString,
-  refusingLinkBodyCreate,
-  resolvePath,
-  slashed,
-  slashedCreate,
-} from './fs-path.ts';
+import { type PathLike, asked, linked, pathToString, resolvePath } from './fs-path.ts';
 import {
   type FdReadOptions,
   type ReadPosition,
@@ -245,21 +238,34 @@ export function openPreflight(
   // inspection — existing file, existing dir and missing target all EINVAL
   // (node v24, linux AND darwin; parity: fs/open-flag-target-matrix).
   if (parsed.create && parsed.directory) throw fsError('EINVAL', ps, 'open');
-  const np = withSyscall('open', p, () => resolvePath(p));
-  // A name given as a directory (`x/`): a create refuses it; else its final link is followed.
-  const dirNamed = slashed(p);
-  if (dirNamed && parsed.create) withSyscall('open', p, () => slashedCreate(np));
-  // O_CREAT|O_EXCL: any entry at the name, a link (dangling too) included.
-  if (parsed.create && parsed.exclusive && withSyscall('open', p, () => lstatOrNull(np)))
-    throw fsError('EEXIST', ps, 'open');
+  const a = withSyscall('open', p, () => asked(p));
+  const np = a.entry;
+  const dirNamed = a.slashed;
+  const exclusive = parsed.create && parsed.exclusive;
   // O_NOFOLLOW: a link as the final name, dangling too (ADR-0596); a slashed name is followed.
-  // With O_DIRECTORY the lookup's own demand for a directory refuses the link first.
-  if (parsed.noFollow && !dirNamed && withSyscall('open', p, () => lstatOrNull(np))?.isSymbolicLink)
+  // With O_DIRECTORY the lookup's own demand for a directory refuses the link first; O_EXCL's
+  // `EEXIST` comes first.
+  if (
+    parsed.noFollow &&
+    !dirNamed &&
+    !exclusive &&
+    withSyscall('open', p, () => lstatOrNull(np))?.isSymbolicLink
+  )
     throw fsError(parsed.directory ? 'ENOTDIR' : 'ELOOP', ps, 'open');
-  // A create follows a final link: a body naming a directory refuses it (asked on a refusal only).
-  const linkBody = parsed.create && !parsed.exclusive;
+  // What is there; with O_CREAT the open is vfs `create`'s (a missing name made there).
   const stat = withSyscall('open', p, () =>
-    linkBody ? refusingLinkBodyCreate(np, () => statStrictOrNull(np)) : statStrictOrNull(np),
+    parsed.create
+      ? linked().create(
+          a,
+          (path) => {
+            const there = statStrictOrNull(path);
+            if (there === null) syncMirror().writeFileSync(path, new Uint8Array(), mode);
+            else if (there.isDirectory) throw new VfsError('EISDIR', path);
+            return there;
+          },
+          parsed.exclusive,
+        )
+      : statStrictOrNull(np),
   );
   if (stat) {
     if ((parsed.directory || dirNamed) && !stat.isDirectory) throw fsError('ENOTDIR', ps, 'open');
@@ -269,11 +275,7 @@ export function openPreflight(
     if (parsed.truncate && stat.isFile) {
       withSyscall('open', p, () => syncMirror().writeFileSync(np, new Uint8Array()));
     }
-  } else {
-    if (!parsed.create || parsed.directory) throw fsError('ENOENT', ps, 'open');
-    const create = () => syncMirror().writeFileSync(np, new Uint8Array(), mode);
-    withSyscall('open', p, () => (linkBody ? refusingLinkBodyCreate(np, create) : create()));
-  }
+  } else if (!parsed.create) throw fsError('ENOENT', ps, 'open');
   return { existed: stat !== null };
 }
 

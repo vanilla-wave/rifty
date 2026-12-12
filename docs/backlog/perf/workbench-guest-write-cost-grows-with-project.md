@@ -1,7 +1,7 @@
 ---
 area: perf
 status: draft
-title: In the Workbench, every guest fs write costs time proportional to the project's file count
+title: In the Workbench, every guest fs write the Files view or SCM can see costs time proportional to the project's file count
 created: 2026-11-25
 epic: node-streams-as-in-node
 why: Measured while building the node:zlib goal's carrier — unpacking a 5945-file node_modules into a Workbench project did not finish in 300 s; the same files into `/tmp` of a small project unpack in 12 s
@@ -47,6 +47,46 @@ and last `/tmp` rows are not what a pure walk predicts). Sibling item: `perf/chi
 Repro (ad-hoc, not committed): a browser-unit spec that boots the sealed Workbench as above and
 per directory runs `node -e "…mkdirSync(dir,{recursive:true}); for 200: writeFileSync(dir+'/f'+i+'.js', Buffer.alloc(1024,1))"`,
 timed with `Date.now()` inside the guest. No fault test: perf only, no lost write was seen.
+
+## Cause established, part removed (2026-12-10, ADR-0599)
+
+The cause was measured in `browser-fs-write-cost` (research report, probe branch, not merged).
+Per guest `tar.x` of express into `/tmp` (7.49 s), two owner reactions per revision took most
+of the time: snapshot publication ≈48 % and SCM auto-refresh ≈41 %.
+
+ADR-0599 (`t3/owner-reacts-to-what-it-reads`) removes both reactions for any revision that
+cannot change what they read. Browser-unit, `hidden-empty`, ephemeral, local WSL box shared
+with other sessions; median [min–max]; load is the 1-min average at the run's start:
+
+| workload | main | this change | frames / SCM refreshes, main → now |
+|---|---|---|---|
+| `tar.x` express → `/tmp`, n=3 | 8.28 s [8.12–8.55] (load 3) | 2.35 s [2.33–2.38] (load 14) | 1336 / 1336 → 0 / 0 per sample |
+| `writeFileSync` express files → `/tmp`, n=3 | 9.04 s [5.18–9.31] | 0.53 s [0.51–0.54] | 722 / 722 → 0 / 0 |
+| `tar.x` → gitignored `node_modules`, n=3 | 8.74 s [8.45–8.87] | 2.04 s [2.02–2.08] | 1335 / 1335 → 0 / 0 |
+| `tar.x` → `node_modules`, no `.gitignore`, fresh project, interleaved, n=4 sessions | 151.8 s [128.6–212.6] | 161.7 s [117.9–257.8]; equal-load pair 128.6 → 117.9 s | 1337 / 1337 → 1 / 1337 |
+| rifty installer reinstall (bu-express), interleaved A/B, n=8 | 812 ms [623–1032] | 528 ms [483–553] | 3 / 2 → 1 / 2 |
+
+**Remainder (this item).** A write the snapshot reads, under the root outside
+`node_modules`/`.git`/`dist`, still pays a full `collectSnapshot`, O(project files). A write
+SCM's `status()` can see (un-ignored untracked dirs, `dist` unless ignored, any `.git` write)
+still pays a full `statusMatrix`, and that grows with untracked files. The no-`.gitignore` row is
+almost all SCM: dropping its 1336 frames is within noise; an earlier unpaired 203 → 113 s was load. Both are one reaction per revision. Fixing that means coalescing or an incremental
+snapshot/status (`perf/child-fs-write-publication-coalescing`). The table at the top predates
+this split.
+
+**Measured `/tmp` remainder (PR #761 cross-review, 2026-12-11).** `tar.x` express → `/tmp`
+publishes and refreshes nothing, yet at load ≈1 head ran +0.30–0.46 s per sample slower than the
+report's `nopub+noscm` probe control (607dc4e17, 1.37–1.63 s). Owner CPU profiles, per sample:
+
+- +16 ms is the reaction code (`#reach`, `reflectCurrent`, classifiers);
+- +140 ms is owner RPC serving on paths ADR-0599 does not touch (`lstat` via `sync-mirror` in
+  place of `statOrNull`, more replies), drift across the 142 main commits between the probe base
+  and `cb4ed944b`;
+- the rest is owner idle: the guest side, **not profiled**.
+
+Start a next step here with a guest-worker profile. Logs and profiles:
+`/home/user/rifty-npm-pnpm-research/owner-reaction-runs/` (`quiet.*`, `tmpctl.*`,
+`wt-main-bench-control.diff`).
 
 ## Open findings (review round 4)
 

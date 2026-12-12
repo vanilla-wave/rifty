@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
  */
 import {
   type KernelProcessSpec,
+  globalProcessManager,
   publishKernelEntryBootstrap,
   publishKernelProcessSpec,
 } from '@riftydev/kernel';
@@ -23,6 +24,7 @@ import { Buffer as RiftyBuffer } from '../builtins/buffer.ts';
 import { buildNodeEntryWorkerEntry } from '../builtins/node-entry-runtime-config.ts';
 import {
   NodeProcess,
+  adoptNodeProcessBootstrap,
   applyNodeProcessTerminalBootstrap,
   getProcessCwd,
 } from '../builtins/process.ts';
@@ -144,9 +146,21 @@ describe('pre-entry gate (ADR-0157)', () => {
 
     const proc = (globalThis as { process?: unknown }).process as NodeProcess;
     expect(proc.env.__RIFTY_WASI_WASM_URL).toBe('guest-poison');
+    expect(() => adoptNodeProcessBootstrap(proc, globalProcessManager)).not.toThrow();
     expect(Promise.prototype.then).not.toBe(NATIVE_THEN);
     expect((globalThis as { Buffer?: unknown }).Buffer).toBe(RiftyBuffer);
     expect((globalThis as { global?: unknown }).global).toBe(globalThis);
+  });
+
+  it('host-selected Node already owns its descendants before the entry runs', () => {
+    installNodeRuntime(
+      spec({ __RIFTY_WASI_WASM_URL: 'guest', __RIFTY_VM_ENGINE: 'rewrite' }),
+      'node',
+    );
+    expect(globalThis.Buffer).toBe(RiftyBuffer);
+    expect(() => adoptNodeProcessBootstrap(globalThis.process, globalProcessManager)).toThrow(
+      /descendant process authority is already bound/,
+    );
   });
 
   it('Node worker: seeds the process AND installs Buffer + global + the nextTick Promise patch', () => {

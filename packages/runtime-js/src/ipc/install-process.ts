@@ -93,22 +93,21 @@ export function installNodeProcessShim(
 
 /**
  * Pre-entry hook: install the seeded process, then — only for Node workers —
- * the rich extras. A matching node-entry envelope authoritatively selects Node;
- * its guest env remains ordinary data even if it contains the legacy WASI key.
+ * the rich extras. A matching node-entry envelope or a host-recognized Node
+ * entry selects Node even if the guest env contains the legacy WASI key.
  * Other workers retain the `__RIFTY_WASI_WASM_URL` gate and get NEITHER the
  * Promise.then nextTick patch NOR `globalThis.Buffer` NOR `globalThis.global`
  * (no Node over-implementation where it shouldn't be).
- * Every other kernel worker (.bin / execSync / node-serve / dev-server / owner)
- * is a Node worker and gets them — closing the latent gap where `.bin`/execSync
- * children lacked them.
  * Timers + keepalive stay universal at `kernel-worker-entry.ts` module top-level.
  */
 export function installNodeRuntime(
   spec: Pick<WorkerSpawnSpec, 'pid' | 'ppid' | 'env'>,
+  hostRuntime?: 'node',
 ): void | Promise<void> {
   const launch = readNodeEntryBootstrapIfPresent()?.launch;
   const isNodeEntry = launch !== undefined;
-  const isNode = isNodeEntry || spec.env.__RIFTY_WASI_WASM_URL === undefined;
+  const isNode =
+    isNodeEntry || hostRuntime === 'node' || spec.env.__RIFTY_WASI_WASM_URL === undefined;
   // ADR-0449 §5: conditions/preloads/import.meta.resolve before any loader exists.
   if (launch !== undefined) {
     installNodeStartupOptions(launch.kind === 'eval' ? [] : (launch.execArgv ?? []));
@@ -119,9 +118,8 @@ export function installNodeRuntime(
   }
   const process = installNodeProcessShim(processSpec, { installGlobalAlias: isNode });
   setActiveNodeProcessBootstrap(process, true);
-  // A node-entry URL may be a second production bundle. It adopts this process
-  // and binds its own manager before guest code; every other entry stays here
-  // (ADR-0334).
+  // Only node-entry adopts this process and binds its own manager (ADR-0334).
+  // Host-selected Node entries still need the pre-entry binding.
   if (!isNodeEntry) bindNodeProcessDescendantAuthority(process, globalProcessManager);
   if (isNode) {
     installRealmStackHook();

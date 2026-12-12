@@ -14,12 +14,13 @@ code: [packages/workbench/src/workers/no-coi-project-command.ts, packages/workbe
 Measured in Chromium against live Node 24.16.0
 (`tests/no-coi/no-coi-shared-realm.spec.ts`, declared in compat process.md
 "Shared realm across no-COI `node` invocations"): a later `node` sees an
-earlier command's globals (an `-e` `var` too), builtin-module members added
-(`node:fs`, `node:module`) or replaced (`fs.readFile`, through `require` and
+earlier command's globals (an `-e` `var` too), `node:fs` members added
+or replaced (`fs.readFile`, through `require` and
 `import`), builtin-module state (`events.defaultMaxListeners`; a
 `diagnostics_channel` subscriber runs in the later process), `Array.prototype`
 additions and `process` properties; `process.env`, `require.cache`, the ESM
-registry, process/stdio listeners and timers are per invocation. The `-e`/`-p`
+registry, properties added to `node:module`, process/stdio listeners and timers
+are per invocation. The `-e`/`-p`
 `[eval]` bindings are restored at invocation end (PR #408), not by a fresh realm.
 Residue a fresh realm would also remove (compat row): a non-configurable guest
 `__dirname` left by one command makes a later `-e` exit 1 (`Cannot redefine

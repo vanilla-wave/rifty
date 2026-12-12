@@ -31,6 +31,7 @@ import {
   prepareNodeEvalCompiler,
   projectNodeEvalError,
 } from '../module-loader/loader.ts';
+import type { TwinSubstitutionOptions } from '../module-loader/twin-substitution.ts';
 import { formatNodeEvalPrintValue, formatNodeEvalPrintValueNow } from '../repl/inspect.ts';
 import { forgetEntryEvaluation } from './entry-unsettled-await.ts';
 import { setFatalEvalRejection, setFatalEvalSource } from './fatal-report.ts';
@@ -202,7 +203,12 @@ export interface RunNodeProgramEntryOptions {
   /** `entryPath` is a `node_modules/.bin/<name>` launcher — run its target. */
   readonly bin?: boolean;
   /** Loader factory seam (tests inject; production uses the real loader). */
-  readonly createLoader?: (vfs: FsSync, opts: { cwd: string }) => ModuleLoader;
+  readonly createLoader?: (
+    vfs: FsSync,
+    opts: { cwd: string; twinSubstitution?: TwinSubstitutionOptions },
+  ) => ModuleLoader;
+  /** Optional load-time native-package → twin redirect hook. */
+  readonly twinSubstitution?: TwinSubstitutionOptions;
 }
 
 export interface RunNodeEvalEntryOptions {
@@ -212,6 +218,8 @@ export interface RunNodeEvalEntryOptions {
   readonly source: string;
   readonly print: boolean;
   readonly explicitCommonJs: boolean;
+  /** Optional load-time native-package → twin redirect hook. */
+  readonly twinSubstitution?: TwinSubstitutionOptions;
 }
 
 export type RunNodeEntryOptions = RunNodeProgramEntryOptions | RunNodeEvalEntryOptions;
@@ -259,6 +267,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
         cwd: opts.cwd,
         explicitCommonJs: opts.explicitCommonJs,
         compiler,
+        ...(opts.twinSubstitution === undefined ? {} : { twinSubstitution: opts.twinSubstitution }),
       }).run(opts.source);
     } catch (error) {
       // ADR-0445: a listener-handled eval throw continues with no `-p` result.
@@ -302,7 +311,10 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     });
     return;
   }
-  const loader = (opts.createLoader ?? createModuleLoader)(opts.vfs, { cwd: opts.cwd });
+  const loader = (opts.createLoader ?? createModuleLoader)(opts.vfs, {
+    cwd: opts.cwd,
+    ...(opts.twinSubstitution === undefined ? {} : { twinSubstitution: opts.twinSubstitution }),
+  });
   let entrySpecifier = opts.entryPath;
   let preloading = true;
   try {

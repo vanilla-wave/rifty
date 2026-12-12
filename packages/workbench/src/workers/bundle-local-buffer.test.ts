@@ -1,113 +1,251 @@
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import {
+  KERNEL_PROCESS_SPEC_KEY,
+  type KernelProcessSpec,
+  publishKernelProcessSpec,
+} from '@riftydev/kernel';
 import { Buffer as RuntimeJsBuffer } from '@riftydev/runtime-js/builtins/buffer';
-import { getProcessCwd, setProcessCwd } from '@riftydev/runtime-js/builtins/process';
+import { build } from 'esbuild';
 import { afterEach, describe, expect, it } from 'vitest';
-import { installBundleLocalBuffer, installBundleLocalCwd } from './worker-runtime-globals.ts';
-
-/**
- * Regression guard for the dual-copy `Buffer` etag crash (express + sqlite preset:
- * `res.json` → `TypeError: argument entity must be string, Buffer, or fs.Stats`).
- *
- * ROOT: in a PRODUCTION build every `?worker&url` child entry is self-contained, so
- * each carries its OWN `@riftydev/io` `Buffer` copy. The kernel pre-entry hook
- * (kernel-worker-entry.ts) sets `globalThis.Buffer` from the kernel-worker-entry
- * bundle's copy; a child's `import()` runs AFTER that and never realigned the global,
- * so etag (reads the GLOBAL Buffer) and express (`require('buffer')` = the child copy)
- * disagreed → `Buffer.isBuffer` false. DEV hid it (one shared ESM module instance).
- *
- * The fix: each child bootstrap calls `installBundleLocalBuffer()` to pin the global
- * to ITS bundle's copy. These tests pin BOTH the helper behaviour AND the wiring —
- * the wiring assertion is the one that would have caught the original miss (the
- * dev-mode e2e cannot; it never sees the duplicated copies).
- */
+import { DUAL_RUNTIME_REALM_ERROR, assertSingleRuntimeRealm } from './worker-runtime-globals.ts';
 
 const dir = new URL('.', import.meta.url);
 const read = (name: string): string => readFileSync(fileURLToPath(new URL(name, dir)), 'utf8');
+const workersDir = fileURLToPath(dir);
+const repoRoot = resolve(workersDir, '../../../..');
 
-describe('installBundleLocalBuffer — dual-copy Buffer realignment', () => {
+describe('assertSingleRuntimeRealm — refuses dual-copy worker bundles loudly', () => {
   const saved = (globalThis as { Buffer?: unknown }).Buffer;
   afterEach(() => {
     (globalThis as { Buffer?: unknown }).Buffer = saved;
   });
 
-  it('realigns globalThis.Buffer to the module loader Buffer even over a foreign copy', () => {
-    // Simulate the pre-entry hook having installed a DIFFERENT Buffer class (the
-    // kernel-worker-entry bundle copy): a foreign global whose isBuffer rejects a
-    // loader-built buffer, exactly as the etag throw observed.
-    class ForeignBuffer extends Uint8Array {
-      static isBuffer(_v: unknown): boolean {
-        return false;
-      }
+  it('passes when globalThis.Buffer is the same module instance or unset, and throws on a foreign copy', () => {
+    (globalThis as { Buffer?: unknown }).Buffer = RuntimeJsBuffer;
+    expect(() => assertSingleRuntimeRealm()).not.toThrow();
+
+    (globalThis as { Buffer?: unknown }).Buffer = undefined;
+    expect(() => assertSingleRuntimeRealm()).not.toThrow();
+
+    class ForeignBuffer extends Uint8Array {}
+    (globalThis as { Buffer?: unknown }).Buffer = ForeignBuffer;
+    let caught: unknown;
+    try {
+      assertSingleRuntimeRealm();
+    } catch (error) {
+      caught = error;
+    } finally {
+      (globalThis as { Buffer?: unknown }).Buffer = saved;
     }
-    (globalThis as { Buffer: unknown }).Buffer = ForeignBuffer;
-    const loaderBuffer = RuntimeJsBuffer.from('hello', 'utf8');
-    const foreignRejects = (
-      globalThis as unknown as { Buffer: typeof ForeignBuffer }
-    ).Buffer.isBuffer(loaderBuffer);
-
-    installBundleLocalBuffer();
-
-    // Capture results, then restore the global BEFORE asserting — a broken global
-    // Buffer wrecks vitest's own IPC serialization on assertion failure.
-    const realignedGlobal = (globalThis as { Buffer: unknown }).Buffer;
-    const realignedAcceptsLoaderBuffer = (
-      globalThis as unknown as { Buffer: typeof RuntimeJsBuffer }
-    ).Buffer.isBuffer(loaderBuffer);
-    (globalThis as { Buffer?: unknown }).Buffer = saved;
-
-    expect(foreignRejects).toBe(false);
-    // After realignment the GLOBAL Buffer is the loader's Buffer, so etag's
-    // `Buffer.isBuffer(chunk)` (chunk built by the same loader) is true again.
-    expect(realignedGlobal).toBe(RuntimeJsBuffer);
-    expect(realignedAcceptsLoaderBuffer).toBe(true);
-  });
-});
-
-describe('installBundleLocalCwd — dual-copy process cwd realignment', () => {
-  const savedCwd = getProcessCwd();
-
-  afterEach(() => {
-    setProcessCwd(savedCwd);
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as Error).message).toBe(DUAL_RUNTIME_REALM_ERROR);
   });
 
-  it('seeds this bundle fs/path cell from the installed process cwd', () => {
-    setProcessCwd('/workspace');
+  it('real bundles: two separately built entries throw at child boot; one ESM splitting graph boots', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'rifty-dual-runtime-'));
+    const hostSrc = join(work, 'host.ts');
+    const childSrc = join(work, 'child.ts');
+    const runtimeBufferPath = resolve(repoRoot, 'packages/runtime-js/src/builtins/buffer.ts');
+    writeFileSync(
+      hostSrc,
+      [
+        `import { Buffer } from ${JSON.stringify(runtimeBufferPath)};`,
+        'export function installHost(): unknown {',
+        '  (globalThis as unknown as { Buffer: typeof Buffer }).Buffer = Buffer;',
+        '  return Buffer;',
+        '}',
+      ].join('\n'),
+    );
+    writeFileSync(
+      childSrc,
+      [
+        `import { Buffer } from ${JSON.stringify(runtimeBufferPath)};`,
+        `import { assertSingleRuntimeRealm } from ${JSON.stringify(resolve(workersDir, 'worker-runtime-globals.ts'))};`,
+        'export function bootChild(): unknown {',
+        '  assertSingleRuntimeRealm();',
+        '  return Buffer;',
+        '}',
+      ].join('\n'),
+    );
 
-    installBundleLocalCwd('/');
+    const common = {
+      absWorkingDir: repoRoot,
+      bundle: true,
+      format: 'esm' as const,
+      platform: 'browser' as const,
+      target: 'es2022',
+      nodePaths: [resolve(repoRoot, 'packages/workbench/node_modules')],
+    };
 
-    expect(getProcessCwd()).toBe('/');
-  });
-});
+    try {
+      // 1. Per-entry bundling (separate builds): each bundle carries its own @riftydev/io Buffer.
+      const sepDir = join(work, 'separate');
+      await build({
+        ...common,
+        entryPoints: { host: hostSrc },
+        outdir: sepDir,
+        entryNames: '[name].mjs',
+      });
+      await build({
+        ...common,
+        entryPoints: {
+          child: childSrc,
+          'node-entry-main': resolve(workersDir, 'node-entry-main.ts'),
+        },
+        outdir: sepDir,
+        entryNames: '[name].mjs',
+        external: ['node:*'],
+      });
+      // Also bundle owner, dev-server, and ts-lsp bootstraps separately so all four child
+      // call sites are proven to refuse split-runtime compositions before any child code runs.
+      const builtinAliases = {
+        os: resolve(repoRoot, 'packages/runtime-js/src/builtins/os.ts'),
+        path: resolve(repoRoot, 'packages/runtime-js/src/builtins/path.ts'),
+        perf_hooks: resolve(repoRoot, 'packages/runtime-js/src/builtins/perf_hooks.ts'),
+        fs: resolve(repoRoot, 'packages/runtime-js/src/builtins/fs.ts'),
+      };
+      await build({
+        ...common,
+        entryPoints: { 'owner-worker': resolve(workersDir, 'workbench-owner-bootstrap.ts') },
+        outdir: sepDir,
+        entryNames: '[name].mjs',
+        external: ['node:*'],
+      });
+      await build({
+        ...common,
+        entryPoints: { 'dev-server-worker': resolve(workersDir, 'dev-server-child-bootstrap.ts') },
+        outdir: sepDir,
+        entryNames: '[name].mjs',
+        external: ['node:*'],
+      });
+      await build({
+        ...common,
+        entryPoints: { 'typescript-worker': resolve(workersDir, 'ts-lsp-worker-entry.ts') },
+        outdir: sepDir,
+        entryNames: '[name].mjs',
+        alias: builtinAliases,
+        define: { __filename: '"/typescript.js"', __dirname: '"/"' },
+        external: ['node:*'],
+      });
 
-describe('kind:url child bootstraps reinstall the bundle-local global Buffer', () => {
-  // Each child entry is `import()`ed into the kernel worker realm AFTER the pre-entry
-  // hook set a foreign-bundle Buffer global; it MUST reinstall its own copy or a
-  // package reading the global Buffer (etag) crashes in a production build.
-  //
-  // residual source pin: every listed file is a worker-only `kind:'url'` entry
-  // (top-level await / kernel process shim / worker boot at import) — node
-  // cannot import one to observe the call, and the dual-copy hazard only
-  // exists in PRODUCTION worker bundles (dev shares one ESM instance), so
-  // even a browser-unit run can't fail without a prod build (tests/e2e-prod
-  // covers the symptom end-to-end; this pins the per-entry wiring).
-  for (const file of [
-    'dev-server-child-bootstrap.ts',
-    'node-entry-main.ts',
-    'ts-lsp-worker-entry.ts',
-  ]) {
-    it(`${file} imports and calls installBundleLocalBuffer`, () => {
-      const src = read(file);
-      expect(src).toContain('installBundleLocalBuffer');
-      expect(src).toMatch(/installBundleLocalBuffer\(\)/);
-    });
-  }
+      const sepHost = (await import(pathToFileURL(join(sepDir, 'host.mjs')).href)) as {
+        installHost(): unknown;
+      };
+      const sepChild = (await import(pathToFileURL(join(sepDir, 'child.mjs')).href)) as {
+        bootChild(): unknown;
+      };
+      const sepNodeMain = (await import(
+        pathToFileURL(join(sepDir, 'node-entry-main.mjs')).href
+      )) as {
+        runNodeEntryBootstrap(): Promise<void>;
+      };
+
+      const specKey = KERNEL_PROCESS_SPEC_KEY;
+      const hadSpec = Object.prototype.hasOwnProperty.call(globalThis, specKey);
+      const savedSpec = Reflect.get(globalThis, specKey);
+      let childError: unknown;
+      let nodeMainError: unknown;
+      let ownerError: unknown;
+      let devServerError: unknown;
+      let tsLspError: unknown;
+      try {
+        sepHost.installHost();
+        try {
+          sepChild.bootChild();
+        } catch (err) {
+          childError = err;
+        }
+        try {
+          await sepNodeMain.runNodeEntryBootstrap();
+        } catch (err) {
+          nodeMainError = err;
+        }
+        try {
+          await import(pathToFileURL(join(sepDir, 'owner-worker.mjs')).href);
+        } catch (err) {
+          ownerError = err;
+        }
+        publishKernelProcessSpec({
+          pid: 1,
+          ppid: 0,
+          argv: ['node'],
+          env: {},
+          cwd: '/',
+          stdio: {} as KernelProcessSpec['stdio'],
+        });
+        try {
+          await import(pathToFileURL(join(sepDir, 'dev-server-worker.mjs')).href);
+        } catch (err) {
+          devServerError = err;
+        }
+        try {
+          await import(pathToFileURL(join(sepDir, 'typescript-worker.mjs')).href);
+        } catch (err) {
+          tsLspError = err;
+        }
+        Reflect.deleteProperty(globalThis, 'Buffer');
+        await expect(sepNodeMain.runNodeEntryBootstrap()).rejects.toThrow(
+          'kernel did not install globalThis.Buffer',
+        );
+      } finally {
+        (globalThis as { Buffer?: unknown }).Buffer = saved;
+        if (hadSpec) {
+          Object.defineProperty(globalThis, specKey, {
+            value: savedSpec,
+            writable: false,
+            configurable: true,
+            enumerable: false,
+          });
+        } else {
+          Reflect.deleteProperty(globalThis, specKey);
+        }
+      }
+
+      expect((childError as Error)?.message).toBe(DUAL_RUNTIME_REALM_ERROR);
+      expect((nodeMainError as Error)?.message).toBe(DUAL_RUNTIME_REALM_ERROR);
+      expect((ownerError as Error)?.message).toBe(DUAL_RUNTIME_REALM_ERROR);
+      expect((devServerError as Error)?.message).toBe(DUAL_RUNTIME_REALM_ERROR);
+      expect((tsLspError as Error)?.message).toBe(DUAL_RUNTIME_REALM_ERROR);
+
+      // 2. One shared ESM splitting graph: host and child share one @riftydev/io Buffer chunk.
+      const sharedDir = join(work, 'shared');
+      await build({
+        ...common,
+        splitting: true,
+        entryPoints: { host: hostSrc, child: childSrc },
+        outdir: sharedDir,
+        entryNames: '[name].mjs',
+        chunkNames: 'chunk-[hash].mjs',
+      });
+      const sharedHost = (await import(pathToFileURL(join(sharedDir, 'host.mjs')).href)) as {
+        installHost(): unknown;
+      };
+      const sharedChild = (await import(pathToFileURL(join(sharedDir, 'child.mjs')).href)) as {
+        bootChild(): unknown;
+      };
+
+      let hostBuf: unknown;
+      let childBuf: unknown;
+      try {
+        hostBuf = sharedHost.installHost();
+        childBuf = sharedChild.bootChild();
+      } finally {
+        (globalThis as { Buffer?: unknown }).Buffer = saved;
+      }
+      expect(childBuf).toBe(hostBuf);
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  }, 60_000);
 });
 
 describe('ts-lsp worker bootstrap keeps the package endpoint in production bundles', () => {
   it('imports and calls the package worker boot explicitly', () => {
     // residual source pin: emitted-bundle shape (explicit binding + call so the
-    // ?worker chunk keeps the endpoint) on a worker-only entry that boots the
+    // worker chunk keeps the endpoint) on a worker-only entry that boots the
     // LS at import — unobservable from node; browser-unit/prod lane material.
     const src = read('ts-lsp-worker-entry.ts');
     expect(src).toMatch(

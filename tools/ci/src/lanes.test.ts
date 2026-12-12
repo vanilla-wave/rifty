@@ -141,6 +141,7 @@ describe('lanes', () => {
     expect(gatingLane('e2e-chromium (light, 3, 8)')).toBe('browser');
     expect(gatingLane('browser-unit-chromium (suite)')).toBe('browser');
     expect(gatingLane('no-coi-chromium (streams)')).toBe('browser');
+    expect(gatingLane('browser-floor-chromium')).toBe('browser');
     expect(gatingLane('lint-and-typecheck')).toBe('static');
     expect(gatingLane('CI gate')).toBe('gate');
     expect(gatingLane('Change scope')).toBe('change-scope');

@@ -14,6 +14,28 @@ import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  CONSTRUCTORS,
+  FEATURE_DETECTED,
+  GLOBAL_PREFIX,
+  METHODS,
+  NOT_READS,
+  OWN_WITH_FIELDS,
+  PRESENCE_READS,
+  PROTOTYPE_BUILTINS,
+  STATIC_BUILTINS,
+  TYPED_ARRAY,
+  intrinsicName,
+  memberName,
+  namedIntrinsic,
+  propertyName,
+} from './es-floor-builtins.mjs';
+import {
+  isMonacoOwnWith,
+  isNodePrimordialsSeed,
+  isPiAiAbortAny,
+  isQuickJsDispose,
+} from './es-floor-third-party.mjs';
 
 // Reuse the parser already owned by the architecture gate; no second parser dependency.
 const require = createRequire(import.meta.url);
@@ -24,134 +46,6 @@ const { parse } = createRequire(
   realpathSync(new URL('../../node_modules/dependency-cruiser/package.json', import.meta.url)),
 )('acorn');
 
-// ADR-0481: each allowed post-floor feature still needs its own positive guard.
-const FEATURE_DETECTED = new Set(['Atomics.waitAsync', 'Float16Array']);
-
-const STATIC_BUILTINS = new Set([
-  'Array.fromAsync',
-  'Object.groupBy',
-  'Map.groupBy',
-  'Promise.withResolvers',
-  'Promise.try',
-  'RegExp.escape',
-  'Uint8Array.fromBase64',
-  'Uint8Array.fromHex',
-  'Atomics.pause',
-]);
-const METHODS = new Set([
-  'toSorted',
-  'toReversed',
-  'toSpliced',
-  'findLast',
-  'findLastIndex',
-  'isWellFormed',
-  'toWellFormed',
-  'transferToFixedLength',
-  'union',
-  'intersection',
-  'difference',
-  'symmetricDifference',
-  'isSubsetOf',
-  'isSupersetOf',
-  'isDisjointFrom',
-  'toBase64',
-  'toHex',
-  'setFromBase64',
-  'setFromHex',
-]);
-const CONSTRUCTORS = new Set([
-  'Iterator',
-  'AsyncIterator',
-  'DisposableStack',
-  'AsyncDisposableStack',
-  'Float16Array',
-]);
-
-// Ambiguous names (grow/resize/transfer/map) need an explicit intrinsic receiver.
-const PROTOTYPE_BUILTINS = new Set([
-  'ArrayBuffer.prototype.resize',
-  'ArrayBuffer.prototype.transfer',
-  'ArrayBuffer.prototype.transferToFixedLength',
-  'ArrayBuffer.prototype.resizable',
-  'ArrayBuffer.prototype.maxByteLength',
-  'ArrayBuffer.prototype.detached',
-  'SharedArrayBuffer.prototype.grow',
-  'SharedArrayBuffer.prototype.growable',
-  'SharedArrayBuffer.prototype.maxByteLength',
-  'DataView.prototype.getFloat16',
-  'DataView.prototype.setFloat16',
-]);
-
-// Receivers whose own post-floor METHODS a by-name reach names unambiguously.
-const METHOD_RECEIVER =
-  /^(?:Array|String|Set|ArrayBuffer|TypedArray|(?:Big)?(?:Int|Uint|Float)(?:8|16|32|64)(?:Clamped)?Array)\.prototype$/;
-const GLOBAL_RECEIVER = new Set(['globalThis', 'self', 'window']);
-// Calls that test presence or only pass values along: never a read of the member.
-const NOT_READS =
-  /^(?:Object\.hasOwn|Reflect\.has|console\.\w+)$|(?:^|\.)(?:hasOwnProperty|propertyIsEnumerable)(?:\.call|\.apply)?$/;
-const TYPED_ARRAY = /^(?:Big)?(?:Int|Uint|Float)(?:8|16|32|64)(?:Clamped)?Array$/;
-const PRESENCE_READS = new Set([
-  'Object.getOwnPropertyDescriptor',
-  'Reflect.getOwnPropertyDescriptor',
-  'Reflect.get',
-]);
-
-/** Listed builtin `receiver.key` names, or null: the by-name form of {@link intrinsicName}. */
-function namedIntrinsic(receiver, key) {
-  if (GLOBAL_RECEIVER.has(receiver)) return CONSTRUCTORS.has(key) ? key : null;
-  const name = `${receiver}.${key}`;
-  if (STATIC_BUILTINS.has(name) || PROTOTYPE_BUILTINS.has(name) || FEATURE_DETECTED.has(name))
-    return name;
-  if (CONSTRUCTORS.has(receiver.split('.')[0])) return name;
-  return METHODS.has(key) && METHOD_RECEIVER.test(receiver) ? name : null;
-}
-
-function intrinsicName(member) {
-  const name = memberName(member)?.replace(/^globalThis\./, '');
-  if (
-    STATIC_BUILTINS.has(name) ||
-    PROTOTYPE_BUILTINS.has(name) ||
-    CONSTRUCTORS.has(name?.split('.')[0])
-  )
-    return name;
-  if (member.object?.type !== 'NewExpression') return null;
-  const constructor = memberName(member.object.callee)?.replace(/^globalThis\./, '');
-  const prototype = `${constructor}.prototype.${propertyName(member)}`;
-  return PROTOTYPE_BUILTINS.has(prototype) ? prototype : null;
-}
-
-// Exact own-method calls in the currently shipped Monaco version; maps bind minified receivers.
-const MONACO_WITH_CALLS = {
-  'editor/common/core/position.js': [
-    'this.with(this.lineNumber + deltaLineNumber, this.column + deltaColumn)',
-  ],
-  'editor/common/cursor/cursorDeleteOperations.js': ['position.with(undefined, idx + 1)'],
-  'editor/contrib/inlayHints/browser/inlayHintsController.js': ['obj.item.with({ anchor })'],
-  'editor/contrib/inlineCompletions/browser/model/provideInlineCompletions.js': [
-    'position.with(undefined, maxColumn)',
-  ],
-  'editor/contrib/suggest/browser/suggestWidgetDetails.js': [
-    'maxSizeTop.with(undefined, anchorBox.top + anchorBox.height - info.borderHeight - info.verticalPadding)',
-    'defaultMinSize.with(Math.min(width, defaultMinSize.width))',
-    'defaultMinSize.with(maxSizeBottom.width)',
-  ],
-  'editor/contrib/suggest/browser/suggestWidget.js': ['dim.with(undefined, minPersistedHeight)'],
-};
-const OWN_WITH_FIELDS = new Set(['scheme', 'authority', 'path', 'query', 'fragment', 'prerelease']);
-
-function propertyName(node) {
-  if (!node.computed && node.property?.type === 'Identifier') return node.property.name;
-  return node.property?.type === 'Literal' && typeof node.property.value === 'string'
-    ? node.property.value
-    : null;
-}
-function memberName(node) {
-  if (node?.type === 'Identifier') return node.name;
-  if (node?.type !== 'MemberExpression') return null;
-  const object = memberName(node.object);
-  const property = propertyName(node);
-  return object && property ? `${object}.${property}` : null;
-}
 function walk(node, visit, parent = null, grandparent = null) {
   if (!node || typeof node !== 'object') return;
   if (typeof node.type === 'string') visit(node, parent, grandparent);
@@ -162,7 +56,12 @@ function walk(node, visit, parent = null, grandparent = null) {
   }
 }
 
-export function bundleViolations(file, source, loadSourceMap = () => null) {
+export function bundleViolations(
+  file,
+  source,
+  loadSourceMap = () => null,
+  loadInputs = () => null,
+) {
   let tree;
   try {
     tree = parse(source, { ecmaVersion: 2022, sourceType: 'module' });
@@ -177,11 +76,19 @@ export function bundleViolations(file, source, loadSourceMap = () => null) {
   const immutableBindings = new WeakSet();
   const isFunction = (node) =>
     ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'].includes(node?.type);
+  const lexicalScopes = new Set([
+    'BlockStatement',
+    'SwitchStatement',
+    'ForStatement',
+    'ForInStatement',
+    'ForOfStatement',
+  ]);
   function scopeAt(node, functionScope = false) {
     for (let current = node; current; current = parents.get(current)) {
       if (
         current.type === 'Program' ||
-        (!functionScope && current.type === 'BlockStatement') ||
+        current.type === 'StaticBlock' ||
+        (!functionScope && lexicalScopes.has(current.type)) ||
         isFunction(current)
       )
         return current;
@@ -199,7 +106,18 @@ export function bundleViolations(file, source, loadSourceMap = () => null) {
       return;
     }
     bindings.get(scope).set(name, value);
-    if (node?.type === 'VariableDeclaration' && node.kind === 'const') immutableBindings.add(value);
+    // esbuild lowers local const to let. Only a direct block declaration has
+    // the exact lexical scope recorded here (no loop header or switch case).
+    if (node?.type !== 'VariableDeclaration') return;
+    if (
+      node.kind === 'const' ||
+      (node.kind === 'let' &&
+        value.id?.type === 'Identifier' &&
+        value.init &&
+        scope.type === 'BlockStatement' &&
+        parents.get(node) === scope)
+    )
+      immutableBindings.add(value);
   }
   function declarePattern(pattern, receiver, owner) {
     for (const property of pattern.properties) {
@@ -244,18 +162,38 @@ export function bundleViolations(file, source, loadSourceMap = () => null) {
     if (node.type === 'CatchClause') declareUnknown(node.param, node.body);
   });
   function binding(identifier) {
-    for (let current = identifier; current; current = parents.get(current)) {
+    let child;
+    for (let current = identifier; current; child = current, current = parents.get(current)) {
+      // The discriminant runs before the switch's shared case environment exists.
+      if (current.type === 'SwitchStatement' && current.discriminant === child) continue;
       const found = bindings.get(current)?.get(identifier.name);
       if (found) return found;
     }
     return null;
   }
+  function markMutated(target, value) {
+    if (!target) return;
+    if (target.type === 'Identifier') {
+      const declaration = binding(target);
+      if (!declaration) return;
+      immutableBindings.delete(declaration);
+      if (!assignments.has(declaration)) assignments.set(declaration, []);
+      assignments.get(declaration).push(value);
+      return;
+    }
+    if (target.type === 'ObjectPattern') {
+      for (const property of target.properties)
+        markMutated(property.value ?? property.argument, null);
+    } else if (target.type === 'ArrayPattern') {
+      for (const element of target.elements) markMutated(element, null);
+    } else if (target.type === 'RestElement') markMutated(target.argument, null);
+    else if (target.type === 'AssignmentPattern') markMutated(target.left, null);
+  }
   walk(tree, (node) => {
-    if (node.type !== 'AssignmentExpression' || node.left.type !== 'Identifier') return;
-    const declaration = binding(node.left);
-    if (!declaration) return;
-    if (!assignments.has(declaration)) assignments.set(declaration, []);
-    assignments.get(declaration).push(node.right);
+    if (node.type === 'AssignmentExpression') markMutated(node.left, node.right);
+    else if (node.type === 'UpdateExpression') markMutated(node.argument, null);
+    else if (node.type === 'ForInStatement' || node.type === 'ForOfStatement')
+      markMutated(node.left, null);
   });
   function nativeName(node, seen = new Set(), requireImmutable = false) {
     if (!node) return null;
@@ -285,7 +223,7 @@ export function bundleViolations(file, source, loadSourceMap = () => null) {
     }
     if (node.type !== 'MemberExpression') return null;
     const object = nativeName(node.object, seen, requireImmutable);
-    return object ? `${object}.${propertyName(node)}`.replace(/^globalThis\./, '') : null;
+    return object ? `${object}.${propertyName(node)}`.replace(GLOBAL_PREFIX, '') : null;
   }
   function guarantees(test, truth, feature, allowDefined) {
     if (test.type === 'UnaryExpression' && test.operator === '!')
@@ -391,7 +329,8 @@ export function bundleViolations(file, source, loadSourceMap = () => null) {
       declaration?.type !== 'VariableDeclarator' ||
       declaration.init !== node ||
       declaration.id.type !== 'Identifier' ||
-      parents.get(declaration)?.kind !== 'const'
+      !immutableBindings.has(declaration) ||
+      assignments.has(declaration)
     )
       return false;
     let valid = true;
@@ -520,23 +459,42 @@ export function bundleViolations(file, source, loadSourceMap = () => null) {
     errors.push(`${file}:${line}:${column}: post-ES2022 builtin ${name}`);
   }
   let sourceMap;
-  function monacoOwnWith(node) {
+  function originOf(node) {
     if (sourceMap === undefined) {
       const raw = loadSourceMap();
       sourceMap = raw ? new TraceMap(raw) : null;
     }
-    if (!sourceMap) return false;
+    if (!sourceMap) return null;
     const before = source.slice(0, node.start);
     const origin = originalPositionFor(sourceMap, {
       line: before.split('\n').length,
       column: node.start - before.lastIndexOf('\n') - 1,
     });
-    const path = origin.source?.split('monaco-editor@0.52.2/node_modules/monaco-editor/esm/vs/')[1];
-    const calls = MONACO_WITH_CALLS[path];
-    if (!calls || origin.line === null || origin.column === null) return false;
+    if (!origin.source || origin.line === null || origin.column === null) return null;
     const line = sourceContentFor(sourceMap, origin.source)?.split('\n')[origin.line - 1];
-    return calls.some((call) => line?.slice(origin.column).startsWith(call));
+    return { source: origin.source, lineNumber: origin.line, column: origin.column, line };
   }
+  let bundleInputs;
+  const inputsOf = () => {
+    if (bundleInputs === undefined) bundleInputs = loadInputs();
+    return bundleInputs;
+  };
+  const pinnedSeen = new Set();
+  const monacoOwnWith = (node) => isMonacoOwnWith(originOf(node));
+  const piAiAbortAny = (node) => isPiAiAbortAny(file, originOf(node), pinnedSeen);
+  const pinCtx = (node) => ({
+    file,
+    origin: originOf(node),
+    inputs: inputsOf(),
+    seen: pinnedSeen,
+    parents,
+    memberName,
+    propertyName,
+    stringValue,
+  });
+  const quickJsDispose = (node) => isQuickJsDispose(node, pinCtx(node));
+  const nodePrimordialsSeed = (node, name, kind) =>
+    isNodePrimordialsSeed(node, name, kind, pinCtx(node));
   function ownMethod(node, name) {
     for (let current = parents.get(node); current; current = parents.get(current)) {
       if (current.type === 'ArrowFunctionExpression') continue;
@@ -629,7 +587,22 @@ export function bundleViolations(file, source, loadSourceMap = () => null) {
       const feature = nativeName(node);
       if (FEATURE_DETECTED.has(feature) && !featureAllowed(node, feature)) report(node, feature);
       const intrinsic = intrinsicName(node);
-      if (intrinsic && !FEATURE_DETECTED.has(intrinsic)) report(node, intrinsic);
+      const chained = parent?.type === 'ChainExpression' && parent.expression === node;
+      const typeofHost = chained ? grandparent : parent;
+      const isSafeTypeofProbe =
+        typeofHost?.type === 'UnaryExpression' &&
+        typeofHost.operator === 'typeof' &&
+        typeofHost.argument === (chained ? parent : node) &&
+        (STATIC_BUILTINS.has(intrinsic) || PROTOTYPE_BUILTINS.has(intrinsic));
+      if (
+        intrinsic &&
+        !FEATURE_DETECTED.has(intrinsic) &&
+        !isSafeTypeofProbe &&
+        !(intrinsic === 'Symbol.dispose' && quickJsDispose(node)) &&
+        !(intrinsic === 'AbortSignal.any' && piAiAbortAny(node)) &&
+        !nodePrimordialsSeed(node, intrinsic, 'member')
+      )
+        report(node, intrinsic);
       // esbuild's import attributes are data; Monaco URI predicates only inspect availability.
       const fields =
         grandparent?.type === 'ObjectExpression'
@@ -670,11 +643,12 @@ export function bundleViolations(file, source, loadSourceMap = () => null) {
       if (
         named &&
         !presenceGuarded(node) &&
-        !(FEATURE_DETECTED.has(named) && featureAllowed(node, named))
+        !(FEATURE_DETECTED.has(named) && featureAllowed(node, named)) &&
+        !nodePrimordialsSeed(node, named, 'call')
       )
         report(node, `${named} (by name)`);
     }
-    const name = memberName(node.callee)?.replace(/^globalThis\./, '');
+    const name = memberName(node.callee)?.replace(GLOBAL_PREFIX, '');
     if (CONSTRUCTORS.has(name)) {
       if (!FEATURE_DETECTED.has(name) || !featureAllowed(node, name)) report(node, name);
       return;
@@ -693,15 +667,33 @@ export function bundleViolations(file, source, loadSourceMap = () => null) {
 export function checkBundleRoots(roots) {
   const errors = [];
   let files = 0;
+  const packageInputs = new Map();
+  function inputsFor(relFile) {
+    const match = /^((?:packages|tools|apps)\/[^/]+)\/(.+)$/u.exec(relFile);
+    if (!match) return null;
+    const [, pkgDir, inner] = match;
+    if (!packageInputs.has(pkgDir)) {
+      const manifest = join(process.cwd(), pkgDir, '.bundle-inputs.json');
+      packageInputs.set(
+        pkgDir,
+        existsSync(manifest) ? JSON.parse(readFileSync(manifest, 'utf8')) : null,
+      );
+    }
+    return packageInputs.get(pkgDir)?.[inner] ?? null;
+  }
   function visit(directory) {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
       const path = join(directory, entry.name);
       if (entry.isDirectory()) visit(path);
       else if (entry.isFile() && /\.(?:m?js|cjs)$/.test(entry.name)) {
         files++;
+        const relFile = relative(process.cwd(), path);
         errors.push(
-          ...bundleViolations(relative(process.cwd(), path), readFileSync(path, 'utf8'), () =>
-            existsSync(`${path}.map`) ? readFileSync(`${path}.map`, 'utf8') : null,
+          ...bundleViolations(
+            relFile,
+            readFileSync(path, 'utf8'),
+            () => (existsSync(`${path}.map`) ? readFileSync(`${path}.map`, 'utf8') : null),
+            () => inputsFor(relFile),
           ),
         );
       }
@@ -724,7 +716,10 @@ export function shippedBundleRoots(root = process.cwd()) {
     .filter((entry) => entry.isDirectory())
     .filter((entry) => {
       const path = join(root, 'packages', entry.name, 'package.json');
-      return existsSync(path) && JSON.parse(readFileSync(path, 'utf8')).scripts?.build;
+      if (!existsSync(path)) return false;
+      const pkg = JSON.parse(readFileSync(path, 'utf8'));
+      // Node-only packages (`engines.node`, e.g. isolate-host/isolate-guest) do not run in browsers.
+      return Boolean(pkg.scripts?.build) && !pkg.engines?.node;
     })
     .map((entry) => join(root, 'packages', entry.name, 'dist'));
   return [

@@ -31,16 +31,9 @@ import {
   installNodeWorkerRuntimeConfig,
   readNodeWorkerRuntimeConfigFromProcess,
 } from './node-worker-runtime-config.ts';
-import { installBundleLocalBuffer } from './worker-runtime-globals.ts';
+import { assertSingleRuntimeRealm } from './worker-runtime-globals.ts';
 
-// Realign globalThis.Buffer to THIS worker bundle's copy. In a PROD build every
-// ?worker&url child is self-contained and carries its own @riftydev/io `Buffer`;
-// the kernel pre-entry hook set the global to the kernel-worker-entry bundle's
-// copy, so the engine's fs.* sync-RPC decode (`require('buffer')`) and the global
-// would disagree (instanceof/etag) — the dual-copy crash #73 fixed for the other
-// kind:url children. Every kind:url child must reinstall before booting code that
-// can touch Buffer.
-installBundleLocalBuffer();
+assertSingleRuntimeRealm();
 installNodeWorkerRuntimeConfig(
   readNodeWorkerRuntimeConfigFromProcess(globalThis.process, 'ts-lsp-child'),
 );

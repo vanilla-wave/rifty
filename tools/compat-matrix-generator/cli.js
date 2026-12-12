@@ -500,8 +500,8 @@ const matrices = [
       ],
       [
         '`.gitignore` honored',
-        '✅',
-        "Ignored paths (`node_modules/`, build output, `*.log`) are excluded from `git status`, `git add .`, and `git diff` — the fs-adapter reads `.gitignore` via the string-encoding `readFile` form iso-git's ignore manager uses",
+        '⚠️',
+        "Ignored paths (`node_modules/`, build output, `*.log`) are excluded from `git status`, `git add .`, and `git diff` — the fs-adapter reads `.gitignore` via the string-encoding `readFile` form iso-git's ignore manager uses. A `.gitignore` that is a symbolic link is read through it; Git ≥ 2.32 ignores such a file (backlog `shell/git-gitignore-link-followed`)",
       ],
       [
         'Repository guard',

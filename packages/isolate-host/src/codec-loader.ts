@@ -60,11 +60,16 @@ export interface LinkView extends Fs {
   /** The physical path: no `.`, `..` or link before the final name, the final one followed if `follow`. */
   canonical(path: string, follow: boolean): string;
   rmSync(path: string, options: { recursive?: boolean; force?: boolean }): void;
-  /**
-   * Where `mkdir -p dirname(entry)` then `open(entry, O_CREAT)` land, one walk (40 links): the
-   * directories made, in order, and the file — `null` when the open is `EISDIR`.
-   */
-  landing(asked: AskedPath): { target: string | null; created: string[] };
+  /** Make missing physical parents in walk order (one walk, 40 links). */
+  makeParents(asked: AskedPath, make: (dir: string) => void): void;
+  /** `open(O_CREAT)`: `call` (given `asked.entry`) runs once the open's own answers allow it. */
+  create<T>(asked: AskedPath, call: (entry: string) => T): T;
+  /** The final entry's stat, its link followed when `follow` (a slashed one always, a directory). */
+  lookup(asked: AskedPath, follow: boolean): { isDirectory: boolean };
+  /** `unlink(2)` of what `asked` names. */
+  unlink(asked: AskedPath): void;
+  /** `rmdir(2)` of what `asked` names. */
+  rmdir(asked: AskedPath): void;
 }
 export interface EntryTimes {
   readonly mtimeMs: number;

@@ -1,9 +1,9 @@
 /** `touch FILE...` — create empty files, or bump mtime if they already exist. */
 
 import { NotImplementedError } from '@riftydev/io';
-import { type FsSync, VfsError, guardVfsMutations } from '@riftydev/vfs';
+import { type FsSync, VfsError } from '@riftydev/vfs';
 import type { ShellCommand } from '../types.ts';
-import { commandFileSystem, enc, resolve, strerror } from './_shared.ts';
+import { commandFileSystem, enc, guardOperands, operandPath, strerror } from './_shared.ts';
 
 /**
  * Update mtime of an existing file/dir on the command filesystem via
@@ -40,20 +40,24 @@ export const touch: ShellCommand = async (args, ctx) => {
     return 1;
   }
   const fs = commandFileSystem(ctx);
-  const targets = files.map((path) => {
-    const absolute = resolve(ctx.cwd, path);
-    return { path, absolute, exists: fs.existsSync(absolute) };
-  });
-  return await guardVfsMutations(
+  const targets = files.map((path) => ({ path, absolute: operandPath(ctx.cwd, path) }));
+  return await guardOperands(
     ctx.mutationGuard,
-    targets.map(({ absolute, exists }) => ({
-      kind: exists ? ('utimes' as const) : ('write' as const),
-      path: absolute,
-    })),
+    targets.flatMap(({ absolute }) =>
+      typeof absolute === 'string'
+        ? [
+            {
+              kind: fs.existsSync(absolute) ? ('utimes' as const) : ('write' as const),
+              path: absolute,
+            },
+          ]
+        : [],
+    ),
     () => {
       let exit = 0;
       for (const { path, absolute } of targets) {
         try {
+          if (absolute instanceof VfsError) throw absolute;
           if (fs.existsSync(absolute)) bumpMtime(fs, absolute);
           else fs.writeFileSync(absolute, enc.encode(''));
         } catch (err) {

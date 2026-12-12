@@ -41,6 +41,24 @@ instance with own tag `'process'` → `NodeProcess [process] { a: 1 }`), so
 honouring tags before the name is fixed would print `NodeProcess [process] {`
 (inference) — still not Node's `process {`.
 
+## Static inheritance (PR #770)
+
+`E = require('node:events')`, `C = process.constructor`. Node v24.16.0 links
+`Object.getPrototypeOf(C.prototype) === E.prototype` but leaves
+`Object.getPrototypeOf(C) === Function.prototype`. rifty's `class NodeProcess extends EventEmitter`
+also inherits the statics. Production Chromium with one runtime copy and Node
+both deliver `process.on(E.errorMonitor, …)` before the error handler.
+
+| Probe | Node | Chromium main `92efd5ea6` | Chromium `0e1a5c6e3` |
+| --- | --- | --- | --- |
+| `typeof C.errorMonitor` | undefined | symbol | symbol |
+| `typeof C.addAbortListener` | undefined | function | function |
+| `C.errorMonitor === E.errorMonitor`, `C.addAbortListener === E.addAbortListener` | false | false | true |
+| `process instanceof E` | true | false | true |
+
+The two copies on main hid the static identity difference. Preserve instance
+inheritance and monitor delivery when correcting the constructor.
+
 ## Next
 
 Owner runtime-js. Trigger: a program or tool whose output or branch depends on

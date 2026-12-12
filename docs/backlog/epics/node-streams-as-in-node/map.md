@@ -7,9 +7,9 @@ branch changes only docs and a compat inventory generator). Chromium results nam
 
 ## Items
 
-Status (the manager, round 4): **ready** — 0, 2, 3, 4 (none depends on route B or the budget).
-**Done** — 1 (PR #462), 4 (PR #468), 4b (PR #457), 7 (PRs #472, #494), 8a (PR #471), 8b (PR #496), E (PR #482), 8c-i and 9-i (PR #516), 4c and 5 (branch `t3/fs-fd-filehandle`).
-**Draft** — 4c, 5, P, AL, 8c-b, 9r, 9w; each carries «Open findings (review round 4)»
+Status (2026-12-11, main 5b0b9550e): **ready** — none left.
+**Done** — 0 (PR #467), 1 (PR #462), 2 (PR #456), 3 (PR #455), 4 (PR #468), 4b (PR #457), 7 (PRs #472, #494), 8a (PR #471), 8b (PR #496), E (PR #482), 8c-i and 9-i (PR #516), 4c and 5 (PR #728).
+**Draft** — P, AL, 8c-b, 9r, 9w; each carries «Open findings (review round 4)»
 verbatim, closed when the unit is taken into work (8c-i has none of its own: its share of 8c-b's).
 **Order:** the isolate first, browser hosts later — the user, 2026-12-01 (goal §Decisions). The
 manager's cut of it, not the user's words: 8a → 8c-i → 9-i (the isolate's fs streams, both sides); browser hosts
@@ -19,8 +19,9 @@ keep today's streams until AL's mechanism is chosen (8c-b).
   isolate host (`packages/isolate-host/tests/streams-scenario.test.ts`), and those plus `m1`–`m10`,
   `w1`, `b1` on Workbench and SDK (`tests/browser-unit/streams-scenario-*.spec.ts`, `tests/no-coi/streams-scenario.spec.ts`), each
   pinning today's whole outcome against live Node and naming its owners. Programs' one source:
-  `packages/isolate-host/tests/fixtures/streams-scenario/`. Declared skips, tied to 4c by markers:
-  `c-transform-big` on Workbench, the `m5` 16 MiB WriteStream row on Workbench and SDK. Chromium
+  `packages/isolate-host/tests/fixtures/streams-scenario/`. Declared skips: none since PR #728
+  (`WORKBENCH_SKIPPED`, `BROWSER_SKIPPED_ROWS` empty; before it `c-transform-big` on Workbench and
+  the `m5` 16 MiB WriteStream row on Workbench and SDK, tied to 4c). Chromium
   108: SDK import fails by name (`runtime-js/chromium108-sdk-sync-wasm-import`); the Workbench owner
   boots with #470 (Chromium 108.0.5359.29, 2026-11-26) and the Workbench carrier passes there (21 + 1 declared skip); the lane's other 108
   reds: `distribution/chromium108-coi-browser-unit-reds`. → I8.
@@ -31,10 +32,10 @@ against Node:
 - **1** ~~string-decoder-node-encodings~~ **done** (PR #462; item file deleted) — `string_decoder` latin1/ucs2/utf16le/base64/hex/ascii
   and every spelling Node accepts. An unknown encoding → `ERR_UNKNOWN_ENCODING`, not
   `NotImplementedError` (`b1`). Comes before 8 (B2: `m4` «through 'data'»). → I9.
-- **2** `runtime-js/buffer-encoding-names` — `Buffer` entry points accept every name Node's
-  `normalizeEncoding` maps (`'UTF8'`, `'LATIN1'`, …). Today `isEncoding` is true while
-  `toString`/`from` throw (`b1`). → I9.
-- **3** `runtime-js/events-add-abort-listener` — `events.addAbortListener` for guest code (`b1`).
+- **2** ~~buffer-encoding-names~~ **done** (PR #456; item file deleted) — `Buffer` entry points accept every name Node's
+  `normalizeEncoding` maps (`'UTF8'`, `'LATIN1'`, …). Before it `isEncoding` was true while
+  `toString`/`from` threw (`b1`). → I9.
+- **3** ~~events-add-abort-listener~~ **done** (PR #455; item file deleted) — `events.addAbortListener` for guest code (`b1`).
   Independent of the core, which carries Node's own `abort_listener`. → I9.
 - **4** ~~fs-callbacks-io-turn~~ **done** (PR #468; item file deleted; decisions in `packages/runtime-js/src/builtins/fs-io-turn.ts`'s header, compat `fs.md`, `runtime-js/loop-phase-of-current-turn`) — `fs` callback APIs complete in an I/O turn, so timers
   interleave with them (`m4` «fs.read(fd) loop»: Node `ticks>0=true`, rifty `false`; Workbench 0 ticks
@@ -49,12 +50,12 @@ against Node:
 
   It absorbs the read half of `perf/fs-rpc-chunk-perf` (its «Route 1»). Acceptance is
   by byte/RPC counter, with an explicit decision per implementation. → I10.
-- **4c** ~~fs-fd-write-by-range~~ **done** (branch `t3/fs-fd-filehandle`; item file deleted; ADR-0576 correction 2026-12-09 holds the per-host cost; residuals `vfs/opfs-persist-by-range`, `runtime-wasi/wasi-fd-write-by-range`) — positional fd writes move only the range. Before it
+- **4c** ~~fs-fd-write-by-range~~ **done** (PR #728; item file deleted; ADR-0576 correction 2026-12-09 holds the per-host cost; residuals `vfs/opfs-persist-by-range`, `runtime-wasi/wasi-fd-write-by-range`) — positional fd writes move only the range. Before it
   16 MiB takes 50–82 s in Workbench, and positional writes 114–199 s. The memory hosts are quadratic
   too, through memcpy: 4 → 16 MiB goes 7 → 101 ms in-process and 4 → 126 ms in the isolate
   (`results/fd-hosts.txt`). Same acceptance as 4b, plus Storage fault rows. It absorbs the
   `writeChunk` half of `perf/fs-rpc-chunk-perf`; that draft keeps its base64 write inflation. → I10.
-- **5** ~~fs-writev-fsync~~ **done** (branch `t3/fs-fd-filehandle`; item file deleted; isolate `fsForStreams` own bindings and their pins gone) — `fs.writev`/`writevSync`/`fsync`/`fsyncSync`/`fdatasync`
+- **5** ~~fs-writev-fsync~~ **done** (PR #728; item file deleted; isolate `fsForStreams` own bindings and their pins gone) — `fs.writev`/`writevSync`/`fsync`/`fsyncSync`/`fdatasync`
   (`b1`). Without `writev`, Node's `WriteStream` sets `_writev = null`; without `fsync`, `flush: true`
   throws a misleading `ERR_INVALID_ARG_TYPE` (`streams.js:373-374`). → I10.
 - **P** `perf/workbench-guest-write-cost-grows-with-project` — **publication cost per mutation**. In

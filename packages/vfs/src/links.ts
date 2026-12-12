@@ -29,6 +29,19 @@ const isMiss = (error: unknown): boolean =>
   error instanceof VfsError &&
   (error.code === 'ELOOP' || error.code === 'ENOENT' || error.code === 'ENOTDIR');
 
+/**
+ * A refusal the open's own rules may explain (a walk's, a store's for a path it cannot create);
+ * any other (a closed store's `EPERM`, `EIO`, quota) is the store's and stands.
+ */
+const pathRefusal = (error: unknown): boolean =>
+  error instanceof VfsError &&
+  (error.code === 'EINVAL' ||
+    error.code === 'EISDIR' ||
+    error.code === 'ENOTDIR' ||
+    error.code === 'ENOENT' ||
+    error.code === 'ELOOP' ||
+    error.code === 'EEXIST');
+
 /** A `..` segment after a name: lexical collapse would skip a link the name may be. */
 function dotDotAfterName(path: string): boolean {
   let named = false;
@@ -201,6 +214,7 @@ export class LinkResolvingFsSync implements FsSync {
     let entered: LinkRealm | null = null;
     // Names on top of `pending` that came from a link's target, not from `path`.
     let linked = 0;
+    let probed = false;
     while (pending.length > 0) {
       const name = pending.pop() as string;
       const fromLink = linked > 0;
@@ -217,6 +231,7 @@ export class LinkResolvingFsSync implements FsSync {
       if (last && !follow) return next;
       let stat: FsStat;
       try {
+        probed = true;
         stat = this.store.lstatSync(next);
       } catch (error) {
         if (last && error instanceof VfsError && error.code === 'ENOENT') return next;
@@ -257,6 +272,8 @@ export class LinkResolvingFsSync implements FsSync {
       if (!last && !stat.isDirectory) throw new VfsError('ENOTDIR', path);
       current = next;
     }
+    // A root-only walk (`/`, `/.`, `/..`) made no store call: ask the store once so its refusal stands.
+    if (!probed) this.store.lstatSync('/');
     return current;
   }
 
@@ -357,27 +374,53 @@ export class LinkResolvingFsSync implements FsSync {
   }
 
   /**
-   * `open(O_CREAT)` without `O_EXCL` follows a final link; a link body naming a directory (`file/`,
-   * `x/.`) makes the create `EISDIR` once the walk to that body's directory holds (that walk's own
-   * error otherwise), whatever is there. Asked once the store refused the create: returns when no
-   * body on the final chain names a directory (the refusal stands). One walk: 40 links.
+   * `open(O_CREAT)`: `call` (the open itself, given {@link AskedPath.entry}) runs once the open's
+   * own answers allow it. `EISDIR`: a slashed name (once its directory's walk holds), a final
+   * `.`/`..`, the root (`EEXIST` with `exclusive`, as Linux), and — asked only once `call` failed —
+   * a directory there or a final link whose body names a directory (`file/`, `x/.`, `/`: once the
+   * walk to that body's directory holds); that walk's own error otherwise. A refusal no path explains
+   * (a closed store's `EPERM`) stands. `exclusive` (`O_EXCL`):
+   * any entry, a link (dangling too) included, is `EEXIST`; no final link followed.
    */
-  refuseDirectoryCreate(path: string): void {
-    const walk = newWalk();
-    let at: string;
-    try {
-      at = this.canonical(path, false, false, walk);
-    } catch {
-      return;
+  create<T>(asked: AskedPath, call: (entry: string) => T, exclusive = false): T {
+    const { entry } = asked;
+    if (asked.slashed) this.#refuseCreate(asked);
+    if (exclusive) {
+      // A missing final entry may be created. A missing or non-directory parent fails first.
+      const target = this.canonical(entry, false);
+      if (this.#statLinkFree(target) !== null) throw new VfsError('EEXIST', entry);
+      return call(entry);
     }
+    try {
+      return call(entry);
+    } catch (error) {
+      if (pathRefusal(error)) this.#refuseCreate(asked);
+      throw error;
+    }
+  }
+
+  /**
+   * {@link create}'s refusals of `asked` (`EISDIR`), the walk's errors as they are; returns when the
+   * open's own rules allow it. One walk: 40.
+   */
+  #refuseCreate(asked: AskedPath): void {
+    const walk = newWalk();
+    const { entry, name } = asked;
+    if (asked.slashed) {
+      const cut = entry.lastIndexOf('/');
+      this.canonical(cut <= 0 ? '/' : `${entry.slice(0, cut)}/.`, true, false, walk);
+      throw new VfsError('EISDIR', entry);
+    }
+    if (name === '' || name === '.' || name === '..') {
+      this.canonical(entry, true, false, walk);
+      throw new VfsError('EISDIR', entry);
+    }
+    let at = this.canonical(entry, false, false, walk);
     for (;;) {
-      let st: FsStat;
-      try {
-        st = this.store.lstatSync(at);
-      } catch {
-        return;
-      }
-      if (!st.isSymbolicLink || ++walk.hops > LINK_HOPS) return;
+      const st = this.#statLinkFree(at);
+      if (st?.isDirectory) throw new VfsError('EISDIR', entry);
+      if (st === null || !st.isSymbolicLink) return;
+      if (++walk.hops > LINK_HOPS) throw new VfsError('ELOOP', entry);
       const body = this.store.readlinkSync(at);
       const { path: next } = this.#targetIn(at, body);
       if (namesDirectory(body)) {
@@ -390,32 +433,79 @@ export class LinkResolvingFsSync implements FsSync {
         const dot = body.slice(0, end) === '.' || body.slice(0, end).endsWith('/.');
         const dir = dot ? named : dirnameNormalized(named);
         this.canonical(dir === '/' ? '/' : `${dir}/.`, true, false, walk);
-        throw new VfsError('EISDIR', path);
+        throw new VfsError('EISDIR', entry);
       }
-      try {
-        at = this.canonical(next, false, false, walk);
-      } catch {
-        return;
-      }
+      at = this.canonical(next, false, false, walk);
     }
   }
 
   /**
-   * Where `mkdir -p dirname(entry)` then `open(entry, O_CREAT)` land, as Node's `MKDirpSync` and
-   * `open` walk them: one walk, its 40 links counted across every component (the open's own walk
-   * takes the same links). `created`: the directories `mkdir -p` makes, in order; `target`: the
-   * file, link-free — `null` when the open is `EISDIR` (`slashed`, a final `.`/`..`). A dangling
-   * link or a loop where a directory goes is the walk's error, a file there `ENOTDIR` (`EEXIST`
-   * when it is the directory `mkdir -p` makes).
+   * The stat a call on `asked`'s final entry meets: its link followed when `follow`; a slashed name
+   * followed whatever `follow`, and a directory (else `ENOTDIR`).
    */
-  landing(asked: AskedPath): { target: string | null; created: string[] } {
-    const { entry, slashed } = asked;
+  lookup(asked: AskedPath, follow: boolean): FsStat {
+    if (asked.slashed) {
+      const st = this.statSync(asked.entry);
+      if (!st.isDirectory) throw new VfsError('ENOTDIR', asked.entry);
+      return st;
+    }
+    return follow ? this.statSync(asked.entry) : this.lstatSync(asked.entry);
+  }
+
+  /**
+   * `unlink(2)`, the final name not followed: a directory (the root, a final `.`/`..`) `EISDIR`
+   * once the walk holds; a slashed non-directory (a link to one too) `ENOTDIR`.
+   */
+  unlink(asked: AskedPath): void {
+    const { entry } = asked;
+    if (this.lstatSync(entry).isDirectory) throw new VfsError('EISDIR', entry);
+    if (asked.slashed) throw new VfsError('ENOTDIR', entry);
+    this.rmSync(entry, {});
+  }
+
+  /**
+   * `rmdir(2)`, the final name not followed: the root `EBUSY`; a final `.` `EINVAL`, `..`
+   * `ENOTEMPTY` once its walk holds; anything but a directory (a link, slashed too) `ENOTDIR`.
+   */
+  rmdir(asked: AskedPath): void {
+    const { entry, name } = asked;
+    if (name === '' || name === '.' || name === '..') {
+      this.canonical(entry, true);
+      throw new VfsError(name === '' ? 'EBUSY' : name === '.' ? 'EINVAL' : 'ENOTEMPTY', entry);
+    }
+    if (!this.lstatSync(entry).isDirectory) throw new VfsError('ENOTDIR', entry);
+    this.rmSync(entry, {});
+  }
+
+  /**
+   * `rename(2)`, no final name followed: both parents walked (`from`, then `to`), then the root or
+   * a final `.`/`..` on either side `EBUSY`, then a slashed name's source (not followed) must be a
+   * directory (`ENOTDIR`).
+   */
+  rename(from: AskedPath, to: AskedPath): void {
+    // Keep the walked parents: a destination spelled under the source can land beside it.
+    const src = this.canonical(from.entry, false);
+    const dst = this.canonical(to.entry, false);
+    for (const { entry, name } of [from, to]) {
+      if (name === '' || name === '.' || name === '..') throw new VfsError('EBUSY', entry);
+    }
+    if ((from.slashed || to.slashed) && !this.store.lstatSync(src).isDirectory)
+      throw new VfsError('ENOTDIR', from.entry);
+    this.store.renameSync(src, dst);
+  }
+
+  /**
+   * `mkdir -p dirname(entry)`: make each missing directory before a later link can name it.
+   * One walk, 40 links across all components. A dangling link or a loop where a directory goes is the
+   * walk's error, a file there `ENOTDIR` (`EEXIST` when it is the directory `mkdir -p` makes).
+   */
+  makeParents(asked: AskedPath, make: (dir: string) => void): void {
+    const { entry } = asked;
     const cut = entry.lastIndexOf('/');
-    const last = entry.slice(cut + 1);
     const names = (cut <= 0 ? '/' : entry.slice(0, cut)).split('/');
     const walk = newWalk();
-    const created: string[] = [];
     let dir = '/';
+    let probed = false;
     for (let i = 0; i < names.length; i++) {
       const name = names[i] as string;
       if (name === '' || name === '.') continue;
@@ -424,8 +514,9 @@ export class LinkResolvingFsSync implements FsSync {
         continue;
       }
       const next = join(dir, name);
-      if (created.includes(next) || this.#statLinkFree(next) === null) {
-        if (!created.includes(next)) created.push(next);
+      probed = true;
+      if (this.#statLinkFree(next) === null) {
+        make(next);
         dir = next;
         continue;
       }
@@ -436,12 +527,7 @@ export class LinkResolvingFsSync implements FsSync {
           next,
         );
     }
-    if (slashed || last === '.' || last === '..') return { target: null, created };
-    const target = join(dir, last);
-    return {
-      target: created.includes(dir) ? target : this.canonical(target, true, false, walk),
-      created,
-    };
+    if (!probed) this.canonical('/', true, false, walk);
   }
 
   /** `dir` is a directory the store reaches itself (no link on the way); any failure: not known. */
@@ -569,10 +655,7 @@ export class LinkResolvingFsSync implements FsSync {
     for (const entry of this.readdirSync(src))
       this.cpSync(join(src, entry.name), join(dst, entry.name), options);
   }
-  /**
-   * `rename(2)`: a final `.`/`..` on either name is `EBUSY` once the walk to it holds; no final
-   * name is followed.
-   */
+  /** String callers (shell `mv`) rely on the store diagnosing a missing source first. */
   renameSync(src: string, dst: string): void {
     for (const path of [src, dst]) {
       const last = path.slice(path.lastIndexOf('/') + 1);

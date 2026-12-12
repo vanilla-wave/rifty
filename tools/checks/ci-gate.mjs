@@ -22,6 +22,7 @@ export const TEST_ID_LANES = [
   ...NODE_TEST_ID_LANES,
   'browser-unit',
   'no-coi',
+  'browser-floor',
   'e2e-heavy',
   'e2e-light',
   'e2e-prod',
@@ -58,10 +59,14 @@ export function checkTestIds(reports, lanes = TEST_ID_LANES) {
       if (!(r.shard >= 1 && r.shard <= totals[0]))
         errors.push(`${lane}: stray shard ${r.shard}/${totals[0]}`);
     }
-    const listed = JSON.stringify([...mine[0].listed].sort());
-    if (mine.some((r) => JSON.stringify([...r.listed].sort()) !== listed)) {
-      errors.push(`${lane}: shards listed different tests — no single full list to check against`);
-      continue;
+    if (mine.length > 1) {
+      const listed = JSON.stringify([...mine[0].listed].sort());
+      if (mine.some((r) => JSON.stringify([...r.listed].sort()) !== listed)) {
+        errors.push(
+          `${lane}: shards listed different tests — no single full list to check against`,
+        );
+        continue;
+      }
     }
     const full = new Set(mine[0].listed);
     if (full.size === 0) errors.push(`${lane}: --list found zero tests`);
@@ -184,6 +189,7 @@ export const QUEUE_PROOF_JOBS = {
     'e2e-deploy',
     'browser-unit-chromium',
     'no-coi-chromium',
+    'browser-floor-chromium',
   ],
 };
 
@@ -210,6 +216,7 @@ export function evaluateGate({
   deploy,
   browserUnit,
   noCoi,
+  browserFloor,
   proof,
   testIds,
 }) {
@@ -273,6 +280,7 @@ export function evaluateGate({
   require('e2e-deploy', deploy, deployExpected);
   require('browser-unit-chromium', browserUnit, browserExpected);
   require('no-coi-chromium', noCoi, browserExpected);
+  require('browser-floor-chromium', browserFloor, browserExpected);
   // every lane that had to run ran its full list: a PR's node lanes, or every lane
   if (heavyExpected === 'success')
     errors.push(
@@ -307,6 +315,7 @@ function main() {
     deploy: process.env.DEPLOY_RESULT ?? '',
     browserUnit: process.env.BROWSER_UNIT_RESULT ?? '',
     noCoi: process.env.NO_COI_RESULT ?? '',
+    browserFloor: process.env.BROWSER_FLOOR_RESULT ?? '',
     proof,
     testIds,
   });
