@@ -3,7 +3,7 @@ import { expect, test } from './fixtures/test.ts';
 
 const root = process.cwd().replaceAll('\\', '/');
 
-for (const operation of ['install', 'build'] as const) {
+for (const operation of ['install', 'build', 'locked build'] as const) {
   test(`toolchain ${operation} rejects a reported native persistence failure`, async ({ page }) => {
     await page.goto('/no-coi-harness.html');
     const result = await page.evaluate(
@@ -26,7 +26,8 @@ for (const operation of ['install', 'build'] as const) {
           );
           await sandbox.fs.writeFile(
             '/fault/node_modules/build/cli.cjs',
-            "require('node:fs').writeFileSync('/fault/output.txt', 'built');\n",
+            `${operation === 'locked build' ? "Object.defineProperty(process, 'arch', {value:'lost',configurable:false});" : ''}
+            require('node:fs').writeFileSync('/fault/output.txt', 'built');\n`,
           );
           const injected = await sandbox.runtime.eval(`
           ${nativeReplicaProbeSource}
@@ -52,6 +53,7 @@ for (const operation of ['install', 'build'] as const) {
             return {
               resolved: false,
               coi: crossOriginIsolated,
+              ready: sandbox.runtime.isReady(),
               name: inspected.name,
               message: inspected.message,
             };
@@ -63,6 +65,7 @@ for (const operation of ['install', 'build'] as const) {
       { root, operation, nativeReplicaProbeSource },
     );
     expect(result.coi).toBe(false);
+    if (operation === 'locked build') expect(result).toMatchObject({ ready: false });
     expect(result).toMatchObject({
       resolved: false,
       message: expect.stringContaining('native quota probe'),

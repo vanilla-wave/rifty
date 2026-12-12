@@ -805,3 +805,87 @@ test('an await on a message from a channel an earlier run made runs on', async (
   ).toEqual([0, 0]);
   expect(rows(rifty[1]!.stdout), label).toEqual(['L|m']);
 });
+
+for (const mode of ['restorable', 'locked', 'failed'] as const) {
+  test(`runBin restores process identity after a ${mode} change`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.goto('/no-coi-harness.html');
+    const locked = mode !== 'restorable';
+    const observed = await page.evaluate(
+      async ({ root, locked, failure }) => {
+        const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+        const sandbox = await createSandbox({
+          requireCrossOriginIsolation: false,
+          skipServiceWorker: true,
+          toolchain: {
+            workerUrl: `/@fs${root}/tests/no-coi/fixtures/no-coi-toolchain-memory-worker.ts`,
+          },
+        });
+        let stdout = '';
+        let resets = 0;
+        const off = sandbox.runtime.on(
+          (event: { type: string; chunk?: string; reason?: string }) => {
+            if (event.type === 'stdout') stdout += event.chunk ?? '';
+            if (event.type === 'exit' && event.reason === 'reset') resets++;
+          },
+        );
+        const cwd = '/bin-identity';
+        const path = (name: string) => `${cwd}/node_modules/.bin/${name}`;
+        const show = `const os = require('node:os');
+        console.log(JSON.stringify([process.arch, os.arch(), process.platform, os.platform(), os.machine()]));`;
+        try {
+          for (const name of ['change', 'read']) {
+            await sandbox.fs.writeFile(
+              path(name),
+              `#!/usr/bin/env node\nimport('../../${name}.cjs');\n`,
+            );
+          }
+          await sandbox.fs.writeFile(
+            `${cwd}/change.cjs`,
+            `globalThis.oldRealm = true;
+          Object.defineProperty(process, 'arch', { value: 'old', configurable: ${!locked} });
+          delete process.platform;
+          ${show}
+          require('node:fs').writeFileSync('marker', 'saved');
+          ${failure ? "new (require('node:worker_threads').Worker)('./read.cjs');" : ''}
+          process.exitCode = ${locked ? 9 : 7};`,
+          );
+          await sandbox.fs.writeFile(
+            `${cwd}/read.cjs`,
+            `${show}
+          console.log(typeof globalThis.oldRealm, require('node:fs').readFileSync('marker', 'utf8'));`,
+          );
+          const results = [];
+          for (const name of ['change', 'read']) {
+            const task = sandbox.toolchain.runBin({ cwd, binPath: path(name), args: [] });
+            results.push(
+              await (failure
+                ? task.catch(
+                    (error: { feature?: string; code?: string }) => error.feature ?? error.code,
+                  )
+                : task),
+            );
+          }
+          return { stdout, resets, results };
+        } finally {
+          off();
+          sandbox.dispose();
+        }
+      },
+      { root: process.cwd().replaceAll('\\', '/'), locked, failure: mode === 'failed' },
+    );
+    if (mode === 'failed') {
+      expect(observed).toEqual({
+        results: ['worker_threads.Worker', 'RUNTIME_NOT_RUNNING'],
+        resets: 0,
+        stdout: '["old","old",null,null,"wasm32"]\n',
+      });
+      return;
+    }
+    expect(observed).toEqual({
+      results: [{ exitCode: locked ? 9 : 7 }, { exitCode: 0 }],
+      resets: locked ? 1 : 0,
+      stdout: `["old","old",null,null,"wasm32"]\n["wasm32","wasm32","rifty","rifty","wasm32"]\n${locked ? 'undefined' : 'boolean'} saved\n`,
+    });
+  });
+}
