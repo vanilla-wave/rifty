@@ -53,10 +53,14 @@ const R = (() => {
     }
   };
   const protoNames = new Map();
+  const ctorNames = new Map();
   const named = (name, proto) => proto && protoNames.set(proto, name);
   named('Object', Object.prototype);
   named('Array', Array.prototype);
   named('Function', Function.prototype);
+  ctorNames.set(Object, 'Object');
+  ctorNames.set(Array, 'Array');
+  ctorNames.set(Function, 'Function');
   for (const n of [
     'Error',
     'EvalError',
@@ -101,7 +105,10 @@ const R = (() => {
     'EventTarget',
     'Event',
   ]) {
-    if (typeof globalThis[n] === 'function') named(n, globalThis[n].prototype);
+    if (typeof globalThis[n] === 'function') {
+      named(n, globalThis[n].prototype);
+      ctorNames.set(globalThis[n], n);
+    }
   }
   named('Buffer', Buffer.prototype);
   named('TypedArray', TA);
@@ -353,6 +360,11 @@ const R = (() => {
     if (p !== undefined) return { thrown: p };
     const o = { kind: kindOf(e), proto: protoName(e) };
     try {
+      const ctor = e.constructor;
+      o.ctor =
+        typeof ctor === 'function'
+          ? (ctorNames.get(ctor) ?? `other:${ctor.name || ''}`)
+          : typeof ctor;
       o.name = e.name;
       o.message = e.message;
       if (e.code !== undefined) o.code = e.code;

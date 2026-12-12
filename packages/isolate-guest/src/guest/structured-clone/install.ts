@@ -7,9 +7,11 @@
  * (`deserialize.ts`) with Node's own classes' `deserializeInfo`/`kDeserialize`.
  */
 import {
+  isNodeBuiltinSpecifier,
   kCloneable,
   kDisallowCloneAndTransfer,
   kTransferable,
+  loadBuiltin,
   markAsUntransferable as markUntransferable,
   isMarkedAsUntransferable as markedUntransferable,
   transferModeOf,
@@ -33,18 +35,25 @@ import {
   abTransfer,
   apply,
   hasPropertyInChain,
+  isArray,
   isProxy,
   nullList,
+  transferDuplicateName,
   tries,
 } from './kinds.ts';
 import { type Host, serialize } from './serialize.ts';
 
 type Fn = (...args: never[]) => unknown;
+const realm = globalThis;
+const defineProperty = Object.defineProperty;
+const freeze = Object.freeze;
 const MapCtor = Map;
 const mapHas = Map.prototype.has as Fn;
 const mapSet = Map.prototype.set as Fn;
 const ArrayBufferCtor = ArrayBuffer;
 const TypeErrorCtor = TypeError;
+const ErrorCtor = Error;
+const SymbolCtor = Symbol;
 const StringSplit = String.prototype.split as Fn;
 const toWellFormed = (String.prototype as unknown as { toWellFormed: Fn }).toWellFormed;
 const isObjectLike = (v: unknown): v is object =>
@@ -52,9 +61,9 @@ const isObjectLike = (v: unknown): v is object =>
 const dataCloneError = (message: string): Error => new DOMException(message, 'DataCloneError');
 
 /** Node's `primordials` `js_transferable.js` reads. */
-const primordials = Object.freeze({
+const primordials = freeze({
   __proto__: null,
-  Error,
+  Error: ErrorCtor,
   StringPrototypeSplit: (s: string, sep: string, limit: number) =>
     apply(StringSplit, s, [sep, limit]),
 });
@@ -64,9 +73,9 @@ interface CloneData {
   readonly info: string;
 }
 
-/** Node's `JSTransferable::CloneForMessaging`: `this[kClone]()` → `{ data, deserializeInfo }`. */
-function cloneData(o: object): CloneData | undefined {
-  const method = (o as Record<symbol, unknown>)[jsTransferable.kClone];
+/** Node's `JSTransferable::TransferForMessaging` / `CloneForMessaging`: `this[key]()` → `{ data, deserializeInfo }`. */
+function hostData(o: object, key: symbol): CloneData | undefined {
+  const method = (o as Record<symbol, unknown>)[key];
   if (typeof method !== 'function') return undefined;
   const result = apply(method as Fn, o, []);
   if (!isObjectLike(result)) return undefined;
@@ -87,6 +96,16 @@ export interface NodeModules {
   readonly webidl: unknown;
   readonly blob: unknown;
   readonly file: unknown;
+  readonly url: unknown;
+  readonly abortController: unknown;
+  readonly eventTarget: unknown;
+  readonly fsPromises: unknown;
+}
+
+export interface FileHandleHooks {
+  readonly isBrand: (o: unknown) => boolean;
+  readonly isUnmodifiedIdleOpen: (o: unknown) => boolean;
+  readonly state: (o: unknown) => 'none' | 'closed' | 'in-use' | 'open';
 }
 
 /**
@@ -97,7 +116,7 @@ export interface NodeModules {
 export function installStructuredClone(
   modules: NodeModules,
   env: object,
-  fileHandleState: (o: object) => 'none' | 'closed' | 'in-use' | 'open',
+  fileHandle: FileHandleHooks,
   isWasmBuffer: (v: unknown) => boolean,
 ): void {
   let createObject: ((info: string) => object) | undefined;
@@ -113,11 +132,13 @@ export function installStructuredClone(
     value: unknown,
     options: { transfer: readonly unknown[] },
   ): unknown {
+    // Phase 1: side-effect-free explicit transfer-list validation (private brands only;
+    // never read `entry[kRefs]` or call `entry[kTransferList]` here).
     const transfer = options.transfer;
     const transferMap = new MapCtor<object, number>();
-    const transferHandles = new MapCtor<object, true>();
+    const transferHostMap = new MapCtor<object, number>();
     const buffers = nullList<object>();
-    const fileHandles = nullList<object>();
+    const transferHosts = nullList<object>();
     for (let i = 0; i < transfer.length; i++) {
       const entry = transfer[i];
       if (!isObjectLike(entry)) throw dataCloneError('Found invalid value in transferList.');
@@ -134,40 +155,40 @@ export function installStructuredClone(
       }
       if (transferModeOf(entry) !== kTransferable)
         throw dataCloneError('Found invalid value in transferList.');
-      const listFn = (entry as Record<symbol, unknown>)[jsTransferable.kTransferList];
-      if (typeof listFn === 'function') apply(listFn as Fn, entry, []);
-      if (fileHandleState(entry) !== 'none') {
-        if (apply(mapHas, transferHandles, [entry]))
-          throw dataCloneError('Transfer list contains duplicate FileHandle');
-        apply(mapSet, transferHandles, [entry, true]);
-        fileHandles[fileHandles.length] = entry;
-        continue;
-      }
-      throw dataCloneError('Cannot transfer object of unsupported type.');
+      if (!fileHandle.isBrand(entry))
+        throw dataCloneError('Cannot transfer object of unsupported type.');
+      if (apply(mapHas, transferHostMap, [entry]))
+        throw dataCloneError(`Transfer list contains duplicate ${transferDuplicateName(entry)}`);
+      apply(mapSet, transferHostMap, [entry, transferHosts.length]);
+      transferHosts[transferHosts.length] = entry;
     }
-    const written = serialize(host, value, transferMap, transferHandles);
-    // Execute FileHandle transfers after full transfer-list validation and value serialization:
-    // if an unmodified open FileHandle would hit our ceiling first, throw before detaching any
-    // ArrayBuffer; if a user-defined `kTransfer` hook, in-use handle, or closed handle runs first,
-    // detach buffers and match Node's observable order and errors.
-    let firstHandleAction: 'none' | 'ceiling' | 'node' = 'none';
-    for (let i = 0; i < fileHandles.length; i++) {
-      const fh = fileHandles[i] as object;
-      if (hasPropertyInChain(fh, jsTransferable.kTransfer)) {
-        firstHandleAction = 'node';
-        break;
-      }
-      const state = fileHandleState(fh);
-      if (state === 'open') {
-        firstHandleAction = 'ceiling';
-        break;
-      }
-      if (state === 'in-use' || state === 'closed') {
-        firstHandleAction = 'node';
-        break;
+    // Phase 2 (`AddNestedHostObjects`): BFS over transferable hosts calling `kTransferList`,
+    // registering nested transferable hosts and rejecting duplicates before `serialize` or detach.
+    for (let i = 0; i < transferHosts.length; i++) {
+      const h = transferHosts[i] as object;
+      const listFn = (h as Record<symbol, unknown>)[jsTransferable.kTransferList];
+      if (typeof listFn !== 'function') continue;
+      const nested = apply(listFn as Fn, h, []);
+      if (!isArray(nested)) continue;
+      const len = nested.length;
+      for (let j = 0; j < len; j++) {
+        const item = nested[j];
+        if (!isObjectLike(item)) continue;
+        if (transferModeOf(item) !== kTransferable || !fileHandle.isBrand(item)) continue;
+        if (apply(mapHas, transferHostMap, [item]))
+          throw dataCloneError('The transfer list is invalid.');
+        apply(mapSet, transferHostMap, [item, transferHosts.length]);
+        transferHosts[transferHosts.length] = item;
       }
     }
-    if (firstHandleAction === 'ceiling') {
+    // Phase 3: serialize `value` (`TransferHost` slots reference `transferHostMap`).
+    const written = serialize(host, value, transferMap, transferHostMap);
+    // Phase 4: pre-detach atomic ceiling check, buffer detach, then unified `kTransfer`/`kClone`.
+    if (
+      transferHosts.length > 0 &&
+      !hasPropertyInChain(transferHosts[0] as object, jsTransferable.kTransfer) &&
+      fileHandle.isUnmodifiedIdleOpen(transferHosts[0] as object)
+    ) {
       // Node moves the fd to the clone; no consumer needs it in one isolate (ADR-0598).
       throw notImplemented(
         'isolate-host.structuredClone.transfer(FileHandle)',
@@ -185,13 +206,20 @@ export function installStructuredClone(
         transferred[transferred.length] = apply(abTransfer, b, []) as ArrayBuffer;
       }
     }
-    if (fileHandles.length > 0) {
-      const fh = fileHandles[0] as object;
+    // Node's `SerializerDelegate::Finish`: transferred hosts first (`kTransfer`), then cloneable
+    // hosts (`kClone`, including any hosts discovered while writing a `kTransfer`/`kClone` data).
+    const clones = nullList<CloneData>();
+    const datas = nullList<unknown>();
+    for (let i = 0; i < transferHosts.length; i++) {
+      const fh = transferHosts[i] as object;
       if (hasPropertyInChain(fh, jsTransferable.kTransfer)) {
-        const transferFn = (fh as Record<symbol, unknown>)[jsTransferable.kTransfer];
-        if (typeof transferFn === 'function') apply(transferFn as Fn, fh, []);
+        const c = hostData(fh, jsTransferable.kTransfer);
+        if (c === undefined) return undefined;
+        clones[clones.length] = c;
+        datas[datas.length] = written.write(c.data);
+        continue;
       }
-      const state = fileHandleState(fh);
+      const state = fileHandle.state(fh);
       if (state === 'in-use') throw dataCloneError('Cannot transfer FileHandle while in use');
       if (state === 'closed') throw dataCloneError('Cannot clone object of unsupported type.');
       throw notImplemented(
@@ -199,23 +227,24 @@ export function installStructuredClone(
         'no FileHandle transfer in the rifty isolate host, ADR-0598',
       );
     }
-    // Node's `SerializerDelegate::Finish`: in one loop (a `kClone`'s data may discover more hosts),
-    // call `kClone` and write its data immediately.
-    const clones = nullList<CloneData>();
-    const datas = nullList<unknown>();
     for (let i = 0; i < written.hostObjects.length; i++) {
-      const c = cloneData(written.hostObjects[i] as object);
+      const c = hostData(written.hostObjects[i] as object, jsTransferable.kClone);
       if (c === undefined) return undefined;
       clones[clones.length] = c;
       datas[datas.length] = written.write(c.data);
     }
-    // Node's `Message::Deserialize`: host objects first, the value, then each `kDeserialize(data)`.
+    // Phase 5 (`Message::Deserialize`): all host objects first, then the value, then `kDeserialize`.
     const hosts = nullList<object>();
     for (let i = 0; i < clones.length; i++)
       hosts[hosts.length] = (createObject as (info: string) => object)(
         (clones[i] as CloneData).info,
       );
-    const read = deserializer({ transferred, hosts, cloneBlobHandle: blobHandles.clone });
+    const read = deserializer({
+      transferred,
+      hosts,
+      transferHostCount: transferHosts.length,
+      cloneBlobHandle: blobHandles.clone,
+    });
     const result = read(written.root);
     for (let i = 0; i < hosts.length; i++) {
       const target = hosts[i] as Record<symbol, unknown>;
@@ -230,10 +259,16 @@ export function installStructuredClone(
     __proto__: null,
     'internal/errors': { codes },
     'internal/webidl': modules.webidl,
-    // `setup`'s deserializer factory: the `deserializeInfo` modules of the guest's cloneable classes
-    // plus the real guest `internal/util` and `internal/worker/js_transferable` bindings.
+    // `setup`'s deserializer factory: real guest internal modules (zero empty stubs); public Node
+    // builtins (`buffer`, `fs`, …) fall through to `loadBuiltin`.
     'internal/blob': modules.blob,
     'internal/file': modules.file,
+    'internal/url': modules.url,
+    'internal/abort_controller': modules.abortController,
+    'internal/event_target': modules.eventTarget,
+    'internal/fs/promises': modules.fsPromises,
+    'internal/buffer': { markAsUntransferable, isMarkedAsUntransferable },
+    'internal/worker/io': { markAsUncloneable },
     'internal/util': {
       customInspectSymbol,
       kEmptyObject,
@@ -260,10 +295,15 @@ export function installStructuredClone(
     // Not written: the guest's classes mark through io's `markTransferMode` (`node-internal.ts`);
     // this file's own `markTransferMode` export is not handed out.
     util: {
-      privateSymbols: { transfer_mode_private_symbol: Symbol('transfer_mode_private_symbol') },
+      privateSymbols: { transfer_mode_private_symbol: SymbolCtor('transfer_mode_private_symbol') },
       constants: { kDisallowCloneAndTransfer, kTransferable, kCloneable },
     },
   } as unknown as Readonly<Record<string, unknown>>;
+  const requireInternal = (id: string): unknown => {
+    if (id in internal) return internal[id];
+    if (isNodeBuiltinSpecifier(id)) return loadBuiltin(id);
+    throw new TypeErrorCtor(`Missing internal module '${id}'`);
+  };
   const bound = (table: Readonly<Record<string, unknown>>, id: string): unknown => {
     if (!(id in table)) throw new TypeErrorCtor(`Missing internal module '${id}'`);
     return table[id];
@@ -271,15 +311,16 @@ export function installStructuredClone(
   const transferable = createNodeTransferable(
     primordials,
     (id) => bound(bindings, id),
-    (id) => bound(internal, id),
+    requireInternal,
   );
   transferable.setup();
-  Object.defineProperty(globalThis, 'structuredClone', {
+  defineProperty(realm, 'structuredClone', {
+    __proto__: null,
     value: transferable.structuredClone,
     writable: true,
     enumerable: true,
     configurable: true,
-  });
+  } as PropertyDescriptor);
 }
 
 /** `worker_threads.markAsUncloneable` (Node's `internal/worker/io.js`). */

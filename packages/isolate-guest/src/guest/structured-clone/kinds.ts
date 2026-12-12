@@ -8,6 +8,7 @@
  */
 import { proxyIdentity, unmaskSource } from '@riftydev/runtime-js/internal';
 import { wasmMemoryKind } from '../web-shim.ts';
+import { parseFuncHeaderName } from './func-name.ts';
 
 export { wasmMemoryKind };
 
@@ -17,6 +18,8 @@ export const gopd = Object.getOwnPropertyDescriptor;
 export const hasOwn = Object.hasOwn;
 export const getProto = Object.getPrototypeOf as (o: object) => object | null;
 const setProto = Object.setPrototypeOf;
+const TypeErrorCtor = TypeError;
+const toStringTag = Symbol.toStringTag;
 /** Null-prototype array: writes (`arr[arr.length] = v`) never invoke `Array.prototype` setters. */
 export const nullList = <T>(): T[] => setProto([], null) as T[];
 const objToString = Object.prototype.toString as Fn;
@@ -45,10 +48,10 @@ const sabGrowable = maybeGetter(SharedArrayBufferCtor?.prototype, 'growable');
 export const sabByteLength: Fn =
   sabGetter ??
   (() => {
-    throw new TypeError('not a SharedArrayBuffer');
+    throw new TypeErrorCtor('not a SharedArrayBuffer');
   });
 const TA = getProto(Uint8Array.prototype) as object;
-export const taTag = getter(TA, Symbol.toStringTag);
+export const taTag = getter(TA, toStringTag);
 export const taBuffer = getter(TA, 'buffer');
 export const taByteOffset = getter(TA, 'byteOffset');
 export const taByteLength = getter(TA, 'byteLength');
@@ -127,11 +130,8 @@ const asyncDisposableDisposed = maybeGetter(
 );
 const realm = globalThis;
 const slice = String.prototype.slice as Fn;
-const charCodeAt = String.prototype.charCodeAt as Fn;
-const fromCodePoint = String.fromCodePoint;
 const cut = (s: string, start: number, end?: number): string =>
   apply(slice, s, end === undefined ? [start] : [start, end]) as string;
-const codeAt = (s: string, i: number): number => apply(charCodeAt, s, [i]) as number;
 
 export const BPE: Readonly<Record<string, number>> = {
   __proto__: null,
@@ -219,9 +219,16 @@ export function tries(fn: Fn | undefined, self: unknown, args: readonly unknown[
   }
 }
 
-export const isProxy = (v: unknown): boolean => proxyIdentity().isProxy(v);
+type ProxyIdentity = ReturnType<typeof proxyIdentity>;
+let cachedProxyIdentity: ProxyIdentity | undefined;
+function getProxyIdentity(): ProxyIdentity {
+  if (cachedProxyIdentity === undefined) cachedProxyIdentity = proxyIdentity();
+  return cachedProxyIdentity;
+}
+
+export const isProxy = (v: unknown): boolean => getProxyIdentity().isProxy(v);
 /** A Proxy's target, `null` once revoked (V8's `JSProxy::target`). */
-const proxyTarget = (v: unknown): unknown => proxyIdentity().targetOf(v) ?? null;
+const proxyTarget = (v: unknown): unknown => getProxyIdentity().targetOf(v) ?? null;
 
 /** V8's `JSReceiver::GetDataProperty`: a data property along the chain; an accessor or a Proxy gives undefined. */
 export function dataProperty(o: object, key: PropertyKey): unknown {
@@ -268,7 +275,7 @@ export function hasPropertyInChain(o: object, key: PropertyKey): boolean {
 
 /** Never invokes any `Symbol.toStringTag` getter or Proxy trap along the chain. */
 const isArguments = (o: object): boolean =>
-  !hasPropertyInChain(o, Symbol.toStringTag) && apply(objToString, o, []) === '[object Arguments]';
+  !hasPropertyInChain(o, toStringTag) && apply(objToString, o, []) === '[object Arguments]';
 
 export type Kind =
   | 'Array'
@@ -376,175 +383,23 @@ function className(o: object): string {
   return 'Object';
 }
 
-const isWs = (c: number): boolean =>
-  c === 32 || (c >= 9 && c <= 13) || c === 0xa0 || c === 0xfeff || c === 0x2028 || c === 0x2029;
-const isIdentStop = (c: number): boolean =>
-  isWs(c) ||
-  c === 40 || // (
-  c === 41 || // )
-  c === 42 || // *
-  c === 44 || // ,
-  c === 47 || // /
-  c === 58 || // :
-  c === 59 || // ;
-  c === 61 || // =
-  c === 91 || // [
-  c === 93 || // ]
-  c === 123 || // {
-  c === 125; // }
-function hexVal(c: number): number {
-  if (c >= 48 && c <= 57) return c - 48;
-  if (c >= 65 && c <= 70) return c - 55;
-  if (c >= 97 && c <= 102) return c - 87;
-  return -1;
-}
-function skipWsComments(s: string, from: number): number {
-  const n = s.length;
-  let i = from;
-  while (i < n) {
-    const c = codeAt(s, i);
-    if (isWs(c)) {
-      i++;
-      continue;
-    }
-    if (c === 47 && i + 1 < n) {
-      const next = codeAt(s, i + 1);
-      if (next === 42) {
-        i += 2;
-        while (i + 1 < n && !(codeAt(s, i) === 42 && codeAt(s, i + 1) === 47)) i++;
-        i = i + 1 < n ? i + 2 : n;
-        continue;
-      }
-      if (next === 47) {
-        i += 2;
-        while (i < n && codeAt(s, i) !== 10 && codeAt(s, i) !== 13) i++;
-        continue;
-      }
-    }
-    break;
-  }
-  return i;
-}
-let identEnd = 0;
-function readIdent(s: string, from: number): string {
-  const n = s.length;
-  let i = from;
-  let out = '';
-  let start = from;
-  while (i < n) {
-    const c = codeAt(s, i);
-    if (isIdentStop(c)) break;
-    if (c === 92 && i + 1 < n && codeAt(s, i + 1) === 117) {
-      if (i > start) out += cut(s, start, i);
-      if (i + 2 < n && codeAt(s, i + 2) === 123) {
-        let j = i + 3;
-        let cp = 0;
-        let digits = 0;
-        while (j < n && codeAt(s, j) !== 125) {
-          const h = hexVal(codeAt(s, j));
-          if (h < 0) break;
-          cp = cp * 16 + h;
-          digits++;
-          j++;
-        }
-        if (digits > 0 && j < n && codeAt(s, j) === 125 && cp <= 0x10ffff) {
-          out += fromCodePoint(cp);
-          i = j + 1;
-          start = i;
-          continue;
-        }
-      } else if (i + 5 < n) {
-        const h0 = hexVal(codeAt(s, i + 2));
-        const h1 = hexVal(codeAt(s, i + 3));
-        const h2 = hexVal(codeAt(s, i + 4));
-        const h3 = hexVal(codeAt(s, i + 5));
-        if (h0 >= 0 && h1 >= 0 && h2 >= 0 && h3 >= 0) {
-          out += fromCodePoint((h0 << 12) | (h1 << 8) | (h2 << 4) | h3);
-          i += 6;
-          start = i;
-          continue;
-        }
-      }
-    }
-    i++;
-  }
-  if (i > start) out += cut(s, start, i);
-  identEnd = i;
-  return out;
-}
-/**
- * Extracts a function or class's static syntactic name without running `RegExp#exec` (which
- * mutates guest-visible `RegExp.$1` / `RegExp.lastMatch`) and without array destructuring
- * (which invokes `Array.prototype[Symbol.iterator]`).
- */
-function parseFuncHeaderName(src: string): string {
-  const n = src.length;
-  let i = skipWsComments(src, 0);
-  if (i >= n) return '';
-  let hadAsync = false;
-  let tok = readIdent(src, i);
-  let next = identEnd;
-  if (tok === 'async') {
-    const afterAsync = skipWsComments(src, next);
-    if (afterAsync < n && codeAt(src, afterAsync) !== 40) {
-      hadAsync = true;
-      i = afterAsync;
-      if (codeAt(src, i) === 42) {
-        i = skipWsComments(src, i + 1);
-        const mName = readIdent(src, i);
-        const afterMWs = skipWsComments(src, identEnd);
-        return mName !== '' && afterMWs < n && codeAt(src, afterMWs) === 40 ? mName : '';
-      }
-      tok = readIdent(src, i);
-      next = identEnd;
-    }
-  }
-  if (tok === 'function') {
-    i = skipWsComments(src, next);
-    if (i < n && codeAt(src, i) === 42) i = skipWsComments(src, i + 1);
-    const name = readIdent(src, i);
-    const afterName = identEnd;
-    if (name === '') return '';
-    if (name === 'get' || name === 'set') {
-      const afterAcc = skipWsComments(src, afterName);
-      if (afterAcc < n && codeAt(src, afterAcc) !== 40) {
-        const prop = readIdent(src, afterAcc);
-        if (prop !== '') return `${name} ${prop}`;
-      }
-    }
-    return name;
-  }
-  if (!hadAsync && tok === 'class') {
-    i = skipWsComments(src, next);
-    const name = readIdent(src, i);
-    return name === '' || name === 'extends' ? '' : name;
-  }
-  if (!hadAsync && tok === '' && codeAt(src, i) === 42) {
-    i = skipWsComments(src, i + 1);
-    const mName = readIdent(src, i);
-    const afterMWs = skipWsComments(src, identEnd);
-    return mName !== '' && afterMWs < n && codeAt(src, afterMWs) === 40 ? mName : '';
-  }
-  if (tok !== '') {
-    const afterTok = skipWsComments(src, next);
-    if (afterTok < n && codeAt(src, afterTok) === 40) return tok;
-    if (!hadAsync && (tok === 'get' || tok === 'set') && afterTok < n) {
-      const prop = readIdent(src, afterTok);
-      const afterPropWs = skipWsComments(src, identEnd);
-      if (prop !== '' && afterPropWs < n && codeAt(src, afterPropWs) === 40)
-        return `${tok} ${prop}`;
-    }
-  }
-  return '';
-}
 function ctorInternalName(ctor: object): string {
+  const hasProto = gopd(ctor, 'prototype') !== undefined;
   try {
     const src = apply(fnToString, unmaskSource(ctor), []) as string;
-    const parsed = parseFuncHeaderName(src);
+    const parsed = parseFuncHeaderName(src, hasProto);
+    if (parsed === null) return '';
     if (parsed !== '') return parsed;
   } catch {}
   const nd = gopd(ctor, 'name');
   return nd && hasOwn(nd, 'value') && typeof nd.value === 'string' ? nd.value : '';
+}
+/** V8's `JSReceiver::GetConstructorName()` for duplicate transferable error messages. */
+export function transferDuplicateName(o: object): string {
+  const proto = getProto(o);
+  const ctor = proto !== null ? dataProperty(proto, 'constructor') : undefined;
+  const name = typeof ctor === 'function' && !isProxy(ctor) ? ctorInternalName(ctor) : '';
+  return name !== '' ? name : 'Object';
 }
 function functionText(f: unknown): string {
   let s: string;
@@ -592,6 +447,6 @@ export function describe(v: unknown): string {
       if (name !== '') return `#<${name}>`;
     }
   }
-  const tag = dataProperty(o, Symbol.toStringTag);
+  const tag = dataProperty(o, toStringTag);
   return `[object ${typeof tag === 'string' ? tag : className(o)}]`;
 }

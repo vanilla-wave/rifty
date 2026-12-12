@@ -15,6 +15,9 @@ export function createProxyIdentity(): ProxyIdentity {
   const deref = WeakRef.prototype.deref;
   const isArray = Array.isArray;
   const Original = globalThis.Proxy;
+  const defineProperty = Object.defineProperty;
+  const gopd = Object.getOwnPropertyDescriptor;
+  const freeze = Object.freeze;
   const apply = Reflect.apply;
   const construct = Reflect.construct;
   const get = WeakMap.prototype.get;
@@ -30,10 +33,11 @@ export function createProxyIdentity(): ProxyIdentity {
       return pair;
     },
   });
-  Object.defineProperty(Original, 'revocable', {
-    ...Object.getOwnPropertyDescriptor(Original, 'revocable'),
+  defineProperty(Original, 'revocable', {
+    __proto__: null,
+    ...gopd(Original, 'revocable'),
     value: revocable,
-  });
+  } as PropertyDescriptor);
   globalThis.Proxy = new Original(Original, {
     construct(original, args, newTarget) {
       const proxy = construct(original, args, newTarget) as object;
@@ -42,7 +46,7 @@ export function createProxyIdentity(): ProxyIdentity {
       return proxy;
     },
   });
-  return Object.freeze({
+  return freeze({
     isProxy(value: unknown): boolean {
       return (
         ((typeof value === 'object' && value !== null) || typeof value === 'function') &&
@@ -68,24 +72,25 @@ export function createProxyIdentity(): ProxyIdentity {
 }
 
 const key = Symbol.for('rifty.proxy-identity');
+const realm = globalThis as unknown as Record<symbol, ProxyIdentity | undefined>;
+const defineProperty = Object.defineProperty;
 const NativeProxy = globalThis.Proxy;
 
 /** Infrastructure wrappers represent their target, not a guest-created Proxy. */
 export function runtimeProxy<T extends object>(target: T, handler: ProxyHandler<T>): T {
-  const identity = (globalThis as unknown as Record<symbol, ProxyIdentity | undefined>)[key];
+  const identity = realm[key];
   return identity === undefined ? new NativeProxy(target, handler) : identity.wrap(target, handler);
 }
 
 export function proxyIdentity(): ProxyIdentity {
-  const realm = globalThis as unknown as Record<symbol, ProxyIdentity | undefined>;
   const existing = realm[key];
   if (existing !== undefined) return existing;
   const identity = createProxyIdentity();
-  Object.defineProperty(globalThis, key, { value: identity });
+  defineProperty(realm, key, { __proto__: null, value: identity } as PropertyDescriptor);
   return identity;
 }
 
 /** The realm's identity if bootstrapped; never installs one. */
 export function installedProxyIdentity(): ProxyIdentity | undefined {
-  return (globalThis as unknown as Record<symbol, ProxyIdentity | undefined>)[key];
+  return realm[key];
 }

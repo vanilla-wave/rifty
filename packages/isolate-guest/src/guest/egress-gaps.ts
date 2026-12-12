@@ -6,6 +6,9 @@
  */
 import { NotImplementedError } from '@riftydev/io';
 
+const defineProperty = Object.defineProperty;
+const setPrototypeOf = Object.setPrototypeOf;
+
 export const NO_NETWORK = 'no network in the rifty isolate host, ADR-0557';
 
 /** Loud though Node's constructor opens nothing (unit Decisions, manager-confirmed (а)). */
@@ -17,9 +20,17 @@ export const gap = (feature: string, hint = NO_NETWORK): NotImplementedError =>
 
 /** Node's `name` (the bundler may rename a declaration). */
 export function named<T extends object>(f: T, name: string, length?: number): T {
-  Object.defineProperty(f, 'name', { value: name, configurable: true });
+  defineProperty(f, 'name', {
+    __proto__: null,
+    value: name,
+    configurable: true,
+  } as PropertyDescriptor);
   if (length !== undefined)
-    Object.defineProperty(f, 'length', { value: length, configurable: true });
+    defineProperty(f, 'length', {
+      __proto__: null,
+      value: length,
+      configurable: true,
+    } as PropertyDescriptor);
   return f;
 }
 
@@ -70,8 +81,8 @@ export function loudClass(
       )
     : loudFunction(name, length, feature, hint);
   if (base !== undefined) {
-    Object.setPrototypeOf(C.prototype, base.prototype);
-    Object.setPrototypeOf(C, base);
+    setPrototypeOf(C.prototype, base.prototype);
+    setPrototypeOf(C, base);
   }
   return C;
 }

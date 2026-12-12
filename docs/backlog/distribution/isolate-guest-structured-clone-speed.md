@@ -1,7 +1,7 @@
 ---
 area: distribution
 status: draft
-title: The isolate guest's `structuredClone` of an object graph is ~250× Node's time — every object passes 21 throwing brand checks
+title: The isolate guest's `structuredClone` of an object graph is ~250× Node's time — every object passes 25 throwing brand checks
 created: 2026-12-10
 why: a program cloning a few MiB of plain objects (state snapshots, parsed JSON, a DOM's data) takes seconds where Node takes milliseconds; under the default `timeoutMs`/`memoryLimitMb` (30 000 / 256, measured 2026-12-11 linux-x64 load 6.7–15.6) 10–12 MiB of graph ends as `timeout` and with `timeoutMs` raised 14 MiB ends as `memory` where Node finishes
 sources: [docs/adr/distribution/0598-isolate-guest-structuredclone-is-a-js-port-of-v8-s-valueserializer-and-node-s-message-serialize.md, docs/backlog/distribution/reference/isolate-guest-structured-clone/cost.mjs, packages/isolate-host/README.md]
@@ -23,8 +23,9 @@ Node v24.16.0; `node docs/backlog/distribution/reference/isolate-guest-structure
 Cause: V8 decides an object's kind by its instance type, whatever its prototype. `kindOf` (`kinds.ts`)
 tells `ArrayBuffer`, `SharedArrayBuffer`, `DataView`, `Date`, `RegExp`, `Map`, `Set`, the five wrappers
 (`Number`, `String`, `Boolean`, `BigInt`, `Symbol`), `WeakMap`, `WeakSet`, `WeakRef`,
-`FinalizationRegistry` and five wasm kinds each by a call that throws on anything else (`tries`); an
-ordinary object fails all 21. Non-throwing checks (`Array.isArray`, the `%TypedArray%` tag getter,
+`FinalizationRegistry`, `DisposableStack`, `AsyncDisposableStack`, and seven wasm checks (`Module`,
+`Memory`, `Table`, `Global`, `Instance`, `Exception`, `Tag`) each by a call that throws on anything
+else (`tries`); an ordinary object fails all 25. Non-throwing checks (`Array.isArray`, the `%TypedArray%` tag getter,
 `Error.isError`, arguments, the realm) stay. One throw: 8–11 µs, 4–6.5 with `Error.stackTraceLimit` 0
 (2026-12-10, Node v24.16.0, `try { Map.prototype.has.call({}) } catch {}` / `Date.prototype.getTime`,
 10⁵ iterations, machine at load ~2). A Node `--cpu-prof` of the probe's candidate A (the same
@@ -49,8 +50,8 @@ Levers, with their measured or estimated effect (no design):
   - Ruling these out means either watching those calls in every guest realm (vm contexts too; replacing guest-visible
     intrinsics) or declaring that clone a difference.
 - **`Object.prototype.toString`'s builtin tag** tells `Date`, `RegExp` and the `Number`/`String`/`Boolean` wrappers
-  without a throw when no `Symbol.toStringTag` is in the chain (read by descriptor on a Proxy-free chain): 5 of the 21,
-  exact. Estimated, not measured: about a quarter of the throws.
+  without a throw when no `Symbol.toStringTag` is in the chain (read by descriptor on a Proxy-free chain): 5 of the 25,
+  exact. Estimated, not measured: about a fifth of the throws.
 
 Compat: `isolate-host.md` row `structuredClone` ⚠️ (Cost). Dedup 2026-12-10: backlog titles/`code:`,
 traps, ADR §Declined concepts — no item on clone or brand-check speed

@@ -46,7 +46,9 @@ import {
   installRealmStackHook,
   installWebAssemblyHold,
   invalidArgTypeMessage,
+  isFileHandleBrand,
   isNodeProcessExiting,
+  isUnmodifiedIdleOpenFileHandle,
   maskSource,
   proxyIdentity,
   readNodeProcessTerminal,
@@ -81,7 +83,7 @@ import { bindErrorsRuntime } from './node-errors.ts';
 import { createEventClasses } from './node-event-target/bindings.ts';
 import { bindTransferMode } from './node-internal.ts';
 import { Duplex, Readable, createStreamCore, loadZlib } from './node-streams.ts';
-import { bindUrlRuntime } from './node-url/bindings.ts';
+import { bindUrlRuntime, nodeUrl } from './node-url/bindings.ts';
 import { gatePlatformTasks } from './platform-tasks.ts';
 import { refuseStdinRead } from './stdin-fd.ts';
 import { installStdioStreams, writeToHost } from './stdio-streams.ts';
@@ -245,7 +247,8 @@ const HOST_GAP_MODULES = {
   child_process: createChildProcess,
   worker_threads: () => createWorkerThreads(portGlobals),
 } as const;
-const hostGap: Partial<Record<keyof typeof HOST_GAP_MODULES, Record<string, unknown>>> = {};
+const hostGap: Partial<Record<keyof typeof HOST_GAP_MODULES, Record<string, unknown>>> =
+  Object.create(null);
 /** The guest's own `MessagePort`/`MessageChannel`/`BroadcastChannel`, taken before guest code. */
 let portGlobals: PortGlobals;
 
@@ -532,13 +535,6 @@ function setUp(): void {
   gatePlatformTasks(riftyProcess);
   setFileBackedBlobScope(asFileBacked);
   const { webidl, blob, file } = installBlobGlobals();
-  // Node's `structuredClone` (ADR-0598), over the same `internal/webidl` and Node's own classes.
-  installStructuredClone(
-    { webidl, blob, file },
-    riftyProcess.env,
-    fileHandleTransferState,
-    isWasmMemoryBuffer,
-  );
   bindUrlRuntime({
     inspect,
     querystring: () => loadBuiltin('querystring') as never,
@@ -548,6 +544,25 @@ function setUp(): void {
   // `internal/webidl` as `Blob`, as in Node.
   const events = createEventClasses(webidl);
   bindEventClasses(events);
+  // Node's `structuredClone` (ADR-0598), over the same `internal/webidl` and Node's own classes.
+  installStructuredClone(
+    {
+      webidl,
+      blob,
+      file,
+      url: nodeUrl,
+      abortController: events.abortController,
+      eventTarget: events.eventTarget,
+      fsPromises: { FileHandle },
+    },
+    riftyProcess.env,
+    {
+      isBrand: isFileHandleBrand,
+      isUnmodifiedIdleOpen: isUnmodifiedIdleOpenFileHandle,
+      state: fileHandleTransferState,
+    },
+    isWasmMemoryBuffer,
+  );
   // Node's `util.aborted` (`internal/abort_controller`), over these classes.
   bindNodeAborted(
     events.abortController.aborted as (signal: unknown, resource: unknown) => Promise<unknown>,

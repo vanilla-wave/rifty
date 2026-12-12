@@ -152,16 +152,27 @@ describe('structuredClone and the marks in the isolate guest equal Node v24.16.0
     expect(differences(parse(r.stdout))).toEqual([]);
   });
 
-  it('fresh-isolate Object.prototype.get/set pollution does not break transfer or marks', async () => {
-    for (const prop of ['get', 'set'] as const) {
+  it('fresh-isolate Object.prototype descriptor pollution does not break first worker_threads load or transfer', async () => {
+    const cases: readonly (readonly [string, string, boolean])[] = [
+      ['get', '{ __proto__: null, value: 1, configurable: true }', false],
+      ['get', '{ __proto__: null, value: 1, configurable: true }', true],
+      ['get', '{ __proto__: null, get() { return 1; }, configurable: true }', false],
+      ['set', '{ __proto__: null, value: 1, configurable: true }', false],
+      ['set', '{ __proto__: null, value: 1, configurable: true }', true],
+      ['set', '{ __proto__: null, get() { return 1; }, configurable: true }', false],
+      ['enumerable', '{ __proto__: null, value: true, configurable: true }', false],
+      ['enumerable', '{ __proto__: null, value: true, configurable: true }', true],
+      ['configurable', '{ __proto__: null, value: false, configurable: true }', false],
+      ['configurable', '{ __proto__: null, value: false, configurable: true }', true],
+      ['value', '{ __proto__: null, value: 1, configurable: true }', true],
+      ['writable', '{ __proto__: null, value: false, configurable: true }', true],
+    ];
+    for (const [prop, desc, loadBefore] of cases) {
       const code = `
-        const WT = require('node:worker_threads');
-        Object.defineProperty(Object.prototype, ${JSON.stringify(prop)}, {
-          __proto__: null,
-          value: () => {},
-          configurable: true,
-        });
+        ${loadBefore ? "const WT0 = require('node:worker_threads');" : ''}
+        Object.defineProperty(Object.prototype, ${JSON.stringify(prop)}, ${desc});
         try {
+          const WT = ${loadBefore ? 'WT0' : "require('node:worker_threads')"};
           const ab = new ArrayBuffer(4);
           const ab2 = new ArrayBuffer(4);
           const markedBefore = WT.isMarkedAsUntransferable(ab2);

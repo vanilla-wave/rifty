@@ -61,8 +61,9 @@ const data = (value: unknown): PropertyDescriptor =>
 export interface Materials {
   /** Transfer-list buffers, detached from their source, by index. */
   readonly transferred: readonly ArrayBuffer[];
-  /** Host objects made by `deserializeInfo`, by `Host` record index. */
+  /** Host objects made by `deserializeInfo`: transferred hosts `[0..transferHostCount-1]`, then cloned hosts. */
   readonly hosts: readonly object[];
+  readonly transferHostCount: number;
   /** A Blob handle's clone: a new handle over the same entries (Node's blob `BaseObject`). */
   cloneBlobHandle(handle: object): object;
 }
@@ -167,8 +168,11 @@ export function deserializer(m: Materials): (r: unknown) => unknown {
           } as PropertyDescriptor);
         return e;
       }
-      case 'Host':
+      case 'TransferHost':
         o = m.hosts[r.index as number];
+        break;
+      case 'Host':
+        o = m.hosts[m.transferHostCount + (r.index as number)];
         break;
       case 'BlobHandle':
         o = m.cloneBlobHandle(r.handle as object);
@@ -177,7 +181,7 @@ export function deserializer(m: Materials): (r: unknown) => unknown {
         o = read(r.to);
         break;
       default:
-        throw new Error(`structuredClone: unknown record ${r.type}`);
+        throw new ErrorCtor(`structuredClone: unknown record ${r.type}`);
     }
     apply(mapSet, made, [r, o]);
     return o;

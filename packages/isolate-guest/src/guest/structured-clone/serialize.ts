@@ -53,7 +53,7 @@ const ArrayBufferCtor = ArrayBuffer as unknown as new (
 const Uint8ArrayCtor = Uint8Array;
 const taSet = Uint8Array.prototype.set as Fn;
 const hasOwn = Object.hasOwn;
-const defineProperty = Object.defineProperty;
+const reflectSet = Reflect.set;
 const floor = Math.floor;
 /** The prototypes V8 restores an error to by its `name` (else `Error`). */
 const ERROR_PROTOS = {
@@ -102,7 +102,7 @@ export function serialize(
   host: Host,
   value: unknown,
   transferMap: Map<object, number>,
-  transferHandles: Map<object, true>,
+  transferHosts: Map<object, number>,
 ): Serialized {
   const ids = new MapCtor<unknown, Rec>();
   const hostObjects = nullList<object>();
@@ -351,7 +351,7 @@ export function serialize(
     r.ctor = ctor;
     r.off = off;
     r.len = len;
-    r.rab = tries(abResizable, buffer, []) && Boolean(apply(abResizable, buffer, []));
+    r.rab = tries(abResizable, buffer, []) && !!apply(abResizable, buffer, []);
     r.tracking = isLengthTracking(v, kind, buffer as object, off, len, BPE[ctor] ?? 1);
     return r;
   }
@@ -375,7 +375,12 @@ export function serialize(
     if (mode === kDisallowCloneAndTransfer || !(mode & (kCloneable | kTransferable)))
       throw host.dataCloneError('Cannot clone object of unsupported type.');
     if (mode & kTransferable) {
-      if (apply(mapHas, transferHandles, [o])) return r;
+      const slot = apply(mapGet, transferHosts, [o]) as number | undefined;
+      if (slot !== undefined) {
+        r.type = 'TransferHost';
+        r.index = slot;
+        return r;
+      }
       throw host.dataCloneError(
         'Object that needs transfer was found in message but not listed in transferList',
       );
@@ -400,13 +405,9 @@ export function serialize(
           (typeof raw !== 'object' && typeof raw !== 'function' && typeof raw !== 'symbol')
             ? `${raw as string}`
             : raw;
-        defineProperty(plain, k, {
-          __proto__: null,
-          value: val,
-          writable: true,
-          enumerable: true,
-          configurable: true,
-        } as PropertyDescriptor);
+        // Node's delegate assigns via `v8::Object::Set` (sloppy `[[Set]]`: invokes `Object.prototype`
+        // setters, ignores non-writable inherited props, and routes `__proto__` through the setter).
+        reflectSet(plain, k, val);
       }
     }
     r.type = 'Alias';

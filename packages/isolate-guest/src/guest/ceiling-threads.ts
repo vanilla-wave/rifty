@@ -19,9 +19,23 @@ const NO_PROCESS = 'no child processes in the rifty isolate host, ADR-0557';
 const NO_WORKER = 'no worker threads in the rifty isolate host, ADR-0557';
 const NO_LOCKS = 'no Web Locks in the rifty isolate host (navigator.locks absent), ADR-0557';
 
+type Fn = (...args: never[]) => unknown;
+const apply = Reflect.apply as (fn: Fn, self: unknown, args: readonly unknown[]) => unknown;
+const defineProperty = Object.defineProperty;
+const defineProperties = Object.defineProperties;
+const create = Object.create;
+const MapCtor = Map;
+const mapGet = Map.prototype.get as Fn;
+const mapSet = Map.prototype.set as Fn;
+const mapDelete = Map.prototype.delete as Fn;
+const TypeErrorCtor = TypeError;
+const PromiseCtor = Promise;
+const toStringTag = Symbol.toStringTag;
+const shareEnv = Symbol.for('nodejs.worker_threads.SHARE_ENV');
+
 const notAPort = (): TypeError =>
   nodeError(
-    TypeError,
+    TypeErrorCtor,
     'ERR_INVALID_ARG_TYPE',
     'The "port" argument must be a MessagePort instance',
   );
@@ -52,9 +66,12 @@ export function createChildProcess(): Record<string, unknown> {
   for (const name of ['exec', 'execFile']) {
     // A declaration, not an arrow: Node's form has a `prototype`.
     function custom(): Promise<never> {
-      return Promise.reject(gap(`child_process.${name}`, NO_PROCESS));
+      return PromiseCtor.reject(gap(`child_process.${name}`, NO_PROCESS));
     }
-    Object.defineProperty(cp[name], promisifyCustom, { value: named(custom, name, 0) });
+    defineProperty(cp[name] as object, promisifyCustom, {
+      __proto__: null,
+      value: named(custom, name, 0),
+    } as PropertyDescriptor);
   }
   return cp;
 }
@@ -73,27 +90,36 @@ function lockManager(): object {
   const LockManager = named(
     class {
       constructor() {
-        throw new TypeError('ERR_ILLEGAL_CONSTRUCTOR is not a constructor');
+        throw new TypeErrorCtor('ERR_ILLEGAL_CONSTRUCTOR is not a constructor');
       }
     },
     'LockManager',
     0,
   );
   const proto = LockManager.prototype as Record<PropertyKey, unknown>;
-  const method = { writable: true, enumerable: true, configurable: true };
-  Object.defineProperties(proto, {
+  defineProperties(proto, {
+    __proto__: null,
     request: {
-      ...method,
+      __proto__: null,
+      writable: true,
+      enumerable: true,
+      configurable: true,
       value: loudAsync('request', 2, 'worker_threads.locks.request', NO_LOCKS),
     },
-    query: { ...method, value: loudAsync('query', 0, 'worker_threads.locks.query', NO_LOCKS) },
-    [Symbol.toStringTag]: { value: 'LockManager', configurable: true },
-  });
-  return Object.create(proto);
+    query: {
+      __proto__: null,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+      value: loudAsync('query', 0, 'worker_threads.locks.query', NO_LOCKS),
+    },
+    [toStringTag]: { __proto__: null, value: 'LockManager', configurable: true },
+  } as unknown as PropertyDescriptorMap);
+  return create(proto);
 }
 
 export function createWorkerThreads(ports: PortGlobals): Record<string, unknown> {
-  const environmentData = new Map<unknown, unknown>();
+  const environmentData = new MapCtor<unknown, unknown>();
   return {
     isInternalThread: false,
     isMainThread: true,
@@ -124,17 +150,17 @@ export function createWorkerThreads(ports: PortGlobals): Record<string, unknown>
     ),
     threadId: 0,
     threadName: '',
-    SHARE_ENV: Symbol.for('nodejs.worker_threads.SHARE_ENV'),
+    SHARE_ENV: shareEnv,
     Worker: loudClass('Worker', 1, 'worker_threads.Worker', EventEmitter, NO_WORKER, true),
     parentPort: null,
     workerData: null,
     BroadcastChannel: ports.BroadcastChannel,
     setEnvironmentData: named(function setEnvironmentData(key: unknown, value: unknown): void {
-      if (value === undefined) environmentData.delete(key);
-      else environmentData.set(key, value);
+      if (value === undefined) apply(mapDelete, environmentData, [key]);
+      else apply(mapSet, environmentData, [key, value]);
     }, 'setEnvironmentData'),
     getEnvironmentData: named(function getEnvironmentData(key: unknown): unknown {
-      return environmentData.get(key);
+      return apply(mapGet, environmentData, [key]);
     }, 'getEnvironmentData'),
     locks: lockManager(),
   };
