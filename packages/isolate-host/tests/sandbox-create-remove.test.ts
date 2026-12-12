@@ -307,6 +307,18 @@ describe('oracle jail guard rejects escapes', () => {
 });
 
 describe('sandbox writeFile/remove: create and remove rules as Node', () => {
+  it('writeFile: a link to the parent of /workspace names the root', async () => {
+    const sb = await createSandbox();
+    try {
+      await sb.writeFile('make.cjs', MAKE);
+      expect(await sb.exec('make.cjs')).toMatchObject({ exitCode: 0 });
+      const result = await outcome(() => sb.writeFile('lup', 'X'));
+      expect(result.code).toBe(rootOracle.host['writeFile /']);
+    } finally {
+      await sb.destroy();
+    }
+  });
+
   it('writeFile: link bodies naming a directory (live guarded oracle) and root shapes (unshare fixture)', async () => {
     const jail = createOracleJail('isolate-host-declared-');
     const dir = jail.workspace;

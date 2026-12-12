@@ -11,7 +11,7 @@
  */
 import { NotImplementedError, VfsError } from './errors.ts';
 import type { FsSync } from './fs-sync.ts';
-import { type AskedPath, askedPath, dirnameNormalized, normalizeAbsolute } from './path.ts';
+import { type AskedPath, dirnameNormalized, normalizeAbsolute } from './path.ts';
 import { type FsStat, LINK_HOPS } from './stat-metadata.ts';
 import type { Vfs, VfsDirent, VfsStat } from './types.ts';
 
@@ -416,6 +416,7 @@ export class LinkResolvingFsSync implements FsSync {
     let at = this.canonical(entry, false, false, walk);
     for (;;) {
       const st = this.#statLinkFree(at);
+      if (st?.isDirectory) throw new VfsError('EISDIR', entry);
       if (st === null || !st.isSymbolicLink) return;
       if (++walk.hops > LINK_HOPS) throw new VfsError('ELOOP', entry);
       const body = this.store.readlinkSync(at);
@@ -480,22 +481,15 @@ export class LinkResolvingFsSync implements FsSync {
    * directory (`ENOTDIR`).
    */
   rename(from: AskedPath, to: AskedPath): void {
-    for (const { entry, name } of [from, to]) {
-      if (name === '' || name === '.' || name === '..') this.canonical(entry, true);
-      else {
-        const cut = entry.lastIndexOf('/');
-        this.canonical(cut <= 0 ? '/' : `${entry.slice(0, cut)}/.`, true);
-      }
-    }
+    // Keep the walked parents: a destination spelled under the source can land beside it.
+    const src = this.canonical(from.entry, false);
+    const dst = this.canonical(to.entry, false);
     for (const { entry, name } of [from, to]) {
       if (name === '' || name === '.' || name === '..') throw new VfsError('EBUSY', entry);
     }
-    if ((from.slashed || to.slashed) && !this.lstatSync(from.entry).isDirectory)
+    if ((from.slashed || to.slashed) && !this.store.lstatSync(src).isDirectory)
       throw new VfsError('ENOTDIR', from.entry);
-    this.#run([from.entry, to.entry], (s, d) => this.store.renameSync(s as string, d as string), [
-      false,
-      false,
-    ]);
+    this.store.renameSync(src, dst);
   }
 
   /**
@@ -676,10 +670,18 @@ export class LinkResolvingFsSync implements FsSync {
     for (const entry of this.readdirSync(src))
       this.cpSync(join(src, entry.name), join(dst, entry.name), options);
   }
-  /** {@link rename} of two absolute paths. */
+  /** String callers (shell `mv`) rely on the store diagnosing a missing source first. */
   renameSync(src: string, dst: string): void {
-    for (const p of [src, dst]) if (!p.startsWith('/')) normalizeAbsolute(p);
-    this.rename(askedPath(src, '/'), askedPath(dst, '/'));
+    for (const path of [src, dst]) {
+      const last = path.slice(path.lastIndexOf('/') + 1);
+      if (last !== '..' && last !== '.') continue;
+      this.statSync(path);
+      throw new VfsError('EBUSY', path);
+    }
+    this.#run([src, dst], (s, d) => this.store.renameSync(s as string, d as string), [
+      false,
+      false,
+    ]);
   }
   lstatSync(path: string): FsStat {
     return this.#one(path, (p) => this.store.lstatSync(p));

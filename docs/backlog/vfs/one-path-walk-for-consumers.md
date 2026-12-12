@@ -36,6 +36,7 @@ path for a missing name: 18 of its 24 declared cells turn with it.
 | Consumer | Cells | Row |
 |---|---|---|
 | shell commands acting on the name: `>` 24, `>>` 24, `touch` 12, `rm` 11, `rm -r` 14, `mv` from 21 / to 15, `cp` from 6 / to 15, `ls` 8, `realpath` 6 | 156 / 456 | `packages/shell/tests/links-trailing-slash.test.ts` over GNU bash 5.2.21, coreutils 9.4 (`fixtures/links-trailing-slash/linux.json`; rifty's `rifty-declared.json`) |
+| Additional redirects through links to `f/` or `ghost/` (`>`, `>>`) | 8 / 12 | `LINK_BODY_REDIRECTS` in the same test. The four `L/.` rows already match bash. |
 | `cpSync(dir, '', {recursive})`: Node's native cp takes the empty dest as libstdc++ (`EINVAL`, `cp`); rifty the walk's `ENOENT` (`copyfile`) — cp's own algebra | 1 | `tools/node-parity-runner/cases/fs/cp-empty-dest-declared.test.ts` |
 
 Of the shell's 156: 117 succeed where bash refuses (the demand dropped), 34 refuse with another
@@ -66,6 +67,13 @@ operations: a directory's entries removed where it is, then `remove(3)` of the n
 algorithm by the unit's split, but three copies of one: a `removeAll(asked)` on the view would
 leave each consumer its policy only. Decide with the shell's `rm -r`.
 
+Open question for runtime-js when comparing these walks (2026-12-12, main `92efd5ea6` and
+`d475e0053`). On fresh in-memory trees holding `/t`, guest `fs.rmSync` with `recursive: true`
+on `/.` or `/..` empties the virtual root and returns success on both MemoryFsSync and
+LayeredFsSync. `removed` reads `entry` (`/`), losing `name`. Sandbox `remove` retains it and
+reports codes `''` and `ENOTEMPTY` respectively (sandbox contract). No direct Node oracle
+for these two calls. Never exercise them against a host root.
+
 ### Other consumers that still cut a path (none measured)
 
 - shell program lookups with a `/` in the name: `command-resolver.ts` (a command `dir/../prog`),
@@ -78,9 +86,9 @@ leave each consumer its policy only. Decide with the shell's `rm -r`.
   `normalizePath` cuts a `..` after a link by name (`process.chdir` walks the view already);
 - `walkPath` users outside the shell commands: `shell/src/language-service.ts` (completion dir),
   `workbench/src/glue/package-mutation-executor.ts`;
-- the view's `FsSync` members called with a string (`writeFileSync`, `renameSync`, …): `renameSync`
-  reads it with `askedPath`; `writeFileSync` keeps its consumer-era root-only `/` → `EISDIR` check
-  (leaving the shell untouched until it moves onto `create`, at which point that check goes).
+- the view's string-based `FsSync` methods keep the shell's existing behavior until it moves to
+  `create` and `rename`. `writeFileSync` maps a root-only `EINVAL` to `EISDIR`. `renameSync` lets
+  `mv` diagnose a missing source before a bad destination (`tests/integration/fs-link-operations.test.ts`).
 
 ### Rows outside the unit, found on the way (wrong on main too)
 

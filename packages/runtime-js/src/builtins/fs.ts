@@ -291,15 +291,14 @@ function writeFileImpl(
   const copy = () => (isView(data) || !native ? copyBytes(next) : next);
   const own = parsed.truncate && !parsed.append ? copy() : undefined;
   // 'w'/'w+' fast path: plain overwrite, one mirror call (errors open-shaped).
-  // Keep behavioral gates here in sync with openPreflight: numeric flags can
-  // smuggle O_DIRECTORY alongside the w-family bits, and that must be checked
-  // before any write happens.
+  // Numeric O_DIRECTORY and O_NOFOLLOW need openPreflight before truncation.
   if (
     parsed.truncate &&
     parsed.create &&
     !parsed.exclusive &&
     !parsed.append &&
-    !parsed.directory
+    !parsed.directory &&
+    !parsed.noFollow
   ) {
     withSyscall('open', p, () =>
       linked().create(a, (path) => syncMirror().writeFileSync(path, own ?? copy(), mode)),
