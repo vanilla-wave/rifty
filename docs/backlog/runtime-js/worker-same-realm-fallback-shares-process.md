@@ -48,8 +48,12 @@ them too. After the Worker starts, calling the owner's retained `createRequire`
 again for the same file returns a different CJS export object. Node reports its
 original CPU and platform and retains the cached object. Chromium Workbench
 kernel Worker after the same owner changes reports `wasm32` / `rifty` through
-both modules. The fallback Worker
-creates a loader that replaces the realm's `createRequire` implementation.
+both modules.
+
+After #778 (`b188b58fb` merged into #774), the same probe retains the cached
+object as in Node. The fallback still replaces the realm's `createRequire`
+implementation, but the owner's retained function now keeps its loader.
+The shared process and OS discrepancy remains.
 
 ## Question
 
