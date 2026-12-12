@@ -4,7 +4,7 @@
  * throws in the same order, into a record tree instead of a wire format (nothing leaves the isolate).
  * `deserialize.ts` builds the clone from it. Buffers are copied at their write, as V8's are.
  */
-import { kCloneable, kDisallowCloneAndTransfer, kTransferable } from '@riftydev/io/transfer-mode';
+import { kCloneable, kDisallowCloneAndTransfer, kTransferable } from '@riftydev/io';
 import {
   abByteLength,
   abDetached,
@@ -117,6 +117,7 @@ export function serialize(
   host: Host,
   value: unknown,
   transferMap: Map<object, number>,
+  transferHandles: Map<object, true>,
 ): Serialized {
   const ids = new MapCtor<unknown, Rec>();
   const hostObjects = nullList<object>();
@@ -234,7 +235,11 @@ export function serialize(
       // Re-looked-up at its turn: deleted → skipped, an accessor's getter runs.
       const d = gopd(o, key);
       if (d === undefined) continue;
-      const value = 'value' in d ? d.value : d.get === undefined ? undefined : apply(d.get, o, []);
+      const value = hasOwn(d, 'value')
+        ? d.value
+        : d.get === undefined
+          ? undefined
+          : apply(d.get, o, []);
       props[props.length] = key;
       props[props.length] = write(value);
     }
@@ -268,7 +273,7 @@ export function serialize(
     let dense = indexCount === length;
     for (let i = 0; dense && i < length; i++) {
       const d = gopd(a, i);
-      if (d === undefined || !('value' in d) || !d.writable || !d.enumerable || !d.configurable)
+      if (d === undefined || !hasOwn(d, 'value') || !d.writable || !d.enumerable || !d.configurable)
         dense = false;
     }
     r.dense = dense;
@@ -283,7 +288,7 @@ export function serialize(
       if (d === undefined) elements[elements.length] = HOLE;
       else
         elements[elements.length] = write(
-          'value' in d ? d.value : d.get === undefined ? undefined : apply(d.get, a, []),
+          hasOwn(d, 'value') ? d.value : d.get === undefined ? undefined : apply(d.get, a, []),
         );
     }
     const rest = nullList<string>();
@@ -332,6 +337,15 @@ export function serialize(
     apply(mapSet, ids, [v, r]);
     const buffer = kind === 'TypedArray' ? apply(taBuffer, v, []) : apply(dvBuffer, v, []);
     r.buffer = apply(mapGet, ids, [buffer]);
+    if (tries(abDetached, buffer, []) && apply(abDetached, buffer, [])) {
+      // A detached resizable-buffer DataView can also fail Node's own DataCloneError check
+      // (OOB against 0-length RAB); keep Node's DataCloneError for that ambiguous subset.
+      if (kind === 'DataView' && apply(abResizable, buffer, [])) throw cannotClone(v);
+      throw host.gap(
+        'isolate-host.structuredClone(detached view over prior buffer)',
+        'V8 erases a view’s byteOffset/byteLength once its buffer detaches; pure JS cannot recover them',
+      );
+    }
     let ctor: string;
     let off: number;
     let len: number;
@@ -361,11 +375,11 @@ export function serialize(
     const causeDesc = gopd(e, 'cause');
     const name = `${(e as { name?: unknown }).name as string}`;
     r.proto = hasOwn(ERROR_PROTOS, name) ? name : 'Error';
-    if (messageDesc !== undefined && 'value' in messageDesc)
+    if (messageDesc !== undefined && hasOwn(messageDesc, 'value'))
       r.message = `${messageDesc.value as string}`;
     const stack = (e as { stack?: unknown }).stack;
     if (typeof stack === 'string') r.stack = stack;
-    if (causeDesc !== undefined && 'value' in causeDesc) {
+    if (causeDesc !== undefined && hasOwn(causeDesc, 'value')) {
       r.hasCause = true;
       r.cause = write(causeDesc.value);
     }
@@ -374,10 +388,12 @@ export function serialize(
   function writeHost(o: object, r: Rec, mode: number): Rec {
     if (mode === kDisallowCloneAndTransfer || !(mode & (kCloneable | kTransferable)))
       throw host.dataCloneError('Cannot clone object of unsupported type.');
-    if (mode & kTransferable)
+    if (mode & kTransferable) {
+      if (apply(mapHas, transferHandles, [o])) return r;
       throw host.dataCloneError(
         'Object that needs transfer was found in message but not listed in transferList',
       );
+    }
     r.type = 'Host';
     r.index = hostObjects.length;
     hostObjects[hostObjects.length] = o;

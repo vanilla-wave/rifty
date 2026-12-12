@@ -7,16 +7,14 @@
  * (`deserialize.ts`) with Node's own classes' `deserializeInfo`/`kDeserialize`.
  */
 import {
-  markAsUntransferable as markUntransferable,
-  isMarkedAsUntransferable as markedUntransferable,
-} from '@riftydev/io';
-import {
   kCloneable,
   kDisallowCloneAndTransfer,
   kTransferable,
+  markAsUntransferable as markUntransferable,
+  isMarkedAsUntransferable as markedUntransferable,
   transferModeOf,
   markAsUncloneable as uncloneable,
-} from '@riftydev/io/transfer-mode';
+} from '@riftydev/io';
 import { notImplemented } from '../loud.ts';
 import { blobHandles } from '../node-blob/byte-store.ts';
 import { codes } from '../node-errors.ts';
@@ -34,6 +32,7 @@ const mapSet = Map.prototype.set as Fn;
 const ArrayBufferCtor = ArrayBuffer;
 const TypeErrorCtor = TypeError;
 const StringSplit = String.prototype.split as Fn;
+const toWellFormed = (String.prototype as unknown as { toWellFormed: Fn }).toWellFormed;
 const isObjectLike = (v: unknown): v is object =>
   (typeof v === 'object' && v !== null) || typeof v === 'function';
 const dataCloneError = (message: string): Error => new DOMException(message, 'DataCloneError');
@@ -58,7 +57,18 @@ function cloneData(o: object): CloneData | undefined {
   const result = apply(method as Fn, o, []);
   if (!isObjectLike(result)) return undefined;
   const data = (result as { data?: unknown }).data;
-  const info = `${(result as { deserializeInfo?: unknown }).deserializeInfo as string}`;
+  // Node's `JSTransferable::TransferOrClone` uses `Utf8Value`: lone surrogates → U+FFFD,
+  // failed ToString (Symbol / throwing toString) → ''.
+  let info = '';
+  try {
+    info = apply(
+      toWellFormed,
+      `${(result as { deserializeInfo?: unknown }).deserializeInfo as string}`,
+      [],
+    ) as string;
+  } catch {
+    info = '';
+  }
   return { data, info };
 }
 
@@ -76,7 +86,7 @@ export interface NodeModules {
 export function installStructuredClone(
   modules: NodeModules,
   env: object,
-  isFileHandle: (o: object) => boolean,
+  fileHandleState: (o: object) => 'none' | 'closed' | 'open',
   isWasmBuffer: (v: unknown) => boolean,
 ): void {
   let createObject: ((info: string) => object) | undefined;
@@ -94,7 +104,9 @@ export function installStructuredClone(
   ): unknown {
     const transfer = options.transfer;
     const transferMap = new MapCtor<object, number>();
+    const transferHandles = new MapCtor<object, true>();
     const buffers = nullList<object>();
+    const fileHandles = nullList<object>();
     for (let i = 0; i < transfer.length; i++) {
       const entry = transfer[i];
       if (!isObjectLike(entry)) throw dataCloneError('Found invalid value in transferList.');
@@ -111,18 +123,36 @@ export function installStructuredClone(
       }
       if (transferModeOf(entry) !== kTransferable)
         throw dataCloneError('Found invalid value in transferList.');
-      if (isFileHandle(entry)) {
-        // Node moves the fd to the clone; no consumer needs it in one isolate (ADR-0598).
-        throw notImplemented(
-          'isolate-host.structuredClone.transfer(FileHandle)',
-          'no FileHandle transfer in the rifty isolate host, ADR-0598',
-        );
+      if (fileHandleState(entry) !== 'none') {
+        if (apply(mapHas, transferHandles, [entry]))
+          throw dataCloneError('Transfer list contains duplicate FileHandle');
+        apply(mapSet, transferHandles, [entry, true]);
+        fileHandles[fileHandles.length] = entry;
+        continue;
       }
       const listFn = (entry as Record<symbol, unknown>)[jsTransferable.kTransferList];
       if (typeof listFn === 'function') apply(listFn as Fn, entry, []);
       throw dataCloneError('Cannot transfer object of unsupported type.');
     }
-    const written = serialize(host, value, transferMap);
+    const written = serialize(host, value, transferMap, transferHandles);
+    // Execute FileHandle transfers after full transfer-list validation and value serialization:
+    // if an open FileHandle would hit our ceiling first, throw before detaching any ArrayBuffer;
+    // if a closed FileHandle fails first, match Node (detach buffers, then DataCloneError).
+    let firstHandleFailure: 'none' | 'closed' | 'open' = 'none';
+    for (let i = 0; i < fileHandles.length; i++) {
+      const state = fileHandleState(fileHandles[i] as object);
+      if (state === 'closed' || state === 'open') {
+        firstHandleFailure = state;
+        break;
+      }
+    }
+    if (firstHandleFailure === 'open') {
+      // Node moves the fd to the clone; no consumer needs it in one isolate (ADR-0598).
+      throw notImplemented(
+        'isolate-host.structuredClone.transfer(FileHandle)',
+        'no FileHandle transfer in the rifty isolate host, ADR-0598',
+      );
+    }
     const transferred = nullList<ArrayBuffer>();
     for (let i = 0; i < buffers.length; i++) {
       const b = buffers[i] as object;
@@ -134,6 +164,8 @@ export function installStructuredClone(
         transferred[transferred.length] = apply(abTransfer, b, []) as ArrayBuffer;
       }
     }
+    if (firstHandleFailure === 'closed')
+      throw dataCloneError('Cannot clone object of unsupported type.');
     // Node's `SerializerDelegate::Finish`: in one loop (a `kClone`'s data may discover more hosts),
     // call `kClone` and write its data immediately.
     const clones = nullList<CloneData>();
@@ -154,8 +186,9 @@ export function installStructuredClone(
     const result = read(written.root);
     for (let i = 0; i < hosts.length; i++) {
       const target = hosts[i] as Record<symbol, unknown>;
+      const data = read(datas[i]);
       const fn = target[jsTransferable.kDeserialize];
-      if (typeof fn === 'function') apply(fn as Fn, target, [read(datas[i])]);
+      if (typeof fn === 'function') apply(fn as Fn, target, [data]);
     }
     return result;
   }

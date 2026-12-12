@@ -13,6 +13,7 @@ const enqueueMicrotask = queueMicrotask;
 const promiseThen = Promise.prototype.then;
 const reflectApply = Reflect.apply;
 const defineProperty = Object.defineProperty;
+const weakMapGet = WeakMap.prototype.get;
 // Null prototype: defining it reads nothing the guest can poison.
 const OWN_UNDEFINED = { __proto__: null, value: undefined } as PropertyDescriptor;
 
@@ -83,6 +84,10 @@ function settledInCall(result: Promise<unknown>): Promise<unknown> {
 /** `wrapper`'s `Function#toString` is `original`'s (`installToStringMask`): a wrapper made elsewhere. */
 export function maskSource(wrapper: object, original: object): void {
   originals.set(wrapper, original);
+}
+/** The original behind a `maskSource`/`wrapFunction` wrapper (or `wrapper` itself). */
+export function unmaskSource(wrapper: unknown): unknown {
+  return (isObject(wrapper) && reflectApply(weakMapGet, originals, [wrapper])) || wrapper;
 }
 
 export function wrapFunction<F extends object>(original: F, handler: ProxyHandler<F>): F {

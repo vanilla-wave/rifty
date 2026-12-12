@@ -529,10 +529,21 @@ function setUp(): void {
   setFileBackedBlobScope(asFileBacked);
   const { webidl, blob, file } = installBlobGlobals();
   // Node's `structuredClone` (ADR-0598), over the same `internal/webidl` and Node's own classes.
+  const fileHandleFd = Object.getOwnPropertyDescriptor(FileHandle.prototype, 'fd')?.get as
+    | ((this: unknown) => number)
+    | undefined;
+  const fileHandleState = (o: object): 'none' | 'closed' | 'open' => {
+    if (fileHandleFd === undefined) return 'none';
+    try {
+      return Reflect.apply(fileHandleFd, o, []) === -1 ? 'closed' : 'open';
+    } catch {
+      return 'none';
+    }
+  };
   installStructuredClone(
     { webidl, blob, file },
     riftyProcess.env,
-    (o) => o instanceof FileHandle,
+    fileHandleState,
     isWasmMemoryBuffer,
   );
   bindUrlRuntime({

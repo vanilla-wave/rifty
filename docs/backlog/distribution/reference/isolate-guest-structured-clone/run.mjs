@@ -34,11 +34,11 @@ const nodeOnly = argv.includes('--node-only'); // Node's stability alone, no gue
 
 const list = cases().filter((c) => c.id.startsWith(only));
 const src = program(list);
-// Declared mask: a thrown DOMException's own keys (Node `stack`; the guest's `DOMException` also has
-// an own `message`) — item `distribution/isolate-guest-domexception-node-shape`, one pinned row there.
+// Historical candidate runs predated ADR-0598's Node-shape DOMException; `--candidate native`
+// compares complete unmasked records against live Node.
 const mask = (rec) => {
-  // biome-ignore lint/performance/noDelete: the key must leave the record, not hold undefined
-  if (rec.error?.kind === 'DOMException') delete rec.error.ownKeys;
+  // biome-ignore lint/performance/noDelete: historical non-native candidates predate Node-shape DOMException
+  if (candidate !== 'native' && rec.error?.kind === 'DOMException') delete rec.error.ownKeys;
   return rec;
 };
 const parse = (out) =>

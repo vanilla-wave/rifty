@@ -14,10 +14,11 @@ Date: 2026-12
 Unit `distribution/isolate-guest-structured-clone` (deleted on done; its decisions are here, in
 compat and CHANGELOG). Both APIs were ceiling throwers; the document-generator probe's stop C
 (jsdom 31 at `require`, html-to-docx 2 at load, jose 6 in `new SignJWT`). Probe `docs/backlog/distribution/reference/isolate-guest-structured-clone/`: a generated matrix (2140 rows
-during candidate scoring; extended to 2698 rows in `structured-clone-matrix.test.ts` with value
+during candidate scoring; extended to 3112 rows in `structured-clone-matrix.test.ts` with value
 kinds × containers, transfer buffers × lists, argument errors, scenarios: getter order, mutation
-during the walk, marks, prototype pollution, resizable-buffer view tracking axis, `DOMException`
-shape, non-detaching Wasm checks), Node stable over 20 plain runs and 20
+during the walk, marks, prototype pollution, resizable-buffer view tracking across all 13 view
+constructors, late detached views, `DOMException` shape, non-detaching Wasm checks), Node stable
+over 20 plain runs and 20
 beside a busy loop. Rows different from live Node on the 2140-row probe matrix: the guest before
 2137, core-js-pure 3.51.0 1604, @ungap/structured-clone 1.4.0 2136, realistic-structured-clone 3.0.0
 1627, this port (probe) 247.
@@ -31,11 +32,11 @@ beside a busy loop. Rows different from live Node on the 2140-row probe matrix: 
   the isolate guest; ADR-0557 §5 amended by its PR); `crypto.subtle` follows as its own unit
   (`distribution/isolate-guest-crypto-subtle`).
 
+## Decision
+
 V8's serializer is C++ (nothing to generate); what it decides is observable from JS: the walk
 order, which getters run when, each `DataCloneError` text (`Object::NoSideEffectsToString`), the
 transfer-list checks, what a clone's prototype and descriptors are.
-
-## Decision
 
 1. Vendor Node v24.16.0 `lib/internal/worker/js_transferable.js` (sha256-pinned,
    `tools/publishing/node-transferable/vendor/`); `generate-node-transferable.mjs` checks its
@@ -45,7 +46,7 @@ transfer-list checks, what a clone's prototype and descriptors are.
    factory (`require(module)[ctor]`, bound to node-blob's evaluated `internal/blob`/`internal/file`
    and the guest's `DOMException`). Its own `markTransferMode` is not handed out.
 2. `transfer_mode_private_symbol` (V8 hides private symbols; a JS symbol would be an own key) is
-   io's WeakMap (`@riftydev/io/transfer-mode`): Node's `markTransferMode` logic, called by Node's
+   io's WeakMap (`@riftydev/io`): Node's `markTransferMode` logic, called by Node's
    classes in the guest (`Blob`, `File`, `URL`, `URLSearchParams`, `DOMException`) and by
    runtime-js's `FileHandle` (`markTransferMode(this, false, true)`, as Node's). The untransferable
    mark is io's existing set (the Buffer pool slab, `ArrayBuffer#transfer` guard).
@@ -79,23 +80,35 @@ transfer-list checks, what a clone's prototype and descriptors are.
    the 514-row thrown-error mask from `structured-clone-matrix.test.ts`, and closes
    `abort-event-target.test.ts`'s `'default reason own keys'` and `node-file-pins.json`'s
    isolate `stack-domexception-message` pin.
-6. Declared differences, each a pinned row class of `structured-clone-matrix.test.ts` (177 pinned
-   rows across 2698 total, 0 masked, the same in `exec` and `runCode`; a declared row that equals
-   Node is red; Classes 1A and 2A confirmed by manager decisions 2026-12-12):
+6. Declared differences, each a pinned row class of `structured-clone-matrix.test.ts` (216 pinned
+   rows across 3112 total, 0 masked, the same in `exec` and `runCode`; a declared row that equals
+   Node is red; Classes 1A, 2A, late detached views, elements-kind history, inferred names, and
+   existing-owner cross-references confirmed by manager decisions 2026-12-12):
 
-| class | rows | why | owner |
+| class | rows | why | owner & removal criterion |
 |---|---|---|---|
-| a `SharedArrayBuffer`'s clone is the same object | 33 | V8 makes a second object over the same memory; pure JS cannot (nor probe growable-SAB view tracking without mutating the SAB). Visible ceilings pinned explicitly: identity (`clone === sab`), own props/prototype preserved on clone, growable-SAB views fixed at clone-time length after `.grow()` | this ADR (manager 1A); compat |
-| Promise / generator / iterator / `Intl` / `arguments` told by prototype or `[[Class]]` | 60 | no side-effect-free brand check in JS; spoofed/null-proto objects (`promise-like-object`, `promise-null-proto`, `iterator-like-object`, `map-iterator-null-proto`, `generator-null-proto`, `arguments-tagged`) differ | runtime-js `util-types.ts` (manager 2A; same declared class) |
-| `WebAssembly.Module`, shared `WebAssembly.Memory`: loud `NotImplementedError` | 21 | Node clones; JS cannot share compiled code or memory into a second object (`wasmMemoryKind` uses captured native `.buffer` getter before policy wrap so non-shared `WebAssembly.Memory` never detaches its buffer) | this ADR; compat |
-| `KeyObject`, `BlockList`, `SocketAddress`, `createHistogram`, `monitorEventLoopDelay` | 50 | the API is a guest gap; a row whose API appears turns red | their gaps |
-| `process`: the DataCloneError names another first function | 10 | rifty's `process` own-property order | `runtime-js/process-own-keys-node-order` |
-| an ES module namespace clones | 1 | no namespace brand | `runtime-js/esm-namespace-brand` |
-| a `FileHandle` in `transfer`: `isolate-host.structuredClone.transfer(FileHandle)` | 1 | no consumer of an fd moved inside one isolate | this ADR; compat |
-| holey-filled array elements kind | 1 | V8 keeps an array's internal `HOLEY_ELEMENTS` kind after filling a hole (takes sparse path, ignoring props added by an element getter); not observable from JS | this ADR; compat |
+| a `SharedArrayBuffer`'s clone is the same object | 33 | V8 makes a second object over the same memory; pure JS cannot (nor probe growable-SAB view tracking without mutating the SAB). Visible ceilings pinned explicitly: identity (`clone === sab`), own props/prototype preserved on clone, growable-SAB views fixed at clone-time length after `.grow()` | this ADR (manager 1A); compat — removable if host exposes native SAB handle cloning |
+| Promise / generator / iterator / `Intl` / `arguments` told by prototype or `[[Class]]` | 60 | no side-effect-free brand check in JS; spoofed/null-proto objects (`promise-like-object`, `promise-null-proto`, `iterator-like-object`, `map-iterator-null-proto`, `generator-null-proto`, `arguments-tagged`) differ | runtime-js `util-types.ts` (manager 2A) — removable if V8 exposes side-effect-free brands to JS |
+| `WebAssembly.Module`, shared `WebAssembly.Memory`: loud `NotImplementedError` | 21 | Node clones; JS cannot share compiled code or memory into a second object (`wasmMemoryKind` uses captured native `.buffer` getter before policy wrap so non-shared `WebAssembly.Memory` never detaches its buffer) | this ADR; compat — removable if host binds native Wasm clone |
+| `KeyObject`, `BlockList`, `SocketAddress`, `createHistogram`, `monitorEventLoopDelay` | 50 | the API is a guest gap; a row whose API appears turns red | their respective API gaps — removed as each API ships |
+| `process`: the DataCloneError names another first function | 10 | rifty's `process` own-property order | `runtime-js/process-own-keys-node-order` — removed when own keys match Node |
+| an ES module namespace clones | 1 | no namespace brand | `runtime-js/esm-namespace-brand` — removed when namespace brand lands |
+| a `FileHandle` in `transfer`: `isolate-host.structuredClone.transfer(FileHandle)` | 2 | no consumer of an fd moved inside one isolate; full transfer-list validation and value serialization run first, closed handles match Node's `DataCloneError`, and open handles throw before detaching any `ArrayBuffer` | this ADR; compat — removable if fd transfer inside one isolate is implemented |
+| array elements-kind history (`HOLEY_ELEMENTS` / `DICTIONARY_ELEMENTS`) | 2 | V8 keeps internal `HOLEY_ELEMENTS` (filled hole) or `DICTIONARY_ELEMENTS` (redefined accessor → data) after descriptors become plain data properties; takes sparse path ignoring props added by an element getter, unobservable from JS (clean dense/sparse controls match Node) | this ADR; compat — removable only via native V8 `ValueSerializer` |
+| previously unseen view detached after its buffer was serialized or listed in `transfer` | 34 | once a buffer detaches, V8 erases `TypedArray`/`DataView` `byteOffset`/`byteLength` slots (`0`/`0` or `TypeError`); guest throws narrow `NotImplementedError('isolate-host.structuredClone(detached view over prior buffer)')` before committing additional transfers (28 rows). For detached resizable-buffer `DataView`, slot loss is indistinguishable from Node's legitimate OOB `DataCloneError`, so the guest retains Node-equal `DataCloneError` (preserving 3-2 rows; 6 ambiguous `0-0`/`0-track` rows pinned). Seen-view identity, ordinary detached-input `DataCloneError`, and non-detached OOB all match Node | this ADR; compat — removable only if V8 preserves detached view slots or host binds native `ValueSerializer` |
+| inferred/anonymous constructor name with replaced own `.name` | 1 | V8 reads `SharedFunctionInfo::Name`; syntactic names are parsed from `Function#toString`, but an anonymous/inferred function or class whose `.name` was replaced cannot be separated from an inferred `.name` without invoking getters | this ADR; compat — removable only if `SharedFunctionInfo::Name` is observable from JS |
+| bundled builtin function source text in `DataCloneError` | 1 | guest JS builtins (`DOMException`, `worker_threads.markAsUncloneable`) print esbuild-bundled source headers | compat row `Builtin function names` — removable when guest builtins keep native source headers |
+| custom `Error.prepareStackTrace` sees internal serializer frames | 1 | `DataCloneError` frames include guest serializer helpers between `DOMException` and `structuredClone` | `runtime-js/isolate-error-stack-runtime-frames` — removed when internal frames are hidden |
 
-   Not a row: V8's recursion limit (both throw `RangeError: Maximum call stack size exceeded` deep
-   enough; the depth differs).
+   Not a matrix gate (existing owner: compat row `JS call stack depth`,
+   `backlog/distribution/isolate-host-guest-stack-depth-not-nodes`): V8's recursion limit differs
+   because isolated-vm's worker thread has a larger stack than Node's main thread. Characterization
+   probe (2026-12-12, linux-x64, Node v24.16.0 vs built guest `exec`/`runCode`): nested arrays `[x]`
+   overflow with `RangeError: Maximum call stack size exceeded` at depth **3,292** in Node
+   (`maxOk: 3,291`) vs **38,401** in the guest (`maxOk: 38,400`, same in `exec` and `runCode`);
+   nested objects `{ a: x }` overflow at **1,646** in Node (`maxOk: 1,645`) while the guest hits the
+   default 30 s `timeoutMs` before its stack overflows (because each plain object runs ~21 brand
+   checks — `distribution/isolate-guest-structured-clone-speed`). No hardcoded depth cutoff is added.
 
 ## Alternatives rejected
 

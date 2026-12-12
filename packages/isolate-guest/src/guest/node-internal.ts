@@ -4,7 +4,7 @@
  * symbols (`internalBinding('symbols')` descriptions). `markTransferMode` is io's (Node's logic
  * over a WeakMap), read by `structuredClone` (ADR-0598).
  */
-import { markTransferMode } from '@riftydev/io/transfer-mode';
+import { markTransferMode } from '@riftydev/io';
 
 const freeze = Object.freeze;
 

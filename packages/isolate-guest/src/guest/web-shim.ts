@@ -71,7 +71,7 @@ if (!allowSharedArrayBuffer) {
   // biome-ignore lint/performance/noDelete: runtime feature detection must see the constructor absent.
   delete g.SharedArrayBuffer;
 } else if (typeof SharedArrayBuffer === 'function') bindSharedArrayBuffer(SharedArrayBuffer);
-if (typeof WebAssembly !== 'undefined')
+if (typeof WebAssembly !== 'undefined' && typeof WebAssembly.Memory === 'function')
   wrapWasmBuffers(WebAssembly.Memory.prototype, !allowSharedArrayBuffer);
 
 /** Track every non-detachable Wasm backing ArrayBuffer (for structuredClone transfer validation),

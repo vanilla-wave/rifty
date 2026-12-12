@@ -8,6 +8,7 @@
 import {
   NotImplementedError,
   loadBuiltin,
+  markTransferMode,
   normalizeEncoding,
   primordials,
   unknownEncodingError,
@@ -15,7 +16,6 @@ import {
   unpooledCopy,
   unpooledFromString,
 } from '@riftydev/io';
-import { markTransferMode } from '@riftydev/io/transfer-mode';
 import { invalidArgType } from '../internal/node-received.ts';
 import { Buffer, type Encoding } from './buffer.ts';
 import { EventEmitter } from './events.ts';

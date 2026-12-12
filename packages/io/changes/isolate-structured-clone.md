@@ -1,1 +1,1 @@
-- New entry `@riftydev/io/transfer-mode`: Node's `markTransferMode` and transfer-mode read over a WeakMap (ADR-0598).
+- Export `markTransferMode`, `transferModeOf`, `markAsUncloneable`, and Node's transfer-mode constants (`kCloneable`, `kTransferable`, `kDisallowCloneAndTransfer`) from `@riftydev/io` over a WeakMap (ADR-0598).

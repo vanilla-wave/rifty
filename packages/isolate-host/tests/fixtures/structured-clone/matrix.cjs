@@ -360,6 +360,33 @@ const ATOMS = [
   ['wasm-memory-shared', 'new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true })'],
   ['wasm-global', "new WebAssembly.Global({ value: 'i32' }, 1)"],
   ['wasm-memory-buffer', 'new WebAssembly.Memory({ initial: 1 }).buffer'],
+  // Unsupported V8 intrinsic families (Node throws DataCloneError) + negative controls (cloneable).
+  ['disposable-stack', 'new DisposableStack()'],
+  ['disposable-stack-null-proto', 'Object.setPrototypeOf(new DisposableStack(), null)'],
+  ['async-disposable-stack', 'new AsyncDisposableStack()'],
+  ['async-disposable-stack-null-proto', 'Object.setPrototypeOf(new AsyncDisposableStack(), null)'],
+  ['wasm-tag', "new WebAssembly.Tag({ parameters: ['i32'] })"],
+  [
+    'wasm-tag-null-proto',
+    "Object.setPrototypeOf(new WebAssembly.Tag({ parameters: ['i32'] }), null)",
+  ],
+  ['wasm-jstag', 'WebAssembly.JSTag'],
+  [
+    'wasm-exception',
+    "new WebAssembly.Exception(new WebAssembly.Tag({ parameters: ['i32'] }), [42])",
+  ],
+  [
+    'wasm-exception-null-proto',
+    "Object.setPrototypeOf(new WebAssembly.Exception(new WebAssembly.Tag({ parameters: ['i32'] }), [42]), null)",
+  ],
+  ['iterator-from-plain', 'Iterator.from({ next() { return { done: true }; } })'],
+  [
+    'iterator-subclass',
+    'new (class MyIter extends Iterator { next() { return { done: true }; } })()',
+  ],
+  ['disposable-stack-proto', 'DisposableStack.prototype'],
+  ['wasm-tag-proto', 'WebAssembly.Tag.prototype'],
+  ['wasm-exception-proto', 'WebAssembly.Exception.prototype'],
   // Node classes with a transfer mode (host objects in Node)
   ['keyobject', "require('node:crypto').createSecretKey(Buffer.from('k'))"],
   ['blocklist', "new (require('node:net').BlockList)()"],
@@ -959,6 +986,102 @@ const SCENARIOS = [
     'holey-filled-then-prop-added',
     "const a = [1, , 3]; a[1] = 2; a[0] = { get x() { log.push('x'); a.extra = 7; return 1; } }; const c = SC(a); return [Object.keys(c), c.extra];",
   ],
+  [
+    'dict-elements-redefined-then-prop-added',
+    "const a = [{ get x() { log.push('x'); a.extra = 7; return 1; } }, 2]; Object.defineProperty(a, 1, { get() { return 2; }, configurable: true }); Object.defineProperty(a, 1, { value: 2, writable: true, configurable: true, enumerable: true }); const c = SC(a); return [Object.keys(c), c.extra];",
+  ],
+  [
+    'dense-array-getter-adds-prop',
+    "const a = [{ get x() { log.push('x'); a.extra = 7; return 1; } }, 2]; const c = SC(a); return [Object.keys(c), c.extra];",
+  ],
+  [
+    'sparse-array-getter-adds-prop',
+    "const a = [{ get x() { log.push('x'); a.extra = 7; return 1; } }, , 3]; const c = SC(a); return [Object.keys(c), c.extra];",
+  ],
+  [
+    'intrinsic-uncloneable-no-detach',
+    "const items = [['ds', new DisposableStack()], ['ads', new AsyncDisposableStack()], ['tag', new WebAssembly.Tag({ parameters: ['i32'] })], ['jstag', WebAssembly.JSTag], ['exc', new WebAssembly.Exception(new WebAssembly.Tag({ parameters: ['i32'] }), [42])], ['wrap-iter', Iterator.from({ next() { return { done: true }; } })]]; return items.map(([label, val]) => { const b = new ArrayBuffer(4); new Uint8Array(b)[0] = 77; try { SC({ val, b }, { transfer: [b] }); return [label, 'ok', b.detached]; } catch (e) { return [label, e.name, e.code, e.message, b.detached, b.byteLength, new Uint8Array(b)[0]]; } });",
+  ],
+  [
+    'pollute-object-proto-value',
+    "const o = { get x() { log.push('ox'); return 1; } }; const a = [{ get x() { log.push('ax'); return 2; } }]; const e = new Error('orig'); Object.defineProperty(e, 'message', { get() { log.push('em'); return 'gm'; }, configurable: true }); Object.defineProperty(e, 'cause', { get() { log.push('ec'); return 'gc'; }, configurable: true }); const pObj = Object.create(null); Object.defineProperty(pObj, 'toString', { get() { log.push('pt'); return Object.prototype.toString; }, configurable: true }); Object.defineProperty(Object.prototype, 'value', { value: 42, configurable: true, writable: true }); try { let pErr; try { SC(new Proxy(pObj, {})); } catch (err) { pErr = [err.name, err.message]; } return [SC(o), SC(a), SC(e), pErr]; } finally { delete Object.prototype.value; }",
+  ],
+  [
+    'pollute-object-proto-value-getter',
+    "Object.defineProperty(Object.prototype, 'value', { get() { log.push('proto-val'); return 99; }, configurable: true }); try { const o = { get x() { log.push('ox'); return 1; } }; return SC(o); } finally { delete Object.prototype.value; }",
+  ],
+  [
+    'pollute-array-proto-iterator',
+    'const orig = Array.prototype[Symbol.iterator]; let calls = 0; Array.prototype[Symbol.iterator] = function (...args) { calls++; return orig.apply(this, args); }; try { const c = SC({ a: 1, b: [2, { c: 3 }] }); return [calls, c]; } finally { Array.prototype[Symbol.iterator] = orig; }',
+  ],
+  [
+    'filehandle-transfer-validation',
+    "const fh = await require('node:fs').promises.open(tmpFile()); const run = (label, fn) => { const b = new ArrayBuffer(4); new Uint8Array(b)[0] = 77; try { fn(b); return [label, 'ok', b.detached, fh.fd !== -1]; } catch (e) { return [label, e.name, e.code, e.message, b.detached, b.detached ? -1 : new Uint8Array(b)[0], fh.fd !== -1]; } }; try { const r = [run('dup-fh', () => SC(fh, { transfer: [fh, fh] })), run('fh-invalid', () => SC(fh, { transfer: [fh, {}] })), run('b-fh-dup-b', (b) => SC([b, fh], { transfer: [b, fh, b] })), run('fh-uncloneable', (b) => SC([fh, () => {}], { transfer: [b, fh] })), run('getter-throws', (b) => SC({ get a() { log.push('g'); throw new Error('boom'); } }, { transfer: [b, fh] }))]; return r; } finally { if (fh.fd !== -1) await fh.close(); }",
+  ],
+  [
+    'filehandle-transfer-closed',
+    "const f = tmpFile(); const run = async (label, fn) => { const fh = await require('node:fs').promises.open(f); await fh.close(); const b = new ArrayBuffer(4); new Uint8Array(b)[0] = 77; try { fn(fh, b); return [label, 'ok', b.detached]; } catch (e) { return [label, e.name, e.code, e.message, b.detached, b.detached ? -1 : new Uint8Array(b)[0]]; } }; return [await run('closed-val-1', (fh) => SC(1, { transfer: [fh] })), await run('closed-val-fh', (fh) => SC(fh, { transfer: [fh] })), await run('closed-dup', (fh) => SC(1, { transfer: [fh, fh] })), await run('closed-invalid', (fh) => SC(1, { transfer: [fh, {}] })), await run('closed-uncloneable', (fh) => SC(() => {}, { transfer: [fh] })), await run('closed-after-buf', (fh, b) => SC([b, fh], { transfer: [b, fh] }))];",
+  ],
+  [
+    'filehandle-transfer-untransferable',
+    "const fh = await require('node:fs').promises.open(tmpFile()); try { WT.markAsUntransferable(fh); return SC(fh, { transfer: [fh] }); } finally { if (fh.fd !== -1) await fh.close(); }",
+  ],
+  [
+    'filehandle-transfer-open-atomic-buf',
+    "const fh = await require('node:fs').promises.open(tmpFile()); const b = new ArrayBuffer(4); new Uint8Array(b)[0] = 77; try { const [cb, cfh] = SC([b, fh], { transfer: [b, fh] }); await cfh.close(); return ['ok', cb.byteLength, b.detached, fh.fd]; } catch (e) { return ['err', e.name, e.feature || null, b.detached, b.byteLength, new Uint8Array(b)[0], fh.fd !== -1]; } finally { if (fh.fd !== -1) await fh.close(); }",
+  ],
+  [
+    'host-deserialize-info-coercion',
+    "const b = new Blob(['a']); const kC = Object.getOwnPropertySymbols(Blob.prototype).find((s) => s.description === 'messaging_clone_symbol'); const orig = Blob.prototype[kC]; const vals = [['sym', Symbol('x')], ['throw', { toString() { throw new Error('boom'); } }], ['lone', 'a\\udfffb'], ['undef', undefined], ['null', null], ['num', 42]]; return vals.map(([label, iv]) => { b[kC] = function () { const r = orig.call(this); r.deserializeInfo = iv; return r; }; try { SC(b); return [label, 'ok']; } catch (e) { return [label, e.name, e.message]; } finally { delete b[kC]; } });",
+  ],
+  [
+    'host-kdeserialize-lookup-order',
+    "const e = new DOMException('m', 'AbortError'); const p = DOMException.prototype; const k = Object.getOwnPropertySymbols(p).find((s) => s.description === 'messaging_deserialize_symbol'); const origDesc = Object.getOwnPropertyDescriptor(p, k); let reads = 0; const b = new ArrayBuffer(2, { maxByteLength: 4 }); e.stack = { b, get v() { b.resize(4); return new Uint8Array(b, 3, 1); } }; Object.defineProperty(p, k, { configurable: true, get() { reads++; return origDesc.value; } }); try { let failErr; try { SC(e); } catch (err) { failErr = [err.name, err.message]; } const readsAfterFail = reads; reads = 0; const ok = SC(new DOMException('m', 'AbortError')); return [failErr, readsAfterFail, ok.name, reads]; } finally { Object.defineProperty(p, k, origDesc); }",
+  ],
+  [
+    'describe-gsab-ta-class-name',
+    'const b = new SharedArrayBuffer(4, { maxByteLength: 8 }); return SC(new Proxy(Object.setPrototypeOf(new Uint8Array(b), null), {}));',
+  ],
+  [
+    'describe-iterator-class-names',
+    "const iters = [[].values(), new Map().entries(), new Set().values()]; return iters.map((it) => { const p = Object.getPrototypeOf(it); const d = Object.getOwnPropertyDescriptor(p, Symbol.toStringTag); delete p[Symbol.toStringTag]; try { SC(it); return 'ok'; } catch (e) { return [e.name, e.message]; } finally { if (d) Object.defineProperty(p, Symbol.toStringTag, d); } });",
+  ],
+  [
+    'describe-ctor-static-names',
+    "function Orig() {} Object.defineProperty(Orig, 'name', { value: 'Renamed' }); const mapDesc = Object.getOwnPropertyDescriptor(Map, 'name'); Object.defineProperty(Map, 'name', { value: 'RenamedMap', configurable: true }); function*GenNoSpace(){} delete GenNoSpace.name; async function*AsyncGen(){} delete AsyncGen.name; class/*c*/ClsComment/*c*/{} delete ClsComment.name; class Base {} const AnonExt = (0, class extends Base {}); const X = class {}; const Y = function() {}; function B() {} const b = B.bind(null); try { return [['orig', new Orig()], ['map', { constructor: Map }], ['gen', { constructor: GenNoSpace }], ['agen', { constructor: AsyncGen }], ['cls', { constructor: ClsComment }], ['anonExt', new AnonExt()], ['inferredCls', new X()], ['inferredFn', new Y()], ['bound', { constructor: b }]].map(([l, o]) => { try { SC(new Proxy(o, {})); return [l, 'ok']; } catch (e) { return [l, e.name, e.message]; } }); } finally { if (mapDesc) Object.defineProperty(Map, 'name', mapDesc); }",
+  ],
+  [
+    'describe-unmasked-native-fns',
+    "return [['wasm', WebAssembly], ['compile', WebAssembly.compile], ['proxy', Proxy], ['fnToString', Function.prototype.toString]].map(([l, v]) => { try { SC(v); return [l, 'ok']; } catch (e) { return [l, e.name, e.message]; } });",
+  ],
+  [
+    'inferred-ctor-name-accessor-and-forced',
+    "const X = class {}; Object.defineProperty(X, 'name', { get() { log.push('x-name'); return 'a'; }, configurable: true }); const f = (0, function() {}); Object.defineProperty(f, 'name', { value: 'Forced' }); return [['inferredAccessor', new X()], ['anonForced', { constructor: f }]].map(([l, o]) => { try { SC(new Proxy(o, {})); return [l, 'ok']; } catch (e) { return [l, e.name, e.message]; } });",
+  ],
+  [
+    'late-view-same-seen-identity',
+    'const b = new ArrayBuffer(8); new Uint8Array(b).set([0, 1, 2, 3, 4, 5, 6, 7]); const v = new Uint8Array(b, 3, 2); const c = SC([v, { get x() { b.transfer(); return v; } }]); return [c[0] === c[1].x, c[0].byteOffset, c[0].byteLength, Array.from(c[0])];',
+  ],
+  [
+    'late-view-sibling-detached',
+    'const b = new ArrayBuffer(8); new Uint8Array(b).set([0, 1, 2, 3, 4, 5, 6, 7]); const v1 = new Uint8Array(b, 0, 2); const v2 = new Uint8Array(b, 3, 2); const other = new ArrayBuffer(4); new Uint8Array(other)[0] = 55; let after = false; try { const c = SC([v1, { get x() { b.transfer(); return v2; }, get y() { after = true; return 1; } }], { transfer: [other] }); return ["ok", c[1].x.byteOffset, c[1].x.byteLength, after, other.detached]; } catch (e) { return ["err", e.name, e.feature || null, after, other.detached, other.detached ? -1 : new Uint8Array(other)[0]]; }',
+  ],
+  [
+    'late-view-before-detach-transfer-b',
+    'const b = new ArrayBuffer(8); const v = new Uint8Array(b, 3, 2); return SC([v, { get x() { b.transfer(); return 1; } }], { transfer: [b] });',
+  ],
+  [
+    'late-view-rab-shrunk-oob-not-detached',
+    'const b = new ArrayBuffer(8, { maxByteLength: 16 }); const v = new Uint8Array(b, 3, 2); return SC([b, { get x() { b.resize(2); return v; } }]);',
+  ],
+  [
+    'bundled-builtin-fn-describe',
+    "return [['DOMException', DOMException, /^class DOMException\\b/], ['markAsUncloneable', WT.markAsUncloneable, /^function markAsUncloneable\\(/]].map(([l, v, re]) => { try { SC(v); return [l, 'ok']; } catch (e) { return [l, e.name, e.code, re.test(e.message)]; } });",
+  ],
+  [
+    'prepare-stack-trace-internal-frames',
+    "const orig = Error.prepareStackTrace; Error.prepareStackTrace = (_, frames) => [frames[0]?.getFunctionName(), frames.findIndex((f) => f.getFunctionName() === 'structuredClone') === 1]; try { SC(() => {}); return 'ok'; } catch (e) { return e.stack; } finally { Error.prepareStackTrace = orig; }",
+  ],
   // Last among process.env cases: mutates process.env's mark for the remainder of the process.
   ['process-env-uncloneable', 'WT.markAsUncloneable(process.env); return SC(process.env);'],
 ];
@@ -996,19 +1119,34 @@ function cases() {
       body: `const run = async () => { ${body} }; return { input: null, out: await run() };`,
     });
   }
-  // Generated axis: resizable-buffer view length-tracking vs fixed across element sizes, offsets,
-  // partial-tail byte counts, post-grow/shrink resize, and non-destructive caller bytes.
+  // Generated axis: resizable-buffer view length-tracking vs fixed across all 13 constructors,
+  // offsets, intermediate/partial-tail byte counts, copy & transfer, post-grow/shrink resize,
+  // and non-destructive caller bytes.
   const rabCtors = [
+    ['Int8Array', 1],
     ['Uint8Array', 1],
+    ['Uint8ClampedArray', 1],
+    ['Int16Array', 2],
     ['Uint16Array', 2],
     ['Float16Array', 2],
+    ['Int32Array', 4],
     ['Uint32Array', 4],
+    ['Float32Array', 4],
     ['Float64Array', 8],
     ['BigInt64Array', 8],
+    ['BigUint64Array', 8],
     ['DataView', 1],
   ];
   for (const [ctor, bpe] of rabCtors) {
-    for (const off of [0, bpe]) {
+    const offs =
+      ctor === 'Uint8Array' ||
+      ctor === 'Uint16Array' ||
+      ctor === 'Uint32Array' ||
+      ctor === 'Float64Array' ||
+      ctor === 'DataView'
+        ? [0, bpe, 3 * bpe]
+        : [0, bpe];
+    for (const off of offs) {
       const shapes = [
         ['zero-at-off', off, off + bpe, 0, off + bpe],
         ['grow-room', off + bpe, off + 2 * bpe, 1, off + 2 * bpe],
@@ -1018,6 +1156,9 @@ function cases() {
         shapes.push(['zero-partial-tail', off + bpe - 1, off + bpe, 0, off + bpe]);
         shapes.push(['nonzero-partial-tail', off + 2 * bpe - 1, off + 2 * bpe, 1, off + 2 * bpe]);
       }
+      if (bpe >= 4 && off === 0) {
+        shapes.push(['zero-mid-tail', off + 1, off + bpe, 0, off + bpe]);
+      }
       for (const [shape, len, max, fixedElems, probeResize] of shapes) {
         for (const mode of ['tracking', 'fixed']) {
           const fixedArg = ctor === 'DataView' ? fixedElems * bpe : fixedElems;
@@ -1026,6 +1167,42 @@ function cases() {
           out.push({
             id: `rab-tracking/${ctor}/off-${off}/${shape}/${mode}`,
             body: `const b = new ArrayBuffer(${len}, { maxByteLength: ${max} }); const u = new Uint8Array(b); for (let i = 0; i < u.length; i++) u[i] = (i * 37 + 11) & 255; const before = Array.from(u); const v = ${makeView}; const c = SC(v); const afterBytes = Array.from(u); const afterLen = b.byteLength; c.buffer.resize(${probeResize}); let resizedLen; try { resizedLen = c.byteLength; } catch (e) { resizedLen = e.name; } return { input: null, out: [before.join() === afterBytes.join(), afterLen === ${len}, resizedLen] };`,
+          });
+          if (off === bpe && (shape === 'grow-room' || shape === 'zero-partial-tail')) {
+            out.push({
+              id: `rab-tracking-transfer/${ctor}/off-${off}/${shape}/${mode}`,
+              body: `const b = new ArrayBuffer(${len}, { maxByteLength: ${max} }); const u = new Uint8Array(b); for (let i = 0; i < u.length; i++) u[i] = (i * 37 + 11) & 255; const v = ${makeView}; const c = SC(v, { transfer: [b] }); const detached = b.detached; c.buffer.resize(${probeResize}); let resizedLen; try { resizedLen = c.byteLength; } catch (e) { resizedLen = e.name; } return { input: null, out: [detached, resizedLen] };`,
+            });
+          }
+        }
+      }
+    }
+  }
+  // Generated axis: late views over a buffer detached during serialization (ordinary & RAB,
+  // prior record vs transfer list vs absent, remaining getter and second buffer state).
+  for (const rab of [false, true]) {
+    for (const ctor of ['Uint8Array', 'DataView']) {
+      for (const shape of ['3-2', '0-0', '0-track']) {
+        for (const mode of ['prior-other', 'prior-b-other', 'transfer-only-b', 'absent']) {
+          const mkBuf = rab ? 'new ArrayBuffer(8, { maxByteLength: 16 })' : 'new ArrayBuffer(8)';
+          const mkView =
+            shape === '3-2'
+              ? `new ${ctor}(b, 3, 2)`
+              : shape === '0-0'
+                ? `new ${ctor}(b, 0, 0)`
+                : `new ${ctor}(b, 0)`;
+          const call =
+            mode === 'prior-other'
+              ? 'SC([b, trig], { transfer: [other] })'
+              : mode === 'prior-b-other'
+                ? 'SC([b, trig], { transfer: [b, other] })'
+                : mode === 'transfer-only-b'
+                  ? 'SC([trig], { transfer: [b, other] })'
+                  : 'SC([trig], { transfer: [other] })';
+          const pick = mode === 'prior-other' || mode === 'prior-b-other' ? 'res[1].x' : 'res[0].x';
+          out.push({
+            id: `late-detached-view/${rab ? 'rab' : 'ord'}/${ctor}/${shape}/${mode}`,
+            body: `const b = ${mkBuf}; new Uint8Array(b).set([0,1,2,3,4,5,6,7]); const v = ${mkView}; const other = new ArrayBuffer(4); new Uint8Array(other)[0] = 66; let after = false; const trig = { get x() { b.transfer(); return v; }, get y() { after = true; return 1; } }; try { const res = ${call}; const cv = ${pick}; return { input: null, out: ['ok', cv.byteOffset, cv.byteLength, after, other.detached] }; } catch (e) { return { input: null, out: ['err', e.name, e.code ?? null, e.feature ?? null, e.message, after, other.detached, other.detached ? -1 : new Uint8Array(other)[0]] }; }`,
           });
         }
       }
@@ -1046,8 +1223,8 @@ function program(list) {
 ${recorder}
 const SC = globalThis.__probeSC || globalThis.structuredClone;
 const WT = globalThis.__probeWT || require('node:worker_threads');
-// A file both runs can open (\`runCode\`'s __filename is '[eval]', no file).
-const tmpFile = () => { const p = require('node:path').join(require('node:os').tmpdir(), 'sc-matrix-fh'); require('node:fs').writeFileSync(p, 'x'); return p; };
+// A relative file inside the isolated cwd (\`runCode\`'s __filename is '[eval]', no file).
+const tmpFile = () => { const p = 'sc-matrix-fh'; require('node:fs').writeFileSync(p, 'x'); return p; };
 const CASES = [
 ${fns}
 ];

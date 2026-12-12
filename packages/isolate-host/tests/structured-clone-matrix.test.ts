@@ -30,7 +30,7 @@ const NAME = 'p.cjs';
 const source = matrix.program(matrix.cases());
 
 /**
- * The declared classes (ADR-0598 §5): a pinned row's id is in exactly one; each holds ≥1 pin, so a
+ * The declared classes (ADR-0598 §6): a pinned row's id is in exactly one; each holds ≥1 pin, so a
  * class whose rows all equal Node is stale. Owner after the colon.
  */
 const DECLARED: Readonly<Record<string, RegExp>> = {
@@ -52,9 +52,26 @@ const DECLARED: Readonly<Record<string, RegExp>> = {
   // No namespace brand: `runtime-js/esm-namespace-brand`.
   'ES module namespace clones': /^scenario\/esm-namespace$/,
   // No fd hand-over inside one isolate: ADR-0598, compat.
-  'FileHandle transfer gap': /^scenario\/filehandle-transfer$/,
-  // V8 keeps an array's internal HOLEY_ELEMENTS kind after holes are filled; not observable from JS.
-  'Holey-filled array elements kind': /^scenario\/holey-filled-then-prop-added$/,
+  'FileHandle transfer gap':
+    /^scenario\/(filehandle-transfer|filehandle-transfer-open-atomic-buf)$/,
+  // V8 keeps an array's internal HOLEY_ELEMENTS / DICTIONARY_ELEMENTS kind after descriptors
+  // become plain data properties; not observable from JS: ADR-0598, compat.
+  'Array elements-kind history (holey/dictionary)':
+    /^scenario\/(holey-filled-then-prop-added|dict-elements-redefined-then-prop-added)$/,
+  // V8 erases a view's offset/length slots once its buffer detaches; previously unseen views over a
+  // prior/transferred buffer throw a narrow NotImplementedError (except detached RAB DataView,
+  // which keeps Node-equal DataCloneError where slot loss is indistinguishable from OOB): ADR-0598, compat.
+  'Detached view over prior/transferred buffer':
+    /^(scenario\/late-view-sibling-detached$|late-detached-view\/((ord\/(Uint8Array|DataView)|rab\/Uint8Array)\/[^/]+|rab\/DataView\/(0-0|0-track))\/(prior-other|prior-b-other|transfer-only-b)$)/,
+  // V8 reads SharedFunctionInfo::Name, which pure JS cannot separate from a replaced own `.name`
+  // on an anonymous/inferred function or class without invoking getters: ADR-0598, compat.
+  'Inferred/anonymous constructor name with replaced .name':
+    /^scenario\/inferred-ctor-name-accessor-and-forced$/,
+  // Guest builtins are esbuild-bundled JS functions: compat row `Builtin function names`.
+  'Bundled builtin function source text': /^scenario\/bundled-builtin-fn-describe$/,
+  // Custom Error.prepareStackTrace sees internal guest frames: `runtime-js/isolate-error-stack-runtime-frames`.
+  'Custom Error.prepareStackTrace sees internal serializer frames':
+    /^scenario\/prepare-stack-trace-internal-frames$/,
 };
 const classOf = (id: string): string[] =>
   Object.keys(DECLARED).filter((name) => (DECLARED[name] as RegExp).test(id));

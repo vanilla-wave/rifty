@@ -24,7 +24,7 @@ flock /tmp/rifty-heavy.lock node run-wpt.mjs --candidate v8-port --show 30
 flock /tmp/rifty-heavy.lock node cost.mjs --candidate v8-port
 ```
 
-Declared mask in `run.mjs`: a thrown `DOMException`'s own keys (item `isolate-guest-domexception-node-shape`).
+Declared mask in `run.mjs` (historical non-native candidates only; `--candidate native` compares complete unmasked records): a thrown `DOMException`'s own keys.
 
 ## Matrix
 
@@ -37,8 +37,15 @@ Rows differing from live Node (2140 rows then; Node stable over 20 plain + 20 bu
 | realistic-structured-clone 3.0.0 | 1627 (guest killed before the end) | 16.1 KB |
 | **v8-port (A)** | **268 → 247** after the probe fixes | 5.9 KB |
 
-The product (A as `packages/isolate-guest/src/guest/structured-clone/`, 2698 rows): 177 differ (0 masked), all in the
-8 declared classes of ADR-0598 §6 (`structured-clone-matrix.test.ts`).
+The product (A as `packages/isolate-guest/src/guest/structured-clone/`, 3112 rows): 216 differ (0 masked), all in the
+12 declared classes of ADR-0598 §6 (`structured-clone-matrix.test.ts`).
+
+## Stack-depth characterization (2026-12-12)
+
+Measured on live Node v24.16.0 vs the built isolate guest (`exec` and `runCode`, linux-x64; no hardcoded cutoff, owner: `compat/isolate-host.md` row `JS call stack depth` / `backlog/distribution/isolate-host-guest-stack-depth-not-nodes`):
+
+- Nested arrays `[x]`: Node overflows with `RangeError: Maximum call stack size exceeded` at depth **3,292** (`maxOk: 3,291`); guest overflows with the same `RangeError` at depth **38,401** (`maxOk: 38,400`, identical in `exec` and `runCode`).
+- Nested plain objects `{ a: x }`: Node overflows at depth **1,646** (`maxOk: 1,645`); guest hits the default 30 s `timeoutMs` before its worker stack overflows (per-object brand-check cost, `distribution/isolate-guest-structured-clone-speed`).
 
 ## WPT
 

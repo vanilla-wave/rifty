@@ -260,7 +260,7 @@ row('restored', () => readHeaders(buildNodeErrors()));
 `,
   ),
   program(
-    // Isolate matches Node (ADR-0598 `DOMException` private `#message`); browser hosts use Chromium's stackless `DOMException`.
+    // Isolate matches Node (ADR-0598 `DOMException` internal WeakMap state); browser hosts use Chromium's stackless `DOMException`.
     'stack-domexception-message',
     `row('set-then-read', () => { const e = new DOMException('dm', 'AbortError'); const set = Reflect.set(e, 'message', 'x'); return [set, head(e.stack), e.message]; });
 `,

@@ -90,6 +90,7 @@ export { setFileBackedBlobScope } from '../builtins/fs-file-backed-blob.ts';
 export {
   installWebAssemblyHold,
   maskSource,
+  unmaskSource,
   wrapFunction,
   wrapMethod,
 } from '../builtins/host-async-hold.ts';

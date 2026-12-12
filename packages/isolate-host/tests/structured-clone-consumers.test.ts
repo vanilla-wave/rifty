@@ -51,10 +51,34 @@ describe('stop C packages run as in Node', () => {
     },
   );
 
-  // A data-URL image becomes a part named by 32 random hex digits per run (Node's runs differ by it).
-  const unrandom = (p: Record<string, unknown>) =>
-    JSON.parse(JSON.stringify(p).replace(/[0-9a-f]{32}/g, '<id>')) as unknown;
-  for (const gen of ['html-to-docx.cjs', 'html-to-docx-esm.mjs'] as const) {
+  // A data-URL image becomes a `word/media/` part named with 32 random hex digits per run (Node's
+  // runs differ by it); normalize only that exact generated identifier across part names and
+  // XML/rels references, verifying every reference agrees with the emitted media file.
+  const unrandom = (p: Record<string, string>, expectedImages: number): Record<string, string> => {
+    const ids = Object.keys(p)
+      .map((k) => /^word\/media\/.*?([0-9a-f]{32})\.[^/.]+$/.exec(k)?.[1])
+      .filter((id): id is string => id !== undefined)
+      .sort();
+    expect(ids.length).toBe(expectedImages);
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(p)) {
+      let nk = k;
+      let nv = v;
+      const isText = /\.(xml|rels|vml)$/.test(k);
+      for (let i = 0; i < ids.length; i++) {
+        const id = ids[i] as string;
+        const tag = `<img-id-${i}>`;
+        nk = nk.split(id).join(tag);
+        if (isText) nv = nv.split(id).join(tag);
+      }
+      out[nk] = nv;
+    }
+    return out;
+  };
+  for (const [gen, expectedImages] of [
+    ['html-to-docx.cjs', 1],
+    ['html-to-docx-esm.mjs', 0],
+  ] as const) {
     it(`html-to-docx 2.0.0: ${gen}`, { timeout: 300_000 }, async () => {
       const { oracle, guest } = await sameAsNode('html-to-docx', gen, 'out/report.docx');
       const [want, got] = await Promise.all([
@@ -62,7 +86,7 @@ describe('stop C packages run as in Node', () => {
         parts(guest.file ?? new Uint8Array()),
       ]);
       expect(Object.keys(want)).toContain('word/document.xml');
-      expect(unrandom(got)).toEqual(unrandom(want));
+      expect(unrandom(got, expectedImages)).toEqual(unrandom(want, expectedImages));
     });
   }
 

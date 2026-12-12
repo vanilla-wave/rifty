@@ -6,7 +6,7 @@
  * (`proxyIdentity`). Declared (no side-effect-free brand in JS): a Promise, generator, iterator or
  * `Intl` object is told by its prototype chain, an `arguments` object by its `[[Class]]`.
  */
-import { proxyIdentity } from '@riftydev/runtime-js/internal';
+import { proxyIdentity, unmaskSource } from '@riftydev/runtime-js/internal';
 import { wasmMemoryKind } from '../web-shim.ts';
 
 export { wasmMemoryKind };
@@ -14,6 +14,7 @@ export { wasmMemoryKind };
 type Fn = (...args: never[]) => unknown;
 export const apply = Reflect.apply as (fn: Fn, self: unknown, args: readonly unknown[]) => unknown;
 export const gopd = Object.getOwnPropertyDescriptor;
+export const hasOwn = Object.hasOwn;
 export const getProto = Object.getPrototypeOf as (o: object) => object | null;
 const setProto = Object.setPrototypeOf;
 /** Null-prototype array: writes (`arr[arr.length] = v`) never invoke `Array.prototype` setters. */
@@ -40,6 +41,7 @@ const SharedArrayBufferCtor = globalThis.SharedArrayBuffer as
   | SharedArrayBufferConstructor
   | undefined;
 const sabGetter = SharedArrayBufferCtor && getter(SharedArrayBufferCtor.prototype, 'byteLength');
+const sabGrowable = maybeGetter(SharedArrayBufferCtor?.prototype, 'growable');
 export const sabByteLength: Fn =
   sabGetter ??
   (() => {
@@ -95,6 +97,31 @@ const wasmModuleExports = Wasm?.Module?.exports as Fn | undefined;
 const wasmTableLength = maybeGetter(Wasm?.Table?.prototype, 'length');
 const wasmGlobalValue = maybeGetter(Wasm?.Global?.prototype, 'value');
 const wasmInstanceExports = maybeGetter(Wasm?.Instance?.prototype, 'exports');
+const WasmWithExn = Wasm as unknown as
+  | {
+      Tag?: new (desc: { parameters: string[] }) => object;
+      Exception?: {
+        new (tag: object, values: unknown[]): object;
+        prototype: { is: Fn };
+      };
+    }
+  | undefined;
+const wasmExceptionIs = WasmWithExn?.Exception?.prototype?.is as Fn | undefined;
+const dummyWasmTag =
+  typeof WasmWithExn?.Tag === 'function' ? new WasmWithExn.Tag({ parameters: [] }) : undefined;
+const dummyWasmExc =
+  dummyWasmTag !== undefined && typeof WasmWithExn?.Exception === 'function'
+    ? new WasmWithExn.Exception(dummyWasmTag, [])
+    : undefined;
+const disposableDisposed = maybeGetter(
+  (globalThis as unknown as { DisposableStack?: { prototype: object } }).DisposableStack?.prototype,
+  'disposed',
+);
+const asyncDisposableDisposed = maybeGetter(
+  (globalThis as unknown as { AsyncDisposableStack?: { prototype: object } }).AsyncDisposableStack
+    ?.prototype,
+  'disposed',
+);
 const realm = globalThis;
 const slice = String.prototype.slice as Fn;
 const cut = (s: string, start: number, end?: number): string =>
@@ -117,6 +144,19 @@ const intrinsicProtos: (readonly [string, object])[] = (() => {
   add('RegExp String Iterator', getProto(/a/[Symbol.matchAll]('')));
   const values = [].values() as unknown as { map?: (f: (x: unknown) => unknown) => object };
   if (typeof values.map === 'function') add('Iterator Helper', getProto(values.map((x) => x)));
+  const IterCtor = (globalThis as unknown as { Iterator?: { from?: (v: unknown) => object } })
+    .Iterator;
+  if (typeof IterCtor?.from === 'function')
+    add(
+      'WrapForValidIterator',
+      getProto(
+        IterCtor.from({
+          next() {
+            return { done: true };
+          },
+        }),
+      ),
+    );
   if (typeof Intl === 'object' && Intl !== null) {
     const intl = Intl as unknown as Record<string, { prototype: object } | undefined>;
     for (const k of [
@@ -163,7 +203,7 @@ export function dataProperty(o: object, key: PropertyKey): unknown {
   for (let at: object | null = o; at !== null; at = getProto(at)) {
     if (isProxy(at)) return undefined;
     const d = gopd(at, key);
-    if (d !== undefined) return 'value' in d ? d.value : undefined;
+    if (d !== undefined) return hasOwn(d, 'value') ? d.value : undefined;
   }
   return undefined;
 }
@@ -177,8 +217,8 @@ function protoKind(o: object): string | undefined {
   for (let at = getProto(o); at !== null; at = getProto(at)) {
     if (isProxy(at)) return undefined;
     for (let i = 0; i < intrinsicProtos.length; i++) {
-      const [name, proto] = intrinsicProtos[i] as readonly [string, object];
-      if (at === proto) return name;
+      const entry = intrinsicProtos[i] as readonly [string, object];
+      if (at === entry[1]) return entry[0];
     }
   }
   return undefined;
@@ -237,7 +277,9 @@ export function kindOf(o: object): Kind {
     tries(wmHas, o, [{}]) ||
     tries(wsHas, o, [{}]) ||
     tries(wrDeref, o, []) ||
-    tries(frUnregister, o, [{}])
+    tries(frUnregister, o, [{}]) ||
+    tries(disposableDisposed, o, []) ||
+    tries(asyncDisposableDisposed, o, [])
   )
     return 'Exotic';
   if (tries(wasmModuleExports, undefined, [o])) return 'WasmModule';
@@ -245,7 +287,10 @@ export function kindOf(o: object): Kind {
   if (
     tries(wasmTableLength, o, []) ||
     tries(wasmGlobalValue, o, []) ||
-    tries(wasmInstanceExports, o, [])
+    tries(wasmInstanceExports, o, []) ||
+    (wasmExceptionIs !== undefined &&
+      ((dummyWasmTag !== undefined && tries(wasmExceptionIs, o, [dummyWasmTag])) ||
+        (dummyWasmExc !== undefined && tries(wasmExceptionIs, dummyWasmExc, [o]))))
   )
     return 'Exotic';
   if (o === realm) return 'Exotic';
@@ -268,7 +313,10 @@ function className(o: object): string {
   const ta = apply(taTag, o, []) as string | undefined;
   if (ta !== undefined) {
     const b = apply(taBuffer, o, []);
-    return tries(abResizable, b, []) && apply(abResizable, b, []) ? 'Object' : ta;
+    const dynamic =
+      (tries(abResizable, b, []) && apply(abResizable, b, [])) ||
+      (sabGrowable !== undefined && tries(sabGrowable, b, []) && apply(sabGrowable, b, []));
+    return dynamic ? 'Object' : ta;
   }
   if (tries(numberValue, o, [])) return 'Number';
   if (tries(stringValue, o, [])) return 'String';
@@ -280,30 +328,29 @@ function className(o: object): string {
   if (o === realm) return 'global';
   const p = protoKind(o);
   if (p === 'Generator') return 'Generator';
-  if (p === 'Array Iterator') return 'ArrayIterator';
-  if (p === 'Map Iterator') return 'MapIterator';
-  if (p === 'Set Iterator') return 'SetIterator';
+  if (p === 'Array Iterator' || p === 'Map Iterator' || p === 'Set Iterator') return p;
   if (isArguments(o)) return 'Arguments';
   return 'Object';
 }
 
-const ctorNameRe = /^(?:async\s+)?(?:function\*?|class)\s+([^( {\s]+)/;
+const wsOrComment = '(?:\\s|/\\*[\\s\\S]*?\\*/|//[^\\n\\r]*[\\n\\r])';
+const ctorNameRe = new RegExp(
+  `^(?:async${wsOrComment}+)?(?:function(?:${wsOrComment}*\\*${wsOrComment}*|${wsOrComment}+)|class${wsOrComment}+)([^(\\s{/*]+)`,
+);
 const reExec = RegExp.prototype.exec as Fn;
 function ctorInternalName(ctor: object): string {
-  const nd = gopd(ctor, 'name');
-  if (nd && 'value' in nd && typeof nd.value === 'string') return nd.value;
   try {
-    const src = apply(fnToString, ctor, []) as string;
+    const src = apply(fnToString, unmaskSource(ctor), []) as string;
     const m = apply(reExec, ctorNameRe, [src]) as RegExpExecArray | null;
-    return m !== null && typeof m[1] === 'string' ? m[1] : '';
-  } catch {
-    return '';
-  }
+    if (m !== null && typeof m[1] === 'string' && m[1] !== 'extends') return m[1];
+  } catch {}
+  const nd = gopd(ctor, 'name');
+  return nd && hasOwn(nd, 'value') && typeof nd.value === 'string' ? nd.value : '';
 }
 function functionText(f: unknown): string {
   let s: string;
   try {
-    s = apply(fnToString, f, []) as string;
+    s = apply(fnToString, unmaskSource(f), []) as string;
   } catch {
     s = 'function () { [native code] }';
   }
