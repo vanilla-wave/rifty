@@ -185,3 +185,20 @@ that item); this unit re-reads it for browser hosts.
 
 2026-11-30 (from the absorbed `runtime-js/events-prototype-shape`): `require('stream').toString()` starts
 `function() {` (Node `function Stream(opts) {`; isolate, PR #482 head) — Node's file here gives it.
+
+## PR-1 browser stream-object inventory: `core`-class instances (2026-12-11)
+
+PR #769 (`tests/integration/browser-stream-objects.test.ts`, `tests/browser-unit/stream-objects.spec.ts`,
+`tests/no-coi/stream-objects.spec.ts`) pins 26-operation `Node | today` rows for every `other` object
+(plus host-specific browser `Writable`s), leaving `core`-class instances (`instanceof` `@riftydev/io`
+`Stream | Readable | Writable`) unpinned until this unit replaces the core. Measured in-process
+against live Node v24.16.0 (`main` `5b0b9550e`, same 26 operations as `tests/integration/browser-stream-objects/ops.cjs`):
+
+- `http.IncomingMessage` (client `res`): **13/26 ≠ Node**, including false successes on `composeWrite`, `composeEnd`, `fromEnd`, `writableToWeb`, `finishedOnFinish` (plus `composeInto`, `composeIntoEnd`).
+- `zlib.Gzip` (`zlib.createGzip()`): **6/26 ≠ Node** (false successes on `finishedOnFinish`, `composeIntoEnd`).
+- `child_process.spawn('node', …).stdout`: **11/26 ≠ Node** (`pipelineInto`/`pipeInto` throw `uncaught TypeError` where Node settles; false successes on `finishedOnFinish`, `composeIntoEnd`).
+
+Repro: run `ops.cjs batch <target>` on live Node v24.16.0 vs `tests/integration/browser-stream-objects/rifty-runner.mts` (`mode: 'today'`) with `IncomingMessage` (`(await openHttpPair()).clientRes`), `zlib.Gzip` (`zlib.createGzip()`), and `child.stdout` (`spawn('node', …).stdout`) added as temporary factories.
+
+The replacement's table-before-code starts with Node|today rows for every `core` instance of this inventory.
+
