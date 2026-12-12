@@ -82,6 +82,8 @@ export interface NodeProcessExitHost {
   requestExit(signal: RiftyProcessExitSignal, explicit: boolean): void;
   /** A control port can carry the exit; without one only the drain ends the process. */
   hasExitControl(): boolean;
+  /** Only a kernel child whose explicit end request reached the control port. */
+  explicitExitSent(): boolean;
   /** A worker thread's: posts its fatal error to the parent's `'error'` (Node prints nothing). */
   fatalToParent?(): ((error: unknown) => void) | null;
   /** `exiting` changed: an end began, or one was called off. */
@@ -94,6 +96,9 @@ export interface NodeProcessExitHost {
  * (`exit()`, the fatal handler, `nextTick`) — a guest may write it, as in Node.
  *
  * Member notes sit here: a comment inside a class ships in the isolate guest's bundle.
+ * - `alreadyDead`: an unwinding kernel child's queued work cannot manufacture a realm report
+ *   after reallyExit. Natural or called-off exits still report. Only a drain-only host stops at
+ *   the first fatal itself (a throw during its report still needs delivery on a control port).
  * - `exiting`: an `exit()`, a fatal or a natural exit has begun — rifty's own state.
  * - `nodeExiting`: the slot behind `process._exiting` (its setter coerces); `#claimNodeExiting`
  *   is Node's `if (!process._exiting) { process._exiting = true; … }`, through the property.
@@ -177,6 +182,10 @@ export class NodeProcessExit {
 
   get hasExitControl(): boolean {
     return this.#host.hasExitControl();
+  }
+
+  get alreadyDead(): boolean {
+    return this.#host.explicitExitSent() || (this.fatalStatus !== null && !this.hasExitControl);
   }
 
   /** Node `per_thread.js` `exit()`: a guest `reallyExit` that never ends it calls the end off. */
@@ -513,15 +522,6 @@ function lifecycleTarget(
 }
 
 /**
- * The first fatal has ended the process for Node, and a drain-only host ends it with its drain. One
- * with a control port ends it with a terminal alone, so a throw inside the first report (a throwing
- * `stack` getter) is delivered there.
- */
-function alreadyDead(exit: NodeProcessExitLike): boolean {
-  return exit.fatalStatus !== null && !exit.hasExitControl;
-}
-
-/**
  * Deliver an uncaught error: `uncaughtExceptionMonitor`, then `uncaughtException`
  * listeners. No listener → the fatal `'exit'` 1 and `unhandled` (the caller's
  * terminal path runs). A throwing listener → exit 7 without `'exit'`.
@@ -539,7 +539,7 @@ export function dispatchUncaughtException(
   if (active === null) return NO_PROCESS;
   // An earlier report whose dispatch is over has its answer: a canceled one ends nothing.
   active.exit.settleReports();
-  if (alreadyDead(active.exit)) return HANDLED;
+  if (active.exit.alreadyDead) return HANDLED;
   try {
     active.process.emit('uncaughtExceptionMonitor', error, origin);
     if (active.process.emit('uncaughtException', error, origin)) return HANDLED;
@@ -570,7 +570,7 @@ export function dispatchUnhandledRejection(
   const active = lifecycleTarget(target);
   if (active === null) return NO_PROCESS;
   active.exit.settleReports();
-  if (alreadyDead(active.exit)) return HANDLED;
+  if (active.exit.alreadyDead) return HANDLED;
   try {
     if (active.process.emit('unhandledRejection', reason, promise)) return HANDLED;
   } catch (thrown) {

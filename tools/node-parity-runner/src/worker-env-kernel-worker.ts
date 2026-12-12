@@ -466,6 +466,9 @@ async function runNodeWorker(spec: WorkerSpawnSpec): Promise<void> {
   }
   publishKernelProcessSpec({
     awaitTermination: awaitWorkerTermination,
+    sealOutput: () => {
+      sealWorkerOutput(spec.outputState);
+    },
     pid: spec.pid,
     ppid: spec.ppid,
     argv: spec.argv,

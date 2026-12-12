@@ -308,19 +308,25 @@ export class NodeProcess extends EventEmitter {
       // A realm that ever created a Worker unwinds instead: blocking it could drop that Worker's
       // termination notice and keep its thread (ADR-0548). Queued work then runs (compat ⚠️).
       const park = explicit && !hasSpawnedWorker() ? this.#awaitTermination : null;
+      const request = (): void => {
+        this.#requestSelfExit(signal.exitCode, explicit);
+      };
+      // A kernel child is ended on the frame, parked or unwinding: `-e` sends it (and seals) inside
+      // `exit()` when its flush is synchronous, as a file entry does, not after the drain's next tick.
       const evalLifecycleOwned = beginNodeEvalExplicitExit(
         signal,
         () => {
-          this.#requestSelfExit(signal.exitCode);
+          request();
           return signal;
         },
-        park !== null,
+        explicit && this.#awaitTermination !== null,
       );
-      if (!evalLifecycleOwned && this.#ipcPort !== null) this.#requestSelfExit(signal.exitCode);
+      if (!evalLifecycleOwned && this.#ipcPort !== null) request();
       // Node's `exit()` never returns: the kernel ends this Worker on the frame, nothing queued runs.
       if (this.#selfExitRequested && park !== null) park();
     },
     hasExitControl: () => this.#ipcPort !== null,
+    explicitExitSent: () => this.#selfExitRequested === 'explicit',
     // A Worker its parent ends after this exit: Workers ended meanwhile go with it (ADR-0548).
     exitingChanged: (exiting) => {
       if (this.#awaitTermination !== null) markRealmExiting(exiting);
@@ -363,8 +369,9 @@ export class NodeProcess extends EventEmitter {
   #ipcPort: MessagePort | null = null;
   #ipcDisconnected = false;
   #controlClosed = false;
-  #selfExitRequested = false;
+  #selfExitRequested: 'explicit' | 'other' | null = null;
   #awaitTermination: (() => never) | null = null;
+  #sealOutput: (() => void) | null = null;
   #publicIpc = false;
   /** A fork program's `serialization`; `null` for a launch-less URL Worker's raw port. */
   #ipcSerialization: NodeIpcSerialization | null = null;
@@ -455,6 +462,7 @@ export class NodeProcess extends EventEmitter {
       this.env = { ...spec.env };
       currentCwd = spec.cwd;
       this.#awaitTermination = spec.awaitTermination ?? null;
+      this.#sealOutput = spec.sealOutput ?? null;
       const terminal = processTerminalBootstrap(launch);
       this.#stdoutIsFile = terminal.stdoutIsFile === true;
       const size = { cols: terminal.cols, rows: terminal.rows };
@@ -668,7 +676,7 @@ export class NodeProcess extends EventEmitter {
     }
   }
 
-  #requestSelfExit(code: number): void {
+  #requestSelfExit(code: number, explicit = false): void {
     if (this.#controlClosed || this.#ipcPort === null) {
       throw new Error('process exit requires an active control port');
     }
@@ -676,11 +684,12 @@ export class NodeProcess extends EventEmitter {
     if (this.#selfExitRequested) return;
     try {
       this.#ipcPort.postMessage({ kind: 'control:self-exit', code } satisfies IpcFrame);
-      this.#selfExitRequested = true;
+      this.#selfExitRequested = explicit && this.#sealOutput ? 'explicit' : 'other';
     } catch (error) {
       this.#closeControl();
       throw error;
     }
+    if (explicit) this.#sealOutput?.();
   }
 
   #receiveControlFrame(value: unknown): IpcFrame | null {

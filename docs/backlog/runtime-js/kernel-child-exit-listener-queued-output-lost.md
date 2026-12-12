@@ -50,6 +50,30 @@ Dedup 2026-11-29: searched `docs/backlog` for «exit listener queues», «queued
 with «exit»; titles and `code:` of the neighbours above; `docs/process/traps.md`; `docs/adr/README.md`
 §Declined concepts — no item on the stdout of this work on the COI kernel child.
 
+2026-12-10 (exit-output-seal PR #763): the mechanism is placed for the spawn path. At a natural end the child
+posts its end request as the `'exit'` listeners return. The microtasks they queued (Node runs them;
+live Node 24.16.0, 3/3 runs) then race the parent's cut. After #759 the node-file row
+`worker-threads-terminate-in-exit-listener-natural` no longer shows it (`terminate()` in a listener no
+longer settles; 40/40 runs equal Node after the merge), so no row in a blocking lane carries the race.
+A microtask an `'exit'` listener queues at natural end throws. Node 24.16.0 prints the listener's
+lines and the report and exits 1. COI spawn ❌. The listener's lines always arrived. #763 R2,
+2026-12-12, interleaved blocks of 10 per mode. Report and status 1 counts each out of 20,
+plain / Worker. Load is the one-minute reading at each block's start and finish.
+
+| Product | Report | Status 1 | Load by block |
+| --- | --- | --- | --- |
+| main `5b0b9550e` | 18 / 14 | 0 / 0 | 9.78–14.33, 13.54–14.62 |
+| `eba6414ed` | 16 / 17 | 0 / 1 | 7.44–17.46, 13.44–17.65 |
+| `7228ee29f` | 5 / 1 | 0 / 0 | 15.85–12.01, 14.05–14.64 |
+| `7228ee29f` + late diagnostic repair | 18 / 16 | 1 / 0 | 20.52–16.74, 14.94–13.44 |
+
+Order: main, eba, head, head, repair, main, repair, eba. Excluded three repair blocks ending
+at load ≥24. The deterministic loss after drain is fixed (fault family `emits a late diagnostic
+once …`). Reports arriving after terminal delivery and the winner of the status race remain open.
+
+**Closes it:** a natural end posts its request only after the microtask drain that follows the
+listeners, as Node; acceptance includes the queued line, that throw's report and its status 1.
+
 ## Challenge
 
 challenge: 2026-11-29 — finding capture; no premise critic (README §Challenge)

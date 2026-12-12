@@ -48,6 +48,11 @@ const PHASE_PARENT_CUT = 2;
 const PHASE_BROKEN = 3;
 const PHASE_INDEX = 0;
 const ACTIVE_INDEX = 1;
+// The only admission identifies its stream and the parity of its pre-write count. The count
+// changes at most once under this claim, so even a stop between commit and release is unambiguous.
+function admission(stream: WorkerStdioOutputName, committed: number): number {
+  return (stream === 'stdout' ? 1 : 3) + (committed & 1);
+}
 const STDOUT_COMMITTED_INDEX = 2;
 const STDERR_COMMITTED_INDEX = 3;
 // Exit-frame attestation. The worker-global `postMessage` channel is shared
@@ -74,6 +79,8 @@ interface AtomicsWithWaitAsync {
 }
 
 interface WorkerOutputStateAccess {
+  /** Parent only. A physical interruption freezes the cut even if the thread keeps running. */
+  forced?: { targets: WorkerOutputTargets; interrupted: WorkerStdioOutputName | null };
   readonly words: Int32Array;
   load(index: number): number;
   store(index: number, value: number): number;
@@ -204,12 +211,12 @@ export function bindWorkerStdioOutput(
       if (!(bytes instanceof Uint8Array)) {
         throw new TypeError(`Worker ${output} accepts only Uint8Array chunks`);
       }
-      if (access.compareExchange(ACTIVE_INDEX, 0, 1) !== 0) {
+      const committed = access.load(outputCommittedIndex);
+      if (access.compareExchange(ACTIVE_INDEX, 0, admission(output, committed)) !== 0) {
         throw new Error('Worker output writer re-entered while another write was active');
       }
       try {
         if (outputPhase(access) !== PHASE_OPEN) throw writeAfterCutError(output);
-        const committed = access.load(outputCommittedIndex);
         if (committed < 0 || committed === MAX_CHUNKS) {
           throw new RangeError(`Worker ${output} exceeded ${String(MAX_CHUNKS)} chunks`);
         }
@@ -276,7 +283,7 @@ export function isWorkerOutputChildSealed(state: WorkerOutputState): boolean {
     corrupt.push(`phase ${String(phase)}`);
   }
   const active = access.load(ACTIVE_INDEX);
-  if (active !== 0 && active !== 1) corrupt.push(`active value ${String(active)}`);
+  if (active < 0 || active > 4) corrupt.push(`active value ${String(active)}`);
   if (corrupt.length > 0) {
     throw new Error(`Worker output state has invalid ${corrupt.join(' and ')}`);
   }
@@ -301,8 +308,8 @@ function beginParentCut(access: WorkerOutputStateAccess): void {
 async function waitUntilInactive(access: WorkerOutputStateAccess): Promise<void> {
   while (true) {
     const active = access.load(ACTIVE_INDEX);
-    if (active === 0) return;
-    if (active !== 1) {
+    if (active === 0 || access.forced) return;
+    if (active < 0 || active > 4) {
       throw new Error(`Worker output state has invalid active value ${String(active)}`);
     }
     const waiting = access.waitAsync(ACTIVE_INDEX, active);
@@ -375,15 +382,35 @@ export function decodeWorkerControlSealFrame(value: unknown): WorkerControlSealF
 export function cutWorkerOutput(
   state: WorkerOutputState,
 ): WorkerOutputTargets | Promise<WorkerOutputTargets> {
-  const access = stateAccess(state);
+  const access = bindStateAccess(state);
   beginParentCut(access);
+  if (access.forced) return access.forced.targets;
   if (access.load(ACTIVE_INDEX) === 0) return snapshotTargets(access);
-  return waitUntilInactive(access).then(() => snapshotTargets(access));
+  return waitUntilInactive(access).then(() => access.forced?.targets ?? snapshotTargets(access));
 }
 
 /**
- * Physical-death cut: blocks any surviving writer but deliberately does not
- * wait or return targets. Abrupt death cannot attest complete drain.
+ * Only after admission closed and a physical stop was requested. The count read here decides which
+ * writes committed. terminate() can return while the sole admitted writer is still posting.
+ */
+export function releaseWorkerOutputWriter(state: WorkerOutputState): void {
+  const access = bindStateAccess(state);
+  if (access.forced) return;
+  const active = access.exchange(ACTIVE_INDEX, 0);
+  access.notify(ACTIVE_INDEX);
+  if (active < 0 || active > 4) {
+    throw new Error(`Worker output state has invalid active value ${String(active)}`);
+  }
+  const targets = snapshotTargets(access);
+  const stream = active <= 2 ? 'stdout' : 'stderr';
+  access.forced = {
+    targets,
+    interrupted: active === admission(stream, targets[stream]) ? stream : null,
+  };
+}
+
+/**
+ * A failed protocol or lost transport cannot attest its prefix. Block writes without waiting.
  */
 export function abandonWorkerOutput(state: WorkerOutputState): void {
   const access = stateAccess(state);
@@ -405,7 +432,7 @@ export function abandonWorkerOutput(state: WorkerOutputState): void {
     access.store(PHASE_INDEX, PHASE_PARENT_CUT);
   }
   const active = access.exchange(ACTIVE_INDEX, 0);
-  if (active !== 0 && active !== 1) corrupt.push(`active value ${String(active)}`);
+  if (active < 0 || active > 4) corrupt.push(`active value ${String(active)}`);
   access.notify(ACTIVE_INDEX);
   if (corrupt.length > 0) {
     throw new Error(`Worker output state has invalid ${corrupt.join(' and ')}`);
@@ -513,6 +540,8 @@ export function bindWorkerStdioOutputReceiver(
   const paired: Record<WorkerStdioOutputName, number> = { stdout: 0, stderr: 0 };
   let phase: ReceiverPhase = 'open';
   let targets: WorkerOutputTargets | null = null;
+  let interrupted: WorkerStdioOutputName | null = null;
+  let lastWitness: WorkerStdioOutputName | null = null;
   let witnessTotal = 0;
   let nextOrder = 0;
   let projecting = false;
@@ -537,14 +566,9 @@ export function bindWorkerStdioOutputReceiver(
     if (phase !== 'cut' || targets === null) return;
     const total = targets.stdout + targets.stderr;
     if (
-      rawSeen.stdout !== targets.stdout ||
-      rawSeen.stderr !== targets.stderr ||
-      witnessSeen.stdout !== targets.stdout ||
-      witnessSeen.stderr !== targets.stderr ||
-      paired.stdout !== targets.stdout ||
-      paired.stderr !== targets.stderr ||
-      witnessTotal !== total ||
-      nextOrder !== total ||
+      paired.stdout < targets.stdout ||
+      paired.stderr < targets.stderr ||
+      nextOrder < total ||
       (targets.controlSealed === true && !controlSealSeen)
     ) {
       return;
@@ -559,6 +583,11 @@ export function bindWorkerStdioOutputReceiver(
     projecting = true;
     try {
       while (!isStopped()) {
+        // Never project an interrupted suffix behind a missing predecessor. A pair already
+        // projected before the count was frozen remains visible, once.
+        // A stop freezes the prefix before the asynchronous cut waiter resumes.
+        const prefix = targets ?? boundStateAccess.get(state)?.forced?.targets;
+        if (prefix && nextOrder >= prefix.stdout + prefix.stderr) break;
         const stream = witnesses[nextOrder];
         if (stream === undefined) break;
         const streamOrder = paired[stream];
@@ -582,6 +611,17 @@ export function bindWorkerStdioOutputReceiver(
     evidence: 'raw' | 'witness',
   ): boolean => {
     const target = targets?.[stream];
+    if (
+      targets !== null &&
+      stream === interrupted &&
+      counts[stream] === target &&
+      (evidence === 'raw' || witnessTotal === targets.stdout + targets.stderr)
+    ) {
+      // One raw frame and one authenticated witness, only at the very end of this stream.
+      counts[stream]++;
+      if (evidence === 'witness') witnessTotal++;
+      return true;
+    }
     if (counts[stream] === MAX_CHUNKS || (target !== undefined && counts[stream] >= target)) {
       fail(new Error(`Worker ${stream} ${evidence} output exceeded its terminal target`));
       return true;
@@ -635,6 +675,7 @@ export function bindWorkerStdioOutputReceiver(
         return;
       }
       if (rejectOverrun(witnessSeen, witness.stream, 'witness')) return;
+      lastWitness = witness.stream;
       witnesses.push(witness.stream);
       witnessSeen[witness.stream]++;
       witnessTotal++;
@@ -680,16 +721,18 @@ export function bindWorkerStdioOutputReceiver(
         return;
       }
       targets = next;
-      if (
-        rawSeen.stdout > next.stdout ||
-        rawSeen.stderr > next.stderr ||
-        witnessSeen.stdout > next.stdout ||
-        witnessSeen.stderr > next.stderr ||
-        paired.stdout > next.stdout ||
-        paired.stderr > next.stderr ||
-        witnessTotal > next.stdout + next.stderr ||
-        nextOrder > next.stdout + next.stderr
-      ) {
+      interrupted = stateAccess(state).forced?.interrupted ?? null;
+      const total = next.stdout + next.stderr;
+      const excess = (stream: WorkerStdioOutputName): boolean => {
+        const limit = next[stream] + Number(interrupted === stream);
+        return (
+          rawSeen[stream] > limit ||
+          witnessSeen[stream] > limit ||
+          (witnessSeen[stream] > next[stream] &&
+            (witnessTotal !== total + 1 || lastWitness !== stream))
+        );
+      };
+      if (excess('stdout') || excess('stderr')) {
         fail(new Error('Worker stdio evidence exceeded its terminal target'));
         return;
       }

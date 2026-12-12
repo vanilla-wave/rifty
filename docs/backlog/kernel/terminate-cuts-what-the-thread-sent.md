@@ -29,7 +29,7 @@ Node: `node --expose-internals -p "require('internal/worker').Worker.toString()"
 `drainMessagePort(this[kPort])`; `terminate()` is `this[kHandle].stopThread()`.
 
 rifty (by reading, `process-manager.ts`): `kill` → `killRecordTree` →
-`_terminate` accepts the `signal` outcome, `endWorker()` + `_abandonTerminal()`;
+`_terminate` accepts the `signal` outcome, starts a stdio cut and stops the Worker.
 `_scheduleTerminalFinish` (host timeout 0) → `_finishTerminal` → `_closeControl()`.
 - message / error: `ipc:message` / `ipc:error` frames still queued on the
   control port when it closes are dropped.
@@ -40,9 +40,9 @@ rifty (by reading, `process-manager.ts`): `kill` → `killRecordTree` →
 PR #657 (#649) ordered the Worker's exit message vs its control port (the
 control seal, natural end only). Here every lost frame and the self-exit share
 the one control port: what's missing is reading its queue before close, without
-letting thread code run after the stop. Same chokepoint (`_terminate`'s TODO),
-one design: `kernel/sigkill-abandons-committed-stdio` (stdout; Node drains it at
-`kOnExit` too). Related: `kernel/sigkill-escalation-after-accepted-outcome`.
+letting thread code run after the stop. PR #763 drains committed stdio separately (ADR-0340).
+It leaves this control-port decision and the accepted status unchanged.
+Related: `kernel/sigkill-escalation-after-accepted-outcome`.
 node-file row `worker-error-terminate-race` (COI pin `message before / exit 1 /
 terminate resolved 1`, no `'error'`) is this cut's racing form; its pin moves
 with the fix.

@@ -324,7 +324,9 @@ test('parent cut drains signal/failure and child-sealed peer close to exact admi
   ]);
 });
 
-test('abrupt unsealed Worker error settles without claiming an exact drain', async ({ page }) => {
+test('unsealed Worker error drains committed output and SIGKILL releases a stranded write', async ({
+  page,
+}) => {
   await page.goto('/unit-harness.html');
 
   const result = await page.evaluate(
@@ -394,25 +396,21 @@ test('abrupt unsealed Worker error settles without claiming an exact drain', asy
         });
         const closed = new Promise<void>((resolve) => handle.once('close', resolve));
 
-        // Fault injection: physical death stranded an active writer and an
-        // undelivered committed stdout frame. Abandon releases waiters but
-        // keeps the committed counter untrusted, so no drain target is claimed.
-        const words = new Int32Array(worker.init.spec.outputState);
-        Atomics.store(words, 1, 1);
-        Atomics.store(words, 2, 1);
-        const sealedBeforeError = workerStdio.isWorkerOutputChildSealed(
-          worker.init.spec.outputState,
-        );
-        worker.dispatchEvent(new ErrorEvent('error', { message: 'abrupt unsealed worker death' }));
-
-        const state = await Promise.race([
-          closed.then(() => 'closed' as const),
-          new Promise<'hung'>((resolve) => {
-            setTimeout(() => resolve('hung'), 50);
-          }),
-        ]);
+        // The report is not proof of death. A prior write is in transit when the next one stalls.
+        const { outputState, stdio } = worker.init.spec;
+        workerStdio
+          .bindWorkerStdioOutput(stdio.stdout, outputState, 'stdout', stdio.ipc)
+          .write(new TextEncoder().encode('committed'));
+        const words = new Int32Array(outputState);
+        Atomics.store(words, 1, 2);
+        const sealedBeforeError = workerStdio.isWorkerOutputChildSealed(outputState);
+        worker.dispatchEvent(new ErrorEvent('error', { message: 'unsealed error' }));
+        const waiting = Atomics.load(words, 1) === 2 && worker.terminateCalls === 0;
+        const escalated = handle.kill('SIGKILL');
+        await closed;
         return {
-          state,
+          waiting,
+          escalated,
           stdout,
           stderr,
           peerErrors,
@@ -437,9 +435,10 @@ test('abrupt unsealed Worker error settles without claiming an exact drain', asy
   );
 
   expect(result).toEqual({
-    state: 'closed',
-    stdout: '',
-    stderr: 'abrupt unsealed worker death\n',
+    waiting: true,
+    escalated: true,
+    stdout: 'committed',
+    stderr: 'unsealed error\n',
     peerErrors: 0,
     sealedBeforeError: false,
     exitCode: 1,

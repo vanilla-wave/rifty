@@ -175,32 +175,33 @@ export function registerNodeEvalDrainLifecycle(lifecycle: NodeEvalDrainLifecycle
 
 function flushNodeEvalDrainLifecycle(record: NodeEvalLifecycleRecord): Promise<void> {
   startNodeEvalFlush(record);
-  return record.flush as Promise<void>;
+  const flush = record.flush as Promise<void>;
+  const clear = (): void => {
+    const state = keepaliveState();
+    if (state.nodeEvalLifecycle === record) state.nodeEvalLifecycle = null;
+  };
+  // Keep the terminal claim through asynchronous printing, until its consumer owns the result.
+  void reflectApplyPrimordial(promiseThenPrimordial, flush, [clear, clear]);
+  return flush;
 }
 
 /** Starts `record.flush` once; true = `beforeExit` returned at once with nothing left to flush. */
 function startNodeEvalFlush(record: NodeEvalLifecycleRecord): boolean {
   if (record.flush !== null) return false;
-  const state = keepaliveState();
   let resolveFlush!: () => void;
   let rejectFlush!: (reason: unknown) => void;
   record.flush = new PromiseConstructorPrimordial<void>((resolve, reject) => {
     resolveFlush = resolve;
     rejectFlush = reject;
   });
-  const clear = (): void => {
-    if (state.nodeEvalLifecycle === record) state.nodeEvalLifecycle = null;
-  };
   let beforeExit: void | Promise<void>;
   try {
     beforeExit = record.lifecycle.beforeExit();
   } catch (error) {
-    clear();
     rejectFlush(error);
     return false;
   }
   if (beforeExit === undefined) {
-    clear();
     resolveFlush();
     return true;
   }
@@ -210,20 +211,10 @@ function startNodeEvalFlush(record: NodeEvalLifecycleRecord): boolean {
       beforeExit,
     ]) as Promise<void>;
   } catch (error) {
-    clear();
     rejectFlush(error);
     return false;
   }
-  void reflectApplyPrimordial(promiseThenPrimordial, settled, [
-    () => {
-      clear();
-      resolveFlush();
-    },
-    (error: unknown) => {
-      clear();
-      rejectFlush(error);
-    },
-  ]);
+  void reflectApplyPrimordial(promiseThenPrimordial, settled, [resolveFlush, rejectFlush]);
   return false;
 }
 
@@ -246,10 +237,18 @@ export function beginNodeEvalExplicitExit(
   const pending = { kind: 'explicit-exit', reason, onFlushed } satisfies NodeEvalPendingTerminal;
   record.pendingTerminal = pending;
   state.rejection = { reason, origin: 'explicit-exit' };
-  if (direct && startNodeEvalFlush(record)) {
-    state.nodeEvalDirectTerminalPending = true;
-    settleNodeEvalExplicitExit(state, record, pending);
-    return true;
+  if (direct) {
+    if (startNodeEvalFlush(record)) {
+      if (state.nodeEvalLifecycle === record) state.nodeEvalLifecycle = null;
+      state.nodeEvalDirectTerminalPending = true;
+      settleNodeEvalExplicitExit(state, record, pending);
+      return true;
+    }
+    // A failed or asynchronous print still belongs to the drain (or its serve handoff).
+    // Observe rejection now, before the next task takes the very same promise.
+    if (state.nodeEvalDrainOwner !== null) {
+      void reflectApplyPrimordial(promiseThenPrimordial, record.flush, [undefined, () => {}]);
+    }
   }
   if (state.nodeEvalDrainOwner !== null) return true;
   completeNodeEvalTerminalWithoutDrain(state, record, pending);

@@ -91,6 +91,12 @@ export interface KernelProcessSpec {
    * ({@link markRealmExiting}).
    */
   readonly awaitTermination?: () => never;
+  /**
+   * Set with {@link awaitTermination}: an explicit `exit()` calls it once its end is requested.
+   * Output written after it never arrives, as in Node, where nothing runs after `exit()`; without
+   * it, work an unwinding realm still runs raced the parent's cut of its output.
+   */
+  readonly sealOutput?: () => void;
 }
 
 /** Runtime-agnostic metadata attached to one URL worker entry. */
