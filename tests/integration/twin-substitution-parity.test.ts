@@ -356,6 +356,7 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
           );
           const evalTr = m.exports.transform({ filename: 'e.css', code: Buffer.from('.z { color: #00ff00; }'), minify: true });
           module.exports = {
+            exports: Object.keys(lc).sort(),
             transformBytes: new Uint8Array(tr.code),
             bundleBytes: new Uint8Array(bnd.code),
             targetsJson: JSON.stringify(targets),
@@ -371,6 +372,8 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
         expect(sha256(cjs.transformBytes as Uint8Array)).toBe(oracle.cjs.transformSha);
         expect(sha256(cjs.bundleBytes as Uint8Array)).toBe(oracle.cjs.bundleSha);
         expect(sha256(cjs.targetsJson as string)).toBe(oracle.cjs.targetsSha);
+        // Upstream WASM adds an initializer absent from both native export sets.
+        expect(cjs.exports).toEqual([...oracle.cjs.exports, 'default'].sort());
         expect(cjs.badErr).toEqual(oracle.cjs.badErr);
         expect(sha256(cjs.evalBytes as Uint8Array)).toBe(oracle.cjs.readFileEvalSha);
         expect(cjs.resolved).toBe(
@@ -384,7 +387,8 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
           vfs,
           '/project/esm.mjs',
           `
-          import { transform, bundle, browserslistToTargets } from 'lightningcss';
+          import * as lc from 'lightningcss';
+          const { transform, bundle, browserslistToTargets } = lc;
           const tr = transform({ filename: 'test.css', code: Buffer.from('.a { color: #ff0000; background: rgba(0, 0, 0, 0.5); }'), minify: true });
           const bnd = bundle({ filename: '/project/a.css', minify: true });
           const targets = browserslistToTargets(['chrome 100', 'safari 15']);
@@ -393,6 +397,7 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
             badErr = { name: e.name, hasLoc: typeof e.loc === 'object' && e.loc !== null, line: e.loc?.line, message: e.message };
           }
           export const result = {
+            exports: Object.keys(lc).sort(),
             transformBytes: new Uint8Array(tr.code),
             bundleBytes: new Uint8Array(bnd.code),
             targetsJson: JSON.stringify(targets),
@@ -407,6 +412,7 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
         expect(sha256(esm.result.transformBytes as Uint8Array)).toBe(oracle.esm.transformSha);
         expect(sha256(esm.result.bundleBytes as Uint8Array)).toBe(oracle.esm.bundleSha);
         expect(sha256(esm.result.targetsJson as string)).toBe(oracle.esm.targetsSha);
+        expect(esm.result.exports).toEqual([...oracle.esm.exports, 'default'].sort());
         expect(esm.result.badErr).toEqual(oracle.esm.badErr);
         expect(events).toHaveLength(5);
         expect(esm.result.metaResolved).toBe(
@@ -669,6 +675,63 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
       );
     },
   );
+
+  it('finds the named owner above a type-only scope without crossing package boundaries', () => {
+    const vfs = new MemoryFsSync();
+    const pkg = '/project/node_modules/compiler';
+    mountTarball(vfs, 'esbuild@0.28.2', pkg);
+    mountTarball(vfs, 'esbuild-wasm@0.28.2', '/twin');
+    writeText(vfs, `${pkg}/lib/package.json`, '{"type":"commonjs"}');
+    const loader = createModuleLoader(vfs, {
+      cwd: '/project',
+      twinSubstitution: { catalogue: TWIN_CATALOGUE, ensureTwin: () => '/twin' },
+    });
+    const resolve = () =>
+      loader.resolver.resolve('compiler', { fromFile: '/project', esm: false }).id;
+    expect(resolve()).toBe('/twin/lib/main.js');
+    for (const boundary of ['{"name":"independent","type":"commonjs"}', '{invalid']) {
+      writeText(vfs, `${pkg}/lib/package.json`, boundary);
+      loader.invalidate();
+      expect(resolve()).toBe(`${pkg}/lib/main.js`);
+    }
+  });
+
+  for (const fault of ['wrong version', 'entry loss']) {
+    it(`uses the current provider once on cached ${fault}`, () => {
+      const vfs = new MemoryFsSync();
+      mountTarball(vfs, 'esbuild@0.28.2', '/project/node_modules/esbuild');
+      mountTarball(vfs, 'esbuild-wasm@0.28.2', '/a');
+      mountTarball(vfs, 'esbuild-wasm@0.28.2', '/b');
+      const events: string[] = [];
+      let calls = 0;
+      const loader = createModuleLoader(vfs, {
+        cwd: '/project',
+        twinSubstitution: {
+          catalogue: TWIN_CATALOGUE,
+          ensureTwin: () => (++calls === 1 ? '/a' : '/b'),
+          onRedirect: ({ to }) => events.push(to),
+        },
+      });
+      const resolve = () =>
+        loader.resolver.resolve('esbuild', { fromFile: '/project', esm: false }).id;
+      expect(resolve()).toBe('/a/lib/main.js');
+      if (fault === 'entry loss') vfs.rmSync('/a/lib/main.js', {});
+      else
+        vfs.writeFileSync(
+          '/a/package.json',
+          readTarballEntries('esbuild-wasm@0.28.0').get('package.json')!,
+        );
+      expect(resolve()).toBe('/b/lib/main.js');
+      expect(events).toEqual(['/a/lib/main.js', '/b/lib/main.js']);
+      expect(calls).toBe(2);
+      vfs.rmSync('/b/lib/main.js', {});
+      expect(resolve).toThrowError(
+        expect.objectContaining({ feature: 'twin-catalogue.esbuild@0.28.2.entry-drift' }),
+      );
+      expect(calls).toBe(3);
+      expect(events).toHaveLength(2);
+    });
+  }
 
   it('checks twin identity, retries failed roots and detects replacement on a cache hit', () => {
     const vfs = new MemoryFsSync();

@@ -1,0 +1,41 @@
+{
+  "packages": {
+    ".pnpm/@types+estree@1.0.11/node_modules/@types/estree": "@types/estree@1.0.11",
+    ".pnpm/esbuild@0.28.2/node_modules/esbuild": "esbuild@0.28.2",
+    ".pnpm/fdir@6.5.0_picomatch@4.0.7/node_modules/fdir": "fdir@6.5.0",
+    ".pnpm/nanoid@3.3.20/node_modules/nanoid": "nanoid@3.3.20",
+    ".pnpm/picocolors@1.1.1/node_modules/picocolors": "picocolors@1.1.1",
+    ".pnpm/picomatch@4.0.7/node_modules/picomatch": "picomatch@4.0.7",
+    ".pnpm/postcss@8.5.34/node_modules/postcss": "postcss@8.5.34",
+    ".pnpm/rollup@4.70.1/node_modules/rollup": "rollup@4.70.1",
+    ".pnpm/source-map-js@1.3.0/node_modules/source-map-js": "source-map-js@1.3.0",
+    ".pnpm/tinyglobby@0.2.17/node_modules/tinyglobby": "tinyglobby@0.2.17",
+    ".pnpm/vite@7.3.8/node_modules/vite": "vite@7.3.8"
+  },
+  "links": {
+    ".pnpm/fdir@6.5.0_picomatch@4.0.7/node_modules/picomatch": "../../picomatch@4.0.7/node_modules/picomatch",
+    ".pnpm/node_modules/@types/estree": "../../@types+estree@1.0.11/node_modules/@types/estree",
+    ".pnpm/node_modules/esbuild": "../esbuild@0.28.2/node_modules/esbuild",
+    ".pnpm/node_modules/fdir": "../fdir@6.5.0_picomatch@4.0.7/node_modules/fdir",
+    ".pnpm/node_modules/nanoid": "../nanoid@3.3.20/node_modules/nanoid",
+    ".pnpm/node_modules/picocolors": "../picocolors@1.1.1/node_modules/picocolors",
+    ".pnpm/node_modules/picomatch": "../picomatch@4.0.7/node_modules/picomatch",
+    ".pnpm/node_modules/postcss": "../postcss@8.5.34/node_modules/postcss",
+    ".pnpm/node_modules/rollup": "../rollup@4.70.1/node_modules/rollup",
+    ".pnpm/node_modules/source-map-js": "../source-map-js@1.3.0/node_modules/source-map-js",
+    ".pnpm/node_modules/tinyglobby": "../tinyglobby@0.2.17/node_modules/tinyglobby",
+    ".pnpm/postcss@8.5.34/node_modules/nanoid": "../../nanoid@3.3.20/node_modules/nanoid",
+    ".pnpm/postcss@8.5.34/node_modules/picocolors": "../../picocolors@1.1.1/node_modules/picocolors",
+    ".pnpm/postcss@8.5.34/node_modules/source-map-js": "../../source-map-js@1.3.0/node_modules/source-map-js",
+    ".pnpm/rollup@4.70.1/node_modules/@types/estree": "../../../@types+estree@1.0.11/node_modules/@types/estree",
+    ".pnpm/tinyglobby@0.2.17/node_modules/fdir": "../../fdir@6.5.0_picomatch@4.0.7/node_modules/fdir",
+    ".pnpm/tinyglobby@0.2.17/node_modules/picomatch": "../../picomatch@4.0.7/node_modules/picomatch",
+    ".pnpm/vite@7.3.8/node_modules/esbuild": "../../esbuild@0.28.2/node_modules/esbuild",
+    ".pnpm/vite@7.3.8/node_modules/fdir": "../../fdir@6.5.0_picomatch@4.0.7/node_modules/fdir",
+    ".pnpm/vite@7.3.8/node_modules/picomatch": "../../picomatch@4.0.7/node_modules/picomatch",
+    ".pnpm/vite@7.3.8/node_modules/postcss": "../../postcss@8.5.34/node_modules/postcss",
+    ".pnpm/vite@7.3.8/node_modules/rollup": "../../rollup@4.70.1/node_modules/rollup",
+    ".pnpm/vite@7.3.8/node_modules/tinyglobby": "../../tinyglobby@0.2.17/node_modules/tinyglobby",
+    "vite": ".pnpm/vite@7.3.8/node_modules/vite"
+  }
+}

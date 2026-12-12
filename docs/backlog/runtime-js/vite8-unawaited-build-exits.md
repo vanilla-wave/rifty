@@ -18,7 +18,7 @@ import { build } from 'vite';
 build({ root: process.cwd(), logLevel: 'silent' }).then(() => console.log('built'));
 ```
 
-Node exits 0 with three files. Run the fixture's command on an npm
+Node exits 0 with three files. Run `pnpm exec tsx tests/integration/fixtures/twin-vite.mts vite8-npm --unawaited` on the recorded npm
 `--ignore-scripts --cpu=wasm32 --os=rifty` tree with
 `@rolldown/binding-wasm32-wasi@1.4.0` and the preinstalled 1.33.0 CSS twin.
 The unawaited row exits 0 with empty stdout, no redirects and no files.

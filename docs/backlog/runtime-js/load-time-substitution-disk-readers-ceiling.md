@@ -14,8 +14,8 @@ code: [packages/runtime-js/src/module-loader/resolver.ts, packages/runtime-js/sr
 
 Load-time twin substitution (`packages/runtime-js/src/module-loader/twin-substitution.ts`) intercepts module-loader resolution (`require`, `import`, `require.resolve`, `import.meta.resolve`, `createRequire`, and package-internal relative imports) while leaving `node_modules` on disk byte-identical to what npm or pnpm wrote.
 
-- Build-time outputs of programs that inspect `node_modules` directly via `fs` or their own resolvers (`vite 7/8` `optimizeDeps`, `esbuild` `build`/`onLoad`, `rollup` bundling `rollup/dist/native.js`) are **byte-identical to live Node** (they read original on-disk files) and diverge only if the resulting bundle is executed inside rifty.
+- Direct readers see the original package bytes. The Vite 7/8 starter builds match native hashes. Separate optimizeDeps probes compared output lengths and markers only.
 - Executing a bundle that inlined a native wrapper (`vite 8` SSR `noExternal: ['lightningcss']` + exec) or evaluating `fs.readFileSync` of a literal/`package.json`-derived path throws loudly at runtime (missing native binary/addon).
-- `this.resolve(pkg)` inside Vite plugins returns the on-disk path (`!== require.resolve(pkg)`, which returns the twin path only for redirected files).
+- `this.resolve(pkg)` inside Vite plugins uses the bundler resolver. Results include disk paths and Vite 7 virtual CommonJS IDs for esbuild. Loader `require.resolve` returns the twin path only for redirected files.
 - Project lockfiles still identify the original packages. A separately supplied twin is outside project lock integrity. The delivery host owns its integrity check.
 - **Fault-classes inventory record:** Class `substitution-environment`; Authority `docs/public/compat/incompatible-packages.md` + `docs/backlog/npm-client/reference/registry-package-adaptations-evidence.md`; Kill condition: `none` (permanent consequence of keeping `node_modules` unmodified on disk without VFS-level file lying).

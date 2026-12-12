@@ -863,13 +863,7 @@ function pickMainEntry(pkg: PackageJson, useModuleField: boolean): string | null
   return null;
 }
 
-/**
- * Find the nearest `package.json` for a resolved file (used to decide ESM vs CJS
- * via the `type` field). Walks up from the file's directory, stopping before a
- * `node_modules` boundary. Parse failure on a present-but-malformed package.json
- * falls back to `{}` (uncached) so a broken manifest classifies as a CJS scope
- * rather than failing the whole resolve.
- */
+// Nearest manifest up to node_modules. Malformed JSON is an uncached CJS boundary.
 export function findPackageScope(
   vfs: FsSync,
   pkgCache: PkgCache,
@@ -899,7 +893,18 @@ function readResolved(
   // The module is its real path: its id, file name and URL, its deps' base.
   const { bytes, path: filePath } = vfs.readFileReal(resolvedPath);
   const scope = findPackageScope(vfs, pkgCache, filePath);
-  const redirected = twinHook?.redirect(filePath, scope);
+  // Module format follows the nearest scope. Type markers inherit package ownership.
+  let owner = scope;
+  while (
+    twinHook &&
+    owner &&
+    owner.dir !== '/' &&
+    owner.pkg.name === undefined &&
+    (owner.pkg.type === 'module' || owner.pkg.type === 'commonjs')
+  ) {
+    owner = findPackageScope(vfs, pkgCache, owner.dir);
+  }
+  const redirected = twinHook?.redirect(filePath, owner);
   if (redirected !== undefined) return readResolved(vfs, pkgCache, redirected);
   // Node's CJS loader reads the file as is: a BOM stays (whitespace to V8, so
   // `\uFEFF#!` is a SyntaxError); JSON and the ESM loader strip it.
@@ -911,13 +916,7 @@ function readResolved(
       : text;
   const compiledSource = withoutShebang(raw);
   const kind = detectKind(filePath, scope?.pkg.type, compiledSource);
-  // Node strips a leading `#!` shebang before compiling a JS module (CJS
-  // `Module._compile` + the ESM loader). Match it for the compiled kinds so a
-  // shebang'd entry — `node <script>`, a child_process spawn, or a
-  // `node_modules/.bin/<name>` launcher shim (ADR-0137) — never reaches
-  // `new Function`/`new AsyncFunction` (which throw on `#!`). Drop only the
-  // `#!` line's text, keep its newline so line numbers + source-map offsets
-  // past line 1 are unchanged. json/text are not compiled — leave them verbatim.
+  // Strip the shebang from compiled JS only, preserving its newline (ADR-0137).
   const source = kind === 'cjs' ? withoutShebang(kept) : kind === 'esm' ? compiledSource : raw;
   return {
     id: filePath,

@@ -76,7 +76,16 @@
         },
         "resolveSuffix": "node_modules/lightningcss/node/index.js",
         "createRequireMatch": true,
-        "readFileEvalSha": "c83fc818881c0a8f17d2443e8583e339489772dde40117d094790cfaa37f2bcd"
+        "readFileEvalSha": "c83fc818881c0a8f17d2443e8583e339489772dde40117d094790cfaa37f2bcd",
+        "exports": [
+          "Features",
+          "browserslistToTargets",
+          "bundle",
+          "bundleAsync",
+          "composeVisitors",
+          "transform",
+          "transformStyleAttribute"
+        ]
       },
       "esm": {
         "transformSha": "8f26b534d7de1c7ac39f25053cdac1cb8886c9a803a250c7b4cd09b60865ab57",
@@ -88,7 +97,16 @@
           "line": 1,
           "message": "Unexpected end of input"
         },
-        "importMetaResolveEndsWith": true
+        "importMetaResolveEndsWith": true,
+        "exports": [
+          "Features",
+          "browserslistToTargets",
+          "bundle",
+          "bundleAsync",
+          "composeVisitors",
+          "transform",
+          "transformStyleAttribute"
+        ]
       }
     },
     "rollup@4.42.0": {

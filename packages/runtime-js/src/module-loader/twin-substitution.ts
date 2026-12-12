@@ -81,21 +81,28 @@ export function createTwinSubstitutionHook(
 
       const twin = rule.twin.packageName;
       const key = `${twin}@${version}`;
-      // A materialized root may be replaced independently of the loader's manifest cache.
-      const root = roots.get(key) ?? options.ensureTwin(twin, version);
-      if (!root || !matchesTwin(vfs, root, twin, version)) {
+      const inspect = (root: ReturnType<EnsureTwinFn>) => {
+        if (!root || !matchesTwin(vfs, root, twin, version)) return 'missing-twin' as const;
+        const target = joinPath(vfs.realpathSync(root), rule.redirects[subpath] as string);
+        if (!vfs.statSyncOrNull(target)?.isFile || vfs.realpathSync(target) !== target) {
+          return 'entry-drift' as const;
+        }
+        return { root, target };
+      };
+      // Consult the provider once on a miss or if a previously verified root changed.
+      let entry = inspect(roots.get(key));
+      if (typeof entry === 'string') {
         roots.delete(key);
-        throw new NotImplementedError(`${feature}.missing-twin`, `expected ${key} on the VFS`);
+        entry = inspect(options.ensureTwin(twin, version));
+        if (typeof entry === 'string') {
+          throw new NotImplementedError(
+            `${feature}.${entry}`,
+            `expected ${key}/${rule.redirects[subpath]}`,
+          );
+        }
+        roots.set(key, entry.root);
       }
-      const target = joinPath(vfs.realpathSync(root), rule.redirects[subpath] as string);
-      if (!vfs.statSyncOrNull(target)?.isFile || vfs.realpathSync(target) !== target) {
-        roots.delete(key);
-        throw new NotImplementedError(
-          `${feature}.entry-drift`,
-          `${key} lacks expected file ${target}`,
-        );
-      }
-      roots.set(key, root);
+      const { target } = entry;
       options.onRedirect?.({
         from: realPath,
         to: target,

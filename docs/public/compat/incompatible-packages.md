@@ -62,7 +62,7 @@ and pnpm links. Only redirected files resolve to twin paths. For example,
   file. The caller owns byte integrity. A wrong package or version gives
   `missing-twin`, a missing entry in the matching twin gives `entry-drift`.
 - ⚠️ Direct disk readers and bundler resolvers see the native wrapper.
-  Measured Vite optimizeDeps, SSR, Rollup and esbuild builds matched Node.
+  Vite starter builds matched Node hashes. The optimizeDeps probes compared lengths and markers.
   Inlined wrappers can fail at execution. Keep native dependencies external
   to route loads through the hook. See `backlog/runtime-js/load-time-substitution-disk-readers-ceiling`.
 - ❌ pnpm shell launchers fail before the Node target (`runtime-js.bin-launcher`,
@@ -70,6 +70,9 @@ and pnpm links. Only redirected files resolve to twin paths. For example,
 - ❌ Vite 8.4.2 `build().then(...)` without await exited 0 with no files in
   the npm kernel Worker probe. Awaited builds matched Node on both layouts
   (`backlog/runtime-js/vite8-unawaited-build-exits`).
+- ⚠️ Lightning CSS 1.33.0 WASM adds a default initializer in CJS and ESM.
+  Native Node exposes only named bindings. Use the named `transform` export.
+  Selecting `css.default || css` on the twin loses `.transform`.
 - ⚠️ esbuild's sync API was tested in kernel Workers. Same-realm execution
   can block in `Atomics.wait` before an asynchronous worker can respond.
 
