@@ -616,8 +616,8 @@ describe('installAbortSignalPatch (Cs)', () => {
         threshold: 50,
         edits: [
           [
-            'if (bucket !== undefined) p.ArrayPrototypePush(bucket, e);',
-            'if (bucket !== undefined) p.ArrayPrototypePush(bucket, e); ((h.g as { __alLeak?: unknown[] }).__alLeak ??= []).push(e);',
+            'if (bucket !== undefined) append(bucket, e);',
+            'if (bucket !== undefined) append(bucket, e); ((h.g as { __alLeak?: unknown[] }).__alLeak ??= []).push(e);',
           ],
         ],
       },

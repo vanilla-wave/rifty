@@ -184,6 +184,16 @@ export function installBrowserAbortSignalPatch(): AbortSignalPatch {
     states.set(event, s);
     return s;
   };
+  // Even a captured push runs inherited index setters on an empty slot.
+  const append = (entries: Entry[], value: Entry): void => {
+    p.ObjectDefineProperty(entries, entries.length, {
+      __proto__: null,
+      value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    } as PropertyDescriptor);
+  };
   const list = (target: EventTarget, type: string, create: boolean): Entry[] | undefined => {
     let byType = registry.get(target);
     if (byType === undefined) {
@@ -285,8 +295,7 @@ export function installBrowserAbortSignalPatch(): AbortSignalPatch {
     const todo: Entry[] = [];
     for (let i = 0; i < entries.length; i++) {
       const e = entries[i] as Entry;
-      if (e.resist && live(e) && !state.ran.has(e) && e.seq <= state.start)
-        p.ArrayPrototypePush(todo, e);
+      if (e.resist && live(e) && !state.ran.has(e) && e.seq <= state.start) append(todo, e);
     }
     for (let i = 0; i < todo.length; i++) {
       const r = todo[i] as Entry;
@@ -367,7 +376,7 @@ export function installBrowserAbortSignalPatch(): AbortSignalPatch {
         e.signal = new p.SafeWeakRef(signal as AbortSignal);
       }
       const bucket = list(self, t, true);
-      if (bucket !== undefined) p.ArrayPrototypePush(bucket, e);
+      if (bucket !== undefined) append(bucket, e);
       if (signal !== undefined) {
         const entryRef = new p.SafeWeakRef(e);
         const targetRef = new p.SafeWeakRef(self);

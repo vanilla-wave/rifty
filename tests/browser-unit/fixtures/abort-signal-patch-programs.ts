@@ -120,6 +120,32 @@ const { Readable, addAbortSignal } = require('node:stream');
     out.secondStopper = log;
   }
 
+  // A captured push can still invoke a guest setter on a missing array index.
+  for (const step of ['add', 'remove', 'rescue']) {
+    const ac = new AbortController();
+    let calls = 0, writes = 0, error;
+    const listener = () => { calls++; };
+    if (step === 'rescue') {
+      ac.signal.addEventListener('abort', e => e.stopImmediatePropagation());
+      addAbortListener(ac.signal, listener);
+    }
+    Object.defineProperty(Array.prototype, '0', {
+      configurable: true,
+      set() { writes++; throw new Error('inherited index'); },
+    });
+    try {
+      if (step === 'rescue') ac.abort();
+      else addAbortListener(ac.signal, listener);
+    } catch (e) {
+      error = e.message;
+    } finally {
+      delete Array.prototype[0];
+    }
+    if (step === 'remove') ac.signal.removeEventListener('abort', listener);
+    if (step !== 'rescue') ac.abort();
+    out['indexSetter_' + step] = { calls, writes, error };
+  }
+
   // 2. events.once({ signal }) resists stopImmediatePropagation
   {
     const ee = new EventEmitter();

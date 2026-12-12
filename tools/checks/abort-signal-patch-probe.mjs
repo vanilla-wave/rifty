@@ -305,8 +305,8 @@ try {
         detail: (m) => `registryTargets ${base.registryTargets} -> ${m.registryTargets}`,
         edits: [
           [
-            'if (bucket !== undefined) p.ArrayPrototypePush(bucket, e);',
-            'if (bucket !== undefined) p.ArrayPrototypePush(bucket, e); ((h.g as { __alLeak?: unknown[] }).__alLeak ??= []).push(e);',
+            'if (bucket !== undefined) append(bucket, e);',
+            'if (bucket !== undefined) append(bucket, e); ((h.g as { __alLeak?: unknown[] }).__alLeak ??= []).push(e);',
           ],
         ],
       },
