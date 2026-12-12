@@ -28,7 +28,7 @@
  *   `async_hooks`) through the builtin registry, when the core first reads them; one not registered
  *   throws by name.
  * - Named gaps: `internal/event_target`'s `kResistStopPropagation`/`kWeakHandler` read the symbols
- *   bound by the isolate or the Cs patch (`boundEventTargetSymbols()`), falling back to fresh
+ *   bound by the isolate, Node host or Cs (`boundEventTargetSymbols()`), falling back to fresh
  *   ignored symbols if unbound;
  *   `FileHandle` (no rifty one: nothing is an instance); StreamBase handles (`stream_wrap`),
  *   `uv.errname`/`getErrorMap`, `emitWarningSync` throw `NotImplementedError` — no path the core

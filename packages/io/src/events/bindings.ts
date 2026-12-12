@@ -24,7 +24,7 @@
  *   {@link bindNodeEventTarget}); elsewhere the host's: `isEventTarget` its brand (prototype
  *   ancestry of the captured `EventTarget.prototype`; Node reads `constructor[kIsEventTarget]`),
  *   `kEvents` a symbol a host target lacks (`getEventListeners`/`listenerCount` of one then throw
- *   where Node reads its list), `kResistStopPropagation` the Cs patch's symbol once
+ *   where Node reads its list), `kResistStopPropagation` the host's symbol once
  *   {@link bindHostEventTargetResistSymbol} binds it (otherwise a fresh ignored symbol).
  */
 import { loadBuiltin, readBuiltinUncached } from '../builtin-registry.ts';
@@ -205,14 +205,15 @@ export function bindNodeEventTarget(module: NodeEventTarget): void {
   eventTarget = module;
 }
 /**
- * Binds only `kResistStopPropagation` over the host `EventTarget` (`abort-signal-patch.ts`, Cs),
+ * Binds only `kResistStopPropagation` over the host `EventTarget` (native Node or Cs),
  * keeping the host `isEventTarget` brand and unbound `kEvents`. Throws if read already.
  */
 export function bindHostEventTargetResistSymbol(symbol: symbol): void {
   if (eventTargetRead) fail('node-events: internal/event_target bound after its first read');
+  if (eventTarget !== undefined) fail('node-events: internal/event_target already bound');
   hostResistSymbol = symbol;
 }
-/** A host `EventTarget`: its brand; optional Cs resist symbol; no Node `kEvents`. */
+/** A host `EventTarget`: its brand; optional resist symbol; no Node `kEvents`. */
 const hostEventTarget = (host: Host): NodeEventTarget => ({
   isEventTarget: (value) =>
     host.EventTarget !== undefined &&

@@ -38,18 +38,21 @@ closed and verified under forced GC on Chromium 148, Chromium 108, and live Node
 
 - **Shipped under Cs:** `events.addAbortListener`, `events.once(…, { signal })`, `util.aborted`,
   `stream.addAbortSignal`, and `readable.map({ signal })` now resist `stopImmediatePropagation()`
-  as in Node across browser hosts and in-process; the generated stream core's
+  on browser hosts. In-process, `installAbortSignalPatch()` observes Node 24's own
+  `{signal}` cleanup on a disposable target and signal, verifies resistance and binds both keys
+  without changing prototypes. The Node pre-entry hook and differential install it explicitly.
+  The generated stream core's
   `internal/event_target` binding (`packages/io/src/streams/node/bindings.ts`) reads the bound
   `kResistStopPropagation`/`kWeakHandler` symbols; all four Chromium engine facts are asserted on
-  the blocking 148 COI + no-COI lanes and in `apps/playground/browser-support.js` (Chromium 108
-  floor); all 8 structure/path mutants are caught in the blocking Node `unit` lane
+  the blocking 148 COI + no-COI lanes and 108 worker floor (`tests/browser-floor/es-floor-worker.spec.ts`).
+  The manual SDK page checks them after boot (108 stops earlier at the synchronous Wasm import).
+  All 8 structure/path mutants are caught in the blocking Node `unit` lane
   (`packages/io/src/abort-signal-patch.test.ts`) and on Chromium 108
   (`tools/checks/abort-signal-patch-probe.mjs`), 6 of 8 on Chromium 148 (Blink 148 holds `{signal}`
   strongly until removal, masking `entry.signal` and the direct `unlinkMany(target, cleanup)` path
-  there). The previously unexplained `rv4` `+574 KiB` row is flat V8 `WeakMap`
-  (`EphemeronHashTable`) capacity growth on `states` (halved to flat `+263–278 KiB` once Path (b)
-  deletes empty `registry` entries; raw `WeakMap` control reproduces `+255–262 KiB` flat across
-  20k waves, declared).
+  there). Fresh resisting `once` waves plateau around 270 KiB, consistent with the raw
+  `WeakMap` control. This isolates one cost, not the full historical `rv4` program on a kept
+  target with unique event names.
 - **Remainder (why this item remains):**
   1. Host `EventTarget` gaps outside Cs (browser hosts keep the host's `EventTarget`):
      `getEventListeners(t)`/`listenerCount(t)` throwing `TypeError`, `getMaxListeners(t)` before
@@ -57,6 +60,8 @@ closed and verified under forced GC on Chromium 148, Chromium 108, and live Node
      `events-add-abort-listener-throw` synchronous `uncaughtException` timing on Workbench/SDK, and
      plain-`EventTarget` / `AbortSignal` host differences (`event-target-listener-added-during-dispatch`,
      `event-target-dispatch-recursion`, `abort-signal-structured-clone`, Cs declared divergences).
+     Reusing an unstopped Event for a second, stopped dispatch can skip a newly registered
+     resisting listener under Cs. Real controller aborts dispatch a fresh event.
   2. `m9` `promises.pipeline` with `{signal}` and `finished` after a stopping listener wait for
      8c-b (wiring Node's stream core on browser hosts). Since #770, the production Workbench
      pre-entry hook and guest builtins share the symbols (`tests/e2e-prod/node-events-copies.spec.ts`).

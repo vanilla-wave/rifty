@@ -1,1 +1,1 @@
-- Browser-support floor check (`browser-support.js`) adds step `abort-signal-engine-facts` asserting the four Chromium engine facts `installAbortSignalPatch()` relies on (verified on the Chromium 108 floor and Chromium 148).
+- The browser-support page checks four Chromium abort dispatch assumptions after SDK boot. The Chromium 108 worker floor tests them independently of page boot.

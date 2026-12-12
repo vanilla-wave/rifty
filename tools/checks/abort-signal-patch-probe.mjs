@@ -9,7 +9,7 @@
  * Add `--mutants` to run the structure mutant table in Chromium (148 or 108) against the real product file.
  */
 import { spawn } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,7 +30,7 @@ const { values: o } = parseArgs({
 if (o.node) {
   const require = createRequire(import.meta.url);
   const events = require('node:events');
-  const { kResistStopPropagation: R, kWeakHandler: W } = require('internal/event_target');
+  const { kResistStopPropagation: R } = require('internal/event_target');
   const gc = async () => {
     for (let i = 0; i < 3; i++) {
       globalThis.gc();
@@ -39,6 +39,7 @@ if (o.node) {
   };
   const alive = (refs) => refs.filter((r) => r.deref() !== undefined).length;
   const kb = (b) => Math.round(b / 1024);
+  const keep = [];
   const N = 100;
   const out = { runtime: `Node ${process.version}` };
   {
@@ -60,7 +61,7 @@ if (o.node) {
     }
     await gc();
     out.pathARemove = { sigsBefore, callbacksAfter: alive(fs) };
-    void t;
+    keep.push(t);
   }
   {
     const t = new AbortController().signal;
@@ -77,7 +78,7 @@ if (o.node) {
     }
     await gc();
     out.pathBUnique20kKiB = kb(process.memoryUsage().heapUsed - h0);
-    void t;
+    keep.push(t);
   }
   {
     const t = new EventTarget();
@@ -103,9 +104,9 @@ if (o.node) {
     const h40 = await wave(20000, 20000);
     const h60 = await wave(40000, 20000);
     out.rv4WavesKiB = { w20k: kb(h20 - h0), w40k: kb(h40 - h0), w60k: kb(h60 - h0) };
-    void t;
-    void W;
+    keep.push(t);
   }
+  out.kept = keep.length;
   console.log(JSON.stringify(out, null, 2));
   process.exit(0);
 }
@@ -158,8 +159,21 @@ const browser = await chromium.launch({
 });
 const version = browser.version();
 
-async function runWorker(includeWaves = false) {
+async function runWorker(includeWaves, mutant) {
   const context = await browser.newContext();
+  let served = false;
+  if (mutant !== undefined) {
+    // Scope each source variation to this context. Never rewrite the user's checkout.
+    const { transform } = await import('esbuild');
+    const { code } = await transform(mutant, { loader: 'ts', format: 'esm', target: 'es2022' });
+    await context.route(
+      (url) => url.pathname.endsWith('/io/src/abort-signal-patch.ts'),
+      (route) => {
+        served = true;
+        return route.fulfill({ contentType: 'text/javascript', body: code });
+      },
+    );
+  }
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
   let workerSession;
@@ -208,6 +222,8 @@ async function runWorker(includeWaves = false) {
     { url: workerUrl, includeWaves },
   );
   await context.close();
+  if (mutant !== undefined && !served) throw new Error('mutant module was not requested');
+  if (result.error || !result.hasGc) throw new Error(result.error ?? 'missing exposed GC');
   return result;
 }
 
@@ -302,15 +318,13 @@ try {
         if (!src.includes(from)) throw new Error(`mutant "${mut.name}" anchor not found: ${from}`);
         src = src.replace(from, to);
       }
-      writeFileSync(patchPath, src);
-      const res = await runWorker(false);
+      const res = await runWorker(false, src);
       console.log(
         `${mut.check(res) ? 'CAUGHT    ' : 'NOT CAUGHT'} ${mut.name} (${mut.detail(res)})`,
       );
     }
   }
 } finally {
-  writeFileSync(patchPath, originalSrc);
   await browser.close();
   stop();
 }

@@ -1,5 +1,5 @@
 /**
- * Cs host-EventTarget patch (browser + in-process hosts; not the isolate guest, ADR-0579): patches
+ * Bind native Node host symbols in-process. On browsers only, Cs patches
  * `AbortSignal.prototype.{addEventListener,removeEventListener}` (own properties) and
  * `Event.prototype.stopImmediatePropagation` so Node's `kResistStopPropagation` and `kWeakHandler`
  * work on host `AbortSignal`s. Only symbol-carrying listeners wrap; rescue is synchronous inside
@@ -29,7 +29,6 @@ interface SafeFinalizationRegistryLike<T> {
 }
 interface PatchPrimordials extends Primordials {
   readonly ArrayPrototypeIndexOf: <T>(self: readonly T[], search: T) => number;
-  readonly ArrayPrototypeSplice: <T>(self: T[], start: number, deleteCount?: number) => T[];
   readonly MapPrototypeGetSize: (self: SafeMapLike<never, never>) => number;
   readonly SafeFinalizationRegistry: new <T>(
     cleanupCallback: (heldValue: T) => void,
@@ -85,6 +84,10 @@ function captureHost() {
     ASP,
     ETP,
     EP,
+    Target: g.EventTarget,
+    Controller: g.AbortController,
+    abort: g.AbortController.prototype.abort as Fn,
+    symbols: Object.getOwnPropertySymbols,
     nativeAdd: ETP.addEventListener as Fn,
     nativeRemove: ETP.removeEventListener as Fn,
     nativeStop: EP.stopImmediatePropagation as Fn,
@@ -99,7 +102,63 @@ function captureHost() {
 
 let installed: AbortSignalPatch | undefined;
 
+// Node 24 installs a resisting, weak cleanup through the supplied signal's own method
+// (internal/event_target). Blink handles cancellation internally, without a JS call.
+function nativeKeys(h: ReturnType<typeof captureHost>): AbortSignalPatch | undefined {
+  const p = P();
+  const target = new h.Target();
+  const controller = new h.Controller();
+  const signal = controller.signal;
+  let keys: AbortSignalPatch | undefined;
+  p.ObjectDefineProperty(signal, 'addEventListener', {
+    value(type: string, listener: Listener, options: Record<symbol, unknown>) {
+      const names = h.symbols(options);
+      let resist: symbol | undefined;
+      let weak: symbol | undefined;
+      for (let i = 0; i < names.length; i++) {
+        const key = names[i] as symbol;
+        if (options[key] === true) resist = key;
+        if (options[key] === target) weak = key;
+      }
+      if (keys || type !== 'abort' || names.length !== 2 || !resist || !weak)
+        throw new p.Error('abort-signal-patch: unrecognized host cleanup options');
+      keys = { kResistStopPropagation: resist, kWeakHandler: weak };
+      apply(h.nativeAdd, signal, [type, listener, options]);
+    },
+  });
+  apply(h.nativeAdd, target, ['x', () => {}, { __proto__: null, signal }]);
+  if (keys !== undefined) {
+    let delivered = false;
+    apply(h.nativeAdd, signal, ['abort', (event: Event) => apply(h.nativeStop, event, [])]);
+    apply(h.nativeAdd, signal, [
+      'abort',
+      () => {
+        delivered = true;
+      },
+      { __proto__: null, [keys.kResistStopPropagation]: true },
+    ]);
+    apply(h.abort, controller, []);
+    if (!delivered) throw new p.Error('abort-signal-patch: host ignores resist symbol');
+  }
+  return keys;
+}
+
 export function installAbortSignalPatch(): AbortSignalPatch {
+  if (installed !== undefined) return installed;
+  const h = captureHost();
+  const native = nativeKeys(h);
+  if (native === undefined) {
+    if (h.report === undefined) throw new (P().Error)('abort-signal-patch: host lacks reportError');
+    return installBrowserAbortSignalPatch();
+  }
+  bindHostEventTargetResistSymbol(native.kResistStopPropagation);
+  bindNodeEventTargetSymbols(native);
+  installed = native;
+  return installed;
+}
+
+/** Browser implementation, also exercised directly under Node's forced GC. */
+export function installBrowserAbortSignalPatch(): AbortSignalPatch {
   if (installed !== undefined) return installed;
   const h = captureHost();
   const p = P();
@@ -173,14 +232,18 @@ export function installAbortSignalPatch(): AbortSignalPatch {
     const entries = byType?.get(e.type);
     if (byType !== undefined && entries !== undefined) {
       const i = p.ArrayPrototypeIndexOf(entries, e);
-      if (i >= 0) p.ArrayPrototypeSplice(entries, i, 1);
+      // Even captured splice consults the guest's Array species.
+      if (i >= 0) {
+        for (let j = i + 1; j < entries.length; j++) entries[j - 1] = entries[j] as Entry;
+        entries.length--;
+      }
       if (entries.length === 0) {
         byType.delete(e.type);
         if (p.MapPrototypeGetSize(byType as SafeMapLike<never, never>) === 0)
           registry.delete(target);
       }
     }
-    apply(h.nativeRemove, target, [e.type, e.wrapper, e.capture]);
+    apply(h.nativeRemove, target, [e.type, e.wrapper, { __proto__: null, capture: e.capture }]);
     if (e.weak) finalizer.unregister(e);
     const ownerOf = e.manyOwner?.deref();
     if (ownerOf !== undefined) {
@@ -288,7 +351,7 @@ export function installAbortSignalPatch(): AbortSignalPatch {
         manyOwner: many !== undefined && isWeak ? new p.SafeWeakRef(owner as object) : undefined,
       };
       e.wrapper = makeWrapper(e);
-      const nativeOptions: AddEventListenerOptions = { capture, once };
+      const nativeOptions = { __proto__: null, capture, once } as AddEventListenerOptions;
       if (passive !== undefined) nativeOptions.passive = passive as boolean;
       if (signal !== undefined) nativeOptions.signal = signal as AbortSignal;
       apply(h.nativeAdd, self, [t, e.wrapper, nativeOptions]);
@@ -309,7 +372,7 @@ export function installAbortSignalPatch(): AbortSignalPatch {
         apply(patched.addEventListener, signal, [
           'abort',
           e.cleanup,
-          { once: true, [resist]: true, [weakMany]: self },
+          { __proto__: null, once: true, [resist]: true, [weakMany]: self },
         ]);
       }
       if (isWeak) {
@@ -332,16 +395,18 @@ export function installAbortSignalPatch(): AbortSignalPatch {
       const self = (this ?? h.g) as EventTarget;
       // biome-ignore lint/style/noArguments: exact arguments forwarded to native removeEventListener.
       const args = arguments;
-      if (args.length < 2 || typeof type === 'symbol') return apply(h.nativeRemove, self, args);
+      if (args.length < 2 || typeof type === 'symbol' || !registry.get(self))
+        return apply(h.nativeRemove, self, args);
+      const t = typeof type === 'string' ? type : p.String(type);
       const options = args[2] as unknown;
       const capture =
         options !== null && (typeof options === 'object' || typeof options === 'function')
           ? p.Boolean((options as Record<string, unknown>).capture)
           : p.Boolean(options);
-      const t = typeof type === 'string' ? type : p.String(type);
       const found =
         listener == null ? undefined : findEntry(list(self, t, false), listener, capture);
-      if (found === undefined) return apply(h.nativeRemove, self, [t, listener, capture]);
+      if (found === undefined)
+        return apply(h.nativeRemove, self, [t, listener, { __proto__: null, capture }]);
       drop(found, self);
     },
   };
@@ -366,11 +431,11 @@ export function installAbortSignalPatch(): AbortSignalPatch {
       configurable: d?.configurable ?? true,
     });
   };
+  bindHostEventTargetResistSymbol(resist);
   defineOn(h.ASP, h.ETP, 'addEventListener', patched.addEventListener);
   defineOn(h.ASP, h.ETP, 'removeEventListener', patched.removeEventListener);
   defineOn(h.EP, h.EP, 'stopImmediatePropagation', stop.stopImmediatePropagation);
   bindNodeEventTargetSymbols({ kResistStopPropagation: resist, kWeakHandler: weak });
-  bindHostEventTargetResistSymbol(resist);
   installed = { kResistStopPropagation: resist, kWeakHandler: weak };
   return installed;
 }

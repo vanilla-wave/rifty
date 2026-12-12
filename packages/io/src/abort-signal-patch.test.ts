@@ -19,20 +19,91 @@ const here = dirname(fileURLToPath(import.meta.url));
 const patchFile = join(here, 'abort-signal-patch.ts');
 const ioIndexUrl = pathToFileURL(join(here, 'index.ts')).href;
 
-async function runInChild(script: string): Promise<string> {
+async function runInChild(script: string, flags: string[] = []): Promise<string> {
   const { stdout } = await execFileAsync(
     process.execPath,
-    ['--expose-gc', '--input-type=module', '-e', script],
+    ['--expose-gc', ...flags, '--input-type=module', '-e', script],
     { encoding: 'utf8', timeout: 60_000, maxBuffer: 4 * 1024 * 1024 },
   );
   return stdout.trim();
 }
 
+describe('host selection', () => {
+  it('uses Node’s two native keys, leaves prototypes intact and releases dropped owners', async () => {
+    const out = JSON.parse(
+      await runInChild(
+        `
+      import { installAbortSignalPatch, EventEmitter } from ${JSON.stringify(ioIndexUrl)};
+      import { createRequire } from 'node:module';
+      const { kResistStopPropagation, kWeakHandler } = createRequire(import.meta.url)('internal/event_target');
+      const stop = Event.prototype.stopImmediatePropagation;
+      const keys = installAbortSignalPatch();
+      const target = new AbortController().signal, kept = [], refs = [];
+      function attach(keep, weak) {
+        const owner = {}, fn = () => {};
+        if (keep) kept.push(owner);
+        refs.push(new WeakRef(fn));
+        target.addEventListener('x', fn, weak ? { [keys.kWeakHandler]: owner } : {});
+      }
+      attach(true, true); attach(false, true); attach(false, false);
+      async function alive() {
+        for (let i = 0; i < 5; i++) { await new Promise(r => setImmediate(r)); globalThis.gc(); }
+        return refs.map(ref => !!ref.deref());
+      }
+      const before = await alive();
+      kept.length = 0;
+      const after = await alive();
+      const e = new Event('ready'), seen = [];
+      const dispatch = () => {
+        EventEmitter.once(target, 'ready').then(() => seen.push('ran'));
+        target.dispatchEvent(e);
+      };
+      dispatch();
+      target.addEventListener('ready', ev => ev.stopImmediatePropagation());
+      dispatch();
+      EventEmitter.once(target, 'ready').then(() => seen.push('late'));
+      e.stopImmediatePropagation();
+      await new Promise(r => setImmediate(r));
+      console.log(JSON.stringify({
+        keys: keys.kResistStopPropagation === kResistStopPropagation && keys.kWeakHandler === kWeakHandler,
+        stable: installAbortSignalPatch() === keys,
+        native: stop === Event.prototype.stopImmediatePropagation &&
+          !Object.hasOwn(AbortSignal.prototype,'addEventListener') &&
+          !Object.hasOwn(AbortSignal.prototype,'removeEventListener'),
+        before, after, seen
+      }));
+    `,
+        ['--expose-internals'],
+      ),
+    );
+    expect(out).toEqual({
+      keys: true,
+      stable: true,
+      native: true,
+      before: [true, false, true],
+      after: [false, false, true],
+      seen: ['ran', 'ran'],
+    });
+  });
+
+  it('rejects late binding before changing either prototype or the stream symbols', async () => {
+    const out = await runInChild(`
+      import { EventEmitter, installAbortSignalPatch, resistingOnceOptions } from ${JSON.stringify(ioIndexUrl)};
+      const stop = Event.prototype.stopImmediatePropagation;
+      EventEmitter.addAbortListener(new AbortController().signal, () => {});
+      try { installAbortSignalPatch(); } catch (error) { console.log(error.message); }
+      console.log(stop === Event.prototype.stopImmediatePropagation, Object.hasOwn(AbortSignal.prototype, 'addEventListener'), Object.getOwnPropertySymbols(resistingOnceOptions()).length);
+    `);
+    expect(out).toBe('node-events: internal/event_target bound after its first read\ntrue false 0');
+  });
+});
+
+const browserUrl = pathToFileURL(patchFile).href;
 describe('installAbortSignalPatch (Cs)', () => {
   it('is idempotent, scopes own listener methods to AbortSignal.prototype, and preserves native EventTarget', async () => {
     const out = JSON.parse(
       await runInChild(`
-        import { installAbortSignalPatch } from ${JSON.stringify(ioIndexUrl)};
+        import { installBrowserAbortSignalPatch as installAbortSignalPatch } from ${JSON.stringify(browserUrl)};
         const origETAdd = EventTarget.prototype.addEventListener;
         const origETRem = EventTarget.prototype.removeEventListener;
         const first = installAbortSignalPatch();
@@ -73,7 +144,7 @@ describe('installAbortSignalPatch (Cs)', () => {
   it('passes all 6 non-retention defects (D01-D06), D17 invalid signal error, and survives guest intrinsic replacement', async () => {
     const out = JSON.parse(
       await runInChild(`
-        import { installAbortSignalPatch } from ${JSON.stringify(ioIndexUrl)};
+        import { installBrowserAbortSignalPatch as installAbortSignalPatch } from ${JSON.stringify(browserUrl)};
         const { kResistStopPropagation: R } = installAbortSignalPatch();
         const results = {};
 
@@ -217,8 +288,52 @@ describe('installAbortSignalPatch (Cs)', () => {
     });
   });
 
+  it('keeps caller capture, removes the wrapper and ignores guest intrinsics in internal options and removal', async () => {
+    const out = await runInChild(`
+      import { installBrowserAbortSignalPatch as installAbortSignalPatch } from ${JSON.stringify(browserUrl)};
+      import { getEventListeners } from 'node:events';
+      const { kResistStopPropagation: R } = installAbortSignalPatch();
+      const rows = [];
+      for(const flag of [true, {capture:true}]) {
+        const t = new AbortController().signal, f = () => {};
+        t.addEventListener('x', f, {capture:true});
+        t.removeEventListener('x', f, flag);
+        rows.push(getEventListeners(t, 'x').length);
+      }
+      const t = new AbortController().signal, f = () => {};
+      t.addEventListener('x', f, {capture:true,[R]:true});
+      t.removeEventListener('x', f, {capture:true});
+      rows.push(getEventListeners(t,'x').length);
+      for (const stop of [false,true]) {
+        const ac = new AbortController();
+        if(stop) ac.signal.addEventListener('abort', e => e.stopImmediatePropagation());
+        let calls = 0;
+        Object.defineProperty(Object.prototype, 'signal', {configurable:true, value: AbortSignal.abort()});
+        try {
+          ac.signal.addEventListener('abort', () => calls++, {__proto__:null,[R]:true,once:true});
+          ac.abort();
+        } finally { delete Object.prototype.signal; }
+        rows.push(calls);
+      }
+      for (const index of [0,1,2]) {
+        const ac = new AbortController(), order = [], listeners = [0,1,2].map(i => () => order.push(i));
+        for (const f of listeners) ac.signal.addEventListener('abort', f, { [R]:true });
+        const desc = Object.getOwnPropertyDescriptor(Array,Symbol.species);
+        try {
+          Object.defineProperty(Array,Symbol.species,{configurable:true,get(){throw Error('species')}});
+          ac.signal.removeEventListener('abort',listeners[index]);
+        } catch (e) { order.push(e.message); }
+        finally { Object.defineProperty(Array,Symbol.species,desc); }
+        ac.abort();
+        rows.push(order);
+      }
+      console.log(JSON.stringify(rows));
+    `);
+    expect(JSON.parse(out)).toEqual([1, 0, 0, 1, 1, [1, 2], [0, 2], [0, 1]]);
+  });
+
   const retentionProbeBody = (moduleUrl: string) => `
-    import { installAbortSignalPatch } from ${JSON.stringify(moduleUrl)};
+    import { installBrowserAbortSignalPatch as installAbortSignalPatch } from ${JSON.stringify(moduleUrl)};
     const { kResistStopPropagation: R, kWeakHandler: W } = installAbortSignalPatch();
     const N = 100;
     const gc = async () => {
@@ -376,7 +491,7 @@ describe('installAbortSignalPatch (Cs)', () => {
   `;
 
   it('closes all retention rows (paths (a)/(b) + all 6 structures) under forced GC on live Node', async () => {
-    const out = JSON.parse(await runInChild(retentionProbeBody(ioIndexUrl))) as Record<
+    const out = JSON.parse(await runInChild(retentionProbeBody(browserUrl))) as Record<
       string,
       number
     >;
@@ -384,7 +499,7 @@ describe('installAbortSignalPatch (Cs)', () => {
     expect(out.entrySignal).toBeLessThanOrEqual(1);
     expect(out.finalizerTargets).toBeLessThanOrEqual(1);
     expect(out.manyOwnersKeptSignal).toBeLessThanOrEqual(1);
-    // Measured ~192 KiB clean vs >2000 KiB under manyOwners mutant (>=2x headroom from real reading).
+    // Node 24.16.0 heap delta ~347 KiB clean. Keep the 600 KiB limit and the separate mutant check.
     expect(out.manyOwnersKeptSignalKiB).toBeLessThan(600);
     expect(out.pathASigsBefore).toBeLessThanOrEqual(1);
     expect(out.pathACallbacks).toBeLessThanOrEqual(1);

@@ -103,6 +103,23 @@ const { Readable, addAbortSignal } = require('node:stream');
     out.addAbortListenerResist = log;
   }
 
+  // Earlier ordinary listener, then a stopper. Internal options ignore inherited signal.
+  {
+    const ac = new AbortController();
+    const log = [];
+    let original;
+    ac.signal.addEventListener('abort', e => { original = e; });
+    ac.signal.addEventListener('abort', e => e.stopImmediatePropagation());
+    Object.defineProperty(Object.prototype, 'signal', { configurable: true, value: AbortSignal.abort() });
+    try {
+      addAbortListener(ac.signal, function(e) { log.push(this === ac.signal && e === original); });
+      ac.abort();
+    } finally {
+      delete Object.prototype.signal;
+    }
+    out.secondStopper = log;
+  }
+
   // 2. events.once({ signal }) resists stopImmediatePropagation
   {
     const ee = new EventEmitter();

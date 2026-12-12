@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url';
+import { resistingOnceOptions } from '@riftydev/io';
 
 /**
  * ADR-0157 — the Node-worker GATE at the pre-entry seam + by-construction process.
@@ -112,6 +113,7 @@ describe('pre-entry gate (ADR-0157)', () => {
     expect(Event.prototype.stopImmediatePropagation).toBe(NATIVE_STOP);
     expect(Object.hasOwn(AbortSignal.prototype, 'addEventListener')).toBe(false);
     expect(Object.hasOwn(AbortSignal.prototype, 'removeEventListener')).toBe(false);
+    expect(Object.getOwnPropertySymbols(resistingOnceOptions())).toHaveLength(0);
     expect((globalThis as { Buffer?: unknown }).Buffer).not.toBe(RiftyBuffer);
     expect(Object.prototype.hasOwnProperty.call(globalThis, 'global')).toBe(false);
     expect(readiness).toBeUndefined();
@@ -132,9 +134,10 @@ describe('pre-entry gate (ADR-0157)', () => {
   it('rewrite Node worker installs globals synchronously without QuickJS readiness', () => {
     const readiness = installNodeRuntime(spec({ __RIFTY_VM_ENGINE: 'rewrite' }));
 
-    expect(Event.prototype.stopImmediatePropagation).not.toBe(NATIVE_STOP);
-    expect(Object.hasOwn(AbortSignal.prototype, 'addEventListener')).toBe(true);
-    expect(Object.hasOwn(AbortSignal.prototype, 'removeEventListener')).toBe(true);
+    expect(Event.prototype.stopImmediatePropagation).toBe(NATIVE_STOP);
+    expect(Object.hasOwn(AbortSignal.prototype, 'addEventListener')).toBe(false);
+    expect(Object.hasOwn(AbortSignal.prototype, 'removeEventListener')).toBe(false);
+    expect(Object.getOwnPropertySymbols(resistingOnceOptions())).toHaveLength(1);
     expect(readiness).toBeUndefined();
     expect(isVmEngineReady()).toBe(false);
     expect((globalThis as { process?: unknown }).process).toBeInstanceOf(NodeProcess);

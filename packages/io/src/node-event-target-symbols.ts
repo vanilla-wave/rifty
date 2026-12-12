@@ -1,7 +1,7 @@
 /**
  * Node's `kResistStopPropagation`/`kWeakHandler` symbols bound by the host before guest code:
- * Node's own `event_target.js` in the isolate guest (ADR-0579), or the Cs `AbortSignal.prototype`
- * patch on browser and in-process hosts (`abort-signal-patch.ts`). Unbound, a listener is plain.
+ * Node's own in the isolate (ADR-0579) and in-process, or the Cs `AbortSignal.prototype`
+ * patch on browser hosts (`abort-signal-patch.ts`). Unbound, a listener is plain.
  */
 let kResistStopPropagation: symbol | undefined;
 let kWeakHandler: symbol | undefined;
