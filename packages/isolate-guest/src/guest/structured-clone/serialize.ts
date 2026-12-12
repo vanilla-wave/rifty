@@ -6,6 +6,7 @@
  */
 import { kCloneable, kDisallowCloneAndTransfer, kTransferable } from '@riftydev/io';
 import {
+  BPE,
   abByteLength,
   abDetached,
   abMaxByteLength,
@@ -54,22 +55,6 @@ const taSet = Uint8Array.prototype.set as Fn;
 const hasOwn = Object.hasOwn;
 const defineProperty = Object.defineProperty;
 const floor = Math.floor;
-const BPE: Readonly<Record<string, number>> = {
-  __proto__: null,
-  Int8Array: 1,
-  Uint8Array: 1,
-  Uint8ClampedArray: 1,
-  Int16Array: 2,
-  Uint16Array: 2,
-  Float16Array: 2,
-  Int32Array: 4,
-  Uint32Array: 4,
-  Float32Array: 4,
-  Float64Array: 8,
-  BigInt64Array: 8,
-  BigUint64Array: 8,
-  DataView: 1,
-} as unknown as Readonly<Record<string, number>>;
 /** The prototypes V8 restores an error to by its `name` (else `Error`). */
 const ERROR_PROTOS = {
   __proto__: null,
@@ -366,6 +351,7 @@ export function serialize(
     r.ctor = ctor;
     r.off = off;
     r.len = len;
+    r.rab = tries(abResizable, buffer, []) && Boolean(apply(abResizable, buffer, []));
     r.tracking = isLengthTracking(v, kind, buffer as object, off, len, BPE[ctor] ?? 1);
     return r;
   }
@@ -405,14 +391,23 @@ export function serialize(
     const keys = ownKeys(env);
     for (let i = 0; i < keys.length; i++) {
       const k = keys[i];
-      if (typeof k === 'string')
+      if (typeof k === 'string') {
+        const raw = env[k];
+        // Coerce primitive non-Symbol values as Node's env setter does; never invoke object
+        // `toString()` / getters at clone time (runtime-js/process-env-node-prototype).
+        const val =
+          raw === null ||
+          (typeof raw !== 'object' && typeof raw !== 'function' && typeof raw !== 'symbol')
+            ? `${raw as string}`
+            : raw;
         defineProperty(plain, k, {
           __proto__: null,
-          value: env[k],
+          value: val,
           writable: true,
           enumerable: true,
           configurable: true,
         } as PropertyDescriptor);
+      }
     }
     r.type = 'Alias';
     r.to = write(plain);

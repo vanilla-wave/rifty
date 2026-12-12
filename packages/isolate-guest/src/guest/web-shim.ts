@@ -71,8 +71,9 @@ if (!allowSharedArrayBuffer) {
   // biome-ignore lint/performance/noDelete: runtime feature detection must see the constructor absent.
   delete g.SharedArrayBuffer;
 } else if (typeof SharedArrayBuffer === 'function') bindSharedArrayBuffer(SharedArrayBuffer);
-if (typeof WebAssembly !== 'undefined' && typeof WebAssembly.Memory === 'function')
-  wrapWasmBuffers(WebAssembly.Memory.prototype, !allowSharedArrayBuffer);
+const WasmMemory = typeof WebAssembly !== 'undefined' ? WebAssembly.Memory : undefined;
+if (typeof WasmMemory === 'function')
+  wrapWasmBuffers(WasmMemory.prototype, !allowSharedArrayBuffer);
 
 /** Track every non-detachable Wasm backing ArrayBuffer (for structuredClone transfer validation),
  * and when `denyShared` is set only release native ArrayBuffers. The captured getter tests V8
@@ -186,7 +187,7 @@ function throwDomInvalidThisError(): never {
 
 const getDomInternals = (self: unknown): DomExceptionInternals => {
   const internals =
-    typeof self === 'object' && self !== null
+    (typeof self === 'object' && self !== null) || typeof self === 'function'
       ? (reflectApplyPrimordial(weakMapGetPrimordial, domInternals, [self]) as
           | DomExceptionInternals
           | undefined)

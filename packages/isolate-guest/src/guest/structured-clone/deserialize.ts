@@ -4,7 +4,7 @@
  * object's `kDeserialize(data)`. Each record becomes one object, so shared and cyclic references
  * stay shared.
  */
-import { abByteLength, abDetached, sabByteLength, tries } from './kinds.ts';
+import { abByteLength, abDetached, abResizable, sabByteLength, tries } from './kinds.ts';
 import { HOLE, type Rec } from './serialize.ts';
 
 type Fn = (...args: never[]) => unknown;
@@ -135,7 +135,12 @@ export function deserializer(m: Materials): (r: unknown) => unknown {
         const len = r.len as number;
         const isAb = tries(abByteLength, b, []);
         const bLen = (isAb ? apply(abByteLength, b, []) : apply(sabByteLength, b, [])) as number;
-        if ((isAb && apply(abDetached, b, [])) || off > bLen || (!r.tracking && off + len > bLen))
+        if (
+          (isAb && apply(abDetached, b, [])) ||
+          (r.rab && !(isAb && apply(abResizable, b, []))) ||
+          off > bLen ||
+          (!r.tracking && off + len > bLen)
+        )
           throw new ErrorCtor('Unable to deserialize cloned data.');
         try {
           if (r.tracking) o = new C(b, off);

@@ -18,11 +18,25 @@ import {
 import { notImplemented } from '../loud.ts';
 import { blobHandles } from '../node-blob/byte-store.ts';
 import { codes } from '../node-errors.ts';
-import { jsTransferable } from '../node-internal.ts';
+import {
+  customInspectSymbol,
+  jsTransferable,
+  kEmptyObject,
+  kEnumerableProperty,
+} from '../node-internal.ts';
 import { DOMException } from '../web-shim.ts';
 import { deserializer } from './deserialize.ts';
 import createNodeTransferable from './generated/node-transferable.js';
-import { abByteLength, abDetached, abTransfer, apply, isProxy, nullList, tries } from './kinds.ts';
+import {
+  abByteLength,
+  abDetached,
+  abTransfer,
+  apply,
+  hasPropertyInChain,
+  isProxy,
+  nullList,
+  tries,
+} from './kinds.ts';
 import { type Host, serialize } from './serialize.ts';
 
 type Fn = (...args: never[]) => unknown;
@@ -57,15 +71,12 @@ function cloneData(o: object): CloneData | undefined {
   const result = apply(method as Fn, o, []);
   if (!isObjectLike(result)) return undefined;
   const data = (result as { data?: unknown }).data;
-  // Node's `JSTransferable::TransferOrClone` uses `Utf8Value`: lone surrogates → U+FFFD,
-  // failed ToString (Symbol / throwing toString) → ''.
+  // Read `deserializeInfo` outside try/catch so a throwing getter propagates as Node does;
+  // catch only V8 `Utf8Value` string conversion (lone surrogates → U+FFFD, failed ToString → '').
+  const rawInfo = (result as { deserializeInfo?: unknown }).deserializeInfo;
   let info = '';
   try {
-    info = apply(
-      toWellFormed,
-      `${(result as { deserializeInfo?: unknown }).deserializeInfo as string}`,
-      [],
-    ) as string;
+    info = apply(toWellFormed, `${rawInfo as string}`, []) as string;
   } catch {
     info = '';
   }
@@ -86,7 +97,7 @@ export interface NodeModules {
 export function installStructuredClone(
   modules: NodeModules,
   env: object,
-  fileHandleState: (o: object) => 'none' | 'closed' | 'open',
+  fileHandleState: (o: object) => 'none' | 'closed' | 'in-use' | 'open',
   isWasmBuffer: (v: unknown) => boolean,
 ): void {
   let createObject: ((info: string) => object) | undefined;
@@ -123,6 +134,8 @@ export function installStructuredClone(
       }
       if (transferModeOf(entry) !== kTransferable)
         throw dataCloneError('Found invalid value in transferList.');
+      const listFn = (entry as Record<symbol, unknown>)[jsTransferable.kTransferList];
+      if (typeof listFn === 'function') apply(listFn as Fn, entry, []);
       if (fileHandleState(entry) !== 'none') {
         if (apply(mapHas, transferHandles, [entry]))
           throw dataCloneError('Transfer list contains duplicate FileHandle');
@@ -130,23 +143,31 @@ export function installStructuredClone(
         fileHandles[fileHandles.length] = entry;
         continue;
       }
-      const listFn = (entry as Record<symbol, unknown>)[jsTransferable.kTransferList];
-      if (typeof listFn === 'function') apply(listFn as Fn, entry, []);
       throw dataCloneError('Cannot transfer object of unsupported type.');
     }
     const written = serialize(host, value, transferMap, transferHandles);
     // Execute FileHandle transfers after full transfer-list validation and value serialization:
-    // if an open FileHandle would hit our ceiling first, throw before detaching any ArrayBuffer;
-    // if a closed FileHandle fails first, match Node (detach buffers, then DataCloneError).
-    let firstHandleFailure: 'none' | 'closed' | 'open' = 'none';
+    // if an unmodified open FileHandle would hit our ceiling first, throw before detaching any
+    // ArrayBuffer; if a user-defined `kTransfer` hook, in-use handle, or closed handle runs first,
+    // detach buffers and match Node's observable order and errors.
+    let firstHandleAction: 'none' | 'ceiling' | 'node' = 'none';
     for (let i = 0; i < fileHandles.length; i++) {
-      const state = fileHandleState(fileHandles[i] as object);
-      if (state === 'closed' || state === 'open') {
-        firstHandleFailure = state;
+      const fh = fileHandles[i] as object;
+      if (hasPropertyInChain(fh, jsTransferable.kTransfer)) {
+        firstHandleAction = 'node';
+        break;
+      }
+      const state = fileHandleState(fh);
+      if (state === 'open') {
+        firstHandleAction = 'ceiling';
+        break;
+      }
+      if (state === 'in-use' || state === 'closed') {
+        firstHandleAction = 'node';
         break;
       }
     }
-    if (firstHandleFailure === 'open') {
+    if (firstHandleAction === 'ceiling') {
       // Node moves the fd to the clone; no consumer needs it in one isolate (ADR-0598).
       throw notImplemented(
         'isolate-host.structuredClone.transfer(FileHandle)',
@@ -164,8 +185,20 @@ export function installStructuredClone(
         transferred[transferred.length] = apply(abTransfer, b, []) as ArrayBuffer;
       }
     }
-    if (firstHandleFailure === 'closed')
-      throw dataCloneError('Cannot clone object of unsupported type.');
+    if (fileHandles.length > 0) {
+      const fh = fileHandles[0] as object;
+      if (hasPropertyInChain(fh, jsTransferable.kTransfer)) {
+        const transferFn = (fh as Record<symbol, unknown>)[jsTransferable.kTransfer];
+        if (typeof transferFn === 'function') apply(transferFn as Fn, fh, []);
+      }
+      const state = fileHandleState(fh);
+      if (state === 'in-use') throw dataCloneError('Cannot transfer FileHandle while in use');
+      if (state === 'closed') throw dataCloneError('Cannot clone object of unsupported type.');
+      throw notImplemented(
+        'isolate-host.structuredClone.transfer(FileHandle)',
+        'no FileHandle transfer in the rifty isolate host, ADR-0598',
+      );
+    }
     // Node's `SerializerDelegate::Finish`: in one loop (a `kClone`'s data may discover more hosts),
     // call `kClone` and write its data immediately.
     const clones = nullList<CloneData>();
@@ -197,10 +230,18 @@ export function installStructuredClone(
     __proto__: null,
     'internal/errors': { codes },
     'internal/webidl': modules.webidl,
-    // `setup`'s deserializer factory: the `deserializeInfo` modules of the guest's cloneable classes.
+    // `setup`'s deserializer factory: the `deserializeInfo` modules of the guest's cloneable classes
+    // plus the real guest `internal/util` and `internal/worker/js_transferable` bindings.
     'internal/blob': modules.blob,
     'internal/file': modules.file,
+    'internal/util': {
+      customInspectSymbol,
+      kEmptyObject,
+      kEnumerableProperty,
+      lazyDOMException: (message: string, name: string) => new DOMException(message, name),
+    },
     'internal/worker/clone_dom_exception': { DOMException },
+    'internal/worker/js_transferable': jsTransferable,
   } as unknown as Readonly<Record<string, unknown>>;
   const bindings: Readonly<Record<string, unknown>> = {
     __proto__: null,

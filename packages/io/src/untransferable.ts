@@ -19,7 +19,7 @@ function realmSet(): WeakSet<object> {
   const existing = realm[KEY];
   if (existing !== undefined) return existing;
   const set = new WeakSetCtor<object>();
-  defineProperty(realm, KEY, { value: set });
+  defineProperty(realm, KEY, { __proto__: null, value: set } as PropertyDescriptor);
   return set;
 }
 
@@ -64,7 +64,8 @@ function wrap(owner: object | undefined, key: string, guard: (native: Method) =>
 export function installTransferGuard(): void {
   const realm = globalThis as typeof globalThis & { [GUARDED]?: true } & Record<string, unknown>;
   if (realm[GUARDED] === true) return;
-  Object.defineProperty(realm, GUARDED, { value: true });
+  defineProperty(realm, GUARDED, { __proto__: null, value: true } as PropertyDescriptor);
+  realmSet();
   const TypeErrorCtor = TypeError;
   const PromiseReject = Promise.reject.bind(Promise);
   const isView = ArrayBuffer.isView;

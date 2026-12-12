@@ -37,7 +37,7 @@ const DECLARED: Readonly<Record<string, RegExp>> = {
   // V8 makes a second object over the same memory; JS cannot (and cannot probe growable-SAB
   // tracking without mutating the SAB): ADR-0598, compat.
   'SharedArrayBuffer clone is the same object':
-    /^(value\/(sharedarraybuffer|sharedarraybuffer-growable|ta-on-sab)\/|scenario\/(sab-shared|sab-own-prop-and-proto|gsab-view-post-grow-tracking)$)/,
+    /^(value\/(sharedarraybuffer|sharedarraybuffer-growable|ta-on-sab)\/|scenario\/(sab-shared|sab-own-prop-and-proto|gsab-view-post-grow-tracking|describe-gsab-view-class-name-at-end)$)/,
   // No side-effect-free brand in JS: runtime-js `util-types.ts` (the same declared class).
   'Promise/iterator/arguments told by prototype or [[Class]]':
     /^value\/(promise-like-object|promise-null-proto|iterator-like-object|map-iterator-null-proto|generator-null-proto|arguments-tagged)\//,
@@ -49,6 +49,8 @@ const DECLARED: Readonly<Record<string, RegExp>> = {
     /^value\/(keyobject|blocklist|socketaddress|histogram|eventloop-histogram)\//,
   // rifty's `process` own keys: `runtime-js/process-own-keys-node-order`.
   'process own-key order': /^value\/process\//,
+  // rifty's plain `process.env` does not coerce object values on assignment: `runtime-js/process-env-node-prototype`.
+  'process.env object value coercion': /^scenario\/process-env-object-value-coercion$/,
   // No namespace brand: `runtime-js/esm-namespace-brand`.
   'ES module namespace clones': /^scenario\/esm-namespace$/,
   // No fd hand-over inside one isolate: ADR-0598, compat.
@@ -148,5 +150,37 @@ describe('structuredClone and the marks in the isolate guest equal Node v24.16.0
     const r = await runCode(source, { timeoutMs: 150_000, maxOutputBytes: 64 * 2 ** 20 });
     expect({ stderr: r.stderr, exitCode: r.exitCode }).toEqual({ stderr: '', exitCode: 0 });
     expect(differences(parse(r.stdout))).toEqual([]);
+  });
+
+  it('fresh-isolate Object.prototype.get/set pollution does not break transfer or marks', async () => {
+    for (const prop of ['get', 'set'] as const) {
+      const code = `
+        const WT = require('node:worker_threads');
+        Object.defineProperty(Object.prototype, ${JSON.stringify(prop)}, {
+          __proto__: null,
+          value: () => {},
+          configurable: true,
+        });
+        try {
+          const ab = new ArrayBuffer(4);
+          const ab2 = new ArrayBuffer(4);
+          const markedBefore = WT.isMarkedAsUntransferable(ab2);
+          WT.markAsUntransferable(ab2);
+          const markedAfter = WT.isMarkedAsUntransferable(ab2);
+          const c = structuredClone(ab, { transfer: [ab] });
+          console.log(JSON.stringify([markedBefore, markedAfter, c.byteLength, ab.detached]));
+        } finally {
+          delete Object.prototype[${JSON.stringify(prop)}];
+        }
+      `;
+      const oracle = await nodeRun(['-e', code], { env: {} });
+      expect({ stderr: oracle.stderr, status: oracle.status }).toEqual({ stderr: '', status: 0 });
+      const guest = await runCode(code, { timeoutMs: 30_000 });
+      expect({ stdout: guest.stdout, stderr: guest.stderr, exitCode: guest.exitCode }).toEqual({
+        stdout: oracle.stdout,
+        stderr: '',
+        exitCode: 0,
+      });
+    }
   });
 });

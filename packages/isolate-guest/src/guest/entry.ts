@@ -14,6 +14,7 @@ import {
   bindNodeEventTargetSymbols,
   installTransferGuard,
   loadBuiltin,
+  markTransferMode,
   primordials,
 } from '@riftydev/io';
 import { awaitDrain, registerBuiltin } from '@riftydev/runtime-js';
@@ -37,6 +38,7 @@ import {
   describeReceived,
   fatalReportText,
   fatalStatusAfterReport,
+  fileHandleTransferState,
   handleRealmUncaughtError,
   handleRealmUnhandledRejection,
   inspect,
@@ -77,6 +79,7 @@ import { asFileBacked } from './node-blob/byte-store.ts';
 import { bindEncodingRuntime } from './node-encoding.ts';
 import { bindErrorsRuntime } from './node-errors.ts';
 import { createEventClasses } from './node-event-target/bindings.ts';
+import { bindTransferMode } from './node-internal.ts';
 import { Duplex, Readable, createStreamCore, loadZlib } from './node-streams.ts';
 import { bindUrlRuntime } from './node-url/bindings.ts';
 import { gatePlatformTasks } from './platform-tasks.ts';
@@ -94,6 +97,7 @@ import {
   writeHost,
 } from './web-shim.ts';
 
+bindTransferMode(markTransferMode);
 bindNotImplemented(NotImplementedError);
 bindEncodingRuntime({ inspect, invalidArgTypeMessage });
 // Node's URL and its error texts load before the runtime (ADR-0590); these they read at use.
@@ -529,21 +533,10 @@ function setUp(): void {
   setFileBackedBlobScope(asFileBacked);
   const { webidl, blob, file } = installBlobGlobals();
   // Node's `structuredClone` (ADR-0598), over the same `internal/webidl` and Node's own classes.
-  const fileHandleFd = Object.getOwnPropertyDescriptor(FileHandle.prototype, 'fd')?.get as
-    | ((this: unknown) => number)
-    | undefined;
-  const fileHandleState = (o: object): 'none' | 'closed' | 'open' => {
-    if (fileHandleFd === undefined) return 'none';
-    try {
-      return Reflect.apply(fileHandleFd, o, []) === -1 ? 'closed' : 'open';
-    } catch {
-      return 'none';
-    }
-  };
   installStructuredClone(
     { webidl, blob, file },
     riftyProcess.env,
-    fileHandleState,
+    fileHandleTransferState,
     isWasmMemoryBuffer,
   );
   bindUrlRuntime({

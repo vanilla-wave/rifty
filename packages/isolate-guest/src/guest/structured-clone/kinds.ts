@@ -99,7 +99,8 @@ const wasmGlobalValue = maybeGetter(Wasm?.Global?.prototype, 'value');
 const wasmInstanceExports = maybeGetter(Wasm?.Instance?.prototype, 'exports');
 const WasmWithExn = Wasm as unknown as
   | {
-      Tag?: new (desc: { parameters: string[] }) => object;
+      JSTag?: object;
+      Tag?: { new (desc: { parameters: string[] }): object; prototype: object };
       Exception?: {
         new (tag: object, values: unknown[]): object;
         prototype: { is: Fn };
@@ -107,11 +108,13 @@ const WasmWithExn = Wasm as unknown as
     }
   | undefined;
 const wasmExceptionIs = WasmWithExn?.Exception?.prototype?.is as Fn | undefined;
-const dummyWasmTag =
+const wasmJsTag = WasmWithExn?.JSTag;
+const ownWasmTag =
   typeof WasmWithExn?.Tag === 'function' ? new WasmWithExn.Tag({ parameters: [] }) : undefined;
+const dummyWasmTag = ownWasmTag ?? wasmJsTag;
 const dummyWasmExc =
-  dummyWasmTag !== undefined && typeof WasmWithExn?.Exception === 'function'
-    ? new WasmWithExn.Exception(dummyWasmTag, [])
+  ownWasmTag !== undefined && typeof WasmWithExn?.Exception === 'function'
+    ? new WasmWithExn.Exception(ownWasmTag, [])
     : undefined;
 const disposableDisposed = maybeGetter(
   (globalThis as unknown as { DisposableStack?: { prototype: object } }).DisposableStack?.prototype,
@@ -124,8 +127,28 @@ const asyncDisposableDisposed = maybeGetter(
 );
 const realm = globalThis;
 const slice = String.prototype.slice as Fn;
+const charCodeAt = String.prototype.charCodeAt as Fn;
+const fromCodePoint = String.fromCodePoint;
 const cut = (s: string, start: number, end?: number): string =>
   apply(slice, s, end === undefined ? [start] : [start, end]) as string;
+const codeAt = (s: string, i: number): number => apply(charCodeAt, s, [i]) as number;
+
+export const BPE: Readonly<Record<string, number>> = {
+  __proto__: null,
+  Int8Array: 1,
+  Uint8Array: 1,
+  Uint8ClampedArray: 1,
+  Int16Array: 2,
+  Uint16Array: 2,
+  Float16Array: 2,
+  Int32Array: 4,
+  Uint32Array: 4,
+  Float32Array: 4,
+  Float64Array: 8,
+  BigInt64Array: 8,
+  BigUint64Array: 8,
+  DataView: 1,
+} as unknown as Readonly<Record<string, number>>;
 
 /** Prototypes of the instance types JS has no side-effect-free brand for (declared). */
 const intrinsicProtos: (readonly [string, object])[] = (() => {
@@ -157,6 +180,8 @@ const intrinsicProtos: (readonly [string, object])[] = (() => {
         }),
       ),
     );
+  if (wasmExceptionIs === undefined && WasmWithExn?.Tag?.prototype)
+    add('WebAssembly.Tag', WasmWithExn.Tag.prototype);
   if (typeof Intl === 'object' && Intl !== null) {
     const intl = Intl as unknown as Record<string, { prototype: object } | undefined>;
     for (const k of [
@@ -214,17 +239,26 @@ function isIntrinsicProto(o: object): boolean {
   return false;
 }
 function protoKind(o: object): string | undefined {
+  let hops = 0;
   for (let at = getProto(o); at !== null; at = getProto(at)) {
+    hops++;
     if (isProxy(at)) return undefined;
     for (let i = 0; i < intrinsicProtos.length; i++) {
       const entry = intrinsicProtos[i] as readonly [string, object];
-      if (at === entry[1]) return entry[0];
+      if (at === entry[1]) {
+        // Generator / AsyncGenerator function `.prototype` objects inherit directly from
+        // %GeneratorPrototype% / %AsyncGeneratorPrototype% (1 hop) and are cloneable plain objects;
+        // real generator instances sit at >= 2 hops (gen → fn.prototype → %GeneratorPrototype%).
+        if (hops === 1 && (entry[0] === 'Generator' || entry[0] === 'AsyncGenerator'))
+          return undefined;
+        return entry[0];
+      }
     }
   }
   return undefined;
 }
 
-function hasPropertyInChain(o: object, key: PropertyKey): boolean {
+export function hasPropertyInChain(o: object, key: PropertyKey): boolean {
   for (let at: object | null = o; at !== null; at = getProto(at)) {
     if (isProxy(at)) return true;
     if (gopd(at, key) !== undefined) return true;
@@ -288,6 +322,7 @@ export function kindOf(o: object): Kind {
     tries(wasmTableLength, o, []) ||
     tries(wasmGlobalValue, o, []) ||
     tries(wasmInstanceExports, o, []) ||
+    (wasmJsTag !== undefined && o === wasmJsTag) ||
     (wasmExceptionIs !== undefined &&
       ((dummyWasmTag !== undefined && tries(wasmExceptionIs, o, [dummyWasmTag])) ||
         (dummyWasmExc !== undefined && tries(wasmExceptionIs, dummyWasmExc, [o]))))
@@ -313,10 +348,18 @@ function className(o: object): string {
   const ta = apply(taTag, o, []) as string | undefined;
   if (ta !== undefined) {
     const b = apply(taBuffer, o, []);
-    const dynamic =
-      (tries(abResizable, b, []) && apply(abResizable, b, [])) ||
-      (sabGrowable !== undefined && tries(sabGrowable, b, []) && apply(sabGrowable, b, []));
-    return dynamic ? 'Object' : ta;
+    if (tries(abResizable, b, []) && apply(abResizable, b, [])) return 'Object';
+    if (sabGrowable !== undefined && tries(sabGrowable, b, []) && apply(sabGrowable, b, [])) {
+      // V8 uses ordinary elements for fixed-length GSAB views and RAB_GSAB elements for tracking
+      // GSAB views. Without mutating the SAB, a view is provably fixed only when room remains for
+      // at least one more whole element (`off + byteLen + bpe <= sabLen`).
+      const sabLen = apply(sabByteLength, b, []) as number;
+      const off = apply(taByteOffset, o, []) as number;
+      const byteLen = apply(taByteLength, o, []) as number;
+      const bpe = BPE[ta] ?? 1;
+      return off + byteLen + bpe <= sabLen ? ta : 'Object';
+    }
+    return ta;
   }
   if (tries(numberValue, o, [])) return 'Number';
   if (tries(stringValue, o, [])) return 'String';
@@ -327,22 +370,178 @@ function className(o: object): string {
   if (tries(wsHas, o, [{}])) return 'WeakSet';
   if (o === realm) return 'global';
   const p = protoKind(o);
-  if (p === 'Generator') return 'Generator';
+  if (p === 'Generator' || p === 'AsyncGenerator') return 'Generator';
   if (p === 'Array Iterator' || p === 'Map Iterator' || p === 'Set Iterator') return p;
   if (isArguments(o)) return 'Arguments';
   return 'Object';
 }
 
-const wsOrComment = '(?:\\s|/\\*[\\s\\S]*?\\*/|//[^\\n\\r]*[\\n\\r])';
-const ctorNameRe = new RegExp(
-  `^(?:async${wsOrComment}+)?(?:function(?:${wsOrComment}*\\*${wsOrComment}*|${wsOrComment}+)|class${wsOrComment}+)([^(\\s{/*]+)`,
-);
-const reExec = RegExp.prototype.exec as Fn;
+const isWs = (c: number): boolean =>
+  c === 32 || (c >= 9 && c <= 13) || c === 0xa0 || c === 0xfeff || c === 0x2028 || c === 0x2029;
+const isIdentStop = (c: number): boolean =>
+  isWs(c) ||
+  c === 40 || // (
+  c === 41 || // )
+  c === 42 || // *
+  c === 44 || // ,
+  c === 47 || // /
+  c === 58 || // :
+  c === 59 || // ;
+  c === 61 || // =
+  c === 91 || // [
+  c === 93 || // ]
+  c === 123 || // {
+  c === 125; // }
+function hexVal(c: number): number {
+  if (c >= 48 && c <= 57) return c - 48;
+  if (c >= 65 && c <= 70) return c - 55;
+  if (c >= 97 && c <= 102) return c - 87;
+  return -1;
+}
+function skipWsComments(s: string, from: number): number {
+  const n = s.length;
+  let i = from;
+  while (i < n) {
+    const c = codeAt(s, i);
+    if (isWs(c)) {
+      i++;
+      continue;
+    }
+    if (c === 47 && i + 1 < n) {
+      const next = codeAt(s, i + 1);
+      if (next === 42) {
+        i += 2;
+        while (i + 1 < n && !(codeAt(s, i) === 42 && codeAt(s, i + 1) === 47)) i++;
+        i = i + 1 < n ? i + 2 : n;
+        continue;
+      }
+      if (next === 47) {
+        i += 2;
+        while (i < n && codeAt(s, i) !== 10 && codeAt(s, i) !== 13) i++;
+        continue;
+      }
+    }
+    break;
+  }
+  return i;
+}
+let identEnd = 0;
+function readIdent(s: string, from: number): string {
+  const n = s.length;
+  let i = from;
+  let out = '';
+  let start = from;
+  while (i < n) {
+    const c = codeAt(s, i);
+    if (isIdentStop(c)) break;
+    if (c === 92 && i + 1 < n && codeAt(s, i + 1) === 117) {
+      if (i > start) out += cut(s, start, i);
+      if (i + 2 < n && codeAt(s, i + 2) === 123) {
+        let j = i + 3;
+        let cp = 0;
+        let digits = 0;
+        while (j < n && codeAt(s, j) !== 125) {
+          const h = hexVal(codeAt(s, j));
+          if (h < 0) break;
+          cp = cp * 16 + h;
+          digits++;
+          j++;
+        }
+        if (digits > 0 && j < n && codeAt(s, j) === 125 && cp <= 0x10ffff) {
+          out += fromCodePoint(cp);
+          i = j + 1;
+          start = i;
+          continue;
+        }
+      } else if (i + 5 < n) {
+        const h0 = hexVal(codeAt(s, i + 2));
+        const h1 = hexVal(codeAt(s, i + 3));
+        const h2 = hexVal(codeAt(s, i + 4));
+        const h3 = hexVal(codeAt(s, i + 5));
+        if (h0 >= 0 && h1 >= 0 && h2 >= 0 && h3 >= 0) {
+          out += fromCodePoint((h0 << 12) | (h1 << 8) | (h2 << 4) | h3);
+          i += 6;
+          start = i;
+          continue;
+        }
+      }
+    }
+    i++;
+  }
+  if (i > start) out += cut(s, start, i);
+  identEnd = i;
+  return out;
+}
+/**
+ * Extracts a function or class's static syntactic name without running `RegExp#exec` (which
+ * mutates guest-visible `RegExp.$1` / `RegExp.lastMatch`) and without array destructuring
+ * (which invokes `Array.prototype[Symbol.iterator]`).
+ */
+function parseFuncHeaderName(src: string): string {
+  const n = src.length;
+  let i = skipWsComments(src, 0);
+  if (i >= n) return '';
+  let hadAsync = false;
+  let tok = readIdent(src, i);
+  let next = identEnd;
+  if (tok === 'async') {
+    const afterAsync = skipWsComments(src, next);
+    if (afterAsync < n && codeAt(src, afterAsync) !== 40) {
+      hadAsync = true;
+      i = afterAsync;
+      if (codeAt(src, i) === 42) {
+        i = skipWsComments(src, i + 1);
+        const mName = readIdent(src, i);
+        const afterMWs = skipWsComments(src, identEnd);
+        return mName !== '' && afterMWs < n && codeAt(src, afterMWs) === 40 ? mName : '';
+      }
+      tok = readIdent(src, i);
+      next = identEnd;
+    }
+  }
+  if (tok === 'function') {
+    i = skipWsComments(src, next);
+    if (i < n && codeAt(src, i) === 42) i = skipWsComments(src, i + 1);
+    const name = readIdent(src, i);
+    const afterName = identEnd;
+    if (name === '') return '';
+    if (name === 'get' || name === 'set') {
+      const afterAcc = skipWsComments(src, afterName);
+      if (afterAcc < n && codeAt(src, afterAcc) !== 40) {
+        const prop = readIdent(src, afterAcc);
+        if (prop !== '') return `${name} ${prop}`;
+      }
+    }
+    return name;
+  }
+  if (!hadAsync && tok === 'class') {
+    i = skipWsComments(src, next);
+    const name = readIdent(src, i);
+    return name === '' || name === 'extends' ? '' : name;
+  }
+  if (!hadAsync && tok === '' && codeAt(src, i) === 42) {
+    i = skipWsComments(src, i + 1);
+    const mName = readIdent(src, i);
+    const afterMWs = skipWsComments(src, identEnd);
+    return mName !== '' && afterMWs < n && codeAt(src, afterMWs) === 40 ? mName : '';
+  }
+  if (tok !== '') {
+    const afterTok = skipWsComments(src, next);
+    if (afterTok < n && codeAt(src, afterTok) === 40) return tok;
+    if (!hadAsync && (tok === 'get' || tok === 'set') && afterTok < n) {
+      const prop = readIdent(src, afterTok);
+      const afterPropWs = skipWsComments(src, identEnd);
+      if (prop !== '' && afterPropWs < n && codeAt(src, afterPropWs) === 40)
+        return `${tok} ${prop}`;
+    }
+  }
+  return '';
+}
 function ctorInternalName(ctor: object): string {
   try {
     const src = apply(fnToString, unmaskSource(ctor), []) as string;
-    const m = apply(reExec, ctorNameRe, [src]) as RegExpExecArray | null;
-    if (m !== null && typeof m[1] === 'string' && m[1] !== 'extends') return m[1];
+    const parsed = parseFuncHeaderName(src);
+    if (parsed !== '') return parsed;
   } catch {}
   const nd = gopd(ctor, 'name');
   return nd && hasOwn(nd, 'value') && typeof nd.value === 'string' ? nd.value : '';

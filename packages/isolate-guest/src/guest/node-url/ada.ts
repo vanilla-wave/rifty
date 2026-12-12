@@ -43,10 +43,16 @@ interface ZlibExports {
 const apply = Reflect.apply;
 const InstanceCtor = WebAssembly.Instance;
 const ModuleCtor = WebAssembly.Module;
-const instanceExports = Object.getOwnPropertyDescriptor(WebAssembly.Instance.prototype, 'exports')
-  ?.get as (this: WebAssembly.Instance) => WebAssembly.Exports;
-const memoryBuffer = Object.getOwnPropertyDescriptor(WebAssembly.Memory.prototype, 'buffer')
-  ?.get as (this: WebAssembly.Memory) => ArrayBuffer;
+const instanceExports = (
+  WebAssembly.Instance?.prototype
+    ? Object.getOwnPropertyDescriptor(WebAssembly.Instance.prototype, 'exports')?.get
+    : undefined
+) as (this: WebAssembly.Instance) => WebAssembly.Exports;
+const memoryBuffer = (
+  WebAssembly.Memory?.prototype
+    ? Object.getOwnPropertyDescriptor(WebAssembly.Memory.prototype, 'buffer')?.get
+    : undefined
+) as (this: WebAssembly.Memory) => ArrayBuffer;
 const TypedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype) as Uint8Array;
 const typedArraySet = TypedArrayPrototype.set;
 const typedArrayLength = Object.getOwnPropertyDescriptor(TypedArrayPrototype, 'length')?.get as (

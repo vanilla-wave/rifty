@@ -100,12 +100,28 @@ async function fsCall<A extends unknown[], R>(
   }
 }
 
+export type FileHandleTransferState = 'none' | 'closed' | 'in-use' | 'open';
+let readFileHandleTransferState: (value: unknown) => FileHandleTransferState = () => 'none';
+/** Side-effect-free transfer-state read for the isolate guest's `structuredClone` (ADR-0598). */
+export function fileHandleTransferState(value: unknown): FileHandleTransferState {
+  return readFileHandleTransferState(value);
+}
+
 export class FileHandle extends EventEmitter {
   #fd: number;
   [kRefs] = 1;
   #closePromise: Promise<void> | null | undefined = null;
   #closeResolve: (() => void) | undefined;
   #closeReject: ((error: unknown) => void) | undefined;
+  static {
+    readFileHandleTransferState = (value: unknown): FileHandleTransferState => {
+      if (typeof value !== 'object' || value === null || !(#fd in value)) return 'none';
+      const handle = value as FileHandle;
+      if (handle.#closePromise != null || handle[kRefs] > 1) return 'in-use';
+      if (handle.#fd === -1) return 'closed';
+      return 'open';
+    };
+  }
 
   constructor(fd: number) {
     super();
