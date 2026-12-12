@@ -1,0 +1,3 @@
+- `node:fs` `open`/`writeFile`/`copyFile`/`cp`'s create, `unlink`, `rmdir`, `rm`'s `remove(3)`, `rename`, `lstat`/`stat` of a slashed name run on vfs's link-view operations (`create`, `unlink`, `rmdir`, `rename`, `lookup`); runtime-js's own copies of those rules are gone. `renameSync` with the root as either operand (`/`, `/.`, `/..`, `//`) is `EBUSY`, as Node (was `EINVAL`; parity `fs/rename-root`).
+- `renameSync` can move a directory through a link to its parent. Numeric `O_NOFOLLOW` writes refuse a final link with `ELOOP` before truncating the target.
+- With a directory source, `copyFileSync` reports a missing destination parent (`ENOENT`) or a file used as a parent (`ENOTDIR`) in all eight modes, including `COPYFILE_EXCL`.

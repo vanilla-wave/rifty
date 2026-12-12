@@ -1,4 +1,8 @@
 import { NotImplementedError } from '@riftydev/io';
+import { joinPath } from '@riftydev/vfs';
+import git from 'isomorphic-git';
+import { absentOnProbe } from './exact-read-failures.ts';
+import type { GitFs } from './fs-adapter.ts';
 import type { StatusEntry, SupportedStatusEntry } from './types.ts';
 
 /** Reachable isomorphic-git `${head}${workdir}${stage}` statusMatrix states. */
@@ -137,4 +141,30 @@ export function porcelainStatusLines(code: GitStatusMatrixCode): readonly GitPor
     case '122':
       return INDEX_MODIFIED;
   }
+}
+
+/**
+ * `statusMatrix` never descends into repo-relative `path`: its own prune (an ignored workdir
+ * entry absent from HEAD and the index), so nothing written under `path` changes `status()`.
+ */
+export async function statusSkips(fs: GitFs, dir: string, path: string): Promise<boolean> {
+  // Index and HEAD paths use canonical spelling. A trailing slash alone breaks both checks.
+  if (path.split('/').some((part) => !part || part === '.' || part === '..')) return false;
+  // isIgnored follows a gitdir: file for info/exclude, statusMatrix reads .git/info/exclude.
+  const metadata = await fs.promises.lstat(joinPath(dir, '.git')).catch(absentOnProbe);
+  if (!metadata || !metadata.isDirectory()) return false;
+  if (!(await git.isIgnored({ fs, dir, filepath: path }))) return false;
+  const within = (tracked: string): boolean => tracked === path || tracked.startsWith(`${path}/`);
+  if ((await git.listFiles({ fs, dir })).some(within)) return false;
+  let inHead = false;
+  await git.walk({
+    fs,
+    dir,
+    trees: [git.TREE({ ref: 'HEAD' })],
+    map: async (filepath) => {
+      if (filepath === path) inHead = true;
+      return filepath === '.' || path.startsWith(`${filepath}/`) ? true : null;
+    },
+  });
+  return !inHead;
 }

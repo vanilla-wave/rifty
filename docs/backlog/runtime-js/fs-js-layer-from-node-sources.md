@@ -39,7 +39,7 @@ the hand-written `FileHandle` over rifty's fd table ≈ 400–500.
 
 Open flags (unit 9-i, 2026-12-01, both fs streams × 28 flags × 3 targets, isolate vs Node; `fs-streams.test.ts`): `'zz'`, `''`, `1.5`, `{}` are
 `EINVAL` at the open where Node's `stringToFlags`/`parseFileMode` layer gives `ERR_INVALID_ARG_VALUE`/`ERR_OUT_OF_RANGE`; `-1` is `EINVAL`
-where Linux decides by the target; `O_CREAT` (64) on a directory opens where Linux is `EISDIR`. Loud on both sides.
+where Linux decides by the target. Loud on both sides.
 
 More of the tail (PR #728 review rounds 1–4, 2026-12-09; probe `reference/…/pr728-review-probe.cjs`, Node v24.16.0
 Linux, stdout a pipe, vs rifty in-process at the PR head; on main, or a corner of a member the PR made real; the

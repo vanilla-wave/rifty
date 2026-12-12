@@ -1,0 +1,1049 @@
+{
+  "addAbortSignal child.stdin (no-coi-child-process)": {
+    "node": "same=true [error ABORT_ERR; close]",
+    "today": "same=true [error ABORT_ERR; close]",
+    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+  },
+  "addAbortSignal process.stderr (SDK)": {
+    "node": "same=true [error ABORT_ERR; close]",
+    "today": "same=true [uncaught TypeError]",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "addAbortSignal process.stdout (SDK)": {
+    "node": "same=true [error ABORT_ERR; close]",
+    "today": "same=true [uncaught TypeError]",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "addAbortSignal stream/web.CompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "addAbortSignal stream/web.DecompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "addAbortSignal stream/web.ReadableStream": {
+    "node": "same=true",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "addAbortSignal stream/web.TransformStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "addAbortSignal stream/web.WritableStream": {
+    "node": "same=true",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "compose child.stdin (no-coi-child-process)": {
+    "node": "same=true readable=false writable=true true/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+  },
+  "compose process.stderr (SDK)": {
+    "node": "same=true readable=false writable=true true/false",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "compose process.stdout (SDK)": {
+    "node": "same=true readable=false writable=true true/false",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "compose stream/web.CompressionStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "compose stream/web.DecompressionStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "compose stream/web.ReadableStream": {
+    "node": "same=false readable=true writable=false false/true",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "compose stream/web.TransformStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "compose stream/web.WritableStream": {
+    "node": "same=false readable=false writable=true true/false",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeEnd child.stdin (no-coi-child-process)": {
+    "node": "same",
+    "today": "cb null",
+    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+  },
+  "composeEnd process.stderr (SDK)": {
+    "node": "same",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "composeEnd process.stdout (SDK)": {
+    "node": "same",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "composeEnd stream/web.CompressionStream": {
+    "node": "cb null",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeEnd stream/web.DecompressionStream": {
+    "node": "cb Z_BUF_ERROR [error Z_BUF_ERROR]",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeEnd stream/web.ReadableStream": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeEnd stream/web.TransformStream": {
+    "node": "does not settle",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeEnd stream/web.WritableStream": {
+    "node": "cb null",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeFinished child.stdin (no-coi-child-process)": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+  },
+  "composeFinished process.stderr (SDK)": {
+    "node": "does not settle",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "composeFinished process.stdout (SDK)": {
+    "node": "does not settle",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "composeFinished stream/web.CompressionStream": {
+    "node": "does not settle",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeFinished stream/web.DecompressionStream": {
+    "node": "does not settle",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeFinished stream/web.ReadableStream": {
+    "node": "does not settle",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeFinished stream/web.TransformStream": {
+    "node": "does not settle",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeFinished stream/web.WritableStream": {
+    "node": "does not settle",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeInto child.stdin (no-coi-child-process)": {
+    "node": "same=false readable=false writable=true true/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+  },
+  "composeInto process.stderr (SDK)": {
+    "node": "same=false readable=false writable=true true/false",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "composeInto process.stdout (SDK)": {
+    "node": "same=false readable=false writable=true true/false",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "composeInto stream/web.CompressionStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeInto stream/web.DecompressionStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeInto stream/web.ReadableStream": {
+    "node": "threw ERR_INVALID_ARG_VALUE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeInto stream/web.TransformStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeInto stream/web.WritableStream": {
+    "node": "same=false readable=false writable=true true/false",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeIntoEnd child.stdin (no-coi-child-process)": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+  },
+  "composeIntoEnd process.stderr (SDK)": {
+    "node": "cb null",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "composeIntoEnd process.stdout (SDK)": {
+    "node": "cb null",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "composeIntoEnd stream/web.CompressionStream": {
+    "node": "does not settle",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeIntoEnd stream/web.DecompressionStream": {
+    "node": "cb null [error Z_BUF_ERROR]",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeIntoEnd stream/web.ReadableStream": {
+    "node": "threw ERR_INVALID_ARG_VALUE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeIntoEnd stream/web.TransformStream": {
+    "node": "does not settle",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeIntoEnd stream/web.WritableStream": {
+    "node": "cb null",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeOutOf child.stdin (no-coi-child-process)": {
+    "node": "threw ERR_INVALID_ARG_VALUE",
+    "today": "ended \"\"",
+    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)",
+    "todayForbidden": "false success"
+  },
+  "composeOutOf process.stderr (SDK)": {
+    "node": "threw ERR_INVALID_ARG_VALUE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "composeOutOf process.stdout (SDK)": {
+    "node": "threw ERR_INVALID_ARG_VALUE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "composeOutOf stream/web.CompressionStream": {
+    "node": "does not settle",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeOutOf stream/web.DecompressionStream": {
+    "node": "does not settle",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeOutOf stream/web.ReadableStream": {
+    "node": "ended \"ab\"",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeOutOf stream/web.TransformStream": {
+    "node": "does not settle",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeOutOf stream/web.WritableStream": {
+    "node": "threw ERR_INVALID_ARG_VALUE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeRead child.stdin (no-coi-child-process)": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "today": "ended \"\"",
+    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+  },
+  "composeRead process.stderr (SDK)": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "composeRead process.stdout (SDK)": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "composeRead stream/web.CompressionStream": {
+    "node": "does not settle",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeRead stream/web.DecompressionStream": {
+    "node": "does not settle",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeRead stream/web.ReadableStream": {
+    "node": "ended \"ab\"",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeRead stream/web.TransformStream": {
+    "node": "does not settle",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeRead stream/web.WritableStream": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeWrite child.stdin (no-coi-child-process)": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+  },
+  "composeWrite process.stderr (SDK)": {
+    "node": "cb null",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "composeWrite process.stdout (SDK)": {
+    "node": "cb null",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "composeWrite stream/web.CompressionStream": {
+    "node": "cb null",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeWrite stream/web.DecompressionStream": {
+    "node": "cb null",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeWrite stream/web.ReadableStream": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeWrite stream/web.TransformStream": {
+    "node": "does not settle",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeWrite stream/web.WritableStream": {
+    "node": "cb null",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "finished child.stdin (no-coi-child-process)": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+  },
+  "finished process.stderr (SDK)": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "finished process.stdout (SDK)": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "finished stream/web.CompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "finished stream/web.DecompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "finished stream/web.ReadableStream": {
+    "node": "does not settle",
+    "today": "threw NotImplementedError stream.finished.webStream",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "finished stream/web.TransformStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "finished stream/web.WritableStream": {
+    "node": "does not settle",
+    "today": "threw NotImplementedError stream.finished.webStream",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "finishedOnFinish child.stdin (no-coi-child-process)": {
+    "node": "cb undefined",
+    "today": "cb undefined",
+    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+  },
+  "finishedOnFinish process.stderr (SDK)": {
+    "node": "cb undefined",
+    "today": "cb undefined",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "finishedOnFinish process.stdout (SDK)": {
+    "node": "cb undefined",
+    "today": "cb undefined",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "finishedOnFinish stream/web.CompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "finishedOnFinish stream/web.DecompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "finishedOnFinish stream/web.ReadableStream": {
+    "node": "threw TypeError",
+    "today": "threw NotImplementedError stream.finished.webStream",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "finishedOnFinish stream/web.TransformStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "finishedOnFinish stream/web.WritableStream": {
+    "node": "threw TypeError",
+    "today": "threw NotImplementedError stream.finished.webStream",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "forAwait child.stdin (no-coi-child-process)": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "today": "threw TypeError",
+    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+  },
+  "forAwait process.stderr (SDK)": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "today": "threw TypeError",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "forAwait process.stdout (SDK)": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "today": "threw TypeError",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "forAwait stream/web.CompressionStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "forAwait stream/web.DecompressionStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "forAwait stream/web.ReadableStream": {
+    "node": "ended \"ab\"",
+    "today": "ended \"ab\"",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "forAwait stream/web.TransformStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "forAwait stream/web.WritableStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "from child.stdin (no-coi-child-process)": {
+    "node": "same=true readable=false writable=true true/false",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+  },
+  "from process.stderr (SDK)": {
+    "node": "same=true readable=false writable=true true/false",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "from process.stdout (SDK)": {
+    "node": "same=true readable=false writable=true true/false",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "from stream/web.CompressionStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "from stream/web.DecompressionStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "from stream/web.ReadableStream": {
+    "node": "same=false readable=true writable=false false/true",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "from stream/web.TransformStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "from stream/web.WritableStream": {
+    "node": "same=false readable=false writable=true true/false",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "fromEnd child.stdin (no-coi-child-process)": {
+    "node": "same",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+  },
+  "fromEnd process.stderr (SDK)": {
+    "node": "same",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "fromEnd process.stdout (SDK)": {
+    "node": "same",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "fromEnd stream/web.CompressionStream": {
+    "node": "cb null",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "fromEnd stream/web.DecompressionStream": {
+    "node": "cb Z_BUF_ERROR [error Z_BUF_ERROR]",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "fromEnd stream/web.ReadableStream": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+    "today": "cb null",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline",
+    "todayForbidden": "false success"
+  },
+  "fromEnd stream/web.TransformStream": {
+    "node": "does not settle",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "fromEnd stream/web.WritableStream": {
+    "node": "cb null",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "fromRead child.stdin (no-coi-child-process)": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+  },
+  "fromRead process.stderr (SDK)": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "fromRead process.stdout (SDK)": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "fromRead stream/web.CompressionStream": {
+    "node": "does not settle",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "fromRead stream/web.DecompressionStream": {
+    "node": "does not settle",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "fromRead stream/web.ReadableStream": {
+    "node": "ended \"ab\"",
+    "today": "ended \"ab\"",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "fromRead stream/web.TransformStream": {
+    "node": "does not settle",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "fromRead stream/web.WritableStream": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pairRead child.stdin (no-coi-child-process)": {
+    "node": "ended \"\" [uncaught ABORT_ERR; error ABORT_ERR]",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+  },
+  "pairRead process.stderr (SDK)": {
+    "node": "ended \"\" [uncaught ABORT_ERR; error ABORT_ERR]",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "pairRead process.stdout (SDK)": {
+    "node": "ended \"\" [uncaught ABORT_ERR; error ABORT_ERR]",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "pairRead stream/web.CompressionStream": {
+    "node": "does not settle",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pairRead stream/web.DecompressionStream": {
+    "node": "does not settle",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pairRead stream/web.ReadableStream": {
+    "node": "ended \"ab\" [error ABORT_ERR]",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pairRead stream/web.TransformStream": {
+    "node": "does not settle",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pairRead stream/web.WritableStream": {
+    "node": "ended \"\" [error ABORT_ERR; uncaught ABORT_ERR]",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pairWritable child.stdin (no-coi-child-process)": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+  },
+  "pairWritable process.stderr (SDK)": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "pairWritable process.stdout (SDK)": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "pairWritable stream/web.CompressionStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pairWritable stream/web.DecompressionStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pairWritable stream/web.ReadableStream": {
+    "node": "same=false readable=true writable=false false/true",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pairWritable stream/web.TransformStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pairWritable stream/web.WritableStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pairWrite child.stdin (no-coi-child-process)": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+  },
+  "pairWrite process.stderr (SDK)": {
+    "node": "cb null",
+    "today": "does not settle",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)",
+    "todayForbidden": "hang"
+  },
+  "pairWrite process.stdout (SDK)": {
+    "node": "cb null",
+    "today": "does not settle",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)",
+    "todayForbidden": "hang"
+  },
+  "pairWrite stream/web.CompressionStream": {
+    "node": "cb null",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pairWrite stream/web.DecompressionStream": {
+    "node": "cb null",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pairWrite stream/web.ReadableStream": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END; error ERR_STREAM_WRITE_AFTER_END]",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pairWrite stream/web.TransformStream": {
+    "node": "cb null",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pairWrite stream/web.WritableStream": {
+    "node": "cb null",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipeFrom child.stdin (no-coi-child-process)": {
+    "node": "sink finished",
+    "today": "threw TypeError",
+    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+  },
+  "pipeFrom process.stderr (SDK)": {
+    "node": "sink finished",
+    "today": "threw TypeError",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "pipeFrom process.stdout (SDK)": {
+    "node": "sink finished",
+    "today": "threw TypeError",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "pipeFrom stream/web.CompressionStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipeFrom stream/web.DecompressionStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipeFrom stream/web.ReadableStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipeFrom stream/web.TransformStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipeFrom stream/web.WritableStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipeInto child.stdin (no-coi-child-process)": {
+    "node": "source ended",
+    "today": "source ended",
+    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+  },
+  "pipeInto process.stderr (SDK)": {
+    "node": "source ended",
+    "today": "source ended",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "pipeInto process.stdout (SDK)": {
+    "node": "source ended",
+    "today": "source ended",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "pipeInto stream/web.CompressionStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError [uncaught TypeError]",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipeInto stream/web.DecompressionStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError [uncaught TypeError]",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipeInto stream/web.ReadableStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError [uncaught TypeError]",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipeInto stream/web.TransformStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError [uncaught TypeError]",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipeInto stream/web.WritableStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError [uncaught TypeError]",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipelineFrom child.stdin (no-coi-child-process)": {
+    "node": "cb undefined",
+    "today": "does not settle",
+    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)",
+    "todayForbidden": "hang"
+  },
+  "pipelineFrom process.stderr (SDK)": {
+    "node": "cb undefined",
+    "today": "does not settle",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)",
+    "todayForbidden": "hang"
+  },
+  "pipelineFrom process.stdout (SDK)": {
+    "node": "cb undefined",
+    "today": "does not settle",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)",
+    "todayForbidden": "hang"
+  },
+  "pipelineFrom stream/web.CompressionStream": {
+    "node": "does not settle",
+    "today": "threw NotImplementedError stream.pipeline.webStream",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipelineFrom stream/web.DecompressionStream": {
+    "node": "does not settle",
+    "today": "threw NotImplementedError stream.pipeline.webStream",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipelineFrom stream/web.ReadableStream": {
+    "node": "cb undefined",
+    "today": "threw NotImplementedError stream.pipeline.webStream",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipelineFrom stream/web.TransformStream": {
+    "node": "does not settle",
+    "today": "threw NotImplementedError stream.pipeline.webStream",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipelineFrom stream/web.WritableStream": {
+    "node": "cb undefined",
+    "today": "threw NotImplementedError stream.pipeline.webStream",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipelineInto child.stdin (no-coi-child-process)": {
+    "node": "cb undefined",
+    "today": "cb undefined",
+    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+  },
+  "pipelineInto process.stderr (SDK)": {
+    "node": "cb undefined",
+    "today": "throws uncaught, unsettled [uncaught TypeError]",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "pipelineInto process.stdout (SDK)": {
+    "node": "cb undefined",
+    "today": "throws uncaught, unsettled [uncaught TypeError]",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "pipelineInto stream/web.CompressionStream": {
+    "node": "cb undefined",
+    "today": "threw NotImplementedError stream.pipeline.webStream",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipelineInto stream/web.DecompressionStream": {
+    "node": "cb Z_BUF_ERROR",
+    "today": "threw NotImplementedError stream.pipeline.webStream",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipelineInto stream/web.ReadableStream": {
+    "node": "throws uncaught, unsettled [uncaught TypeError]",
+    "today": "threw NotImplementedError stream.pipeline.webStream",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipelineInto stream/web.TransformStream": {
+    "node": "does not settle",
+    "today": "threw NotImplementedError stream.pipeline.webStream",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipelineInto stream/web.WritableStream": {
+    "node": "cb undefined",
+    "today": "threw NotImplementedError stream.pipeline.webStream",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "predicates child.stdin (no-coi-child-process)": {
+    "node": "false,true,false,false",
+    "today": ",true,false,false",
+    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+  },
+  "predicates process.stderr (SDK)": {
+    "node": "false,true,false,false",
+    "today": ",,false,false",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "predicates process.stdout (SDK)": {
+    "node": "false,true,false,false",
+    "today": ",,false,false",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "predicates stream/web.CompressionStream": {
+    "node": ",,false,false",
+    "today": ",,false,false",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "predicates stream/web.DecompressionStream": {
+    "node": ",,false,false",
+    "today": ",,false,false",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "predicates stream/web.ReadableStream": {
+    "node": "true,,false,false",
+    "today": ",,false,false",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "predicates stream/web.TransformStream": {
+    "node": ",,false,false",
+    "today": ",,false,false",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "predicates stream/web.WritableStream": {
+    "node": ",true,false,false",
+    "today": ",,false,false",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "readableFrom child.stdin (no-coi-child-process)": {
+    "node": "ended \"\"",
+    "today": "threw TypeError",
+    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+  },
+  "readableFrom process.stderr (SDK)": {
+    "node": "ended \"\"",
+    "today": "threw TypeError",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "readableFrom process.stdout (SDK)": {
+    "node": "ended \"\"",
+    "today": "threw TypeError",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "readableFrom stream/web.CompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "readableFrom stream/web.DecompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "readableFrom stream/web.ReadableStream": {
+    "node": "ended \"ab\"",
+    "today": "ended \"ab\"",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "readableFrom stream/web.TransformStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "readableFrom stream/web.WritableStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "readableToWeb child.stdin (no-coi-child-process)": {
+    "node": "[object ReadableStream]",
+    "today": "threw TypeError",
+    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+  },
+  "readableToWeb process.stderr (SDK)": {
+    "node": "[object ReadableStream]",
+    "today": "threw TypeError",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "readableToWeb process.stdout (SDK)": {
+    "node": "[object ReadableStream]",
+    "today": "threw TypeError",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "readableToWeb stream/web.CompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "readableToWeb stream/web.DecompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "readableToWeb stream/web.ReadableStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "readableToWeb stream/web.TransformStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "readableToWeb stream/web.WritableStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "writableToWeb child.stdin (no-coi-child-process)": {
+    "node": "[object WritableStream]",
+    "today": "[object WritableStream]",
+    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+  },
+  "writableToWeb process.stderr (SDK)": {
+    "node": "[object WritableStream]",
+    "today": "[object WritableStream]",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "writableToWeb process.stdout (SDK)": {
+    "node": "[object WritableStream]",
+    "today": "[object WritableStream]",
+    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+  },
+  "writableToWeb stream/web.CompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "writableToWeb stream/web.DecompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "writableToWeb stream/web.ReadableStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "writableToWeb stream/web.TransformStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "writableToWeb stream/web.WritableStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  }
+}

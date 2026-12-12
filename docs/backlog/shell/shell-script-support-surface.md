@@ -35,6 +35,14 @@ rifty (parity harness, `exec`, head 385e362df): `sh s.sh world` → exit 1, stde
 `./s.sh` → `NotImplementedError('shell.script-file')`. Both need positional
 parameters (`$1`, `$@`: `shell/special-parameter-exit-status`).
 
+pnpm 11.5.2, Linux, `esbuild@0.28.2`, scripts ignored (2026-12-12).
+`node_modules/.bin/esbuild` is a regular `#!/bin/sh` cmd-shim. Its
+`exec node "$basedir/../.pnpm/esbuild@0.28.2/node_modules/esbuild/bin/esbuild" "$@"`
+branch forwards to Node. Passing the real shim to `runNodeEntry({bin:true,...})`
+on MemoryFsSync gives `NotImplementedError('runtime-js.bin-launcher')` before
+resolution. Running the Node target directly reaches the twin hook.
+Cover the launcher, including argument forwarding, apart from that target.
+
 ## Options or Next
 
 1. Define the supported shell-script entry surfaces: `sh -c`, executable `.sh`,

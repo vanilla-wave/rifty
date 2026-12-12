@@ -117,3 +117,57 @@ function sameAsLinux(row: Row, cell: Cell): boolean {
     (cell.errno === 'other' || row.errno === cell.errno)
   );
 }
+
+/**
+ * Link bodies naming a directory (`lfs -> f/`, `ldd -> ghost/`), `>` and `>>` × `{L, L/, L/.}`:
+ * captured live on GNU bash 5.2.21 (`linuxCode`) and pinned at main's shell answer (`riftyCode`,
+ * `walkPath` drops `/.`, store/view errors surface as VFS code names rather than strerror). Kept
+ * pinned both ways so moving the shell onto vfs `create` (`vfs/one-path-walk-for-consumers`) turns
+ * the 8 differing cells deliberately without regressing the 4 already matching bash (`L/.`).
+ */
+const LINK_BODY_REDIRECTS: readonly {
+  readonly command: string;
+  readonly linuxCode: string;
+  readonly riftyCode: string;
+}[] = [
+  { command: 'echo x > lfs', linuxCode: 'EISDIR', riftyCode: 'ENOTDIR' },
+  { command: 'echo x > lfs/', linuxCode: 'EISDIR', riftyCode: 'ENOTDIR' },
+  { command: 'echo x > lfs/.', linuxCode: 'ENOTDIR', riftyCode: 'ENOTDIR' },
+  { command: 'echo x > ldd', linuxCode: 'EISDIR', riftyCode: 'ENOENT' },
+  { command: 'echo x > ldd/', linuxCode: 'EISDIR', riftyCode: 'ENOENT' },
+  { command: 'echo x > ldd/.', linuxCode: 'ENOENT', riftyCode: 'ENOENT' },
+  { command: 'echo x >> lfs', linuxCode: 'EISDIR', riftyCode: 'ENOTDIR' },
+  { command: 'echo x >> lfs/', linuxCode: 'EISDIR', riftyCode: 'ENOTDIR' },
+  { command: 'echo x >> lfs/.', linuxCode: 'ENOTDIR', riftyCode: 'ENOTDIR' },
+  { command: 'echo x >> ldd', linuxCode: 'EISDIR', riftyCode: 'ENOENT' },
+  { command: 'echo x >> ldd/', linuxCode: 'EISDIR', riftyCode: 'ENOENT' },
+  { command: 'echo x >> ldd/.', linuxCode: 'ENOENT', riftyCode: 'ENOENT' },
+];
+const VFS_CODES = ['EISDIR', 'ENOTDIR', 'ENOENT', 'ELOOP', 'EEXIST', 'EINVAL'] as const;
+const CODE_BY_STRERROR: Record<string, string> = {
+  'Is a directory': 'EISDIR',
+  'Not a directory': 'ENOTDIR',
+  'No such file or directory': 'ENOENT',
+};
+
+describe('link body naming a directory (`>` and `>>`): pinned to main until shell moves to vfs create', () => {
+  for (const row of LINK_BODY_REDIRECTS) {
+    it(row.command, async () => {
+      const fs = new MemoryFsSync();
+      fs.mkdirSync('/t/d', { recursive: true });
+      fs.writeFileSync('/t/f', enc.encode('top\n'));
+      fs.symlinkSync('f/', '/t/lfs');
+      fs.symlinkSync('ghost/', '/t/ldd');
+      const got = await new Shell({ cwd: '/t', fileSystem: fs }).run(row.command);
+      expect(got.exitCode).not.toBe(0);
+      expect(got.stdout).toBe('');
+      const strerror = ERRNO.find((e) => got.stderr.includes(e));
+      const actualCode =
+        (strerror !== undefined ? CODE_BY_STRERROR[strerror] : undefined) ??
+        VFS_CODES.find((c) => got.stderr.includes(c)) ??
+        'other';
+      expect(actualCode).toBe(row.riftyCode);
+      expect(dump(fs)).toBe('d/ f="top\\n" ldd@ghost/ lfs@f/');
+    });
+  }
+});

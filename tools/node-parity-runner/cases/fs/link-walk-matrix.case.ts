@@ -38,6 +38,7 @@ const KINDS={
  dotdotTarget:(d)=>fs.symlinkSync('real/sub/../sub',d+'/L'),
  fileSlash:(d)=>fs.symlinkSync('file/',d+'/L'),
  dirSlash:(d)=>fs.symlinkSync('real/sub/',d+'/L'),
+ dirDot:(d)=>fs.symlinkSync('real/sub/.',d+'/L'),
  dangling:(d)=>fs.symlinkSync('ghost',d+'/L'),
  danglingDeep:(d)=>fs.symlinkSync('nowhere/x',d+'/L'),
  loop:(d)=>fs.symlinkSync('L',d+'/L'),

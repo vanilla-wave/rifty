@@ -61,7 +61,6 @@ function adapter(
 ): PackageAcquisitionAdapter {
   return {
     readPackageLock: async () => ({ lockfileVersion: 3, packages: {} }),
-    attestEmptyPackageTree: async () => true,
     planSnapshotRestore: async () => ({ status: 'rejected', reason: 'not requested' }),
     install: async () => {
       timeline.push('install:start');

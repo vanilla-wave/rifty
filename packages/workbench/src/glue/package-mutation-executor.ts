@@ -65,12 +65,6 @@ export interface PackageMutationExecutorOptions {
 export function createPackageMutationExecutor(
   options: PackageMutationExecutorOptions,
 ): PackageMutationExecutor {
-  const readPackageJsonText = (root: string): string | null => {
-    const path = normalizePath(`${root}/package.json`);
-    return options.fs.statSyncOrNull(path)?.isFile === true
-      ? new TextDecoder().decode(options.fs.readFileBytesSync(path))
-      : null;
-  };
   const transitions = (intents: readonly VfsMutationIntent[]): PackageMutationTransition[] => {
     assertPortableVfsMutationIntents(options.assertPortablePaths, intents);
     return discoverPackageMutationTransitions(
@@ -117,7 +111,6 @@ export function createPackageMutationExecutor(
             resolveTransitions: () =>
               transitions(typeof intents === 'function' ? intents() : intents),
             mutate: async () => settle(await mutate()),
-            readCurrentPackageJsonText: readPackageJsonText,
           }),
         'guarded package mutation did not settle',
       ),
@@ -148,7 +141,6 @@ export function createPackageMutationExecutor(
             },
             ...(check ? { preflight: () => preflight(check, settle) } : {}),
             mutate: async () => settle(await mutate()),
-            readCurrentPackageJsonText: () => readPackageJsonText(target.root),
           }),
         `package.json edit did not run for ${target.root}`,
       ),

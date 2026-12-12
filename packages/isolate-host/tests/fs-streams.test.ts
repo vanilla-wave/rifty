@@ -250,23 +250,19 @@ describe('the classes', () => {
 
   it('every open flag: Node’s, or loud', { timeout: 120_000 }, async () => {
     const { n, h } = await columns({ text: fixture('flags'), turns: true, rows: 168 });
+    // O_RDONLY | O_CREAT rejects a directory at open, before either stream becomes ready.
+    for (const row of ['ReadStream 64 directory', 'WriteStream 64 directory']) {
+      expect(n.get(row), row).toBe('error EISDIR/open,close; directory');
+      expect(h.get(row), row).toBe(n.get(row));
+    }
     const owners = differing(n, h).map(({ row, here: value }) => {
-      const [, flags, target] = row.split(' ') as [string, string, string];
+      const [, flags] = row.split(' ') as [string, string];
       const nodeValue = n.get(row) as string;
       if (/^"(?:rs|rs\+|as|as\+)"$/.test(flags)) {
         expect(value, row).toMatch(/^error NotImplementedError fs\.openSync\.O_SYNC,close; /);
         return SYNC_FLAGS;
       }
-      // Both fail; the wording of a bad flag is `lib/fs.js`'s, of O_CREAT on a directory the kernel's.
-      if (flags === '64') {
-        expect([target, value], row).toEqual([
-          'directory',
-          expect.stringMatching(
-            /^open,ready,error (?:EISDIR\/read|EBADF\/write),close; directory$/,
-          ),
-        ]);
-        return FLAGS;
-      }
+      // Both fail; the wording of a bad flag is `lib/fs.js`'s.
       expect(['"zz"', '""', '-1', '1.5', '{}'], row).toContain(flags);
       expect(nodeValue, `${row}: Node fails too`).toMatch(/error (?:ERR_|E)/);
       expect(value, row).toMatch(/^error EINVAL\/open,close; /);
@@ -275,7 +271,10 @@ describe('the classes', () => {
     // A file is as Node leaves it, but where Node's O_SYNC open wrote.
     for (const { row, node, here: value } of differing(n, h))
       if (!/ "\w+s?\+?" /.test(row)) expect(value.split('; ')[1], row).toBe(node.split('; ')[1]);
-    expect([owners.filter((o) => o === SYNC_FLAGS).length, owners.length]).toEqual([24, 56]);
+    expect([
+      owners.filter((o) => o === SYNC_FLAGS).length,
+      owners.filter((o) => o === FLAGS).length,
+    ]).toEqual([24, 30]);
   });
 });
 

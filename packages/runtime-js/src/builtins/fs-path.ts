@@ -6,8 +6,12 @@
  * its own path handling instead of importing this kit recreates that bug.
  */
 
-import { type FsStat, VfsError } from '@riftydev/vfs';
-import { type AskedPath, askedPath, linkView } from '@riftydev/vfs/internal';
+import {
+  type AskedPath,
+  type LinkResolvingFsSync,
+  askedPath,
+  linkView,
+} from '@riftydev/vfs/internal';
 import { type PathLike, pathToString } from './fs-path-like.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { getProcessCwd } from './process.ts';
@@ -38,42 +42,15 @@ export function slashed(p: PathLike): boolean {
   return asked(p).slashed;
 }
 
-/** A slashed path's final name followed: a directory's stat, else `ENOTDIR` (the walk's own errors as they are). */
-export function slashedDir(np: string): FsStat {
-  const st = syncMirror().statSync(np);
-  if (!st.isDirectory) throw new VfsError('ENOTDIR', np);
-  return st;
-}
+/** The realm's namespace: vfs's syscall operations (`create`, `unlink`, `rmdir`, `rename`, `lookup`). */
+export const linked = (): LinkResolvingFsSync => linkView(syncMirror());
 
-/** {@link resolvePath} for a member that follows its final name: a slashed one must be a directory. */
+/** {@link resolvePath} for a member that follows its final name: a slashed one must be a directory (vfs `lookup`). */
 export function followedPath(p: PathLike): string {
-  const { entry, slashed } = asked(p);
-  if (slashed) slashedDir(entry);
-  return entry;
-}
-
-/**
- * A create through a slashed path (`open(O_CREAT)`, a copy's dest): the walk to its directory, then
- * `EISDIR` — whatever the final name is.
- */
-export function slashedCreate(np: string): never {
-  const at = np.lastIndexOf('/');
-  slashedDir(at <= 0 ? '/' : np.slice(0, at));
-  throw new VfsError('EISDIR', np);
-}
-
-/**
- * `open(O_CREAT)` without `O_EXCL` follows a final link; a link body naming a directory makes the
- * create `EISDIR` (vfs `refuseDirectoryCreate`). Asked only once the store refused the open: no
- * call on success.
- */
-export function refusingLinkBodyCreate<T>(np: string, call: () => T): T {
-  try {
-    return call();
-  } catch (error) {
-    linkView(syncMirror()).refuseDirectoryCreate(np);
-    throw error;
-  }
+  const a = asked(p);
+  // A plain name's lookup is the member's own call.
+  if (a.slashed) linked().lookup(a, true);
+  return a.entry;
 }
 
 /**
