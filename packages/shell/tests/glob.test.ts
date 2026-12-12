@@ -7,8 +7,9 @@
  * operands with single spaces, so a sorted-space-joined stdout is the contract.
  */
 
+import { VfsError } from '@riftydev/vfs';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Shell } from '../src/index.ts';
 
 const enc = new TextEncoder();
@@ -81,4 +82,36 @@ it('an unquoted glob does NOT match dotfiles unless the pattern leads with a dot
   const sh = new Shell({ cwd: '/' });
   const { stdout } = await sh.run('echo *.ts');
   expect(stdout).toBe('visible.ts\n');
+});
+
+it('sorts glob matches even when readdirSync yields entries out of order', async () => {
+  const fs = new MemoryFsSync();
+  fs.writeFileSync('/a.ts', enc.encode(''));
+  fs.writeFileSync('/m.ts', enc.encode(''));
+  fs.writeFileSync('/z.ts', enc.encode(''));
+  const realReaddir = fs.readdirSync.bind(fs);
+  vi.spyOn(fs, 'readdirSync').mockImplementation((p) => [...realReaddir(p)].reverse());
+  const sh = new Shell({ cwd: '/', fileSystem: fs });
+  const { stdout } = await sh.run('echo *.ts');
+  expect(stdout).toBe('a.ts m.ts z.ts\n');
+});
+
+it('rethrows non-walk readdirSync errors (e.g. EIO) instead of falling back to literal word', async () => {
+  const fs = new MemoryFsSync();
+  fs.writeFileSync('/a.ts', enc.encode(''));
+  vi.spyOn(fs, 'readdirSync').mockImplementation(() => {
+    throw new VfsError('EIO', '/', 'injected readdir failure');
+  });
+  const sh = new Shell({ cwd: '/', fileSystem: fs });
+  await expect(sh.run('echo *.ts')).rejects.toThrow('injected readdir failure');
+});
+
+it('rethrows non-walk statSyncOrNull errors (e.g. EIO) during trailing-slash directory check', async () => {
+  const fs = new MemoryFsSync();
+  fs.mkdirSync('/dir', { recursive: true });
+  vi.spyOn(fs, 'statSyncOrNull').mockImplementation(() => {
+    throw new VfsError('EIO', '/dir', 'injected stat failure');
+  });
+  const sh = new Shell({ cwd: '/', fileSystem: fs });
+  await expect(sh.run('echo */')).rejects.toThrow('injected stat failure');
 });

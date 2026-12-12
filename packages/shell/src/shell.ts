@@ -14,15 +14,15 @@ import { ABORTED, abortRace } from './abort-race.ts';
 import { builtinCommands } from './builtins.ts';
 import { CommandResolver } from './command-resolver.ts';
 import { suggestCommandName } from './command-suggestion.ts';
-import { hasGlobMeta, matchSegment } from './commands/_glob.ts';
 import { readPath, resolve, strerror } from './commands/_shared.ts';
 import { envCmd } from './commands/env.ts';
 import type { ShellJobListItem } from './commands/jobs.ts';
 import { npx } from './commands/npx.ts';
 import { runFile } from './executable-file.ts';
+import { expandGlob } from './glob-expand.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
 import { ShellCommandLifecycleError } from './lifecycle-error.ts';
-import { type Token, assertSimpleCommands, isOp, tokenize } from './tokenize.ts';
+import { type ShellToken as Token, assertSimpleCommands, isOp, tokenizeWords } from './tokenize.ts';
 import type {
   CommandContext,
   ProcessExit,
@@ -365,7 +365,7 @@ export class Shell {
   async run(line: string, options: RunOptions = {}): Promise<RunResult> {
     // Inline env overrides (`FOO=bar cmd $FOO`) apply to the command, NOT to its
     // own expansion — POSIX: `FOO=bar echo $FOO` prints the OUTER FOO.
-    const tokens = tokenize(line, this.vars());
+    const tokens = tokenizeWords(line, this.vars());
     if (tokens.length === 0) return runResult(0, '', '');
     assertSimpleCommands(line);
     if (!this.allowBackground && tokens.some((token) => isOp(token) && token.op === '&')) {
@@ -395,7 +395,7 @@ export class Shell {
         return foreground;
       }
       // Expanded after its foreground prefix ran, like every later segment.
-      const job = this.trailingBackground(line, tokenize(line, this.vars()))!;
+      const job = this.trailingBackground(line, tokenizeWords(line, this.vars()))!;
       const started = await this.startBackgroundJob(job.line, job.backgroundTokens, options);
       return {
         exitCode: started.exitCode,
@@ -450,7 +450,7 @@ export class Shell {
         const seg =
           line === undefined || idx === 0
             ? segments[idx]!
-            : splitOnJoiners(tokenize(line, this.vars()).slice(0, tokens.length))[idx]!;
+            : splitOnJoiners(tokenizeWords(line, this.vars()).slice(0, tokens.length))[idx]!;
 
         // An empty segment (e.g. the tail of a trailing `;` or `echo a ;`) is a
         // no-op: skip it entirely so it cannot overwrite lastExitCode with 0
@@ -707,10 +707,9 @@ export class Shell {
     while (i < segmentTokens.length) {
       const t = segmentTokens[i]!;
       if (isOp(t)) break;
-      const v = t.value;
-      const eq = v.indexOf('=');
-      if (eq > 0 && /^[A-Za-z_][A-Za-z_0-9]*$/.test(v.slice(0, eq))) {
-        overrides[v.slice(0, eq)] = v.slice(eq + 1);
+      if (t.assignment) {
+        const eq = t.value.indexOf('=');
+        overrides[t.value.slice(0, eq)] = t.value.slice(eq + 1);
         i++;
       } else break;
     }
@@ -986,63 +985,23 @@ export class Shell {
   }
 
   /**
-   * Map argument tokens to argv strings, glob-expanding unquoted word tokens
-   * (ADR-0091 part 2). Operators pass through as their literal `op`. A quoted
-   * word is NEVER expanded (whole-word quote flag — a documented ADR-0091
-   * limitation). An unquoted word with no glob meta passes literally.
+   * Map argument tokens to argv strings, glob-expanding words using per-character
+   * quote provenance (ADR-0091). Operators pass through; explicitly empty quoted
+   * words (`''`, `""`, `"$UNSET"`) survive as `""`, while unquoted empty expansions
+   * elide.
    */
   private expandArgs(tokens: Token[]): string[] {
     const out: string[] = [];
     for (const t of tokens) {
       if (isOp(t)) {
         out.push(t.op);
-      } else if (t.quoted) {
-        out.push(t.value); // quoted word never globs (a quoted '' is KEPT)
       } else if (t.value === '') {
-        // An unquoted word that expanded to nothing (`$UNSET`) produces NO word
-        // at all (bash word-splitting). Critically stops `rm -rf $UNSET` from
-        // collapsing to an empty path that resolves to cwd.
-      } else if (!hasGlobMeta(t.value)) {
-        out.push(t.value);
+        if (t.quoted) out.push('');
       } else {
-        out.push(...this.expandGlob(t.value));
+        out.push(...expandGlob(t, this._cwd, this.activeFileSystem()));
       }
     }
     return out;
-  }
-
-  /**
-   * Single-segment glob expansion of one unquoted word. Splits at the LAST `/`:
-   * the prefix resolves the search dir (against `_cwd`), the final segment is
-   * the matched pattern. Dotfiles match only when the pattern leads with `.`
-   * (bash). Zero matches or a readdir error → the ORIGINAL word verbatim (bash
-   * nullglob-off). Multi-segment globbing (glob in a non-final segment) is out
-   * of scope. Returns names mapped back through the original prefix, byte-sorted.
-   */
-  private expandGlob(word: string): string[] {
-    const slash = word.lastIndexOf('/');
-    const prefix = slash === -1 ? '' : word.slice(0, slash);
-    const seg = slash === -1 ? word : word.slice(slash + 1);
-    const dir = resolve(this._cwd, prefix === '' ? '.' : prefix);
-    const includeDot = seg.startsWith('.');
-
-    let entries: readonly { name: string }[];
-    try {
-      entries = this.activeFileSystem().readdirSync(dir);
-    } catch {
-      return [word]; // unreadable dir → literal (nullglob-off)
-    }
-
-    const matches: string[] = [];
-    for (const entry of entries) {
-      if (!includeDot && entry.name.startsWith('.')) continue;
-      if (matchSegment(seg, entry.name)) {
-        matches.push(prefix === '' ? entry.name : `${prefix}/${entry.name}`);
-      }
-    }
-    if (matches.length === 0) return [word]; // no match → literal
-    matches.sort(); // byte (lexicographic) order
-    return matches;
   }
 }
 

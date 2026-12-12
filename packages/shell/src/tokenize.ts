@@ -53,6 +53,14 @@ export interface WordToken {
   quoted: boolean;
 }
 
+/** Internal word token carrying per-character quoting provenance (ADR-0091 2026-12-11). */
+export interface ShellWordToken extends WordToken {
+  /** Per-UTF-16-code-unit quoting mask (`'…'`, `"…"`, unquoted `\`, `~`), same length as `value`. */
+  readonly quotedChars: readonly boolean[];
+  /** `true` iff the word has an unquoted, unexpanded `NAME=` prefix (POSIX assignment). */
+  readonly assignment?: boolean;
+}
+
 /** A shell operator token. */
 export interface OpToken {
   op: '>' | '>>' | '<' | '|' | '&' | '&&' | '||' | ';';
@@ -60,6 +68,9 @@ export interface OpToken {
 
 /** A tokenized line element: either a word (with quote provenance) or an operator. */
 export type Token = WordToken | OpToken;
+
+/** Internal tokenized line element carrying per-character quote provenance. */
+export type ShellToken = ShellWordToken | OpToken;
 
 /** Type guard: `true` for an operator token, narrowing to {@link OpToken}. */
 export function isOp(token: Token): token is OpToken {
@@ -247,7 +258,7 @@ function expandVarAt(
 
 /** Lexical facts the compound guard needs and the public {@link Token} does not carry. */
 interface Lexeme {
-  readonly token: Token;
+  readonly token: ShellToken;
   /** Word made only of literal characters: no quote, escape or expansion. */
   readonly plain: boolean;
   /** Operator text bash names in a syntax error when it differs from `op`: `newline`, `;;`. */
@@ -255,13 +266,23 @@ interface Lexeme {
 }
 
 export function tokenize(line: string, env: Readonly<Record<string, string>> = {}): Token[] {
+  return lex(line, env).map(({ token }) =>
+    isOp(token) ? token : { value: token.value, quoted: token.quoted },
+  );
+}
+
+/** Lex into tokens with per-character quote provenance for the shell dispatcher. */
+export function tokenizeWords(
+  line: string,
+  env: Readonly<Record<string, string>> = {},
+): ShellToken[] {
   return lex(line, env).map((lexeme) => lexeme.token);
 }
 
 function lex(input: string, env: Readonly<Record<string, string>>): Lexeme[] {
   const line = joinContinuations(input);
   const lexemes: Lexeme[] = [];
-  const push = (token: Token, plain = false, text?: string): void => {
+  const push = (token: ShellToken, plain = false, text?: string): void => {
     lexemes.push({ token, plain, ...(text === undefined ? {} : { text }) });
   };
   let i = 0;
@@ -294,20 +315,28 @@ function lex(input: string, env: Readonly<Record<string, string>>): Lexeme[] {
     }
 
     // One token = concatenated quoted/unquoted segments (POSIX: `a"b"c`).
-    // `quoted` flips true as soon as any character originates inside quotes.
+    // Record quoting per character in this single loop; public `quoted` stays
+    // true iff any char came from `'…'`/`"…"` or the word is an explicit `''`/`""`.
     let buf = '';
-    let quoted = false;
+    const quotedChars: boolean[] = [];
+    let hasQuoteChar = false;
     let hasQuoteSyntax = false;
     let plain = true;
+    let assignment = false;
+    const append = (text: string, isQuoted: boolean): void => {
+      if (text.length === 0) return;
+      buf += text;
+      for (let k = 0; k < text.length; k++) quotedChars.push(isQuoted);
+    };
     // Tilde expansion (bash): an unquoted word-initial `~` alone or before `/`
-    // is `$HOME`; `~user` and an unset HOME stay literal.
+    // is `$HOME` (quoted — `HOME='*'; echo ~` stays literal); `~user` and unset HOME stay literal.
     const after = line[i + 1];
     if (
       line[i] === '~' &&
       env.HOME !== undefined &&
       (after === undefined || after === '/' || WORD_END.has(after))
     ) {
-      buf = env.HOME;
+      append(env.HOME, true);
       plain = false;
       i++;
     }
@@ -319,8 +348,8 @@ function lex(input: string, env: Readonly<Record<string, string>>): Lexeme[] {
         hasQuoteSyntax = true;
         i++;
         while (i < n && line[i] !== "'") {
-          buf += line[i];
-          quoted = true;
+          append(line[i]!, true);
+          hasQuoteChar = true;
           i++;
         }
         if (i < n) i++;
@@ -333,57 +362,62 @@ function lex(input: string, env: Readonly<Record<string, string>>): Lexeme[] {
           if (dc === '\\') {
             const next = line[i + 1];
             if (next === '$' || next === '"' || next === '\\' || next === '`') {
-              buf += next;
-              quoted = true;
+              append(next, true);
+              hasQuoteChar = true;
               i += 2;
               continue;
             }
             // Unknown escape in double quotes — backslash stays literal.
-            buf += dc;
-            quoted = true;
+            append(dc, true);
+            hasQuoteChar = true;
             i++;
             continue;
           }
           if (dc === '$') {
             const { value, next } = expandVarAt(line, i, env);
-            buf += value;
-            quoted = true;
+            if (value.length > 0) {
+              append(value, true);
+              hasQuoteChar = true;
+            }
             i = next;
             continue;
           }
           // A bare backtick inside "…" is command substitution (bash) — loud.
           if (dc === '`') throwCommandSubstitution();
-          buf += dc;
-          quoted = true;
+          append(dc, true);
+          hasQuoteChar = true;
           i++;
         }
         if (i < n) i++;
       } else if (c === '\\') {
-        // Unquoted backslash escapes the next character literally.
+        // Unquoted backslash quotes the next character (POSIX escape = quoting).
         const next = line[i + 1];
         if (next === undefined) {
-          // Trailing backslash — literal, no line continuation.
-          buf += '\\';
+          // Trailing lone backslash at EOF — literal quoted backslash (bash).
+          append('\\', true);
           i++;
         } else {
-          buf += next;
+          append(next, true);
           i += 2;
         }
       } else if (c === '$') {
         const { value, next } = expandVarAt(line, i, env);
-        buf += value;
+        append(value, false);
         i = next;
       } else if (c === '`') {
         // Unquoted backtick is command substitution (bash) — loud, not literal.
         throwCommandSubstitution();
       } else {
-        buf += c;
+        if (!assignment && c === '=' && plain && /^[A-Za-z_][A-Za-z_0-9]*$/.test(buf)) {
+          assignment = true;
+        }
+        append(c, false);
         i++;
       }
     }
-    // `''` / `""` is one real empty argv entry. Empty quotes adjacent to an
-    // unquoted value contribute no characters, so `*''` remains glob-eligible.
-    if (buf === '' && hasQuoteSyntax) quoted = true;
+    // `''` / `""` / `"$UNSET"` is one real empty argv entry. Empty quotes adjacent
+    // to an unquoted value contribute no characters, so `*''` and `"$UNSET"/*` glob.
+    const quoted = hasQuoteChar || (buf === '' && hasQuoteSyntax);
     if (plain && /^\d+$/.test(buf) && (line[i] === '<' || line[i] === '>')) {
       // IO_NUMBER (POSIX §2.10.1): fd 0 `<` and fd 1 `>`/`>>` are the plain
       // redirects; another fd throws; a gap operator (`2>&1`) throws its own.
@@ -394,7 +428,7 @@ function lex(input: string, env: Readonly<Record<string, string>>): Lexeme[] {
       if (!plainRedirect && !isGap(op)) throwGap('shell.fd-redirect', `${buf}${text}`);
       continue;
     }
-    push({ value: buf, quoted }, plain);
+    push({ value: buf, quoted, quotedChars, ...(assignment ? { assignment: true } : {}) }, plain);
   }
   return lexemes;
 }
@@ -466,8 +500,8 @@ export function assertSimpleCommands(line: string): void {
     }
     commandStart = false;
     if (!nameNext) continue;
-    // Quotes change neither (`A="1" test`, `"exit"`); an expansion is unknown until run.
-    if (/^[A-Za-z_][A-Za-z0-9_]*=/u.test(token.value)) continue;
+    // Only an unquoted, unexpanded `NAME=` prefix is an assignment (`'X'=1 export` runs `X=1`).
+    if (token.assignment) continue;
     // Before anything runs: `[ -f x ] && a || b` must not branch on a refusal.
     if (MISSING_BUILTIN_NAMES.has(token.value)) throwGap('shell.builtin', token.value);
     nameNext = false;

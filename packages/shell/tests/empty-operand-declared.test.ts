@@ -309,18 +309,10 @@ const ROOT_RM_ROWS: ReadonlyArray<{
   {
     command: 'rm -rf /*',
     gnu: { exit: 0, stdout: '', stderr: '', tree: 'GONE' },
-    declared: {
-      why: 'single-segment glob expands `/*` in cwd rather than `/` (backlog shell/glob-absolute-root)',
-      row: { exit: 0, stdout: '', stderr: '', tree: '' },
-    },
   },
   {
     command: 'rm -rf $UNSET/*',
     gnu: { exit: 0, stdout: '', stderr: '', tree: 'GONE' },
-    declared: {
-      why: 'unquoted `$UNSET/*` expands `/*` in cwd rather than `/` (backlog shell/glob-absolute-root)',
-      row: { exit: 0, stdout: '', stderr: '', tree: '' },
-    },
   },
 ];
 
@@ -545,6 +537,10 @@ describe('rm intent-equals-removed property across every rm row', () => {
         extraLinks: { ld: 'd' },
         onIntents: (intents) => seen.push(...intents),
         onAfter: (fs) => {
+          if (!fs.existsSync('/t')) {
+            removed = ['/t'];
+            return;
+          }
           const initial = ['/t/d', '/t/f', '/t/l', '/t/ld'];
           removed = initial.filter((p) => {
             try {
