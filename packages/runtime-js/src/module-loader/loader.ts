@@ -443,7 +443,7 @@ function createModuleLoaderCore(
   );
   let loaderModuleBuiltin: Record<string, unknown> | null = null;
   const loadBuiltinForLoader = (id: string): Record<string, unknown> => {
-    if ((http || builtinOverrides) && id === 'node:module') {
+    if (id === 'node:module') {
       loaderModuleBuiltin ??= createLoaderModuleBuiltin(loadBuiltinOrThrow(id), detachedRequire);
       return loaderModuleBuiltin;
     }
