@@ -88,6 +88,33 @@ test('production build: shared runtime identity and state in the kernel-worker r
   expect(await page.evaluate(() => globalThis.crossOriginIsolated)).toBe(true);
   await expectViteDevServerReady(page, 5173, 120_000);
   await openShellTerminal(page);
+
+  // The pre-entry hook and the guest builtins must share the same abort-listener symbols.
+  const abortProgram = `const { EventEmitter, addAbortListener, once } = require('node:events');
+const { Readable, addAbortSignal } = require('node:stream');
+const ac = new AbortController();
+const { signal } = ac;
+const log = [];
+signal.addEventListener('abort', e => { log.push('stop'); e.stopImmediatePropagation(); });
+addAbortListener(signal, () => log.push('resisted'));
+const stream = addAbortSignal(signal, new Readable({ read() {} }));
+stream.on('error', () => {});
+const emitter = new EventEmitter();
+const result = once(emitter, 'x', { signal }).then(() => 'resolved', e => e.code);
+ac.abort();
+emitter.emit('x');
+result.then(outcome => console.log('ABORT', log.join(','), stream.destroyed, outcome));`;
+  const abortOracle = execFileSync(process.execPath, ['-e', abortProgram], {
+    env: {},
+    encoding: 'utf8',
+  }).trim();
+  expect(abortOracle).toBe('ABORT stop,resisted true ABORT_ERR');
+  await runLineConfirmed(
+    page,
+    `node -e "eval(Buffer.from('${Buffer.from(abortProgram).toString('base64')}','base64').toString())"`,
+  );
+  await expectTerminalContains(page, abortOracle, 30_000);
+
   const b64 = Buffer.from(program).toString('base64');
   await runLineConfirmed(page, `node -e "eval(Buffer.from('${b64}','base64').toString())"`);
   await expectTerminalContains(page, `COPIES ${JSON.stringify(NODE)}`, 30_000);

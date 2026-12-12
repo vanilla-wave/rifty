@@ -26,6 +26,7 @@ export {
   retireEventEmitterListeners,
 } from './event-emitter.ts';
 export { bindNodeEventTarget, bindNodeEventsUtil } from './events/bindings.ts';
+export { installAbortSignalPatch, type AbortSignalPatch } from './abort-signal-patch.ts';
 export {
   type Primordials,
   type SafeMapLike,

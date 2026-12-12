@@ -8,6 +8,8 @@ const root = process.cwd();
 
 async function buildWorkerBundle(): Promise<string> {
   const entry = `
+    import { installAbortSignalPatch } from ${JSON.stringify(resolve(root, 'packages/io/src/abort-signal-patch.ts'))};
+    import { abortSignalEngineFacts } from ${JSON.stringify(resolve(root, 'tests/browser-unit/fixtures/abort-signal-engine-facts.ts'))};
     import { primordials } from ${JSON.stringify(resolve(root, 'packages/io/src/primordials/node-primordials.ts'))};
     import { coreBindings, createNodeStreamCore } from ${JSON.stringify(resolve(root, 'packages/io/src/streams/node/index.ts'))};
     import { MemoryFsSync, setSyncMirror } from ${JSON.stringify(resolve(root, 'packages/runtime-js/src/builtins/fs-sync-mirror.ts'))};
@@ -17,6 +19,7 @@ async function buildWorkerBundle(): Promise<string> {
 
     self.onmessage = async () => {
       try {
+        const engineFacts = abortSignalEngineFacts(installAbortSignalPatch().kResistStopPropagation);
         const globals = {
           dispose: typeof Symbol.dispose,
           asyncDispose: typeof Symbol.asyncDispose,
@@ -113,6 +116,7 @@ async function buildWorkerBundle(): Promise<string> {
 
         self.postMessage({
           ok: true,
+          engineFacts,
           globals,
           primordials: {
             dispose: String(primordials.SymbolDispose),
@@ -262,6 +266,12 @@ test.describe('Chromium 108 worker-realm ES2022 floor', () => {
     expect(browser.version()).toMatch(/^108\./u);
     expect(await runWorker(page, 'none')).toEqual({
       ok: true,
+      engineFacts: {
+        atTargetRegistrationOrder: true,
+        stopFlagPersistsOnNonDom: true,
+        stopPropagationDoesNotStopSameTarget: true,
+        reportErrorRoutesRescuedThrow: true,
+      },
       globals: {
         dispose: 'undefined',
         asyncDispose: 'undefined',

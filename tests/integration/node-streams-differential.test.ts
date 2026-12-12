@@ -77,8 +77,6 @@ const NOT_RUN: Readonly<Record<string, string>> = {
  * markers name it, `backlog:check` does not scan `tests/`). Units 1, 2, 3, 4 and 4b landed: their
  * rows are equal. Measured with the hosts' process setup (`installProcessGlobals`), main 7dca73539.
  */
-// TODO(backlog: runtime-js/stream-core-abort-listeners-host-event-target)
-const AL = 'runtime-js/stream-core-abort-listeners-host-event-target';
 // rifty's `process.nextTick` order against promise jobs (one array drained by a microtask).
 // TODO(backlog: runtime-js/next-tick-order-as-node)
 const TICK = 'runtime-js/next-tick-order-as-node';
@@ -112,20 +110,6 @@ interface Pinned {
 const pin = (owner: string, node: string, ...rifty: string[]): Pinned => ({ owner, node, rifty });
 /** item → `exit` | `stderr` | `stdout` (whole) | `files` (listing) | a row name (its line `<row> => <value>`) → pin. */
 const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
-  // Fresh `kResistStopPropagation`/`kWeakHandler` (a host EventTarget ignores them), variant A.
-  'm9-abort-stop-propagation': {
-    'promises.pipeline(r, w, {signal}), abort after a stopping listener': pin(
-      AL,
-      'ABORT_ERR,destroyed=true/true',
-      'pending,destroyed=false/false',
-    ),
-    'finished(r, {signal}) after a stopping listener': pin(AL, 'ABORT_ERR', 'pending'),
-    'addAbortSignal(signal, r) after a stopping listener': pin(
-      AL,
-      'error ABORT_ERR,destroyed=true',
-      'destroyed=false',
-    ),
-  },
   // `fs.open` cuts its callback off the arguments with a live `slice` (`builtins/fs.ts`).
   'p1-intrinsics-replaced: Array.prototype.slice throws': {
     stdout: pin(

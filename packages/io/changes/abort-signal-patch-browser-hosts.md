@@ -1,0 +1,1 @@
+- `installAbortSignalPatch()` binds Node’s native resisting and weak listener symbols in-process. Browser guests use scoped `AbortSignal.prototype` listener methods and `Event.prototype.stopImmediatePropagation` (Cs). Plain `EventTarget.prototype` stays intact.

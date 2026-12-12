@@ -41,6 +41,7 @@ const { refreshRuntimeJsProcessBuiltin } = await load('packages/runtime-js/src/b
 const { createModuleLoader, createModuleLoaderWithBuiltinOverrides } = await load(
   'packages/runtime-js/src/module-loader/loader.ts',
 );
+const { installAbortSignalPatch } = await load('packages/io/src/index.ts');
 const { coreBindings } = await load('packages/io/src/streams/node/bindings.ts');
 const { default: createNodeStreamCore } = await load(
   'packages/io/src/streams/node/generated/node-streams.js',
@@ -51,6 +52,7 @@ installMemoryFs();
 // The hosts' own process setup (REPL Worker `worker-entry.ts`, isolate guest `entry.ts`): rifty's
 // `process` as the realm global and `Promise.prototype.then` patched for nextTick order.
 installProcessGlobals();
+installAbortSignalPatch();
 const vfs = syncMirror();
 vfs.mkdirSync(spec.cwd, { recursive: true });
 for (const [abs, b64] of Object.entries(spec.files)) {

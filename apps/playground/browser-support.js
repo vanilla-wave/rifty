@@ -1,6 +1,7 @@
 import { checkSandboxSupport } from '@riftydev/workbench';
 import workerUrl from '@riftydev/workbench/no-coi-toolchain-worker?worker&url';
 import { createSandbox } from '../../packages/rifty/src/index.ts';
+import { ABORT_SIGNAL_ENGINE_FACTS_PROGRAM } from '../../tests/browser-unit/fixtures/abort-signal-patch-programs.ts';
 
 const pendingKey = 'rifty-browser-support-pending-v1';
 const savedKey = 'rifty-browser-support-saved-v1';
@@ -115,6 +116,18 @@ async function execute(resume, revisit = false) {
         });
       }
       await step('boot', boot);
+      await step('abort-signal-engine-facts', async () => {
+        const dir = `${root}/abort-signal-check`;
+        await sandbox.fs.writeFile(`${dir}/facts.cjs`, ABORT_SIGNAL_ENGINE_FACTS_PROGRAM);
+        const done = await sandbox.project({ root: dir }).run('node facts.cjs').completion;
+        if (done.exitCode !== 0)
+          throw new Error(`engine-facts exit ${done.exitCode}: ${done.stderr}`);
+        const facts = JSON.parse(done.stdout.trim());
+        for (const [k, v] of Object.entries(facts)) {
+          if (v !== true) throw new Error(`engine fact ${k} failed: ${JSON.stringify(facts)}`);
+        }
+        return facts;
+      });
       await step('seed', async () => {
         const files = {
           'package.json': JSON.stringify({

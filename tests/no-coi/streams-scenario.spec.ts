@@ -458,8 +458,8 @@ write(chunk, '', cb): empty encoding (zlib's flush() passes '') => threw ERR_UNK
     exitCode: 0,
     stdout: `promises.pipeline(r, w, {signal}), abort after a stopping listener => NotImplementedError,destroyed=false/false
 finished(r, {signal}) after a stopping listener => threw NotImplementedError
-addAbortSignal(signal, r) after a stopping listener => destroyed=false
-readable.map(fn, {signal}) after a stopping listener => pending
+addAbortSignal(signal, r) after a stopping listener => error ABORT_ERR,destroyed=true
+readable.map(fn, {signal}) after a stopping listener => ABORT_ERR
 readable.reduce(fn, init, {signal}) after a stopping listener => ABORT_ERR
 `,
     stderr: '',

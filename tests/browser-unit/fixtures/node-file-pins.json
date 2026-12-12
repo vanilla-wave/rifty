@@ -10,18 +10,10 @@
     "first-line-html-close": "node",
     "esm-entry-facts": "node",
     "events-add-abort-listener": "node",
-    "events-add-abort-listener-stop-propagation": {
-      "stdout": "first listener: stopImmediatePropagation\ndone\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "events-add-abort-listener-stop-propagation": "node",
     "events-once-signal": "node",
     "util-aborted": "node",
-    "util-aborted-stop-propagation": {
-      "stdout": "done\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "util-aborted-stop-propagation": "node",
     "util-types-is-proxy": "node",
     "util-types-is-native-error": "node",
     "fs-file-signal": "node",
@@ -102,11 +94,7 @@
       "stderr": "",
       "exitCode": 0
     },
-    "events-once-signal-stop-propagation": {
-      "stdout": "resolved [\"late\"]\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "events-once-signal-stop-propagation": "node",
     "events-add-abort-listener-throw": {
       "stdout": "uncaughtException: from listener\nafter abort\n",
       "stderr": "",
@@ -772,18 +760,10 @@
     "first-line-html-close": "node",
     "esm-entry-facts": "node",
     "events-add-abort-listener": "node",
-    "events-add-abort-listener-stop-propagation": {
-      "stdout": "first listener: stopImmediatePropagation\ndone\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "events-add-abort-listener-stop-propagation": "node",
     "events-once-signal": "node",
     "util-aborted": "node",
-    "util-aborted-stop-propagation": {
-      "stdout": "done\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "util-aborted-stop-propagation": "node",
     "util-types-is-proxy": "node",
     "util-types-is-native-error": "node",
     "fs-file-signal": "node",
@@ -856,11 +836,7 @@
       "stderr": "",
       "exitCode": 0
     },
-    "events-once-signal-stop-propagation": {
-      "stdout": "resolved [\"late\"]\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "events-once-signal-stop-propagation": "node",
     "events-add-abort-listener-throw": {
       "stdout": "uncaughtException: from listener\nafter abort\n",
       "stderr": "",

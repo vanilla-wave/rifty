@@ -1,0 +1,1 @@
+- Browser Node workers install Cs before guest code. An earlier `stopImmediatePropagation()` no longer blocks `events.addAbortListener`, `events.once` cancellation, `util.aborted`, `stream.addAbortSignal` or `readable.map` cancellation. The Node pre-entry hook uses native dispatch in-process. WASI and isolate guests are unchanged.
