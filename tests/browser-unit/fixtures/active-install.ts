@@ -2,6 +2,7 @@ import { RegistryClient } from '@riftydev/npm-client';
 import { createMemoryFs, setSyncMirror } from '@riftydev/vfs/internal';
 import { workbenchViteHostAssets as assets } from '../../../apps/playground/src/browser-unit/workbench-vite-host-assets.ts';
 import { getKernelDispatcher, globalProcessManager } from '../../../packages/kernel/src/index.ts';
+import { installStampSatisfiedForPackageJsonSync } from '../../../packages/workbench/src/glue/install-stamp.ts';
 import { installOwnerSyncRuntimeHandlers } from '../../../packages/workbench/src/glue/owner-sync-runtime-handlers.ts';
 import { SyncMirrorVfs } from '../../../packages/workbench/src/glue/sync-mirror-vfs.ts';
 import { installNodeWorkerRuntimeConfig } from '../../../packages/workbench/src/workers/node-worker-runtime-config.ts';
@@ -39,6 +40,7 @@ export async function launchDuringInstall(launcher: 'node' | '.bin' | 'execSync'
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
+  let childrenBeforeExtraction: number | undefined;
   const state = createOwnerPackageState({
     fsSync: authority,
     installStampClaims,
@@ -54,11 +56,13 @@ export async function launchDuringInstall(launcher: 'node' | '.bin' | 'execSync'
       baseUrl: absolute('/test-registry/'),
       maxRetries: 0,
       fetch: async (url) => {
-        if (url.endsWith('.tgz')) {
-          markBlocked();
-          await gate;
-        }
-        return fetch(url);
+        if (!url.endsWith('.tgz')) return fetch(url);
+        markBlocked();
+        await gate;
+        const response = await fetch(url);
+        // A browser network turn has elapsed. The installer still has no tarball.
+        childrenBeforeExtraction = globalProcessManager.list().length;
+        return response;
       },
     }),
   });
@@ -93,9 +97,16 @@ export async function launchDuringInstall(launcher: 'node' | '.bin' | 'execSync'
   ]);
   await vfs.writeFile(entry, "console.log(require('acorn').version)");
   const requests: string[] = [];
-  const reserve = (path: string) => {
+  let committedAtGrant = false;
+  const reserve = async (path: string) => {
     requests.push(path);
-    return state.reserveChildAdmission(path);
+    const reservation = await state.reserveChildAdmission(path);
+    // Observe the grant itself. A slow worker could read newly installed bytes after an early grant.
+    committedAtGrant =
+      authority.existsSync(bin) &&
+      installStampSatisfiedForPackageJsonSync(authority, root, 'scratch', packageJson, 'coi') !==
+        null;
+    return reservation;
   };
   let out = '';
   const sink = {
@@ -135,5 +146,12 @@ export async function launchDuringInstall(launcher: 'node' | '.bin' | 'execSync'
   const earlyChildren = globalProcessManager.list().length;
   release();
   const [, exit] = await Promise.all([installing, running]);
-  return { queued, earlyChildren, exit: typeof exit === 'number' ? exit : exit.code, out };
+  return {
+    queued,
+    earlyChildren,
+    childrenBeforeExtraction,
+    committedAtGrant,
+    exit: typeof exit === 'number' ? exit : exit.code,
+    out,
+  };
 }

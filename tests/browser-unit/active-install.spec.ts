@@ -39,6 +39,8 @@ for (const launcher of ['node', '.bin', 'execSync'] as const) {
       { fixtureUrl, launcher },
     );
     expect(result.earlyChildren).toBe(0);
+    expect(result.childrenBeforeExtraction).toBe(0);
+    expect(result.committedAtGrant).toBe(true);
     expect(result.queued).toEqual([
       launcher === '.bin' ? '/project/node_modules/.bin/acorn' : '/project/main.cjs',
     ]);
