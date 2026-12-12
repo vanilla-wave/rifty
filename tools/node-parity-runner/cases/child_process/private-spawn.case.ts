@@ -1,6 +1,7 @@
 import type { ParityCase } from '../../src/types.ts';
 
 export default {
+  patchesSharedRealm: true,
   cwd: '/project',
   setup: {
     files: {
