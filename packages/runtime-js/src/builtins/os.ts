@@ -10,6 +10,7 @@ import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts'
 import { RIFTY_ACCOUNT } from './account.ts';
 import { Buffer } from './buffer.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
+import { publicNodeProcess } from './process-public.ts';
 
 export const EOL = '\n';
 
@@ -39,16 +40,13 @@ export function hostname(): string {
   return 'rifty';
 }
 
-// ADR-0026 / ADR-0601 — `os.platform()` / `os.arch()` mirror
-// `process.platform` / `process.arch` via `NODE_PROCESS_IDENTITY`
-// (`'rifty'` / `'wasm32'`); any code doing `os.platform() === process.platform`
-// or `os.arch() === process.arch` stays consistent.
+// Node follows redefinition and deletion on its own process, even if the global is replaced.
 export function platform(): string {
-  return NODE_PROCESS_IDENTITY.platform;
+  return (publicNodeProcess() as { platform: string }).platform;
 }
 
 export function arch(): string {
-  return NODE_PROCESS_IDENTITY.arch;
+  return (publicNodeProcess() as { arch: string }).arch;
 }
 
 export function type(): string {
@@ -59,11 +57,7 @@ export function release(): string {
   return '0.0.0';
 }
 
-// `os.machine()` mirrors `arch()` (`NODE_PROCESS_IDENTITY.arch`, `'wasm32'`,
-// ADR-0601) — a fictional but internally-consistent ABI. `os.version()` is a
-// fixed kernel string consistent with `release()`/`type()`. These are
-// host-divergent (real Node returns the host's), so they're pinned by unit
-// tests, not parity.
+// ADR-0601: the guest's machine stays fixed when process.arch is redefined.
 export function machine(): string {
   return NODE_PROCESS_IDENTITY.arch;
 }

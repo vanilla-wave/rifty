@@ -7,11 +7,11 @@ Date: 2026-12
 
 ## Context
 
-ADR-0026 ratified `process.platform === 'rifty'` and `process.arch === 'wasm'`. The npm ecosystem standardized on `cpu: ["wasm32"]` for WebAssembly package targets (`@rolldown/binding-wasm32-wasi`, `@img/sharp-webcontainers-wasm32`, `@oxc-project/binding-wasm32-wasi`); none of the inspected npm packages publish `cpu: ["wasm"]`.
+ADR-0026 ratified `process.platform === 'rifty'` and `process.arch === 'wasm'`. Several npm packages declare `cpu: ["wasm32"]` for WebAssembly package targets (`@rolldown/binding-wasm32-wasi`, `@img/sharp-webcontainers-wasm32`, `@oxc-resolver/binding-wasm32-wasi`). None of the inspected npm packages publish `cpu: ["wasm"]`.
 
 Measured against live Node v24.16.0 with real npm 11.21.3 and pnpm 11.5.2 (boundary preload over `process.platform`/`arch` and `os.platform`/`arch`/`machine`):
 - Under `rifty`/`wasm`, both npm and pnpm skip every `cpu: ["wasm32"]` optional dependency (`@rolldown/binding-wasm32-wasi`, `@img/sharp-webcontainers-wasm32`), and direct `cpu: ["wasm32"]` dependencies fail `EBADPLATFORM` in npm (and `ERR_PNPM_UNSUPPORTED_PLATFORM` in pnpm under `engine-strict`).
-- Under `rifty`/`wasm32`, both npm and pnpm install `@rolldown/binding-wasm32-wasi` automatically (`vite@8.4.2`), npm installs `@img/sharp-webcontainers-wasm32` + `@img/sharp-wasm32` (`sharp@0.35.6`), direct `cpu: ["wasm32"]` dependencies succeed, lockfiles remain byte-identical to `linux`/`x64`, and zero inspected architecture readers (`rollup`, `lightningcss`, `@parcel/watcher`, `sass-embedded`, `esbuild`, `node-gyp-build`, `detect-libc`, `rolldown`, `sharp`) behave worse under `'wasm32'` than `'wasm'`.
+- Under `rifty`/`wasm32`, both npm and pnpm install `@rolldown/binding-wasm32-wasi` automatically (`vite@8.4.2`), npm installs `@img/sharp-webcontainers-wasm32` + `@img/sharp-wasm32` (`sharp@0.35.6`), and direct `cpu: ["wasm32"]` dependencies succeed. pnpm selects the Sharp wrapper but skips its transitive WASM package, so Sharp still fails to load there. The Vite and Sharp lockfiles match `linux`/`x64` byte for byte. None of the inspected architecture readers (`rollup`, `lightningcss`, `@parcel/watcher`, `sass-embedded`, `esbuild`, `node-gyp-build`, `detect-libc`, `rolldown`, `sharp`) behave worse under `'wasm32'` than `'wasm'`.
 - Keeping `process.platform === 'rifty'` avoids Linux-only OS probes (`/proc`, `/usr/bin/ldd`, `process.report`, ELF reads of `process.execPath`) in `npm-install-checks`, `detect-libc`, `lightningcss`, `@parcel/watcher`, `sass-embedded`, and `rolldown`.
 
 Meanwhile `packages/runtime-js/src/builtins/os.ts` hardcoded `'rifty'` and `'wasm'` separately from `NODE_PROCESS_IDENTITY`, creating a second source of truth.
@@ -19,12 +19,12 @@ Meanwhile `packages/runtime-js/src/builtins/os.ts` hardcoded `'rifty'` and `'was
 ## Decision
 
 1. **Amend ADR-0026's `arch` clause only:** `process.arch`, `os.arch()`, and `os.machine()` return `'wasm32'`. `process.platform` and `os.platform()` remain `'rifty'` (ADR-0026 OS honesty and rejection of `'linux'`/`'x64'` remain active).
-2. **Single source of truth:** `NODE_PROCESS_IDENTITY` (`packages/runtime-js/src/builtins/process-identity.ts`) sets `arch: 'wasm32'`. `packages/runtime-js/src/builtins/os.ts` reads `platform()`, `arch()`, and `machine()` from `NODE_PROCESS_IDENTITY` rather than hardcoding literals. `packages/isolate-guest/src/guest/navigator.ts` already derives `navigator.platform` from `NODE_PROCESS_IDENTITY`, so it becomes `'Rifty wasm32'`.
-3. **Out of scope:** `process.platform` (`'rifty'`), `process.report` (`undefined`), and `process.version` / `process.versions.node` (`v24.0.0`, tracked in `runtime-js/process-versions-node-honesty`).
+2. `NODE_PROCESS_IDENTITY` supplies `platform` and `arch` to owners and children. As in Node 24, both properties are enumerable, configurable and non-writable. `os.platform()` and `os.arch()` follow redefinition and deletion on their process. `os.machine()` and isolate `navigator.platform` retain the initial identity (`'wasm32'` and `'Rifty wasm32'`).
+3. Unchanged values include `process.platform` (`'rifty'`), `process.report` (`undefined`), and `process.version` / `process.versions.node` (`v24.0.0`, tracked in `runtime-js/process-versions-node-honesty`).
 
 ## Consequences
 
-- **Breaking ABI change:** guest code testing `process.arch === 'wasm'`, `os.arch() === 'wasm'`, `os.machine() === 'wasm'`, or `navigator.platform === 'Rifty wasm'` must update to `'wasm32'` / `'Rifty wasm32'`. Packages declaring `cpu: ["wasm"]` or `cpu: ["!wasm32"]` now fail platform checks under real npm/pnpm (while `cpu: ["wasm32"]` and `cpu: ["!wasm"]` now succeed).
-- Real npm 11 and pnpm 11 running in rifty automatically select `cpu: ["wasm32"]` optional dependencies and admit direct `cpu: ["wasm32"]` dependencies without `EBADPLATFORM`.
+- **Breaking ABI change:** guest code testing `process.arch === 'wasm'`, `os.arch() === 'wasm'`, `os.machine() === 'wasm'`, or `navigator.platform === 'Rifty wasm'` must update to `'wasm32'` / `'Rifty wasm32'`. With no other platform constraints, packages declaring `cpu: ["wasm"]` or `cpu: ["!wasm32"]` now fail platform checks under npm and strict pnpm (while `cpu: ["wasm32"]` and `cpu: ["!wasm"]` now succeed).
+- The guest CPU now satisfies `cpu: ["wasm32"]` in npm and pnpm. OS and libc checks still apply.
 - `@riftydev/npm-client`'s `native-gate.ts` already accepts both `'wasm'` and `'wasm32'`, so rifty's own installer keeps the exact same package selection on all starters.
-- Isolate guest bundle (`packages/isolate-guest/dist/guest.js`) grows by 92 bytes (`8,409,518 → 8,409,610 B`: +2 B for `'wasm'` → `'wasm32'` plus +90 B from `os.ts` reading `NODE_PROCESS_IDENTITY` instead of duplicating literals).
+- Isolate guest bundle (`packages/isolate-guest/dist/guest.js`) grows by 592 bytes from merge base `92efd5ea6` (8,411,749 → 8,412,341 B).

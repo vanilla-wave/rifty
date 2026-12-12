@@ -31,7 +31,7 @@ import {
   setActiveNodeProcessBootstrap,
 } from './process-bootstrap-identity.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
-import { defineNodeProcessBrand } from './process-own-identity.ts';
+import { defineNodeProcessIdentity } from './process-own-identity.ts';
 import { makeStdioWriter } from './process-stdio-writer.ts';
 import { patchPromiseForNextTick, riftyProcess } from './process.ts';
 import { captureProcessStdio } from './stdio-fd-source.ts';
@@ -387,7 +387,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       };
     }
     captureProcessStdio(childProcess);
-    defineNodeProcessBrand(childProcess);
+    defineNodeProcessIdentity(childProcess);
     attachNodeProcessBootstrapIdentity(childProcess, {
       pid: a.ownHandle.pid,
       ppid: a.ownHandle.ppid,
@@ -414,6 +414,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       return value;
     };
     let childProcessBuiltin: Record<string, unknown> | null = null;
+    let childOs: Record<string, unknown> | undefined;
     let workerThreadsBuiltin: Record<string, unknown> | null = null;
     let timersBuiltin: Record<string, unknown> | null = null;
     const bindChildProcessBuiltin = (builtin: Record<string, unknown>): Record<string, unknown> => {
@@ -534,6 +535,15 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
           if (name === 'console') return childConsole;
           const builtin = loadBuiltin(specifier);
           if (builtin !== null) {
+            // A Promise callback can outlive the child's active-process binding.
+            if (name === 'os') {
+              childOs ??= {
+                ...builtin,
+                platform: () => childProcess.platform,
+                arch: () => childProcess.arch,
+              };
+              return childOs;
+            }
             if (name === 'child_process') return bindChildProcessBuiltin(builtin);
             if (name === 'worker_threads') return bindWorkerThreadsBuiltin(builtin);
             if (name === 'timers') return bindTimersBuiltin(builtin);
